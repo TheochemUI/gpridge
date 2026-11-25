@@ -77,17 +77,8 @@ Frame frameFor(const Eigen::VectorXd& positions,
 Eigen::MatrixXd surrogateHessian(gpr::GaussianProcessRegression& gp,
                                  const Eigen::VectorXd& positions)
 {
-    const auto apply = gp.prepareMeanHessian(positions.transpose());
-    if (!apply) return {};
-    const Eigen::Index n = positions.size();
-    Eigen::MatrixXd hessian(n, n);
-    Eigen::VectorXd column;
-    for (Eigen::Index j = 0; j < n; ++j) {
-        if (!apply(Eigen::VectorXd::Unit(n, j), column) || column.size() != n ||
-            !column.allFinite())
-            return {};
-        hessian.col(j) = column;
-    }
+    Eigen::MatrixXd hessian;
+    if (!gp.calculateMeanHessian(positions.transpose(), hessian)) return {};
     return hessian;
 }
 

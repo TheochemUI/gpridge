@@ -400,6 +400,11 @@ struct CliArgs {
     // table and the compiled-in backend elsewhere.
     std::string oracle_path = "auto";
     std::string potential_library;   // --potential-library PATH (engine path)
+    // --potential-params FILE or [oracle.plugin]: the engine's parameters
+    // message; set, any engine library loads without a table entry.
+    std::string potential_params;
+    std::vector<unsigned char> potential_payload;  // [oracle.plugin] payload
+    std::string plugin_name;                       // [oracle.plugin] name
     std::string engine_dir;          // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
@@ -1461,6 +1466,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--potential-library PATH",
      "Engine library to load instead of the potential name's default "
      "(engine path)."},
+    {"Oracle / potential", "--potential-params FILE",
+     "Parameters message handed unread to the engine library, which then "
+     "needs no table entry: any rgpot engine plugin loads from "
+     "--potential-library and this file. Selects the engine path. TOML: "
+     "[oracle.plugin] library_path and params_path."},
     {"Oracle / potential", "--engine-dir DIR",
      "Directory holding the engine libraries (engine path); else "
      "$RGPOT_ENGINE_PATH, the install prefix's lib next to the executable, "
@@ -1755,6 +1765,14 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.gp_initialization = gpr::io::readGpInitializationOverrides(params);
 
     a.potential = driver_cfg.potential;
+    {
+        auto oracle = gpr::io::readOracleSelection(params);
+        if (!oracle.library_path.empty())
+            a.potential_library = oracle.library_path;
+        a.potential_params = oracle.params_path;
+        a.potential_payload = std::move(oracle.opaque_payload);
+        a.plugin_name = oracle.plugin_name;
+    }
     a.device = meta_cfg.device;
     a.n_images = driver_cfg.n_images;
     a.seed = driver_cfg.seed;
@@ -2676,6 +2694,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("trace_con_output", cstr(a.trace_con_output));
     add("oracle_path", a.oracle_path);
     add("potential_library", a.potential_library);
+    add("potential_params", a.potential_params);
     add("engine_dir", a.engine_dir);
     add("device", a.device);
     add("task_name", a.task_name);
@@ -4437,15 +4456,18 @@ static int runGprn(int argc, char** argv)
 
     auto native_request = gpr::cli::potentialRequest(cli);
     bool potential_available = pot::rgpotBackendAvailable(cli.potential);
+    const bool oracle_plugin =
+        !cli.potential_params.empty() || !cli.potential_payload.empty();
     const pot::OraclePathChoice oracle_choice =
-        pot::selectOraclePath(cli.oracle_path, cli.potential);
+        pot::selectOraclePath(cli.oracle_path, cli.potential, oracle_plugin);
     if (log_rank == 0) {
         std::cout << pot::formatOraclePath(oracle_choice, cli.potential)
                   << "\n";
     }
     pot::recordOraclePath(oracle_choice);
     if (oracle_choice.engine) {
-        potential_available = pot::engineRegistryKnows(cli.potential);
+        potential_available =
+            oracle_plugin || pot::engineRegistryKnows(cli.potential);
     }
     if (!potential_available) {
         std::cerr << "Potential unavailable: " << cli.potential << "\n"
@@ -4496,6 +4518,9 @@ static int runGprn(int argc, char** argv)
     engine_request.spin = native_request.spin;
     engine_request.library = cli.potential_library;
     engine_request.engine_dir = cli.engine_dir;
+    engine_request.params_path = cli.potential_params;
+    engine_request.params_payload = cli.potential_payload;
+    engine_request.plugin_name = cli.plugin_name;
     engine_request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
     engine_request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
     engine_request.cp2k_max_scf = cli.cp2k_max_scf;

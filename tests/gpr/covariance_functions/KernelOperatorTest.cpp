@@ -6,6 +6,7 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -23,6 +24,7 @@
 #include "../../../gpr/covariance_functions/SexpatCF.h"
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../structures/Structures.h"
+#include "inverse_distance_mean_reference.h"
 
 namespace {
 
@@ -564,6 +566,349 @@ TEST(KernelOperatorTest, ScopedSexpatHessianOwnsGeometryAndMatchesGradient)
     EXPECT_FALSE(action(direction.head(6), actual));
 }
 
+TEST(KernelOperatorTest, DenseSexpatHessianMatchesActionAndAutoDiff)
+{
+    gpr::Coord training = linearReferencePath();
+    for (Eigen::Index row = 0; row < training.rows(); ++row) {
+        training(row, 1) += 0.05 * static_cast<double>(row);
+        training(row, 5) -= 0.04 * static_cast<double>(row % 2);
+        training(row, 8) += 0.03 * static_cast<double>(row);
+    }
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    Eigen::VectorXd point = training.row(2).transpose();
+    point(7) += 0.03;
+    point(1) -= 0.02;
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(makeTriatomicConfiguration());
+    primitive.setMagnSigma2(1.3);
+    primitive.setLengthScale(0.5);
+    const gpr::Sexpat kernel(primitive);
+    const auto dense = gpr::makeKernelMeanHessianMatrix(
+        std::make_shared<gpr::Sexpat>(primitive), training, weights);
+    const auto prepare = kernel.prepareMeanHessian(training, weights);
+    ASSERT_TRUE(dense);
+    ASSERT_TRUE(prepare);
+    using Status = gpr::KernelOperator::MeanHessianStatus;
+    Eigen::MatrixXd hessian;
+    ASSERT_EQ(dense(point, hessian), Status::Computed);
+    const auto action = prepare(point);
+    ASSERT_TRUE(action);
+    Eigen::MatrixXd columns(9, 9);
+    for (Eigen::Index j = 0; j < 9; ++j) {
+        Eigen::VectorXd column;
+        ASSERT_TRUE(action(Eigen::VectorXd::Unit(9, j), column));
+        columns.col(j) = column;
+    }
+    const double scale = hessian.norm();
+    const Eigen::MatrixXd expected =
+        inverse_distance_mean_reference::autodiffHessian(training, weights, 1.3,
+                                                         0.5, point);
+    EXPECT_LT((hessian - expected).norm(), 1e-12 * expected.norm());
+    EXPECT_LT((columns - expected).norm(), 1e-12 * expected.norm());
+    // Central difference of the joint product's gradient, which shares no
+    // code with the prepared Hessian contraction.
+    constexpr double step = 1e-5;
+    Eigen::MatrixXd finite_difference(9, 9);
+    for (Eigen::Index j = 0; j < 9; ++j) {
+        const Eigen::VectorXd unit = Eigen::VectorXd::Unit(9, j);
+        const gpr::Coord plus = (point + step * unit).transpose();
+        const gpr::Coord minus = (point - step * unit).transpose();
+        finite_difference.col(j) =
+            (kernel.applyJointCrossCovariance(plus, training, weights).tail(9) -
+             kernel.applyJointCrossCovariance(minus, training, weights)
+                 .tail(9)) /
+            (2.0 * step);
+    }
+    EXPECT_LT((hessian - finite_difference).norm(),
+              1e-6 * std::max(scale, 1.0));
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.6);
+    const Eigen::VectorXd jet =
+        inverse_distance_mean_reference::autodiffHessianVector(
+            training, weights, 1.3, 0.5, point, direction);
+    EXPECT_LT((jet - expected * direction).norm(),
+              1e-14 * (expected * direction).norm());
+    EXPECT_LT((hessian - hessian.transpose()).norm(), 1e-13 * scale);
+    for (int axis = 0; axis < 3; ++axis) {
+        Eigen::VectorXd translation = Eigen::VectorXd::Zero(9);
+        for (int atom = 0; atom < 3; ++atom)
+            translation(3 * atom + axis) = 1.0;
+        EXPECT_LT((hessian * translation).norm(), 1e-14 * scale);
+    }
+    EXPECT_EQ(dense(point.head(6), hessian), Status::Refused);
+    EXPECT_EQ(hessian.size(), 0);
+}
+
+// A fitted chart length is not the pair length. The closed-form Hessian
+// has to follow the kernel that produced the energy and the gradient.
+TEST(KernelOperatorTest, SexpatMeanHessianUsesThePairLengthNotTheChartLength)
+{
+    gpr::Coord training = linearReferencePath();
+    for (Eigen::Index row = 0; row < training.rows(); ++row) {
+        training(row, 1) += 0.05 * static_cast<double>(row);
+        training(row, 5) -= 0.04 * static_cast<double>(row % 2);
+        training(row, 8) += 0.03 * static_cast<double>(row);
+    }
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    Eigen::VectorXd point = training.row(2).transpose();
+    point(7) += 0.03;
+    point(1) -= 0.02;
+    constexpr double variance = 1.3;
+    constexpr double pair_length = 0.5;
+    constexpr double chart_length = 1.7;
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(makeTriatomicConfiguration());
+    primitive.setMagnSigma2(variance);
+    primitive.setLengthScale(pair_length);
+    primitive.setManifoldChart(makeWaterChart(), chart_length);
+    ASSERT_DOUBLE_EQ(primitive.getLengthScaleRef()(0, 0), chart_length);
+    ASSERT_DOUBLE_EQ(primitive.getAtomisticLengthScaleRef()(0, 0), pair_length);
+    const gpr::Sexpat kernel(primitive);
+    const auto dense = gpr::makeKernelMeanHessianMatrix(
+        std::make_shared<gpr::Sexpat>(primitive), training, weights);
+    ASSERT_TRUE(dense);
+    Eigen::MatrixXd hessian;
+    ASSERT_EQ(dense(point, hessian),
+              gpr::KernelOperator::MeanHessianStatus::Computed);
+    const Eigen::Index dof = point.size();
+    const auto gradient_at =
+        [&](const Eigen::VectorXd& position) -> Eigen::VectorXd {
+        return kernel
+            .applyJointCrossCovariance(position.transpose(), training, weights)
+            .tail(dof);
+    };
+    constexpr double step = 1e-5;
+    Eigen::MatrixXd finite_difference(dof, dof);
+    for (Eigen::Index column = 0; column < dof; ++column) {
+        const Eigen::VectorXd direction = Eigen::VectorXd::Unit(dof, column);
+        finite_difference.col(column) =
+            (gradient_at(point + step * direction) -
+             gradient_at(point - step * direction)) /
+            (2.0 * step);
+    }
+    const Eigen::MatrixXd autodiff =
+        inverse_distance_mean_reference::autodiffHessian(
+            training, weights, variance, pair_length, point);
+    const double scale = std::max(autodiff.norm(), 1.0);
+    EXPECT_LT((hessian - autodiff).norm(), 1e-12 * scale);
+    EXPECT_LT((hessian - finite_difference).norm(), 1e-6 * scale);
+}
+
+namespace {
+
+gpr::AtomsConfiguration movingAtoms(int atoms)
+{
+    gpr::AtomsConfiguration configuration;
+    configuration.atoms_mov.resize(static_cast<gpr::Index_t>(atoms));
+    configuration.atoms_mov.type.setZero();
+    configuration.atoms_froz_active.resize(0);
+    configuration.pairtype.resize(1, 1);
+    configuration.pairtype(0, 0) = 0;
+    configuration.n_pt = 1;
+    return configuration;
+}
+
+// Atoms sit on a helix so every pair distance is distinct and the
+// translation frame, when every atom moves, is a real projection.
+gpr::Coord helixRows(int rows, int atoms)
+{
+    gpr::Coord path(rows, 3 * atoms);
+    for (int row = 0; row < rows; ++row) {
+        for (int atom = 0; atom < atoms; ++atom) {
+            const double angle = 0.7 * atom + 0.15 * row;
+            path(row, 3 * atom) = 1.35 * atom;
+            path(row, 3 * atom + 1) = 0.45 * std::sin(angle);
+            path(row, 3 * atom + 2) = 0.38 * std::cos(angle) + 0.02 * row;
+        }
+    }
+    return path;
+}
+
+Eigen::VectorXd helixWeights(int rows, int atoms)
+{
+    return Eigen::VectorXd::LinSpaced(rows * (3 * atoms + 1), -0.65, 1.05);
+}
+
+Eigen::VectorXd helixQuery(const gpr::Coord& training)
+{
+    Eigen::VectorXd point = training.row(0).transpose();
+    point(1) += 0.04;
+    point(std::min<Eigen::Index>(4, point.size() - 1)) -= 0.03;
+    return point;
+}
+
+// The matrix returned by makeKernelMeanHessianMatrix, before
+// gpr_model_predict_hessian replaces it with (H + H^T) / 2.
+void expectRawDenseSexpatHessian(const char* name,
+                                 const gpr::AtomsConfiguration& configuration,
+                                 const gpr::Coord& training,
+                                 const Eigen::VectorXd& weights,
+                                 const Eigen::VectorXd& point, double variance,
+                                 double length, bool translation_frame,
+                                 bool compare_autodiff, bool compare_gradient)
+{
+    SCOPED_TRACE(name);
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(configuration);
+    primitive.setMagnSigma2(variance);
+    primitive.setLengthScale(length);
+    const gpr::Sexpat kernel(primitive);
+    const auto dense = gpr::makeKernelMeanHessianMatrix(
+        std::make_shared<gpr::Sexpat>(primitive), training, weights);
+    const auto prepare = kernel.prepareMeanHessian(training, weights);
+    ASSERT_TRUE(dense);
+    ASSERT_TRUE(prepare);
+    Eigen::MatrixXd hessian;
+    ASSERT_EQ(dense(point, hessian),
+              gpr::KernelOperator::MeanHessianStatus::Computed);
+    const auto action = prepare(point);
+    ASSERT_TRUE(action);
+    const Eigen::Index dof = point.size();
+    ASSERT_EQ(hessian.rows(), dof);
+    ASSERT_EQ(hessian.cols(), dof);
+    Eigen::MatrixXd columns(dof, dof);
+    for (Eigen::Index j = 0; j < dof; ++j) {
+        Eigen::VectorXd column;
+        ASSERT_TRUE(action(Eigen::VectorXd::Unit(dof, j), column));
+        columns.col(j) = column;
+    }
+    const double scale = hessian.cwiseAbs().maxCoeff();
+    ASSERT_GT(scale, 0.0);
+    // Roundoff after the extended-precision action is cast to double. The pair
+    // blocks are one symmetric 3x3 radial curvature, and the translation frame
+    // only rewrites columns by a residual that is
+    // already that small, so the raw matrix is symmetric on its own.
+    // The action columns are the same products reduced one direction at
+    // a time; on a larger molecule that reduction differs in the last
+    // bits, still far under this bar.
+    EXPECT_LT((hessian - hessian.transpose()).cwiseAbs().maxCoeff(),
+              1e-12 * scale);
+    EXPECT_LT((hessian - columns).cwiseAbs().maxCoeff(), 1e-12 * scale);
+    if (translation_frame) {
+        const int atoms = static_cast<int>(dof / 3);
+        for (int axis = 0; axis < 3; ++axis) {
+            Eigen::VectorXd translation = Eigen::VectorXd::Zero(dof);
+            for (int atom = 0; atom < atoms; ++atom)
+                translation(3 * atom + axis) = 1.0;
+            EXPECT_LT((hessian * translation).cwiseAbs().maxCoeff(),
+                      1e-12 * scale);
+        }
+    }
+    if (compare_autodiff) {
+        const Eigen::MatrixXd expected =
+            inverse_distance_mean_reference::autodiffHessian(
+                training, weights, variance, length, point);
+        EXPECT_LT((hessian - expected).norm(), 1e-12 * expected.norm());
+    }
+    if (compare_gradient) {
+        const Eigen::VectorXd direction =
+            Eigen::VectorXd::LinSpaced(dof, -0.35, 0.55);
+        // Copy the gradient out of the joint product. A block into the
+        // temporary would dangle once this returns.
+        const auto gradient_at =
+            [&](const Eigen::VectorXd& position) -> Eigen::VectorXd {
+            return kernel
+                .applyJointCrossCovariance(position.transpose(), training,
+                                           weights)
+                .tail(dof);
+        };
+        constexpr double step = 1e-5;
+        const Eigen::VectorXd fine = (gradient_at(point + step * direction) -
+                                      gradient_at(point - step * direction)) /
+                                     (2.0 * step);
+        const Eigen::VectorXd coarse =
+            (gradient_at(point + 2.0 * step * direction) -
+             gradient_at(point - 2.0 * step * direction)) /
+            (4.0 * step);
+        constexpr double kFiniteDifferenceSafety = 32.0;
+        const double richardson = (fine - coarse).norm() / 3.0;
+        const double floor =
+            std::pow(std::numeric_limits<double>::epsilon(), 2.0 / 3.0) *
+            std::max(1.0, fine.norm());
+        const double tolerance = kFiniteDifferenceSafety * (richardson + floor);
+        EXPECT_LT((hessian * direction - fine).norm(), tolerance);
+    }
+}
+
+}  // namespace
+
+TEST(KernelOperatorTest, RawSexpatDenseHessianIsSymmetricBeforeSymmetricPart)
+{
+    constexpr double variance = 1.3;
+    constexpr double length = 0.55;
+    const struct {
+        const char* name;
+        int atoms;
+        int rows;
+    } molecules[] = {
+        {"dimer rows", 2, 8}, {"triatomic rows", 3, 5}, {"four atoms", 4, 4},
+        {"five atoms", 5, 3}, {"six atoms", 6, 2},
+    };
+    for (const auto& molecule: molecules) {
+        const gpr::Coord training = helixRows(molecule.rows, molecule.atoms);
+        expectRawDenseSexpatHessian(
+            molecule.name, movingAtoms(molecule.atoms), training,
+            helixWeights(molecule.rows, molecule.atoms), helixQuery(training),
+            variance, length, true, true, true);
+    }
+
+    // Opposite Hermite weights on nearly repeated rows. The translation
+    // residual of the explicit sum is where a one-sided frame would show.
+    {
+        constexpr int atoms = 4;
+        constexpr int rows = 4;
+        gpr::Coord training = helixRows(rows, atoms);
+        training.bottomRows(2) = training.topRows(2);
+        training.bottomRows(2).array() += 1e-5;
+        Eigen::VectorXd weights = helixWeights(rows, atoms);
+        const Eigen::Index dof = 3 * atoms;
+        for (Eigen::Index channel = 0; channel <= dof; ++channel) {
+            for (int row = 0; row < 2; ++row) {
+                const Eigen::Index source = channel * rows + row;
+                weights(channel * rows + row + 2) = -1.0e4 * weights(source);
+            }
+        }
+        expectRawDenseSexpatHessian("cancelling rows", movingAtoms(atoms),
+                                    training, weights, helixQuery(training),
+                                    variance, length, true, false, false);
+    }
+
+    // A fixed atom turns the translation frame off. The raw blocks stay
+    // symmetric, and the gradient's finite difference is the reference.
+    {
+        constexpr int moving = 3;
+        constexpr int rows = 4;
+        gpr::AtomsConfiguration configuration = movingAtoms(moving);
+        configuration.atoms_froz_active.resize(1);
+        configuration.atoms_froz_active.type.setZero();
+        configuration.atoms_froz_active.positions(0, 0) = 0.25;
+        configuration.atoms_froz_active.positions(0, 1) = 2.4;
+        configuration.atoms_froz_active.positions(0, 2) = -0.35;
+        const gpr::Coord training = helixRows(rows, moving);
+        expectRawDenseSexpatHessian("frozen neighbour", configuration, training,
+                                    helixWeights(rows, moving),
+                                    helixQuery(training), variance, length,
+                                    false, false, true);
+    }
+
+    // One pair sits in the quintic switching shell.
+    {
+        constexpr int atoms = 3;
+        constexpr int rows = 4;
+        gpr::AtomsConfiguration configuration = movingAtoms(atoms);
+        configuration.pair_cutoff = 2.2;
+        configuration.pair_cutoff_width = 0.5;
+        gpr::Coord training(rows, 9);
+        for (int row = 0; row < rows; ++row) {
+            const double shift = 0.01 * row;
+            training.row(row) << 0.0, 0.0, shift, 1.05, 0.2, -0.1 + shift, 2.0,
+                -0.15, 0.25 + shift;
+        }
+        expectRawDenseSexpatHessian(
+            "cutoff shell", configuration, training, helixWeights(rows, atoms),
+            helixQuery(training), variance, length, true, false, true);
+    }
+}
+
 TEST(KernelOperatorTest, SumOfSexpatAndGeodesicHeatIsAdditive)
 {
     const gpr::AtomsConfiguration configuration = makeTriatomicConfiguration();
@@ -1042,6 +1387,179 @@ TEST(KernelOperatorTest, MeanHessianPreparationNeedsAPreparationInEveryKernel)
     EXPECT_EQ(prepares(gpr::ConditionedKernel(sum({sexpat, matern}), training,
                                               noise)),
               neither);
+}
+
+// The dense helper keeps a refusal apart from a generic miss. An exact term
+// that declines refuses the matrix, alone or in a sum. A kernel without an
+// analytic contraction, alone or beside an exact summand, leaves it
+// unavailable so the caller's action path can serve it.
+TEST(KernelOperatorTest, DenseMeanHessianSeparatesRefusalFromAGenericMiss)
+{
+    class RefusingKernel final : public gpr::KernelOperator {
+    public:
+        [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+            const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
+        {
+            return [](const Eigen::VectorXd&) -> HessianAction {
+                return [](const Eigen::VectorXd&, Eigen::VectorXd&) {
+                    return false;
+                };
+            };
+        }
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index,
+                                        Eigen::Index) const override
+        {
+            return left * right.transpose();
+        }
+    };
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(makeTriatomicConfiguration());
+    primitive.setMagnSigma2(1.3);
+    primitive.setLengthScale(0.5);
+    const auto sexpat = std::make_shared<gpr::Sexpat>(primitive);
+    const auto matern = std::make_shared<gpr::Matern52>(
+        std::make_shared<gpr::geometry::AffineCoordinateChart>(
+            waterAnchor(), Eigen::MatrixXd(0, 9)),
+        1.0, 0.5);
+    const auto refusing = std::make_shared<RefusingKernel>();
+    ASSERT_EQ(matern->meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Unknown);
+    const auto sum =
+        [](std::vector<std::shared_ptr<const gpr::KernelOperator>> summands) {
+            return std::make_shared<gpr::Sum>(std::move(summands));
+        };
+    const gpr::Coord training = queryPositions();
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.4, 0.6);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(20, 1e-5);
+    Eigen::VectorXd point = training.row(0).transpose();
+    point(1) += 0.03;
+    point(7) -= 0.02;
+    using Status = gpr::KernelOperator::MeanHessianStatus;
+    const auto status = [&](std::shared_ptr<const gpr::KernelOperator> kernel) {
+        Eigen::MatrixXd hessian = Eigen::MatrixXd::Ones(2, 2);
+        const Status result = gpr::makeKernelMeanHessianMatrix(
+            std::move(kernel), training, weights)(point, hessian);
+        if (result == Status::Computed) {
+            EXPECT_EQ(hessian.rows(), 9);
+            EXPECT_EQ(hessian.cols(), 9);
+        } else {
+            EXPECT_EQ(hessian.size(), 0);
+        }
+        return result;
+    };
+    EXPECT_EQ(status(sexpat), Status::Computed);
+    EXPECT_EQ(status(sum({sexpat, sexpat})), Status::Computed);
+    EXPECT_EQ(status(matern), Status::Unavailable);
+    EXPECT_EQ(status(sum({sexpat, matern})), Status::Unavailable);
+    EXPECT_EQ(status(sum({matern, sexpat})), Status::Unavailable);
+    EXPECT_EQ(status(std::make_shared<gpr::ConditionedKernel>(
+                  sum({sexpat, matern}), training, noise)),
+              Status::Unavailable);
+    EXPECT_EQ(status(refusing), Status::Refused);
+    EXPECT_EQ(status(sum({refusing, matern})), Status::Refused);
+    EXPECT_EQ(status(sum({matern, refusing})), Status::Refused);
+    EXPECT_EQ(status(sum({sexpat, refusing})), Status::Refused);
+}
+
+TEST(KernelOperatorTest, MixedExactAndGenericSumUsesEveryHessianTerm)
+{
+    class QuadraticKernel final : public gpr::KernelOperator {
+    public:
+        QuadraticKernel(Eigen::MatrixXd hessian, bool exact)
+            : hessian_(std::move(hessian)), exact_(exact)
+        {
+        }
+
+        [[nodiscard]] Eigen::MatrixXd covarianceBlock(
+            const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
+            Eigen::Index, Eigen::Index) const override
+        {
+            return Eigen::MatrixXd::Zero(left.rows(), right.rows());
+        }
+
+        [[nodiscard]] MeanFunction prepareMean(
+            const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
+        {
+            return [hessian = hessian_](const Eigen::MatrixXd& query) {
+                Eigen::VectorXd result =
+                    Eigen::VectorXd::Zero(query.rows() * (query.cols() + 1));
+                for (Eigen::Index row = 0; row < query.rows(); ++row) {
+                    const Eigen::VectorXd x = query.row(row).transpose();
+                    const Eigen::VectorXd gradient = hessian * x;
+                    result(row) = 0.5 * x.dot(gradient);
+                    for (Eigen::Index column = 0; column < x.size(); ++column)
+                        result((column + 1) * query.rows() + row) =
+                            gradient(column);
+                }
+                return result;
+            };
+        }
+
+        [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+            const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
+        {
+            if (!exact_) return {};
+            return [hessian = hessian_](const Eigen::VectorXd&) {
+                return [hessian](const Eigen::VectorXd& direction,
+                                 Eigen::VectorXd& action) {
+                    action = hessian * direction;
+                    return true;
+                };
+            };
+        }
+
+        [[nodiscard]] bool meanHessianVector(
+            const gpr::Coord&, const Eigen::VectorXd&, const Eigen::VectorXd&,
+            const Eigen::VectorXd& direction,
+            Eigen::VectorXd& action) const override
+        {
+            action = hessian_ * direction;
+            return true;
+        }
+
+        [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+        {
+            return exact_ ? MeanCurvature::Exact : MeanCurvature::Unknown;
+        }
+
+    private:
+        Eigen::MatrixXd hessian_;
+        bool exact_;
+    };
+
+    const Eigen::MatrixXd exact_hessian =
+        (Eigen::Matrix2d() << 1.0, 0.2, 0.2, 2.0).finished();
+    const Eigen::MatrixXd generic_hessian =
+        (Eigen::Matrix2d() << 3.0, -0.4, -0.4, 0.5).finished();
+    const auto kernel = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+            std::make_shared<QuadraticKernel>(exact_hessian, true),
+            std::make_shared<QuadraticKernel>(generic_hessian, false)});
+    const Eigen::MatrixXd training = Eigen::MatrixXd::Zero(1, 2);
+    const Eigen::VectorXd weights = Eigen::VectorXd::Zero(3);
+    const Eigen::VectorXd point = (Eigen::Vector2d() << 0.3, -0.6).finished();
+    const Eigen::VectorXd direction =
+        (Eigen::Vector2d() << -0.7, 0.4).finished();
+
+    const auto prepare = gpr::makeKernelMeanHessian(kernel, training, weights);
+    const auto action = prepare(point);
+    ASSERT_TRUE(action);
+    Eigen::VectorXd actual;
+    ASSERT_TRUE(action(direction, actual));
+
+    const auto mean = gpr::makeKernelMean(kernel, training, weights);
+    constexpr double step = 1e-6;
+    const auto gradient = [&mean](const Eigen::VectorXd& x) {
+        return mean(x.transpose()).tail(x.size()).eval();
+    };
+    const Eigen::VectorXd finite_difference =
+        (gradient(point + step * direction) -
+         gradient(point - step * direction)) /
+        (2.0 * step);
+    EXPECT_LT((actual - finite_difference).norm(),
+              1e-8 * (1.0 + finite_difference.norm()));
 }
 
 TEST(KernelOperatorTest, PullbackHessianVectorUsesExactChartCurvature)
@@ -1844,6 +2362,36 @@ TEST(SparseSpeciesEnvironmentKernelTest,
         EXPECT_LT((numerical - analytical).cwiseAbs().maxCoeff(), 1e-5 * scale)
             << "species " << species;
     }
+}
+
+TEST(ConditionedKernelTest, ExactOnlyWhenTheChildPreparesItsHessian)
+{
+    const gpr::Coord training = queryPositions();
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.7, 1.1);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(10, 1e-4);
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(makeTriatomicConfiguration());
+    primitive.setMagnSigma2(1.3);
+    primitive.setLengthScale(0.5);
+    const auto sexpat = std::make_shared<gpr::Sexpat>(primitive);
+    const gpr::ConditionedKernel exact(sexpat, training.topRows(1), noise);
+    EXPECT_TRUE(exact.prepareMeanHessian(training, weights));
+
+    const auto environment = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+        affineEnvironments,
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.7);
+    EXPECT_FALSE(environment->prepareMeanHessian(training, weights));
+    const gpr::ConditionedKernel inexact(environment, training.topRows(1),
+                                         noise);
+    EXPECT_FALSE(inexact.prepareMeanHessian(training, weights));
+
+    const auto mixed = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{sexpat,
+                                                                environment});
+    EXPECT_FALSE(mixed->prepareMeanHessian(training, weights));
+    const gpr::ConditionedKernel mixed_conditioned(mixed, training.topRows(1),
+                                                   noise);
+    EXPECT_FALSE(mixed_conditioned.prepareMeanHessian(training, weights));
 }
 
 TEST(ConditionedKernelTest, MeanProductComposesWithTheFullKernelPrior)

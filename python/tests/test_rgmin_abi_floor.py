@@ -1,12 +1,14 @@
 """Compile the rgmin ABI guard against boundary-version mock headers."""
 
-import os
-import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
+
+from cxx_compiler import cxx_command  # noqa: E402
 
 
 def compile_with_rgmin_minor(tmp_path: Path, minor: int) -> subprocess.CompletedProcess:
@@ -34,7 +36,7 @@ static inline int rgmin_abi_compatible(const rgmin_abi_stamp_t *) {{ return 1; }
     )
     probe = tmp_path / f"probe-{minor}.cpp"
     probe.write_text('#include "gpr/ml/RgminAbi.h"\n', encoding="ascii")
-    compiler = shlex.split(os.environ["CXX"])
+    compiler = cxx_command()
     return subprocess.run(
         compiler
         + [

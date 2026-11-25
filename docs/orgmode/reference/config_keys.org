@@ -169,6 +169,14 @@ An unknown field is an error, and at most one union arm may be set.
 |-----+------+-----------+---------+---------|
 | ~potential~ | string | ~--potential~ | ~lj~ | One of lj, morse, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, cpmd, cp2k, lammps, skala, uma, mopac, depending on build options. For ~--potential mopac~: OpenMOPAC via ~rgpot::MOPACPot~ (dlopen libmopacc.so). Needs ~-Duse_rgpot_mopac=true~ and MOPACC_LIBRARY / RGPOT_MOPACC_ENGINE. |
 
+* ~[oracle.plugin]~
+
+| Key | Type | gprn flag | Default | Meaning |
+|-----+------+-----------+---------+---------|
+| ~plugin_name~ | string | none | unset | Label of the engine plugin in the startup report and the tracking run. It does not locate the library. |
+| ~library_path~ | string | ~--potential-library~ | required in [oracle.plugin] | Engine library to load: a path, or a bare name searched like the engine table's names. Same as --potential-library. |
+| ~params_path~ | string | ~--potential-params~ | unset | File whose bytes are handed unread to rgpot_engine_create. Set, the engine path is taken for any potential name and no engine table entry is needed. Same as --potential-params. |
+
 * ~[oracle.metatomic]~
 
 | Key | Type | gprn flag | Default | Meaning |

@@ -19,6 +19,7 @@
 #include "../PhaseTimers.h"
 #include "Helpers.h"
 #include "KernelGeometryIdentity.h"
+#include "OptimizerState.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -1667,6 +1668,7 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvd(
     const Eigen::MatrixXd& directions, Eigen::MatrixXd& hessian_block) const
 {
     ++hssvd_hessian_vector_calls_for_testing_;
+    if (optimizer_state_->mean_hessian.hssvd_block_apply_fails) return false;
     return applyMeanHessianBlockHssvdImpl(prepared, directions, hessian_block);
 }
 
@@ -2442,10 +2444,12 @@ void GaussianProcessRegression::maybeDiagnoseHssvd()
                      "[hssvd] stable-basis mapping unavailable; Cholesky\n");
         return;
     }
-    std::fprintf(stderr, "[hssvd] cond(Psi)=%.6f rank=%d/%d nobs=%lld\n",
-                 hssvd_basis_.conditionNumber(), hssvd_basis_.rank(),
-                 hssvd_basis_.numBasis(),
-                 static_cast<long long>(hssvd_basis_.numObs()));
+    // Only the dual-kernel path reaches this line, and that basis keeps no
+    // Mercer modes, so numBasis() would print a 0 that reads as the rank.
+    std::fprintf(
+        stderr, "[hssvd] dual-kernel rank=%d of nobs=%lld cond(Psi)=%.6f\n",
+        hssvd_basis_.rank(), static_cast<long long>(hssvd_basis_.numObs()),
+        hssvd_basis_.conditionNumber());
 }
 
 void GaussianProcessRegression::extendTrainingInverseDiagonal(
