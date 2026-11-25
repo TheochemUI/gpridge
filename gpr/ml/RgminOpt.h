@@ -42,6 +42,10 @@ public:
     bool failedOptim = false;
     bool exhaustedIterationBudget = false;
     int completedIterations = 0;
+    /// Penalized objective at the point the fit was given, and at the
+    /// point it returned. Quiet NaN when that point was not evaluated.
+    double openingValue = std::numeric_limits<double>::quiet_NaN();
+    double lastValue = std::numeric_limits<double>::quiet_NaN();
 
     void setAlgorithmSettings(const gpr::ScgOptimizationSettings& s)
     {
