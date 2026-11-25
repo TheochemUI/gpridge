@@ -66,9 +66,9 @@ selects the Laplace-slice arm with PSIS on, which is what
 command line.
 
 When =use_rigid_null_deflation= is enabled on free systems with uniform
-per-row gradient noise, each geometry's 6 (5 linear, 3 periodic MIC)
-zero-covariance rigid-motion modes are projected out before factorization and
-accounted for in closed form in the NLML objective. Because removing those
+per-row gradient noise, each geometry's 6 (5 linear, 4 for 1D-periodic MIC,
+3 for 2D/3D-periodic MIC) zero-covariance rigid-motion modes are projected out
+before factorization and accounted for in closed form in the NLML objective. Because removing those
 null modes eliminates ~4e-11 rounding drift at step 0, =rgmin= marginal-likelihood
 line searches can take a different number of iterations (for example shifting
 a free 2-atom Lennard-Jones fit from 28 to 33 iterations, or 38 to 49 across
