@@ -238,8 +238,20 @@ KernelOperator::MeanHessianFunction ConditionedKernel::prepareMeanHessianVector(
 KernelOperator::MeanHessianPreparation ConditionedKernel::prepareMeanHessian(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
+    // Exact only when the child prepares its own Hessian. The generic
+    // wrapper is not an analytic contraction.
     const auto [positions, combined] = meanExpansion(training, weights);
     return makeAnalyticKernelMeanHessian(state_->kernel, positions, combined);
+}
+
+KernelOperator::MeanHessianMatrixFunction
+ConditionedKernel::prepareMeanHessianMatrix(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    const auto [positions, combined] = meanExpansion(training, weights);
+    auto dense = state_->kernel->prepareMeanHessianMatrix(positions, combined);
+    if (!dense) return {};
+    return dense;
 }
 
 std::pair<Coord, Eigen::VectorXd> ConditionedKernel::meanExpansion(

@@ -2954,6 +2954,20 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             return false;
         }
     }
+    // A MAP kernel that prepares its own Hessian and returns no action at
+    // the query has refused. That must not fall through to the stencil.
+    if (!atomic_environment_model_ && !active_posterior_) {
+        Eigen::VectorXd weights;
+        if (auto kernel = mapSexpatMeanKernel(direction.size(), weights)) {
+            if (auto prepare = kernel->prepareMeanHessian(
+                    full_fit_observations_.R, weights)) {
+                if (!prepare(R.row(0).transpose())) {
+                    hessian_vector.resize(0);
+                    return false;
+                }
+            }
+        }
+    }
     const Eigen::VectorXd unit = direction / norm;
     double inverse_step_scale = 0.0;
     if (atomic_environment_model_) {
