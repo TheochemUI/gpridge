@@ -614,6 +614,46 @@ TEST(GPNEBTest, RefusedSecantPairNeverSetsTheReferenceEnergyOfAnySecant)
         << "the quadratic mean expands about the accepted point";
 }
 
+TEST(GPNEBTest, AConsistencyProbeTheOracleDidNotDeliverIsNotCounted)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    auto config = gpr::optim::SecantHessianConfig();
+    config.consistency_check = true;
+    config.consistency_relative_tolerance = 0.0;
+    session.setSecantHessianConfig(config);
+    for (int row = 0; row < 3; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    session.conditionGPOnTrainingData();
+
+    int offered = 0;
+    EXPECT_FALSE(
+        session.purchaseSecantConsistencyProbe([&](const Eigen::VectorXd&) {
+            ++offered;
+            return false;
+        }));
+    EXPECT_EQ(offered, 1);
+    EXPECT_EQ(session.secantCounts().consistency_rejections, 1);
+    EXPECT_EQ(session.secantCounts().hvp_calls, 0)
+        << "a probe the oracle did not deliver is not an HVP call";
+
+    const double x = 0.3;
+    session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                              secantProbeGradient(x));
+    session.conditionGPOnTrainingData();
+    EXPECT_TRUE(
+        session.purchaseSecantConsistencyProbe([&](const Eigen::VectorXd&) {
+            ++offered;
+            return true;
+        }));
+    EXPECT_EQ(offered, 2);
+    EXPECT_EQ(session.secantCounts().hvp_calls, 1);
+}
+
 TEST(GPNEBTest, PruningRefreshesAppendedRowsOnTheGlobalFactor)
 {
     for (const bool nugget: {false, true}) {

@@ -935,6 +935,7 @@ void AtomicDimer::purchaseSecantConsistency(pot::PotentialWrapper& potential)
         !std::isfinite(secant_config_.finite_difference_step))
         throw std::invalid_argument(
             "secant finite-difference step must be positive");
+    if (oracleBudgetSpent()) return;
     gpr::Observation probe;
     probe.R.resize(1, direction.size());
     probe.R.row(0) =
