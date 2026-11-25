@@ -91,8 +91,10 @@ by default, and =gpNEB= throws =std::invalid_argument= when =config.mode= is
 =NEBMode::GP_AIE= or =NEBMode::GP_OIE= (the default) and =gp_setup= is empty,
 because there would be no GP to fit (=GPNEBConfig::gp_setup=,
 =gpr/neb/GPNEB.h=). Set =gp_setup=, or choose =NEBMode::Standard=, =AIE= or
-=OIE=, which run without a GP. =gprn= fills =gp_setup= from the loaded =.con= frame. A program that
-needs the GP modes behind a stable interface should call the C API:
+=OIE=, which run without a GP. =gprn= fills =gp_setup= from the loaded =.con= frame.
+[[file:../tutorials/cpp_gpneb.org][C++: a GP-NEB band on a Lennard-Jones cluster]] fills it by hand and runs
+=GP_OIE=. A program that needs the GP modes behind a stable interface should
+call the C API:
 =gpr_neb_search_gp= runs =GPR_NEB_GP_AIE= and =GPR_NEB_GP_OIE=,
 =gpr_neb_search_local= runs =GPR_NEB_GP_LOCAL=, and =gpr_neb_search= refuses
 the GP modes. See [[file:../reference/bindings/c.org][C API]].
