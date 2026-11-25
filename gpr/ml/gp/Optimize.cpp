@@ -2586,8 +2586,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 funcmin::applyMapPenalty(
                     initial_parameters, map_objective_config, value, &gradient);
                 if (!subset_failure_escalation_)
-                    last_failed_fit_evaluable_ =
-                        std::isfinite(value) && gradient.allFinite();
+                    last_failed_fit_evaluable_ = std::isfinite(value);
             };
             if (!parameters_cf.allFinite()) {
                 note_input_evaluability();
