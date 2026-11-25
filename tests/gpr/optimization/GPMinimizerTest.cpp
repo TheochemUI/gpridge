@@ -10,6 +10,9 @@
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/optimization/GPMinimizer.h"
+#ifdef USE_RGMIN
+#include "../../../gpr/optimization/RgminStep.h"
+#endif
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 
 namespace {
@@ -1415,6 +1418,70 @@ TEST(GPMinimizerTest, SurrogateToExactGradientSwitchResetsStepper)
     EXPECT_EQ(policy.check_iters[0], 8);
     EXPECT_EQ(policy.check_iters[1], 20);
 }
+
+#ifdef USE_RGMIN
+TEST(GPMinimizerTest, CurvatureHistoryNeverPairsAcrossObjectives)
+{
+    // The trap oracle makes the inner trajectory land on a held exact
+    // evaluation whose gradient disagrees with the surrogate, so the search
+    // steps from the exact gradient and then from the surrogate again. A
+    // curvature pair is a secant of one function: the pair that would join the
+    // exact gradient to the next surrogate gradient belongs to neither.
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+    int calls = 0;
+    const auto trap_oracle =
+        [&calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        if (calls <= 2) {
+            return ljPair(x);
+        }
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+        g(3) = 5.0;
+        return {10.0, g};
+    };
+
+    struct DeclineAfterInitialPolicy : gpr::policy::DefaultTrainingPolicy {
+        mutable int seen = 0;
+        std::vector<int> select_training_points(
+            const std::vector<gpr::policy::CandidatePoint>& candidates,
+            const std::vector<Eigen::VectorXd>&) const override
+        {
+            ++seen;
+            if (seen <= 2 && !candidates.empty()) {
+                return {0};
+            }
+            return {};
+        }
+    } policy;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 1;
+    config.perturb_scale = 0.2;
+    config.trust_radius = 0.25;
+    config.max_move = 0.08;
+    config.conv_tol = 1.0e-3;
+    config.max_iter = 2;
+    config.max_inner_steps = 13;
+    config.max_oracle_calls = 5;
+
+    std::vector<gpr::optim::RgminStep::PairRecord> pairs;
+    gpr::optim::RgminStep::pairTrace() = &pairs;
+    const auto result = gpr::optim::gp_minimize(
+        trap_oracle, x_init, pairConfiguration(), config, &policy);
+    gpr::optim::RgminStep::pairTrace() = nullptr;
+
+    // The search did switch to the held exact gradient and back.
+    EXPECT_EQ(result.oracle_calls, 4);
+    EXPECT_FALSE(pairs.empty());
+    for (const auto& pair: pairs) {
+        EXPECT_EQ(pair.from, pair.to);
+    }
+}
+#endif
 
 TEST(GPMinimizerTest, TrustExitRollbackResetClearsStepperOnDeclinedAdmission)
 {
