@@ -50,6 +50,12 @@ if rgmin_abi_floor_pytest_probe.returncode() == 0
         timeout: 60,
     )
 endif
+ase_python = import('python').find_installation(
+    'python3',
+    modules: ['numpy', 'ase'],
+    required: true,
+)
+test_env.set('GPR_ASE_PYTHON', ase_python.full_path())
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 compiler_runtime = run_command(
     cpp_compiler,
