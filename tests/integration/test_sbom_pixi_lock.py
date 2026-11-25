@@ -6,6 +6,8 @@ import re
 import tomllib
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -16,3 +18,14 @@ def test_pixi_python_environment_locks_modern_jsonschema() -> None:
     assert "cffconvert" not in manifest["feature"]["python"]["dependencies"]
     locked = (ROOT / "pixi.lock").read_text(encoding="utf-8")
     assert re.search(r"name: jsonschema\s+version: 4\.", locked, flags=re.MULTILINE)
+
+
+def test_pixi_python_environment_locks_python_build_dependencies() -> None:
+    lock = yaml.safe_load((ROOT / "pixi.lock").read_text(encoding="utf-8"))
+    packages = lock["environments"]["python"]["packages"]["linux-build"]
+    filenames = [
+        entry.get("conda", entry.get("pypi", "")).rsplit("/", 1)[-1]
+        for entry in packages
+    ]
+    assert any(name.startswith("importlib-metadata-") for name in filenames)
+    assert any(name.startswith("zipp-") for name in filenames)
