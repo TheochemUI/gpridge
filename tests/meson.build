@@ -3203,10 +3203,12 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    _sbom_modules = ['pytest', 'jsonschema', 'nanobind', 'spdx_tools']
     _sbom_python_modules = run_command(
         python_for_checks,
         '-c',
-        'import importlib.util, sys; sys.exit(not all(importlib.util.find_spec(name) for name in ("pytest", "jsonschema")))',
+        'import importlib.util, sys; sys.exit(not all(importlib.util.find_spec(name) for name in sys.argv[1:]))',
+        _sbom_modules,
         check: false,
     )
     if _sbom_python_modules.returncode() == 0
@@ -3224,13 +3226,16 @@ if python_for_checks.found()
             timeout: 900,
         )
     else
-        warning('test_build_sbom skipped: pytest and jsonschema are required')
+        _sbom_missing = 'test_build_sbom requires ' + ', '.join(_sbom_modules)
+        warning(_sbom_missing)
+        # CI installs the python test extra, so a missing module fails there.
         test(
             'test_build_sbom',
             python_for_checks,
             args: [
                 '-c',
-                'import sys; sys.stderr.write("SKIP: test_build_sbom requires pytest and jsonschema\\n"); sys.exit(77)',
+                'import os, sys; sys.stderr.write(sys.argv[1] + "\\n"); sys.exit(1 if os.environ.get("CI") else 77)',
+                _sbom_missing,
             ],
             workdir: meson.project_source_root(),
         )
