@@ -209,7 +209,7 @@ assert len(nb["hashes"][0]["content"]) == 64
 nb_props = {item["name"]: item["value"] for item in nb["properties"]}
 assert nb_props["gpridge:header-sha256"] == _core._nanobind_header_sha256
 rm = by_name["robin-map"]
-assert rm["version"] != "unknown"
+assert rm.get("version") not in (None, "unknown", "NOASSERTION")
 assert rm["licenses"][0]["expression"] == "MIT"
 rm_props = {item["name"]: item["value"] for item in rm["properties"]}
 assert len(rm_props["gpridge:header-sha256"]) == 64
@@ -391,7 +391,8 @@ def test_cyclonedx_identity_and_artifact_hashes(sbom_dir: Path) -> None:
         document["serialNumber"],
     )
     for component in document["components"]:
-        if component["version"].lower() == "unknown":
+        assert component.get("version") not in ("unknown", "NOASSERTION")
+        if "version" not in component:
             assert any(
                 item["name"] == "gpridge:version-unknown-reason" and item["value"]
                 for item in component.get("properties") or []
@@ -1307,7 +1308,7 @@ def test_vendored_version_without_a_marker_is_unknown_with_a_reason(
         tmp_path,
         metadata,
     )
-    assert component["version"] == "unknown"
+    assert component["version"] == "NOASSERTION"
     assert "version marker" in component["version_reason"]
     assert component["purl"] == "pkg:generic/vesin"
     rendered = module._cyclonedx_component(component)
@@ -2009,7 +2010,7 @@ def test_manifest_crate_missing_from_the_lock_is_unknown_with_a_reason(
         tmp_path,
         metadata,
     )
-    assert component["version"] == "unknown"
+    assert component["version"] == "NOASSERTION"
     assert component["version_reason"] == "anneal/Cargo.lock has no rgmin package"
 
 
@@ -2304,29 +2305,54 @@ def _properties(component: dict) -> dict[str, str]:
     return {item["name"]: item["value"] for item in component.get("properties") or []}
 
 
+_DL_AND_THREADS = [
+    {"name": "dl", "type": "builtin", "version": "unknown", "link_args": []},
+    {
+        "name": "threads",
+        "type": "system",
+        "version": "unknown",
+        "link_args": ["-pthread"],
+    },
+]
+
+
+def _versions(output: Path) -> dict[str, tuple]:
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    graph = json.loads((output / "gpridge.spdx3.json").read_text())["@graph"]
+    return {
+        item["name"]: (
+            item.get("version"),
+            next(
+                p["versionInfo"] for p in spdx["packages"] if p["name"] == item["name"]
+            ),
+            next(
+                p.get("software_packageVersion")
+                for p in graph
+                if p.get("type") == "software_Package" and p["name"] == item["name"]
+            ),
+        )
+        for item in cdx["components"]
+    }
+
+
 def test_unknown_version_dependency_is_kept_with_a_reason(tmp_path: Path) -> None:
-    output = _generate_case(
-        tmp_path,
-        [
-            {"name": "dl", "type": "builtin", "version": "unknown", "link_args": []},
-            {
-                "name": "threads",
-                "type": "system",
-                "version": "unknown",
-                "link_args": ["-pthread"],
-            },
-        ],
-    )
+    output = _generate_case(tmp_path, _DL_AND_THREADS)
     cdx = json.loads((output / "gpridge.cdx.json").read_text())
     by_name = {item["name"]: item for item in cdx["components"]}
     assert set(by_name) == {"dl", "threads"}
+    assert _versions(output) == {
+        "dl": (None, "NOASSERTION", None),
+        "threads": (None, "NOASSERTION", None),
+    }
     for name, kind in (("dl", "builtin"), ("threads", "system")):
         component = by_name[name]
-        assert component["version"] == "unknown"
         assert component["purl"] == f"pkg:generic/{name}"
         reason = _properties(component)["gpridge:version-unknown-reason"]
         assert reason == f"Meson reports no version for the {kind} dependency {name}"
         assert "gpridge:header-only" not in _properties(component)
+    for name in ("gpridge.cdx.json", "gpridge.spdx.json", "gpridge.spdx3.json"):
+        assert '"unknown"' not in (output / name).read_text(), name
     spdx = json.loads((output / "gpridge.spdx.json").read_text())
     comments = {item["name"]: item.get("comment", "") for item in spdx["packages"]}
     assert "version-unknown-reason" in comments["dl"]
@@ -2336,7 +2362,51 @@ def test_unknown_version_dependency_is_kept_with_a_reason(tmp_path: Path) -> Non
         for item in spdx3["@graph"]
         if item.get("type") == "software_Package"
     }
-    assert described["threads"].startswith("Version unknown:")
+    assert described["threads"].startswith("No version:")
+
+
+def test_dl_and_threads_take_the_linked_glibc_release(tmp_path: Path) -> None:
+    libc = tmp_path / "sysroot" / "libc.so.6"
+    libc.parent.mkdir()
+    libc.write_bytes(
+        b"\x7fELF\0GNU C Library (Fixture GLIBC 2.39-0) stable release version 2.39.\0"
+    )
+    driver = tmp_path / "cc"
+    driver.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        f"  -print-file-name=libc.so.6) echo {libc} ;;\n"
+        f"  -print-search-dirs) echo 'libraries: ={tmp_path / 'none'}' ;;\n"
+        "  *) exit 1 ;;\n"
+        "esac\n"
+    )
+    driver.chmod(0o755)
+    output = _generate_case(tmp_path, _DL_AND_THREADS)
+    (tmp_path / "build" / "meson-info" / "intro-compilers.json").write_text(
+        json.dumps({"host": {"c": {"id": "gcc", "exelist": [str(driver)]}}})
+    )
+    output = tmp_path / "with-libc"
+    _generate(
+        output,
+        tmp_path / "build" / "meson-info",
+        source_root=tmp_path / "source",
+        environment={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+    )
+    assert _versions(output) == {
+        "dl": ("2.39", "2.39", "2.39"),
+        "threads": ("2.39", "2.39", "2.39"),
+    }
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    for item in cdx["components"]:
+        properties = _properties(item)
+        assert properties["gpridge:version-source"] == "glibc-release"
+        assert "gpridge:version-unknown-reason" not in properties
+        assert item["purl"] == f"pkg:generic/{item['name']}@2.39"
+    module = _generator_module()
+    libc.write_bytes(b"\x7fELF\0musl libc\0")
+    host = {"host": {"c": {"exelist": [str(driver)]}}}
+    assert module.libc_release(host) is None
+    assert module.libc_release({}) is None
 
 
 def test_linker_state_selects_the_archive_or_the_shared_object(
@@ -2889,7 +2959,7 @@ def test_python_components_emit_nanobind_and_robin_map(tmp_path: Path) -> None:
     )
     assert _properties(nb)["gpridge:header-sha256"] == resolved["header_sha256"]
     rm = by_name["robin-map"]
-    assert rm["version"] != "unknown"
+    assert rm.get("version") not in (None, "unknown", "NOASSERTION")
     assert rm["licenses"][0]["expression"] == "MIT"
     assert _properties(rm)["gpridge:header-only"] == "true"
     assert len(_properties(rm)["gpridge:header-sha256"]) == 64
