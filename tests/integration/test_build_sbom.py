@@ -24,7 +24,9 @@ finally:
     sys.path.pop(0)
 
 
-def _meson_setup(build: Path, mode: str, *, drivers: str = "disabled") -> None:
+def _meson_setup(
+    build: Path, mode: str, *, drivers: str = "disabled", extra: tuple[str, ...] = ()
+) -> None:
     subprocess.run(
         [
             "meson",
@@ -36,6 +38,7 @@ def _meson_setup(build: Path, mode: str, *, drivers: str = "disabled") -> None:
             "-Dwith_python=false",
             f"-Dwith_drivers={drivers}",
             "-Duse_hdf5=false",
+            *extra,
         ],
         check=True,
     )
@@ -57,6 +60,91 @@ def test_disabled_sbom_configure_writes_an_empty_digest(tmp_path: Path) -> None:
     assert header.is_file()
     assert '#define GPR_SBOM_SHA256 ""' in header.read_text(encoding="utf-8")
     assert '"name": "gpridge-sbom"' not in _target_names(build)
+
+
+def _rust_toolchain(directory: Path, *, cargo: bool) -> Path:
+    """A native file whose rustc reports a sysroot holding a marker cargo.
+
+    The sysroot's ``lib`` and ``bin/rustc`` are the real toolchain's, so
+    Meson's Rust checks pass. The marker cargo appends its arguments to
+    ``used`` and then runs the real cargo.
+    """
+    rustc = shutil.which("rustc")
+    real_cargo = shutil.which("cargo")
+    if rustc is None or real_cargo is None:
+        pytest.fail("rustc and cargo are required to configure gpridge")
+    real_sysroot = subprocess.run(
+        [rustc, "--print", "sysroot"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    sysroot = directory / "tool chain"
+    (sysroot / "bin").mkdir(parents=True)
+    (sysroot / "lib").symlink_to(Path(real_sysroot) / "lib")
+    (sysroot / "bin" / "rustc").symlink_to(Path(real_sysroot) / "bin" / "rustc")
+    if cargo:
+        marker = sysroot / "bin" / "cargo"
+        marker.write_text(
+            f"#!/bin/sh\necho \"$@\" >> '{directory / 'used'}'\n"
+            f"exec '{real_cargo}' \"$@\"\n"
+        )
+        marker.chmod(0o755)
+    driver = directory / "rustc"
+    driver.write_text(
+        "#!/bin/sh\n"
+        f"case \" $* \" in *' --print sysroot '*) echo '{sysroot}'; exit 0;; esac\n"
+        f"exec '{rustc}' \"$@\"\n"
+    )
+    driver.chmod(0o755)
+    native = directory / "native.ini"
+    native.write_text(f"[binaries]\nrust = '{driver}'\n")
+    return native
+
+
+def test_cargo_wrapper_runs_the_cargo_of_the_rust_toolchain_meson_found(
+    tmp_path: Path,
+) -> None:
+    native = _rust_toolchain(tmp_path, cargo=True)
+    build = tmp_path / "build"
+    _meson_setup(build, "disabled", extra=("--native-file", str(native)))
+    wrapper = build / "cargo_with_cache.sh"
+    chosen = tmp_path / "tool chain" / "bin"
+    assert f"cargo='{chosen / 'cargo'}'" in wrapper.read_text(encoding="utf-8")
+    assert f"RUSTC='{chosen / 'rustc'}'" in wrapper.read_text(encoding="utf-8")
+    decoys = tmp_path / "path bin"
+    decoys.mkdir()
+    (decoys / "cargo").write_text("#!/bin/sh\necho decoy\nexit 3\n")
+    (decoys / "cargo").chmod(0o755)
+    result = subprocess.run(
+        [str(wrapper), "--version"],
+        env={**os.environ, "PATH": f"{decoys}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "decoy" not in result.stdout
+    assert (tmp_path / "used").read_text().splitlines()[-1] == "--version"
+
+
+def test_a_rust_toolchain_without_cargo_stops_configure(tmp_path: Path) -> None:
+    native = _rust_toolchain(tmp_path, cargo=False)
+    failed = subprocess.run(
+        [
+            "meson",
+            "setup",
+            str(tmp_path / "build"),
+            str(ROOT),
+            "-Dsbom=disabled",
+            "-Dwith_tests=false",
+            "-Dwith_python=false",
+            "-Dwith_drivers=disabled",
+            "-Duse_hdf5=false",
+            "--native-file",
+            str(native),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert failed.returncode != 0
+    assert "tool chain/bin/cargo" in failed.stdout + failed.stderr
 
 
 def test_auto_sbom_is_the_enabled_branch() -> None:

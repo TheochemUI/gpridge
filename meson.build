@@ -89,11 +89,53 @@ meson.add_dist_script('scripts/pack_cargo_home.py')
 meson.add_dist_script('scripts/dist_sbom.py')
 
 # Every Cargo invocation stamps archive members from SOURCE_DATE_EPOCH.
-# The same wrapper points a wheel sdist at subprojects/cargo-home.
-meson.override_find_program(
-    'cargo',
-    find_program('scripts/cargo_with_cache.sh'),
-)
+# The same wrapper points a wheel sdist at subprojects/cargo-home. Meson
+# refuses to override a program it has already found, so find_program('cargo')
+# cannot name the cargo to wrap. The wrapper runs the cargo and rustc of the
+# Rust toolchain Meson found ([binaries] rust, RUSTC, or PATH) and no others;
+# a toolchain without them is an error. Without a Rust compiler nothing is
+# overridden, and a subproject that needs cargo fails on its own lookup.
+if add_languages('rust', native: false, required: false)
+    _rust_sysroot = run_command(
+        meson.get_compiler('rust').cmd_array(),
+        '--print',
+        'sysroot',
+        check: true,
+    ).stdout().strip()
+    _cargo_path = find_program(
+        _rust_sysroot / 'bin' / 'cargo',
+        required: true,
+    ).full_path()
+    _rustc_path = find_program(
+        _rust_sysroot / 'bin' / 'rustc',
+        required: true,
+    ).full_path()
+    _source_root = meson.current_source_dir()
+    foreach _quoted : [_cargo_path, _rustc_path, _source_root]
+        if _quoted.contains('\'')
+            error(
+                'cargo_with_cache.sh.in quotes paths with \': @0@'.format(
+                    _quoted,
+                ),
+            )
+        endif
+    endforeach
+    meson.override_find_program(
+        'cargo',
+        find_program(
+            configure_file(
+                input: 'scripts/cargo_with_cache.sh.in',
+                output: 'cargo_with_cache.sh',
+                configuration: {
+                    'CARGO': _cargo_path,
+                    'RUSTC': _rustc_path,
+                    'SOURCE_ROOT': _source_root,
+                },
+            ),
+        ),
+    )
+endif
+
 # The anneal pin's default header target writes include/anneal-core.h into
 # the wrap checkout. The parent compiles the build-tree header. This
 # wrapper keeps that one output out of the checkout; other cbindgen
