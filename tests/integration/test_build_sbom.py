@@ -1554,15 +1554,8 @@ def test_write_if_changed_preserves_generated_mtime(tmp_path: Path) -> None:
 def test_clean_parallel_builds_hash_in_tree_libraries(tmp_path: Path) -> None:
     if shutil.which("meson") is None or shutil.which("ninja") is None:
         pytest.skip("meson and ninja are required")
-    anneal_wrap = (ROOT / "subprojects" / "anneal.wrap").read_text(encoding="utf-8")
-    if "revision = 071a501b62988256b8960722010c15ae96886f08" in anneal_wrap:
-        pytest.skip("pinned anneal does not support reproducible Cargo archives")
     jobs = os.cpu_count() or 1
-    epoch = {
-        **os.environ,
-        "SOURCE_DATE_EPOCH": "123456789",
-        "ANNEAL_REPRODUCIBLE_ARCHIVE": "1",
-    }
+    epoch = {**os.environ, "SOURCE_DATE_EPOCH": "123456789"}
     digests: list[bytes] = []
     last_build: Path | None = None
     for index in range(5):
@@ -1887,3 +1880,14 @@ def test_depfile_lists_the_in_tree_manifest(tmp_path: Path) -> None:
     )
     module = _generator_module()
     assert module.depfile_escape(manifest.resolve()) in depfile.read_text().split()
+
+
+def test_every_sbom_script_is_wired_into_the_build() -> None:
+    wiring = "\n".join(
+        (ROOT / name).read_text(encoding="utf-8")
+        for name in ("meson.build", "python/meson.build", "tests/meson.build")
+    )
+    scripts = sorted((ROOT / "scripts").glob("*sbom*.py"))
+    assert scripts
+    for script in scripts:
+        assert f"scripts/{script.name}" in wiring, script.name
