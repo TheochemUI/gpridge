@@ -809,10 +809,13 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     configureFFPriorMean(this->atoms_config);
     fps_options.history = parameters.fps_history.value;
     fps_options.metric = parameters.fps_metric.value;
-    // Zero is not a sentinel. PriorSqrtt and PriorT divide by nu and s2,
-    // and a non-positive scale makes every later marginal likelihood NaN.
-    requirePositiveFinitePriorParameter("prior", "nu",
-                                        parameters.prior_nu.value);
+    // Classic joint [E, F] profiles evaluate PriorSqrtt, which divides by nu,
+    // and both profiles read s2 for prior scales.
+    if (usesClassicJointEnergyForcePrior(model_profile_) &&
+        (!sexpat_cov_func || !sexpat_cov_func->useLogNormalMagnPrior())) {
+        requirePositiveFinitePriorParameter("prior", "nu",
+                                            parameters.prior_nu.value);
+    }
     requirePositiveFinitePriorParameter("prior", "s2",
                                         parameters.prior_s2.value);
     PriorBase prior_parameters;
@@ -913,6 +916,11 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
 
 void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
 {
+    if (usesClassicJointEnergyForcePrior(profile) && initialized_ &&
+        sexpat_cov_func && !sexpat_cov_func->useLogNormalMagnPrior()) {
+        requirePositiveFinitePriorParameter(
+            "prior", "nu", sexpat_cov_func->getPriorParametersSqrtt().getNu());
+    }
     if (atomic_environment_model_ && model_profile_ != profile)
         invalidateLikelihoodNoiseDependentState();
     model_profile_ = profile;
