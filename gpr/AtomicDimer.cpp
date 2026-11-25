@@ -955,11 +955,9 @@ void AtomicDimer::purchaseSecantConsistency(pot::PotentialWrapper& potential)
     }
     secant_probe_in_progress_ = false;
     if (!measured.measured || !probe.E.allFinite() || !probe.G.allFinite())
-        throw std::runtime_error(
-            "secant consistency probe did not return a finite true force");
+        return;
     ++secant_counts_.hvp_calls;
-    if (!measured.appended)
-        throw std::runtime_error("secant consistency probe was not retained");
+    if (!measured.appended) return;
     optimizeGPRModel();
 }
 

@@ -303,11 +303,11 @@ struct ActiveLearningSession {
         gpr::Coord at_reference(1, direction.size());
         at_reference.row(0) = global_secant_.referencePosition().transpose();
         Eigen::VectorXd posterior_action;
+        if (!gp.isDecomposedSuccessfully() && !gp.hasActivePosterior())
+            return false;
         if (!gp.calculateMeanHessianVectorDispatched(at_reference, direction,
                                                      posterior_action))
-            throw std::runtime_error(
-                "secant consistency requested but GP Hessian action is "
-                "unavailable");
+            return false;
         const optim::SecantConsistency consistency = global_secant_.consistency(
             posterior_action, secant_config_.consistency_relative_tolerance);
         if (!consistency.available)
