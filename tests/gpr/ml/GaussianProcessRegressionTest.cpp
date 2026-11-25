@@ -1459,6 +1459,147 @@ TEST_F(GaussianProcessRegressionTest, RestoresRetainedSecantQuadraticPrior)
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       RestoringTheSecantQuadraticKeepsTheUsesMadeInTheMeantime)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    const Eigen::VectorXd reference = h2ZblPositions(0.30).transpose();
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(reference.size());
+    gradient(2) = -0.4;
+    Eigen::MatrixXd hessian =
+        Eigen::MatrixXd::Identity(reference.size(), reference.size());
+    hessian(2, 2) = 3.0;
+    this->setSecantQuadraticPrior(reference, gradient, hessian, 0.15);
+    const auto retained = this->retainSecantQuadraticPrior();
+
+    const Eigen::VectorXd query = h2ZblPositions(0.32).transpose();
+    double energy = 0.0;
+    Eigen::VectorXd predicted;
+    this->evaluatePriorMeanTargets(query, energy, predicted);
+    this->evaluatePriorMeanTargets(query, energy, predicted);
+    const int used = this->secantQuadraticPriorUses();
+    ASSERT_EQ(used, 2);
+
+    this->restoreSecantQuadraticPrior(retained);
+    EXPECT_EQ(this->secantQuadraticPriorUses(), used);
+    this->evaluatePriorMeanTargets(query, energy, predicted);
+    EXPECT_EQ(this->secantQuadraticPriorUses(), used + 1);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       RestoringAnAbsentSecantQuadraticKeepsTheUsesMadeInTheMeantime)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    const auto retained = this->retainSecantQuadraticPrior();
+    ASSERT_FALSE(this->secantQuadraticPriorActive());
+
+    const Eigen::VectorXd reference = h2ZblPositions(0.30).transpose();
+    Eigen::MatrixXd hessian =
+        Eigen::MatrixXd::Identity(reference.size(), reference.size());
+    this->setSecantQuadraticPrior(
+        reference, Eigen::VectorXd::Zero(reference.size()), hessian, 0.15);
+    const Eigen::VectorXd query = h2ZblPositions(0.32).transpose();
+    double energy = 0.0;
+    Eigen::VectorXd predicted;
+    this->evaluatePriorMeanTargets(query, energy, predicted);
+    ASSERT_EQ(this->secantQuadraticPriorUses(), 1);
+
+    this->restoreSecantQuadraticPrior(retained);
+    EXPECT_FALSE(this->secantQuadraticPriorActive());
+    EXPECT_EQ(this->secantQuadraticPriorUses(), 1);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       MeanHessianCarriesTheSecantQuadraticOnEveryPreparedPath)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.positions = h2ZblPositions(0.36);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    cfg.type = cfg.atoms_mov.type;
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    gpr::Observation training =
+        makeZblPriorObservation(prior, {0.30, 0.36, 0.42});
+    for (Eigen::Index i = 0; i < training.R.rows(); ++i) {
+        const double delta = training.R(i, 3) - 0.35;
+        training.E(i, 0) += 2.5 * delta * delta;
+        training.G(i, 0) -= 5.0 * delta;
+        training.G(i, 3) += 5.0 * delta;
+    }
+    const Eigen::VectorXd reference = h2ZblPositions(0.33).transpose();
+    Eigen::VectorXd quadratic_gradient = Eigen::VectorXd::Zero(6);
+    quadratic_gradient(3) = 0.4;
+    Eigen::MatrixXd quadratic = Eigen::MatrixXd::Zero(6, 6);
+    quadratic(3, 3) = 2.5;
+    quadratic(4, 4) = 1.25;
+    quadratic(3, 4) = quadratic(4, 3) = -0.3;
+    quadratic(0, 0) = quadratic(1, 1) = 0.7;
+
+    for (const bool spectral: {false, true}) {
+        SCOPED_TRACE(spectral);
+        gpr::InputParameters params;
+        params.sigma2.value = 1e-12;
+        params.jitter_sigma2.value = 0.0;
+        initialize(params, cfg);
+        setUseZBLPriorMean(true);
+        setHssvdBackend(spectral);
+        setDisableOutputNormalization(true);
+        setHyperparameters(training, cfg);
+        getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1,
+                                                                      0.3);
+        getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        setSecantQuadraticPrior(reference, quadratic_gradient, quadratic, 0.2);
+        updateModelWithFullData(training);
+        ASSERT_TRUE(secantQuadraticPriorActive());
+        if (spectral) ASSERT_TRUE(hasReusableHssvdPosterior());
+
+        for (const double distance: {0.30, 0.40, 0.50}) {
+            SCOPED_TRACE(distance);
+            const gpr::Coord position = h2ZblPositions(distance);
+            Eigen::VectorXd direction(6);
+            direction << -0.3, 0.4, 0.2, 0.3, -0.4, -0.2;
+            direction.normalize();
+            constexpr double step = 1e-6;
+            gpr::Observation plus, minus;
+            plus.R = position + step * direction.transpose();
+            minus.R = position - step * direction.transpose();
+            calculatePotentialDispatched(plus);
+            calculatePotentialDispatched(minus);
+            const Eigen::VectorXd expected =
+                ((plus.G - minus.G) / (2.0 * step)).transpose();
+            const double tolerance = 1e-6 * std::max(1.0, expected.norm());
+            ASSERT_GT((quadratic * direction).norm(), 10.0 * tolerance)
+                << "the quadratic must be material to the action";
+
+            const auto action = prepareMeanHessian(position);
+            ASSERT_TRUE(action);
+            Eigen::VectorXd prepared_action;
+            ASSERT_TRUE(action(direction, prepared_action));
+            EXPECT_LE((prepared_action - expected).norm(), tolerance);
+
+            if (spectral) {
+                PreparedHssvdHessianVector prepared;
+                ASSERT_TRUE(prepareMeanHessianVectorHssvd(position, prepared));
+                Eigen::MatrixXd hessian;
+                ASSERT_TRUE(applyMeanHessianBlockHssvd(
+                    prepared, Eigen::MatrixXd::Identity(6, 6), hessian));
+                EXPECT_LE((hessian * direction - expected).norm(), tolerance);
+                Eigen::VectorXd single;
+                ASSERT_TRUE(
+                    applyMeanHessianVectorHssvd(prepared, direction, single));
+                EXPECT_LE((single - expected).norm(), tolerance);
+            }
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        CartesianHessianIncludesThePhysicalPriorCurvature)
 {
     gpr::AtomsConfiguration cfg = makeH2ZblConfig();
@@ -18012,6 +18153,53 @@ TEST(ActivePosteriorTest, DenseMeanHessianMatchesThePreparedActionColumns)
             EXPECT_LT((dense - columns).norm(),
                       (layout == 2 ? 1e-9 : 1e-12) * columns.norm());
         }
+    }
+}
+
+TEST(ActivePosteriorTest, ExactMapHessianCarriesTheSecantQuadraticMean)
+{
+    for (const bool spectral: {false, true}) {
+        SCOPED_TRACE(spectral);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(spectral);
+        const Coord position = h2ZblPositions(1.17);
+        const Eigen::Index dof = position.cols();
+        Eigen::MatrixXd quadratic = Eigen::MatrixXd::Identity(dof, dof);
+        quadratic(0, 3) = quadratic(3, 0) = -0.6;
+        quadratic(2, 5) = quadratic(5, 2) = 0.9;
+        quadratic(4, 4) = 2.5;
+        model.setSecantQuadraticPrior(position.row(0).transpose(),
+                                      Eigen::VectorXd::Constant(dof, 0.1),
+                                      quadratic, 0.4);
+        model.updateModelWithFullData(activePosteriorTraining());
+        model.setMapMeanKernelForTesting(
+            std::make_shared<Sexpat>(model.getSexpAtCovarianceFunction()));
+        model.setMapMeanKernelOverridesHssvdForTesting(true);
+        ASSERT_TRUE(model.secantQuadraticPriorActive());
+
+        constexpr double step = 1e-5;
+        Eigen::MatrixXd reference(dof, dof);
+        for (Eigen::Index j = 0; j < dof; ++j) {
+            Observation plus, minus;
+            plus.R = minus.R = position;
+            plus.R(0, j) += step;
+            minus.R(0, j) -= step;
+            model.calculatePotentialDispatched(plus);
+            model.calculatePotentialDispatched(minus);
+            reference.col(j) = (plus.G - minus.G).transpose() / (2.0 * step);
+        }
+        ASSERT_GT(quadratic.norm(), 1.0e4 * 2e-6);
+
+        Eigen::VectorXd direction(dof), action;
+        direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+        ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+            position, direction, action));
+        EXPECT_LT((action - reference * direction).norm(), 2e-6);
+
+        Eigen::MatrixXd dense;
+        ASSERT_TRUE(model.calculateMeanHessian(position, dense));
+        EXPECT_LT((dense - reference).norm(), 2e-6 * dof);
     }
 }
 

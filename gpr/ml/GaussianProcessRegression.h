@@ -1196,6 +1196,9 @@ public:
         Eigen::VectorXd force_residual_dots;
         Eigen::VectorXd length_scales;
         std::vector<priors::PriorHessianPair> prior_hessian_pairs;
+        /// Hessian of the secant quadratic mean installed when this was
+        /// prepared. Empty when that mean is off.
+        Eigen::MatrixXd secant_quadratic_hessian;
         double energy_kernel_weight_sum = 0.0;
         double force_kernel_residual_dot_sum = 0.0;
         double y_scale = 1.0;
@@ -1926,9 +1929,11 @@ public:
         Eigen::VectorXd gradient;
         Eigen::MatrixXd hessian;
         double energy = 0.0;
-        int uses = 0;
     };
     [[nodiscard]] SecantQuadraticPriorState retainSecantQuadraticPrior() const;
+    /// Reinstall a retained quadratic. The use counter is a running tally of
+    /// what this model evaluated, not part of the quadratic, so it keeps
+    /// every use made while another quadratic was installed.
     void restoreSecantQuadraticPrior(const SecantQuadraticPriorState& state);
     /// True when the ZBL or Morse prior mean is the one evaluation uses.
     [[nodiscard]] bool physicalPriorMeanActive() const noexcept
