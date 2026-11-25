@@ -554,7 +554,8 @@ Which pointer produces it depends on the family.
   clears =gpr_last_status()= and =gpr_last_error()= to =GPR_SUCCESS=,
   while preserving a pending =GPR_ERR_ORACLE= during cleanup. Destroying a
   handle that is not live frees nothing and sets =GPR_ERR_INVALID_ARG= in
-  =gpr_last_status()=.
+  =gpr_last_status()=. While =GPR_ERR_ORACLE= is pending, destroy preserves
+  it instead of reporting double destroy or a bogus pointer.
 
 =GPR_ERR_NOT_CONVERGED= is defined so that a caller can switch on it;
 the library never returns it today. =gpr_status_name(status)= gives the
