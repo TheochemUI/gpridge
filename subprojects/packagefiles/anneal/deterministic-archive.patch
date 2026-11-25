@@ -1,0 +1,59 @@
+--- a/scripts/meson_cargo_build.py
++++ b/scripts/meson_cargo_build.py
+@@ -1,6 +1,7 @@
+ """Build the anneal-core static archive with its C ABI and localize foreign C symbols."""
+ from __future__ import annotations
+ 
++import os
+ import shutil
+ import subprocess
+ import sys
+@@ -14,6 +15,10 @@
+             file=sys.stderr,
+         )
+         return 2
++    # rustc stamps archive members from SOURCE_DATE_EPOCH. An unset clock
++    # would make two builds of the same sources differ.
++    if os.environ.get("SOURCE_DATE_EPOCH", "").strip() == "":
++        os.environ["SOURCE_DATE_EPOCH"] = "0"
+     cargo, src_root, target_dir, lib_name, out, features, objcopy, nm = argv[1:]
+     # Meson runs the command from the build directory; the target and
+     # output paths are relative to it, so they are resolved before cargo
+@@ -34,20 +39,27 @@
+     subprocess.check_call(cmd, cwd=root)
+     built = Path(target_dir) / "release" / lib_name
+     shutil.copy2(built, out)
+-    if not objcopy or not nm:
++    if not objcopy:
+         return 0
+     # Every defined global symbol that is not anneal's own C ABI is made
+     # local: the archive then adds nothing to the consumer's symbol table
+     # that another Rust archive (rgmin carries eindir-core too) also defines.
+-    listing = subprocess.run([nm, "-g", "--defined-only", out], check=True,
+-                             capture_output=True, text=True).stdout
+-    foreign = sorted({
+-        line.split()[-1] for line in listing.splitlines()
+-        if line.strip() and not line.split()[-1].startswith("anneal_")
+-        and line.split()[-1].startswith(("eindir_", "rgmin_", "rgsaddle_"))
+-    })
+-    if foreign:
+-        subprocess.check_call([objcopy] + [f"--localize-symbol={s}" for s in foreign] + [out])
++    foreign = []
++    if nm:
++        listing = subprocess.run([nm, "-g", "--defined-only", out], check=True,
++                                 capture_output=True, text=True).stdout
++        foreign = sorted({
++            line.split()[-1] for line in listing.splitlines()
++            if line.strip() and not line.split()[-1].startswith("anneal_")
++            and line.split()[-1].startswith(("eindir_", "rgmin_", "rgsaddle_"))
++        })
++    # objcopy's default follows how binutils was built. Passing -D makes
++    # the ar header deterministic even when that default stores the wall clock.
++    subprocess.check_call(
++        [objcopy, "--enable-deterministic-archives"]
++        + [f"--localize-symbol={symbol}" for symbol in foreign]
++        + [out]
++    )
+     return 0
+ 
+ 
