@@ -2420,7 +2420,9 @@ struct ActiveLearningSession {
                   output_mean_frozen_(lease.gp().outputMeanFrozen()),
                   hyperparameter_posterior_(
                       lease.gp().retainHyperparameterPosterior()),
-                  active_posterior_(lease.gp().retainActivePosterior())
+                  active_posterior_(lease.gp().retainActivePosterior()),
+                  secant_quadratic_prior_(
+                      lease.gp().retainSecantQuadraticPrior())
             {
                 if (theta_.size() > 0) {
                     physical_noise_ = output_scale_ * output_scale_ *
@@ -2471,6 +2473,8 @@ struct ActiveLearningSession {
                     }
                     lease_->gp().restoreAtomicEnvironmentParameterState(
                         atomic_parameters_);
+                    lease_->gp().restoreSecantQuadraticPrior(
+                        secant_quadratic_prior_);
                     if (!lease_->gp().restoreActivePosterior(
                             active_posterior_, lease_->observations())) {
                         lease_->gp().updateModelWithFullData(
@@ -2514,6 +2518,8 @@ struct ActiveLearningSession {
                 hyperparameter_posterior_;
             gpr::GaussianProcessRegression::ActivePosteriorRestorePoint
                 active_posterior_;
+            gpr::GaussianProcessRegression::SecantQuadraticPriorState
+                secant_quadratic_prior_;
         };
 
         [[nodiscard]] ScopedParameterRestore scopedParameterRestore() &

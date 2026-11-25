@@ -95,6 +95,28 @@ public:
             candidate.diagonal().setConstant(ys / ss);
         }
 
+        // A repeated secant relation is an accepted no-op.  Its resolution
+        // is relative to the two competing Hessian actions: a dimensionless
+        // absolute floor would classify small, exactly represented pairs by
+        // their units.  Do not bypass BFGS's positive-curvature condition.
+        const Eigen::VectorXd action = candidate * step;
+        const Eigen::VectorXd residual = gradient_change - action;
+        const double action_scale =
+            std::max(gradient_change.norm(), action.norm());
+        const double resolution =
+            std::sqrt(std::numeric_limits<double>::epsilon()) * action_scale;
+        const double ys = gradient_change.dot(step);
+        if (pairs_ > 0 && residual.norm() <= resolution &&
+            (method_ != SecantHessianMethod::BFGS ||
+             (ys > 0.0 && std::isfinite(ys)))) {
+            previous_position_ = position;
+            previous_gradient_ = gradient;
+            last_step_ = step;
+            last_gradient_change_ = gradient_change;
+            ++pairs_;
+            return true;
+        }
+
         const bool updated = update(candidate, method_, step, gradient_change);
         if (!updated || !candidate.allFinite()) return false;
         hessian_ = (0.5 * (candidate + candidate.transpose())).eval();

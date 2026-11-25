@@ -1065,7 +1065,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "prior when that prior is on. Default false."},
     {"GP model", "--secant-seed-curvature <bool>",
      "Seed the inner-relaxation scale, the climbing direction and dimer or "
-     "P-RFO curvature from true-force secants. Default false."},
+     "P-RFO curvature from true-force secants. Saddle seeds reject bfgs, "
+     "which retains only positive curvature and can erase the negative mode. "
+     "Default false."},
     {"GP model", "--secant-consistency-tolerance <fraction>",
      "Relative directional mismatch threshold. Default 0.25."},
     {"GP model", "--secant-fd-step <angstrom>",
