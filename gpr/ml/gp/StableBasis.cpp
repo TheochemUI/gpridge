@@ -2632,11 +2632,16 @@ void StableBasisND::designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
         // the diagonal off-span, making the posterior overconfident exactly
         // at extrapolation.
         kself_exact->resize(m);
-        for (Eigen::Index i = 0; i < m; ++i) {
-            linalg::ExactSum sum;
-            for (Eigen::Index column = 0; column < Phi_s.cols(); ++column)
-                sum.addProduct(Phi_s(i, column), Phi_s(i, column));
-            (*kself_exact)(i) = sum.value();
+        if (linalg::stablePosteriorVarianceEnabled()) {
+            for (Eigen::Index i = 0; i < m; ++i) {
+                linalg::ExactSum sum;
+                for (Eigen::Index column = 0; column < Phi_s.cols(); ++column)
+                    sum.addProduct(Phi_s(i, column), Phi_s(i, column));
+                (*kself_exact)(i) = sum.value();
+            }
+        } else {
+            for (Eigen::Index i = 0; i < m; ++i)
+                (*kself_exact)(i) = Phi_s.row(i).squaredNorm();
         }
     }
     A_E = Eigen::MatrixXd::Zero(m, N * (1 + affine_full_dim_));
