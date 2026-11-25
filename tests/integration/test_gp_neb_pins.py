@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -29,6 +30,43 @@ REQUIRED_TESTS = {
     "test_fortran_gp_neb",
 }
 HEX_DIGEST = re.compile(r"^0x[0-9a-f]{16}$")
+INTRO_TESTS = Path("meson-info") / "intro-tests.json"
+BUILD_DIR_NAMES = ("bld", "build", "build-candidate", "builddir")
+
+
+def resolve_build_root(root: Path = ROOT) -> Path:
+    """The configured build that registers the GP-NEB tests.
+
+    An explicit root that does not contain the meson test introspect is an
+    error. With no explicit root, exactly one of the usual build directories
+    qualifies. Zero or several is an error: the test does not pick one.
+    """
+    for key in ("GPR_TEST_BUILD_ROOT", "MESON_BUILD_ROOT"):
+        raw = os.environ.get(key)
+        if not raw:
+            continue
+        path = Path(raw)
+        if (path / INTRO_TESTS).is_file():
+            return path
+        raise AssertionError(
+            f"{key}={raw} has no {INTRO_TESTS.as_posix()}. Configure that "
+            "build with -Dwith_tests=true so meson-info/intro-tests.json exists."
+        )
+    found = [root / name for name in BUILD_DIR_NAMES if (root / name / INTRO_TESTS).is_file()]
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        raise AssertionError(
+            "No GP-NEB build root. Set GPR_TEST_BUILD_ROOT to a meson build "
+            f"that contains {INTRO_TESTS.as_posix()}, or configure exactly one "
+            "of " + ", ".join(BUILD_DIR_NAMES) + "."
+        )
+    raise AssertionError(
+        "Several GP-NEB build roots contain "
+        f"{INTRO_TESTS.as_posix()}: "
+        + ", ".join(str(path) for path in found)
+        + ". Set GPR_TEST_BUILD_ROOT to the one this test should read."
+    )
 
 
 def parse_gp_neb_pins(text: str) -> dict[str, dict[str, object]]:
@@ -88,13 +126,28 @@ class GpNebPinsTest(unittest.TestCase):
                 self.assertRegex(value, HEX_DIGEST)
                 self.assertNotEqual(int(value, 16), 0)
 
-    def test_configured_build_registers_all_gp_neb_tests(self):
-        build_root = os.environ.get("GPR_TEST_BUILD_ROOT") or os.environ.get(
-            "MESON_BUILD_ROOT"
+        # The three backends pin different OCINEB counts, and cholmod's
+        # Fortran counts are not the eigen/scalapack pair.
+        self.assertEqual(
+            [pins[name]["ocineb"] for name in BACKENDS],
+            [55, 53, 46],
         )
-        if not build_root:
-            return
-        intro_tests = Path(build_root) / "meson-info" / "intro-tests.json"
+        self.assertEqual(pins["eigen"]["fortran_gp_oie"], 13)
+        self.assertEqual(pins["scalapack"]["fortran_gp_oie"], 13)
+        self.assertEqual(pins["cholmod"]["fortran_gp_oie"], 33)
+        self.assertEqual(pins["eigen"]["fortran_ocineb"], 27)
+        self.assertEqual(pins["scalapack"]["fortran_ocineb"], 27)
+        self.assertEqual(pins["cholmod"]["fortran_ocineb"], 16)
+        self.assertNotEqual(
+            pins["cholmod"]["fortran_gp_oie"], pins["eigen"]["fortran_gp_oie"]
+        )
+        self.assertNotEqual(
+            pins["cholmod"]["fortran_ocineb"], pins["eigen"]["fortran_ocineb"]
+        )
+
+    def test_configured_build_registers_all_gp_neb_tests(self):
+        build_root = resolve_build_root()
+        intro_tests = build_root / INTRO_TESTS
         self.assertTrue(intro_tests.is_file(), f"missing {intro_tests}")
         tests = json.loads(intro_tests.read_text(encoding="utf-8"))
         names = {test["name"] for test in tests}
@@ -104,6 +157,60 @@ class GpNebPinsTest(unittest.TestCase):
             [],
             f"GP-NEB tests missing from {build_root}: {missing}",
         )
+
+
+class BuildRootDiscoveryTest(unittest.TestCase):
+    def setUp(self):
+        self._saved = {
+            key: os.environ.pop(key, None)
+            for key in ("GPR_TEST_BUILD_ROOT", "MESON_BUILD_ROOT")
+        }
+
+    def tearDown(self):
+        for key, value in self._saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def test_no_candidate_fails_and_names_the_introspect(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(AssertionError) as caught:
+                resolve_build_root(Path(tmp))
+        message = str(caught.exception)
+        self.assertIn("meson-info/intro-tests.json", message)
+        self.assertIn("GPR_TEST_BUILD_ROOT", message)
+
+    def test_two_candidates_are_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("bld", "build"):
+                intro = root / name / "meson-info"
+                intro.mkdir(parents=True)
+                (intro / "intro-tests.json").write_text("[]", encoding="utf-8")
+            with self.assertRaises(AssertionError) as caught:
+                resolve_build_root(root)
+        message = str(caught.exception)
+        self.assertIn("Several GP-NEB build roots", message)
+        self.assertIn(str(root / "bld"), message)
+        self.assertIn(str(root / "build"), message)
+
+    def test_one_candidate_is_the_build_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            intro = root / "build-candidate" / "meson-info"
+            intro.mkdir(parents=True)
+            (intro / "intro-tests.json").write_text("[]", encoding="utf-8")
+            self.assertEqual(resolve_build_root(root), root / "build-candidate")
+
+    def test_explicit_root_without_introspect_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["GPR_TEST_BUILD_ROOT"] = tmp
+            with self.assertRaises(AssertionError) as caught:
+                resolve_build_root(Path(tmp) / "ignored")
+        message = str(caught.exception)
+        self.assertIn(f"GPR_TEST_BUILD_ROOT={tmp}", message)
+        self.assertIn("intro-tests.json", message)
 
 
 if __name__ == "__main__":
