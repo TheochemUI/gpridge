@@ -1054,14 +1054,17 @@ constexpr FlagDoc kFlagDocs[] = {
      "Seed GP training data from the full initial chain rather than "
      "only the endpoints. Default false."},
     {"GP model", "--secant-hessian-method <bfgs|sr1|bofill>",
-     "True-gradient secant update. Default bofill."},
+     "True-gradient secant update for the band relaxation, the climbing "
+     "image and a climbing-image dimer. Default bofill. The summary always "
+     "prints the secant counters."},
     {"GP model", "--secant-hessian-consistency <bool>",
-     "Compare GP and secant curvature and buy one force probe on mismatch. "
-     "Default false."},
+     "Compare the band GP's Hessian action with the true-force secant and "
+     "buy one force probe on mismatch. Default false."},
     {"GP model", "--secant-quadratic-mean <bool>",
-     "Use the secant quadratic as the GP mean. Default false."},
+     "Use the secant quadratic as the band GP mean. Default false."},
     {"GP model", "--secant-seed-curvature <bool>",
-     "Seed dimer and P-RFO curvature from true secants. Default false."},
+     "Seed the inner-relaxation scale, the climbing direction and dimer or "
+     "P-RFO curvature from true-force secants. Default false."},
     {"GP model", "--secant-consistency-tolerance <fraction>",
      "Relative directional mismatch threshold. Default 0.25."},
     {"GP model", "--secant-fd-step <angstrom>",
@@ -5662,6 +5665,9 @@ static int runGprn(int argc, char** argv)
                   << ", dimer=" << oracle_summary.dimer
                   << ", certificate=" << oracle_summary.certificate
                   << ", transition=" << oracle_summary.transition << ")\n";
+        gpr::optim::writeSecantCurvatureCounts(
+            std::cout, session_owner ? session_owner->secantCounts()
+                                     : gpr::optim::SecantCurvatureCounts{});
         // Both stages, both directions. Dimer refinement moves the saddle
         // and overwrites the band's pair, so the band's own is reported
         // from the copy taken before that. Each stage's forward minus

@@ -167,10 +167,6 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         throw std::invalid_argument(
             "MinimizationConfig::max_inner_steps must be >= 1");
     }
-    if (config.secant.quadratic_prior_mean)
-        throw std::invalid_argument(
-            "minimization secant quadratic mean requires a GP prior hook");
-
     const int d = static_cast<int>(x_init.size());
     MinimizationResult result;
     result.x_final = x_init;
@@ -206,6 +202,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     Eigen::Index seeded_row_count = 0;
     SecantHessian secant(config.secant.method);
     std::size_t checked_secant_pairs = 0;
+    std::size_t secant_observations = 0;
+    std::size_t prior_secant_observations = 0;
 
     // Every attempted evaluation counts toward max_oracle_calls, finite or
     // not, and no evaluation is started once the budget is spent.
@@ -224,6 +222,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 had_reference &&
                 !(secant.referencePosition().array() == x.array()).all();
             const bool updated = secant.observe(x, measured.second);
+            secant.noteEnergy(measured.first);
+            ++secant_observations;
             if (moved && !updated) ++result.secant_update_failures;
             result.secant_pairs = static_cast<int>(secant.pairs());
         }
@@ -402,6 +402,24 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         session.publishPolicyProgress(
             result.total_iterations, result.oracle_calls, hyperparameter_refits,
             static_cast<int>(session.training_obs.R.rows()));
+        // The GP is conditioned on the residual of the latest secant
+        // quadratic, which moves with every measured force.
+        bool secant_prior_moved = false;
+        if (config.secant.quadratic_prior_mean && secant.available() &&
+            prior_secant_observations != secant_observations) {
+            session.gp.setSecantQuadraticPrior(
+                secant.referencePosition(), secant.referenceGradient(),
+                secant.hessian(), secant.referenceEnergy());
+            prior_secant_observations = secant_observations;
+            secant_prior_moved = true;
+        }
+        if (!session.hyperparametersNeedRefit() && secant_prior_moved) {
+            session.conditionGPOnTrainingData();
+            has_conditioned_gp = true;
+#ifdef USE_RGMIN
+            gp_stepper.forget();
+#endif
+        }
         if (session.hyperparametersNeedRefit()) {
             session.gp.setOptimizationSubsetHistory(config.fps_history);
             const Eigen::Index current_rows = session.training_obs.R.rows();

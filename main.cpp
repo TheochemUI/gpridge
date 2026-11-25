@@ -527,6 +527,12 @@ struct CliArgs {
     bool gp_fit_full_data = false;
     bool gp_fit_check_gradient = false;
     bool gp_nonperiodic = false;
+    std::string secant_hessian_method = "bofill";
+    bool secant_hessian_consistency = false;
+    bool secant_quadratic_mean = false;
+    bool secant_seed_curvature = false;
+    double secant_consistency_tolerance = 0.25;
+    double secant_fd_step = 1e-3;
     bool gp_seed_con_forces = false;
     bool dimer_project_rotations = true;
     // --dimer-index-recovery: measure the Hessian index at a force-converged
@@ -1433,6 +1439,60 @@ CliArgs parseCli(int argc, char** argv)
                         "converged-force must be finite and positive");
             }));
 
+    parser.add(Option("--secant-hessian-method")
+                   .argName("bfgs|sr1|bofill")
+                   .help("True-gradient secant update for the dimer and the "
+                         "measured P-RFO walk. One of bfgs, sr1, bofill. "
+                         "Default bofill. The summary always prints the "
+                         "secant counters.")
+                   .handler([&](std::string_view value) {
+                       args.secant_hessian_method = std::string(value);
+                   }));
+    parser.add(Option("--secant-hessian-consistency")
+                   .argName("[BOOL]")
+                   .help("Compare the GP Hessian action with the true-force "
+                         "secant and buy one force probe when they disagree. "
+                         "Default false.")
+                   .handler([&](std::optional<std::string_view> value) {
+                       args.secant_hessian_consistency =
+                           !value ||
+                           parseCliBool("--secant-hessian-consistency", *value);
+                   }));
+    parser.add(Option("--secant-quadratic-mean")
+                   .argName("[BOOL]")
+                   .help("Use the accepted secant quadratic as the GP prior "
+                         "mean. Default false.")
+                   .handler([&](std::optional<std::string_view> value) {
+                       args.secant_quadratic_mean =
+                           !value ||
+                           parseCliBool("--secant-quadratic-mean", *value);
+                   }));
+    parser.add(Option("--secant-seed-curvature")
+                   .argName("[BOOL]")
+                   .help("Seed the dimer orientation, the measured P-RFO "
+                         "Hessian and the surrogate index probe from the "
+                         "true-force secant. Default false.")
+                   .handler([&](std::optional<std::string_view> value) {
+                       args.secant_seed_curvature =
+                           !value ||
+                           parseCliBool("--secant-seed-curvature", *value);
+                   }));
+    parser.add(Option("--secant-consistency-tolerance")
+                   .argName("FRACTION")
+                   .help("Relative directional mismatch that still trusts "
+                         "the GP curvature. Default 0.25.")
+                   .handler([&](std::string_view value) {
+                       args.secant_consistency_tolerance =
+                           parseCliDouble(value);
+                   }));
+    parser.add(Option("--secant-fd-step")
+                   .argName("ANGSTROM")
+                   .help("One-sided true-force displacement bought when the "
+                         "GP curvature is untrusted. Default 0.001.")
+                   .handler([&](std::string_view value) {
+                       args.secant_fd_step = parseCliDouble(value);
+                   }));
+
     parser.add(
         Option("--gp-hssvd")
             .argName("[BOOL]")
@@ -2117,8 +2177,36 @@ static bool applySeedKernel(const char* seed_archive_dir,
     return true;
 }
 
+gpr::optim::SecantHessianConfig secantConfigFromCli(const CliArgs& cli)
+{
+    gpr::optim::SecantHessianConfig config;
+    if (cli.secant_hessian_method == "bfgs")
+        config.method = gpr::optim::SecantHessianMethod::BFGS;
+    else if (cli.secant_hessian_method == "sr1")
+        config.method = gpr::optim::SecantHessianMethod::SR1;
+    else if (cli.secant_hessian_method == "bofill")
+        config.method = gpr::optim::SecantHessianMethod::Bofill;
+    else
+        throw std::invalid_argument(
+            "--secant-hessian-method requires bfgs, sr1, or bofill");
+    if (!std::isfinite(cli.secant_consistency_tolerance) ||
+        cli.secant_consistency_tolerance < 0.0)
+        throw std::invalid_argument(
+            "--secant-consistency-tolerance must be finite and nonnegative");
+    if (!std::isfinite(cli.secant_fd_step) || !(cli.secant_fd_step > 0.0))
+        throw std::invalid_argument(
+            "--secant-fd-step must be finite and positive");
+    config.consistency_check = cli.secant_hessian_consistency;
+    config.quadratic_prior_mean = cli.secant_quadratic_mean;
+    config.seed_curvature = cli.secant_seed_curvature;
+    config.consistency_relative_tolerance = cli.secant_consistency_tolerance;
+    config.finite_difference_step = cli.secant_fd_step;
+    return config;
+}
+
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
+    dimer.setSecantHessianConfig(secantConfigFromCli(cli));
     dimer.setMaxWallSeconds(cli.max_wall_seconds);
     if (cli.converged_force > 0.0)
         dimer.setConvergenceForce(cli.converged_force);
@@ -2493,6 +2581,8 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
             std::cout, atomic_dimer.getFinalEnergy() + zero,
             atomic_dimer.getConverged() && index_certified, zero);
         std::cout << "Oracle calls (dimer total): " << oracle_calls << "\n";
+        gpr::optim::writeSecantCurvatureCounts(std::cout,
+                                               atomic_dimer.secantCounts());
         if (atomic_dimer.getRelaxationTerminationReason() ==
             atmd::DimerRelaxationTerminationReason::WallClockLimit)
             std::cout << "wall-clock limit reached\n";
@@ -2750,6 +2840,15 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
     // joins non-bonded neighbours too and puts every bond on a cycle.)
     std::vector<Eigen::VectorXd> candidates;
     candidates.push_back(orientation.row(0).transpose());
+    if (cli.secant_seed_curvature) {
+        if (!dimer.secantHessian().available())
+            throw std::logic_error(
+                "secant curvature seed requested but no pair has been "
+                "accepted");
+        candidates.insert(candidates.begin() + 1,
+                          gpr::optim::secantLowestMode(dimer.secantHessian(),
+                                                       candidates.front()));
+    }
     std::vector<int> numbers(atoms.atomicNrs.data(),
                              atoms.atomicNrs.data() + atoms.atomicNrs.size());
     std::vector<std::pair<int, int>> bonds;
@@ -2777,6 +2876,10 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
     } else {
         hessian.resize(0, 0);
     }
+    if (cli.secant_seed_curvature && hessian.rows() == dof &&
+        hessian.cols() == dof)
+        gpr::optim::seedHessianOnSecantRange(hessian,
+                                             dimer.secantHessian().hessian());
     if (candidates.size() < 2) {
         out.declined = "no turning bond and no surrogate mode to probe";
         return out;
@@ -3014,6 +3117,7 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
 {
     // A stencil of an earlier search in this process certifies nothing here.
     lastMeasuredStencil() = MeasuredStencil{};
+    atomic_dimer.setSecantHessianConfig(secantConfigFromCli(cli));
     // A requested certificate is measured, refined and published here.
     // Otherwise execute() measures its own index stencil before it claims a
     // saddle.
