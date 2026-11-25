@@ -463,6 +463,21 @@ def test_without_the_extension_the_sbom_is_read_unverified(
     assert info["runtime_components"] is None
 
 
+def test_without_the_extension_or_an_sbom_lookup_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    try:
+        module = _load_build_info()
+        monkeypatch.delenv("GPRIDGE_SBOM_DIR", raising=False)
+        monkeypatch.setattr(module, "sbom_directories", lambda *_a, **_k: [tmp_path])
+        monkeypatch.setattr(module, "_core_build_info", lambda: None)
+        monkeypatch.setattr(module, "_runtime_components", lambda: None)
+        with pytest.raises(module.SbomLookupError, match="not importable"):
+            module.read_build_info()
+    finally:
+        sys.path.pop(0)
+
+
 def _write_inventory_documents(directory: Path, names: list[str]) -> str:
     documents = {
         "gpridge.cdx.json": {
@@ -520,6 +535,38 @@ def test_build_inventory_is_not_replaced_by_the_runtime_registry(
     }
     assert info["runtime_components"] == runtime["components"]
     assert info["digest_verified"] is True
+
+
+def test_disabled_sbom_does_not_search_other_installations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other_install = tmp_path / "other"
+    other_install.mkdir()
+    _write_inventory_documents(other_install, ["foreign"])
+    try:
+        module = _load_build_info()
+        monkeypatch.setenv("GPRIDGE_SBOM_DIR", str(other_install))
+        monkeypatch.setattr(
+            module, "sbom_directories", lambda *_a, **_k: [other_install]
+        )
+        monkeypatch.setattr(
+            module,
+            "_core_build_info",
+            lambda: {"sbom_sha256": "", "source_date_epoch": "", "version": "0.7.0"},
+        )
+        monkeypatch.setattr(module, "_runtime_components", lambda: [])
+
+        def refuse(*_args, **_kwargs):
+            raise AssertionError("a disabled SBOM must not search for documents")
+
+        monkeypatch.setattr(module, "_select_documents", refuse)
+        info = module.read_build_info()
+    finally:
+        sys.path.pop(0)
+    assert info["source"] == "sbom-disabled"
+    assert info["sbom_sha256"] == ""
+    assert info["dependencies"] == {}
+    assert info["version"] == "0.7.0"
 
 
 def _write_info(directory: Path, dependencies: list) -> Path:
