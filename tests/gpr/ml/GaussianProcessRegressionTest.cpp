@@ -17929,6 +17929,57 @@ TEST(ActivePosteriorTest, ExactDirectionalCurvatureContractsTheResidualOnce)
     EXPECT_NEAR(curvature, expected, 1e-12 * std::max(1.0, std::abs(expected)));
 }
 
+TEST(ActivePosteriorTest, ExactDirectionalCurvatureOfHssvdIsOneContraction)
+{
+    const auto full = activePosteriorTraining();
+    Coord position = h2ZblPositions(1.17);
+    position(0, 4) = 0.05;
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    for (const bool spectral: {true, false}) {
+        SCOPED_TRACE(spectral);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(spectral);
+        model.updateModelWithFullData(full);
+        EXPECT_EQ(model.hssvdDualKernelActiveForTesting(), spectral);
+
+        Eigen::VectorXd expected;
+        ASSERT_TRUE(model.calculateMeanHessianVectorHssvd(position, direction,
+                                                          expected));
+        auto applications = std::make_shared<std::size_t>(0);
+        model.setMapMeanKernelForTesting(
+            std::make_shared<CountingHessianSexpat>(
+                model.getSexpAtCovarianceFunction(), applications));
+
+        // The dual spectral contraction owns the mean, as it does for
+        // calculateMeanHessian. The MAP kernel is not assembled beside it.
+        model.resetHssvdHessianVectorCallsForTesting();
+        double curvature = std::numeric_limits<double>::quiet_NaN();
+        ASSERT_TRUE(model.calculateExactDirectionalCurvature(
+            position, direction, curvature));
+        EXPECT_EQ(model.getHssvdHessianVectorCallsForTesting(), 1u);
+        EXPECT_EQ(*applications, 0u);
+        EXPECT_EQ(curvature, direction.dot(expected));
+
+        // A MAP kernel that overrides HS-SVD is contracted once along the
+        // direction.
+        model.setMapMeanKernelOverridesHssvdForTesting(true);
+        model.resetHssvdHessianVectorCallsForTesting();
+        double overridden = std::numeric_limits<double>::quiet_NaN();
+        ASSERT_TRUE(model.calculateExactDirectionalCurvature(
+            position, direction, overridden));
+        EXPECT_EQ(model.getHssvdHessianVectorCallsForTesting(), 0u);
+        EXPECT_EQ(*applications, 1u);
+        Eigen::VectorXd kernel_action;
+        const auto prepared = model.prepareMeanHessian(position);
+        ASSERT_TRUE(prepared);
+        ASSERT_TRUE(prepared(direction, kernel_action));
+        EXPECT_NEAR(overridden, direction.dot(kernel_action),
+                    1e-12 * std::max(1.0, std::abs(overridden)));
+    }
+}
+
 // A MAP kernel whose generic child has no analytic contraction and does not
 // refuse leaves the dense matrix to the action columns, whose miss reaches
 // the stencil. That holds for the generic kernel alone and beside an exact

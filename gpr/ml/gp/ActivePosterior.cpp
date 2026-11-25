@@ -3054,29 +3054,25 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         uncertainty_mode_ == UncertaintyMode::BMA)
         return false;
 
-    // The spectral mean is one contraction. The MAP kernel is that
-    // contraction only when a test asks it to replace the spectral mean,
-    // and only when the kernel reports Exact.
-    if (!optimizer_state_->mean_hessian.map_kernel_overrides_hssvd &&
-        (use_hssvd_backend_ || descriptor_predictor_ready_)) {
+    // A dual HS-SVD model and the MAP kernel expansion share one mean. The
+    // spectral contraction takes precedence, as in calculateMeanHessian,
+    // unless a MAP test kernel overrides it.
+    if (!optimizer_state_->mean_hessian.map_kernel_overrides_hssvd) {
         Eigen::VectorXd hessian_vector;
         if (calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
             return finish(hessian_vector);
     }
-
     if (Eigen::VectorXd weights;
         auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
         if (!mean_is_exact(*kernel)) return false;
         bool all_exact = false;
         auto prepare = makeRefusalAwareKernelMeanHessian(
             kernel, full_fit_observations_.R, weights, &all_exact);
-        bool query_refused = false;
-        const auto action = prepare(position, query_refused);
-        if (query_refused || !action) return false;
+        bool refused = false;
+        const auto action = prepare(position, refused);
         Eigen::VectorXd hessian_vector;
-        bool exact_refusal = false;
-        if (!action(direction, hessian_vector, exact_refusal) ||
-            exact_refusal || hessian_vector.size() != direction.size())
+        if (refused || !action || !action(direction, hessian_vector, refused) ||
+            refused || hessian_vector.size() != direction.size())
             return false;
         add_prior(hessian_vector);
         return finish(hessian_vector);
