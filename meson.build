@@ -1958,7 +1958,8 @@ if sbom_enabled
             '--in-tree-manifest',
             sbom_in_tree_manifest,
         ],
-        install: true,
+        # A wheel (do_install=false) carries the copy in gpr_optim/sbom only.
+        install: get_option('do_install'),
         install_dir: [
             get_option('datadir') / 'gpridge' / 'sbom',
             get_option('datadir') / 'gpridge' / 'sbom',
