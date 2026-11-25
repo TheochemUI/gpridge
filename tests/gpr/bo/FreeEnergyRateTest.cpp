@@ -28,13 +28,13 @@ using RealVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
 
 const double kPi = std::acos(-1.0);
 
-KramersRateConfig rateConfig(int samples, std::uint64_t seed)
+KramersRateConfig rateConfig(int samples, std::uint64_t seed, int dimension = 1)
 {
     KramersRateConfig config;
     config.posterior_samples = samples;
     config.seed = seed;
     config.beta = 1.0;
-    config.diffusion = 1.0;
+    config.diffusion = Eigen::VectorXd::Ones(dimension);
     return config;
 }
 
@@ -324,8 +324,8 @@ TEST(FreeEnergyRate, MatchesDenseReferenceSampler)
     };
     for (const auto& c: cases) {
         const FreeEnergySurrogate surrogate = trained(c.dimension, c.data);
-        const KramersRateSummary summary =
-            surrogate.pathRate(c.path, 0, c.product, rateConfig(8192, 11));
+        const KramersRateSummary summary = surrogate.pathRate(
+            c.path, 0, c.product, rateConfig(8192, 11, c.dimension));
         Eigen::MatrixXd points(2, c.dimension);
         points.row(0) = c.path.row(0);
         points.row(1) = summary.saddle.transpose();
@@ -363,7 +363,7 @@ TEST(FreeEnergyRate, RecoversTheAnalyticKramersRate)
 {
     const FreeEnergySurrogate surrogate = trained(2, wellData());
     const KramersRateSummary summary =
-        surrogate.pathRate(wellPath(), 0, 8, rateConfig(4096, 3));
+        surrogate.pathRate(wellPath(), 0, 8, rateConfig(4096, 3, 2));
     const double analytic =
         4.0 / (2.0 * kPi) * std::sqrt(32.0 / 16.0) * std::exp(-1.0);
     EXPECT_NEAR(summary.rate_mean, analytic, 0.05 * analytic);
@@ -372,6 +372,60 @@ TEST(FreeEnergyRate, RecoversTheAnalyticKramersRate)
                 0.05 * analytic * std::exp(1.0));
     EXPECT_LT(summary.rate_lower, analytic);
     EXPECT_GT(summary.rate_upper, analytic);
+}
+
+TEST(FreeEnergyRate, DiagonalDiffusionScalesTheUnstableMode)
+{
+    // At the saddle H = diag(-4, 4), so the unstable mode of D H is the x
+    // mode with rate -4 D_x; D_y enters nothing.
+    const FreeEnergySurrogate surrogate = trained(2, wellData());
+    KramersRateConfig config = rateConfig(4096, 3, 2);
+    const KramersRateSummary unit =
+        surrogate.pathRate(wellPath(), 0, 8, config);
+    config.diffusion << 3.0, 0.25;
+    const KramersRateSummary anisotropic =
+        surrogate.pathRate(wellPath(), 0, 8, config);
+    EXPECT_NEAR(anisotropic.rate_mean, 3.0 * unit.rate_mean,
+                1e-3 * unit.rate_mean);
+    EXPECT_NEAR(anisotropic.barrier_mean, unit.barrier_mean, 1e-12);
+}
+
+TEST(FreeEnergyRate, RescalingACoordinateWithItsDiffusionLeavesTheRate)
+{
+    // x' = 2 x: F, beta and the rate keep their units, the x gradient halves
+    // and D_x' = 4 D_x.
+    constexpr double factor = 2.0;
+    const FreeEnergyObservations data = wellData();
+    FreeEnergyObservations scaled = data;
+    scaled.points.col(0) *= factor;
+    scaled.gradients.col(0) /= factor;
+    scaled.gradient_noise.col(0) /= factor * factor;
+    FreeEnergySurrogateConfig ard;
+    ard.ard = true;
+    ard.tol_func = 1e-12;
+    ard.tol_sol = 1e-12;
+    FreeEnergySurrogate original(2, ard);
+    original.train(data);
+    FreeEnergySurrogate rescaled(2, ard);
+    rescaled.train(scaled);
+    KramersRateConfig config = rateConfig(4096, 3, 2);
+    config.diffusion << 0.5, 2.0;
+    const KramersRateSummary reference =
+        original.pathRate(wellPath(), 0, 8, config);
+    Eigen::MatrixXd path = wellPath();
+    path.col(0) *= factor;
+    config.diffusion[0] *= factor * factor;
+    const KramersRateSummary summary = rescaled.pathRate(path, 0, 8, config);
+    EXPECT_NEAR(summary.saddle[0], factor * reference.saddle[0], 1e-6);
+    EXPECT_NEAR(summary.saddle[1], reference.saddle[1], 1e-6);
+    // The two fits differ near 1e-5, enough to change the eigenvectors that
+    // turn normals into posterior draws, so the sampled means are compared
+    // within four standard errors.
+    const double samples = config.posterior_samples;
+    EXPECT_NEAR(summary.barrier_mean, reference.barrier_mean,
+                4.0 * reference.barrier_std / std::sqrt(samples));
+    EXPECT_NEAR(summary.rate_mean, reference.rate_mean,
+                4.0 * reference.rate_std / std::sqrt(samples));
 }
 
 TEST(FreeEnergyRate, SeedsAreReproducible)
@@ -434,9 +488,9 @@ TEST(FreeEnergyRate, TheSaddleIsFoundOffTheSampledPoints)
     Eigen::MatrixXd path(3, 2);
     path << -1.0, 0.0, 0.2, 0.3, 1.0, 0.0;
     const KramersRateSummary off =
-        surrogate.pathRate(path, 0, 2, rateConfig(4096, 3));
+        surrogate.pathRate(path, 0, 2, rateConfig(4096, 3, 2));
     const KramersRateSummary on =
-        surrogate.pathRate(wellPath(), 0, 8, rateConfig(4096, 3));
+        surrogate.pathRate(wellPath(), 0, 8, rateConfig(4096, 3, 2));
     EXPECT_LT(off.saddle.norm(), 1e-3);
     EXPECT_NEAR(off.barrier_mean, on.barrier_mean, 1e-6);
     EXPECT_NEAR(off.rate_mean, on.rate_mean, 1e-6 * on.rate_mean);
@@ -449,7 +503,7 @@ TEST(FreeEnergyRate, RejectsANonPositiveBarrier)
     const FreeEnergySurrogate surrogate = trained(2, wellData());
     Eigen::MatrixXd path(3, 2);
     path << -1.45, 0.0, 0.0, 0.0, 1.0, 0.0;
-    EXPECT_THROW((void)surrogate.pathRate(path, 0, 2, rateConfig(256, 1)),
+    EXPECT_THROW((void)surrogate.pathRate(path, 0, 2, rateConfig(256, 1, 2)),
                  gpr::bo::FreeEnergyRateUnsupportedError);
 }
 
@@ -472,7 +526,14 @@ TEST(FreeEnergyRate, RejectsInvalidRequests)
     config.beta = 0.0;
     rejects(path, 0, 4, config);
     config = rateConfig(64, 1);
-    config.diffusion = std::nan("");
+    config.diffusion[0] = std::nan("");
+    rejects(path, 0, 4, config);
+    config = rateConfig(64, 1);
+    config.diffusion[0] = 0.0;
+    rejects(path, 0, 4, config);
+    rejects(path, 0, 4, rateConfig(64, 1, 2));
+    config = rateConfig(64, 1);
+    config.diffusion.resize(0);
     rejects(path, 0, 4, config);
     config = rateConfig(64, 1);
     config.credible_mass = 1.0;

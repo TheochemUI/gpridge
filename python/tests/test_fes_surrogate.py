@@ -142,7 +142,7 @@ def test_failed_train_keeps_the_previous_posterior(grid, trained):
 
 def test_rate_report_brackets_the_kramers_langer_rate(trained):
     report = trained.rate_path(
-        PATH, 0, 8, beta=4.0, diffusion=1.0, posterior_samples=512, seed=5
+        PATH, 0, 8, beta=4.0, diffusion=[1.0, 1.0], posterior_samples=512, seed=5
     )
     assert isinstance(report, RateReport)
     assert report.samples_requested == 512
@@ -153,7 +153,7 @@ def test_rate_report_brackets_the_kramers_langer_rate(trained):
     assert report.rate_lower <= report.rate_mean <= report.rate_upper
     assert report.saddle_gradient_norm <= 1e-6
     again = trained.rate_path(
-        PATH, 0, 8, beta=4.0, diffusion=1.0, posterior_samples=512, seed=5
+        PATH, 0, 8, beta=4.0, diffusion=[1.0, 1.0], posterior_samples=512, seed=5
     )
     assert again == report
 
@@ -161,9 +161,21 @@ def test_rate_report_brackets_the_kramers_langer_rate(trained):
 def test_rate_without_a_saddle_does_not_converge(trained):
     uphill = np.array([[-1.0, 0.0], [-1.0, 0.4], [-1.0, 0.8]])
     with pytest.raises(NotConvergedError):
-        trained.rate_path(uphill, 0, 2, beta=4.0, diffusion=1.0, posterior_samples=64)
+        trained.rate_path(uphill, 0, 2, beta=4.0, diffusion=[1.0, 1.0], posterior_samples=64)
     with pytest.raises(InvalidArgumentError):
-        trained.rate_path(PATH, 0, 8, beta=0.0, diffusion=1.0)
+        trained.rate_path(PATH, 0, 8, beta=0.0, diffusion=[1.0, 1.0])
+
+
+def test_rate_takes_one_diffusion_per_variable(trained):
+    unit = trained.rate_path(PATH, 0, 8, beta=4.0, diffusion=[1.0, 1.0], seed=5)
+    anisotropic = trained.rate_path(
+        PATH, 0, 8, beta=4.0, diffusion=[3.0, 0.25], seed=5
+    )
+    assert anisotropic.rate_mean == pytest.approx(3.0 * unit.rate_mean, rel=1e-3)
+    with pytest.raises(ValueError):
+        trained.rate_path(PATH, 0, 8, beta=4.0, diffusion=1.0)
+    with pytest.raises(InvalidArgumentError):
+        trained.rate_path(PATH, 0, 8, beta=4.0, diffusion=[1.0, 0.0])
 
 
 def test_noise_from_weights_scales_as_the_inverse_weight():

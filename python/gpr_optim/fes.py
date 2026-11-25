@@ -19,7 +19,8 @@ Example::
     fes.train(s, F, F_noise_var=var_F, grad_F=mean_force,
               grad_noise_var=var_force)
     F_mean, _, F_var = fes.predict(grid, with_variance=True)
-    report = fes.rate_path(path, 0, len(path) - 1, beta=1.0, diffusion=1.0)
+    report = fes.rate_path(path, 0, len(path) - 1, beta=1.0,
+                           diffusion=[1.0, 1.0])
 """
 
 from __future__ import annotations
@@ -208,7 +209,7 @@ class FreeEnergySurrogate:
         product_index: int,
         *,
         beta: float,
-        diffusion: float,
+        diffusion: ArrayLike,
         posterior_samples: int = 2048,
         seed: int = 0,
         credible_mass: float = 0.95,
@@ -227,16 +228,22 @@ class FreeEnergySurrogate:
         Hessian is positive definite and the saddle has one negative
         eigenvalue. A mean barrier that is not positive, or fewer than 90%
         counted draws, raise :class:`~gpr_optim.errors.UnsupportedError`.
+
+        ``diffusion`` is the diagonal of the diffusion tensor, one entry per
+        collective variable in its squared unit per time; the unstable rate
+        is the negative eigenvalue of ``beta * diag(diffusion) @ H``.
         """
         points = _rows("path", path, self.dimension)
+        diffusion_diagonal = _vector("diffusion", diffusion, self.dimension)
         config = _core.FESRateConfig()
         config.posterior_samples = posterior_samples
         config.seed = seed
         config.beta = beta
-        config.diffusion = diffusion
         config.credible_mass = credible_mass
         config.saddle_tolerance = saddle_tolerance
-        report = self._core.rate_path(points, reactant_index, product_index, config)
+        report = self._core.rate_path(
+            points, reactant_index, product_index, diffusion_diagonal, config
+        )
         return RateReport(
             barrier_mean=report.barrier_mean,
             barrier_std=report.barrier_std,

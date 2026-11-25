@@ -792,7 +792,7 @@ def check_python(spec: dict) -> dict:
         "gpr_fes_train_checked": ("core_cls", "_core", "FreeEnergySurrogate.train", ("s", "F", "F_noise_var", "grad_F", "grad_noise_var", "grad_present"), "None", ()),
         "gpr_fes_predict_batch_checked": ("core_cls", "_core", "FreeEnergySurrogate.predict", ("s", "with_gradient", "with_variance"), "tuple[", ()),
         "gpr_fes_rate_config_init": ("core_cls", "_core", "FESRateConfig.__init__", (), "None", ()),
-        "gpr_fes_rate_path_checked": ("core_cls", "_core", "FreeEnergySurrogate.rate_path", ("path", "reactant_index", "product_index", "config"), "FESRateReport", ()),
+        "gpr_fes_rate_path_checked": ("core_cls", "_core", "FreeEnergySurrogate.rate_path", ("path", "reactant_index", "product_index", "diffusion", "config"), "FESRateReport", ()),
     })
 
     missing_funcs: list[str] = []

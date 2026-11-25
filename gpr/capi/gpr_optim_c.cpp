@@ -3135,7 +3135,6 @@ static gpr_fes_rate_config_t fes_rate_config_defaults()
     config.posterior_samples = 2048;
     config.seed = 0;
     config.beta = 0.0;
-    config.diffusion = 0.0;
     config.credible_mass = 0.95;
     config.saddle_tolerance = 1e-6;
     return config;
@@ -3389,12 +3388,19 @@ int gpr_fes_predict_batch_checked(gpr_fes_t fes, const double* s_query,
 int gpr_fes_rate_path_checked(gpr_fes_t fes, const double* path,
                               size_t path_len, int n_path, int dimension,
                               int reactant_index, int product_index,
+                              const double* diffusion, size_t diffusion_len,
                               const gpr_fes_rate_config_t* config,
                               gpr_fes_rate_report_t* report)
 {
     GPR_TRY
     const long long grid = extent_product(n_path, dimension);
     GPR_CHECK_EXTENT("path", path, path_len, grid);
+    if (!diffusion || dimension <= 0 ||
+        diffusion_len != static_cast<std::size_t>(dimension)) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_fes_rate_path_checked: diffusion needs one entry "
+                    "per dimension");
+    }
     if (const int live = guard_fes(__func__, fes)) return live;
     if (!fes->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!path || !config || !report || n_path <= 0 ||
@@ -3409,7 +3415,7 @@ int gpr_fes_rate_path_checked(gpr_fes_t fes, const double* path,
     rate.posterior_samples = settings.posterior_samples;
     rate.seed = settings.seed;
     rate.beta = settings.beta;
-    rate.diffusion = settings.diffusion;
+    rate.diffusion = Eigen::Map<const Eigen::VectorXd>(diffusion, dimension);
     rate.credible_mass = settings.credible_mass;
     rate.saddle_tolerance = settings.saddle_tolerance;
     const gpr::bo::KramersRateSummary summary =

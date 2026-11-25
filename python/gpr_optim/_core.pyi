@@ -217,7 +217,6 @@ class FESRateConfig:
     posterior_samples: int
     seed: int
     beta: float
-    diffusion: float
     credible_mass: float
     saddle_tolerance: float
     def __init__(self) -> None: ...
@@ -260,7 +259,8 @@ class FreeEnergySurrogate:
     def predict(self, s: NDArray[np.float64], with_gradient: bool = False,
                 with_variance: bool = False) -> tuple[NDArray[np.float64], NDArray[np.float64] | None, NDArray[np.float64] | None]: ...
     def rate_path(self, path: NDArray[np.float64], reactant_index: int,
-                  product_index: int, config: FESRateConfig) -> FESRateReport: ...
+                  product_index: int, diffusion: NDArray[np.float64],
+                  config: FESRateConfig) -> FESRateReport: ...
 
 class BandEngineKind(IntEnum):
     """Inner-band stepper.

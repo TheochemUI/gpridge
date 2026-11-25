@@ -290,13 +290,12 @@ struct FESConfig
     ard::Cint
 end
 
-"""`gpr_fes_rate_config_t` (ABI 1.22); `beta` and `diffusion` must be set."""
+"""`gpr_fes_rate_config_t` (ABI 1.22); `beta` must be set."""
 struct FESRateConfig
     struct_size::Csize_t
     posterior_samples::Cint
     seed::UInt64
     beta::Cdouble
-    diffusion::Cdouble
     credible_mass::Cdouble
     saddle_tolerance::Cdouble
 end

@@ -2189,9 +2189,6 @@ typedef struct {
     /** Inverse temperature 1 / kT in the inverse units of F; positive.
      *  Default 0, which the rate call rejects. */
     double beta;
-    /** Diffusion coefficient in (CV units)^2 per time; positive. Default 0,
-     *  which the rate call rejects. */
-    double diffusion;
     /** Probability inside the equal-tailed intervals; in (0, 1). Default
      *  0.95. */
     double credible_mass;
@@ -2243,8 +2240,9 @@ int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size);
  * Each draw samples F and its Hessian at the reactant and at the saddle
  * jointly from the posterior. Its barrier is F(saddle) - F(reactant) and its
  * rate is
- * k = beta D |lambda_-| / (2 pi) sqrt(det H_reactant / |det H_saddle|)
- * exp(-beta barrier), with lambda_- the negative eigenvalue of H_saddle. A
+ * k = |kappa| / (2 pi) sqrt(det H_reactant / |det H_saddle|)
+ * exp(-beta barrier), with kappa the negative eigenvalue of beta D H_saddle
+ * and D = diag(diffusion). A
  * draw counts only when its barrier is positive, H_reactant is positive
  * definite and H_saddle has exactly one negative eigenvalue. Means, sample
  * standard deviations and
@@ -2253,11 +2251,15 @@ int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size);
  * correlation between F at the two points.
  *
  * @param path n_path x dimension points, n_path >= 3.
+ * @param diffusion dimension positive diagonal entries of the diffusion
+ *        tensor; entry k in the squared unit of coordinate k per time.
  * @param config Read up to config->struct_size; required.
  * @param report Written up to report->struct_size only on success.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED;
  *         GPR_ERR_INVALID_ARG for a short path, out-of-range or adjacent
- *         indices, or an invalid configuration; GPR_ERR_NOT_CONVERGED when
+ *         indices, a diffusion whose length is not dimension or that holds
+ *         an entry that is not positive and finite, or an invalid
+ *         configuration; GPR_ERR_NOT_CONVERGED when
  *         the search finds no index-one saddle on the path within its step
  *         limit; GPR_ERR_UNSUPPORTED when the mean barrier at the saddle is
  *         not positive, when fewer than 90% of the draws are accepted, or
@@ -2267,6 +2269,7 @@ int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size);
 int gpr_fes_rate_path_checked(gpr_fes_t fes, const double* path,
                               size_t path_len, int n_path, int dimension,
                               int reactant_index, int product_index,
+                              const double* diffusion, size_t diffusion_len,
                               const gpr_fes_rate_config_t* config,
                               gpr_fes_rate_report_t* report);
 

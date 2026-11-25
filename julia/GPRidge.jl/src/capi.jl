@@ -852,20 +852,23 @@ end
 
 """
 Posterior-sampled Kramers rate from path row `reactant` to row `product`
-(1-based) of the `n_path x dimension` matrix `path`.
+(1-based) of the `n_path x dimension` matrix `path`. `diffusion` holds the
+diagonal of the diffusion tensor, one entry per collective variable.
 """
 function fes_rate_path(fes::FreeEnergySurrogate, path::AbstractMatrix{<:Real},
-                       reactant::Integer, product::Integer, config::FESRateConfig)
+                       reactant::Integer, product::Integer,
+                       diffusion::AbstractVector{<:Real}, config::FESRateConfig)
     flat, n, d = row_major(path)
+    diagonal = Vector{Cdouble}(diffusion)
     cref = Ref(config)
     out = Ref(FESRateReport(sizeof(FESRateReport), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                              0))
     GC.@preserve fes cref check(ccall(
         (:gpr_fes_rate_path_checked, lib[]), Cint,
         (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Cint, Cint, Cint,
-         Ptr{FESRateConfig}, Ptr{FESRateReport}),
+         Ptr{Cdouble}, Csize_t, Ptr{FESRateConfig}, Ptr{FESRateReport}),
         handle(fes), flat, length(flat), n, d, Cint(reactant - 1), Cint(product - 1),
-        cref, out))
+        diagonal, length(diagonal), cref, out))
     return out[]
 end
 

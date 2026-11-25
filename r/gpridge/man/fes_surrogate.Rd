@@ -27,14 +27,14 @@ fes_noise_from_weights(weights, reference_variance, min_relative_weight)
 fes_train(fes, s, F, F_noise_var = NULL, grad_F = NULL,
           grad_noise_var = NULL, grad_present = NULL)
 fes_predict(fes, s, gradient = FALSE, variance = FALSE)
-fes_rate_path(fes, path, reactant, product, config = list())
+fes_rate_path(fes, path, reactant, product, diffusion, config = list())
 }
 \arguments{
 \item{dimension}{Number of collective variables.}
 \item{model}{Named overrides of \code{gpr_model_config_t} fields.}
 \item{config}{Named overrides of \code{gpr_fes_config_t} (\code{kernel},
   \code{ard}) for \code{fes_create}, or of \code{gpr_fes_rate_config_t}
-  (\code{posterior_samples}, \code{seed}, \code{beta}, \code{diffusion},
+  (\code{posterior_samples}, \code{seed}, \code{beta},
   \code{credible_mass}, \code{saddle_tolerance}) for \code{fes_rate_path}.}
 \item{grad_noise_var}{\code{NULL}, or one variance per collective variable
   added to each observed gradient component; \code{NULL} divides
@@ -53,6 +53,8 @@ fes_rate_path(fes, path, reactant, product, config = list())
 \item{gradient, variance}{Whether \code{fes_predict} returns the mean
   gradient and the latent variance.}
 \item{reactant, product}{1-based row indices of \code{path}.}
+\item{diffusion}{Diagonal of the diffusion tensor, one positive entry per
+  collective variable in its squared unit per time.}
 }
 \value{
 \code{fes_create} returns a managed \code{gpr_fes} handle; \code{fes_train}

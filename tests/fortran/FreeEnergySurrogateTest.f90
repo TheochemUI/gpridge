@@ -17,6 +17,7 @@ program free_energy_surrogate_test
   logical :: present_rows(35)
   real(c_double) :: query(2, 2), mean(2), mean_grad(2, 2), var(2)
   real(c_double) :: path(2, 9), uphill(2, 3)
+  real(c_double), parameter :: unit_diffusion(2) = 1.0_c_double
   real(c_double) :: weights(3), noise(3)
   real(c_double) :: x, y
   integer :: i, j, k, stat
@@ -87,9 +88,8 @@ program free_energy_surrogate_test
   rate_config%posterior_samples = 256
   rate_config%seed = 17_c_int64_t
   rate_config%beta = 4.0_c_double
-  rate_config%diffusion = 1.0_c_double
-  call fes%rate_path(path, 1, 9, rate_config, report, stat=stat, &
-      errmsg=message)
+  call fes%rate_path(path, 1, 9, unit_diffusion, rate_config, report, &
+      stat=stat, errmsg=message)
   if (stat /= GPR_SUCCESS) error stop 'rate failed'
   if (report%samples_requested /= 256) error stop 'samples requested'
   if (report%samples_accepted < 231) error stop 'samples accepted'
@@ -99,7 +99,8 @@ program free_energy_surrogate_test
       report%rate_mean <= report%rate_upper)) error stop 'rate interval'
   if (report%saddle_gradient_norm > rate_config%saddle_tolerance) &
       error stop 'saddle gradient'
-  call fes%rate_path(path, 1, 9, rate_config, again, stat=stat)
+  call fes%rate_path(path, 1, 9, unit_diffusion, rate_config, again, &
+      stat=stat)
   if (stat /= GPR_SUCCESS .or. again%rate_mean /= report%rate_mean) &
       error stop 'seeded rate is not reproducible'
 
@@ -107,11 +108,16 @@ program free_energy_surrogate_test
   uphill(:, 2) = [-1.0_c_double, 0.4_c_double]
   uphill(:, 3) = [-1.0_c_double, 0.8_c_double]
   again%rate_mean = -1.0_c_double
-  call fes%rate_path(uphill, 1, 3, rate_config, again, stat=stat)
+  call fes%rate_path(uphill, 1, 3, unit_diffusion, rate_config, again, &
+      stat=stat)
   if (stat /= GPR_ERR_NOT_CONVERGED) error stop 'path without a saddle'
   if (again%rate_mean /= -1.0_c_double) error stop 'failed rate wrote'
-  call fes%rate_path(path, 0, 9, rate_config, again, stat=stat)
+  call fes%rate_path(path, 0, 9, unit_diffusion, rate_config, again, &
+      stat=stat)
   if (stat /= GPR_ERR_INVALID_ARG) error stop 'index out of range'
+  call fes%rate_path(path, 1, 9, [1.0_c_double], rate_config, again, &
+      stat=stat)
+  if (stat /= GPR_ERR_INVALID_ARG) error stop 'one diffusion per coordinate'
 
   copy = fes
   call fes%release()

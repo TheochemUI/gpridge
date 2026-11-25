@@ -75,6 +75,8 @@ std::vector<double> wellPath(int n_path)
     return path;
 }
 
+const double kUnitDiffusion[] = {1.0, 1.0};
+
 gpr_fes_rate_config_t rateConfig()
 {
     gpr_fes_rate_config_t config{};
@@ -82,7 +84,6 @@ gpr_fes_rate_config_t rateConfig()
     config.posterior_samples = 512;
     config.seed = 0x5eedULL;
     config.beta = 4.0;
-    config.diffusion = 1.0;
     return config;
 }
 
@@ -102,7 +103,6 @@ TEST(CapiFes, ConfigInitWritesDefaultsUpToTheCallerSize)
     EXPECT_EQ(rate.posterior_samples, 2048);
     EXPECT_EQ(rate.seed, 0u);
     EXPECT_EQ(rate.beta, 0.0);
-    EXPECT_EQ(rate.diffusion, 0.0);
     EXPECT_EQ(rate.credible_mass, 0.95);
     EXPECT_EQ(rate.saddle_tolerance, 1e-6);
 
@@ -348,13 +348,13 @@ TEST(CapiFes, RateIsSeededAndBracketsTheWellBarrier)
     gpr_fes_rate_report_t first{};
     first.struct_size = sizeof(first);
     ASSERT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        8, &config, &first),
+                                        8, kUnitDiffusion, 2, &config, &first),
               GPR_SUCCESS)
         << gpr_last_error_message();
     gpr_fes_rate_report_t second{};
     second.struct_size = sizeof(second);
     ASSERT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        8, &config, &second),
+                                        8, kUnitDiffusion, 2, &config, &second),
               GPR_SUCCESS);
     EXPECT_EQ(std::memcmp(&first, &second, sizeof(first)), 0);
 
@@ -377,10 +377,34 @@ TEST(CapiFes, RateIsSeededAndBracketsTheWellBarrier)
     other_seed.seed = config.seed + 1;
     gpr_fes_rate_report_t third{};
     third.struct_size = sizeof(third);
-    ASSERT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        8, &other_seed, &third),
-              GPR_SUCCESS);
+    ASSERT_EQ(
+        gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0, 8,
+                                  kUnitDiffusion, 2, &other_seed, &third),
+        GPR_SUCCESS);
     EXPECT_NE(third.rate_mean, first.rate_mean);
+    gpr_fes_destroy(fes);
+}
+
+TEST(CapiFes, RateTakesOneDiffusionPerCoordinate)
+{
+    gpr_fes_t fes = trainedWell();
+    ASSERT_NE(fes, nullptr);
+    const std::vector<double> path = wellPath(9);
+    const gpr_fes_rate_config_t config = rateConfig();
+    gpr_fes_rate_report_t unit{};
+    unit.struct_size = sizeof(unit);
+    ASSERT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
+                                        8, kUnitDiffusion, 2, &config, &unit),
+              GPR_SUCCESS);
+    // The unstable mode at the saddle is along x, so D_y enters nothing.
+    const double anisotropic[] = {3.0, 0.25};
+    gpr_fes_rate_report_t scaled{};
+    scaled.struct_size = sizeof(scaled);
+    ASSERT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
+                                        8, anisotropic, 2, &config, &scaled),
+              GPR_SUCCESS);
+    EXPECT_NEAR(scaled.rate_mean, 3.0 * unit.rate_mean, 1e-3 * unit.rate_mean);
+    EXPECT_EQ(scaled.barrier_mean, unit.barrier_mean);
     gpr_fes_destroy(fes);
 }
 
@@ -394,7 +418,7 @@ TEST(CapiFes, RateStructsAreReadAndWrittenUpToStructSize)
     gpr_fes_rate_report_t full{};
     full.struct_size = sizeof(full);
     ASSERT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        8, &config, &full),
+                                        8, kUnitDiffusion, 2, &config, &full),
               GPR_SUCCESS);
 
     gpr_fes_rate_report_t prefix;
@@ -402,7 +426,7 @@ TEST(CapiFes, RateStructsAreReadAndWrittenUpToStructSize)
     const std::size_t written = offsetof(gpr_fes_rate_report_t, prefactor_mean);
     prefix.struct_size = written;
     ASSERT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        8, &config, &prefix),
+                                        8, kUnitDiffusion, 2, &config, &prefix),
               GPR_SUCCESS);
     EXPECT_EQ(prefix.struct_size, written);
     EXPECT_EQ(prefix.barrier_mean, full.barrier_mean);
@@ -419,14 +443,15 @@ TEST(CapiFes, RateStructsAreReadAndWrittenUpToStructSize)
     short_config.struct_size = offsetof(gpr_fes_rate_config_t, beta);
     gpr_fes_rate_report_t report{};
     report.struct_size = sizeof(report);
-    EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        8, &short_config, &report),
-              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(
+        gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0, 8,
+                                  kUnitDiffusion, 2, &short_config, &report),
+        GPR_ERR_INVALID_ARG);
 
     gpr_fes_rate_report_t tiny{};
     tiny.struct_size = sizeof(std::size_t) - 1;
     EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        8, &config, &tiny),
+                                        8, kUnitDiffusion, 2, &config, &tiny),
               GPR_ERR_INVALID_ARG);
     gpr_fes_destroy(fes);
 }
@@ -442,44 +467,55 @@ TEST(CapiFes, RateRejectsInvalidRequestsAndPathsWithoutASaddle)
     report.struct_size = sizeof(report);
     const gpr_fes_rate_report_t before = report;
 
-    EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size() - 1, 9, 2,
-                                        0, 8, &config, &report),
-              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(
+        gpr_fes_rate_path_checked(fes, path.data(), path.size() - 1, 9, 2, 0, 8,
+                                  kUnitDiffusion, 2, &config, &report),
+        GPR_ERR_INVALID_ARG);
     EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        9, &config, &report),
+                                        9, kUnitDiffusion, 2, &config, &report),
               GPR_ERR_INVALID_ARG);
     EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 4,
-                                        5, &config, &report),
+                                        5, kUnitDiffusion, 2, &config, &report),
               GPR_ERR_INVALID_ARG);
     EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        8, nullptr, &report),
+                                        8, kUnitDiffusion, 2, nullptr, &report),
               GPR_ERR_INVALID_ARG);
     config.credible_mass = 1.0;
     EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        8, &config, &report),
+                                        8, kUnitDiffusion, 2, &config, &report),
               GPR_ERR_INVALID_ARG);
     config = rateConfig();
-    config.diffusion = std::numeric_limits<double>::infinity();
+    const double infinite[] = {1.0, std::numeric_limits<double>::infinity()};
     EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        8, &config, &report),
+                                        8, infinite, 2, &config, &report),
+              GPR_ERR_INVALID_ARG);
+    const double negative[] = {1.0, -1.0};
+    EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
+                                        8, negative, 2, &config, &report),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
+                                        8, kUnitDiffusion, 1, &config, &report),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
+                                        8, nullptr, 0, &config, &report),
               GPR_ERR_INVALID_ARG);
 
     config = rateConfig();
     config.saddle_tolerance = -1.0;
     EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
-                                        8, &config, &report),
+                                        8, kUnitDiffusion, 2, &config, &report),
               GPR_ERR_INVALID_ARG);
 
     config = rateConfig();
     const double uphill[] = {-1.0, 0.0, -1.0, 0.4, -1.0, 0.8};
-    EXPECT_EQ(
-        gpr_fes_rate_path_checked(fes, uphill, 6, 3, 2, 0, 2, &config, &report),
-        GPR_ERR_NOT_CONVERGED);
+    EXPECT_EQ(gpr_fes_rate_path_checked(fes, uphill, 6, 3, 2, 0, 2,
+                                        kUnitDiffusion, 2, &config, &report),
+              GPR_ERR_NOT_CONVERGED);
     // The reactant (-1.45, 0) sits on the convex outer wall of the well,
     // above the saddle at the origin.
     const double downhill[] = {-1.45, 0.0, 0.0, 0.0, 1.0, 0.0};
-    EXPECT_EQ(gpr_fes_rate_path_checked(fes, downhill, 6, 3, 2, 0, 2, &config,
-                                        &report),
+    EXPECT_EQ(gpr_fes_rate_path_checked(fes, downhill, 6, 3, 2, 0, 2,
+                                        kUnitDiffusion, 2, &config, &report),
               GPR_ERR_UNSUPPORTED);
     EXPECT_EQ(std::memcmp(&report, &before, sizeof(report)), 0);
     gpr_fes_destroy(fes);
@@ -500,9 +536,8 @@ TEST(CapiFes, CppWrapperOwnsTheHandleAndThrowsOnFailure)
     capi::FesRateConfig config = capi::fes_rate_config_defaults();
     config.posterior_samples = 64;
     config.beta = 4.0;
-    config.diffusion = 1.0;
     const capi::FesRateReport report =
-        fes.rate_path(wellPath(9), 9, 0, 8, config);
+        fes.rate_path(wellPath(9), 9, 0, 8, {1.0, 1.0}, config);
     EXPECT_EQ(report.samples_requested, 64);
 
     const std::vector<double> noise =
@@ -511,5 +546,6 @@ TEST(CapiFes, CppWrapperOwnsTheHandleAndThrowsOnFailure)
     EXPECT_THROW((void)capi::FreeEnergySurrogate::create(0), capi::Error);
     capi::FesRateConfig bad = config;
     bad.beta = 0.0;
-    EXPECT_THROW((void)fes.rate_path(wellPath(9), 9, 0, 8, bad), capi::Error);
+    EXPECT_THROW((void)fes.rate_path(wellPath(9), 9, 0, 8, {1.0, 1.0}, bad),
+                 capi::Error);
 }

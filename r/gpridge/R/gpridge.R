@@ -646,14 +646,18 @@ fes_predict <- function(fes, s, gradient = FALSE, variance = FALSE) {
 
 #' Posterior-sampled Kramers rate along a path
 #'
-#' `reactant` and `product` are 1-based row indices of `path`. `config` holds
-#' overrides of `gpr_fes_rate_config_t`; `beta` and `diffusion` are required.
+#' `reactant` and `product` are 1-based row indices of `path`. `diffusion`
+#' is the diagonal of the diffusion tensor, one entry per collective
+#' variable. `config` holds overrides of `gpr_fes_rate_config_t`; `beta` is
+#' required.
 #' @export
-fes_rate_path <- function(fes, path, reactant, product, config = list()) {
+fes_rate_path <- function(fes, path, reactant, product, diffusion,
+                          config = list()) {
   path <- as.matrix(path)
   storage.mode(path) <- "double"
   .Call("gpridge_fes_rate_path", fes, path, as.integer(reactant),
-        as.integer(product), config, PACKAGE = "gpridge")
+        as.integer(product), as.double(diffusion), config,
+        PACKAGE = "gpridge")
 }
 
 #' Enum constants of the gpr_optim C API
