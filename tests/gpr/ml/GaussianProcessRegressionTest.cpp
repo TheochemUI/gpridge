@@ -21100,6 +21100,78 @@ TEST_F(HssvdVarianceCancellationTest,
     gpr::StableBasisND::resetSchurFloorTotals();
 }
 
+// The local HS-SVD covariance is a projection. Two copies of one query make
+// the exact posterior singular, and the rounded projection can keep a
+// negative eigenvalue while every marginal variance stays nonnegative. The
+// public covariance has to apply the same PSD projection the global path
+// applies, and it has to keep those marginal variances.
+TEST_F(HssvdVarianceCancellationTest,
+       StableLocalHsSvdPosteriorCovarianceIsPositiveSemidefinite)
+{
+    const CancellationVariance trained = this->predict(1.0e-4, 0.0, 1.0e-3);
+    ASSERT_TRUE(trained.built);
+    this->setOutputScaleForTesting(1.0);
+    this->setHssvdLocalPosteriorActiveSetSize(2);
+    const Eigen::Index dof = this->R_matrix.cols() - 1;
+    ASSERT_GT(dof, 0);
+
+    const StablePosteriorVarianceScope stable(true);
+    // Identical queries are a singular posterior. A separation far below
+    // the length scale is the same matrix up to rounding, which is where
+    // the projection leaves a negative eigenvalue.
+    const double offsets[] = {0.0,    1.0e-16, 1.0e-14, 1.0e-12, 1.0e-10,
+                              1.0e-8, 1.0e-6,  1.0e-4,  5.0e-2};
+    bool found = false;
+    for (const double offset: offsets) {
+        gpr::EigenMatrix positions(2, dof);
+        positions.row(0) = this->R_matrix.row(0).head(dof);
+        positions.row(1) = positions.row(0);
+        positions(1, 0) += offset;
+
+        gpr::EigenMatrix query_rows;
+        Eigen::VectorXd query_indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            positions, query_rows, query_indices);
+        gpr::EigenMatrix prior;
+        this->evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                       query_indices, prior,
+                                       /*serial_per_rank=*/true);
+        gpr::EigenMatrix raw;
+        ASSERT_TRUE(this->hssvdLocalPosteriorCovarianceForTesting(positions,
+                                                                  prior, raw));
+        ASSERT_GT(this->hssvdLastLocalPosteriorConfigCountForTesting(), 0);
+        raw = 0.5 * (raw + raw.transpose()).eval();
+        if (!raw.allFinite() || (raw.diagonal().array() < 0.0).any()) continue;
+        const double min_eigenvalue =
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
+                raw, Eigen::EigenvaluesOnly)
+                .eigenvalues()
+                .minCoeff();
+        if (!(min_eigenvalue < 0.0)) continue;
+
+        found = true;
+        // The rounded projection is indefinite. The public matrix has to be
+        // that same matrix after the PSD projection, including its marginal
+        // variances, not the indefinite projection.
+        EXPECT_LT(min_eigenvalue, 0.0);
+        gpr::EigenMatrix expected = raw;
+        ASSERT_TRUE(gpr::stabilizePosteriorCovariance(expected));
+        EXPECT_EQ((expected.diagonal() - raw.diagonal()).norm(), 0.0);
+
+        gpr::EigenMatrix posterior;
+        ASSERT_NO_THROW(this->calculateObservationPosteriorCovariance(
+            positions, posterior));
+        ASSERT_EQ(posterior.rows(), raw.rows());
+        ASSERT_EQ(posterior.cols(), raw.cols());
+        EXPECT_EQ((posterior - expected).norm(), 0.0);
+        EXPECT_EQ((posterior.diagonal() - raw.diagonal()).norm(), 0.0);
+        break;
+    }
+    ASSERT_TRUE(found)
+        << "no duplicated local HS-SVD query had a negative eigenvalue with "
+           "a nonnegative diagonal";
+}
+
 // The covariance form of the training-row identity must agree with the
 // diagonal form on the stable path. A retained row of unit norm cannot
 // produce a negative latent variance, so the basis here is replaced by one

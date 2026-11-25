@@ -197,7 +197,10 @@ const IllConditionedSchur& illConditionedCase()
 }
 
 // The columns of the case whose rounded Schur complement the backend solve
-// drives past four ulps, and a few that it does not.
+// drives past four ulps, and a few that it does not. Only the distributed
+// tests call it; a build with neither ScaLAPACK nor SLATE must not keep the
+// definition (both of those backends define GPR_LINALG_SCALAPACK).
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
 IllConditionedSchur subsetOfCase(const IllConditionedSchur& all,
                                  const std::vector<Eigen::Index>& hits,
                                  Eigen::Index extra)
@@ -217,6 +220,7 @@ IllConditionedSchur subsetOfCase(const IllConditionedSchur& all,
     }
     return subset;
 }
+#endif
 
 TEST(CholeskySchurTolerance, IllConditionedSolveRoundoffIsNotANegativeVariance)
 {
@@ -279,9 +283,9 @@ TEST(CholeskySchurTolerance, ANegativeSchurComplementBeyondTheBoundStillThrows)
         const Eigen::VectorXd exact =
             mpmathCholeskyPosteriorVariance(data.factor, data.cross, prior);
         ASSERT_LT(exact.maxCoeff(), 0.0);
-        EXPECT_THROW(
-            backend.bordered_cholesky_diagonal(data.factor, data.cross, prior),
-            StableVarianceError);
+        EXPECT_THROW((void)backend.bordered_cholesky_diagonal(
+                         data.factor, data.cross, prior),
+                     StableVarianceError);
     }
 }
 
@@ -302,7 +306,7 @@ TEST(CholeskySchurTolerance, AWellConditionedFactorKeepsATightAllowance)
     gpr::linalg::BackendContext backend;
     Eigen::VectorXd prior(1);
     prior << norm * (1.0 - 1.0e-9);
-    EXPECT_THROW(backend.bordered_cholesky_diagonal(factor, cross, prior),
+    EXPECT_THROW((void)backend.bordered_cholesky_diagonal(factor, cross, prior),
                  StableVarianceError);
     prior << norm;
     const Eigen::VectorXd diagonal =
@@ -391,7 +395,7 @@ TEST(CholeskySchurTolerance, ABoundOfOneOrMoreCertifiesNoDigit)
     factor.triangularView<Eigen::Lower>().solveInPlace(whitened);
     Eigen::VectorXd prior(1);
     prior << whitened.squaredNorm() * (1.0 - 1.0e-9);
-    EXPECT_THROW(backend.bordered_cholesky_diagonal(factor, cross, prior),
+    EXPECT_THROW((void)backend.bordered_cholesky_diagonal(factor, cross, prior),
                  StableVarianceError);
 }
 
@@ -465,7 +469,7 @@ TEST(CholeskySchurTolerance, TheConditionalPosteriorUsesTheFactorAllowance)
                   relative * c.data.prior(i));
     }
     const Eigen::VectorXd negative = c.data.prior * (1.0 - 1.0e-3);
-    EXPECT_THROW(c.posterior->predictVariance(negative, c.cross),
+    EXPECT_THROW((void)c.posterior->predictVariance(negative, c.cross),
                  StableVarianceError);
 }
 
@@ -550,7 +554,7 @@ TEST(CholeskySchurTolerance, TheJointDistributedCovarianceUsesTheSameAllowance)
     // every rank.
     const Eigen::VectorXd negative = data.prior * (1.0 - 1.0e-3);
     Eigen::VectorXd rejected;
-    EXPECT_THROW(joint(negative, rejected), StableVarianceError);
+    EXPECT_THROW((void)joint(negative, rejected), StableVarianceError);
 }
 #endif
 
@@ -587,10 +591,61 @@ TEST(CholeskySchurTolerance, AResidentFactorGetsTheHostAllowance)
                   device * data.prior(c));
     }
     EXPECT_THROW(
-        solver.posteriorVarianceDiagonal(data.cross.leftCols(200),
-                                         data.prior.head(200) * (1.0 - 1.0e-3)),
+        (void)solver.posteriorVarianceDiagonal(
+            data.cross.leftCols(200), data.prior.head(200) * (1.0 - 1.0e-3)),
         StableVarianceError);
 }
 #endif
+
+// ScaLAPACK leaves the subset factor empty on the host and caches it.
+// denseCholeskySchurRelativeError of that matrix is +inf, and
+// borderedCholeskyDiagonal then allows only four ulps. The subset path
+// has to read the backend cache instead. The cache here is a fake backend
+// with the same method, so the contract does not need a distributed factor.
+TEST(CholeskySchurTolerance, EmptySubsetFactorReadsTheBackendCache)
+{
+    struct FakeBackend {
+        mutable int calls = 0;
+        mutable int order = -1;
+        double cached_factor_schur_relative_error(int m) const
+        {
+            ++calls;
+            order = m;
+            return 1.0e-8;
+        }
+    };
+    FakeBackend backend;
+    const Eigen::MatrixXd empty;
+    const double cached =
+        gpr::linalg::subsetFactorSchurRelativeError(backend, empty, 11);
+    EXPECT_EQ(backend.calls, 1);
+    EXPECT_EQ(backend.order, 11);
+    EXPECT_DOUBLE_EQ(cached, 1.0e-8);
+    EXPECT_FALSE(std::isinf(cached));
+
+    Eigen::MatrixXd factor = Eigen::MatrixXd::Identity(4, 4);
+    factor(1, 0) = 0.25;
+    const double dense =
+        gpr::linalg::subsetFactorSchurRelativeError(backend, factor, 4);
+    EXPECT_EQ(backend.calls, 1);
+    EXPECT_DOUBLE_EQ(dense,
+                     gpr::linalg::denseCholeskySchurRelativeError(factor));
+
+    // Twenty ulps under the prior is inside the cached allowance and outside
+    // the four-ulp fallback the empty host factor used to select.
+    const StableScope stable(true);
+    Eigen::VectorXd prior(1);
+    prior << 1.0;
+    Eigen::MatrixXd whitened(1, 1);
+    const double twenty = 20.0 * std::numeric_limits<double>::epsilon();
+    whitened(0, 0) = std::sqrt(1.0 + twenty);
+    Eigen::VectorXd diagonal;
+    ASSERT_NO_THROW(diagonal = gpr::linalg::borderedCholeskyDiagonalWith(
+                        prior, whitened, [&] { return cached; }));
+    EXPECT_EQ(diagonal(0), 0.0);
+    EXPECT_THROW(
+        (void)gpr::linalg::borderedCholeskyDiagonal(prior, whitened, empty),
+        StableVarianceError);
+}
 
 }  // namespace

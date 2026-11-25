@@ -6,7 +6,9 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "../../../structures/Structures.h"
@@ -14,6 +16,7 @@
 #include "managers/io/FileManager.h"
 #include "managers/io/UnifiedConfigMessage.h"
 #include "schema/gprd_params.capnp.h"
+#include "schema/params.capnp.h"
 
 namespace gpr {
 namespace tests {
@@ -294,6 +297,43 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     gpr::io::UnifiedConfigMessage unified(fixture_path);
     EXPECT_EQ(unified.reader().getRunSelector().getIDist(), 17);
     EXPECT_EQ(unified.reader().getSchemaVersion(), 1);
+}
+
+// Version 3 is potentialConfig and version 4 is oraclePlugin. The stable
+// posterior variance field is the next revision, not a rewrite of those two.
+TEST(ParameterLoading, SchemaVersionBumpsByOneFromOraclePlugin)
+{
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 5);
+
+    const auto read = [](const char* path) {
+        std::ifstream in(path);
+        if (!in) throw std::runtime_error(std::string("missing ") + path);
+        return std::string(std::istreambuf_iterator<char>(in),
+                           std::istreambuf_iterator<char>());
+    };
+    const std::string schema = read("schema/params.capnp");
+    const std::string reference =
+        read("docs/orgmode/reference/bindings/capnp.org");
+    EXPECT_NE(schema.find("3, InputParameters.potentialConfig"),
+              std::string::npos);
+    EXPECT_NE(schema.find("4, InputParameters.oraclePlugin"),
+              std::string::npos);
+    EXPECT_NE(schema.find("5, Uncertainty.stablePosteriorVariance"),
+              std::string::npos);
+    EXPECT_EQ(schema.find("6, Uncertainty.stablePosteriorVariance"),
+              std::string::npos);
+    EXPECT_NE(schema.find("const currentSchemaVersion :UInt16 = 5;"),
+              std::string::npos);
+    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 6;"),
+              std::string::npos);
+    EXPECT_NE(reference.find("|       3 | =InputParameters.potentialConfig="),
+              std::string::npos);
+    EXPECT_NE(reference.find("|       4 | =InputParameters.oraclePlugin="),
+              std::string::npos);
+    EXPECT_NE(
+        reference.find("|       5 | =Uncertainty.stablePosteriorVariance="),
+        std::string::npos);
+    EXPECT_EQ(reference.find("|       6 |"), std::string::npos);
 }
 } /* namespace tests */
 } /* namespace gpr */

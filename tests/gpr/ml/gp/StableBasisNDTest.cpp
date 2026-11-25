@@ -4597,6 +4597,94 @@ TEST_CASE(
     CHECK(worst <= 1.0L);
 }
 
+// A query on the affine span has a zero residual, so the energy-design row
+// is the span feature padded with exact zeros. Rounding that feature's
+// squared norm to the nearest binary64 lands below the working norm, and
+// the design variance then refuses the row. The prior diagonal has to stay
+// in the working type so every on-span batch is finite.
+TEST_CASE("StableBasisND: on-span affine batches keep a working prior diagonal",
+          "[hssvd][variance][stable][affine][on-span]")
+{
+    const StablePosteriorVarianceScope stable_variance;
+    constexpr int span_dim = 2;
+    constexpr int descriptor_dim = 4;
+    constexpr int degree = 18;
+    Eigen::MatrixXd span(descriptor_dim, span_dim);
+    span << 1.0, 0.1, -0.6, 0.9, 0.4, -0.5, 0.2, 0.3;
+    Eigen::HouseholderQR<Eigen::MatrixXd> qr(span);
+    const Eigen::MatrixXd frame =
+        qr.householderQ() * Eigen::MatrixXd::Identity(descriptor_dim, span_dim);
+    std::mt19937 rng(11);
+    const Eigen::MatrixXd coordinates =
+        jitteredCube(4, span_dim, -1.3, 1.3, 0.1, rng);
+    const Eigen::Index count = coordinates.rows();
+    const Eigen::MatrixXd X = coordinates * frame.transpose();
+    const Eigen::MatrixXd centered = X.rowwise() - X.colwise().mean();
+    const Eigen::MatrixXd basis = gpr::StableBasisND::affineSpanBasis(centered);
+    REQUIRE(basis.cols() == span_dim);
+    Eigen::MatrixXd coords;
+    Eigen::MatrixXd training_residuals;
+    gpr::StableBasisND::projectToAffineSpan(centered, basis, coords,
+                                            training_residuals);
+    std::vector<Eigen::MatrixXd> jac_tangent(static_cast<std::size_t>(count));
+    std::vector<Eigen::MatrixXd> jac_normal(static_cast<std::size_t>(count));
+    for (Eigen::Index i = 0; i < count; ++i) {
+        Eigen::MatrixXd J(descriptor_dim, 2);
+        J << 0.4 + 0.1 * i, -0.2, 0.3, 0.7 - 0.05 * i, -0.6 + 0.02 * i, 0.5,
+            0.2, -0.4 - 0.03 * i;
+        jac_tangent[static_cast<std::size_t>(i)] = basis.transpose() * J;
+        jac_normal[static_cast<std::size_t>(i)] =
+            J - basis * basis.transpose() * J;
+    }
+    gpr::StableBasisND sb;
+    sb.factorizeGPCartesianAffine(
+        coords, Eigen::VectorXd::Constant(basis.cols(), 1.0), ALPHA, 1.3,
+        degree, jac_tangent, jac_normal, /*component_major=*/false,
+        /*sv_rtol=*/1e-13, /*sketch_size=*/0, /*n_power_iter=*/2,
+        /*mode_prune_rtol=*/1e-13);
+    REQUIRE(sb.hasCrossCovariance());
+    const Eigen::Index features = sb.numBasis();
+    const Eigen::Index residual_dim = jac_normal[0].rows();
+    REQUIRE(features > 0);
+    REQUIRE(residual_dim > 0);
+
+    std::mt19937 batches(23);
+    std::normal_distribution<double> normal;
+    constexpr Eigen::Index queries = 16;
+    constexpr int batch_count = 20;
+    const double sigma2 = 1.0e-6;
+    int rows_below_working_norm = 0;
+    for (int batch = 0; batch < batch_count; ++batch) {
+        Eigen::MatrixXd Uq(queries, span_dim);
+        for (Eigen::Index row = 0; row < queries; ++row)
+            for (Eigen::Index col = 0; col < span_dim; ++col)
+                Uq(row, col) = normal(batches);
+        const Eigen::MatrixXd Rq = Eigen::MatrixXd::Zero(queries, residual_dim);
+        Eigen::VectorXd kself_upper;
+        const Eigen::MatrixXd design =
+            sb.affineEnergyDesignForTesting(Uq, Rq, kself_upper);
+        REQUIRE(design.cols() > features);
+        for (Eigen::Index row = 0; row < queries; ++row) {
+            gpr::linalg::ExactSum nearest;
+            for (Eigen::Index col = 0; col < features; ++col)
+                nearest.addProduct(design(row, col), design(row, col));
+            const auto working_norm = design.row(row)
+                                          .cast<gpr::extended::WorkingReal>()
+                                          .squaredNorm();
+            if (!(static_cast<gpr::extended::WorkingReal>(nearest.value()) >=
+                  working_norm))
+                ++rows_below_working_norm;
+        }
+        INFO("on-span batch " << batch);
+        const Eigen::VectorXd variance =
+            sb.posteriorVarianceEnergyAffine(Uq, Rq, sigma2);
+        REQUIRE(variance.size() == queries);
+        CHECK(variance.allFinite());
+        CHECK((variance.array() >= 0.0).all());
+    }
+    REQUIRE(rows_below_working_norm > 0);
+}
+
 TEST_CASE(
     "StableBasisND: stable mean and variance are the moments of one "
     "posterior when directions are discarded",

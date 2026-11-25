@@ -37,6 +37,24 @@
 namespace gpr {
 namespace {
 
+// The subset factor is empty under ScaLAPACK: the factorization caches it
+// and clears the host matrix. Reading that matrix reports +inf and the
+// bordered diagonal then allows only four ulps. The cache holds the error.
+template <typename Backend>
+double varianceSubsetSchurRelativeError(Backend& backend,
+                                        const Eigen::MatrixXd& factor,
+                                        Eigen::Index order)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    return linalg::subsetFactorSchurRelativeError(backend, factor,
+                                                  static_cast<int>(order));
+#else
+    (void)backend;
+    (void)order;
+    return linalg::denseCholeskySchurRelativeError(factor);
+#endif
+}
+
 void subtractCholeskyCrossCovariance(
     const linalg::linop::DenseCholeskySolver& solver, const EigenMatrix& left,
     const EigenMatrix& right, EigenMatrix& covariance)
@@ -1001,8 +1019,11 @@ void GaussianProcessRegression::
         variance_subset_factor_, left_cross);
     const Eigen::VectorXd prior = observationKernelDiagonal(left);
     if (linalg::stablePosteriorVarianceEnabled())
-        diagonal = linalg::borderedCholeskyDiagonal(prior, whitened,
-                                                    variance_subset_factor_);
+        diagonal = linalg::borderedCholeskyDiagonalWith(prior, whitened, [&] {
+            return varianceSubsetSchurRelativeError(
+                *variance_subset_backend_, variance_subset_factor_,
+                variance_subset_rows_.rows());
+        });
     else
         diagonal = prior - whitened.colwise().squaredNorm().transpose();
     evaluateCovarianceMatrix(left_rows, right_rows, left_indices, right_indices,
@@ -1178,8 +1199,10 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
                prior, weights, solved,
                [&] {
                    return solved_with_subset_factor
-                              ? linalg::denseCholeskySchurRelativeError(
-                                    variance_subset_factor_)
+                              ? varianceSubsetSchurRelativeError(
+                                    *variance_subset_backend_,
+                                    variance_subset_factor_,
+                                    variance_subset_rows_.rows())
                               : trainingSolver().schurRelativeError();
                }) *
            variance_scale2;
@@ -1326,12 +1349,12 @@ void GaussianProcessRegression::
     }
 
     bool used_global_hssvd = false;
+    bool used_local = false;
     bool schur_checked = false;
     if (canUseHssvdVariance()) {
-        const bool used_local =
-            allow_hssvd_local && !diagonal_only &&
-            calculateObservationPosteriorCovarianceHssvdLocal(
-                positions, query_rows, query_indices, prior, K_post);
+        used_local = allow_hssvd_local && !diagonal_only &&
+                     calculateObservationPosteriorCovarianceHssvdLocal(
+                         positions, query_rows, query_indices, prior, K_post);
         if (!used_local) {
             EigenMatrix cross_covariance;
             if (!assembleHssvdDualFullCrossCovariance(
@@ -1450,7 +1473,12 @@ void GaussianProcessRegression::
                 linalg::requireStablePosteriorVariance(K_post(i, column),
                                                        prior(i, column));
             }
-        if (used_global_hssvd && !diagonal_only &&
+        // The global and local HS-SVD covariances are formed by a
+        // projection, not a Cholesky factor. A correctly rounded reduction
+        // can still leave a tiny negative eigenvalue while the marginal
+        // variances stay nonnegative. Project that matrix onto the PSD cone
+        // without touching those variances.
+        if ((used_global_hssvd || used_local) && !diagonal_only &&
             !stabilizePosteriorCovariance(K_post))
             throw linalg::StableVarianceError(
                 "stable posterior covariance could not be made positive "
@@ -1695,8 +1723,12 @@ bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
         cross = variance_subset_backend_->forward_solve_mat(
             variance_subset_factor_, cross);
         K_post = prior - cross.transpose() * cross;
-        K_post.diagonal() = linalg::borderedCholeskyDiagonal(
-            prior.diagonal(), cross, variance_subset_factor_);
+        K_post.diagonal() =
+            linalg::borderedCholeskyDiagonalWith(prior.diagonal(), cross, [&] {
+                return varianceSubsetSchurRelativeError(
+                    *variance_subset_backend_, variance_subset_factor_,
+                    variance_subset_rows_.rows());
+            });
     }
     ++variance_subset_queries_;
     return true;
