@@ -1062,7 +1062,7 @@ typedef struct {
                                   Default: 500 */
     int max_oracle_calls;    /**< Hard cap, 0=unlimited. Default: 0 */
     int gp_train_iter;       /**< SCG iterations for retraining. Default: 300 */
-    int n_initial_perturb;   /**< Initial perturbation samples. Default: 0 */
+    int n_initial_perturb;   /**< Initial perturbation samples. Default: 4 */
     double perturb_scale;    /**< Perturbation magnitude. Default: 0.1 */
     double max_move;         /**< Max displacement per step. Default: 0.1 */
     int max_training_points; /**< 0=keep all. Default: 0 */

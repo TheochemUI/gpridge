@@ -239,7 +239,7 @@ static void test_minimize_oracle_failure(void)
     CHECK(atoms != NULL);
     CHECK(sizeof(gpr_minimize_config_t) == 72);
     CHECK(offsetof(gpr_minimize_config_t, seed) == 68);
-    CHECK(config.n_initial_perturb == 0);
+    CHECK(config.n_initial_perturb == 4);
     CHECK(gpr_minimize(failing_oracle, &state, start, 2, atoms, &config, x, &e,
                        g, &converged, &n_calls) == GPR_ERR_ORACLE);
     CHECK(strstr(gpr_last_error(), "oracle") != NULL);
