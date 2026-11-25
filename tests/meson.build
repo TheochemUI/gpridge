@@ -3222,11 +3222,13 @@ if python_for_checks.found()
             'test_build_sbom',
             python_for_checks,
             args: [
-                '-m', 'pytest',
+                '-m',
+                'pytest',
                 meson.project_source_root() / 'tests' / 'integration' / 'test_build_sbom.py',
                 '-q',
                 '--tb=line',
-                '-m', 'not slow',
+                '-m',
+                'not slow',
             ],
             workdir: meson.project_source_root(),
             timeout: 900,
@@ -3247,7 +3249,9 @@ if python_for_checks.found()
         )
     endif
 else
-    warning('Python 3 was not found; skipping Python-based meson tests including test_build_sbom')
+    warning(
+        'Python 3 was not found; skipping Python-based meson tests including test_build_sbom',
+    )
 endif
 
 if featomic_dep.found()
