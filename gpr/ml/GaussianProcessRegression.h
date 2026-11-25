@@ -2681,6 +2681,12 @@ public:
     {
         return totalPosteriorNoiseVariance();
     }
+    /// The local HS-SVD posterior covariance of `positions` against a
+    /// caller-supplied prior block, as calculateObservationPosteriorCovariance
+    /// reaches it, so a test can pose a prior the model never forms.
+    [[nodiscard]] bool hssvdLocalPosteriorCovarianceForTesting(
+        const EigenMatrix& positions, const EigenMatrix& prior,
+        EigenMatrix& K_post);
     [[nodiscard]] double reportedVarianceCalibrationFactor() const noexcept
     {
         return hssvd_variance_calibration_factor_;
