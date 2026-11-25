@@ -1954,15 +1954,14 @@ endif
 
 sbom_mode = get_option('sbom')
 sbom_enabled = sbom_mode != 'disabled'
-configure_file(
-    input: 'scripts/sbom-mode.txt.in',
-    output: 'sbom-mode.txt',
-    configuration: {'MODE': sbom_mode},
-)
+if get_option('with_python')
+    _sbom_python = py
+else
+    _sbom_python = find_program('python3')
+endif
 if sbom_enabled
     # The generator checks every license expression against the SPDX
     # license list with the license-expression package.
-    _sbom_python = find_program('python3')
     _sbom_licensing = run_command(
         _sbom_python,
         '-c',
@@ -1970,14 +1969,25 @@ if sbom_enabled
         check: false,
     )
     if _sbom_licensing.returncode() != 0
-        error(
-            '-Dsbom=@0@ needs the license-expression Python package in @1@: @2@'.format(
-                sbom_mode,
-                _sbom_python.full_path(),
-                _sbom_licensing.stderr().strip(),
-            ),
+        _sbom_unavailable = '-Dsbom=@0@ needs the license-expression Python package in @1@: @2@'.format(
+            sbom_mode,
+            _sbom_python.full_path(),
+            _sbom_licensing.stderr().strip(),
         )
+        if sbom_mode == 'enabled'
+            error(_sbom_unavailable)
+        endif
+        message(_sbom_unavailable + '; building without the SBOM')
+        sbom_mode = 'disabled'
+        sbom_enabled = false
     endif
+endif
+configure_file(
+    input: 'scripts/sbom-mode.txt.in',
+    output: 'sbom-mode.txt',
+    configuration: {'MODE': sbom_mode},
+)
+if sbom_enabled
     sbom_inputs = files(
         'scripts/gen_in_tree_sbom.py',
         'meson.build',
@@ -2050,7 +2060,7 @@ if sbom_enabled
     sbom_in_tree_manifest = meson.project_build_root() / 'sbom-in-tree-libraries.json'
     # Rewritten only when its bytes change; the generator's depfile lists it.
     run_command(
-        find_program('python3'),
+        _sbom_python,
         files('scripts/sbom_manifest.py'),
         sbom_in_tree_manifest,
         sbom_library_specs,
@@ -2060,7 +2070,7 @@ if sbom_enabled
     sbom_extra_args = []
     if get_option('with_python')
         run_command(
-            find_program('python3'),
+            _sbom_python,
             files('scripts/sbom_manifest.py'),
             '--python',
             sbom_python_manifest,
@@ -2074,7 +2084,7 @@ if sbom_enabled
         sbom_extra_args += ['--python-components', sbom_python_manifest]
     else
         run_command(
-            find_program('python3'),
+            _sbom_python,
             files('scripts/sbom_manifest.py'),
             '--remove',
             sbom_python_manifest,
@@ -2094,7 +2104,7 @@ if sbom_enabled
         depfile: 'gpridge-sbom.d',
         depends: sbom_library_targets,
         command: [
-            find_program('python3'),
+            _sbom_python,
             '@INPUT0@',
             '--source-root',
             meson.project_source_root(),
@@ -2152,7 +2162,7 @@ if sbom_enabled
             ),
             output: ['gpridge.recipe.cdx.json', 'gpridge.recipe.sbom.sha256'],
             command: [
-                find_program('python3'),
+                _sbom_python,
                 '@INPUT0@',
                 '--eb-stack',
                 eb_stack.full_path(),
