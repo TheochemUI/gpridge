@@ -276,8 +276,9 @@ int main(void)
 
     CHECK(GPR_ABI_CHECK() == GPR_SUCCESS);
     CHECK(strcmp(gpr_linalg_mode(), "reproducible") == 0);
-    /* Develop requires 32 GP-OIE calls and accepts any OCINEB count up
-     * to 56. A pin outside that contract would widen the test. */
+    /* The ceiling keeps the pin inside the bound develop accepted: any
+     * OCINEB count up to 56. The run checks that ceiling again next to
+     * equality with the pin. */
     CHECK(GPR_TEST_GP_OIE_CALLS == 32);
     CHECK(GPR_TEST_OCINEB_CALLS <= 56);
 
@@ -422,11 +423,11 @@ int main(void)
             CHECK(state.nonfinite == 0);
             CHECK(report.callback_calls >= report.oracle_calls);
             CHECK(state.calls < plain_calls);
-            /* Equality to the backend pin. Develop's check was
-             * state.calls <= 56, and the pin is required to sit inside
-             * that ceiling, so this accepts a strict subset of the
-             * counts develop accepted. */
+            /* Equality to the backend pin, and the ceiling develop
+             * accepted. The pin sits inside that ceiling, so both checks
+             * accept a strict subset of the counts develop accepted. */
             CHECK(state.calls == GPR_TEST_OCINEB_CALLS);
+            CHECK(state.calls <= 56);
             CHECK(gp_oie_calls == 32);
             CHECK(gp_oie_calls == GPR_TEST_GP_OIE_CALLS);
             {
