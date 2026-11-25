@@ -1013,6 +1013,18 @@ def write_depfile(path: Path, target: Path, dependencies: list[Path]) -> None:
     path.write_text(body + "\n", encoding="utf-8")
 
 
+def write_if_changed(path: Path, data: bytes) -> None:
+    """Write generated output only when its bytes changed.
+
+    The digest header is an input to the main library. Preserving its mtime on
+    a no-op SBOM generation prevents a transitive relink of every consumer.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file() and path.read_bytes() == data:
+        return
+    path.write_bytes(data)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", type=Path, required=True)
@@ -1113,15 +1125,16 @@ def main() -> None:
         )
     )
     for path, data in ((args.cdx, cdx), (args.spdx, spdx), (args.spdx3, spdx3)):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-    args.sha.write_text(digest + "\n", encoding="utf-8")
-    args.header.write_text(
-        "#ifndef GPR_SBOM_DIGEST_H\n#define GPR_SBOM_DIGEST_H\n"
-        f'#define GPR_SBOM_SHA256 "{digest}"\n'
-        f'#define GPR_SOURCE_DATE_EPOCH "{epoch}"\n'
-        "#endif\n",
-        encoding="utf-8",
+        write_if_changed(path, data)
+    write_if_changed(args.sha, (digest + "\n").encode())
+    write_if_changed(
+        args.header,
+        (
+            "#ifndef GPR_SBOM_DIGEST_H\n#define GPR_SBOM_DIGEST_H\n"
+            f'#define GPR_SBOM_SHA256 "{digest}"\n'
+            f'#define GPR_SOURCE_DATE_EPOCH "{epoch}"\n'
+            "#endif\n"
+        ).encode(),
     )
     if args.depfile is not None:
         deps = [
