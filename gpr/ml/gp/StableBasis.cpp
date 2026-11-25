@@ -1526,6 +1526,18 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
     }
 }
 
+void StableBasisND::liftFromDeflatedSubspace(Eigen::Index full_rows,
+                                             Eigen::MatrixXd lifted_psi,
+                                             const Eigen::MatrixXd& full_kernel)
+{
+    M_ = static_cast<int>(full_rows);
+    Psi_ = std::move(lifted_psi);
+    bordered_kernel_ = 0.5 * (full_kernel + full_kernel.transpose());
+    bordered_assembly_error_ =
+        kernelAssemblyErrorBound(full_kernel, bordered_kernel_);
+    clearBorderedCache();
+}
+
 bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
                                           const Eigen::MatrixXd& cross_old_new,
                                           const Eigen::MatrixXd& new_kernel,

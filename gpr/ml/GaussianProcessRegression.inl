@@ -2135,10 +2135,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         {
             const bool accumulate_quad_blocks = alpha_k_quadratic.empty();
             bool dense_pair_local_done = false;
+            const Eigen::Index expected_trace_rows =
+                activeFactorOrder(static_cast<Eigen::Index>(Ddim_rows));
             const bool solve_trace =
                 trace_factor != nullptr &&
-                trace_factor->rows() == static_cast<Eigen::Index>(Ddim_rows) &&
-                trace_factor->cols() == static_cast<Eigen::Index>(Ddim_rows) &&
+                trace_factor->rows() == expected_trace_rows &&
+                trace_factor->cols() == expected_trace_rows &&
                 hutch_trace_W_ == nullptr && hssvd_trace_basis_ == nullptr;
             if (!solve_trace && hutch_trace_W_ == nullptr &&
                 hssvd_trace_basis_ == nullptr &&

@@ -162,7 +162,7 @@ bool assembleHssvdDualKernelEntries(const Eigen::MatrixXd& qtil,
 bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     Eigen::Index expected_rows) const noexcept
 {
-    const Eigen::Index n = expected_rows;
+    const Eigen::Index n = activeFactorOrder(expected_rows);
     if (n <= 0) return false;
 #ifdef GPR_LINALG_KOKKOS
     if (hasDevicePosterior() && resident_training_factor_->order() == n)
@@ -190,6 +190,7 @@ void GaussianProcessRegression::retainTrainingCholeskyFactor()
 void GaussianProcessRegression::clearTrainingCholeskyFactor()
 {
     L.resize(0, 0);
+    rigid_deflation_.reset();
 #ifdef GPR_LINALG_KOKKOS
     resident_training_factor_.reset();
     device_posterior_.reset();
@@ -224,6 +225,11 @@ GaussianProcessRegression::solveTrainingCovarianceInFactorLayout(
 {
     if (!hasTrainingCholeskyFactor(rhs.size()))
         throw std::logic_error("training covariance factor is unavailable");
+    if (rigid_deflation_.isActiveForFullOrder(rhs.size())) {
+        const Eigen::VectorXd rhs_r = rigid_deflation_.projectVector(rhs);
+        const Eigen::VectorXd solved_r = trainingSolver().solve(rhs_r);
+        return rigid_deflation_.liftSolvedVector(rhs, solved_r);
+    }
     return trainingSolver().solve(rhs);
 }
 
@@ -486,6 +492,10 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                         (1.0 - posterior_shrinkage_tol))
             : 0.0;
 
+    const bool can_attempt_hssvd_deflation =
+        use_rigid_null_deflation_ && supportsRigidNullDeflation() &&
+        !principled_nugget_ && !sexpat_cov_func->usesManifoldChart() &&
+        !sexpat_cov_func->usesGeodesicHeatKernel();
     EigenMatrix kernel;
 #ifdef GPR_LINALG_SCALAPACK
     bool assembled_distributed = false;
@@ -495,31 +505,73 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         // The HS-SVD rank cut is trajectory-sensitive, so production uses the
         // same covariance contract as the dense path while distributing the
         // block work through evaluateTrainingCovarianceMatrix.
-        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                         /*serial_per_rank=*/false);
-        if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
-            kernel.diagonal().array() -= lik_gaussian->getSigma2();
+        evaluateTrainingCovarianceMatrix(
+            x, x_ind, kernel,
+            /*serial_per_rank=*/false,
+            /*include_constant=*/true,
+            /*include_noise=*/!can_attempt_hssvd_deflation);
         assembled_distributed = kernel.rows() == kernel.cols() &&
                                 kernel.rows() == x.rows() && kernel.allFinite();
         if (assembled_distributed)
             ++distributed_hssvd_dual_kernel_assemblies_for_testing_;
     }
     if (!assembled_distributed) {
-        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                         /*serial_per_rank=*/false);
-        if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
-            kernel.diagonal().array() -= lik_gaussian->getSigma2();
+        evaluateTrainingCovarianceMatrix(
+            x, x_ind, kernel,
+            /*serial_per_rank=*/false,
+            /*include_constant=*/true,
+            /*include_noise=*/!can_attempt_hssvd_deflation);
     }
 #else
-    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                     /*serial_per_rank=*/false);
-    if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
-        kernel.diagonal().array() -= lik_gaussian->getSigma2();
+    evaluateTrainingCovarianceMatrix(
+        x, x_ind, kernel,
+        /*serial_per_rank=*/false,
+        /*include_constant=*/true,
+        /*include_noise=*/!can_attempt_hssvd_deflation);
 #endif
     if (kernel.rows() <= 0 || kernel.rows() != kernel.cols() ||
         !kernel.allFinite())
         return fail();
     clearHssvdBasisState();
+    rigid_deflation_.reset();
+    EigenMatrix full_kernel_for_lift;
+    EigenMatrix kernel_deflated;
+    const EigenMatrix* kernel_to_factor = &kernel;
+    bool rigid_deflated_hssvd = false;
+    if (!can_attempt_hssvd_deflation) {
+        if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+            kernel.diagonal().array() -= lik_gaussian->getSigma2();
+        const Eigen::VectorXd noise_diag =
+            lik_gaussian != nullptr ? lik_gaussian->evaluateTrainingVariance(x)
+                                    : Eigen::VectorXd::Zero(x.rows());
+        Eigen::VectorXd unused_constant;
+        (void)tryDeflateFactorSignalCovariance(
+            x, x_ind, noise_diag, jitter_sigma2, kernel, Eigen::VectorXd(),
+            unused_constant, /*factor_order=*/false);
+    } else {
+        const Eigen::VectorXd noise_diag =
+            lik_gaussian != nullptr ? lik_gaussian->evaluateTrainingVariance(x)
+                                    : Eigen::VectorXd::Zero(x.rows());
+        const double base_sigma2 =
+            lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
+        const Eigen::VectorXd extra_var = noise_diag.array() - base_sigma2;
+        const bool has_extra_noise = extra_var.size() == x.rows() &&
+                                     extra_var.cwiseAbs().maxCoeff() > 0.0;
+        if (has_extra_noise) {
+            kernel.diagonal() += extra_var;
+        } else {
+            Eigen::VectorXd unused_constant;
+            kernel_deflated = kernel;
+            if (tryDeflateFactorSignalCovariance(
+                    x, x_ind, noise_diag, jitter_sigma2, kernel_deflated,
+                    Eigen::VectorXd(), unused_constant,
+                    /*factor_order=*/false)) {
+                full_kernel_for_lift = std::move(kernel);
+                kernel_to_factor = &kernel_deflated;
+                rigid_deflated_hssvd = true;
+            }
+        }
+    }
     // Relative singular-value cutoff for the stable-basis truncation. The
     // legacy 1e-13 sat at the float64 noise floor: the marginal retained mode
     // was within BLAS-blocking precision (~1e-13) of the keep/drop threshold,
@@ -540,7 +592,8 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     if (hssvd_dual_randomized_sketch_ > 0) {
         ++hssvd_full_factorizations_for_testing_;
         hssvd_basis_.factorizeKernelRandomized(
-            kernel, hssvd_dual_randomized_sketch_, /*n_power_iter=*/2,
+            *kernel_to_factor, hssvd_dual_randomized_sketch_,
+            /*n_power_iter=*/2,
             /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
         hssvd_dual_driver = "randomized";
         hssvd_dual_factorized = true;
@@ -548,7 +601,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
 #ifdef GPR_LINALG_SCALAPACK
     else if (backend().distributed().nprocs() > 1 &&
              hssvd_basis_.factorizeKernelDistributed(
-                 kernel, /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol,
+                 *kernel_to_factor, /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol,
                  hssvd_dual_chop_tol_)) {
         ++hssvd_full_factorizations_for_testing_;
         ++distributed_hssvd_dual_kernel_factorizations_for_testing_;
@@ -558,7 +611,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
 #endif
     else if (hssvd_dual_lapack_rrr_ &&
              hssvd_basis_.factorizeKernelLapackRrr(
-                 kernel, /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol,
+                 *kernel_to_factor, /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol,
                  hssvd_dual_chop_tol_)) {
         ++hssvd_full_factorizations_for_testing_;
         hssvd_dual_driver = hssvd_basis_.usedLapackRrrValueRange()
@@ -567,9 +620,22 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         hssvd_dual_factorized = true;
     } else {
         ++hssvd_full_factorizations_for_testing_;
-        hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/hssvd_sv_rtol,
+        hssvd_basis_.factorizeKernel(*kernel_to_factor,
+                                     /*sv_rtol=*/hssvd_sv_rtol,
                                      hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
         hssvd_dual_factorized = true;
+    }
+    if (rigid_deflated_hssvd) {
+        if (hssvd_dual_factorized && hssvd_basis_.rank() > 0) {
+            Eigen::MatrixXd lifted_psi = rigid_deflation_.liftRowsZeroRigid(
+                hssvd_basis_.leftSingularVectors());
+            hssvd_basis_.liftFromDeflatedSubspace(full_kernel_for_lift.rows(),
+                                                  std::move(lifted_psi),
+                                                  full_kernel_for_lift);
+        }
+        // The HS-SVD basis is now in full N-row observation space; clear the
+        // active dense-factor projector while retaining rigid_deflation_diag_.
+        rigid_deflation_.reset();
     }
     if (hssvd_dual_factorized && hssvd_basis_.rank() > 0) {
         hssvd_mean_feat_ = mean_feat;
@@ -2895,6 +2961,7 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     for (Eigen::Index row = channels; row < rows; ++row)
         if (signature.indices(row) != signature.indices(row % channels))
             return false;
+    const Eigen::Index expected_rows = activeFactorOrder(rows);
     if (observations <= rows / channels || sexpat_cov_func == nullptr ||
         lik_gaussian == nullptr || use_correction_ || principled_nugget_ ||
         signature.nugget_coefficient != 0.0 || signature.manifold_chart ||
@@ -2903,12 +2970,14 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
         signature.jitter_sigma2 != jitter_sigma2 ||
         signature.theta != sexpat_cov_func->combineParameters() ||
+        serial_factor_rigid_deflation_enabled_ != use_rigid_null_deflation_ ||
         !detail::sameSexpatGeometry(
             signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
             signature.far_field_radius, sexpat_cov_func->farFieldRadius()) ||
-        L.rows() != rows || L.cols() != rows || C.rows() != rows ||
-        C.cols() != rows || signature.indices.size() != rows ||
-        signature.constant.size() != rows || signature.noise.size() != rows)
+        L.rows() != expected_rows || L.cols() != expected_rows ||
+        C.rows() != expected_rows || C.cols() != expected_rows ||
+        signature.indices.size() != rows || signature.constant.size() != rows ||
+        signature.noise.size() != rows)
         return false;
     const Eigen::VectorXd noise =
         lik_gaussian->evaluateTrainingVariance(signature.rows);
@@ -2930,10 +2999,13 @@ bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
 #else
     const auto& signature = serial_factor_signature_;
     const Eigen::Index n = x_ordered.rows();
+    const Eigen::Index expected_rows = activeFactorOrder(n);
     if (!signature.valid || use_correction_ || principled_nugget_ ||
         signature.nugget_coefficient != 0.0 || lik_gaussian == nullptr ||
-        sexpat_cov_func == nullptr || n <= 0 || L.rows() != n ||
-        L.cols() != n || C.rows() != n || C.cols() != n)
+        sexpat_cov_func == nullptr || n <= 0 ||
+        serial_factor_rigid_deflation_enabled_ != use_rigid_null_deflation_ ||
+        L.rows() != expected_rows || L.cols() != expected_rows ||
+        C.rows() != expected_rows || C.cols() != expected_rows)
         return false;
     // The factor already belongs to this operator. A chart or geodesic
     // flag that has changed since it was recorded is a different kernel.
@@ -3046,7 +3118,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         }
         signature.valid = lik_gaussian != nullptr &&
                           sexpat_cov_func != nullptr && !use_correction_ &&
-                          L.rows() == n_rows && C.rows() == n_rows;
+                          L.rows() == activeFactorOrder(n_rows) &&
+                          C.rows() == activeFactorOrder(n_rows);
+        serial_factor_rigid_deflation_enabled_ = use_rigid_null_deflation_;
     };
     // Fixed hyperparameters: the new permuted design is the cached one plus
     // k rows. Reuse the leading covariance and extend its Cholesky factor.
@@ -3055,9 +3129,13 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     auto try_serial_append = [&]() -> bool {
         auto& signature = serial_factor_signature_;
         const Eigen::Index n_old = signature.rows.rows();
+        const Eigen::Index m_old = activeFactorOrder(n_old);
         if (!signature.valid || use_correction_ || principled_nugget_ ||
             signature.nugget_coefficient != 0.0 || lik_gaussian == nullptr ||
-            sexpat_cov_func == nullptr)
+            sexpat_cov_func == nullptr ||
+            serial_factor_rigid_deflation_enabled_ != use_rigid_null_deflation_)
+            return false;
+        if (rigid_deflation_.active && rigid_deflation_.full_rows != n_old)
             return false;
         // Theta does not identify the manifold chart or the geodesic
         // summand. The border below is the same cross operator as a full
@@ -3077,8 +3155,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                 signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
                 signature.far_field_radius, sexpat_cov_func->farFieldRadius()))
             return false;
-        if (n_old <= 0 || n_rows <= n_old || L.rows() != n_old ||
-            L.cols() != n_old || C.rows() != n_old || C.cols() != n_old)
+        if (n_old <= 0 || m_old <= 0 || n_rows <= n_old || L.rows() != m_old ||
+            L.cols() != m_old || C.rows() != m_old || C.cols() != m_old)
             return false;
         if (signature.jitter_sigma2 != jitter_sigma2) return false;
         if (signature.rows.cols() != x_ordered.cols() ||
@@ -3132,23 +3210,64 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                     grouped_kernel(row, col);
         grouped_kernel.resize(0, 0);
         kernel += constant_update.tail(k) * constant_update.transpose();
-        kernel.rightCols(k).diagonal() += noise_now.tail(k);
-        if (jitter_sigma2 > 0.0)
-            kernel.rightCols(k).diagonal().array() += jitter_sigma2;
 
-        Eigen::MatrixXd border_old = kernel.leftCols(n_old).transpose();
+        EigenMatrix left_block;
+        EigenMatrix right_block;
+        detail::RigidDeflationState tail_state;
+        RigidDeflationDiagnostic tail_diag;
+        if (rigid_deflation_.active) {
+            const AtomsConfiguration& effective_conf =
+                sexpat_cov_func->getConfInfo().atoms_mov.type.size() > 0
+                    ? sexpat_cov_func->getConfInfo()
+                    : atoms_config;
+            if (!detail::prepareRigidDeflationState(
+                    use_rigid_null_deflation_, /*factor_order=*/true,
+                    effective_conf, x_new, ind_new, noise_now.tail(k),
+                    jitter_sigma2, /*unsupported=*/false, tail_state,
+                    tail_diag))
+                return false;
+            EigenMatrix right_raw = kernel.rightCols(k);
+            if (!detail::verifySignalKernelRigidNullspace(right_raw, tail_state,
+                                                          tail_diag))
+                return false;
+            left_block = tail_state.projectRows(kernel.leftCols(n_old));
+            left_block = rigid_deflation_.projectRows(left_block.transpose())
+                             .transpose();
+            right_block = tail_state.projectSymmetric(right_raw);
+            for (Eigen::Index i = 0; i < tail_state.num_geometries; ++i) {
+                const auto& blk =
+                    tail_state.blocks[static_cast<std::size_t>(i)];
+                right_block(blk.deflated_row_offset, blk.deflated_row_offset) +=
+                    noise_now(n_old + blk.full_row_offset) + jitter_sigma2;
+                if (blk.deflated_grad_dim > 0) {
+                    right_block.diagonal()
+                        .segment(blk.deflated_row_offset + 1,
+                                 blk.deflated_grad_dim)
+                        .array() += blk.grad_noise_variance;
+                }
+            }
+        } else {
+            kernel.rightCols(k).diagonal() += noise_now.tail(k);
+            if (jitter_sigma2 > 0.0)
+                kernel.rightCols(k).diagonal().array() += jitter_sigma2;
+            left_block = kernel.leftCols(n_old);
+            right_block = kernel.rightCols(k);
+        }
+
+        const Eigen::Index k_eff = right_block.rows();
+        Eigen::MatrixXd border_old = left_block.transpose();
         L.triangularView<Eigen::Lower>().solveInPlace(border_old);
-        Eigen::MatrixXd schur(k, k);
+        Eigen::MatrixXd schur(k_eff, k_eff);
         // A constant energy covariance can dwarf the conditional variance.
         // Accumulate the small Schur block at wider precision so cancellation
         // does not discard the likelihood noise. The large triangular solve
         // retains the backend's dense arithmetic and no wider matrix is kept.
-        for (Eigen::Index col = 0; col < k; ++col) {
-            for (Eigen::Index row = col; row < k; ++row) {
+        for (Eigen::Index col = 0; col < k_eff; ++col) {
+            for (Eigen::Index row = col; row < k_eff; ++row) {
                 long double value =
-                    0.5L * (static_cast<long double>(kernel(row, n_old + col)) +
-                            static_cast<long double>(kernel(col, n_old + row)));
-                for (Eigen::Index i = 0; i < n_old; ++i)
+                    0.5L * (static_cast<long double>(right_block(row, col)) +
+                            static_cast<long double>(right_block(col, row)));
+                for (Eigen::Index i = 0; i < m_old; ++i)
                     value -= static_cast<long double>(border_old(i, row)) *
                              static_cast<long double>(border_old(i, col));
                 schur(row, col) = schur(col, row) = static_cast<double>(value);
@@ -3157,21 +3276,39 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         Eigen::LLT<Eigen::MatrixXd> schur_factor(schur);
         if (schur_factor.info() != Eigen::Success) return false;
 
-        EigenMatrix factor = EigenMatrix::Zero(n_rows, n_rows);
-        factor.topLeftCorner(n_old, n_old) = L;
-        factor.bottomLeftCorner(k, n_old) = border_old.transpose();
-        factor.bottomRightCorner(k, k) = schur_factor.matrixL();
+        const Eigen::Index m_new = m_old + k_eff;
+        EigenMatrix factor = EigenMatrix::Zero(m_new, m_new);
+        factor.topLeftCorner(m_old, m_old) = L;
+        factor.bottomLeftCorner(k_eff, m_old) = border_old.transpose();
+        factor.bottomRightCorner(k_eff, k_eff) = schur_factor.matrixL();
         signature.valid = false;
         L = std::move(factor);
         retainTrainingCholeskyFactor();
-        EigenMatrix covariance = EigenMatrix::Zero(n_rows, n_rows);
-        covariance.topLeftCorner(n_old, n_old) = C;
-        covariance.bottomLeftCorner(k, n_old) = kernel.leftCols(n_old);
-        covariance.topRightCorner(n_old, k) =
-            kernel.leftCols(n_old).transpose();
-        covariance.bottomRightCorner(k, k) = kernel.rightCols(k);
+        EigenMatrix covariance = EigenMatrix::Zero(m_new, m_new);
+        covariance.topLeftCorner(m_old, m_old) = C;
+        covariance.bottomLeftCorner(k_eff, m_old) = left_block;
+        covariance.topRightCorner(m_old, k_eff) = left_block.transpose();
+        covariance.bottomRightCorner(k_eff, k_eff) = right_block;
         C = std::move(covariance);
-        extendTrainingInverseDiagonal(n_old, n_rows);
+        if (rigid_deflation_.active) {
+            for (auto blk: tail_state.blocks) {
+                blk.full_row_offset += n_old;
+                blk.deflated_row_offset += m_old;
+                rigid_deflation_.blocks.push_back(std::move(blk));
+            }
+            rigid_deflation_.full_rows = n_rows;
+            rigid_deflation_.deflated_rows = m_new;
+            rigid_deflation_.num_geometries += tail_state.num_geometries;
+            rigid_deflation_diag_.full_rows = n_rows;
+            rigid_deflation_diag_.deflated_rows = m_new;
+            rigid_deflation_diag_.geometries = rigid_deflation_.num_geometries;
+            rigid_deflation_diag_.rigid_modes += tail_diag.rigid_modes;
+            rigid_deflation_diag_.applied = true;
+            rigid_deflation_diag_.reason = "deflated_exact";
+            training_inverse_diagonal_.resize(0);
+        } else {
+            extendTrainingInverseDiagonal(m_old, m_new);
+        }
         is_training_cov_matrix_evaluated = true;
         ++incremental_cholesky_updates_for_testing_;
         record_serial_signature();
@@ -3188,42 +3325,77 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     // only the escalating jitter would drop the conditioning bound the
     // principled nugget exists to enforce, on exactly the matrices that just
     // failed to factorise.
+    const bool can_attempt_deflation =
+        use_rigid_null_deflation_ && supportsRigidNullDeflation() &&
+        sexpat_cov_func != nullptr && lik_gaussian != nullptr &&
+        !sexpat_cov_func->usesManifoldChart() &&
+        !sexpat_cov_func->usesGeodesicHeatKernel() && !principled_nugget_;
+    const Eigen::VectorXd noise_ordered =
+        lik_gaussian != nullptr
+            ? lik_gaussian->evaluateTrainingVariance(x_ordered)
+            : Eigen::VectorXd::Zero(n_rows);
     const auto assemble_regularized_C = [&](double extra_jitter) {
-        if (!evaluateTrainingCovarianceInFactorOrder(x, x_ind, C)) {
-            evaluateTrainingCovarianceMatrix(x, x_ind, C,
-                                             /*serial_per_rank=*/false,
-                                             /*include_constant=*/false);
+        if (!evaluateTrainingCovarianceInFactorOrder(
+                x, x_ind, C, /*include_noise=*/!can_attempt_deflation)) {
+            evaluateTrainingCovarianceMatrix(
+                x, x_ind, C,
+                /*serial_per_rank=*/false,
+                /*include_constant=*/false,
+                /*include_noise=*/!can_attempt_deflation);
             if (hasTrainingPermutation())
                 C = gpr::permuteSymmetricMatrix(C, training_permutation_);
         }
-        if (jitter_sigma2 > 0.) {
-            C.diagonal().array() += jitter_sigma2;
-        }
-
-        // Catlearn-style corrected noise regularization
-        if (use_correction_) {
-            double K_sum = C.diagonal().sum() + constant_update.squaredNorm();
-            Eigen::Index n = C.rows();
-            double denom = 1.0 / correction_eps_ - static_cast<double>(n * n);
-            if (std::abs(denom) > 1e-30) {
-                double corr = K_sum * K_sum / denom;
-                C.diagonal().array() += corr;
+        if (!can_attempt_deflation) {
+            if (jitter_sigma2 > 0.) C.diagonal().array() += jitter_sigma2;
+            if (use_correction_) {
+                double K_sum =
+                    C.diagonal().sum() + constant_update.squaredNorm();
+                Eigen::Index n = C.rows();
+                double denom =
+                    1.0 / correction_eps_ - static_cast<double>(n * n);
+                if (std::abs(denom) > 1e-30) {
+                    double corr = K_sum * K_sum / denom;
+                    C.diagonal().array() += corr;
+                }
             }
+            if (extra_jitter > 0.) C.diagonal().array() += extra_jitter;
+            (void)detail::prepareRigidDeflationState(
+                use_rigid_null_deflation_, /*factor_order=*/true, atoms_config,
+                x_ordered, ind_ordered, noise_ordered, jitter_sigma2,
+                /*unsupported_kernel_or_likelihood=*/true, rigid_deflation_,
+                rigid_deflation_diag_);
+            rigid_deflation_.reset();
+            factor_constant = constant_update;
+            return;
         }
-
-        if (extra_jitter > 0.) {
-            C.diagonal().array() += extra_jitter;
+        double corr = 0.0;
+        if (use_correction_) {
+            const double K_sum = C.diagonal().sum() + noise_ordered.sum() +
+                                 static_cast<double>(n_rows) * jitter_sigma2 +
+                                 constant_update.squaredNorm();
+            const Eigen::Index n = C.rows();
+            const double denom =
+                1.0 / correction_eps_ - static_cast<double>(n * n);
+            if (std::abs(denom) > 1e-30) corr = K_sum * K_sum / denom;
+        }
+        const double extra_uniform = jitter_sigma2 + corr + extra_jitter;
+        if (!tryDeflateFactorSignalCovariance(
+                x_ordered, ind_ordered, noise_ordered, extra_uniform, C,
+                constant_update, factor_constant, /*factor_order=*/true)) {
+            C.diagonal() += noise_ordered;
+            if (extra_uniform != 0.0) C.diagonal().array() += extra_uniform;
+            factor_constant = constant_update;
         }
     };
 
+    rigid_deflation_.reset();
     assemble_regularized_C(0.);
 
-    factor_constant = constant_update;
     const auto factor_covariance = [&](const EigenMatrix& matrix) {
         return timedFactor(matrix);
     };
     if (detail::factorCovarianceOrSymmetricPart(C, factor_covariance)) {
-        C.noalias() += constant_update * constant_update.transpose();
+        C.noalias() += factor_constant * factor_constant.transpose();
         record_serial_signature();
         return true;
     }
@@ -3240,12 +3412,13 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                      static_cast<long long>(C.rows()), attempt, rescue_jitter);
         assemble_regularized_C(rescue_jitter);
         if (timedFactor(C)) {
-            C.noalias() += constant_update * constant_update.transpose();
+            C.noalias() += factor_constant * factor_constant.transpose();
             invalidate_serial_signature();
             return true;
         }
         rescue_jitter *= 10.0;
     }
+    rigid_deflation_.reset();
     invalidate_serial_signature();
     return false;
 #endif

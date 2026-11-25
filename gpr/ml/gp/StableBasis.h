@@ -382,6 +382,11 @@ public:
                                    double sv_rtol = 1e-13,
                                    double sv_abs_tol = 0.0,
                                    double sv_chop_tol = 0.0);
+    // Lift a deflated dual-kernel factorization back into full N-row
+    // observation space while keeping Sr_ and rank_ from the deflated solve.
+    void liftFromDeflatedSubspace(Eigen::Index full_rows,
+                                  Eigen::MatrixXd lifted_psi,
+                                  const Eigen::MatrixXd& full_kernel);
     // Rank-block update of a dual-kernel HS-SVD factorization. The appended
     // kernel is K_+ = [[K_old, cross_old_new], [cross_old_new^T, new_kernel]],
     // where K_old is represented by old_basis. The update diagonalizes only the
