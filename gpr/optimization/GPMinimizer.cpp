@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iostream>
 #include <limits>
 #include <random>
 #include <stdexcept>
@@ -252,6 +253,14 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     SecantHessian secant(config.secant.method);
     std::size_t checked_secant_pairs = 0;
     std::size_t prior_secant_pairs = 0;
+    SecantNewtonFactor newton_factor;
+    std::size_t newton_factor_pairs = 0;
+    // A secant Newton step moves no atom farther than one trusted step.
+    double seed_bound = std::numeric_limits<double>::infinity();
+    if (config.max_move > 0.0 && std::isfinite(config.max_move))
+        seed_bound = config.max_move;
+    if (config.trust_radius > 0.0 && std::isfinite(config.trust_radius))
+        seed_bound = std::min(seed_bound, config.trust_radius);
 
     // Every attempted evaluation counts toward max_oracle_calls, finite or
     // not, and no evaluation is started once the budget is spent.
@@ -626,21 +635,34 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             Eigen::VectorXd x_trial = x_inner;
             bool secant_step = false;
             if (config.secant.seed_curvature && secant.available()) {
-                const Eigen::LDLT<Eigen::MatrixXd> factor(secant.hessian());
-                if (factor.info() != Eigen::Success || !factor.isPositive())
-                    throw std::runtime_error(
-                        "secant curvature seed is not positive definite for "
-                        "minimization");
-                Eigen::VectorXd seed_step = factor.solve(-g_pred);
-                const double seed_norm = seed_step.norm();
-                if (!seed_step.allFinite() || !std::isfinite(seed_norm))
-                    throw std::runtime_error(
-                        "secant curvature seed produced an invalid step");
-                if (seed_norm > config.max_move)
-                    seed_step *= config.max_move / seed_norm;
-                x_trial += seed_step;
-                secant_step = true;
-                ++result.secant_curvature_seed_steps;
+                if (newton_factor_pairs != secant.pairs()) {
+                    newton_factor = secantNewtonFactor(secant);
+                    newton_factor_pairs = secant.pairs();
+                }
+                SecantSeedStatus status = newton_factor.status;
+                Eigen::VectorXd seed_step;
+                if (status == SecantSeedStatus::Seeded) {
+                    seed_step = newton_factor.factor.solve(-g_pred);
+                    const double reach = maxAtomDisplacement(seed_step);
+                    if (!seed_step.allFinite() || !std::isfinite(reach))
+                        status = SecantSeedStatus::NoResolvedCurvature;
+                    else if (reach > seed_bound)
+                        seed_step *= seed_bound / reach;
+                }
+                if (status == SecantSeedStatus::Seeded) {
+                    x_trial += seed_step;
+                    secant_step = true;
+                    ++result.secant_curvature_seed_steps;
+                } else {
+                    if (config.verbose &&
+                        (result.secant_curvature_seed_refusals == 0 ||
+                         status != result.last_secant_seed_status))
+                        std::cout << "[secant-seed] minimization keeps the "
+                                     "surrogate step: "
+                                  << secantSeedStatusName(status) << "\n";
+                    ++result.secant_curvature_seed_refusals;
+                }
+                result.last_secant_seed_status = status;
             }
 #ifdef USE_RGMIN
             double empty_scale = 1.0;

@@ -32,6 +32,7 @@
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
+#include "gpr/optimization/SecantCurvature.h"
 #include "gpr/optimization/SecantHessian.h"
 #include "gpr/policy/TrainingPolicy.h"
 
@@ -104,6 +105,10 @@ struct MinimizationResult {
     int secant_update_failures = 0;
     int finite_difference_hvp_calls = 0;
     int secant_curvature_seed_steps = 0;
+    /// Inner steps whose secant Newton step was refused. The step then
+    /// follows the surrogate gradient; the reason is the last status.
+    int secant_curvature_seed_refusals = 0;
+    SecantSeedStatus last_secant_seed_status = SecantSeedStatus::NoAcceptedPair;
     double last_secant_relative_error =
         std::numeric_limits<double>::quiet_NaN();
     std::vector<double> energy_trajectory;

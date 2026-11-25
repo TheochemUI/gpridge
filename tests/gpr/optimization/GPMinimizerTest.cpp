@@ -1177,6 +1177,9 @@ TEST(GPMinimizerTest, BfgsSecantSeedsMinimizerCurvature)
 
     EXPECT_GE(result.secant_pairs, 1);
     EXPECT_EQ(result.secant_curvature_seed_steps, 1);
+    EXPECT_EQ(result.secant_curvature_seed_refusals, 0);
+    EXPECT_EQ(result.last_secant_seed_status,
+              gpr::optim::SecantSeedStatus::Seeded);
 }
 
 // The consistency probe is an oracle evaluation like any other: the policy
@@ -1242,6 +1245,49 @@ TEST(GPMinimizerTest, ConsistencyProbeIsMeasuredLikeAnyOracleCall)
     EXPECT_EQ(result.e_final, -10.0);
     EXPECT_TRUE(
         (result.x_final.array() == calls[probe_call - 1].array()).all());
+}
+
+TEST(GPMinimizerTest, SecantNewtonFactorRefusesWhatItCannotSolve)
+{
+    const auto observe = [](gpr::optim::SecantHessian& secant,
+                            const Eigen::MatrixXd& hessian,
+                            const std::vector<Eigen::VectorXd>& points) {
+        for (const Eigen::VectorXd& x: points)
+            (void)secant.observe(x, hessian * x, 0.5 * x.dot(hessian * x));
+    };
+    const std::vector<Eigen::VectorXd> points = {
+        Eigen::Vector2d(0.0, 0.0), Eigen::Vector2d(0.3, 0.0),
+        Eigen::Vector2d(0.3, 0.2)};
+
+    gpr::optim::SecantHessian none(gpr::optim::SecantHessianMethod::BFGS);
+    EXPECT_EQ(gpr::optim::secantNewtonFactor(none).status,
+              gpr::optim::SecantSeedStatus::NoAcceptedPair);
+
+    const Eigen::Matrix2d convex = Eigen::Vector2d(2.0, 0.5).asDiagonal();
+    gpr::optim::SecantHessian bfgs(gpr::optim::SecantHessianMethod::BFGS);
+    observe(bfgs, convex, points);
+    const gpr::optim::SecantNewtonFactor solved =
+        gpr::optim::secantNewtonFactor(bfgs);
+    ASSERT_EQ(solved.status, gpr::optim::SecantSeedStatus::Seeded);
+    const Eigen::Vector2d g(1.0, -1.0);
+    EXPECT_TRUE(solved.factor.solve(g).isApprox(convex.inverse() * g, 1e-12));
+
+    const Eigen::Matrix2d saddle = Eigen::Vector2d(2.0, -0.5).asDiagonal();
+    gpr::optim::SecantHessian sr1(gpr::optim::SecantHessianMethod::SR1);
+    observe(sr1, saddle, points);
+    ASSERT_TRUE(sr1.available());
+    gpr::optim::SecantNewtonFactor refused;
+    EXPECT_NO_THROW(refused = gpr::optim::secantNewtonFactor(sr1));
+    EXPECT_EQ(refused.status, gpr::optim::SecantSeedStatus::NotPositiveDefinite);
+
+    const Eigen::Matrix2d stiff = Eigen::Vector2d(1.0, 1.0e-10).asDiagonal();
+    gpr::optim::SecantHessian unresolved(gpr::optim::SecantHessianMethod::BFGS);
+    observe(unresolved, stiff, points);
+    ASSERT_TRUE(unresolved.available());
+    EXPECT_EQ(gpr::optim::secantNewtonFactor(unresolved).status,
+              gpr::optim::SecantSeedStatus::NotPositiveDefinite)
+        << "an eigenvalue below the resolution of the largest is not "
+           "positive curvature";
 }
 
 TEST(GPMinimizerTest, QuadraticPriorMeanIsResidualizedAndRestored)
