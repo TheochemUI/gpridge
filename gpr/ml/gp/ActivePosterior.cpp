@@ -2580,9 +2580,14 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
     MeanHessianAction prepared;
     bool add_physical_prior = false;
     // An operator the kernel prepares itself owns the answer, including a
-    // refusal. The generic directional wrapper refuses for kernels without
-    // an analytic contraction, which the dispatched stencil then serves.
+    // refusal. An empty action at the query is that refusal, as is an
+    // action that returns false. The generic directional wrapper refuses
+    // for kernels without an analytic contraction, which the dispatched
+    // stencil then serves.
     bool exact = false;
+    const auto refused = [](const Eigen::VectorXd&, Eigen::VectorXd&) {
+        return false;
+    };
     if (active_posterior_ && active_posterior_->mean_weights.size() > 0 &&
         active_posterior_->background_hessian) {
         requireActivePosteriorBackground();
@@ -2596,6 +2601,9 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                 };
         }
         const auto& state = *active_posterior_;
+        const bool terms_exact =
+            state.background_hessian_exact &&
+            (!state.kernel || state.residual_hessian_exact);
         auto background = state.background_hessian(R.row(0).transpose());
         auto residual = state.residual_hessian
                             ? state.residual_hessian(R.row(0).transpose())
@@ -2604,8 +2612,11 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
         // so the dispatched difference remains the derivative. A chart
         // that lacks directionalJacobian is not that kernel: it refused
         // above.
+        const bool residual_ready =
+            !state.kernel || static_cast<bool>(residual);
+        if (terms_exact && (!background || !residual_ready)) return refused;
         if (background && (!state.kernel || state.residual_hessian_analytic) &&
-            (!state.kernel || residual)) {
+            residual_ready) {
             prepared = [background = std::move(background),
                         residual = std::move(residual),
                         dof = R.cols()](const Eigen::VectorXd& direction,
@@ -2635,8 +2646,7 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                 return true;
             };
             add_physical_prior = true;
-            exact = state.background_hessian_exact &&
-                    (!state.kernel || state.residual_hessian_exact);
+            exact = terms_exact;
         }
     } else if (Eigen::VectorXd weights;
                auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
@@ -2646,6 +2656,7 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
         if (!prepare)
             prepare = makeKernelMeanHessian(kernel, positions, weights);
         prepared = prepare(R.row(0).transpose());
+        if (exact && !prepared) return refused;
         add_physical_prior = static_cast<bool>(prepared);
     }
     if (prepared && add_physical_prior) {

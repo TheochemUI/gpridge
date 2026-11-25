@@ -1225,6 +1225,7 @@ public:
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
     /// Linear action at one geometry for a rotation or contour solve. The
     /// operator is consumed while this fitted model remains unchanged.
+    /// An exact kernel that returns no action at the query has refused.
     [[nodiscard]] MeanHessianAction prepareMeanHessian(const Coord& R);
     /// Dense Hessian of the physical posterior mean at one geometry. A
     /// kernel with an exact Hessian assembles it directly (BLAS-3 where the

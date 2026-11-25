@@ -283,3 +283,55 @@ TEST(RadialMeanHessian, MaternOnACurvedChartRefusesInsteadOfDifferencing)
     EXPECT_FALSE(gpr::makeKernelMeanHessianMatrix(kernel, e.training,
                                                   e.weights)(query, hessian));
 }
+
+TEST(RadialMeanHessian, SumIsExactOnlyWhenEverySummandPreparesOne)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    const Eigen::Index dof = 9;
+    Eigen::VectorXd anchor(dof);
+    anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0;
+    const auto affine = affineChart(anchor, Eigen::MatrixXd(0, dof));
+    const auto se = makeKernel(Profile::SquaredExponential, affine, 1.0, 0.8);
+    const auto m52 = makeKernel(Profile::Matern52, affine, 0.6, 1.4);
+    const auto exact = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{se, m52});
+    const Expansion e = randomExpansion(4, dof, 11);
+    const auto exact_prepare = exact->prepareMeanHessian(e.training, e.weights);
+    ASSERT_TRUE(exact_prepare);
+    const Eigen::VectorXd query = anchor + 0.02 * Eigen::VectorXd::Ones(dof);
+    const Eigen::VectorXd direction = Eigen::VectorXd::Unit(dof, 3);
+    const auto sum_action = exact_prepare(query);
+    const auto se_action = se->prepareMeanHessian(e.training, e.weights)(query);
+    const auto m52_action =
+        m52->prepareMeanHessian(e.training, e.weights)(query);
+    ASSERT_TRUE(sum_action);
+    ASSERT_TRUE(se_action);
+    ASSERT_TRUE(m52_action);
+    Eigen::VectorXd total, first, second;
+    ASSERT_TRUE(sum_action(direction, total));
+    ASSERT_TRUE(se_action(direction, first));
+    ASSERT_TRUE(m52_action(direction, second));
+    EXPECT_LT((total - first - second).norm(), 1e-12 * total.norm());
+
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        3, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
+                                       PrimitiveInternal::bond(1, 2),
+                                       PrimitiveInternal::angle(0, 1, 2)});
+    const auto curved = std::make_shared<gpr::Matern52>(
+        std::make_shared<InternalCoordinateChart>(internals, anchor), 1.0, 1.0);
+    Expansion curved_rows;
+    curved_rows.training = anchor.transpose();
+    curved_rows.weights = Eigen::VectorXd::LinSpaced(dof + 1, -0.5, 0.5);
+    ASSERT_FALSE(
+        curved->prepareMeanHessian(curved_rows.training, curved_rows.weights));
+    const auto mixed = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+            makeKernel(Profile::SquaredExponential, affine, 1.0, 0.8), curved});
+    EXPECT_FALSE(
+        mixed->prepareMeanHessian(curved_rows.training, curved_rows.weights));
+    EXPECT_TRUE(gpr::makeKernelMeanHessian(mixed, curved_rows.training,
+                                           curved_rows.weights));
+}
