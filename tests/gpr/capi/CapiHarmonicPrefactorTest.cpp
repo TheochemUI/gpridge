@@ -2,7 +2,7 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 //
-// Harmonic (Vineyard) rate prefactors of the C API (Section 6c). Each
+// Harmonic (Vineyard) rate prefactors of the C API (Section 6d). Each
 // refined half is compared with the full central-difference Hessian of the
 // same oracle (GPR_HTST_MEASURED, 2 n_coords calls) at the same point, on
 // Muller-Brown and a symmetric Eckart barrier written in the three

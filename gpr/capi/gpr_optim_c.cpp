@@ -226,7 +226,7 @@ struct gpr_model_s {
     bool initialized = false;
     bool trained = false;
     int n_coords = 0;
-    /// Serializes the Section 6b derivative calls on this model.
+    /// Serializes the Section 6c derivative calls on this model.
     std::mutex derivative_mutex;
 };
 
@@ -3059,7 +3059,7 @@ int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
 }
 
 // ======================================================================
-// Section 6b: Posterior-Mean Derivatives
+// Section 6c: Posterior-Mean Derivatives
 // ======================================================================
 
 namespace {
@@ -3579,7 +3579,7 @@ int gpr_model_condition_fixed_hessian_checked(
 }
 
 // ======================================================================
-// Section 6c: Harmonic Rate Prefactors
+// Section 6d: Harmonic Rate Prefactors
 // ======================================================================
 
 namespace {

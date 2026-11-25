@@ -1932,7 +1932,7 @@ int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
 /** @} */
 
 /* ======================================================================
- * Section 6b: Posterior-Mean Derivatives (ABI 1.19)
+ * Section 6c: Posterior-Mean Derivatives (ABI 1.19)
  * ====================================================================== */
 
 /**
@@ -2219,7 +2219,7 @@ int gpr_model_condition_fixed_hessian_checked(
 /** @} */
 
 /* ======================================================================
- * Section 6c: Harmonic Rate Prefactors (ABI 1.19)
+ * Section 6d: Harmonic Rate Prefactors (ABI 1.19)
  * ====================================================================== */
 
 /**
@@ -2247,7 +2247,7 @@ int gpr_model_condition_fixed_hessian_checked(
  *   of the oracle gradient, 2 calls each) along the mode whose estimated
  *   ln nu spread is largest, until one more direction moves ln_sum by less
  *   than tolerance and no unmeasured mode's spread exceeds it. The spread
- *   is the GP curvature variance of Section 6b, a probabilistic estimate.
+ *   is the GP curvature variance of Section 6c, a probabilistic estimate.
  * - GPR_HTST_MEASURED: the full central-difference Hessian of the oracle,
  *   2 n_coords calls; the reference the refined mode is tested against.
  * - GPR_HTST_SURROGATE: the GP posterior-mean Hessian alone, no call.
