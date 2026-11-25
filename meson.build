@@ -1935,15 +1935,19 @@ gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
 # -Wl,-Bsymbolic-functions would bind every function of the DSO, including
 # the readcon-db symbols that gprn's own copy has to interpose. A link takes
 # one anonymous version script, and the one that hides the static OpenBLAS
-# CBLAS entries (openblas_static_dep) carries the same Eigen patterns.
+# CBLAS entries (openblas_static_dep) carries the same Eigen patterns. That
+# is the only reason this map is skipped. A linker that rejects it stops
+# configure: continuing would leave the instantiations interposable.
 gpr_optim_link_args = []
 gpr_optim_link_depends = openblas_uma_link_depends
+gpr_eigen_hide_map = meson.project_source_root() / 'scripts' / 'hide-eigen-instantiations.map'
+gpr_eigen_hide_arg = '-Wl,--version-script=' + gpr_eigen_hide_map
+if not cpp_compiler.has_link_argument(gpr_eigen_hide_arg)
+    error('The linker rejected --version-script for scripts/hide-eigen-instantiations.map. Eigen instantiations would stay interposable.')
+endif
 if openblas_archive == ''
-    gpr_optim_eigen_map = meson.project_source_root() / 'scripts' / 'hide-eigen-instantiations.map'
-    if cpp_compiler.has_link_argument('-Wl,--version-script=' + gpr_optim_eigen_map)
-        gpr_optim_link_args += ['-Wl,--version-script=' + gpr_optim_eigen_map]
-        gpr_optim_link_depends += files('scripts/hide-eigen-instantiations.map')
-    endif
+    gpr_optim_link_args += [gpr_eigen_hide_arg]
+    gpr_optim_link_depends += files('scripts/hide-eigen-instantiations.map')
 endif
 
 libgpr_optim = library(
