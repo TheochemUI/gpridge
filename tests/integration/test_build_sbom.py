@@ -144,7 +144,13 @@ def _sbom_prerequisite_block() -> tuple[list[str], str]:
 
 def test_meson_sbom_prerequisites_cover_every_import_and_fail_under_ci() -> None:
     modules, code = _sbom_prerequisite_block()
-    assert {"pytest", "jsonschema", "nanobind", "spdx_tools"} <= set(modules)
+    assert {
+        "pytest",
+        "jsonschema",
+        "nanobind",
+        "spdx_tools",
+        "license_expression",
+    } <= set(modules)
     environment = {key: value for key, value in os.environ.items() if key != "CI"}
     local = subprocess.run(
         [sys.executable, "-c", code, "missing modules"],
@@ -1321,6 +1327,104 @@ def test_header_only_dependency_is_recorded_without_a_hash(tmp_path: Path) -> No
     assert header_only == "true"
     spdx = json.loads((output / "gpridge.spdx.json").read_text())
     assert spdx["files"] == []
+
+
+_INVALID_LICENSE_EXPRESSIONS = (
+    "MIT AND",
+    "(MIT OR Apache-2.0",
+    "MIT Apache-2.0",
+    "MIT/Apache-2.0",
+    "BSD",
+    "Foo-1.0",
+    "LicenseRef-unregistered",
+    "Classpath-exception-2.0",
+    "GPL-2.0-or-later WITH MIT",
+    "GPL",
+    "GPL-2.0+",
+    "LicenseRef-scancode-3com-microcode",
+)
+
+
+@pytest.mark.parametrize("expression", _INVALID_LICENSE_EXPRESSIONS)
+def test_an_invalid_license_expression_is_rejected(expression: str) -> None:
+    module = _generator_module()
+    with pytest.raises(module.InvalidLicenseExpression, match="dependency fixture"):
+        module.dependency_license_source({"name": "fixture", "license": expression})
+    with pytest.raises(module.InvalidLicenseExpression):
+        module.known_license(expression)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "MIT",
+        "(MIT OR Apache-2.0) AND BSD-3-Clause",
+        "GPL-3.0-or-later AND Apache-2.0",
+        "GPL-2.0-or-later WITH Classpath-exception-2.0",
+    ],
+)
+def test_a_valid_license_expression_is_kept_as_written(expression: str) -> None:
+    module = _generator_module()
+    assert module.dependency_license_source(
+        {"name": "fixture", "license": expression}
+    ) == (expression, "dependency-metadata")
+    assert module.known_license(expression)
+    assert not module.known_license("NOASSERTION")
+
+
+def test_every_curated_license_is_an_spdx_expression() -> None:
+    module = _generator_module()
+    for name, expression in module._KNOWN_LICENSES.items():
+        assert module.known_license(expression), name
+    for expression in module._LEGACY_LICENSE_NAMES.values():
+        assert module.known_license(expression)
+
+
+def test_generation_stops_on_an_invalid_license(tmp_path: Path) -> None:
+    source = _fake_source(tmp_path)
+    info = _write_info(
+        tmp_path / "build",
+        [{"name": "fixture", "version": "1.0", "license": "GPL", "link_args": []}],
+    )
+    command = [
+        sys.executable,
+        str(GENERATOR),
+        "--source-root",
+        str(source),
+        "--meson-info",
+        str(info),
+        "--name",
+        "gpr_optim",
+        "--version",
+        "1",
+        *(
+            item
+            for flag, name in (
+                ("--cdx", "gpridge.cdx.json"),
+                ("--spdx", "gpridge.spdx.json"),
+                ("--spdx3", "gpridge.spdx3.json"),
+                ("--sha", "gpridge.sbom.sha256"),
+                ("--header", "gpr_sbom_digest.h"),
+            )
+            for item in (flag, str(tmp_path / "out" / name))
+        ),
+    ]
+    environment = {**os.environ, "SOURCE_DATE_EPOCH": "0"}
+    failed = subprocess.run(command, capture_output=True, text=True, env=environment)
+    assert failed.returncode != 0
+    assert "dependency fixture" in failed.stderr
+    assert "'GPL'" in failed.stderr
+    assert not (tmp_path / "out" / "gpridge.cdx.json").exists()
+    info_ok = _write_info(tmp_path / "build-ok", [])
+    root = subprocess.run(
+        [*command[:5], str(info_ok), *command[6:], "--license", "MIT-ish"],
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert root.returncode != 0
+    assert "--license" in root.stderr
+    assert "'MIT-ish'" in root.stderr
 
 
 def test_unknown_license_is_not_fabricated_as_mit() -> None:
