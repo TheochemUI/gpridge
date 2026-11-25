@@ -211,9 +211,9 @@ test_that("a dimer search converges to the bond maximum", {
   expect_gt(result$n_force_calls, 0)
 })
 
-test_that("ABI 1.19 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
+test_that("ABI 1.21 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 19L)
+  expect_identical(consts$GPR_C_ABI_MINOR, 21L)
   expect_identical(minimize_config_defaults()$n_initial_perturb, 4L)
   expect_null(minimize_request_max_inner_steps(5L))
   expect_error(minimize_request_max_inner_steps(0L), "max_inner_steps")
@@ -287,6 +287,12 @@ test_that("ABI 1.19 constants, HVP, support, RFF, uncertainty, certificate and m
   expect_false(model_hssvd_backend(model))
   model_set_hssvd_backend(model, TRUE)
   expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
+
+  expect_false(model_rigid_null_deflation(model))
+  model_set_rigid_null_deflation(model, TRUE)
+  expect_true(model_rigid_null_deflation(model))
+  model_set_rigid_null_deflation(model, FALSE)
+  expect_false(model_rigid_null_deflation(model))
 
   ml_after_train <- model_train_marginal_likelihood(
     model, positions, energies, gradients

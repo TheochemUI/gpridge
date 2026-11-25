@@ -36,9 +36,11 @@
 \alias{model_prediction_factors}
 \alias{model_prediction_supported}
 \alias{model_rff_selection}
+\alias{model_rigid_null_deflation}
 \alias{model_set_lengthscales}
 \alias{model_set_magn_sigma2}
 \alias{model_set_rff_features}
+\alias{model_set_rigid_null_deflation}
 \alias{model_set_sigma2}
 \alias{model_sigma2}
 \alias{model_tp_prefactor}
@@ -133,6 +135,8 @@ model_fit_restarts(model)
 model_fit_stop_reason(model)
 model_set_rff_features(model, n_features, force_tol_fraction = 0)
 model_rff_selection(model)
+model_set_rigid_null_deflation(model, enabled)
+model_rigid_null_deflation(model)
 model_n_lengthscales(model)
 model_set_lengthscales(model, values)
 model_set_magn_sigma2(model, value)

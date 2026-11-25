@@ -3191,6 +3191,46 @@ int gpr_model_set_rff_features(gpr_model_t model, int n_features,
     GPR_CATCH
 }
 
+int gpr_model_set_rigid_null_deflation(gpr_model_t model, int enabled)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (enabled != 0 && enabled != 1) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "rigid_null_deflation enabled must be 0 or 1");
+    }
+    if (model->type == GPR_MODEL_TP && enabled != 0) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "rigid_null_deflation is only supported for GP models");
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (enabled != 0) {
+        return fail(
+            GPR_ERR_UNSUPPORTED,
+            "rigid_null_deflation is not supported on ScaLAPACK builds");
+    }
+#endif
+    const bool enable_flag = enabled != 0;
+    const bool was_enabled = model->model->rigidNullDeflationEnabled();
+    model->model->setRigidNullDeflation(enable_flag);
+    if (enable_flag != was_enabled) {
+        model->trained = false;
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_get_rigid_null_deflation(gpr_model_t model, int* out)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *out = model->model->rigidNullDeflationEnabled() ? 1 : 0;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out)
 {
     GPR_TRY
