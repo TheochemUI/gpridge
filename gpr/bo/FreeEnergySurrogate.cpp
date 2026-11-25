@@ -635,14 +635,18 @@ void FreeEnergySurrogate::train(const FreeEnergyObservations& observations)
             "hyperparameters");
     }
     report.objective = fitted_energy;
+    Eigen::VectorXd alpha = gpr::linalg::back_solve(
+        factor, gpr::linalg::forward_solve(factor, design.targets));
+    Eigen::VectorXd lengthscales = fitted_lengthscales;
 
-    points_ = design.points;
+    // Every step that can throw is above; the moves below do not, so a
+    // failed train leaves the previous posterior untouched.
+    points_ = std::move(design.points);
     gradient_rows_ = std::move(gradient_rows);
-    lengthscales_ = fitted_lengthscales;
+    lengthscales_ = std::move(lengthscales);
     signal_variance_ = fitted_signal;
     prior_mean_ = prior_mean;
-    alpha_ = gpr::linalg::back_solve(
-        factor, gpr::linalg::forward_solve(factor, design.targets));
+    alpha_ = std::move(alpha);
     factor_ = std::move(factor);
     fit_report_ = std::move(report);
     trained_ = true;
