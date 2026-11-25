@@ -2291,6 +2291,29 @@ def test_a_repository_without_a_commit_is_dirty(tmp_path: Path) -> None:
     assert module.git_provenance(source, "v") == ("v", "true")
 
 
+@pytest.mark.parametrize("name", ["bin", "lib", "tmp"])
+def test_a_user_named_like_a_system_directory_keeps_system_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    module = _generator_module()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USER", name)
+    monkeypatch.setenv("USERNAME", name)
+    source = tmp_path / "source"
+    build = tmp_path / "build"
+    cases = {
+        f"/usr/{name}/tool": f"/usr/{name}/tool",
+        f"-I/usr/local/{name}": f"-I/usr/local/{name}",
+        f"/lib/{name}/libz.so": f"/lib/{name}/libz.so",
+        f"/scratch/{name}/data": "/scratch/<user>/data",
+        f"/usr/home/{name}/src": "/usr/home/<user>/src",
+        f"C:\\Users\\{name}\\src": "C:\\Users\\<user>\\src",
+        f"-L/usr/{name} -L/work/{name}": f"-L/usr/{name} -L/work/<user>",
+    }
+    for value, expected in cases.items():
+        assert module._scrub_roots(value, source, build) == expected, value
+
+
 def test_home_root_does_not_rewrite_absolute_paths(tmp_path: Path) -> None:
     source = _fake_source(tmp_path)
     info = tmp_path / "build" / "meson-info"

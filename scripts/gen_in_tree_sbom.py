@@ -748,10 +748,39 @@ def _scrub_roots(value: str, source_root: Path, build_root: Path) -> str:
     for username in usernames:
         result = re.sub(
             rf"(?:(?<=/)|(?<=\\)){re.escape(username)}(?=(?:/|\\|$))",
-            "<user>",
+            lambda match: (
+                match.group(0)
+                if _in_distribution_root(match.string, match.start(), match.end())
+                else "<user>"
+            ),
             result,
         )
     return result
+
+
+# Directories a distribution owns. A path segment under one of them that
+# equals the user name (/usr/bin for a user named bin) is not that user's.
+_DISTRIBUTION_ROOTS = ("/usr", "/lib", "/lib32", "/lib64", "/libx32", "/bin", "/sbin")
+
+
+def _in_distribution_root(text: str, start: int, end: int) -> bool:
+    """True when the path segment ``text[start:end]`` is in a system tree.
+
+    The path starts after the last separator, quote or ``=`` before the
+    segment, and at its first ``/``, so a flag such as ``-I`` is skipped.
+    ``/usr/home`` holds user homes on some systems and is not a system tree.
+    """
+    begin = max(text.rfind(mark, 0, start) for mark in " \t\n,:='\"") + 1
+    token = text[begin:end]
+    slash = token.find("/")
+    if slash < 0:
+        return False
+    path = token[slash:]
+    if path == "/usr/home" or path.startswith("/usr/home/"):
+        return False
+    return any(
+        path == root or path.startswith(root + "/") for root in _DISTRIBUTION_ROOTS
+    )
 
 
 # Absolute paths a document may name as written: the roots _scrub_roots writes
