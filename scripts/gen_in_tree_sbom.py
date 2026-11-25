@@ -336,10 +336,141 @@ def resolve_libraries(
     return resolved
 
 
+class InTreeArtifactMissing(RuntimeError):
+    """An in-tree library was not on disk.
+
+    The generator must not substitute a system library or drop the hash.
+    """
+
+
+def _within(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _expects_built_library(dependency: dict[str, Any]) -> bool:
+    """True when the dependency names a library file, not only a header."""
+    for token in _iter_link_tokens(dependency):
+        if token.startswith("-l") and not token.startswith("-L") and len(token) > 2:
+            return True
+        path = Path(token)
+        if path.is_absolute() and _library_id(path):
+            return True
+    depends = dependency.get("depends")
+    return isinstance(depends, list) and any(
+        isinstance(item, str) and item for item in depends
+    )
+
+
+def dependency_is_in_tree(dependency: dict[str, Any], build_root: Path | None) -> bool:
+    """A subproject, wrap fallback, or other library this build produces."""
+    if dependency.get("in_tree") is True:
+        return True
+    if dependency.get("type") == "internal":
+        return True
+    depends = dependency.get("depends")
+    if isinstance(depends, list) and any(
+        isinstance(item, str) and item for item in depends
+    ):
+        return True
+    if build_root is None:
+        return False
+    for token in _iter_link_tokens(dependency):
+        path = Path(token)
+        if path.is_absolute() and _library_id(path) and _within(path, build_root):
+            return True
+    return False
+
+
+def in_tree_libraries(
+    dependency: dict[str, Any],
+    build_root: Path | None,
+    targets: dict[str, list[Path]] | None = None,
+) -> list[Path]:
+    """Libraries this build produces for one dependency.
+
+    System directories are not searched. A named library that is not on
+    disk raises InTreeArtifactMissing.
+    """
+    name = dependency.get("name")
+    label = name if isinstance(name, str) and name else "dependency"
+    missing: list[str] = []
+    found: list[Path] = []
+    seen: set[Path] = set()
+
+    def add_existing(path: Path) -> None:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            missing.append(str(path))
+            return
+        if resolved in seen:
+            return
+        if resolved.is_file() and _library_id(resolved):
+            seen.add(resolved)
+            found.append(resolved)
+            return
+        if _library_id(path):
+            missing.append(str(path))
+
+    if targets is not None:
+        for ident in dependency.get("depends") or []:
+            if not isinstance(ident, str) or not ident:
+                continue
+            recorded = targets.get(ident)
+            if not recorded:
+                missing.append(f"target {ident}")
+                continue
+            for output in recorded:
+                add_existing(Path(output))
+
+    tokens = _iter_link_tokens(dependency)
+    directories: list[Path] = []
+    for token in tokens:
+        if token.startswith("-L") and len(token) > 2:
+            directories.append(Path(token[2:]))
+    for token in tokens:
+        if token.startswith("-l") and not token.startswith("-L") and len(token) > 2:
+            # Only the dependency's own link directories. Never /usr.
+            found_path = _find_in_directories(token[2:], directories)
+            if found_path is None:
+                missing.append(f"-l{token[2:]}")
+            else:
+                if build_root is not None and not _within(found_path, build_root):
+                    missing.append(f"-l{token[2:]} resolved outside the build tree")
+                else:
+                    add_existing(found_path)
+        elif token == "-fopenmp":
+            continue
+        else:
+            path = Path(token)
+            if not (path.is_absolute() and _library_id(path)):
+                continue
+            if build_root is not None and not _within(path, build_root):
+                missing.append(f"not in the build tree: {path}")
+            else:
+                add_existing(path)
+
+    if missing or (_expects_built_library(dependency) and not found):
+        detail = "; ".join(missing) if missing else "no in-tree library file"
+        raise InTreeArtifactMissing(
+            f"in-tree SBOM artifact for {label} is missing: {detail}. "
+            "Refusing to hash a system library or to omit the hash."
+        )
+    return found
+
+
 def _artifact_candidates(
     dependency: dict[str, Any],
     system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
+    build_root: Path | None = None,
+    targets: dict[str, list[Path]] | None = None,
 ) -> list[Path]:
+    if dependency_is_in_tree(dependency, build_root):
+        return in_tree_libraries(dependency, build_root, targets)
     return resolve_libraries(dependency, system_dirs)
 
 
@@ -418,6 +549,7 @@ def collect_components(
     source_root: Path,
     build_root: Path,
     system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
+    targets: dict[str, list[Path]] | None = None,
 ) -> list[dict[str, Any]]:
     components: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
@@ -435,7 +567,11 @@ def collect_components(
         if (name, version) in seen:
             continue
         seen.add((name, version))
-        libraries = resolve_libraries(dependency, system_dirs)
+        in_tree = dependency_is_in_tree(dependency, build_root)
+        if in_tree:
+            libraries = in_tree_libraries(dependency, build_root, targets)
+        else:
+            libraries = resolve_libraries(dependency, system_dirs)
         primary = primary_library(dependency, libraries)
         ordered = [primary] if primary is not None else []
         ordered.extend(path for path in libraries if path != primary)
@@ -457,6 +593,10 @@ def collect_components(
             "files": files,
             "header_only": not files and not _has_library_link(dependency),
         }
+        if files and in_tree:
+            component["origin"] = "in-tree"
+        elif files:
+            component["origin"] = "system"
         if files:
             component["artifact"] = files[0]["path"]
             component["sha256"] = files[0]["sha256"]
@@ -479,6 +619,10 @@ def _cyclonedx_component(item: dict[str, Any]) -> dict[str, Any]:
         properties.append({"name": "gpridge:artifact-path", "value": item["artifact"]})
     if item.get("header_only"):
         properties.append({"name": "gpridge:header-only", "value": "true"})
+    if item.get("origin"):
+        properties.append(
+            {"name": "gpridge:artifact-origin", "value": str(item["origin"])}
+        )
     if item.get("files"):
         properties.append(
             {
@@ -591,6 +735,8 @@ def spdx2_document(
         }
         if item.get("sha256"):
             package["checksums"] = _package_checksum(item["sha256"])
+        if item.get("origin"):
+            package["comment"] = f"artifact-origin: {item['origin']}"
         packages.append(package)
         relationships.append(
             {
@@ -753,6 +899,70 @@ def spdx3_document(
     return {"@context": SPDX3_CONTEXT, "@graph": graph}
 
 
+def components_from_manifest(
+    entries: list[dict[str, Any]],
+    source_root: Path,
+    build_root: Path,
+) -> list[dict[str, Any]]:
+    """In-tree libraries named by the build, each hashed from its own file."""
+    components: list[dict[str, Any]] = []
+    for entry in sorted(entries, key=lambda item: str(item.get("name", ""))):
+        name = entry.get("name")
+        version = entry.get("version")
+        raw_path = entry.get("path")
+        if not isinstance(name, str) or not name:
+            continue
+        if not isinstance(version, str) or not version or version.lower() == "unknown":
+            raise InTreeArtifactMissing(
+                f"in-tree SBOM artifact for {name} has no version. "
+                "Refusing to hash a system library or to omit the hash."
+            )
+        if not isinstance(raw_path, str) or not raw_path:
+            raise InTreeArtifactMissing(
+                f"in-tree SBOM artifact for {name} is missing: no path. "
+                "Refusing to hash a system library or to omit the hash."
+            )
+        path = Path(raw_path)
+        if not path.is_file():
+            raise InTreeArtifactMissing(
+                f"in-tree SBOM artifact for {name} is missing: {path}. "
+                "Refusing to hash a system library or to omit the hash."
+            )
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        scrubbed = scrub(str(path.resolve()), source_root, build_root)
+        component = {
+            "name": name,
+            "version": version,
+            "purl": f"pkg:generic/{name}@{version}",
+            "files": [
+                {
+                    "path": str(scrubbed),
+                    "relative": relative_filename(str(scrubbed)),
+                    "sha256": digest,
+                }
+            ],
+            "header_only": False,
+            "artifact": str(scrubbed),
+            "sha256": digest,
+            "origin": "in-tree",
+        }
+        components.append(component)
+    return components
+
+
+def target_outputs(records: list[dict[str, Any]]) -> dict[str, list[Path]]:
+    outputs: dict[str, list[Path]] = {}
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        ident = record.get("id")
+        filenames = record.get("filename")
+        if not isinstance(ident, str) or not isinstance(filenames, list):
+            continue
+        outputs[ident] = [Path(item) for item in filenames if isinstance(item, str)]
+    return outputs
+
+
 def depfile_escape(path: Path) -> str:
     return str(path).replace("\\", "\\\\").replace(" ", "\\ ")
 
@@ -781,11 +991,20 @@ def main() -> None:
     parser.add_argument("--sha", type=Path, required=True)
     parser.add_argument("--header", type=Path, required=True)
     parser.add_argument("--depfile", type=Path)
+    parser.add_argument("--in-tree-manifest", type=Path)
     args = parser.parse_args()
 
     root = args.source_root.resolve()
     build_root = args.meson_info.resolve().parent
     dependencies = read_json(args.meson_info, "intro-dependencies.json", [])
+    targets = target_outputs(read_json(args.meson_info, "intro-targets.json", []))
+    manifest = (
+        json.loads(args.in_tree_manifest.read_text(encoding="utf-8"))
+        if args.in_tree_manifest is not None
+        else []
+    )
+    if not isinstance(manifest, list):
+        raise SystemExit("--in-tree-manifest must be a JSON list")
     project = read_json(args.meson_info, "intro-projectinfo.json", {})
     options = sorted(
         scrub(
@@ -798,7 +1017,15 @@ def main() -> None:
     compilers = scrub(
         read_json(args.meson_info, "intro-compilers.json", {}), root, build_root
     )
-    components = collect_components(dependencies, root, build_root)
+    try:
+        components = collect_components(dependencies, root, build_root, targets=targets)
+        if manifest:
+            by_name = {item["name"]: item for item in components}
+            for extra in components_from_manifest(manifest, root, build_root):
+                by_name[extra["name"]] = extra
+            components = [by_name[name] for name in sorted(by_name)]
+    except InTreeArtifactMissing as exc:
+        raise SystemExit(str(exc)) from exc
     source_digest_value, source_scope = source_digest(root)
     commit, dirty = git_provenance(root, args.version)
     properties = [
@@ -871,7 +1098,14 @@ def main() -> None:
             *(
                 path
                 for dependency in dependencies
-                for path in _artifact_candidates(dependency)
+                for path in _artifact_candidates(
+                    dependency, build_root=build_root, targets=targets
+                )
+            ),
+            *(
+                Path(entry["path"])
+                for entry in manifest
+                if isinstance(entry, dict) and isinstance(entry.get("path"), str)
             ),
         ]
         write_depfile(args.depfile, args.cdx, deps)
