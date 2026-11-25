@@ -2747,6 +2747,15 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     // the exact model lease MMF would consume.
 }
 
+void detail::configureBurstDimerSecant(atmd::AtomicDimer& dimer,
+                                       const optim::SecantHessianConfig& band)
+{
+    auto dimer_secant = band;
+    dimer_secant.quadratic_prior_mean = false;
+    dimer.setSecantHessianConfig(dimer_secant);
+    dimer.setSecantOrientationSeed(false);
+}
+
 std::vector<StagedDimerObservation> detail::stageDimerObservationUpdates(
     const gpr::Observation& initial, const gpr::Coord& positions,
     const gpr::FieldMatrixd& energies, const gpr::Coord& gradients,
@@ -2838,9 +2847,7 @@ void OCINEBController::runBurstUnderSessionModelLease(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
-    auto dimer_secant = neb_config.secant_hessian;
-    dimer_secant.quadratic_prior_mean = false;
-    dimer.setSecantHessianConfig(dimer_secant);
+    detail::configureBurstDimerSecant(dimer, neb_config.secant_hessian);
     const gpr::optim::SecantCurvatureCounts replayed_secants =
         dimer.secantLedger();
     dimer.execute(potential);
@@ -2954,9 +2961,7 @@ void OCINEBController::runBurstOnTruePotential(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
-    auto dimer_secant = neb_config.secant_hessian;
-    dimer_secant.quadratic_prior_mean = false;
-    dimer.setSecantHessianConfig(dimer_secant);
+    detail::configureBurstDimerSecant(dimer, neb_config.secant_hessian);
     dimer.execute(potential);
     session.addSecantCounts(dimer.secantCounts());
     result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
@@ -3324,11 +3329,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     try {
         if (neb_config.secant_hessian.seed_curvature) {
             const auto* secant = session.imageSecantHessian(ci_image_idx);
-            if (secant != nullptr) {
-                const optim::SecantSeed seed =
-                    optim::secantSeedDirection(*secant, initialMode);
-                if (seed.direction.size() > 0) curvature_seed = seed.direction;
-            }
+            const optim::SecantSeed seed =
+                secant != nullptr
+                    ? optim::secantSeedDirection(*secant, initialMode)
+                    : optim::SecantSeed{};
+            if (seed.status == optim::SecantSeedStatus::Seeded)
+                curvature_seed = seed.direction;
+            else
+                std::cout << "[secant-seed] climbing-image burst keeps its "
+                             "mode: "
+                          << optim::secantSeedStatusName(seed.status) << "\n";
         }
         if (lease_session_gp) {
             runBurstUnderSessionModelLease(ci_image_idx, oracle, neb_config,
@@ -5008,9 +5018,7 @@ IndexEscapeResult runIndexEscapeGpDimer(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
-    auto dimer_secant = neb_config.secant_hessian;
-    dimer_secant.quadratic_prior_mean = false;
-    dimer.setSecantHessianConfig(dimer_secant);
+    detail::configureBurstDimerSecant(dimer, neb_config.secant_hessian);
     const gpr::optim::SecantCurvatureCounts replayed_secants =
         dimer.secantLedger();
     dimer.execute(potential);

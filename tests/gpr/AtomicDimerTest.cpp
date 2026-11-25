@@ -32,6 +32,7 @@
 
 #include "../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/dimer/Dimer.h"
+#include "gpr/neb/OCINEBController.h"
 #include "gpr/optimization/ConsistentForceModel.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
 #include "gpr/optimization/RestrictedPartitionedRfo.h"
@@ -1563,6 +1564,43 @@ TEST_F(AtomicDimerTest, ResolvedSecantModeSeedsTheOrientationAtItsLength)
     gpr::Coord expected = gpr::Coord::Zero(1, 9);
     expected(0, 3) = 2.5;
     EXPECT_TRUE(orient.isApprox(expected, 1.0e-12)) << orient;
+}
+
+// An OCI-NEB burst seeds its dimer from the climbing image's own secant. The
+// dimer replays the band's rows into a secant of its own, and that one may
+// resolve a different mode; it must not replace the image's seed.
+TEST_F(AtomicDimerTest, BurstDimerKeepsTheOrientationItsCallerSeeded)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0, 0, 0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Observation archive;
+    archive.R.resize(3, 9);
+    archive.E.resize(3, 1);
+    archive.G.resize(3, 9);
+    archive.G.setZero();
+    for (int row = 0; row < 3; ++row) {
+        archive.R.row(row) = reference;
+        archive.R(row, 3) += 0.1 * row;
+        const double x = archive.R(row, 3) - 0.4;
+        archive.E(row, 0) = -x * x;
+        archive.G(row, 3) = -2.0 * x;
+    }
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    seedArchiveForTest(archive, 3);
+    gpr::neb::detail::configureBurstDimerSecant(dimer,
+                                                dimerSecantConfig(true));
+    ASSERT_TRUE(dimer.secantHessian().available());
+    ASSERT_EQ(gpr::optim::secantSeedDirection(dimer.secantHessian(),
+                                              Eigen::VectorXd::Unit(9, 4))
+                  .status,
+              gpr::optim::SecantSeedStatus::Seeded)
+        << "the replayed secant resolves a mode it could seed";
+    gpr::Coord orient(1, 9);
+    orient << 0, 0, 0, 0.6, 0.8, 0, 0, 0, 0;
+    orient *= 2.5;
+    const gpr::Coord before = orient;
+    seedOrientationFromSecantForTest(orient);
+    EXPECT_TRUE(orient.isApprox(before, 0.0)) << orient;
 }
 
 TEST(DimerPhaseBudgetTest, NonpositiveLimitIsConditionDriven)

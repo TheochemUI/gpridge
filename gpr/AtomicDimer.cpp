@@ -992,6 +992,7 @@ void AtomicDimer::purchaseSecantConsistency(pot::PotentialWrapper& potential)
 
 void AtomicDimer::seedOrientationFromSecant(gpr::Coord& orient) const
 {
+    if (!secant_orientation_seed_) return;
     const bool has_orientation = orient.rows() >= 1 && orient.cols() > 0;
     const Eigen::VectorXd current =
         has_orientation ? Eigen::VectorXd(orient.row(0).transpose())
