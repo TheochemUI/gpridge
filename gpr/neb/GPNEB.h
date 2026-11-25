@@ -1311,6 +1311,22 @@ struct OieRecoveryGrowthTrial {
 bool commitOieRecoveryGrowthTrial(NEBPath& path,
                                   const OieRecoveryGrowthTrial& trial);
 
+/// Record the measured observation of an accepted recovery-growth step as a
+/// current-chain row. A row the training set still holds came from the
+/// acquisition batch, which archived it and counted the draw: only its
+/// certificate is recorded, with or without a policy. Otherwise the row is
+/// appended. ~admitted_this_outer_step~ says the batch admitted the row and the
+/// outer step's retention then dropped it: it is appended without a second
+/// archive entry, and the policy is not asked a second time. A row the batch
+/// never admitted is a new oracle result: it is archived and the training set
+/// is retained under ~policy~. The session revision is marked so the refit
+/// does not ask in place of retention. Returns true when retention changed the
+/// training set.
+bool admitRecoveryGrowthObservation(
+    ActiveLearningSession& session, const policy::TrainingPolicy* policy,
+    int image_index, const Eigen::VectorXd& positions, double energy,
+    const Eigen::VectorXd& gradient, bool admitted_this_outer_step);
+
 [[nodiscard]] int resolveOieFixedImage(const GPNEBConfig& config,
                                        const NEBPath& path, int ci_image_idx,
                                        int outer_iter);
