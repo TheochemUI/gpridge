@@ -131,8 +131,10 @@ Half unavailableHalf(Kind kind, Source source, Eigen::Index n_coords,
 }
 
 /// ln_sum, frequencies and index of a spectrum. `ln_sum_std` is the
-/// root-sum-square of the independent diagonal GP variances of the
-/// unmeasured positive modes. Covariance between modes is not included.
+/// root-sum-square, over the positive modes with a component outside the
+/// measured directions, of sqrt(var_i) / (2 lambda_i): the standard
+/// deviation of ln nu_i from the mode's diagonal curvature variance var_i.
+/// Covariance between modes is not included.
 Half summarize(const Spectrum& s, const Eigen::VectorXd& x, Kind kind,
                const Options& options, double ln_sum_std)
 {

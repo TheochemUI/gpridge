@@ -2533,8 +2533,11 @@ NB_MODULE(_core, m) {
       .def_ro("converged", &htst::Half::converged)
       .def_ro("ln_sum", &htst::Half::ln_sum)
       .def_ro("ln_sum_std", &htst::Half::ln_sum_std,
-              "Root-sum-square of the independent diagonal GP variances of "
-              "the unmeasured positive modes.")
+              "Root-sum-square over the positive modes with a component "
+              "outside the measured directions of sqrt(var_i) / (2 "
+              "lambda_i), the standard deviation of ln nu_i from the "
+              "mode's diagonal curvature variance. No covariance between "
+              "modes.")
       .def_ro("imaginary_frequency", &htst::Half::imaginary_frequency)
       .def_ro("frequencies", &htst::Half::frequencies,
               "Signed mode frequencies (negative: imaginary), padded with "

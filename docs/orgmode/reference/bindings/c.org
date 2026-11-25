@@ -1002,9 +1002,11 @@ Rules that the functions share:
   =max_energy_std=; the report carries the largest posterior standard
   deviation.
 - Variances and covariances are probabilistic estimates under the fitted
-  GP, not bounds. =ln_sum_std= is the root-sum-square of the independent
-  diagonal GP variances of the unmeasured positive modes. Covariance
-  between those modes is not included.
+  GP, not bounds. =ln_sum_std= is the root-sum-square, over the positive
+  modes with a component outside the oracle-measured directions, of
+  \(\sqrt{v_i} / (2\lambda_i)\): the standard deviation of \(\ln\nu_i\)
+  from the mode's diagonal curvature variance \(v_i\). Covariance between
+  modes is not included.
 - Searches do not compute prefactors until =gpr_request_prefactor= opts
   this thread in. Set =enabled = 1=. =NULL= does so and requests the
   surrogate, at no extra oracle call, for every NEB search
