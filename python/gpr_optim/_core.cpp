@@ -34,6 +34,7 @@
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/minimize_request.hpp"
 #include "gpr/capi/neb_request.hpp"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TrainingProduct.h"
@@ -4125,9 +4126,11 @@ NB_MODULE(_core, m) {
 
   nb::class_<PolicyState>(
       m, "PolicyState",
-      "Read-only search state passed to a training policy. positions and "
-      "hyperparameters are copies. hyperparameters is empty when the search "
-      "has no posterior yet.")
+      "Read-only search state passed to a training policy. iteration counts "
+      "inner surrogate steps for minimize (shared across oracle and "
+      "hyperparameter-retraining hooks) and outer iterations for NEB and "
+      "dimer. positions and hyperparameters are copies. hyperparameters is "
+      "empty when the search has no posterior yet.")
       .def_ro("kind", &PolicyState::kind)
       .def_ro("role", &PolicyState::role)
       .def_ro("iteration", &PolicyState::iteration)
@@ -4486,11 +4489,15 @@ NB_MODULE(_core, m) {
   // --- Minimizer ---
   nb::class_<gpr::optim::MinimizationConfig>(
       m, "MinimizationConfig",
-      "Configuration for GP-accelerated geometry minimization.")
+      "Configuration for GP-accelerated geometry minimization. max_iter bounds "
+      "outer surrogate-relaxation cycles of up to max_inner_steps inner "
+      "surrogate steps each (default 200, must be >= 1).")
       .def(nb::init<>())
       .def_rw("trust_radius", &gpr::optim::MinimizationConfig::trust_radius)
       .def_rw("conv_tol", &gpr::optim::MinimizationConfig::conv_tol)
       .def_rw("max_iter", &gpr::optim::MinimizationConfig::max_iter)
+      .def_rw("max_inner_steps",
+              &gpr::optim::MinimizationConfig::max_inner_steps)
       .def_rw("max_oracle_calls",
               &gpr::optim::MinimizationConfig::max_oracle_calls)
       .def_rw("gp_train_iter", &gpr::optim::MinimizationConfig::gp_train_iter)
@@ -4507,8 +4514,11 @@ NB_MODULE(_core, m) {
       .def_rw("verbose", &gpr::optim::MinimizationConfig::verbose)
       .def_rw("seed", &gpr::optim::MinimizationConfig::seed);
 
-  nb::class_<gpr::optim::MinimizationResult>(m, "MinimizationResult",
-                                             "Result of gp_minimize.")
+  nb::class_<gpr::optim::MinimizationResult>(
+      m, "MinimizationResult",
+      "Result of gp_minimize. x_final, e_final, and g_final are an exact "
+      "oracle evaluation at x_final; total_iterations counts inner surrogate "
+      "steps taken across outer cycles.")
       .def_ro("x_final", &gpr::optim::MinimizationResult::x_final)
       .def_ro("e_final", &gpr::optim::MinimizationResult::e_final)
       .def_ro("g_final", &gpr::optim::MinimizationResult::g_final)
@@ -4520,11 +4530,27 @@ NB_MODULE(_core, m) {
               &gpr::optim::MinimizationResult::energy_trajectory);
 
   m.def(
+      "minimize_request_max_inner_steps",
+      [](int max_inner_steps) {
+        const int rc = gpr_minimize_request_max_inner_steps(max_inner_steps);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "max_inner_steps"_a,
+      "Set the inner surrogate L-BFGS step cap for the next C API\n"
+      "gpr_minimize call on this thread (must be >= 1). gp_minimize reads\n"
+      "MinimizationConfig.max_inner_steps directly and discards any request\n"
+      "pending when it starts.");
+
+  m.def(
       "gp_minimize",
       [](nb::callable py_oracle, const Eigen::VectorXd &x_init,
          const gpr::AtomsConfiguration &atoms_config,
          const gpr::optim::MinimizationConfig &config,
          nb::object policy) -> gpr::optim::MinimizationResult {
+        // minimize_request_max_inner_steps belongs to a C-API search and must
+        // not reach a later C search on this thread.
+        const gpr::capi::detail::MinimizeRequestScope request_scope;
         auto policy_holder = hold_policy(std::move(policy));
         gpr::optim::OracleFn cpp_oracle = [&py_oracle](const Eigen::VectorXd &x)
             -> std::pair<double, Eigen::VectorXd> {

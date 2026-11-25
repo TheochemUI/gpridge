@@ -306,3 +306,324 @@ def test_training_policy_howto_doc_examples_execute():
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "4 run, 0 skipped" in result.stdout, result.stdout
+
+
+def test_lj_cluster_retrains_at_most_post_design_oracle_calls():
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.zeros((1, 9))
+    cfg.is_frozen = np.zeros((1, 3), dtype=np.uint8)
+    cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[18, 18, 18]], dtype=np.int32)
+    initialize_atoms_config(
+        cfg, np.array([0, 0, 0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
+    )
+
+    class CountingPolicy(DefaultPolicy):
+        def __init__(self):
+            super().__init__()
+            self.retrains = 0
+
+        def should_retrain_hyperparameters(self, state):
+            answer = super().should_retrain_hyperparameters(state)
+            self.retrains += int(answer)
+            return answer
+
+    config = MinimizationConfig()
+    config.verbose = False
+    counter = CountingPolicy()
+    start = np.array([0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.6, 1.05, 0.0])
+    result = gp_minimize(
+        lambda positions: potential_lj(positions, 3),
+        start,
+        cfg,
+        config,
+        counter,
+    )
+    design_calls = 1 + config.n_initial_perturb
+    assert result.converged
+    assert counter.retrains <= result.oracle_calls - design_calls
+
+
+def test_six_coordinate_quadratic_converges_in_at_most_three_oracle_calls():
+    target = np.array([-0.03, 0.0, 0.0, 1.03, 0.0, 0.0])
+    start = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+
+    def quadratic(positions):
+        diff = np.asarray(positions, dtype=np.float64) - target
+        return 0.5 * float(np.dot(diff, diff)), diff
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.n_initial_perturb = 0
+    result = gp_minimize(quadratic, start, _atoms(), config)
+    assert result.converged
+    assert result.oracle_calls <= 3
+
+
+def test_freeze_policy_leaves_hyperparameter_refits_at_zero():
+    class NeverRetrainPolicy(DefaultPolicy):
+        def __init__(self):
+            super().__init__()
+            self.retrain_queries = 0
+            self.seen_refits = []
+
+        def should_retrain_hyperparameters(self, state):
+            self.retrain_queries += 1
+            self.seen_refits.append(state.hyperparameter_refits)
+            return False
+
+        def should_call_oracle(self, state):
+            self.seen_refits.append(state.hyperparameter_refits)
+            return super().should_call_oracle(state)
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.n_initial_perturb = 0
+    config.max_oracle_calls = 6
+    policy = NeverRetrainPolicy()
+    gp_minimize(_oracle, _start(), _atoms(), config, policy)
+    assert policy.retrain_queries >= 2
+    assert all(r == 0 for r in policy.seen_refits)
+
+
+def test_lj_pair_and_trimer_converge_within_six_oracle_calls():
+    pair_atoms = _atoms()
+    pair_start = np.array([0.0, 0.0, 0.0, 1.4, 0.0, 0.0])
+    for tol in (1.0e-2, 5.0e-3, 1.0e-3):
+        config = MinimizationConfig()
+        config.conv_tol = tol
+        config.verbose = False
+        config.n_initial_perturb = 0
+        res = gp_minimize(_oracle, pair_start, pair_atoms, config)
+        assert res.converged
+        assert res.oracle_calls <= 6
+        assert res.total_iterations > res.oracle_calls
+
+    trimer_cfg = gpr_optim.AtomsConfiguration()
+    trimer_cfg.positions = np.zeros((1, 9))
+    trimer_cfg.is_frozen = np.zeros((1, 3), dtype=np.uint8)
+    trimer_cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
+    trimer_cfg.atomic_nrs = np.array([[18, 18, 18]], dtype=np.int32)
+    initialize_atoms_config(
+        trimer_cfg,
+        np.array([0, 0, 0], dtype=np.uint32),
+        trimer_cfg.positions.copy(),
+        -1.0,
+        1,
+    )
+    trimer_start = np.array([0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.6, 1.05, 0.0])
+    config = MinimizationConfig()
+    config.conv_tol = 5.0e-3
+    config.verbose = False
+    config.n_initial_perturb = 0
+    res_tri = gp_minimize(
+        lambda positions: potential_lj(positions, 3),
+        trimer_start,
+        trimer_cfg,
+        config,
+    )
+    assert res_tri.converged
+    assert res_tri.oracle_calls <= 6
+    assert res_tri.total_iterations > res_tri.oracle_calls
+
+
+def test_trust_exit_truncates_to_boundary_and_reject_rolls_back():
+    class RejectExitPolicy(DefaultPolicy):
+        def __init__(self):
+            super().__init__()
+            self.exit_distances = []
+
+        def should_call_oracle(self, state):
+            if state.role == "trust_exit":
+                self.exit_distances.append(state.distance_to_training)
+                return False
+            return True
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.n_initial_perturb = 0
+    config.trust_radius = 0.015
+    config.max_move = 0.2
+    config.max_iter = 5
+    policy = RejectExitPolicy()
+    start = np.array([0.0, 0.0, 0.0, 1.4, 0.0, 0.0])
+    result = gp_minimize(_oracle, start, _atoms(), config, policy)
+    assert len(policy.exit_distances) == 1
+    assert policy.exit_distances[0] == pytest.approx(config.trust_radius, abs=1e-6)
+    assert result.oracle_calls == 1
+    assert np.allclose(result.x_final, start)
+
+
+def test_invalid_initial_oracle_and_max_training_points_retention():
+    calls = [0]
+
+    def nan_first_oracle(positions):
+        calls[0] += 1
+        if calls[0] == 1:
+            return float("nan"), np.full_like(positions, np.nan, dtype=np.float64)
+        return _oracle(positions)
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.n_initial_perturb = 2
+    config.perturb_scale = 0.05
+    config.max_training_points = 3
+    res = gp_minimize(
+        nan_first_oracle,
+        np.array([0.0, 0.0, 0.0, 1.4, 0.0, 0.0]),
+        _atoms(),
+        config,
+    )
+    assert res.converged
+    assert np.isfinite(res.e_final)
+    assert all(np.isfinite(e) for e in res.energy_trajectory)
+
+
+def test_near_coincident_opposite_gradients_do_not_converge_from_averaged_row():
+    evaluations = []
+
+    def cancelling_pair(positions):
+        x = np.asarray(positions, dtype=np.float64).copy()
+        idx = len(evaluations) + 1
+        g = np.zeros(6, dtype=np.float64)
+        g[3] = 1.0 if idx == 1 else -1.0
+        energy = 1.0 if idx == 1 else (0.5 if idx == 2 else 2.0)
+        evaluations.append((x, energy, g))
+        return energy, g
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.n_initial_perturb = 1
+    config.perturb_scale = 1.0e-7
+    config.max_iter = 1
+    config.max_oracle_calls = 3
+
+    res = gp_minimize(
+        cancelling_pair,
+        np.array([0.0, 0.0, 0.0, 1.4, 0.0, 0.0]),
+        _atoms(),
+        config,
+    )
+    assert not res.converged
+    assert res.oracle_calls == 3
+    assert res.e_final == 0.5
+    assert res.g_final[3] == -1.0
+    assert any(
+        np.array_equal(x, res.x_final)
+        and e == res.e_final
+        and np.array_equal(g, res.g_final)
+        for x, e, g in evaluations
+    )
+
+
+def test_policy_hooks_share_inner_step_iteration_scale():
+    events = []
+
+    class ScaleRecorder(DefaultPolicy):
+        def should_call_oracle(self, state):
+            if state.role != "initial_design":
+                events.append(("oracle", state.iteration))
+            return True
+
+        def should_retrain_hyperparameters(self, state):
+            events.append(("retrain", state.iteration))
+            return True
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.n_initial_perturb = 0
+    config.trust_radius = 0.03
+    config.max_move = 0.01
+    config.max_iter = 4
+
+    res = gp_minimize(
+        _oracle,
+        np.array([0.0, 0.0, 0.0, 1.4, 0.0, 0.0]),
+        _atoms(),
+        config,
+        ScaleRecorder(),
+    )
+
+    oracle_iters = [it for kind, it in events if kind == "oracle"]
+    retrain_iters = [it for kind, it in events if kind == "retrain"]
+    assert len(retrain_iters) >= 3
+    assert len(oracle_iters) >= 3
+    assert retrain_iters[0] == 0
+    last_oracle = None
+    for kind, it in events:
+        if kind == "oracle":
+            last_oracle = it
+        elif last_oracle is not None:
+            assert it == last_oracle
+    assert retrain_iters[-1] > len(retrain_iters)
+    assert retrain_iters[-1] <= res.total_iterations
+
+
+def test_minimization_config_max_inner_steps_override():
+    default_cfg = MinimizationConfig()
+    assert default_cfg.n_initial_perturb == 4
+    assert default_cfg.max_inner_steps == 200
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.n_initial_perturb = 1
+    config.perturb_scale = 0.1
+    config.trust_radius = 100.0
+    config.max_move = 0.005
+    config.conv_tol = -1.0
+    config.max_iter = 1
+    config.max_inner_steps = 2
+
+    res = gp_minimize(
+        _oracle, np.array([0.0, 0.0, 0.0, 1.8, 0.0, 0.0]), _atoms(), config
+    )
+
+    assert not res.converged
+    assert res.oracle_calls == 2
+    assert res.total_iterations == 2
+
+    config.max_inner_steps = 5
+    res_five = gp_minimize(
+        _oracle, np.array([0.0, 0.0, 0.0, 1.8, 0.0, 0.0]), _atoms(), config
+    )
+    assert not res_five.converged
+    assert res_five.oracle_calls == 2
+    assert res_five.total_iterations == 5
+
+    for bad_steps in (0, -1):
+        config.max_inner_steps = bad_steps
+        with pytest.raises(InvalidArgumentError, match="max_inner_steps"):
+            gp_minimize(
+                _oracle,
+                np.array([0.0, 0.0, 0.0, 1.8, 0.0, 0.0]),
+                _atoms(),
+                config,
+            )
+
+
+def test_minimize_request_max_inner_steps_and_gp_minimize_clears_request():
+    import gpr_optim._core as core
+    from gpr_optim import minimize_request_max_inner_steps
+
+    assert "minimize_request_max_inner_steps" in gpr_optim.__all__
+    assert minimize_request_max_inner_steps is core.minimize_request_max_inner_steps
+
+    with pytest.raises(InvalidArgumentError, match="max_inner_steps"):
+        minimize_request_max_inner_steps(0)
+    with pytest.raises(InvalidArgumentError, match="max_inner_steps"):
+        minimize_request_max_inner_steps(-2)
+
+    # gp_minimize uses MinimizationConfig.max_inner_steps and consumes/clears
+    # any pending C-API request on the thread.
+    minimize_request_max_inner_steps(3)
+    cfg = MinimizationConfig()
+    cfg.verbose = False
+    cfg.max_iter = 1
+    cfg.max_inner_steps = 5
+    cfg.n_initial_perturb = 1
+    cfg.perturb_scale = 0.1
+    cfg.trust_radius = 100.0
+    cfg.max_move = 0.005
+    cfg.conv_tol = -1.0
+    res = gp_minimize(_oracle, np.array([0.0, 0.0, 0.0, 1.8, 0.0, 0.0]), _atoms(), cfg)
+    assert res.total_iterations == 5

@@ -4,7 +4,7 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.17).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.18).
  */
 
 #ifndef GPR_OPTIM_HPP
@@ -1596,6 +1596,11 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
 inline void neb_request_sidpp(bool enable)
 {
     check(gpr_neb_request_sidpp(enable ? 1 : 0));
+}
+
+inline void minimize_request_max_inner_steps(int max_inner_steps)
+{
+    check(gpr_minimize_request_max_inner_steps(max_inner_steps));
 }
 
 [[nodiscard]] inline NebResult neb_search(gpr_oracle_fn oracle, void* user_data,

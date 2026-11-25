@@ -448,7 +448,7 @@ end
     @test !isempty(version())
 end
 
-@testset "ABI 1.13 parity: HVP, support, RFF, uncertainty, certificate, minimize" begin
+@testset "C API parity (ABI 1.13 to 1.18): HVP, support, RFF, uncertainty, certificate, minimize" begin
     maj, min = abi_version()
     @test maj == GPR_C_ABI_MAJOR
     @test min >= GPR_C_ABI_MINOR
@@ -583,6 +583,29 @@ end
     )
     @test 0 < min_res.oracle_calls <= 25
     @test isfinite(min_res.e_final)
+end
+
+@testset "minimize max_inner_steps request is spent only by its own call" begin
+    atoms = atoms_simple(2)
+    x0 = [0.0, 0.0, 0.0, 1.4, 0.0, 0.0]
+    lj(x) = oracle_lj(x; n_atoms=2)
+    # One outer cycle. With a single inner step the surrogate reaches neither
+    # the trust boundary nor its own minimum, so only the initial design is
+    # measured; the default cap reaches one of them and measures once more.
+    capped = minimize(lj, x0, atoms; conv_tol=1e-3, max_iter=1, verbose=0,
+                      max_inner_steps=1)
+    default = minimize(lj, x0, atoms; conv_tol=1e-3, max_iter=1, verbose=0)
+    @test capped.oracle_calls < default.oracle_calls
+
+    # A call that fails before reaching the library must not leave its request
+    # pending for the next search on this thread.
+    dead = atoms_simple(2)
+    GPRidge.destroy!(dead)
+    @test_throws ErrorException minimize(lj, x0, dead; max_inner_steps=1)
+    after_failure = minimize(lj, x0, atoms; conv_tol=1e-3, max_iter=1, verbose=0)
+    @test after_failure.oracle_calls == default.oracle_calls
+
+    @test_throws GPRidgeError minimize(lj, x0, atoms; max_inner_steps=0)
 end
 
 @testset "oracle callback errors" begin

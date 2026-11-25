@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 17
+const GPR_C_ABI_MINOR = 18
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -1876,8 +1876,15 @@ function ocineb_search(oracle, atoms::Atoms, reactant, product; n_images::Intege
     return _consume_neb(path, length(initial))
 end
 
+function minimize_request_max_inner_steps(max_inner_steps::Integer)
+    check(ccall((:gpr_minimize_request_max_inner_steps, lib[]), Cint, (Cint,),
+                Cint(max_inner_steps)))
+    return nothing
+end
+
 function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
-                  conv_tol=nothing, max_iter=nothing, max_oracle_calls=nothing, verbose=nothing)
+                  conv_tol=nothing, max_iter=nothing, max_oracle_calls=nothing,
+                  verbose=nothing, max_inner_steps=nothing)
     r0 = Vector{Float64}(x_init)
     n_coords = length(r0)
     cfg = minimize_config_defaults()
@@ -1892,11 +1899,17 @@ function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
     conv = Ref{Cint}(0)
     ncalls = Ref{Cint}(0)
     cb = Callback(oracle)
-    status = GC.@preserve cb r0 pref r_final g_final e_final conv ncalls begin
+    atoms_handle = handle(atoms)
+    n_c = Cint(n_coords)
+    # The request is spent by the next gpr_minimize call on this thread, so it
+    # is made only once nothing before that call can throw: a request left
+    # pending by a failed validation would reach an unrelated later search.
+    max_inner_steps === nothing || minimize_request_max_inner_steps(max_inner_steps)
+    status = GC.@preserve atoms cb r0 pref r_final g_final e_final conv ncalls begin
         ccall((:gpr_minimize, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Cint, Ptr{Cvoid}, Ptr{MinimizeConfig},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cint}),
-              oracle_c[], pointer_from_objref(cb), r0, Cint(n_coords), handle(atoms),
+              oracle_c[], pointer_from_objref(cb), r0, n_c, atoms_handle,
               Base.unsafe_convert(Ptr{MinimizeConfig}, pref),
               r_final, e_final, g_final, conv, ncalls)
     end
