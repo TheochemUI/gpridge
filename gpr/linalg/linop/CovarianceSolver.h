@@ -46,9 +46,19 @@ public:
     /// diag(B^T K^{-1} B), the explained part of a posterior variance.
     [[nodiscard]] virtual Eigen::VectorXd quadraticDiagonal(
         const EigenMatrix& B) const = 0;
-    /// Posterior diagonal. Dense Cholesky solvers evaluate the bordered
-    /// pivots directly; approximate solvers may subtract their certified
-    /// quadratic estimate from the prior.
+    /**
+     * @brief Posterior variance diagonal diag(prior) - diag(B^T K^{-1} B).
+     *
+     * Dense Cholesky solvers evaluate the bordered pivots directly;
+     * approximate solvers may subtract their certified quadratic estimate
+     * from the prior.
+     *
+     * @param B Cross covariance between the training rows, in factor
+     *          order, and the query columns.
+     * @param prior Prior variance of each query column.
+     * @return One posterior variance per column of @p B.
+     * @throws std::invalid_argument if @p prior and @p B disagree.
+     */
     [[nodiscard]] virtual Eigen::VectorXd posteriorVarianceDiagonal(
         const EigenMatrix& B, const Eigen::VectorXd& prior) const;
 };
@@ -108,6 +118,17 @@ public:
         const Eigen::VectorXd& y) const override;
     [[nodiscard]] Eigen::VectorXd quadraticDiagonal(
         const EigenMatrix& B) const override;
+    /**
+     * @brief Bordered Cholesky posterior variance diagonal.
+     *
+     * Reads the resident device factor when one is attached, else the host
+     * factor through the backend. With stable posterior variance enabled
+     * each pivot is an ExactSum reduction checked by
+     * requireStablePosteriorVariance.
+     *
+     * @throws StableVarianceError if a stable pivot is not finite or is
+     *         materially negative.
+     */
     [[nodiscard]] Eigen::VectorXd posteriorVarianceDiagonal(
         const EigenMatrix& B, const Eigen::VectorXd& prior) const override;
 
