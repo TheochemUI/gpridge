@@ -156,7 +156,8 @@ SearchRequest& searchRequest();
 SearchRequest takeSearchRequest();
 
 /// Validate a search request's options and masses against `atoms` and `dof`
-/// before a search runs.
+/// before a search runs. An enabled request on coordinates that are not a
+/// whole number of atoms throws std::invalid_argument, masses given or not.
 void validateSearchRequest(const SearchRequest& request,
                            const AtomsConfiguration& atoms, Eigen::Index dof);
 

@@ -528,6 +528,11 @@ void validateSearchRequest(const SearchRequest& request,
                            const AtomsConfiguration& atoms, Eigen::Index dof)
 {
     if (!request.enabled) return;
+    if (dof <= 0 || dof % 3 != 0) {
+        searchRequest() = SearchRequest{};
+        throw std::invalid_argument(
+            "prefactor requests need coordinates for a whole number of atoms");
+    }
     Options effective;
     try {
         effective = geometryOptions(request.options, atoms, dof);
