@@ -464,8 +464,6 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                     "secant consistency requested but GP Hessian action "
                     "is unavailable");
             }
-            if (config.secant.quadratic_prior_mean)
-                posterior_action += secant.hessian() * direction;
             const SecantConsistency consistency = secant.consistency(
                 posterior_action, config.secant.consistency_relative_tolerance);
             if (!consistency.available)

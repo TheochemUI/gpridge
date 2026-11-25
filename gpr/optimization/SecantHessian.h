@@ -79,37 +79,44 @@ public:
 
         const Eigen::VectorXd step = position - previous_position_;
         const Eigen::VectorXd gradient_change = gradient - previous_gradient_;
-        previous_position_ = position;
-        previous_gradient_ = gradient;
         if (!(step.squaredNorm() > 0.0) || !step.allFinite() ||
             !gradient_change.allFinite())
             return false;
 
+        Eigen::MatrixXd candidate = hessian_;
         if (method_ == SecantHessianMethod::BFGS && pairs_ == 0) {
             const double ss = step.squaredNorm();
             const double ys = gradient_change.dot(step);
-            if (!(ys > 0.0) || !std::isfinite(ys)) return false;
-            hessian_.diagonal().setConstant(ys / ss);
+            const double resolution =
+                std::sqrt(std::numeric_limits<double>::epsilon()) *
+                std::max(1.0, gradient_change.norm() * step.norm());
+            if (!(ys > resolution) || !std::isfinite(ys) || !std::isfinite(ss))
+                return false;
+            candidate.diagonal().setConstant(ys / ss);
         }
 
         // An already satisfied secant condition is a valid no-op update.
         // SR1 and Bofill otherwise reject it through their zero denominator,
         // which would incorrectly report an exact pair as rejected.
-        const Eigen::VectorXd residual = gradient_change - hessian_ * step;
+        const Eigen::VectorXd residual = gradient_change - candidate * step;
         const double resolution =
             std::sqrt(std::numeric_limits<double>::epsilon()) *
-            std::max({1.0, gradient_change.norm(), (hessian_ * step).norm()});
+            std::max({1.0, gradient_change.norm(), (candidate * step).norm()});
         if (residual.norm() <= resolution) {
+            hessian_ = candidate;
+            previous_position_ = position;
+            previous_gradient_ = gradient;
             last_step_ = step;
             last_gradient_change_ = gradient_change;
             ++pairs_;
             return true;
         }
 
-        Eigen::MatrixXd candidate = hessian_;
         const bool updated = update(candidate, method_, step, gradient_change);
         if (!updated || !candidate.allFinite()) return false;
         hessian_ = (0.5 * (candidate + candidate.transpose())).eval();
+        previous_position_ = position;
+        previous_gradient_ = gradient;
         last_step_ = step;
         last_gradient_change_ = gradient_change;
         ++pairs_;
@@ -120,9 +127,10 @@ public:
     /// about that point.
     void noteEnergy(double energy)
     {
-        if (!std::isfinite(energy))
-            throw std::invalid_argument(
-                "secant reference energy must be finite");
+        if (!std::isfinite(energy)) {
+            has_reference_energy_ = false;
+            return;
+        }
         reference_energy_ = energy;
         has_reference_energy_ = true;
     }
@@ -236,8 +244,15 @@ private:
         if (!(ys > 0.0) || !(sBs > 0.0) || !std::isfinite(ys) ||
             !std::isfinite(sBs))
             return false;
-        matrix += gradient_change * gradient_change.transpose() / ys -
-                  action * action.transpose() / sBs;
+        const double resolution =
+            std::sqrt(std::numeric_limits<double>::epsilon()) *
+            std::max(1.0, gradient_change.norm() * step.norm());
+        if (!(ys > resolution)) return false;
+        const Eigen::MatrixXd candidate =
+            matrix + gradient_change * gradient_change.transpose() / ys -
+            action * action.transpose() / sBs;
+        if (!candidate.allFinite()) return false;
+        matrix = candidate;
         return true;
     }
 
@@ -252,7 +267,10 @@ private:
         if (!(std::abs(denominator) > resolution) ||
             !std::isfinite(denominator))
             return false;
-        matrix += residual * residual.transpose() / denominator;
+        const Eigen::MatrixXd candidate =
+            matrix + residual * residual.transpose() / denominator;
+        if (!candidate.allFinite()) return false;
+        matrix = candidate;
         return true;
     }
 
@@ -266,7 +284,9 @@ private:
         const double rs = residual.dot(step);
         const double ss = step.squaredNorm();
         const double rr = residual.squaredNorm();
-        if (!(ss > 0.0) || !(rr > 0.0) || !std::isfinite(rs)) return false;
+        if (!(ss > 0.0) || !(rr > 0.0) || !std::isfinite(rs) ||
+            !std::isfinite(ss) || !std::isfinite(rr))
+            return false;
         const double phi = rs * rs / (rr * ss);
         Eigen::MatrixXd update =
             (1.0 - phi) *
@@ -275,7 +295,10 @@ private:
         if (std::abs(rs) > 0.0)
             update += phi * residual * residual.transpose() / rs;
         if (!update.allFinite()) return false;
-        matrix += 0.5 * (update + update.transpose());
+        const Eigen::MatrixXd candidate =
+            matrix + 0.5 * (update + update.transpose());
+        if (!candidate.allFinite()) return false;
+        matrix = candidate;
         return true;
     }
 

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <Eigen/Core>
+#include <Eigen/Eigenvalues>
 #include <cmath>
 #include <iosfwd>
 #include <limits>
@@ -72,6 +73,12 @@ inline Eigen::VectorXd secantLowestMode(const SecantHessian& secant,
         !spectrum.eigenvalues().allFinite() ||
         !spectrum.eigenvectors().allFinite())
         throw std::runtime_error("secant curvature seed eigensolve failed");
+    const double scale = spectrum.eigenvalues().cwiseAbs().maxCoeff();
+    const double tolerance = std::max(1.0, scale) *
+                             std::sqrt(std::numeric_limits<double>::epsilon());
+    if (!(std::abs(spectrum.eigenvalues()(0)) > tolerance))
+        throw std::logic_error(
+            "secant curvature seed has no resolved lowest-curvature mode");
     Eigen::VectorXd mode = spectrum.eigenvectors().col(0);
     const double norm = mode.norm();
     if (!(norm > 0.0) || !std::isfinite(norm))

@@ -1115,13 +1115,18 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
         else if (zblPriorMeanActive())
             hessian_vector += priors::ZBLPriorMean::applyHessianPairs(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        if (secantQuadraticPriorActive())
+            hessian_vector += secantQuadraticHessian() * direction;
         return hessian_vector.allFinite();
     };
     if (hssvd_dual_kernel_ ||
         (!use_hssvd_backend_ && descriptor_predictor_ready_)) {
         // The prepared descriptor operator includes the physical prior Hessian.
-        return calculateMeanHessianVectorHssvdDual(R, direction,
-                                                   hessian_vector);
+        if (!calculateMeanHessianVectorHssvdDual(R, direction, hessian_vector))
+            return false;
+        if (secantQuadraticPriorActive())
+            hessian_vector += secantQuadraticHessian() * direction;
+        return hessian_vector.allFinite();
     }
 
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || hssvd_p_.size() == 0 ||
