@@ -1060,6 +1060,69 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     return columnSquaredNormsExact(b_buf, desc_b, m, ncols, st);
 }
 
+/// Relative forward error of a Schur complement formed from the cached
+/// distributed factor (choleskySchurRelativeError). ||L||_F is summed over
+/// the lower triangle of the local blocks and ||L^-1||_1 is estimated with
+/// the cached triangular solve, so the factor is never gathered. Every rank
+/// receives the same value, and every rank must call it.
+inline double cachedFactorSchurRelativeError(
+    int m, DistributedState& st = DistributedState::instance())
+{
+    const int* desc = st.cached_L_desc();
+    const double* factor = st.cached_L();
+    const int myrow = st.myrow(), mycol = st.mycol();
+    const int nprow = st.nprow(), npcol = st.npcol();
+    const int row_coord = (myrow - desc[6] + nprow) % nprow;
+    const int col_coord = (mycol - desc[7] + npcol) % npcol;
+    const int rows = numroc_(&m, &desc[4], &myrow, &desc[6], &nprow);
+    const int cols = numroc_(&m, &desc[5], &mycol, &desc[7], &npcol);
+    const std::size_t lld = static_cast<std::size_t>(desc[8]);
+    std::vector<ExactSum> square(1);
+    for (int j = 0; j < cols; ++j) {
+        const int gj = st.global_index_for_local(j, desc[5], col_coord, npcol);
+        for (int i = 0; i < rows; ++i) {
+            const int gi =
+                st.global_index_for_local(i, desc[4], row_coord, nprow);
+            if (gi < gj) continue;
+            const double value = factor[static_cast<std::size_t>(i) +
+                                        static_cast<std::size_t>(j) * lld];
+            square[0].addProduct(value, value);
+        }
+    }
+    exact_sum_bcast(square.data(), 1, st);
+    const double frobenius = std::sqrt(square[0].value());
+
+    const auto solve = [&](bool transpose) {
+        return [&st, m,
+                transpose](const Eigen::VectorXd& v) -> Eigen::VectorXd {
+            const EigenMatrix rhs = v;
+            int descriptor[9];
+            std::vector<double> buffer = st.scatter(rhs, m, 1, descriptor);
+            cached_trsm_left_lower(m, 1, buffer.data(), descriptor, transpose,
+                                   "bordered_cholesky_conditioning", st);
+            return st.gather(buffer.data(), descriptor, m, 1).col(0);
+        };
+    };
+    const double inverse_norm1 =
+        estimateLowerInverseNorm1(m, solve(false), solve(true));
+    return choleskySchurRelativeError(m, frobenius, inverse_norm1);
+}
+
+/// requireStablePosteriorVariance over a Schur diagonal formed from the
+/// cached distributed factor. The diagonal is replicated, so every rank
+/// asks for the conditioning together or none does, and every rank throws
+/// together.
+inline void requireCachedFactorSchurDiagonal(Eigen::VectorXd& diagonal,
+                                             const Eigen::VectorXd& prior,
+                                             int m, DistributedState& st)
+{
+    double error = 0.0;
+    if ((diagonal.array() < 0.0).any())
+        error = cachedFactorSchurRelativeError(m, st);
+    for (Eigen::Index i = 0; i < diagonal.size(); ++i)
+        requireStablePosteriorVariance(diagonal(i), prior(i), error);
+}
+
 inline Eigen::VectorXd bordered_cholesky_diagonal(
     const EigenMatrix& L, const EigenMatrix& B, const Eigen::VectorXd& prior,
     DistributedState& st = DistributedState::instance())
@@ -1089,7 +1152,7 @@ inline Eigen::VectorXd bordered_cholesky_diagonal(
                            st);
     Eigen::VectorXd diagonal =
         columnSchurComplementsExact(cross, descriptor, m, ncols, prior, st);
-    requireStablePosteriorVariance(diagonal, prior);
+    requireCachedFactorSchurDiagonal(diagonal, prior, m, st);
     return diagonal;
 }
 
@@ -1238,7 +1301,7 @@ inline Eigen::VectorXd bordered_cholesky_diagonal_distributed(
                            "bordered_cholesky_diagonal_distributed", st);
     Eigen::VectorXd diagonal =
         columnSchurComplementsExact(b_buf, descriptor, m, ncols, prior, st);
-    requireStablePosteriorVariance(diagonal, prior);
+    requireCachedFactorSchurDiagonal(diagonal, prior, m, st);
     return diagonal;
 }
 

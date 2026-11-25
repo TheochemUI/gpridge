@@ -116,7 +116,7 @@ Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
                                            const EigenMatrix& B,
                                            const Eigen::VectorXd& prior)
 {
-    return borderedCholeskyDiagonal(prior, forward_solve_mat(L, B));
+    return borderedCholeskyDiagonal(prior, forward_solve_mat(L, B), L);
 }
 
 EigenMatrix cholesky_inverse(const EigenMatrix& L)

@@ -132,6 +132,17 @@ public:
     [[nodiscard]] Eigen::VectorXd posteriorVarianceDiagonal(
         const EigenMatrix& B, const Eigen::VectorXd& prior) const override;
 
+    /**
+     * @brief Relative forward error of a Schur complement that this factor's
+     *        triangular solve produced (choleskySchurRelativeError).
+     *
+     * Reads the host factor, or the cached distributed factor when the host
+     * factor is empty. A device-resident factor has no host copy, so it
+     * reports the rounding of the compensated sum alone. Collective when the
+     * factor is distributed.
+     */
+    [[nodiscard]] double schurRelativeError() const;
+
 private:
     BackendContext& backend_;
     const EigenMatrix& factor_;
