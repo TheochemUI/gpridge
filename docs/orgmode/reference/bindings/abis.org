@@ -22,8 +22,10 @@ search:
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
-A build with rgmin, readcon-core and readcon-db and without the Rust core of
-rgpot prints:
+GPRidge accepts rgmin C ABI major 1, minor 43 or later. The in-tree rgmin
+wrap currently pins a revision that declares ABI 1.52 with layout revision
+5, so a build with that wrap, readcon-core and readcon-db and without the
+Rust core of rgpot prints:
 
 #+DOC_OUTPUT:
 #+begin_example

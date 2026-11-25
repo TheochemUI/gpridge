@@ -149,6 +149,26 @@ TEST(CapiFuzzRegression, DestroyLiveHandleClearsStaleStatus)
     EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
 }
 
+TEST(CapiFuzzRegression, DestroyLiveNebClearsStatusAndRetiresHandle)
+{
+    const double initial[6] = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
+    const double final_state[6] = {0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_STANDARD;
+    gpr_neb_t result = gpr_neb_search(gpr_fuzz_regression_zero_oracle, nullptr,
+                                      initial, final_state, 6, 1, &config);
+    ASSERT_NE(result, nullptr) << gpr_last_error();
+
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+    gpr_neb_result_destroy(result);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+    EXPECT_STREQ(gpr_last_error(), "");
+
+    EXPECT_EQ(gpr_neb_result_n_images(result), 0);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+}
+
 TEST(CapiFuzzRegression, DoubleDestroyModelIsAnError)
 {
     gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
@@ -170,6 +190,57 @@ TEST(CapiFuzzRegression, DoubleDestroyPotentialIsAnError)
     gpr_potential_destroy(potential);
 
     EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+}
+
+TEST(CapiFuzzRegression, OracleErrorDoesNotMaskDoubleDestroy)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(1);
+    ASSERT_NE(atoms, nullptr);
+    gpr_potential_t potential =
+        gpr_potential_from_force(gpr_fuzz_regression_nan_force, nullptr);
+    ASSERT_NE(potential, nullptr);
+
+    const double positions[3] = {};
+    const int atomic_nrs[1] = {1};
+    const double box[9] = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
+    double forces[3] = {};
+    double energy = 0.0;
+    ASSERT_EQ(gpr_potential_force(potential, 1, positions, atomic_nrs, forces,
+                                  &energy, nullptr, box),
+              GPR_ERR_ORACLE);
+
+    gpr_atoms_destroy(atoms);
+    ASSERT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    gpr_atoms_destroy(atoms);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(gpr_last_error()[0], '\0');
+
+    gpr_potential_destroy(potential);
+}
+
+TEST(CapiFuzzRegression, OracleErrorDoesNotMaskUnrelatedDeadHandle)
+{
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_destroy(model);
+
+    gpr_potential_t potential =
+        gpr_potential_from_force(gpr_fuzz_regression_nan_force, nullptr);
+    ASSERT_NE(potential, nullptr);
+    const double positions[3] = {};
+    const int atomic_nrs[1] = {1};
+    const double box[9] = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
+    double forces[3] = {};
+    double energy = 0.0;
+    ASSERT_EQ(gpr_potential_force(potential, 1, positions, atomic_nrs, forces,
+                                  &energy, nullptr, box),
+              GPR_ERR_ORACLE);
+
+    gpr_model_destroy(model);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(gpr_last_error()[0], '\0');
+
+    gpr_potential_destroy(potential);
 }
 
 TEST(CapiFuzzRegression, PredictAfterDestroyIsAnError)
@@ -324,6 +395,44 @@ TEST(CapiFuzzRegression, DestroyCleanupPreservesOracleErrorAcrossAllHandleTypes)
     EXPECT_EQ(gpr_set_linalg_threads(1), GPR_SUCCESS);
     EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
     EXPECT_STREQ(gpr_last_error(), "");
+}
+
+TEST(CapiFuzzRegression, NestedGpNebCleanupRestoresInvalidArgument)
+{
+    const double initial[3] = {0.0, 0.0, 0.0};
+    const double final_state[3] = {0.1, 0.0, 0.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_GP_OIE;
+    config.rff_features = -2;
+
+    EXPECT_EQ(gpr_neb_search(gpr_fuzz_regression_zero_oracle, nullptr, initial,
+                             final_state, 3, 1, &config),
+              nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("rff feature"),
+              std::string::npos);
+}
+
+TEST(CapiFuzzRegression, NestedPotentialGpNebCleanupRestoresInvalidArgument)
+{
+    const double initial[3] = {0.0, 0.0, 0.0};
+    const double final_state[3] = {0.1, 0.0, 0.0};
+    const int atomic_nrs[1] = {1};
+    const double box[9] = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_GP_OIE;
+    config.rff_features = -2;
+    gpr_potential_t potential =
+        gpr_potential_from_force(gpr_fuzz_regression_zero_force, nullptr);
+    ASSERT_NE(potential, nullptr);
+
+    EXPECT_EQ(gpr_neb_search_potential(potential, atomic_nrs, box, initial,
+                                       final_state, 3, 1, &config),
+              nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("rff feature"),
+              std::string::npos);
+    gpr_potential_destroy(potential);
 }
 
 TEST(CapiFuzzRegression, GpNebRejectsExtremeCoordinateCounts)
