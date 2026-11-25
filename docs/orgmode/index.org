@@ -117,6 +117,9 @@ Lessons that end in a completed search.
    tutorials/ase_functional_dimer
    tutorials/gp_surface
    tutorials/fortran
+   tutorials/c_api
+   tutorials/cpp_gpneb
+   tutorials/ocineb
 #+end_export
 
 * How-to guides
