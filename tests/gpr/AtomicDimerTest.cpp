@@ -4323,6 +4323,36 @@ TEST_F(AtomicDimerTest, ReferenceConnectedSelectionFallsBackWithoutNegativeMode)
               0);
 }
 
+// Residual dots of an unresolved connection are eigensolver noise. The larger
+// of two 1e-13 overlaps must not choose the mode; the canonical signed vector
+// does, so OpenBLAS, Eigen and the reference LAPACK take the same step.
+TEST_F(AtomicDimerTest, ReferenceConnectedSelectionIgnoresResidualOverlap)
+{
+    Eigen::VectorXd eigenvalues(4);
+    eigenvalues << -2.0, -0.4, -0.1, 0.05;
+    Eigen::MatrixXd eigenvectors = Eigen::MatrixXd::Zero(4, 4);
+    eigenvectors.col(0) << 1.0, 0.0, 0.0, 1.0e-13;
+    eigenvectors.col(1) << 0.0, 1.0, 0.0, 4.0e-13;
+    eigenvectors.col(2) << 0.0, 0.0, 1.0, 1.0e-14;
+    eigenvectors.col(3) << 0.0, 0.0, 0.0, 1.0;
+    for (Eigen::Index i = 0; i < eigenvectors.cols(); ++i)
+        eigenvectors.col(i).normalize();
+    const Eigen::VectorXd reference = eigenvectors.col(3);
+
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, reference,
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              2);
+
+    Eigen::VectorXd connected = reference;
+    connected += 1.0e-4 * eigenvectors.col(0);
+    connected.normalize();
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, connected,
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              0);
+}
+
 TEST_F(AtomicDimerTest,
        ReferenceConnectedSelectionDoesNotDriftFromInitialPathMode)
 {

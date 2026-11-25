@@ -359,8 +359,16 @@ Eigen::Index selectHssvdModeIndex(const Eigen::VectorXd& eigenvalues,
         return lowest_index;
     }
 
+    // A dot product inside the square root of epsilon is the eigensolver's
+    // residual, not a connection. OpenBLAS, the reference LAPACK and Eigen
+    // leave different residuals, so the larger of two 1e-13 overlaps is not
+    // a direction. Treating it as one makes a saddle search take a different
+    // mode, and a different number of oracle calls, after a basis change.
+    const double resolved_overlap =
+        std::sqrt(std::numeric_limits<double>::epsilon()) * reference.norm();
     Eigen::Index selected_index = -1;
     double selected_overlap = -1.0;
+    bool saw_negative = false;
     for (Eigen::Index i = 0; i < eigenvalues.size(); ++i) {
         // A curvature inside the eigensolver's backward error is not a
         // negative mode. OpenBLAS and the reference LAPACK flip that sign.
@@ -369,7 +377,9 @@ Eigen::Index selectHssvdModeIndex(const Eigen::VectorXd& eigenvalues,
             !eigenvectors.col(i).allFinite()) {
             continue;
         }
+        saw_negative = true;
         const double overlap = std::abs(eigenvectors.col(i).dot(reference));
+        if (!(overlap > resolved_overlap)) continue;
         if (selected_index < 0 || overlap > selected_overlap ||
             (overlap == selected_overlap &&
              eigenvalues(i) < eigenvalues(selected_index))) {
@@ -377,7 +387,26 @@ Eigen::Index selectHssvdModeIndex(const Eigen::VectorXd& eigenvalues,
             selected_overlap = overlap;
         }
     }
-    return selected_index >= 0 ? selected_index : lowest_index;
+    if (selected_index >= 0) return selected_index;
+    // The reference does not meet a negative mode. Residual dots still
+    // differ across eigensolvers, so the canonical signed vector, the same
+    // order canonicalizeEigenpairs uses for an unresolved cluster, picks
+    // the mode instead.
+    if (saw_negative) {
+        Eigen::Index canonical = -1;
+        for (Eigen::Index i = 0; i < eigenvalues.size(); ++i) {
+            if (!gpr::linalg::curvatureIsNegative(eigenvalues(i), scale,
+                                                  eigenvalues.size()) ||
+                !eigenvectors.col(i).allFinite())
+                continue;
+            if (canonical < 0 ||
+                gpr::linalg::signedEigenvectorLess(eigenvectors.col(i),
+                                                   eigenvectors.col(canonical)))
+                canonical = i;
+        }
+        if (canonical >= 0) return canonical;
+    }
+    return lowest_index;
 }
 
 const gpr::Coord& selectHssvdModeReference(
