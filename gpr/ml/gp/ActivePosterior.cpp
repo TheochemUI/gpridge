@@ -2602,12 +2602,25 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                 };
         }
         const auto& state = *active_posterior_;
-        const bool background_exact = state.background_hessian_exact;
+        const auto* background_prepare = &state.background_hessian;
+        const auto* residual_prepare = &state.residual_hessian;
+        bool background_exact = state.background_hessian_exact;
+        bool residual_stored_exact = state.residual_hessian_exact;
+        if (active_posterior_hessian_actions_for_testing_) {
+            background_prepare =
+                &active_posterior_background_hessian_for_testing_;
+            residual_prepare = &active_posterior_residual_hessian_for_testing_;
+            background_exact = active_posterior_background_exact_for_testing_;
+            residual_stored_exact =
+                active_posterior_residual_exact_for_testing_;
+        }
         const bool residual_exact =
-            static_cast<bool>(state.kernel) && state.residual_hessian_exact;
-        auto background = state.background_hessian(R.row(0).transpose());
-        auto residual = state.residual_hessian
-                            ? state.residual_hessian(R.row(0).transpose())
+            static_cast<bool>(state.kernel) && residual_stored_exact;
+        auto background = *background_prepare
+                              ? (*background_prepare)(R.row(0).transpose())
+                              : MeanHessianAction{};
+        auto residual = *residual_prepare
+                            ? (*residual_prepare)(R.row(0).transpose())
                             : MeanHessianAction{};
         // A residual kernel with no analytic Hessian is left unprepared,
         // so the dispatched difference remains the derivative. A chart
@@ -2692,6 +2705,9 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
         };
     return [this, R, prepared = std::move(prepared), exact_refusal](
                const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+        // A refusal belongs to this call. The flag is shared with the
+        // prepared action, so a previous direction must not leave it set.
+        *exact_refusal = false;
         if (direction.size() != R.cols() || !direction.allFinite())
             return false;
         if (prepared && prepared(direction, action)) return true;

@@ -17407,6 +17407,54 @@ TEST(ActivePosteriorTest, RefusedExactTermInAMixedPosteriorIsNotAStencil)
     EXPECT_EQ(dense.size(), 0);
 }
 
+// The exact-refusal flag is one call's answer. A later direction whose
+// exact term succeeds, or whose miss is generic, must not inherit it.
+TEST(ActivePosteriorTest, ExactRefusalDoesNotLeakIntoTheNextCall)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setHssvdBackend(false);
+    const auto full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<Sexpat>(model.getSexpAtCovarianceFunction())));
+    // Exact background refuses a negative first component and accepts the
+    // rest. The residual is generic and misses, so the accepted direction
+    // falls through to the dispatched product.
+    ASSERT_TRUE(model.installActivePosteriorHessianActionsForTesting(
+        [](const Eigen::VectorXd&) {
+            return
+                [](const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+                    if (direction.size() == 0 || direction(0) < 0.0)
+                        return false;
+                    action = Eigen::VectorXd::Zero(direction.size());
+                    return true;
+                };
+        },
+        true,
+        [](const Eigen::VectorXd&) {
+            return
+                [](const Eigen::VectorXd&, Eigen::VectorXd&) { return false; };
+        },
+        false));
+    const Coord position = h2ZblPositions(1.17);
+    const auto hessian = model.prepareMeanHessian(position);
+    ASSERT_TRUE(hessian);
+    Eigen::VectorXd refused(6), accepted(6), action, direct;
+    refused << -0.2, 0.3, -0.4, 0.7, -0.8, 0.6;
+    accepted << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    EXPECT_FALSE(hessian(refused, action));
+    ASSERT_TRUE(hessian(accepted, action));
+    ASSERT_TRUE(
+        model.calculateMeanHessianVectorDispatched(position, accepted, direct));
+    EXPECT_LT((action - direct).norm(), 1e-12 * std::max(1.0, direct.norm()));
+    EXPECT_FALSE(hessian(refused, action));
+}
+
 TEST(ActivePosteriorTest, DenseMeanHessianMatchesThePreparedActionColumns)
 {
     const auto columns_of = [](GaussianProcessRegression& model,
