@@ -38,7 +38,8 @@ enum class Status {
     /// sign.
     WrongIndex = 2,
     /// No Hessian: the model has no analytic mean Hessian or a measurement
-    /// failed.
+    /// failed. Also a spectrum whose eigenvalues, frequencies or sums leave
+    /// the normal double range.
     Unavailable = 3,
 };
 
@@ -58,7 +59,8 @@ struct Options {
     bool project_rotation = true;
     /// omega in the caller's frequency unit per sqrt(E / (L^2 M)) of the
     /// Hessian and mass units; 1 keeps native units. eV, Angstrom and amu
-    /// to rad/s is evAngstromAmuOmega().
+    /// to rad/s is evAngstromAmuOmega(). A positive normal double, as are
+    /// the masses.
     double omega_scale = 1.0;
     /// Stop when one more measured direction moves ln_sum by less than
     /// this and no unmeasured mode's estimated ln nu spread exceeds it.

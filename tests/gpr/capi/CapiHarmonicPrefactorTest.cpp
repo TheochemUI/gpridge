@@ -458,6 +458,144 @@ TEST(CapiHarmonicPrefactor, LnPrefactorRefusesHalvesOfDifferentOmegaScale)
               GPR_ERR_INVALID_ARG);
 }
 
+/// The half of diag(lambda) at one unit-mass atom with no projection.
+gpr_htst_half_t diagonalHalf(const double (&lambda)[3], double omega_scale,
+                             int kind, double* frequencies = nullptr)
+{
+    gpr_htst_options_t options = gpr_htst_options_defaults();
+    options.project_translation = 0;
+    options.project_rotation = 0;
+    options.omega_scale = omega_scale;
+    const double x[3] = {0.2, -0.1, 0.4};
+    double H[9] = {};
+    for (int i = 0; i < 3; ++i)
+        H[4 * i] = lambda[i];
+    gpr_htst_half_t half = freshHalf();
+    EXPECT_EQ(gpr_htst_half_from_hessian(&options, nullptr, 0, H, x, 3, kind,
+                                         frequencies, &half),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    return half;
+}
+
+TEST(CapiHarmonicPrefactor, ExtremeButRepresentableSpectraStayExact)
+{
+    // ln nu_i = ln(lambda_i) / 2 - ln(2 pi) + ln(omega_scale): no square
+    // root or product of scales is formed before the log.
+    const double huge[3] = {1e300, 2e300, 4e300};
+    double frequencies[3];
+    const gpr_htst_half_t big =
+        diagonalHalf(huge, 1e-200, GPR_HTST_MINIMUM, frequencies);
+    ASSERT_EQ(big.status, GPR_HTST_OK);
+    double expected = 0.0;
+    for (const double value: huge)
+        expected += 0.5 * std::log(value) - std::log(kTwoPi) + std::log(1e-200);
+    EXPECT_NEAR(big.ln_sum, expected, 1e-12 * std::abs(expected));
+    EXPECT_NEAR(frequencies[0], 1e-50 / kTwoPi, 1e-13 * 1e-50 / kTwoPi);
+
+    const double tiny[3] = {1e-300, 2e-300, 4e-300};
+    const gpr_htst_half_t small =
+        diagonalHalf(tiny, 1e200, GPR_HTST_MINIMUM, frequencies);
+    ASSERT_EQ(small.status, GPR_HTST_OK);
+    expected = 0.0;
+    for (const double value: tiny)
+        expected += 0.5 * std::log(value) - std::log(kTwoPi) + std::log(1e200);
+    EXPECT_NEAR(small.ln_sum, expected, 1e-12 * std::abs(expected));
+    EXPECT_NEAR(frequencies[0], 1e50 / kTwoPi, 1e-13 * 1e50 / kTwoPi);
+}
+
+TEST(CapiHarmonicPrefactor, OverflowingFrequencyIsUnavailableNotInfinite)
+{
+    // sqrt(1e300) 1e200 / (2 pi) is past DBL_MAX.
+    const double huge[3] = {1e300, 2e300, 4e300};
+    const gpr_htst_half_t minimum = diagonalHalf(huge, 1e200, GPR_HTST_MINIMUM);
+    EXPECT_EQ(minimum.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_TRUE(std::isfinite(minimum.ln_sum));
+    EXPECT_EQ(minimum.n_modes, 0);
+
+    // The unstable mode alone overflows: imaginary_frequency has no value.
+    const double saddle_h[3] = {-1e300, 1e296, 2e296};
+    const gpr_htst_half_t saddle =
+        diagonalHalf(saddle_h, 1e160, GPR_HTST_SADDLE);
+    EXPECT_EQ(saddle.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_TRUE(std::isfinite(saddle.imaginary_frequency));
+
+    // A scale near DBL_MAX overflows an ordinary curvature.
+    const double plain[3] = {1e10, 2e10, 4e10};
+    EXPECT_EQ(diagonalHalf(plain, 1e308, GPR_HTST_MINIMUM).status,
+              GPR_HTST_UNAVAILABLE);
+}
+
+TEST(CapiHarmonicPrefactor, UnderflowingFrequencyIsUnavailableNotZero)
+{
+    // sqrt(1e-300) 1e-300 / (2 pi) is below the smallest subnormal.
+    const double tiny[3] = {1e-300, 2e-300, 4e-300};
+    const gpr_htst_half_t minimum =
+        diagonalHalf(tiny, 1e-300, GPR_HTST_MINIMUM);
+    EXPECT_EQ(minimum.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_TRUE(std::isfinite(minimum.ln_sum));
+
+    // 1e-150 1e-160 is subnormal: a frequency with few significant bits.
+    EXPECT_EQ(diagonalHalf(tiny, 1e-160, GPR_HTST_MINIMUM).status,
+              GPR_HTST_UNAVAILABLE);
+}
+
+TEST(CapiHarmonicPrefactor, SubnormalEigenvaluesAreUnavailable)
+{
+    // Every eigenvalue subnormal: the spectrum has lost its significant
+    // bits, and the near-zero cutoff underflows to zero with it.
+    const double denormal[3] = {3e-320, 5e-320, 7e-320};
+    const gpr_htst_half_t minimum =
+        diagonalHalf(denormal, 1.0, GPR_HTST_MINIMUM);
+    EXPECT_EQ(minimum.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_EQ(minimum.n_modes, 0);
+
+    const double saddle_h[3] = {-5e-320, 3e-320, 7e-320};
+    EXPECT_EQ(diagonalHalf(saddle_h, 1.0, GPR_HTST_SADDLE).status,
+              GPR_HTST_UNAVAILABLE);
+}
+
+TEST(CapiHarmonicPrefactor, SubnormalScalesAndMassesAreInvalid)
+{
+    const double x[3] = {0.2, -0.1, 0.4};
+    const double H[9] = {1.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 5.0};
+    gpr_htst_options_t options = gpr_htst_options_defaults();
+    options.project_translation = 0;
+    options.project_rotation = 0;
+    options.omega_scale = 1e-310;
+    gpr_htst_half_t half = freshHalf();
+    EXPECT_EQ(gpr_htst_half_from_hessian(&options, nullptr, 0, H, x, 3,
+                                         GPR_HTST_MINIMUM, nullptr, &half),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_request_prefactor(&options, nullptr, 0), GPR_ERR_INVALID_ARG);
+
+    options.omega_scale = 1.0;
+    const double denormal_mass = 1e-310;
+    EXPECT_EQ(gpr_htst_half_from_hessian(&options, &denormal_mass, 1, H, x, 3,
+                                         GPR_HTST_MINIMUM, nullptr, &half),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_request_prefactor(&options, &denormal_mass, 1),
+              GPR_ERR_INVALID_ARG);
+}
+
+TEST(CapiHarmonicPrefactor, OverflowingMassWeightingIsUnavailable)
+{
+    // 1e300 / 1e-10 is past DBL_MAX before any eigenvalue exists.
+    const double x[3] = {0.2, -0.1, 0.4};
+    const double H[9] = {1e300, 0.0, 0.0, 0.0, 2e300, 0.0, 0.0, 0.0, 4e300};
+    gpr_htst_options_t options = gpr_htst_options_defaults();
+    options.project_translation = 0;
+    options.project_rotation = 0;
+    const double mass = 1e-10;
+    gpr_htst_half_t half = freshHalf();
+    ASSERT_EQ(gpr_htst_half_from_hessian(&options, &mass, 1, H, x, 3,
+                                         GPR_HTST_MINIMUM, nullptr, &half),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(half.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_TRUE(std::isfinite(half.ln_sum));
+}
+
 TEST(CapiHarmonicPrefactor, ArgumentsAndStructSizes)
 {
     const double x[3] = {0.0, 0.0, 0.0};
@@ -1931,6 +2069,48 @@ TEST(CapiHarmonicPrefactor, DiagonalUncertaintyMatchesIndependentModeReference)
         GPR_SUCCESS)
         << gpr_last_error();
     EXPECT_EQ(mid.converged, 0);
+}
+
+TEST(CapiHarmonicPrefactor, UncertaintyIsInvariantUnderAUniformMassScale)
+{
+    // A uniform mass scale m divides every eigenvalue by m and every mode
+    // direction by sqrt(m), so sqrt(var_i) / (2 lambda_i) is unchanged.
+    // At m = 1e200 the fourth power of the direction norm underflows and at
+    // m = 1e-200 it overflows unless the spread is formed in log space.
+    const Triatomic eckart{eckartInternal, kEckartOffset};
+    Counted oracle;
+    oracle.triatomic = &eckart;
+    constexpr double kZero[3] = {0.0, 0.0, 0.0};
+    Model m;
+    ASSERT_NO_FATAL_FAILURE(
+        train(m, 3, oracle, triatomicGrid(kEckartOffset, kZero, 0.06)));
+    constexpr double q_off[3] = {0.02, 0.02, 0.02};
+    const auto x = triatomic(kEckartOffset, q_off);
+    gpr_htst_options_t options = withMode(GPR_HTST_SURROGATE);
+    const auto surrogate = [&](double mass) {
+        const double masses[3] = {mass, mass, mass};
+        gpr_htst_half_t half = freshHalf();
+        EXPECT_EQ(gpr_htst_half(m.model, nullptr, nullptr, &options, masses, 3,
+                                x.data(), 9, GPR_HTST_SADDLE, nullptr, nullptr,
+                                &half),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        return half;
+    };
+    const gpr_htst_half_t unit = surrogate(1.0);
+    ASSERT_EQ(unit.status, GPR_HTST_OK);
+    ASSERT_GT(unit.ln_sum_std, 0.0);
+    for (const double mass: {1e200, 1e-200}) {
+        const gpr_htst_half_t scaled = surrogate(mass);
+        ASSERT_EQ(scaled.status, GPR_HTST_OK) << mass;
+        EXPECT_EQ(scaled.n_modes, unit.n_modes) << mass;
+        EXPECT_NEAR(scaled.ln_sum_std, unit.ln_sum_std, 1e-9 * unit.ln_sum_std)
+            << mass;
+        EXPECT_NEAR(scaled.ln_sum,
+                    unit.ln_sum - 0.5 * unit.n_modes * std::log(mass),
+                    1e-9 * std::abs(unit.n_modes * std::log(mass)))
+            << mass;
+    }
 }
 
 TEST(CapiHarmonicPrefactor, SoftPositiveModeAndAbsoluteHzUnits)
