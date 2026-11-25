@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import tomllib
 import uuid
@@ -647,8 +648,34 @@ def _tracked_entries(root: Path) -> list[tuple[str, str, str]]:
     return entries
 
 
+def _work_tree_entry(root: Path, rel: str, mode: str, obj: str) -> tuple[str, bytes]:
+    """``(kind, content)`` of one tracked path as it is in the work tree.
+
+    The kind is the git mode the path has on disk (``100644``, ``100755``,
+    ``120000``, ``160000``), ``absent`` for a deleted path, or ``other``.
+    A symlink's content is its target; a submodule's is its recorded commit.
+    """
+    if mode == "160000":
+        return mode, obj.encode()
+    path = root / rel
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return "absent", b""
+    if stat.S_ISLNK(info.st_mode):
+        return "120000", os.fsencode(os.readlink(path))
+    if stat.S_ISREG(info.st_mode):
+        kind = "100755" if info.st_mode & stat.S_IXUSR else "100644"
+        return kind, path.read_bytes()
+    return "other", b""
+
+
 def source_digest(root: Path) -> tuple[str, str]:
     """SHA-256 of the tracked work tree, or of ``meson.build`` outside git.
+
+    Each tracked path contributes its kind, path, and content, every field
+    length-prefixed, so a symlink, an executable, and a regular file with
+    the same bytes differ, and no content can mimic an entry boundary.
 
     The second value is the scope name recorded on the document:
     ``tracked-tree`` or ``meson-build``.
@@ -659,16 +686,10 @@ def source_digest(root: Path) -> tuple[str, str]:
         return hashlib.sha256(meson_build.read_bytes()).hexdigest(), "meson-build"
     hasher = hashlib.sha256()
     for rel, mode, obj in entries:
-        hasher.update(rel.encode())
-        hasher.update(b"\0")
-        file_path = root / rel
-        if mode == "160000":
-            hasher.update(obj.encode())
-        elif file_path.is_symlink():
-            hasher.update(os.readlink(file_path).encode())
-        elif file_path.is_file():
-            hasher.update(file_path.read_bytes())
-        hasher.update(b"\0")
+        kind, content = _work_tree_entry(root, rel, mode, obj)
+        for field in (kind.encode(), rel.encode("utf-8", "surrogateescape"), content):
+            hasher.update(len(field).to_bytes(8, "big"))
+            hasher.update(field)
     return hasher.hexdigest(), "tracked-tree"
 
 

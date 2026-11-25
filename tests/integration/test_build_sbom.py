@@ -1258,6 +1258,48 @@ def test_git_dirty_follows_tracked_edits_and_changes_the_digest(tmp_path: Path) 
     assert dirty["hash"] != clean["hash"]
 
 
+def _tracked_tree(directory: Path, entries: dict[str, tuple[str, bytes]]) -> Path:
+    """A git work tree whose index holds ``{path: (kind, bytes)}``.
+
+    ``kind`` is ``file``, ``exec`` or ``link``; a link's bytes are its target.
+    """
+    directory.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=directory, check=True)
+    for rel, (kind, content) in entries.items():
+        path = directory / rel
+        if kind == "link":
+            os.symlink(os.fsdecode(content), path)
+            continue
+        path.write_bytes(content)
+        path.chmod(0o755 if kind == "exec" else 0o644)
+    subprocess.run(["git", "add", "-A"], cwd=directory, check=True)
+    return directory
+
+
+def test_source_digest_separates_file_kind_mode_and_entry_boundaries(
+    tmp_path: Path,
+) -> None:
+    module = _generator_module()
+    cases = {
+        "file": {"a": ("file", b"b")},
+        "symlink": {"a": ("link", b"b")},
+        "executable": {"a": ("exec", b"b")},
+        "one-file": {"a": ("file", b"X\0\0\0\0\0\0\0\x01b\0\0\0\0\0\0\0\x01Y")},
+        "two-files": {"a": ("file", b"X"), "b": ("file", b"Y")},
+        "nul-split": {"a": ("file", b"X\0b\0Y")},
+    }
+    digests = {}
+    for name, entries in cases.items():
+        digest, scope = module.source_digest(_tracked_tree(tmp_path / name, entries))
+        assert scope == "tracked-tree"
+        digests[name] = digest
+    assert len(set(digests.values())) == len(digests), digests
+    again, _ = module.source_digest(
+        _tracked_tree(tmp_path / "file-again", cases["file"])
+    )
+    assert again == digests["file"]
+
+
 def test_home_root_does_not_rewrite_absolute_paths(tmp_path: Path) -> None:
     source = _fake_source(tmp_path)
     info = tmp_path / "build" / "meson-info"

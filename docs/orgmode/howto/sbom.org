@@ -59,7 +59,10 @@ built with =-Dsbom=disabled= embeds an empty digest: =source= is then
 another installation's SBOM is never reported for this build.
 
 The root component hash is SHA-256 over the tracked source tree (=git ls-files=,
-sorted by path) when that tree's git toplevel is the source root. Otherwise
+sorted by path) when that tree's git toplevel is the source root. Each path
+contributes its work-tree kind (=100644=, =100755=, =120000= symlink, =160000=
+submodule, or =absent=), the path, and its content (a symlink's target, a
+submodule's commit), each field prefixed by its length. Otherwise
 it is the hash of =meson.build=, and =gpridge:source-digest-scope= says which.
 =gpridge:git-dirty= is =true= when a tracked file differs from HEAD. A
 directory inside some other repository does not inherit that repository's
