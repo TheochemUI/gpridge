@@ -339,9 +339,15 @@ print(f"{last.get_potential_energy():.4f} eV", last.get_forces().shape)
 
 #+DOC_OUTPUT:
 #+begin_example
-[3, 6] True
-0.2493 eV (2, 3)
+[3, 6, 9] True
+0.2500 eV (2, 3)
 #+end_example
+
+Those counts are the default full stencil, one gradient on each side of
+each coordinate. =vibrational_stencil="vibrational"= on the dimer measures
+only the bond stretch: 6 oracle calls, of which 2 are the stencil. That
+resolution can call a borderline mode resolved where the full stencil
+leaves it unresolved.
 
 The same driver writes a log file and a trajectory, and a =with= block closes
 them. [[file:../tutorials/first_gp_dimer.org][The first tutorial]] shows both outputs. The log and trajectory

@@ -142,8 +142,10 @@ frame numbers and values differ.
   higher-order point is refined or left along its extra negative mode.
   Without it the dimer's own stencil still refuses a force stop near a
   minimum or a higher-order saddle, but ends there. The stencil costs
-  two evaluations per vibrational direction plus the centre: 9 for HCN,
-  a linear molecule with 3N-5 = 4 vibrations.
+  two evaluations per Cartesian coordinate plus the centre: 19 for the
+  three atoms of HCN. =--vibrational-stencil vibrational= measures the four
+  vibrations of this linear molecule, 9 calls, and can call a borderline
+  mode resolved where the full stencil leaves it unresolved.
 
 #+begin_src bash :needs-env GPRIDGE_UMA_MODEL
 test -s "$GPRIDGE_UMA_MODEL"

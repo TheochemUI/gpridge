@@ -151,8 +151,8 @@ few with another build.
 #+DOC_OUTPUT:
 #+begin_example
 converged: True force_converged
-oracle calls: 6
-of which index stencil: 2
+oracle calls: 16
+of which index stencil: 12
 surrogate calls: 30
 bond length at the saddle: 1.499 A
 curvature along the dimer: -7.81 eV/A^2
@@ -161,10 +161,11 @@ curvature along the dimer: -7.81 eV/A^2
 =get_total_force_calls()= counts evaluations of the true potential and
 =get_total_gpr_force_calls()= counts evaluations of the surrogate, which cost
 no oracle call. The search stopped after 4 oracle calls with the true force
-under tolerance. The other 2 are the index stencil at that midpoint, one
-gradient at each side of the bond stretch, the one vibration of a free
-diatomic (3N - 5 = 1); the translations and rotations are not displaced.
-The run converges
+under tolerance. The other 12 are the Cartesian index stencil at that
+midpoint, one gradient at each side of each coordinate.
+=vibrational_stencil="vibrational"= measures only the bond stretch, 6
+oracle calls of which 2 are the stencil, and can call a borderline mode
+resolved where this full stencil leaves it unresolved. The run converges
 only because the stencil measured exactly one negative mode. A force stop
 at a minimum or a flat region ends with =get_converged()= false and the
 reason ="uncertified_force_stop"=. The curvature is the second derivative of the energy along
