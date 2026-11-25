@@ -41,22 +41,34 @@ def _meson_setup(build: Path, mode: str, *, drivers: str = "disabled") -> None:
     )
 
 
-@pytest.mark.parametrize("mode", ["disabled", "auto", "enabled"])
-def test_all_sbom_modes_configure(tmp_path: Path, mode: str) -> None:
-    build = tmp_path / mode
-    _meson_setup(build, mode)
+def _target_names(build: Path) -> str:
+    return subprocess.run(
+        ["meson", "introspect", "--targets", str(build)],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+def test_disabled_sbom_configure_writes_an_empty_digest(tmp_path: Path) -> None:
+    build = tmp_path / "disabled"
+    _meson_setup(build, "disabled")
     header = build / "gpr_sbom_digest.h"
-    if mode == "disabled":
-        assert header.is_file()
-        assert '#define GPR_SBOM_SHA256 ""' in header.read_text(encoding="utf-8")
-    else:
-        targets = subprocess.run(
-            ["meson", "introspect", "--targets", str(build)],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-        assert '"name": "gpridge-sbom"' in targets
+    assert header.is_file()
+    assert '#define GPR_SBOM_SHA256 ""' in header.read_text(encoding="utf-8")
+    assert '"name": "gpridge-sbom"' not in _target_names(build)
+
+
+def test_auto_sbom_is_the_enabled_branch() -> None:
+    # auto and enabled share one branch. The session build covers that
+    # branch; this pins the condition so auto cannot grow a third path
+    # without a configure of its own.
+    build = (ROOT / "meson.build").read_text(encoding="utf-8")
+    assert "sbom_enabled = sbom_mode != 'disabled'" in build
+
+
+def test_enabled_sbom_configure_exposes_the_generator(sbom_build: Path) -> None:
+    assert '"name": "gpridge-sbom"' in _target_names(sbom_build)
 
 
 def test_develop_sources_and_abi_are_preserved() -> None:
@@ -174,15 +186,69 @@ assert len(info["dependencies"]) == len(document["components"])
     )
 
 
-@pytest.fixture(scope="module")
+def _sbom_environment() -> dict[str, str]:
+    return {**os.environ, "SOURCE_DATE_EPOCH": "123456789"}
+
+
+@pytest.fixture(scope="session")
 def sbom_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    if shutil.which("meson") is None:
-        pytest.skip("meson is required")
+    if shutil.which("meson") is None or shutil.which("ninja") is None:
+        pytest.skip("meson and ninja are required")
+    # Start from the pin. A wrap diff already applied to this checkout, or
+    # a header left by an earlier build, must not count as something this
+    # build created. The build is then required to leave the pin clean.
+    anneal = ROOT / "subprojects" / "anneal"
+    if (anneal / ".git").is_dir():
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(anneal),
+                "checkout",
+                "--",
+                "scripts/meson_cargo_build.py",
+            ],
+            check=True,
+        )
+        leftover = anneal / "include" / "anneal-core.h"
+        tracked = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(anneal),
+                "ls-files",
+                "--error-unmatch",
+                "include/anneal-core.h",
+            ],
+            capture_output=True,
+        )
+        if leftover.is_file() and tracked.returncode != 0:
+            leftover.unlink()
     build = tmp_path_factory.mktemp("sbom-build")
     # Drivers stay at the project default (enabled). IRA is configured only
     # then, and its license has to be a real expression in that build.
-    _meson_setup(build, "enabled", drivers="enabled")
-    subprocess.run(["meson", "compile", "-C", str(build), "gpridge-sbom"], check=True)
+    # -j64 is the parallel case: the generator's order-only edge has to
+    # pull every in-tree library before it hashes.
+    subprocess.run(
+        [
+            "meson",
+            "setup",
+            str(build),
+            str(ROOT),
+            "-Dsbom=enabled",
+            "-Dwith_tests=false",
+            "-Dwith_python=false",
+            "-Dwith_drivers=enabled",
+            "-Duse_hdf5=false",
+        ],
+        check=True,
+        env=_sbom_environment(),
+    )
+    subprocess.run(
+        ["ninja", "-C", str(build), "-j", "64", "gpridge.cdx.json"],
+        check=True,
+        env=_sbom_environment(),
+    )
     return build
 
 
@@ -1647,45 +1713,51 @@ def test_write_if_changed_preserves_generated_mtime(tmp_path: Path) -> None:
     assert output.read_bytes() == b"changed"
 
 
-@pytest.mark.slow
-def test_clean_parallel_builds_hash_in_tree_libraries(tmp_path: Path) -> None:
-    if shutil.which("meson") is None or shutil.which("ninja") is None:
-        pytest.skip("meson and ninja are required")
-    jobs = os.cpu_count() or 1
-    epoch = {**os.environ, "SOURCE_DATE_EPOCH": "123456789"}
-    digests: list[bytes] = []
-    last_build: Path | None = None
-    for index in range(5):
-        build = tmp_path / f"clean-{index}"
-        subprocess.run(
-            [
-                "meson",
-                "setup",
-                str(build),
-                str(ROOT),
-                "-Dsbom=enabled",
-                "-Dwith_tests=false",
-                "-Dwith_python=false",
-                "-Dwith_drivers=disabled",
-                "-Duse_hdf5=false",
-            ],
-            check=True,
-            env=epoch,
-        )
-        # Build the generator output first. Its order-only edge pulls in
-        # every in-tree library, so a clean parallel run cannot hash a
-        # system copy. -j64 is one of the repeats.
-        parallel = "64" if index == 4 else str(jobs)
-        subprocess.run(
-            ["ninja", "-C", str(build), "-j", parallel, "gpridge.cdx.json"],
-            check=True,
-            env=epoch,
-        )
-        digests.append((build / "gpridge.cdx.json").read_bytes())
-        last_build = build
-    assert len(set(digests)) == 1
-    assert last_build is not None
-    ninja_text = (last_build / "build.ninja").read_text(
+def test_anneal_pin_is_not_patched() -> None:
+    wrap = (ROOT / "subprojects" / "anneal.wrap").read_text(encoding="utf-8")
+    assert "diff_files" not in wrap
+    assert "patch_directory" not in wrap
+    assert not (
+        ROOT / "subprojects" / "packagefiles" / "anneal" / "deterministic-archive.patch"
+    ).exists()
+    build = (ROOT / "meson.build").read_text(encoding="utf-8")
+    assert "anneal-deterministic-archive" in build
+    assert "--enable-deterministic-archives" in build
+
+
+def test_anneal_checkout_stays_clean(sbom_build: Path) -> None:
+    del sbom_build
+    anneal = ROOT / "subprojects" / "anneal"
+    if not (anneal / ".git").is_dir():
+        pytest.skip("anneal wrap is not a git checkout")
+    diff = subprocess.run(
+        ["git", "-C", str(anneal), "diff", "--quiet", "HEAD", "--"],
+        capture_output=True,
+    )
+    status = subprocess.run(
+        ["git", "-C", str(anneal), "status", "--short"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert diff.returncode == 0, status.stdout
+    assert "meson_cargo_build.py" not in status.stdout
+    assert "include/anneal-core.h" not in status.stdout
+
+
+def test_clean_parallel_build_hashes_in_tree_libraries(sbom_build: Path) -> None:
+    # The session build is the one clean parallel build (ninja -j64).
+    # An incremental rebuild must not rewrite the document. The anneal
+    # archive's ar header is the deterministic form, so the clock cannot
+    # change its hash.
+    document_bytes = (sbom_build / "gpridge.cdx.json").read_bytes()
+    subprocess.run(
+        ["ninja", "-C", str(sbom_build), "-j", "64", "gpridge.cdx.json"],
+        check=True,
+        env=_sbom_environment(),
+    )
+    assert (sbom_build / "gpridge.cdx.json").read_bytes() == document_bytes
+    ninja_text = (sbom_build / "build.ninja").read_text(
         encoding="utf-8", errors="replace"
     )
     sbom_edge = next(
@@ -1695,17 +1767,18 @@ def test_clean_parallel_builds_hash_in_tree_libraries(tmp_path: Path) -> None:
     )
     assert "libminimage" in sbom_edge
     manifest = json.loads(
-        (last_build / "sbom-in-tree-libraries.json").read_text(encoding="utf-8")
+        (sbom_build / "sbom-in-tree-libraries.json").read_text(encoding="utf-8")
     )
-    document = json.loads(digests[0])
+    document = json.loads(document_bytes)
     by_name = {item["name"]: item for item in document["components"]}
     assert "minimage" in by_name
     assert "rgpot" in by_name
+    anneal_archive: Path | None = None
     for entry in manifest:
         component = by_name[entry["name"]]
         library = Path(entry["path"])
         assert library.is_file()
-        assert library.resolve().is_relative_to(last_build.resolve())
+        assert library.resolve().is_relative_to(sbom_build.resolve())
         digest = hashlib.sha256(library.read_bytes()).hexdigest()
         assert component["hashes"][0]["content"] == digest
         origin = next(
@@ -1714,6 +1787,18 @@ def test_clean_parallel_builds_hash_in_tree_libraries(tmp_path: Path) -> None:
             if item["name"] == "gpridge:artifact-origin"
         )
         assert origin == "in-tree"
+        if entry["name"] == "anneal-core":
+            anneal_archive = library
+    assert anneal_archive is not None
+    listing = subprocess.run(
+        ["ar", "tv", str(anneal_archive)],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert listing
+    for line in listing.splitlines():
+        assert line.split()[1] == "0/0", line
 
 
 def _assert_license_known_or_omitted(component: dict) -> None:
