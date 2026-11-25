@@ -4233,10 +4233,56 @@ static int runGprn(int argc, char** argv)
         gpr::io::UnifiedConfigMessage input(cli.config_file);
         capnp::MallocMessageBuilder copy;
         copy.setRoot(input.reader());
+        auto params = copy.getRoot<gpr::schema::InputParameters>();
+        auto neb = params.getMethod().getNeb();
+        // Keep resolved output consistent with the run's final CLI state.
+        neb.setNImages(cli.n_images);
+        neb.setConvergedForce(cli.converged_force);
+        neb.setMaxIterations(cli.max_iterations);
+        neb.setSpringConstant(cli.spring_constant);
+        neb.setSpringConstantMin(cli.spring_constant_min);
+        params.setSeed(cli.seed);
+        if (cli.reactant_file != nullptr) params.setReactant(cli.reactant_file);
+        if (cli.product_file != nullptr) params.setProduct(cli.product_file);
+        if (cli.output != nullptr) params.setOutput(cli.output);
+        if (cli.con_output != nullptr) params.setConOutput(cli.con_output);
+        if (cli.trace_con_output != nullptr)
+            params.getTrace().setTraceConPath(cli.trace_con_output);
+        auto trace = params.getTrace();
+        trace.setBandHistory(cli.trace_band_history);
+        trace.setGeometriesConV2(cli.trace_con_output != nullptr &&
+                                 std::string(cli.trace_con_output).size() > 0);
+        if (!cli.potential.empty()) params.setPotential(cli.potential.c_str());
+        if (cli.model_path != nullptr) params.setModel(cli.model_path);
+        if (!cli.device.empty()) params.setDevice(cli.device.c_str());
+        auto metatomic = params.getMetatomic();
+        metatomic.setRotations(cli.metatomic_rotations);
+        metatomic.setSo3Probe(cli.metatomic_so3_probe);
+        metatomic.setUncertaintyThreshold(cli.metatomic_uncertainty);
+        switch (cli.metatomic_so3_policy) {
+            case gpr::neb::MetatomicSO3Policy::Raw:
+                metatomic.setSo3Policy(gpr::schema::MetatomicSo3Policy::RAW);
+                break;
+            case gpr::neb::MetatomicSO3Policy::Always:
+                metatomic.setSo3Policy(gpr::schema::MetatomicSo3Policy::ALWAYS);
+                break;
+            case gpr::neb::MetatomicSO3Policy::Adaptive:
+                metatomic.setSo3Policy(
+                    gpr::schema::MetatomicSo3Policy::ADAPTIVE);
+                break;
+        }
+        auto linalg = params.getLinearAlgebra();
+        linalg.setThreads(cli.linalg_threads);
+        linalg.setTrainingProductLibrary(cli.training_product_library.c_str());
+        linalg.setMode(cli.linalg_mode ==
+                               gpr::linalg::DistributedFactorization::Library
+                           ? gpr::schema::LinalgMode::LIBRARY
+                           : gpr::schema::LinalgMode::REPRODUCIBLE);
         const auto words = capnp::messageToFlatArray(copy);
         const auto bytes = words.asBytes();
         std::cout.write(reinterpret_cast<const char*>(bytes.begin()),
                         static_cast<std::streamsize>(bytes.size()));
+        std::cout.flush();
         if (!std::cout) {
             std::cerr << "failed to write resolved config to stdout\n";
             mpi_lifetime.finalize();

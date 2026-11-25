@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 285 flags.
+The page lists 286 flags.
 
 ## Build and invoke
 
@@ -32,7 +32,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 - Type: `bool`, `int` (a C++ `int` or `long`), `float` (a C++ `double`), `string`, `path`, `choice` (one of the listed words) or `flag` (takes no value).
 - Default: the initialiser of the `CliArgs` member that the flag sets, checked against the `Default X` sentence of the help text. `unset` means the member has no initial value (`nullptr` or an empty string) and the driver derives the behaviour, as the description states. When `--config run.toml` is given, the file replaces these defaults before the command line is read, so a flag on the command line wins over the file.
 - Boolean flags take a value. `true`, `1`, `yes` and `on` mean true; `false`, `0`, `no` and `off` mean false. Any other value is an error. A bare `--flag` with no value is a parse error (`argument required for option`, exit status 1). Omitting a boolean flag keeps its default.
-- Flags that take no value: `--no-three-phase-picker`, `--no-seed-full-chain`, `--radius-only`, `--evict-frozen`, `--no-prune`, `--list-potentials`, `--no-trace-band-history`, `--verbose`, `--quiet`, `--dump-cli-args`, `--help`. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
+- Flags that take no value: `--no-three-phase-picker`, `--no-seed-full-chain`, `--radius-only`, `--evict-frozen`, `--no-prune`, `--list-potentials`, `--no-trace-band-history`, `--verbose`, `--quiet`, `--dump-cli-args`, `--print-resolved-config`, `--help`. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
 - An unrecognised flag is an error that exits with status 1.
 
 ## NEB core
@@ -393,5 +393,5 @@ Basin descents with `--irc-step` need a live model because they request position
 | `--verbose` | flag | `on` | Verbose run logging (`GPNEBConfig::verbose` = true). Cancels a preceding `--quiet`. |
 | `--quiet` | flag | `off` | Suppress verbose run logging (`GPNEBConfig::verbose` = false). Cancels a preceding `--verbose`; last flag wins. |
 | `--dump-cli-args` | flag | n/a | Print every CliArgs field as a sorted key=value line, then exit 0. |
-| `--print-resolved-config` | flag | n/a | Print the resolved unified binary configuration to stdout and exit. Requires `--config` and `use_capnp=true`. |
+| `--print-resolved-config` | flag | off | Print the resolved unified binary configuration to stdout and exit. Requires `--config` and `use_capnp=true`. |
 | `--help, -h` | flag | n/a | Show this help message and exit. |

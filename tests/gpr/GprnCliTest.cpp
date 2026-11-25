@@ -1,4 +1,6 @@
+#include <fcntl.h>
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <array>
 #include <fstream>
@@ -1038,6 +1040,60 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsThroughBinaryConfig)
                       "[run]\nreactant = 'file-r.con'\nproduct = 'file-p.con'\n"
                       "[band]\nnimages = 17\nspring_constant = 7.25\n");
     const auto dump_path = fixture.write("resolved.bin", "");
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--config"),
+        const_cast<char*>(source_path.c_str()),
+        const_cast<char*>("--nimages"),
+        const_cast<char*>("11"),
+        const_cast<char*>("--print-resolved-config"),
+        nullptr,
+    };
+    std::string first_binary;
+    {
+        testing::internal::CaptureStdout();
+        EXPECT_EQ(gprn_main_for_test(6, argv.data()), 0);
+        first_binary = testing::internal::GetCapturedStdout();
+        std::ofstream output(dump_path, std::ios::binary);
+        output.write(first_binary.data(),
+                     static_cast<std::streamsize>(first_binary.size()));
+        ASSERT_TRUE(output);
+    }
+    gpr::io::UnifiedConfigMessage resolved(dump_path);
+    const auto reader = resolved.reader();
+    EXPECT_EQ(reader.getMethod().getNeb().getNImages(), 11);
+    EXPECT_DOUBLE_EQ(reader.getMethod().getNeb().getSpringConstant(), 7.25);
+    EXPECT_EQ(std::string(reader.getReactant().cStr()), "file-r.con");
+    EXPECT_EQ(std::string(reader.getProduct().cStr()), "file-p.con");
+
+    capnp::MallocMessageBuilder stable;
+    stable.setRoot(reader);
+    const auto words = capnp::messageToFlatArray(stable);
+    const auto bytes = words.asBytes();
+    const auto rerun_path = fixture.write("resolved-rerun.bin", "");
+    {
+        std::ofstream output(rerun_path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.begin()),
+                     static_cast<std::streamsize>(bytes.size()));
+        ASSERT_TRUE(output);
+    }
+    gpr::io::UnifiedConfigMessage rerun_resolved(rerun_path);
+    const auto rerun_reader = rerun_resolved.reader();
+    EXPECT_EQ(rerun_reader.getMethod().getNeb().getNImages(),
+              reader.getMethod().getNeb().getNImages());
+    EXPECT_DOUBLE_EQ(rerun_reader.getMethod().getNeb().getSpringConstant(),
+                     reader.getMethod().getNeb().getSpringConstant());
+    EXPECT_EQ(std::string(rerun_reader.getReactant().cStr()),
+              std::string(reader.getReactant().cStr()));
+    EXPECT_EQ(std::string(rerun_reader.getProduct().cStr()),
+              std::string(reader.getProduct().cStr()));
+}
+
+TEST(GprnCliTest, PrintResolvedConfigReturnsFailureWhenStdoutFlushFails)
+{
+    NebConfigFixture fixture;
+    const auto source_path = fixture.write(
+        "run.toml", "[run]\nreactant = 'file-r.con'\nproduct = 'file-p.con'\n");
     std::array<char*, 5> argv = {
         const_cast<char*>("gprn"),
         const_cast<char*>("--config"),
@@ -1045,21 +1101,18 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsThroughBinaryConfig)
         const_cast<char*>("--print-resolved-config"),
         nullptr,
     };
-    {
-        testing::internal::CaptureStdout();
-        EXPECT_EQ(gprn_main_for_test(4, argv.data()), 0);
-        const std::string binary = testing::internal::GetCapturedStdout();
-        std::ofstream output(dump_path, std::ios::binary);
-        output.write(binary.data(),
-                     static_cast<std::streamsize>(binary.size()));
-        ASSERT_TRUE(output);
-    }
-    gpr::io::UnifiedConfigMessage resolved(dump_path);
-    const auto reader = resolved.reader();
-    EXPECT_EQ(reader.getMethod().getNeb().getNImages(), 17);
-    EXPECT_DOUBLE_EQ(reader.getMethod().getNeb().getSpringConstant(), 7.25);
-    EXPECT_EQ(std::string(reader.getReactant().cStr()), "file-r.con");
-    EXPECT_EQ(std::string(reader.getProduct().cStr()), "file-p.con");
+
+    const int old_stdout = dup(STDOUT_FILENO);
+    ASSERT_GE(old_stdout, 0);
+    const int sink = open("/dev/full", O_WRONLY);
+    ASSERT_GE(sink, 0);
+    ASSERT_EQ(dup2(sink, STDOUT_FILENO), STDOUT_FILENO);
+    close(sink);
+    std::cout.clear();
+    EXPECT_EQ(gprn_main_for_test(4, argv.data()), 1);
+    std::cout.clear();
+    ASSERT_EQ(dup2(old_stdout, STDOUT_FILENO), STDOUT_FILENO);
+    close(old_stdout);
 }
 
 #ifdef USE_READCON

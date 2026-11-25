@@ -1,0 +1,1 @@
+TOML configuration handling is stricter and more diagnosable: schema generation now nests dotted subtables correctly, enum domains are extracted from loader enum tables, and config key/type errors report stable key-path-aware messages (including oracle parameters). The resolved-config dump path also now flush-checks stdout and applies CLI overrides before emission.

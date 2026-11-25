@@ -430,10 +430,31 @@ TEST(TomlConfigLoader, UnknownKeysSuggestTheClosestKnownKey)
         gpr::io::loadInputParametersFromToml(path, message);
         ADD_FAILURE() << "the unknown key was accepted";
     } catch (const std::invalid_argument& error) {
-        EXPECT_STREQ(error.what(),
-                     "Unknown configuration key: band.max_iteration; "
-                     "did you mean 'max_iterations'?");
+        const std::string text_error(error.what());
+        EXPECT_NE(text_error.find("Unknown configuration key: band.max_iteration"),
+                  std::string::npos)
+            << text_error;
+        EXPECT_NE(text_error.find("Did you mean 'max_iterations'?"),
+                  std::string::npos)
+            << text_error;
     }
+    std::remove(path.c_str());
+}
+
+TEST(TomlConfigLoader, DistantUnknownKeysDoNotGetIrrelevantSuggestions)
+{
+    const auto path = writeTempToml("xyz = true\n");
+    capnp::MallocMessageBuilder message;
+    try {
+        gpr::io::loadInputParametersFromToml(path, message);
+        ADD_FAILURE() << "unknown top-level key was accepted";
+    } catch (const std::invalid_argument& error) {
+        const std::string text_error(error.what());
+        EXPECT_EQ(text_error.find("Did you mean"), std::string::npos)
+            << text_error;
+    }
+    std::remove(path.c_str());
+}
 
 TEST(TomlConfigLoader, UnknownKeysCanBeIgnoredForForwardCompatibility)
 {
@@ -469,9 +490,14 @@ TEST(TomlConfigLoader, UnknownKeysSuggestAcrossALengthScaledDistance)
         gpr::io::loadInputParametersFromToml(path, message);
         ADD_FAILURE() << "the unknown key was accepted";
     } catch (const std::invalid_argument& error) {
-        EXPECT_STREQ(error.what(),
-                     "Unknown configuration key: band.spring_constant_xxxx; "
-                     "did you mean 'spring_constant_min'?");
+        const std::string text_error(error.what());
+        EXPECT_NE(text_error.find(
+                      "Unknown configuration key: band.spring_constant_xxxx"),
+                  std::string::npos)
+            << text_error;
+        EXPECT_NE(text_error.find("Did you mean 'spring_constant_min'?"),
+                  std::string::npos)
+            << text_error;
     }
     std::remove(path.c_str());
 }
@@ -496,7 +522,8 @@ TEST(TomlConfigLoader, RejectsTheOutOfRangeFloatSeedWithATypedError)
             "tests/fuzz/corpus/toml/out-of-range-float", message);
         ADD_FAILURE() << "the out-of-range value was accepted";
     } catch (const gpr::io::ConfigValueRangeError& error) {
-        EXPECT_EQ(error.key(), "band.nimages");
+        EXPECT_EQ(error.key(), "nimages");
+        EXPECT_EQ(error.path(), "band.nimages");
         EXPECT_EQ(error.reason(),
                   gpr::io::ConfigValueRangeError::Reason::OutOfRange);
         EXPECT_STREQ(
@@ -556,7 +583,7 @@ TEST(TomlConfigLoader, IntegerKeysRejectNumbersTheyCannotHold)
     using Reason = gpr::io::ConfigValueRangeError::Reason;
     const struct {
         const char* text;
-        const char* key;
+        const char* path;
         Reason reason;
     } cases[] = {
         {"[band]\nnimages = 2147483648.0\n", "band.nimages",
@@ -585,20 +612,23 @@ TEST(TomlConfigLoader, IntegerKeysRejectNumbersTheyCannotHold)
         {"[oracle.parameters.metatomic]\nn_symmetry_rotations = 1.5\n",
          "oracle.parameters.metatomic.n_symmetry_rotations",
          Reason::NotIntegral}};
-    for (const auto& [text, key, reason]: cases) {
+    for (const auto& [text, key_path, reason]: cases) {
         SCOPED_TRACE(text);
-        const auto path = writeTempToml(text);
+        const auto file_path = writeTempToml(text);
         capnp::MallocMessageBuilder message;
         try {
-            gpr::io::loadInputParametersFromToml(path, message);
+            gpr::io::loadInputParametersFromToml(file_path, message);
             ADD_FAILURE() << "the value was accepted";
         } catch (const gpr::io::ConfigValueRangeError& error) {
-            EXPECT_EQ(error.key(), key);
+            EXPECT_EQ(error.path(), key_path);
+            const std::string expected_key = std::string(key_path).substr(
+                std::string(key_path).find_last_of('.') + 1);
+            EXPECT_EQ(error.key(), expected_key);
             EXPECT_EQ(error.reason(), reason);
         } catch (const std::exception& error) {
             ADD_FAILURE() << "untyped error: " << error.what();
         }
-        std::remove(path.c_str());
+        std::remove(file_path.c_str());
     }
 }
 
@@ -936,6 +966,32 @@ TEST(TomlConfigLoader, RejectsUnknownNativeSettingsAndMultiplePotentialArms)
         const auto path = writeTempToml(text);
         capnp::MallocMessageBuilder message;
         EXPECT_ANY_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+    }
+}
+
+TEST(TomlConfigLoader, OracleParametersErrorsReportFullKeyPaths)
+{
+    const struct {
+        const char* text;
+        const char* expected;
+    } cases[] = {
+        {"[oracle.parameters.morse]\ncutof = 5.0\n",
+         "Unknown configuration key: oracle.parameters.morse.cutof"},
+        {"[oracle.parameters.morse]\ncutoff = 'five'\n",
+         "Invalid type for configuration key: oracle.parameters.morse.cutoff"},
+    };
+    for (const auto& [text, expected]: cases) {
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        try {
+            gpr::io::loadInputParametersFromToml(path, message);
+            ADD_FAILURE() << "invalid oracle.parameters input was accepted";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string(error.what()).find(expected),
+                      std::string::npos)
+                << error.what();
+        }
         std::remove(path.c_str());
     }
 }

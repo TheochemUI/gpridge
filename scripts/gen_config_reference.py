@@ -193,6 +193,15 @@ def parse_allow_lists(text: str) -> dict[str, set[str]]:
 
 def enum_values(text: str, path: str) -> list[str]:
     """String values accepted by the parse function that names this key."""
+    for call in re.finditer(
+        r'parseEnumValue<[^>]+>\(\s*"(?P<path>[^"]+)"\s*,\s*[^,]+,\s*\{(?P<body>.*?)\}\s*\)',
+        text,
+        re.S,
+    ):
+        if call.group("path") != path:
+            continue
+        values = re.findall(r'\{\s*"([^"]+)"\s*,', call.group("body"))
+        return list(dict.fromkeys(values))
     marker = f'"Unknown {path}: "'
     for body in re.findall(r"^\{\n(.*?)^\}", text, re.S | re.M):
         if marker in body:

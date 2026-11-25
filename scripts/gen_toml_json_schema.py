@@ -71,7 +71,7 @@ def generate() -> dict[str, Any]:
     properties: dict[str, Any] = schema["properties"]
 
     for key in keys:
-        path = [key.table, key.name]
+        path = [*key.table.split("."), key.name]
         level = properties
         for index, part in enumerate(path):
             is_leaf = index == len(path) - 1
