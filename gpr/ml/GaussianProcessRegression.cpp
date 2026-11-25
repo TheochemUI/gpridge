@@ -1119,6 +1119,14 @@ void GaussianProcessRegression::setHyperparameters(
     const bool needs_prior_scale_update =
         sexpat_cov_func != nullptr && !fixed_chart;
 
+    // Every later use of the kernel assumes it is allocated. Reject a
+    // missing one before the first dereference, including the classic
+    // nu check below.
+    if (sexpat_cov_func == nullptr) {
+        throw std::invalid_argument(
+            "Sexpat covariance function is not allocated");
+    }
+
 #ifndef NDEBUG
     gpr::assertMsg(const_cov_fun != nullptr,
                    "Object of constant covariance function is not allocated!");
@@ -1454,19 +1462,24 @@ void GaussianProcessRegression::setHyperparameters(
                              use_ls_prior ? ls_prior_s2_log : 0.0);
     }
 
+    // nu is the configured degrees of freedom of the classic Student-t
+    // prior, not a data-seeded hyperparameter. The magnitude density
+    // divides by it whenever that prior is active, including when this
+    // call does not rescale s2. Only a classic profile evaluates that
+    // density, so a non-positive nu is rejected there rather than
+    // replaced. An extended model, and a classic model on the log-normal
+    // magnitude prior, keeps its unused prior untouched. The covariance
+    // function was rejected above when missing, before this dereference.
+    if (usesClassicJointEnergyForcePrior(model_profile_) &&
+        !sexpat_cov_func->useLogNormalMagnPrior()) {
+        requirePositiveFinitePriorParameter(
+            "Student-t prior", "nu",
+            sexpat_cov_func->getPriorParametersSqrtt().getNu());
+    }
+
     if (update_sqrt_prior && std::isfinite(target_variance) &&
         target_variance > 0.0) {
         prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
-        // nu is the configured degrees of freedom of the classic Student-t
-        // prior, not a data-seeded hyperparameter. This rescales s2 and
-        // leaves nu as it was stored. Only a classic profile evaluates that
-        // density, so a non-positive nu is rejected there rather than
-        // replaced. An extended model keeps its unused prior untouched.
-        if (usesClassicJointEnergyForcePrior(model_profile_) &&
-            (!sexpat_cov_func || !sexpat_cov_func->useLogNormalMagnPrior())) {
-            requirePositiveFinitePriorParameter("Student-t prior", "nu",
-                                                prior_parameters.getNu());
-        }
         prior_parameters.setS2(target_variance);
         sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
     }
