@@ -5,12 +5,18 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstddef>
 #include <type_traits>
 #include <vector>
 
 #include "gpr_optim/CapiWrapper.h"
 
 namespace capi = gpr::capi;
+
+static_assert(sizeof(gpr_model_config_t) == 120,
+              "gpr_model_config_t must remain 120 bytes since ABI 1.19");
+static_assert(offsetof(gpr_model_config_t, use_hssvd_backend) == 112,
+              "use_hssvd_backend must stay at offset 112");
 
 namespace {
 

@@ -13,10 +13,14 @@ import subprocess
 import sys
 import tomllib
 import zipfile
+from collections import Counter
 from email.parser import Parser
 from pathlib import Path, PurePosixPath
 
 import pytest
+from packaging.markers import Marker
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 WHEEL_ENV = "GPRIDGE_TEST_WHEEL"
 
@@ -145,15 +149,52 @@ def _build_wheel(work, out):
     return _select_wheel(out)
 
 
+def _requirement_key(requirement):
+    return (
+        canonicalize_name(requirement.name),
+        frozenset(canonicalize_name(extra) for extra in requirement.extras),
+        requirement.specifier,
+        requirement.url,
+        None if requirement.marker is None else str(requirement.marker),
+    )
+
+
+def _requirements(texts):
+    """Multiset of the parsed requirements in ``texts``."""
+    return Counter(_requirement_key(Requirement(text)) for text in texts)
+
+
+def _declared_requirements(project):
+    """Multiset of the Requires-Dist entries ``project`` declares."""
+    texts = list(project.get("dependencies", []))
+    for extra, dependencies in project.get("optional-dependencies", {}).items():
+        for text in dependencies:
+            requirement = Requirement(text)
+            marker = f"extra == {canonicalize_name(extra)!r}"
+            if requirement.marker is not None:
+                marker = f"({requirement.marker}) and {marker}"
+            requirement.marker = Marker(marker)
+            texts.append(str(requirement))
+    return _requirements(texts)
+
+
+def _resolve_wheel(environ, build):
+    """The wheel named by ``WHEEL_ENV`` in ``environ``, else ``build()``."""
+    supplied = environ.get(WHEEL_ENV)
+    if supplied is None:
+        return build()
+    return _select_wheel(supplied)
+
+
 @pytest.fixture(scope="module")
 def wheel_path(tmp_path_factory):
-    supplied = os.environ.get(WHEEL_ENV)
-    if supplied is None:
+    def build():
         return _build_wheel(
             tmp_path_factory.mktemp("wheel-build"), tmp_path_factory.mktemp("dist")
         )
+
     try:
-        return _select_wheel(supplied)
+        return _resolve_wheel(os.environ, build)
     except ValueError as error:
         pytest.fail(str(error))
 
@@ -169,9 +210,16 @@ def test_wheel_metadata_is_a_single_meson_python_record(wheel_path):
             if PurePosixPath(name).name == "METADATA"
         ]
         assert len(names) == 1
-        assert PurePosixPath(names[0]).parts[-2].endswith(".dist-info")
         text = archive.read(names[0]).decode("utf-8")
     message = Parser().parsestr(text)
+    assert canonicalize_name(message["Name"]) == canonicalize_name(project["name"])
+    dist_name = message["Name"].replace("-", "_")
+    assert PurePosixPath(names[0]).parts == (
+        f"{dist_name}-{message['Version']}.dist-info",
+        "METADATA",
+    )
     assert message["Summary"] == project["description"]
     assert message["Requires-Python"] == project["requires-python"]
-    assert "numpy" in (message.get_all("Requires-Dist") or [])
+    assert _requirements(message.get_all("Requires-Dist") or []) == (
+        _declared_requirements(project)
+    )
