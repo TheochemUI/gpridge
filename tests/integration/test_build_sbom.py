@@ -83,11 +83,17 @@ def test_develop_sources_and_abi_are_preserved() -> None:
     header = (ROOT / "gpr" / "capi" / "gpr_optim_c.h").read_text(encoding="utf-8")
     minor = re.search(r"GPR_C_ABI_MINOR\s+(\d+)", header)
     assert minor is not None
-    # The number is the meson variable. The pkg-config and CMake commands
-    # pass that variable, so a literal c_abi_minor=N would drift from it.
-    assert re.search(rf"(?m)^c_abi_minor = {minor.group(1)}$", build)
-    assert "'c_abi_minor=' + c_abi_minor.to_string()" in build
-    assert "c_abi_minor.to_string()" in build
+    # The number is derived from the C header into the meson variable. The
+    # pkg-config and CMake commands pass that variable, so a literal
+    # c_abi_minor=N would drift from it.
+    assert (
+        "c_abi_header = meson.project_source_root() / 'gpr' / 'capi' / 'gpr_optim_c.h'"
+        in build
+    )
+    assert "elif line.startswith('#define GPR_C_ABI_MINOR ')" in build
+    assert "'c_abi_minor=' + c_abi_minor" in build
+    assert re.search(r"'--abi-minor',\s*c_abi_minor\b", build)
+    assert not re.search(rf"(?m)^c_abi_minor = {minor.group(1)}$", build)
     assert f"'c_abi_minor={minor.group(1)}'" not in build
     assert not re.search(r"'--abi-minor',\s*'" + minor.group(1) + r"'", build)
 
@@ -167,8 +173,9 @@ subprojects = {
     for prop in component.get("properties", [])
     if prop["name"] == "gpridge:meson-subproject"
 }
-# The wheel builds with wrap_mode=forcefallback: these are subprojects.
-assert {"eigen", "nanobind", "rgpot", "anneal"} <= subprojects, subprojects
+# The wheel builds with wrap_mode=forcefallback: these are subprojects
+# (nanobind is resolved from the active Python environment instead of a wrap).
+assert {"eigen", "highway", "rgpot", "anneal"} <= subprojects, subprojects
 for component in document["components"]:
     props = {item["name"]: item["value"] for item in component.get("properties", [])}
     if props.get("gpridge:artifact-origin") == "in-tree":
