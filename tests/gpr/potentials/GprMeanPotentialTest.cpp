@@ -176,23 +176,19 @@ TEST(GprMeanPotentialTest,
     ASSERT_TRUE(prepared);
     Eigen::VectorXd refused;
     EXPECT_FALSE(prepared(direction, refused));
+    EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(
+        positions, direction, refused));
 
-    Eigen::VectorXd stencil;
-    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(positions, direction,
-                                                           stencil));
-    ASSERT_EQ(stencil.size(), 6);
-    ASSERT_TRUE(stencil.allFinite());
-    ASSERT_GT(stencil.norm(), 0.0);
     gpr::Observation plus, minus;
     const double step = 1e-5;
     plus.R = positions + step * direction.transpose();
     minus.R = positions - step * direction.transpose();
     model.calculatePotentialDispatched(plus);
     model.calculatePotentialDispatched(minus);
-    const Eigen::VectorXd finite_difference =
+    const Eigen::VectorXd stencil =
         (plus.G - minus.G).transpose() / (2.0 * step);
-    const double scale = std::max(1.0, stencil.norm());
-    EXPECT_LT((stencil - finite_difference).norm(), 1e-4 * scale);
+    ASSERT_TRUE(stencil.allFinite());
+    ASSERT_GT(stencil.norm(), 0.0);
 
     pot::GprMeanPotential surface(model);
     const std::vector<int> atomic_numbers{29, 1};

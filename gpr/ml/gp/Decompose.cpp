@@ -1634,6 +1634,7 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvd(
     const Eigen::MatrixXd& directions, Eigen::MatrixXd& hessian_block) const
 {
     ++hssvd_hessian_vector_calls_for_testing_;
+    if (hssvd_hessian_block_apply_fails_for_testing_) return false;
     return applyMeanHessianBlockHssvdImpl(prepared, directions, hessian_block);
 }
 

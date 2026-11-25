@@ -1288,11 +1288,12 @@ TEST(ClimbingImageIndexCertificateTest,
     EXPECT_LT(esc.curvature, 0.0);
     // The toy's energies are 1e-3 eV, so the MAP amplitude anchor of the
     // dimer's row subset swings between phases and the warm theta is
-    // re-seeded often. The length follows the BLAS thread count and stays
-    // inside 120 oracle calls and 30 phases. Two threads is registered
-    // beside this one-thread run.
+    // re-seeded often. One thread and two threads both certify. The
+    // measured escapes are 32 calls over 13 phases and 48 calls over 20
+    // phases, both inside these bounds. The two-thread run is registered
+    // beside this one.
     EXPECT_EQ(calls, esc.oracle_calls);
-    EXPECT_LE(esc.oracle_calls, 120);
+    EXPECT_LE(esc.oracle_calls, 64);
     EXPECT_LE(esc.phases, 30);
     // The saddle now certifies.
     const auto [e_s, g_s] = oracle(esc.positions);
