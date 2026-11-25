@@ -36,7 +36,10 @@ extern "C" {
 
 /** Where fluctuation Hessians in the Hill phase come from. */
 typedef enum {
-    RGPOT_GPR_HILL_TRUE = 0, /**< Oracle answers deriv=2 in the Hill phase */
+    RGPOT_GPR_HILL_TRUE = 0, /**< Oracle answers deriv=2 in the Hill phase:
+                                  the engine refuses Hill curvature with
+                                  RGPOT_ENGINE_ERR_UNSUPPORTED and does not
+                                  learn the oracle points it evaluates there */
     RGPOT_GPR_HILL_GP = 1    /**< GP mean + prior Hessian after incorporating
                                   the Hill energies and gradients */
 } rgpot_engine_gpr_hill_policy;
