@@ -1512,6 +1512,39 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "StableBasisND: deferred range check permits a latent training-row "
+    "replacement",
+    "[hssvd][dual][latent][variance]")
+{
+    // A stable range reduction can carry a non-finite training-row candidate
+    // until the caller replaces that channel with the HS-SVD latent identity.
+    // Checking the candidate first throws; checking after the replacement
+    // returns the finite eta2 - eta2^2 q_ii value.
+    constexpr double eta2 = 1.0e-4;
+    const Eigen::MatrixXd kernel = Eigen::MatrixXd::Identity(2, 2);
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(kernel, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0);
+    const Eigen::MatrixXd training_cross =
+        Eigen::MatrixXd::Identity(kernel.rows(), 1);
+    Eigen::VectorXd prior(1);
+    prior(0) = std::numeric_limits<double>::quiet_NaN();
+    const Eigen::VectorXd signal = Eigen::VectorXd::Ones(1);
+
+    CHECK_THROWS_AS(
+        basis.stableRangePosteriorDiagonal(training_cross, prior, signal, eta2),
+        gpr::linalg::StableVarianceError);
+
+    Eigen::VectorXd variance = basis.stableRangePosteriorDiagonal(
+        training_cross, prior, signal, eta2, /*check_variance=*/false);
+    REQUIRE(std::isnan(variance(0)));
+    const double q_ii = basis.noisyInverseDiagonal(eta2)(0);
+    const double latent = eta2 - eta2 * eta2 * q_ii;
+    variance(0) = latent;
+    REQUIRE(std::isfinite(variance(0)));
+    CHECK(variance(0) == Catch::Approx(latent).margin(0.0));
+}
+
+TEST_CASE(
     "StableBasisND: variance calibration factor matches a dense LOO "
     "reference and reports c=1 on a well-specified draw vs c>>1 on an "
     "amplitude-mismatched one",

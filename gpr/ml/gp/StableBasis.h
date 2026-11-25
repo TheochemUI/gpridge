@@ -478,13 +478,14 @@ public:
     /// noise-damped terms sigma2/(S^2+sigma2) (S^-1 z_j)^2 in ExactSum.
     /// signal_j is the variance of the diagonal that entered the sum and
     /// sets the roundoff allowance of linalg::requireStablePosteriorVariance.
-    /// sigma2 is floored through varianceFlooredNoise. A shape mismatch, a
-    /// non-positive noise floor, and a non-finite or materially negative
-    /// entry throw linalg::StableVarianceError.
-    Eigen::VectorXd stableRangePosteriorDiagonal(const Eigen::MatrixXd& rhs,
-                                                 const Eigen::VectorXd& prior,
-                                                 const Eigen::VectorXd& signal,
-                                                 double sigma2) const;
+    /// sigma2 is floored through varianceFlooredNoise. A shape mismatch or a
+    /// non-positive noise floor throws linalg::StableVarianceError. Callers
+    /// that replace training-row channels with their latent identity defer
+    /// the finite/nonnegative check until after that replacement.
+    Eigen::VectorXd stableRangePosteriorDiagonal(
+        const Eigen::MatrixXd& rhs, const Eigen::VectorXd& prior,
+        const Eigen::VectorXd& signal, double sigma2,
+        bool check_variance = true) const;
     /// Two-sided variational Schur variance intervals [lower, upper] for
     ///   s_j = prior_diag(j) - rhs_j^T (K + sigma2 I)^(-1) rhs_j.
     /// Requires a stored kernel and a strictly positive certified minimum

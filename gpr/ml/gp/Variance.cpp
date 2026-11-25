@@ -627,7 +627,8 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         Eigen::VectorXd var_e;
         if (linalg::stablePosteriorVarianceEnabled()) {
             var_e = hssvd_basis_.stableRangePosteriorDiagonal(
-                Kstar, prior_diag, prior_diag, total_sigma2);
+                Kstar, prior_diag, prior_diag, total_sigma2,
+                /*check_variance=*/false);
         } else {
             Eigen::VectorXd projected =
                 hssvd_basis_.noisyRangeSelfQuadratic(Kstar, total_sigma2);
@@ -642,11 +643,16 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         Eigen::VectorXd observation_noise =
             Eigen::VectorXd::Zero(var_full.size());
         observation_noise.head(n) = energy_noise;
+        std::vector<char> replaced;
         if (!applyHssvdTrainingRowLatentVariance(
-                query.R, var_full, total_sigma2, &observation_noise))
+                query.R, var_full, total_sigma2, &observation_noise, &replaced))
             return false;
         var_e = var_full.head(n);
         for (Eigen::Index row = 0; row < var_e.size(); ++row) {
+            if (linalg::stablePosteriorVarianceEnabled() &&
+                !replaced[static_cast<std::size_t>(row)])
+                linalg::requireStablePosteriorVariance(var_e(row),
+                                                       prior_diag(row));
             if (!std::isfinite(var_e(row)) || !(var_e(row) >= 0.0))
                 return false;
         }

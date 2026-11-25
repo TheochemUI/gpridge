@@ -50,6 +50,13 @@ if rgmin_abi_floor_pytest_probe.returncode() == 0
         timeout: 60,
     )
 endif
+stable_basis_nd_env = environment(test_thread_env)
+stable_basis_nd_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+if mpmath_python.found()
+    stable_basis_nd_env.set('GPR_TEST_PYTHON', mpmath_python.full_path())
+    stable_basis_nd_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
+endif
+stable_basis_nd_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 compiler_runtime = run_command(
     cpp_compiler,
@@ -67,6 +74,10 @@ if conda_prefix != ''
 endif
 if compiler_runtime_dir != ''
     test_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+    stable_basis_nd_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+endif
+if conda_prefix != ''
+    stable_basis_nd_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
 endif
 pair_directional_test = executable(
     'test_pair_local_directional',
@@ -2821,7 +2832,7 @@ if catch2_dep.found()
             link_language: 'cpp',
         ),
         workdir: meson.project_source_root(),
-        env: test_env,
+        env: stable_basis_nd_env,
         timeout: 300,
     )
     test(
