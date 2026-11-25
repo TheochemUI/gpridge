@@ -1379,24 +1379,25 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
  * @brief Dense Hessian of the posterior mean at a query point.
  *
  * H_out is row-major (n_coords x n_coords). The stored matrix is the
- * symmetric part, and a failing call does not write it. Outside an
- * atomic-environment model, a kernel with an exact Hessian assembles the
- * matrix from the columns of its exact action. Refusal of that operator is
- * final and is not replaced by a finite-difference stencil. For the
- * inverse-distance squared exponential, each matrix column applies the
- * prepared extended-precision contraction and its pair-local radial blocks.
- * In a mean with one exact term and one generic term,
- * refusal of the exact term refuses the matrix. An atomic-environment model
- * skips that exact assembly. Without an exact kernel Hessian, and when the
- * model is neither an atomic environment nor an active posterior, a prepared
- * HS-SVD operator applied to the identity is the matrix. A failed apply is
- * final: it does not fall through to the action columns or to the fourth-order
- * stencil, GPR_ERR_UNSUPPORTED is returned, and H_out is not written. When that
- * operator is not prepared, the matrix is the columns of the prepared
- * mean-Hessian action. That action uses the fourth-order gradient stencil
- * only when the kernel has no analytic contraction; an atomic-environment
- * model always uses the dispatched product. GPR_ERR_UNSUPPORTED reports a
- * refusal or an unavailable Hessian.
+ * symmetric part, and a failing call does not write it. The sources are
+ * tried in this order. An active posterior whose background and residual
+ * kernels are both exact assembles their matrices. Otherwise, when the model
+ * is neither an atomic environment nor an active posterior, a prepared HS-SVD
+ * operator applied to the identity is the matrix, and it is tried before any
+ * exact MAP kernel Hessian. A failed apply is final: it does not fall through
+ * to the exact kernel, the action columns or the fourth-order stencil,
+ * GPR_ERR_UNSUPPORTED is returned, and H_out is not written. When that
+ * operator is not prepared, a MAP kernel with an exact Hessian assembles the
+ * matrix from the columns of its exact action. For the inverse-distance
+ * squared exponential, each column applies the prepared extended-precision
+ * contraction and its pair-local radial blocks. Refusal of an exact term is
+ * final and is not replaced by a finite-difference stencil, including in a
+ * mean with one exact term and one generic term. A generic term without an
+ * analytic contraction is not a refusal; the matrix is then the columns of
+ * the prepared mean-Hessian action, whose generic miss uses the fourth-order
+ * stencil of the mean gradient. An atomic-environment model skips the exact and
+ * HS-SVD assembly and always uses the dispatched product. GPR_ERR_UNSUPPORTED
+ * reports a refusal or an unavailable Hessian.
  *
  * @param model    Trained model handle
  * @param R_query  Positions (n_coords)

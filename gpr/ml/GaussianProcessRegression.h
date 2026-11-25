@@ -1205,12 +1205,12 @@ public:
     [[nodiscard]] bool calculateMeanHessianVectorHssvd(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
-    /// Differentiate the physical posterior mean. An exact MAP preparation
-    /// that is empty or returns false is a refusal: it is not replaced by
-    /// the HS-SVD product or the fourth-order Cartesian stencil. A
-    /// successful exact action is the product when that HS-SVD product is
-    /// unavailable. A mean with no analytic contraction still uses the
-    /// stencil.
+    /// Differentiate the physical posterior mean. The HS-SVD product is
+    /// tried before the exact MAP preparation, which runs only when that
+    /// product is unavailable. An exact MAP preparation that is empty or
+    /// returns false is then a refusal and is not replaced by the
+    /// fourth-order Cartesian stencil. A mean with no analytic contraction
+    /// still uses the stencil.
     [[nodiscard]] bool calculateMeanHessianVectorDispatched(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector);
@@ -1232,17 +1232,24 @@ public:
     /// The operator is consumed while this fitted model remains unchanged.
     /// An exact kernel that returns no action, or an action that returns
     /// false, has refused. In a mean with one exact term and one generic
-    /// term, refusal of the exact term is final.
+    /// term, refusal of the exact term is final. Outside an active
+    /// posterior, a prepared HS-SVD product is the action before the exact
+    /// MAP kernel is consulted.
     [[nodiscard]] MeanHessianAction prepareMeanHessian(const Coord& R);
     /// @brief Dense Hessian of the physical posterior mean at one geometry.
     ///
-    /// A kernel with an exact Hessian assembles its matrix from the prepared
-    /// action's columns, and its refusal is final. Without that operator, and
-    /// outside an atomic environment or an active posterior, a prepared HS-SVD
-    /// block applied to the identity is the matrix. A failed apply returns
-    /// false and leaves the matrix empty; the action columns and the stencil
-    /// are not substitutes. When that block is not prepared, the matrix is the
-    /// columns of prepareMeanHessian(R).
+    /// The sources are tried in this order. An active posterior whose
+    /// background and residual are both exact assembles their matrices, and
+    /// a refusal is final. Otherwise, outside an atomic environment or an
+    /// active posterior, a prepared HS-SVD block applied to the identity is
+    /// the matrix, before any exact MAP kernel is consulted; a failed apply
+    /// returns false and leaves the matrix empty, and the action columns and
+    /// the stencil are not substitutes. When that block is not prepared, the
+    /// MAP kernel assembles its matrix from its refusal-aware action. A
+    /// refusal by an exact term is final. A generic term without an analytic
+    /// contraction is not a refusal: the matrix is then the columns of
+    /// prepareMeanHessian(R), whose generic miss uses the stencil of the
+    /// mean gradient.
     [[nodiscard]] bool calculateMeanHessian(const Coord& R,
                                             Eigen::MatrixXd& hessian);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
