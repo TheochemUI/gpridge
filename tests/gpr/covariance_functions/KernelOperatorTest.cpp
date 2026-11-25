@@ -1461,7 +1461,7 @@ TEST(KernelOperatorTest, MixedExactAndGenericSumUsesEveryHessianTerm)
     const auto mean = gpr::makeKernelMean(kernel, training, weights);
     constexpr double step = 1e-6;
     const auto gradient = [&mean](const Eigen::VectorXd& x) {
-        return mean(x.transpose()).tail(x.size());
+        return mean(x.transpose()).tail(x.size()).eval();
     };
     const Eigen::VectorXd finite_difference =
         (gradient(point + step * direction) -
