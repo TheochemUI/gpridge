@@ -462,6 +462,12 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
                hutch_trace_W_->cols() > 0) {
         trace_inv = (hutch_trace_W_->array() * hutch_trace_Z_->array()).sum() /
                     static_cast<double>(hutch_trace_W_->cols());
+    } else if (rigid_deflation_.isActiveForFullOrder(alpha.size()) &&
+               L_factor.rows() == rigid_deflation_.deflated_rows &&
+               L_factor.cols() == rigid_deflation_.deflated_rows &&
+               L_factor.size() != 0) {
+        trace_inv = linalg::dense_factor_inverse_trace(L_factor) +
+                    rigid_deflation_.rigid_inv_trace;
     } else if (L_factor.rows() == alpha.size() &&
                L_factor.cols() == alpha.size() && L_factor.size() != 0) {
         // A dense factor is rank-local. Eigen's triangular solve does
@@ -488,7 +494,11 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
     }
     if (!std::isfinite(trace_inv)) return;
 
-    appendScalarColumn(gdata, 0.5 * noise * (trace_inv - alpha.squaredNorm()));
+    const double alpha_sq =
+        rigid_deflation_.isActiveForFullOrder(alpha.size())
+            ? (alpha.squaredNorm() + rigid_deflation_.rigid_alpha_sq_norm)
+            : alpha.squaredNorm();
+    appendScalarColumn(gdata, 0.5 * noise * (trace_inv - alpha_sq));
     appendScalarColumn(gprior, 0.0);
 }
 
@@ -820,6 +830,9 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     laplace_skip_scg_threshold_ = parameters.laplace_skip_scg_threshold.value;
     use_training_geometry_handle_ =
         parameters.use_training_geometry_handle.value;
+    use_rigid_null_deflation_ = parameters.use_rigid_null_deflation.value;
+    rigid_deflation_.reset();
+    rigid_deflation_diag_ = RigidDeflationDiagnostic{};
     profile_predict_mean_ = parameters.profile_predict_mean.value;
     profile_energy_split_ = parameters.profile_energy_split.value;
     profile_gradient_split_ = parameters.profile_gradient_split.value;

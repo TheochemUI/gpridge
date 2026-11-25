@@ -624,6 +624,8 @@ struct InputParameters {
         "laplace_skip_scg_threshold", 0.0};
     KeyValuePair<bool> use_training_geometry_handle = {
         "use_training_geometry_handle", true};
+    KeyValuePair<bool> use_rigid_null_deflation = {"use_rigid_null_deflation",
+                                                   false};
     KeyValuePair<bool> profile_predict_mean = {"profile_predict_mean", false};
     KeyValuePair<bool> profile_energy_split = {"profile_energy_split", false};
     KeyValuePair<bool> profile_gradient_split = {"profile_gradient_split",
@@ -790,6 +792,8 @@ struct InputParameters {
         log_man << nprune_vals.key << " : " << nprune_vals.value << "\n";
         log_man << prune_threshold.key << " : " << prune_threshold.value
                 << "\n";
+        log_man << use_rigid_null_deflation.key << " : "
+                << use_rigid_null_deflation.value << "\n";
     }
 };
 
