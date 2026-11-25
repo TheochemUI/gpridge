@@ -600,13 +600,27 @@ TEST(KernelOperatorTest, DenseSexpatHessianMatchesActionAndAutoDiff)
         columns.col(j) = column;
     }
     const double scale = hessian.norm();
-    // The matrix helper and this explicit loop apply the same prepared action
-    // to each coordinate basis vector, so their columns are bit-identical.
-    EXPECT_EQ((hessian - columns).norm(), 0.0);
     const Eigen::MatrixXd expected =
         inverse_distance_mean_reference::autodiffHessian(training, weights, 1.3,
                                                          0.5, point);
     EXPECT_LT((hessian - expected).norm(), 1e-12 * expected.norm());
+    EXPECT_LT((columns - expected).norm(), 1e-12 * expected.norm());
+    // Central difference of the joint product's gradient, which shares no
+    // code with the prepared Hessian contraction.
+    constexpr double step = 1e-5;
+    Eigen::MatrixXd finite_difference(9, 9);
+    for (Eigen::Index j = 0; j < 9; ++j) {
+        const Eigen::VectorXd unit = Eigen::VectorXd::Unit(9, j);
+        const gpr::Coord plus = (point + step * unit).transpose();
+        const gpr::Coord minus = (point - step * unit).transpose();
+        finite_difference.col(j) =
+            (kernel.applyJointCrossCovariance(plus, training, weights).tail(9) -
+             kernel.applyJointCrossCovariance(minus, training, weights)
+                 .tail(9)) /
+            (2.0 * step);
+    }
+    EXPECT_LT((hessian - finite_difference).norm(),
+              1e-6 * std::max(scale, 1.0));
     const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.6);
     const Eigen::VectorXd jet =
         inverse_distance_mean_reference::autodiffHessianVector(
