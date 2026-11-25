@@ -1205,10 +1205,12 @@ public:
     [[nodiscard]] bool calculateMeanHessianVectorHssvd(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
-    /// Differentiate the physical posterior mean. Analytic contractions
-    /// cover the HSSVD, pair-kernel, feature, and Laplace-mixture means.
-    /// A prepared contraction that refuses is a failure. The Cartesian
-    /// stencil remains only for means that have no exact contraction.
+    /// Differentiate the physical posterior mean. An exact MAP preparation
+    /// that is empty or returns false is a refusal: it is not replaced by
+    /// the HS-SVD product or the fourth-order Cartesian stencil. A
+    /// successful exact action is the product when that HS-SVD product is
+    /// unavailable. A mean with no analytic contraction still uses the
+    /// stencil.
     [[nodiscard]] bool calculateMeanHessianVectorDispatched(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector);
@@ -1594,6 +1596,14 @@ public:
     void resetHssvdHessianVectorCallsForTesting() const noexcept
     {
         hssvd_hessian_vector_calls_for_testing_ = 0;
+    }
+    /// @brief Make the dense HS-SVD block apply fail for one test.
+    ///
+    /// The vector product is unchanged, so a dense assembly can fall
+    /// through to action columns.
+    void setHssvdHessianBlockApplyFailsForTesting(bool fail) const noexcept
+    {
+        hssvd_hessian_block_apply_fails_for_testing_ = fail;
     }
     [[nodiscard]] std::size_t getHssvdHessianVectorCallsForTesting()
         const noexcept
@@ -4491,6 +4501,7 @@ private:
     // quality; the d016 record and both CLI binaries use it.
     bool hssvd_dual_lapack_rrr_ = true;
     mutable std::size_t hssvd_hessian_vector_calls_for_testing_ = 0;
+    mutable bool hssvd_hessian_block_apply_fails_for_testing_ = false;
     Eigen::VectorXd hssvd_objective_alpha_;
     mutable EigenMatrix hssvd_objective_trace_basis_;
     mutable EigenMatrix hssvd_objective_trace_weighted_basis_;

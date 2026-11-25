@@ -1459,6 +1459,62 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+// A prepared HS-SVD block that does not apply is not the end of the dense
+// assembly. The columns of the prepared action still answer. At 6a7f3e5e
+// the failed apply returned immediately and this matrix was empty.
+TEST_F(GaussianProcessRegressionTest,
+       FailedHssvdBlockApplyFallsThroughToActionColumns)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.positions = h2ZblPositions(0.36);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    cfg.type = cfg.atoms_mov.type;
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    gpr::Observation training =
+        makeZblPriorObservation(prior, {0.30, 0.36, 0.42});
+    for (Eigen::Index i = 0; i < training.R.rows(); ++i) {
+        const double delta = training.R(i, 3) - 0.35;
+        training.E(i, 0) += 2.5 * delta * delta;
+        training.G(i, 0) -= 5.0 * delta;
+        training.G(i, 3) += 5.0 * delta;
+    }
+    gpr::InputParameters params;
+    params.sigma2.value = 1e-12;
+    params.jitter_sigma2.value = 0.0;
+    initialize(params, cfg);
+    setUseZBLPriorMean(true);
+    setHssvdBackend(true);
+    setDisableOutputNormalization(true);
+    setHyperparameters(training, cfg);
+    getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1, 0.3);
+    getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    updateModelWithFullData(training);
+    ASSERT_TRUE(hasReusableHssvdPosterior());
+    // A local active set keeps the dense path on the HS-SVD block. The
+    // exact Sexpat matrix would answer before that block is tried.
+    setHssvdLocalActiveSetSize(static_cast<int>(training.R.rows()));
+    const gpr::Coord position = h2ZblPositions(0.40);
+    Eigen::MatrixXd columns(position.cols(), position.cols());
+    for (Eigen::Index j = 0; j < position.cols(); ++j) {
+        Eigen::VectorXd column;
+        ASSERT_TRUE(calculateMeanHessianVectorDispatched(
+            position, Eigen::VectorXd::Unit(position.cols(), j), column));
+        columns.col(j) = column;
+    }
+    ASSERT_GT(columns.norm(), 0.0);
+    setHssvdHessianBlockApplyFailsForTesting(true);
+    resetHssvdHessianVectorCallsForTesting();
+    Eigen::MatrixXd dense;
+    ASSERT_TRUE(calculateMeanHessian(position, dense));
+    EXPECT_GT(getHssvdHessianVectorCallsForTesting(), 0u);
+    EXPECT_LT((dense - columns).norm(), 1e-10 * columns.norm());
+    setHssvdHessianBlockApplyFailsForTesting(false);
+}
+
 TEST_F(GaussianProcessRegressionTest, RFFReplacementHonoursTheZBLPriorMean)
 {
     // The random-feature regression fits the residual about the ZBL prior
@@ -17362,12 +17418,13 @@ TEST(ActivePosteriorTest, MapExactActionReturningFalseIsNotAStencil)
     const Coord position = h2ZblPositions(1.17);
     Eigen::VectorXd direction(6), action;
     direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
-    // prepareMeanHessian and calculateMeanHessian own the refusal. The
-    // dispatched product is the descriptor form and does not rebuild a
-    // Sexpat preparation on the way there.
+    // prepareMeanHessian, calculateMeanHessian and the dispatched product
+    // all own the refusal. An empty or false exact action is not a stencil.
     const auto hessian = model.prepareMeanHessian(position);
     ASSERT_TRUE(hessian);
     EXPECT_FALSE(hessian(direction, action));
+    EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                            action));
     Eigen::MatrixXd dense;
     EXPECT_FALSE(model.calculateMeanHessian(position, dense));
     EXPECT_EQ(dense.size(), 0);

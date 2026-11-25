@@ -2825,8 +2825,9 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
                 hessian.rows() == dof && hessian.cols() == dof &&
                 hessian.allFinite())
                 return true;
+            // A failed block apply is not a refusal. The columns of the
+            // prepared action, including its stencil, still answer.
             hessian.resize(0, 0);
-            return false;
         }
     }
     if (columns(prepareMeanHessian(R), hessian) && hessian.allFinite())
@@ -2887,6 +2888,40 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         if (mixture == MixtureMeanHessianStatus::Computed)
             return hessian_vector.allFinite();
         if (mixture == MixtureMeanHessianStatus::Refused) return false;
+    }
+    // An exact MAP preparation owns a refusal. Checked before the HS-SVD
+    // product so a false or empty action cannot fall through to it or to
+    // the stencil. A successful action is kept for when that product is
+    // unavailable.
+    bool have_exact_map = false;
+    Eigen::VectorXd exact_map;
+    if (!atomic_environment_model_ && !active_posterior_ && R.rows() == 1 &&
+        R.cols() == direction.size() && R.allFinite() &&
+        direction.allFinite()) {
+        Eigen::VectorXd weights;
+        if (auto kernel = mapSexpatMeanKernel(direction.size(), weights)) {
+            if (auto prepare = kernel->prepareMeanHessian(
+                    full_fit_observations_.R, weights)) {
+                const auto action = prepare(R.row(0).transpose());
+                if (!action || !action(direction, exact_map) ||
+                    exact_map.size() != direction.size() ||
+                    !exact_map.allFinite()) {
+                    hessian_vector.resize(0);
+                    return false;
+                }
+                if (ffPriorMeanActive())
+                    exact_map += priors::applyPriorHessianPairs(
+                        ff_prior_mean_->hessianPairs(R.row(0)), direction);
+                else if (zblPriorMeanActive())
+                    exact_map += priors::applyPriorHessianPairs(
+                        zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+                if (!exact_map.allFinite()) {
+                    hessian_vector.resize(0);
+                    return false;
+                }
+                have_exact_map = true;
+            }
+        }
     }
     if (!atomic_environment_model_ && !active_posterior_ &&
         calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
@@ -2981,6 +3016,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             hessian_vector.resize(0);
             return false;
         }
+    }
+    if (have_exact_map) {
+        hessian_vector = std::move(exact_map);
+        return true;
     }
     const Eigen::VectorXd unit = direction / norm;
     double inverse_step_scale = 0.0;
