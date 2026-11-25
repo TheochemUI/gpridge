@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../linalg/CholeskyPanels.h"
+#include "../linalg/ExactSchur.h"
 #include "../linalg/ScalapackPDPotrfInverse.h"
 
 namespace gpr::linalg {
@@ -270,6 +271,8 @@ public:
         const Eigen::MatrixXd solved =
             whitenPredictionCrossCovariance(cross_covariance);
         Eigen::MatrixXd posterior = query_prior - solved.transpose() * solved;
+        posterior.diagonal() =
+            linalg::borderedCholeskyDiagonal(query_prior.diagonal(), solved);
         return 0.5 * (posterior + posterior.transpose()).eval();
     }
 
@@ -292,7 +295,7 @@ public:
                 .cwiseProduct(noise_variance_);
         const Eigen::MatrixXd solved =
             whitenPredictionCrossCovariance(cross_covariance);
-        return query_prior - solved.colwise().squaredNorm().transpose();
+        return linalg::borderedCholeskyDiagonal(query_prior, solved);
     }
 
     /// Columns are L^-1 C(B,X), so their inner products give the covariance

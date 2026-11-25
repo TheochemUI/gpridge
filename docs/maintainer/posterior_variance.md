@@ -1,0 +1,86 @@
+# Stable posterior variance
+
+Posterior variances must not be evaluated as a binary64 subtraction of two
+independently rounded quantities at the prior scale. Near an observed point,
+
+\[
+\sigma_*^2 = k_{**} - k_*^\mathsf{T}(K+\Sigma)^{-1}k_*
+\]
+
+can be many orders of magnitude smaller than either term. A length-\(n\)
+dot product gives the old form an absolute reduction error of order
+\(\gamma_n k_{**}\), where
+\(\gamma_n=n\varepsilon/(1-n\varepsilon)\). Increasing the training set then
+increased the numerical variance floor even though the local posterior was
+unchanged.
+
+## Cholesky path
+
+Let \(K+\Sigma=LL^\mathsf{T}\) and \(w=L^{-1}k_*\). The posterior variance is
+the square of the final diagonal in the bordered Cholesky factor:
+
+\[
+\begin{bmatrix}K+\Sigma&k_*\\k_*^\mathsf{T}&k_{**}\end{bmatrix}
+=
+\begin{bmatrix}L&0\\w^\mathsf{T}&\ell_*\end{bmatrix}
+\begin{bmatrix}L^\mathsf{T}&w\\0&\ell_*\end{bmatrix},
+\qquad
+\ell_*^2=k_{**}-w^\mathsf{T}w.
+\]
+
+`gpr::linalg::borderedCholeskyDiagonal` forms this Schur pivot in one
+`ExactSum`: the prior is added exactly, every negative square is added
+exactly, and the result is rounded once. Directional actions use the same
+accumulator for \(a^\mathsf{T}K_{**}a-\lVert L^{-1}K_*a\rVert^2\).
+Thus the reduction contributes at most one binary64 rounding of the local
+posterior variance. A joint action over \(q\) query channels has the usual
+local \(\gamma_q\sigma_a^2\) bound; \(q\), not the number of training
+observations, is the modest dimension factor.
+
+## Stable-basis path
+
+For a training design \(A=USV^\mathsf{T}\) and query design \(B\),
+
+\[
+\operatorname{Var}(B\mid y)
+=B(I-VV^\mathsf{T})B^\mathsf{T}
++(BV)\operatorname{diag}\left(
+\frac{\sigma^2}{s_i^2+\sigma^2}\right)(BV)^\mathsf{T}.
+\]
+
+Every diagonal contribution is nonnegative: unresolved feature-tail energy
+plus a noise-damped contribution from each retained mode. For a dual
+eigenbasis, \(c_i=u_i^\mathsf{T}k_*/s_i\). A resolved discarded complement
+uses its largest discarded signal eigenvalue and contributes nonnegative tail
+and damping terms in the same way. A complement below the eigensolver's
+backward-error threshold is the null space of the retained model; its
+projection residual remains in the unresolved prior tail rather than being
+divided by an artificial signal eigenvalue. The implementation
+reorthogonalizes the projected cross covariance once before squaring it and
+reduces all terms with `ExactSum`.
+
+At an observed training row, the equivalent nonnegative identity is
+
+\[
+\sigma^2-\sigma^4[(K+\sigma^2I)^{-1}]_{jj}
+=\sum_i u_{ji}^2\frac{\sigma^2s_i^2}{s_i^2+\sigma^2}
++\left(1-\sum_i u_{ji}^2\right)
+\frac{\sigma^2\delta}{\delta+\sigma^2}.
+\]
+
+This form is used for both energy and derivative channels.
+
+## Resolution floor
+
+The old variance floor used \(n\varepsilon s_{\max}^2\), the error scale of
+the cancelled dot-product form. The nonnegative/exact-reduction forms only
+need one local spectral ulp,
+
+\[
+f=\frac{s_{\max}^2-\kappa s_{\min}^2}{\kappa-1},
+\qquad \kappa=\varepsilon^{-1},
+\]
+
+and use \(\sigma_{\rm eff}^2=\max(\sigma^2,f)\). For a null complement,
+\(f=\varepsilon s_{\max}^2/(1-\varepsilon)\). The floor is therefore
+independent of the training observation count.
