@@ -17980,6 +17980,42 @@ TEST(ActivePosteriorTest, ExactDirectionalCurvatureOfHssvdIsOneContraction)
     }
 }
 
+TEST(ActivePosteriorTest, ExactDirectionalCurvatureRefusesMixtureMeans)
+{
+    const auto full = activePosteriorTraining();
+    Coord position = h2ZblPositions(1.17);
+    position(0, 4) = 0.05;
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    for (const bool spectral: {true, false}) {
+        for (const auto mode: {UncertaintyMode::LAPLACE, UncertaintyMode::SVGD,
+                               UncertaintyMode::BMA}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "spectral=" << spectral
+                         << " mode=" << static_cast<int>(mode));
+            GaussianProcessRegression model;
+            configureActivePosteriorModel(model);
+            model.setHssvdBackend(spectral);
+            model.updateModelWithFullData(full);
+            double map_curvature = std::numeric_limits<double>::quiet_NaN();
+            ASSERT_TRUE(model.calculateExactDirectionalCurvature(
+                position, direction, map_curvature));
+            ASSERT_TRUE(std::isfinite(map_curvature));
+
+            // The spectral weights are the MAP mean. A mixture's curvature
+            // is not that mean's, so it is refused.
+            model.setUncertaintyMode(mode);
+            double curvature = 0.0;
+            EXPECT_FALSE(model.calculateExactDirectionalCurvature(
+                position, direction, curvature));
+            EXPECT_TRUE(std::isnan(curvature));
+            Eigen::VectorXd hessian_vector;
+            EXPECT_FALSE(model.calculateMeanHessianVectorHssvd(
+                position, direction, hessian_vector));
+        }
+    }
+}
+
 // A MAP kernel whose generic child has no analytic contraction and does not
 // refuse leaves the dense matrix to the action columns, whose miss reaches
 // the stencil. That holds for the generic kernel alone and beside an exact

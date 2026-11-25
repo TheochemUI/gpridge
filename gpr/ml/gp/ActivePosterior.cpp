@@ -2948,6 +2948,13 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         direction.size() != R.cols() || !R.allFinite() ||
         !direction.allFinite())
         return false;
+    // Laplace, SVGD, and BMA predictive means are factor mixtures. The
+    // HS-SVD and MAP kernel contractions below differentiate the MAP mean
+    // only, so they are not this mean's curvature.
+    if (!active_posterior_ && (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
+                               uncertainty_mode_ == UncertaintyMode::SVGD ||
+                               uncertainty_mode_ == UncertaintyMode::BMA))
+        return false;
 
     const Eigen::VectorXd position = R.row(0).transpose();
     // The caller already holds the contraction. Rebuilding the dense matrix
