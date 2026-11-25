@@ -298,6 +298,7 @@ struct FESRateConfig
     beta::Cdouble
     diffusion::Cdouble
     credible_mass::Cdouble
+    saddle_tolerance::Cdouble
 end
 
 """`gpr_fes_rate_report_t` (ABI 1.22)."""
@@ -315,6 +316,7 @@ struct FESRateReport
     rate_upper::Cdouble
     samples_requested::Cint
     samples_accepted::Cint
+    saddle_gradient_norm::Cdouble
 end
 
 struct NebReport

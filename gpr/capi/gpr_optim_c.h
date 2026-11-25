@@ -122,7 +122,8 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * gpr_mpi_world_rank, gpr_omp_max_threads, gpr_atoms_n_moving,
  * gpr_model_n_observations, gpr_neb_result_converged, gpr_neb_result_n_images
  * and similar) do not return these codes; their comments say what they
- * return. GPR_ERR_NOT_CONVERGED is reserved: no function returns it.
+ * return. GPR_ERR_NOT_CONVERGED comes back only from
+ * gpr_fes_rate_path_checked, when the saddle search fails.
  * GPR_ERR_CHOLESKY comes back from gpr_model_predict_energy_variance_interval,
  * gpr_model_predict_energy_variance_interval_checked and
  * gpr_model_get_noise_floor_report when the factor or Schur certificate
@@ -146,9 +147,12 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * covariance does not factor at the fitted hyperparameters
  * (gpr::bo::FreeEnergyCholeskyError) and GPR_ERR_OPTIMIZER when the fit
  * diverges (gpr::bo::FreeEnergyInferenceError). gpr_fes_rate_path_checked
- * returns GPR_ERR_UNSUPPORTED when too few posterior draws are accepted
+ * returns GPR_ERR_NOT_CONVERGED when it finds no index-one saddle of the
+ * posterior mean on the path (gpr::bo::FreeEnergySaddleNotFoundError) and
+ * GPR_ERR_UNSUPPORTED when the barrier at that saddle is not positive or
+ * too few posterior draws are accepted
  * (gpr::bo::FreeEnergyRateUnsupportedError). The common handler maps all
- * three, and the surrogate keeps its previous state.
+ * four, and the surrogate keeps its previous state.
  *
  * Nine functions catch before the common handler below.
  * gpr_model_predict_energy_variance_interval maps std::domain_error to
@@ -194,7 +198,8 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * GPR_ERR_CHOLESKY; any other gpr::bo::BayesianQuadratureInferenceError ->
  * GPR_ERR_OPTIMIZER; gpr::bo::FreeEnergyCholeskyError -> GPR_ERR_CHOLESKY;
  * gpr::bo::FreeEnergyInferenceError -> GPR_ERR_OPTIMIZER;
- * gpr::bo::FreeEnergyRateUnsupportedError -> GPR_ERR_UNSUPPORTED; any other
+ * gpr::bo::FreeEnergyRateUnsupportedError -> GPR_ERR_UNSUPPORTED;
+ * gpr::bo::FreeEnergySaddleNotFoundError -> GPR_ERR_NOT_CONVERGED; any other
  * std::exception -> GPR_ERR_ORACLE after an
  * oracle callback failed in the call, else GPR_ERR_INTERNAL; anything else ->
  * GPR_ERR_INTERNAL.
@@ -2190,6 +2195,10 @@ typedef struct {
     /** Probability inside the equal-tailed intervals; in (0, 1). Default
      *  0.95. */
     double credible_mass;
+    /** The saddle search stops when |l .* grad F| <= saddle_tolerance *
+     *  sqrt(signal variance), with grad F the gradient of the posterior mean
+     *  and l the length scales; positive. Default 1e-6. */
+    double saddle_tolerance;
 } gpr_fes_rate_config_t;
 
 /** @brief Summary of the accepted posterior rate draws (ABI 1.22). */
@@ -2207,6 +2216,9 @@ typedef struct {
     double rate_upper;
     int samples_requested;
     int samples_accepted;
+    /** |l .* grad F| / sqrt(signal variance) of the posterior mean at the
+     *  saddle; at most saddle_tolerance. */
+    double saddle_gradient_norm;
 } gpr_fes_rate_report_t;
 
 /**
@@ -2221,14 +2233,21 @@ int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size);
  * @brief Overdamped Kramers-Langer rate from path point reactant_index to
  * product_index, with its uncertainty from joint posterior function draws.
  *
- * Each draw samples F and its Hessian at every path point jointly from the
- * posterior. The draw's saddle is the path point strictly between reactant
- * and product with the largest F, its barrier is F(saddle) - F(reactant),
- * and its rate is
+ * The saddle is the stationary point of the posterior mean of F with one
+ * negative Hessian eigenvalue. The search starts at the interior path point
+ * with the highest mean and takes eigenvector-following Newton steps, uphill
+ * along the lowest Hessian mode and downhill along the others, until the
+ * gradient meets saddle_tolerance. The saddle must lie within one length
+ * scale of the path between reactant and product and not beyond either end.
+ *
+ * Each draw samples F and its Hessian at the reactant and at the saddle
+ * jointly from the posterior. Its barrier is F(saddle) - F(reactant) and its
+ * rate is
  * k = beta D |lambda_-| / (2 pi) sqrt(det H_reactant / |det H_saddle|)
  * exp(-beta barrier), with lambda_- the negative eigenvalue of H_saddle. A
- * draw counts only when H_reactant is positive definite and H_saddle has
- * exactly one negative eigenvalue. Means, sample standard deviations and
+ * draw counts only when its barrier is positive, H_reactant is positive
+ * definite and H_saddle has exactly one negative eigenvalue. Means, sample
+ * standard deviations and
  * equal-tailed credible_mass intervals (type-7 quantiles) are over the
  * accepted draws; the barrier interval and covariance therefore include the
  * correlation between F at the two points.
@@ -2238,9 +2257,12 @@ int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size);
  * @param report Written up to report->struct_size only on success.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED;
  *         GPR_ERR_INVALID_ARG for a short path, out-of-range or adjacent
- *         indices, or an invalid configuration; GPR_ERR_UNSUPPORTED when
- *         fewer than 90% of the draws are accepted, or for a surrogate whose
- *         posterior is not an exact squared-exponential Gaussian process.
+ *         indices, or an invalid configuration; GPR_ERR_NOT_CONVERGED when
+ *         the search finds no index-one saddle on the path within its step
+ *         limit; GPR_ERR_UNSUPPORTED when the mean barrier at the saddle is
+ *         not positive, when fewer than 90% of the draws are accepted, or
+ *         for a surrogate whose posterior is not an exact squared-exponential
+ *         Gaussian process.
  */
 int gpr_fes_rate_path_checked(gpr_fes_t fes, const double* path,
                               size_t path_len, int n_path, int dimension,

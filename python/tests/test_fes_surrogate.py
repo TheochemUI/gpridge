@@ -10,7 +10,12 @@ import numpy as np
 import pytest
 
 from gpr_optim import FreeEnergySurrogate, _core
-from gpr_optim.errors import InvalidArgumentError, NotTrainedError, UnsupportedError
+from gpr_optim.errors import (
+    InvalidArgumentError,
+    NotConvergedError,
+    NotTrainedError,
+    UnsupportedError,
+)
 from gpr_optim.fes import RateReport, noise_from_weights
 
 
@@ -56,6 +61,7 @@ def test_config_defaults_come_from_the_library():
     assert rate.seed == 0
     assert rate.credible_mass == 0.95
     assert rate.beta == 0.0
+    assert rate.saddle_tolerance == 1e-6
 
 
 def test_untrained_surrogate_reports_its_shape_and_refuses_to_predict():
@@ -145,15 +151,16 @@ def test_rate_report_brackets_the_kramers_langer_rate(trained):
     analytic = 4.0 * 4.0 / (2.0 * math.pi) * math.sqrt(2.0) * math.exp(-4.0)
     assert report.rate_mean == pytest.approx(analytic, rel=0.15)
     assert report.rate_lower <= report.rate_mean <= report.rate_upper
+    assert report.saddle_gradient_norm <= 1e-6
     again = trained.rate_path(
         PATH, 0, 8, beta=4.0, diffusion=1.0, posterior_samples=512, seed=5
     )
     assert again == report
 
 
-def test_rate_without_a_saddle_is_unsupported(trained):
+def test_rate_without_a_saddle_does_not_converge(trained):
     uphill = np.array([[-1.0, 0.0], [-1.0, 0.4], [-1.0, 0.8]])
-    with pytest.raises(UnsupportedError):
+    with pytest.raises(NotConvergedError):
         trained.rate_path(uphill, 0, 2, beta=4.0, diffusion=1.0, posterior_samples=64)
     with pytest.raises(InvalidArgumentError):
         trained.rate_path(PATH, 0, 8, beta=0.0, diffusion=1.0)

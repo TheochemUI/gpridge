@@ -97,6 +97,8 @@ program free_energy_surrogate_test
       error stop 'barrier'
   if (.not. (report%rate_lower <= report%rate_mean .and. &
       report%rate_mean <= report%rate_upper)) error stop 'rate interval'
+  if (report%saddle_gradient_norm > rate_config%saddle_tolerance) &
+      error stop 'saddle gradient'
   call fes%rate_path(path, 1, 9, rate_config, again, stat=stat)
   if (stat /= GPR_SUCCESS .or. again%rate_mean /= report%rate_mean) &
       error stop 'seeded rate is not reproducible'
@@ -106,7 +108,7 @@ program free_energy_surrogate_test
   uphill(:, 3) = [-1.0_c_double, 0.8_c_double]
   again%rate_mean = -1.0_c_double
   call fes%rate_path(uphill, 1, 3, rate_config, again, stat=stat)
-  if (stat /= GPR_ERR_UNSUPPORTED) error stop 'path without a saddle'
+  if (stat /= GPR_ERR_NOT_CONVERGED) error stop 'path without a saddle'
   if (again%rate_mean /= -1.0_c_double) error stop 'failed rate wrote'
   call fes%rate_path(path, 0, 9, rate_config, again, stat=stat)
   if (stat /= GPR_ERR_INVALID_ARG) error stop 'index out of range'

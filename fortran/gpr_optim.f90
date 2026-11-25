@@ -201,6 +201,7 @@ module gpr_optim
     real(c_double) :: beta = 0.0_c_double
     real(c_double) :: diffusion = 0.0_c_double
     real(c_double) :: credible_mass = 0.0_c_double
+    real(c_double) :: saddle_tolerance = 0.0_c_double
   end type
 
   !> gpr_fes_rate_report_t (ABI 1.22).
@@ -218,6 +219,7 @@ module gpr_optim
     real(c_double) :: rate_upper = 0.0_c_double
     integer(c_int) :: samples_requested = 0
     integer(c_int) :: samples_accepted = 0
+    real(c_double) :: saddle_gradient_norm = 0.0_c_double
   end type
 
   ! =====================================================================

@@ -858,7 +858,8 @@ function fes_rate_path(fes::FreeEnergySurrogate, path::AbstractMatrix{<:Real},
                        reactant::Integer, product::Integer, config::FESRateConfig)
     flat, n, d = row_major(path)
     cref = Ref(config)
-    out = Ref(FESRateReport(sizeof(FESRateReport), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    out = Ref(FESRateReport(sizeof(FESRateReport), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                             0))
     GC.@preserve fes cref check(ccall(
         (:gpr_fes_rate_path_checked, lib[]), Cint,
         (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Cint, Cint, Cint,

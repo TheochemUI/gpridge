@@ -219,6 +219,7 @@ class FESRateConfig:
     beta: float
     diffusion: float
     credible_mass: float
+    saddle_tolerance: float
     def __init__(self) -> None: ...
 
 class FESRateReport:
@@ -235,6 +236,7 @@ class FESRateReport:
     rate_upper: float
     samples_requested: int
     samples_accepted: int
+    saddle_gradient_norm: float
 
 def fes_noise_from_weights(weights: NDArray[np.float64], reference_variance: float,
                            min_relative_weight: float) -> NDArray[np.float64]: ...
