@@ -90,6 +90,16 @@ def test_python_modules_and_sboms_are_installed() -> None:
     assert "install_python_sbom.py" not in python_meson
 
 
+def test_meson_sbom_target_excludes_stress_tests_and_allows_a_clean_build() -> None:
+    tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
+    block = tests_meson[tests_meson.index("'test_build_sbom'") :]
+    block = block[: block.index("else")]
+    assert "'-m', 'not slow'" in block
+    timeout = re.search(r"timeout:\s*(\d+)", block)
+    assert timeout is not None
+    assert int(timeout.group(1)) >= 900
+
+
 @pytest.mark.slow
 def test_wheel_install_finds_the_embedded_sbom(tmp_path: Path) -> None:
     wheel_dir = tmp_path / "wheel"
