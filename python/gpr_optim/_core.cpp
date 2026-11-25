@@ -370,6 +370,21 @@ struct PyBayesianQuadrature {
   PyBayesianQuadrature &operator=(const PyBayesianQuadrature &) = delete;
 };
 
+[[noreturn]] static void raise_fes_create_failure();
+
+struct PyFreeEnergySurrogate {
+  gpr_fes_t ptr = nullptr;
+  PyFreeEnergySurrogate(int dimension, const gpr_model_config_t &model,
+                        const gpr_fes_config_t &config)
+      : ptr(gpr_fes_create(dimension, &model, &config)) {
+    if (!ptr)
+      raise_fes_create_failure();
+  }
+  ~PyFreeEnergySurrogate() { gpr_fes_destroy(ptr); }
+  PyFreeEnergySurrogate(const PyFreeEnergySurrogate &) = delete;
+  PyFreeEnergySurrogate &operator=(const PyFreeEnergySurrogate &) = delete;
+};
+
 struct OracleFailure : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
@@ -440,6 +455,12 @@ static void raise_for_c_status(int status,
   const int status = gpr_last_status();
   raise_for_c_status(status == GPR_SUCCESS ? GPR_ERR_INVALID_ARG : status);
   raise_gpridge("InternalError", "gpr_bq_create failed");
+}
+
+[[noreturn]] static void raise_fes_create_failure() {
+  const int status = gpr_last_status();
+  raise_for_c_status(status == GPR_SUCCESS ? GPR_ERR_INVALID_ARG : status);
+  raise_gpridge("InternalError", "gpr_fes_create failed");
 }
 
 // C++ exceptions escaping a binding become gpr_optim.errors classes under
@@ -5170,6 +5191,158 @@ NB_MODULE(_core, m) {
             return nb::make_tuple(report.summary.calibration_scale, scores);
           },
           "nominal_probability"_a);
+
+  using FesRows =
+      Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+  using FesFlags = Eigen::Matrix<uint8_t, Eigen::Dynamic, 1>;
+
+  nb::class_<gpr_fes_config_t>(m, "FESConfig")
+      .def("__init__",
+           [](gpr_fes_config_t *self) {
+             new (self) gpr_fes_config_t{};
+             raise_for_c_status(gpr_fes_config_init(self, sizeof(*self)));
+           })
+      .def_ro("struct_size", &gpr_fes_config_t::struct_size)
+      .def_rw("kernel", &gpr_fes_config_t::kernel)
+      .def_rw("ard", &gpr_fes_config_t::ard);
+
+  nb::class_<gpr_fes_rate_config_t>(m, "FESRateConfig")
+      .def("__init__",
+           [](gpr_fes_rate_config_t *self) {
+             new (self) gpr_fes_rate_config_t{};
+             raise_for_c_status(gpr_fes_rate_config_init(self, sizeof(*self)));
+           })
+      .def_ro("struct_size", &gpr_fes_rate_config_t::struct_size)
+      .def_rw("posterior_samples", &gpr_fes_rate_config_t::posterior_samples)
+      .def_rw("seed", &gpr_fes_rate_config_t::seed)
+      .def_rw("beta", &gpr_fes_rate_config_t::beta)
+      .def_rw("diffusion", &gpr_fes_rate_config_t::diffusion)
+      .def_rw("credible_mass", &gpr_fes_rate_config_t::credible_mass);
+
+  nb::class_<gpr_fes_rate_report_t>(m, "FESRateReport")
+      .def_ro("struct_size", &gpr_fes_rate_report_t::struct_size)
+      .def_ro("barrier_mean", &gpr_fes_rate_report_t::barrier_mean)
+      .def_ro("barrier_std", &gpr_fes_rate_report_t::barrier_std)
+      .def_ro("barrier_lower", &gpr_fes_rate_report_t::barrier_lower)
+      .def_ro("barrier_upper", &gpr_fes_rate_report_t::barrier_upper)
+      .def_ro("prefactor_mean", &gpr_fes_rate_report_t::prefactor_mean)
+      .def_ro("prefactor_std", &gpr_fes_rate_report_t::prefactor_std)
+      .def_ro("rate_mean", &gpr_fes_rate_report_t::rate_mean)
+      .def_ro("rate_std", &gpr_fes_rate_report_t::rate_std)
+      .def_ro("rate_lower", &gpr_fes_rate_report_t::rate_lower)
+      .def_ro("rate_upper", &gpr_fes_rate_report_t::rate_upper)
+      .def_ro("samples_requested", &gpr_fes_rate_report_t::samples_requested)
+      .def_ro("samples_accepted", &gpr_fes_rate_report_t::samples_accepted);
+
+  m.def(
+      "fes_noise_from_weights",
+      [](const Eigen::VectorXd &weights, double reference_variance,
+         double min_relative_weight) {
+        Eigen::VectorXd out(weights.size());
+        raise_for_c_status(gpr_fes_noise_from_weights_checked(
+            weights.data(), weights.size(), reference_variance,
+            min_relative_weight, out.data(), out.size(),
+            static_cast<int>(weights.size())));
+        return out;
+      },
+      "weights"_a, "reference_variance"_a, "min_relative_weight"_a,
+      "Noise variances inversely proportional to relative sample weights.");
+
+  nb::class_<PyFreeEnergySurrogate>(m, "FreeEnergySurrogate")
+      .def(
+          "__init__",
+          [](PyFreeEnergySurrogate *self, int dimension,
+             const gpr_fes_config_t &config, std::optional<double> sigma2,
+             std::optional<double> jitter_sigma2,
+             std::optional<double> magn_sigma2, std::optional<int> max_iter,
+             std::optional<double> tol_func, std::optional<double> tol_sol,
+             std::optional<int> report_level) {
+            gpr_model_config_t model = gpr_model_config_defaults();
+            if (sigma2)
+              model.sigma2 = *sigma2;
+            if (jitter_sigma2)
+              model.jitter_sigma2 = *jitter_sigma2;
+            if (magn_sigma2)
+              model.magn_sigma2 = *magn_sigma2;
+            if (max_iter)
+              model.max_iter = *max_iter;
+            if (tol_func)
+              model.tol_func = *tol_func;
+            if (tol_sol)
+              model.tol_sol = *tol_sol;
+            if (report_level)
+              model.report_level = *report_level;
+            new (self) PyFreeEnergySurrogate(dimension, model, config);
+          },
+          "dimension"_a,
+          "config"_a =
+              gpr_fes_config_t{sizeof(gpr_fes_config_t), GPR_BQ_KERNEL_SE, 0},
+          nb::kw_only(), "sigma2"_a = nb::none(),
+          "jitter_sigma2"_a = nb::none(), "magn_sigma2"_a = nb::none(),
+          "max_iter"_a = nb::none(), "tol_func"_a = nb::none(),
+          "tol_sol"_a = nb::none(), "report_level"_a = nb::none())
+      .def_prop_ro("dimension",
+                   [](const PyFreeEnergySurrogate &self) {
+                     return gpr_fes_dimension(self.ptr);
+                   })
+      .def_prop_ro("n_observations",
+                   [](const PyFreeEnergySurrogate &self) {
+                     return gpr_fes_n_observations(self.ptr);
+                   })
+      .def(
+          "train",
+          [](PyFreeEnergySurrogate &self, const FesRows &s,
+             const Eigen::VectorXd &F,
+             const std::optional<Eigen::VectorXd> &F_noise_var,
+             const std::optional<FesRows> &grad_F,
+             const std::optional<FesRows> &grad_noise_var,
+             const std::optional<FesFlags> &grad_present) {
+            raise_for_c_status(gpr_fes_train_checked(
+                self.ptr, s.data(), s.size(), F.data(), F.size(),
+                F_noise_var ? F_noise_var->data() : nullptr,
+                F_noise_var ? F_noise_var->size() : 0,
+                grad_F ? grad_F->data() : nullptr, grad_F ? grad_F->size() : 0,
+                grad_noise_var ? grad_noise_var->data() : nullptr,
+                grad_noise_var ? grad_noise_var->size() : 0,
+                grad_present ? grad_present->data() : nullptr,
+                grad_present ? grad_present->size() : 0,
+                static_cast<int>(s.rows()), static_cast<int>(s.cols())));
+          },
+          "s"_a, "F"_a, "F_noise_var"_a = nb::none(), "grad_F"_a = nb::none(),
+          "grad_noise_var"_a = nb::none(), "grad_present"_a = nb::none())
+      .def(
+          "predict",
+          [](PyFreeEnergySurrogate &self, const FesRows &s, bool with_gradient,
+             bool with_variance) {
+            Eigen::VectorXd F(s.rows());
+            FesRows grad(with_gradient ? s.rows() : 0, s.cols());
+            Eigen::VectorXd var(with_variance ? s.rows() : 0);
+            raise_for_c_status(gpr_fes_predict_batch_checked(
+                self.ptr, s.data(), s.size(), F.data(), F.size(),
+                with_gradient ? grad.data() : nullptr,
+                with_gradient ? grad.size() : 0,
+                with_variance ? var.data() : nullptr,
+                with_variance ? var.size() : 0, static_cast<int>(s.rows()),
+                static_cast<int>(s.cols())));
+            return nb::make_tuple(F,
+                                  with_gradient ? nb::cast(grad) : nb::none(),
+                                  with_variance ? nb::cast(var) : nb::none());
+          },
+          "s"_a, "with_gradient"_a = false, "with_variance"_a = false)
+      .def(
+          "rate_path",
+          [](PyFreeEnergySurrogate &self, const FesRows &path,
+             int reactant_index, int product_index,
+             const gpr_fes_rate_config_t &config) {
+            gpr_fes_rate_report_t report{};
+            report.struct_size = sizeof(report);
+            raise_for_c_status(gpr_fes_rate_path_checked(
+                self.ptr, path.data(), path.size(),
+                static_cast<int>(path.rows()), static_cast<int>(path.cols()),
+                reactant_index, product_index, &config, &report));
+            return report;
+          },
+          "path"_a, "reactant_index"_a, "product_index"_a, "config"_a);
 
   m.attr("__version__") = gpr_version();
 }

@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 19
+const GPR_C_ABI_MINOR = 22
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -722,6 +722,143 @@ function bq_calibrate_loo_scores(bq::BayesianQuadrature, probability::Real)
                 (Ptr{Cvoid}, Cdouble, Ptr{BQLooReport}, Ptr{Cdouble}, Csize_t),
                 handle(bq), probability, report, scores, length(scores)))
     return (report=report[], z_scores=scores[1:Int(report[].z_score_count)])
+end
+
+function fes_config_defaults()
+    out = Ref{FESConfig}()
+    check(ccall((:gpr_fes_config_init, lib[]), Cint, (Ptr{FESConfig}, Csize_t),
+                out, sizeof(FESConfig)))
+    return out[]
+end
+
+function fes_rate_config_defaults()
+    out = Ref{FESRateConfig}()
+    check(ccall((:gpr_fes_rate_config_init, lib[]), Cint,
+                (Ptr{FESRateConfig}, Csize_t), out, sizeof(FESRateConfig)))
+    return out[]
+end
+
+"""
+Free-energy surrogate over `dimension` collective variables. Point
+matrices are `n x dimension`, one row per point; the binding converts them to
+the row-major layout of the C API.
+"""
+mutable struct FreeEnergySurrogate
+    ptr::Ptr{Cvoid}
+    function FreeEnergySurrogate(dimension::Integer;
+                                 model::ModelConfig=model_config_defaults(),
+                                 config::FESConfig=fes_config_defaults())
+        mref = Ref(model); fref = Ref(config)
+        ptr = GC.@preserve mref fref ccall((:gpr_fes_create, lib[]), Ptr{Cvoid},
+                                           (Cint, Ptr{ModelConfig}, Ptr{FESConfig}),
+                                           Cint(dimension), mref, fref)
+        obj = new(check_ptr(ptr))
+        finalizer(destroy!, obj)
+        return obj
+    end
+end
+
+function handle(fes::FreeEnergySurrogate)
+    fes.ptr == C_NULL && error("this free-energy surrogate handle has been finalized")
+    return fes.ptr
+end
+
+function destroy!(fes::FreeEnergySurrogate)
+    ptr = fes.ptr
+    ptr == C_NULL && return nothing
+    fes.ptr = C_NULL
+    ccall((:gpr_fes_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
+    return nothing
+end
+
+fes_dimension(fes::FreeEnergySurrogate) =
+    GC.@preserve fes Int(ccall((:gpr_fes_dimension, lib[]), Cint, (Ptr{Cvoid},), handle(fes)))
+fes_n_observations(fes::FreeEnergySurrogate) =
+    GC.@preserve fes Int(ccall((:gpr_fes_n_observations, lib[]), Cint, (Ptr{Cvoid},),
+                               handle(fes)))
+
+"""Noise variances from relative sample weights (an approximation that ignores
+correlation between samples)."""
+function fes_noise_from_weights(weights, reference_variance::Real, min_relative_weight::Real)
+    w = Vector{Float64}(weights)
+    out = similar(w)
+    check(ccall((:gpr_fes_noise_from_weights_checked, lib[]), Cint,
+                (Ptr{Cdouble}, Csize_t, Cdouble, Cdouble, Ptr{Cdouble}, Csize_t, Cint),
+                w, length(w), reference_variance, min_relative_weight, out, length(out),
+                length(w)))
+    return out
+end
+
+"""
+Train on free energies `F` at the rows of `s`. `grad_F` and `grad_noise_var`
+(`n x dimension`) and `grad_present` (`n` booleans) are given together or not
+at all; the library rejects a partial set with `GPR_ERR_INVALID_ARG`.
+"""
+function fes_train!(fes::FreeEnergySurrogate, s::AbstractMatrix{<:Real}, F;
+                    F_noise_var=nothing, grad_F=nothing, grad_noise_var=nothing,
+                    grad_present=nothing)
+    flat, n, d = row_major(s)
+    values = Vector{Float64}(F)
+    noise = F_noise_var === nothing ? nothing : Vector{Float64}(F_noise_var)
+    grad = grad_F === nothing ? nothing : first(row_major(grad_F))
+    grad_noise = grad_noise_var === nothing ? nothing : first(row_major(grad_noise_var))
+    flags = grad_present === nothing ? nothing :
+        UInt8[p ? 0x01 : 0x00 for p in grad_present]
+    GC.@preserve fes values noise grad grad_noise flags check(ccall(
+        (:gpr_fes_train_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+         Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{UInt8}, Csize_t, Cint, Cint),
+        handle(fes), flat, length(flat), values, length(values),
+        noise === nothing ? Ptr{Cdouble}(0) : pointer(noise),
+        noise === nothing ? 0 : length(noise),
+        grad === nothing ? Ptr{Cdouble}(0) : pointer(grad),
+        grad === nothing ? 0 : length(grad),
+        grad_noise === nothing ? Ptr{Cdouble}(0) : pointer(grad_noise),
+        grad_noise === nothing ? 0 : length(grad_noise),
+        flags === nothing ? Ptr{UInt8}(0) : pointer(flags),
+        flags === nothing ? 0 : length(flags), n, d))
+    return fes
+end
+
+"""
+Posterior mean of F at the rows of `s`; with `gradient=true` its gradient
+(`n x dimension`) and with `variance=true` the latent variance of F.
+"""
+function fes_predict(fes::FreeEnergySurrogate, s::AbstractMatrix{<:Real};
+                     gradient::Bool=false, variance::Bool=false)
+    flat, n, d = row_major(s)
+    mean = Vector{Float64}(undef, n)
+    grad = gradient ? Vector{Float64}(undef, n * d) : nothing
+    var = variance ? Vector{Float64}(undef, n) : nothing
+    GC.@preserve fes grad var check(ccall(
+        (:gpr_fes_predict_batch_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+         Ptr{Cdouble}, Csize_t, Cint, Cint),
+        handle(fes), flat, length(flat), mean, length(mean),
+        grad === nothing ? Ptr{Cdouble}(0) : pointer(grad), grad === nothing ? 0 : length(grad),
+        var === nothing ? Ptr{Cdouble}(0) : pointer(var), var === nothing ? 0 : length(var),
+        n, d))
+    return (mean=mean,
+            gradient=grad === nothing ? nothing : permutedims(reshape(grad, d, n)),
+            variance=var)
+end
+
+"""
+Posterior-sampled Kramers rate from path row `reactant` to row `product`
+(1-based) of the `n_path x dimension` matrix `path`.
+"""
+function fes_rate_path(fes::FreeEnergySurrogate, path::AbstractMatrix{<:Real},
+                       reactant::Integer, product::Integer, config::FESRateConfig)
+    flat, n, d = row_major(path)
+    cref = Ref(config)
+    out = Ref(FESRateReport(sizeof(FESRateReport), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    GC.@preserve fes cref check(ccall(
+        (:gpr_fes_rate_path_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Cint, Cint, Cint,
+         Ptr{FESRateConfig}, Ptr{FESRateReport}),
+        handle(fes), flat, length(flat), n, d, Cint(reactant - 1), Cint(product - 1),
+        cref, out))
+    return out[]
 end
 
 function model_train(model::Model, positions::AbstractMatrix{<:Real},

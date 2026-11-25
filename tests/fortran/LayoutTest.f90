@@ -90,6 +90,9 @@ program layout_test
   type(CalibrationReport), target :: calibration_report
   type(NoiseFloorReport), target :: noise_floor
   type(BQFitReport), target :: bq_fit_report
+  type(FESConfig), target :: fes_config
+  type(FESRateConfig), target :: fes_rate_config
+  type(FESRateReport), target :: fes_rate_report
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
@@ -125,6 +128,13 @@ program layout_test
       offset_of(c_loc(noise_floor), c_loc(noise_floor%certified)))
   call compare('gpr_bq_fit_report_t', 15_c_int, c_sizeof(bq_fit_report), &
       offset_of(c_loc(bq_fit_report), c_loc(bq_fit_report%failed_trials)))
+  call compare('gpr_fes_config_t', 16_c_int, c_sizeof(fes_config), &
+      offset_of(c_loc(fes_config), c_loc(fes_config%ard)))
+  call compare('gpr_fes_rate_config_t', 17_c_int, c_sizeof(fes_rate_config), &
+      offset_of(c_loc(fes_rate_config), c_loc(fes_rate_config%credible_mass)))
+  call compare('gpr_fes_rate_report_t', 18_c_int, c_sizeof(fes_rate_report), &
+      offset_of(c_loc(fes_rate_report), &
+      c_loc(fes_rate_report%samples_accepted)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.

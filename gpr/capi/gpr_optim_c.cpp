@@ -35,6 +35,7 @@
 #include "../ParameterDefaults.h"
 #include "../auxiliary/MinImage.h"
 #include "../bo/BayesianQuadrature.h"
+#include "../bo/FreeEnergySurrogate.h"
 #include "../linalg/LinalgThreads.h"
 #include "../linalg/TeamFactor.h"
 #include "../linalg/TrainingProduct.h"
@@ -206,6 +207,12 @@ static int status_from_exception() noexcept
         return fail(GPR_ERR_CHOLESKY, e.what());
     } catch (const gpr::bo::BayesianQuadratureInferenceError& e) {
         return fail(GPR_ERR_OPTIMIZER, e.what());
+    } catch (const gpr::bo::FreeEnergyCholeskyError& e) {
+        return fail(GPR_ERR_CHOLESKY, e.what());
+    } catch (const gpr::bo::FreeEnergyInferenceError& e) {
+        return fail(GPR_ERR_OPTIMIZER, e.what());
+    } catch (const gpr::bo::FreeEnergyRateUnsupportedError& e) {
+        return fail(GPR_ERR_UNSUPPORTED, e.what());
     } catch (const std::exception& e) {
         return fail(g_oracle_failed ? GPR_ERR_ORACLE : GPR_ERR_INTERNAL,
                     e.what());
@@ -251,6 +258,10 @@ struct gpr_model_s {
 
 struct gpr_bq_s {
     std::unique_ptr<gpr::bo::BayesianQuadratureModel> model;
+};
+
+struct gpr_fes_s {
+    std::unique_ptr<gpr::bo::FreeEnergySurrogate> model;
 };
 
 struct gpr_atoms_s {
@@ -337,6 +348,7 @@ struct LiveHandles {
     std::unordered_set<gpr_potential_s*> potentials;
     std::unordered_set<gpr_neb_s*> neb;
     std::unordered_set<gpr_bq_s*> bq;
+    std::unordered_set<gpr_fes_s*> fes;
 };
 
 static LiveHandles& live_handles()
@@ -3057,6 +3069,344 @@ int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
     result.z_score_count = source.z_scores.size();
     *report = result;
     std::copy(source.z_scores.begin(), source.z_scores.end(), z_scores_out);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+// ======================================================================
+// Section 6c: Free-energy surrogate
+// ======================================================================
+
+static int guard_fes(const char* function, gpr_fes_t fes)
+{
+    if (!fes) return fail_in(function, GPR_ERR_NULL_HANDLE);
+    if (handle_is_live(live_handles().fes, fes)) return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": fes handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+}  // extern "C"
+
+// The first min(out_size, sizeof(T)) bytes of defaults, with struct_size set
+// to that count.
+template <class T>
+static int init_size_prefixed(const char* function, T* out,
+                              std::size_t out_size, T defaults)
+{
+    if (!out || out_size < sizeof(std::size_t)) {
+        const std::string message =
+            std::string(function) +
+            ": out must hold at least its struct_size field";
+        return fail(GPR_ERR_INVALID_ARG, message.c_str());
+    }
+    const std::size_t shared = std::min(out_size, sizeof(T));
+    defaults.struct_size = shared;
+    std::memcpy(out, &defaults, shared);
+    return GPR_SUCCESS;
+}
+
+// The caller's first struct_size bytes over the defaults.
+template <class T>
+static T read_size_prefixed(const T& in, T defaults)
+{
+    std::memcpy(&defaults, &in, std::min(in.struct_size, sizeof(T)));
+    defaults.struct_size = sizeof(T);
+    return defaults;
+}
+
+extern "C" {
+
+static gpr_fes_config_t fes_config_defaults()
+{
+    gpr_fes_config_t config{};
+    config.struct_size = sizeof(config);
+    config.kernel = GPR_BQ_KERNEL_SE;
+    config.ard = 0;
+    return config;
+}
+
+static gpr_fes_rate_config_t fes_rate_config_defaults()
+{
+    gpr_fes_rate_config_t config{};
+    config.struct_size = sizeof(config);
+    config.posterior_samples = 2048;
+    config.seed = 0;
+    config.beta = 0.0;
+    config.diffusion = 0.0;
+    config.credible_mass = 0.95;
+    return config;
+}
+
+int gpr_fes_config_init(gpr_fes_config_t* out, size_t out_size)
+{
+    GPR_TRY
+    return init_size_prefixed(__func__, out, out_size, fes_config_defaults());
+    GPR_CATCH
+}
+
+int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size)
+{
+    GPR_TRY
+    return init_size_prefixed(__func__, out, out_size,
+                              fes_rate_config_defaults());
+    GPR_CATCH
+}
+
+gpr_fes_t gpr_fes_create(int dimension, const gpr_model_config_t* model_config,
+                         const gpr_fes_config_t* fes_config)
+{
+    GPR_TRY
+    const gpr_model_config_t model =
+        model_config != nullptr ? *model_config : gpr_model_config_defaults();
+    if (fes_config != nullptr && fes_config->struct_size < sizeof(size_t)) {
+        fail(GPR_ERR_INVALID_ARG,
+             "gpr_fes_create: fes_config->struct_size is not set");
+        return nullptr;
+    }
+    const gpr_fes_config_t fes =
+        fes_config != nullptr
+            ? read_size_prefixed(*fes_config, fes_config_defaults())
+            : fes_config_defaults();
+    if (dimension <= 0 || (fes.ard != 0 && fes.ard != 1) ||
+        model.optim_alg != GPR_OPT_SCG) {
+        fail(GPR_ERR_INVALID_ARG,
+             "gpr_fes_create: dimension must be positive, ard 0 or 1 and "
+             "optim_alg GPR_OPT_SCG");
+        return nullptr;
+    }
+    if (fes.kernel != GPR_BQ_KERNEL_SE) {
+        fail(GPR_ERR_UNSUPPORTED,
+             "gpr_fes_create: only the squared-exponential kernel is "
+             "supported");
+        return nullptr;
+    }
+    if (model.const_sigma2 != 0.0 || model.use_zbl_prior_mean != 0 ||
+        model.use_ff_prior_mean != 0) {
+        fail(GPR_ERR_UNSUPPORTED,
+             "gpr_fes_create: const_sigma2 and the ZBL and force-field "
+             "prior means are not supported");
+        return nullptr;
+    }
+    gpr::bo::FreeEnergySurrogateConfig config;
+    config.ard = fes.ard == 1;
+    config.noise_variance = model.sigma2;
+    config.jitter_variance = model.jitter_sigma2;
+    config.signal_variance = model.magn_sigma2;
+    config.max_iter = model.max_iter;
+    config.tol_func = model.tol_func;
+    config.tol_sol = model.tol_sol;
+    config.report_level = model.report_level;
+    auto result = std::make_unique<gpr_fes_s>();
+    result->model =
+        std::make_unique<gpr::bo::FreeEnergySurrogate>(dimension, config);
+    return publish_handle(live_handles().fes, std::move(result));
+    GPR_CATCH_NULL
+}
+
+void gpr_fes_destroy(gpr_fes_t fes)
+{
+    clear_non_oracle_error();
+    if (!fes) return;
+    destroy_retired(__func__, "fes", fes,
+                    retire_handle(live_handles().fes, fes));
+}
+
+int gpr_fes_dimension(gpr_fes_t fes)
+{
+    if (!usable_or_null(__func__, "fes", live_handles().fes, fes)) return 0;
+    return fes->model->dimension();
+}
+
+int gpr_fes_n_observations(gpr_fes_t fes)
+{
+    if (!usable_or_null(__func__, "fes", live_handles().fes, fes)) return 0;
+    return fes->model->observationCount();
+}
+
+int gpr_fes_noise_from_weights_checked(const double* weights,
+                                       size_t weights_len,
+                                       double reference_variance,
+                                       double min_relative_weight,
+                                       double* noise_var_out,
+                                       size_t noise_var_len, int n_obs)
+{
+    GPR_TRY
+    const long long count = n_obs > 0 ? n_obs : -1;
+    GPR_CHECK_EXTENT("weights", weights, weights_len, count);
+    GPR_CHECK_EXTENT("noise_var_out", noise_var_out, noise_var_len, count);
+    if (!weights || !noise_var_out || n_obs <= 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const Eigen::VectorXd noise = gpr::bo::freeEnergyNoiseFromWeights(
+        Eigen::Map<const Eigen::VectorXd>(weights, n_obs), reference_variance,
+        min_relative_weight);
+    std::copy(noise.data(), noise.data() + n_obs, noise_var_out);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_fes_train_checked(gpr_fes_t fes, const double* s, size_t s_len,
+                          const double* F, size_t F_len,
+                          const double* F_noise_var, size_t F_noise_var_len,
+                          const double* grad_F, size_t grad_F_len,
+                          const double* grad_noise_var,
+                          size_t grad_noise_var_len,
+                          const uint8_t* grad_present, size_t grad_present_len,
+                          int n_obs, int dimension)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_obs, dimension);
+    const long long rows = n_obs > 0 ? n_obs : -1;
+    GPR_CHECK_EXTENT("s", s, s_len, grid);
+    GPR_CHECK_EXTENT("F", F, F_len, rows);
+    if (F_noise_var != nullptr) {
+        GPR_CHECK_EXTENT("F_noise_var", F_noise_var, F_noise_var_len, rows);
+    } else if (F_noise_var_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const bool no_gradients = grad_F == nullptr && grad_F_len == 0 &&
+                              grad_noise_var == nullptr &&
+                              grad_noise_var_len == 0 &&
+                              grad_present == nullptr && grad_present_len == 0;
+    if (!no_gradients) {
+        if (!grad_F || !grad_noise_var || !grad_present) {
+            return fail(GPR_ERR_INVALID_ARG,
+                        "gpr_fes_train_checked: grad_F, grad_noise_var and "
+                        "grad_present are all given or all NULL with length 0");
+        }
+        GPR_CHECK_EXTENT("grad_F", grad_F, grad_F_len, grid);
+        GPR_CHECK_EXTENT("grad_noise_var", grad_noise_var, grad_noise_var_len,
+                         grid);
+        if (rows >= 0 &&
+            grad_present_len < static_cast<unsigned long long>(rows)) {
+            const std::string message =
+                "gpr_fes_train_checked: grad_present holds " +
+                std::to_string(grad_present_len) +
+                " flags but the call reads " + std::to_string(rows);
+            return fail(GPR_ERR_INVALID_ARG, message.c_str());
+        }
+    }
+    if (const int live = guard_fes(__func__, fes)) return live;
+    if (!s || !F || n_obs <= 0 || dimension != fes->model->dimension()) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    gpr::bo::FreeEnergyObservations observations;
+    observations.points = bq_matrix(s, n_obs, dimension);
+    observations.values = Eigen::Map<const Eigen::VectorXd>(F, n_obs);
+    observations.value_noise =
+        F_noise_var != nullptr
+            ? Eigen::VectorXd(
+                  Eigen::Map<const Eigen::VectorXd>(F_noise_var, n_obs))
+            : Eigen::VectorXd::Zero(n_obs);
+    if (!no_gradients) {
+        observations.gradient_present.resize(static_cast<std::size_t>(n_obs));
+        for (int i = 0; i < n_obs; ++i) {
+            if (grad_present[i] > 1) {
+                return fail(GPR_ERR_INVALID_ARG,
+                            "gpr_fes_train_checked: grad_present flags must "
+                            "be 0 or 1");
+            }
+            observations.gradient_present[static_cast<std::size_t>(i)] =
+                grad_present[i] == 1;
+        }
+        observations.gradients = bq_matrix(grad_F, n_obs, dimension);
+        observations.gradient_noise =
+            bq_matrix(grad_noise_var, n_obs, dimension);
+    }
+    fes->model->train(observations);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_fes_predict_batch_checked(gpr_fes_t fes, const double* s_query,
+                                  size_t s_query_len, double* F_out,
+                                  size_t F_len, double* grad_F_out,
+                                  size_t grad_F_len, double* var_F_out,
+                                  size_t var_F_len, int n_queries,
+                                  int dimension)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_queries, dimension);
+    const long long rows = n_queries > 0 ? n_queries : -1;
+    GPR_CHECK_EXTENT("s_query", s_query, s_query_len, grid);
+    GPR_CHECK_EXTENT("F_out", F_out, F_len, rows);
+    if (grad_F_out != nullptr) {
+        GPR_CHECK_EXTENT("grad_F_out", grad_F_out, grad_F_len, grid);
+    } else if (grad_F_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (var_F_out != nullptr) {
+        GPR_CHECK_EXTENT("var_F_out", var_F_out, var_F_len, rows);
+    } else if (var_F_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (const int live = guard_fes(__func__, fes)) return live;
+    if (!fes->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!s_query || !F_out || n_queries <= 0 ||
+        dimension != fes->model->dimension() || !all_finite(s_query, grid)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    Eigen::VectorXd means;
+    Eigen::MatrixXd gradients;
+    Eigen::VectorXd variances;
+    fes->model->predict(bq_matrix(s_query, n_queries, dimension), means,
+                        grad_F_out != nullptr ? &gradients : nullptr,
+                        var_F_out != nullptr ? &variances : nullptr);
+    std::copy(means.data(), means.data() + n_queries, F_out);
+    if (grad_F_out != nullptr) {
+        bq_row_major_view(grad_F_out, n_queries, dimension) = gradients;
+    }
+    if (var_F_out != nullptr) {
+        std::copy(variances.data(), variances.data() + n_queries, var_F_out);
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_fes_rate_path_checked(gpr_fes_t fes, const double* path,
+                              size_t path_len, int n_path, int dimension,
+                              int reactant_index, int product_index,
+                              const gpr_fes_rate_config_t* config,
+                              gpr_fes_rate_report_t* report)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_path, dimension);
+    GPR_CHECK_EXTENT("path", path, path_len, grid);
+    if (const int live = guard_fes(__func__, fes)) return live;
+    if (!fes->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!path || !config || !report || n_path <= 0 ||
+        dimension != fes->model->dimension() || !all_finite(path, grid) ||
+        config->struct_size < sizeof(size_t) ||
+        report->struct_size < sizeof(size_t)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const gpr_fes_rate_config_t settings =
+        read_size_prefixed(*config, fes_rate_config_defaults());
+    gpr::bo::KramersRateConfig rate;
+    rate.posterior_samples = settings.posterior_samples;
+    rate.seed = settings.seed;
+    rate.beta = settings.beta;
+    rate.diffusion = settings.diffusion;
+    rate.credible_mass = settings.credible_mass;
+    const gpr::bo::KramersRateSummary summary =
+        fes->model->pathRate(bq_matrix(path, n_path, dimension), reactant_index,
+                             product_index, rate);
+    gpr_fes_rate_report_t result{};
+    result.struct_size = report->struct_size;
+    result.barrier_mean = summary.barrier_mean;
+    result.barrier_std = summary.barrier_std;
+    result.barrier_lower = summary.barrier_lower;
+    result.barrier_upper = summary.barrier_upper;
+    result.prefactor_mean = summary.prefactor_mean;
+    result.prefactor_std = summary.prefactor_std;
+    result.rate_mean = summary.rate_mean;
+    result.rate_std = summary.rate_std;
+    result.rate_lower = summary.rate_lower;
+    result.rate_upper = summary.rate_upper;
+    result.samples_requested = summary.samples_requested;
+    result.samples_accepted = summary.samples_accepted;
+    std::memcpy(report, &result, std::min(report->struct_size, sizeof(result)));
     return GPR_SUCCESS;
     GPR_CATCH
 }

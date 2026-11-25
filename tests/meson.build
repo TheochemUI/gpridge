@@ -436,6 +436,21 @@ test(
     timeout: 300,
 )
 
+fortran_fes_test = executable(
+    'test_fortran_free_energy_surrogate',
+    files('../fortran/gpr_optim.f90', 'fortran/FreeEnergySurrogateTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test(
+    'test_fortran_free_energy_surrogate',
+    fortran_fes_test,
+    env: test_env,
+    timeout: 300,
+)
+
 # The C API from strict C99: the header must compile as C without warnings,
 # and a real search runs through C callbacks.
 add_languages('c', required: true)
@@ -1110,6 +1125,7 @@ test_array = [  #
     ['test_capi_bq', files('gpr/capi/CapiBqTest.cpp')],
     ['test_capi_bq_coverage', files('gpr/capi/CapiBqCoverageTest.cpp')],
     ['test_capi_bq_wrapper', files('gpr/capi/CapiBqWrapperTest.cpp')],
+    ['test_capi_fes', files('gpr/capi/CapiFesTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_hssvd_neb', files('gpr/capi/CapiHssvdNebTest.cpp')],
@@ -2181,6 +2197,10 @@ foreach test : test_array
             'test_team_kernel_threads',
             'test_rff_feature_selection',
             'test_hssvd_cholesky_agreement',
+            # 25 to 71 s each under the ASan and UBSan job.
+            'test_free_energy_surrogate',
+            'test_free_energy_rate',
+            'test_capi_fes',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [

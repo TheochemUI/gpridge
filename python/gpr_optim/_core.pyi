@@ -206,6 +206,59 @@ class BayesianQuadrature:
     def calibrate_loo(self, nominal_probability: float) -> dict[str, Any]: ...
     def calibrate_loo_scores(self, nominal_probability: float) -> tuple[float, list[float]]: ...
 
+class FESConfig:
+    struct_size: int
+    kernel: BQKernel
+    ard: int
+    def __init__(self) -> None: ...
+
+class FESRateConfig:
+    struct_size: int
+    posterior_samples: int
+    seed: int
+    beta: float
+    diffusion: float
+    credible_mass: float
+    def __init__(self) -> None: ...
+
+class FESRateReport:
+    struct_size: int
+    barrier_mean: float
+    barrier_std: float
+    barrier_lower: float
+    barrier_upper: float
+    prefactor_mean: float
+    prefactor_std: float
+    rate_mean: float
+    rate_std: float
+    rate_lower: float
+    rate_upper: float
+    samples_requested: int
+    samples_accepted: int
+
+def fes_noise_from_weights(weights: NDArray[np.float64], reference_variance: float,
+                           min_relative_weight: float) -> NDArray[np.float64]: ...
+
+class FreeEnergySurrogate:
+    def __init__(self, dimension: int, config: FESConfig = ..., *,
+                 sigma2: float | None = None, jitter_sigma2: float | None = None,
+                 magn_sigma2: float | None = None, max_iter: int | None = None,
+                 tol_func: float | None = None, tol_sol: float | None = None,
+                 report_level: int | None = None) -> None: ...
+    @property
+    def dimension(self) -> int: ...
+    @property
+    def n_observations(self) -> int: ...
+    def train(self, s: NDArray[np.float64], F: NDArray[np.float64],
+              F_noise_var: NDArray[np.float64] | None = None,
+              grad_F: NDArray[np.float64] | None = None,
+              grad_noise_var: NDArray[np.float64] | None = None,
+              grad_present: NDArray[np.uint8] | None = None) -> None: ...
+    def predict(self, s: NDArray[np.float64], with_gradient: bool = False,
+                with_variance: bool = False) -> tuple[NDArray[np.float64], NDArray[np.float64] | None, NDArray[np.float64] | None]: ...
+    def rate_path(self, path: NDArray[np.float64], reactant_index: int,
+                  product_index: int, config: FESRateConfig) -> FESRateReport: ...
+
 class BandEngineKind(IntEnum):
     """Inner-band stepper.
 
