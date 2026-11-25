@@ -255,7 +255,7 @@ def test_cyclonedx_identity_and_artifact_hashes(sbom_dir: Path) -> None:
                 item["name"] == "gpridge:version-unknown-reason" and item["value"]
                 for item in component.get("properties") or []
             )
-        assert component["licenses"][0]["expression"]
+        _assert_license_known_or_omitted(component)
         artifact = next(
             (
                 item["value"]
@@ -293,7 +293,8 @@ def test_build_has_only_available_static_component_metadata(
     assert components["rgsaddle"]["version"] == "0.3.2"
     lowered = [name.lower() for name in components]
     assert len(lowered) == len(set(lowered))
-    assert all(item["licenses"][0]["expression"] for item in components.values())
+    for item in components.values():
+        _assert_license_known_or_omitted(item)
 
 
 def test_documents_do_not_leak_host_paths_or_over_scrub_usernames(
@@ -1522,6 +1523,16 @@ def test_clean_parallel_builds_hash_in_tree_libraries(tmp_path: Path) -> None:
         assert origin == "in-tree"
 
 
+def _assert_license_known_or_omitted(component: dict) -> None:
+    """A CycloneDX license is a real expression, or absent when unknown."""
+    props = {item["name"]: item["value"] for item in component.get("properties") or []}
+    licenses = component.get("licenses")
+    if licenses:
+        assert licenses[0]["expression"] not in {"", "NOASSERTION"}
+    else:
+        assert props.get("gpridge:artifact-origin") == "system", component["name"]
+
+
 def _properties(component: dict) -> dict[str, str]:
     return {item["name"]: item["value"] for item in component.get("properties") or []}
 
@@ -1636,6 +1647,78 @@ def test_compiler_search_directories_come_from_the_recorded_driver() -> None:
     first = os.path.normpath(line.split(":", 1)[1].strip().lstrip("=").split(":")[0])
     assert directories[0] == first
     assert module.compiler_search_directories({}) is None
+
+
+def _license_inventories(output: Path) -> tuple[dict, dict, dict]:
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    spdx3 = json.loads((output / "gpridge.spdx3.json").read_text())
+    cyclonedx = {
+        item["name"]: (item.get("licenses") or [{}])[0].get("expression")
+        for item in cdx["components"]
+    }
+    cyclonedx[cdx["metadata"]["component"]["name"]] = (
+        cdx["metadata"]["component"].get("licenses") or [{}]
+    )[0].get("expression")
+    spdx2 = {
+        item["name"]: (
+            None
+            if item["licenseDeclared"] == "NOASSERTION"
+            else item["licenseDeclared"]
+        )
+        for item in spdx["packages"]
+    }
+    graph = spdx3["@graph"]
+    names = {
+        item["spdxId"]: item["name"]
+        for item in graph
+        if item.get("type") == "software_Package"
+    }
+    expressions = {
+        item["spdxId"]: item["simplelicensing_licenseExpression"]
+        for item in graph
+        if item.get("type") == "simplelicensing_LicenseExpression"
+    }
+    declared = {name: None for name in names.values()}
+    concluded = dict(declared)
+    for item in graph:
+        if item.get("type") != "Relationship":
+            continue
+        kind = item["relationshipType"]
+        if kind in {"hasDeclaredLicense", "hasConcludedLicense"}:
+            (target,) = item["to"]
+            bucket = declared if kind == "hasDeclaredLicense" else concluded
+            bucket[names[item["from"]]] = expressions[target]
+    assert declared == concluded
+    return cyclonedx, spdx2, declared
+
+
+def test_spdx3_carries_the_licenses_of_cyclonedx_and_spdx2(tmp_path: Path) -> None:
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    (libdir / "libopenblas.so").write_bytes(b"openblas")
+    output = _generate_case(
+        tmp_path,
+        [
+            {
+                "name": "openblas",
+                "type": "pkgconfig",
+                "version": "0.3.26",
+                "link_args": [str(libdir / "libopenblas.so")],
+            },
+            {"name": "mystery", "type": "pkgconfig", "version": "1", "link_args": []},
+        ],
+    )
+    cyclonedx, spdx2, spdx3 = _license_inventories(output)
+    assert cyclonedx == spdx2 == spdx3
+    assert spdx3["openblas"] == "BSD-3-Clause"
+    assert spdx3["mystery"] is None
+    assert spdx3["gpr_optim"] == "MIT"
+
+
+def test_build_sbom_licenses_agree_across_formats(sbom_dir: Path) -> None:
+    cyclonedx, spdx2, spdx3 = _license_inventories(sbom_dir)
+    assert cyclonedx == spdx2 == spdx3
 
 
 def test_build_sbom_records_the_vendored_vesin_version(sbom_build: Path) -> None:
