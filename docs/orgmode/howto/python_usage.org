@@ -339,8 +339,8 @@ print(f"{last.get_potential_energy():.4f} eV", last.get_forces().shape)
 
 #+DOC_OUTPUT:
 #+begin_example
-[3, 6, 9] True
-0.2500 eV (2, 3)
+[3, 6] True
+0.2493 eV (2, 3)
 #+end_example
 
 The same driver writes a log file and a trajectory, and a =with= block closes
