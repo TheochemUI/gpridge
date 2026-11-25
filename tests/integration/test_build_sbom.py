@@ -665,6 +665,45 @@ def test_scrub_replaces_a_nested_build_root_before_its_source_root(
     )
 
 
+def test_scrub_redacts_configure_flag_paths_outside_home_and_the_build_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _generator_module()
+    source = tmp_path / "source"
+    build = tmp_path / "build"
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    scrubbed = module.scrub(
+        [
+            "-I/opt/vendor/include",
+            "-isystem/opt/vendor/include",
+            "-L/srv/cache/lib",
+            "-Wl,-rpath,/scratch/run/lib",
+            "--with-hdf5=/nfs/tools",
+            "-DPLUGIN_DIR=/opt/plugins",
+            f"-I{source}/include",
+            f"-L{build}/sub",
+            f"-I{tmp_path}/home/include",
+            "-I/usr/include",
+        ],
+        source,
+        build,
+    )
+    placeholder = "<path-[0-9a-f]{12}>"
+    for flag, prefix, name in zip(
+        scrubbed[:6],
+        ("-I", "-isystem", "-L", "-Wl,-rpath,", "--with-hdf5=", "-DPLUGIN_DIR="),
+        ("include", "include", "lib", "lib", "tools", "plugins"),
+    ):
+        assert re.fullmatch(re.escape(prefix) + placeholder + "/" + name, flag), flag
+    assert scrubbed[0][2:] == scrubbed[1][len("-isystem") :]
+    assert scrubbed[6:] == [
+        "-I/source/include",
+        "-L/build/sub",
+        "-I/home/<user>/include",
+        "-I/usr/include",
+    ]
+
+
 _SCHEMA_DIR = Path(__file__).resolve().parent / "sbom-schemas"
 _SCHEMA_FILES = {
     "cyclonedx": "bom-1.5.schema.json",
