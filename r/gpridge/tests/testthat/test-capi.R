@@ -1056,6 +1056,30 @@ test_that("harmonic halves match the analytic Lennard-Jones stretch", {
   expect_s3_class(hvp_err, "gpridge_error")
   expect_identical(hvp_err$status, consts$GPR_ERR_ORACLE)
   expect_match(conditionMessage(hvp_err), "boom in hvp")
+
+  namespace <- asNamespace("gpridge")
+  original_safe_hvp <- get(".safe_hvp", envir = namespace)
+  assignInNamespace(".safe_hvp", function(fn) fn, ns = "gpridge")
+  on.exit(assignInNamespace(".safe_hvp", original_safe_hvp, ns = "gpridge"),
+          add = TRUE)
+  expect_bad_hvp_status <- function(status) {
+    n_obs <- model_n_observations(fit$model)
+    err <- tryCatch(
+      model_condition_fixed_hessian(
+        fit$model, x0, p0$energy, p0$gradient, x0,
+        hvp = function(v) list(ok = status, hv = as.numeric(h_exact %*% v))
+      ),
+      gpridge_error = function(e) e
+    )
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status, consts$GPR_ERR_ORACLE)
+    expect_match(conditionMessage(err), "exactly one non-missing logical")
+    expect_identical(model_n_observations(fit$model), n_obs)
+  }
+  expect_bad_hvp_status(logical())
+  expect_bad_hvp_status(c(TRUE, FALSE))
+  expect_bad_hvp_status(NA)
+  expect_bad_hvp_status("yes")
 })
 
 test_that("searches report their halves without extra oracle calls", {

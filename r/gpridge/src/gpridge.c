@@ -198,7 +198,17 @@ static void hvp_cb(int n_coords, const double* positions, const double* vector,
         return;
     }
     ok = list_elt(res, "ok");
-    if (ok == R_NilValue || TYPEOF(ok) != LGLSXP || LOGICAL(ok)[0] != 1) {
+    if (ok == R_NilValue || TYPEOF(ok) != LGLSXP || Rf_length(ok) != 1 ||
+        LOGICAL(ok)[0] == NA_LOGICAL) {
+        cb_fail(cb,
+                "callback result 'ok' must be exactly one non-missing logical "
+                "value");
+        for (i = 0; i < n_coords; ++i)
+            hv_out[i] = R_NaN;
+        UNPROTECT(3);
+        return;
+    }
+    if (LOGICAL(ok)[0] != 1) {
         msg = list_elt(res, "message");
         if (TYPEOF(msg) == STRSXP && Rf_length(msg) > 0)
             cb_fail(cb, CHAR(STRING_ELT(msg, 0)));
