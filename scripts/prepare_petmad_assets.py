@@ -123,8 +123,8 @@ def populate_message_from_toml(config: dict, schema_module):
         if "prior" in gpr_cfg:
             prior = gpr_cfg["prior"]
             params.gpr.prior.mu = prior.get("mu", 0.0)
-            params.gpr.prior.nu = prior.get("nu", 0.0)
-            params.gpr.prior.s2 = prior.get("s2", 0.0)
+            params.gpr.prior.nu = prior.get("nu", 20.0)
+            params.gpr.prior.s2 = prior.get("s2", 1.0)
 
     if "early_stopping" in config:
         early = config["early_stopping"]

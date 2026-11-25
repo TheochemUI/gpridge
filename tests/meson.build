@@ -2844,6 +2844,8 @@ if get_option('use_capnp')
             'test_capnp_params',
             # Both generated headers are includes of this TU. Listing them
             # makes a parallel build wait until capnpc has written them.
+            # param_capnp supplies the schema blob for Prior accessors. A
+            # shared capnp_fileloader does not re-export it.
             sources: [
                 files('managers/io/CapnpParamsTest.cpp'),
                 gen_capnp[1],
@@ -2851,7 +2853,7 @@ if get_option('use_capnp')
             ],
             dependencies: [test_deps, capnp_rpc_dep],
             include_directories: gpr_optim_incdirs,
-            link_with: [libgpr_optim, capnp_fileloader],
+            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
             cpp_args: test_args,
             link_language: 'cpp',
         ),

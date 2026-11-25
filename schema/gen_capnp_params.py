@@ -185,8 +185,8 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
         params.gpr.logRankBlockCholesky = False
         if "prior" in cfg:
             params.gpr.prior.mu = cfg["prior"].get("mu", 0.0)
-            params.gpr.prior.nu = cfg["prior"].get("nu", 0.0)
-            params.gpr.prior.s2 = cfg["prior"].get("s2", 0.0)
+            params.gpr.prior.nu = cfg["prior"].get("nu", 20.0)
+            params.gpr.prior.s2 = cfg["prior"].get("s2", 1.0)
 
     if "early_stopping" in config:
         cfg = config["early_stopping"]
