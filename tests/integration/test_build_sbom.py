@@ -1910,3 +1910,15 @@ def test_every_sbom_script_is_wired_into_the_build() -> None:
     assert scripts
     for script in scripts:
         assert f"scripts/{script.name}" in wiring, script.name
+
+
+def test_newsfragment_describes_the_sbom_outputs() -> None:
+    fragments = [
+        path.read_text(encoding="utf-8")
+        for path in (ROOT / "docs" / "newsfragments").glob("*.md")
+    ]
+    matching = [text for text in fragments if "-Dsbom" in text]
+    assert matching
+    text = "\n".join(matching)
+    for required in ("read_build_info", "share/gpridge/sbom", "gpr_optim/sbom"):
+        assert required in text
