@@ -682,6 +682,17 @@ fes_well_gradient(s) = hcat(4 .* s[:, 1] .* (s[:, 1] .^ 2 .- 1), 2 .* s[:, 2])
                                      grad_F=fes_well_gradient(s))) ==
           Int(GPR_ERR_INVALID_ARG)
     @test fes_n_observations(fes) == 35
+    # A transposed gradient holds as many entries as the right one.
+    @test_throws ArgumentError fes_train!(fes, s, fes_well(s);
+        grad_F=permutedims(fes_well_gradient(s)), grad_noise_var=fill(1e-6, size(s)),
+        grad_present=trues(size(s, 1)))
+    @test_throws ArgumentError fes_train!(fes, s, fes_well(s);
+        grad_F=fes_well_gradient(s), grad_noise_var=fill(1e-6, (size(s, 2), size(s, 1))),
+        grad_present=trues(size(s, 1)))
+    @test_throws ArgumentError fes_train!(fes, s, fes_well(s);
+        grad_F=fes_well_gradient(s), grad_noise_var=fill(1e-6, size(s)),
+        grad_present=trues(size(s, 1) + 1))
+    @test fes_n_observations(fes) == 35
 
     query = [-0.7 0.2; 0.3 -0.4]
     prediction = fes_predict(fes, query; gradient=true, variance=true)

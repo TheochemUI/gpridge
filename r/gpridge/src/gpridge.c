@@ -3527,15 +3527,24 @@ static SEXP gpridge_fes_train(SEXP ext, SEXP s, SEXP F, SEXP F_noise_var,
     }
     if (grad_F != R_NilValue) {
         grad = fes_rows(grad_F, "grad_F", &gn, &gd);
+        if (gn != n || gd != d)
+            Rf_error("grad_F must be a %d x %d matrix like s, not %d x %d", n,
+                     d, gn, gd);
         grad_len = (size_t)gn * (size_t)gd;
     }
     if (grad_noise_var != R_NilValue) {
         grad_noise = fes_rows(grad_noise_var, "grad_noise_var", &gn, &gd);
+        if (gn != n || gd != d)
+            Rf_error(
+                "grad_noise_var must be a %d x %d matrix like s, not %d x %d",
+                n, d, gn, gd);
         grad_noise_len = (size_t)gn * (size_t)gd;
     }
     if (grad_present != R_NilValue) {
         if (TYPEOF(grad_present) != LGLSXP)
             Rf_error("grad_present must be logical");
+        if (Rf_length(grad_present) != n)
+            Rf_error("grad_present must hold one flag per row of s");
         flags_len = (size_t)Rf_length(grad_present);
         flags = (uint8_t*)R_alloc(flags_len > 0 ? flags_len : 1, 1);
         for (i = 0; i < (int)flags_len; ++i) {
