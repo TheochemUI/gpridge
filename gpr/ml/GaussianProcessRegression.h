@@ -4354,9 +4354,13 @@ private:
         /// Output standardization changes the targets the objective sees
         /// without changing the parameter dimension.
         bool disable_output_normalization = false;
-        /// A ZBL prior mean subtracts a configuration-dependent energy
-        /// before the same parameter vector is fitted.
+        /// A ZBL or Morse prior mean, or the secant quadratic, subtracts a
+        /// configuration-dependent energy before the same parameter vector
+        /// is fitted. Morse wins over ZBL at evaluation, so only the prior
+        /// evaluation uses is recorded.
         bool zbl_prior_mean = false;
+        bool ff_prior_mean = false;
+        bool secant_quadratic_prior = false;
         /// Tied length scales share a coordinate until evidence releases
         /// them. The release set is the objective; the dimension is not.
         bool length_scale_ties = false;

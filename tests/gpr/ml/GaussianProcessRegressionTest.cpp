@@ -8956,6 +8956,36 @@ TEST_F(GaussianProcessRegressionTest, ScgStallLatchEndsWithAChangeOfZblPrior)
     expectLatchDropped(model, observation);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       ScgStallLatchEndsWithAChangeOfMorseOrSecantMean)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation observation = pairLocalObservation(cfg, 8, 8);
+    {
+        SCOPED_TRACE("Morse prior");
+        gpr::GaussianProcessRegression model;
+        configurePairLocalModel(model, cfg, pairLocalTheta(), 0);
+        model.setUseZBLPriorMean(false);
+        ASSERT_NO_FATAL_FAILURE(stallScgAndHoldTheLatch(model, observation));
+        model.setUseFFPriorMean(true);
+        ASSERT_TRUE(model.physicalPriorMeanActive());
+        expectLatchDropped(model, observation);
+    }
+    {
+        SCOPED_TRACE("secant quadratic");
+        gpr::GaussianProcessRegression model;
+        configurePairLocalModel(model, cfg, pairLocalTheta(), 0);
+        model.setUseZBLPriorMean(false);
+        ASSERT_NO_FATAL_FAILURE(stallScgAndHoldTheLatch(model, observation));
+        const Eigen::Index dimension = observation.R.cols();
+        model.setSecantQuadraticPrior(
+            observation.R.row(0).transpose(),
+            Eigen::VectorXd::Zero(dimension),
+            Eigen::MatrixXd::Identity(dimension, dimension), 0.0);
+        expectLatchDropped(model, observation);
+    }
+}
+
 #endif
 
 TEST_F(GaussianProcessRegressionTest,

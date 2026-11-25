@@ -2720,7 +2720,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             unregularized_marginal_likelihood_,
             lik_gaussian != nullptr && lik_gaussian->getOptimizeSigma2(),
             disable_output_normalization_,
-            zblPriorMeanActive(),
+            zblPriorMeanActive() && !ffPriorMeanActive(),
+            ffPriorMeanActive(),
+            secantQuadraticPriorActive(),
             ties_active,
             ties_active ? length_scale_ties_.released : std::vector<bool>{}};
         if constexpr (kUsesScg<Optimizer>) {
