@@ -68,9 +68,7 @@ def test_missing_generated_schema_hint_names_the_dimer_schema(tmp_path):
     assert "gpr_dimer.capnp" not in result.stderr
 
 
-def test_populate_message_from_toml_defaults_prior_and_initializes(
-    tmp_path, monkeypatch
-):
+def test_populate_message_from_toml_defaults_prior(tmp_path, monkeypatch):
     capnp = pytest.importorskip("capnp")
     schema = capnp.load(str(ROOT / "schema" / "gprd_params.capnp"))
     module = _load_gen_capnp_params(monkeypatch, schema)
@@ -97,8 +95,16 @@ def test_populate_message_from_toml_defaults_prior_and_initializes(
     assert shipped.gpr.prior.nu == 20.0
     assert shipped.gpr.prior.s2 == 1.0
 
-    gpr_optim = pytest.importorskip("gpr_optim")
-    ase = pytest.importorskip("ase")
+
+def test_populate_message_from_toml_defaults_prior_initializes_gp(
+    tmp_path, monkeypatch
+):
+    capnp = pytest.importorskip("capnp")
+    schema = capnp.load(str(ROOT / "schema" / "gprd_params.capnp"))
+    module = _load_gen_capnp_params(monkeypatch, schema)
+
+    import ase
+    import gpr_optim
     from gpr_optim._api import default_parameters
     from gpr_optim._core import GaussianProcessRegression
     from gpr_optim.ase_bridge import make_atoms_configuration
@@ -106,8 +112,17 @@ def test_populate_message_from_toml_defaults_prior_and_initializes(
     assert gpr_optim is not None
     atoms = ase.Atoms("H2", positions=[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
     atoms_cfg = make_atoms_configuration(atoms)
-    for idx in range(len(cases)):
-        with (tmp_path / f"gen_{idx}.bin").open("rb") as handle:
+    for idx, cfg in enumerate(
+        [
+            {"gpr": {"gpSigma2": 1e-4, "prior": {"mu": 0.0}}},
+            {"gpr": {"gpSigma2": 1e-4}},
+        ]
+    ):
+        out = tmp_path / f"gen_{idx}.bin"
+        msg = module.populate_message_from_toml(cfg)
+        with out.open("wb") as handle:
+            msg.write(handle)
+        with out.open("rb") as handle:
             loaded = schema.InputParameters.read(handle)
         params = default_parameters()
         params["prior_mu"] = float(loaded.gpr.prior.mu)
