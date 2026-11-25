@@ -21,32 +21,44 @@
 
 namespace gpr::linalg {
 
+/// @brief Process-wide switch for stable posterior variance reductions.
+/// Off by default; set through configureStablePosteriorVariance.
 inline std::atomic_bool stable_posterior_variance{false};
 
+/// @brief Turn stable posterior variance reductions on or off for the
+/// process.
+/// @param enabled True selects ExactSum reductions and the checks of
+///        requireStablePosteriorVariance; false restores the default paths.
 inline void configureStablePosteriorVariance(bool enabled) noexcept
 {
     stable_posterior_variance.store(enabled, std::memory_order_relaxed);
 }
 
+/// @brief Whether stable posterior variance reductions are enabled.
 [[nodiscard]] inline bool stablePosteriorVarianceEnabled() noexcept
 {
     return stable_posterior_variance.load(std::memory_order_relaxed);
 }
 
-/// Ulps of the signal variance that a compensated posterior variance may
-/// sit below zero. Higham's bound on compensated summation is about
+/// @brief Ulps of the signal variance that a compensated posterior variance
+/// may sit below zero.
+///
+/// Higham's bound on compensated summation is about
 /// 2*eps*sum|terms|. A prior and the squares that cancel it are at most
 /// two copies of the signal variance, so a mathematical zero rounds no
 /// lower than -4*eps*sigma2. The constant does not grow with the number
 /// of training rows.
 inline constexpr int kStablePosteriorVarianceRoundoffUlps = 4;
 
+/// @brief Raised when a stable posterior variance is not finite, is
+/// materially negative, or its operands do not match.
 class StableVarianceError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
 
-/// Accept one stable posterior variance.
+/// @brief Accept one stable posterior variance.
+///
 /// A nonnegative finite value is unchanged. A negative value at or above
 /// -kStablePosteriorVarianceRoundoffUlps * eps * signal_variance is
 /// replaced by 0. Any more negative value, and any NaN or infinity, is
@@ -55,6 +67,9 @@ public:
 /// that noise was added to the same diagonal. For the training-row latent
 /// identity the same role is the noise variance that bounds the identity.
 /// signal_variance is read only for a negative value.
+/// @param variance Variance to check; a roundoff negative becomes 0.
+/// @param signal_variance Variance of the diagonal that entered the sum.
+/// @return False when the value is rejected.
 [[nodiscard]] inline bool acceptStablePosteriorVariance(
     double& variance, double signal_variance) noexcept
 {
@@ -72,6 +87,10 @@ public:
     return false;
 }
 
+/// @brief Accept every entry of a stable posterior variance vector.
+/// @return False when the sizes differ or any entry is rejected by the
+///         scalar overload; entries before the rejected one may already be
+///         clamped.
 [[nodiscard]] inline bool acceptStablePosteriorVariance(
     Eigen::VectorXd& variance, const Eigen::VectorXd& signal) noexcept
 {
@@ -82,6 +101,9 @@ public:
     return true;
 }
 
+/// @brief Accept one stable posterior variance or throw.
+/// @throws StableVarianceError when acceptStablePosteriorVariance rejects
+///         the value.
 inline void requireStablePosteriorVariance(double& variance,
                                            double signal_variance)
 {
@@ -90,6 +112,9 @@ inline void requireStablePosteriorVariance(double& variance,
             "stable posterior variance is not finite and nonnegative");
 }
 
+/// @brief Accept every entry of a stable posterior variance vector or throw.
+/// @throws StableVarianceError when the sizes differ or any entry is
+///         rejected.
 inline void requireStablePosteriorVariance(Eigen::VectorXd& variance,
                                            const Eigen::VectorXd& signal)
 {
