@@ -2500,6 +2500,12 @@ public:
     {
         return laplace_posterior_signature_builds_for_testing_;
     }
+    /// Multiplies the Cholesky factor of Laplace factor `index` by `scale`
+    /// on the rank that owns it, building the posterior first. A scale far
+    /// below 1 inflates the whitened cross covariance, so the stable
+    /// variance of that factor is negative and is refused. Returns whether
+    /// this rank owned and rescaled the factor.
+    bool scaleLaplaceFactorForTesting(std::size_t index, double scale);
     void setForceFactorOwnerLaplaceMeanForTesting(bool value) noexcept
     {
         force_factor_owner_laplace_mean_for_testing_ = value;

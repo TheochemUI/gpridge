@@ -987,6 +987,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
 
         laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
                                                 lik_gaussian.get());
+        bool stable_variance_failed = false;
         for (std::size_t k = 0; k < state.factors.size(); ++k) {
             const auto& factor = state.factors[k];
             if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) {
@@ -998,7 +999,19 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
                 query, owned_factor_mean_vectors[k], scratch_mu);
 
             Observation scratch_var = query;
-            calculateVarianceLocal(scratch_var, factor.L);
+            try {
+                calculateVarianceLocal(scratch_var, factor.L);
+            } catch (const linalg::StableVarianceError&) {
+                // Leaving the loop here would skip the reductions below on
+                // this rank alone. Mark the factor invalid, run them, and
+                // raise on every rank after them.
+                stable_variance_failed = true;
+                factor_variance_E[k].setConstant(
+                    std::numeric_limits<double>::quiet_NaN());
+                factor_variance_G[k].setConstant(
+                    std::numeric_limits<double>::quiet_NaN());
+                continue;
+            }
             const double variance_prefactor =
                 localVariancePrefactorFromQuadratic(state.signature.y_train,
                                                     factor.y_dot_alpha);
@@ -1023,6 +1036,15 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
                                                          backend())) {
             return false;
         }
+#ifdef GPR_LINALG_SCALAPACK
+        double failed_ranks = stable_variance_failed ? 1.0 : 0.0;
+        backend().ordered_sum_bcast(&failed_ranks, 1);
+        stable_variance_failed = failed_ranks > 0.0;
+#endif
+        if (stable_variance_failed)
+            throw linalg::StableVarianceError(
+                "stable posterior variance: a Laplace factor produced a "
+                "negative or non-finite variance");
         for (std::size_t k = 0; k < state.factors.size(); ++k) {
             const auto& factor = state.factors[k];
             if (!factor.valid || !(factor.weight > 0.0)) continue;
@@ -1033,6 +1055,18 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
         variance_out->G = variance_out->G.cwiseMax(0.0);
     }
 
+    return true;
+}
+
+bool GaussianProcessRegression::scaleLaplaceFactorForTesting(std::size_t index,
+                                                             double scale)
+{
+    if (!ensureLaplacePosterior() ||
+        index >= laplace_posterior_->factors.size())
+        return false;
+    auto& factor = laplace_posterior_->factors[index];
+    if (!factor.owned || !factor.valid) return false;
+    factor.L *= scale;
     return true;
 }
 
@@ -1072,6 +1106,7 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
     // per quadrature point.
     laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
                                      lik_gaussian.get());
+    bool stable_variance_failed = false;
     for (std::size_t k = 0; k < state.factors.size(); ++k) {
         const auto& factor = state.factors[k];
         if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) continue;
@@ -1091,27 +1126,39 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
             continue;
         }
         const Eigen::VectorXd delta = factor_means[k] - mean_vector;
-        if (weights) {
-            const Eigen::VectorXd projected =
-                factor.L.triangularView<Eigen::Lower>().solve(cross * *weights);
-            const double conditional =
-                linalg::stablePosteriorVarianceEnabled()
-                    ? linalg::borderedCholeskyActionVariance(prior, *weights,
-                                                             projected)
-                    : weights->dot(prior * *weights) - projected.squaredNorm();
-            const double mean_shift = weights->dot(delta);
-            covariance(0, 0) += factor.weight * (prefactor * conditional +
-                                                 mean_shift * mean_shift);
-        } else {
-            const EigenMatrix projected =
-                factor.L.triangularView<Eigen::Lower>().solve(cross);
-            EigenMatrix conditional = prior - projected.transpose() * projected;
-            if (linalg::stablePosteriorVarianceEnabled()) {
-                conditional.diagonal() = linalg::borderedCholeskyDiagonal(
-                    prior.diagonal(), projected);
+        try {
+            if (weights) {
+                const Eigen::VectorXd projected =
+                    factor.L.triangularView<Eigen::Lower>().solve(cross *
+                                                                  *weights);
+                const double conditional =
+                    linalg::stablePosteriorVarianceEnabled()
+                        ? linalg::borderedCholeskyActionVariance(
+                              prior, *weights, projected)
+                        : weights->dot(prior * *weights) -
+                              projected.squaredNorm();
+                const double mean_shift = weights->dot(delta);
+                covariance(0, 0) += factor.weight * (prefactor * conditional +
+                                                     mean_shift * mean_shift);
+            } else {
+                const EigenMatrix projected =
+                    factor.L.triangularView<Eigen::Lower>().solve(cross);
+                EigenMatrix conditional =
+                    prior - projected.transpose() * projected;
+                if (linalg::stablePosteriorVarianceEnabled()) {
+                    conditional.diagonal() = linalg::borderedCholeskyDiagonal(
+                        prior.diagonal(), projected);
+                }
+                covariance.noalias() +=
+                    factor.weight *
+                    (prefactor * conditional + delta * delta.transpose());
             }
-            covariance.noalias() += factor.weight * (prefactor * conditional +
-                                                     delta * delta.transpose());
+        } catch (const linalg::StableVarianceError&) {
+            // A rank that left this loop here would skip the collective
+            // below and strand the others in it. Mark the sum invalid, finish
+            // the collective, and raise on every rank after it.
+            stable_variance_failed = true;
+            covariance.setConstant(std::numeric_limits<double>::quiet_NaN());
         }
     }
     // The shared communicator assembles the rank-owned terms. Invalid local
@@ -1119,7 +1166,14 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
 #ifdef GPR_LINALG_SCALAPACK
     backend().ordered_sum_bcast(covariance.data(),
                                 static_cast<int>(covariance.size()));
+    double failed_ranks = stable_variance_failed ? 1.0 : 0.0;
+    backend().ordered_sum_bcast(&failed_ranks, 1);
+    stable_variance_failed = failed_ranks > 0.0;
 #endif
+    if (stable_variance_failed)
+        throw linalg::StableVarianceError(
+            "stable posterior variance: a Laplace factor produced a negative "
+            "or non-finite variance");
     covariance *= y_scale_ * y_scale_;
     covariance = (0.5 * (covariance + covariance.transpose())).eval();
     return covariance.allFinite();
