@@ -3322,6 +3322,8 @@ int gpr_fes_train_checked(gpr_fes_t fes, const double* s, size_t s_len,
             : Eigen::VectorXd::Zero(n_obs);
     if (!no_gradients) {
         observations.gradient_present.resize(static_cast<std::size_t>(n_obs));
+        observations.gradients = Eigen::MatrixXd::Zero(n_obs, dimension);
+        observations.gradient_noise = Eigen::MatrixXd::Zero(n_obs, dimension);
         for (int i = 0; i < n_obs; ++i) {
             if (grad_present[i] > 1) {
                 return fail(GPR_ERR_INVALID_ARG,
@@ -3330,10 +3332,16 @@ int gpr_fes_train_checked(gpr_fes_t fes, const double* s, size_t s_len,
             }
             observations.gradient_present[static_cast<std::size_t>(i)] =
                 grad_present[i] == 1;
+            if (grad_present[i] == 0) continue;
+            const std::size_t offset = static_cast<std::size_t>(i) *
+                                       static_cast<std::size_t>(dimension);
+            observations.gradients.row(i) =
+                Eigen::Map<const Eigen::RowVectorXd>(grad_F + offset,
+                                                     dimension);
+            observations.gradient_noise.row(i) =
+                Eigen::Map<const Eigen::RowVectorXd>(grad_noise_var + offset,
+                                                     dimension);
         }
-        observations.gradients = bq_matrix(grad_F, n_obs, dimension);
-        observations.gradient_noise =
-            bq_matrix(grad_noise_var, n_obs, dimension);
     }
     fes->model->train(observations);
     return GPR_SUCCESS;
@@ -3422,7 +3430,7 @@ int gpr_fes_rate_path_checked(gpr_fes_t fes, const double* path,
         fes->model->pathRate(bq_matrix(path, n_path, dimension), reactant_index,
                              product_index, rate);
     gpr_fes_rate_report_t result{};
-    result.struct_size = report->struct_size;
+    result.struct_size = std::min(report->struct_size, sizeof(result));
     result.barrier_mean = summary.barrier_mean;
     result.barrier_std = summary.barrier_std;
     result.barrier_lower = summary.barrier_lower;

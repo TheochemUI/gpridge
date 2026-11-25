@@ -9,7 +9,13 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <utility>
 #include <vector>
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 #include "gpr/capi/gpr_optim.hpp"
 #include "gpr/capi/gpr_optim_c.h"
@@ -156,6 +162,16 @@ TEST(CapiFes, CreateRejectsWhatTheSurrogateDoesNotModel)
     model.optim_alg = GPR_OPT_FACTORIZED;
     EXPECT_EQ(gpr_fes_create(2, &model, nullptr, nullptr, 0), nullptr);
     EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+
+    // The optimizer holds the report level in eight bits.
+    model = gpr_model_config_defaults();
+    model.report_level = 256;
+    EXPECT_EQ(gpr_fes_create(2, &model, nullptr, nullptr, 0), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    model.report_level = 255;
+    gpr_fes_t accepted = gpr_fes_create(2, &model, nullptr, nullptr, 0);
+    EXPECT_NE(accepted, nullptr);
+    gpr_fes_destroy(accepted);
 }
 
 TEST(CapiFes, CreateTakesOneGradientNoisePerDimension)
@@ -338,6 +354,89 @@ TEST(CapiFes, NoiseFromWeightsScalesAsTheInverseWeight)
         EXPECT_EQ(v, kCanary);
 }
 
+TEST(CapiFes, NoiseFromWeightsNeitherOverflowsNorReturnsInfinity)
+{
+    // reference * max(w) overflows; the ratio max(w) / w does not.
+    const double large[] = {1e308, 1e307};
+    double noise[2] = {0.0, 0.0};
+    ASSERT_EQ(
+        gpr_fes_noise_from_weights_checked(large, 2, 10.0, 0.01, noise, 2, 2),
+        GPR_SUCCESS);
+    EXPECT_DOUBLE_EQ(noise[0], 10.0);
+    EXPECT_DOUBLE_EQ(noise[1], 100.0);
+
+    const double spread[] = {1.0, 1e-20};
+    double canary[2] = {-1.0, -1.0};
+    EXPECT_EQ(gpr_fes_noise_from_weights_checked(spread, 2, 1e300, 1e-10,
+                                                 canary, 2, 2),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(canary[0], -1.0);
+    EXPECT_EQ(canary[1], -1.0);
+}
+
+#if defined(__unix__) || defined(__APPLE__)
+TEST(CapiFes, TrainDoesNotReadTheGradientsOfAbsentRows)
+{
+    const WellData d = wellData();
+    const std::size_t present_values = static_cast<std::size_t>(d.n - 1) * 2;
+    const std::size_t page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+    ASSERT_LE(present_values * sizeof(double), page);
+    // Rows before the last end at a page that cannot be read.
+    const auto guarded = [&](const std::vector<double>& rows) {
+        void* map = mmap(nullptr, 2 * page, PROT_READ | PROT_WRITE,
+                         MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        EXPECT_NE(map, MAP_FAILED);
+        char* base = static_cast<char*>(map);
+        EXPECT_EQ(mprotect(base + page, page, PROT_NONE), 0);
+        double* start = reinterpret_cast<double*>(
+            base + page - present_values * sizeof(double));
+        std::memcpy(start, rows.data(), present_values * sizeof(double));
+        return std::pair<void*, double*>(map, start);
+    };
+    const auto grad = guarded(d.grad);
+    const auto grad_noise = guarded(d.grad_noise);
+    std::vector<std::uint8_t> present = d.present;
+    present.back() = 0;
+
+    gpr_fes_t fes = gpr_fes_create(2, nullptr, nullptr, nullptr, 0);
+    ASSERT_NE(fes, nullptr);
+    EXPECT_EQ(gpr_fes_train_checked(
+                  fes, d.s.data(), d.s.size(), d.F.data(), d.F.size(),
+                  d.F_noise.data(), d.F_noise.size(), grad.second,
+                  d.grad.size(), grad_noise.second, d.grad_noise.size(),
+                  present.data(), present.size(), d.n, 2),
+              GPR_SUCCESS)
+        << gpr_last_error_message();
+
+    gpr_fes_t reference = gpr_fes_create(2, nullptr, nullptr, nullptr, 0);
+    ASSERT_NE(reference, nullptr);
+    std::vector<double> zeroed_grad = d.grad;
+    std::vector<double> zeroed_noise = d.grad_noise;
+    zeroed_grad[present_values] = zeroed_grad[present_values + 1] = 0.0;
+    zeroed_noise[present_values] = zeroed_noise[present_values + 1] = 0.0;
+    ASSERT_EQ(gpr_fes_train_checked(
+                  reference, d.s.data(), d.s.size(), d.F.data(), d.F.size(),
+                  d.F_noise.data(), d.F_noise.size(), zeroed_grad.data(),
+                  zeroed_grad.size(), zeroed_noise.data(), zeroed_noise.size(),
+                  present.data(), present.size(), d.n, 2),
+              GPR_SUCCESS);
+    const double query[] = {0.3, -0.2, 1.4, 0.9};
+    double mean[2], expected[2];
+    ASSERT_EQ(gpr_fes_predict_batch_checked(fes, query, 4, mean, 2, nullptr, 0,
+                                            nullptr, 0, 2, 2),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_fes_predict_batch_checked(reference, query, 4, expected, 2,
+                                            nullptr, 0, nullptr, 0, 2, 2),
+              GPR_SUCCESS);
+    EXPECT_EQ(mean[0], expected[0]);
+    EXPECT_EQ(mean[1], expected[1]);
+    gpr_fes_destroy(reference);
+    gpr_fes_destroy(fes);
+    munmap(grad.first, 2 * page);
+    munmap(grad_noise.first, 2 * page);
+}
+#endif
+
 TEST(CapiFes, RateIsSeededAndBracketsTheWellBarrier)
 {
     gpr_fes_t fes = trainedWell();
@@ -447,6 +546,23 @@ TEST(CapiFes, RateStructsAreReadAndWrittenUpToStructSize)
         gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0, 8,
                                   kUnitDiffusion, 2, &short_config, &report),
         GPR_ERR_INVALID_ARG);
+
+    // A caller built against a longer report gets the size this library
+    // wrote, and its trailing bytes stay untouched.
+    struct LongerReport {
+        gpr_fes_rate_report_t known;
+        unsigned char appended[64];
+    } longer;
+    std::memset(&longer, 0x5a, sizeof(longer));
+    longer.known.struct_size = sizeof(longer);
+    ASSERT_EQ(
+        gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0, 8,
+                                  kUnitDiffusion, 2, &config, &longer.known),
+        GPR_SUCCESS);
+    EXPECT_EQ(longer.known.struct_size, sizeof(gpr_fes_rate_report_t));
+    EXPECT_EQ(longer.known.rate_mean, full.rate_mean);
+    for (const unsigned char byte: longer.appended)
+        EXPECT_EQ(byte, 0x5a);
 
     gpr_fes_rate_report_t tiny{};
     tiny.struct_size = sizeof(std::size_t) - 1;
