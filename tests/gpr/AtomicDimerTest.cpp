@@ -4496,6 +4496,57 @@ TEST_F(AtomicDimerTest, HssvdCurvatureUsesAnalyticHessianVector)
                 std::max(1.0, std::abs(analytic_curvature)) * 1e-10);
 }
 
+TEST_F(AtomicDimerTest, ExactDualCurvatureContractsTheHssvdProductOnce)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    ASSERT_TRUE(gp->hasReusableHssvdPosterior());
+    ASSERT_TRUE(gp->hssvdDualKernelActiveForTesting());
+
+    gpr::Coord orient(1, 9);
+    orient << 0.0, 0.0, 0.0, -0.45, 0.05, -0.1, 0.45, -0.05, 0.1;
+    orient.normalize();
+    const Eigen::VectorXd direction = orient.row(0).transpose();
+
+    Eigen::VectorXd hv;
+    ASSERT_TRUE(gp->calculateMeanHessianVectorHssvd(reference, direction, hv));
+    ASSERT_TRUE(hv.allFinite());
+    const double analytic_curvature = orient.row(0).dot(hv.transpose());
+
+    gp->resetHssvdHessianVectorCallsForTesting();
+    double reported = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(
+        gp->calculateExactDirectionalCurvature(reference, direction, reported));
+    EXPECT_EQ(gp->getHssvdHessianVectorCallsForTesting(), 1u);
+    EXPECT_NEAR(reported, analytic_curvature,
+                std::max(1.0, std::abs(analytic_curvature)) * 1e-10);
+}
+
 TEST_F(AtomicDimerTest, NonHssvdAnalyticCurvatureIsNotAForwardDifference)
 {
     initializeDimerForFirstStepTrustTest(dimer);
@@ -4698,6 +4749,129 @@ TEST_F(AtomicDimerTest, SurrogateRelaxationContinuesWithExactChartCurvature)
     ASSERT_TRUE(approximate_hessian(mode, action));
     EXPECT_NEAR(curvature, mode.dot(action),
                 1e-10 * std::max(1.0, std::abs(curvature)));
+}
+
+namespace {
+
+class InexactCurvatureSexpat : public gpr::Sexpat {
+public:
+    using Sexpat::Sexpat;
+
+    [[nodiscard]] gpr::KernelOperator::MeanCurvature meanCurvature()
+        const noexcept override
+    {
+        return gpr::KernelOperator::MeanCurvature::Unknown;
+    }
+};
+
+class RefusedCurvatureSexpat : public gpr::Sexpat {
+public:
+    using Sexpat::Sexpat;
+
+    [[nodiscard]] gpr::KernelOperator::MeanCurvature meanCurvature()
+        const noexcept override
+    {
+        return gpr::KernelOperator::MeanCurvature::Refused;
+    }
+};
+
+const char* inexactCurvatureNote()
+{
+    return "Dimer curvature is v^T H v of the posterior-mean "
+           "Hessian action. The kernel does not report an exact "
+           "mean curvature.\n";
+}
+
+std::size_t countInexactCurvatureNotes(const std::string& text)
+{
+    const std::string note = inexactCurvatureNote();
+    std::size_t count = 0;
+    for (std::size_t pos = 0; (pos = text.find(note, pos)) != std::string::npos;
+         pos += note.size())
+        ++count;
+    return count;
+}
+
+}  // namespace
+
+TEST_F(AtomicDimerTest, InexactKernelCurvatureIsLoggedOncePerSearch)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(false);
+    gp->setDisableOutputNormalization(true);
+    gp->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+    setObservedDataAndFitGPR(observed_data);
+    gp->setMapMeanKernelForTesting(std::make_shared<InexactCurvatureSexpat>(
+        gp->getSexpAtCovarianceFunction()));
+    gp->setMapMeanKernelOverridesHssvdForTesting(true);
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient.normalize();
+    gpr::Observation approx_obs;
+    approx_obs.R = dimer.atoms_config.positions;
+
+    std::ostringstream captured;
+    std::streambuf* previous = std::clog.rdbuf(captured.rdbuf());
+    for (int query = 0; query < 3; ++query) {
+        const double curvature = calculateCurvatureForTest(orient, approx_obs);
+        EXPECT_TRUE(std::isfinite(curvature));
+    }
+    EXPECT_EQ(countInexactCurvatureNotes(captured.str()), 1u);
+    // clear() and execute() clear the latch at the next search.
+    resetInexactCurvatureLogForTest();
+    const double again = calculateCurvatureForTest(orient, approx_obs);
+    EXPECT_TRUE(std::isfinite(again));
+    EXPECT_EQ(countInexactCurvatureNotes(captured.str()), 2u);
+    std::clog.rdbuf(previous);
+}
+
+TEST_F(AtomicDimerTest, RefusedKernelCurvatureSkipsTranslation)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(false);
+    gp->setDescriptorPredictor(false);
+    gp->setDisableOutputNormalization(true);
+    gp->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+    setObservedDataAndFitGPR(observed_data);
+    gp->setMapMeanKernelForTesting(std::make_shared<RefusedCurvatureSexpat>(
+        gp->getSexpAtCovarianceFunction()));
+    gp->setMapMeanKernelOverridesHssvdForTesting(true);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.3);
+    const gpr::Coord midpoint = middle_point.R;
+    gpr::Coord orient(1, 6);
+    orient << 0.3, 0.0, -1.0, -0.3, 0.1, 1.0;
+    orient.normalize();
+
+    gpr::Observation approx_obs;
+    approx_obs.R = midpoint;
+    EXPECT_TRUE(std::isnan(calculateCurvatureForTest(orient, approx_obs)));
+
+    gpr::Coord R_latest_conv, R_previous, orient_latest_conv, orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0, num_es1 = 0;
+    const double curvature = performRotationAndTranslationWithGPR(
+        1e-12, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+    EXPECT_TRUE(std::isnan(curvature));
+    EXPECT_TRUE(middle_point.R.isApprox(midpoint));
+    if (R_new.rows() == midpoint.rows() && R_new.cols() == midpoint.cols())
+        EXPECT_EQ((R_new - midpoint).norm(), 0.0);
 }
 
 TEST_F(AtomicDimerTest, HssvdVarianceReportsGradientUncertainty)
