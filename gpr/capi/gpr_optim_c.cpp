@@ -3,7 +3,6 @@
 // See LICENSE for details.
 
 #include "gpr_optim_c.h"
-#include "gpr_sbom_digest.h"
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -20,6 +19,7 @@
 #include <vector>
 
 #include "gpr_optim_version.h"
+#include "gpr_sbom_digest.h"
 
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
 #include <mpi.h>
