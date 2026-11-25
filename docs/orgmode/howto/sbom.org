@@ -29,10 +29,7 @@ and compiler records. It emits the primary CycloneDX 1.5 SBOM and records
 resolved component versions, configure options, compiler identities, and the
 exact git commit (or the tarball version).
 
-The component list belongs to the config-provenance registry. gpridge does
-not keep a second scanner. =python/gpr_optim/component_registry.py= remains
-available to direct registry consumers. The build itself uses
-=scripts/gen_in_tree_sbom.py= and Meson introspection:
+The build uses =scripts/gen_in_tree_sbom.py= and Meson introspection:
 
 - installs =gpridge.cdx.json=, =gpridge.spdx.json=, =gpridge.spdx3.json=, and
   =gpridge.sbom.sha256= at =share/gpridge/sbom/=;
@@ -46,11 +43,20 @@ but they are not part of the embedded digest.
 a string marker and into =gpr_optim._core.build_info=. Neither adds a C ABI
 entry. =_core.build_info= returns those two strings and the library version.
 =gpr_optim.build_info.read_build_info= returns the same digest when the
-installed CycloneDX file matches. A stale =GPRIDGE_SBOM_DIR= is skipped in
-favor of a later copy; if nothing else matches, it raises =SbomLookupError=
-and names that variable. The search list is the directory next to the module
-and =<prefix>/share/gpridge/sbom=, so a library installed without a copy
-inside the Python package is still found.
+installed CycloneDX file matches, with =digest_verified= set. A stale
+=GPRIDGE_SBOM_DIR= is skipped in favor of a later copy; if nothing else
+matches, it raises =SbomLookupError= and names that variable. The search list
+is the directory next to the module and =<prefix>/share/gpridge/sbom=, so a
+library installed without a copy inside the Python package is still found. A
+wheel carries only the copy inside the package.
+
+=read_build_info()["dependencies"]= is always the CycloneDX build inventory
+and =source= is =build-sbom=. =runtime_components= is the separate list from
+=gpr_optim.provenance.component_registry()=, which describes what the running
+process loaded, or =None= when the extension is not importable. A library
+built with =-Dsbom=disabled= embeds an empty digest: =source= is then
+=sbom-disabled=, the inventory is empty, and no directory is searched, so
+another installation's SBOM is never reported for this build.
 
 The root component hash is SHA-256 over the tracked source tree (=git ls-files=,
 sorted by path) when that tree's git toplevel is the source root. Otherwise
@@ -62,8 +68,11 @@ commit.
 Each dependency is hashed from the library that matches its name, or from the
 first =-l= argument when the name does not match. Every other resolved
 library is its own SPDX file. A header-only dependency is recorded with no
-file hash. A library this build produces (a subproject or a wrap fallback)
-is hashed from that file. The SBOM target depends on those library targets.
+file hash. A library this build produces and links into =libgpr_optim= is
+hashed from that file; =meson.build= lists these in
+=sbom-in-tree-libraries.json=, which is a generator input. Other configured
+subprojects are listed without a file hash. The SBOM target depends on those
+library targets.
 If the file is missing, generation stops and names the dependency. It does
 not hash a system library of the same name, and it does not leave the hash
 out. A library Meson resolved as an external system library may be hashed
@@ -72,9 +81,46 @@ SPDX 2.3 =fileName= values are relative paths. The SPDX 3
 =createdBy= IRI is the =SoftwareAgent= element =https://gpridge.org/tool/gpridge-sbom=
 in the same document.
 
-Dependency versions are read from the component registry when it is available.
-Otherwise =read_build_info()["source"]= is =gpridge-internal-fallback= and
-the versions are the CycloneDX components.
+A system library is found the way GNU ld finds it. Every =-L= directory is
+searched first, then the directories the compiler that links reports with
+=-print-search-dirs=. In each directory =-l<name>= opens =lib<name>.so=
+before =lib<name>.a=, and only the archive after =-Wl,-Bstatic= until the
+next =-Wl,-Bdynamic=. =-l:<file>= names the file exactly. A name the model
+cannot find is listed in =gpridge:unresolved-link-names=; it is not dropped.
+A dependency Meson reports without a version, such as =dl= or =threads=, is
+kept with version =unknown= and =gpridge:version-unknown-reason=.
+
+* Where versions and licenses come from
+
+Every subproject the build configured is a component: the list is
+=intro-projectinfo.json='s =subprojects=, which covers in-tree subprojects,
+wraps, and fallbacks. A wrap's checkout directory comes from the =directory=
+key of its =.wrap= file. No version or license is written in =meson.build=;
+=gpridge:version-source= and =gpridge:license-source= name the metadata each
+value came from.
+
+| Value   | Source                 | Read from                                                      |
+|---------+------------------------+----------------------------------------------------------------|
+| version | =cargo-lock=           | the crate's entry in the subproject's =Cargo.lock=             |
+| version | =vendored-source=      | the version marker in a vendored single-file source (vesin)    |
+| version | =meson-project=        | the subproject's =project()= version, as Meson evaluated it     |
+| version | =wrap-revision=        | the =revision= of a git wrap whose project declares no version |
+| license | =cargo-manifest=       | the crate's =license=, or the workspace =license=              |
+| license | =meson-project=        | the =license= keyword of the subproject's =project()= call     |
+| license | =license-file=         | the title line of the subproject's =LICENSE= file              |
+| license | =curated=              | a table for code that ships no license metadata of its own     |
+
+A license nothing declares is =NOASSERTION= in SPDX 2.3, has no license
+relationship in SPDX 3.0.1 (which reads as NoAssertion), and is left out of
+CycloneDX, where =NOASSERTION= is not a license expression. SPDX 3.0.1 links
+each known license through =hasDeclaredLicense= and =hasConcludedLicense= to a
+=simplelicensing_LicenseExpression= element, so the three formats carry the
+same licenses.
+
+=meson dist= runs =scripts/dist_sbom.py=. It reads the same in-tree library
+manifest and subproject metadata as the build, so the source distribution
+lists the same components with the same versions and licenses. It does not
+hash host-compiled files, so its components carry no file hashes.
 
 * Turning it on
 
