@@ -141,6 +141,7 @@ Recipes for one task each.
 
    howto/gpneb
    howto/gpneb_cpp
+   howto/minimize
    howto/baker24_board
    howto/gp_settings
    howto/training_policy
