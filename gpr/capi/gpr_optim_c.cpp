@@ -330,12 +330,11 @@ struct gpr_potential_s {
 // destroy, or a later call with a pointer that is no longer in the set,
 // reports an error and does not touch the freed object. The header allows
 // one thread per handle; the mutex only covers the sets.
-static bool live_handles_destroyed = false;
-
 struct LiveHandles {
+    // Reaching teardown violates the process-lifetime registry contract.
     ~LiveHandles()
     {
-        live_handles_destroyed = true;
+        std::abort();
     }
 
     std::mutex mutex;
@@ -351,7 +350,6 @@ static LiveHandles& live_handles()
     // Deliberately leaked: callbacks and atexit handlers can still call the
     // C API while other static objects are being torn down.
     static LiveHandles* handles = new LiveHandles();
-    if (live_handles_destroyed) std::abort();
     return *handles;
 }
 
