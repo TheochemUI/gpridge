@@ -1561,6 +1561,83 @@ def test_unknown_version_dependency_is_kept_with_a_reason(tmp_path: Path) -> Non
     assert described["threads"].startswith("Version unknown:")
 
 
+def test_linker_state_selects_the_archive_or_the_shared_object(
+    tmp_path: Path,
+) -> None:
+    module = _generator_module()
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    for name in ("foo", "bar"):
+        (libdir / f"lib{name}.so").write_bytes(f"{name}-shared".encode())
+        (libdir / f"lib{name}.a").write_bytes(f"{name}-static".encode())
+    (libdir / "libexact.so").write_bytes(b"exact-shared")
+    (libdir / "libexact.a").write_bytes(b"exact-static")
+    (libdir / "libversioned.so.1").write_bytes(b"versioned")
+    unresolved: list[str] = []
+    resolved = module.resolve_libraries(
+        {
+            "name": "foo",
+            "link_args": [
+                f"-L{libdir}",
+                "-Wl,-Bstatic",
+                "-lfoo",
+                "-Wl,-Bdynamic",
+                "-lbar",
+                "-l:libexact.a",
+                "-lversioned",
+            ],
+        },
+        system_dirs=(),
+        unresolved=unresolved,
+    )
+    assert [path.read_bytes() for path in resolved] == [
+        b"foo-static",
+        b"bar-shared",
+        b"exact-static",
+    ]
+    assert unresolved == ["-lversioned"]
+
+
+def test_unresolved_link_name_is_recorded_not_dropped(tmp_path: Path) -> None:
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    (libdir / "libpresent.so").write_bytes(b"present")
+    output = _generate_case(
+        tmp_path,
+        [
+            {
+                "name": "present",
+                "type": "pkgconfig",
+                "version": "1.0",
+                "link_args": [f"-L{libdir}", "-lpresent", "-labsent"],
+            }
+        ],
+    )
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    (component,) = cdx["components"]
+    assert json.loads(_properties(component)["gpridge:unresolved-link-names"]) == [
+        "-labsent"
+    ]
+
+
+def test_compiler_search_directories_come_from_the_recorded_driver() -> None:
+    module = _generator_module()
+    compiler = shutil.which("gcc") or shutil.which("cc")
+    if compiler is None:
+        pytest.fail("a C compiler is required to configure gpridge")
+    directories = module.compiler_search_directories(
+        {"host": {"c": {"id": "gcc", "exelist": [compiler]}}}
+    )
+    assert directories
+    expected = subprocess.run(
+        [compiler, "-print-search-dirs"], check=True, capture_output=True, text=True
+    ).stdout
+    line = next(item for item in expected.splitlines() if item.startswith("libraries:"))
+    first = os.path.normpath(line.split(":", 1)[1].strip().lstrip("=").split(":")[0])
+    assert directories[0] == first
+    assert module.compiler_search_directories({}) is None
+
+
 def test_build_sbom_records_the_vendored_vesin_version(sbom_build: Path) -> None:
     marker = (
         ROOT

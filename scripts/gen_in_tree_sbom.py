@@ -642,53 +642,121 @@ def _iter_link_tokens(dependency: dict[str, Any]) -> list[str]:
 
 
 def _search_directories(tokens: list[str], system_dirs: tuple[str, ...]) -> list[Path]:
+    """Every ``-L`` directory, then the toolchain's own search directories.
+
+    GNU ld applies each ``-L`` to every ``-l`` regardless of position.
+    """
     directories: list[Path] = []
     seen: set[str] = set()
     for token in tokens:
-        if token.startswith("-L") and len(token) > 2:
-            directories.append(Path(token[2:]))
+        for flag in _linker_flags(token):
+            if flag.startswith("-L") and len(flag) > 2:
+                directories.append(Path(flag[2:]))
     directories.extend(Path(item) for item in system_dirs)
     unique: list[Path] = []
     for directory in directories:
-        key = str(directory)
+        key = os.path.normpath(str(directory))
         if key not in seen:
             seen.add(key)
-            unique.append(directory)
+            unique.append(Path(key))
     return unique
 
 
-def _find_in_directories(name: str, directories: list[Path]) -> Path | None:
-    """The library the linker would open for ``-lname`` in these directories."""
+def _linker_flags(token: str) -> list[str]:
+    """Flags a compiler-driver token hands to the linker."""
+    if token.startswith("-Wl,"):
+        return [item for item in token[4:].split(",") if item]
+    return [token]
+
+
+_STATIC_LINK_FLAGS = frozenset({"-Bstatic", "-dn", "-non_shared", "-static"})
+_DYNAMIC_LINK_FLAGS = frozenset({"-Bdynamic", "-dy", "-call_shared"})
+
+
+def _find_in_directories(
+    name: str, directories: list[Path], static: bool = False
+) -> Path | None:
+    """The file GNU ld opens for ``-l<name>`` in these directories.
+
+    In each directory, dynamic mode takes ``lib<name>.so`` (``.dylib`` on
+    macOS) before ``lib<name>.a``; ``-Bstatic`` mode takes only the archive.
+    ld never opens a versioned ``lib<name>.so.N`` for ``-l``. ``-l:<file>``
+    names the file exactly.
+    """
+    if name.startswith(":"):
+        candidates = [name[1:]]
+    elif static:
+        candidates = [f"lib{name}.a"]
+    else:
+        candidates = [f"lib{name}.so", f"lib{name}.dylib", f"lib{name}.a"]
     for directory in directories:
-        if not directory.is_dir():
-            continue
-        shared = directory / f"lib{name}.so"
-        if shared.is_file():
-            return shared.resolve()
-        dylib = directory / f"lib{name}.dylib"
-        if dylib.is_file():
-            return dylib.resolve()
-        versioned = sorted(
-            (
-                path
-                for path in directory.glob(f"lib{name}.so.*")
-                if path.is_file() and _library_id(path) == name
-            ),
-            key=lambda path: path.name,
-        )
-        if versioned:
-            return versioned[0].resolve()
-        static = directory / f"lib{name}.a"
-        if static.is_file():
-            return static.resolve()
+        for candidate in candidates:
+            path = directory / candidate
+            if path.is_file():
+                return path.resolve()
     return None
+
+
+def compiler_search_directories(compilers: dict[str, Any]) -> tuple[str, ...] | None:
+    """Library search directories of the compiler that links, or None.
+
+    The C++ (else C) driver Meson recorded is asked with
+    ``-print-search-dirs``. None means no compiler is recorded.
+    """
+    host = compilers.get("host") if isinstance(compilers, dict) else None
+    if not isinstance(host, dict):
+        return None
+    for language in ("cpp", "c"):
+        record = host.get(language)
+        if not isinstance(record, dict):
+            continue
+        command = record.get("linker_exelist") or record.get("exelist")
+        if not isinstance(command, list) or not command:
+            continue
+        try:
+            completed = subprocess.run(
+                [*command, "-print-search-dirs"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise SystemExit(
+                f"cannot read library search directories from {command}: {exc}"
+            ) from exc
+        for line in completed.stdout.splitlines():
+            if line.startswith("libraries:"):
+                value = line.split(":", 1)[1].strip().lstrip("=")
+                return tuple(
+                    os.path.normpath(item) for item in value.split(":") if item
+                )
+        raise SystemExit(f"{command} -print-search-dirs printed no libraries line")
+    return None
+
+
+def openmp_runtime(compilers: dict[str, Any]) -> tuple[str, ...]:
+    """Runtime names ``-fopenmp`` links for the recorded compiler."""
+    host = compilers.get("host") if isinstance(compilers, dict) else None
+    record = host.get("cpp") or host.get("c") if isinstance(host, dict) else None
+    compiler_id = record.get("id") if isinstance(record, dict) else None
+    if compiler_id == "gcc":
+        return ("gomp",)
+    if compiler_id in {"clang", "intel-llvm"}:
+        return ("omp",)
+    return ("gomp", "omp")
 
 
 def resolve_libraries(
     dependency: dict[str, Any],
     system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
+    openmp: tuple[str, ...] = ("gomp", "omp"),
+    unresolved: list[str] | None = None,
 ) -> list[Path]:
-    """Resolved libraries in link-argument order, one file per ``-l`` name."""
+    """Resolved libraries in link-argument order, one file per ``-l`` name.
+
+    ``-Bstatic``/``-Bdynamic`` state is applied in argument order. A name the
+    model cannot find is appended to ``unresolved`` instead of being dropped.
+    """
     tokens = _iter_link_tokens(dependency)
     directories = _search_directories(tokens, system_dirs)
     resolved: list[Path] = []
@@ -699,28 +767,40 @@ def resolve_libraries(
             resolved_path = path.resolve()
         except OSError:
             return
-        if (
-            resolved_path.is_file()
-            and _library_id(resolved_path)
-            and resolved_path not in seen
-        ):
+        if resolved_path.is_file() and resolved_path not in seen:
             seen.add(resolved_path)
             resolved.append(resolved_path)
 
+    def missing(name: str) -> None:
+        if unresolved is not None and name not in unresolved:
+            unresolved.append(name)
+
+    static = False
     for token in tokens:
-        if token.startswith("-l") and not token.startswith("-L") and len(token) > 2:
-            found = _find_in_directories(token[2:], directories)
-            if found is not None:
-                add(found)
-        elif token == "-fopenmp":
-            for name in ("gomp", "omp"):
-                found = _find_in_directories(name, directories)
+        flags = _linker_flags(token)
+        for flag in flags:
+            if flag in _STATIC_LINK_FLAGS:
+                static = True
+            elif flag in _DYNAMIC_LINK_FLAGS:
+                static = False
+        for flag in flags:
+            if flag.startswith("-l") and len(flag) > 2:
+                found = _find_in_directories(flag[2:], directories, static)
+                if found is None:
+                    missing(flag)
+                else:
+                    add(found)
+        if token == "-fopenmp":
+            for name in openmp:
+                found = _find_in_directories(name, directories, static)
                 if found is not None:
                     add(found)
                     break
-        else:
+            else:
+                missing("-fopenmp")
+        elif not token.startswith("-"):
             candidate = Path(token)
-            if candidate.is_absolute():
+            if candidate.is_absolute() and _library_id(candidate):
                 add(candidate)
     return resolved
 
@@ -948,6 +1028,7 @@ def collect_components(
     targets: dict[str, list[Path]] | None = None,
     *,
     hash_files: bool = True,
+    openmp: tuple[str, ...] = ("gomp", "omp"),
 ) -> list[dict[str, Any]]:
     """Meson's resolved dependencies, one component per name.
 
@@ -979,12 +1060,15 @@ def collect_components(
                 else f"Meson reports no version for dependency {name}"
             )
         in_tree = dependency_is_in_tree(dependency, build_root)
+        unresolved: list[str] = []
         if not hash_files:
             libraries = []
         elif in_tree:
             libraries = in_tree_libraries(dependency, build_root, targets)
         else:
-            libraries = resolve_libraries(dependency, system_dirs)
+            libraries = resolve_libraries(
+                dependency, system_dirs, openmp=openmp, unresolved=unresolved
+            )
         primary = primary_library(dependency, libraries)
         ordered = [primary] if primary is not None else []
         ordered.extend(path for path in libraries if path != primary)
@@ -1011,6 +1095,8 @@ def collect_components(
         }
         if version_reason:
             component["version_reason"] = version_reason
+        if unresolved:
+            component["unresolved"] = unresolved
         component["origin"] = "in-tree" if in_tree else "system"
         if files:
             component["artifact"] = files[0]["path"]
@@ -1141,6 +1227,13 @@ def _cyclonedx_component(item: dict[str, Any]) -> dict[str, Any]:
                 "value": str(item["version_reason"]),
             }
         )
+    if item.get("unresolved"):
+        properties.append(
+            {
+                "name": "gpridge:unresolved-link-names",
+                "value": json.dumps(item["unresolved"], separators=(",", ":")),
+            }
+        )
     if item.get("files"):
         properties.append(
             {
@@ -1260,6 +1353,8 @@ def spdx2_document(
             comments.append(f"artifact-origin: {item['origin']}")
         if item.get("version_reason"):
             comments.append(f"version-unknown-reason: {item['version_reason']}")
+        if item.get("unresolved"):
+            comments.append(f"unresolved-link-names: {' '.join(item['unresolved'])}")
         if comments:
             package["comment"] = "; ".join(comments)
         packages.append(package)
@@ -1582,14 +1677,20 @@ def main() -> None:
     raw_compilers = read_json(args.meson_info, "intro-compilers.json", {})
     compilers = scrub(raw_compilers, root, build_root)
     hash_files = not args.source_distribution
+    toolchain_dirs = compiler_search_directories(raw_compilers) if hash_files else None
+    search_source = "compiler" if toolchain_dirs is not None else "default-list"
     metadata = SubprojectMetadata(root, project)
     try:
         components = collect_components(
             dependencies,
             root,
             build_root,
+            toolchain_dirs
+            if toolchain_dirs is not None
+            else SYSTEM_LIBRARY_DIRECTORIES,
             targets=targets,
             hash_files=hash_files,
+            openmp=openmp_runtime(raw_compilers),
         )
         by_name = {item["name"].lower(): item for item in components}
         for extra in components_from_manifest(
@@ -1625,6 +1726,10 @@ def main() -> None:
             "value": "source-distribution" if args.source_distribution else "build",
         },
     ]
+    if hash_files:
+        properties.append(
+            {"name": "gpridge:library-search-directories", "value": search_source}
+        )
     cdx_document = cyclonedx_document(
         args.name,
         args.version,
@@ -1683,7 +1788,12 @@ def main() -> None:
                     path
                     for dependency in dependencies
                     for path in _artifact_candidates(
-                        dependency, build_root=build_root, targets=targets
+                        dependency,
+                        toolchain_dirs
+                        if toolchain_dirs is not None
+                        else SYSTEM_LIBRARY_DIRECTORIES,
+                        build_root=build_root,
+                        targets=targets,
                     )
                 ]
             ),
