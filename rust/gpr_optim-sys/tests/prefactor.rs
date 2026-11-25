@@ -103,7 +103,7 @@ fn with_mode(mode: gpr::gpr_htst_mode_t) -> gpr::gpr_htst_options_t {
 }
 
 #[test]
-fn abi_1_15_mean_hessians_actions_and_uncertainty() {
+fn abi_1_20_mean_hessians_actions_and_uncertainty() {
     let surface = Surface { scale: 1.0, calls: 0 };
     let (_atoms, model) = trained(&surface, &MB_MINIMUM, 0.05);
     let x0 = triatomic(&MB_MINIMUM);
@@ -215,7 +215,7 @@ fn abi_1_15_mean_hessians_actions_and_uncertainty() {
 }
 
 #[test]
-fn abi_1_15_condition_fixed_matches_the_new_row() {
+fn abi_1_20_condition_fixed_matches_the_new_row() {
     let surface = Surface { scale: 1.0, calls: 0 };
     let (_atoms, mut model) = trained(&surface, &MB_MINIMUM, 0.05);
     let x = triatomic(&[MB_MINIMUM[0] + 0.07, MB_MINIMUM[1] + 0.03, 0.0]);
@@ -283,7 +283,7 @@ fn abi_1_15_condition_fixed_matches_the_new_row() {
 }
 
 #[test]
-fn abi_1_15_refined_half_matches_the_measured_hessian() {
+fn abi_1_20_refined_half_matches_the_measured_hessian() {
     let mut surface = Surface { scale: 1.0, calls: 0 };
     let (_a, at_minimum) = trained(&surface, &MB_MINIMUM, 0.05);
     let (_b, at_saddle) = trained(&surface, &MB_SADDLE, 0.05);
@@ -354,7 +354,7 @@ fn abi_1_15_refined_half_matches_the_measured_hessian() {
 }
 
 #[test]
-fn abi_1_15_searches_report_their_halves() {
+fn abi_1_20_searches_report_their_halves() {
     let mut surface = Surface { scale: 1e-2, calls: 0 };
     let user = &mut surface as *mut Surface as *mut c_void;
     let atoms = safe::Atoms::simple(3).expect("atoms");
