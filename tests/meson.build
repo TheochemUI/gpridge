@@ -3016,22 +3016,21 @@ if get_option('with_fuzzers')
 endif
 
 # The radial mean-Hessian reference values are regenerated from SymPy.
+# Registration is unconditional: configure fails when sympy is absent.
 python_with_sympy = import('python').find_installation(
     'python3',
     modules: ['sympy'],
-    required: false,
+    required: true,
 )
-if python_with_sympy.found()
-    test(
-        'test_radial_mean_hessian_derivation',
-        python_with_sympy,
-        args: [
-            meson.project_source_root() / 'scripts' / 'derive_radial_mean_hessian.py',
-            '--check',
-        ],
-        timeout: 300,
-    )
-endif
+test(
+    'test_radial_mean_hessian_derivation',
+    python_with_sympy,
+    args: [
+        meson.project_source_root() / 'scripts' / 'derive_radial_mean_hessian.py',
+        '--check',
+    ],
+    timeout: 300,
+)
 
 # The public forwarding headers under include/gpr_optim are never compiled by
 # this build, so a header missing from meson.build's install list only shows up
