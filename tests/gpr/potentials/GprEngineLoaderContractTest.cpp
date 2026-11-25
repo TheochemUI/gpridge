@@ -15,8 +15,11 @@
 /// own RGPOT_ENGINE_ABI_MINOR. A library without the symbol is served as
 /// {1, 0, 1} without the later optional symbols. A newer minor (for
 /// example "engine ABI stamp 1.12 (layout 1) cannot serve host stamp 1.11
-/// (layout 1)") or a different major or layout is refused. This test
-/// still requires the loaded stamp to equal the header macros.
+/// (layout 1)") or a different major or layout is refused. The plugin's
+/// own rgpot_engine_abi_compatible answers for a host that asks it: it
+/// serves a host whose required minor is at most the plugin's, since a
+/// minor bump only adds calls. This test still requires the loaded stamp
+/// to equal the header macros.
 ///
 /// Those contracts live in other repositories, so nothing here fails when
 /// they break. These pin them from this side: a change that drops a symbol,
@@ -251,14 +254,14 @@ TEST_F(GprEngineLoaderContract, ExportsGenericEngineAbiStampAndCompatibility)
 
     EXPECT_EQ(compat_sym(nullptr), 0);
     EXPECT_EQ(compat_sym(&stamp), 1);
-    const RgpotEngineAbiStamp older_minor{RGPOT_ENGINE_ABI_VERSION, 0,
-                                          RGPOT_ENGINE_ABI_LAYOUT_REVISION};
-    EXPECT_EQ(compat_sym(&older_minor), 0);
-    const RgpotEngineAbiStamp newer_minor{
+    const RgpotEngineAbiStamp older_host{RGPOT_ENGINE_ABI_VERSION, 0,
+                                         RGPOT_ENGINE_ABI_LAYOUT_REVISION};
+    EXPECT_EQ(compat_sym(&older_host), 1);
+    const RgpotEngineAbiStamp newer_host{
         RGPOT_ENGINE_ABI_VERSION,
         static_cast<unsigned short>(RGPOT_ENGINE_ABI_MINOR + 1),
         RGPOT_ENGINE_ABI_LAYOUT_REVISION};
-    EXPECT_EQ(compat_sym(&newer_minor), 1);
+    EXPECT_EQ(compat_sym(&newer_host), 0);
     const RgpotEngineAbiStamp wrong_major{
         static_cast<unsigned short>(RGPOT_ENGINE_ABI_VERSION + 1),
         RGPOT_ENGINE_ABI_MINOR, RGPOT_ENGINE_ABI_LAYOUT_REVISION};
