@@ -1259,6 +1259,46 @@ TEST_F(SCGTest, RgminScgNoIterationLimitConverges)
     EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
 }
 
+TEST_F(SCGTest, RgminScgReportsItsStepsWhenAStopRequestFollowsTheRun)
+{
+    // A stop request raised once the minimizer has returned takes the early
+    // return after the run, with every step already taken. Those steps are
+    // the fit's work and must be reported. rgmin fills its report on
+    // success only, so a run that ends in an error status reports none.
+    auto run = [](int stop_after_polls, int& polls) {
+        ScgFixtureData data;
+        setupScgFixture(data);
+        data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+        data.settings.common.tolerance_func = 1e-8;
+        data.settings.common.tolerance_sol = 1e-8;
+        data.settings.common.max_iter = 0;
+        data.settings.common.report_level = 0;
+        data.settings.common.stop_requested = [&polls, stop_after_polls] {
+            return ++polls > stop_after_polls;
+        };
+        funcmin::RgminScg optimizer;
+        optimizer.setAlgorithmSettings(data.settings);
+        optimizer.optimize(
+            data.x, data.x_ind, data.y, data.w,
+            &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+            data.model, 0.0);
+        return std::make_pair(optimizer.failedOptim,
+                              optimizer.completedIterations);
+    };
+
+    int free_polls = 0;
+    const auto free_run = run(std::numeric_limits<int>::max(), free_polls);
+    ASSERT_FALSE(free_run.first);
+    // rgmin SCG on this fixture takes 54 steps; the objective polls the stop
+    // request once per evaluation and the optimizer once after the run.
+    EXPECT_EQ(free_run.second, 54);
+
+    int stopped_polls = 0;
+    const auto stopped_run = run(free_polls - 1, stopped_polls);
+    EXPECT_TRUE(stopped_run.first);
+    EXPECT_EQ(stopped_run.second, 54);
+}
+
 TEST_F(SCGTest, ClassicGpFitIsStationaryForTheModelPrior)
 {
     for (const auto profile:
@@ -3791,6 +3831,351 @@ TEST(ArrowheadSpectrum, BorderedKernelMatchesAFreshSolve)
     const double proj_diff = (prefix_proj - fresh_proj).norm();
     EXPECT_LE(sv_diff, tol) << sv_diff << " tol " << tol;
     EXPECT_LE(proj_diff, tol) << proj_diff << " tol " << tol;
+}
+
+namespace {
+// Forwards every oracle to the model and counts what the optimizer asked
+// for. With kHessianVector false the holder has no NLML Hessian-vector
+// product, which is the holder develop's SCG saw; with refuse_after >= 0
+// the product fails from that call on.
+template <bool kHessianVector>
+struct CountingNlml {
+    gpr::GaussianProcessRegression* model = nullptr;
+    int evaluations = 0;
+    int evaluations_after_refusal = 0;
+    int directional_calls = 0;
+    int hessian_vector_calls = 0;
+    int hessian_vector_attempts = 0;
+    int refuse_after = -1;
+    bool refused = false;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++evaluations;
+        if (refused) ++evaluations_after_refusal;
+        model->evaluateEnergyAndGradient(w, x, x_ind, y, eg);
+    }
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
+                                      const gpr::EigenMatrix& x,
+                                      const Eigen::VectorXd& y,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        ++directional_calls;
+        return model->evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                                   curvature);
+    }
+    [[nodiscard]] bool exactNlmlHessianVectorAvailable() const
+        requires kHessianVector
+    {
+        return model->exactNlmlHessianVectorAvailable();
+    }
+    bool evaluateNlmlHessianVector(const Eigen::VectorXd& x_ind,
+                                   const gpr::EigenMatrix& x,
+                                   const Eigen::VectorXd& y,
+                                   const Eigen::VectorXd& direction,
+                                   Eigen::VectorXd& product)
+        requires kHessianVector
+    {
+        ++hessian_vector_attempts;
+        if (refuse_after >= 0 && hessian_vector_calls >= refuse_after) {
+            refused = true;
+            return false;
+        }
+        ++hessian_vector_calls;
+        return model->evaluateNlmlHessianVector(x_ind, x, y, direction,
+                                                product);
+    }
+};
+
+template <typename Optimizer, bool kHessianVector>
+void runCountingScg(Optimizer& optimizer, ScgFixtureData& data,
+                    CountingNlml<kHessianVector>& holder,
+                    gpr::ScgCurvatureMode mode)
+{
+    holder.model = &data.model;
+    data.settings.curvature_mode = mode;
+    data.settings.common.tolerance_func = 1e-8;
+    data.settings.common.tolerance_sol = 1e-8;
+    optimizer.setAlgorithmSettings(data.settings);
+    optimizer.optimize(data.x, data.x_ind, data.y, data.w,
+                       &CountingNlml<kHessianVector>::evaluateEnergyAndGradient,
+                       holder, 0.0);
+}
+
+template <typename Optimizer>
+void expectDefaultModesIgnoreTheNlmlProduct()
+{
+    for (const auto mode: {gpr::ScgCurvatureMode::EXACT,
+                           gpr::ScgCurvatureMode::FINITE_DIFFERENCE}) {
+        SCOPED_TRACE(mode == gpr::ScgCurvatureMode::EXACT
+                         ? "exact"
+                         : "finite_difference");
+        ScgFixtureData with_product;
+        ScgFixtureData without_product;
+        setupScgFixture(with_product);
+        setupScgFixture(without_product);
+        CountingNlml<true> offered;
+        CountingNlml<false> absent;
+        Optimizer first;
+        Optimizer second;
+        runCountingScg(first, with_product, offered, mode);
+        runCountingScg(second, without_product, absent, mode);
+
+        EXPECT_EQ(offered.hessian_vector_calls, 0);
+        EXPECT_EQ(first.failedOptim, second.failedOptim);
+        EXPECT_EQ(first.completedIterations, second.completedIterations);
+        EXPECT_EQ(offered.evaluations, absent.evaluations);
+        EXPECT_EQ(offered.directional_calls, absent.directional_calls);
+        ASSERT_EQ(with_product.w.size(), without_product.w.size());
+        for (Eigen::Index i = 0; i < with_product.w.size(); ++i) {
+            EXPECT_EQ(with_product.w(i), without_product.w(i))
+                << "component " << i;
+        }
+    }
+}
+}  // namespace
+
+TEST_F(SCGTest, DefaultCurvatureModesIgnoreTheNlmlProduct)
+{
+    // exact and finite_difference are develop's modes: a holder that offers
+    // the NLML Hessian-vector product must see the same calls and reach the
+    // same bits as one that does not.
+    expectDefaultModesIgnoreTheNlmlProduct<funcmin::SCG>();
+}
+
+TEST_F(SCGTest, NlmlHessianVectorModeTakesEveryCurvatureFromTheProduct)
+{
+    ScgFixtureData exact_data;
+    setupScgFixture(exact_data);
+    CountingNlml<true> exact_holder;
+    funcmin::SCG exact_scg;
+    runCountingScg(exact_scg, exact_data, exact_holder,
+                   gpr::ScgCurvatureMode::EXACT);
+    ASSERT_FALSE(exact_scg.failedOptim);
+
+    ScgFixtureData data;
+    setupScgFixture(data);
+    CountingNlml<true> holder;
+    funcmin::SCG product_scg;
+    runCountingScg(product_scg, data, holder,
+                   gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+    ASSERT_FALSE(product_scg.failedOptim) << product_scg.stopReason;
+    EXPECT_GT(holder.hessian_vector_calls, 0);
+    EXPECT_EQ(holder.directional_calls, 0);
+    // One evaluation at the start and one per trial step: no curvature
+    // probe evaluates the objective.
+    EXPECT_LE(holder.evaluations, 1 + product_scg.completedIterations +
+                                      holder.hessian_vector_calls);
+    EXPECT_LT(holder.evaluations, 1 + 2 * holder.hessian_vector_calls);
+    ASSERT_EQ(data.w.size(), exact_data.w.size());
+    for (Eigen::Index i = 0; i < data.w.size(); ++i) {
+        EXPECT_NEAR(data.w(i), exact_data.w(i), kRgminExactFinalTol)
+            << "component " << i;
+    }
+}
+
+namespace {
+// nlml_hessian_vector without the product runs as finite_difference: same
+// calls, same bits, the fallback flagged, the product never asked for.
+template <typename Optimizer>
+void expectMissingProductRunsAsFiniteDifference()
+{
+    {
+        SCOPED_TRACE("holder without the product");
+        ScgFixtureData requested_data;
+        ScgFixtureData finite_data;
+        setupScgFixture(requested_data);
+        setupScgFixture(finite_data);
+        CountingNlml<false> requested_holder;
+        CountingNlml<false> finite_holder;
+        Optimizer requested;
+        Optimizer finite;
+        runCountingScg(requested, requested_data, requested_holder,
+                       gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+        runCountingScg(finite, finite_data, finite_holder,
+                       gpr::ScgCurvatureMode::FINITE_DIFFERENCE);
+        EXPECT_TRUE(requested.hessianVectorFallback);
+        EXPECT_FALSE(finite.hessianVectorFallback);
+        EXPECT_FALSE(requested.failedOptim);
+        EXPECT_EQ(requested.completedIterations, finite.completedIterations);
+        EXPECT_EQ(requested_holder.evaluations, finite_holder.evaluations);
+        for (Eigen::Index i = 0; i < requested_data.w.size(); ++i)
+            EXPECT_EQ(requested_data.w(i), finite_data.w(i))
+                << "component " << i;
+    }
+    {
+        SCOPED_TRACE("leave-one-out objective");
+        ScgFixtureData requested_data;
+        ScgFixtureData finite_data;
+        setupScgFixture(requested_data);
+        setupScgFixture(finite_data);
+        for (auto* data: {&requested_data, &finite_data}) {
+            data->model.setHyperparameterObjectiveMode(
+                gpr::HyperparameterObjectiveMode::LOO);
+        }
+        CountingNlml<true> requested_holder;
+        CountingNlml<true> finite_holder;
+        Optimizer requested;
+        Optimizer finite;
+        runCountingScg(requested, requested_data, requested_holder,
+                       gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+        runCountingScg(finite, finite_data, finite_holder,
+                       gpr::ScgCurvatureMode::FINITE_DIFFERENCE);
+        EXPECT_TRUE(requested.hessianVectorFallback);
+        EXPECT_EQ(requested_holder.hessian_vector_attempts, 0);
+        EXPECT_EQ(requested.failedOptim, finite.failedOptim);
+        EXPECT_EQ(requested.completedIterations, finite.completedIterations);
+        EXPECT_EQ(requested_holder.evaluations, finite_holder.evaluations);
+        for (Eigen::Index i = 0; i < requested_data.w.size(); ++i)
+            EXPECT_EQ(requested_data.w(i), finite_data.w(i))
+                << "component " << i;
+    }
+}
+
+// A product that fails mid-fit is not retried: the remaining curvatures come
+// from the finite-difference probe, and the fit still reaches the minimum.
+template <typename Optimizer>
+void expectFailedProductSwitchesToFiniteDifference()
+{
+    ScgFixtureData reference_data;
+    setupScgFixture(reference_data);
+    CountingNlml<true> reference_holder;
+    Optimizer reference;
+    runCountingScg(reference, reference_data, reference_holder,
+                   gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+    ASSERT_FALSE(reference.failedOptim);
+    ASSERT_FALSE(reference.hessianVectorFallback);
+    ASSERT_GT(reference_holder.hessian_vector_calls, 3);
+
+    ScgFixtureData data;
+    setupScgFixture(data);
+    CountingNlml<true> holder;
+    holder.refuse_after = 2;
+    Optimizer optimizer;
+    runCountingScg(optimizer, data, holder,
+                   gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+    ASSERT_TRUE(holder.refused);
+    EXPECT_TRUE(optimizer.hessianVectorFallback);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(holder.hessian_vector_calls, 2);
+    EXPECT_EQ(holder.hessian_vector_attempts, 3);
+    // Later curvatures come from the probe, which evaluates the objective.
+    EXPECT_GT(holder.evaluations_after_refusal, 0);
+    for (Eigen::Index i = 0; i < data.w.size(); ++i) {
+        EXPECT_NEAR(data.w(i), reference_data.w(i), kRgminExactFinalTol)
+            << "component " << i;
+    }
+}
+}  // namespace
+
+TEST_F(SCGTest, NlmlHessianVectorModeRunsAsFiniteDifferenceWithoutTheProduct)
+{
+    expectMissingProductRunsAsFiniteDifference<funcmin::SCG>();
+}
+
+TEST_F(SCGTest, NlmlHessianVectorModeSwitchesToFiniteDifferenceOnAFailedProduct)
+{
+    expectFailedProductSwitchesToFiniteDifference<funcmin::SCG>();
+}
+
+#ifdef USE_RGMIN
+TEST_F(SCGTest, RgminDefaultCurvatureModesIgnoreTheNlmlProduct)
+{
+    expectDefaultModesIgnoreTheNlmlProduct<funcmin::RgminScg>();
+}
+
+TEST_F(SCGTest, RgminNlmlHessianVectorModeTakesEveryCurvatureFromTheProduct)
+{
+    ScgFixtureData tree_data;
+    setupScgFixture(tree_data);
+    CountingNlml<true> tree_holder;
+    funcmin::SCG tree_scg;
+    runCountingScg(tree_scg, tree_data, tree_holder,
+                   gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+    ASSERT_FALSE(tree_scg.failedOptim) << tree_scg.stopReason;
+
+    ScgFixtureData data;
+    setupScgFixture(data);
+    CountingNlml<true> holder;
+    funcmin::RgminScg rgmin_scg;
+    runCountingScg(rgmin_scg, data, holder,
+                   gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+    ASSERT_FALSE(rgmin_scg.failedOptim);
+    EXPECT_GT(holder.hessian_vector_calls, 0);
+    EXPECT_EQ(holder.directional_calls, 0);
+    EXPECT_LT(holder.evaluations, 1 + 2 * holder.hessian_vector_calls);
+    for (Eigen::Index i = 0; i < data.w.size(); ++i) {
+        EXPECT_NEAR(data.w(i), tree_data.w(i), kRgminExactFinalTol)
+            << "component " << i;
+    }
+}
+
+TEST_F(SCGTest,
+       RgminNlmlHessianVectorModeRunsAsFiniteDifferenceWithoutTheProduct)
+{
+    expectMissingProductRunsAsFiniteDifference<funcmin::RgminScg>();
+}
+
+TEST_F(SCGTest,
+       RgminNlmlHessianVectorModeSwitchesToFiniteDifferenceOnAFailedProduct)
+{
+    // rgmin takes the curvature from its own gradient probe once the
+    // callback answers RGMIN_UNAVAILABLE, the finite_difference path.
+    expectFailedProductSwitchesToFiniteDifference<funcmin::RgminScg>();
+}
+#endif
+
+TEST_F(SCGTest, StationarityScaleUsesTheNlmlProductOnlyWhenRequested)
+{
+    // Default: the same-objective secant (model 5). nlml_hessian_vector:
+    // the exact step |g|^3 / g^T H g along the gradient (model 6), checked
+    // against the scalar curvature oracle.
+    ScgFixtureData secant;
+    setupScgFixture(secant);
+    secant.model.setDisableOutputNormalization(true);
+    secant.model.setObjectiveStationaritySkipThreshold(
+        std::numeric_limits<double>::max());
+    double secant_shift = std::numeric_limits<double>::infinity();
+    ASSERT_TRUE(secant.model.refreshFullDataPosteriorIfObjectiveStationary(
+        makeTwoPointObservation(secant.x, secant.y), &secant_shift));
+    EXPECT_EQ(secant.model.lastStationarityModel(), 5);
+
+    gpr::InputParameters parameters;
+    parameters.curvature_mode.value = "nlml_hessian_vector";
+    ScgFixtureData data;
+    setupScgFixture(data, parameters);
+    data.model.setDisableOutputNormalization(true);
+    ASSERT_TRUE(data.model.nlmlHessianVectorCurvatureRequested());
+    data.model.setObjectiveStationaritySkipThreshold(
+        std::numeric_limits<double>::max());
+    const Eigen::VectorXd theta =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    double shift = std::numeric_limits<double>::infinity();
+    ASSERT_TRUE(data.model.refreshFullDataPosteriorIfObjectiveStationary(
+        makeTwoPointObservation(data.x, data.y), &shift));
+    EXPECT_EQ(data.model.lastStationarityModel(), 6);
+
+    ScgFixtureData reference;
+    setupScgFixture(reference);
+    reference.model.setDisableOutputNormalization(true);
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    reference.model.evaluateEnergyAndGradient(theta, reference.x,
+                                              reference.x_ind, reference.y, eg);
+    ASSERT_TRUE(gradient.allFinite());
+    double curvature = 0.0;
+    ASSERT_TRUE(reference.model.evaluateDirectionalCurvature(
+        reference.x_ind, reference.x, reference.y, gradient, curvature));
+    ASSERT_GT(curvature, 0.0);
+    const double expected = std::pow(gradient.norm(), 3) / curvature;
+    EXPECT_NEAR(shift, expected, 1e-9 * expected);
+    EXPECT_NE(shift, secant_shift);
 }
 
 } /* namespace tests */

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <vector>
 
 #include "../../backend/Macros.h"
 #include "KokkosBackend.h"
@@ -49,6 +50,14 @@ public:
     std::array<double, 2> objectiveParts();
     Eigen::VectorXd downloadInverseDiagonal();
     Eigen::VectorXd gradient(double differentiable_noise = 0.0);
+    /// The same gradient with the pair types of one length scale contracted
+    /// together. `type_group[t]` is the group of pair type t, groups
+    /// numbered from zero; the caller holds the lengths of a group equal.
+    /// `group_slot[g]` is the pair type whose entry receives the derivative
+    /// of group g, or -1 to drop it; every other length entry is zero.
+    Eigen::VectorXd gradient(double differentiable_noise,
+                             const std::vector<int>& type_group,
+                             const std::vector<int>& group_slot);
     void predict(const EigenMatrix& rows, const Eigen::VectorXd& channels,
                  Eigen::VectorXd* mean, Eigen::VectorXd* variance);
     void setTargets(const Eigen::VectorXd& targets);
@@ -57,6 +66,15 @@ public:
     std::shared_ptr<const KokkosFactor> factorHandle() const;
     EigenMatrix downloadFactor() const;
     Eigen::VectorXd downloadAlpha() const;
+    Eigen::VectorXd downloadFactorDiagonal() const;
+    const EigenMatrix& trainingRows() const;
+    /// True when conditioning on exactly these inputs would reuse the
+    /// resident factor unchanged.
+    bool matchesTraining(const EigenMatrix& rows,
+                         const Eigen::VectorXd& channels,
+                         const Eigen::VectorXd& noise,
+                         const Eigen::VectorXd& lengths, double magnitude,
+                         double constant, double nugget, double jitter) const;
     KokkosMolecularStats stats() const;
 
 private:

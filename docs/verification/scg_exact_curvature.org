@@ -404,4 +404,5 @@ fixture, while prediction and variance timings remain outside that path.
 
 - =pixi run -e symbolic pytest --noconftest python/tests/test_sympy_scg_exact_curvature.py -v=
 - =pixi run -e symbolic pytest --noconftest python/tests/test_sympy_scalapack_gradient_blocks.py -v=
+- =pixi run -e symbolic derive-nlml-hvp= (the exact NLML Hessian-vector product; the meson suite runs the same file as =test_sympy_nlml_hvp=)
 - =pixi run -e scalapack bash scripts/bench_scalapack_scaling.sh compare <baseline-ref>=

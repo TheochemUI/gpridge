@@ -94,7 +94,7 @@ python3 easybuild/generate_easyconfig.py --tag "$gpr_tag" \
 #+end_src
 
 The default value of =--backend= is =eigen=. The other values are
-=scalapack= and =cusolver=.
+=scalapack=, =cusolver= and =kokkos=.
 
 ** GPU linear algebra
 
@@ -109,7 +109,8 @@ python3 easybuild/generate_easyconfig.py --tag "$gpr_tag" \
 The recipe adds the =CUDA/12.9.1= runtime module to =foss/2026.1=.
 =--cuda 12.8.0= selects the other supported runtime; use that version in
 the recipe filename too. The provenance record includes the selected
-CUDA version. =--cuda= is accepted only with =--backend cusolver=.
+CUDA version. =--cuda= is accepted with =--backend cusolver= and, for the
+device build described below, with =--backend kokkos=.
 
 This backend loads cuSOLVER, cuBLAS and the CUDA runtime through
 =gpulite= and the dynamic loader. It builds C++ code with the native
@@ -130,6 +131,65 @@ If EasyBuild needs to install CUDA, it requires acceptance of the
 [[https://docs.nvidia.com/cuda/eula/index.html][CUDA license]]. Review the terms and pass =--accept-eula-for=CUDA= to
 that =eb-local= invocation when you accept them. The generated recipe
 does not accept licenses or change global EasyBuild settings.
+
+
+** The Kokkos recipes
+
+=--backend kokkos= builds the portable backend against =Kokkos= and
+=Kokkos-Kernels= 5.1.1 of the =foss/2026.1= generation. The easyconfigs
+of that generation install static archives compiled without =-fPIC=,
+which =libgpr_optim.so= cannot link. =easybuild/kokkos_pic.py= derives a
+position-independent variant of each, with the version suffix =-pic=,
+and the GPRidge recipe depends on those variants. Write them beside the
+GPRidge recipe and name that directory in =--robot=:
+
+#+begin_src bash :eval no :why needs-easybuild-easyconfigs
+python3 easybuild/kokkos_pic.py --output-dir "$gpr_sources" \
+    "$easyconfigs/k/Kokkos/Kokkos-5.1.1-GCC-15.2.0.eb" \
+    "$easyconfigs/k/Kokkos-Kernels/Kokkos-Kernels-5.1.1-foss-2026.1.eb"
+#+end_src
+
+Use the =-CUDA-13.3.0= easyconfigs of both packages for a device build.
+Without =--cuda= the GPRidge recipe uses the host installation and takes
+the version suffix =-kokkos=:
+
+#+begin_src bash :eval no :why needs-release-tag-in-clone
+python3 easybuild/generate_easyconfig.py --tag "$gpr_tag" \
+    --archive "$gpr_archive" --backend kokkos \
+    --output "$gpr_sources/GPRidge-${gpr_tag#v}-foss-2026.1-kokkos.eb"
+#+end_src
+
+=--cuda 13.3.0= selects the device installation of both modules and adds
+the =CUDA/13.3.0= toolkit. The suffix becomes =-kokkos-CUDA-13.3.0=:
+
+#+begin_src bash :eval no :why needs-release-tag-in-clone
+python3 easybuild/generate_easyconfig.py --tag "$gpr_tag" \
+    --archive "$gpr_archive" --backend kokkos --cuda 13.3.0 \
+    --output "$gpr_sources/GPRidge-${gpr_tag#v}-foss-2026.1-kokkos-CUDA-13.3.0.eb"
+#+end_src
+
+Derive the device easyconfig of Kokkos with the architecture of the GPU,
+=--cuda-arch AMPERE80= for an A100 or =--cuda-arch HOPPER90= for an
+H100. The Kokkos easyblock enables its CUDA backend only when CUDA is a
+runtime dependency. EESSI's hooks demote CUDA to a build dependency, so
+the stock =-CUDA-13.3.0= easyconfig installs an OpenMP library there
+under the CUDA module name. The derived variant passes the backend to
+CMake itself. The GPRidge recipe reads the device list of the Kokkos
+module before it configures and stops when CUDA is absent.
+
+Unlike the cuSOLVER recipe, this one compiles device code. Its configure
+step writes a Meson native file naming =nvcc= with the toolchain's C++
+compiler as host compiler, and passes it to =meson setup=. The Kokkos
+module must export exactly one CUDA architecture. Build and test it
+inside a GPU allocation on the node type that will run it. The
+[[file:kokkos.org][Kokkos guide]] describes the backend and its checks.
+
+The ScaLAPACK recipe and the Kokkos device recipe set
+=check_readelf_rpath = False=. OpenMPI's compiler wrapper, and the link
+line that lets a GPU node's driver take precedence over the toolkit
+stubs, both request =--enable-new-dtags=. Their binaries then carry
+=RUNPATH= with the directories EasyBuild adds, where its sanity check
+expects =RPATH=.
 
 ** Verified native installation
 

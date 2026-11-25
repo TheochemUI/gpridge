@@ -96,15 +96,62 @@ KernelOperator::MeanFunction makeKernelMean(
     };
 }
 
-KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
-    std::shared_ptr<const KernelOperator> kernel,
-    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+namespace {
+
+void requireFittedKernel(const std::shared_ptr<const KernelOperator>& kernel,
+                         const Eigen::MatrixXd& training,
+                         const Eigen::VectorXd& weights, const char* what)
 {
     if (!kernel || training.cols() <= 0 || !training.allFinite() ||
         weights.size() != training.rows() * (training.cols() + 1) ||
         !weights.allFinite())
-        throw std::invalid_argument("invalid fitted kernel derivative");
-    if (auto prepared = kernel->prepareMeanHessianVector(training, weights))
+        throw std::invalid_argument(what);
+}
+
+KernelOperator::MeanHessianPreparation prepareFromVector(
+    KernelOperator::MeanHessianFunction fitted, Eigen::Index dof)
+{
+    return
+        [fitted = std::move(fitted), dof](
+            const Eigen::VectorXd& position) -> KernelOperator::HessianAction {
+            if (position.size() != dof || !position.allFinite()) return {};
+            return [fitted, position](const Eigen::VectorXd& direction,
+                                      Eigen::VectorXd& action) {
+                return fitted(position, direction, action);
+            };
+        };
+}
+
+}  // namespace
+
+KernelOperator::MeanHessianFunction makeAnalyticKernelMeanHessianVector(
+    const std::shared_ptr<const KernelOperator>& kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+{
+    requireFittedKernel(kernel, training, weights,
+                        "invalid fitted kernel derivative");
+    return kernel->prepareMeanHessianVector(training, weights);
+}
+
+KernelOperator::MeanHessianPreparation makeAnalyticKernelMeanHessian(
+    const std::shared_ptr<const KernelOperator>& kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+{
+    requireFittedKernel(kernel, training, weights,
+                        "invalid fitted kernel Hessian");
+    if (auto prepare = kernel->prepareMeanHessian(training, weights))
+        return prepare;
+    if (auto fitted = kernel->prepareMeanHessianVector(training, weights))
+        return prepareFromVector(std::move(fitted), training.cols());
+    return {};
+}
+
+KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+{
+    if (auto prepared =
+            makeAnalyticKernelMeanHessianVector(kernel, training, weights))
         return prepared;
     return [kernel = std::move(kernel), training, weights](
                const Eigen::VectorXd& position,
@@ -118,22 +165,11 @@ KernelOperator::MeanHessianPreparation makeKernelMeanHessian(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
 {
-    if (!kernel || training.cols() <= 0 || !training.allFinite() ||
-        weights.size() != training.rows() * (training.cols() + 1) ||
-        !weights.allFinite())
-        throw std::invalid_argument("invalid fitted kernel Hessian");
-    if (auto prepare = kernel->prepareMeanHessian(training, weights))
+    if (auto prepare = makeAnalyticKernelMeanHessian(kernel, training, weights))
         return prepare;
-    const auto fitted = makeKernelMeanHessianVector(kernel, training, weights);
-    return
-        [fitted, dof = training.cols()](
-            const Eigen::VectorXd& position) -> KernelOperator::HessianAction {
-            if (position.size() != dof || !position.allFinite()) return {};
-            return [fitted, position](const Eigen::VectorXd& direction,
-                                      Eigen::VectorXd& action) {
-                return fitted(position, direction, action);
-            };
-        };
+    return prepareFromVector(
+        makeKernelMeanHessianVector(kernel, training, weights),
+        training.cols());
 }
 
 KernelOperator::CrossCovarianceFunction Sum::prepareCrossCovariance(
@@ -181,10 +217,17 @@ KernelOperator::MeanFunction Sum::prepareMean(
 KernelOperator::MeanHessianFunction Sum::prepareMeanHessianVector(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
+    // One summand without its own preparation leaves the sum with none, so
+    // the posterior probes it and falls back to the stencil instead of
+    // taking a stand-in for that summand as an analytic Hessian.
     std::vector<MeanHessianFunction> terms;
     terms.reserve(summands_.size());
-    for (const auto& kernel: summands_)
-        terms.push_back(makeKernelMeanHessianVector(kernel, training, weights));
+    for (const auto& kernel: summands_) {
+        auto term =
+            makeAnalyticKernelMeanHessianVector(kernel, training, weights);
+        if (!term) return {};
+        terms.push_back(std::move(term));
+    }
     return [terms = std::move(terms)](const Eigen::VectorXd& position,
                                       const Eigen::VectorXd& direction,
                                       Eigen::VectorXd& action) {
@@ -206,8 +249,11 @@ KernelOperator::MeanHessianPreparation Sum::prepareMeanHessian(
 {
     std::vector<MeanHessianPreparation> terms;
     terms.reserve(summands_.size());
-    for (const auto& kernel: summands_)
-        terms.push_back(makeKernelMeanHessian(kernel, training, weights));
+    for (const auto& kernel: summands_) {
+        auto term = makeAnalyticKernelMeanHessian(kernel, training, weights);
+        if (!term) return {};
+        terms.push_back(std::move(term));
+    }
     return [terms = std::move(terms), dof = training.cols()](
                const Eigen::VectorXd& position) -> HessianAction {
         if (position.size() != dof || !position.allFinite()) return {};
@@ -249,6 +295,17 @@ bool GeodesicHeat::meanHessianVector(const Coord& training,
 {
     return kernel_->meanHessianVector(training, weights, position, direction,
                                       action);
+}
+
+KernelOperator::MeanCurvature Sum::meanCurvature() const noexcept
+{
+    bool exact = true;
+    for (const auto& kernel: summands_) {
+        const MeanCurvature term = kernel->meanCurvature();
+        if (term == MeanCurvature::Refused) return MeanCurvature::Refused;
+        exact = exact && term == MeanCurvature::Exact;
+    }
+    return exact ? MeanCurvature::Exact : MeanCurvature::Unknown;
 }
 
 bool Sum::meanHessianVector(const Coord& training,
@@ -302,19 +359,26 @@ bool Pullback::meanHessianVector(const Coord& training,
             squared_exponential_->magnitudeVariance(), gradient, hessian);
     }
     ExtendedVector result = jacobian.transpose().cast<long double>() * hessian;
-    // Affine Cartesian charts have exactly zero descriptor curvature.
-    if (!dynamic_cast<const geometry::AffineCoordinateChart*>(&coordinates) &&
-        direction.norm() > 0.0) {
-        const double norm = direction.norm();
-        const Eigen::VectorXd unit = direction / norm;
-        const double step =
-            std::pow(std::numeric_limits<double>::epsilon(), 0.2);
-        const Eigen::MatrixXd curvature =
-            (norm / (12.0 * step)) *
-            (8.0 * (coordinates.jacobian(position + step * unit) -
-                    coordinates.jacobian(position - step * unit)) -
-             (coordinates.jacobian(position + 2.0 * step * unit) -
-              coordinates.jacobian(position - 2.0 * step * unit)));
+    // A chart that does not implement directionalJacobian refuses: an empty
+    // default is not a request to difference the Jacobian. An affine chart
+    // implements it and returns zero.
+    if (direction.norm() > 0.0) {
+        if (!coordinates.providesDirectionalJacobian()) {
+            action.resize(0);
+            return false;
+        }
+        Eigen::MatrixXd curvature;
+        try {
+            curvature = coordinates.directionalJacobian(position, direction);
+        } catch (const geometry::UndefinedInternalCoordinate&) {
+            action.resize(0);
+            return false;
+        }
+        if (curvature.rows() != jacobian.rows() ||
+            curvature.cols() != jacobian.cols()) {
+            action.resize(0);
+            return false;
+        }
         result += curvature.transpose().cast<long double>() * gradient;
     }
     action = result.cast<double>();

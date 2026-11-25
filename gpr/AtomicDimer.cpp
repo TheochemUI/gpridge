@@ -755,10 +755,12 @@ void AtomicDimer::synchronizeObservedData()
         // A broadcast preserves the root's evidence and fitted state. Only
         // a training-data mutation invalidates the posterior it supports.
         std::uint64_t revisions[] = {all_obs_revision_,
-                                     optimized_all_obs_revision_};
-        MPI_Bcast(revisions, 2, MPI_UINT64_T, 0, MPI_COMM_WORLD);
+                                     optimized_all_obs_revision_,
+                                     policy_retained_all_obs_revision_};
+        MPI_Bcast(revisions, 3, MPI_UINT64_T, 0, MPI_COMM_WORLD);
         all_obs_revision_ = revisions[0];
         optimized_all_obs_revision_ = revisions[1];
+        policy_retained_all_obs_revision_ = revisions[2];
     }
 #endif
 }
@@ -825,11 +827,128 @@ void AtomicDimer::optimizeGPRModel()
     ++gp_optimize_calls_;
 }
 
+void AtomicDimer::setTrainingPolicy(const gpr::policy::TrainingPolicy* policy)
+{
+    training_policy_owner_.reset();
+    training_policy_ = policy;
+}
+
+void AtomicDimer::setTrainingPolicy(
+    std::shared_ptr<const gpr::policy::TrainingPolicy> policy)
+{
+    training_policy_owner_ = std::move(policy);
+    training_policy_ = training_policy_owner_.get();
+}
+
+bool AtomicDimer::policySuppressesAccurateCall(const gpr::Observation& obs,
+                                               DimerOracleProbeRole role)
+{
+    if (training_policy_ == nullptr || gpr_model == nullptr ||
+        gpr_model->failedOptim() || obs.R.rows() == 0 || obs.R.cols() == 0)
+        return false;
+    variance_probe_scratch_.R = obs.R;
+    calculateApproximateVariance(variance_probe_scratch_);
+    double energy_variance = std::numeric_limits<double>::quiet_NaN();
+    double force_variance = std::numeric_limits<double>::quiet_NaN();
+    if (variance_probe_scratch_.E.size() > 0 &&
+        variance_probe_scratch_.E.allFinite()) {
+        energy_variance = variance_probe_scratch_.E.cwiseAbs().maxCoeff();
+    }
+    if (variance_probe_scratch_.G.size() > 0) {
+        force_variance = maxPredictiveForceVariance(variance_probe_scratch_.G,
+                                                    convergence_force_norm);
+    }
+    const Eigen::VectorXd positions = obs.R.row(0).transpose();
+    gpr::policy::SearchState state;
+    state.kind = gpr::policy::SearchKind::Dimer;
+    state.role = role == DimerOracleProbeRole::Midpoint
+                     ? gpr::policy::OracleRole::DimerMidpoint
+                     : gpr::policy::OracleRole::Unspecified;
+    state.oracle_calls = static_cast<int>(getNumEvaluations());
+    state.training_size = static_cast<int>(all_obs.R.rows());
+    state.hyperparameter_refits = static_cast<int>(gp_optimize_calls_);
+    state.posterior_variance = energy_variance;
+    state.force_variance = force_variance;
+    state.engine_would_call_oracle = true;
+    state.positions = positions.data();
+    state.n_coords = static_cast<int>(positions.size());
+    state.gp = gpr_model;
+    return !gpr::policy::consensusShouldCallOracle(*training_policy_, state);
+}
+
+bool AtomicDimer::policyRetainObservations()
+{
+    if (training_policy_ == nullptr || all_obs.R.rows() == 0) return false;
+    if (policy_retained_owner_ == training_policy_ &&
+        policy_retained_all_obs_revision_ == all_obs_revision_) {
+        return false;
+    }
+    const int n = static_cast<int>(all_obs.R.rows());
+    std::vector<Eigen::VectorXd> rows;
+    rows.reserve(static_cast<std::size_t>(n));
+    for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row)
+        rows.emplace_back(all_obs.R.row(row).transpose());
+    const std::vector<int> keep =
+        gpr::policy::consensusRetainTrainingRows(*training_policy_, rows);
+    const std::vector<int> accepted =
+        gpr::policy::canonicalizeRetainedIndices(keep, n);
+    if (gpr::policy::indexListIsIdentity(accepted, n)) {
+        policy_retained_owner_ = training_policy_;
+        policy_retained_all_obs_revision_ = all_obs_revision_;
+        return false;
+    }
+    gpr::Observation next;
+    const Eigen::Index kept = static_cast<Eigen::Index>(accepted.size());
+    const Eigen::Index dof = all_obs.R.cols();
+    next.R.resize(kept, dof);
+    next.E.resize(kept, all_obs.E.cols() > 0 ? all_obs.E.cols() : 1);
+    next.G.resize(kept, all_obs.G.cols() > 0 ? all_obs.G.cols() : dof);
+    for (Eigen::Index out = 0; out < kept; ++out) {
+        const Eigen::Index row = accepted[static_cast<std::size_t>(out)];
+        next.R.row(out) = all_obs.R.row(row);
+        if (all_obs.E.rows() > row) next.E.row(out) = all_obs.E.row(row);
+        if (all_obs.G.rows() > row) next.G.row(out) = all_obs.G.row(row);
+    }
+    // Harvest reads a prefix of length N_obs_init. That prefix is the
+    // kept initial rows only when they still lead the new order.
+    gpr::Index_t new_init = 0;
+    bool seen_later = false;
+    bool contiguous = true;
+    for (const int index: accepted) {
+        const bool initial = index < static_cast<int>(N_obs_init);
+        if (initial && seen_later) {
+            contiguous = false;
+            break;
+        }
+        if (initial)
+            ++new_init;
+        else
+            seen_later = true;
+    }
+    N_obs_init = contiguous ? new_init : 0;
+    all_obs = std::move(next);
+    markObservedDataChanged();
+    policy_retained_owner_ = training_policy_;
+    policy_retained_all_obs_revision_ = all_obs_revision_;
+    return true;
+}
+
 void AtomicDimer::refitGPRModel(bool reinitialize,
                                 const gpr::Observation& witness,
                                 const gpr::Coord& mode,
                                 bool measured_trial_rejected)
 {
+    const bool pruned =
+        training_policy_ != nullptr && policyRetainObservations();
+    // A prune drops rows the current factor still describes. Rebuild at
+    // the current theta before any early return, and keep the pending
+    // measurement batch: it is not an index into all_obs.
+    if (pruned && gpr_model != nullptr && all_obs.R.rows() > 0 &&
+        gpr_model->hasBeenOptimized()) {
+        gpr_model->invalidateTrainingFactorCache();
+        gpr_model->updateModelWithFullData(all_obs);
+        optimized_all_obs_revision_ = all_obs_revision_;
+    }
     gpr_model->clearModeRefitHint();
     if (witness.R.rows() == 1 && witness.R.allFinite())
         hyperparameter_pool_reference_ = witness.R;
@@ -839,7 +958,9 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
     // Measured curvature contradictions still require a full refit.
     const bool fitted_on_full_evidence =
         preserve_seed_kernel_ || uses_external_gp_;
-    if (!reinitialize && !curvature_requires_full_refit_ &&
+    // A changed row set must not keep the pre-prune posterior and skip
+    // the retrain decision the engine still wants.
+    if (!pruned && !reinitialize && !curvature_requires_full_refit_ &&
         !measured_trial_rejected && fitted_on_full_evidence &&
         retainFittedKernelForConsistentRows()) {
         applyLikelihoodNoiseFloorAfterRefit();
@@ -866,13 +987,68 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             << measured_trial_rejected << "\n";
     const Eigen::VectorXd theta_before = gpr_model->fittedKernelParameters();
     const double noise_before = gpr_model->likelihoodNoiseVariance();
-    gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
-                                  reinitialize, reinitialize);
-    if (measured_trial_rejected ||
-        gpr_model->hasPendingActivePosteriorRefit() ||
-        gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
-        !refreshGPRModelFixedThetaIfObjectiveStationary())
-        optimizeGPRModel();
+    // Null path: reseed, then the stationarity refresh, then optimize.
+    // A policy consults should_retrain_hyperparameters before reseeding so a
+    // freeze keeps the existing theta and output transform intact and can
+    // either extend or rebuild the factor according to should_rebuild_factor.
+    if (training_policy_ == nullptr) {
+        gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
+                                      reinitialize, reinitialize);
+        const bool engine_optimizes =
+            measured_trial_rejected ||
+            gpr_model->hasPendingActivePosteriorRefit() ||
+            gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
+            !refreshGPRModelFixedThetaIfObjectiveStationary();
+        if (engine_optimizes) optimizeGPRModel();
+    } else {
+        const bool unseeded = !gpr_model->isDecomposedSuccessfully() &&
+                              !gpr_model->hasBeenOptimized();
+        if (unseeded && all_obs.R.rows() > 0) {
+            gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
+                                          reinitialize, reinitialize);
+        }
+        gpr::policy::SearchState state;
+        state.kind = gpr::policy::SearchKind::Dimer;
+        state.oracle_calls = static_cast<int>(getNumEvaluations());
+        state.training_size = static_cast<int>(all_obs.R.rows());
+        state.hyperparameter_refits = static_cast<int>(gp_optimize_calls_);
+        state.engine_would_retrain = true;
+        state.engine_would_rebuild_factor = true;
+        state.gp = gpr_model;
+        if (gpr::policy::consensusShouldRetrainHyperparameters(
+                *training_policy_, state)) {
+            if (!unseeded) {
+                gpr_model->setHyperparameters(all_obs, atoms_config,
+                                              reinitialize, reinitialize,
+                                              reinitialize);
+            }
+            const bool engine_optimizes =
+                measured_trial_rejected ||
+                gpr_model->hasPendingActivePosteriorRefit() ||
+                gpr_model->hasPendingResidualModelRefit() ||
+                !restricted_refit ||
+                !refreshGPRModelFixedThetaIfObjectiveStationary();
+            if (engine_optimizes) optimizeGPRModel();
+        } else {
+            const bool rebuild = gpr::policy::consensusShouldRebuildFactor(
+                *training_policy_, state);
+            gpr_model->clearModeRefitHint();
+            if (all_obs.R.rows() == 0) {
+                gpr_model->invalidateTrainingFactorCache();
+            } else {
+                const bool own_model = !uses_external_gp_;
+                if (!rebuild && own_model && !gpr_model->hasActivePosterior() &&
+                    gpr_model->trainingFactorAppendable(all_obs.R.rows())) {
+                    gpr_model->updateModelWithFullData(all_obs);
+                    ++fixed_theta_refresh_calls_;
+                } else if (!pruned || !gpr_model->isDecomposedSuccessfully()) {
+                    if (rebuild) gpr_model->invalidateTrainingFactorCache();
+                    gpr_model->updateModelWithFullData(all_obs);
+                }
+                markGPRModelOptimizedForObservedData();
+            }
+        }
+    }
     gpr_model->clearModeRefitHint();
     applyLikelihoodNoiseFloorAfterRefit();
     reseedAttachedModelIfWarmStartInfeasible();
@@ -2210,6 +2386,7 @@ bool AtomicDimer::descendMeasuredNegativeMode(const gpr::Observation& midpoint,
     // retraction would differ at roundoff.
     const auto propose = [&](double displacement, const gpr::Coord& previous,
                              gpr::Observation& observation) {
+        bool retracted = true;
         if (rank == 0) {
             observation.R = midpoint.R + displacement * escape.transpose();
             gpr::LBFGSInfo step_info;
@@ -2217,12 +2394,17 @@ bool AtomicDimer::descendMeasuredNegativeMode(const gpr::Observation& midpoint,
             // radius controls surrogate proposals only.
             (void)limitTranslationGeometry(midpoint.R, step_info,
                                            observation.R);
-            (void)retractTranslationGeometry(midpoint.R, observation.R);
-            (void)limitTranslationGeometry(midpoint.R, step_info,
-                                           observation.R);
+            if (midpoint.R.cols() >= 6 &&
+                !retractTranslationGeometry(midpoint.R, observation.R)) {
+                observation.R = midpoint.R;
+                retracted = false;
+            } else {
+                (void)limitTranslationGeometry(midpoint.R, step_info,
+                                               observation.R);
+            }
         }
         broadcastDenseMatrix(observation.R);
-        return broadcastBool(observation.R.allFinite() &&
+        return broadcastBool(retracted && observation.R.allFinite() &&
                              !dimerGeometriesCoincide(observation.R, previous));
     };
     const auto downhill = [](const gpr::Observation& observation,
@@ -2650,8 +2832,19 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // For a Hessian measured on every coordinate it bounds the largest
     // atomic displacement of the step, so the radius may reach the
     // length at which the most displaced atom moves by the limit.
+    //
+    // That atomic bound is itself a trust region and follows the same
+    // rule. A walk down a torsion of 30 cm^-1 covers ångströms for a few
+    // hundredths of an eV; at the fixed bound it took 168 measured steps
+    // with none refused. A step that sat on the bound, whose energy the
+    // model predicted and whose measured gradient the model reproduced to
+    // within the force tolerance, doubles the bound; a refused step halves
+    // it back toward the limit. The gradient is the witness on a flat mode,
+    // where the energy change is below its own resolution.
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = limit;
+    double cap_scale = 1.0;
+    int cap_expansions = 0;
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
             << " coordinates, step limit " << limit << ", radius " << radius
             << ", start energy " << start_energy << ", force " << force
@@ -2806,10 +2999,23 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             // eight calls, and a second curvature it finds negative
             // beyond its truncation error keeps the walk going instead of
             // spending the stencil on a point the stencil would refuse.
+            // The stencil signs every mode inside its resolution, not the
+            // steering pair alone: a floppy molecule has several, and the
+            // walk has ended on a positive pair while another weak mode was
+            // negative, which the stencil then refused. Each further weak
+            // mode of the model takes the same four-point difference, four
+            // calls where the refused stencil takes two per coordinate.
             if (unresolved > 0.0 && dimer_sep > 0.0) {
-                Eigen::MatrixXd steering(dof, 2);
-                steering.col(0) = basis * modes.col(0);
-                steering.col(1) = basis * modes.col(1);
+                std::vector<Eigen::Index> checked{0, 1};
+                for (Eigen::Index k = 2; k < n; ++k)
+                    if (std::abs(curvature(k)) <= unresolved)
+                        checked.push_back(k);
+                const Eigen::Index checked_count =
+                    static_cast<Eigen::Index>(checked.size());
+                Eigen::MatrixXd steering(dof, checked_count);
+                for (Eigen::Index j = 0; j < checked_count; ++j)
+                    steering.col(j) =
+                        basis * modes.col(checked[static_cast<std::size_t>(j)]);
                 bool sampled = true;
                 const auto sample = [&](const Eigen::MatrixXd& points) {
                     Eigen::MatrixXd rows(points.cols(), dof);
@@ -2824,7 +3030,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 const auto refined = gpr::optim::refineWeakModes(
                     x, masses, steering, dimer_sep, sample);
                 if (!sampled) break;
-                if (refined.valid && refined.curvatures.size() == 2 &&
+                if (refined.valid &&
+                    refined.curvatures.size() == checked_count &&
                     refined.action.allFinite()) {
                     Eigen::MatrixXd measured =
                         gpr::optim::completeMeasuredHessian(model, steering,
@@ -2836,17 +3043,25 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                         if (!resolve()) break;
                         lowest = basis * modes.col(0);
                     }
+                    // The lowest of the measured curvatures beyond the
+                    // first decides: the second steering mode or a weak one.
+                    const double lowest_other =
+                        refined.curvatures.tail(checked_count - 1).minCoeff();
                     const bool refused =
                         std::isfinite(refined.error) &&
-                        refined.curvatures(1) < -std::max(refined.error, 0.0);
+                        lowest_other < -std::max(refined.error, 0.0);
                     log_man << "Measured partitioned RFO: four-point "
                                "curvatures of the steering pair after step "
                             << steps << " are " << refined.curvatures(0) << " "
                             << refined.curvatures(1) << " (error "
-                            << refined.error << "); "
-                            << (refused ? "the second is negative, the "
-                                          "walk continues.\n"
-                                        : "the second is not negative.\n");
+                            << refined.error << "; " << checked_count - 2
+                            << " further weak mode(s), lowest of all but the "
+                               "first "
+                            << lowest_other << "); "
+                            << (refused ? "one beyond the first is negative, "
+                                          "the walk continues.\n"
+                                        : "none beyond the first is "
+                                          "negative.\n");
                     if (refused) pair_refused = true;
                 }
             }
@@ -2885,8 +3100,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 largest = std::max(largest, step.segment(3 * atom, 3).norm());
             const double length = step.norm();
             return largest > 0.0 && std::isfinite(largest)
-                       ? limit * length / largest
-                       : limit;
+                       ? cap_scale * limit * length / largest
+                       : cap_scale * limit;
         };
         double radius_cap = limit;
         if (complete_stencil) {
@@ -2905,15 +3120,19 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const Eigen::VectorXd weighted = weighted_modes * proposal.eigen_step;
         const Eigen::VectorXd& displacement = proposal.cartesian_step;
         // Work at the requested force accuracy sets the model-error
-        // allowance of the energy score through the dual displacement
-        // norm.
+        // allowance of the energy score. The dual displacement norm bounds
+        // that work when the error of every atom lines up with its step;
+        // summed over the atoms of a molecule it grows with their number
+        // and, on a long step, absorbs a model that predicts the wrong sign
+        // of the energy change, so the walk accepted and widened steps whose
+        // force rose fortyfold. Errors of independent atoms add in
+        // quadrature: the allowance is the tolerance times the Euclidean
+        // length of the step.
         const Eigen::VectorXd predicted_change = model * weighted;
         const double predicted_energy_change =
             current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
             0.5 * weighted.dot(predicted_change);
-        const double energy_floor =
-            tolerance *
-            gpr::forceDualNorm(displacement, convergence_force_norm);
+        const double energy_floor = tolerance * displacement.norm();
         gpr::Observation trial;
         gpr::Observation trial_raw;
         if (!probe(x + displacement, trial,
@@ -2969,6 +3188,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << ratio << (accepted ? ", accepted" : ", rejected") << "\n";
         if (!accepted) {
             radius *= trust_config.shrink_factor;
+            cap_scale = std::max(1.0, cap_scale * trust_config.shrink_factor);
             ++rejected;
             refresh_due = true;
             // A trial the stored coordinates cannot tell from the current
@@ -3005,6 +3225,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             if (next_radius > radius) {
                 radius = next_radius;
                 ++expansions;
+            } else if (complete_stencil && std::isfinite(gradient_defect) &&
+                       gradient_defect <= tolerance) {
+                // On the atomic bound with a model that reproduced the
+                // measured gradient: the bound grows for the next step.
+                cap_scale *= trust_config.grow_factor;
+                radius *= trust_config.grow_factor;
+                ++cap_expansions;
             }
         }
         bofill(weighted, change);
@@ -3035,7 +3262,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     log_man << "Soft second negative mode: measured partitioned RFO from the "
                "stencil Hessian took "
             << steps << " steps (" << rejected << " rejected, " << expansions
-            << " radius expansions, " << refreshes
+            << " radius expansions, " << cap_expansions
+            << " atomic bound expansions, " << refreshes
             << " measured mode refreshes, " << pair_checks
             << " four-point pair checks), moved "
             << (current.R.row(0).transpose() - origin).norm()
@@ -4351,12 +4579,19 @@ bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
     if (R.rows() != 1 || R_new.rows() != 1 || R.cols() != R_new.cols() ||
         R.cols() < 6 || R.cols() % 3 != 0 || !R.allFinite() ||
         !R_new.allFinite()) {
+        if (R.rows() == 1 && R.cols() >= 6 && R.cols() % 3 == 0 &&
+            R.allFinite()) {
+            R_new = R;
+        }
         return false;
     }
     const int n_atoms = static_cast<int>(R.cols() / 3);
     const Eigen::VectorXd positions = R.row(0).transpose();
     const Eigen::VectorXd step = (R_new - R).row(0).transpose();
-    if (step.norm() == 0.0) return false;
+    if ((step.array() == 0.0).all()) {
+        R_new = R;
+        return true;
+    }
     std::array<double, 9> cell{};
     std::copy_n(atoms_config.cell, cell.size(), cell.begin());
     std::vector<char> moving(static_cast<std::size_t>(n_atoms), 1);
@@ -4371,19 +4606,45 @@ bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
         auto primitives = gpr::geometry::primitiveTopologyFromGeometry(
             n_atoms, positions, moving, gpr::geometry::BondGraphKind::Gabriel,
             cell);
-        if (primitives.empty()) return false;
+        if (primitives.empty()) {
+            R_new = R;
+            return false;
+        }
         const gpr::geometry::InternalCoordinateSet coords(
             n_atoms, std::move(moving), std::move(primitives), cell);
         const Eigen::VectorXd retracted =
             gpr::geometry::retractRestrictedStep(coords, positions, step);
-        if (retracted.size() != positions.size() || !retracted.allFinite())
+        if (retracted.size() != positions.size() || !retracted.allFinite()) {
+            log_man << "Internal-coordinate retraction failed; the trial "
+                       "was not replaced.\n";
+            R_new = R;
             return false;
-        if ((retracted.array() == positions.array()).all()) return false;
+        }
+        if ((retracted.array() == positions.array()).all()) {
+            R_new = R;
+            return true;
+        }
         R_new.row(0) = retracted.transpose();
         return true;
+    } catch (const gpr::geometry::InternalCoordinateRetractionFailed&) {
+        log_man << "Internal-coordinate retraction failed; the trial "
+                   "was not replaced.\n";
+        R_new = R;
+        return false;
+    } catch (const gpr::geometry::UndefinedInternalCoordinate&) {
+        log_man << "Internal-coordinate retraction failed; a primitive is "
+                   "undefined and the trial was not replaced.\n";
+        R_new = R;
+        return false;
     } catch (const std::invalid_argument&) {
+        log_man << "Internal-coordinate retraction failed; the trial "
+                   "was not replaced.\n";
+        R_new = R;
         return false;
     } catch (const std::runtime_error&) {
+        log_man << "Internal-coordinate retraction failed; the trial "
+                   "was not replaced.\n";
+        R_new = R;
         return false;
     }
 }
@@ -4822,6 +5083,16 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                                &measured_retraction_boundary)) {
             log_man << "Retracted the inner trial onto the linearized "
                        "internal-coordinate chart.\n";
+        } else if (middle_point.R.cols() >= 6) {
+            R_new = middle_point.R;
+            if (!assume_many_iterations) {
+                R_previous = middle_point.R;
+                orient_previous = orient;
+            }
+            log_man << "Stopped the relaxation phase after " << inner_iter + 1
+                    << " inner iterations: internal-coordinate retraction "
+                       "failed; rejected the Cartesian trial.\n";
+            break;
         }
 
         // Condition-driven cycle terminality: if the deterministic
@@ -6598,6 +6869,14 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
     // A feasible posterior from a failed hyperparameter fit can report small
     // variance despite a large force error. It cannot certify an oracle skip.
     if (gpr_model == nullptr || gpr_model->failedOptim()) return false;
+    const auto suppress_call = [&]() {
+        if (training_policy_ == nullptr ||
+            !policySuppressesAccurateCall(obs, role))
+            return false;
+        calculateApproximatePotential(obs);
+        ++variance_skipped_accurate_calls_;
+        return true;
+    };
     const bool emd_near_midpoint_skip_enabled =
         role == DimerOracleProbeRole::Midpoint &&
         variance_gate_.pre_oracle_emd_near_skip;
@@ -6621,12 +6900,14 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
         const double tau_rel = variance_gate_.accept_tau_relative;
         if (tau_rel <= 0.0) {
             if (allow_imspe_soft_skip) (void)maybeSoftSkipViaImspe(obs.R);
+            if (suppress_call()) return true;
             return false;
         }
         const double magn_sigma2 =
             gpr_model->getSexpAtCovarianceFunction().getMagnSigma2();
         if (!(magn_sigma2 > 0.0)) {
             if (allow_imspe_soft_skip) (void)maybeSoftSkipViaImspe(obs.R);
+            if (suppress_call()) return true;
             return false;
         }
         tau = tau_rel * magn_sigma2;
@@ -6644,17 +6925,26 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
     // dimer path.
     variance_probe_scratch_.R = obs.R;
     calculateApproximateVariance(variance_probe_scratch_);
-    if (variance_probe_scratch_.E.size() == 0) return false;
-    if (variance_probe_scratch_.G.size() == 0) return false;
-    if (!variance_probe_scratch_.E.allFinite()) return false;
+    if (variance_probe_scratch_.E.size() == 0 ||
+        variance_probe_scratch_.G.size() == 0 ||
+        !variance_probe_scratch_.E.allFinite()) {
+        if (suppress_call()) return true;
+        return false;
+    }
 
     const double var_max = variance_probe_scratch_.E.cwiseAbs().maxCoeff();
     const double force_tau =
         stop_citeria_dimer.force * stop_citeria_dimer.force;
-    if (!(force_tau > 0.0)) return false;
+    if (!(force_tau > 0.0)) {
+        if (suppress_call()) return true;
+        return false;
+    }
     const double force_var_max = maxPredictiveForceVariance(
         variance_probe_scratch_.G, convergence_force_norm);
-    if (force_var_max >= force_tau) return false;
+    if (force_var_max >= force_tau) {
+        if (suppress_call()) return true;
+        return false;
+    }
 
     if (var_max >= tau) {
         // Variance gate says "fire oracle". Try the IMSPE soft-skip
@@ -6670,6 +6960,7 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
             calculateApproximatePotential(obs);
             return true;
         }
+        if (suppress_call()) return true;
         return false;
     }
 
@@ -6682,6 +6973,61 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
 
 bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
 {
+    if (training_policy_ != nullptr && !policy_admission_passthrough_ &&
+        obs.R.rows() > 0) {
+        std::vector<gpr::policy::CandidatePoint> candidates;
+        candidates.reserve(static_cast<std::size_t>(obs.R.rows()));
+        for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+            gpr::policy::CandidatePoint point;
+            point.positions = obs.R.row(row).transpose();
+            if (row < obs.E.rows() && obs.E.cols() > 0)
+                point.energy = obs.E(row, 0);
+            if (row < obs.G.rows()) point.gradient = obs.G.row(row).transpose();
+            candidates.push_back(std::move(point));
+        }
+        std::vector<Eigen::VectorXd> current;
+        current.reserve(static_cast<std::size_t>(all_obs.R.rows()));
+        for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row)
+            current.emplace_back(all_obs.R.row(row).transpose());
+        const std::vector<int> indices =
+            gpr::policy::consensusSelectTrainingPoints(*training_policy_,
+                                                       candidates, current);
+        if (!gpr::policy::indexListIsIdentity(
+                indices, static_cast<int>(candidates.size()))) {
+            if (indices.empty()) return false;
+            gpr::Observation kept;
+            const Eigen::Index n = static_cast<Eigen::Index>(indices.size());
+            kept.R.resize(n, obs.R.cols());
+            kept.E.resize(n, obs.E.cols() > 0 ? obs.E.cols() : 1);
+            kept.G.resize(n, obs.G.cols() > 0 ? obs.G.cols() : obs.R.cols());
+            Eigen::Index out = 0;
+            for (const int index: indices) {
+                if (index < 0 || index >= obs.R.rows()) continue;
+                kept.R.row(out) = obs.R.row(index);
+                if (index < obs.E.rows()) kept.E.row(out) = obs.E.row(index);
+                if (index < obs.G.rows()) kept.G.row(out) = obs.G.row(index);
+                ++out;
+            }
+            if (out == 0) return false;
+            if (out != n) {
+                kept.R.conservativeResize(out, kept.R.cols());
+                kept.E.conservativeResize(out, kept.E.cols());
+                kept.G.conservativeResize(out, kept.G.cols());
+            }
+            struct Passthrough {
+                bool& flag;
+                explicit Passthrough(bool& flag) : flag(flag)
+                {
+                    flag = true;
+                }
+                ~Passthrough()
+                {
+                    flag = false;
+                }
+            } passthrough(policy_admission_passthrough_);
+            return appendObservationIfInformative(kept);
+        }
+    }
     // First row is always kept: there is nothing to dedup against, and
     // an empty all_obs would leave the GP without conditioning data.
     if (all_obs.R.rows() == 0 || obs.R.rows() == 0) {
@@ -8176,7 +8522,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                            step_info, R_step);
             if (R_step.size() == middle_point.R.size() && R_step.allFinite()) {
                 (void)limitTranslation(middle_point.R, step_info, R_step);
-                (void)retractTranslation(middle_point.R, R_step);
+                if (middle_point.R.cols() >= 6 &&
+                    !retractTranslation(middle_point.R, R_step)) {
+                    R_step = middle_point.R;
+                }
             }
             if (R_step.size() == middle_point.R.size() && R_step.allFinite() &&
                 !dimerGeometriesCoincide(R_step, middle_point.R)) {

@@ -10,17 +10,16 @@ Each test fails on the code before the fix it covers.
 from __future__ import annotations
 
 import io
-import shutil
 import subprocess
 import sys
 import warnings
 from pathlib import Path
-
-import numpy as np
-import pytest
+from typing import ClassVar
 
 import gpr_optim
 import gpr_optim._core as core
+import numpy as np
+import pytest
 from gpr_optim._core import _validate_parameters
 from gpr_optim.errors import InvalidArgumentError, NullHandleError
 
@@ -41,7 +40,6 @@ def _cu2(bond=2.4):
 def test_a_pathlike_logfile_opens_a_file(tmp_path):
     pytest.importorskip("ase")
     from ase.calculators.emt import EMT
-
     from gpr_optim._observers import OracleObservers
 
     log = tmp_path / "oracle.log"
@@ -74,7 +72,7 @@ def _double_well_atoms():
     from ase.calculators.calculator import Calculator, all_changes
 
     class DoubleWell(Calculator):
-        implemented_properties = ["energy", "forces"]
+        implemented_properties: ClassVar[list[str]] = ["energy", "forces"]
 
         def calculate(
             self, atoms=None, properties=("energy",), system_changes=all_changes
@@ -172,64 +170,52 @@ def test_from_rgpot_none_is_a_null_handle_error():
 
 
 # ---------------------------------------------------------------------------
-# Item 6: the module does not declare Py_MOD_GIL_NOT_USED
+# Item 6: the module retains the GIL
 # ---------------------------------------------------------------------------
 
 
-def test_the_core_source_includes_the_gil_guard_after_nanobind():
-    source = (ROOT / "python/gpr_optim/_core.cpp").read_text()
-    guard = source.index('#include "nb_module_gil.h"')
-    assert source.index("#include <nanobind/nanobind.h>") < guard
-    assert source.index("NB_MODULE(_core, m)") > guard
+def _header_sha256(include):
+    import importlib.util
 
-
-def _preprocess_free_threaded_module(tmp_path, with_guard):
-    """Preprocess an NB_MODULE as nanobind sees a free-threaded interpreter."""
-    import sysconfig
-
-    nanobind = pytest.importorskip("nanobind")
-    compiler = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
-    if compiler is None:
-        pytest.skip("no C++ compiler")
-    guard = '#include "nb_module_gil.h"\n' if with_guard else ""
-    probe = tmp_path / ("guarded.cpp" if with_guard else "plain.cpp")
-    probe.write_text(
-        "#include <Python.h>\n"
-        "#undef Py_mod_gil\n#undef Py_MOD_GIL_NOT_USED\n"
-        "#define Py_mod_gil PROBE_SLOT_GIL\n"
-        "#define Py_MOD_GIL_NOT_USED PROBE_GIL_NOT_USED\n"
-        "#define NB_FREE_THREADED 1\n"
-        "#ifndef Py_GIL_DISABLED\n#define Py_GIL_DISABLED 1\n#endif\n"
-        "#include <nanobind/nanobind.h>\n"
-        f"{guard}"
-        "NB_MODULE(probe, m) {}\n"
+    spec = importlib.util.spec_from_file_location(
+        "resolve_nanobind", ROOT / "python" / "resolve_nanobind.py"
     )
-    done = subprocess.run(
-        [
-            compiler,
-            "-E",
-            "-std=c++17",
-            f"-I{sysconfig.get_paths()['include']}",
-            f"-I{nanobind.include_dir()}",
-            f"-I{ROOT / 'python/gpr_optim'}",
-            str(probe),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if done.returncode != 0:
-        pytest.skip(f"cannot preprocess nanobind here: {done.stderr[-200:]}")
-    return done.stdout
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.header_sha256(include)
 
 
-def test_a_free_threaded_build_would_not_declare_the_gil_unnecessary(tmp_path):
-    assert (ROOT / "python/gpr_optim/nb_module_gil.h").is_file()
-    plain = _preprocess_free_threaded_module(tmp_path, with_guard=False)
-    assert "PROBE_GIL_NOT_USED" in plain, "the probe no longer sees the declaration"
-    guarded = _preprocess_free_threaded_module(tmp_path, with_guard=True)
-    assert "nanobind_probe_slots" in guarded
-    assert "PROBE_GIL_NOT_USED" not in guarded
-    assert "PROBE_SLOT_GIL" not in guarded
+def _nanobind_linked_into_core():
+    """The nanobind _core was compiled against. Fail if the import differs."""
+    imported = pytest.importorskip("nanobind")
+    linked_version = getattr(core, "_nanobind_version", None)
+    linked_headers = getattr(core, "_nanobind_header_sha256", None)
+    imported_headers = _header_sha256(imported.include_dir())
+    if linked_version != imported.__version__ or linked_headers != imported_headers:
+        pytest.fail(
+            "probe nanobind "
+            f"{imported.__version__} headers {imported_headers} differ from "
+            f"_core nanobind {linked_version} headers {linked_headers}"
+        )
+    return imported
+
+
+def test_the_probe_nanobind_matches_the_one_linked_into_core():
+    _nanobind_linked_into_core()
+
+
+def test_core_build_does_not_request_nanobind_free_threaded_mode():
+    """_core's compiled build flags must retain the GIL."""
+    meson = (ROOT / "python/meson.build").read_text()
+    assert "'-DNB_FREE_THREADED'" not in meson
+    assert core._nanobind_free_threaded is False
+
+
+def test_free_threaded_python_keeps_the_gil_after_importing_core():
+    """The real interpreter state must stay GIL-enabled after the import."""
+    is_gil_enabled = getattr(sys, "_is_gil_enabled", None)
+    if is_gil_enabled is not None:
+        assert is_gil_enabled() is True
 
 
 # ---------------------------------------------------------------------------
@@ -411,18 +397,23 @@ def test_gpneb_interpolate_follows_use_idpp():
 
     reactant, product = _crossing_endpoints()
     images = [reactant] + [reactant.copy() for _ in range(3)] + [product]
-    neb = GPNEB(
-        images, oracle=object(), gp=_FakeGP(), use_idpp=False, verbose=False
-    )
+    neb = GPNEB(images, oracle=object(), gp=_FakeGP(), use_idpp=False, verbose=False)
     neb.interpolate()
     np.testing.assert_allclose(
         neb.images[2].get_positions(), _linear_midpoint(), atol=1e-12
     )
-    with pytest.raises(ValueError, match="use_idpp=False"):
-        neb.interpolate("idpp")
+    # An explicit method wins over use_idpp. The crossing endpoints make
+    # an IDPP midpoint different from the linear one.
+    neb.interpolate("idpp")
+    with pytest.raises(AssertionError):
+        np.testing.assert_allclose(
+            neb.images[2].get_positions(), _linear_midpoint(), atol=1e-8
+        )
     neb.use_idpp = True
-    with pytest.raises(ValueError, match="use_idpp=True"):
-        neb.interpolate("linear")
+    neb.interpolate("linear")
+    np.testing.assert_allclose(
+        neb.images[2].get_positions(), _linear_midpoint(), atol=1e-12
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -511,7 +502,11 @@ def test_result_image_positions_out_of_range_raises_index_error():
     """Runs in a subprocess: the unchecked read used to crash the process."""
     script = _BAND_SCRIPT.format(tests=str(Path(__file__).parent))
     done = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, text=True, timeout=600
+        [sys.executable, "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
     )
     assert done.returncode == 0, done.stderr[-500:] or done.returncode
 
@@ -681,7 +676,5 @@ def test_a_mode_that_needs_no_gp_still_runs_without_gp_setup():
     sys.path.insert(0, str(Path(__file__).parent))
     import test_runtime_bindings as t
 
-    result = core.gp_neb(
-        t.muller_brown, t.REACTANT, t.PRODUCT, 7, t.standard_config()
-    )
+    result = core.gp_neb(t.muller_brown, t.REACTANT, t.PRODUCT, 7, t.standard_config())
     assert result.converged

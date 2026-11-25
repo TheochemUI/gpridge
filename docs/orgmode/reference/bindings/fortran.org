@@ -131,14 +131,20 @@ library. That includes the =GPModel= procedures =train=, =update=, =predict=,
 is left unwritten, where an assumed-size dummy argument used to let the C
 layer read or write past it. The =GPModel= calls go through the extent-checked
 C functions of ABI 1.11 through 1.13, and =set_hssvd_backend= /
-=get_hssvd_backend= are the ABI 1.15 solver selector, so the check lives in the C layer. A section such as
+=get_hssvd_backend= are the ABI 1.18 solver selector, so the check lives in the C layer. A section such as
 =query(7:12)= is accepted, and a non-contiguous section is copied by the
 compiler. =NEBResult%energies= returns an allocatable array.
+
+=BQFitReport= is the interoperable copy of =gpr_bq_fit_report_t=, the
+=MarginalLikelihoodReport= fields plus =failed_trials=; pass it to
+=c_gpr_bq_fit_hyperparameters_checked=, whose report argument is untyped, and
+never a =MarginalLikelihoodReport=, which is smaller.
 
 =MarginalLikelihoodReport= and =CalibrationReport= are interoperable
 copies of the C reports. The former returns the prior-free Gaussian negative
 log marginal likelihood and its components in physical output coordinates,
-physical signal and noise variances, optimizer iterations, and length-scale
+physical signal and noise variances, optimizer iterations (rgmin: SCG steps
+plus L-BFGS fallback steps; builtin SCG: SCG steps only), and length-scale
 count. The latter is shared by held-out force and LOO calibration and returns
 standardized-residual moments, physical mean log predictive density, and
 central-normal coverage before and after the RMS calibration scale is applied.
@@ -181,6 +187,15 @@ compares =c_sizeof= and the offset of the last member of every =bind(C)=
 type, =AtomsDescriptor= included, with =sizeof= and =offsetof= from a C
 translation unit. =DimerReport= carries the outcome of a dimer search; its
 =max_oracle_calls= is read as a budget. =NEBReport= is =gpr_neb_report_t=.
+When =NEBConfig%use_idpp= is nonzero, SIDPP is the library default. Call
+=gpr_neb_request_sidpp(.false.)= before a search to select classic IDPP, or
+pass =.true.= to select SIDPP explicitly. The request is thread-local and is
+consumed by the next search even when its arguments fail validation. It has
+no effect on =gpr_neb_search_periodic=: a periodic band takes its initializer
+from =PeriodicBandConfig%initial= alone, and that search still consumes the
+request. On =gpr_neb_search_periodic= a nonzero =step= of
+=gpr_neb_request_index_certificate= takes precedence over
+=LocalBandConfig%certificate_step=.
 
 ** Module files
 

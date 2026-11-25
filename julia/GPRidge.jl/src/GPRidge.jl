@@ -13,14 +13,13 @@ module GPRidge
 
 using Libdl
 
-# Full path of libgpr_optim. ccall looks the library up by this path.
-const lib = Ref("")
 const oracle_c = Ref{Ptr{Cvoid}}(C_NULL)
 const force_c = Ref{Ptr{Cvoid}}(C_NULL)
 const force_u_c = Ref{Ptr{Cvoid}}(C_NULL)
 
 include("types.jl")
 include("library.jl")
+const lib = Ref("")
 include("capi.jl")
 
 export version, version_components, abi_version, abi_check,
@@ -29,18 +28,37 @@ export version, version_components, abi_version, abi_check,
        omp_max_threads, linalg_mode, set_linalg_mode, set_linalg_threads, set_library_serial,
        set_training_product, training_product_configured, check_model_package,
        train_phase_reset, train_phase_read, train_phase_read_leaves,
-       GPRidgeError, Atoms, Model, Potential,
+       GPRidgeError, Atoms, Model, Potential, BayesianQuadrature,
+       BQConfig, BQIntegralReport, BQUncertainty, BQLooReport, BQFitReport,
+       GPR_BQ_KERNEL_SE, GPR_BQ_KERNEL_MATERN32_PRODUCT,
+       GPR_BQ_KERNEL_MATERN52_PRODUCT, GPR_BQ_KERNEL_MATERN32_ISOTROPIC,
+       GPR_BQ_KERNEL_MATERN52_ISOTROPIC, GPR_BQ_HYPER_FIXED,
+       GPR_BQ_HYPER_ML, GPR_BQ_HYPER_MAP, GPR_BQ_HYPER_TP_MARGINAL,
+       GPR_BQ_HYPER_MARGINALIZED, GPR_BQ_MEASURE_LEBESGUE_BOX,
+       GPR_BQ_MEASURE_UNIFORM_BOX, GPR_BQ_MEASURE_GAUSSIAN,
+       GPR_BQ_BASIS_FOLLOW_CONFIG, GPR_BQ_BASIS_NONE, GPR_BQ_BASIS_CONSTANT, GPR_BQ_BASIS_AFFINE,
        atoms_config_defaults, atoms_simple_config,
        model_config_defaults, dimer_config_defaults, neb_config_defaults,
        local_band_config_defaults, periodic_band_config_defaults,
-       minimize_config_defaults, ocineb_config_defaults,
+       minimize_config_defaults, ocineb_config_defaults, bq_config_defaults,
+       bq_reset!, bq_dimension, bq_n_observations, bq_n_lengthscales,
+       bq_train!, bq_train_bounded!, bq_append!, bq_fit_hyperparameters!, bq_lengthscales,
+       bq_set_lengthscales!, bq_magn_sigma2, bq_set_magn_sigma2!,
+       bq_extra_sigma2, bq_set_extra_sigma2!, bq_predict, bq_kernel_mean,
+       bq_kernel_double_integral, bq_set_basis!, bq_basis,
+       bq_integrate_measure, bq_integrate_uncertainty, bq_integrate, bq_integrate_report,
+       bq_integrate_cumulative, bq_sample_cumulative,
+       bq_candidate_variance_reduction, bq_select_batch_candidates,
+       bq_calibrate_loo, bq_calibrate_loo_scores,
        atoms_simple, atoms_create, atoms_n_moving, atoms_n_pairtypes,
        model_create, model_type, model_init, model_train, model_update,
        model_train_marginal_likelihood, model_append_fixed,
        model_calibrate_forces, model_calibrate_loo,
        model_predict, model_predict_variance, model_predict_full, model_predict_batch,
+       model_predict_energy_variance_interval, model_noise_floor_report,
        model_predict_hessian, model_predict_hessian_action, model_prediction_supported,
-       model_prediction_factors, model_fit_iterations, model_fit_stop_reason,
+       model_prediction_factors, model_fit_iterations, model_fit_restarts,
+       model_fit_stop_reason,
        model_set_rff_features, model_rff_selection,
        model_n_lengthscales, model_lengthscales, model_set_lengthscales,
        model_magn_sigma2, model_set_magn_sigma2, model_sigma2, model_set_sigma2,
@@ -52,13 +70,20 @@ export version, version_components, abi_version, abi_check,
        neb_search, neb_search_potential, neb_search_gp, neb_search_gp_potential,
        neb_search_local, neb_search_local_potential,
        neb_search_periodic, neb_search_periodic_potential,
-       ocineb_search, neb_request_index_certificate,
+       ocineb_search, neb_request_index_certificate, neb_request_sidpp,
        dimer_search, dimer_search_raw, dimer_search_potential, minimize,
        GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR,
        GPR_SUCCESS, GPR_ERR_NULL_HANDLE, GPR_ERR_INVALID_ARG, GPR_ERR_NOT_TRAINED,
        GPR_ERR_ALLOC, GPR_ERR_CHOLESKY, GPR_ERR_OPTIMIZER, GPR_ERR_NOT_CONVERGED,
        GPR_ERR_SIZE_LIMIT, GPR_ERR_ORACLE, GPR_ERR_UNSUPPORTED, GPR_ERR_ABI, GPR_ERR_INTERNAL,
        GPR_MODEL_GP, GPR_MODEL_TP,
+       GPR_BQ_KERNEL_SE, GPR_BQ_KERNEL_MATERN32_PRODUCT,
+       GPR_BQ_KERNEL_MATERN52_PRODUCT, GPR_BQ_KERNEL_MATERN32_ISOTROPIC,
+       GPR_BQ_KERNEL_MATERN52_ISOTROPIC, GPR_BQ_HYPER_FIXED,
+       GPR_BQ_HYPER_ML, GPR_BQ_HYPER_MAP, GPR_BQ_HYPER_TP_MARGINAL,
+       GPR_BQ_HYPER_MARGINALIZED,
+       GPR_BQ_MEASURE_LEBESGUE_BOX, GPR_BQ_MEASURE_UNIFORM_BOX, GPR_BQ_MEASURE_GAUSSIAN,
+       GPR_BQ_BASIS_FOLLOW_CONFIG, GPR_BQ_BASIS_NONE, GPR_BQ_BASIS_CONSTANT, GPR_BQ_BASIS_AFFINE,
        GPR_OPT_SCG, GPR_OPT_FACTORIZED,
        GPR_HSSVD_BACKEND_DEFAULT, GPR_HSSVD_BACKEND_HSSVD, GPR_HSSVD_BACKEND_CHOLESKY,
        NEB_STANDARD, NEB_AIE, NEB_OIE, NEB_GP_AIE, NEB_GP_OIE, NEB_GP_LOCAL,

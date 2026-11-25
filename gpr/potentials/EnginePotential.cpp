@@ -5,16 +5,48 @@
 #include "EnginePotential.h"
 
 #include <dlfcn.h>
+#include <unistd.h>
 #include <link.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <utility>
+
+#if defined(_OPENMP)
+#include <omp.h>
+#endif
 
 #include "rgpot_engine_c_abi.h"
 
 namespace pot {
 
 namespace {
+
+struct ScopedOracleThreads {
+#if defined(_OPENMP)
+    int saved_omp = 1;
+    bool changed = false;
+    ScopedOracleThreads() : saved_omp(omp_get_max_threads())
+    {
+        int target = 1;
+        if (const char* env = std::getenv("RGPOT_OMP_NUM_THREADS");
+            env != nullptr && env[0] != '\0') {
+            const int parsed = std::atoi(env);
+            if (parsed > 0) target = parsed;
+        }
+        if (saved_omp != target) {
+            omp_set_num_threads(target);
+            changed = true;
+        }
+    }
+    ~ScopedOracleThreads()
+    {
+        if (changed) omp_set_num_threads(saved_omp);
+    }
+    ScopedOracleThreads(const ScopedOracleThreads&) = delete;
+    ScopedOracleThreads& operator=(const ScopedOracleThreads&) = delete;
+#endif
+};
 
 using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
                                       std::size_t);
@@ -107,12 +139,30 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
         return nullptr;
     }
 
+    // An AOTI package's compiled model needs libtorch.so. An engine may link
+    // only libtorch_cpu and libc10, and a model whose own run path names the
+    // environment it was exported in does not search the driver's run paths,
+    // so libtorch.so is loaded here from beside the engine's libtorch_cpu; the
+    // model's dependency then resolves to it by name. It stays loaded, as the
+    // CUDA runtime does, since torch keeps process-wide state.
+    const std::string torch_dir = torchLibraryDirectory(handle);
+    if (!torch_dir.empty()) {
+        const std::string torch_library = torch_dir + "libtorch.so";
+        if (::access(torch_library.c_str(), F_OK) == 0 &&
+            dlopen(torch_library.c_str(), RTLD_NOW | RTLD_LOCAL) == nullptr) {
+            const char* e = dlerror();
+            const std::string loader_error = e != nullptr ? e : "unknown";
+            dlclose(handle);
+            err = "dlopen " + torch_library + ": " + loader_error;
+            return nullptr;
+        }
+    }
+
     void* cuda_runtime = nullptr;
     if (torch_cuda) {
         // libtorch_cuda registers the CUDA device hooks with the
         // libtorch_cpu already loaded for the engine; the loader resolves
         // its libtorch_cpu dependency to that same instance.
-        const std::string torch_dir = torchLibraryDirectory(handle);
         if (torch_dir.empty()) {
             dlclose(handle);
             err = library +
@@ -179,6 +229,7 @@ int EnginePotential::force(long n_atoms, const double* positions,
                            double* forces, double* energy, double* variance)
 {
     if (dead_) return -1;
+    ScopedOracleThreads oracle_threads;
     const int status = reinterpret_cast<force_fn>(force_)(
         static_cast<RgpotEnginePot*>(pot_), n_atoms, positions, atomic_nrs,
         forces, energy, variance, box, nullptr, nullptr);
@@ -193,6 +244,7 @@ int EnginePotential::forceBatch(long n_systems, long n_atoms,
 {
     if (batch_ == nullptr) return -1;
     if (dead_) return -1;
+    ScopedOracleThreads oracle_threads;
     const int status = reinterpret_cast<batch_fn>(batch_)(
         static_cast<RgpotEnginePot*>(pot_), n_systems, n_atoms, positions,
         atomic_nrs, forces, energies, variances, boxes, nullptr, nullptr);

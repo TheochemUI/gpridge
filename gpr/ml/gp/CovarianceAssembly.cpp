@@ -1794,9 +1794,6 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind) const
 {
-#ifdef GPR_LINALG_KOKKOS
-    if (canUseDevicePosterior()) return nullptr;
-#endif
     if (sexpat_cov_func == nullptr || sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel()) {
         releaseFitGeometry();
@@ -2706,7 +2703,7 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
     const EigenMatrix& invC, const Eigen::VectorXd& b, double& trace_accum,
     double& quad_accum, bool transpose_field, bool accumulate_quad,
-    double diagonal_nugget)
+    double diagonal_nugget, EigenMatrix* trace_sink)
 {
     const EigenMatrix* trace_probe_W = hutch_trace_W_;
     const EigenMatrix* trace_probe_Z = hutch_trace_Z_;
@@ -2757,7 +2754,10 @@ void GaussianProcessRegression::accumulateBlockContribution(
     };
 
     auto contract_block = [&](const auto& field_block) {
-        if (hssvd_trace) {
+        if (trace_sink != nullptr) {
+            trace_sink->block(i_start, j_start, block_rows, block_cols) =
+                field_block;
+        } else if (hssvd_trace) {
             trace_accum += hssvd_trace_contrib(field_block);
         } else if (hutchinson) {
             trace_accum += trace_probe_contrib(field_block);

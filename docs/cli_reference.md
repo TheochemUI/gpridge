@@ -215,7 +215,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-drift-budget <bool>` | bool | `true` | Anchored cumulative drift budget in the inner loop; false leaves the kernel-support bound and per-step certifier as the only inner trust gates. |
 | `--gp-channel-survey <bool>` | bool | `false` | Post-convergence surrogate-only survey for competing reaction channels, reported as [channel-survey] lines. |
 | `--gp-geodesic-prior <bool>` | bool | `false` | Soft geodesic heat prior over the live band; amplitude evidence-fitted at each refit, zero optimum falls back to the atomistic kernel exactly. |
-| `--gp-adaptive-prune <bool>` | bool | `true` | Drop training observations whose exact block downdate moves no band energy by one likelihood sigma. |
+| `--gp-adaptive-prune <bool>` | bool | `true` | Drop training observations whose exact block downdate moves neither the band energy nor a Cartesian force by one likelihood sigma. |
 | `--gp-observation-archive <off\|auto\|dir>` | string | `auto` | Persist every oracle evaluation in a readcon-db corpus. auto derives a directory beside `--output`. Requires a readcon-db build; without it gprn exits 2 unless this is off. |
 | `--gp-adaptive-prune-growth <n>` | int | `5` | Training-set growth between adaptive-prune passes. |
 | `--gp-variance-spread-factor <x>` | float | `0.0` | Treat the band posterior as resolved only when its worst image is within `x` times its typical image, alongside the absolute variance bar. The absolute bar is fixed while design density is not, so a longer band starts denser, has smaller variance everywhere, and clears the same bar without having learned more, which can stall acquisition. Default 0, which disables the test and keeps the absolute bar alone. |

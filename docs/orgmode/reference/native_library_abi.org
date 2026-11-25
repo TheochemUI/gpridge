@@ -20,7 +20,7 @@ additions. The layout revision changes when a struct layout changes.
 | readcon-core         | =static_assert=                                                                                            | =rkr_abi_version_*= and =rkr_abi_layout_revision()=, once                                                        | =managers/io/ReadconAbi.h=                      |
 | readcon-db           | =static_assert=                                                                                            | =rkrdb_abi_compatible=, =rkrdb_abi_version_*= and the layout revision, once, before an archive or trace corpus opens | =managers/io/ReadconDbAbi.h=                    |
 | rgpot-core           | Meson reads =RGPOT_ABI_VERSION_*= from =rgpot.h=; =static_assert=. Without =rgpot.h= configure warns | =rgpot_abi_compatible= and =rgpot_abi_stamp()=, once, before the first rgpot potential is built                 | =gpr/potentials/RgpotAbi.h=, =meson.build=      |
-| rgpot engine plugin  | none; the header is vendored                                                                               | =rgpot_engine_abi_version()= must equal =RGPOT_ENGINE_ABI_VERSION=, checked when the plugin library loads        | =gpr/potentials/rgpot_engine_c_abi.h=           |
+| rgpot engine plugin  | none; the header is a copy of =CppCore/rgpot/engine_c_abi.h= at the rgpot revision the wrap pins           | =rgpot_engine_abi_version()= must equal =RGPOT_ENGINE_ABI_VERSION=, checked when the plugin library loads; GPRidge does not read the plugin's stamp | =gpr/potentials/rgpot_engine_c_abi.h=           |
 | rgsaddle             | =#error= below the floor in the header                                                                     | =rgsaddle_abi_stamp= must report the same major and a minor at or above the floor when the library loads        | =gpr/neb/rgsaddle_c_abi.h=, =gpr/neb/RgsaddleClient.h= |
 | =libgpr_optim= result layout | none; byte counts are compiled into the driver                                                      | the driver's =GPNEBResult= and =OCINEBResult= sizes and layout version against those compiled into =libgpr_optim= | =gpr/OptimAbi.h=                                |
 | =libgpr_optim= C API | the caller's copy of =gpr/capi/gpr_optim_c.h=                                                              | =GPR_ABI_CHECK()=, which calls =gpr_abi_check(header_major, header_minor)=                                       | =gpr/capi/gpr_optim_c.h=                        |
@@ -28,15 +28,13 @@ additions. The layout revision changes when a struct layout changes.
 ** rgmin
 
 GPRidge calls the rgmin C ABI of one major version and needs a minimum minor.
-The source file states why that minor is the floor. Minor 27 declares solver
-reuse (=rgmin_solver_rebase=, =rgmin_solver_push_pair=,
-=rgmin_solver_pair_count=, =rgmin_solver_search_direction=), scaled conjugate
-gradients with options and the lowest eigenpair. Minor 28 makes
-=rgmin_solver_rebase= also reset the step scale and the acceptance window,
-which the persistent MAP session relies on at every warm start (comment in
-=gpr/ml/RgminAbi.h=). The revision pinned in =subprojects/rgmin.wrap= declares
-its own minor and layout revision in its =rgmin.h=; the start-up report below
-prints both.
+The source file states why that minor is the floor. Minor 43 declares
+=rgmin_lbfgs_pairs_push_rho=, which =gpr/optimization/LBFGS.cpp= calls to
+preserve the caller-computed reciprocal curvature. The revision pinned in
+=subprojects/rgmin.wrap= declares its own minor and layout revision in
+=subprojects/rgmin/include/rgmin.h=, which Meson fetches with the wrap. That
+header is the one source of both numbers, so this page does not copy them;
+the start-up report below prints them for the build at hand.
 
 The Meson check stops configuration with the required and the found version
 when the major differs or the minor is lower. The check does not run when
@@ -51,12 +49,42 @@ into itself (=Potential=, the force structures, the potential frontends). Those
 follow the revision pinned in =subprojects/rgpot.wrap=, and a library from
 another revision with the same C stamp would not be detected. The engine plugins
 (=libuma_engine.so= and the other =rgpot_engine_*= objects) are covered by the
-engine ABI version, which must match exactly.
+engine ABI version, which must match exactly, and by the engine ABI stamp
+described in the next section.
 
 A build of rgpot without the Rust core ships no =rgpot.h= and no stamp. Meson
 then warns that the rgpot ABI is unverified, and the run-time report lists the
 library as =UNVERIFIED=. A default build of this tree is in that state, as the
 output below shows.
+
+** rgpot engine plugins
+
+An engine plugin exports =rgpot_engine_abi_version=, =rgpot_engine_create=,
+=rgpot_engine_destroy= and =rgpot_engine_force=, and a fifth symbol,
+=rgpot_engine_abi_stamp=, that returns the major, the minor and the layout
+revision of the header it was compiled against (=RGPOT_ENGINE_ABI_VERSION=,
+=RGPOT_ENGINE_ABI_MINOR= and =RGPOT_ENGINE_ABI_LAYOUT_REVISION=). The header
+treats the stamp as optional and reads a plugin without it as minor 0,
+layout 1.
+
+GPRidge loads a plugin through =gpr/potentials/EnginePotential.cpp=, which
+resolves the first four symbols and compares only the major. The engine
+loader of the pinned rgpot-core (=EnginePotential::load=) also reads the
+stamp. It accepts the same major and layout revision when the plugin minor
+is at most the host minor. A library without the symbol is served as 1.0,
+layout revision 1, without the later optional symbols. A newer minor, for
+example "engine ABI stamp 1.6 (layout 1) cannot serve host stamp 1.5 (layout
+1)", or a different major or layout, is refused.
+
+Every plugin built here (=libgpr_engine.so=, =libcpmd_engine.so=,
+=libcp2k_engine.so=, =liblammps_engine.so=) links
+=gpr/potentials/RgpotEngineAbiStamp.cc= and exports the stamp of the pinned
+header. The test =test_engine_abi_stamp= loads each of them and compares
+the stamp with that header. =test_all_engine_abi_stamps= checks the stamp of
+every engine plugin in the build tree, including rgpot's. A Cap'n Proto
+build also runs =test_cpmd_rgpot_host_loader=, which loads
+=libcpmd_engine.so= through the rgpot-core loader and fails unless exactly
+that one Cargo test ran and passed.
 
 * The start-up report
 
@@ -106,7 +134,7 @@ numbers follow the revisions pinned in =subprojects/*.wrap= and
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.43/5 loaded=1.43/5 status=verified
+[startup] abi library=rgmin header=1.52/5 loaded=1.52/5 status=verified
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED

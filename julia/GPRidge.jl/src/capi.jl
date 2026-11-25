@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 15
+const GPR_C_ABI_MINOR = 18
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -19,6 +19,25 @@ const GPR_ERR_INTERNAL = Cint(-99)
 # Model types (gpr_model_type_t)
 const GPR_MODEL_GP = Cint(0)
 const GPR_MODEL_TP = Cint(1)
+
+# Bayesian quadrature kernels and hyperparameter treatments (ABI 1.17)
+const GPR_BQ_KERNEL_SE = Cint(0)
+const GPR_BQ_KERNEL_MATERN32_PRODUCT = Cint(1)
+const GPR_BQ_KERNEL_MATERN52_PRODUCT = Cint(2)
+const GPR_BQ_KERNEL_MATERN32_ISOTROPIC = Cint(3)
+const GPR_BQ_KERNEL_MATERN52_ISOTROPIC = Cint(4)
+const GPR_BQ_HYPER_FIXED = Cint(0)
+const GPR_BQ_HYPER_ML = Cint(1)
+const GPR_BQ_HYPER_MAP = Cint(2)
+const GPR_BQ_HYPER_TP_MARGINAL = Cint(3)
+const GPR_BQ_HYPER_MARGINALIZED = Cint(4)
+const GPR_BQ_MEASURE_LEBESGUE_BOX = Cint(0)
+const GPR_BQ_MEASURE_UNIFORM_BOX = Cint(1)
+const GPR_BQ_MEASURE_GAUSSIAN = Cint(2)
+const GPR_BQ_BASIS_FOLLOW_CONFIG = Cint(-1)
+const GPR_BQ_BASIS_NONE = Cint(0)
+const GPR_BQ_BASIS_CONSTANT = Cint(1)
+const GPR_BQ_BASIS_AFFINE = Cint(2)
 
 # Optimization algorithms (gpr_optim_alg_t)
 const GPR_OPT_SCG = Cint(0)
@@ -272,6 +291,7 @@ local_band_config_defaults() = ccall((:gpr_local_band_config_defaults, lib[]), L
 periodic_band_config_defaults() = ccall((:gpr_periodic_band_config_defaults, lib[]), PeriodicBandConfig, ())
 minimize_config_defaults() = ccall((:gpr_minimize_config_defaults, lib[]), MinimizeConfig, ())
 ocineb_config_defaults() = ccall((:gpr_ocineb_config_defaults, lib[]), OciNebConfig, ())
+bq_config_defaults() = ccall((:gpr_bq_config_defaults, lib[]), BQConfig, ())
 
 mutable struct Atoms
     ptr::Ptr{Cvoid}
@@ -285,6 +305,18 @@ end
 mutable struct Model
     ptr::Ptr{Cvoid}
     function Model(ptr::Ptr{Cvoid})
+        obj = new(check_ptr(ptr))
+        finalizer(destroy!, obj)
+        return obj
+    end
+end
+
+mutable struct BayesianQuadrature
+    ptr::Ptr{Cvoid}
+    function BayesianQuadrature(config::BQConfig=bq_config_defaults())
+        ref = Ref(config)
+        ptr = GC.@preserve ref ccall((:gpr_bq_create, lib[]), Ptr{Cvoid},
+                                     (Ptr{BQConfig},), ref)
         obj = new(check_ptr(ptr))
         finalizer(destroy!, obj)
         return obj
@@ -316,6 +348,33 @@ function destroy!(model::Model)
     ccall((:gpr_model_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
     return nothing
 end
+
+function handle(bq::BayesianQuadrature)
+    bq.ptr == C_NULL && error("this Bayesian quadrature handle has been finalized")
+    return bq.ptr
+end
+
+function destroy!(bq::BayesianQuadrature)
+    ptr = bq.ptr
+    ptr == C_NULL && return nothing
+    bq.ptr = C_NULL
+    ccall((:gpr_bq_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
+    return nothing
+end
+
+function bq_reset!(bq::BayesianQuadrature, config::BQConfig=bq_config_defaults())
+    ref = Ref(config)
+    check(GC.@preserve ref bq ccall((:gpr_bq_reset, lib[]), Cint,
+                                 (Ptr{Cvoid}, Ptr{BQConfig}), handle(bq), ref))
+    return bq
+end
+
+bq_dimension(bq::BayesianQuadrature) =
+    GC.@preserve bq Int(ccall((:gpr_bq_dimension, lib[]), Cint, (Ptr{Cvoid},), handle(bq)))
+bq_n_observations(bq::BayesianQuadrature) =
+    GC.@preserve bq Int(ccall((:gpr_bq_n_observations, lib[]), Cint, (Ptr{Cvoid},), handle(bq)))
+bq_n_lengthscales(bq::BayesianQuadrature) =
+    GC.@preserve bq Int(ccall((:gpr_bq_n_lengthscales, lib[]), Cint, (Ptr{Cvoid},), handle(bq)))
 
 function _ints(values, n::Int, what::AbstractString)
     values === nothing && return nothing
@@ -393,6 +452,276 @@ function row_major(matrix::AbstractMatrix)
         end
     end
     return out, nobs, ncoord
+end
+
+function bq_train!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
+                   y::AbstractVector{<:Real}, noise_var::AbstractVector{<:Real})
+    flat, n, d = row_major(X)
+    values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
+    GC.@preserve bq check(ccall((:gpr_bq_train_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint),
+                handle(bq), flat, length(flat), values, length(values),
+                noise, length(noise), n, d))
+    return bq
+end
+
+function bq_train_bounded!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
+                           y::AbstractVector{<:Real},
+                           noise_var::AbstractVector{<:Real},
+                           lower::AbstractVector{<:Real},
+                           upper::AbstractVector{<:Real})
+    flat, n, d = row_major(X)
+    values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
+    lo = Vector{Float64}(lower); hi = Vector{Float64}(upper)
+    GC.@preserve bq check(ccall((:gpr_bq_train_bounded_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble},
+                 Csize_t, Cint, Cint),
+                handle(bq), flat, length(flat), values, length(values),
+                noise, length(noise), lo, length(lo), hi, length(hi), n, d))
+    return bq
+end
+
+function bq_append!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
+                    y::AbstractVector{<:Real}, noise_var::AbstractVector{<:Real};
+                    refit::Bool=false)
+    flat, n, d = row_major(X)
+    values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
+    GC.@preserve bq check(ccall((:gpr_bq_append_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint, Cint),
+                handle(bq), flat, length(flat), values, length(values),
+                noise, length(noise), n, d, refit))
+    return bq
+end
+
+function bq_fit_hyperparameters!(bq::BayesianQuadrature, mode::Integer)
+    n = bq_n_lengthscales(bq)
+    report = Ref(zero_struct(BQFitReport))
+    scales = Vector{Float64}(undef, n)
+    GC.@preserve bq check(ccall((:gpr_bq_fit_hyperparameters_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cint, Ptr{BQFitReport}, Ptr{Cdouble}, Csize_t),
+                handle(bq), mode, report, scales, length(scales)))
+    return (report=report[], lengthscales=scales)
+end
+
+function bq_lengthscales(bq::BayesianQuadrature)
+    out = Vector{Float64}(undef, bq_n_lengthscales(bq))
+    GC.@preserve bq check(ccall((:gpr_bq_get_lengthscales_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t), handle(bq), out, length(out)))
+    return out
+end
+
+function bq_set_lengthscales!(bq::BayesianQuadrature, values)
+    out = Vector{Float64}(values)
+    GC.@preserve bq check(ccall((:gpr_bq_set_lengthscales_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t), handle(bq), out, length(out)))
+    return bq
+end
+
+function bq_magn_sigma2(bq::BayesianQuadrature)
+    out = Ref{Cdouble}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_get_magn_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}), handle(bq), out))
+    return out[]
+end
+function bq_extra_sigma2(bq::BayesianQuadrature)
+    out = Ref{Cdouble}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_get_extra_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}), handle(bq), out))
+    return out[]
+end
+
+function bq_set_magn_sigma2!(bq::BayesianQuadrature, value::Real)
+    GC.@preserve bq check(ccall((:gpr_bq_set_magn_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble), handle(bq), value))
+    return bq
+end
+function bq_set_extra_sigma2!(bq::BayesianQuadrature, value::Real)
+    GC.@preserve bq check(ccall((:gpr_bq_set_extra_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble), handle(bq), value))
+    return bq
+end
+
+function bq_predict(bq::BayesianQuadrature, X::AbstractMatrix{<:Real})
+    flat, n, d = row_major(X)
+    mean = Vector{Float64}(undef, n); variance = similar(mean)
+    GC.@preserve bq check(ccall((:gpr_bq_predict_batch_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint),
+                handle(bq), flat, length(flat), mean, length(mean),
+                variance, length(variance), n, d))
+    return (mean=mean, variance=variance)
+end
+
+function _bq_bounds(lower, upper)
+    lo = Vector{Float64}(lower); hi = Vector{Float64}(upper)
+    length(lo) == length(hi) || throw(ArgumentError("bounds must have equal length"))
+    return lo, hi, length(lo)
+end
+
+function bq_kernel_mean(bq::BayesianQuadrature, lower, upper, X::AbstractMatrix{<:Real})
+    lo, hi, d = _bq_bounds(lower, upper); flat, n, xd = row_major(X)
+    d == xd || throw(ArgumentError("bounds do not match X"))
+    z = Vector{Float64}(undef, n)
+    GC.@preserve bq check(ccall((:gpr_bq_kernel_mean_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble}, Csize_t),
+                handle(bq), lo, length(lo), hi, length(hi), flat, length(flat),
+                n, d, z, length(z)))
+    return z
+end
+
+function bq_kernel_double_integral(bq::BayesianQuadrature, lower, upper)
+    lo, hi, d = _bq_bounds(lower, upper); out = Ref{Cdouble}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_kernel_double_integral_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Ptr{Cdouble}),
+                handle(bq), lo, length(lo), hi, length(hi), d, out))
+    return out[]
+end
+
+function bq_set_basis!(bq::BayesianQuadrature, basis::Integer)
+    GC.@preserve bq check(ccall((:gpr_bq_set_basis, lib[]), Cint, (Ptr{Cvoid}, Cint),
+                handle(bq), Cint(basis)))
+    return bq
+end
+
+function bq_basis(bq::BayesianQuadrature)
+    out = Ref{Cint}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_get_basis, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cint}),
+                handle(bq), out))
+    return out[]
+end
+
+function bq_integrate_measure(bq::BayesianQuadrature, kind::Integer, lower, upper, mean, covariance)
+    lo = collect(Cdouble, vec(lower)); hi = collect(Cdouble, vec(upper))
+    mu = collect(Cdouble, vec(mean)); cov = collect(Cdouble, vec(covariance))
+    d = kind == GPR_BQ_MEASURE_GAUSSIAN ? length(mu) : length(lo)
+    integral = Ref{Cdouble}(0); variance = Ref{Cdouble}(0); mass = Ref{Cdouble}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_measure_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                 Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
+                handle(bq), Cint(kind), lo, length(lo), hi, length(hi),
+                mu, length(mu), cov, length(cov), Cint(d), integral, variance, mass))
+    return (integral[], variance[], mass[])
+end
+
+function bq_integrate_uncertainty(bq::BayesianQuadrature, kind::Integer, lower, upper, mean, covariance)
+    lo = collect(Cdouble, vec(lower)); hi = collect(Cdouble, vec(upper))
+    mu = collect(Cdouble, vec(mean)); cov = collect(Cdouble, vec(covariance))
+    d = kind == GPR_BQ_MEASURE_GAUSSIAN ? length(mu) : length(lo)
+    report = Ref(zero_struct(BQUncertainty))
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_uncertainty_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Ptr{BQUncertainty}),
+                handle(bq), Cint(kind), lo, length(lo), hi, length(hi),
+                mu, length(mu), cov, length(cov), Cint(d), report))
+    return report[]
+end
+
+function bq_integrate(bq::BayesianQuadrature, lower, upper)
+    lo, hi, d = _bq_bounds(lower, upper)
+    mean = Ref{Cdouble}(0); variance = Ref{Cdouble}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Ptr{Cdouble}, Ptr{Cdouble}),
+                handle(bq), lo, length(lo), hi, length(hi), d, mean, variance))
+    return (mean=mean[], variance=variance[])
+end
+
+function bq_integrate_report(bq::BayesianQuadrature, lower, upper)
+    lo, hi, d = _bq_bounds(lower, upper); report = Ref(zero_struct(BQIntegralReport))
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_report_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Ptr{BQIntegralReport}),
+                handle(bq), lo, length(lo), hi, length(hi), d, report))
+    return report[]
+end
+
+function bq_integrate_cumulative(bq::BayesianQuadrature, lower, upper_limits::AbstractMatrix{<:Real})
+    lo = Vector{Float64}(lower); upper, n, d = row_major(upper_limits)
+    mean = Vector{Float64}(undef, n); covariance = Vector{Float64}(undef, n*n)
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_cumulative_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                 Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t),
+                handle(bq), lo, length(lo), upper, length(upper), n, d,
+                mean, length(mean), covariance, length(covariance)))
+    return (mean=mean, covariance=permutedims(reshape(covariance, n, n)))
+end
+
+function bq_sample_cumulative(bq::BayesianQuadrature, lower,
+                              upper_limits::AbstractMatrix{<:Real}, n_draws::Integer;
+                              seed::UInt64=0)
+    lo = Vector{Float64}(lower); upper, n, d = row_major(upper_limits)
+    draws = Vector{Float64}(undef, n * n_draws)
+    GC.@preserve bq check(ccall((:gpr_bq_sample_cumulative_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Cint, Cint, UInt64, Ptr{Cdouble}, Csize_t),
+                handle(bq), lo, length(lo), upper, length(upper), n, d,
+                n_draws, seed, draws, length(draws)))
+    return permutedims(reshape(draws, n, n_draws))
+end
+
+function _bq_candidates(bq, lower, upper, candidates, noise)
+    lo, hi, d = _bq_bounds(lower, upper); X, n, xd = row_major(candidates)
+    d == xd || throw(ArgumentError("bounds do not match candidates"))
+    nv = noise === nothing ? Float64[] : Vector{Float64}(noise)
+    return lo, hi, X, nv, n, d
+end
+
+function bq_candidate_variance_reduction(bq::BayesianQuadrature, lower, upper,
+                                         candidates::AbstractMatrix{<:Real},
+                                         noise=nothing)
+    lo, hi, X, nv, n, d = _bq_candidates(bq, lower, upper, candidates, noise)
+    out = Vector{Float64}(undef, n)
+    noise_ptr = isempty(nv) ? Ptr{Cdouble}(C_NULL) : pointer(nv)
+    GC.@preserve nv bq begin
+        check(ccall((:gpr_bq_candidate_variance_reduction_checked, lib[]), Cint,
+                    (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                     Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                     Ptr{Cdouble}, Csize_t),
+                    handle(bq), lo, length(lo), hi, length(hi), X, length(X),
+                    noise_ptr, length(nv), n, d, out, length(out)))
+    end
+    return out
+end
+
+function bq_select_batch_candidates(bq::BayesianQuadrature, lower, upper,
+                                    candidates::AbstractMatrix{<:Real}, noise,
+                                    batch_size::Integer)
+    lo, hi, X, nv, n, d = _bq_candidates(bq, lower, upper, candidates, noise)
+    selected = Vector{Cint}(undef, batch_size); reductions = Vector{Float64}(undef, batch_size)
+    noise_ptr = isempty(nv) ? Ptr{Cdouble}(C_NULL) : pointer(nv)
+    GC.@preserve nv bq begin
+        check(ccall((:gpr_bq_select_batch_candidates_checked, lib[]), Cint,
+                    (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                     Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                     Cint, Ptr{Cint}, Csize_t, Ptr{Cdouble}, Csize_t),
+                    handle(bq), lo, length(lo), hi, length(hi), X, length(X),
+                    noise_ptr, length(nv), n, d, batch_size, selected,
+                    length(selected), reductions, length(reductions)))
+    end
+    return (indices=Int.(selected), reductions=reductions)
+end
+
+function bq_calibrate_loo(bq::BayesianQuadrature, probability::Real)
+    report = Ref(zero_struct(CalibrationReport))
+    GC.@preserve bq check(ccall((:gpr_bq_calibrate_loo_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble, Ptr{CalibrationReport}),
+                handle(bq), probability, report))
+    return report[]
+end
+
+function bq_calibrate_loo_scores(bq::BayesianQuadrature, probability::Real)
+    scores = Vector{Float64}(undef, bq_n_observations(bq))
+    report = Ref(zero_struct(BQLooReport))
+    GC.@preserve bq check(ccall((:gpr_bq_calibrate_loo_scores_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble, Ptr{BQLooReport}, Ptr{Cdouble}, Csize_t),
+                handle(bq), probability, report, scores, length(scores)))
+    return (report=report[], z_scores=scores[1:Int(report[].z_score_count)])
 end
 
 function model_train(model::Model, positions::AbstractMatrix{<:Real},
@@ -639,6 +968,37 @@ function model_predict_batch(model::Model, queries::AbstractMatrix{<:Real};
     return (energies=e_out, gradients=g_mat, variances=ve_out, gradient_variances=vg_mat)
 end
 
+function model_predict_energy_variance_interval(model::Model, queries::AbstractMatrix{<:Real};
+                                                checked::Bool=true)
+    flat_q, nq, ncoord = row_major(queries)
+    lower = Vector{Float64}(undef, nq)
+    upper = Vector{Float64}(undef, nq)
+    status = if checked
+        ccall((:gpr_model_predict_energy_variance_interval_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+               Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t),
+              handle(model), flat_q, Csize_t(length(flat_q)), Cint(nq), Cint(ncoord),
+              lower, Csize_t(nq), upper, Csize_t(nq))
+    else
+        ccall((:gpr_model_predict_energy_variance_interval, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Cint, Cint, Ptr{Cdouble}, Ptr{Cdouble}),
+              handle(model), flat_q, Cint(nq), Cint(ncoord), lower, upper)
+    end
+    check(status)
+    return (lower=lower, upper=upper)
+end
+
+function model_noise_floor_report(model::Model)
+    out = Ref(zero_struct(NoiseFloorReport))
+    status = GC.@preserve out begin
+        ccall((:gpr_model_get_noise_floor_report, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{NoiseFloorReport}),
+              handle(model), Base.unsafe_convert(Ptr{NoiseFloorReport}, out))
+    end
+    check(status)
+    return out[]
+end
+
 function model_predict_hessian(model::Model, query::AbstractVector{<:Real})
     point = Vector{Float64}(query)
     n = length(point)
@@ -713,8 +1073,20 @@ end
 model_type(model::Model) =
     ccall((:gpr_model_type, lib[]), Cint, (Ptr{Cvoid},), handle(model))
 
+"""
+    model_fit_iterations(model)
+
+Optimizer iterations of the last train: with rgmin the SCG steps plus the
+L-BFGS fallback steps, with the builtin SCG the SCG steps only.
+"""
 model_fit_iterations(model::Model) =
     Int(ccall((:gpr_model_fit_iterations, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
+
+function model_fit_restarts(model::Model)
+    out = Ref{Cint}(0)
+    check(ccall((:gpr_model_fit_restarts, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
+    return Int(out[])
+end
 
 model_fit_stop_reason(model::Model) =
     unsafe_string(ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))
@@ -916,11 +1288,11 @@ function _reset_cb!(cb::Callback)
     return cb
 end
 
-function _throw_callback_error(cb::Callback, status::Integer=GPR_ERR_ORACLE)
-    st = Int(status) == 0 ? GPR_ERR_ORACLE : Cint(status)
-    name = status_name(st)
+# A callback failure is an oracle failure whatever the library returned or
+# left as its last status afterwards.
+function _throw_callback_error(cb::Callback)
     msg = isempty(cb.message) ? last_error_message() : cb.message
-    throw(GPRidgeError(st, name, msg))
+    throw(GPRidgeError(GPR_ERR_ORACLE, status_name(GPR_ERR_ORACLE), msg))
 end
 
 function oracle_trampoline(n::Cint, x::Ptr{Cdouble}, energy::Ptr{Cdouble},
@@ -1079,7 +1451,7 @@ function potential_force(pot::Potential, positions::AbstractVector{<:Real},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
               handle(pot), Clong(n), pos, z, forces, energy, e_rms, cell)
     end
-    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    pot.cb.failed && _throw_callback_error(pot.cb)
     check(status)
     return (energy=energy[], forces=forces, energy_noise_rms=e_rms[])
 end
@@ -1104,7 +1476,7 @@ function potential_force_with_uncertainty(pot::Potential, positions::AbstractVec
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
               handle(pot), Clong(n), pos, z, forces, energy, e_rms, f_rms, cell)
     end
-    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    pot.cb.failed && _throw_callback_error(pot.cb)
     check(status)
     return (energy=energy[], forces=forces, energy_noise_rms=e_rms[], force_noise_rms=f_rms[])
 end
@@ -1194,10 +1566,7 @@ function _run_oracle(body, oracle)
         path = GC.@preserve callback begin
             body(pointer_from_objref(callback))
         end
-        if callback.failed
-            st = ccall((:gpr_last_status, lib[]), Cint, ())
-            _throw_callback_error(callback, st)
-        end
+        callback.failed && _throw_callback_error(callback)
         res = check_ptr(path)
         path = C_NULL
         return res
@@ -1210,10 +1579,7 @@ end
 
 function _finish_neb_potential(pot::Potential, path::Ptr{Cvoid})
     try
-        if pot.cb.failed
-            st = ccall((:gpr_last_status, lib[]), Cint, ())
-            _throw_callback_error(pot.cb, st)
-        end
+        pot.cb.failed && _throw_callback_error(pot.cb)
         res = check_ptr(path)
         path = C_NULL
         return res
@@ -1228,7 +1594,8 @@ end
 Nudged elastic band through `gpr_neb_search`.
 
 `oracle(positions)` returns `(energy, gradient)`. `mode` is a `NEB_*` code.
-A GP mode raises `GPRidgeError` with the C message.
+A GP mode runs when the coordinate length is three times an atom count.
+Any other length raises `GPRidgeError` with the C message.
 """
 function neb_search(oracle, reactant, product; n_images::Integer,
                     mode=nothing, max_outer_iter=nothing, conv_tol=nothing, verbose=nothing)
@@ -1343,7 +1710,7 @@ function dimer_search(force, atoms::Atoms, positions, orientation;
             ccall((:gpr_potential_destroy, lib[]), Cvoid, (Ptr{Cvoid},), pot)
         end
     end
-    callback.failed && _throw_callback_error(callback, status)
+    callback.failed && _throw_callback_error(callback)
     check(status)
     filled = report[]
     return (
@@ -1369,6 +1736,12 @@ end
 function neb_request_index_certificate(enable::Bool, step::Real=0.0)
     check(ccall((:gpr_neb_request_index_certificate, lib[]), Cint,
                 (Cint, Cdouble), Cint(enable ? 1 : 0), Cdouble(step)))
+    return nothing
+end
+
+function neb_request_sidpp(enable::Bool)
+    check(ccall((:gpr_neb_request_sidpp, lib[]), Cint, (Cint,),
+                Cint(enable ? 1 : 0)))
     return nothing
 end
 
@@ -1546,7 +1919,7 @@ function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
               Base.unsafe_convert(Ptr{MinimizeConfig}, pref),
               r_final, e_final, g_final, conv, ncalls)
     end
-    cb.failed && _throw_callback_error(cb, status)
+    cb.failed && _throw_callback_error(cb)
     check(status)
     return (x_final=r_final, e_final=e_final[], g_final=g_final,
             converged=conv[] != 0, oracle_calls=Int(ncalls[]))
@@ -1577,7 +1950,7 @@ function dimer_search_raw(force, atoms::Atoms, positions, orientation;
               Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
               saddle, energy, orient_out, curvature, nfc, ngc)
     end
-    cb.failed && _throw_callback_error(cb, status)
+    cb.failed && _throw_callback_error(cb)
     check(status)
     return (positions=saddle, energy=energy[], orientation=orient_out,
             curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))
@@ -1608,7 +1981,7 @@ function dimer_search_potential(pot::Potential, atoms::Atoms, positions, orienta
               Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
               saddle, energy, orient_out, curvature, nfc, ngc)
     end
-    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    pot.cb.failed && _throw_callback_error(pot.cb)
     check(status)
     return (positions=saddle, energy=energy[], orientation=orient_out,
             curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))

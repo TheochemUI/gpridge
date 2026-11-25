@@ -10,8 +10,11 @@
  * a GP mode by the NEB entry points that carry no GP.
  */
 
+#include <float.h>
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "gpr/capi/gpr_optim_c.h"
@@ -493,6 +496,121 @@ static void test_model_hessian(void)
     CHECK(gpr_model_prediction_supported(model, query, N_COORDS, NULL) ==
           GPR_ERR_INVALID_ARG);
 
+    /* ABI 1.14: checked energy variance interval and unsupported paths */
+    {
+        double lo[2] = {-9.0, -9.0};
+        double hi[2] = {-9.0, -9.0};
+        double queries[2 * N_COORDS];
+        int j;
+        for (j = 0; j < N_COORDS; ++j) {
+            queries[j] = query[j];
+            queries[N_COORDS + j] = query[j] + 0.15;
+        }
+        CHECK(gpr_abi_check(1, 14) == GPR_SUCCESS);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  model, queries, 2, N_COORDS, lo, hi) == GPR_SUCCESS);
+        for (j = 0; j < 2; ++j) {
+            double point = 0.0;
+            double gradient[N_COORDS];
+            CHECK(gpr_model_predict_variance(model, queries + j * N_COORDS,
+                                             &point, gradient,
+                                             N_COORDS) == GPR_SUCCESS);
+            CHECK(hi[j] > lo[j]);
+            CHECK(lo[j] <= point);
+            CHECK(hi[j] >= point);
+        }
+        {
+            double checked_lo[2] = {0.0, 0.0};
+            double checked_hi[2] = {0.0, 0.0};
+            CHECK(gpr_model_predict_energy_variance_interval_checked(
+                      model, queries, 2 * N_COORDS, 2, N_COORDS, checked_lo, 2,
+                      checked_hi, 2) == GPR_SUCCESS);
+            CHECK(checked_lo[0] == lo[0]);
+            CHECK(checked_lo[1] == lo[1]);
+            CHECK(checked_hi[0] == hi[0]);
+            CHECK(checked_hi[1] == hi[1]);
+            CHECK(gpr_model_predict_energy_variance_interval_checked(
+                      model, queries, 2 * N_COORDS - 1, 2, N_COORDS, checked_lo,
+                      2, checked_hi, 2) == GPR_ERR_INVALID_ARG);
+            CHECK(gpr_model_predict_energy_variance_interval_checked(
+                      model, queries, 2 * N_COORDS, 2, N_COORDS, checked_lo, 1,
+                      checked_hi, 2) == GPR_ERR_INVALID_ARG);
+        }
+        {
+            gpr_noise_floor_report_t noise;
+            double sigma2 = 0.0;
+            CHECK(gpr_model_get_noise_floor_report(model, &noise) ==
+                  GPR_SUCCESS);
+            CHECK(gpr_model_get_sigma2(model, &sigma2) == GPR_SUCCESS);
+            CHECK(noise.sigma2_requested >= sigma2 * (1.0 - 4.0 * DBL_EPSILON));
+            CHECK(noise.sigma2_floored >= noise.sigma2_requested);
+            CHECK(noise.floor_active ==
+                  (noise.sigma2_floored > noise.sigma2_requested));
+            CHECK(noise.sigma2_interval >= noise.sigma2_floored);
+            CHECK(noise.certified ==
+                  (noise.sigma2_floored > noise.certificate_gap));
+            CHECK(gpr_model_get_noise_floor_report(model, NULL) ==
+                  GPR_ERR_INVALID_ARG);
+            CHECK(gpr_model_get_noise_floor_report(NULL, &noise) ==
+                  GPR_ERR_NULL_HANDLE);
+            CHECK(gpr_model_get_noise_floor_report(untrained, &noise) ==
+                  GPR_ERR_NOT_TRAINED);
+        }
+        CHECK(gpr_model_predict_energy_variance_interval(untrained, queries, 2,
+                                                         N_COORDS, lo, hi) ==
+              GPR_ERR_NOT_TRAINED);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  NULL, queries, 2, N_COORDS, lo, hi) == GPR_ERR_NULL_HANDLE);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  model, queries, 0, N_COORDS, lo, hi) == GPR_ERR_INVALID_ARG);
+
+        /* Non-HS-SVD model (RFF active) must return GPR_ERR_UNSUPPORTED. */
+        gpr_model_t rff_model = gpr_model_create(GPR_MODEL_GP);
+        gpr_model_config_t rff_cfg = gpr_model_config_defaults();
+        double unsupported_lo = 0.0, unsupported_hi = 0.0;
+        const double R_train[2 * N_COORDS] = {0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+                                              0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
+        const double E_train[2] = {0.0, 0.2};
+        const double G_train[2 * N_COORDS] = {0.0, 0.0, 0.0, 0.1,  0.0, 0.0,
+                                              0.0, 0.0, 0.0, -0.1, 0.0, 0.0};
+        CHECK(gpr_model_init(rff_model, &rff_cfg, atoms) == GPR_SUCCESS);
+        CHECK(gpr_model_set_rff_features(rff_model, 4, 0.0) == GPR_SUCCESS);
+        CHECK(gpr_model_train(rff_model, R_train, E_train, G_train, 2,
+                              N_COORDS) == GPR_SUCCESS);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  rff_model, query, 1, N_COORDS, &unsupported_lo,
+                  &unsupported_hi) == GPR_ERR_UNSUPPORTED);
+        {
+            gpr_noise_floor_report_t noise = {-1.0, -1.0, -1.0, -1.0, -1, -1};
+            CHECK(gpr_model_get_noise_floor_report(rff_model, &noise) ==
+                  GPR_ERR_UNSUPPORTED);
+            CHECK(noise.sigma2_requested == -1.0 && noise.certified == -1);
+        }
+        gpr_model_destroy(rff_model);
+
+        /* Noise below the condition floor is floored as in training, so every
+         * such noise names one posterior instead of being refused. */
+        gpr_model_t subres_model = gpr_model_create(GPR_MODEL_GP);
+        gpr_model_config_t subres_cfg = gpr_model_config_defaults();
+        double sub_lo = 0.0, sub_hi = 0.0, other_lo = 0.0, other_hi = 0.0;
+        subres_cfg.sigma2 = 1e-32;
+        subres_cfg.jitter_sigma2 = 0.0;
+        CHECK(gpr_model_init(subres_model, &subres_cfg, atoms) == GPR_SUCCESS);
+        CHECK(gpr_model_train(subres_model, R_train, E_train, G_train, 2,
+                              N_COORDS) == GPR_SUCCESS);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  subres_model, query, 1, N_COORDS, &sub_lo, &sub_hi) ==
+              GPR_SUCCESS);
+        CHECK(sub_lo <= sub_hi);
+        CHECK(gpr_model_set_sigma2(subres_model, 1e-24) == GPR_SUCCESS);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  subres_model, query, 1, N_COORDS, &other_lo, &other_hi) ==
+              GPR_SUCCESS);
+        CHECK(other_lo == sub_lo);
+        CHECK(other_hi == sub_hi);
+        gpr_model_destroy(subres_model);
+    }
+
     gpr_model_destroy(untrained);
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
@@ -626,7 +744,8 @@ static void test_analytic_potentials(void)
 static void test_introspection(void)
 {
     static const char* const backends[] = {"slate",    "scalapack", "kokkos",
-                                           "cusolver", "stdpar",    "eigen"};
+                                           "cusolver", "cholmod",   "stdpar",
+                                           "eigen"};
     const char* name = gpr_backend_name();
     int known = 0;
     size_t i;
@@ -757,6 +876,44 @@ static void test_gp_mode_needs_gp_entry_point(void)
     CHECK(calls == 0);
 }
 
+/* gpr_neb_config_defaults() is GPR_NEB_GP_OIE. A one-molecule length
+ * must run that mode instead of returning the refusal above. */
+static void harmonic_oracle(int n_coords, const double* x, double* e, double* g,
+                            void* user_data)
+{
+    int k;
+    (void)user_data;
+    *e = 0.0;
+    for (k = 0; k < n_coords; ++k) {
+        g[k] = x[k];
+        *e += 0.5 * x[k] * x[k];
+    }
+}
+
+static void test_defaults_plus_search_runs_gp(void)
+{
+    const double reactant[6] = {0.0, 0.0, 0.0, 0.4, 0.0, 0.0};
+    const double product[6] = {0.0, 0.0, 0.0, 0.6, 0.0, 0.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    gpr_neb_report_t report;
+    gpr_neb_t result;
+
+    config.verbose = 0;
+    config.max_outer_iter = 3;
+    config.conv_tol = 1.0;
+    CHECK(config.mode == GPR_NEB_GP_OIE);
+    result =
+        gpr_neb_search(harmonic_oracle, NULL, reactant, product, 6, 2, &config);
+    CHECK(result != NULL);
+    if (!result) return;
+    memset(&report, 0, sizeof report);
+    report.struct_size = sizeof report;
+    CHECK(gpr_neb_result_report(result, &report) == GPR_SUCCESS);
+    CHECK(report.gp_used == 1);
+    CHECK(report.callback_calls > 0);
+    gpr_neb_result_destroy(result);
+}
+
 static void test_loo_calibration(void)
 {
     const double sentinel = -7.25;
@@ -821,6 +978,136 @@ static void test_loo_calibration(void)
     gpr_atoms_destroy(atoms);
 }
 
+/* gpr_marginal_likelihood_report_t as an ABI 1.13 or 1.14 caller lays it
+ * out. A newer library must not write past it. */
+typedef struct {
+    double objective;
+    double log_determinant;
+    double quadratic;
+    double signal_variance;
+    double noise_variance;
+    int n_lengthscales;
+    int optimizer_iterations;
+} abi_1_14_marginal_likelihood_report_t;
+
+struct abi_1_14_report_caller {
+    abi_1_14_marginal_likelihood_report_t report;
+    unsigned char canary[16];
+};
+
+static void test_marginal_likelihood_restarts(void)
+{
+    enum { N_RESTART_OBS = 5 };
+    double R[N_RESTART_OBS * N_COORDS];
+    double E[N_RESTART_OBS];
+    double G[N_RESTART_OBS * N_COORDS];
+    double lengthscale = -1.0;
+    int i, map_iters, expected_ml_iters, expected_restart_iters, restarts,
+        canary_intact;
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    gpr_model_t uninitialized = gpr_model_create(GPR_MODEL_GP);
+    gpr_model_t probe_model = gpr_model_create(GPR_MODEL_GP);
+    gpr_model_t normal_model = gpr_model_create(GPR_MODEL_GP);
+    gpr_model_t restart_model = gpr_model_create(GPR_MODEL_GP);
+    gpr_marginal_likelihood_report_t report;
+    struct abi_1_14_report_caller old_caller;
+
+    for (i = 0; i < N_RESTART_OBS; ++i) {
+        double* x = R + i * N_COORDS;
+        memset(x, 0, N_COORDS * sizeof(double));
+        x[3] = 1.0 + 0.12 * i;
+        x[4] = 0.04 * i;
+        CHECK(gpr_potential_lj(x, 2, 1.0, 1.0, &E[i], G + i * N_COORDS) ==
+              GPR_SUCCESS);
+    }
+
+    restarts = -7;
+    CHECK(gpr_model_fit_restarts(NULL, &restarts) == GPR_ERR_NULL_HANDLE);
+    CHECK(gpr_model_fit_restarts(uninitialized, &restarts) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(restarts == -7);
+
+    config.max_iter = 25;
+    config.report_level = 0;
+    CHECK(gpr_model_init(normal_model, &config, atoms) == GPR_SUCCESS);
+    CHECK(gpr_model_fit_restarts(normal_model, NULL) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_init(probe_model, &config, atoms) == GPR_SUCCESS);
+    CHECK(gpr_model_train(probe_model, R, E, G, N_RESTART_OBS, N_COORDS) ==
+          GPR_SUCCESS);
+    map_iters = gpr_model_fit_iterations(probe_model);
+    CHECK(map_iters == 18 || map_iters == 14);
+    expected_ml_iters = (map_iters == 18) ? 28 : 18;
+    expected_restart_iters = (map_iters == 18) ? 38 : 23;
+    CHECK(gpr_model_fit_restarts(probe_model, &restarts) == GPR_SUCCESS);
+    CHECK(restarts == 0);
+    memset(&report, 0xa5, sizeof report);
+    CHECK(gpr_model_train_marginal_likelihood_checked(
+              normal_model, R, N_RESTART_OBS * N_COORDS, E, N_RESTART_OBS, G,
+              N_RESTART_OBS * N_COORDS, N_RESTART_OBS, N_COORDS, &report,
+              &lengthscale, 1) == GPR_SUCCESS);
+    CHECK(isfinite(report.objective));
+    CHECK(lengthscale > 0.0);
+    /* The count of a converging optimizer follows the last bits of the
+     * linear algebra: a third BLAS took 30 where these two take 28. The
+     * report and the model agree exactly; the count is held to within
+     * three iterations of the measured one. */
+    CHECK(abs((int)report.optimizer_iterations - expected_ml_iters) <= 3);
+    CHECK(gpr_model_fit_iterations(normal_model) ==
+          (int)report.optimizer_iterations);
+    restarts = -7;
+    CHECK(gpr_model_fit_restarts(normal_model, &restarts) == GPR_SUCCESS);
+    CHECK(restarts == 0);
+
+    /* Fifteen iterations stop the first start short of convergence. The
+     * caller was compiled against the 1.14 report, which ends at
+     * optimizer_iterations. */
+    CHECK(sizeof(gpr_marginal_likelihood_report_t) ==
+          sizeof(abi_1_14_marginal_likelihood_report_t));
+    CHECK(offsetof(struct abi_1_14_report_caller, canary) ==
+          sizeof(abi_1_14_marginal_likelihood_report_t));
+    config.max_iter = 15;
+    CHECK(gpr_model_init(restart_model, &config, atoms) == GPR_SUCCESS);
+    memset(&old_caller, 0xa5, sizeof old_caller);
+    lengthscale = -1.0;
+    CHECK(gpr_model_train_marginal_likelihood_checked(
+              restart_model, R, N_RESTART_OBS * N_COORDS, E, N_RESTART_OBS, G,
+              N_RESTART_OBS * N_COORDS, N_RESTART_OBS, N_COORDS,
+              (gpr_marginal_likelihood_report_t*)&old_caller.report,
+              &lengthscale, 1) == GPR_SUCCESS);
+    canary_intact = 1;
+    for (i = 0; i < (int)sizeof old_caller.canary; ++i)
+        canary_intact = canary_intact && old_caller.canary[i] == 0xa5;
+    CHECK(canary_intact);
+    CHECK(isfinite(old_caller.report.objective));
+    CHECK(isfinite(old_caller.report.signal_variance) &&
+          old_caller.report.signal_variance > 0.0);
+    CHECK(isfinite(old_caller.report.noise_variance) &&
+          old_caller.report.noise_variance > 0.0);
+    CHECK(old_caller.report.n_lengthscales == 1);
+    CHECK(lengthscale > 0.0);
+    restarts = -7;
+    CHECK(gpr_model_fit_restarts(restart_model, &restarts) == GPR_SUCCESS);
+    CHECK(restarts == 1);
+    CHECK(abs((int)old_caller.report.optimizer_iterations -
+              expected_restart_iters) <= 3);
+    CHECK(old_caller.report.optimizer_iterations ==
+          gpr_model_fit_iterations(restart_model));
+
+    /* Any later train resets the count. */
+    CHECK(gpr_model_train(restart_model, R, E, G, N_RESTART_OBS, N_COORDS) ==
+          GPR_SUCCESS);
+    restarts = -7;
+    CHECK(gpr_model_fit_restarts(restart_model, &restarts) == GPR_SUCCESS);
+    CHECK(restarts == 0);
+
+    gpr_model_destroy(restart_model);
+    gpr_model_destroy(normal_model);
+    gpr_model_destroy(probe_model);
+    gpr_model_destroy(uninitialized);
+    gpr_atoms_destroy(atoms);
+}
+
 int main(void)
 {
     test_atoms_descriptor();
@@ -834,7 +1121,9 @@ int main(void)
     test_introspection();
     test_neb_result_accessors();
     test_gp_mode_needs_gp_entry_point();
+    test_defaults_plus_search_runs_gp();
     test_loo_calibration();
+    test_marginal_likelihood_restarts();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }

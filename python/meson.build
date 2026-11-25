@@ -1,8 +1,71 @@
 py = import('python').find_installation(pure: false)
 
-nanobind_dep = dependency('nanobind')
+# One nanobind: the package this interpreter imports. wrap_mode=forcefallback
+# would otherwise compile _core against the vendored 2.10.2 headers while the
+# GIL probe preprocesses a different import. A missing import is an error.
+nb_resolved = run_command(
+    py,
+    files('resolve_nanobind.py'),
+    check: true,
+).stdout().strip().split('\n')
+if nb_resolved.length() != 7
+    error('nanobind resolution did not return version, includes, source, header hash, cmake dir, and source dir')
+endif
+nb_version = nb_resolved[0]
+nb_include = nb_resolved[1]
+nb_robin = nb_resolved[2]
+nb_source = nb_resolved[3]
+nb_header_sha = nb_resolved[4]
+nb_cmake = nb_resolved[5]
+nb_srcdir = nb_resolved[6]
+nb_combined = custom_target(
+    'nanobind_combined_cpp',
+    output: 'nb_combined.cpp',
+    command: [
+        py,
+        '-c',
+        'import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])',
+        nb_source,
+        '@OUTPUT@',
+    ],
+)
+nb_compile = [
+    '-I' + nb_include,
+    '-I' + nb_robin,
+    # nb_combined.cpp includes its sibling .cpp files by quoted name.
+    '-I' + nb_srcdir,
+    '-fno-strict-aliasing',
+    '-DGPR_NANOBIND_VERSION="' + nb_version + '"',
+    '-DGPR_NANOBIND_HEADER_SHA256="' + nb_header_sha + '"',
+]
+nb_link = []
+if meson.get_compiler('cpp').get_argument_syntax() == 'msvc'
+    nb_compile += ['/D_CRT_SECURE_NO_WARNINGS']
+endif
+# _core has shared mutable state and must retain the GIL on every CPython
+# build. In particular, do not request nanobind's free-threaded module mode:
+# it makes the extension advertise Py_MOD_GIL_NOT_USED on free-threaded
+# CPython.
+if not get_option('debug')
+    nb_compile += ['-DNB_COMPACT_ASSERTIONS']
+    nb_link += ['-Wl,-s']
+endif
+if host_machine.system() == 'darwin'
+    soabi = py.get_variable('SOABI')
+    sym = soabi.startswith('cp') ? 'darwin-ld-cpython.sym' : 'darwin-ld-pypy.sym'
+    nb_link += ['-Wl,@' + nb_cmake / sym]
+elif host_machine.system() != 'windows'
+    nb_compile += ['-ffunction-sections', '-fdata-sections']
+    nb_link += ['-Wl,--gc-sections']
+endif
+nanobind_dep = declare_dependency(
+    sources: nb_combined,
+    compile_args: nb_compile,
+    link_args: nb_link,
+    dependencies: py.dependency(),
+)
 
-py.extension_module(
+gpr_py_core = py.extension_module(
     '_core',
     'gpr_optim/_core.cpp',
     dependencies: [nanobind_dep, gpr_optim_dep, gpr_optim_deps],
@@ -34,6 +97,7 @@ py.install_sources(
     'gpr_optim/_version.py',
     'gpr_optim/wheel_smoke.py',
     'gpr_optim/pyeon_bridge.py',
+    'gpr_optim/policy.py',
     'gpr_optim/provenance.py',
     'gpr_optim/session.py',
     'gpr_optim/py.typed',

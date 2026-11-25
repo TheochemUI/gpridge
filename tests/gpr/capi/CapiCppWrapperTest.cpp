@@ -128,8 +128,16 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     capi::train_phase_reset();
     model.train(R, E, G, n_obs, n_coords);
     EXPECT_EQ(model.n_observations(), n_obs);
-    EXPECT_GE(model.fit_iterations(), 0);
-    EXPECT_FALSE(model.fit_stop_reason().empty());
+#ifdef USE_RGMIN
+    // rgmin: 18 SCG plus L-BFGS fallback steps, ended by the library.
+    EXPECT_EQ(model.fit_iterations(), 18);
+    EXPECT_EQ(model.fit_stop_reason(), "library");
+#else
+    // Builtin SCG (-Duse_rgmin=disabled): 14 SCG steps, ended on tolerances.
+    EXPECT_EQ(model.fit_iterations(), 14);
+    EXPECT_EQ(model.fit_stop_reason(), "tolerances");
+#endif
+    EXPECT_EQ(model.fit_restarts(), 0);
 
     double f_s = 0, s_s = 0, e_s = 0, k_s = 0, h_s = 0;
     capi::train_phase_read(&f_s, &s_s, &e_s, &k_s, &h_s);
@@ -165,6 +173,22 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
                                  &pf_mean, kstar.data(), weights.data(), cap);
     EXPECT_GT(order, 0);
     EXPECT_TRUE(std::isfinite(pf_e));
+
+    // Certified variance interval and the noise it certifies.
+    const auto [interval_lo, interval_hi] =
+        model.predict_energy_variance_interval(q0, n_coords);
+    ASSERT_EQ(interval_lo.size(), 1u);
+    ASSERT_EQ(interval_hi.size(), 1u);
+    EXPECT_LE(interval_lo[0], interval_hi[0]);
+    double short_lo[1] = {0.0};
+    double short_hi[1] = {0.0};
+    EXPECT_THROW(
+        model.predict_energy_variance_interval(
+            q0.data(), q0.size() - 1, short_lo, 1, short_hi, 1, 1, n_coords),
+        capi::Error);
+    const capi::NoiseFloorReport noise = model.noise_floor_report();
+    EXPECT_GE(noise.sigma2_floored, noise.sigma2_requested);
+    EXPECT_GE(noise.sigma2_interval, noise.sigma2_floored);
 
     // RFF feature selection report.
     model.set_rff_features(0, 0.0);
@@ -320,4 +344,80 @@ TEST(CapiCppWrapper, OwnershipBorrowAdoptAndRelease)
     EXPECT_FALSE(static_cast<bool>(neb));
     EXPECT_TRUE(na.owns());
     EXPECT_EQ(na.n_images(), 3);
+}
+
+TEST(CapiCppWrapper, TpReinitPreservesSubtypeAndHyperpriors)
+{
+    auto atoms = capi::Atoms::simple(2);
+    constexpr int n_obs = 5;
+    constexpr int n_coords = 6;
+    std::vector<double> R(n_obs * n_coords, 0.0);
+    std::vector<double> E(n_obs, 0.0);
+    std::vector<double> G(n_obs * n_coords, 0.0);
+    for (int i = 0; i < n_obs; ++i) {
+        std::vector<double> x = {0.0, 0.0, 0.0, 1.0 + 0.12 * i, 0.04 * i, 0.0};
+        auto [e, g] = capi::potential_lj(x, 2);
+        std::copy(x.begin(), x.end(), R.begin() + i * n_coords);
+        E[i] = e;
+        std::copy(g.begin(), g.end(), G.begin() + i * n_coords);
+    }
+    const std::vector<double> query = {0.0, 0.0, 0.0, 1.07, 0.03, 0.0};
+
+    auto cfg = capi::model_config_defaults();
+    cfg.max_iter = 25;
+    cfg.report_level = 0;
+    cfg.tp_hyperprior_a = 3.5;
+    cfg.tp_hyperprior_b = 2.5;
+
+    auto flat_cfg = cfg;
+    flat_cfg.tp_hyperprior_a = 1e-20;
+    flat_cfg.tp_hyperprior_b = 1e-20;
+
+    auto fresh = capi::Model::create(capi::ModelType::Tp);
+    fresh.init(cfg, atoms);
+    fresh.train(R, E, G, n_obs, n_coords);
+
+    auto flat = capi::Model::create(capi::ModelType::Tp);
+    flat.init(flat_cfg, atoms);
+    flat.train(R, E, G, n_obs, n_coords);
+    EXPECT_NE(fresh.tp_prefactor(), flat.tp_prefactor());
+
+    auto reused = capi::Model::create(capi::ModelType::Tp);
+    reused.init(flat_cfg, atoms);
+    reused.train(R, E, G, n_obs, n_coords);
+    reused.set_sigma2(3.0e-3);
+    reused.init(cfg, atoms);
+
+    EXPECT_EQ(reused.type(), capi::ModelType::Tp);
+    EXPECT_EQ(reused.n_observations(), 0);
+    EXPECT_THROW((void)reused.tp_prefactor(), capi::Error);
+
+    reused.train(R, E, G, n_obs, n_coords);
+    EXPECT_EQ(reused.type(), capi::ModelType::Tp);
+    EXPECT_EQ(reused.tp_prefactor(), fresh.tp_prefactor());
+    EXPECT_EQ(reused.lengthscales(), fresh.lengthscales());
+    EXPECT_EQ(reused.magn_sigma2(), fresh.magn_sigma2());
+    const int cap = n_obs * (1 + n_coords);
+    EXPECT_EQ(reused.alpha(cap), fresh.alpha(cap));
+
+    double e_reused = 0.0, ve_reused = 0.0;
+    double e_fresh = 0.0, ve_fresh = 0.0;
+    double e_flat = 0.0, ve_flat = 0.0;
+    std::vector<double> g_reused(n_coords, 0.0), vg_reused(n_coords, 0.0);
+    std::vector<double> g_fresh(n_coords, 0.0), vg_fresh(n_coords, 0.0);
+    std::vector<double> g_flat(n_coords, 0.0), vg_flat(n_coords, 0.0);
+    reused.predict_full(query.data(), query.size(), &e_reused, g_reused.data(),
+                        g_reused.size(), &ve_reused, vg_reused.data(),
+                        vg_reused.size(), n_coords);
+    fresh.predict_full(query.data(), query.size(), &e_fresh, g_fresh.data(),
+                       g_fresh.size(), &ve_fresh, vg_fresh.data(),
+                       vg_fresh.size(), n_coords);
+    flat.predict_full(query.data(), query.size(), &e_flat, g_flat.data(),
+                      g_flat.size(), &ve_flat, vg_flat.data(), vg_flat.size(),
+                      n_coords);
+    EXPECT_EQ(e_reused, e_fresh);
+    EXPECT_EQ(ve_reused, ve_fresh);
+    EXPECT_EQ(g_reused, g_fresh);
+    EXPECT_EQ(vg_reused, vg_fresh);
+    EXPECT_NE(ve_reused, ve_flat);
 }

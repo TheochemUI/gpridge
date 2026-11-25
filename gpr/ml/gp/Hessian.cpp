@@ -2,18 +2,20 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-// Exact NLML Hessian and directional-curvature evaluations. Three
-// methods: evaluateDirectionalCurvature, assembleExactHessian (distributed
-// full p x p Hessian via the symbolic kernel derivatives), and
-// assembleExactHessianLocalDense (rank-local local-oracle helper).
+// Exact NLML Hessian and directional-curvature evaluations.
+// evaluateDirectionalCurvature is the scalar p^T H p oracle.
+// evaluateNlmlHessianVector is the matrix-free product H v.
+// assembleExactHessian builds the full p x p Hessian.
+// assembleExactHessianLocalDense is the rank-local helper.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
-#include "../GaussianProcessRegression.h"
 #include "../../linalg/TeamFactor.h"
+#include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
 #include "Helpers.h"
+#include "NlmlHessianVector.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
@@ -23,12 +25,50 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
+#include <vector>
 
 namespace gpr {
 
 using detail::localTraceProduct;
 using detail::priorParametersVector;
 using detail::symmetrizeObservedInformation;
+
+namespace {
+
+/// First and second directional derivative of the charted covariance along
+/// `direction`. `terms` holds one dK/dtheta per covariance parameter, and
+/// `second` arrives holding the covariance-function part of
+/// sum_ij v_i v_j d^2K/(dtheta_i dtheta_j). A direction longer than the
+/// covariance parameters ends in the learned log noise variance, which adds
+/// noise * v to the first derivative and noise * v^2 to the second along the
+/// diagonal.
+bool composeChartDirection(const std::vector<EigenMatrix>& terms,
+                           Eigen::Index n_covariance, double noise,
+                           bool learn_noise, const Eigen::VectorXd& direction,
+                           EigenMatrix& first, EigenMatrix& second)
+{
+    if (terms.empty() ||
+        direction.size() > n_covariance + (learn_noise ? 1 : 0) ||
+        static_cast<Eigen::Index>(terms.size()) != n_covariance) {
+        return false;
+    }
+    const Eigen::Index n = terms.front().rows();
+    if (second.rows() != n || second.cols() != n) return false;
+    first = EigenMatrix::Zero(n, n);
+    const Eigen::Index n_terms = std::min(direction.size(), n_covariance);
+    for (Eigen::Index i = 0; i < n_terms; ++i) {
+        first.noalias() += direction(i) * terms[static_cast<std::size_t>(i)];
+    }
+    if (learn_noise && direction.size() > n_covariance && noise > 0.0) {
+        const double noise_direction = direction(n_covariance);
+        first.diagonal().array() += noise * noise_direction;
+        second.diagonal().array() += noise * noise_direction * noise_direction;
+    }
+    return first.allFinite() && second.allFinite();
+}
+
+}  // namespace
 
 bool GaussianProcessRegression::evaluateDirectionalCurvature(
     const Eigen::VectorXd& x_ind, const EigenMatrix& x,
@@ -90,16 +130,22 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     // curvature comes from the composite tensors instead:
     //   d^2 L[p,p] = 1/2 tr(C^-1 C_pp) - 1/2 tr(C^-1 C_p C^-1 C_p)
     //                - 1/2 a^T C_pp a + a^T C_p C^-1 C_p a,   a = C^-1 y,
-    // with C_p = p_u K + p_v K_v and C_pp from the second-order tensors
+    // with C_p = sum_i p_i dC/dtheta_i over every covariance direction, plus
+    // noise * p_noise on the diagonal for a learned noise direction, and C_pp
+    // from the second-order tensors
     // (scripts/derive_chart_second_derivatives.py).
     if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) {
         std::vector<EigenMatrix> dC;
         EigenMatrix Cpp;
+        EigenMatrix Cp;
         if (!assembleCompositeJointCovarianceDerivatives(
                 x, x_ind, *sexpat_cov_func, dC) ||
-            dC.size() < 2 ||
             !assembleCompositeJointCovarianceSecondDerivative(
-                x, x_ind, *sexpat_cov_func, direction, Cpp)) {
+                x, x_ind, *sexpat_cov_func, direction, Cpp) ||
+            !composeChartDirection(
+                dC, covarianceParameterCount(), likelihoodNoiseVariance(),
+                lik_gaussian != nullptr && lik_gaussian->getOptimizeSigma2(),
+                direction, Cp, Cpp)) {
             return false;
         }
         EigenMatrix C;
@@ -122,7 +168,6 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
             return factor.transpose().triangularView<Eigen::Upper>().solve(
                 forward);
         };
-        const EigenMatrix Cp = direction(0) * dC[0] + direction(1) * dC[1];
         const Eigen::VectorXd alpha = solve(y);
         const EigenMatrix CinvCp = solve(Cp);
         const EigenMatrix CinvCpp = solve(Cpp);
@@ -252,7 +297,16 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         calculateMeanPrediction(y);
     }
 
-    Eigen::VectorXd alpha = trainingSolver().unwhiten(b);
+    // A device-resident posterior leaves b empty and keeps the weights on the
+    // device.
+    Eigen::VectorXd alpha;
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        materializeDeviceAlpha();
+        alpha = a;
+    } else
+#endif
+        alpha = trainingSolver().unwhiten(b);
     EigenMatrix solve_first =
         trainingSolver().solveColumns(first);
     const double trace_adad =
@@ -277,6 +331,191 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     curvature = 0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
                 prior_curvature;
     return std::isfinite(curvature);
+}
+
+void GaussianProcessRegression::noteNlmlHessianVectorFallback(const char* where,
+                                                              const char* why)
+{
+    ++nlml_hessian_vector_fallbacks_;
+    if (report_level >= 1) {
+        log_man << "curvature_mode nlml_hessian_vector: " << why << "; "
+                << where << " takes the finite_difference path.\n";
+    }
+}
+
+bool GaussianProcessRegression::evaluateNlmlHessianVector(
+    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+    const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& product, const TrainingKernelGeometry* training_geom)
+{
+    const auto curvature_start = std::chrono::steady_clock::now();
+    const double solve0 = linalg::teamSolveWallSeconds();
+    const double factor0 = linalg::teamFactorWallSeconds();
+    const double eigen0 = PhaseTimers::eigensolve_seconds;
+    const double kernel0 = PhaseTimers::assembly_seconds;
+    struct ExclusiveCurvature {
+        std::chrono::steady_clock::time_point start;
+        double solve0, factor0, eigen0, kernel0;
+        ~ExclusiveCurvature()
+        {
+            const double wall = std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
+            const double nested = (linalg::teamSolveWallSeconds() - solve0) +
+                                  (linalg::teamFactorWallSeconds() - factor0) +
+                                  (PhaseTimers::eigensolve_seconds - eigen0) +
+                                  (PhaseTimers::assembly_seconds - kernel0);
+            PhaseTimers::curvature_seconds += std::max(0.0, wall - nested);
+        }
+    } exclusive{curvature_start, solve0, factor0, eigen0, kernel0};
+
+    if (!exactNlmlHessianVectorAvailable() ||
+        fail_nlml_hessian_vector_for_testing_) {
+        return false;
+    }
+    if (!is_decomposed_succesfully || sexpat_cov_func == nullptr ||
+        direction.size() == 0 || !direction.allFinite() || y.size() == 0) {
+        return false;
+    }
+    // The Q-form Woodbury inverse is not the Cholesky factor. Applying the
+    // factor to that objective would be a different operator.
+    if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+        hssvdObjectiveStampMatches() && !hssvd_objective_trace_via_cholesky_) {
+        return false;
+    }
+    if (!hasTrainingCholeskyFactor(y.rows())) return false;
+#ifdef GPR_LINALG_KOKKOS
+    if (!hasDevicePosterior() && b.rows() != y.rows()) return false;
+#else
+    if (b.rows() != y.rows()) return false;
+#endif
+
+    Eigen::VectorXd alpha;
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        materializeDeviceAlpha();
+        alpha = a;
+    } else
+#endif
+        alpha = trainingSolver().unwhiten(b);
+    EigenMatrix inverse = trainingSolver().inverse();
+    if (alpha.size() != y.rows() || !alpha.allFinite() ||
+        inverse.rows() != y.rows() || inverse.cols() != y.rows() ||
+        !inverse.allFinite()) {
+        return false;
+    }
+
+    const Eigen::Index p = direction.size();
+    const bool permute = hasTrainingPermutation();
+    const auto factor_frame = [&](EigenMatrix& matrix) {
+        if (permute) {
+            matrix = gpr::permuteSymmetricMatrix(matrix, training_permutation_);
+        }
+    };
+
+    // beta = K^{-1} (D alpha) is the one triangular pair. The inverse above
+    // is the factor's cached inverse (the analytic gradient already formed
+    // it); forming it on a cold cache is that same inverse, not a solve
+    // per column.
+    Eigen::VectorXd data(p);
+    auto contract = [&](auto&& assemble) -> bool {
+        EigenMatrix directional;
+        EigenMatrix second_direction;
+        if (!assemble(direction, directional, second_direction)) return false;
+        factor_frame(directional);
+        const Eigen::VectorXd beta =
+            trainingSolver().solve(directional * alpha);
+        if (beta.size() != alpha.size() || !beta.allFinite()) return false;
+        const EigenMatrix metric = (inverse * directional) * inverse;
+        for (Eigen::Index i = 0; i < p; ++i) {
+            const Eigen::VectorXd axis = Eigen::VectorXd::Unit(p, i);
+            EigenMatrix kernel_i;
+            EigenMatrix second_i;
+            EigenMatrix unused;
+            EigenMatrix second_sum;
+            if (!assemble(axis, kernel_i, second_i) ||
+                !assemble(direction + axis, unused, second_sum)) {
+                return false;
+            }
+            EigenMatrix mixed =
+                0.5 * (second_sum - second_direction - second_i);
+            factor_frame(kernel_i);
+            factor_frame(mixed);
+            data(i) = detail::nlmlHessianVectorComponent(
+                inverse, alpha, beta, metric, kernel_i, mixed);
+        }
+        return data.allFinite();
+    };
+
+    bool contracted = false;
+    if (sexpat_cov_func->usesManifoldChart()) {
+        std::vector<EigenMatrix> kernel_derivatives;
+        if (!assembleCompositeJointCovarianceDerivatives(
+                x, x_ind, *sexpat_cov_func, kernel_derivatives) ||
+            kernel_derivatives.empty() ||
+            static_cast<Eigen::Index>(kernel_derivatives.size()) !=
+                covarianceParameterCount() ||
+            kernel_derivatives.front().rows() != y.rows()) {
+            return false;
+        }
+        const auto assemble_chart = [&](const Eigen::VectorXd& dir,
+                                        EigenMatrix& first,
+                                        EigenMatrix& second) -> bool {
+            if (!assembleCompositeJointCovarianceSecondDerivative(
+                    x, x_ind, *sexpat_cov_func, dir, second)) {
+                return false;
+            }
+            return second.rows() == y.rows() &&
+                   composeChartDirection(kernel_derivatives,
+                                         covarianceParameterCount(),
+                                         likelihoodNoiseVariance(),
+                                         lik_gaussian != nullptr &&
+                                             lik_gaussian->getOptimizeSigma2(),
+                                         dir, first, second) &&
+                   first.rows() == y.rows();
+        };
+        contracted = contract(assemble_chart);
+    } else {
+        Eigen::VectorXd uDdim;
+        extractUniqueIndices(x_ind, uDdim);
+        TrainingKernelGeometry local_geom;
+        if (training_geom == nullptr) {
+            if (use_pair_local_directional_tiles_ && use_pair_local_tiles_)
+                training_geom = fitGeometryFor(x, x_ind);
+            else if (prepareTrainingKernelGeometry(x, x_ind, local_geom))
+                training_geom = &local_geom;
+        }
+        const auto assemble_pair = [&](const Eigen::VectorXd& dir,
+                                       EigenMatrix& first,
+                                       EigenMatrix& second) -> bool {
+            bool ready = false;
+            if (training_geom != nullptr) {
+                ready = assembleDirectionalCovarianceDerivativesFromGeometry(
+                    *training_geom, x, x_ind, uDdim, dir, first, second,
+                    /*serial_per_rank=*/false);
+            }
+            if (!ready) {
+                assembleDirectionalCovarianceDerivatives(
+                    x, x_ind, uDdim, dir, first, second,
+                    /*serial_per_rank=*/false);
+            }
+            return first.rows() == y.rows() && first.cols() == y.rows() &&
+                   second.rows() == y.rows() && second.cols() == y.rows() &&
+                   first.allFinite() && second.allFinite();
+        };
+        contracted = contract(assemble_pair);
+    }
+    if (!contracted) return false;
+
+    for (Eigen::Index i = 0; i < p; ++i) {
+        const Eigen::VectorXd axis = Eigen::VectorXd::Unit(p, i);
+        data(i) -=
+            sexpat_cov_func->calculateDirectionalLogPriorCurvature(axis) *
+            direction(i);
+    }
+    if (!data.allFinite()) return false;
+    product = std::move(data);
+    return true;
 }
 
 bool GaussianProcessRegression::assembleExactHessian(
@@ -475,7 +714,15 @@ bool GaussianProcessRegression::assembleHessianInDirections(
             }
             calculateMeanPrediction(y);
         }
-        alpha = trainingSolver().unwhiten(b);
+        // A device-resident posterior leaves b empty and keeps the weights on
+        // the device.
+#ifdef GPR_LINALG_KOKKOS
+        if (hasDevicePosterior()) {
+            materializeDeviceAlpha();
+            alpha = a;
+        } else
+#endif
+            alpha = trainingSolver().unwhiten(b);
         // The trace tr(C^-1 C_dd) is linear in the second derivative.
         // One inverse of the common training factor serves every direction;
         // solving against each C_dd repeats cubic work for the same operator.

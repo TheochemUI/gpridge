@@ -128,7 +128,7 @@ TEST(PotentialConfigOrdinal, MorseConfigIsReceivedByTheMorseBackend)
     const auto applied = rgpot::rpc::configureMorse(config, current);
     ASSERT_TRUE(applied.ok) << applied.message;
     ASSERT_NE(applied.replacement, nullptr);
-    EXPECT_EQ(applied.replacement->get_type(), rgpot::PotType::Morse);
+    EXPECT_EQ(applied.replacement->getType(), rgpot::PotType::Morse);
 
     capnp::MallocMessageBuilder oracle;
     oracle.setRoot(config);
@@ -139,7 +139,7 @@ TEST(PotentialConfigOrdinal, MorseConfigIsReceivedByTheMorseBackend)
     request.config.assign(bytes.begin(), bytes.end());
     const auto potential = pot::makeRgpotPotential(request);
     ASSERT_NE(potential, nullptr);
-    EXPECT_EQ(potential->get_type(), rgpot::PotType::Morse);
+    EXPECT_EQ(potential->getType(), rgpot::PotType::Morse);
 }
 
 TEST(PotentialConfigOrdinal, LennardJonesConfigIsReceivedByTheLjBackend)
@@ -158,5 +158,5 @@ TEST(PotentialConfigOrdinal, LennardJonesConfigIsReceivedByTheLjBackend)
     request.config.assign(bytes.begin(), bytes.end());
     const auto potential = pot::makeRgpotPotential(request);
     ASSERT_NE(potential, nullptr);
-    EXPECT_EQ(potential->get_type(), rgpot::PotType::LJ);
+    EXPECT_EQ(potential->getType(), rgpot::PotType::LJ);
 }

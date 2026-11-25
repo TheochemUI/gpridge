@@ -246,8 +246,8 @@ type = "path"
 reason = "The argument PATH is a model file."
 
 [gprd.flag."--curvature-mode"]
-description = "How the SCG hyperparameter optimizer computes the directional curvature term: `exact` uses the closed-form curvature of the squared-exponential covariance and its Cholesky factor, `finite_difference` uses a sigma-perturbation probe. Unset keeps the value of the parameter file, whose default is `exact`."
-verify = ["structures/Structures.h::enum class ScgCurvatureMode { EXACT = 0, FINITE_DIFFERENCE = 1 };", "structures/Structures.h::KeyValuePair<std::string> curvature_mode = {\"curvature_mode\", \"exact\"};", "main.cpp::parameters.curvature_mode.value = curvature_mode;"]
+description = "How the SCG hyperparameter optimizer computes the directional curvature term: `exact` uses the closed-form curvature of the squared-exponential covariance and its Cholesky factor, `finite_difference` uses a sigma-perturbation probe, and `nlml_hessian_vector` takes the curvature of SCG, of the length-scale tie screen and of the stationarity check from the exact Hessian-vector product of the Gaussian negative log marginal likelihood, and takes the `finite_difference` path, with a log line, where that product does not exist (Student-t, residual correction, leave-one-out) or fails. Unset keeps the value of the parameter file, whose default is `exact`."
+verify = ["structures/Structures.h::NLML_HESSIAN_VECTOR = 2", "gpr/ml/gp/Helpers.h::if (value == \"nlml_hessian_vector\")", "structures/Structures.h::KeyValuePair<std::string> curvature_mode = {\"curvature_mode\", \"exact\"};", "main.cpp::parameters.curvature_mode.value = curvature_mode;"]
 
 [gprd.flag."--report-level"]
 description = "Verbosity of the GP fit and optimizer reports. Levels of 1 and above print optimizer progress and levels of 2 and above print more detail; a negative value is read as 0. The default of an unflagged run is 2, whereas the canonical dimer helper's own default is 1."

@@ -84,6 +84,15 @@ public:
         return {};
     }
 
+    /// Whether the mean Hessian is an exact product, is refused because a
+    /// chart cannot supply its curvature, or has to be found by calling
+    /// meanHessianVector. Wrappers report their components.
+    enum class MeanCurvature { Unknown, Exact, Refused };
+    [[nodiscard]] virtual MeanCurvature meanCurvature() const noexcept
+    {
+        return MeanCurvature::Unknown;
+    }
+
     /// Hessian action of the scalar kernel expansion with joint [E; G]
     /// training coefficients. False denotes an unsupported derivative.
     [[nodiscard]] virtual bool meanHessianVector(
@@ -138,6 +147,19 @@ public:
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training);
 
+/// The kernel's own Hessian preparation, or an empty function when it has
+/// none. Unlike makeKernelMeanHessian*, no meanHessianVector stand-in is made,
+/// so an empty result means the kernel has no analytic Hessian to prepare.
+[[nodiscard]] KernelOperator::MeanHessianFunction
+makeAnalyticKernelMeanHessianVector(
+    const std::shared_ptr<const KernelOperator>& kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
+[[nodiscard]] KernelOperator::MeanHessianPreparation
+makeAnalyticKernelMeanHessian(
+    const std::shared_ptr<const KernelOperator>& kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
 [[nodiscard]] KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
@@ -176,6 +198,8 @@ public:
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override;
 
     [[nodiscard]] const std::vector<std::shared_ptr<const KernelOperator>>&
     summands() const noexcept
@@ -223,6 +247,12 @@ public:
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return chart().providesDirectionalJacobian() ? MeanCurvature::Exact
+                                                     : MeanCurvature::Refused;
+    }
 
     [[nodiscard]] const ManifoldEnergyForceKernel& squaredExponential() const
     {
@@ -356,6 +386,11 @@ public:
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return MeanCurvature::Exact;
+    }
+
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
@@ -427,6 +462,11 @@ class GeodesicHeat : public KernelOperator {
 public:
     explicit GeodesicHeat(
         std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel);
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return MeanCurvature::Exact;
+    }
 
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,

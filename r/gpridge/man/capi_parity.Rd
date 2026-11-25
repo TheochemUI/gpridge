@@ -22,10 +22,13 @@
 \alias{model_calibrate_loo}
 \alias{model_config_defaults}
 \alias{model_fit_iterations}
+\alias{model_fit_restarts}
 \alias{model_fit_stop_reason}
 \alias{model_jitter}
 \alias{model_n_lengthscales}
+\alias{model_noise_floor_report}
 \alias{model_predict_batch}
+\alias{model_predict_energy_variance_interval}
 \alias{model_predict_full}
 \alias{model_predict_hessian}
 \alias{model_predict_hessian_action}
@@ -46,6 +49,7 @@
 \alias{mpi_world_size}
 \alias{neb_config_defaults}
 \alias{neb_request_index_certificate}
+\alias{neb_request_sidpp}
 \alias{neb_search_gp}
 \alias{neb_search_gp_potential}
 \alias{neb_search_local_potential}
@@ -71,9 +75,9 @@
 \alias{train_phase_reset}
 \alias{training_product_configured}
 \alias{version_components}
-\title{Additional C API ABI 1.15 wrappers}
+\title{Additional C API ABI 1.18 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.15) of libgpr_optim, including
+Wrappers exposing the full C API (ABI 1.18) of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
@@ -117,11 +121,14 @@ model_calibrate_forces(model, positions, gradients, nominal_probability)
 model_calibrate_loo(model, nominal_probability)
 model_predict_full(model, query, checked = TRUE)
 model_predict_batch(model, queries, with_variance = TRUE, checked = TRUE)
+model_predict_energy_variance_interval(model, queries, checked = TRUE)
+model_noise_floor_report(model)
 model_predict_hessian(model, query)
 model_predict_hessian_action(model, query, direction, checked = TRUE)
 model_prediction_supported(model, query, checked = TRUE)
 model_prediction_factors(model, query, capacity = 1024L)
 model_fit_iterations(model)
+model_fit_restarts(model)
 model_fit_stop_reason(model)
 model_set_rff_features(model, n_features, force_tol_fraction = 0)
 model_rff_selection(model)
@@ -142,6 +149,7 @@ oracle_lj(x, n_atoms, epsilon = 1, sigma = 1)
 oracle_muller_brown(xy)
 oracle_leps(r)
 neb_request_index_certificate(enable, step = 0)
+neb_request_sidpp(enable)
 neb_search_potential(pot, atomic_numbers, box, reactant, product, n_images, mode = NULL, max_outer_iter = NULL, conv_tol = NULL, verbose = NULL)
 neb_search_gp(oracle, atoms, reactant, product, n_images, mode = "gp_oie", max_outer_iter = NULL, conv_tol = NULL, verbose = NULL)
 neb_search_gp_potential(pot, atoms, reactant, product, n_images, box = NULL, mode = "gp_oie", max_outer_iter = NULL, conv_tol = NULL, verbose = NULL)
@@ -164,4 +172,7 @@ minimize(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL, max_oracle_cal
 }
 \value{
 See individual C API functions in \code{gpr_optim_c.h}.
+\code{model_fit_iterations} and the \code{optimizer_iterations} field of the
+marginal-likelihood report count the SCG steps plus the L-BFGS fallback steps
+with rgmin, and the SCG steps only with the builtin SCG.
 }

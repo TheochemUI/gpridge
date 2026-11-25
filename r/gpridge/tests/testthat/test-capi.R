@@ -1,3 +1,19 @@
+# Optimizer iterations of the five-row Lennard-Jones fit at max_iter = 25: the
+# MAP fit, and the marginal-likelihood fit of a model that has taken it or of a
+# fresh one. Rgmin counts the SCG steps plus the L-BFGS fallback; the builtin
+# SCG has no fallback. The binding has no build query, but each optimizer ends
+# this fit with its own stop reason: rgmin with "library", the builtin SCG with
+# "tolerances". Any other reason fails, so neither pair is accepted for the
+# other optimizer.
+fit_pins <- function(stop_reason) {
+  switch(
+    stop_reason,
+    library = list(map = 18L, marginal_likelihood = 28L),
+    tolerances = list(map = 14L, marginal_likelihood = 18L),
+    stop("unpinned fit stop reason: ", stop_reason)
+  )
+}
+
 test_that("the C error text is the condition message", {
   err <- tryCatch(
     atoms_create(4L, actdist_fro = -1),
@@ -11,7 +27,7 @@ test_that("the C error text is the condition message", {
   expect_identical(err$status_name, status_name(err$status))
 })
 
-test_that("a GP mode on the plain NEB entry is the C refusal", {
+test_that("a GP mode on a length that is not three times an atom count is the C refusal", {
   err <- tryCatch(
     neb_search(
       function(x) list(energy = 0, gradient = x),
@@ -23,6 +39,20 @@ test_that("a GP mode on the plain NEB entry is the C refusal", {
   expect_match(conditionMessage(err), "gpr_neb_search_gp", fixed = TRUE)
   expect_identical(conditionMessage(err), last_error_message())
   expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+})
+
+test_that("the default GP mode runs when the length names atoms", {
+  out <- neb_search(
+    function(x) list(energy = sum(x * x) / 2, gradient = x),
+    c(0, 0, 0, 0.4, 0, 0),
+    c(0, 0, 0, 0.6, 0, 0),
+    n_images = 2L,
+    max_outer_iter = 3L,
+    conv_tol = 1
+  )
+  expect_type(out, "list")
+  expect_true(out$n_images >= 2L)
+  expect_true(out$gp_used)
 })
 
 test_that("atoms count moving atoms and pair types", {
@@ -181,9 +211,9 @@ test_that("a dimer search converges to the bond maximum", {
   expect_gt(result$n_force_calls, 0)
 })
 
-test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize work", {
+test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 15L)
+  expect_identical(consts$GPR_C_ABI_MINOR, 18L)
   expect_identical(consts$GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP, 12L)
   av <- abi_version()
   expect_identical(av$major, 1L)
@@ -215,7 +245,9 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   train_phase_reset()
   model_train(model, positions, energies, gradients)
   set_library_serial(FALSE)
-  expect_gte(model_fit_iterations(model), 0L)
+  # MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
+  pins <- fit_pins(model_fit_stop_reason(model))
+  expect_identical(model_fit_iterations(model), pins$map)
   expect_true(nzchar(model_fit_stop_reason(model)))
   leaves <- train_phase_read_leaves()
   expect_gte(leaves$condition_s, 0)
@@ -233,6 +265,13 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   expect_gt(length(pf$kstar), 0L)
   expect_identical(length(pf$kstar), length(pf$weights))
 
+  iv <- model_predict_energy_variance_interval(model, matrix(q0, nrow = 1L))
+  expect_length(iv$lower, 1L)
+  expect_lte(iv$lower, iv$upper)
+  noise <- model_noise_floor_report(model)
+  expect_gte(noise$sigma2_floored, noise$sigma2_requested)
+  expect_gte(noise$sigma2_interval, noise$sigma2_floored)
+
   model_set_rff_features(model, 0L, 0.0)
   sel <- model_rff_selection(model)
   expect_false(sel$automatic)
@@ -245,6 +284,14 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   expect_false(model_hssvd_backend(model))
   model_set_hssvd_backend(model, TRUE)
   expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
+
+  ml_after_train <- model_train_marginal_likelihood(
+    model, positions, energies, gradients
+  )
+  # Marginal-likelihood pin: rgmin "library" 28, builtin SCG "tolerances" 18.
+  expect_identical(ml_after_train$optimizer_iterations, pins$marginal_likelihood)
+  expect_identical(model_fit_iterations(model), pins$marginal_likelihood)
+  expect_identical(model_fit_restarts(model), 0L)
 
   morse_u <- function(pos, z) {
     d <- pos[4:6] - pos[1:3]
@@ -309,6 +356,24 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
     model, positions, energies, gradients
   )
   expect_gt(report$n_lengthscales, 0L)
+  # A never-fitted model: the same marginal-likelihood pin, rgmin "library" 28,
+  # builtin SCG "tolerances" 18.
+  pins <- fit_pins(model_fit_stop_reason(model))
+  expect_identical(report$optimizer_iterations, pins$marginal_likelihood)
+  expect_identical(model_fit_iterations(model), report$optimizer_iterations)
+  expect_identical(model_fit_restarts(model), 0L)
+
+  # Fifteen iterations stop the first start short of convergence; the
+  # reported iterations then cover both passes.
+  restart_model <- model_create("gp")
+  model_init(restart_model, atoms_simple(2L), max_iter = 15L, report_level = 0L)
+  restart_report <- model_train_marginal_likelihood(
+    restart_model, positions, energies, gradients
+  )
+  expect_identical(model_fit_restarts(restart_model), 1L)
+  expect_identical(
+    model_fit_iterations(restart_model), restart_report$optimizer_iterations
+  )
 
   held_out <- model_calibrate_forces(
     model, positions[1, , drop = FALSE],
@@ -381,4 +446,447 @@ test_that("callback failures propagate GPR_ERR_ORACLE", {
   expect_identical(err_pot$status, consts$GPR_ERR_ORACLE)
   expect_identical(err_pot$status_name, "GPR_ERR_ORACLE")
   expect_match(conditionMessage(err_pot), "boom in pot")
+})
+
+test_that("a callback error stays GPR_ERR_ORACLE over a later C status", {
+  consts <- gpr_constants()
+  atoms <- atoms_simple(2L)
+  start <- c(0, 0, 0, 2.7, 0, 0)
+  end <- c(0, 0, 0, 3.2, 0, 0)
+  box <- c(8, 0, 0, 0, 8, 0, 0, 0, 8)
+
+  # The callback's own gpridge call is refused by the C API, which leaves
+  # GPR_ERR_INVALID_ARG as the thread's last status. The callback then fails
+  # on its third call, after the search has taken its first steps.
+  leave_invalid_arg <- function() {
+    status <- tryCatch(
+      neb_search(
+        function(x) list(energy = 0, gradient = x),
+        c(0, 0), c(1, 0),
+        n_images = 0L, mode = "standard"
+      ),
+      gpridge_error = function(e) e$status
+    )
+    if (!identical(status, consts$GPR_ERR_INVALID_ARG)) {
+      stop("the refused call did not leave GPR_ERR_INVALID_ARG")
+    }
+  }
+  failing_oracle <- function() {
+    n <- 0L
+    function(x) {
+      n <<- n + 1L
+      if (n >= 3L) {
+        leave_invalid_arg()
+        stop("boom after the first calls")
+      }
+      list(energy = 0.5 * sum(x * x), gradient = x)
+    }
+  }
+  failing_force <- function() {
+    n <- 0L
+    function(pos, z) {
+      n <<- n + 1L
+      if (n >= 3L) {
+        leave_invalid_arg()
+        stop("boom after the first calls")
+      }
+      list(energy = 0.5 * sum(pos * pos), forces = -pos)
+    }
+  }
+  expect_oracle_error <- function(expr) {
+    err <- tryCatch(expr, gpridge_error = function(e) e)
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status, consts$GPR_ERR_ORACLE)
+    expect_identical(err$status_name, "GPR_ERR_ORACLE")
+    expect_match(conditionMessage(err), "boom after the first calls")
+  }
+
+  expect_oracle_error(
+    neb_search(
+      failing_oracle(), c(0, 0, 0), c(1, 0, 0),
+      n_images = 3L, mode = "gp_oie", verbose = 0L
+    )
+  )
+  expect_oracle_error(
+    neb_search_gp(
+      failing_oracle(), atoms, start, end,
+      n_images = 3L, verbose = 0L
+    )
+  )
+  expect_oracle_error(
+    ocineb_search(
+      failing_oracle(), atoms, start, end,
+      n_images = 3L, verbose = 0L
+    )
+  )
+  expect_oracle_error(
+    neb_search_potential(
+      potential_from_force(failing_force()), c(29L, 29L), box, start, end,
+      n_images = 3L
+    )
+  )
+  expect_oracle_error(
+    neb_search_gp_potential(
+      potential_from_force(failing_force()), atoms, start, end,
+      n_images = 3L, box = box
+    )
+  )
+})
+
+test_that("nested oracle calls keep the outer callback context", {
+  nested_done <- FALSE
+  outer_calls <- 0L
+  inner <- function(x) {
+    if (nested_done) stop("inner oracle escaped its nested search")
+    list(energy = 0.5 * sum(x * x), gradient = x)
+  }
+  outer <- function(x) {
+    outer_calls <<- outer_calls + 1L
+    if (!nested_done) {
+      neb_search(
+        inner, c(0, 0), c(1, 0), n_images = 1L, mode = "standard",
+        max_outer_iter = 1L, conv_tol = 1, verbose = 0L
+      )
+      nested_done <<- TRUE
+    }
+    list(energy = 0.5 * sum(x * x), gradient = x)
+  }
+  result <- neb_search(
+    outer, c(0, 0), c(1, 0), n_images = 1L, mode = "standard",
+    max_outer_iter = 1L, conv_tol = 1, verbose = 0L
+  )
+  expect_type(result, "list")
+  expect_gt(outer_calls, 1L)
+})
+
+test_that("callback status must be a non-missing logical scalar", {
+  namespace <- asNamespace("gpridge")
+  original_safe_oracle <- get(".safe_oracle", envir = namespace)
+  assignInNamespace(".safe_oracle", function(fn) fn, ns = "gpridge")
+  on.exit(
+    assignInNamespace(".safe_oracle", original_safe_oracle, ns = "gpridge"),
+    add = TRUE
+  )
+  expect_bad_status <- function(status) {
+    err <- tryCatch(
+      neb_search(
+        function(x) list(ok = status, energy = 0.5 * sum(x * x), gradient = x),
+        c(0, 0), c(1, 0), n_images = 1L, mode = "standard",
+        max_outer_iter = 1L, conv_tol = 1, verbose = 0L
+      ),
+      gpridge_error = function(e) e
+    )
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status, gpr_constants()$GPR_ERR_ORACLE)
+  expect_match(conditionMessage(err), "exactly one non-missing logical")
+  }
+  expect_bad_status(logical())
+  expect_bad_status(c(TRUE, FALSE))
+  expect_bad_status(NA)
+  expect_bad_status("yes")
+})
+
+test_that("Bayesian quadrature runs numerically through the R binding", {
+  bq <- bq_create()
+  x <- matrix(c(0, 0.2, 0.5, 0.75, 1), ncol = 1)
+  y <- x[, 1]^2
+  noise <- c(1e-6, 2e-6, 4e-6, 8e-6, 16e-6)
+  bq_train(bq, x, y, noise)
+  integral <- bq_integrate(bq, 0, 1)
+  tolerance <- 1e-13
+  expect_lt(abs(integral$mean - 0.3357620041489735), tolerance)
+  expect_lt(abs(integral$variance - 6.6371206824763728e-5), tolerance)
+
+  limits <- matrix(c(0.2, 0.5, 0.8, 1), ncol = 1)
+  draws <- bq_call(
+    bq, "sample_cumulative", lower = 0, upper_limits = limits,
+    n_draws = 3L, seed = 0x5eed
+  )
+  expect_identical(dim(draws), c(3L, 4L))
+  reference_draws <- matrix(
+    c(
+      0.011793572578657029, 0.036262934735942817,
+      0.17268114691429148, 0.33107283105076507,
+      0.0078152101282961579, 0.031999031457987458,
+      0.16181680117922043, 0.33719084200326394,
+      0.0051005035037447726, 0.036773139046359538,
+      0.16950851442775566, 0.32635966793189652
+    ),
+    nrow = 3L, byrow = TRUE
+  )
+  expect_lt(max(abs(draws - reference_draws)), tolerance)
+
+  candidates <- matrix(c(0.1, 0.4, 0.9), ncol = 1)
+  reductions <- bq_call(
+    bq, "candidate_variance_reduction", lower = 0, upper = 1,
+    candidates = candidates, noise_var = NULL
+  )
+  expect_length(reductions, 3L)
+  selected <- bq_call(
+    bq, "select_batch_candidates", lower = 0, upper = 1,
+    candidates = candidates, noise_var = NULL, batch_size = 2L
+  )
+  expect_length(selected$indices, 2L)
+
+  fit <- bq_call(bq, "fit_hyperparameters", mode = 0L)
+  expect_named(
+    fit,
+    c(
+      "objective", "log_determinant", "quadratic", "signal_variance",
+      "noise_variance", "n_lengthscales", "optimizer_iterations",
+      "failed_trials", "lengthscales"
+    )
+  )
+  calibration <- bq_call(
+    bq, "calibrate_loo_scores", lower = 0, upper = 1,
+    nominal_probability = 0.9
+  )
+  expect_named(calibration, c("report", "z_scores"))
+  expect_named(
+    calibration$report,
+    c(
+      "components", "nominal_probability", "empirical_coverage",
+      "calibrated_coverage", "posterior_variance_scale",
+      "calibration_scale", "mean_standardized_residual",
+      "rms_standardized_residual", "mean_log_predictive_density"
+    )
+  )
+  expect_length(calibration$z_scores, 5L)
+})
+
+# Every gpr_bq_* function is reached through bq_call with a closed-form value.
+# One noiseless observation (x0 = 0.3, y = 1.5) of a squared-exponential
+# process with signal variance 2 and length scale 0.5 and no mean basis. The
+# same constants are pinned in the C, C++, Python, Rust, Julia and Fortran
+# tests.
+bq_scenario <- function(...) {
+  config <- list(dimension = 1L, kernel = 0L, hyper_mode = 0L,
+                 magn_sigma2 = 2, lengthscale = 0.5, use_prior_mean = 0L)
+  overrides <- list(...)
+  config[names(overrides)] <- overrides
+  bq <- bq_create(config)
+  bq_train(bq, matrix(0.3, ncol = 1), 1.5, 0)
+  bq
+}
+
+closed_form <- 1e-10
+
+test_that("Bayesian quadrature handle queries and rejected configurations", {
+  consts <- gpr_constants()
+  bq <- bq_create(list(dimension = 3L, ard = 1L, hyper_mode = 0L))
+  expect_identical(bq_call(bq, "dimension"), 3L)
+  expect_identical(bq_call(bq, "n_lengthscales"), 3L)
+  expect_identical(bq_call(bq, "n_observations"), 0L)
+  shared <- bq_create(list(dimension = 3L, ard = 0L, hyper_mode = 0L))
+  expect_identical(bq_call(shared, "n_lengthscales"), 1L)
+  err <- tryCatch(bq_create(list(dimension = 0L)), error = function(e) e)
+  expect_s3_class(err, "gpridge_error")
+  expect_identical(err$status, consts$GPR_ERR_INVALID_ARG)
+})
+
+test_that("Bayesian quadrature prediction and moments match closed forms", {
+  bq <- bq_scenario()
+  at_x0 <- bq_predict(bq, matrix(0.3, ncol = 1))
+  expect_lt(abs(at_x0$mean - 1.5), closed_form)
+  expect_lt(abs(at_x0$variance), closed_form)
+  away <- bq_predict(bq, matrix(0.8, ncol = 1))
+  expect_lt(abs(away$mean - 0.9097959895689501), closed_form)
+  expect_lt(abs(away$variance - 1.2642411176571153), closed_form)
+  z <- bq_call(bq, "kernel_mean", lower = 0, upper = 1,
+               x = matrix(0.3, ncol = 1))
+  expect_lt(abs(z - 1.6167507298728494), closed_form)
+  omega <- bq_call(bq, "kernel_double_integral", lower = 0, upper = 1)
+  expect_lt(abs(omega - 1.527911309881829), closed_form)
+})
+
+test_that("Bayesian quadrature setters and getters keep closed forms", {
+  consts <- gpr_constants()
+  bq <- bq_scenario()
+  expect_identical(bq_call(bq, "magn_sigma2"), 2)
+  expect_identical(bq_call(bq, "extra_sigma2"), 0)
+  expect_identical(bq_call(bq, "lengthscales"), 0.5)
+
+  bq_call(bq, "set_lengthscales", values = 0.25)
+  expect_identical(bq_call(bq, "lengthscales"), 0.25)
+  expect_identical(bq_call(bq, "magn_sigma2"), 2)
+  expect_lt(abs(bq_predict(bq, matrix(0.8, ncol = 1))$mean -
+                0.20300292485491905), closed_form)
+
+  bq_call(bq, "set_magn_sigma2", value = 3)
+  expect_identical(bq_call(bq, "magn_sigma2"), 3)
+  expect_identical(bq_call(bq, "lengthscales"), 0.25)
+  expect_lt(abs(bq_predict(bq, matrix(0.8, ncol = 1))$variance -
+                2.9450530833337973), closed_form)
+
+  bq_call(bq, "set_extra_sigma2", value = 0.5)
+  expect_identical(bq_call(bq, "extra_sigma2"), 0.5)
+  at_x0 <- bq_predict(bq, matrix(0.3, ncol = 1))
+  expect_lt(abs(at_x0$mean - 1.2857142857142858), closed_form)
+  expect_lt(abs(at_x0$variance - 0.4285714285714284), closed_form)
+
+  for (call in list(
+    function() bq_call(bq, "set_lengthscales", values = -1),
+    function() bq_call(bq, "set_magn_sigma2", value = 0),
+    function() bq_call(bq, "set_extra_sigma2", value = -0.5)
+  )) {
+    err <- tryCatch(call(), error = function(e) e)
+    expect_identical(err$status, consts$GPR_ERR_INVALID_ARG)
+  }
+  expect_identical(bq_call(bq, "magn_sigma2"), 3)
+})
+
+test_that("Bayesian quadrature signal variance keeps trained ARD scales", {
+  bq <- bq_create(list(dimension = 2L, ard = 1L, hyper_mode = 1L,
+                       magn_sigma2 = 0))
+  x <- matrix(c(0.10, 0.15, 0.85, 0.20, 0.30, 0.80,
+                0.70, 0.75, 0.50, 0.45, 0.05, 0.60), ncol = 2, byrow = TRUE)
+  bq_train(bq, x, sin(6 * x[, 1]) + 0.2 * x[, 2], rep(1e-6, 6))
+  trained <- bq_call(bq, "lengthscales")
+  expect_gt(abs(trained[1] - trained[2]), 1e-3)
+  bq_call(bq, "set_magn_sigma2", value = 2.5)
+  expect_identical(bq_call(bq, "lengthscales"), trained)
+  signal <- bq_call(bq, "magn_sigma2")
+  bq_call(bq, "set_lengthscales", values = trained)
+  expect_identical(bq_call(bq, "magn_sigma2"), signal)
+})
+
+test_that("Bayesian quadrature reset applies a new configuration", {
+  consts <- gpr_constants()
+  bq <- bq_scenario()
+  expect_identical(bq_call(bq, "n_observations"), 1L)
+  bq_call(bq, "reset", dimension = 2L, ard = 1L, hyper_mode = 0L)
+  expect_identical(bq_call(bq, "n_observations"), 0L)
+  expect_identical(bq_call(bq, "dimension"), 2L)
+  expect_identical(bq_call(bq, "n_lengthscales"), 2L)
+  err <- tryCatch(bq_integrate(bq, c(0, 0), c(1, 1)), error = function(e) e)
+  expect_identical(err$status, consts$GPR_ERR_NOT_TRAINED)
+  err <- tryCatch(bq_call(bq, "reset", dimension = 0L), error = function(e) e)
+  expect_identical(err$status, consts$GPR_ERR_INVALID_ARG)
+  expect_identical(bq_call(bq, "dimension"), 2L)
+})
+
+test_that("Bayesian quadrature basis selection round trips", {
+  consts <- gpr_constants()
+  bq <- bq_scenario()
+  expect_identical(bq_call(bq, "get_basis"), -1)
+  for (wanted in c(consts$GPR_BQ_BASIS_CONSTANT, consts$GPR_BQ_BASIS_NONE,
+                   consts$GPR_BQ_BASIS_FOLLOW_CONFIG)) {
+    bq_set_basis(bq, wanted)
+    expect_identical(bq_call(bq, "get_basis"), as.numeric(wanted))
+  }
+  err <- tryCatch(bq_set_basis(bq, consts$GPR_BQ_BASIS_AFFINE),
+                  error = function(e) e)
+  expect_identical(err$status, consts$GPR_ERR_INVALID_ARG)
+  expect_identical(bq_call(bq, "get_basis"), -1)
+})
+
+test_that("Bayesian quadrature measures and bases integrate exactly", {
+  consts <- gpr_constants()
+  bq <- bq_create(list(dimension = 1L, hyper_mode = 0L, magn_sigma2 = 2,
+                       lengthscale = 0.5, use_prior_mean = 1L))
+  bq_train(bq, matrix(c(0.2, 0.5, 0.8), ncol = 1), rep(3.7, 3), rep(0, 3))
+  gaussian <- bq_integrate_measure(
+    bq, consts$GPR_BQ_MEASURE_GAUSSIAN, lower = 0, upper = 2, mean = 0.4,
+    covariance = 0.09)
+  expect_lt(abs(gaussian$mean - 3.7), 1e-12)
+  expect_identical(gaussian$measure_mass, 1)
+  lebesgue <- bq_integrate_measure(
+    bq, consts$GPR_BQ_MEASURE_LEBESGUE_BOX, lower = 0, upper = 2)
+  expect_lt(abs(lebesgue$mean - 7.4), 1e-12)
+  expect_identical(lebesgue$measure_mass, 2)
+  uniform <- bq_integrate_measure(
+    bq, consts$GPR_BQ_MEASURE_UNIFORM_BOX, lower = 0, upper = 2)
+  expect_lt(abs(uniform$mean - 3.7), 1e-12)
+  uncertainty <- bq_integrate_uncertainty(
+    bq, consts$GPR_BQ_MEASURE_GAUSSIAN, lower = 0, upper = 2, mean = 0.4,
+    covariance = 0.09)
+  expect_lt(abs(uncertainty$mean - 3.7), 1e-12)
+  expect_identical(uncertainty$measure_mass, 1)
+
+  affine <- bq_create(list(dimension = 1L, hyper_mode = 0L, magn_sigma2 = 2,
+                           lengthscale = 0.5, use_prior_mean = 0L))
+  bq_set_basis(affine, consts$GPR_BQ_BASIS_AFFINE)
+  bq_train(affine, matrix(c(0.1, 0.4, 0.9), ncol = 1), c(1.3, 1.9, 2.9),
+           rep(0, 3))
+  line <- bq_integrate_measure(
+    affine, consts$GPR_BQ_MEASURE_GAUSSIAN, lower = 0, upper = 1, mean = 0.5,
+    covariance = 0.04)
+  expect_lt(abs(line$mean - 2.1), 1e-12)
+})
+
+test_that("Bayesian quadrature append and fit report their results", {
+  bq <- bq_create(list(dimension = 1L, hyper_mode = 0L, magn_sigma2 = 1,
+                       lengthscale = 0.4, use_prior_mean = 0L))
+  bq_train(bq, matrix(c(0, 0.3, 0.6), ncol = 1), c(0, 0.09, 0.36),
+           rep(1e-8, 3))
+  bq_call(bq, "append", x = matrix(c(0.9, 1), ncol = 1), y = c(0.81, 1),
+          noise_var = rep(1e-8, 2), refit = 0L)
+  expect_identical(bq_call(bq, "n_observations"), 5L)
+  expect_identical(bq_call(bq, "lengthscales"), 0.4)
+  expect_lt(abs(bq_predict(bq, matrix(1, ncol = 1))$mean - 1), 1e-5)
+  fit <- bq_call(bq, "fit_hyperparameters", mode = 1L)
+  expect_identical(fit$n_lengthscales, 1L)
+  expect_identical(fit$failed_trials, 0L)
+  expect_identical(fit$lengthscales, bq_call(bq, "lengthscales"))
+  expect_identical(fit$signal_variance, bq_call(bq, "magn_sigma2"))
+  expect_true(is.finite(fit$objective))
+})
+
+test_that("Bayesian quadrature batch selection agrees with reductions", {
+  bq <- bq_create(list(dimension = 1L, hyper_mode = 0L, magn_sigma2 = 2,
+                       lengthscale = 0.5, use_prior_mean = 1L))
+  bq_train(bq, matrix(c(0.1, 0.9), ncol = 1), c(0.2, 0.4), rep(1e-6, 2))
+  candidates <- matrix(c(0.15, 0.5, 0.52, 0.95), ncol = 1)
+  reductions <- bq_call(bq, "candidate_variance_reduction", lower = 0,
+                        upper = 1, candidates = candidates, noise_var = NULL)
+  selected <- bq_call(bq, "select_batch_candidates", lower = 0, upper = 1,
+                      candidates = candidates, noise_var = NULL,
+                      batch_size = 2L)
+  best <- which.max(reductions) - 1L
+  expect_identical(selected$indices[1], best)
+  expect_lt(abs(selected$reductions[1] - reductions[best + 1L]), 1e-12)
+  expect_false(selected$indices[2] == selected$indices[1])
+})
+
+test_that("Bayesian quadrature cumulative and calibration calls run", {
+  bq <- bq_create(list(dimension = 1L, hyper_mode = 0L, magn_sigma2 = 2,
+                       lengthscale = 0.5, use_prior_mean = 1L))
+  bq_train(bq, matrix(c(0, 0.25, 0.5, 0.75, 1), ncol = 1),
+           c(-0.6, -0.1, 0.4, 0.9, 1.4), c(0, 1e-4, 2e-4, 1e-4, 0))
+  integral <- bq_integrate(bq, 0, 1)
+  report <- bq_integrate(bq, 0, 1, report = TRUE)
+  expect_identical(report$mean, integral$mean)
+  limits <- matrix(c(0.25, 0.75, 1), ncol = 1)
+  cumulative <- bq_call(bq, "integrate_cumulative", lower = 0,
+                        upper_limits = limits)
+  expect_length(cumulative$mean, 3L)
+  expect_lt(abs(cumulative$covariance[3, 3] - integral$variance), 1e-10)
+  first <- bq_call(bq, "sample_cumulative", lower = 0, upper_limits = limits,
+                   n_draws = 4L, seed = 7)
+  second <- bq_call(bq, "sample_cumulative", lower = 0, upper_limits = limits,
+                    n_draws = 4L, seed = 7)
+  expect_identical(first, second)
+  summary <- bq_call(bq, "calibrate_loo", lower = 0, upper = 1,
+                     nominal_probability = 0.9)
+  expect_equal(summary$components, 5)
+  scores <- bq_call(bq, "calibrate_loo_scores", lower = 0, upper = 1,
+                    nominal_probability = 0.9)
+  expect_length(scores$z_scores, 5L)
+})
+
+test_that("Bayesian quadrature explicit box is stored and checked", {
+  consts <- gpr_constants()
+  bq <- bq_create(list(dimension = 1L, hyper_mode = 0L, magn_sigma2 = 2,
+                       lengthscale = 0.5, use_prior_mean = 1L))
+  bq_train_bounded(bq, matrix(c(0.2, 0.5, 0.8), ncol = 1), rep(3.7, 3),
+                   rep(0, 3), 0, 2)
+  expect_identical(bq_call(bq, "n_observations"), 3L)
+  expect_lt(abs(bq_integrate(bq, 0, 2)$mean - 7.4), 1e-12)
+  err <- tryCatch(bq_call(bq, "append", x = matrix(2.5, ncol = 1), y = 3.7,
+                          noise_var = 0, refit = FALSE),
+                  error = function(e) e)
+  expect_identical(err$status, consts$GPR_ERR_INVALID_ARG)
+  expect_identical(bq_call(bq, "n_observations"), 3L)
+  rm(bq)
+  invisible(gc())
 })

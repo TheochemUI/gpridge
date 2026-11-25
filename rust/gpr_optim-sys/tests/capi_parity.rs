@@ -4,6 +4,32 @@ use std::ptr;
 use gpr_optim_sys as gpr;
 use gpr_optim_sys::safe;
 
+/// Optimizer iterations of the five-row Lennard-Jones fit at max_iter = 25:
+/// the MAP fit, and the marginal-likelihood fit that follows it. Rgmin counts
+/// the SCG steps plus the L-BFGS fallback; the builtin SCG has no fallback.
+/// The crate has no build query, but each optimizer ends this fit with its
+/// own stop reason: rgmin with "library", the builtin SCG with "tolerances".
+/// Any other reason fails, so neither pair is accepted for the other
+/// optimizer.
+struct FitPins {
+    map: i32,
+    marginal_likelihood: i32,
+}
+
+fn fit_pins(stop_reason: &str) -> FitPins {
+    match stop_reason {
+        "library" => FitPins {
+            map: 18,
+            marginal_likelihood: 28,
+        },
+        "tolerances" => FitPins {
+            map: 14,
+            marginal_likelihood: 18,
+        },
+        other => panic!("unpinned fit stop reason {other:?}"),
+    }
+}
+
 extern "C" fn morse_force_with_uncertainty(
     n_atoms: c_long,
     r: *const c_double,
@@ -117,8 +143,9 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     safe::set_library_serial(false).expect("serial off");
 
     assert_eq!(model.n_observations(), n_obs as i32);
-    assert!(model.fit_iterations() >= 0);
-    assert!(!model.fit_stop_reason().is_empty());
+    // MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
+    let pins = fit_pins(&model.fit_stop_reason());
+    assert_eq!(model.fit_iterations(), pins.map);
 
     let leaves = safe::train_phase_read_leaves();
     assert!(leaves.condition_s >= 0.0);
@@ -148,6 +175,15 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     assert!(!kstar.is_empty());
     assert_eq!(kstar.len(), weights.len());
 
+    let (interval_lo, interval_hi) = model
+        .predict_energy_variance_interval(&q0, n_coords as i32)
+        .expect("energy variance interval");
+    assert_eq!(interval_lo.len(), 1);
+    assert!(interval_lo[0] <= interval_hi[0]);
+    let noise = model.noise_floor_report().expect("noise_floor_report");
+    assert!(noise.sigma2_floored >= noise.sigma2_requested);
+    assert!(noise.sigma2_interval >= noise.sigma2_floored);
+
     model.set_rff_features(0, 0.0).expect("set_rff");
     let rff = model.rff_selection().expect("rff_selection");
     assert_eq!(rff.automatic, 0);
@@ -159,7 +195,23 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
         .train_marginal_likelihood(&r, &e, &g, n_obs as i32, n_coords as i32)
         .expect("train_marginal_likelihood");
     assert!(ml.n_lengthscales > 0);
+    // Marginal-likelihood pin: rgmin "library" 28, builtin SCG "tolerances" 18.
+    assert_eq!(ml.optimizer_iterations, pins.marginal_likelihood);
+    assert_eq!(model.fit_iterations(), pins.marginal_likelihood);
+    assert_eq!(model.fit_restarts().expect("fit_restarts"), 0);
     assert_eq!(lengthscales.len(), ml.n_lengthscales as usize);
+    // Fifteen iterations stop the first start short of convergence.
+    let mut restart_cfg = safe::model_config_defaults();
+    restart_cfg.max_iter = 15;
+    restart_cfg.report_level = 0;
+    let mut restart_model =
+        safe::Model::create(gpr::gpr_model_type_t_GPR_MODEL_GP).expect("model");
+    restart_model.init(&restart_cfg, &atoms).expect("restart init");
+    let (ml_restart, _) = restart_model
+        .train_marginal_likelihood(&r, &e, &g, n_obs as i32, n_coords as i32)
+        .expect("restart train_marginal_likelihood");
+    assert_eq!(restart_model.fit_restarts().expect("fit_restarts"), 1);
+    assert_eq!(ml_restart.optimizer_iterations, restart_model.fit_iterations());
     let held_out = model
         .calibrate_forces(&r[..n_coords], &g[..n_coords], 1, n_coords as i32, 0.8)
         .expect("calibrate_forces");
@@ -167,13 +219,7 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     let loo = model.calibrate_loo(0.8).expect("calibrate_loo");
     assert!(loo.components > 0);
     model
-        .append_fixed(
-            &r[..n_coords],
-            &e[..1],
-            &g[..n_coords],
-            1,
-            n_coords as i32,
-        )
+        .append_fixed(&r[..n_coords], &e[..1], &g[..n_coords], 1, n_coords as i32)
         .expect("append_fixed");
     assert_eq!(model.n_observations(), n_obs as i32 + 1);
 }

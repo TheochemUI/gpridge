@@ -58,6 +58,7 @@
 #define GPR_OPTIM_C_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -75,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 15
+#define GPR_C_ABI_MINOR 18
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -121,9 +122,70 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * gpr_mpi_world_rank, gpr_omp_max_threads, gpr_atoms_n_moving,
  * gpr_model_n_observations, gpr_neb_result_converged, gpr_neb_result_n_images
  * and similar) do not return these codes; their comments say what they
- * return. GPR_ERR_CHOLESKY, GPR_ERR_OPTIMIZER and GPR_ERR_NOT_CONVERGED are
- * normally reserved; gpr_model_train_marginal_likelihood_checked returns
- * GPR_ERR_OPTIMIZER when a fit does not produce finite parameters.
+ * return. GPR_ERR_NOT_CONVERGED is reserved: no function returns it.
+ * GPR_ERR_CHOLESKY comes back from gpr_model_predict_energy_variance_interval,
+ * gpr_model_predict_energy_variance_interval_checked and
+ * gpr_model_get_noise_floor_report when the factor or Schur certificate
+ * cannot be built. gpr_model_train_marginal_likelihood_checked returns
+ * GPR_ERR_OPTIMIZER when the fit throws std::runtime_error (or a class
+ * derived from it), or returns a non-finite objective or a wrong number of
+ * length scales.
+ *
+ * The gpr_bq_* functions that build a posterior (gpr_bq_train_checked,
+ * gpr_bq_train_bounded_checked, gpr_bq_append_checked and
+ * gpr_bq_fit_hyperparameters_checked, and on a trained model
+ * gpr_bq_set_lengthscales_checked, gpr_bq_set_magn_sigma2,
+ * gpr_bq_set_extra_sigma2 and gpr_bq_set_basis) return GPR_ERR_CHOLESKY when
+ * the covariance does not factor (gpr::bo::BayesianQuadratureCholeskyError)
+ * and GPR_ERR_OPTIMIZER for any other
+ * gpr::bo::BayesianQuadratureInferenceError, including a numerical
+ * eigensolver failure or failed hyperparameter inference. The common handler
+ * below maps both, and the model keeps its previous state.
+ *
+ * Nine functions catch before the common handler below.
+ * gpr_model_predict_energy_variance_interval maps std::domain_error to
+ * GPR_ERR_CHOLESKY and any other std::exception to GPR_ERR_INTERNAL.
+ * gpr_model_get_noise_floor_report maps std::runtime_error to
+ * GPR_ERR_CHOLESKY. gpr_model_train_marginal_likelihood_checked maps
+ * std::runtime_error to GPR_ERR_OPTIMIZER. gpr_bq_create, gpr_bq_reset,
+ * gpr_bq_integrate_measure_checked and gpr_bq_integrate_uncertainty_checked
+ * map std::domain_error to GPR_ERR_UNSUPPORTED. gpr_set_training_product maps
+ * any std::exception to GPR_ERR_UNSUPPORTED except std::invalid_argument,
+ * std::length_error and std::bad_alloc, which it passes to the handler.
+ * gpr_check_model_package does the same except that it passes only
+ * std::bad_alloc. No other exception maps to GPR_ERR_UNSUPPORTED, and none
+ * maps to GPR_ERR_NULL_HANDLE, GPR_ERR_NOT_TRAINED or GPR_ERR_ABI.
+ *
+ * GPR_ERR_NULL_HANDLE is not "a pointer argument was NULL". guard_model
+ * returns it for a NULL model and for a model that is not live. The two
+ * exceptions are gpr_model_predict_energy_variance_interval and
+ * gpr_model_get_noise_floor_report, which return it for a NULL model and
+ * do not test liveness. guard_neb returns it for a NULL NEB result and
+ * for one that is not live (gpr_neb_result_report and the three image
+ * readers). Those readers also return it when the live result has no
+ * path. gpr_potential_force and gpr_potential_force_with_uncertainty
+ * return it for a NULL potential and for one that is not live.
+ * reject_dead_atoms and reject_dead_potential return it only for a
+ * non-null handle that is not live; a NULL atoms or potential argument
+ * of a search is then GPR_ERR_INVALID_ARG, except where a local or
+ * periodic band allows a NULL atoms handle. gpr_model_init returns it
+ * for an atoms handle that is not live, and GPR_ERR_INVALID_ARG for a
+ * NULL atoms handle. usable_or_null clears the thread-local status and
+ * error to GPR_SUCCESS for NULL, preserves any prior error state for a
+ * live handle, and sets GPR_ERR_NULL_HANDLE for a handle that is not live;
+ * the accessor then returns its sentinel. Destroying NULL or a live handle
+ * clears non-oracle status and error to GPR_SUCCESS, while preserving a
+ * pending GPR_ERR_ORACLE during cleanup. Destroying a handle that is not
+ * live sets GPR_ERR_INVALID_ARG.
+ *
+ * Any other C++ exception that reaches the boundary of a status function
+ * becomes: std::bad_alloc -> GPR_ERR_ALLOC; std::length_error ->
+ * GPR_ERR_SIZE_LIMIT; std::invalid_argument and std::domain_error ->
+ * GPR_ERR_INVALID_ARG; gpr::bo::BayesianQuadratureCholeskyError ->
+ * GPR_ERR_CHOLESKY; any other gpr::bo::BayesianQuadratureInferenceError ->
+ * GPR_ERR_OPTIMIZER; any other std::exception -> GPR_ERR_ORACLE after an
+ * oracle callback failed in the call, else GPR_ERR_INTERNAL; anything else ->
+ * GPR_ERR_INTERNAL.
  */
 enum {
     GPR_SUCCESS = 0,
@@ -149,8 +211,11 @@ const char* gpr_status_name(int status);
 
 /**
  * @brief Status of the last call on this thread that failed (ABI 1.1), like
- * errno: a constructor that returns NULL leaves its reason here. Calls
- * that succeed reset it to GPR_SUCCESS.
+ * errno: a constructor that returns NULL leaves its reason here.
+ * Status-returning calls, constructors, NULL-handle accessors, and
+ * non-oracle destroy calls reset it to GPR_SUCCESS; successful live-handle
+ * and parameterless accessors preserve it, and all destroy calls preserve a
+ * pending GPR_ERR_ORACLE during cleanup.
  */
 int gpr_last_status(void);
 
@@ -174,7 +239,8 @@ typedef enum {
 } gpr_optim_alg_t;
 
 /**
- * @brief Posterior solver selected by gpr_model_config_t::use_hssvd_backend.
+ * @brief Posterior solver selected by gpr_model_config_t::use_hssvd_backend
+ * (ABI 1.18).
  *
  * Zero is unset, not Cholesky. A zero-initialized config keeps the library
  * default, which is the HS-SVD stable basis. Cholesky is an explicit choice.
@@ -233,6 +299,44 @@ typedef enum {
     GPR_MODEL_TP = 1  /**< Student-t Process */
 } gpr_model_type_t;
 
+/** @brief Kernel family for scalar GP Bayesian quadrature (ABI 1.17). */
+typedef enum {
+    GPR_BQ_KERNEL_SE = 0,
+    GPR_BQ_KERNEL_MATERN32_PRODUCT = 1,
+    GPR_BQ_KERNEL_MATERN52_PRODUCT = 2,
+    GPR_BQ_KERNEL_MATERN32_ISOTROPIC = 3,
+    GPR_BQ_KERNEL_MATERN52_ISOTROPIC = 4
+} gpr_bq_kernel_t;
+
+/** @brief Hyperparameter treatment for Bayesian quadrature (ABI 1.17). */
+typedef enum {
+    GPR_BQ_HYPER_FIXED = 0,
+    GPR_BQ_HYPER_ML = 1,
+    GPR_BQ_HYPER_MAP = 2,
+    GPR_BQ_HYPER_TP_MARGINAL = 3,
+    GPR_BQ_HYPER_MARGINALIZED = 4
+} gpr_bq_hyper_mode_t;
+
+/** @brief Integration measure. A uniform box is the Lebesgue integral divided
+ * by the volume. */
+typedef enum {
+    GPR_BQ_MEASURE_LEBESGUE_BOX = 0,
+    GPR_BQ_MEASURE_UNIFORM_BOX = 1,
+    GPR_BQ_MEASURE_GAUSSIAN = 2
+} gpr_bq_measure_kind_t;
+
+/**
+ * @brief Bayes-Sard basis. GPR_BQ_BASIS_FOLLOW_CONFIG, the state of a new
+ * handle and of gpr_bq_set_basis(bq, -1), keeps the historical switch
+ * `use_prior_mean`: the constant basis when it is set, no basis otherwise.
+ */
+typedef enum {
+    GPR_BQ_BASIS_FOLLOW_CONFIG = -1,
+    GPR_BQ_BASIS_NONE = 0,
+    GPR_BQ_BASIS_CONSTANT = 1,
+    GPR_BQ_BASIS_AFFINE = 2
+} gpr_bq_basis_t;
+
 /** @} */
 
 /* ======================================================================
@@ -250,6 +354,7 @@ typedef enum {
  * The compiler catches type mismatches (unlike void*).
  */
 typedef struct gpr_model_s* gpr_model_t;
+typedef struct gpr_bq_s* gpr_bq_t;
 typedef struct gpr_atoms_s* gpr_atoms_t;
 typedef struct gpr_neb_s* gpr_neb_t;
 typedef struct gpr_potential_s* gpr_potential_t;
@@ -402,6 +507,7 @@ typedef struct {
     int use_hssvd_backend;
 } gpr_model_config_t;
 
+/** @brief Library defaults of every gpr_model_config_t field. */
 gpr_model_config_t gpr_model_config_defaults(void);
 
 /** @brief Prior-free marginal-likelihood fit result (ABI 1.13).
@@ -422,6 +528,10 @@ typedef struct {
     double signal_variance;
     double noise_variance;
     int n_lengthscales;
+    /** Optimizer iterations of the fit. With rgmin this is the SCG steps plus
+     * the L-BFGS fallback steps; with the builtin SCG it is the SCG steps.
+     * After a restarted marginal-likelihood fit the count covers both passes.
+     */
     int optimizer_iterations;
 } gpr_marginal_likelihood_report_t;
 
@@ -445,6 +555,109 @@ typedef struct {
     double rms_standardized_residual;
     double mean_log_predictive_density;
 } gpr_calibration_report_t;
+
+/** @brief Scalar GP and Bayesian quadrature configuration (ABI 1.17). */
+typedef struct {
+    int dimension;
+    gpr_bq_kernel_t kernel;
+    int ard;
+    gpr_bq_hyper_mode_t hyper_mode;
+    double magn_sigma2;
+    double lengthscale;
+    double extra_sigma2;
+    int optimize_extra_sigma2;
+    double jitter_sigma2;
+    double kappa_max;
+    int use_prior_mean;
+    double ls_prior_mu;
+    double ls_prior_s2;
+    double ls_prior_nu;
+    double tp_hyperprior_a;
+    double tp_hyperprior_b;
+    int quad_nodes;
+    int gl_max_panels;
+    int max_iter;
+    double tol_func;
+    double tol_sol;
+    int report_level;
+    int interpolate_candidate_noise;
+} gpr_bq_config_t;
+
+/**
+ * @brief Defaults: one dimension, squared-exponential kernel, marginalized
+ * hyperparameters, constant mean profile, jitter 1e-12.
+ * @return The configuration by value; nothing is allocated.
+ */
+gpr_bq_config_t gpr_bq_config_defaults(void);
+
+/** @brief Posterior decomposition for a Bayesian quadrature integral. */
+typedef struct {
+    double mean;
+    double variance;
+    double std_dev;
+    double prior_integral_variance;
+    double explained_variance;
+    double mean_shift_variance;
+    double aleatoric_variance;
+    double epistemic_variance;
+    double hyperparameter_variance;
+    double loo_calibration_scale;
+    double tp_variance_scale;
+    double condition_number;
+    double effective_nugget;
+    int quadrature_models;
+} gpr_bq_integral_report_t;
+
+/**
+ * @brief Integral uncertainty split by source. `variance` is the historical
+ * report, including the leave-one-out factor. The other fields are not
+ * coverage corrections: `loo_predictive_scale` may be below one, and
+ * `numerical_abs_tolerance` is a moment bound that is not added into
+ * `variance`.
+ */
+typedef struct {
+    double mean;
+    double variance;
+    double gp_variance;
+    double observation_noise_variance;
+    double hyperparameter_variance;
+    double numerical_abs_tolerance;
+    double loo_predictive_scale;
+    double variance_model;
+    double measure_mass;
+    int quadrature_models;
+} gpr_bq_uncertainty_t;
+
+/** @brief LOO summary plus the number of z-scores written separately. */
+typedef struct {
+    gpr_calibration_report_t summary;
+    size_t z_score_count;
+} gpr_bq_loo_report_t;
+
+/**
+ * @brief Result of a Bayesian quadrature hyperparameter fit (ABI 1.17).
+ *
+ * The first seven fields are those of gpr_marginal_likelihood_report_t, in the
+ * same order and meaning: `objective` is prior-free,
+ * (n*log(2*pi) + log_determinant + quadratic)/2, and `optimizer_iterations`
+ * counts objective evaluations. `failed_trials` counts the trial points of the
+ * optimization whose posterior could not be built (a covariance that did not
+ * factor, or a non-positive leave-one-out precision). Each scored as an
+ * infinite objective so the optimizer backed away. A fit in which every trial
+ * failed is an error (GPR_ERR_OPTIMIZER), never a report. The value is 0 for
+ * a treatment without an optimizer (Fixed, or a marginalization that only
+ * evaluates a grid).
+ */
+typedef struct {
+    double objective;
+    double log_determinant;
+    double quadratic;
+    double signal_variance;
+    double noise_variance;
+    int n_lengthscales;
+    int optimizer_iterations;
+    int failed_trials;
+} gpr_bq_fit_report_t;
 
 /**
  * @brief Dimer search configuration.
@@ -592,7 +805,8 @@ typedef struct {
  */
 
 /** @brief Returns a static C string naming the compiled linalg backend:
- *  "slate", "scalapack", "kokkos", "cusolver", "stdpar", or "eigen".
+ *  "slate", "scalapack", "kokkos", "cusolver", "cholmod", "stdpar", or
+ *  "eigen".
  *  Caller must NOT free. */
 const char* gpr_backend_name(void);
 
@@ -647,6 +861,7 @@ typedef enum {
     GPR_HOBJ_LOO = 1
 } gpr_hyperparameter_objective_t;
 
+/** @brief Library defaults of every gpr_dimer_config_t field. */
 gpr_dimer_config_t gpr_dimer_config_defaults(void);
 
 /**
@@ -658,10 +873,17 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void);
  * fields act in the GP modes GPR_NEB_GP_OIE and GPR_NEB_GP_AIE, which run
  * through gpr_neb_search_gp, gpr_neb_search_gp_potential and
  * gpr_ocineb_search (ABI 1.2): those entry points carry the atoms and the
- * GP settings the surrogate is built from. gpr_neb_search and
- * gpr_neb_search_potential have neither, and refuse a GP mode with
- * GPR_ERR_INVALID_ARG. n_atoms is ignored by the GP entry points, which
- * take the atom count from the atoms handle.
+ * GP settings the surrogate is built from. gpr_neb_search runs
+ * GPR_NEB_GP_OIE and GPR_NEB_GP_AIE when n_coords is a multiple of 3, by
+ * building all-moving atoms with gpr_atoms_create_simple and calling
+ * gpr_neb_search_gp. It returns NULL with GPR_ERR_INVALID_ARG and the
+ * message kGpModeWithoutGp only when a GP mode has n_coords % 3 != 0.
+ * gpr_neb_search_potential requires a positive multiple of 3 for every
+ * mode, then runs a GP mode with atoms built from atomic_nrs. Both
+ * return NULL with GPR_ERR_INVALID_ARG and the message kLocalModeEntry
+ * for GPR_NEB_GP_LOCAL (the potential entry checks the length first).
+ * n_atoms is ignored by the GP entry points, which take the atom count
+ * from the atoms handle or from n_coords.
  */
 typedef struct {
     gpr_neb_mode_t mode;      /**< Evaluation mode. Default: GPR_NEB_GP_OIE */
@@ -700,13 +922,13 @@ typedef struct {
     gpr_distance_metric_t trust_metric; /**< Default: GPR_DIST_EMD */
     int use_adaptive_trust;             /**< 0=fixed, 1=adaptive. Default: 0
                                            (fixed-EMD certificate). */
-    double trust_radius;    /**< Fixed radius. Default: 0.5 */
-    double trust_adaptive_A;     /**< A/sqrt(N) cap. Default: 1.3 */
-    double trust_adaptive_floor; /**< Cap floor. Default: 0.25 */
-    double trust_t_min;          /**< Adaptive floor. Default: 0.15 */
-    double trust_delta_explore;  /**< Adaptive span. Default: 0.35 */
-    int trust_half_life;         /**< Training half-life. Default: 50 */
-    double trust_ratio_at_limit; /**< MAX_1D_LOG ratio. Default: 0.4 */
+    double trust_radius;                /**< Fixed radius. Default: 0.5 */
+    double trust_adaptive_A;            /**< A/sqrt(N) cap. Default: 1.3 */
+    double trust_adaptive_floor;        /**< Cap floor. Default: 0.25 */
+    double trust_t_min;                 /**< Adaptive floor. Default: 0.15 */
+    double trust_delta_explore;         /**< Adaptive span. Default: 0.35 */
+    int trust_half_life;                /**< Training half-life. Default: 50 */
+    double trust_ratio_at_limit;        /**< MAX_1D_LOG ratio. Default: 0.4 */
 
     /* ScaLAPACK controls for GP-backed NEB modes. */
     int scalapack_block_size; /**< 0=backend default; >0 requests ScaLAPACK
@@ -735,6 +957,7 @@ typedef struct {
 
 } gpr_neb_config_t;
 
+/** @brief Library defaults of every gpr_neb_config_t field. */
 gpr_neb_config_t gpr_neb_config_defaults(void);
 
 /**
@@ -742,8 +965,9 @@ gpr_neb_config_t gpr_neb_config_defaults(void);
  * Start from gpr_local_band_config_defaults(). Lengths are Angstrom.
  * force_stop_certificate asks for the band index certificate;
  * certificate_step is the stencil displacement, and 0 keeps the library
- * step. gpr_neb_search_local is the entry point: gpr_neb_search rejects
- * GPR_NEB_GP_LOCAL.
+ * step. gpr_neb_search_local is the entry point: gpr_neb_search and
+ * gpr_neb_search_potential reject GPR_NEB_GP_LOCAL with
+ * GPR_ERR_INVALID_ARG (kLocalModeEntry).
  */
 typedef struct {
     double fraction; /**< Endpoint-displacement fraction. Default: 0.1 */
@@ -790,6 +1014,7 @@ typedef struct {
                                      Default: 0 */
 } gpr_local_band_config_t;
 
+/** @brief Library defaults of every gpr_local_band_config_t field (ABI 1.6). */
 gpr_local_band_config_t gpr_local_band_config_defaults(void);
 
 /**
@@ -816,12 +1041,18 @@ typedef struct {
     double max_move;        /**< Per-atom step cap. Default: 0.2 */
     int steps;              /**< Outer-iteration budget. Default: 1000 */
     int climb;              /**< 1: the highest image climbs. Default: 1 */
-    int initial;            /**< gpr_periodic_band_initial_t. Default: linear */
+    int initial; /**< gpr_periodic_band_initial_t. Default: linear. SIDPP
+                    builds the sequential IDPP path. This field alone
+                    chooses the initializer: gpr_neb_request_sidpp has no
+                    effect on gpr_neb_search_periodic or
+                    gpr_neb_search_periodic_potential. */
     unsigned int seed;      /**< Default: 42 */
     int verbose;            /**< Default: 0 */
     int convergence_norm;   /**< -1, or a gpr_conv_norm_t. Default: -1 */
 } gpr_periodic_band_config_t;
 
+/** @brief Library defaults of every gpr_periodic_band_config_t field
+ *  (ABI 1.7). */
 gpr_periodic_band_config_t gpr_periodic_band_config_defaults(void);
 
 /**
@@ -829,9 +1060,23 @@ gpr_periodic_band_config_t gpr_periodic_band_config_defaults(void);
  * (ABI 1.6). enable 0 is the default. step 0 selects the library stencil
  * step; a negative step is GPR_ERR_INVALID_ARG. The request is consumed
  * by that search. gpr_neb_search_local also honours
- * gpr_local_band_config_t::force_stop_certificate.
+ * gpr_local_band_config_t::force_stop_certificate. On
+ * gpr_neb_search_periodic and gpr_neb_search_periodic_potential a nonzero
+ * step takes precedence over gpr_local_band_config_t::certificate_step, and
+ * step 0 leaves that field's step in place.
  */
 int gpr_neb_request_index_certificate(int enable, double step);
+
+/**
+ * @brief Select the IDPP initializer for the next NEB search on this thread
+ * (ABI 1.16). enable 1 selects SIDPP and enable 0 selects classic IDPP.
+ * SIDPP is the library default. The request is consumed by that search,
+ * including when validation rejects the search. It has no effect on
+ * gpr_neb_search_periodic or gpr_neb_search_periodic_potential: those take
+ * the initializer from gpr_periodic_band_config_t::initial alone, and they
+ * still consume the request.
+ */
+int gpr_neb_request_sidpp(int enable);
 
 /**
  * @brief Minimizer configuration.
@@ -852,6 +1097,7 @@ typedef struct {
     unsigned int seed;       /**< Default: 42 */
 } gpr_minimize_config_t;
 
+/** @brief Library defaults of every gpr_minimize_config_t field. */
 gpr_minimize_config_t gpr_minimize_config_defaults(void);
 
 /** @} */
@@ -872,7 +1118,11 @@ gpr_minimize_config_t gpr_minimize_config_defaults(void);
  */
 gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config);
 
-/** @brief Destroy atoms configuration. Safe to call with NULL. */
+/** @brief Destroy atoms configuration. Destroying NULL or a live handle
+ *  clears gpr_last_status() and gpr_last_error(), while preserving a pending
+ *  GPR_ERR_ORACLE during cleanup. A second call reports
+ *  GPR_ERR_INVALID_ARG through gpr_last_status() and does not free the
+ *  handle again. */
 void gpr_atoms_destroy(gpr_atoms_t atoms);
 
 /** @brief Number of moving (non-frozen) atoms. */
@@ -896,7 +1146,11 @@ int gpr_atoms_n_pairtypes(gpr_atoms_t atoms);
 /** @brief Create a GP or TP model. Returns NULL on failure. */
 gpr_model_t gpr_model_create(gpr_model_type_t type);
 
-/** @brief Destroy model. Safe to call with NULL. */
+/** @brief Destroy model. Destroying NULL or a live handle clears
+ *  gpr_last_status() and gpr_last_error(), while preserving a pending
+ *  GPR_ERR_ORACLE during cleanup. A second call reports
+ *  GPR_ERR_INVALID_ARG through gpr_last_status() and does not free the
+ *  handle again. */
 void gpr_model_destroy(gpr_model_t model);
 
 /** @brief Query model type. */
@@ -904,7 +1158,9 @@ gpr_model_type_t gpr_model_type(gpr_model_t model);
 
 /**
  * @brief Initialize model with configuration and atom setup.
- * Must be called before train(). Can be called again to reconfigure.
+ * Must be called before train(). Can be called again to reconfigure: the
+ * model is rebuilt, so it is untrained and later fits start from the library
+ * defaults exactly as on a fresh handle.
  */
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);
@@ -928,7 +1184,10 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
  *
  * Every array extent is measured in doubles. `lengthscales_len` must hold the
  * value returned by gpr_model_n_lengthscales. This entry point installs the
- * fitted posterior exactly as gpr_model_train does.
+ * fitted posterior exactly as gpr_model_train does. When the first start does
+ * not converge the fit restarts once, still prior-free; the report's
+ * `optimizer_iterations` then covers both passes and gpr_model_fit_restarts
+ * returns 1.
  */
 int gpr_model_train_marginal_likelihood_checked(
     gpr_model_t model, const double* R, size_t R_len, const double* E,
@@ -942,8 +1201,26 @@ int gpr_model_train_marginal_likelihood_checked(
  */
 void gpr_train_phase_reset(void);
 
-/** @brief Iterations the last train ran, or -1 when the model is missing. */
+/**
+ * @brief Iterations the last train ran, or -1 when the model is missing.
+ *
+ * With rgmin the count is the SCG steps plus the L-BFGS fallback steps that
+ * finish a stalled SCG fit. With the builtin SCG it is the SCG steps only:
+ * that build has no fallback. After a restarted marginal-likelihood fit this
+ * sums both passes.
+ */
 int gpr_model_fit_iterations(gpr_model_t model);
+/**
+ * @brief Restarts the last train needed (ABI 1.15).
+ *
+ * gpr_model_train_marginal_likelihood_checked restarts once when its first
+ * start fails to converge and reports 1; every other train reports 0. The
+ * count is also written when the restart fails and the fit returns
+ * GPR_ERR_OPTIMIZER. GPR_ERR_NULL_HANDLE for a NULL model and
+ * GPR_ERR_INVALID_ARG for an uninitialised model or a NULL `out`, which
+ * leave `*out` unwritten.
+ */
+int gpr_model_fit_restarts(gpr_model_t model, int* out);
 /**
  * @brief Why the last train stopped, as a static string.
  *
@@ -1052,6 +1329,7 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
 int gpr_model_train_checked(gpr_model_t model, const double* R, size_t R_len,
                             const double* E, size_t E_len, const double* G,
                             size_t G_len, int n_obs, int n_coords);
+/** @brief Extent-checked gpr_model_update (ABI 1.11). */
 int gpr_model_update_checked(gpr_model_t model, const double* R_new,
                              size_t R_len, const double* E_new, size_t E_len,
                              const double* G_new, size_t G_len, int n_new,
@@ -1102,18 +1380,22 @@ int gpr_model_calibrate_forces_checked(gpr_model_t model,
 int gpr_model_calibrate_loo_checked(gpr_model_t model,
                                     double nominal_probability,
                                     gpr_calibration_report_t* report);
+/** @brief Extent-checked gpr_model_predict (ABI 1.11). */
 int gpr_model_predict_checked(gpr_model_t model, const double* R_query,
                               size_t R_len, double* E_out, double* G_out,
                               size_t G_len, int n_coords);
+/** @brief Extent-checked gpr_model_predict_variance (ABI 1.11). */
 int gpr_model_predict_variance_checked(gpr_model_t model, const double* R_query,
                                        size_t R_len, double* var_E_out,
                                        double* var_G_out, size_t var_G_len,
                                        int n_coords);
+/** @brief Extent-checked gpr_model_predict_full (ABI 1.11). */
 int gpr_model_predict_full_checked(gpr_model_t model, const double* R_query,
                                    size_t R_len, double* E_out, double* G_out,
                                    size_t G_len, double* var_E_out,
                                    double* var_G_out, size_t var_G_len,
                                    int n_coords);
+/** @brief Extent-checked gpr_model_predict_batch (ABI 1.11). */
 int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
                                     size_t R_len, double* E_out, size_t E_len,
                                     double* G_out, size_t G_len,
@@ -1188,6 +1470,490 @@ int gpr_model_prediction_supported(gpr_model_t model, const double* R_query,
 int gpr_model_prediction_supported_checked(gpr_model_t model,
                                            const double* R_query, size_t R_len,
                                            int n_coords, int* supported);
+
+/**
+ * @brief Certified energy-variance enclosure [lower, upper] for each query
+ * (ABI 1.14).
+ *
+ * Evaluates the HS-SVD MAP bordered Schur variance enclosure
+ *   var_E_lower_out[j] <= var_E(x_j) <= var_E_upper_out[j]
+ * for n_queries points in R_queries (n_queries * n_coords). Both output
+ * arrays have length n_queries. Endpoints are rounded outward to binary64 and
+ * scaled by y_scale^2 * calibration_factor.
+ *
+ * Preconditions and failure modes:
+ * - Requires a trained exact-kernel HS-SVD MAP model. Other paths return
+ *   GPR_ERR_UNSUPPORTED without writing output buffers.
+ * - The noise is the model's likelihood variance plus jitter, floored by the
+ *   same condition floor the trained mean, log-determinant and LOO routes
+ *   invert, so a noise below that floor (an analytic oracle's 0, or an HVP
+ *   roundoff variance) names the posterior the model was trained on. Both
+ *   endpoints are the enclosure of that floored noise.
+ * - Requires K + sigma2 I to be certified positive definite above the factor's
+ *   eigen/QR backward-error bound at that noise. Certification failure returns
+ *   GPR_ERR_CHOLESKY. A negative lower endpoint is clamped to zero when the
+ *   upper endpoint is nonnegative; a negative upper endpoint returns
+ *   GPR_ERR_CHOLESKY.
+ */
+int gpr_model_predict_energy_variance_interval(gpr_model_t model,
+                                               const double* R_queries,
+                                               int n_queries, int n_coords,
+                                               double* var_E_lower_out,
+                                               double* var_E_upper_out);
+
+/**
+ * @brief Extent-checked energy-variance enclosure (ABI 1.14).
+ *
+ * R_queries must hold at least n_queries*n_coords doubles and each output
+ * must hold at least n_queries doubles. Short buffers return
+ * GPR_ERR_INVALID_ARG without writing either output.
+ */
+int gpr_model_predict_energy_variance_interval_checked(
+    gpr_model_t model, const double* R_queries, size_t R_len, int n_queries,
+    int n_coords, double* var_E_lower_out, size_t var_E_lower_len,
+    double* var_E_upper_out, size_t var_E_upper_len);
+
+/**
+ * @brief Noise a trained model conditions on and the interval's certificate
+ * margin (ABI 1.14).
+ *
+ * All noise values are in the units of gpr_model_get_sigma2.
+ * `sigma2_requested` is the likelihood variance plus the jitter,
+ * `sigma2_floored` is that noise after the condition floor every mean,
+ * log-determinant, LOO and interval route applies (the noise the trained
+ * factor inverts), and `floor_active` is 1 when the floor raised it.
+ * `certificate_gap` is eps_k - lambda_min_cert of the exact-kernel factor:
+ * K + sigma2 I is certified positive definite exactly when sigma2 exceeds it,
+ * so it is nonpositive when the factor certifies without noise.
+ * `sigma2_interval` is the noise
+ * gpr_model_predict_energy_variance_interval certifies, equal to
+ * `sigma2_floored`. `certified` is 1 when sigma2_floored exceeds
+ * certificate_gap, that is when K + sigma2_floored I is certified positive
+ * definite. A platform with no extended-precision working type reports
+ * certified 0 and an infinite certificate_gap.
+ */
+typedef struct gpr_noise_floor_report {
+    double sigma2_requested;
+    double sigma2_floored;
+    double certificate_gap;
+    double sigma2_interval;
+    int floor_active;
+    int certified;
+} gpr_noise_floor_report_t;
+
+/**
+ * @brief Report the condition-floored noise and certificate gap of a trained
+ * model (ABI 1.14).
+ *
+ * Requires the model the interval supports: a trained exact-kernel HS-SVD MAP
+ * model. Other models return GPR_ERR_UNSUPPORTED and leave *out untouched; a
+ * factor that cannot be built returns GPR_ERR_CHOLESKY. An output scale that
+ * is not 1 (normalization disabled) and not finite and positive with a normal
+ * binary64 square returns GPR_ERR_INVALID_ARG. Builds the same
+ * factor the interval uses, so a later interval call reuses it.
+ */
+int gpr_model_get_noise_floor_report(gpr_model_t model,
+                                     gpr_noise_floor_report_t* out);
+
+/** @} */
+
+/* ======================================================================
+ * Section 6b: Scalar GP and Bayesian Quadrature (ABI 1.17)
+ * ====================================================================== */
+
+/**
+ * @defgroup gpr_capi_bq Scalar GP and Bayesian quadrature (ABI 1.17)
+ * @ingroup gpr_capi
+ *
+ * A gpr_bq_t holds one scalar Gaussian process over `dimension` inputs and
+ * integrates it in closed form over a box or a Gaussian measure.
+ *
+ * Ownership. gpr_bq_create returns a handle that the caller owns until it
+ * passes it to gpr_bq_destroy. Every pointer argument is read or written
+ * during the call and stays with the caller; the library copies what it
+ * keeps. Row-major flat arrays hold points, one row per point.
+ *
+ * Single writer. A gpr_bq_t has one writer at a time. A call that changes
+ * the handle (gpr_bq_reset, the train, append and fit calls, the set_* calls
+ * and gpr_bq_destroy) must not overlap any other call on the same handle.
+ * The library takes no lock on the handle; the table that tells a live
+ * handle from a destroyed one has its own mutex, so calls on distinct
+ * handles may run on different threads at once. A destroyed handle is
+ * refused: a second gpr_bq_destroy sets GPR_ERR_INVALID_ARG in
+ * gpr_last_status(), and any other call returns GPR_ERR_NULL_HANDLE (the
+ * query functions return 0).
+ *
+ * Failure. Every function that returns int returns GPR_SUCCESS (0) or a
+ * negative status and leaves its output buffers unwritten on failure. A
+ * `_checked` function takes the length of each caller buffer in doubles
+ * and returns GPR_ERR_INVALID_ARG for a short one. GPR_ERR_NOT_TRAINED
+ * means the call needs observations. GPR_ERR_CHOLESKY means that the
+ * covariance is singular or not positive definite at the hyperparameters the
+ * call uses, as when two observations share a location and the noise is zero;
+ * a train, append or set function returns it with the model unchanged. Other
+ * BayesianQuadratureInferenceError failures, including an eigensolver failure,
+ * return GPR_ERR_OPTIMIZER. GPR_ERR_OPTIMIZER means that hyperparameter
+ * inference failed (including the case that every trial point of the optimizer
+ * failed) and the model kept its previous state; the library does not
+ * substitute another treatment.
+ * @{
+ */
+
+/**
+ * @brief Create a scalar GP / Bayesian quadrature handle.
+ * @param config Copied; NULL selects gpr_bq_config_defaults(). Fields are
+ *               validated (positive dimension, finite non-negative scales).
+ * @return A new handle owned by the caller, or NULL with the status and
+ *         message in gpr_last_status() / gpr_last_error(): GPR_ERR_INVALID_ARG
+ *         for an invalid configuration, or GPR_ERR_UNSUPPORTED for an
+ *         unsupported configuration (std::domain_error).
+ */
+gpr_bq_t gpr_bq_create(const gpr_bq_config_t* config);
+
+/**
+ * @brief Destroy a handle from gpr_bq_create.
+ * Destroying NULL or a live handle clears gpr_last_status() and
+ * gpr_last_error(), while preserving a pending GPR_ERR_ORACLE during cleanup.
+ * A handle that is already destroyed is not touched and sets
+ * GPR_ERR_INVALID_ARG in gpr_last_status().
+ */
+void gpr_bq_destroy(gpr_bq_t bq);
+
+/**
+ * @brief Replace the configuration and drop every observation and any stored
+ * integration box.
+ * @param config Copied; NULL selects gpr_bq_config_defaults().
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for an
+ *         invalid configuration or GPR_ERR_UNSUPPORTED for an unsupported
+ *         configuration (std::domain_error); either leaves the handle
+ *         unchanged.
+ */
+int gpr_bq_reset(gpr_bq_t bq, const gpr_bq_config_t* config);
+
+/** @brief Input dimension of the configuration; 0 for NULL or a dead handle. */
+int gpr_bq_dimension(gpr_bq_t bq);
+
+/** @brief Number of stored observations; 0 for NULL or a dead handle. */
+int gpr_bq_n_observations(gpr_bq_t bq);
+
+/**
+ * @brief Number of length scales: `dimension` when the configuration is ARD,
+ * otherwise 1; 0 for NULL or a dead handle.
+ */
+int gpr_bq_n_lengthscales(gpr_bq_t bq);
+
+/**
+ * @brief Train on n_obs points and infer the integration box from the
+ * training extrema.
+ * @param X          n_obs * n_dims row-major coordinates (X_len doubles).
+ * @param y          n_obs values (y_len doubles).
+ * @param noise_var  n_obs non-negative observation variances, or NULL with
+ *                   noise_var_len 0 for zero noise.
+ * @param n_dims     Must equal gpr_bq_dimension().
+ * @return GPR_SUCCESS; GPR_ERR_INVALID_ARG for a short buffer, a non-finite
+ *         value, a negative variance or a dimension mismatch;
+ *         GPR_ERR_CHOLESKY when the covariance cannot be factored;
+ *         GPR_ERR_OPTIMIZER when hyperparameter inference fails. A failed
+ *         call leaves the model unchanged.
+ */
+int gpr_bq_train_checked(gpr_bq_t bq, const double* X, size_t X_len,
+                         const double* y, size_t y_len, const double* noise_var,
+                         size_t noise_var_len, int n_obs, int n_dims);
+
+/**
+ * @brief Train and store an explicit integration box. Each lower[d] is
+ * finite and strictly below upper[d], and every training coordinate lies in
+ * the closed interval. Null noise_var with a zero length stores zero noise,
+ * as gpr_bq_train_checked does. The box is kept for later refits and for
+ * appended rows.
+ * @param lower,upper n_dims values each (lower_len, upper_len doubles).
+ * @return As gpr_bq_train_checked. A short buffer, a non-finite value, or a
+ *         point outside the box returns GPR_ERR_INVALID_ARG and leaves the
+ *         model unchanged. A null handle returns GPR_ERR_NULL_HANDLE.
+ */
+int gpr_bq_train_bounded_checked(gpr_bq_t bq, const double* X, size_t X_len,
+                                 const double* y, size_t y_len,
+                                 const double* noise_var, size_t noise_var_len,
+                                 const double* lower, size_t lower_len,
+                                 const double* upper, size_t upper_len,
+                                 int n_obs, int n_dims);
+
+/**
+ * @brief Append n_new observations to a trained model.
+ * @param refit Nonzero re-infers the hyperparameters with the configured
+ *              treatment; zero keeps the current length scales and signal
+ *              variance.
+ * @return As gpr_bq_train_checked, plus GPR_ERR_NOT_TRAINED before a train.
+ *         A stored box rejects a row outside it with GPR_ERR_INVALID_ARG.
+ */
+int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
+                          const double* y_new, size_t y_len,
+                          const double* noise_var_new, size_t noise_var_len,
+                          int n_new, int n_dims, int refit);
+
+/**
+ * @brief Re-infer the hyperparameters of a trained model with the given
+ * treatment, which then becomes the configured treatment.
+ * @param report            Optional fit report (may be NULL); see
+ *                          gpr_bq_fit_report_t, including failed_trials.
+ * @param lengthscales_out  Optional; receives gpr_bq_n_lengthscales() values
+ *                          (lengthscales_len doubles). NULL needs length 0.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED;
+ *         GPR_ERR_INVALID_ARG for an invalid treatment or output buffer;
+ *         GPR_ERR_OPTIMIZER when the fit does not produce a finite posterior
+ *         (the model is unchanged); GPR_ERR_CHOLESKY for a covariance that
+ *         does not factor at fixed hyperparameters; GPR_ERR_ALLOC and
+ *         GPR_ERR_SIZE_LIMIT keep their own status, and another runtime error
+ *         is GPR_ERR_INTERNAL.
+ */
+int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
+                                       gpr_bq_fit_report_t* report,
+                                       double* lengthscales_out,
+                                       size_t lengthscales_len);
+
+/**
+ * @brief Copy the current length scales out.
+ * @param out gpr_bq_n_lengthscales() doubles (out_len doubles). Before a
+ *            train these are the configured values.
+ */
+int gpr_bq_get_lengthscales_checked(gpr_bq_t bq, double* out, size_t out_len);
+
+/**
+ * @brief Pin the length scales. A trained model is rebuilt with them held and
+ * the signal variance kept at its current value; the observations and the
+ * configured hyperparameter treatment stay unchanged.
+ * @param values gpr_bq_n_lengthscales() positive finite doubles
+ *               (values_len doubles).
+ * @return GPR_SUCCESS; GPR_ERR_INVALID_ARG for a wrong count or a value
+ *         that is not positive and finite; another negative status when
+ *         the rebuild fails. A failed call leaves the model unchanged.
+ */
+int gpr_bq_set_lengthscales_checked(gpr_bq_t bq, const double* values,
+                                    size_t values_len);
+
+/** @brief Signal variance of the posterior (squared output unit). `out`
+ * receives one double. */
+int gpr_bq_get_magn_sigma2(gpr_bq_t bq, double* out);
+
+/**
+ * @brief Pin the signal variance. A trained model is rebuilt with it held and
+ * the length scales kept (an ARD set stays anisotropic); the configured
+ * hyperparameter treatment stays unchanged.
+ * @return GPR_ERR_INVALID_ARG unless `value` is positive and finite; another
+ *         negative status when the rebuild fails (the model is unchanged).
+ */
+int gpr_bq_set_magn_sigma2(gpr_bq_t bq, double value);
+
+/** @brief Extra observation-noise variance added to every observation.
+ * `out` receives one double. */
+int gpr_bq_get_extra_sigma2(gpr_bq_t bq, double* out);
+
+/**
+ * @brief Set the extra observation-noise variance. A trained model is refit
+ * with its configured hyperparameter treatment.
+ * @return GPR_ERR_INVALID_ARG unless `value` is non-negative and finite;
+ *         another negative status when the refit fails, such as
+ *         GPR_ERR_CHOLESKY for a covariance that no longer factors. A failed
+ *         call leaves the stored value and the posterior unchanged.
+ */
+int gpr_bq_set_extra_sigma2(gpr_bq_t bq, double value);
+
+/**
+ * @brief Posterior mean and variance at n_queries points.
+ * @param X_queries n_queries * n_dims row-major (X_len doubles).
+ * @param mean_out  n_queries doubles (mean_len).
+ * @param var_out   n_queries doubles (var_len), or NULL with var_len 0 to
+ *                  skip the variance. Variances are of the latent function.
+ * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_INVALID_ARG.
+ */
+int gpr_bq_predict_batch_checked(gpr_bq_t bq, const double* X_queries,
+                                 size_t X_len, double* mean_out,
+                                 size_t mean_len, double* var_out,
+                                 size_t var_len, int n_queries, int n_dims);
+
+/**
+ * @brief Kernel mean z_i = integral over the box [lower, upper] of
+ * k(x, X_i) dx, at the training points or at explicit points.
+ * @param X        n_points * n_dims row-major points (X_len doubles), or
+ *                 NULL with X_len 0 to use the stored training points
+ *                 (n_points must then equal gpr_bq_n_observations()).
+ * @param z_out    n_points doubles (z_len).
+ * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED when the model has neither
+ *         observations nor positive configured hyperparameters;
+ *         GPR_ERR_INVALID_ARG.
+ */
+int gpr_bq_kernel_mean_checked(gpr_bq_t bq, const double* lower,
+                               size_t lower_len, const double* upper,
+                               size_t upper_len, const double* X, size_t X_len,
+                               int n_points, int n_dims, double* z_out,
+                               size_t z_len);
+
+/**
+ * @brief Kernel double integral of k over the box, written to *omega_out
+ * (output unit squared times volume squared). Same readiness rule as
+ * gpr_bq_kernel_mean_checked.
+ */
+int gpr_bq_kernel_double_integral_checked(gpr_bq_t bq, const double* lower,
+                                          size_t lower_len, const double* upper,
+                                          size_t upper_len, int n_dims,
+                                          double* omega_out);
+
+/**
+ * @brief Integral mean and variance over a box. Equivalent to
+ * gpr_bq_integrate_report_checked keeping only mean and variance.
+ * @param mean_out,var_out One double each.
+ * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_INVALID_ARG;
+ *         GPR_ERR_INTERNAL for another integration exception.
+ */
+int gpr_bq_integrate_checked(gpr_bq_t bq, const double* lower, size_t lower_len,
+                             const double* upper, size_t upper_len, int n_dims,
+                             double* mean_out, double* var_out);
+
+/**
+ * @brief Integral over a box with the full decomposition of the variance.
+ * @param report One struct written on success.
+ * @return As gpr_bq_integrate_checked.
+ */
+int gpr_bq_integrate_report_checked(gpr_bq_t bq, const double* lower,
+                                    size_t lower_len, const double* upper,
+                                    size_t upper_len, int n_dims,
+                                    gpr_bq_integral_report_t* report);
+
+/**
+ * @brief Integrate against a Lebesgue box, the uniform probability on that
+ * box, or a Gaussian.
+ * @param kind        A gpr_bq_measure_kind_t value; any other value is
+ *                    GPR_ERR_INVALID_ARG.
+ * @param lower,upper For a box, n_dims values each; ignored for a Gaussian.
+ * @param mean        For a Gaussian, n_dims values; ignored for a box.
+ * @param covariance  For a Gaussian, n_dims * n_dims row-major symmetric
+ *                    positive definite values; ignored for a box.
+ * @param mean_out,var_out,mass_out One double each. mass_out receives the
+ *                    measure mass: the volume, one, or one.
+ * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_INVALID_ARG (including a
+ *         covariance that is not positive definite); GPR_ERR_UNSUPPORTED for a
+ *         product Matern kernel under a non-diagonal covariance in more than
+ *         two dimensions, where the joint mixture exceeds its node limit.
+ */
+int gpr_bq_integrate_measure_checked(gpr_bq_t bq, int kind, const double* lower,
+                                     size_t lower_len, const double* upper,
+                                     size_t upper_len, const double* mean,
+                                     size_t mean_len, const double* covariance,
+                                     size_t covariance_len, int n_dims,
+                                     double* mean_out, double* var_out,
+                                     double* mass_out);
+
+/**
+ * @brief As gpr_bq_integrate_measure_checked, with the uncertainty split by
+ * source. Same measure arguments and failures.
+ * @param report One struct written on success.
+ */
+int gpr_bq_integrate_uncertainty_checked(gpr_bq_t bq, int kind,
+                                         const double* lower, size_t lower_len,
+                                         const double* upper, size_t upper_len,
+                                         const double* mean, size_t mean_len,
+                                         const double* covariance,
+                                         size_t covariance_len, int n_dims,
+                                         gpr_bq_uncertainty_t* report);
+
+/**
+ * @brief Select the Bayes-Sard mean model with a gpr_bq_basis_t value;
+ * GPR_BQ_BASIS_FOLLOW_CONFIG (-1) follows the configuration (`use_prior_mean`:
+ * constant when set, none otherwise). A trained model is rebuilt with the new
+ * basis.
+ * @return GPR_ERR_INVALID_ARG for another value, or when the observations
+ *         cannot determine the basis; GPR_ERR_CHOLESKY or GPR_ERR_OPTIMIZER
+ *         when rebuilding a trained model fails (the model is unchanged).
+ */
+int gpr_bq_set_basis(gpr_bq_t bq, int basis);
+
+/**
+ * @brief Active basis selection, a gpr_bq_basis_t value written to *basis_out
+ * (GPR_BQ_BASIS_FOLLOW_CONFIG until a basis is set).
+ */
+int gpr_bq_get_basis(gpr_bq_t bq, int* basis_out);
+
+/**
+ * @brief Joint posterior of the integrals over [lower, upper_limits[j]] for
+ * n_limits nested upper limits.
+ * @param upper_limits    n_limits * n_dims row-major (upper_limits_len).
+ * @param mean_out        n_limits doubles (mean_len).
+ * @param covariance_out  n_limits * n_limits row-major (covariance_len);
+ *                        symmetric positive semidefinite, its diagonal the
+ *                        marginal variances of gpr_bq_integrate_checked to
+ *                        roundoff.
+ */
+int gpr_bq_integrate_cumulative_checked(gpr_bq_t bq, const double* lower,
+                                        size_t lower_len,
+                                        const double* upper_limits,
+                                        size_t upper_limits_len, int n_limits,
+                                        int n_dims, double* mean_out,
+                                        size_t mean_len, double* covariance_out,
+                                        size_t covariance_len);
+
+/**
+ * @brief Draw n_draws joint samples of the cumulative integrals,
+ * deterministic in `seed`.
+ * @param draws_out n_draws * n_limits row-major (draws_len doubles).
+ * @return As gpr_bq_integrate_cumulative_checked; GPR_ERR_INVALID_ARG for a
+ *         non-positive n_draws.
+ */
+int gpr_bq_sample_cumulative_checked(gpr_bq_t bq, const double* lower,
+                                     size_t lower_len,
+                                     const double* upper_limits,
+                                     size_t upper_limits_len, int n_limits,
+                                     int n_dims, int n_draws, uint64_t seed,
+                                     double* draws_out, size_t draws_len);
+
+/**
+ * @brief Variance reduction of the integral from one extra observation at
+ * each candidate.
+ * @param X_candidates   n_candidates * n_dims row-major.
+ * @param cand_noise_var n_candidates non-negative variances, or NULL with
+ *                       length 0 for the configured candidate noise.
+ * @param delta_var_out  n_candidates doubles (delta_var_len).
+ */
+int gpr_bq_candidate_variance_reduction_checked(
+    gpr_bq_t bq, const double* lower, size_t lower_len, const double* upper,
+    size_t upper_len, const double* X_candidates, size_t X_cand_len,
+    const double* cand_noise_var, size_t cand_noise_len, int n_candidates,
+    int n_dims, double* delta_var_out, size_t delta_var_len);
+
+/**
+ * @brief Greedily choose batch_size candidates, each conditioned on the
+ * ones chosen before it.
+ * @param selected_indices_out batch_size candidate indices.
+ * @param step_reductions_out  batch_size variance reductions, one per step.
+ * @return GPR_ERR_NOT_TRAINED before a train; GPR_ERR_INVALID_ARG unless
+ *         0 < batch_size <= n_candidates; GPR_ERR_INTERNAL for another
+ *         selection exception.
+ */
+int gpr_bq_select_batch_candidates_checked(
+    gpr_bq_t bq, const double* lower, size_t lower_len, const double* upper,
+    size_t upper_len, const double* X_candidates, size_t X_cand_len,
+    const double* cand_noise_var, size_t cand_noise_len, int n_candidates,
+    int n_dims, int batch_size, int* selected_indices_out,
+    size_t selected_indices_len, double* step_reductions_out,
+    size_t step_reductions_len);
+
+/**
+ * @brief Closed-form leave-one-out calibration summary at the given central
+ * probability in (0, 1). It makes no oracle call and does not change the
+ * model.
+ * @param report One struct written on success.
+ */
+int gpr_bq_calibrate_loo_checked(gpr_bq_t bq, double nominal_probability,
+                                 gpr_calibration_report_t* report);
+
+/**
+ * @brief As gpr_bq_calibrate_loo_checked, and also write every standardized
+ * leave-one-out score.
+ * @param z_scores_out gpr_bq_n_observations() doubles (z_scores_len).
+ */
+int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
+                                        gpr_bq_loo_report_t* report,
+                                        double* z_scores_out,
+                                        size_t z_scores_len);
 
 /** @} */
 
@@ -1274,7 +2040,7 @@ int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out);
 int gpr_model_get_jitter(gpr_model_t model, double* out);
 
 /**
- * @brief Select the posterior solver for the next train.
+ * @brief Select the posterior solver for the next train (ABI 1.18).
  * The value is a gpr_hssvd_backend_t, the same encoding as
  * gpr_model_config_t::use_hssvd_backend. DEFAULT (0) keeps the library
  * HS-SVD selection. HSSVD (1) selects it. CHOLESKY (2) selects Cholesky.
@@ -1282,7 +2048,7 @@ int gpr_model_get_jitter(gpr_model_t model, double* out);
  */
 int gpr_model_set_hssvd_backend(gpr_model_t model, int selection);
 
-/** @brief Get the selected solver, a gpr_hssvd_backend_t. */
+/** @brief Get the selected solver, a gpr_hssvd_backend_t (ABI 1.18). */
 int gpr_model_get_hssvd_backend(gpr_model_t model, int* out);
 
 /** @brief Number of training observations currently stored. */
@@ -1329,7 +2095,10 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
  */
 gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
 
-/** @brief Destroy a potential handle. Safe to call with NULL. */
+/** @brief Destroy a potential handle. Destroying NULL or a live handle clears
+ *  gpr_last_status() and gpr_last_error(), while preserving a pending
+ *  GPR_ERR_ORACLE during cleanup. A second call reports GPR_ERR_INVALID_ARG
+ *  through gpr_last_status() and does not free the handle again. */
 void gpr_potential_destroy(gpr_potential_t pot);
 
 /**
@@ -1492,9 +2261,17 @@ int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
  */
 
 /**
- * @brief NEB path optimization without a GP surrogate: GPR_NEB_STANDARD,
- * GPR_NEB_AIE and GPR_NEB_OIE. A GP mode (GPR_NEB_GP_OIE, GPR_NEB_GP_AIE)
- * returns NULL with GPR_ERR_INVALID_ARG; gpr_neb_search_gp runs it.
+ * @brief NEB path optimization. GPR_NEB_STANDARD, GPR_NEB_AIE and
+ * GPR_NEB_OIE run without a surrogate. GPR_NEB_GP_OIE and GPR_NEB_GP_AIE,
+ * including the value from gpr_neb_config_defaults, run when n_coords is
+ * a multiple of 3: the call builds all-moving atoms with
+ * gpr_atoms_create_simple and continues in gpr_neb_search_gp, using the
+ * gprn NEB model. A GP mode whose n_coords is not a multiple of 3
+ * returns NULL with GPR_ERR_INVALID_ARG (kGpModeWithoutGp). That is the
+ * only GP-mode rejection. GPR_NEB_GP_LOCAL returns NULL with
+ * GPR_ERR_INVALID_ARG (kLocalModeEntry) at any length.
+ * gpr_neb_search_gp is the entry that takes an atoms handle and a model
+ * config.
  *
  * Returns a result handle (NULL on failure). Caller must destroy
  * with gpr_neb_result_destroy().
@@ -1572,9 +2349,16 @@ gpr_neb_t gpr_neb_search_periodic_potential(
     const gpr_local_band_config_t* local);
 
 /**
- * @brief Same as gpr_neb_search, but evaluates a PotentialWrapper handle. A GP
- * mode returns NULL with GPR_ERR_INVALID_ARG; gpr_neb_search_gp_potential
- * runs it.
+ * @brief gpr_neb_search over a PotentialWrapper. n_coords must be a
+ * positive multiple of 3, and atomic_nrs, box, both endpoints and config
+ * must be non-NULL. A GP mode then builds atoms from atomic_nrs
+ * (gpr_atoms_simple with those numbers) and continues in
+ * gpr_neb_search_gp_potential; being a GP mode is not an error. A length
+ * that is not a multiple of 3 fails that check for every mode, including
+ * GPR_NEB_GP_LOCAL. A local mode that passes the length check returns
+ * NULL with GPR_ERR_INVALID_ARG (kLocalModeEntry). A NULL potential is
+ * GPR_ERR_INVALID_ARG; a potential that is not live is
+ * GPR_ERR_NULL_HANDLE.
  *
  * Use this to attach an rgpot-backed PES wrapped with
  * gpr_potential_from_force_with_uncertainty. atomic_nrs has length
@@ -1625,7 +2409,11 @@ int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out);
 /** @brief Get all image energies into array of size n_images_total. */
 int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total);
 
-/** @brief Destroy NEB result. Safe to call with NULL. */
+/** @brief Destroy NEB result. Destroying NULL or a live handle clears
+ *  gpr_last_status() and gpr_last_error(), while preserving a pending
+ *  GPR_ERR_ORACLE during cleanup. A second call reports
+ *  GPR_ERR_INVALID_ARG through gpr_last_status() and does not free the
+ *  handle again. */
 void gpr_neb_result_destroy(gpr_neb_t result);
 
 /** @} */
@@ -1762,6 +2550,7 @@ typedef struct {
                                         Default: 0 */
 } gpr_ocineb_config_t;
 
+/** @brief Library defaults of every gpr_ocineb_config_t field (ABI 1.2). */
 gpr_ocineb_config_t gpr_ocineb_config_defaults(void);
 
 /**

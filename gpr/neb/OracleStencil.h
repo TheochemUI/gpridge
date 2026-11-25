@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -240,10 +241,19 @@ inline void writeCartesianOracleStencil(
         write_rows(refinement->gradients);
         const char* index = stencilIndexLabel(refinement->first_order,
                                                refinement->higher_order);
-        output << ",\"negative_upper\":" << refinement->negative_upper
-               << ",\"positive_lower\":" << refinement->positive_lower
-               << ",\"negative_pair_upper\":" << refinement->negative_pair_upper
-               << ",\"index\":\"" << index << "\",\"first_order\":"
+        // A bound the refinement did not establish is infinite, and JSON
+        // has no token for that: it is written as null.
+        const auto write_bound = [&](const char* key, double value) {
+            output << ",\"" << key << "\":";
+            if (std::isfinite(value))
+                output << value;
+            else
+                output << "null";
+        };
+        write_bound("negative_upper", refinement->negative_upper);
+        write_bound("positive_lower", refinement->positive_lower);
+        write_bound("negative_pair_upper", refinement->negative_pair_upper);
+        output << ",\"index\":\"" << index << "\",\"first_order\":"
                << (std::strcmp(index, "first_order") == 0 ? "true" : "false")
                << ",\"higher_order\":"
                << (std::strcmp(index, "higher_order") == 0 ? "true" : "false")

@@ -425,8 +425,8 @@ rows times \(1 + 3 N_{\mathrm{atoms}}\).
 The kernel order is the row count times \(1 + 3 N_{\mathrm{atoms}}\), and
 the solve is cubic in it.
 
-- =--gp-adaptive-prune true= (default) drops rows whose removal moves no
-  band energy by one likelihood standard deviation.
+- =--gp-adaptive-prune true= (default) drops rows whose removal moves neither
+  the band energy nor a Cartesian force by one likelihood standard deviation.
 - =--gp-adaptive-prune-max N= is a hard ceiling on the number of rows,
   enforced at prune points. 0 (default) leaves it unbounded. Rows within
   one kernel length of the live band are kept. The paper's runs use 128.

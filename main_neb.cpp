@@ -994,7 +994,8 @@ constexpr FlagDoc kFlagDocs[] = {
     //    acquisition / uncertainty / hyperparameter / trust / seeding
     //    knobs, so the GP configuration story reads as one section) ---
     {"GP model", "--acquisition <name>",
-     "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade "
+     "One of ucb, imspe, ei, max_variance, max_force, thompson, "
+     "priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
@@ -1085,8 +1086,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "evidence-fitted at each refit, zero optimum falls back to the "
      "atomistic kernel exactly. Default false."},
     {"GP model", "--gp-adaptive-prune <bool>",
-     "Drop training observations whose exact block downdate moves no "
-     "band energy by one likelihood sigma. Default true."},
+     "Drop training observations whose exact block downdate moves neither "
+     "the band energy nor a Cartesian force by one likelihood sigma. "
+     "Default true."},
     {"GP model", "--gp-observation-archive <off|auto|dir>",
      "Persist every oracle evaluation in a readcon-db corpus. auto "
      "derives a directory beside --output. Default auto. Requires a "
@@ -5521,6 +5523,17 @@ static int runGprn(int argc, char** argv)
                   << "s, energy " << phase_totals.energy_seconds
                   << "s, optimizer schedule " << phase_totals.schedule_seconds
                   << "s\n";
+#ifdef GPR_LINALG_KOKKOS
+#define GPR_DEVICE_STRINGIFY_(x) #x
+#define GPR_DEVICE_STRINGIFY(x) GPR_DEVICE_STRINGIFY_(x)
+        // Whether the GP ran on the device: fits conditioned there against
+        // fits that fell back to the host, and what crossed the boundary.
+        std::cout << gpr::DeviceResidency::report(
+                         GPR_DEVICE_STRINGIFY(GPR_KOKKOS_EXECUTION_KIND))
+                  << "\n";
+#undef GPR_DEVICE_STRINGIFY
+#undef GPR_DEVICE_STRINGIFY_
+#endif
         std::cout << "GP work sizes: objective rows "
                   << phase_totals.objective_rows << " across "
                   << phase_totals.objective_channels

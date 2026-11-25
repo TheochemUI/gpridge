@@ -156,6 +156,21 @@ struct TrainingGeometryObjective {
         return gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
                                                curvature, &geometry);
     }
+
+    [[nodiscard]] bool exactNlmlHessianVectorAvailable() const
+    {
+        return gp.exactNlmlHessianVectorAvailable();
+    }
+
+    bool evaluateNlmlHessianVector(const Eigen::VectorXd& x_ind,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& y,
+                                   const Eigen::VectorXd& direction,
+                                   Eigen::VectorXd& product)
+    {
+        return gp.evaluateNlmlHessianVector(x_ind, x, y, direction, product,
+                                            &geometry);
+    }
 };
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -824,24 +839,79 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
         int saved_history;
         int& latest;
         int saved_latest;
+        bool& scg_stalled;
+        bool saved_scg_stalled;
+        ScgStallScope& scg_stall_scope;
+        ScgStallScope saved_scg_stall_scope;
         ~Restore()
         {
             flag = saved;
             history = saved_history;
             latest = saved_latest;
+            scg_stalled = saved_scg_stalled;
+            scg_stall_scope = std::move(saved_scg_stall_scope);
         }
     } restore{unregularized_marginal_likelihood_,
               unregularized_marginal_likelihood_,
               fps_options.history,
               fps_options.history,
               fps_options.latest_points,
-              fps_options.latest_points};
+              fps_options.latest_points,
+              scg_stalled_,
+              scg_stalled_,
+              scg_stall_scope_,
+              scg_stall_scope_};
+    // Switching to the prior-free marginal-likelihood objective or enabling
+    // the trailing noise parameter changes the objective landscape and
+    // parameter dimension: any warm quasi-Newton session or SCG-stall state
+    // from an earlier MAP fit no longer describes this problem. The latch
+    // is cleared only after Restore has saved the caller's copy.
+#ifdef USE_RGMIN
+    forgetRgminSessions();
+#endif
     unregularized_marginal_likelihood_ = true;
+    scg_stalled_ = false;
+    scg_stall_scope_ = {};
     // This API fits the likelihood of exactly the supplied data, not the
     // adaptive optimization subset used by long-running searches.
     fps_options.history = static_cast<int>(observation.R.rows());
     fps_options.latest_points = 0;
     optimize(observation);
+    int optimizer_restarts = 0;
+    if (failedOptimizer) {
+        // Safety net when the first start fails: if it did not reach a
+        // decomposed signal-dominated iterate, reseed covariance and noise
+        // scales from the observation's energy variance and descriptor
+        // spread; otherwise continue from the retained feasible iterate
+        // keeping its 3D quasi-Newton curvature memory.
+        const int first_pass_iterations = last_fit_iterations_;
+        if (!last_failed_fit_improved_ || !is_decomposed_succesfully ||
+            !(lik_gaussian->getSigma2() > 0.0 &&
+              lik_gaussian->getSigma2() < 1.0 &&
+              std::isfinite(lik_gaussian->getSigma2()))) {
+            const double noise_seed =
+                (jitter_sigma2 > 0.0 && std::isfinite(jitter_sigma2))
+                    ? std::max(1.0e-4, jitter_sigma2)
+                    : 1.0e-4;
+            // Reseeding installs the configured length-scale priors again.
+            auto prior_state = sexpat_cov_func->priorState();
+            setHyperparameters(observation, atoms_config, true, true, true);
+            sexpat_cov_func->restorePriorState(std::move(prior_state));
+            lik_gaussian->setSigma2(noise_seed);
+            sigma2 = trainingToPhysicalNoiseVariance(noise_seed);
+            invalidateLikelihoodNoiseDependentState();
+            scg_stalled_ = false;
+            scg_stall_scope_ = {};
+#ifdef USE_RGMIN
+            forgetRgminSessions();
+#endif
+        }
+        failedOptimizer = false;
+        ++optimizer_restarts;
+        optimize(observation);
+        last_fit_iterations_ += first_pass_iterations;
+    }
+    last_fit_restarts_ = optimizer_restarts;
     if (failedOptimizer)
         throw std::runtime_error(
             "prior-free marginal-likelihood optimizer did not converge");
@@ -883,6 +953,7 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
         sexpat_cov_func->getLengthScaleRef().data(),
         sexpat_cov_func->getLengthScaleRef().size());
     report.iterations = last_fit_iterations_;
+    report.optimizer_restarts = optimizer_restarts;
     return report;
 }
 
@@ -1807,6 +1878,12 @@ bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
 Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
+    if (nlmlHessianVectorCurvatureRequested() &&
+        !exactNlmlHessianVectorAvailable()) {
+        noteNlmlHessianVectorFallback(
+            "this fit",
+            "the objective has no exact NLML Hessian-vector product");
+    }
     if (const char* path = std::getenv("GPR_TRAINING_AUDIT")) {
         // Audit ownership follows the model's communicator, including
         // fits that have not configured a distributed factorization grid.
@@ -1823,6 +1900,13 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     }
     last_scg_fallback_used_ = false;
+#ifdef USE_RGMIN
+    // Steps the SCG attempt finished before the L-BFGS fallback of the
+    // same call. A stall skip does not run SCG, so this stays zero and
+    // the reported count is the fallback alone. A later tie-release
+    // refit replaces both, because that refit owns the accepted point.
+    int scg_steps_before_fallback = 0;
+#endif
     last_failed_fit_improved_ = false;
     last_failed_fit_evaluable_ = true;
     last_fit_gradient_norm_ = std::numeric_limits<double>::quiet_NaN();
@@ -2227,6 +2311,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
 #ifdef USE_RGMIN
+        // Each attempt reports its own SCG steps plus, when it falls
+        // back, that fallback. A previous attempt's latch must not
+        // attribute its L-BFGS steps to a later SCG-only refit.
+        last_scg_fallback_used_ = false;
+        scg_steps_before_fallback = 0;
         using Optimizer = std::decay_t<decltype(optimizer)>;
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
             optimizer.setBox(parameter_lower, parameter_upper);
@@ -2620,7 +2709,25 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             if (!alternative.failedOptim) record_fit_gradient();
             return retain_feasible_improvement(alternative.failedOptim);
         };
+        const auto scg_dim = static_cast<std::size_t>(parameters_cf.size());
+        const ScgStallScope current_scg_scope{
+            scg_dim,
+            map_objective_config.active_parameters.empty()
+                ? std::vector<bool>(scg_dim, true)
+                : map_objective_config.active_parameters,
+            hyperparameter_objective_mode_,
+            model_profile_,
+            unregularized_marginal_likelihood_,
+            lik_gaussian != nullptr && lik_gaussian->getOptimizeSigma2(),
+            disable_output_normalization_,
+            zblPriorMeanActive(),
+            ties_active,
+            ties_active ? length_scale_ties_.released : std::vector<bool>{}};
         if constexpr (kUsesScg<Optimizer>) {
+            if (scg_stalled_ && scg_stall_scope_ != current_scg_scope) {
+                scg_stalled_ = false;
+                scg_stall_scope_ = {};
+            }
             if (scg_stalled_) {
                 return run_alternative(
                     std::min(scg_opt_settings.common.tolerance_func,
@@ -2632,6 +2739,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                            parameters_cf, callback, objective,
                            current_barrier_strength, lengthscale_rho0,
                            &map_objective_config);
+        if constexpr (kUsesScg<Optimizer>) {
+            if (optimizer.hessianVectorFallback) {
+                noteNlmlHessianVectorFallback(
+                    "the MAP optimizer",
+                    "the exact NLML Hessian-vector product was unavailable or "
+                    "failed during the fit");
+            }
+        }
 #ifdef USE_RGMIN
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
             rgmin_logical_work += optimizer.logicalObjectiveWork();
@@ -2667,7 +2782,13 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             if (needs_alternative) {
                 // A requested iteration limit does not establish a solver
                 // stall or change the optimizer sequence of later fits.
-                if (!optimizer.exhaustedIterationBudget) scg_stalled_ = true;
+                // The steps SCG already took belong to this fit even
+                // though L-BFGS finishes it.
+                scg_steps_before_fallback = optimizer.completedIterations;
+                if (!optimizer.exhaustedIterationBudget) {
+                    scg_stalled_ = true;
+                    scg_stall_scope_ = current_scg_scope;
+                }
                 if (report_level >= 2) {
                     log_man
                         << "MAP input parameters: "
@@ -2823,8 +2944,35 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         int probes = 0;
         std::mt19937_64 signs(static_cast<std::uint64_t>(
             opt_energy_and_gradient.size() + ties.count()));
+        // Under nlml_hessian_vector the product is exact at the factor the
+        // base evaluate() built. Without the product, or from the first
+        // product that fails, the screen takes the one-sided differences of
+        // finite_difference.
+        bool hessian_vector_probes = nlmlHessianVectorCurvatureRequested();
+        if (hessian_vector_probes &&
+            !funcmin::holderHasNlmlHessianVector(objective)) {
+            hessian_vector_probes = false;
+            noteNlmlHessianVectorFallback(
+                "the length-scale tie screen",
+                "the objective has no exact NLML Hessian-vector product");
+        }
         const auto probe_along = [&](const Eigen::VectorXd& direction,
                                      Eigen::VectorXd& hv) {
+            if (hessian_vector_probes) {
+                ++probes;
+                if (funcmin::holderNlmlHessianVector(
+                        objective, opt_R_indices, opt_R_matrix,
+                        opt_energy_and_gradient, direction, hv)) {
+                    funcmin::mapPenaltyHessianVector(parameters_cf, direction,
+                                                     map_objective_config, hv);
+                    if (hv.allFinite()) return true;
+                }
+                --probes;
+                hessian_vector_probes = false;
+                noteNlmlHessianVectorFallback(
+                    "the length-scale tie screen",
+                    "the exact NLML Hessian-vector product failed");
+            }
             Eigen::VectorXd point = parameters_cf + step * direction;
             double nlml_probe = 0.0;
             Eigen::VectorXd shifted;
@@ -2888,6 +3036,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             curvature[c] = hv(1 + candidates[c]);
             settled[c] = gain_at(candidates[c], curvature[c]) > occam ? 1 : -1;
         }
+        last_tie_screen_probes_ = probes;
+        last_tie_screen_hessian_vector_ = hessian_vector_probes;
+        last_tie_screen_curvatures_ = curvature;
         std::vector<Index_t> screened;
         std::vector<double> predicted;
         for (std::size_t c = 0; c < count; ++c) {
@@ -3021,24 +3172,49 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 
     last_scg_exhausted_iteration_budget_ = false;
     last_fit_iterations_ = 0;
+    last_fit_restarts_ = 0;
     last_fit_stop_reason_ = "unset";
-    std::visit(
-        [&](auto& _popt) {
-            using OptType = std::decay_t<decltype(_popt)>;
-            if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
-                last_scg_exhausted_iteration_budget_ =
-                    _popt.exhaustedIterationBudget;
-                last_fit_iterations_ = _popt.completedIterations;
-                last_fit_stop_reason_ =
-                    _popt.stopReason != nullptr ? _popt.stopReason : "unset";
-            } else if constexpr (kIsScgLike<OptType>) {
-                last_scg_exhausted_iteration_budget_ =
-                    _popt.exhaustedIterationBudget;
-                last_fit_stop_reason_ =
-                    _popt.exhaustedIterationBudget ? "budget" : "library";
-            }
-        },
-        optimizer_state_->optimizer);
+#ifdef USE_RGMIN
+    if (last_scg_fallback_used_) {
+        const auto& alt = optimizer_state_->scg_alternative;
+        last_scg_exhausted_iteration_budget_ = alt.exhaustedIterationBudget;
+        last_fit_iterations_ =
+            scg_steps_before_fallback + alt.completedIterations;
+        last_fit_stop_reason_ =
+            alt.exhaustedIterationBudget ? "budget" : "library";
+    } else
+#endif
+    {
+        std::visit(
+            [&](auto& _popt) {
+                using OptType = std::decay_t<decltype(_popt)>;
+                if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
+                    last_scg_exhausted_iteration_budget_ =
+                        _popt.exhaustedIterationBudget;
+                    last_fit_iterations_ = _popt.completedIterations;
+                    last_fit_stop_reason_ = _popt.stopReason != nullptr
+                                                ? _popt.stopReason
+                                                : "unset";
+#ifdef USE_RGMIN
+                } else if constexpr (std::is_same_v<OptType,
+                                                    funcmin::RgminScg> ||
+                                     std::is_same_v<OptType,
+                                                    funcmin::RgminOpt>) {
+                    last_scg_exhausted_iteration_budget_ =
+                        _popt.exhaustedIterationBudget;
+                    last_fit_iterations_ = _popt.completedIterations;
+                    last_fit_stop_reason_ =
+                        _popt.exhaustedIterationBudget ? "budget" : "library";
+#endif
+                } else if constexpr (kIsScgLike<OptType>) {
+                    last_scg_exhausted_iteration_budget_ =
+                        _popt.exhaustedIterationBudget;
+                    last_fit_stop_reason_ =
+                        _popt.exhaustedIterationBudget ? "budget" : "library";
+                }
+            },
+            optimizer_state_->optimizer);
+    }
 
     project_lengthscales_to_domain(parameters_cf);
 
@@ -3233,6 +3409,8 @@ std::size_t GaussianProcessRegression::rgminWarmPairsForTesting() const noexcept
 
 void GaussianProcessRegression::forgetRgminSessions() noexcept
 {
+    scg_stalled_ = false;
+    scg_stall_scope_ = {};
     if (optimizer_state_ == nullptr) return;
     optimizer_state_->scg_alternative.forgetSession();
     std::visit(
@@ -3359,10 +3537,14 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     // cached training geometry, the same route as the optimizer's own
     // evaluations; the live block walk it replaced cost 11_grignard a
     // sixth of its band wall at one evaluation per outer.
+    bool device_objective = false;
+#ifdef GPR_LINALG_KOKKOS
+    device_objective = canUseDevicePosterior();
+#endif
     const TrainingKernelGeometry* reference_geometry =
         hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML &&
                 canUseTrainingGeometryObjective() &&
-                use_training_geometry_handle_
+                use_training_geometry_handle_ && !device_objective
             ? fitGeometryFor(opt_R_matrix, opt_R_indices)
             : nullptr;
     if (reference_geometry != nullptr) {
@@ -3497,6 +3679,49 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     double shift_norm = computeObjectiveStationarityShiftNorm(
         opt_R_matrix, opt_R_indices, opt_y, theta_reference, &shift,
         &energy_reference, &gradient_reference);
+    // Under nlml_hessian_vector the scale along the gradient is the exact
+    // Barzilai-Borwein step |g|^2 / g^T H g, with H g the NLML product at a
+    // factor rebuilt at the reference point. Without the product, or when it
+    // fails, the secant below supplies the scale as under finite_difference.
+    if (!std::isfinite(shift_norm) && nlmlHessianVectorCurvatureRequested() &&
+        !exactNlmlHessianVectorAvailable()) {
+        noteNlmlHessianVectorFallback(
+            "the stationarity check",
+            "the objective has no exact NLML Hessian-vector product");
+    } else if (!std::isfinite(shift_norm) &&
+               nlmlHessianVectorCurvatureRequested()) {
+        double energy_here = std::numeric_limits<double>::quiet_NaN();
+        Eigen::VectorXd gradient_here =
+            Eigen::VectorXd::Zero(theta_reference.size());
+        EnergyAndGradient eg_here(energy_here, gradient_here);
+        evaluateEnergyAndGradient(theta_reference, opt_R_matrix, opt_R_indices,
+                                  opt_y, eg_here);
+        Eigen::VectorXd hessian_vector;
+        if (std::isfinite(energy_here) && gradient_here.allFinite() &&
+            gradient_here.norm() > 0.0 &&
+            evaluateNlmlHessianVector(opt_R_indices, opt_R_matrix, opt_y,
+                                      gradient_here, hessian_vector) &&
+            hessian_vector.size() == gradient_here.size() &&
+            hessian_vector.allFinite()) {
+            energy_reference = energy_here;
+            gradient_reference = gradient_here;
+            const double denom = gradient_here.dot(hessian_vector);
+            if (denom > 0.0 && std::isfinite(denom)) {
+                const double alpha = gradient_here.squaredNorm() / denom;
+                if (alpha > 0.0 && std::isfinite(alpha)) {
+                    shift = alpha * gradient_here;
+                    shift_norm = shift.norm();
+                    last_stationarity_model_ = 6;
+                }
+            }
+        }
+        if (!std::isfinite(shift_norm)) {
+            noteNlmlHessianVectorFallback(
+                "the stationarity check",
+                "the exact NLML Hessian-vector product failed or had no "
+                "positive curvature along the gradient");
+        }
+    }
     // No cached curvature model of the objective being fitted. Under the
     // leave-one-out objectives the refit runs: a one-probe secant along the
     // gradient measures curvature along that direction only and, from a
@@ -4124,9 +4349,10 @@ bool GaussianProcessRegression::observationBandInfluence(
     // is the opposite of inert.
     //
     // Reported per observation as the worst over the band's energy
-    // channel of the mean shift and the standard-deviation inflation,
-    // both in the model's own target units so one noise-sigma gate
-    // covers both.
+    // channel and every Cartesian force channel of the mean shift and
+    // the standard-deviation inflation, both in the model's own target
+    // units so one noise-sigma gate covers both. A row that leaves the
+    // energy profile untouched can still move a force the search reads.
     const Eigen::Index n_obs = observation.R.rows();
     const Eigen::Index dim = observation.R.cols();
     if (n_obs == 0 || dim == 0 || band_positions.rows() == 0 ||
@@ -4163,6 +4389,19 @@ bool GaussianProcessRegression::observationBandInfluence(
                         hasTrainingCholeskyFactor(order);
     if (reuse_factor) {
         const EigenMatrix ordered_rows = permuteTrainingRows(x);
+#ifdef GPR_LINALG_KOKKOS
+        if (hasDevicePosterior()) {
+            const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+            reuse_factor = device_posterior_->matchesTraining(
+                ordered_rows, permuteTrainingVector(x_ind),
+                lik_gaussian->evaluateTrainingVariance(ordered_rows),
+                Eigen::Map<const Eigen::VectorXd>(lengths.data(),
+                                                  lengths.size()),
+                sexpat_cov_func->getMagnSigma2(),
+                const_cov_fun->getConstSigma2(), kernelNuggetCoefficient(order),
+                jitter_sigma2);
+        } else {
+#endif
 #ifdef GPR_LINALG_SCALAPACK
         const auto& signature = distributed_factor_signature_;
         reuse_factor =
@@ -4174,6 +4413,7 @@ bool GaussianProcessRegression::observationBandInfluence(
 #else
         const auto& signature = serial_factor_signature_;
         reuse_factor =
+            signature.valid && signature.indices.size() == x_ind.size() &&
             signature.jitter_sigma2 == jitter_sigma2 &&
             !signature.manifold_chart && !signature.geodesic_heat &&
             signature.indices == permuteTrainingVector(x_ind) &&
@@ -4196,6 +4436,9 @@ bool GaussianProcessRegression::observationBandInfluence(
             reuse_factor =
                 noise == signature.noise && constant == signature.constant;
         }
+#ifdef GPR_LINALG_KOKKOS
+        }
+#endif
     }
 #ifdef GPR_LINALG_SCALAPACK
     if (collective) {
@@ -4299,17 +4542,26 @@ bool GaussianProcessRegression::observationBandInfluence(
     };
     const Eigen::VectorXd alpha = solve(y);
 
-    // Band queries on the energy channel only: the pruning question is
-    // how far the reported energy profile moves.
+    // Band queries on the energy channel and every Cartesian force
+    // channel. Channel 0 is the energy; channel c = 1..dim is the
+    // derivative along Cartesian coordinate c - 1, the same trailing
+    // column assembleMatrixOfRepetitiveCoordinates writes.
     const Eigen::Index n_band = band_positions.rows();
-    EigenMatrix xq(n_band, dim + 1);
-    xq.leftCols(dim) = band_positions;
-    xq.col(dim).setZero();
-    const Eigen::VectorXd xq_ind = Eigen::VectorXd::Zero(n_band);
+    const Eigen::Index n_queries = n_band * block;
+    EigenMatrix xq(n_queries, dim + 1);
+    Eigen::VectorXd xq_ind(n_queries);
+    for (Eigen::Index channel = 0; channel < block; ++channel) {
+        const Eigen::Index row0 = channel * n_band;
+        xq.middleRows(row0, n_band).leftCols(dim) = band_positions;
+        xq.middleRows(row0, n_band)
+            .col(dim)
+            .setConstant(static_cast<double>(channel));
+        xq_ind.segment(row0, n_band).setConstant(static_cast<double>(channel));
+    }
     EigenMatrix K_qt;
     evaluateCovarianceMatrix(xq, x, xq_ind, x_ind, K_qt,
                              /*serial_per_rank=*/true);
-    if (K_qt.rows() != n_band || K_qt.cols() != order) return false;
+    if (K_qt.rows() != n_queries || K_qt.cols() != order) return false;
 
     const EigenMatrix W = solve(K_qt.transpose()).transpose();
     // Only one geometry's precision block is needed at a time:
@@ -4374,7 +4626,7 @@ bool GaussianProcessRegression::observationBandInfluence(
         }
         double worst = 0.0;
         Eigen::VectorXd w_j(block);
-        for (Eigen::Index i = 0; i < n_band; ++i) {
+        for (Eigen::Index i = 0; i < n_queries; ++i) {
             double shift = 0.0;
             for (Eigen::Index r = 0; r < block; ++r) {
                 w_j(r) = W(i, idx(r));

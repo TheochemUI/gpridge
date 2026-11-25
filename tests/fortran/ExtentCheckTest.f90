@@ -10,6 +10,7 @@ program extent_check_test
   implicit none
 
   integer, parameter :: n_obs = 3
+  integer, parameter :: n_restart_obs = 5
   integer, parameter :: n_coords = 6
   real(c_double), parameter :: sentinel = -7.25d0
 
@@ -18,7 +19,11 @@ program extent_check_test
   type(ModelConfig) :: config
   type(MarginalLikelihoodReport) :: fit_report
   type(CalibrationReport) :: calibration_report
+  type(NoiseFloorReport) :: floor_report
+  real(c_double) :: interval_lo(2), interval_hi(2)
   real(c_double) :: R(n_obs * n_coords), E(n_obs), G(n_obs * n_coords)
+  real(c_double) :: restart_R(n_restart_obs * n_coords), restart_E(n_restart_obs)
+  real(c_double) :: restart_G(n_restart_obs * n_coords)
   real(c_double) :: query(2 * n_coords)
   real(c_double) :: e_ref, g_ref(n_coords), ve_ref, vg_ref(n_coords)
   real(c_double) :: e_out, g_out(n_coords), ve_out, vg_out(n_coords)
@@ -27,7 +32,7 @@ program extent_check_test
   real(c_double) :: gradient(6), energy
   real(c_double) :: append_gradient(n_coords), append_energy
   real(c_double), allocatable :: ls(:)
-  integer :: ierr, i, n_ls
+  integer :: ierr, i, n_ls, restarts
   logical :: supported
 
   do i = 0, n_obs - 1
@@ -89,6 +94,27 @@ program extent_check_test
       vg_out(1:n_coords - 1), n_coords, ierr)
   if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short var_G accepted'
   if (any(vg_out /= sentinel)) error stop 'a refused variance wrote var_G'
+
+  ! ABI 1.14 interval and the noise it certifies; short buffers are refused
+  interval_lo = sentinel
+  interval_hi = sentinel
+  call model%predict_energy_variance_interval(query(1:n_coords), 1, n_coords, &
+      interval_lo(1:0), interval_hi, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short lower accepted by interval'
+  if (any(interval_hi /= sentinel)) error stop 'a refused interval wrote upper'
+  call model%predict_energy_variance_interval(query(1:n_coords), 1, n_coords, &
+      interval_lo, interval_hi, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'interval failed'
+  if (interval_lo(1) > interval_hi(1)) error stop 'interval is reversed'
+  call model%noise_floor_report(floor_report, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'noise floor report failed'
+  if (floor_report%sigma2_floored < floor_report%sigma2_requested) &
+      error stop 'floor lowered the noise'
+  if (floor_report%sigma2_interval < floor_report%sigma2_floored) &
+      error stop 'interval noise below the floored noise'
+  if ((floor_report%floor_active == 1) .neqv. &
+      (floor_report%sigma2_floored > floor_report%sigma2_requested)) &
+      error stop 'floor_active disagrees with the noises'
 
   g_out = sentinel
   vg_out = sentinel
@@ -188,6 +214,10 @@ program extent_check_test
       ls, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'evidence fit failed'
   if (fit_report%n_lengthscales /= n_ls) error stop 'evidence report mismatch'
+  restarts = -1
+  call model%fit_restarts(restarts, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'fit_restarts failed'
+  if (restarts /= 0) error stop 'normal evidence fit unexpectedly restarted'
 
   call gpr_lj_energy(query(1:n_coords), 2, 1.0d0, 1.0d0, append_energy, &
       append_gradient, ierr)
@@ -233,5 +263,31 @@ program extent_check_test
   if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short LJ gradient accepted'
   if (any(gradient /= sentinel)) error stop 'a refused LJ call wrote'
 
+  call model%release()
+  restarts = -1
+  call model%fit_restarts(restarts, ierr)
+  if (ierr == GPR_SUCCESS) error stop 'released model reported restarts'
+  if (restarts /= -1) error stop 'a refused fit_restarts wrote'
+
+  do i = 0, n_restart_obs - 1
+    restart_R(i * n_coords + 1:(i + 1) * n_coords) = &
+        [0.0d0, 0.0d0, 0.0d0, 1.0d0 + 0.12d0 * i, 0.04d0 * i, 0.0d0]
+    call gpr_lj_energy(restart_R(i * n_coords + 1:(i + 1) * n_coords), 2, &
+        1.0d0, 1.0d0, restart_E(i + 1), &
+        restart_G(i * n_coords + 1:(i + 1) * n_coords), ierr)
+    if (ierr /= GPR_SUCCESS) error stop 'restart lj failed'
+  end do
+  config%max_iter = 15
+  model = GPModel(GPR_MODEL_GP)
+  call model%init(config, atoms, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'restart model init failed'
+  call model%train_marginal_likelihood(restart_R, restart_E, restart_G, &
+      n_restart_obs, n_coords, fit_report, ls, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'restart evidence fit failed'
+  call model%fit_restarts(restarts, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'restart fit_restarts failed'
+  if (restarts /= 1) error stop 'expected exactly one marginal-likelihood restart'
+  if (fit_report%optimizer_iterations /= model%fit_iterations()) &
+    error stop 'report and fit_iterations disagree after a restart'
   call model%release()
 end program

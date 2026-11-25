@@ -75,6 +75,22 @@ contains
     gradient(1:3) = g(3 * n_frozen + 1:)
   end subroutine
 
+  ! Harmonic well at the origin. Used to run the default GP mode.
+  subroutine spring_oracle(n_coords, positions, energy, gradient, user_data) &
+      bind(C)
+    integer(c_int), value :: n_coords
+    real(c_double), intent(in) :: positions(n_coords)
+    real(c_double), intent(out) :: energy
+    real(c_double), intent(out) :: gradient(n_coords)
+    type(c_ptr), value :: user_data
+    integer :: i
+    energy = 0.0d0
+    do i = 1, n_coords
+      gradient(i) = positions(i)
+      energy = energy + 0.5d0 * positions(i) * positions(i)
+    end do
+  end subroutine
+
   ! E(r) = d**4 / 4 - d**2 / 2, d = r - barrier_length: a maximum at d = 0.
   subroutine bond_force(n, positions, atomic_nrs, forces, energy, variance, &
       box, user_data) bind(C)
@@ -222,13 +238,30 @@ program gp_neb_test
       error stop 'bond saddle'
   call path%release()
 
-  ! The plain NEB refuses a GP mode.
+  ! Two coordinates do not name an atom, so a GP mode is still refused.
   plain_config%mode = GPR_NEB_GP_OIE
-  call gpr_neb_search(adatom_oracle, [0.0d0, 0.0d0, 1.0d0], &
-      [1.0d0, 0.0d0, 1.0d0], 3, plain_config, path, stat, message)
-  if (stat /= GPR_ERR_INVALID_ARG) error stop 'GP mode accepted'
+  call gpr_neb_search(adatom_oracle, [0.0d0, 0.0d0], [1.0d0, 0.0d0], 1, &
+      plain_config, path, stat, message)
+  if (stat /= GPR_ERR_INVALID_ARG) error stop 'GP mode on a non-atomic length'
   if (index(message, 'gpr_neb_search_gp') == 0) error stop 'GP mode message'
+  ! NEBConfig() is GPR_NEB_GP_OIE. A two-atom length of that default runs.
+  plain_config = NEBConfig()
+  plain_config%verbose = 0
+  plain_config%max_outer_iter = 3
+  plain_config%conv_tol = 1.0d0
+  call gpr_neb_search(spring_oracle, &
+      [0.0d0, 0.0d0, 0.0d0, 0.4d0, 0.0d0, 0.0d0], &
+      [0.0d0, 0.0d0, 0.0d0, 0.6d0, 0.0d0, 0.0d0], 2, plain_config, path, &
+      stat, message)
+  if (stat /= GPR_SUCCESS) error stop 'defaults plus search'
+  call path%report(report)
+  if (report%gp_used /= 1) error stop 'default search did not use a GP'
+  call path%release()
+  plain_config = NEBConfig()
   plain_config%mode = GPR_NEB_STANDARD
+  plain_config%verbose = 0
+  plain_config%use_idpp = 0
+  plain_config%max_outer_iter = 2000
   plain_config%climbing_image = 1
   plain_config%conv_tol = 0.05d0
 
@@ -281,13 +314,15 @@ program gp_neb_test
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message)
   if (stat /= GPR_SUCCESS) error stop 'GP NEB failed'
-  call check_gp_band('GP-OIE NEB')
+  ! clang 18 and GCC 13.3.0 both take 13 calls here.
+  call check_gp_band('GP-OIE NEB', 13)
 
   oracle_calls = 0
   call gpr_ocineb_search(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message, oci=OCINEBConfig())
   if (stat /= GPR_SUCCESS) error stop 'OCINEB failed'
-  call check_gp_band('OCINEB')
+  ! The same two compilers both take 27 calls on the OCINEB band.
+  call check_gp_band('OCINEB', 27)
 
   ! GP entry points refuse a non-GP mode and a short coordinate array.
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
@@ -302,24 +337,6 @@ program gp_neb_test
 
 contains
 
-  ! Most true evaluations this configuration may spend. GP-OIE measures
-  ! evals_per_iter images on each outer iteration and stops at
-  ! max_outer_iter; a triplet request adds the image on each side. The
-  ! count is not an equality. GCC 13 and GCC 15, with or without
-  ! OpenBLAS, follow different minimizer trajectories whose final
-  ! energies agree to about 1e-7 eV, so the test only requires the count
-  ! to stay inside this budget and strictly below the plain band.
-  function oracle_call_budget(config) result(budget)
-    type(NEBConfig), intent(in) :: config
-    integer :: budget, per_iter, neighbours
-
-    per_iter = config%evals_per_iter
-    if (per_iter < 1) per_iter = 1
-    neighbours = 0
-    if (config%use_triplet /= 0) neighbours = 2
-    budget = config%max_outer_iter * (per_iter + neighbours)
-  end function
-
   ! Oracle force norm of the one moving atom. The band stops on
   ! MAX_FORCE_ON_ATOM, and fixed atoms are masked out of that norm.
   subroutine moving_atom_force(adatom, force)
@@ -333,22 +350,25 @@ contains
     force = norm2(g(3 * n_frozen + 1:))
   end subroutine
 
-  subroutine check_gp_band(label)
+  subroutine check_gp_band(label, measured_calls)
     character(len=*), intent(in) :: label
+    integer, intent(in) :: measured_calls
     real(c_double) :: x(3 * n_atoms), adatom(3), force, energy_tol
     real(c_double) :: e_saddle, identity_tol
     real(c_double), allocatable :: energies(:)
-    integer :: budget
     ! The barrier is a difference of two stored energies. Two units in
     ! the last place of each operand cover that rounding.
     integer, parameter :: barrier_difference_ulps = 4
+    ! clang 18 and GCC 13.3.0 agree on this band, so the floor is the
+    ! measured count. Three calls is the slack. A floor below the
+    ! measured count is only for a configuration that actually moves.
+    integer, parameter :: call_slack = 3
 
     call path%report(report, stat)
     if (stat /= GPR_SUCCESS) error stop 'report failed'
-    budget = oracle_call_budget(gp_config)
     print '(2a, f8.4, a, i0, a, i0, a, i0, a)', label, ': barrier ', &
-        report%barrier, ' after ', oracle_calls, ' oracle calls (budget ', &
-        budget, ', plain ', plain_calls, ')'
+        report%barrier, ' after ', oracle_calls, ' oracle calls (measured ', &
+        measured_calls, ', plain ', plain_calls, ')'
     print '(a, i0, a, i0, a, i0, a)', '  ', report%hyperparameter_refits, &
         ' refits, ', report%mmf_bursts, ' bursts, ', &
         report%dimer_oracle_calls, ' dimer calls'
@@ -361,8 +381,8 @@ contains
     if (report%hyperparameter_refits <= 0) error stop 'GP never fitted'
     if (report%callback_calls /= oracle_calls) error stop 'GP call count'
     if (nonfinite_calls /= 0) error stop 'the oracle saw a broken geometry'
-    if (oracle_calls < 1) error stop 'GP band made no oracle call'
-    if (oracle_calls > budget) error stop 'oracle call budget'
+    if (oracle_calls < measured_calls) error stop 'oracle calls below the measured count'
+    if (oracle_calls > measured_calls + call_slack) error stop 'oracle call budget'
     if (oracle_calls >= plain_calls) error stop 'GP band no cheaper'
 
     ! Both saddles meet conv_tol. A displacement of one reactant-product

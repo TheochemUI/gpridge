@@ -17,6 +17,7 @@
 #include "../GaussianProcessRegression.h"
 #include "../HyperparameterDomain.h"
 #include "Helpers.h"
+#include "PriorFreeInverse.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
@@ -43,6 +44,7 @@ namespace gpr {
 
 using detail::addConstantCovarianceBlock;
 using detail::applyPrincipledDiagonalNugget;
+using detail::computePrincipledNugget;
 using detail::principledKappaMaxDefault;
 using detail::priorParametersVector;
 using detail::reduce_laplace_factor_vectors_in_grid_order;
@@ -248,8 +250,6 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     Eigen::VectorXd alpha_local;
     Eigen::VectorXd alpha_factor;
     Eigen::VectorXd b_local;
-    EigenMatrix invC;
-    EigenMatrix invC_factor;
     double log_det = 0.0;
     bool factorise_ok = true;
 
@@ -263,18 +263,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         b_local = lower.solve(y_factor);
         alpha_factor = lower.adjoint().solve(b_local);
         log_det = matrix_llt.diagonal().array().log().sum();
-        // invC = L^{-T} L^{-1}; cf. gpr/linalg/EigenBackend.h.
-        const EigenMatrix L_inv = lower.solve(
-            EigenMatrix::Identity(C_factor.rows(), C_factor.cols()));
-        invC_factor.noalias() = L_inv.transpose() * L_inv;
         if (hasTrainingPermutation()) {
             alpha_local =
                 gpr::unpermuteVector(alpha_factor, training_permutation_);
-            invC = gpr::unpermuteSymmetricMatrix(invC_factor,
-                                                 training_permutation_);
         } else {
             alpha_local = alpha_factor;
-            invC = invC_factor;
         }
         // cond(K) ~ (max L_ii / min L_ii)^2 from the Cholesky diagonal; track
         // it and max|alpha| to attribute the FP hypersensitivity.
@@ -327,16 +320,19 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         return;
     }
 
-    // Gradient w.r.t. hyperparameters via calculateGradientWithCovFunc,
-    // using local alpha + invC computed above.
+    // Gradient w.r.t. hyperparameters. The quadratic term is alpha alpha^T.
+    // The trace solves against each dK instead of forming K^{-1}.
     FieldMatrixd gdata;
     FieldMatrixd gprior;
-    calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,
+    const EigenMatrix no_inverse;
+    calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, no_inverse,
                                  *const_cov_fun, gdata, gprior,
-                                 /*serial_per_rank=*/true, gradient_geometry);
-    calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,
+                                 /*serial_per_rank=*/true, gradient_geometry,
+                                 &matrix_llt);
+    calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, no_inverse,
                                  *sexpat_cov_func, gdata, gprior,
-                                 /*serial_per_rank=*/true, gradient_geometry);
+                                 /*serial_per_rank=*/true, gradient_geometry,
+                                 &matrix_llt);
 
     FieldMatrixd gprior_lik;
     if (lik_gaussian) lik_gaussian->evaluateLogPriorGradient(gprior_lik);
@@ -345,8 +341,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         gpr::field::appendRows(gprior, gprior_lik);
     }
 
-    appendLikelihoodNoiseGradient(alpha_local, invC, EigenMatrix{},
-                                  /*use_solve_based_trace=*/false, gdata,
+    // matrix_llt is this rank's Eigen LLT. The noise trace has to stay
+    // on that dense factor. A collective trace_inverse would write it
+    // over the shared distributed factor cache.
+    appendLikelihoodNoiseGradient(alpha_local, no_inverse, matrix_llt,
+                                  /*use_solve_based_trace=*/true, gdata,
                                   gprior);
 
     if (gprior.size() != 0) {
@@ -617,6 +616,13 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #endif
     serial_factor_signature_.valid = false;
     setParameters(w);
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior() && canUseDevicePosterior()) {
+        const double energy = evaluateEnergy(x, x_ind, y);
+        if (std::isfinite(energy)) last_objective_theta_ = w;
+        return energy;
+    }
+#endif
     hssvd_objective_basis_valid_ = false;
     clearHssvdPendingCovariance();
     hssvd_objective_alpha_.resize(0);
@@ -1426,19 +1432,114 @@ std::vector<Eigen::Index> localLooNeighborIndices(
     return nearest;
 }
 
-// Centered-difference step for the LOCAL_LOO gradient: h ~ cbrt(eps)
-// balances truncation error (~h^2) against floating-point round-off
-// (~eps/h), the standard optimum for a two-point centered difference.
-// theta lives in the packed log-parameter space (log magnSigma2, log
-// lengthscale, ...), so |theta_j| is O(1) typically; scaling by
-// max(|theta_j|, 1.0) keeps the step relative to the parameter's own
-// magnitude (scale-free) instead of a fixed absolute constant, and the
-// floor avoids a degenerate zero step at theta_j == 0.
-double localLooFiniteDifferenceStep(double theta_j)
+// Sexpat directional cross-covariance of two arbitrary observation
+// matrices. Empty where a block should exist is a refusal: the local-LOO
+// gradient does not replace that with a difference.
+bool sexpatCrossDirectional(const GaussianProcessRegression& model,
+                            const EigenMatrix& left,
+                            const Eigen::VectorXd& left_index,
+                            const EigenMatrix& right,
+                            const Eigen::VectorXd& right_index,
+                            const Eigen::VectorXd& direction,
+                            EigenMatrix& derivative)
 {
-    static const double kCubeRootEps =
-        std::cbrt(std::numeric_limits<double>::epsilon());
-    return kCubeRootEps * std::max(std::abs(theta_j), 1.0);
+    derivative.resize(left.rows(), right.rows());
+    derivative.setZero();
+    if (model.sexpat_cov_func == nullptr) return false;
+    if (left.rows() == 0 || right.rows() == 0) return true;
+
+    SexpatCF& cov = *model.sexpat_cov_func;
+    Eigen::VectorXd u_left, u_right;
+    model.extractUniqueIndices(left_index, u_left);
+    model.extractUniqueIndices(right_index, u_right);
+    Eigen::Map<const Eigen::ArrayXd> left_arr(left_index.data(),
+                                              left_index.size());
+    Eigen::Map<const Eigen::ArrayXd> right_arr(right_index.data(),
+                                               right_index.size());
+
+    FieldMatrixd left_0, right_0, left_1, right_1;
+    FieldMatrixd block_first, block_second;
+    FieldMatrixIdx dims_left(1, 1), dims_right(1, 1);
+    const Eigen::Index n_left_0 = (left_arr == 0).count();
+    const Eigen::Index n_right_0 = (right_arr == 0).count();
+
+    auto coordinates = [&](const EigenMatrix& rows,
+                           const Eigen::VectorXd& index, Index_t channel,
+                           Eigen::Index count, FieldMatrixd& out) {
+        out.resize(count, rows.cols() + 1);
+        out.setZero();
+        model.extractCoordinatesByIndex(rows, index, channel, out);
+    };
+    auto place = [&](Index_t row_channel, Index_t col_channel,
+                     const FieldMatrixd& field, bool transpose,
+                     Eigen::Index field_rows, Eigen::Index field_cols) {
+        if (field.rows() < field_rows || field.cols() < field_cols)
+            return false;
+        model.assignBlockToMatrix(left_index, right_index, row_channel,
+                                  col_channel, field, derivative, transpose);
+        return true;
+    };
+
+    if (n_left_0 > 0 && n_right_0 > 0) {
+        coordinates(left, left_index, 0, n_left_0, left_0);
+        coordinates(right, right_index, 0, n_right_0, right_0);
+        cov.calculateDirectionalCovarianceMatrix(left_0, right_0, direction,
+                                                 block_first, block_second);
+        if (!place(0, 0, block_first, false, n_left_0, n_right_0)) return false;
+    }
+    if (n_left_0 > 0) {
+        if (left_0.rows() != n_left_0)
+            coordinates(left, left_index, 0, n_left_0, left_0);
+        for (Eigen::Index j = 0; j < u_right.size(); ++j) {
+            const auto channel = static_cast<Index_t>(u_right[j]);
+            const Eigen::Index count = (right_arr == u_right[j]).count();
+            if (count == 0) continue;
+            dims_right(0, 0) = channel;
+            coordinates(right, right_index, channel, count, right_1);
+            cov.calculateDirectionalCovarianceMatrixWithDerivatives(
+                right_1, left_0, dims_right, direction, block_first,
+                block_second);
+            if (!place(0, channel, block_first, true, count, n_left_0))
+                return false;
+        }
+    }
+    if (n_right_0 > 0) {
+        if (right_0.rows() != n_right_0)
+            coordinates(right, right_index, 0, n_right_0, right_0);
+        for (Eigen::Index i = 0; i < u_left.size(); ++i) {
+            const auto channel = static_cast<Index_t>(u_left[i]);
+            const Eigen::Index count = (left_arr == u_left[i]).count();
+            if (count == 0) continue;
+            dims_left(0, 0) = channel;
+            coordinates(left, left_index, channel, count, left_1);
+            cov.calculateDirectionalCovarianceMatrixWithDerivatives(
+                left_1, right_0, dims_left, direction, block_first,
+                block_second);
+            if (!place(channel, 0, block_first, false, count, n_right_0))
+                return false;
+        }
+    }
+    for (Eigen::Index i = 0; i < u_left.size(); ++i) {
+        const auto left_channel = static_cast<Index_t>(u_left[i]);
+        const Eigen::Index n_left = (left_arr == u_left[i]).count();
+        if (n_left == 0) continue;
+        dims_left(0, 0) = left_channel;
+        coordinates(left, left_index, left_channel, n_left, left_1);
+        for (Eigen::Index j = 0; j < u_right.size(); ++j) {
+            const auto right_channel = static_cast<Index_t>(u_right[j]);
+            const Eigen::Index n_right = (right_arr == u_right[j]).count();
+            if (n_right == 0) continue;
+            dims_right(0, 0) = right_channel;
+            coordinates(right, right_index, right_channel, n_right, right_1);
+            cov.calculateDirectionalCovarianceMatrixWithDerivatives2(
+                left_1, right_1, dims_left, dims_right, direction, block_first,
+                block_second);
+            if (!place(left_channel, right_channel, block_first, false, n_left,
+                       n_right))
+                return false;
+        }
+    }
+    return derivative.allFinite();
 }
 
 }  // namespace
@@ -1490,7 +1591,7 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, const gpr::FieldMatrixd& geom_dist,
     Eigen::Index i, Eigen::Index n_geom, Eigen::Index n_blocks,
-    double total_sigma2)
+    double total_sigma2, Eigen::VectorXd* parameter_gradient)
 {
     const std::vector<Eigen::Index> neighbors =
         localLooNeighborIndices(geom_dist, i, n_geom);
@@ -1568,12 +1669,89 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
         const double resid = y_i(r) - mu_i(r);
         nlp += 0.5 * (log_two_pi + numerics::log(v) + resid * resid / v);
     }
+    if (parameter_gradient == nullptr || parameter_gradient->size() == 0)
+        return nlp;
+
+    // Neighbors stay at the current length scale. The radius cutoff is
+    // piecewise smooth; off that kink the derivative is this contraction.
+    // A directional block that does not assemble refuses with NaN rather
+    // than a difference of the scalar above.
+    Eigen::VectorXd term_gradient =
+        Eigen::VectorXd::Zero(parameter_gradient->size());
+    Eigen::VectorXd u_J;
+    extractUniqueIndices(x_ind_J, u_J);
+    const double eta =
+        principled_nugget_
+            ? 0.0
+            : computePrincipledNugget(
+                  static_cast<Eigen::Index>(neighbors.size()), n_blocks - 1,
+                  principledKappaMaxDefault(), /*gradient_enhanced=*/true);
+    const double diagonal_scale = 1.0 + eta;
+    const Eigen::Index n_cov = covarianceParameterCount();
+    for (Eigen::Index j = 0; j < term_gradient.size(); ++j) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(term_gradient.size());
+        direction(j) = 1.0;
+        EigenMatrix dK_JJ, unused_second;
+        assembleDirectionalCovarianceDerivatives(x_J, x_ind_J, u_J, direction,
+                                                 dK_JJ, unused_second,
+                                                 /*serial_per_rank=*/true);
+        if (dK_JJ.rows() != K_JJ.rows() || dK_JJ.cols() != K_JJ.cols() ||
+            !dK_JJ.allFinite()) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        dK_JJ = 0.5 * (dK_JJ + dK_JJ.transpose().eval());
+        if (diagonal_scale != 1.0) dK_JJ.diagonal().array() *= diagonal_scale;
+
+        EigenMatrix dK_iJ, dK_ii;
+        if (!sexpatCrossDirectional(*this, x_i, x_ind_i, x_J, x_ind_J,
+                                    direction, dK_iJ) ||
+            dK_iJ.rows() != K_iJ.rows() || dK_iJ.cols() != K_iJ.cols() ||
+            !sexpatCrossDirectional(*this, x_i, x_ind_i, x_i, x_ind_i,
+                                    direction, dK_ii) ||
+            dK_ii.rows() != K_ii.rows() || dK_ii.cols() != K_ii.cols()) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        dK_ii = 0.5 * (dK_ii + dK_ii.transpose().eval());
+
+        const Eigen::VectorXd d_alpha = -llt.solve(dK_JJ * alpha_J);
+        const EigenMatrix dW = llt.solve(dK_iJ.transpose() - dK_JJ * W);
+        const Eigen::VectorXd d_mu = dK_iJ * alpha_J + K_iJ * d_alpha;
+        const EigenMatrix d_sigma = dK_ii - dK_iJ * W - K_iJ * dW;
+        if (!d_mu.allFinite() || !d_sigma.allFinite()) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        const double d_noise =
+            (theta_includes_likelihood_noise_ &&
+             j + 1 == term_gradient.size() && term_gradient.size() > n_cov)
+                ? likelihoodNoiseVariance()
+                : 0.0;
+        double d_nlp = 0.0;
+        for (Eigen::Index r = 0; r < y_i.size(); ++r) {
+            const double v = Sigma_i(r, r);
+            const double resid = y_i(r) - mu_i(r);
+            const double dv = d_sigma(r, r) + d_noise;
+            d_nlp += 0.5 * (1.0 - resid * resid / v) * (dv / v) -
+                     (resid / v) * d_mu(r);
+        }
+        if (!std::isfinite(d_nlp))
+            return std::numeric_limits<double>::quiet_NaN();
+        term_gradient(j) = d_nlp;
+    }
+    parameter_gradient->noalias() += term_gradient;
     return nlp;
 }
 
 double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     const Eigen::VectorXd& w, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
+{
+    return evaluateLocalNeighborhoodLooObjective(w, x, x_ind, y, nullptr);
+}
+
+double GaussianProcessRegression::evaluateLocalNeighborhoodLooObjective(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+    Eigen::VectorXd* gradient)
 {
     if (!detail::logParametersAreRepresentable(w)) {
         return std::numeric_limits<double>::infinity();
@@ -1626,15 +1804,28 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     // deterministic double, so an exact accumulator merged by integer
     // addition gives the same objective for every rank count.
     linalg::ExactSum objective;
+    std::vector<linalg::ExactSum> grad_sums;
+    if (gradient != nullptr) grad_sums.resize(gradient->size());
     for (Eigen::Index i = 0; i < n_geom; ++i) {
         if (static_cast<int>(i % nprocs) != rank) continue;
+        if (gradient == nullptr) {
+            objective.add(evaluateLocalLooGeometryTerm(
+                x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2));
+            continue;
+        }
+        Eigen::VectorXd term_gradient = Eigen::VectorXd::Zero(gradient->size());
         objective.add(evaluateLocalLooGeometryTerm(
-            x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2));
+            x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2,
+            &term_gradient));
+        for (Eigen::Index j = 0; j < term_gradient.size(); ++j)
+            grad_sums[static_cast<std::size_t>(j)].add(term_gradient(j));
     }
 
 #ifdef GPR_LINALG_SCALAPACK
     if (nprocs > 1) {
         backend().exact_sum_bcast(&objective, 1);
+        for (auto& component: grad_sums)
+            backend().exact_sum_bcast(&component, 1);
     }
 #endif
 
@@ -1642,6 +1833,27 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
     if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+    if (gradient != nullptr) {
+        for (Eigen::Index j = 0; j < gradient->size(); ++j)
+            (*gradient)(j) = grad_sums[static_cast<std::size_t>(j)].value();
+        if (sexpat_cov_func) {
+            const FieldMatrixd gprior_cf =
+                -sexpat_cov_func->calculateLogPriorGradient();
+            const Eigen::Index n_prior =
+                std::min<Eigen::Index>(gprior_cf.size(), gradient->size());
+            if (n_prior > 0) {
+                gradient->head(n_prior) += Eigen::Map<const Eigen::VectorXd>(
+                    gprior_cf.data(), n_prior);
+            }
+        }
+        if (theta_includes_likelihood_noise_ && lik_gaussian &&
+            gradient->size() > covarianceParameterCount()) {
+            FieldMatrixd gprior_lik;
+            lik_gaussian->evaluateLogPriorGradient(gprior_lik);
+            if (gprior_lik.size() > 0)
+                (*gradient)(gradient->size() - 1) += -gprior_lik(0, 0);
+        }
+    }
     return objective.value() + eprior;
 }
 
@@ -1654,48 +1866,18 @@ void GaussianProcessRegression::
     if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     ++local_loo_objective_evaluations_for_testing_;
 
-    energy_and_gradient.energy =
-        evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
     energy_and_gradient.gradient.resize(w.size());
     energy_and_gradient.gradient.setZero();
+    energy_and_gradient.energy = evaluateLocalNeighborhoodLooObjective(
+        w, x, x_ind, y, &energy_and_gradient.gradient);
     if (!std::isfinite(energy_and_gradient.energy)) {
+        energy_and_gradient.gradient.setZero();
         setParameters(w);
         return;
     }
-
-    // Analytically differentiating the neighborhood posterior (mu_i, v_i)
-    // through K_JJ^-1 needs the same dK-contraction machinery as the
-    // global LOO path (assembleDirectionalCovarianceDerivativesFromGeometry
-    // above), but that machinery reads from the FULL training-kernel
-    // geometry cache; each held-out i here has its OWN K_JJ/K_iJ/K_ii on a
-    // DIFFERENT row subset, so an analytic path would mean rebuilding an
-    // equivalent geometry cache per neighborhood -- more code, and more
-    // surface for a block-layout bug, than the neighborhood solve itself.
-    // Central finite differences over the packed theta vector differentiate
-    // the already-verified energy path directly: a step/sign/indexing
-    // mistake shows up as a visibly wrong number against the reference in
-    // GaussianProcessRegressionTest, not a silently wrong closed-form
-    // formula. The step is scale-free (relative to |theta_j|, theta being
-    // in log-parameter space) per localLooFiniteDifferenceStep above.
-    for (Eigen::Index j = 0; j < w.size(); ++j) {
-        const double h = localLooFiniteDifferenceStep(w(j));
-        if (!(h > 0.0)) continue;
-        Eigen::VectorXd w_plus = w;
-        Eigen::VectorXd w_minus = w;
-        w_plus(j) += h;
-        w_minus(j) -= h;
-        const double e_plus =
-            evaluateLocalNeighborhoodLooEnergy(w_plus, x, x_ind, y);
-        const double e_minus =
-            evaluateLocalNeighborhoodLooEnergy(w_minus, x, x_ind, y);
-        // A non-finite stencil energy keeps the sized zero component.
-        if (!std::isfinite(e_plus) || !std::isfinite(e_minus)) continue;
-        energy_and_gradient.gradient(j) = (e_plus - e_minus) / (2.0 * h);
-    }
-    // Every evaluateLocalNeighborhoodLooEnergy call above mutates the
-    // covariance-function / likelihood state via setParameters; restore it
-    // at w so the caller's other state reads land on the point the
-    // returned energy/gradient are actually AT.
+    // The objective's setParameters(w) is the point the returned energy
+    // and gradient are at. Repeat it so a later read cannot observe a
+    // directional assembly's temporary kernel state.
     setParameters(w);
 }
 
@@ -1841,23 +2023,15 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             "ScaLAPACK gradient path requires the active distributed "
             "Cholesky factor");
     }
-#else
-    if (!use_hssvd_gradient) {
-        const auto inverse_start =
-            profile_gradient_split ? std::chrono::steady_clock::now()
-                                   : std::chrono::steady_clock::time_point{};
-        invC = trainingSolver().inverse();
-        if (profile_gradient_split)
-            inverse_seconds = elapsed_seconds(inverse_start);
-    }
 #endif
 
-    gradient_replicated_inverse_entries_for_testing_ =
-        static_cast<std::size_t>(invC.size());
+    // The dense gradient does not replicate K^{-1}. Trace terms solve
+    // against dK, so two factors of the same Gram do not each grow their
+    // own inverse by cond(K) * eps.
+    gradient_replicated_inverse_entries_for_testing_ = 0;
     if (!use_hssvd_gradient && hasTrainingPermutation()) {
 #ifndef GPR_LINALG_SCALAPACK
         alpha = gpr::unpermuteVector(alpha, training_permutation_);
-        invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
 #endif
     }
 
@@ -1871,32 +2045,85 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // accumulateBlockContribution estimates the trace from {w_j, z_j} instead
     // of contracting the full dense inverse, leaving the quadratic (alpha-K)
     // term exact. Fixed seed so SCG sees a deterministic gradient surrogate
-    // across NLML evaluations. Active only when a dense inverse is available
-    // (serial / non-distributed path); the distributed path leaves invC empty
-    // and keeps the exact trace. This stage forms w_j = invC*z_j to validate
-    // the estimator against the exact trace; the matrix-free w_j (solve via
-    // the Cholesky factor, no O(N^3) inverse) is the follow-up speed step.
+    // across NLML evaluations. w_j = K^{-1} z_j is a solve against the
+    // factor, in observation order. The distributed path keeps its own trace.
     EigenMatrix hutch_Z, hutch_W;
     {
         const int hutch_m = hutch_num_probes_;
-        if (!use_hssvd_gradient && hutch_m > 0 && invC.size() > 0) {
-            const Eigen::Index N = invC.rows();
+        if (!use_hssvd_gradient && hutch_m > 0 && L.rows() == y.size() &&
+            L.cols() == y.size()) {
+            const Eigen::Index N = y.size();
             std::mt19937 rng(0x9E3779B9u);
             hutch_Z.resize(N, hutch_m);
             for (Eigen::Index a = 0; a < N; ++a)
                 for (int j = 0; j < hutch_m; ++j)
                     hutch_Z(a, j) = (rng() & 1u) ? 1.0 : -1.0;
-            hutch_W.noalias() = invC * hutch_Z;
+            const EigenMatrix Z_factor =
+                hasTrainingPermutation()
+                    ? gpr::permuteMatrixRows(hutch_Z, training_permutation_)
+                    : hutch_Z;
+            const EigenMatrix W_factor = linalg::back_solve_mat(
+                L, linalg::forward_solve_mat(L, Z_factor));
+            hutch_W =
+                hasTrainingPermutation()
+                    ? gpr::unpermuteMatrixRows(W_factor, training_permutation_)
+                    : W_factor;
             hutch_trace_W_ = &hutch_W;
             hutch_trace_Z_ = &hutch_Z;
         }
+    }
+
+    // Surrogate fits take tr(K^{-1} dK) from a solve, so two factors of one
+    // Gram do not each grow an inverse by cond(K) * eps. That is the
+    // OCINEB curvature. The prior-free marginal-likelihood fit was measured
+    // on the explicit inverse: the solve disagrees by about that cond(K) *
+    // eps, and this fit then stops one step early (27 against the measured
+    // 28). Eigen forms that inverse again for the prior-free fit only.
+    // CHOLMOD's solve already takes the measured number of steps.
+    // ScaLAPACK and SLATE take the trace from the distributed factor and
+    // never read this inverse.
+    const bool prior_free_inverse = priorFreeReplicatedInverse(
+#ifdef GPR_LINALG_CHOLMOD
+        true,
+#else
+        false,
+#endif
+#ifdef GPR_LINALG_SCALAPACK
+        true,
+#else
+        false,
+#endif
+#ifdef GPR_LINALG_SLATE
+        true,
+#else
+        false,
+#endif
+        unregularized_marginal_likelihood_, use_hssvd_gradient);
+    if (prior_free_inverse) {
+        invC = trainingSolver().inverse();
+        if (hasTrainingPermutation())
+            invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
+        gradient_replicated_inverse_entries_for_testing_ =
+            static_cast<std::size_t>(invC.size());
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    const bool distributed_factor = training_cholesky_is_distributed_;
+#else
+    constexpr bool distributed_factor = false;
+#endif
+    const EigenMatrix* trace_factor = nullptr;
+    if (useDenseFactorForTrace(
+            prior_free_inverse, use_hssvd_gradient, distributed_factor,
+            static_cast<long long>(L.rows()), static_cast<long long>(L.cols()),
+            static_cast<long long>(y.size()))) {
+        trace_factor = &L;
     }
 
     const auto const_start = std::chrono::steady_clock::now();
     const double inverse_before_const = PhaseTimers::gradient_inverse_seconds;
     calculateGradientWithCovFunc(
         x, x_ind, uDdim, alpha, invC, *const_cov_fun, gdata, gprior,
-        /*serial_per_rank=*/use_hssvd_gradient, training_geom);
+        /*serial_per_rank=*/use_hssvd_gradient, training_geom, trace_factor);
     const double const_inverse_seconds =
         PhaseTimers::gradient_inverse_seconds - inverse_before_const;
     const double const_seconds =
@@ -1909,7 +2136,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     const double inverse_before_sexpat = PhaseTimers::gradient_inverse_seconds;
     calculateGradientWithCovFunc(
         x, x_ind, uDdim, alpha, invC, *sexpat_cov_func, gdata, gprior,
-        /*serial_per_rank=*/use_hssvd_gradient, training_geom);
+        /*serial_per_rank=*/use_hssvd_gradient, training_geom, trace_factor);
     hutch_trace_W_ = nullptr;
     hutch_trace_Z_ = nullptr;
     const double sexpat_inverse_seconds =
@@ -1940,8 +2167,14 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 #else
     constexpr bool use_solve_based_trace = false;
 #endif
-    appendLikelihoodNoiseGradient(alpha, invC, L, use_solve_based_trace, gdata,
-                                  gprior);
+    // Use the same guarded trace_factor as the covariance derivatives: when
+    // prior_free_inverse, use_hssvd_gradient, a distributed factor, or a
+    // missing/mismatched factor leaves trace_factor null, passing an empty
+    // matrix avoids stale L and selects invC.trace() or the distributed trace.
+    const EigenMatrix no_factor;
+    appendLikelihoodNoiseGradient(
+        alpha, invC, trace_factor != nullptr ? *trace_factor : no_factor,
+        use_solve_based_trace, gdata, gprior);
     hssvd_trace_basis_ = nullptr;
     hssvd_trace_weighted_basis_ = nullptr;
     hssvd_trace_inv_noise_ = 0.0;
@@ -1986,6 +2219,22 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         recordGradientProfileSplit(alpha_seconds, inverse_seconds,
                                    const_seconds, sexpat_seconds);
     }
+}
+
+double GaussianProcessRegression::traceInverseProduct(
+    const EigenMatrix& factor, const EigenMatrix& observation_order) const
+{
+    if (factor.rows() != observation_order.rows() ||
+        factor.cols() != observation_order.cols())
+        return std::numeric_limits<double>::quiet_NaN();
+    if (hasTrainingPermutation() &&
+        static_cast<Eigen::Index>(training_permutation_.perm.size()) ==
+            factor.rows()) {
+        return linalg::trace_solve_product(
+            factor, gpr::permuteSymmetricMatrix(observation_order,
+                                                training_permutation_));
+    }
+    return linalg::trace_solve_product(factor, observation_order);
 }
 
 }  // namespace gpr

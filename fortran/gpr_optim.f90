@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 15
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 18
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -110,9 +110,103 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_DIST_RMSD       = 1
   integer(c_int), parameter, public :: GPR_DIST_EMD        = 2
 
+  ! Scalar GP / Bayesian quadrature (ABI 1.17)
+  integer(c_int), parameter, public :: GPR_BQ_KERNEL_SE                 = 0
+  integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN32_PRODUCT   = 1
+  integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN52_PRODUCT   = 2
+  integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN32_ISOTROPIC = 3
+  integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN52_ISOTROPIC = 4
+  integer(c_int), parameter, public :: GPR_BQ_HYPER_FIXED        = 0
+  integer(c_int), parameter, public :: GPR_BQ_HYPER_ML           = 1
+  integer(c_int), parameter, public :: GPR_BQ_HYPER_MAP          = 2
+  integer(c_int), parameter, public :: GPR_BQ_HYPER_TP_MARGINAL  = 3
+  integer(c_int), parameter, public :: GPR_BQ_HYPER_MARGINALIZED = 4
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_LEBESGUE_BOX = 0
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_UNIFORM_BOX = 1
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_GAUSSIAN = 2
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_FOLLOW_CONFIG = -1
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_NONE = 0
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_CONSTANT = 1
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_AFFINE = 2
+
+  type, public, bind(C) :: BQConfig
+    integer(c_int) :: dimension
+    integer(c_int) :: kernel
+    integer(c_int) :: ard
+    integer(c_int) :: hyper_mode
+    real(c_double) :: magn_sigma2
+    real(c_double) :: lengthscale
+    real(c_double) :: extra_sigma2
+    integer(c_int) :: optimize_extra_sigma2
+    real(c_double) :: jitter_sigma2
+    real(c_double) :: kappa_max
+    integer(c_int) :: use_prior_mean
+    real(c_double) :: ls_prior_mu
+    real(c_double) :: ls_prior_s2
+    real(c_double) :: ls_prior_nu
+    real(c_double) :: tp_hyperprior_a
+    real(c_double) :: tp_hyperprior_b
+    integer(c_int) :: quad_nodes
+    integer(c_int) :: gl_max_panels
+    integer(c_int) :: max_iter
+    real(c_double) :: tol_func
+    real(c_double) :: tol_sol
+    integer(c_int) :: report_level
+    integer(c_int) :: interpolate_candidate_noise
+  end type
+
+  type, public, bind(C) :: BQIntegralReport
+    real(c_double) :: mean
+    real(c_double) :: variance
+    real(c_double) :: std_dev
+    real(c_double) :: prior_integral_variance
+    real(c_double) :: explained_variance
+    real(c_double) :: mean_shift_variance
+    real(c_double) :: aleatoric_variance
+    real(c_double) :: epistemic_variance
+    real(c_double) :: hyperparameter_variance
+    real(c_double) :: loo_calibration_scale
+    real(c_double) :: tp_variance_scale
+    real(c_double) :: condition_number
+    real(c_double) :: effective_nugget
+    integer(c_int) :: quadrature_models
+  end type
+
+  type, public, bind(C) :: BQUncertainty
+    real(c_double) :: mean
+    real(c_double) :: variance
+    real(c_double) :: gp_variance
+    real(c_double) :: observation_noise_variance
+    real(c_double) :: hyperparameter_variance
+    real(c_double) :: numerical_abs_tolerance
+    real(c_double) :: loo_predictive_scale
+    real(c_double) :: variance_model
+    real(c_double) :: measure_mass
+    integer(c_int) :: quadrature_models
+  end type
+
   ! =====================================================================
   ! C API bindings (private)
   ! =====================================================================
+  public :: c_gpr_bq_config_defaults, c_gpr_bq_create, c_gpr_bq_destroy
+  public :: c_gpr_bq_reset, c_gpr_bq_dimension, c_gpr_bq_n_observations
+  public :: c_gpr_bq_n_lengthscales, c_gpr_bq_train_checked
+  public :: c_gpr_bq_train_bounded_checked
+  public :: c_gpr_bq_append_checked, c_gpr_bq_fit_hyperparameters_checked
+  public :: c_gpr_bq_get_lengthscales_checked, c_gpr_bq_set_lengthscales_checked
+  public :: c_gpr_bq_get_magn_sigma2, c_gpr_bq_set_magn_sigma2
+  public :: c_gpr_bq_get_extra_sigma2, c_gpr_bq_set_extra_sigma2
+  public :: c_gpr_bq_predict_batch_checked, c_gpr_bq_kernel_mean_checked
+  public :: c_gpr_bq_kernel_double_integral_checked, c_gpr_bq_integrate_checked
+  public :: c_gpr_bq_integrate_report_checked
+  public :: c_gpr_bq_integrate_measure_checked
+  public :: c_gpr_bq_integrate_uncertainty_checked
+  public :: c_gpr_bq_set_basis, c_gpr_bq_get_basis
+  public :: c_gpr_bq_integrate_cumulative_checked
+  public :: c_gpr_bq_sample_cumulative_checked
+  public :: c_gpr_bq_candidate_variance_reduction_checked
+  public :: c_gpr_bq_select_batch_candidates_checked
+  public :: c_gpr_bq_calibrate_loo_checked, c_gpr_bq_calibrate_loo_scores_checked
   interface
     ! Version
     type(c_ptr) function c_gpr_version() bind(C, name='gpr_version')
@@ -456,6 +550,267 @@ module gpr_optim
       real(c_double), intent(out) :: G(*)
       type(c_ptr), value :: ud
     end subroutine
+
+    function c_gpr_bq_config_defaults() bind(C, name='gpr_bq_config_defaults') result(config)
+      import :: BQConfig
+      type(BQConfig) :: config
+    end function
+
+    type(c_ptr) function c_gpr_bq_create(config) bind(C, name='gpr_bq_create')
+      import :: c_ptr, BQConfig
+      type(BQConfig), intent(in) :: config
+    end function
+
+    subroutine c_gpr_bq_destroy(bq) bind(C, name='gpr_bq_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: bq
+    end subroutine
+
+    integer(c_int) function c_gpr_bq_reset(bq, config) bind(C, name='gpr_bq_reset')
+      import :: c_ptr, c_int, BQConfig
+      type(c_ptr), value :: bq
+      type(BQConfig), intent(in) :: config
+    end function
+
+    integer(c_int) function c_gpr_bq_dimension(bq) bind(C, name='gpr_bq_dimension')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+    end function
+
+    integer(c_int) function c_gpr_bq_n_observations(bq) bind(C, name='gpr_bq_n_observations')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+    end function
+
+    integer(c_int) function c_gpr_bq_n_lengthscales(bq) bind(C, name='gpr_bq_n_lengthscales')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+    end function
+
+    integer(c_int) function c_gpr_bq_train_checked(bq, X, X_len, y, y_len, noise, noise_len, n, d) &
+        bind(C, name='gpr_bq_train_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: X(*), y(*), noise(*)
+      integer(c_size_t), value :: X_len, y_len, noise_len
+      integer(c_int), value :: n, d
+    end function
+
+    integer(c_int) function c_gpr_bq_train_bounded_checked(bq, X, X_len, y, &
+        y_len, noise, noise_len, lower, lower_len, upper, upper_len, n, d) &
+        bind(C, name='gpr_bq_train_bounded_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: X(*), y(*), noise(*), lower(*), upper(*)
+      integer(c_size_t), value :: X_len, y_len, noise_len, lower_len, upper_len
+      integer(c_int), value :: n, d
+    end function
+
+    integer(c_int) function c_gpr_bq_append_checked(bq, X, X_len, y, y_len, noise, noise_len, n, d, refit) &
+        bind(C, name='gpr_bq_append_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: X(*), y(*), noise(*)
+      integer(c_size_t), value :: X_len, y_len, noise_len
+      integer(c_int), value :: n, d, refit
+    end function
+
+    integer(c_int) function c_gpr_bq_fit_hyperparameters_checked(bq, mode, report, ls, nls) &
+        bind(C, name='gpr_bq_fit_hyperparameters_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      integer(c_int), value :: mode
+      type(*) :: report
+      real(c_double) :: ls(*)
+      integer(c_size_t), value :: nls
+    end function
+
+    integer(c_int) function c_gpr_bq_get_lengthscales_checked(bq, out, n) &
+        bind(C, name='gpr_bq_get_lengthscales_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double) :: out(*)
+      integer(c_size_t), value :: n
+    end function
+
+    integer(c_int) function c_gpr_bq_set_lengthscales_checked(bq, values, n) &
+        bind(C, name='gpr_bq_set_lengthscales_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: values(*)
+      integer(c_size_t), value :: n
+    end function
+
+    integer(c_int) function c_gpr_bq_get_magn_sigma2(bq, out) bind(C, name='gpr_bq_get_magn_sigma2')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: bq
+      real(c_double) :: out
+    end function
+
+    integer(c_int) function c_gpr_bq_set_magn_sigma2(bq, value) bind(C, name='gpr_bq_set_magn_sigma2')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: bq
+      real(c_double), value :: value
+    end function
+
+    integer(c_int) function c_gpr_bq_get_extra_sigma2(bq, out) bind(C, name='gpr_bq_get_extra_sigma2')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: bq
+      real(c_double) :: out
+    end function
+
+    integer(c_int) function c_gpr_bq_set_extra_sigma2(bq, value) bind(C, name='gpr_bq_set_extra_sigma2')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: bq
+      real(c_double), value :: value
+    end function
+
+    integer(c_int) function c_gpr_bq_predict_batch_checked(bq, X, X_len, mean, mean_len, var, var_len, n, d) &
+        bind(C, name='gpr_bq_predict_batch_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: X(*)
+      real(c_double) :: mean(*), var(*)
+      integer(c_size_t), value :: X_len, mean_len, var_len
+      integer(c_int), value :: n, d
+    end function
+
+    integer(c_int) function c_gpr_bq_kernel_mean_checked(bq, lower, nl, upper, nu, X, nx, n, d, z, nz) &
+        bind(C, name='gpr_bq_kernel_mean_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*), X(*)
+      real(c_double) :: z(*)
+      integer(c_size_t), value :: nl, nu, nx, nz
+      integer(c_int), value :: n, d
+    end function
+
+    integer(c_int) function c_gpr_bq_kernel_double_integral_checked(bq, lower, nl, upper, nu, d, omega) &
+        bind(C, name='gpr_bq_kernel_double_integral_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*)
+      integer(c_size_t), value :: nl, nu
+      integer(c_int), value :: d
+      real(c_double) :: omega
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_checked(bq, lower, nl, upper, nu, d, mean, var) &
+        bind(C, name='gpr_bq_integrate_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*)
+      integer(c_size_t), value :: nl, nu
+      integer(c_int), value :: d
+      real(c_double) :: mean, var
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_report_checked(bq, lower, nl, upper, nu, d, report) &
+        bind(C, name='gpr_bq_integrate_report_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*)
+      integer(c_size_t), value :: nl, nu
+      integer(c_int), value :: d
+      type(*) :: report
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_measure_checked(bq, kind, &
+        lower, nl, upper, nu, mean, nm, cov, nc, d, mout, vout, mass) &
+        bind(C, name='gpr_bq_integrate_measure_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      integer(c_int), value :: kind, d
+      real(c_double), intent(in) :: lower(*), upper(*), mean(*), cov(*)
+      integer(c_size_t), value :: nl, nu, nm, nc
+      real(c_double) :: mout, vout, mass
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_uncertainty_checked(bq, kind, &
+        lower, nl, upper, nu, mean, nm, cov, nc, d, report) &
+        bind(C, name='gpr_bq_integrate_uncertainty_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      integer(c_int), value :: kind, d
+      real(c_double), intent(in) :: lower(*), upper(*), mean(*), cov(*)
+      integer(c_size_t), value :: nl, nu, nm, nc
+      type(*) :: report
+    end function
+
+    integer(c_int) function c_gpr_bq_set_basis(bq, basis) bind(C, name='gpr_bq_set_basis')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+      integer(c_int), value :: basis
+    end function
+
+    integer(c_int) function c_gpr_bq_get_basis(bq, basis) bind(C, name='gpr_bq_get_basis')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+      integer(c_int) :: basis
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_cumulative_checked(bq, lower, nl, upper, nu, nlim, d, mean, nm, cov, nc) &
+        bind(C, name='gpr_bq_integrate_cumulative_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*)
+      real(c_double) :: mean(*), cov(*)
+      integer(c_size_t), value :: nl, nu, nm, nc
+      integer(c_int), value :: nlim, d
+    end function
+
+    integer(c_int) function c_gpr_bq_sample_cumulative_checked(bq, lower, nl, upper, nu, nlim, d, ndraw, seed, draws, n) &
+        bind(C, name='gpr_bq_sample_cumulative_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, c_int64_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*)
+      integer(c_size_t), value :: nl, nu, n
+      integer(c_int), value :: nlim, d, ndraw
+      integer(c_int64_t), value :: seed
+      real(c_double) :: draws(*)
+    end function
+
+    integer(c_int) function c_gpr_bq_candidate_variance_reduction_checked( &
+        bq, lower, nl, upper, nu, X, nx, noise, nn, ncan, d, delta, nd) &
+        bind(C, name='gpr_bq_candidate_variance_reduction_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*), X(*), noise(*)
+      real(c_double) :: delta(*)
+      integer(c_size_t), value :: nl, nu, nx, nn, nd
+      integer(c_int), value :: ncan, d
+    end function
+
+    integer(c_int) function c_gpr_bq_select_batch_candidates_checked( &
+        bq, lower, nl, upper, nu, X, nx, noise, nn, ncan, d, batch, &
+        selected, ns, reduction, nr) &
+        bind(C, name='gpr_bq_select_batch_candidates_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*), X(*), noise(*)
+      integer(c_int) :: selected(*)
+      real(c_double) :: reduction(*)
+      integer(c_size_t), value :: nl, nu, nx, nn, ns, nr
+      integer(c_int), value :: ncan, d, batch
+    end function
+
+    integer(c_int) function c_gpr_bq_calibrate_loo_checked(bq, probability, report) &
+        bind(C, name='gpr_bq_calibrate_loo_checked')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: bq
+      real(c_double), value :: probability
+      type(*) :: report
+    end function
+
+    integer(c_int) function c_gpr_bq_calibrate_loo_scores_checked(bq, probability, report, scores, n) &
+        bind(C, name='gpr_bq_calibrate_loo_scores_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), value :: probability
+      type(*) :: report
+      real(c_double) :: scores(*)
+      integer(c_size_t), value :: n
+    end function
   end interface
 
   ! =====================================================================
@@ -506,6 +861,24 @@ module gpr_optim
     real(c_double) :: mean_standardized_residual
     real(c_double) :: rms_standardized_residual
     real(c_double) :: mean_log_predictive_density
+  end type
+
+  type, public, bind(C) :: BQLooReport
+    type(CalibrationReport) :: summary
+    integer(c_size_t) :: z_score_count
+  end type
+
+  !> Result of a Bayesian quadrature hyperparameter fit (ABI 1.17): the
+  !> MarginalLikelihoodReport fields plus the number of failed trial points.
+  type, public, bind(C) :: BQFitReport
+    real(c_double) :: objective
+    real(c_double) :: log_determinant
+    real(c_double) :: quadratic
+    real(c_double) :: signal_variance
+    real(c_double) :: noise_variance
+    integer(c_int) :: n_lengthscales
+    integer(c_int) :: optimizer_iterations
+    integer(c_int) :: failed_trials
   end type
 
   !> NEB search configuration. Field order matches gpr_neb_config_t;
@@ -798,6 +1171,17 @@ module gpr_optim
     integer(c_long_long) :: full_gram_bytes = 0
   end type
 
+  !> Condition-floored noise and certificate gap of a trained model
+  !> (gpr_noise_floor_report_t, ABI 1.14).
+  type, public, bind(C) :: NoiseFloorReport
+    real(c_double) :: sigma2_requested = 0.0d0
+    real(c_double) :: sigma2_floored = 0.0d0
+    real(c_double) :: certificate_gap = 0.0d0
+    real(c_double) :: sigma2_interval = 0.0d0
+    integer(c_int) :: floor_active = 0
+    integer(c_int) :: certified = 0
+  end type
+
   !> Lennard-Jones oracle adapter parameters (gpr_lj_params_t).
   type, public, bind(C) :: LJParams
     integer(c_int) :: n_atoms = 0
@@ -998,6 +1382,12 @@ module gpr_optim
       real(c_double), value :: step
     end function
 
+    integer(c_int) function c_gpr_neb_request_sidpp(enable) &
+        bind(C, name='gpr_neb_request_sidpp')
+      import :: c_int
+      integer(c_int), value :: enable
+    end function
+
     type(c_ptr) function c_gpr_neb_search_local(oracle, user_data, atoms, &
         box, R_i, R_f, n_coords, n_images, config, local) &
         bind(C, name='gpr_neb_search_local')
@@ -1167,6 +1557,30 @@ module gpr_optim
       integer(c_int) :: supported
     end function
 
+    integer(c_int) function c_gpr_model_predict_energy_variance_interval( &
+        model, R_q, n_queries, n_coords, lower, upper) &
+        bind(C, name='gpr_model_predict_energy_variance_interval')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      integer(c_int), value :: n_queries, n_coords
+      real(c_double) :: lower(*), upper(*)
+    end function
+
+    integer(c_int) function &
+        c_gpr_model_predict_energy_variance_interval_checked( &
+        model, R_q, R_len, n_queries, n_coords, lower, lower_len, upper, &
+        upper_len) &
+        bind(C, name='gpr_model_predict_energy_variance_interval_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      integer(c_size_t), value :: R_len
+      integer(c_int), value :: n_queries, n_coords
+      real(c_double) :: lower(*), upper(*)
+      integer(c_size_t), value :: lower_len, upper_len
+    end function
+
     integer(c_int) function c_gpr_neb_result_max_energy_image(r) &
         bind(C, name='gpr_neb_result_max_energy_image')
       import :: c_ptr, c_int
@@ -1286,6 +1700,13 @@ module gpr_optim
       type(c_ptr), value :: model
     end function
 
+    integer(c_int) function c_gpr_model_fit_restarts(model, out) &
+        bind(C, name='gpr_model_fit_restarts')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int) :: out
+    end function
+
     type(c_ptr) function c_gpr_model_fit_stop_reason(model) &
         bind(C, name='gpr_model_fit_stop_reason')
       import :: c_ptr
@@ -1343,6 +1764,13 @@ module gpr_optim
       type(c_ptr), value :: model
       integer(c_int), value :: n_features
       real(c_double), value :: force_tol_fraction
+    end function
+
+    integer(c_int) function c_gpr_model_get_noise_floor_report(model, out) &
+        bind(C, name='gpr_model_get_noise_floor_report')
+      import :: c_ptr, c_int, NoiseFloorReport
+      type(c_ptr), value :: model
+      type(NoiseFloorReport) :: out
     end function
 
     integer(c_int) function c_gpr_model_get_rff_selection(model, out) &
@@ -1541,9 +1969,13 @@ module gpr_optim
     procedure :: prediction_supported => gpmodel_prediction_supported
     procedure :: prediction_factors => gpmodel_prediction_factors
     procedure :: fit_iterations => gpmodel_fit_iterations
+    procedure :: fit_restarts => gpmodel_fit_restarts
     procedure :: fit_stop_reason => gpmodel_fit_stop_reason
     procedure :: set_rff_features => gpmodel_set_rff_features
     procedure :: get_rff_selection => gpmodel_get_rff_selection
+    procedure :: predict_energy_variance_interval => &
+        gpmodel_predict_energy_variance_interval
+    procedure :: noise_floor_report => gpmodel_noise_floor_report
     procedure :: model_type => gpmodel_model_type
     procedure :: n_lengthscales => gpmodel_n_lengthscales
     procedure :: get_lengthscales => gpmodel_get_lengthscales
@@ -1655,7 +2087,7 @@ module gpr_optim
   public :: gpr_neb_search_potential
   public :: gpr_neb_search_local, gpr_neb_search_local_potential
   public :: gpr_neb_search_periodic, gpr_neb_search_periodic_potential
-  public :: gpr_neb_request_index_certificate
+  public :: gpr_neb_request_index_certificate, gpr_neb_request_sidpp
   public :: gpr_neb_search_gp, gpr_neb_search_gp_potential, gpr_ocineb_search
   public :: gpr_atoms_config_defaults, gpr_atoms_simple
   public :: gpr_dimer_config_defaults, gpr_model_config_defaults
@@ -2029,6 +2461,34 @@ contains
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
+  !> Certified energy-variance intervals for n_queries contiguous points (ABI 1.14).
+  subroutine gpmodel_predict_energy_variance_interval(self, R_queries, &
+      n_queries, n_coords, lower, upper, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R_queries(:)
+    integer, intent(in) :: n_queries, n_coords
+    real(c_double), contiguous :: lower(:), upper(:)
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_predict_energy_variance_interval_checked(self%handle, &
+        R_queries, size(R_queries, kind=c_size_t), int(n_queries, c_int), &
+        int(n_coords, c_int), lower, size(lower, kind=c_size_t), upper, &
+        size(upper, kind=c_size_t))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Condition-floored noise and certificate gap of the trained model (ABI 1.14).
+  subroutine gpmodel_noise_floor_report(self, report, ierr)
+    class(GPModel), intent(in) :: self
+    type(NoiseFloorReport), intent(out) :: report
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_get_noise_floor_report(self%handle, report)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
   !> Report whether the model's own kernel-support rule admits R_query.
   subroutine gpmodel_prediction_supported(self, R_query, n_coords, supported, &
       ierr)
@@ -2102,12 +2562,28 @@ contains
     call report_status(rc, ierr)
   end subroutine
 
-  !> Optimizer iterations the last train ran, or -1 if missing.
+  !> Optimizer iterations the last train ran, or -1 if missing. With rgmin the
+  !> count is the SCG steps plus the L-BFGS fallback steps; with the builtin SCG
+  !> it is the SCG steps only.
   function gpmodel_fit_iterations(self) result(iters)
     class(GPModel), intent(in) :: self
     integer :: iters
     iters = int(c_gpr_model_fit_iterations(self%handle))
   end function
+
+  !> Restarts the last train needed: 1 after a restarted marginal-likelihood
+  !> fit, otherwise 0.
+  ! INTENT(INOUT) preserves the caller value when C rejects the handle.
+  subroutine gpmodel_fit_restarts(self, restarts, ierr)
+    class(GPModel), intent(in) :: self
+    integer, intent(inout) :: restarts
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, c_restarts
+
+    rc = c_gpr_model_fit_restarts(self%handle, c_restarts)
+    if (rc == GPR_SUCCESS) restarts = int(c_restarts)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
 
   !> Why the last train stopped ("tolerances", "gradient", "budget", ...).
   function gpmodel_fit_stop_reason(self) result(reason)
@@ -2895,7 +3371,8 @@ contains
     if (rc == GPR_SUCCESS) rc = GPR_ERR_INTERNAL
   end function
 
-  !> "slate", "scalapack", "kokkos", "cusolver", "stdpar" or "eigen".
+  !> "slate", "scalapack", "kokkos", "cusolver", "cholmod", "stdpar" or
+  !> "eigen".
   function gpr_backend_name() result(name)
     character(len=:), allocatable :: name
     name = from_c_string(c_gpr_backend_name())
@@ -3077,10 +3554,12 @@ contains
   ! Searches
   ! ===================================================================
 
-  !> NEB between R_initial and R_final with n_images intermediate images,
-  !> without a GP surrogate: config%mode selects standard, AIE or OIE
-  !> (the GP modes are refused; use gpr_neb_search_gp). On success result
-  !> holds the path.
+  !> NEB between R_initial and R_final with n_images intermediate images.
+  !> config%mode selects standard, AIE or OIE without a surrogate. A GP
+  !> mode runs when the coordinate length is three times an atom count,
+  !> with every atom moving and the library GP settings. Any other length
+  !> is refused; use gpr_neb_search_gp to pass atoms and a model. On
+  !> success result holds the path.
   subroutine gpr_neb_search(oracle, R_initial, R_final, n_images, config, &
       result, stat, errmsg, user_data)
     procedure(gpr_oracle_interface) :: oracle
@@ -3210,7 +3689,8 @@ contains
   end subroutine
 
   !> Ask the next band search on this thread for the index certificate.
-  !> step 0 keeps the library stencil step.
+  !> step 0 keeps the library stencil step. On the periodic band searches a
+  !> nonzero step takes precedence over LocalBandConfig%certificate_step.
   subroutine gpr_neb_request_index_certificate(enable, step, stat, errmsg)
     logical, intent(in) :: enable
     real(c_double), intent(in) :: step
@@ -3221,6 +3701,20 @@ contains
     if (enable) flag = 1
     call report_status(c_gpr_neb_request_index_certificate(flag, step), &
         stat, errmsg)
+  end subroutine
+
+  !> Select SIDPP (true) or classic IDPP (false) for the next NEB search
+  !> on this thread. SIDPP is the library default. The periodic band
+  !> searches take PeriodicBandConfig%initial alone, so the request has no
+  !> effect on them; they still consume it.
+  subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
+    logical, intent(in) :: enable
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    integer(c_int) :: flag
+    flag = 0
+    if (enable) flag = 1
+    call report_status(c_gpr_neb_request_sidpp(flag), stat, errmsg)
   end subroutine
 
   function gpr_local_band_config_defaults() result(config)

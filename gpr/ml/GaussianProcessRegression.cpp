@@ -157,6 +157,8 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
     HyperparameterOptimizationMode mode) noexcept
 {
     hyperparameter_optimization_mode_ = mode;
+    scg_stalled_ = false;
+    scg_stall_scope_ = {};
     optimization_alg =
         mode == HyperparameterOptimizationMode::INLA ? INLA_opt : SCG_opt;
 #ifdef USE_RGMIN
@@ -429,11 +431,13 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
     const EigenMatrix& L_factor, const bool use_solve_based_trace,
     FieldMatrixd& gdata, FieldMatrixd& gprior) const
 {
-#ifndef GPR_LINALG_SCALAPACK
-    (void)L_factor;
-#endif
     if (!theta_includes_likelihood_noise_ || alpha.size() == 0) return;
 
+        // A dense factor takes the rank-local Eigen trace below, so this
+        // flag only selects the collective cache trace.
+#if !defined(GPR_LINALG_SCALAPACK)
+    (void)use_solve_based_trace;
+#endif
     const double noise = likelihoodNoiseVariance();
     if (!(noise > 0.0)) return;
 
@@ -458,20 +462,29 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
                hutch_trace_W_->cols() > 0) {
         trace_inv = (hutch_trace_W_->array() * hutch_trace_Z_->array()).sum() /
                     static_cast<double>(hutch_trace_W_->cols());
-    } else if (use_solve_based_trace) {
-#ifdef GPR_LINALG_SCALAPACK
-        // Inverse from the factor and an exact sum of its diagonal: the
-        // same formula at every rank count, at a third of the cost of
-        // substitutions on the n columns of the identity.
+    } else if (L_factor.rows() == alpha.size() &&
+               L_factor.cols() == alpha.size() && L_factor.size() != 0) {
+        // A dense factor is rank-local. Eigen's triangular solve does
+        // not scatter it into DistributedState::cache_L. The ScaLAPACK
+        // and SLATE solves do, and they are collective across ranks that
+        // may be holding different SVGD particles.
+        trace_inv = linalg::dense_factor_inverse_trace(L_factor);
+#if defined(GPR_LINALG_SCALAPACK)
+    } else if (use_solve_based_trace && L_factor.size() == 0) {
+        // The distributed factor lives in the process cache. Every rank
+        // enters this collective together; a dense rank-local factor
+        // must not.
         trace_inv =
             backend().trace_inverse(L_factor, static_cast<int>(alpha.size()));
-#else
-        trace_inv = invC.trace();
 #endif
+#ifndef GPR_LINALG_CHOLMOD
+    } else if (invC.rows() == invC.cols() && invC.rows() == alpha.size()) {
+        trace_inv = invC.trace();
+#else
     } else {
-        if (invC.rows() == invC.cols() && invC.rows() == alpha.size()) {
-            trace_inv = invC.trace();
-        }
+        (void)invC;
+        (void)use_solve_based_trace;
+#endif
     }
     if (!std::isfinite(trace_inv)) return;
 
@@ -881,6 +894,12 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     ceres_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
     ceres_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
 
+#ifdef USE_RGMIN
+    forgetRgminSessions();
+#endif
+    scg_stalled_ = false;
+    scg_stall_scope_ = {};
+    initialized_ = true;
     ++laplace_model_revision_;
     laplace_posterior_.reset();
 }

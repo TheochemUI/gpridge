@@ -195,8 +195,990 @@ pub fn marginal_likelihood_report_default() -> raw::gpr_marginal_likelihood_repo
     unsafe { std::mem::zeroed() }
 }
 
+pub fn bq_fit_report_default() -> raw::gpr_bq_fit_report_t {
+    unsafe { std::mem::zeroed() }
+}
+
 pub fn calibration_report_default() -> raw::gpr_calibration_report_t {
     unsafe { std::mem::zeroed() }
+}
+
+/// Kernel family used by scalar Gaussian-process Bayesian quadrature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BqKernel {
+    SquaredExponential,
+    Matern32Product,
+    Matern52Product,
+    Matern32Isotropic,
+    Matern52Isotropic,
+}
+
+impl BqKernel {
+    fn as_raw(self) -> raw::gpr_bq_kernel_t {
+        match self {
+            Self::SquaredExponential => raw::gpr_bq_kernel_t_GPR_BQ_KERNEL_SE,
+            Self::Matern32Product => raw::gpr_bq_kernel_t_GPR_BQ_KERNEL_MATERN32_PRODUCT,
+            Self::Matern52Product => raw::gpr_bq_kernel_t_GPR_BQ_KERNEL_MATERN52_PRODUCT,
+            Self::Matern32Isotropic => raw::gpr_bq_kernel_t_GPR_BQ_KERNEL_MATERN32_ISOTROPIC,
+            Self::Matern52Isotropic => raw::gpr_bq_kernel_t_GPR_BQ_KERNEL_MATERN52_ISOTROPIC,
+        }
+    }
+
+    fn from_raw(value: raw::gpr_bq_kernel_t) -> Self {
+        match value {
+            raw::gpr_bq_kernel_t_GPR_BQ_KERNEL_MATERN32_PRODUCT => Self::Matern32Product,
+            raw::gpr_bq_kernel_t_GPR_BQ_KERNEL_MATERN52_PRODUCT => Self::Matern52Product,
+            raw::gpr_bq_kernel_t_GPR_BQ_KERNEL_MATERN32_ISOTROPIC => Self::Matern32Isotropic,
+            raw::gpr_bq_kernel_t_GPR_BQ_KERNEL_MATERN52_ISOTROPIC => Self::Matern52Isotropic,
+            _ => Self::SquaredExponential,
+        }
+    }
+}
+
+/// Hyperparameter treatment used by Bayesian quadrature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BqHyperMode {
+    Fixed,
+    MarginalLikelihood,
+    Map,
+    TpMarginal,
+    Marginalized,
+}
+
+impl BqHyperMode {
+    fn as_raw(self) -> raw::gpr_bq_hyper_mode_t {
+        match self {
+            Self::Fixed => raw::gpr_bq_hyper_mode_t_GPR_BQ_HYPER_FIXED,
+            Self::MarginalLikelihood => raw::gpr_bq_hyper_mode_t_GPR_BQ_HYPER_ML,
+            Self::Map => raw::gpr_bq_hyper_mode_t_GPR_BQ_HYPER_MAP,
+            Self::TpMarginal => raw::gpr_bq_hyper_mode_t_GPR_BQ_HYPER_TP_MARGINAL,
+            Self::Marginalized => raw::gpr_bq_hyper_mode_t_GPR_BQ_HYPER_MARGINALIZED,
+        }
+    }
+
+    fn from_raw(value: raw::gpr_bq_hyper_mode_t) -> Self {
+        match value {
+            raw::gpr_bq_hyper_mode_t_GPR_BQ_HYPER_FIXED => Self::Fixed,
+            raw::gpr_bq_hyper_mode_t_GPR_BQ_HYPER_ML => Self::MarginalLikelihood,
+            raw::gpr_bq_hyper_mode_t_GPR_BQ_HYPER_MAP => Self::Map,
+            raw::gpr_bq_hyper_mode_t_GPR_BQ_HYPER_TP_MARGINAL => Self::TpMarginal,
+            _ => Self::Marginalized,
+        }
+    }
+}
+
+/// Bayes-Sard mean model of a Bayesian quadrature handle. `FollowConfig` keeps
+/// the `use_prior_mean` switch: constant when set, none otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BqBasis {
+    FollowConfig,
+    None,
+    Constant,
+    Affine,
+}
+
+impl BqBasis {
+    fn as_raw(self) -> i32 {
+        match self {
+            Self::FollowConfig => raw::gpr_bq_basis_t_GPR_BQ_BASIS_FOLLOW_CONFIG as i32,
+            Self::None => raw::gpr_bq_basis_t_GPR_BQ_BASIS_NONE as i32,
+            Self::Constant => raw::gpr_bq_basis_t_GPR_BQ_BASIS_CONSTANT as i32,
+            Self::Affine => raw::gpr_bq_basis_t_GPR_BQ_BASIS_AFFINE as i32,
+        }
+    }
+
+    fn from_raw(value: i32) -> Result<Self> {
+        match value {
+            v if v == raw::gpr_bq_basis_t_GPR_BQ_BASIS_FOLLOW_CONFIG as i32 => {
+                Ok(Self::FollowConfig)
+            }
+            v if v == raw::gpr_bq_basis_t_GPR_BQ_BASIS_NONE as i32 => Ok(Self::None),
+            v if v == raw::gpr_bq_basis_t_GPR_BQ_BASIS_CONSTANT as i32 => Ok(Self::Constant),
+            v if v == raw::gpr_bq_basis_t_GPR_BQ_BASIS_AFFINE as i32 => Ok(Self::Affine),
+            other => Err(invalid_arg(&format!("unknown BQ basis value {other}"))),
+        }
+    }
+}
+
+/// Safe, owned form of `gpr_bq_config_t`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BqConfig {
+    pub dimension: i32,
+    pub kernel: BqKernel,
+    pub ard: bool,
+    pub hyper_mode: BqHyperMode,
+    pub magn_sigma2: f64,
+    pub lengthscale: f64,
+    pub extra_sigma2: f64,
+    pub optimize_extra_sigma2: bool,
+    pub jitter_sigma2: f64,
+    pub kappa_max: f64,
+    pub use_prior_mean: bool,
+    pub ls_prior_mu: f64,
+    pub ls_prior_s2: f64,
+    pub ls_prior_nu: f64,
+    pub tp_hyperprior_a: f64,
+    pub tp_hyperprior_b: f64,
+    pub quad_nodes: i32,
+    pub gl_max_panels: i32,
+    pub max_iter: i32,
+    pub tol_func: f64,
+    pub tol_sol: f64,
+    pub report_level: i32,
+    pub interpolate_candidate_noise: bool,
+}
+
+impl BqConfig {
+    fn as_raw(&self) -> raw::gpr_bq_config_t {
+        raw::gpr_bq_config_t {
+            dimension: self.dimension,
+            kernel: self.kernel.as_raw(),
+            ard: i32::from(self.ard),
+            hyper_mode: self.hyper_mode.as_raw(),
+            magn_sigma2: self.magn_sigma2,
+            lengthscale: self.lengthscale,
+            extra_sigma2: self.extra_sigma2,
+            optimize_extra_sigma2: i32::from(self.optimize_extra_sigma2),
+            jitter_sigma2: self.jitter_sigma2,
+            kappa_max: self.kappa_max,
+            use_prior_mean: i32::from(self.use_prior_mean),
+            ls_prior_mu: self.ls_prior_mu,
+            ls_prior_s2: self.ls_prior_s2,
+            ls_prior_nu: self.ls_prior_nu,
+            tp_hyperprior_a: self.tp_hyperprior_a,
+            tp_hyperprior_b: self.tp_hyperprior_b,
+            quad_nodes: self.quad_nodes,
+            gl_max_panels: self.gl_max_panels,
+            max_iter: self.max_iter,
+            tol_func: self.tol_func,
+            tol_sol: self.tol_sol,
+            report_level: self.report_level,
+            interpolate_candidate_noise: i32::from(self.interpolate_candidate_noise),
+        }
+    }
+}
+
+impl Default for BqConfig {
+    fn default() -> Self {
+        let c = unsafe { raw::gpr_bq_config_defaults() };
+        Self {
+            dimension: c.dimension,
+            kernel: BqKernel::from_raw(c.kernel),
+            ard: c.ard != 0,
+            hyper_mode: BqHyperMode::from_raw(c.hyper_mode),
+            magn_sigma2: c.magn_sigma2,
+            lengthscale: c.lengthscale,
+            extra_sigma2: c.extra_sigma2,
+            optimize_extra_sigma2: c.optimize_extra_sigma2 != 0,
+            jitter_sigma2: c.jitter_sigma2,
+            kappa_max: c.kappa_max,
+            use_prior_mean: c.use_prior_mean != 0,
+            ls_prior_mu: c.ls_prior_mu,
+            ls_prior_s2: c.ls_prior_s2,
+            ls_prior_nu: c.ls_prior_nu,
+            tp_hyperprior_a: c.tp_hyperprior_a,
+            tp_hyperprior_b: c.tp_hyperprior_b,
+            quad_nodes: c.quad_nodes,
+            gl_max_panels: c.gl_max_panels,
+            max_iter: c.max_iter,
+            tol_func: c.tol_func,
+            tol_sol: c.tol_sol,
+            report_level: c.report_level,
+            interpolate_candidate_noise: c.interpolate_candidate_noise != 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BqIntegral {
+    pub mean: f64,
+    pub variance: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BqCumulative {
+    /// One entry per upper limit.
+    pub mean: Vec<f64>,
+    /// Row-major `mean.len() x mean.len()` covariance matrix.
+    pub covariance: Vec<f64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BqLooScores {
+    pub summary: raw::gpr_calibration_report_t,
+    pub z_scores: Vec<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BqCandidateSelection {
+    pub indices: Vec<i32>,
+    pub reductions: Vec<f64>,
+}
+
+/// RAII wrapper for `gpr_bq_t`.
+///
+/// A call that builds a posterior (`train`, `train_bounded`, `append`,
+/// `fit_hyperparameters`, and on a trained model `set_lengthscales`,
+/// `set_magn_sigma2`, `set_extra_sigma2` and `set_basis`) returns an `Error`
+/// whose `status` is `GPR_ERR_CHOLESKY` when the covariance does not factor
+/// and `GPR_ERR_OPTIMIZER` when hyperparameter inference fails; the model
+/// keeps its previous state.
+pub struct BayesianQuadrature {
+    ptr: raw::gpr_bq_t,
+}
+
+// Distinct handles have no shared mutable state. Error text is thread-local and
+// copied into `Error` before each safe call returns.
+unsafe impl Send for BayesianQuadrature {}
+
+impl BayesianQuadrature {
+    pub fn new(config: &BqConfig) -> Result<Self> {
+        let config = config.as_raw();
+        let ptr = unsafe { raw::gpr_bq_create(&config) };
+        if ptr.is_null() {
+            Err(last_error_err())
+        } else {
+            Ok(Self { ptr })
+        }
+    }
+
+    pub fn new_1d(kernel: BqKernel, hyper_mode: BqHyperMode) -> Result<Self> {
+        Self::new(&BqConfig {
+            dimension: 1,
+            kernel,
+            hyper_mode,
+            ..BqConfig::default()
+        })
+    }
+
+    pub fn new_nd(
+        dimension: usize,
+        kernel: BqKernel,
+        ard: bool,
+        hyper_mode: BqHyperMode,
+    ) -> Result<Self> {
+        Self::new(&BqConfig {
+            dimension: len_to_i32(dimension, "dimension")?,
+            kernel,
+            ard,
+            hyper_mode,
+            ..BqConfig::default()
+        })
+    }
+
+    pub fn as_ptr(&self) -> raw::gpr_bq_t {
+        self.ptr
+    }
+
+    pub fn reset(&mut self, config: &BqConfig) -> Result<()> {
+        let config = config.as_raw();
+        check(unsafe { raw::gpr_bq_reset(self.ptr, &config) })
+    }
+
+    pub fn dimension(&self) -> i32 {
+        unsafe { raw::gpr_bq_dimension(self.ptr) }
+    }
+
+    pub fn n_observations(&self) -> i32 {
+        unsafe { raw::gpr_bq_n_observations(self.ptr) }
+    }
+
+    pub fn n_lengthscales(&self) -> i32 {
+        unsafe { raw::gpr_bq_n_lengthscales(self.ptr) }
+    }
+
+    fn matrix_shape(&self, values: &[f64], rows: i32, name: &str) -> Result<(usize, i32)> {
+        let rows = dim_to_usize(rows, name)?;
+        let dims = dim_to_usize(self.dimension(), "dimension")?;
+        let expected = rows
+            .checked_mul(dims)
+            .ok_or_else(|| invalid_arg(&format!("{name} * dimension overflows")))?;
+        if values.len() != expected {
+            return Err(invalid_arg(&format!(
+                "{name} buffer must contain exactly {expected} values"
+            )));
+        }
+        Ok((rows, len_to_i32(dims, "dimension")?))
+    }
+
+    /// Train with one noise variance per observation (heteroscedastic noise).
+    pub fn train(&mut self, x: &[f64], y: &[f64], noise_var: &[f64], n_obs: i32) -> Result<()> {
+        let (rows, dims) = self.matrix_shape(x, n_obs, "n_obs")?;
+        if y.len() != rows || noise_var.len() != rows {
+            return Err(invalid_arg(
+                "y and noise_var must each contain one value per observation",
+            ));
+        }
+        check(unsafe {
+            raw::gpr_bq_train_checked(
+                self.ptr,
+                x.as_ptr(),
+                x.len(),
+                y.as_ptr(),
+                y.len(),
+                noise_var.as_ptr(),
+                noise_var.len(),
+                n_obs,
+                dims,
+            )
+        })
+    }
+
+    pub fn train_1d(&mut self, x: &[f64], y: &[f64], noise_var: &[f64]) -> Result<()> {
+        if self.dimension() != 1 {
+            return Err(invalid_arg("train_1d requires a one-dimensional model"));
+        }
+        self.train(x, y, noise_var, len_to_i32(x.len(), "observations")?)
+    }
+
+    /// Train on an explicit integration box. `lower[d] < upper[d]`, and every
+    /// training coordinate lies in the closed interval.
+    pub fn train_bounded(
+        &mut self,
+        x: &[f64],
+        y: &[f64],
+        noise_var: &[f64],
+        lower: &[f64],
+        upper: &[f64],
+        n_obs: i32,
+    ) -> Result<()> {
+        let (rows, dims) = self.matrix_shape(x, n_obs, "n_obs")?;
+        if y.len() != rows || noise_var.len() != rows {
+            return Err(invalid_arg(
+                "y and noise_var must each contain one value per observation",
+            ));
+        }
+        if self.bounds_dimension(lower, upper)? != dims {
+            return Err(invalid_arg("bounds dimension does not match the design"));
+        }
+        check(unsafe {
+            raw::gpr_bq_train_bounded_checked(
+                self.ptr,
+                x.as_ptr(),
+                x.len(),
+                y.as_ptr(),
+                y.len(),
+                noise_var.as_ptr(),
+                noise_var.len(),
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                n_obs,
+                dims,
+            )
+        })
+    }
+
+    pub fn train_bounded_1d(
+        &mut self,
+        x: &[f64],
+        y: &[f64],
+        noise_var: &[f64],
+        lower: f64,
+        upper: f64,
+    ) -> Result<()> {
+        if self.dimension() != 1 {
+            return Err(invalid_arg(
+                "train_bounded_1d requires a one-dimensional model",
+            ));
+        }
+        self.train_bounded(
+            x,
+            y,
+            noise_var,
+            &[lower],
+            &[upper],
+            len_to_i32(x.len(), "observations")?,
+        )
+    }
+
+    pub fn append(
+        &mut self,
+        x: &[f64],
+        y: &[f64],
+        noise_var: &[f64],
+        n_new: i32,
+        refit: bool,
+    ) -> Result<()> {
+        let (rows, dims) = self.matrix_shape(x, n_new, "n_new")?;
+        if y.len() != rows || noise_var.len() != rows {
+            return Err(invalid_arg(
+                "y and noise_var must each contain one value per new observation",
+            ));
+        }
+        check(unsafe {
+            raw::gpr_bq_append_checked(
+                self.ptr,
+                x.as_ptr(),
+                x.len(),
+                y.as_ptr(),
+                y.len(),
+                noise_var.as_ptr(),
+                noise_var.len(),
+                n_new,
+                dims,
+                i32::from(refit),
+            )
+        })
+    }
+
+    pub fn fit_hyperparameters(
+        &mut self,
+        mode: BqHyperMode,
+    ) -> Result<(raw::gpr_bq_fit_report_t, Vec<f64>)> {
+        let count = dim_to_usize(self.n_lengthscales(), "n_lengthscales")?;
+        let mut report = bq_fit_report_default();
+        let mut lengthscales = vec![0.0; count];
+        check(unsafe {
+            raw::gpr_bq_fit_hyperparameters_checked(
+                self.ptr,
+                mode.as_raw(),
+                &mut report,
+                lengthscales.as_mut_ptr(),
+                lengthscales.len(),
+            )
+        })?;
+        Ok((report, lengthscales))
+    }
+
+    pub fn lengthscales(&self) -> Result<Vec<f64>> {
+        let count = dim_to_usize(self.n_lengthscales(), "n_lengthscales")?;
+        let mut out = vec![0.0; count];
+        check(unsafe {
+            raw::gpr_bq_get_lengthscales_checked(self.ptr, out.as_mut_ptr(), out.len())
+        })?;
+        Ok(out)
+    }
+
+    pub fn set_lengthscales(&mut self, values: &[f64]) -> Result<()> {
+        check(unsafe {
+            raw::gpr_bq_set_lengthscales_checked(self.ptr, values.as_ptr(), values.len())
+        })
+    }
+
+    pub fn magn_sigma2(&self) -> Result<f64> {
+        let mut out = 0.0;
+        check(unsafe { raw::gpr_bq_get_magn_sigma2(self.ptr, &mut out) })?;
+        Ok(out)
+    }
+
+    pub fn set_magn_sigma2(&mut self, value: f64) -> Result<()> {
+        check(unsafe { raw::gpr_bq_set_magn_sigma2(self.ptr, value) })
+    }
+
+    pub fn extra_sigma2(&self) -> Result<f64> {
+        let mut out = 0.0;
+        check(unsafe { raw::gpr_bq_get_extra_sigma2(self.ptr, &mut out) })?;
+        Ok(out)
+    }
+
+    pub fn set_extra_sigma2(&mut self, value: f64) -> Result<()> {
+        check(unsafe { raw::gpr_bq_set_extra_sigma2(self.ptr, value) })
+    }
+
+    pub fn predict_batch(
+        &self,
+        queries: &[f64],
+        n_queries: i32,
+        with_variance: bool,
+    ) -> Result<(Vec<f64>, Option<Vec<f64>>)> {
+        let (rows, dims) = self.matrix_shape(queries, n_queries, "n_queries")?;
+        let mut mean = vec![0.0; rows];
+        let mut variance = with_variance.then(|| vec![0.0; rows]);
+        let (var_ptr, var_len) = variance
+            .as_mut()
+            .map_or((ptr::null_mut(), 0), |v| (v.as_mut_ptr(), v.len()));
+        check(unsafe {
+            raw::gpr_bq_predict_batch_checked(
+                self.ptr,
+                queries.as_ptr(),
+                queries.len(),
+                mean.as_mut_ptr(),
+                mean.len(),
+                var_ptr,
+                var_len,
+                n_queries,
+                dims,
+            )
+        })?;
+        Ok((mean, variance))
+    }
+
+    fn bounds_dimension(&self, lower: &[f64], upper: &[f64]) -> Result<i32> {
+        let dims = dim_to_usize(self.dimension(), "dimension")?;
+        if lower.len() != dims || upper.len() != dims {
+            return Err(invalid_arg(
+                "lower and upper must each match the model dimension",
+            ));
+        }
+        len_to_i32(dims, "dimension")
+    }
+
+    pub fn kernel_mean(
+        &self,
+        lower: &[f64],
+        upper: &[f64],
+        points: &[f64],
+        n_points: i32,
+    ) -> Result<Vec<f64>> {
+        let dims = self.bounds_dimension(lower, upper)?;
+        let (rows, _) = self.matrix_shape(points, n_points, "n_points")?;
+        let mut out = vec![0.0; rows];
+        check(unsafe {
+            raw::gpr_bq_kernel_mean_checked(
+                self.ptr,
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                points.as_ptr(),
+                points.len(),
+                n_points,
+                dims,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        })?;
+        Ok(out)
+    }
+
+    pub fn kernel_mean_training(&self, lower: &[f64], upper: &[f64]) -> Result<Vec<f64>> {
+        let dims = self.bounds_dimension(lower, upper)?;
+        let count = dim_to_usize(self.n_observations(), "n_observations")?;
+        let mut out = vec![0.0; count];
+        check(unsafe {
+            raw::gpr_bq_kernel_mean_checked(
+                self.ptr,
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                ptr::null(),
+                0,
+                len_to_i32(count, "observations")?,
+                dims,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        })?;
+        Ok(out)
+    }
+
+    pub fn kernel_double_integral(&self, lower: &[f64], upper: &[f64]) -> Result<f64> {
+        let dims = self.bounds_dimension(lower, upper)?;
+        let mut out = 0.0;
+        check(unsafe {
+            raw::gpr_bq_kernel_double_integral_checked(
+                self.ptr,
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                dims,
+                &mut out,
+            )
+        })?;
+        Ok(out)
+    }
+
+    pub fn integrate(&self, lower: &[f64], upper: &[f64]) -> Result<BqIntegral> {
+        let dims = self.bounds_dimension(lower, upper)?;
+        let (mut mean, mut variance) = (0.0, 0.0);
+        check(unsafe {
+            raw::gpr_bq_integrate_checked(
+                self.ptr,
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                dims,
+                &mut mean,
+                &mut variance,
+            )
+        })?;
+        Ok(BqIntegral { mean, variance })
+    }
+
+    pub fn integrate_1d(&self, lower: f64, upper: f64) -> Result<BqIntegral> {
+        if self.dimension() != 1 {
+            return Err(invalid_arg("integrate_1d requires a one-dimensional model"));
+        }
+        self.integrate(&[lower], &[upper])
+    }
+
+    pub fn integrate_report(
+        &self,
+        lower: &[f64],
+        upper: &[f64],
+    ) -> Result<raw::gpr_bq_integral_report_t> {
+        let dims = self.bounds_dimension(lower, upper)?;
+        let mut report = unsafe { std::mem::zeroed() };
+        check(unsafe {
+            raw::gpr_bq_integrate_report_checked(
+                self.ptr,
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                dims,
+                &mut report,
+            )
+        })?;
+        Ok(report)
+    }
+
+    pub fn set_basis(&self, basis: BqBasis) -> Result<()> {
+        check(unsafe { raw::gpr_bq_set_basis(self.ptr, basis.as_raw()) })
+    }
+
+    pub fn basis(&self) -> Result<BqBasis> {
+        let mut basis = 0;
+        check(unsafe { raw::gpr_bq_get_basis(self.ptr, &mut basis) })?;
+        BqBasis::from_raw(basis)
+    }
+
+    pub fn integrate_measure(
+        &self,
+        kind: i32,
+        lower: &[f64],
+        upper: &[f64],
+        mean: &[f64],
+        covariance: &[f64],
+    ) -> Result<(f64, f64, f64)> {
+        let dims = if kind == raw::gpr_bq_measure_kind_t_GPR_BQ_MEASURE_GAUSSIAN as i32 {
+            mean.len() as i32
+        } else {
+            lower.len() as i32
+        };
+        let (mut integral, mut variance, mut mass) = (0.0, 0.0, 0.0);
+        check(unsafe {
+            raw::gpr_bq_integrate_measure_checked(
+                self.ptr,
+                kind,
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                mean.as_ptr(),
+                mean.len(),
+                covariance.as_ptr(),
+                covariance.len(),
+                dims,
+                &mut integral,
+                &mut variance,
+                &mut mass,
+            )
+        })?;
+        Ok((integral, variance, mass))
+    }
+
+    pub fn integrate_uncertainty(
+        &self,
+        kind: i32,
+        lower: &[f64],
+        upper: &[f64],
+        mean: &[f64],
+        covariance: &[f64],
+    ) -> Result<raw::gpr_bq_uncertainty_t> {
+        let dims = if kind == raw::gpr_bq_measure_kind_t_GPR_BQ_MEASURE_GAUSSIAN as i32 {
+            mean.len() as i32
+        } else {
+            lower.len() as i32
+        };
+        let mut report = unsafe { std::mem::zeroed() };
+        check(unsafe {
+            raw::gpr_bq_integrate_uncertainty_checked(
+                self.ptr,
+                kind,
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                mean.as_ptr(),
+                mean.len(),
+                covariance.as_ptr(),
+                covariance.len(),
+                dims,
+                &mut report,
+            )
+        })?;
+        Ok(report)
+    }
+
+    pub fn integrate_cumulative(
+        &self,
+        lower: &[f64],
+        upper_limits: &[f64],
+        n_limits: i32,
+    ) -> Result<BqCumulative> {
+        let dims = dim_to_usize(self.dimension(), "dimension")?;
+        if lower.len() != dims {
+            return Err(invalid_arg("lower must match the model dimension"));
+        }
+        let limits = dim_to_usize(n_limits, "n_limits")?;
+        let expected = limits
+            .checked_mul(dims)
+            .ok_or_else(|| invalid_arg("n_limits * dimension overflows"))?;
+        if upper_limits.len() != expected {
+            return Err(invalid_arg(
+                "upper_limits must contain n_limits rows of model dimension",
+            ));
+        }
+        let covariance_len = limits
+            .checked_mul(limits)
+            .ok_or_else(|| invalid_arg("cumulative covariance size overflows"))?;
+        let mut mean = vec![0.0; limits];
+        let mut covariance = vec![0.0; covariance_len];
+        check(unsafe {
+            raw::gpr_bq_integrate_cumulative_checked(
+                self.ptr,
+                lower.as_ptr(),
+                lower.len(),
+                upper_limits.as_ptr(),
+                upper_limits.len(),
+                n_limits,
+                len_to_i32(dims, "dimension")?,
+                mean.as_mut_ptr(),
+                mean.len(),
+                covariance.as_mut_ptr(),
+                covariance.len(),
+            )
+        })?;
+        Ok(BqCumulative { mean, covariance })
+    }
+
+    pub fn integrate_cumulative_1d(
+        &self,
+        lower: f64,
+        upper_limits: &[f64],
+    ) -> Result<BqCumulative> {
+        if self.dimension() != 1 {
+            return Err(invalid_arg(
+                "integrate_cumulative_1d requires a one-dimensional model",
+            ));
+        }
+        self.integrate_cumulative(
+            &[lower],
+            upper_limits,
+            len_to_i32(upper_limits.len(), "limits")?,
+        )
+    }
+
+    pub fn sample_cumulative(
+        &self,
+        lower: &[f64],
+        upper_limits: &[f64],
+        n_limits: i32,
+        n_draws: i32,
+        seed: u64,
+    ) -> Result<Vec<f64>> {
+        let dims = dim_to_usize(self.dimension(), "dimension")?;
+        let limits = dim_to_usize(n_limits, "n_limits")?;
+        let draws = dim_to_usize(n_draws, "n_draws")?;
+        let limits_extent = limits
+            .checked_mul(dims)
+            .ok_or_else(|| invalid_arg("n_limits * dimension overflows"))?;
+        if lower.len() != dims || upper_limits.len() != limits_extent {
+            return Err(invalid_arg(
+                "cumulative bounds do not match n_limits and model dimension",
+            ));
+        }
+        let mut out = vec![
+            0.0;
+            limits
+                .checked_mul(draws)
+                .ok_or_else(|| invalid_arg("sample output size overflows"))?
+        ];
+        check(unsafe {
+            raw::gpr_bq_sample_cumulative_checked(
+                self.ptr,
+                lower.as_ptr(),
+                lower.len(),
+                upper_limits.as_ptr(),
+                upper_limits.len(),
+                n_limits,
+                len_to_i32(dims, "dimension")?,
+                n_draws,
+                seed,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        })?;
+        Ok(out)
+    }
+
+    pub fn sample_cumulative_1d(
+        &self,
+        lower: f64,
+        upper_limits: &[f64],
+        n_draws: i32,
+        seed: u64,
+    ) -> Result<Vec<f64>> {
+        if self.dimension() != 1 {
+            return Err(invalid_arg(
+                "sample_cumulative_1d requires a one-dimensional model",
+            ));
+        }
+        self.sample_cumulative(
+            &[lower],
+            upper_limits,
+            len_to_i32(upper_limits.len(), "limits")?,
+            n_draws,
+            seed,
+        )
+    }
+
+    /// Score candidates using model-configured noise (including interpolation
+    /// when enabled) for `None`, or the supplied per-candidate override.
+    pub fn candidate_variance_reduction(
+        &self,
+        lower: &[f64],
+        upper: &[f64],
+        candidates: &[f64],
+        n_candidates: i32,
+        candidate_noise: Option<&[f64]>,
+    ) -> Result<Vec<f64>> {
+        let dims = self.bounds_dimension(lower, upper)?;
+        let (rows, _) = self.matrix_shape(candidates, n_candidates, "n_candidates")?;
+        if candidate_noise.is_some_and(|noise| noise.len() != rows) {
+            return Err(invalid_arg(
+                "candidate noise override must contain one value per candidate",
+            ));
+        }
+        let (noise_ptr, noise_len) =
+            candidate_noise.map_or((ptr::null(), 0), |v| (v.as_ptr(), v.len()));
+        let mut out = vec![0.0; rows];
+        check(unsafe {
+            raw::gpr_bq_candidate_variance_reduction_checked(
+                self.ptr,
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                candidates.as_ptr(),
+                candidates.len(),
+                noise_ptr,
+                noise_len,
+                n_candidates,
+                dims,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        })?;
+        Ok(out)
+    }
+
+    pub fn candidate_variance_reduction_1d(
+        &self,
+        lower: f64,
+        upper: f64,
+        candidates: &[f64],
+        candidate_noise: Option<&[f64]>,
+    ) -> Result<Vec<f64>> {
+        if self.dimension() != 1 {
+            return Err(invalid_arg(
+                "candidate_variance_reduction_1d requires a one-dimensional model",
+            ));
+        }
+        self.candidate_variance_reduction(
+            &[lower],
+            &[upper],
+            candidates,
+            len_to_i32(candidates.len(), "candidates")?,
+            candidate_noise,
+        )
+    }
+
+    /// Select a batch using model-configured noise (including interpolation
+    /// when enabled) for `None`, or the supplied per-candidate override.
+    pub fn select_batch_candidates(
+        &self,
+        lower: &[f64],
+        upper: &[f64],
+        candidates: &[f64],
+        n_candidates: i32,
+        candidate_noise: Option<&[f64]>,
+        batch_size: i32,
+    ) -> Result<BqCandidateSelection> {
+        let dims = self.bounds_dimension(lower, upper)?;
+        let (rows, _) = self.matrix_shape(candidates, n_candidates, "n_candidates")?;
+        if candidate_noise.is_some_and(|noise| noise.len() != rows) {
+            return Err(invalid_arg(
+                "candidate noise override must contain one value per candidate",
+            ));
+        }
+        let batch = dim_to_usize(batch_size, "batch_size")?;
+        if batch > rows {
+            return Err(invalid_arg("batch_size exceeds n_candidates"));
+        }
+        let (noise_ptr, noise_len) =
+            candidate_noise.map_or((ptr::null(), 0), |v| (v.as_ptr(), v.len()));
+        let mut indices = vec![0; batch];
+        let mut reductions = vec![0.0; batch];
+        check(unsafe {
+            raw::gpr_bq_select_batch_candidates_checked(
+                self.ptr,
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                candidates.as_ptr(),
+                candidates.len(),
+                noise_ptr,
+                noise_len,
+                n_candidates,
+                dims,
+                batch_size,
+                indices.as_mut_ptr(),
+                indices.len(),
+                reductions.as_mut_ptr(),
+                reductions.len(),
+            )
+        })?;
+        Ok(BqCandidateSelection {
+            indices,
+            reductions,
+        })
+    }
+
+    pub fn calibrate_loo(&self, nominal_probability: f64) -> Result<raw::gpr_calibration_report_t> {
+        let mut report = calibration_report_default();
+        check(unsafe {
+            raw::gpr_bq_calibrate_loo_checked(self.ptr, nominal_probability, &mut report)
+        })?;
+        Ok(report)
+    }
+
+    pub fn calibrate_loo_scores(&self, nominal_probability: f64) -> Result<BqLooScores> {
+        let count = dim_to_usize(self.n_observations(), "n_observations")?;
+        let mut report: raw::gpr_bq_loo_report_t = unsafe { std::mem::zeroed() };
+        let mut z_scores = vec![0.0; count];
+        check(unsafe {
+            raw::gpr_bq_calibrate_loo_scores_checked(
+                self.ptr,
+                nominal_probability,
+                &mut report,
+                z_scores.as_mut_ptr(),
+                z_scores.len(),
+            )
+        })?;
+        let written = report.z_score_count.min(z_scores.len());
+        z_scores.truncate(written);
+        Ok(BqLooScores {
+            summary: report.summary,
+            z_scores,
+        })
+    }
+}
+
+impl Drop for BayesianQuadrature {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe { raw::gpr_bq_destroy(self.ptr) };
+            self.ptr = ptr::null_mut();
+        }
+    }
 }
 
 /// RAII wrapper for `gpr_atoms_t`.
@@ -707,6 +1689,45 @@ impl Model {
         Ok(hv)
     }
 
+    /// Certified `[lower, upper]` energy-variance enclosures for the
+    /// contiguous `n_queries * n_coords` array `r_queries`.
+    pub fn predict_energy_variance_interval(
+        &self,
+        r_queries: &[f64],
+        n_coords: i32,
+    ) -> Result<(Vec<f64>, Vec<f64>)> {
+        let width = dim_to_usize(n_coords, "n_coords")?;
+        if width == 0 || r_queries.len() % width != 0 {
+            return Err(invalid_arg(
+                "r_queries length must be a positive multiple of n_coords",
+            ));
+        }
+        let n_queries = len_to_i32(r_queries.len() / width, "n_queries")?;
+        let mut lower = vec![0.0f64; r_queries.len() / width];
+        let mut upper = vec![0.0f64; r_queries.len() / width];
+        check(unsafe {
+            raw::gpr_model_predict_energy_variance_interval_checked(
+                self.ptr,
+                r_queries.as_ptr(),
+                r_queries.len(),
+                n_queries,
+                n_coords,
+                lower.as_mut_ptr(),
+                lower.len(),
+                upper.as_mut_ptr(),
+                upper.len(),
+            )
+        })?;
+        Ok((lower, upper))
+    }
+
+    /// Condition-floored noise and certificate gap of the trained model.
+    pub fn noise_floor_report(&self) -> Result<raw::gpr_noise_floor_report_t> {
+        let mut out: raw::gpr_noise_floor_report_t = unsafe { std::mem::zeroed() };
+        check(unsafe { raw::gpr_model_get_noise_floor_report(self.ptr, &mut out) })?;
+        Ok(out)
+    }
+
     pub fn prediction_supported(&self, r_query: &[f64]) -> Result<bool> {
         let mut supported: c_int = 0;
         check(unsafe {
@@ -754,8 +1775,16 @@ impl Model {
         Ok((energy, scale, mean, kstar, weights))
     }
 
+    /// Optimizer iterations of the last train: with rgmin the SCG steps plus
+    /// the L-BFGS fallback steps, with the builtin SCG the SCG steps only.
     pub fn fit_iterations(&self) -> i32 {
         unsafe { raw::gpr_model_fit_iterations(self.ptr) }
+    }
+
+    pub fn fit_restarts(&self) -> Result<i32> {
+        let mut out = 0i32;
+        check(unsafe { raw::gpr_model_fit_restarts(self.ptr, &mut out) })?;
+        Ok(out)
     }
 
     pub fn fit_stop_reason(&self) -> String {
@@ -1022,6 +2051,33 @@ impl Model {
         Ok(hv)
     }
 
+    pub fn predict_energy_variance_interval_unchecked(
+        &self,
+        r_queries: &[f64],
+        n_coords: i32,
+    ) -> Result<(Vec<f64>, Vec<f64>)> {
+        let width = dim_to_usize(n_coords, "n_coords")?;
+        if width == 0 || r_queries.len() % width != 0 {
+            return Err(invalid_arg(
+                "r_queries length must be a positive multiple of n_coords",
+            ));
+        }
+        let n_queries = len_to_i32(r_queries.len() / width, "n_queries")?;
+        let mut lower = vec![0.0f64; r_queries.len() / width];
+        let mut upper = vec![0.0f64; r_queries.len() / width];
+        check(unsafe {
+            raw::gpr_model_predict_energy_variance_interval(
+                self.ptr,
+                r_queries.as_ptr(),
+                n_queries,
+                n_coords,
+                lower.as_mut_ptr(),
+                upper.as_mut_ptr(),
+            )
+        })?;
+        Ok((lower, upper))
+    }
+
     pub fn prediction_supported_unchecked(&self, r_query: &[f64]) -> Result<bool> {
         let mut supported: c_int = 0;
         check(unsafe {
@@ -1131,6 +2187,10 @@ impl Drop for NebResult {
 
 pub fn neb_request_index_certificate(enable: bool, step: f64) -> Result<()> {
     check(unsafe { raw::gpr_neb_request_index_certificate(if enable { 1 } else { 0 }, step) })
+}
+
+pub fn neb_request_sidpp(enable: bool) -> Result<()> {
+    check(unsafe { raw::gpr_neb_request_sidpp(if enable { 1 } else { 0 }) })
 }
 
 pub fn dimer_search_report(
