@@ -19,6 +19,11 @@ struct GaussianProcessRegression::OptimizerState {
     /// fits so its session memory warm-starts the next.
     funcmin::RgminOpt scg_alternative;
 #endif
+    struct ConditionedHessianEntry {
+        Eigen::VectorXd point;
+        Eigen::MatrixXd hessian;
+    };
+    std::vector<ConditionedHessianEntry> conditioned_hessians;
 };
 
 }  // namespace gpr

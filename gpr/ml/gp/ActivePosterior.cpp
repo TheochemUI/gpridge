@@ -2557,6 +2557,30 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                          Eigen::VectorXd& action) {
             return calculateMeanHessianVectorDispatched(R, direction, action);
         };
+    MeanHessianAction prepared = analyticMeanHessian(R, false);
+    return [this, R, prepared = std::move(prepared)](
+               const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+        if (direction.size() != R.cols() || !direction.allFinite())
+            return false;
+        // A prepared exact action that refuses is not replaced by a stencil.
+        if (prepared) return prepared(direction, action);
+        return calculateMeanHessianVectorDispatched(R, direction, action);
+    };
+}
+
+GaussianProcessRegression::MeanHessianAction
+GaussianProcessRegression::prepareAnalyticMeanHessian(const Coord& R)
+{
+    return analyticMeanHessian(R, true);
+}
+
+GaussianProcessRegression::MeanHessianAction
+GaussianProcessRegression::analyticMeanHessian(const Coord& R,
+                                               bool cholesky_under_hssvd)
+{
+    if (R.rows() != 1 || R.cols() == 0 || !R.allFinite() ||
+        atomic_environment_model_)
+        return {};
     MeanHessianAction prepared;
     bool add_physical_prior = false;
     if (active_posterior_ && active_posterior_->mean_weights.size() > 0 &&
@@ -2618,13 +2642,16 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                  rff_features_ > 0 && rff_model_.isBuilt()) &&
                uncertainty_mode_ == UncertaintyMode::MAP &&
                (!use_hssvd_backend_ ||
+                (cholesky_under_hssvd && !hssvd_basis_valid_) ||
                 (hssvd_dual_kernel_ && hssvd_local_active_set_size_ == 0))) {
         const auto& positions = full_fit_observations_.R;
 #ifdef GPR_LINALG_KOKKOS
         materializeDeviceAlpha();
 #endif
+        const bool basis_weights =
+            use_hssvd_backend_ && (hssvd_basis_valid_ || !cholesky_under_hssvd);
         const Eigen::VectorXd weights =
-            y_scale_ * ((use_hssvd_backend_ || descriptor_predictor_ready_)
+            y_scale_ * ((basis_weights || descriptor_predictor_ready_)
                             ? hssvd_dual_predict_weights_
                             : unpermuteTrainingVector(a));
         if (positions.rows() > 0 && positions.cols() == R.cols() &&
@@ -2669,14 +2696,7 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                 return applyMeanHessianVectorHssvd(*hessian, direction, action);
             };
     }
-    return [this, R, prepared = std::move(prepared)](
-               const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
-        if (direction.size() != R.cols() || !direction.allFinite())
-            return false;
-        // A prepared exact action that refuses is not replaced by a stencil.
-        if (prepared) return prepared(direction, action);
-        return calculateMeanHessianVectorDispatched(R, direction, action);
-    };
+    return prepared;
 }
 
 bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(

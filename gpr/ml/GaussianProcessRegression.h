@@ -421,6 +421,12 @@ public:
         return initialized_;
     }
 
+    void setConditionedHessian(const Eigen::VectorXd& point,
+                               const Eigen::MatrixXd& hessian);
+    void clearConditionedHessians() noexcept;
+    [[nodiscard]] bool findConditionedHessian(
+        const Eigen::VectorXd& point, Eigen::MatrixXd& hessian_out) const;
+
     /// Select a coherent GP model family.
     ///
     /// CHEMGP / GPRD_ZBL restore classic joint energy-force configurations as
@@ -1226,6 +1232,12 @@ public:
     /// Linear action at one geometry for a rotation or contour solve. The
     /// operator is consumed while this fitted model remains unchanged.
     [[nodiscard]] MeanHessianAction prepareMeanHessian(const Coord& R);
+    /// The analytic part of prepareMeanHessian. Empty when this model's
+    /// mean has no analytic Hessian contraction; the returned action never
+    /// falls back to a stencil of the mean gradient. Unlike
+    /// prepareMeanHessian it also contracts the Cholesky weights of an
+    /// HS-SVD model whose stable basis was not built.
+    [[nodiscard]] MeanHessianAction prepareAnalyticMeanHessian(const Coord& R);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
@@ -3384,6 +3396,8 @@ public:
 
 private:
     friend class tests::GaussianProcessRegressionTest;
+    [[nodiscard]] MeanHessianAction analyticMeanHessian(
+        const Coord& R, bool cholesky_under_hssvd);
     void ensurePosteriorFactorForPrediction();
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;
@@ -3571,6 +3585,12 @@ public:
     [[nodiscard]] bool isDecomposedSuccessfully() const noexcept
     {
         return is_decomposed_succesfully;
+    }
+
+    /// The observations the current posterior is fitted on.
+    [[nodiscard]] const Observation& fittedObservations() const noexcept
+    {
+        return full_fit_observations_;
     }
 
     /**
