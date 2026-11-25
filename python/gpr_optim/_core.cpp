@@ -4126,7 +4126,8 @@ NB_MODULE(_core, m) {
   nb::class_<PolicyState>(
       m, "PolicyState",
       "Read-only search state passed to a training policy. iteration counts "
-      "inner surrogate steps for minimize and outer iterations for NEB and "
+      "inner surrogate steps for minimize (shared across oracle and "
+      "hyperparameter-retraining hooks) and outer iterations for NEB and "
       "dimer. positions and hyperparameters are copies. hyperparameters is "
       "empty when the search has no posterior yet.")
       .def_ro("kind", &PolicyState::kind)
@@ -4488,12 +4489,14 @@ NB_MODULE(_core, m) {
   nb::class_<gpr::optim::MinimizationConfig>(
       m, "MinimizationConfig",
       "Configuration for GP-accelerated geometry minimization. max_iter bounds "
-      "outer surrogate-relaxation cycles of up to 200 inner surrogate steps "
-      "each.")
+      "outer surrogate-relaxation cycles of up to max_inner_steps inner "
+      "surrogate steps each (default 200).")
       .def(nb::init<>())
       .def_rw("trust_radius", &gpr::optim::MinimizationConfig::trust_radius)
       .def_rw("conv_tol", &gpr::optim::MinimizationConfig::conv_tol)
       .def_rw("max_iter", &gpr::optim::MinimizationConfig::max_iter)
+      .def_rw("max_inner_steps",
+              &gpr::optim::MinimizationConfig::max_inner_steps)
       .def_rw("max_oracle_calls",
               &gpr::optim::MinimizationConfig::max_oracle_calls)
       .def_rw("gp_train_iter", &gpr::optim::MinimizationConfig::gp_train_iter)

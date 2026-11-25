@@ -509,3 +509,76 @@ def test_near_coincident_opposite_gradients_do_not_converge_from_averaged_row():
         and np.array_equal(g, res.g_final)
         for x, e, g in evaluations
     )
+
+
+def test_policy_hooks_share_inner_step_iteration_scale():
+    events = []
+
+    class ScaleRecorder(DefaultPolicy):
+        def should_call_oracle(self, state):
+            if state.role != "initial_design":
+                events.append(("oracle", state.iteration))
+            return True
+
+        def should_retrain_hyperparameters(self, state):
+            events.append(("retrain", state.iteration))
+            return True
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.trust_radius = 0.03
+    config.max_move = 0.01
+    config.max_iter = 4
+
+    res = gp_minimize(
+        _oracle,
+        np.array([0.0, 0.0, 0.0, 1.4, 0.0, 0.0]),
+        _atoms(),
+        config,
+        ScaleRecorder(),
+    )
+
+    oracle_iters = [it for kind, it in events if kind == "oracle"]
+    retrain_iters = [it for kind, it in events if kind == "retrain"]
+    assert len(retrain_iters) >= 3
+    assert len(oracle_iters) >= 3
+    assert retrain_iters[0] == 0
+    last_oracle = None
+    for kind, it in events:
+        if kind == "oracle":
+            last_oracle = it
+        elif last_oracle is not None:
+            assert it == last_oracle
+    assert retrain_iters[-1] > len(retrain_iters)
+    assert retrain_iters[-1] <= res.total_iterations
+
+
+def test_minimization_config_max_inner_steps_override():
+    default_cfg = MinimizationConfig()
+    assert default_cfg.max_inner_steps == 200
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.n_initial_perturb = 1
+    config.perturb_scale = 0.1
+    config.trust_radius = 100.0
+    config.max_move = 0.005
+    config.conv_tol = -1.0
+    config.max_iter = 1
+    config.max_inner_steps = 2
+
+    res = gp_minimize(
+        _oracle, np.array([0.0, 0.0, 0.0, 1.8, 0.0, 0.0]), _atoms(), config
+    )
+
+    assert not res.converged
+    assert res.oracle_calls == 2
+    assert res.total_iterations == 2
+
+    config.max_inner_steps = 5
+    res_five = gp_minimize(
+        _oracle, np.array([0.0, 0.0, 0.0, 1.8, 0.0, 0.0]), _atoms(), config
+    )
+    assert not res_five.converged
+    assert res_five.oracle_calls == 2
+    assert res_five.total_iterations == 5

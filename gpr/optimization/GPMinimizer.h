@@ -36,14 +36,16 @@ namespace optim {
  * @brief Configuration for GP-guided minimization.
  */
 struct MinimizationConfig {
-    /// Maximum inner surrogate L-BFGS steps per outer cycle.
+    /// Default maximum inner surrogate L-BFGS steps per outer cycle.
     static constexpr int kDefaultMaxInnerSteps = 200;
 
     double trust_radius = 0.1;
     double conv_tol = 5e-3;  // oracle gradient norm at the reported point
     int max_iter =
-        500;  // max outer cycles (up to kDefaultMaxInnerSteps inner steps each)
-    int max_oracle_calls = 0;  // 0 = unlimited; never exceeded
+        500;  // max outer cycles (up to max_inner_steps inner steps each)
+    int max_inner_steps =
+        kDefaultMaxInnerSteps;  // max inner surrogate L-BFGS steps per cycle
+    int max_oracle_calls = 0;   // 0 = unlimited; never exceeded
     int gp_train_iter = 300;
     int n_initial_perturb = 0;
     double perturb_scale = 0.1;

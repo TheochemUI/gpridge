@@ -1505,12 +1505,13 @@ def check_abi() -> None:
 
 class MinimizationConfig:
     """Configuration for GP-accelerated geometry minimization. ``max_iter``
-    bounds outer surrogate-relaxation cycles of up to 200 inner surrogate steps
-    each."""
+    bounds outer surrogate-relaxation cycles of up to ``max_inner_steps``
+    inner surrogate steps each (default 200)."""
 
     trust_radius: float
     conv_tol: float
     max_iter: int
+    max_inner_steps: int
     max_oracle_calls: int
     gp_train_iter: int
     n_initial_perturb: int
@@ -1546,8 +1547,9 @@ class MinimizationResult:
 
 class PolicyState:
     """Read-only search state passed to a training policy. ``iteration`` is
-    the inner surrogate step count for ``gp_minimize`` and the outer iteration
-    index for NEB and dimer searches."""
+    the inner surrogate step count for ``gp_minimize`` (shared across oracle
+    and hyperparameter-retraining hooks) and the outer iteration index for NEB
+    and dimer searches."""
 
     kind: str
     role: str
