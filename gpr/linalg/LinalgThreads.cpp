@@ -7,6 +7,7 @@
 #include <mutex>
 
 #include "LocalExecutor.h"
+#include "SerialEigenThreads.h"
 #include "TileParallel.h"
 
 #if defined(_OPENMP)

@@ -97,6 +97,63 @@ jobs:
           HDF5_DISABLE_VERSION_CHECK=1 meson test -C dddir --no-rebuild \
               --print-errorlogs "${tests[@]}"
 
+  openmp-eigen-threads:
+    # Eigen's thread count is a settable team only when OpenMP is on. Without
+    # it Eigen::setNbThreads is a no-op, so the guard that forces one thread
+    # and restores the previous count has nothing to save, and the concurrent
+    # fit and factor tests reduce to a determinism check. The other jobs build
+    # with use_openmp=false; this one runs those tests with a team of four.
+    name: Eigen thread guard with OpenMP
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@v0.9.0
+        with:
+          activate-environment: true
+          cache: true
+          cache-write: false
+
+      - name: Install cbindgen for the anneal subproject
+        run: bash scripts/install_cbindgen_pixi.sh
+
+      # Each name is a test from `meson test --list`, so a renamed or missing
+      # test fails here instead of being skipped. The tests assert a team of
+      # four only when they are compiled with _OPENMP, so the step also checks
+      # that the test sources are compiled with -fopenmp.
+      - name: Build and test with OpenMP
+        run: |
+          set -euo pipefail
+          tests=(test_kernel_inverse test_atomic_inducing)
+          meson setup ompdir -Dwith_tests=True \
+                             -Duse_anneal=enabled \
+                             -Duse_hdf5=True \
+                             -Duse_openmp=true \
+                             --buildtype="release"
+          meson test -C ompdir --list --no-rebuild > ompdir/test-list.txt
+          for t in "${tests[@]}"; do
+            grep -qx "gpr_optim:$t" ompdir/test-list.txt ||
+              { echo "::error::$t is not a test of this build"; exit 1; }
+          done
+          for t in "${tests[@]}"; do
+            python3 - "$t" <<'PY'
+          import json, sys
+          name = sys.argv[1]
+          commands = json.load(open("ompdir/compile_commands.json"))
+          source = {"test_kernel_inverse": "KernelInverseTest.cpp",
+                    "test_atomic_inducing": "AtomicInducingPosteriorTest.cpp"}[name]
+          hits = [c for c in commands if c["file"].endswith(source)]
+          assert hits, source + " is not in compile_commands.json"
+          assert all("-fopenmp" in c["command"] for c in hits), (
+              source + " is not compiled with -fopenmp")
+          PY
+          done
+          meson compile -C ompdir "${tests[@]}"
+          HDF5_DISABLE_VERSION_CHECK=1 meson test -C ompdir --no-rebuild \
+              --print-errorlogs "${tests[@]}"
+
   coverage:
     name: Coverage report
     runs-on: ubuntu-latest
