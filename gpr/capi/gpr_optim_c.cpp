@@ -3933,16 +3933,23 @@ int gpr_htst_ln_prefactor(const gpr_htst_half_t* minimum,
         return half &&
                half->struct_size >=
                    offsetof(gpr_htst_half_t, omega_scale) + sizeof(double) &&
-               half->omega_scale > 0.0 && std::isfinite(half->omega_scale) &&
+               half->omega_scale > 0.0 && std::isnormal(half->omega_scale) &&
                half->kind == kind &&
                (half->status == GPR_HTST_OK ||
-                half->status == GPR_HTST_NOT_CONVERGED);
+                half->status == GPR_HTST_NOT_CONVERGED) &&
+               half->n_coords > 0 && half->n_modes >= 0 &&
+               std::isfinite(half->ln_sum) && std::isfinite(half->ln_sum_std) &&
+               half->ln_sum_std >= 0.0;
     };
     if (!ln_nu || !usable(minimum, GPR_HTST_MINIMUM) ||
         !usable(saddle, GPR_HTST_SADDLE))
         return fail(GPR_ERR_INVALID_ARG,
                     "gpr_htst_ln_prefactor needs a usable minimum half and a "
                     "usable saddle half");
+    if (minimum->n_coords != saddle->n_coords)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_htst_ln_prefactor needs both halves of the same "
+                    "system (equal n_coords)");
     if (minimum->n_modes != saddle->n_modes + 1)
         return fail(GPR_ERR_INVALID_ARG,
                     "gpr_htst_ln_prefactor needs the minimum half to have "
@@ -3951,9 +3958,14 @@ int gpr_htst_ln_prefactor(const gpr_htst_half_t* minimum,
         return fail(GPR_ERR_UNIT_MISMATCH,
                     "gpr_htst_ln_prefactor needs both halves computed with "
                     "the same omega_scale");
-    *ln_nu = minimum->ln_sum - saddle->ln_sum;
-    if (ln_nu_std)
-        *ln_nu_std = std::hypot(minimum->ln_sum_std, saddle->ln_sum_std);
+    const double value = minimum->ln_sum - saddle->ln_sum;
+    const double spread = std::hypot(minimum->ln_sum_std, saddle->ln_sum_std);
+    if (!std::isfinite(value) || !std::isfinite(spread))
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_htst_ln_prefactor: ln nu or its spread overflows "
+                    "the double range");
+    *ln_nu = value;
+    if (ln_nu_std) *ln_nu_std = spread;
     return GPR_SUCCESS;
     GPR_CATCH
 }

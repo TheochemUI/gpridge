@@ -2416,8 +2416,10 @@ int gpr_htst_half_checked(gpr_model_t model, gpr_oracle_fn oracle,
  * @brief ln nu = minimum->ln_sum - saddle->ln_sum and its spread
  * sqrt(std_min^2 + std_saddle^2). GPR_ERR_INVALID_ARG unless the halves
  * are a GPR_HTST_MINIMUM and a GPR_HTST_SADDLE with status OK or
- * NOT_CONVERGED, struct_size covers omega_scale, and the minimum has
- * exactly one more real (positive) mode than the saddle (n_modes).
+ * NOT_CONVERGED, struct_size covers omega_scale, both have the same
+ * n_coords, finite ln_sum and finite non-negative ln_sum_std, the minimum
+ * has exactly one more real (positive) mode than the saddle (n_modes),
+ * and ln nu and its spread are finite. Outputs are untouched on failure.
  * GPR_ERR_UNIT_MISMATCH when the halves were computed with different
  * omega_scale values: their ln_sum are in different frequency units.
  */
