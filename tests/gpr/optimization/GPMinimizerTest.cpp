@@ -14,9 +14,12 @@
 #ifdef USE_RGMIN
 #include "../../../gpr/optimization/RgminStep.h"
 #endif
+#include "../../../gpr/optimization/SecantHessian.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 
 namespace {
+
+gpr::AtomsConfiguration pairConfiguration();
 
 // Simple 1D harmonic oracle: E = 0.5*(x-2)^2
 auto harmonic_oracle =
@@ -39,6 +42,90 @@ TEST(GPMinimizerTest, ConstructConfig)
     EXPECT_EQ(config.n_initial_perturb, 4);
     EXPECT_NEAR(config.trust_radius, 0.1, 1e-15);
     EXPECT_NEAR(config.conv_tol, 5e-3, 1e-15);
+    EXPECT_FALSE(config.secant.enabled());
+}
+
+TEST(SecantHessianTest, RecoversOneDimensionalQuadraticExactly)
+{
+    for (const auto method: {gpr::optim::SecantHessianMethod::BFGS,
+                             gpr::optim::SecantHessianMethod::SR1,
+                             gpr::optim::SecantHessianMethod::Bofill}) {
+        gpr::optim::SecantHessian estimate(method);
+        Eigen::VectorXd x0(1), x1(1), g0(1), g1(1);
+        x0 << -0.7;
+        x1 << 1.3;
+        g0 << 3.25 * x0(0) - 0.4;
+        g1 << 3.25 * x1(0) - 0.4;
+        EXPECT_FALSE(estimate.observe(x0, g0));
+        ASSERT_TRUE(estimate.observe(x1, g1));
+        EXPECT_DOUBLE_EQ(estimate.hessian()(0, 0), 3.25);
+    }
+}
+
+TEST(SecantHessianTest, RecoversExactHessianAfterDIndependentQuadraticSteps)
+{
+    Eigen::Matrix3d exact = Eigen::Vector3d(2.0, 3.0, 5.0).asDiagonal();
+    for (const auto method: {gpr::optim::SecantHessianMethod::BFGS,
+                             gpr::optim::SecantHessianMethod::SR1,
+                             gpr::optim::SecantHessianMethod::Bofill}) {
+        gpr::optim::SecantHessian estimate(method);
+        Eigen::Vector3d position = Eigen::Vector3d::Zero();
+        EXPECT_FALSE(estimate.observe(position, exact * position));
+        for (Eigen::Index direction = 0; direction < 3; ++direction) {
+            position(direction) += 1.0;
+            ASSERT_TRUE(estimate.observe(position, exact * position));
+        }
+        EXPECT_TRUE(estimate.hessian().isApprox(exact, 1.0e-14));
+    }
+}
+
+TEST(SecantHessianTest, BofillRetainsSaddleCurvature)
+{
+    gpr::optim::SecantHessian estimate(gpr::optim::SecantHessianMethod::Bofill);
+    Eigen::VectorXd x0 = Eigen::VectorXd::Zero(1);
+    Eigen::VectorXd x1 = Eigen::VectorXd::Ones(1);
+    Eigen::VectorXd g0 = Eigen::VectorXd::Zero(1);
+    Eigen::VectorXd g1 = Eigen::VectorXd::Constant(1, -2.0);
+    EXPECT_FALSE(estimate.observe(x0, g0));
+    ASSERT_TRUE(estimate.observe(x1, g1));
+    EXPECT_DOUBLE_EQ(estimate.hessian()(0, 0), -2.0);
+}
+
+TEST(SecantHessianTest, ConsistencyFlagsMisfitPosterior)
+{
+    gpr::optim::SecantHessian estimate;
+    Eigen::VectorXd x0 = Eigen::VectorXd::Zero(1);
+    Eigen::VectorXd x1 = Eigen::VectorXd::Ones(1);
+    Eigen::VectorXd g0 = Eigen::VectorXd::Zero(1);
+    Eigen::VectorXd g1 = Eigen::VectorXd::Constant(1, 3.0);
+    (void)estimate.observe(x0, g0);
+    ASSERT_TRUE(estimate.observe(x1, g1));
+
+    const auto agreement =
+        estimate.consistency(Eigen::VectorXd::Constant(1, 3.0), 0.1);
+    ASSERT_TRUE(agreement.available);
+    EXPECT_TRUE(agreement.trusted);
+    const auto mismatch =
+        estimate.consistency(Eigen::VectorXd::Constant(1, 9.0), 0.1);
+    ASSERT_TRUE(mismatch.available);
+    EXPECT_FALSE(mismatch.trusted);
+    EXPECT_GT(mismatch.relative_error, 0.1);
+}
+
+TEST(SecantHessianTest, QuadraticMeanRestoresEnergyAndGradient)
+{
+    gpr::optim::SecantHessian estimate;
+    Eigen::VectorXd x0 = Eigen::VectorXd::Constant(1, -1.0);
+    Eigen::VectorXd x1 = Eigen::VectorXd::Constant(1, 2.0);
+    const auto energy = [](double x) { return 1.5 * x * x + 0.4 * x - 2.0; };
+    const auto gradient = [](double x) { return 3.0 * x + 0.4; };
+    (void)estimate.observe(x0, Eigen::VectorXd::Constant(1, gradient(x0(0))));
+    ASSERT_TRUE(
+        estimate.observe(x1, Eigen::VectorXd::Constant(1, gradient(x1(0)))));
+    Eigen::VectorXd query = Eigen::VectorXd::Constant(1, 0.25);
+    EXPECT_NEAR(estimate.meanEnergy(query, energy(x1(0))), energy(query(0)),
+                2.0e-15);
+    EXPECT_NEAR(estimate.meanGradient(query)(0), gradient(query(0)), 1.0e-15);
 }
 
 TEST(GPMinimizerTest, HarmonicMinimization)
@@ -149,6 +236,54 @@ TEST(GPMinimizerTest, InsideTrustStepDoesNotForceOracleEvaluation)
     EXPECT_EQ(result.oracle_calls, 1);
 }
 
+TEST(GPMinimizerTest, OptionsOffMatchesDevelopBitwise)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    gpr::optim::MinimizationConfig baseline;
+    baseline.max_iter = 2;
+    baseline.max_oracle_calls = 6;
+    baseline.gp_train_iter = 5;
+    baseline.n_initial_perturb = 1;
+    baseline.verbose = false;
+    auto disabled = baseline;
+    disabled.secant.consistency_check = false;
+    disabled.secant.quadratic_prior_mean = false;
+    disabled.secant.seed_curvature = false;
+
+    const auto first = gpr::optim::gp_minimize(harmonic_oracle, x_init,
+                                               pairConfiguration(), baseline);
+    const auto second = gpr::optim::gp_minimize(harmonic_oracle, x_init,
+                                                pairConfiguration(), disabled);
+
+    EXPECT_EQ(first.oracle_calls, second.oracle_calls);
+    EXPECT_EQ(first.total_iterations, second.total_iterations);
+    EXPECT_EQ(first.e_final, second.e_final);
+    EXPECT_TRUE((first.x_final.array() == second.x_final.array()).all());
+    EXPECT_TRUE((first.g_final.array() == second.g_final.array()).all());
+    EXPECT_EQ(first.energy_trajectory, second.energy_trajectory);
+}
+
+TEST(GPMinimizerTest, BfgsSecantSeedsMinimizerCurvature)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 1;
+    config.max_oracle_calls = 6;
+    config.gp_train_iter = 5;
+    config.n_initial_perturb = 1;
+    config.verbose = false;
+    config.secant.method = gpr::optim::SecantHessianMethod::BFGS;
+    config.secant.seed_curvature = true;
+
+    const auto result = gpr::optim::gp_minimize(harmonic_oracle, x_init,
+                                                pairConfiguration(), config);
+
+    EXPECT_GE(result.secant_pairs, 1);
+    EXPECT_EQ(result.secant_curvature_seed_steps, 1);
+}
+
 gpr::AtomsConfiguration pairConfiguration()
 {
     gpr::AtomsConfiguration atoms_config;
@@ -200,6 +335,31 @@ TEST(GPMinimizerTest, BowlConvergenceIsConfirmedByTheOracle)
 
     expectOracleResult(result, bowl, config.conv_tol);
     EXPECT_LE(result.oracle_calls, config.max_oracle_calls);
+}
+
+TEST(GPMinimizerTest, SecantTrustFlagsDeliberatelyMisfitGP)
+{
+    const auto absolute_bowl =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        return {0.5 * x.squaredNorm(), x};
+    };
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 2;
+    config.max_oracle_calls = 10;
+    config.gp_train_iter = 5;
+    config.n_initial_perturb = 1;
+    config.verbose = false;
+    config.secant.consistency_check = true;
+    config.secant.consistency_relative_tolerance = 1.0e-6;
+
+    const auto result = gpr::optim::gp_minimize(absolute_bowl, x_init,
+                                                pairConfiguration(), config);
+
+    EXPECT_GT(result.last_secant_relative_error,
+              config.secant.consistency_relative_tolerance);
+    EXPECT_EQ(result.finite_difference_hvp_calls, 1);
 }
 
 TEST(GPMinimizerTest, LennardJonesPairReportsTheOracleEnergy)
