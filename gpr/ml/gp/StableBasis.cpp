@@ -2645,28 +2645,11 @@ Eigen::VectorXd StableBasisND::posteriorMeanReducedCoeffs(
 }
 
 namespace {
-// Resolution floor for one noise-damped eigenmode.
-//
-// Posterior variance is now a sum of a nonnegative feature tail and terms
-//   sigma2/(s_i^2 + sigma2) * c_i^2.
-// Each term has a fixed number of rounded scalar operations, and ExactSum
-// rounds their sum once. Its backward error is therefore eps times the local
-// variance, with no n-term dot-product followed by signal-scale subtraction.
-// The smallest distinguishable shift of one squared eigenvalue is one ulp,
-// eps*s2_max. Written as a condition bound on the SQUARED spectrum,
-//   (s2_max + f)/(s2_min + f) <= kappa,   kappa = 1/eps,
-// so f >= (s2_max - kappa s2_min)/(kappa - 1). The earlier version applied
-// the global n*eps reduction bound to this local attenuation and made the
-// effective noise, hence every energy, derivative, and action variance, grow
-// with the training-set size.
-inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
-                                     Eigen::Index nobs)
+inline double spectralFloorSigma2(const Eigen::VectorXd& Sr, double sigma2,
+                                  Eigen::Index nobs,
+                                  double resolution_factor)
 {
     if (Sr.size() == 0) return sigma2;
-    double resolution_factor = std::numeric_limits<double>::epsilon();
-    if (!linalg::stablePosteriorVarianceEnabled())
-        resolution_factor *=
-            static_cast<double>(std::max<Eigen::Index>(1, nobs));
     if (!(resolution_factor > 0.0 && resolution_factor < 1.0)) return sigma2;
     const double kappa_target = 1.0 / resolution_factor;
     const double s2_max = Sr(0) * Sr(0);  // Sr is descending
@@ -2679,11 +2662,40 @@ inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
     return (std::isfinite(floor) && floor > sigma2) ? floor : sigma2;
 }
 
+// Inverse, mean, log-determinant, and LOO paths apply a rounded n-row
+// eigenspace projector and may amplify its O(n*eps) residual by 1/sigma2.
+// Retain that global backward-error floor for every conditioning operation.
+inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
+                                     Eigen::Index nobs)
+{
+    const double resolution_factor =
+        static_cast<double>(std::max<Eigen::Index>(1, nobs)) *
+        std::numeric_limits<double>::epsilon();
+    return spectralFloorSigma2(Sr, sigma2, nobs, resolution_factor);
+}
+
+// Posterior variance is instead a sum of a nonnegative feature tail and terms
+//   sigma2/(s_i^2 + sigma2) * c_i^2.
+// ExactSum rounds the local Schur reduction once, so resolving one squared
+// eigenvalue needs eps*s2_max rather than the n-row projector bound. Written
+// as (s2_max+f)/(s2_min+f) <= 1/eps, this gives
+//   f >= (s2_max - s2_min/eps)/(1/eps - 1).
+// Legacy variance reductions retain the historical n*eps floor bit for bit.
+inline double varianceFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
+                                    Eigen::Index nobs)
+{
+    double resolution_factor = std::numeric_limits<double>::epsilon();
+    if (!linalg::stablePosteriorVarianceEnabled())
+        resolution_factor *=
+            static_cast<double>(std::max<Eigen::Index>(1, nobs));
+    return spectralFloorSigma2(Sr, sigma2, nobs, resolution_factor);
+}
+
 }  // namespace
 
 double StableBasisND::conditionFlooredNoise(double sigma2) const
 {
-    return conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+    return varianceFlooredSigma2(Sr_, sigma2, Psi_.rows());
 }
 
 double StableBasisND::conditionFlooredSigma2ForTesting(
@@ -3378,7 +3390,7 @@ Eigen::VectorXd StableBasisND::posteriorVarianceDiagonal(
     const Eigen::MatrixXd& cross, const Eigen::VectorXd& prior,
     double sigma2) const
 {
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+    sigma2 = varianceFlooredSigma2(Sr_, sigma2, Psi_.rows());
     if (cross.rows() != Psi_.rows() || prior.size() != cross.cols() ||
         Psi_.cols() != Sr_.size() || !(sigma2 > 0.0) || !std::isfinite(sigma2))
         return {};
@@ -3433,7 +3445,7 @@ Eigen::MatrixXd StableBasisND::posteriorCovariance(const Eigen::MatrixXd& cross,
                                                    const Eigen::MatrixXd& prior,
                                                    double sigma2) const
 {
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+    sigma2 = varianceFlooredSigma2(Sr_, sigma2, Psi_.rows());
     if (cross.rows() != Psi_.rows() || prior.rows() != prior.cols() ||
         prior.rows() != cross.cols() || Psi_.cols() != Sr_.size() ||
         !(sigma2 > 0.0) || !std::isfinite(sigma2))
@@ -3507,7 +3519,7 @@ double StableBasisND::posteriorVarianceAction(const Eigen::MatrixXd& cross,
     if (prior.rows() != prior.cols() || prior.rows() != cross.cols() ||
         weights.size() != prior.rows() || cross.rows() != Psi_.rows())
         return std::numeric_limits<double>::quiet_NaN();
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+    sigma2 = varianceFlooredSigma2(Sr_, sigma2, Psi_.rows());
     if (!(sigma2 > 0.0) || !std::isfinite(sigma2))
         return std::numeric_limits<double>::quiet_NaN();
 
@@ -3534,7 +3546,7 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     const Eigen::MatrixXd& A_E, const Eigen::VectorXd& kself_exact,
     double sigma2) const
 {
-    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+    sigma2 = varianceFlooredSigma2(Sr_, sigma2, Psi_.rows());
     if (!linalg::stablePosteriorVarianceEnabled()) {
         const Eigen::Index m = A_E.rows();
         const Eigen::MatrixXd Kstar = A_E * A_train_.transpose();  // m x nobs
@@ -3570,6 +3582,17 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     const Eigen::MatrixXd correction = residual * right_basis;
     residual.noalias() -= correction * right_basis.transpose();
     projected += correction;
+    double complement_attenuation = 1.0;
+    if (dropped_s2_max_ > 0.0) {
+        if (!std::isfinite(dropped_s2_max_)) return {};
+        // Randomized/truncated factorization models the discarded right-space
+        // spectrum by delta=dropped_s2_max_. The mean uses
+        // 1/(delta+sigma2), so the same posterior attenuates discarded feature
+        // coordinates by sigma2/(delta+sigma2). A true null complement keeps
+        // attenuation one.
+        complement_attenuation =
+            sigma2 / (dropped_s2_max_ + sigma2);
+    }
 
     Eigen::VectorXd variance(A_E.rows());
     for (Eigen::Index row = 0; row < A_E.rows(); ++row) {
@@ -3592,7 +3615,8 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         linalg::ExactSum sum;
         sum.add(external_tail);
         for (Eigen::Index column = 0; column < residual.cols(); ++column)
-            sum.addProduct(residual(row, column), residual(row, column));
+            sum.addTripleProduct(residual(row, column), residual(row, column),
+                                 complement_attenuation);
         for (Eigen::Index mode = 0; mode < Sr_.size(); ++mode) {
             const double s2 = Sr_(mode) * Sr_(mode);
             sum.addTripleProduct(projected(row, mode), projected(row, mode),
