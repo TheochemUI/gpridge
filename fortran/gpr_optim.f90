@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 17
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 19
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -61,6 +61,11 @@ module gpr_optim
   ! Optimization algorithms
   integer(c_int), parameter, public :: GPR_OPT_SCG        = 0
   integer(c_int), parameter, public :: GPR_OPT_FACTORIZED = 2
+
+  ! Posterior solver on ModelConfig%use_hssvd_backend. Zero keeps HS-SVD.
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_DEFAULT  = 0
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_HSSVD    = 1
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_CHOLESKY = 2
 
   ! NEB modes (gpr_neb_mode_t)
   integer(c_int), parameter, public :: GPR_NEB_STANDARD = 0
@@ -404,6 +409,20 @@ module gpr_optim
       import :: c_ptr, c_int, c_double
       type(c_ptr), value :: model
       real(c_double) :: out
+    end function
+
+    integer(c_int) function c_gpr_model_set_hssvd_backend(model, enabled) &
+        bind(C, name='gpr_model_set_hssvd_backend')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int), value :: enabled
+    end function
+
+    integer(c_int) function c_gpr_model_get_hssvd_backend(model, out) &
+        bind(C, name='gpr_model_get_hssvd_backend')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int) :: out
     end function
 
     ! No INTENT: an error leaves the caller buffer unchanged, and a long
@@ -817,6 +836,7 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
+    integer(c_int) :: use_hssvd_backend = 1  ! GPR_HSSVD_BACKEND_HSSVD
   end type
 
   !> Result of a prior-free negative log marginal-likelihood fit (ABI 1.13).
@@ -916,6 +936,9 @@ module gpr_optim
 
   !> Minimizer configuration (gpr_minimize_config_t). The initializers
   !> are gpr_minimize_config_defaults(), which MinimizeConfig() returns.
+  !> max_iter bounds outer surrogate-relaxation cycles (up to 200 inner
+  !> surrogate steps by default; override via
+  !> gpr_minimize_request_max_inner_steps).
   type, public, bind(C) :: MinimizeConfig
     real(c_double) :: trust_radius = 0.1d0
     real(c_double) :: conv_tol = 5.0d-3
@@ -1434,6 +1457,13 @@ module gpr_optim
       type(c_ptr), value :: r
       real(c_double), intent(out) :: out(*)
       integer(c_int), value :: n
+    end function
+
+    integer(c_int) function c_gpr_minimize_request_max_inner_steps( &
+        max_inner_steps) &
+        bind(C, name='gpr_minimize_request_max_inner_steps')
+      import :: c_int
+      integer(c_int), value :: max_inner_steps
     end function
 
     integer(c_int) function c_gpr_minimize(oracle, user_data, R_init, &
@@ -1965,6 +1995,8 @@ module gpr_optim
     procedure :: get_sigma2 => gpmodel_get_sigma2
     procedure :: set_sigma2 => gpmodel_set_sigma2
     procedure :: get_jitter => gpmodel_get_jitter
+    procedure :: set_hssvd_backend => gpmodel_set_hssvd_backend
+    procedure :: get_hssvd_backend => gpmodel_get_hssvd_backend
     procedure :: get_alpha => gpmodel_get_alpha
     procedure :: n_observations => gpmodel_n_observations
     procedure :: tp_prefactor => gpmodel_tp_prefactor
@@ -2061,6 +2093,7 @@ module gpr_optim
 
   ! Searches
   public :: gpr_neb_search, gpr_dimer_search, gpr_minimize
+  public :: gpr_minimize_request_max_inner_steps
   public :: gpr_dimer_search_potential, gpr_dimer_search_raw
   public :: gpr_neb_search_potential
   public :: gpr_neb_search_local, gpr_neb_search_local_potential
@@ -2687,6 +2720,32 @@ contains
     integer(c_int) :: rc
 
     rc = c_gpr_model_get_jitter(self%handle, val)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Select the HS-SVD stable-basis backend for the next training call.
+  subroutine gpmodel_set_hssvd_backend(self, enabled, ierr)
+    class(GPModel), intent(inout) :: self
+    logical, intent(in) :: enabled
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_set_hssvd_backend( &
+        self%handle, merge(GPR_HSSVD_BACKEND_HSSVD, &
+                           GPR_HSSVD_BACKEND_CHOLESKY, enabled))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Return whether the HS-SVD stable-basis backend is selected.
+  subroutine gpmodel_get_hssvd_backend(self, enabled, ierr)
+    class(GPModel), intent(in) :: self
+    logical, intent(out) :: enabled
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, value
+
+    value = 0_c_int
+    rc = c_gpr_model_get_hssvd_backend(self%handle, value)
+    enabled = value /= GPR_HSSVD_BACKEND_CHOLESKY
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
@@ -4104,10 +4163,26 @@ contains
     call report_status(rc, stat, errmsg)
   end subroutine
 
+  !> Set the inner surrogate L-BFGS step cap (default 200, must be >= 1)
+  !> for the next gpr_minimize call on this thread. The request is
+  !> consumed by that call, including when validation rejects it.
+  subroutine gpr_minimize_request_max_inner_steps(max_inner_steps, stat, &
+      errmsg)
+    integer, intent(in) :: max_inner_steps
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status( &
+        c_gpr_minimize_request_max_inner_steps(int(max_inner_steps, c_int)), &
+        stat, errmsg)
+  end subroutine
+
   !> GP-accelerated minimization from R_init. R_final, E_final and G_final
-  !> are an oracle evaluation; converged is true when its gradient norm is
-  !> below conv_tol. The first failed oracle evaluation ends the run with
-  !> GPR_ERR_ORACLE.
+  !> are always an exact oracle evaluation at R_final (never a surrogate
+  !> prediction or an averaged near-coincident row); converged is true when
+  !> its gradient norm is below conv_tol. config%max_iter bounds outer
+  !> surrogate-relaxation cycles (up to 200 inner steps each by default,
+  !> or the cap set by gpr_minimize_request_max_inner_steps). The first
+  !> failed oracle evaluation ends the run with GPR_ERR_ORACLE.
   subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, &
       converged, n_oracle_calls, stat, errmsg, G_final, user_data)
     procedure(gpr_oracle_interface) :: oracle

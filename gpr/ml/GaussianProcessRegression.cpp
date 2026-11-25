@@ -119,6 +119,51 @@ GaussianProcessRegression::GaussianProcessRegression()
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
 
+void GaussianProcessRegression::setMapMeanKernelForTesting(
+    std::shared_ptr<const KernelOperator> kernel)
+{
+    optimizer_state_->mean_hessian.map_kernel = std::move(kernel);
+}
+
+void GaussianProcessRegression::setMapMeanKernelOverridesHssvdForTesting(
+    bool override) noexcept
+{
+    optimizer_state_->mean_hessian.map_kernel_overrides_hssvd = override;
+}
+
+bool GaussianProcessRegression::installActivePosteriorHessianActionsForTesting(
+    MeanHessianPreparation background, bool background_exact,
+    MeanHessianPreparation residual, bool residual_exact)
+{
+    if (!active_posterior_ || !background) return false;
+    auto& hook = optimizer_state_->mean_hessian;
+    hook.active_posterior_actions = true;
+    hook.background = std::move(background);
+    hook.background_exact = background_exact;
+    hook.residual = std::move(residual);
+    hook.residual_exact = residual_exact;
+    return true;
+}
+
+void GaussianProcessRegression::setHssvdHessianBlockApplyFailsForTesting(
+    bool fail) const noexcept
+{
+    optimizer_state_->mean_hessian.hssvd_block_apply_fails = fail;
+}
+
+void GaussianProcessRegression::resetDispatchedMapMeanHessianActionsForTesting()
+    const noexcept
+{
+    optimizer_state_->mean_hessian.dispatched_map_hessian_actions = 0;
+}
+
+std::size_t
+GaussianProcessRegression::getDispatchedMapMeanHessianActionsForTesting()
+    const noexcept
+{
+    return optimizer_state_->mean_hessian.dispatched_map_hessian_actions;
+}
+
 GaussianProcessRegression::GaussianProcessRegression(
     std::shared_ptr<const linalg::MpiCommunicator> communication)
     : GaussianProcessRegression()

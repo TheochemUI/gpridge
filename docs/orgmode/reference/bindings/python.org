@@ -819,17 +819,18 @@ reference reads its =_core= documentation from the stub file.
 
 * Free-threaded Python
 
-When meson builds against a free-threaded interpreter, nanobind compiles with
-=NB_FREE_THREADED= and would declare the module as safe to run without the GIL
-(the =Py_mod_gil= slot of =NB_MODULE=, in
-=subprojects/nanobind-2.10.2/include/nanobind/nb_defs.h=). =_core= does not
-make that declaration: =python/gpr_optim/nb_module_gil.h= removes it, so a
-free-threaded interpreter turns the GIL back on when it imports =_core=. The
-runtime configuration is process-wide and the search objects are not
+=_core= does not request nanobind's =NB_FREE_THREADED= build mode. Nanobind
+therefore does not declare =Py_MOD_GIL_NOT_USED= for the extension, including
+with nanobind 3 where that declaration is supplied by the compiled runtime
+rather than the =NB_MODULE= macro. A free-threaded CPython build enables the
+GIL when it imports =_core=.
+
+The runtime configuration is process-wide and the search objects are not
 internally synchronised, so the module cannot promise thread safety without
-the GIL. A test preprocesses an =NB_MODULE= with the header to check that the
-slot is gone; no wheel, CI job or test runs a free-threaded interpreter.
-Delete the header only together with real synchronisation and such a test.
+the GIL. The binding tests check the compiled module's nanobind build flag and,
+on a free-threaded interpreter, assert that the GIL is enabled after importing
+=_core=. Only add the free-threaded build mode after providing synchronization
+for the module's shared state and extending that runtime test.
 
 * Wheels
 

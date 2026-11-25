@@ -27,6 +27,66 @@ test_that("the C error text is the condition message", {
   expect_identical(err$status_name, status_name(err$status))
 })
 
+test_that("use_hssvd_backend reaches the C API as a gpr_hssvd_backend_t", {
+  k <- gpr_constants()
+  n_obs <- 5L
+  positions <- matrix(0, n_obs, 6L)
+  energies <- numeric(n_obs)
+  gradients <- matrix(0, n_obs, 6L)
+  for (i in seq_len(n_obs)) {
+    x <- c(0, 0, 0, 1 + 0.12 * (i - 1), 0.04 * (i - 1), 0)
+    pot <- lennard_jones(x, 2L)
+    positions[i, ] <- x
+    energies[i] <- pot$energy
+    gradients[i, ] <- pot$gradient
+  }
+  atoms <- atoms_simple(2L)
+  model <- model_create("gp")
+  model_init(model, atoms, max_iter = 25L,
+             use_hssvd_backend = k$GPR_HSSVD_BACKEND_CHOLESKY)
+  expect_false(model_hssvd_backend(model))
+  model_train(model, positions, energies, gradients)
+  expect_false(model_hssvd_backend(model))
+  expect_true(is.finite(model_predict(model, c(0, 0, 0, 1.2, 0.02, 0))$energy))
+
+  for (invalid in list(-1L, 3L, 7L, 3)) {
+    err <- tryCatch(
+      model_init(model, atoms, use_hssvd_backend = invalid),
+      gpridge_error = function(e) e
+    )
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+    expect_match(conditionMessage(err), "use_hssvd_backend", fixed = TRUE)
+    expect_identical(model_n_observations(model), n_obs)
+    err <- tryCatch(
+      model_set_hssvd_backend(model, invalid),
+      gpridge_error = function(e) e
+    )
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+    expect_false(model_hssvd_backend(model))
+  }
+  expect_error(model_set_hssvd_backend(model, NA), "NA", fixed = TRUE)
+  expect_error(model_set_hssvd_backend(model, 2.5), "whole number", fixed = TRUE)
+  expect_error(model_set_hssvd_backend(model, "1"), "whole number", fixed = TRUE)
+  expect_error(model_set_hssvd_backend(model, c(1L, 2L)), "single value",
+               fixed = TRUE)
+  expect_error(model_init(model, atoms, use_hssvd_backend = NA), "NA",
+               fixed = TRUE)
+  expect_false(model_hssvd_backend(model))
+
+  model_set_hssvd_backend(model, k$GPR_HSSVD_BACKEND_HSSVD)
+  expect_true(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, 2)
+  expect_false(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, k$GPR_HSSVD_BACKEND_DEFAULT)
+  expect_true(model_hssvd_backend(model))
+  model_init(model, atoms, use_hssvd_backend = FALSE)
+  expect_false(model_hssvd_backend(model))
+  model_init(model, atoms, use_hssvd_backend = k$GPR_HSSVD_BACKEND_DEFAULT)
+  expect_true(model_hssvd_backend(model))
+})
+
 test_that("a GP mode on a length that is not three times an atom count is the C refusal", {
   err <- tryCatch(
     neb_search(
@@ -211,9 +271,12 @@ test_that("a dimer search converges to the bond maximum", {
   expect_gt(result$n_force_calls, 0)
 })
 
-test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize work", {
+test_that("ABI 1.19 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 17L)
+  expect_identical(consts$GPR_C_ABI_MINOR, 19L)
+  expect_identical(minimize_config_defaults()$n_initial_perturb, 4L)
+  expect_null(minimize_request_max_inner_steps(5L))
+  expect_error(minimize_request_max_inner_steps(0L), "max_inner_steps")
   expect_identical(consts$GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP, 12L)
   av <- abi_version()
   expect_identical(av$major, 1L)
@@ -279,6 +342,10 @@ test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize wor
   model_set_sigma2(model, 1e-4)
   expect_lt(abs(model_sigma2(model) - 1e-4), 1e-12)
   expect_gt(model_jitter(model), 0)
+  expect_true(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, FALSE)
+  expect_false(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, TRUE)
   expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
 
   ml_after_train <- model_train_marginal_likelihood(

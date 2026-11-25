@@ -36,10 +36,16 @@ namespace optim {
  * @brief Configuration for GP-guided minimization.
  */
 struct MinimizationConfig {
+    /// Default maximum inner surrogate L-BFGS steps per outer cycle.
+    static constexpr int kDefaultMaxInnerSteps = 200;
+
     double trust_radius = 0.1;
     double conv_tol = 5e-3;  // oracle gradient norm at the reported point
-    int max_iter = 500;
-    int max_oracle_calls = 0;  // 0 = unlimited; never exceeded
+    int max_iter =
+        500;  // max outer cycles (up to max_inner_steps inner steps each)
+    int max_inner_steps =
+        kDefaultMaxInnerSteps;  // max inner surrogate L-BFGS steps per cycle
+    int max_oracle_calls = 0;   // 0 = unlimited; never exceeded
     int gp_train_iter = 300;
     int n_initial_perturb = 4;
     double perturb_scale = 0.1;
@@ -55,9 +61,11 @@ struct MinimizationConfig {
 /**
  * @brief Result of GP-guided minimization.
  *
- * x_final, e_final and g_final are oracle values. When converged, they are
- * the oracle evaluation whose gradient norm is below conv_tol; otherwise
- * they are the lowest-energy oracle evaluation of the run.
+ * x_final, e_final and g_final are exact oracle values from an evaluation at
+ * x_final (never surrogate predictions or merged/averaged session rows). When
+ * converged, they are an oracle evaluation whose gradient norm is below
+ * conv_tol; otherwise they are the lowest-energy finite oracle evaluation of
+ * the run.
  */
 struct MinimizationResult {
     Eigen::VectorXd x_final;
@@ -65,7 +73,8 @@ struct MinimizationResult {
     Eigen::VectorXd g_final;
     bool converged = false;
     int oracle_calls = 0;
-    int total_iterations = 0;
+    int total_iterations =
+        0;  // inner surrogate steps taken across outer cycles
     std::vector<double> energy_trajectory;
 };
 

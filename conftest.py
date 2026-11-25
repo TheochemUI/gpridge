@@ -2,15 +2,14 @@
 # Copyright (c) gpridge developers
 # See LICENSE for details.
 
-"""Import the installed gpr_optim when one is on sys.path.
+"""Import gpr_optim from the same installation that provides its metadata.
 
-Pytest's default import mode prepends the rootdir, and a PYTHONPATH that
-points at python/ puts the source tree ahead of site-packages. That tree
-has no dist-info, so importlib.metadata.version("gpr_optim") raises
-PackageNotFoundError even though an installed copy is later on the path.
-Drop the source entry when a distribution is already visible. The version
-test names the imported file if metadata is still missing; it does not
-treat a missing distribution as version 0+unknown.
+``importlib.metadata`` searches all of ``sys.path``, so it can find an
+installed distribution even when pytest or ``PYTHONPATH`` puts the source
+package first for normal imports. Drop that source entry when distribution
+metadata is visible elsewhere, keeping the imported code and metadata from
+the same installation. The version test names the imported file if metadata
+is missing; it does not treat a missing distribution as version 0+unknown.
 """
 
 from __future__ import annotations

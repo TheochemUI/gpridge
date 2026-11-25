@@ -25,8 +25,6 @@
 #include <nanobind/stl/vector.h>
 #include <nanobind/trampoline.h>
 
-#include "nb_module_gil.h"
-
 #include "backend/Macros.h"
 #include "gpr/AbiReport.h"
 #include "gpr/AtomicDimer.h"
@@ -35,7 +33,9 @@
 #include "gpr/RuntimeManifest.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
+#include "gpr/capi/gpr_optim.hpp"
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/minimize_request.hpp"
 #include "gpr/capi/neb_request.hpp"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TrainingProduct.h"
@@ -1282,6 +1282,10 @@ static gpr::neb::GPNEBResult neb_result_from_c(gpr_neb_t raw_handle,
   out.force_stop_certified = rep.certified != 0;
   out.index_negative = rep.index;
   out.force_stop_certificate_calls = static_cast<int>(rep.n_certificate_calls);
+  const gpr::capi::NebPosteriorFactorizations solvers =
+      gpr::capi::neb_posterior_factorizations(holder.get());
+  out.hssvd_factorizations = solvers.hssvd;
+  out.cholesky_factorizations = solvers.cholesky;
 
   if (n_images > 0 && n_coords > 0) {
     std::vector<double> energies(static_cast<size_t>(n_images), 0.0);
@@ -1327,6 +1331,11 @@ NB_MODULE(_core, m) {
   // different nanobind, including the vendored wrap.
   m.attr("_nanobind_version") = GPR_NANOBIND_VERSION;
   m.attr("_nanobind_header_sha256") = GPR_NANOBIND_HEADER_SHA256;
+#ifdef NB_FREE_THREADED
+  m.attr("_nanobind_free_threaded") = true;
+#else
+  m.attr("_nanobind_free_threaded") = false;
+#endif
 
   // --- Enums ---
   nb::enum_<DistanceMetricType>(m, "DistanceMetricType",
@@ -2759,28 +2768,18 @@ NB_MODULE(_core, m) {
                             "positions must be non-empty");
             }
             gpr::FieldMatrixd query_R = positions.transpose();
-            auto action = gp.prepareMeanHessian(query_R);
-            if (!action) {
+            Eigen::MatrixXd hessian;
+            if (!gp.calculateMeanHessian(query_R, hessian) ||
+                hessian.rows() != n_coords || hessian.cols() != n_coords) {
               raise_gpridge("UnsupportedError",
-                            "mean Hessian operator unavailable for this model");
-            }
-            Eigen::MatrixXd hessian(n_coords, n_coords);
-            Eigen::VectorXd direction = Eigen::VectorXd::Zero(n_coords);
-            Eigen::VectorXd column;
-            for (Eigen::Index j = 0; j < n_coords; ++j) {
-              direction.setZero();
-              direction(j) = 1.0;
-              if (!action(direction, column) || column.size() != n_coords) {
-                raise_gpridge("UnsupportedError",
-                              "mean Hessian action unavailable for this model");
-              }
-              hessian.col(j) = column;
+                            "mean Hessian unavailable for this model");
             }
             return 0.5 * (hessian + hessian.transpose());
           },
           "positions"_a,
           "Symmetric posterior-mean Hessian (n_coords x n_coords) at "
-          "positions.")
+          "positions. A prepared HS-SVD block that does not apply raises "
+          "UnsupportedError and returns no matrix.")
       .def(
           "predict_hessian_action",
           [](gpr::GaussianProcessRegression &gp,
@@ -3641,6 +3640,12 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBResult::force_stop_refinement_recorded)
       .def_ro("force_stop_refinement_higher_order",
               &gpr::neb::GPNEBResult::force_stop_refinement_higher_order)
+      .def_ro("hssvd_factorizations",
+              &gpr::neb::GPNEBResult::hssvd_factorizations,
+              "Stable-basis factorizations performed by the band GP.")
+      .def_ro("cholesky_factorizations",
+              &gpr::neb::GPNEBResult::cholesky_factorizations,
+              "Dense Cholesky factorizations of that GP's training covariance.")
       .def_ro("outer_iterations", &gpr::neb::GPNEBResult::outer_iterations)
       .def_ro("max_energy_image", &gpr::neb::GPNEBResult::max_energy_image)
       .def_ro("barrier_energy", &gpr::neb::GPNEBResult::barrier_energy)
@@ -3684,6 +3689,14 @@ NB_MODULE(_core, m) {
       "status_name",
       [](int status) -> std::string { return gpr_status_name(status); },
       "status"_a, "Short static name of a GPR_* status code.");
+
+  nb::enum_<gpr_hssvd_backend_t>(
+      m, "HssvdBackend", nb::is_arithmetic(),
+      "Posterior solver on gpr_model_config_t.use_hssvd_backend. "
+      "Default keeps the library HS-SVD selection.")
+      .value("Default", GPR_HSSVD_BACKEND_DEFAULT)
+      .value("Hssvd", GPR_HSSVD_BACKEND_HSSVD)
+      .value("Cholesky", GPR_HSSVD_BACKEND_CHOLESKY);
 
   nb::enum_<gpr::neb::PeriodicBandInitial>(
       m, "PeriodicBandInitial", nb::is_arithmetic(),
@@ -3843,8 +3856,15 @@ NB_MODULE(_core, m) {
           box_ptr = box_arr.data();
         }
         gpr_model_config_t mcfg = gpr_model_config_defaults();
-        const gpr_model_config_t *mptr = nullptr;
-        if (!gp_params.is_none()) {
+        if (gp_params.is_none()) {
+          // gpr_neb_search_gp's NULL model uses these, not the dimer
+          // defaults stored by gpr_model_config_defaults(). Matching them
+          // keeps the solver flag as the only change.
+          mcfg.sigma2 = 1e-4;
+          mcfg.jitter_sigma2 = 1e-4;
+          mcfg.tol_func = 1e-3;
+          mcfg.tol_sol = 1e-3;
+        } else {
           auto p = make_input_parameters(nb::cast<nb::dict>(gp_params));
           mcfg.sigma2 = p.sigma2.value;
           mcfg.jitter_sigma2 = p.jitter_sigma2.value;
@@ -3857,8 +3877,11 @@ NB_MODULE(_core, m) {
           mcfg.tol_func = p.tolerance_func.value;
           mcfg.tol_sol = p.tolerance_sol.value;
           mcfg.report_level = p.report_level.value;
-          mptr = &mcfg;
         }
+        mcfg.use_hssvd_backend = config.use_hssvd_solver
+                                     ? GPR_HSSVD_BACKEND_HSSVD
+                                     : GPR_HSSVD_BACKEND_CHOLESKY;
+        const gpr_model_config_t *mptr = &mcfg;
         PyCPotCtx pot_ctx{&potential, nullptr, {}};
         CPotentialPtr cpot(gpr_potential_from_force_with_uncertainty(
                                py_c_pot_trampoline, &pot_ctx),
@@ -4130,9 +4153,11 @@ NB_MODULE(_core, m) {
 
   nb::class_<PolicyState>(
       m, "PolicyState",
-      "Read-only search state passed to a training policy. positions and "
-      "hyperparameters are copies. hyperparameters is empty when the search "
-      "has no posterior yet.")
+      "Read-only search state passed to a training policy. iteration counts "
+      "inner surrogate steps for minimize (shared across oracle and "
+      "hyperparameter-retraining hooks) and outer iterations for NEB and "
+      "dimer. positions and hyperparameters are copies. hyperparameters is "
+      "empty when the search has no posterior yet.")
       .def_ro("kind", &PolicyState::kind)
       .def_ro("role", &PolicyState::role)
       .def_ro("iteration", &PolicyState::iteration)
@@ -4491,11 +4516,15 @@ NB_MODULE(_core, m) {
   // --- Minimizer ---
   nb::class_<gpr::optim::MinimizationConfig>(
       m, "MinimizationConfig",
-      "Configuration for GP-accelerated geometry minimization.")
+      "Configuration for GP-accelerated geometry minimization. max_iter bounds "
+      "outer surrogate-relaxation cycles of up to max_inner_steps inner "
+      "surrogate steps each (default 200, must be >= 1).")
       .def(nb::init<>())
       .def_rw("trust_radius", &gpr::optim::MinimizationConfig::trust_radius)
       .def_rw("conv_tol", &gpr::optim::MinimizationConfig::conv_tol)
       .def_rw("max_iter", &gpr::optim::MinimizationConfig::max_iter)
+      .def_rw("max_inner_steps",
+              &gpr::optim::MinimizationConfig::max_inner_steps)
       .def_rw("max_oracle_calls",
               &gpr::optim::MinimizationConfig::max_oracle_calls)
       .def_rw("gp_train_iter", &gpr::optim::MinimizationConfig::gp_train_iter)
@@ -4512,8 +4541,11 @@ NB_MODULE(_core, m) {
       .def_rw("verbose", &gpr::optim::MinimizationConfig::verbose)
       .def_rw("seed", &gpr::optim::MinimizationConfig::seed);
 
-  nb::class_<gpr::optim::MinimizationResult>(m, "MinimizationResult",
-                                             "Result of gp_minimize.")
+  nb::class_<gpr::optim::MinimizationResult>(
+      m, "MinimizationResult",
+      "Result of gp_minimize. x_final, e_final, and g_final are an exact "
+      "oracle evaluation at x_final; total_iterations counts inner surrogate "
+      "steps taken across outer cycles.")
       .def_ro("x_final", &gpr::optim::MinimizationResult::x_final)
       .def_ro("e_final", &gpr::optim::MinimizationResult::e_final)
       .def_ro("g_final", &gpr::optim::MinimizationResult::g_final)
@@ -4525,11 +4557,27 @@ NB_MODULE(_core, m) {
               &gpr::optim::MinimizationResult::energy_trajectory);
 
   m.def(
+      "minimize_request_max_inner_steps",
+      [](int max_inner_steps) {
+        const int rc = gpr_minimize_request_max_inner_steps(max_inner_steps);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "max_inner_steps"_a,
+      "Set the inner surrogate L-BFGS step cap for the next C API\n"
+      "gpr_minimize call on this thread (must be >= 1). gp_minimize reads\n"
+      "MinimizationConfig.max_inner_steps directly and discards any request\n"
+      "pending when it starts.");
+
+  m.def(
       "gp_minimize",
       [](nb::callable py_oracle, const Eigen::VectorXd &x_init,
          const gpr::AtomsConfiguration &atoms_config,
          const gpr::optim::MinimizationConfig &config,
          nb::object policy) -> gpr::optim::MinimizationResult {
+        // minimize_request_max_inner_steps belongs to a C-API search and must
+        // not reach a later C search on this thread.
+        const gpr::capi::detail::MinimizeRequestScope request_scope;
         auto policy_holder = hold_policy(std::move(policy));
         gpr::optim::OracleFn cpp_oracle = [&py_oracle](const Eigen::VectorXd &x)
             -> std::pair<double, Eigen::VectorXd> {
