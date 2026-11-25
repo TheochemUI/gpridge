@@ -2,10 +2,10 @@
 directory = anneal
 url = https://github.com/HaoZeke/anneal.git
 # The box ensemble is callable from C over rgmin-shaped callbacks.
-# deterministic-archive makes objcopy pass -D so the static archive's
-# ar header does not carry the wall clock.
+# The pin stays unmodified. A diff_files or patch_directory copy of a
+# tracked file fails the crate's clean-checkout check. The parent build
+# seals the static archive in its own build tree.
 revision = 071a501b62988256b8960722010c15ae96886f08
-diff_files = anneal/deterministic-archive.patch
 
 [provide]
 dependency_names = anneal-core
