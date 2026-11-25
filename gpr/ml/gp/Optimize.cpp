@@ -595,7 +595,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     bool optimizer_attempted = false;
 
     while (retry_count <= max_retries) {
-        last_input_marginal_likelihood_nonfinite_ = false;
+        optimizer_state_->last_input_marginal_likelihood_nonfinite = false;
         if (wallClockLimitReached()) {
             failedOptimizer = true;
             last_fit_stop_reason_ = "wall-clock limit";
@@ -694,8 +694,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             // visible. An illegal prior does not arrive here as a NaN:
             // the density throws before it divides by nu or s2.
             if (!last_failed_fit_improved_ &&
-                last_input_marginal_likelihood_nonfinite_) {
-                ++nonfinite_marginal_likelihood_rejections_;
+                optimizer_state_->last_input_marginal_likelihood_nonfinite) {
+                ++optimizer_state_->nonfinite_marginal_likelihood_rejections;
                 last_fit_stop_reason_ = "non-finite marginal likelihood";
             }
             break;
@@ -1913,6 +1913,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     }
     last_scg_fallback_used_ = false;
+    optimizer_state_->last_fallback_rejected = false;
 #ifdef USE_RGMIN
     // Steps the SCG attempt finished before the L-BFGS fallback of the
     // same call. A stall skip does not run SCG, so this stays zero and
@@ -2328,6 +2329,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         // back, that fallback. A previous attempt's latch must not
         // attribute its L-BFGS steps to a later SCG-only refit.
         last_scg_fallback_used_ = false;
+        optimizer_state_->last_fallback_rejected = false;
         scg_steps_before_fallback = 0;
         using Optimizer = std::decay_t<decltype(optimizer)>;
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
@@ -2579,7 +2581,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                       opt_R_indices, opt_energy_and_gradient,
                                       result);
                 if (!std::isfinite(value))
-                    last_input_marginal_likelihood_nonfinite_ = true;
+                    optimizer_state_->last_input_marginal_likelihood_nonfinite =
+                        true;
                 funcmin::applyMapPenalty(
                     initial_parameters, map_objective_config, value, &gradient);
                 if (!subset_failure_escalation_)
@@ -2714,7 +2717,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         bool rejected_nonimproving_fallback = false;
         auto run_alternative = [&](double gradient_tolerance) {
             rejected_nonimproving_fallback = false;
+            optimizer_state_->last_fallback_rejected = false;
             const Eigen::VectorXd scg_point = parameters_cf;
+            const bool scg_point_feasible =
+                scg_point.allFinite() &&
+                (scg_point.array() >= parameter_lower.array()).all() &&
+                (scg_point.array() <= parameter_upper.array()).all();
             const auto map_value = [&](const Eigen::VectorXd& point) {
                 double value = 0.0;
                 Eigen::VectorXd gradient(point.size());
@@ -2734,10 +2742,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             alternative.setMethod(RGMIN_LBFGS);
             alternative.setGradTol(gradient_tolerance);
             alternative.setBox(parameter_lower, parameter_upper);
-            alternative.optimize(opt_R_matrix, opt_R_indices,
-                                 opt_energy_and_gradient, parameters_cf,
-                                 callback, objective, current_barrier_strength,
-                                 lengthscale_rho0, &map_objective_config);
+            double lbfgs_opening_value =
+                std::numeric_limits<double>::quiet_NaN();
+            double lbfgs_last_value = std::numeric_limits<double>::quiet_NaN();
+            alternative.optimizeWithObjectiveValues(
+                opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                parameters_cf, callback, objective, current_barrier_strength,
+                lengthscale_rho0, &map_objective_config, &lbfgs_opening_value,
+                &lbfgs_last_value);
             rgmin_logical_work += alternative.logicalObjectiveWork();
             rgmin_physical_work += alternative.physicalObjectiveWork();
             if (alternative.failedOptim && report_level >= 2) {
@@ -2745,33 +2757,31 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         << parameters_cf.transpose() << "\n";
             }
             // A dimer search asks to keep L-BFGS only when it lowers the
-            // MAP objective. Both values are the ones this fit already
-            // computed: scoring them again leaves the factor off the point
-            // L-BFGS restored, and a two-atom curvature then moves. On a
-            // flat ridge the recovery walks theta while the value stays
-            // put, and that walk takes the long max-atom search off the
-            // certified saddle. The ridge is present once the fit holds a
-            // third five-atom energy-and-force row. A shorter fit keeps
-            // the recovery. Only a rejection rebuilds the factor, at the
-            // SCG point.
-            if (require_scg_fallback_improvement_ && !alternative.failedOptim) {
-                const double lbfgs_value = alternative.lastValue;
-                const double scg_value = alternative.openingValue;
+            // MAP objective beyond a relative noise floor. Both values are
+            // the ones this fit already computed: scoring them again leaves
+            // the factor off the point L-BFGS restored. Only a rejection
+            // restores a feasible SCG point and rebuilds the factor there.
+            if (optimizer_state_->require_scg_fallback_improvement &&
+                !alternative.failedOptim && scg_point_feasible) {
+                const double lbfgs_value = lbfgs_last_value;
+                const double scg_value = lbfgs_opening_value;
                 const bool comparable =
                     std::isfinite(lbfgs_value) && std::isfinite(scg_value);
-                constexpr Eigen::Index flat_ridge_rows = 3 * (1 + 3 * 5);
-                const bool flat_ridge =
-                    opt_energy_and_gradient.size() >= flat_ridge_rows &&
-                    !(lbfgs_value < scg_value - 1.0e-3);
-                if (comparable && flat_ridge) {
+                const double improvement_tol = 1.0e-3;
+                if (comparable &&
+                    !(lbfgs_value < scg_value - improvement_tol)) {
                     parameters_cf = scg_point;
                     (void)map_value(parameters_cf);
                     rejected_nonimproving_fallback = true;
+                    optimizer_state_->last_fallback_rejected = true;
                     last_scg_fallback_used_ = false;
                 }
             }
-            if (!alternative.failedOptim) record_fit_gradient();
-            return retain_feasible_improvement(alternative.failedOptim);
+            if (!alternative.failedOptim && !rejected_nonimproving_fallback) {
+                record_fit_gradient();
+            }
+            return retain_feasible_improvement(alternative.failedOptim ||
+                                               rejected_nonimproving_fallback);
         };
         const auto drop_rejected_stall = [&]() {
             if (!rejected_nonimproving_fallback) return;
@@ -3287,6 +3297,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 }
             },
             optimizer_state_->optimizer);
+    }
+    if (optimizer_state_->last_fallback_rejected) {
+        last_fit_stop_reason_ = "restored scg point";
     }
 
     project_lengthscales_to_domain(parameters_cf);
@@ -4945,6 +4958,18 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
     }
     if (stopForWallClock()) return;
     updateModelWithFullData(observation);
+}
+
+void GaussianProcessRegression::setRequireScgFallbackImprovement(
+    bool enabled) noexcept
+{
+    optimizer_state_->require_scg_fallback_improvement = enabled;
+}
+
+std::size_t GaussianProcessRegression::nonfiniteMarginalLikelihoodRejections()
+    const noexcept
+{
+    return optimizer_state_->nonfinite_marginal_likelihood_rejections;
 }
 
 }  // namespace gpr

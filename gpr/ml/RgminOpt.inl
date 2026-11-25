@@ -25,11 +25,41 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                         const Eigen::VectorXd& lengthscale_rho0,
                         const MapObjectiveConfig* objective_config)
 {
+    optimizeImpl(x, x_ind, y, w, func_to_min, holder, current_barrier_strength,
+                 lengthscale_rho0, objective_config, nullptr, nullptr);
+}
+
+template <typename ClassName, typename FuncName>
+void RgminOpt::optimizeWithObjectiveValues(
+    const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, Eigen::VectorXd& w, FuncName func_to_min,
+    ClassName& holder, double current_barrier_strength,
+    const Eigen::VectorXd& lengthscale_rho0,
+    const MapObjectiveConfig* objective_config, double* opening_value_out,
+    double* last_value_out)
+{
+    optimizeImpl(x, x_ind, y, w, func_to_min, holder, current_barrier_strength,
+                 lengthscale_rho0, objective_config, opening_value_out,
+                 last_value_out);
+}
+
+template <typename ClassName, typename FuncName>
+void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
+                            const Eigen::VectorXd& x_ind,
+                            const Eigen::VectorXd& y, Eigen::VectorXd& w,
+                            FuncName func_to_min, ClassName& holder,
+                            double current_barrier_strength,
+                            const Eigen::VectorXd& lengthscale_rho0,
+                            const MapObjectiveConfig* objective_config,
+                            double* opening_value_out, double* last_value_out)
+{
     failedOptim = false;
     exhaustedIterationBudget = false;
     completedIterations = 0;
-    openingValue = std::numeric_limits<double>::quiet_NaN();
-    lastValue = std::numeric_limits<double>::quiet_NaN();
+    if (opening_value_out != nullptr)
+        *opening_value_out = std::numeric_limits<double>::quiet_NaN();
+    if (last_value_out != nullptr)
+        *last_value_out = std::numeric_limits<double>::quiet_NaN();
     logical_objective_work = 0;
     physical_objective_work = 0;
 
@@ -140,7 +170,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 double energy = start.energy;
                 Eigen::VectorXd gradient = start.gradient;
                 applyMapPenalty(w, map_cfg, energy, &gradient);
-                openingValue = energy;
+                if (opening_value_out != nullptr) *opening_value_out = energy;
                 projectMapGradient(map_cfg, gradient);
                 prev_grad.assign(gradient.data(),
                                  gradient.data() + gradient.size());
@@ -436,7 +466,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
     record_work();
     completedIterations = static_cast<int>(report.steps);
-    lastValue = report.value;
+    if (last_value_out != nullptr) *last_value_out = report.value;
     if (wall_clock_stopped) {
         session.reset();
         failedOptim = true;
