@@ -1484,7 +1484,8 @@ public:
         if (left_channel < 0 || right_channel < 0) return out;
         for (Eigen::Index i = 0; i < left.rows(); ++i)
             for (Eigen::Index j = 0; j < right.rows(); ++j)
-                out(i, j) = -magnitude_ * side(left.row(i)) * side(right.row(j));
+                out(i, j) =
+                    -magnitude_ * side(left.row(i)) * side(right.row(j));
         return out;
     }
 
@@ -1536,8 +1537,8 @@ TEST(PosteriorDerivativesCore, NegativeCurvatureVarianceIsRefusedNotZero)
     gpr::EigenMatrix joint_rows, prior;
     Eigen::VectorXd indices;
     aux_func.assembleMatrixOfRepetitiveCoordinates(at, joint_rows, indices);
-    gp.evaluateCovarianceMatrix(joint_rows, joint_rows, indices, indices,
-                                prior, true);
+    gp.evaluateCovarianceMatrix(joint_rows, joint_rows, indices, indices, prior,
+                                true);
     const double magnitude = prior.diagonal().tail(18).maxCoeff() *
                              gp.outputScale() * gp.outputScale();
     ASSERT_GT(magnitude, 0.0);

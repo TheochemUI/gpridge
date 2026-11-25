@@ -3761,9 +3761,9 @@ void write_reported_half(const StoredHalf& stored, gpr_htst_half_t* half,
 int reject_negative_coords(const char* function, int n_coords)
 {
     if (n_coords >= 0) return GPR_SUCCESS;
-    return fail(GPR_ERR_INVALID_ARG,
-                (std::string(function) + ": n_coords must not be negative")
-                    .c_str());
+    return fail(
+        GPR_ERR_INVALID_ARG,
+        (std::string(function) + ": n_coords must not be negative").c_str());
 }
 
 int read_stored_half(const char* function, const StoredHalves& halves,

@@ -106,9 +106,9 @@ DerivativeReport admit(GaussianProcessRegression& gp,
                           "posterior energy variance is not finite");
         const double raw = query.E(0, 0);
         const auto variance =
-            raw < 0.0 ? roundoffVariance(
-                            raw, priorMarginals(gp, points.row(b))(0))
-                      : std::optional<double>(raw);
+            raw < 0.0
+                ? roundoffVariance(raw, priorMarginals(gp, points.row(b))(0))
+                : std::optional<double>(raw);
         if (!variance)
             return refuse(DerivativeStatus::Unsupported,
                           negativeMessage("posterior energy variance", raw,
@@ -239,13 +239,13 @@ Eigen::Matrix<long double, Eigen::Dynamic, 1> stencilPriorRoots(
     const Eigen::VectorXd marginals = priorMarginals(gp, stencil.positions);
     Eigen::Matrix<long double, Eigen::Dynamic, 1> roots(marginals.size());
     for (Eigen::Index c = 0; c < marginals.size(); ++c)
-        roots(c) = std::sqrt(
-            static_cast<long double>(std::max(marginals(c), 0.0)));
+        roots(c) =
+            std::sqrt(static_cast<long double>(std::max(marginals(c), 0.0)));
     return stencil.weights.cwiseAbs() * roots;
 }
 
-double stencilPriorScale(GaussianProcessRegression& gp,
-                         const Stencil& stencil, Eigen::Index r)
+double stencilPriorScale(GaussianProcessRegression& gp, const Stencil& stencil,
+                         Eigen::Index r)
 {
     const long double root = stencilPriorRoots(gp, stencil)(r);
     return static_cast<double>(root * root);
@@ -520,14 +520,13 @@ DerivativeReport hessianBilinearVariances(
         out[b].resize(vectors.rows());
         for (Eigen::Index k = 0; k < vectors.rows(); ++k) {
             try {
-                const Stencil stencil = stencilFunctionals(
-                    x, vectors.row(k), vectors.row(k), step);
+                const Stencil stencil =
+                    stencilFunctionals(x, vectors.row(k), vectors.row(k), step);
                 const double raw = stencilCovariance(gp, stencil)(0, 0);
                 const auto variance =
-                    raw < 0.0
-                        ? roundoffVariance(raw,
-                                           stencilPriorScale(gp, stencil, 0))
-                        : std::optional<double>(raw);
+                    raw < 0.0 ? roundoffVariance(
+                                    raw, stencilPriorScale(gp, stencil, 0))
+                              : std::optional<double>(raw);
                 if (!variance)
                     return refuse(DerivativeStatus::Unsupported,
                                   negativeMessage("Hessian bilinear variance",

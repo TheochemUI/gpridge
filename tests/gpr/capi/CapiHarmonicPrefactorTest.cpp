@@ -1392,24 +1392,24 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
                                            frequencies.data(), measured.data(),
                                            n_coords),
                   GPR_ERR_INVALID_ARG);
-        EXPECT_EQ(gpr_neb_result_prefactor_checked(
-                      neb, GPR_HTST_REACTANT, &rejected, frequencies.data(),
-                      frequencies.size(), measured.data(), measured.size(),
-                      n_coords),
-                  GPR_ERR_INVALID_ARG);
-        EXPECT_EQ(gpr_neb_result_prefactor_checked(neb, GPR_HTST_REACTANT,
-                                                   &rejected, nullptr, 0,
-                                                   nullptr, 0, n_coords),
-                  GPR_ERR_INVALID_ARG);
-        EXPECT_EQ(gpr_search_prefactor(GPR_HTST_REACTANT, &rejected,
-                                       frequencies.data(), measured.data(),
-                                       n_coords),
-                  GPR_ERR_INVALID_ARG);
-        EXPECT_EQ(gpr_search_prefactor_checked(
-                      GPR_HTST_REACTANT, &rejected, frequencies.data(),
-                      frequencies.size(), measured.data(), measured.size(),
-                      n_coords),
-                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(
+            gpr_neb_result_prefactor_checked(
+                neb, GPR_HTST_REACTANT, &rejected, frequencies.data(),
+                frequencies.size(), measured.data(), measured.size(), n_coords),
+            GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(
+            gpr_neb_result_prefactor_checked(neb, GPR_HTST_REACTANT, &rejected,
+                                             nullptr, 0, nullptr, 0, n_coords),
+            GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(
+            gpr_search_prefactor(GPR_HTST_REACTANT, &rejected,
+                                 frequencies.data(), measured.data(), n_coords),
+            GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(
+            gpr_search_prefactor_checked(
+                GPR_HTST_REACTANT, &rejected, frequencies.data(),
+                frequencies.size(), measured.data(), measured.size(), n_coords),
+            GPR_ERR_INVALID_ARG);
     }
     const int default_calls = oracle.calls;
     gpr_neb_result_destroy(neb);
@@ -2074,16 +2074,16 @@ TEST(CapiHarmonicPrefactor, NegativeCoordinateCountIsInvalidBeforeAnyRead)
         EXPECT_EQ(gpr_search_prefactor(GPR_HTST_REACTANT, &half, nullptr,
                                        nullptr, n_coords),
                   GPR_ERR_INVALID_ARG);
-        EXPECT_EQ(gpr_search_prefactor_checked(GPR_HTST_REACTANT, &half,
-                                               nullptr, 0, nullptr, 0,
-                                               n_coords),
-                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(
+            gpr_search_prefactor_checked(GPR_HTST_REACTANT, &half, nullptr, 0,
+                                         nullptr, 0, n_coords),
+            GPR_ERR_INVALID_ARG);
         double frequency = 0.0;
         int measured = 0;
-        EXPECT_EQ(gpr_search_prefactor_checked(GPR_HTST_REACTANT, &half,
-                                               &frequency, 1, &measured, 1,
-                                               n_coords),
-                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(
+            gpr_search_prefactor_checked(GPR_HTST_REACTANT, &half, &frequency,
+                                         1, &measured, 1, n_coords),
+            GPR_ERR_INVALID_ARG);
     }
 }
 
