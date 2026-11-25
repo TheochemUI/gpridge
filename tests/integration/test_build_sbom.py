@@ -130,13 +130,32 @@ def test_wheel_install_finds_the_embedded_sbom(tmp_path: Path) -> None:
     )
     code = """
 import hashlib
+import json
 from pathlib import Path
-from gpr_optim import build_info
+from gpr_optim import _core, build_info
 sbom = Path(build_info.__file__).parent / "sbom"
-digest = hashlib.sha256((sbom / "gpridge.cdx.json").read_bytes()).hexdigest()
-documents, selected = build_info._select_documents(digest)
-assert documents is not None
-assert selected == digest
+raw = (sbom / "gpridge.cdx.json").read_bytes()
+digest = hashlib.sha256(raw).hexdigest()
+assert _core.build_info()["sbom_sha256"] == digest
+info = build_info.read_build_info()
+assert info["source"] == "build-sbom"
+assert info["digest_verified"] is True
+assert info["sbom_sha256"] == digest
+assert isinstance(info["runtime_components"], list)
+document = json.loads(raw)
+subprojects = {
+    prop["value"]
+    for component in document["components"]
+    for prop in component.get("properties", [])
+    if prop["name"] == "gpridge:meson-subproject"
+}
+# The wheel builds with wrap_mode=forcefallback: these are subprojects.
+assert {"eigen", "nanobind", "rgpot", "anneal"} <= subprojects, subprojects
+for component in document["components"]:
+    props = {item["name"]: item["value"] for item in component.get("properties", [])}
+    if props.get("gpridge:artifact-origin") == "in-tree":
+        assert component["licenses"][0]["expression"] != "NOASSERTION"
+assert len(info["dependencies"]) == len(document["components"])
 """
     subprocess.run(
         [sys.executable, "-c", code],
