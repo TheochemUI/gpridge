@@ -309,3 +309,54 @@ TEST(GprnLennardJones, DefaultProfileConvergesOnThePentamer)
     EXPECT_NEAR(run.barrier, kPentamerBarrier, 1e-3) << run.output;
     EXPECT_LE(run.oracle_calls, 60) << run.output;
 }
+
+int secantCount(const std::string& output, const std::string& label)
+{
+    std::smatch match;
+    const std::regex line(label + ": (\\d+)");
+    return std::regex_search(output, match, line) ? std::stoi(match[1].str())
+                                                  : -1;
+}
+
+// Two free Lennard-Jones atoms. The options are on and use_mmf stays off,
+// so the counters have to come from the band driver itself.
+TEST(GprnLennardJones, SecantCurvatureReachesTheBandAndChangesIt)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const std::string reactant =
+        conText({{0.0, 0.0, 0.0, false}, {0.80, 0.0, 0.0, false}}, "1.0", "H");
+    const std::string product =
+        conText({{0.0, 0.0, 0.0, false}, {2.40, 0.0, 0.0, false}}, "1.0", "H");
+    const std::string common =
+        "--max-iterations 1 --neb-max-inner-iter 3 "
+        "--gp-observation-archive off --linalg-threads 1 --kernel-threads 1 "
+        "--use-mmf false";
+    const auto off = runGprn("dimer-secant-off", reactant, product, common);
+    const auto on = runGprn(
+        "dimer-secant-on", reactant, product,
+        common +
+            " --secant-hessian-method bofill --secant-hessian-consistency true"
+            " --secant-quadratic-mean true --secant-seed-curvature true"
+            " --secant-consistency-tolerance 1e-6 --secant-fd-step 0.001");
+    ASSERT_NE(off.output.find("Secant pairs accepted:"), std::string::npos)
+        << off.output;
+    ASSERT_NE(on.output.find("Secant pairs accepted:"), std::string::npos)
+        << on.output;
+    EXPECT_EQ(secantCount(off.output, "Secant pairs accepted"), 0)
+        << off.output;
+    EXPECT_EQ(secantCount(off.output, "Secant pairs rejected"), 0);
+    EXPECT_EQ(secantCount(off.output, "Secant HVP calls"), 0);
+    EXPECT_EQ(secantCount(off.output, "Secant Hessian-consistency rejections"),
+              0);
+    EXPECT_EQ(secantCount(off.output, "Secant quadratic-mean uses"), 0);
+    EXPECT_GT(secantCount(on.output, "Secant pairs accepted"), 0) << on.output;
+    EXPECT_GT(secantCount(on.output, "Secant HVP calls"), 0) << on.output;
+    EXPECT_GT(secantCount(on.output, "Secant Hessian-consistency rejections"),
+              0)
+        << on.output;
+    EXPECT_GT(secantCount(on.output, "Secant quadratic-mean uses"), 0)
+        << on.output;
+    EXPECT_GE(secantCount(on.output, "Secant pairs rejected"), 0);
+    ASSERT_FALSE(off.band_bytes.empty()) << off.output;
+    EXPECT_NE(on.band_bytes, off.band_bytes) << on.output;
+}

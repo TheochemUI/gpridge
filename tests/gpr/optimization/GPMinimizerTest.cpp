@@ -14,6 +14,7 @@
 #ifdef USE_RGMIN
 #include "../../../gpr/optimization/RgminStep.h"
 #endif
+#include "../../../gpr/optimization/SecantCurvature.h"
 #include "../../../gpr/optimization/SecantHessian.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 
@@ -77,6 +78,58 @@ TEST(SecantHessianTest, RecoversExactHessianAfterDIndependentQuadraticSteps)
         }
         EXPECT_TRUE(estimate.hessian().isApprox(exact, 1.0e-14));
     }
+}
+
+TEST(SecantHessianTest, MatchesQuadraticOnSpannedSubspaceBeforeFullRank)
+{
+    Eigen::Matrix3d exact;
+    exact << 4.0, 0.5, -0.2, 0.5, 3.0, 0.3, -0.2, 0.3, 2.5;
+    const Eigen::Vector3d steps[] = {Eigen::Vector3d(0.4, -0.2, 0.1),
+                                     Eigen::Vector3d(-0.15, 0.35, 0.25)};
+    for (const auto method: {gpr::optim::SecantHessianMethod::BFGS,
+                             gpr::optim::SecantHessianMethod::SR1,
+                             gpr::optim::SecantHessianMethod::Bofill}) {
+        gpr::optim::SecantHessian estimate(method);
+        Eigen::Vector3d position(0.2, -0.1, 0.05);
+        EXPECT_FALSE(estimate.observe(position, exact * position));
+        std::vector<Eigen::Vector3d> accepted;
+        for (const Eigen::Vector3d& step: steps) {
+            position += step;
+            ASSERT_TRUE(estimate.observe(position, exact * position));
+            accepted.push_back(step);
+        }
+        // SR1 carries every accepted secant condition forward. BFGS, from
+        // its isotropic first scale, and the symmetric Broyden mix keep
+        // the latest one. Two steps in three dimensions are not a full basis.
+        const auto begin = method == gpr::optim::SecantHessianMethod::SR1
+                               ? accepted.begin()
+                               : accepted.end() - 1;
+        for (auto step = begin; step != accepted.end(); ++step) {
+            const Eigen::Vector3d residual =
+                (estimate.hessian() - exact) * (*step);
+            EXPECT_LT(residual.norm(), 1.0e-10);
+        }
+    }
+}
+
+TEST(SecantCurvatureTest, CountsAnAcceptedPairAndAColinearRejection)
+{
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::Bofill);
+    gpr::optim::SecantCurvatureCounts counts;
+    const Eigen::Matrix2d exact = Eigen::Vector2d(2.0, 5.0).asDiagonal();
+    Eigen::Vector2d position = Eigen::Vector2d::Zero();
+    gpr::optim::recordSecantObservation(secant, position, exact * position, 0.0,
+                                        counts);
+    position(0) = 0.4;
+    gpr::optim::recordSecantObservation(secant, position, exact * position,
+                                        0.5 * position.dot(exact * position),
+                                        counts);
+    position(0) = 0.7;
+    gpr::optim::recordSecantObservation(secant, position, exact * position,
+                                        0.5 * position.dot(exact * position),
+                                        counts);
+    EXPECT_EQ(counts.pairs_accepted, 1);
+    EXPECT_EQ(counts.pairs_rejected, 1);
 }
 
 TEST(SecantHessianTest, BofillRetainsSaddleCurvature)

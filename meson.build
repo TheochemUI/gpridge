@@ -3062,6 +3062,7 @@ if get_option('do_install')
             'GPMinimizer.h',
             'LBFGS.h',
             'RgminStep.h',
+            'SecantCurvature.h',
             'SecantHessian.h',
             'SketchedHessianH0.h',
             'StencilIndex.h',
