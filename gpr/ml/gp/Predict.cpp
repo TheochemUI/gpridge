@@ -19,6 +19,7 @@
 
 #include "../../../backend/DistributionFunctions.h"
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "CalibrationBounds.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
@@ -40,6 +41,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -607,6 +609,36 @@ Eigen::MatrixXd GaussianProcessRegression::descriptorForceJacobianWeights(
                     weights(i, k) = alpha_k.c_p_train[static_cast<std::size_t>(
                                         i * dfeat + k)] /
                                     hssvd_l_feat_(k);
+            return weights;
+        }
+        if (static_cast<Eigen::Index>(alpha_k.cutoff_rows.size()) == ntrain &&
+            static_cast<Eigen::Index>(alpha_k.cutoff_gradient_weights.size()) ==
+                ntrain) {
+            // Cutoff rows hold only the pairs present at each geometry; an
+            // absent pair is a zero row of the dense Jacobian.
+            const auto keys = InverseDistanceDescriptor::featurePairs(
+                sexpat_cov_func->getConfInfo(),
+                sexpat_cov_func->farFieldRadius());
+            if (static_cast<Eigen::Index>(keys.size()) != dfeat)
+                throw std::logic_error(
+                    "descriptor pair vocabulary does not match its length "
+                    "scales");
+            std::map<std::pair<Eigen::Index, Eigen::Index>, Eigen::Index>
+                feature;
+            for (Eigen::Index k = 0; k < dfeat; ++k)
+                feature.emplace(keys[static_cast<std::size_t>(k)], k);
+            for (Eigen::Index i = 0; i < ntrain; ++i) {
+                const auto& row =
+                    alpha_k.cutoff_rows[static_cast<std::size_t>(i)];
+                const auto& contracted =
+                    alpha_k
+                        .cutoff_gradient_weights[static_cast<std::size_t>(i)];
+                for (std::size_t j = 0; j < row.size(); ++j) {
+                    const Eigen::Index k =
+                        feature.at({row[j].first, row[j].second});
+                    weights(i, k) = contracted[j] / hssvd_l_feat_(k);
+                }
+            }
             return weights;
         }
     }
