@@ -249,9 +249,7 @@ ConditionedKernel::prepareMeanHessianMatrix(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
     const auto [positions, combined] = meanExpansion(training, weights);
-    auto dense = state_->kernel->prepareMeanHessianMatrix(positions, combined);
-    if (!dense) return {};
-    return dense;
+    return state_->kernel->prepareMeanHessianMatrix(positions, combined);
 }
 
 std::pair<Coord, Eigen::VectorXd> ConditionedKernel::meanExpansion(
