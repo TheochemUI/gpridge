@@ -518,6 +518,9 @@ struct GPNEBConfig {
     /// Select analytic GP curvature independently of the covariance solver.
     /// An unset override retains the solver-based selection.
     std::optional<bool> dimer_analytic_curvature;
+    /// True-force secant curvature shared by the NEB, dimer and saddle
+    /// handoff. All consumers are disabled by default.
+    gpr::optim::SecantHessianConfig secant_hessian;
     bool has_initial_path = false;
     EigenMatrix initial_path;
     /// Spring rest lengths (one per segment of initial_path) a warm-started
