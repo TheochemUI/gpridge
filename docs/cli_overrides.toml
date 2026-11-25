@@ -340,6 +340,7 @@ flags = [
   "--gp-ls-seed-chemical-floor",
   "--gp-prior-mean-statistic",
   "--gp-variance-convention",
+  "--stable-posterior-variance",
   "--gp-model-profile",
   "--gp-hssvd",
   "--gp-hssvd-objective-contractions",
