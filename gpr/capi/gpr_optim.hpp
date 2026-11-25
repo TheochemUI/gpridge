@@ -10,6 +10,7 @@
 #ifndef GPR_OPTIM_HPP
 #define GPR_OPTIM_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -2087,6 +2088,12 @@ inline void minimize(gpr_oracle_fn oracle, void* user_data,
         masses ? static_cast<int>(masses->size()) : 0, H.data(), H.size(),
         x.data(), x.size(), static_cast<int>(x.size()), static_cast<int>(kind),
         out.frequencies.data(), out.frequencies.size(), &out.info));
+    // A Hessian measures every vibrational mode; flags follow the order of
+    // frequencies, as in htst_half.
+    out.measured.assign(x.size(), 0);
+    const std::size_t flagged = std::min(
+        x.size(), static_cast<std::size_t>(std::max(out.info.n_measured, 0)));
+    std::fill_n(out.measured.begin(), flagged, 1);
     return out;
 }
 
