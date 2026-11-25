@@ -18,6 +18,7 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -25,6 +26,7 @@
 
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/PosteriorDerivatives.h"
 
@@ -1400,6 +1402,169 @@ INSTANTIATE_TEST_SUITE_P(PosteriorDerivativesCore, ConditionFixedBackends,
                              return std::string(info.param ? "Hssvd"
                                                            : "Cholesky");
                          });
+
+// A bead model whose reported energy variance is the posterior's times
+// `calibration`: a negative factor gives a materially negative variance, a
+// tiny negative one a round-off negative.
+void trainCalibratedBeads(gpr::GaussianProcessRegression& gp,
+                          Eigen::MatrixXd& queries)
+{
+    const auto rows = beadRows();
+    std::vector<std::vector<double>> first;
+    for (std::size_t r = 0; r < rows.size(); r += 10)
+        first.push_back(rows[r]);
+    const auto geometry = movingAtoms(6);
+    initializeNative(gp, geometry, false);
+    gpr::Observation training = observation(sample(lj6, first));
+    gp.setHyperparameters(training, geometry);
+    gp.optimize(training);
+    ASSERT_TRUE(gp.isDecomposedSuccessfully());
+    const auto queries_flat = beadQueries();
+    queries = Eigen::Map<const RowMatrix>(queries_flat.data(), 3, 18);
+}
+
+TEST(PosteriorDerivativesCore, NegativeEnergyVarianceIsNeverInSupport)
+{
+    gpr::GaussianProcessRegression gp;
+    Eigen::MatrixXd queries;
+    trainCalibratedBeads(gp, queries);
+    const Eigen::MatrixXd point = queries.topRows(1);
+    gpr::posterior::DerivativeOptions options;
+    options.max_energy_std = 1e-300;
+    std::vector<Eigen::MatrixXd> hessians;
+    ASSERT_EQ(gpr::posterior::meanHessians(gp, point, options, hessians).status,
+              gpr::posterior::DerivativeStatus::OutOfSupport);
+
+    gp.setHssvdVarianceCalibrationFactorForTesting(-1.0);
+    gpr::Observation probe;
+    probe.R = point;
+    gp.calculateVarianceDispatched(probe);
+    ASSERT_LT(probe.E(0, 0), 0.0);
+    const auto refused =
+        gpr::posterior::meanHessians(gp, point, options, hessians);
+    EXPECT_EQ(refused.status, gpr::posterior::DerivativeStatus::Unsupported)
+        << refused.message;
+    std::vector<Eigen::VectorXd> variances;
+    const Eigen::MatrixXd direction = Eigen::MatrixXd::Ones(1, 18);
+    EXPECT_EQ(gpr::posterior::hessianBilinearVariances(gp, point, {direction},
+                                                       {}, variances)
+                  .status,
+              gpr::posterior::DerivativeStatus::Unsupported);
+
+    // Round-off below the prior scale reads as zero, so as in support.
+    gp.setHssvdVarianceCalibrationFactorForTesting(-1e-14);
+    const auto roundoff =
+        gpr::posterior::meanHessians(gp, point, options, hessians);
+    ASSERT_TRUE(roundoff.ok()) << roundoff.message;
+    EXPECT_EQ(roundoff.max_energy_std, 0.0);
+}
+
+// Rank-one negative semidefinite active kernel on the gradient channels,
+// -magnitude s(x) s(y) with s the side of `center` along `axis` within
+// `radius`, and zero elsewhere. It leaves the training rows and the energy
+// at `center` alone and makes a central-difference stencil along `axis`
+// materially negative.
+class SignedStencilKernel final : public gpr::KernelOperator {
+public:
+    SignedStencilKernel(Eigen::VectorXd center, Eigen::VectorXd axis,
+                        double radius, double magnitude)
+        : center_(std::move(center)),
+          axis_(std::move(axis)),
+          radius_(radius),
+          magnitude_(magnitude)
+    {
+    }
+
+    Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                    const Eigen::MatrixXd& right,
+                                    Eigen::Index left_channel,
+                                    Eigen::Index right_channel) const override
+    {
+        Eigen::MatrixXd out = Eigen::MatrixXd::Zero(left.rows(), right.rows());
+        if (left_channel < 0 || right_channel < 0) return out;
+        for (Eigen::Index i = 0; i < left.rows(); ++i)
+            for (Eigen::Index j = 0; j < right.rows(); ++j)
+                out(i, j) = -magnitude_ * side(left.row(i)) * side(right.row(j));
+        return out;
+    }
+
+private:
+    double side(const Eigen::RowVectorXd& x) const
+    {
+        const Eigen::VectorXd offset = x.transpose() - center_;
+        if (offset.norm() > radius_) return 0.0;
+        const double along = offset.dot(axis_);
+        return along > 0.0 ? 1.0 : (along < 0.0 ? -1.0 : 0.0);
+    }
+
+    Eigen::VectorXd center_;
+    Eigen::VectorXd axis_;
+    double radius_;
+    double magnitude_;
+};
+
+TEST(PosteriorDerivativesCore, NegativeCurvatureVarianceIsRefusedNotZero)
+{
+    const auto rows = beadRows();
+    std::vector<std::vector<double>> first, second;
+    for (std::size_t r = 0; r < rows.size(); r += 10)
+        first.push_back(rows[r]);
+    for (const std::size_t r: {33U, 97U, 121U})
+        second.push_back(rows[r]);
+    const auto geometry = movingAtoms(6);
+    gpr::GaussianProcessRegression gp;
+    initializeNative(gp, geometry, false);
+    gpr::Observation training = observation(sample(lj6, first));
+    gp.setHyperparameters(training, geometry);
+    gp.optimize(training);
+    ASSERT_TRUE(gp.isDecomposedSuccessfully());
+    gpr::Observation full = training;
+    full.append(observation(sample(lj6, second)));
+
+    const auto queries_flat = beadQueries();
+    const Eigen::VectorXd center =
+        Eigen::Map<const Eigen::VectorXd>(queries_flat.data(), 18);
+    const Eigen::MatrixXd point = center.transpose();
+    const Eigen::VectorXd axis = Eigen::VectorXd::Ones(18) / std::sqrt(18.0);
+    const Eigen::MatrixXd direction = axis.transpose();
+    const Eigen::MatrixXd weight = axis * axis.transpose();
+
+    // The kernel's magnitude is the largest prior gradient variance at the
+    // point, so the stencil's negative part is at its prior scale.
+    aux::AuxiliaryFunctionality aux_func;
+    const gpr::Coord at = point;
+    gpr::EigenMatrix joint_rows, prior;
+    Eigen::VectorXd indices;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(at, joint_rows, indices);
+    gp.evaluateCovarianceMatrix(joint_rows, joint_rows, indices, indices,
+                                prior, true);
+    const double magnitude = prior.diagonal().tail(18).maxCoeff() *
+                             gp.outputScale() * gp.outputScale();
+    ASSERT_GT(magnitude, 0.0);
+    const double step = gpr::posterior::defaultVarianceStep();
+    ASSERT_TRUE(gp.conditionActivePosterior(
+        full, std::make_shared<SignedStencilKernel>(center, axis, 10.0 * step,
+                                                    magnitude)));
+
+    gpr::posterior::DerivativeOptions options;
+    std::vector<Eigen::VectorXd> variances;
+    const auto bilinear = gpr::posterior::hessianBilinearVariances(
+        gp, point, {direction}, options, variances);
+    EXPECT_EQ(bilinear.status, gpr::posterior::DerivativeStatus::Unsupported)
+        << (variances.empty() ? std::string("no variances")
+                              : std::to_string(variances[0](0)));
+    Eigen::VectorXd trace;
+    const auto traced = gpr::posterior::hessianTraceVariance(
+        gp, point, {weight}, options, trace);
+    EXPECT_EQ(traced.status, gpr::posterior::DerivativeStatus::Unsupported)
+        << (trace.size() ? std::to_string(trace(0)) : std::string("no trace"));
+    std::vector<Eigen::MatrixXd> covariance;
+    const auto pairs = gpr::posterior::hessianBilinearCovariance(
+        gp, point, {direction}, {direction}, options, covariance);
+    EXPECT_EQ(pairs.status, gpr::posterior::DerivativeStatus::Unsupported)
+        << (covariance.empty() ? std::string("no covariance")
+                               : std::to_string(covariance[0](0, 0)));
+}
 
 TEST(PosteriorDerivativesCore, RigidGeneratorsAreUnitAndSpanTheProjectorKernel)
 {

@@ -6,6 +6,7 @@
 #define GPR_ML_POSTERIOR_DERIVATIVES_H_
 
 #include <Eigen/Dense>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,27 @@ struct DerivativeOptions {
 {
     return 1e-3;
 }
+
+/// @brief Relative tolerance under which a negative posterior variance is
+/// binary64 round-off.
+///
+/// A posterior variance is prior - k^T K^{-1} k. Its round-off is about
+/// eps cond(K) times the prior scale of the same functional: the background
+/// kernel's energy variance at the point for an energy, and
+/// (sum_i |w_i| sqrt(K_ii))^2 for a stencil functional w, the Cauchy-Schwarz
+/// bound of |w^T K w| over the prior marginals K_ii. sqrt(eps) admits
+/// cond(K) up to about 6.7e7. This is the only place a negative variance may
+/// become zero; see roundoffVariance.
+inline constexpr double kNegativeVarianceTolerance = 0x1p-26;
+
+/// @brief `variance` when it is finite and nonnegative, zero when it is
+/// negative by at most kNegativeVarianceTolerance * prior_scale, and empty
+/// otherwise. An empty result is refused with Unsupported by every
+/// primitive: a materially negative variance is never in support and never
+/// a converged spread. A prior_scale that is not finite and positive admits
+/// no negative value.
+[[nodiscard]] std::optional<double> roundoffVariance(
+    double variance, double prior_scale) noexcept;
 
 /// @brief Report returned by a batched posterior derivative primitive.
 struct DerivativeReport {
