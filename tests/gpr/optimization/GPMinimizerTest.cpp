@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <vector>
@@ -542,6 +543,113 @@ TEST(GPMinimizerTest, DeclinedAdmissionDoesNotReMeasureSamePoint)
     ASSERT_EQ(queried.size(), 2u);
     EXPECT_FALSE((queried[0].array() == queried[1].array()).all());
     EXPECT_TRUE((result.x_final.array() == x_init.array()).all());
+}
+
+TEST(GPMinimizerTest, RetainedAwayTrustExitIsReadmittedWithoutOracleCall)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+    struct Query {
+        Eigen::VectorXd x;
+        double energy;
+    };
+    std::vector<Query> queried;
+    const auto high_exit_oracle =
+        [&queried](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        if (queried.size() < 2) {
+            auto measured = ljPair(x);
+            queried.push_back({x, measured.first});
+            return measured;
+        }
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+        g(3) = -10.0;
+        const double energy = 10.0 + static_cast<double>(queried.size());
+        queried.push_back({x, energy});
+        return {energy, g};
+    };
+
+    // Keeps only the two initial-design rows and freezes the hyperparameters
+    // after the first fit, so every trust exit is dropped again and the
+    // surrogate proposes the same exit until the record is reused.
+    struct DropTrustExitsPolicy : gpr::policy::DefaultTrainingPolicy {
+        mutable std::vector<gpr::policy::CandidatePoint> selected;
+        mutable int retain_calls = 0;
+        std::vector<int> select_training_points(
+            const std::vector<gpr::policy::CandidatePoint>& candidates,
+            const std::vector<Eigen::VectorXd>& current) const override
+        {
+            selected.insert(selected.end(), candidates.begin(),
+                            candidates.end());
+            return DefaultTrainingPolicy::select_training_points(candidates,
+                                                                 current);
+        }
+        std::vector<int> retain_training_rows(
+            const std::vector<Eigen::VectorXd>& rows) const override
+        {
+            ++retain_calls;
+            const int keep = std::min<int>(2, static_cast<int>(rows.size()));
+            std::vector<int> indices(static_cast<std::size_t>(keep));
+            for (int i = 0; i < keep; ++i)
+                indices[static_cast<std::size_t>(i)] = i;
+            return indices;
+        }
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState& state) const override
+        {
+            return state.hyperparameter_refits == 0 &&
+                   state.engine_would_retrain;
+        }
+    } policy;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 1;
+    config.trust_radius = 0.015;
+    config.max_move = 0.1;
+    config.max_iter = 6;
+    config.max_oracle_calls = 8;
+
+    const auto result = gpr::optim::gp_minimize(
+        high_exit_oracle, x_init, pairConfiguration(), config, &policy);
+
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.oracle_calls, static_cast<int>(queried.size()));
+    for (std::size_t i = 0; i < queried.size(); ++i) {
+        for (std::size_t j = i + 1; j < queried.size(); ++j) {
+            EXPECT_FALSE((queried[i].x.array() == queried[j].x.array()).all())
+                << "oracle queried twice at one point: " << i << ", " << j;
+        }
+    }
+
+    int readmitted = 0;
+    for (std::size_t c = 0; c < policy.selected.size(); ++c) {
+        const auto& candidate = policy.selected[c];
+        int earlier = 0;
+        for (std::size_t p = 0; p < c; ++p) {
+            if ((policy.selected[p].positions.array() ==
+                 candidate.positions.array())
+                    .all()) {
+                ++earlier;
+            }
+        }
+        if (earlier == 0) continue;
+        ++readmitted;
+        const auto measured =
+            std::find_if(queried.begin(), queried.end(), [&](const Query& q) {
+                return (q.x.array() == candidate.positions.array()).all();
+            });
+        ASSERT_NE(measured, queried.end());
+        EXPECT_EQ(candidate.energy, measured->energy);
+    }
+    EXPECT_GE(readmitted, 1);
+    const int trust_exit_selections =
+        static_cast<int>(policy.selected.size()) - 2;
+    EXPECT_EQ(policy.retain_calls, 1 + trust_exit_selections);
+    EXPECT_EQ(result.energy_trajectory.size(), queried.size());
+    EXPECT_TRUE((result.x_final.array() == queried[0].x.array()).all() ||
+                (result.x_final.array() == queried[1].x.array()).all());
 }
 
 TEST(GPMinimizerTest,
