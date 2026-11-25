@@ -1034,6 +1034,44 @@ def test_spdx_packages_state_files_analyzed_and_a_verification_code(
     }
 
 
+def _spdx_validation_messages(path: Path) -> list[str]:
+    from spdx_tools.spdx.parser.parse_anything import parse_file
+    from spdx_tools.spdx.validation.document_validator import (
+        validate_full_spdx_document,
+    )
+
+    return [
+        item.validation_message
+        for item in validate_full_spdx_document(parse_file(str(path)), "SPDX-2.3")
+    ]
+
+
+def test_spdx_document_passes_the_spdx_tools_validator(tmp_path: Path) -> None:
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    for name in ("gmp", "mpfr", "sz", "hdf5"):
+        (libdir / f"lib{name}.so").write_bytes(name.encode())
+    output = _generate_case(
+        tmp_path,
+        [
+            {"name": "gmp", "version": "6.3.0", "link_args": [f"-L{libdir}", "-lgmp"]},
+            {
+                "name": "mpfr",
+                "version": "4.2.1",
+                "link_args": [f"-L{libdir}", "-lmpfr", "-lgmp"],
+            },
+            {
+                "name": "hdf5",
+                "version": "1.14.3",
+                "link_args": [f"-L{libdir}", "-lhdf5", "-lsz"],
+            },
+            {"name": "openblas", "version": "0.3.26", "link_args": []},
+            {"name": "dl", "type": "builtin", "version": "unknown", "link_args": []},
+        ],
+    )
+    assert _spdx_validation_messages(output / "gpridge.spdx.json") == []
+
+
 def test_crates_and_vendored_code_hang_off_their_owning_component() -> None:
     module = _generator_module()
     artifact = {
@@ -2201,7 +2239,7 @@ def test_python_test_extra_installs_the_session_build_tools() -> None:
         "project"
     ]["optional-dependencies"]["test"]
     names = {re.split(r"[<>=!~ \[]", item, maxsplit=1)[0].lower() for item in extra}
-    assert {"meson", "ninja", "jsonschema", "pytest"} <= names
+    assert {"meson", "ninja", "jsonschema", "pytest", "spdx-tools"} <= names
 
 
 @pytest.mark.slow
