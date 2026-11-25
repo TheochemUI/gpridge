@@ -1202,31 +1202,84 @@ def test_missing_in_tree_archive_is_an_error(tmp_path: Path) -> None:
         )
 
 
-def test_source_distribution_does_not_require_compiled_archives() -> None:
+def test_source_distribution_does_not_require_compiled_archives(
+    tmp_path: Path,
+) -> None:
     module = _generator_module()
-    components = module.collect_source_components(
+    source, project = _subproject_fixture(tmp_path)
+    metadata = module.SubprojectMetadata(source, project)
+    missing = tmp_path / "unbuilt" / "libanneal_core.a"
+    (component,) = module.components_from_manifest(
+        [
+            {
+                "name": "anneal-core",
+                "subproject": "anneal",
+                "crate": "anneal-core",
+                "path": str(missing),
+            }
+        ],
+        source,
+        tmp_path,
+        metadata,
+        hash_files=False,
+    )
+    assert component["version"] == "0.12.0"
+    assert component["license"] == "Apache-2.0 OR MIT"
+    assert component["files"] == []
+    assert "sha256" not in component
+    (external,) = module.collect_components(
         [
             {
                 "name": "anneal-core",
                 "version": "0.1.0",
                 "type": "internal",
-                "link_args": ["/missing/build/libanneal_core.a"],
+                "link_args": [str(missing)],
             }
-        ]
+        ],
+        source,
+        tmp_path,
+        hash_files=False,
     )
-    assert components == [
-        {
-            "name": "anneal-core",
-            "version": "0.1.0",
-            "purl": "pkg:generic/anneal-core@0.1.0",
-            "license": "NOASSERTION",
-            "files": [],
-            "header_only": False,
-        }
-    ]
-    dist_script = (ROOT / "scripts" / "dist_sbom.py").read_text(encoding="utf-8")
-    assert '"--source-distribution"' in dist_script
-    assert '"--in-tree-manifest"' not in dist_script
+    assert external["files"] == []
+
+
+def _component_inventory(document: dict) -> set[tuple[str, str, str]]:
+    return {
+        (
+            item["name"],
+            item.get("version", ""),
+            (item.get("licenses") or [{}])[0].get("expression", ""),
+        )
+        for item in document["components"]
+    }
+
+
+def test_source_distribution_lists_the_build_components(
+    sbom_build: Path, tmp_path: Path
+) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "dist_sbom.py")],
+        check=True,
+        env={
+            **os.environ,
+            "MESON_DIST_ROOT": str(dist),
+            "MESON_SOURCE_ROOT": str(ROOT),
+            "MESON_BUILD_ROOT": str(sbom_build),
+        },
+    )
+    build = json.loads((sbom_build / "gpridge.cdx.json").read_text())
+    for copy in (
+        dist / "share" / "gpridge" / "sbom" / "gpridge.cdx.json",
+        dist / "python" / "gpr_optim" / "sbom" / "gpridge.cdx.json",
+    ):
+        source_document = json.loads(copy.read_text())
+        assert _component_inventory(source_document) == _component_inventory(build)
+        assert all(not item.get("hashes") for item in source_document["components"])
+    manifest = json.loads((sbom_build / "sbom-in-tree-libraries.json").read_text())
+    names = {item["name"] for item in source_document["components"]}
+    assert {entry["name"] for entry in manifest} <= names
 
 
 def test_present_in_tree_library_is_not_replaced_by_the_system_copy(

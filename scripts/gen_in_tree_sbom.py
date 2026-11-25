@@ -946,8 +946,14 @@ def collect_components(
     build_root: Path,
     system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
     targets: dict[str, list[Path]] | None = None,
+    *,
+    hash_files: bool = True,
 ) -> list[dict[str, Any]]:
-    """Meson's resolved dependencies, one component per name."""
+    """Meson's resolved dependencies, one component per name.
+
+    ``hash_files=False`` records the same components without opening any
+    library (a source distribution).
+    """
     components: list[dict[str, Any]] = []
     seen: set[str] = set()
     ordered_deps = sorted(
@@ -965,7 +971,9 @@ def collect_components(
             continue
         seen.add(name.lower())
         in_tree = dependency_is_in_tree(dependency, build_root)
-        if in_tree:
+        if not hash_files:
+            libraries = []
+        elif in_tree:
             libraries = in_tree_libraries(dependency, build_root, targets)
         else:
             libraries = resolve_libraries(dependency, system_dirs)
@@ -991,47 +999,11 @@ def collect_components(
             "files": files,
             "header_only": not files and not _has_library_link(dependency),
         }
-        if files and in_tree:
-            component["origin"] = "in-tree"
-        elif files:
-            component["origin"] = "system"
+        component["origin"] = "in-tree" if in_tree else "system"
         if files:
             component["artifact"] = files[0]["path"]
             component["sha256"] = files[0]["sha256"]
         components.append(component)
-    return components
-
-
-def collect_source_components(
-    dependencies: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Dependency metadata for a source distribution, without host artifacts."""
-    components: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
-    for dependency in sorted(
-        (item for item in dependencies if isinstance(item, dict)),
-        key=lambda item: str(item.get("name", "")).lower(),
-    ):
-        name = dependency.get("name")
-        version = dependency.get("version")
-        if not isinstance(name, str) or not name:
-            continue
-        if not isinstance(version, str) or not version:
-            continue
-        key = (name.lower(), version)
-        if key in seen:
-            continue
-        seen.add(key)
-        components.append(
-            {
-                "name": name,
-                "version": version,
-                "purl": f"pkg:generic/{name}@{version}",
-                "license": dependency_license(dependency),
-                "files": [],
-                "header_only": not _has_library_link(dependency),
-            }
-        )
     return components
 
 
@@ -1447,12 +1419,16 @@ def components_from_manifest(
     source_root: Path,
     build_root: Path,
     metadata: SubprojectMetadata,
+    *,
+    hash_files: bool = True,
 ) -> list[dict[str, Any]]:
     """In-tree libraries named by the build, each hashed from its own file.
 
     Each entry names its library, its Meson subproject (empty for this
     project), and its Cargo crate when Cargo builds it. Version and license
-    come from that subproject's metadata.
+    come from that subproject's metadata. ``hash_files=False`` records the
+    same components without requiring the built files (a source
+    distribution of a configured tree).
     """
     components: list[dict[str, Any]] = []
     for entry in sorted(entries, key=lambda item: str(item.get("name", ""))):
@@ -1482,28 +1458,29 @@ def components_from_manifest(
             component["version_reason"] = version_reason
         if license_source:
             component["license_source"] = license_source
-        if not isinstance(raw_path, str) or not raw_path:
-            raise InTreeArtifactMissing(
-                f"in-tree SBOM artifact for {name} is missing: no path. "
-                "Refusing to hash a system library or to omit the hash."
-            )
-        path = Path(raw_path)
-        if not path.is_file():
-            raise InTreeArtifactMissing(
-                f"in-tree SBOM artifact for {name} is missing: {path}. "
-                "Refusing to hash a system library or to omit the hash."
-            )
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        scrubbed = scrub(str(path.resolve()), source_root, build_root)
-        component["files"] = [
-            {
-                "path": str(scrubbed),
-                "relative": relative_filename(str(scrubbed)),
-                "sha256": digest,
-            }
-        ]
-        component["artifact"] = str(scrubbed)
-        component["sha256"] = digest
+        if hash_files:
+            if not isinstance(raw_path, str) or not raw_path:
+                raise InTreeArtifactMissing(
+                    f"in-tree SBOM artifact for {name} is missing: no path. "
+                    "Refusing to hash a system library or to omit the hash."
+                )
+            path = Path(raw_path)
+            if not path.is_file():
+                raise InTreeArtifactMissing(
+                    f"in-tree SBOM artifact for {name} is missing: {path}. "
+                    "Refusing to hash a system library or to omit the hash."
+                )
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            scrubbed = scrub(str(path.resolve()), source_root, build_root)
+            component["files"] = [
+                {
+                    "path": str(scrubbed),
+                    "relative": relative_filename(str(scrubbed)),
+                    "sha256": digest,
+                }
+            ]
+            component["artifact"] = str(scrubbed)
+            component["sha256"] = digest
         components.append(component)
     return components
 
@@ -1592,18 +1569,22 @@ def main() -> None:
     )
     raw_compilers = read_json(args.meson_info, "intro-compilers.json", {})
     compilers = scrub(raw_compilers, root, build_root)
+    hash_files = not args.source_distribution
     metadata = SubprojectMetadata(root, project)
     try:
-        components = (
-            collect_source_components(dependencies)
-            if args.source_distribution
-            else collect_components(dependencies, root, build_root, targets=targets)
+        components = collect_components(
+            dependencies,
+            root,
+            build_root,
+            targets=targets,
+            hash_files=hash_files,
         )
-        if manifest and not args.source_distribution:
-            by_name = {item["name"].lower(): item for item in components}
-            for extra in components_from_manifest(manifest, root, build_root, metadata):
-                by_name[extra["name"].lower()] = extra
-            components = [by_name[name] for name in sorted(by_name)]
+        by_name = {item["name"].lower(): item for item in components}
+        for extra in components_from_manifest(
+            manifest, root, build_root, metadata, hash_files=hash_files
+        ):
+            by_name[extra["name"].lower()] = extra
+        components = [by_name[name] for name in sorted(by_name)]
         components.extend(static_components(metadata, components))
         components.extend(subproject_components(metadata, components, target_records))
         components.sort(key=lambda item: item["name"].lower())
@@ -1626,6 +1607,10 @@ def main() -> None:
         {
             "name": "gpridge:build-options",
             "value": json.dumps(options, sort_keys=True, separators=(",", ":")),
+        },
+        {
+            "name": "gpridge:inventory",
+            "value": "source-distribution" if args.source_distribution else "build",
         },
     ]
     cdx_document = cyclonedx_document(

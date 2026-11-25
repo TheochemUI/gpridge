@@ -3,10 +3,14 @@
 
 meson sets MESON_DIST_ROOT, MESON_SOURCE_ROOT, and MESON_BUILD_ROOT.
 A configure that disabled the SBOM leaves the archive without these files.
+The document lists the same components as the build SBOM of the configured
+tree, read from the same in-tree library manifest and subproject metadata,
+without hashing host-compiled files.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -14,6 +18,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+NAMES = (
+    "gpridge.cdx.json",
+    "gpridge.spdx.json",
+    "gpridge.spdx3.json",
+    "gpridge.sbom.sha256",
+)
 
 
 def main() -> None:
@@ -26,6 +36,14 @@ def main() -> None:
     )
     if mode == "disabled":
         return
+    manifest = build / "sbom-in-tree-libraries.json"
+    if not manifest.is_file():
+        raise SystemExit(
+            f"{manifest} is missing; reconfigure with -Dsbom={mode} before meson dist"
+        )
+    project = json.loads(
+        (build / "meson-info" / "intro-projectinfo.json").read_text(encoding="utf-8")
+    )
     out = dist / "share" / "gpridge" / "sbom"
     out.mkdir(parents=True, exist_ok=True)
     command = [
@@ -38,7 +56,7 @@ def main() -> None:
         "--name",
         "gpr_optim",
         "--version",
-        _version(source),
+        str(project["version"]),
         "--license",
         "MIT",
         "--cdx",
@@ -51,26 +69,15 @@ def main() -> None:
         str(out / "gpridge.sbom.sha256"),
         "--header",
         str(out / "gpr_sbom_digest.h"),
+        "--in-tree-manifest",
+        str(manifest),
         "--source-distribution",
     ]
     subprocess.run(command, check=True)
     package = dist / "python" / "gpr_optim" / "sbom"
     package.mkdir(parents=True, exist_ok=True)
-    for name in (
-        "gpridge.cdx.json",
-        "gpridge.spdx.json",
-        "gpridge.spdx3.json",
-        "gpridge.sbom.sha256",
-    ):
+    for name in NAMES:
         shutil.copyfile(out / name, package / name)
-
-
-def _version(source: Path) -> str:
-    for line in (source / "meson.build").read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if stripped.startswith("version:"):
-            return stripped.split("'")[1]
-    return "0"
 
 
 if __name__ == "__main__":
