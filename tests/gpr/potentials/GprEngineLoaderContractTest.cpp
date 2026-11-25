@@ -1174,3 +1174,65 @@ TEST(GprEngineResidualPrior,
 }
 
 }  // namespace
+
+TEST(GprEngineResidualPrior, RejectsAConfigWhosePayloadSizeOverflows)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    // n_coords = 2^61 is not a multiple of 3, so the embedded layout applies
+    // and n_atoms = ceil(2^61 / 3) + 4 is consistent with it. Then d * d and
+    // (d + d * d) * sizeof(double) both wrap to zero modulo 2^64, so an
+    // unchecked total equals the header size and a header-only buffer would
+    // pass the length check with 2^61 payload doubles left to read.
+    const std::size_t d = std::size_t{1} << 61;
+    auto h = makeResidualPriorHeader1d();
+    h.n_coords = static_cast<long>(d);
+    h.n_atoms = static_cast<long>(d / 3 + 1 + 4);
+    std::vector<unsigned char> cfg(sizeof(h));
+    std::memcpy(cfg.data(), &h, sizeof(h));
+    std::string err;
+    auto eng = pot::EnginePotential::open(path, cfg, err);
+    EXPECT_EQ(eng, nullptr);
+    EXPECT_NE(err.find("overflows"), std::string::npos) << err;
+
+    // n_coords = 0 takes d = 3 n_atoms, which overflows for this n_atoms.
+    auto h_atoms = makeResidualPriorHeader1d();
+    h_atoms.n_coords = 0;
+    h_atoms.n_atoms = std::numeric_limits<long>::max();
+    std::vector<unsigned char> cfg_atoms(sizeof(h_atoms));
+    std::memcpy(cfg_atoms.data(), &h_atoms, sizeof(h_atoms));
+    auto eng_atoms = pot::EnginePotential::open(path, cfg_atoms, err);
+    EXPECT_EQ(eng_atoms, nullptr);
+    EXPECT_NE(err.find("overflows"), std::string::npos) << err;
+}
+
+TEST(GprEngineResidualPrior, RejectsLearnPointsWhosePayloadSizeOverflows)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    std::string err;
+    auto eng = pot::EnginePotential::open(
+        path, makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -2.0),
+        err);
+    ASSERT_NE(eng, nullptr) << err;
+    // With d = 1 the payload is 3 n doubles. n = floor(2^61 / 3) + 1 makes
+    // 3 n = 2^61 + 1, whose byte count wraps to 8 modulo 2^64, so an
+    // unchecked size equals a header plus one double.
+    RgpotEngineGprHint hint{};
+    hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    hint.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+    hint.n_points = static_cast<long>((std::size_t{1} << 61) / 3 + 1);
+    hint.n_coords = 1;
+    std::vector<unsigned char> msg(sizeof(hint) + sizeof(double));
+    std::memcpy(msg.data(), &hint, sizeof(hint));
+    EXPECT_EQ(eng->hint(msg, err), RGPOT_ENGINE_ERR_INVALID);
+    EXPECT_NE(err.find("overflows"), std::string::npos) << err;
+    RgpotEngineGprStats st{};
+    ASSERT_EQ(eng->gprStats(st), RGPOT_ENGINE_OK);
+    EXPECT_EQ(st.observations, 0u);
+}

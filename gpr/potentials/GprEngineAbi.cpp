@@ -153,6 +153,20 @@ bool checked_mul_u64(unsigned long long a, unsigned long long b,
     return true;
 }
 
+bool checked_add_size(std::size_t a, std::size_t b, std::size_t& out)
+{
+    if (a > std::numeric_limits<std::size_t>::max() - b) return false;
+    out = a + b;
+    return true;
+}
+
+bool checked_mul_size(std::size_t a, std::size_t b, std::size_t& out)
+{
+    if (a != 0 && b > std::numeric_limits<std::size_t>::max() / a) return false;
+    out = a * b;
+    return true;
+}
+
 bool gemv_ops(unsigned long long rows, unsigned long long cols,
               unsigned long long& out)
 {
@@ -1072,9 +1086,19 @@ bool create_residual_session(RgpotEnginePot* pot, const void* config,
                 "gpr engine: residual prior hyperparameters must be finite");
         return false;
     }
-    const std::size_t d = hdr.n_coords > 0
-                              ? static_cast<std::size_t>(hdr.n_coords)
-                              : static_cast<std::size_t>(hdr.n_atoms) * 3;
+    // Every size below derives from caller-supplied counts, so each product
+    // and sum is checked before config_len is compared or payload is read.
+    const auto reject_overflow = [&]() {
+        set_err(errbuf, errlen,
+                "gpr engine: residual prior config size overflows");
+        return false;
+    };
+    std::size_t d = 0;
+    if (hdr.n_coords > 0) {
+        d = static_cast<std::size_t>(hdr.n_coords);
+    } else if (!checked_mul_size(static_cast<std::size_t>(hdr.n_atoms), 3, d)) {
+        return reject_overflow();
+    }
     if (d == 0) {
         set_err(
             errbuf, errlen,
@@ -1083,11 +1107,15 @@ bool create_residual_session(RgpotEnginePot* pot, const void* config,
     }
     const bool direct_cartesian =
         (d >= 6 && d % 3 == 0 && static_cast<long>(d / 3) == hdr.n_atoms);
-    const std::size_t moving_atoms =
-        direct_cartesian ? static_cast<std::size_t>(hdr.n_atoms) : (d + 2) / 3;
-    const std::size_t model_atoms =
-        direct_cartesian ? moving_atoms
-                         : moving_atoms + ResidualSession::kEmbedAnchors;
+    const std::size_t moving_atoms = direct_cartesian
+                                         ? static_cast<std::size_t>(hdr.n_atoms)
+                                         : d / 3 + (d % 3 != 0 ? 1 : 0);
+    std::size_t model_atoms = moving_atoms;
+    if (!direct_cartesian &&
+        !checked_add_size(moving_atoms, ResidualSession::kEmbedAnchors,
+                          model_atoms)) {
+        return reject_overflow();
+    }
     if (static_cast<std::size_t>(hdr.n_atoms) != model_atoms) {
         set_err(errbuf, errlen,
                 "gpr engine: residual prior n_atoms does not match coordinate "
@@ -1095,12 +1123,22 @@ bool create_residual_session(RgpotEnginePot* pot, const void* config,
         return false;
     }
     const std::size_t g_doubles = hdr.has_gradient != 0 ? d : 0;
-    const std::size_t payload_doubles = d + g_doubles + d * d;
-    const std::size_t atomic_nrs_bytes =
-        hdr.has_atomic_nrs != 0 ? model_atoms * sizeof(int) : 0;
-    const std::size_t expected_bytes = sizeof(RgpotEngineGprResidualPrior) +
-                                       payload_doubles * sizeof(double) +
-                                       atomic_nrs_bytes;
+    std::size_t hessian_doubles = 0;
+    std::size_t payload_doubles = 0;
+    std::size_t payload_bytes = 0;
+    std::size_t atomic_nrs_bytes = 0;
+    std::size_t expected_bytes = 0;
+    if (!checked_mul_size(d, d, hessian_doubles) ||
+        !checked_add_size(d, g_doubles, payload_doubles) ||
+        !checked_add_size(payload_doubles, hessian_doubles, payload_doubles) ||
+        !checked_mul_size(payload_doubles, sizeof(double), payload_bytes) ||
+        (hdr.has_atomic_nrs != 0 &&
+         !checked_mul_size(model_atoms, sizeof(int), atomic_nrs_bytes)) ||
+        !checked_add_size(sizeof(RgpotEngineGprResidualPrior), payload_bytes,
+                          expected_bytes) ||
+        !checked_add_size(expected_bytes, atomic_nrs_bytes, expected_bytes)) {
+        return reject_overflow();
+    }
     if (config_len != expected_bytes) {
         set_err(errbuf, errlen,
                 "gpr engine: residual prior config length mismatch");
@@ -1936,8 +1974,19 @@ int rgpot_engine_hint(RgpotEnginePot* pot, const void* msg, std::size_t msg_len,
             }
             const auto n = static_cast<std::size_t>(hint.n_points);
             const std::size_t d = pot->residual->n_dof;
-            const std::size_t expected =
-                sizeof(RgpotEngineGprHint) + (2 * n * d + n) * sizeof(double);
+            std::size_t nd = 0;
+            std::size_t doubles = 0;
+            std::size_t expected = 0;
+            if (!checked_mul_size(n, d, nd) ||
+                !checked_mul_size(nd, 2, doubles) ||
+                !checked_add_size(doubles, n, doubles) ||
+                !checked_mul_size(doubles, sizeof(double), expected) ||
+                !checked_add_size(expected, sizeof(RgpotEngineGprHint),
+                                  expected)) {
+                set_err(errbuf, errlen,
+                        "gpr engine: LEARN_POINTS payload size overflows");
+                return RGPOT_ENGINE_ERR_INVALID;
+            }
             if (msg_len != expected) {
                 set_err(errbuf, errlen,
                         "gpr engine: LEARN_POINTS payload size mismatch");
