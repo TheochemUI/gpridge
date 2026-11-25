@@ -1223,6 +1223,24 @@ def relative_filename(scrubbed: str) -> str:
     return text or "unknown"
 
 
+def file_entry(path: Path, source_root: Path, build_root: Path) -> dict[str, str]:
+    """A hashed artifact. SPDX 2.3 requires SHA-1 on every file."""
+    data = path.read_bytes()
+    scrubbed = str(scrub(str(path), source_root, build_root))
+    return {
+        "path": scrubbed,
+        "relative": relative_filename(scrubbed),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "sha1": hashlib.sha1(data).hexdigest(),
+    }
+
+
+def package_verification_code(entries: list[dict[str, str]]) -> str:
+    """SPDX 2.3 section 7.9: SHA-1 of the sorted, concatenated file SHA-1s."""
+    joined = "".join(sorted(entry["sha1"] for entry in entries))
+    return hashlib.sha1(joined.encode("ascii")).hexdigest()
+
+
 def _safe_id(value: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9.-]+", "-", value).strip("-.")
     return cleaned or "component"
@@ -1289,15 +1307,7 @@ def collect_components(
         ordered.extend(path for path in libraries if path != primary)
         files: list[dict[str, str]] = []
         for path in ordered:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            scrubbed = scrub(str(path), source_root, build_root)
-            files.append(
-                {
-                    "path": str(scrubbed),
-                    "relative": relative_filename(str(scrubbed)),
-                    "sha256": digest,
-                }
-            )
+            files.append(file_entry(path, source_root, build_root))
         license_text, license_source = dependency_license_source(dependency)
         component: dict[str, Any] = {
             "name": name,
@@ -1607,6 +1617,7 @@ def spdx2_document(
             "name": name,
             "versionInfo": version,
             "downloadLocation": "NOASSERTION",
+            "filesAnalyzed": False,
             "licenseConcluded": root_concluded,
             "licenseDeclared": root_declared,
             "annotations": [
@@ -1637,7 +1648,10 @@ def spdx2_document(
                 {
                     "SPDXID": found,
                     "fileName": relative,
-                    "checksums": _package_checksum(entry["sha256"]),
+                    "checksums": [
+                        *_package_checksum(entry["sha256"]),
+                        {"algorithm": "SHA1", "checksumValue": entry["sha1"]},
+                    ],
                 }
             )
         return found
@@ -1677,6 +1691,12 @@ def spdx2_document(
         }
         if item.get("sha256"):
             package["checksums"] = _package_checksum(item["sha256"])
+        contained = edges[item["name"]]["contains"]
+        package["filesAnalyzed"] = bool(contained)
+        if contained:
+            package["packageVerificationCode"] = {
+                "packageVerificationCodeValue": package_verification_code(contained)
+            }
         comments = []
         if item.get("origin"):
             comments.append(f"artifact-origin: {item['origin']}")
@@ -1949,17 +1969,10 @@ def components_from_manifest(
                     f"in-tree SBOM artifact for {name} is missing: {path}. "
                     "Refusing to hash a system library or to omit the hash."
                 )
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            scrubbed = scrub(str(path.resolve()), source_root, build_root)
-            component["files"] = [
-                {
-                    "path": str(scrubbed),
-                    "relative": relative_filename(str(scrubbed)),
-                    "sha256": digest,
-                }
-            ]
-            component["artifact"] = str(scrubbed)
-            component["sha256"] = digest
+            entry = file_entry(path.resolve(), source_root, build_root)
+            component["files"] = [entry]
+            component["artifact"] = entry["path"]
+            component["sha256"] = entry["sha256"]
         components.append(component)
     return components
 
@@ -2055,15 +2068,7 @@ def python_components(
             raise InTreeArtifactMissing(
                 f"python-resolved SBOM artifact for nanobind is missing: {raw_source or 'no path'}"
             )
-        digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        scrubbed = scrub(str(source.resolve()), source_root, build_root)
-        files = [
-            {
-                "path": str(scrubbed),
-                "relative": relative_filename(str(scrubbed)),
-                "sha256": digest,
-            }
-        ]
+        files = [file_entry(source.resolve(), source_root, build_root)]
     nb_license, nb_license_source = (
         _nanobind_license(version, source)
         if source is not None

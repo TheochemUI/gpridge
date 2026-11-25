@@ -82,7 +82,11 @@ artifact it is (=gtest_main= on =gtest=), else on the file (=hdf5= on
 subprojects and Python bindings directly; a crate compiled into an in-tree
 Cargo archive is a dependency of that archive's component, and robin-map of
 nanobind, which vendors it. CycloneDX =dependencies= carries the same
-component edges. A header-only dependency is recorded with no
+component edges. A package that contains its artifact has
+=filesAnalyzed= =true= and the SPDX 2.3 =packageVerificationCode= over the
+files it contains; every other package, the root included, has
+=filesAnalyzed= =false=. SPDX 2.3 files carry SHA-1, which the specification
+requires, beside SHA-256. A header-only dependency is recorded with no
 file hash. A library this build produces and links into =libgpr_optim= is
 hashed from that file; =meson.build= lists these in
 =sbom-in-tree-libraries.json=, which is a generator input. Other configured
