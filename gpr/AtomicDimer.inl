@@ -19,29 +19,41 @@ inline double AtomicDimer::calculateCurvature(
     const gpr::Coord& orient, const gpr::Observation& approx_obs,
     const bool use_hssvd_analytic, const double cached_hssvd_curvature)
 {
-    // Exact minimum-mode curvature is v^T H_mu v (doi:10.1063/1.480097).
-    // The cached value is that Rayleigh quotient for a spectral mode that
-    // still matches the orientation. Every other model uses the same
-    // contraction when it has an analytic posterior-mean Hessian. A model
-    // that does not reports a non-finite curvature; the forward difference
-    // of the predicted gradient is not a stand-in.
-    if (use_hssvd_analytic && std::isfinite(cached_hssvd_curvature) &&
-        gpr_model != nullptr && gpr_model->hasReusableHssvdPosterior())
+    // Minimum-mode curvature is v^T H_mu v (doi:10.1063/1.480097). The
+    // cached value is the Ritz value of the mode just installed from the
+    // model's Hessian action and still aligned with the orientation; it is
+    // the curvature of that mode for every model, from the operator that
+    // selected it. After the orientation leaves the mode, a model with an
+    // exact Hessian contracts it. A model without one reports the Rayleigh
+    // quotient of its approximate Hessian action, and says so; the forward
+    // difference of the predicted gradient is not a stand-in.
+    if (use_hssvd_analytic && std::isfinite(cached_hssvd_curvature))
         return cached_hssvd_curvature;
 
     if (use_hssvd_analytic) {
-        if (gpr_model != nullptr && orient.rows() == 1 &&
-            approx_obs.R.rows() >= 1 && approx_obs.R.cols() == orient.cols() &&
-            orient.allFinite() && approx_obs.R.row(0).allFinite()) {
-            double analytic_curvature =
-                std::numeric_limits<double>::quiet_NaN();
-            const Eigen::VectorXd direction = orient.row(0).transpose();
-            if (gpr_model->calculateExactDirectionalCurvature(
-                    approx_obs.R.topRows(1), direction, analytic_curvature) &&
-                std::isfinite(analytic_curvature))
-                return analytic_curvature;
-        }
-        return std::numeric_limits<double>::quiet_NaN();
+        double analytic_curvature = std::numeric_limits<double>::quiet_NaN();
+        if (gpr_model == nullptr || orient.rows() != 1 ||
+            approx_obs.R.rows() < 1 || approx_obs.R.cols() != orient.cols() ||
+            !orient.allFinite() || !approx_obs.R.row(0).allFinite())
+            return analytic_curvature;
+        const gpr::Coord midpoint = approx_obs.R.topRows(1);
+        const Eigen::VectorXd direction = orient.row(0).transpose();
+        if (gpr_model->calculateExactDirectionalCurvature(midpoint, direction,
+                                                          analytic_curvature))
+            return analytic_curvature;
+        const auto hessian = gpr_model->prepareMeanHessian(midpoint);
+        Eigen::VectorXd hessian_vector;
+        if (!hessian || !hessian(direction, hessian_vector) ||
+            hessian_vector.size() != direction.size())
+            return std::numeric_limits<double>::quiet_NaN();
+        analytic_curvature = direction.dot(hessian_vector);
+        if (!std::isfinite(analytic_curvature))
+            return std::numeric_limits<double>::quiet_NaN();
+        log_man << "Dimer curvature " << analytic_curvature
+                << " is the Rayleigh quotient of an approximate "
+                   "posterior-mean Hessian action at the current orientation; "
+                   "no exact Hessian contraction is available.\n";
+        return analytic_curvature;
     }
 
     if (approx_obs.G.rows() < 2 || approx_obs.G.cols() != orient.cols() ||

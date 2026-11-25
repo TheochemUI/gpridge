@@ -5994,8 +5994,10 @@ double AtomicDimer::performRotationAndTranslationPure(
 {
     const double curvature =
         performSurrogateRotation(middle_point, approx_obs, orient, rot_info);
-    translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
-                   R_new);
+    // The caller ends the relaxation phase on a non-finite curvature.
+    if (std::isfinite(curvature))
+        translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
+                       R_new);
 
     return curvature;
 }
