@@ -1198,7 +1198,8 @@ def _cyclonedx_component(item: dict[str, Any]) -> dict[str, Any]:
     }
     if item.get("sha256"):
         payload["hashes"] = [{"alg": "SHA-256", "content": item["sha256"]}]
-    payload["licenses"] = [{"expression": item["license"]}]
+    if known_license(item["license"]):
+        payload["licenses"] = [{"expression": item["license"]}]
     properties: list[dict[str, str]] = []
     if item.get("artifact"):
         properties.append({"name": "gpridge:artifact-path", "value": item["artifact"]})
@@ -1280,7 +1281,11 @@ def cyclonedx_document(
                 "type": "library",
                 "name": name,
                 "version": version,
-                "licenses": [{"expression": license_text}],
+                **(
+                    {"licenses": [{"expression": license_text}]}
+                    if known_license(license_text)
+                    else {}
+                ),
                 "hashes": [{"alg": "SHA-256", "content": source_digest_value}],
                 "properties": properties,
             }
@@ -1410,14 +1415,53 @@ def _creation_info(created: str) -> dict[str, Any]:
 def spdx3_document(
     name: str,
     version: str,
+    license_text: str,
     components: list[dict[str, Any]],
     created: str,
     namespace_digest: str,
     source_digest_value: str,
 ) -> dict[str, Any]:
+    """SPDX 3.0.1 JSON-LD.
+
+    A known license becomes one ``simplelicensing_LicenseExpression`` per
+    distinct expression, linked by ``hasDeclaredLicense`` and
+    ``hasConcludedLicense``. SPDX 3 reads a missing relationship as
+    NoAssertion, so an unknown license has none.
+    """
     namespace = f"https://gpridge.org/spdx/{namespace_digest}"
     creation = _creation_info(created)
     root_id = f"{namespace}#package-{_safe_id(name)}"
+    license_ids: dict[str, str] = {}
+    license_graph: list[dict[str, Any]] = []
+
+    def link_license(element_id: str, expression: str, tag: str) -> None:
+        if not known_license(expression):
+            return
+        license_id = license_ids.get(expression)
+        if license_id is None:
+            license_id = f"{namespace}#license-{len(license_ids)}"
+            license_ids[expression] = license_id
+            license_graph.append(
+                {
+                    "type": "simplelicensing_LicenseExpression",
+                    "spdxId": license_id,
+                    "creationInfo": creation,
+                    "simplelicensing_licenseExpression": expression,
+                }
+            )
+        for relationship in ("hasDeclaredLicense", "hasConcludedLicense"):
+            license_graph.append(
+                {
+                    "type": "Relationship",
+                    "spdxId": f"{namespace}#{relationship}-{tag}",
+                    "creationInfo": creation,
+                    "from": element_id,
+                    "relationshipType": relationship,
+                    "to": [license_id],
+                }
+            )
+
+    link_license(root_id, license_text, "root")
     graph: list[dict[str, Any]] = [
         {
             "type": "SpdxDocument",
@@ -1472,6 +1516,7 @@ def spdx3_document(
                 }
             ]
         graph.append(package)
+        link_license(package_id, item["license"], str(index))
         contained: list[str] = []
         for entry in item["files"]:
             relative = entry["relative"]
@@ -1517,6 +1562,7 @@ def spdx3_document(
                 "to": package_ids,
             }
         )
+    graph.extend(license_graph)
     graph[0]["element"] = [item["spdxId"] for item in graph if "spdxId" in item]
     return {"@context": SPDX3_CONTEXT, "@graph": graph}
 
@@ -1756,6 +1802,7 @@ def main() -> None:
         spdx3_document(
             args.name,
             args.version,
+            args.license,
             components,
             created,
             digest,
