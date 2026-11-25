@@ -20,8 +20,8 @@ easyconfig; the EasyBuild document is produced after
 
 The in-tree generator reads =meson-info= dependency, project, build-option,
 and compiler records. It emits the primary CycloneDX 1.5 SBOM and records
-resolved component versions, configure options, compiler identities, and git
-describe (or the tarball version).
+resolved component versions, configure options, compiler identities, and the
+exact git commit (or the tarball version).
 
 The component list belongs to the config-provenance registry. gpridge does
 not keep a second scanner. =python/gpr_optim/component_registry.py= remains
@@ -33,8 +33,9 @@ available to direct registry consumers. The build itself uses
 - copies those files into the =gpr_optim= package so a wheel carries them;
 - writes =gpr_sbom_digest.h=, which the library compiles in.
 
-The digest is the SHA-256 of the three documents concatenated in the order
-CycloneDX, SPDX 2.3, SPDX 3.0. It is not written back into the documents.
+The digest is the SHA-256 of the exact =gpridge.cdx.json= bytes. SPDX 2.3 and
+SPDX 3.0 carry the same packages, artifact files, checksums, and relationships,
+but they are not part of the embedded digest.
 =GPR_SBOM_SHA256= keeps that digest in the library's string data without
 adding a C ABI entry. From Python, =gpr_optim.build_info= returns the same
 digest when the installed documents match the embedded value. Dependency
@@ -45,38 +46,33 @@ the CycloneDX components.
 
 * Turning it on
 
-The Meson option =sbom= is =auto= by default: the documents are written when
-=eb-stack= is on =PATH=. =enabled= fails the configure if the binary is
-missing. =disabled= still compiles the library, with an empty digest.
-=EB_STACK= may name the binary. The binary has to be the build that
-supports =package inspect=. The primary build SBOM does not require it.
+The Meson option =sbom= is =auto= by default. Both =auto= and =enabled= write
+the primary build SBOM with the in-tree generator; neither requires
+=eb-stack=. =disabled= still compiles the library, with an empty digest.
+When a compatible =eb-stack= is on =PATH=, it additionally writes a
+recipe-level CycloneDX companion with =package inspect --source --sbom-out=.
 
-CycloneDX has no timestamp. SPDX =created= is =SOURCE_DATE_EPOCH=, or 0 when
-that variable is unset. Set the same value for every build that must match.
+CycloneDX has no timestamp. SPDX =created= is the UTC rendering of
+=SOURCE_DATE_EPOCH=, which defaults to the Unix epoch when unset. The generated
+header records the same integer. Set the same value for every build that must
+match byte for byte.
 
 * Reproducible builds
 
-C and C++ arguments include =-ffile-prefix-map== from the source root to
-=/source= and from the build root to =/build=, on compilers that accept the
-flag. =scripts/repro_build.sh= generates the SBOM twice and compares the
-bytes, then installs =libgpr_optim= from two build directories and compares
-those installed libraries and the installed SBOM files. It also builds the
-wheel twice, when =mesonpy= is importable, and compares the wheel bytes.
-Compare the installed library: a build-tree binary can differ in
-=DT_RUNPATH= because that path contains the build directory.
+=scripts/repro_build.sh= configures two build directories for the same source
+tree and =SOURCE_DATE_EPOCH=, generates the SBOM in each, and compares all
+five outputs byte for byte. Source, build, and home paths are scrubbed from
+the introspected properties before serialization.
 
-The CycloneDX 1.6 schema and the SPDX schemas are not copied into this
-repository. =eb-stack='s inventory test validates the documents against
-the schemas it vendors. The gpridge test checks that a second run matches
-byte for byte and that the documents have the fields the library records.
+The integration test validates the generated CycloneDX 1.5, SPDX 2.3, and SPDX
+3.0.1 documents against their official JSON schemas. It also checks artifact
+hashes and verifies that a second run is byte-identical.
 
 * Checking a prefix
 
 #+begin_src bash :eval no :why needs an installed prefix that contains the SBOM
-sha256sum share/gpridge/sbom/gpridge.cdx.json \
-  share/gpridge/sbom/gpridge.spdx.json \
-  share/gpridge/sbom/gpridge.spdx3.json
-# The concatenation of those three files, in that order, is gpridge.sbom.sha256.
+sha256sum share/gpridge/sbom/gpridge.cdx.json
+# This value is gpridge.sbom.sha256 and the digest embedded in the library.
 python -c "import gpr_optim; print(gpr_optim.build_info()['sbom_sha256'])"
 #+end_src
 

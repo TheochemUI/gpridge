@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -27,18 +28,14 @@ _SBOM_NAMES = (
 def _runtime_dependency_versions() -> Any | None:
     """The other agent's function, looked up by name. No signature is invented."""
     modules = []
-    try:
-        import gpr_optim.provenance as provenance
+    with suppress(ImportError):
+        from gpr_optim import provenance
 
         modules.append(provenance)
-    except Exception:
-        pass
-    try:
-        import gpr_optim._core as core
+    with suppress(ImportError):
+        from gpr_optim import _core as core
 
         modules.append(core)
-    except Exception:
-        pass
     for module in modules:
         function = getattr(module, "runtime_dependency_versions", None)
         if callable(function):
@@ -49,7 +46,7 @@ def _runtime_dependency_versions() -> Any | None:
 def _core_build_info() -> dict[str, str] | None:
     try:
         import gpr_optim._core as core
-    except Exception:
+    except ImportError:
         return None
     function = getattr(core, "build_info", None)
     if not callable(function):
@@ -93,7 +90,7 @@ def _dependencies_from_cyclonedx(document: dict[str, Any]) -> dict[str, Any]:
         for item in component.get("hashes") or []:
             if isinstance(item, dict) and "alg" in item and "content" in item:
                 hashes.append({"alg": item["alg"], "content": item["content"]})
-        license_text = "NOASSERTION"
+        license_text = ""
         licenses = component.get("licenses")
         if isinstance(licenses, list) and licenses:
             first = licenses[0]
@@ -102,7 +99,9 @@ def _dependencies_from_cyclonedx(document: dict[str, Any]) -> dict[str, Any]:
                     license_text = first["expression"]
                 elif isinstance(first.get("license"), dict):
                     named = first["license"]
-                    license_text = str(named.get("id") or named.get("name") or license_text)
+                    license_text = str(
+                        named.get("id") or named.get("name") or license_text
+                    )
         dependencies[purl] = {
             "name": component.get("name", ""),
             "version": component.get("version", ""),
@@ -137,7 +136,7 @@ def build_info() -> dict[str, Any]:
             digest = file_digest
         elif digest != file_digest:
             raise ValueError(
-                "embedded SBOM digest does not match the installed SBOM documents"
+                "embedded SBOM digest does not match the installed CycloneDX SBOM"
             )
         cyclonedx = json.loads(documents["gpridge.cdx.json"])
         if isinstance(cyclonedx, dict):
@@ -153,7 +152,9 @@ def build_info() -> dict[str, Any]:
     else:
         runtime = _runtime_dependency_versions()
         if runtime is not None:
-            dependencies = runtime if isinstance(runtime, dict) else {"runtime": runtime}
+            dependencies = (
+                runtime if isinstance(runtime, dict) else {"runtime": runtime}
+            )
             source = "runtime"
     return {
         "version": version,

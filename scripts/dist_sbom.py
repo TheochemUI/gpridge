@@ -21,7 +21,9 @@ def main() -> None:
     source = Path(os.environ.get("MESON_SOURCE_ROOT", ROOT))
     build = Path(os.environ["MESON_BUILD_ROOT"])
     mode_file = build / "sbom-mode.txt"
-    mode = mode_file.read_text(encoding="utf-8").strip() if mode_file.is_file() else "auto"
+    mode = (
+        mode_file.read_text(encoding="utf-8").strip() if mode_file.is_file() else "auto"
+    )
     if mode == "disabled":
         return
     out = dist / "share" / "gpridge" / "sbom"
