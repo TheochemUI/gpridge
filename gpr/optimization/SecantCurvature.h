@@ -184,23 +184,36 @@ inline std::optional<double> secantPositiveInverseScale(
     return 1.0 / curvature;
 }
 
-/// Replace `model` on the range of `secant_hessian` with that Hessian's
-/// action and leave the orthogonal complement unchanged. An eigenvalue is in
-/// the range when its magnitude exceeds the square root of epsilon times the
-/// largest magnitude, so the criterion has no units. A secant with no such
-/// eigenvalue carries no curvature to seed, and `model` stays as it is.
+/// Replace `model` on the resolved Ritz range of `secant_hessian` projected
+/// onto `measured_steps`, and leave the orthogonal complement unchanged.
+/// Curvature outside the measured-step span is not evidence for modifying the
+/// model. An eigenvalue is resolved when its magnitude exceeds the square root
+/// of epsilon times the largest projected magnitude, so the criterion has no
+/// units. A secant with no such eigenvalue leaves `model` unchanged.
 [[nodiscard]] inline SecantSeedStatus seedHessianOnSecantRange(
-    Eigen::MatrixXd& model, const Eigen::MatrixXd& secant_hessian)
+    Eigen::MatrixXd& model, const Eigen::MatrixXd& secant_hessian,
+    const Eigen::MatrixXd& measured_steps)
 {
     if (model.rows() == 0 || model.rows() != model.cols() ||
         secant_hessian.rows() != model.rows() ||
         secant_hessian.cols() != model.cols() || !model.allFinite() ||
-        !secant_hessian.allFinite())
+        !secant_hessian.allFinite() || measured_steps.rows() != model.rows() ||
+        !measured_steps.allFinite())
         throw std::invalid_argument(
-            "secant curvature seed requires matching finite Hessians");
+            "secant curvature seed requires matching finite Hessians and "
+            "steps");
+    if (measured_steps.cols() == 0)
+        return SecantSeedStatus::NoResolvedCurvature;
+    const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> step_qr(measured_steps);
+    const Eigen::Index rank = step_qr.rank();
+    if (rank == 0) return SecantSeedStatus::NoResolvedCurvature;
+    const Eigen::MatrixXd basis =
+        step_qr.householderQ() * Eigen::MatrixXd::Identity(model.rows(), rank);
     const Eigen::MatrixXd symmetric =
         0.5 * (secant_hessian + secant_hessian.transpose());
-    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(symmetric);
+    const Eigen::MatrixXd projected = basis.transpose() * symmetric * basis;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+        0.5 * (projected + projected.transpose()));
     if (spectrum.info() != Eigen::Success ||
         !spectrum.eigenvalues().allFinite() ||
         !spectrum.eigenvectors().allFinite())
@@ -215,7 +228,7 @@ inline std::optional<double> secantPositiveInverseScale(
         const Eigen::Index column = span.cols();
         span.conservativeResize(model.rows(), column + 1);
         values.conservativeResize(column + 1);
-        span.col(column) = spectrum.eigenvectors().col(k);
+        span.col(column) = basis * spectrum.eigenvectors().col(k);
         values(column) = spectrum.eigenvalues()(k);
     }
     if (span.cols() == 0) return SecantSeedStatus::NoResolvedCurvature;
@@ -240,8 +253,8 @@ inline std::optional<double> secantPositiveInverseScale(
     if (secant.hessian().rows() != model.rows() ||
         weight.rows() != model.rows() || weight.cols() != model.cols())
         return SecantSeedStatus::DimensionMismatch;
-    return seedHessianOnSecantRange(model,
-                                    secant.hessian().cwiseProduct(weight));
+    return seedHessianOnSecantRange(
+        model, secant.hessian().cwiseProduct(weight), secant.measuredSteps());
 }
 
 /// One true-force geometry, kept so a quadratic mean can be refitted to the
