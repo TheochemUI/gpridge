@@ -199,6 +199,19 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     EnergyAndGradient& energy_and_gradient)
 {
     if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
+    struct ScopedDeflationClear {
+        detail::RigidDeflationState saved;
+        detail::RigidDeflationState& target;
+        explicit ScopedDeflationClear(detail::RigidDeflationState& state)
+            : saved(std::move(state)), target(state)
+        {
+            target.reset();
+        }
+        ~ScopedDeflationClear()
+        {
+            target = std::move(saved);
+        }
+    } local_deflation_guard(rigid_deflation_);
     // Local-only NLML + gradient evaluator. Uses Eigen LLT on a stack-
     // local copy of the training kernel; never enters the ScaLAPACK
     // collective Cholesky path. Required by the SVGD particle oracle
@@ -408,7 +421,9 @@ bool GaussianProcessRegression::evaluateGradientAfterEnergy(
 #ifdef GPR_LINALG_KOKKOS
     if (!hasDevicePosterior())
 #endif
-        if (L.rows() != y.size() || L.cols() != y.size()) return false;
+        if (L.rows() != activeFactorOrder(y.size()) ||
+            L.cols() != activeFactorOrder(y.size()))
+            return false;
 #endif
     gradient.resize(w.size());
     evaluateGradient(x, x_ind, y, gradient);
@@ -488,8 +503,14 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         calculateMeanPrediction(y);
 
         zc = trainingSolver().halfLogDeterminant();
-        edata = 0.5 * n * numerics::log(2 * M_PI) + zc +
+        const Index_t n_eff = rigid_deflation_.isActiveForFullOrder(n)
+                                  ? rigid_deflation_.deflated_rows
+                                  : n;
+        edata = 0.5 * n_eff * numerics::log(2 * M_PI) + zc +
                 0.5 * b.dot(b);  // Line 7, zc should be negative
+        if (rigid_deflation_.isActiveForFullOrder(n)) {
+            edata += rigid_deflation_.nlmlPenalty();
+        }
 
         // Evaluate the prior contribution to the error from covariance
         // functions
@@ -668,7 +689,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     // prepareTrainingKernelGeometry and is just elementwise-applied here.
     const auto covariance_start = std::chrono::steady_clock::now();
     prepareTrainingPermutation(x_ind);
-    const Eigen::VectorXd constant_update = permuteTrainingVector(
+    rigid_deflation_.reset();
+    rigid_deflation_diag_ = RigidDeflationDiagnostic{};
+    Eigen::VectorXd constant_update = permuteTrainingVector(
         detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
     bool distributed_covariance = false;
     bool covariance_valid = true;
@@ -684,13 +707,20 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             status == DistributedCovarianceStatus::Assembled;
     }
 #endif
+    const bool can_attempt_deflation =
+        use_rigid_null_deflation_ && supportsRigidNullDeflation() &&
+        sexpat_cov_func != nullptr && lik_gaussian != nullptr &&
+        !sexpat_cov_func->usesManifoldChart() &&
+        !sexpat_cov_func->usesGeodesicHeatKernel() && !principled_nugget_;
     const bool placed =
         covariance_valid && !distributed_covariance &&
-        evaluateTrainingCovarianceInFactorOrderFromGeometry(geom, x, x_ind, C);
+        evaluateTrainingCovarianceInFactorOrderFromGeometry(
+            geom, x, x_ind, C, /*include_noise=*/!can_attempt_deflation);
     if (!covariance_valid || (!distributed_covariance && !placed &&
                               !evaluateTrainingCovarianceMatrixFromGeometry(
                                   geom, x, x_ind, C, /*serial_per_rank=*/false,
-                                  /*include_constant=*/false))) {
+                                  /*include_constant=*/false,
+                                  /*include_noise=*/!can_attempt_deflation))) {
         if (profile_energy_split) {
             const double covariance_seconds =
                 reduce_max_seconds(elapsed_seconds(covariance_start));
@@ -698,21 +728,74 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         }
         return std::numeric_limits<double>::quiet_NaN();
     }
+    Eigen::VectorXd factor_constant = constant_update;
     if (distributed_covariance) {
         C.resize(0, 0);
     } else {
         if (!placed && hasTrainingPermutation())
             C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-        if (jitter_sigma2 > 0.) C.diagonal().array() += jitter_sigma2;
-    }
-    if (use_correction_) {
-        const double K_sum = C.diagonal().sum() + constant_update.squaredNorm();
-        const Eigen::Index n_ind = C.rows();
-        const double denom =
-            1.0 / correction_eps_ - static_cast<double>(n_ind * n_ind);
-        if (std::abs(denom) > 1e-30) {
-            const double corr = K_sum * K_sum / denom;
-            C.diagonal().array() += corr;
+        if (!can_attempt_deflation) {
+            if (jitter_sigma2 > 0.) C.diagonal().array() += jitter_sigma2;
+            if (use_correction_) {
+                const double K_sum =
+                    C.diagonal().sum() + constant_update.squaredNorm();
+                const Eigen::Index n_ind = C.rows();
+                const double denom =
+                    1.0 / correction_eps_ - static_cast<double>(n_ind * n_ind);
+                if (std::abs(denom) > 1e-30) {
+                    const double corr = K_sum * K_sum / denom;
+                    C.diagonal().array() += corr;
+                }
+            }
+            const EigenMatrix x_ordered =
+                hasTrainingPermutation() ? permuteTrainingRows(x) : x;
+            const Eigen::VectorXd ind_ordered = permuteTrainingVector(x_ind);
+            const Eigen::VectorXd noise_ordered =
+                lik_gaussian != nullptr
+                    ? lik_gaussian->evaluateTrainingVariance(x_ordered)
+                    : Eigen::VectorXd::Zero(x_ordered.rows());
+            Eigen::VectorXd unused_constant;
+            (void)detail::prepareRigidDeflationState(
+                use_rigid_null_deflation_, /*factor_order=*/true, atoms_config,
+                x_ordered, ind_ordered, noise_ordered, jitter_sigma2,
+                /*unsupported_kernel_or_likelihood=*/true, rigid_deflation_,
+                rigid_deflation_diag_);
+            rigid_deflation_.reset();
+            factor_constant = constant_update;
+        } else {
+            const EigenMatrix x_ordered =
+                hasTrainingPermutation() ? permuteTrainingRows(x) : x;
+            const Eigen::VectorXd ind_ordered = permuteTrainingVector(x_ind);
+            const Eigen::VectorXd noise_ordered =
+                lik_gaussian != nullptr
+                    ? lik_gaussian->evaluateTrainingVariance(x_ordered)
+                    : Eigen::VectorXd::Zero(x_ordered.rows());
+            double corr = 0.0;
+            if (use_correction_) {
+                const double K_sum =
+                    C.diagonal().sum() + noise_ordered.sum() +
+                    static_cast<double>(C.rows()) * jitter_sigma2 +
+                    constant_update.squaredNorm();
+                const Eigen::Index n_ind = C.rows();
+                const double denom =
+                    1.0 / correction_eps_ - static_cast<double>(n_ind * n_ind);
+                if (std::abs(denom) > 1e-30) corr = K_sum * K_sum / denom;
+            }
+            const double extra_uniform = jitter_sigma2 + corr;
+            const bool maybe_krylov =
+                !use_hssvd_backend_ &&
+                (objective_backend_override_ == ObjectiveBackend::Krylov ||
+                 (objective_backend_override_ == ObjectiveBackend::Auto &&
+                  krylov_objective_.plan.order == C.rows() &&
+                  krylov_objective_.plan.krylov));
+            if (maybe_krylov ||
+                !tryDeflateFactorSignalCovariance(
+                    x_ordered, ind_ordered, noise_ordered, extra_uniform, C,
+                    constant_update, factor_constant, /*factor_order=*/true)) {
+                C.diagonal() += noise_ordered;
+                if (extra_uniform != 0.0) C.diagonal().array() += extra_uniform;
+                factor_constant = constant_update;
+            }
         }
     }
     const double covariance_seconds =
@@ -738,7 +821,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         !use_correction_ &&
         (distributed_covariance ||
-         (C.rows() == C.cols() && C.rows() == y.size()))) {
+         (C.rows() == C.cols() && C.rows() == activeFactorOrder(y.size())))) {
         const double total_sigma2 =
             (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
         if (total_sigma2 > 0.0) {
@@ -765,10 +848,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                            std::move(covariance_owned), covariance_descriptor,
                            static_cast<int>(x.rows()), L)
                      : backend().cholesky(C, L)) &&
-                backend().cholesky_rank_update(L, constant_update);
+                backend().cholesky_rank_update(L, factor_constant);
 #else
                 linalg::linop::DenseCholeskySolver::factorize(
-                    backend(), C, constant_update, L);
+                    backend(), C, factor_constant, L);
 #endif
 #ifdef GPR_LINALG_KOKKOS
             resident_training_factor_.reset();
@@ -805,11 +888,22 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                         training_permutation_.perm.size()) == y.size();
                 const Eigen::VectorXd y_factor =
                     permuted_factor_layout ? permuteTrainingVector(y) : y;
+                const bool deflated_obj =
+                    rigid_deflation_.isActiveForFullOrder(y_factor.size());
+                if (deflated_obj) {
+                    rigid_deflation_.updateTargetStats(y_factor);
+                }
                 // b = L^{-1} y, alpha = L^{-T} b, logdet = 2 sum log diag(L);
                 // identical reduction to the Cholesky-backend objective.
                 const auto solver = trainingSolver();
-                const Eigen::VectorXd b_obj = solver.whiten(y_factor);
-                const Eigen::VectorXd alpha_factor = solver.unwhiten(b_obj);
+                const Eigen::VectorXd b_obj = solver.whiten(
+                    deflated_obj ? rigid_deflation_.projectVector(y_factor)
+                                 : y_factor);
+                Eigen::VectorXd alpha_factor = solver.unwhiten(b_obj);
+                if (deflated_obj) {
+                    alpha_factor =
+                        rigid_deflation_.liftVectorZeroRigid(alpha_factor);
+                }
                 const Eigen::VectorXd alpha =
                     permuted_factor_layout
                         ? gpr::unpermuteVector(alpha_factor,
@@ -846,10 +940,12 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                             hssvd_objective_pending_descriptor_.begin());
                     } else
 #endif
-                    {
+                        if (!deflated_obj) {
                         C.noalias() +=
                             constant_update * constant_update.transpose();
                         hssvd_objective_pending_covariance_ = std::move(C);
+                    } else {
+                        clearHssvdPendingCovariance();
                     }
                     hssvd_objective_pending_permutation_ =
                         permuted_factor_layout ? training_permutation_
@@ -877,7 +973,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #endif
                     is_decomposed_succesfully = true;
 
-                    const Index_t n = static_cast<Index_t>(x.rows());
+                    const Index_t n = deflated_obj
+                                          ? static_cast<Index_t>(
+                                                rigid_deflation_.deflated_rows)
+                                          : static_cast<Index_t>(x.rows());
                     if (report_level >= 3) {
                         static int obj_dbg = 0;
                         if (obj_dbg++ < 14) {
@@ -900,9 +999,11 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                                     logdet, quad);
                         }
                     }
-                    const double edata = 0.5 * static_cast<double>(n) *
-                                             numerics::log(2.0 * M_PI) +
-                                         0.5 * logdet + 0.5 * quad;
+                    const double edata =
+                        0.5 * static_cast<double>(n) *
+                            numerics::log(2.0 * M_PI) +
+                        0.5 * logdet + 0.5 * quad +
+                        (deflated_obj ? rigid_deflation_.nlmlPenalty() : 0.0);
                     double eprior = 0.0;
                     if (const_cov_fun) {
                         eprior -= const_cov_fun->calculateLogPrior();
@@ -953,17 +1054,17 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                                               covariance_descriptor,
                                               static_cast<int>(x.rows()), L)
              : backend().cholesky(C, L)) &&
-        backend().cholesky_rank_update(L, constant_update);
+        backend().cholesky_rank_update(L, factor_constant);
 #else
     is_decomposed_succesfully = linalg::linop::DenseCholeskySolver::factorize(
-        backend(), C, constant_update, L);
+        backend(), C, factor_constant, L);
 #endif
 #ifdef GPR_LINALG_KOKKOS
     resident_training_factor_.reset();
     if (is_decomposed_succesfully) retainTrainingCholeskyFactor();
 #endif
     if (is_decomposed_succesfully && !distributed_covariance)
-        C.noalias() += constant_update * constant_update.transpose();
+        C.noalias() += factor_constant * factor_constant.transpose();
 #ifdef GPR_LINALG_SCALAPACK
     if (is_decomposed_succesfully) {
         C.resize(0, 0);
@@ -994,9 +1095,14 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         planObjectiveBackend(x, y);
 #endif
 
-    const Index_t n = static_cast<Index_t>(x.rows());
+    const Index_t n = rigid_deflation_.isActiveForFullOrder(x.rows())
+                          ? static_cast<Index_t>(rigid_deflation_.deflated_rows)
+                          : static_cast<Index_t>(x.rows());
     const double zc = trainingSolver().halfLogDeterminant();
     double edata = 0.5 * n * numerics::log(2.0 * M_PI) + zc + 0.5 * b.dot(b);
+    if (rigid_deflation_.isActiveForFullOrder(x.rows())) {
+        edata += rigid_deflation_.nlmlPenalty();
+    }
     double eprior = 0.0;
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
@@ -1990,10 +2096,10 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         evaluateKrylovGradient(x, x_ind, gradient, training_geom);
         return;
     }
-    if (!use_hssvd_gradient && L.rows() != y.rows())
+    if (!use_hssvd_gradient && L.rows() != activeFactorOrder(y.rows()))
         is_decomposed_succesfully = decomposeCovarianceMatrix(x, x_ind);
 #endif
-    if (!use_hssvd_gradient && b.rows() != y.rows()) {
+    if (!use_hssvd_gradient && b.rows() != activeFactorOrder(y.rows())) {
         calculateMeanPrediction(y);
     }
 
@@ -2008,6 +2114,10 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         // Keep the SCG algebra in terms of the Cholesky factor and solves:
         // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
         alpha = trainingSolver().unwhiten(b);
+        if (rigid_deflation_.isActiveForFullOrder(y.rows()) &&
+            alpha.size() == rigid_deflation_.deflated_rows) {
+            alpha = rigid_deflation_.liftVectorZeroRigid(alpha);
+        }
     }
     const double alpha_seconds =
         profile_gradient_split
@@ -2050,8 +2160,9 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     EigenMatrix hutch_Z, hutch_W;
     {
         const int hutch_m = hutch_num_probes_;
-        if (!use_hssvd_gradient && hutch_m > 0 && L.rows() == y.size() &&
-            L.cols() == y.size()) {
+        if (!use_hssvd_gradient && hutch_m > 0 &&
+            L.rows() == activeFactorOrder(y.size()) &&
+            L.cols() == activeFactorOrder(y.size())) {
             const Eigen::Index N = y.size();
             std::mt19937 rng(0x9E3779B9u);
             hutch_Z.resize(N, hutch_m);
@@ -2062,8 +2173,16 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
                 hasTrainingPermutation()
                     ? gpr::permuteMatrixRows(hutch_Z, training_permutation_)
                     : hutch_Z;
-            const EigenMatrix W_factor = linalg::back_solve_mat(
-                L, linalg::forward_solve_mat(L, Z_factor));
+            EigenMatrix W_factor;
+            if (rigid_deflation_.isActiveForFullOrder(N)) {
+                const EigenMatrix Z_r = rigid_deflation_.projectRows(Z_factor);
+                const EigenMatrix W_r = linalg::back_solve_mat(
+                    L, linalg::forward_solve_mat(L, Z_r));
+                W_factor = rigid_deflation_.liftSolvedColumns(Z_factor, W_r);
+            } else {
+                W_factor = linalg::back_solve_mat(
+                    L, linalg::forward_solve_mat(L, Z_factor));
+            }
             hutch_W =
                 hasTrainingPermutation()
                     ? gpr::unpermuteMatrixRows(W_factor, training_permutation_)
@@ -2099,8 +2218,13 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         false,
 #endif
         unregularized_marginal_likelihood_, use_hssvd_gradient);
+    const bool deflated_grad =
+        !use_hssvd_gradient && rigid_deflation_.isActiveForFullOrder(y.size());
     if (prior_free_inverse) {
         invC = trainingSolver().inverse();
+        if (deflated_grad) {
+            invC = rigid_deflation_.liftInverse(invC);
+        }
         if (hasTrainingPermutation())
             invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
         gradient_replicated_inverse_entries_for_testing_ =
@@ -2115,7 +2239,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     if (useDenseFactorForTrace(
             prior_free_inverse, use_hssvd_gradient, distributed_factor,
             static_cast<long long>(L.rows()), static_cast<long long>(L.cols()),
-            static_cast<long long>(y.size()))) {
+            static_cast<long long>(activeFactorOrder(y.size())))) {
         trace_factor = &L;
     }
 
@@ -2224,6 +2348,21 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 double GaussianProcessRegression::traceInverseProduct(
     const EigenMatrix& factor, const EigenMatrix& observation_order) const
 {
+    if (observation_order.rows() != observation_order.cols())
+        return std::numeric_limits<double>::quiet_NaN();
+    if (rigid_deflation_.isActiveForFullOrder(observation_order.rows()) &&
+        factor.rows() == rigid_deflation_.deflated_rows &&
+        factor.cols() == rigid_deflation_.deflated_rows) {
+        EigenMatrix factor_order = observation_order;
+        if (hasTrainingPermutation() &&
+            static_cast<Eigen::Index>(training_permutation_.perm.size()) ==
+                observation_order.rows()) {
+            factor_order = gpr::permuteSymmetricMatrix(observation_order,
+                                                       training_permutation_);
+        }
+        return linalg::trace_solve_product(
+            factor, rigid_deflation_.projectSymmetric(factor_order));
+    }
     if (factor.rows() != observation_order.rows() ||
         factor.cols() != observation_order.cols())
         return std::numeric_limits<double>::quiet_NaN();
