@@ -44,6 +44,7 @@ in =eessi/pixi.toml= set the tree and the toolchain.
 | CMake, Eigen, HDF5, OpenBLAS     | EESSI modules pinned in =env.sh=                                |
 | Rust (cargo, rustc)              | conda-forge, through =rust= in =[dependencies]=                 |
 | libhwy, google benchmark, gtest  | conda-forge; the manifest comments say EESSI does not ship them |
+| SymPy                            | conda-forge; the test configure imports it for the mean-Hessian derivation |
 | chemfiles, capnproto (optional)  | conda-forge                                                     |
 | Meson, Ninja, pkg-config         | not provided: they must already be on =PATH=                    |
 | libclang, cbindgen               | not provided: install them before =pixi run setup=              |
