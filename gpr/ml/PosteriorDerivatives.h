@@ -132,6 +132,14 @@ DerivativeReport hessianBilinearCovariance(
     const std::vector<Eigen::MatrixXd>& right, const DerivativeOptions& options,
     std::vector<Eigen::MatrixXd>& covariance);
 
+/// @brief Diagonal posterior variances of v_i^T H v_i at each point.
+/// Computes one stencil functional at a time, avoiding a k^2 covariance
+/// matrix when callers need only each mode's variance.
+DerivativeReport hessianBilinearVariances(
+    GaussianProcessRegression& gp, const Eigen::MatrixXd& points,
+    const std::vector<Eigen::MatrixXd>& directions,
+    const DerivativeOptions& options, std::vector<Eigen::VectorXd>& variances);
+
 /// @brief Posterior variance of tr(A dH) at each point for a symmetric A per
 /// point, the same estimate as hessianBilinearCovariance on the
 /// eigenvectors of A (O(rank(A)^2 d^2) joint-covariance memory).
