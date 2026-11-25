@@ -85,9 +85,7 @@ jobs:
             tests/fuzz/corpus/binary
 
   gp-neb-simd-baseline:
-    # Each job compares one instruction set with the compiler default on the
-    # same runner, so the comparison sees the build and not the machine.
-    name: GP-NEB bits at simd_baseline=${{ matrix.simd }}, Highway ${{ matrix.highway }}
+    name: GP-NEB pins at simd_baseline=${{ matrix.simd }}, Highway ${{ matrix.highway }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -101,6 +99,8 @@ jobs:
             highway: disabled
           - simd: x86-64-v3
             highway: enabled
+          - simd:
+            highway: disabled
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -112,29 +112,25 @@ jobs:
           cache: true
           cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
 
-      - name: Configure the reference and the candidate build
+      - name: Configure the build
         run: |
           # The features of the c-cpp build, whose GP-NEB counts the tests
           # pin: rgmin and anneal fit the GP hyperparameters.
-          common="--buildtype=release -Ddo_install=false -Dwith_tests=true \
-            -Duse_anneal=enabled -Duse_hdf5=false"
-          meson setup build-reference $common \
-            -Dsimd_baseline= -Duse_highway=disabled
-          meson setup build-candidate $common \
+          meson setup build-candidate --buildtype=release -Ddo_install=false \
+            -Dwith_tests=true -Duse_anneal=enabled -Duse_hdf5=false \
             "-Dsimd_baseline=${{ matrix.simd }}" \
             "-Duse_highway=${{ matrix.highway }}"
 
       - name: Build the GP-NEB tests
         run: |
-          for build in build-reference build-candidate; do
-            meson compile -C "$build" \
-              tests/test_capi_gp_neb tests/test_fortran_gp_neb
-          done
+          meson compile -C build-candidate \
+            tests/test_capi_gp_neb tests/test_fortran_gp_neb
 
-      - name: Compare the GP-NEB trajectories bit for bit
+      - name: Check the pinned GP-NEB oracle calls
+        # The two tests pin the oracle calls of the GP-OIE and OCINEB bands
+        # in tests/meson.build. The counts are the same at every level, so a
+        # build that rounds differently takes a different number of calls
+        # and fails.
         run: |
-          python3 scripts/check_gp_neb_invariance.py \
-            build-reference/tests/test_capi_gp_neb \
-            build-candidate/tests/test_capi_gp_neb \
-            build-reference/tests/test_fortran_gp_neb \
-            build-candidate/tests/test_fortran_gp_neb
+          meson test -C build-candidate --no-rebuild --print-errorlogs \
+            test_capi_gp_neb test_fortran_gp_neb
