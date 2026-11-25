@@ -23,6 +23,7 @@
 #include "../../../gpr/covariance_functions/SexpatCF.h"
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../structures/Structures.h"
+#include "inverse_distance_mean_reference.h"
 
 namespace {
 
@@ -562,6 +563,59 @@ TEST(KernelOperatorTest, ScopedSexpatHessianOwnsGeometryAndMatchesGradient)
     ASSERT_TRUE(action(translation, actual));
     EXPECT_EQ(actual.norm(), 0.0);
     EXPECT_FALSE(action(direction.head(6), actual));
+}
+
+TEST(KernelOperatorTest, DenseSexpatHessianMatchesActionAndAutoDiff)
+{
+    gpr::Coord training = linearReferencePath();
+    for (Eigen::Index row = 0; row < training.rows(); ++row) {
+        training(row, 1) += 0.05 * static_cast<double>(row);
+        training(row, 5) -= 0.04 * static_cast<double>(row % 2);
+        training(row, 8) += 0.03 * static_cast<double>(row);
+    }
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    Eigen::VectorXd point = training.row(2).transpose();
+    point(7) += 0.03;
+    point(1) -= 0.02;
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(makeTriatomicConfiguration());
+    primitive.setMagnSigma2(1.3);
+    primitive.setLengthScale(0.5);
+    const gpr::Sexpat kernel(primitive);
+    const auto dense = kernel.prepareMeanHessianMatrix(training, weights);
+    const auto prepare = kernel.prepareMeanHessian(training, weights);
+    ASSERT_TRUE(dense);
+    ASSERT_TRUE(prepare);
+    Eigen::MatrixXd hessian;
+    ASSERT_TRUE(dense(point, hessian));
+    const auto action = prepare(point);
+    ASSERT_TRUE(action);
+    Eigen::MatrixXd columns(9, 9);
+    for (Eigen::Index j = 0; j < 9; ++j) {
+        Eigen::VectorXd column;
+        ASSERT_TRUE(action(Eigen::VectorXd::Unit(9, j), column));
+        columns.col(j) = column;
+    }
+    const double scale = hessian.norm();
+    EXPECT_LT((hessian - columns).norm(), 1e-13 * scale);
+    const Eigen::MatrixXd expected =
+        inverse_distance_mean_reference::autodiffHessian(training, weights, 1.3,
+                                                         0.5, point);
+    EXPECT_LT((hessian - expected).norm(), 1e-12 * expected.norm());
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.6);
+    const Eigen::VectorXd jet =
+        inverse_distance_mean_reference::autodiffHessianVector(
+            training, weights, 1.3, 0.5, point, direction);
+    EXPECT_LT((jet - expected * direction).norm(),
+              1e-14 * (expected * direction).norm());
+    EXPECT_LT((hessian - hessian.transpose()).norm(), 1e-13 * scale);
+    for (int axis = 0; axis < 3; ++axis) {
+        Eigen::VectorXd translation = Eigen::VectorXd::Zero(9);
+        for (int atom = 0; atom < 3; ++atom)
+            translation(3 * atom + axis) = 1.0;
+        EXPECT_LT((hessian * translation).norm(), 1e-14 * scale);
+    }
+    EXPECT_FALSE(dense(point.head(6), hessian));
 }
 
 TEST(KernelOperatorTest, SumOfSexpatAndGeodesicHeatIsAdditive)
