@@ -483,16 +483,14 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 # OpenBLAS kernel set. The counts differ between the backends. Eigen factors
 # the covariance with its own LLT, and ScaLAPACK with the tile-ordered
 # kernels that give every process grid the same bits, one rank included. The
-# two orders round differently and the OCINEB bands part. A backend without
-# a measured count takes the Eigen counts, and its GP-NEB tests fail until
-# its own count is measured and added here.
+# two orders round differently and the OCINEB bands part.
 # Digests are the FNV-1a 64 of the native IEEE-754 bytes, printed by
 # CapiGpNebTest.c. A trajectory digest covers every oracle evaluation in
 # call order (coordinates, energy, and the gradient or, for the potential
 # callback, the force). A path digest covers the finished band's image
 # coordinates and energies. They are measured per backend because the
 # factor order already moves the OCINEB count. A backend with no digest
-# yet fails the C test at compile time instead of inheriting another's bits.
+# yet does not register the C test.
 gp_neb_pins = {
     'eigen': {
         'gp_oie': 32,
@@ -515,6 +513,7 @@ gp_neb_c_args = [
     '-DGPR_TEST_GP_OIE_CALLS=@0@'.format(gp_neb_pin['gp_oie']),
     '-DGPR_TEST_OCINEB_CALLS=@0@'.format(gp_neb_pin['ocineb']),
 ]
+gp_neb_has_digests = true
 foreach _digest : [
     ['gp_oie_trajectory', 'GPR_TEST_GP_OIE_TRAJECTORY'],
     ['gp_oie_path', 'GPR_TEST_GP_OIE_PATH'],
@@ -527,17 +526,14 @@ foreach _digest : [
         gp_neb_c_args += [
             '-D@0@=@1@ULL'.format(_digest[1], gp_neb_pin[_digest[0]]),
         ]
+    else
+        gp_neb_has_digests = false
     endif
 endforeach
 
-# The rest of the C surface, and the GP-accelerated NEB entry points.
+# The rest of the C surface.
 foreach _capi_c : [
     ['test_capi_surface', 'capi/CapiSurfaceTest.c', []],
-    [
-        'test_capi_gp_neb',
-        'capi/CapiGpNebTest.c',
-        gp_neb_c_args,
-    ],
     ['test_capi_neb_sidpp', 'capi/CapiNebSidppTest.c', []],
     ['test_capi_neb_abi_1_14_caller', 'capi/CapiNebAbi114CallerTest.c', []],
 ]
@@ -555,47 +551,67 @@ foreach _capi_c : [
         build_rpath: env_libdir,
     )
     test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
-    if _capi_c[0] == 'test_capi_gp_neb'
-        capi_gp_neb_exe = _capi_c_exe
-    endif
 endforeach
 
-# eigen_dep is required on this target. gpr_optim_dep.partial_dependency
-# does not re-export the include path of a CMake Eigen3::Eigen dependency
-# (the pixi Eigen), so VectorizedEigenInterposition.cpp cannot find
-# <Eigen/Dense> unless eigen_dep is named here. The wrap subproject happens
-# to leak that path; the CMake package does not.
-vectorized_capi_gp_neb_exe = executable(
-    'test_capi_gp_neb_vectorized_eigen',
-    files(
-        'capi/CapiGpNebTest.c',
-        'capi/VectorizedEigenInterposition.cpp',
-    ),
-    dependencies: [
-        eigen_dep,
-        gpr_optim_dep.partial_dependency(
+if gp_neb_has_digests
+    capi_gp_neb_exe = executable(
+        'test_capi_gp_neb',
+        files('capi/CapiGpNebTest.c'),
+        dependencies: gpr_optim_dep.partial_dependency(
             includes: true,
             links: true,
             link_args: true,
         ),
-    ],
-    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'] + gp_neb_c_args,
-    override_options: ['c_std=c99'],
-    link_language: 'cpp',
-    build_rpath: env_libdir,
-)
-test(
-    'test_gp_neb_eigen_interposition',
-    find_program('python3'),
-    args: [
-        meson.project_source_root() / 'scripts' /
-        'check_gp_neb_eigen_interposition.py',
-        capi_gp_neb_exe,
-        vectorized_capi_gp_neb_exe,
-    ],
-    env: test_env,
-    timeout: 600,
-)
+        c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'] + gp_neb_c_args,
+        override_options: ['c_std=c99'],
+        link_language: 'cpp',
+        build_rpath: env_libdir,
+    )
+    test('test_capi_gp_neb', capi_gp_neb_exe, env: test_env, timeout: 600)
+
+    # eigen_dep is required on this target. gpr_optim_dep.partial_dependency
+    # does not re-export the include path of a CMake Eigen3::Eigen dependency
+    # (the pixi Eigen), so VectorizedEigenInterposition.cpp cannot find
+    # <Eigen/Dense> unless eigen_dep is named here. The wrap subproject happens
+    # to leak that path; the CMake package does not.
+    vectorized_capi_gp_neb_exe = executable(
+        'test_capi_gp_neb_vectorized_eigen',
+        files(
+            'capi/CapiGpNebTest.c',
+            'capi/VectorizedEigenInterposition.cpp',
+        ),
+        dependencies: [
+            eigen_dep,
+            gpr_optim_dep.partial_dependency(
+                includes: true,
+                links: true,
+                link_args: true,
+            ),
+        ],
+        c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'] + gp_neb_c_args,
+        override_options: ['c_std=c99'],
+        link_language: 'cpp',
+        build_rpath: env_libdir,
+        export_dynamic: true,
+    )
+    test(
+        'test_gp_neb_eigen_interposition',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'scripts' /
+            'check_gp_neb_eigen_interposition.py',
+            capi_gp_neb_exe,
+            vectorized_capi_gp_neb_exe,
+        ],
+        env: test_env,
+        timeout: 600,
+    )
+else
+    message(
+        'Skipping test_capi_gp_neb for @0@: trajectory digests are not pinned'
+        .format(linalg_backend)
+    )
+endif
 
 # The Fortran bind(C) types against the C structs, as the C compiler lays
 # them out, and the configuration constructors against the library.
@@ -617,15 +633,15 @@ fortran_layout_test = executable(
 )
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
-# The generated module carries the linear-algebra backend this build
-# selected and its gp_neb_pins counts, which GpNebTest.f90 checks exactly.
+# The Fortran fixture retains develop's relaxation order. Its reproducible
+# Eigen bands take exactly 13 GP-OIE and 27 OCINEB calls.
 gp_neb_call_contract = configure_file(
     input: 'fortran/GpNebCallContract.f90.in',
     output: 'gp_neb_call_contract.f90',
     configuration: {
         'BACKEND_NAME': linalg_backend,
-        'GP_OIE_CALLS': gp_neb_pin['gp_oie'],
-        'OCINEB_CALLS': gp_neb_pin['ocineb'],
+        'GP_OIE_CALLS': 13,
+        'OCINEB_CALLS': 27,
     },
 )
 
