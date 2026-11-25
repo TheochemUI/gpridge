@@ -941,6 +941,46 @@ TEST(CapiHarmonicPrefactor, ClassicPotentialNebReportsRequestedHalves)
     gpr_potential_destroy(potential);
 }
 
+void mullerBrown2D(int n, const double* x, double* e, double* g, void* data)
+{
+    ++*static_cast<int*>(data);
+    ASSERT_EQ(n, 2);
+    ASSERT_EQ(gpr_potential_muller_brown(x, e, g), GPR_SUCCESS);
+}
+
+TEST(CapiHarmonicPrefactor, TwoDimensionalSearchSkipsRequestedHalves)
+{
+    // Two coordinates are not a whole number of atoms, so no surrogate can be
+    // fitted. The search runs, stores no halves and consumes the request.
+    constexpr double kReactant[2] = {-0.558224, 1.441726};
+    constexpr double kProduct[2] = {0.623499, 0.028038};
+    int calls = 0;
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_STANDARD;
+    config.max_outer_iter = 5;
+    config.verbose = 0;
+    ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
+    gpr_neb_t neb = gpr_neb_search(mullerBrown2D, &calls, kReactant, kProduct,
+                                   2, 5, &config);
+    ASSERT_NE(neb, nullptr) << gpr_last_error();
+    EXPECT_GT(calls, 0);
+    for (int point = 0; point < 3; ++point) {
+        gpr_htst_half_t half = freshHalf();
+        EXPECT_EQ(
+            gpr_neb_result_prefactor(neb, point, &half, nullptr, nullptr, 0),
+            GPR_ERR_UNSUPPORTED);
+        EXPECT_EQ(gpr_search_prefactor(point, &half, nullptr, nullptr, 0),
+                  GPR_ERR_UNSUPPORTED);
+    }
+    gpr_neb_result_destroy(neb);
+
+    calls = 0;
+    neb = gpr_neb_search(mullerBrown2D, &calls, kReactant, kProduct, 2, 5,
+                         &config);
+    ASSERT_NE(neb, nullptr) << gpr_last_error();
+    gpr_neb_result_destroy(neb);
+}
+
 TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
 {
     const Triatomic mb{mullerBrownScaledInternal, kMbOffset};
