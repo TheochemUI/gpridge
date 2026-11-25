@@ -326,6 +326,30 @@ protected:
     }
 };
 
+class FiniteValueNanGradientSubsetRegression
+    : public gpr::GaussianProcessRegression {
+public:
+    std::vector<Eigen::Index> fitted_row_counts;
+
+protected:
+    double evaluateEnergy(const EigenMatrix&, const Eigen::VectorXd& indices,
+                          const Eigen::VectorXd&) override
+    {
+        const Eigen::Index rows = (indices.array() == 0.0).count();
+        if (fitted_row_counts.empty() || fitted_row_counts.back() != rows)
+            fitted_row_counts.push_back(rows);
+        return 1.0;
+    }
+
+    void evaluateGradient(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&,
+                          Eigen::VectorXd& gradient) override
+    {
+        gradient.resize(3);
+        gradient.setConstant(std::numeric_limits<double>::quiet_NaN());
+    }
+};
+
 class RecordedWarmStartRegression : public NonFiniteEnergyRegression {
 public:
     Eigen::VectorXd first_parameters;
@@ -8220,6 +8244,19 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_TRUE(reg.failedOptim());
     const std::vector<Eigen::Index> expected_rows{2, 4};
     EXPECT_EQ(reg.fitted_row_counts, expected_rows);
+
+    // When the subset objective value is finite at the input theta and only
+    // the gradient is non-finite, the objective is still evaluable there:
+    // with subset_failure_escalation_ off, the subset fit does not escalate.
+    FiniteValueNanGradientSubsetRegression finite_val_reg;
+    configureStalledFit(finite_val_reg, conf_info);
+    finite_val_reg.setUseTrainingGeometryHandle(false);
+    finite_val_reg.setHssvdBackend(false);
+    finite_val_reg.setSubsetFailureEscalation(false);
+    finite_val_reg.optimize(fourConfigurationObservation(x1));
+    EXPECT_TRUE(finite_val_reg.failedOptim());
+    const std::vector<Eigen::Index> subset_only{2};
+    EXPECT_EQ(finite_val_reg.fitted_row_counts, subset_only);
 }
 
 namespace {
