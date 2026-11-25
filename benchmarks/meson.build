@@ -39,6 +39,16 @@ executable(
     install: false,
 )
 
+# Own main so one run is deterministic under callgrind; see the file header.
+executable(
+    'bench_mean_hessian',
+    'bench_mean_hessian.cpp',
+    dependencies: [gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_language: 'cpp',
+    install: false,
+)
+
 executable(
     'bench_scg_curvature',
     'bench_scg_curvature.cpp',
