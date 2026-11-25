@@ -157,7 +157,11 @@ recipe-level CycloneDX companion with =package inspect --source --sbom-out=.
 CycloneDX has no timestamp. SPDX =created= is the UTC rendering of
 =SOURCE_DATE_EPOCH=, which defaults to the Unix epoch when unset. The generated
 header records the same integer. Set the same value for every build that must
-match byte for byte.
+match byte for byte. The SPDX 2.3 =documentNamespace= and every SPDX 3.0.1
+=spdxId= are derived from the CycloneDX digest and the document's own
+content, =created= included, so builds that differ in any input or in
+=SOURCE_DATE_EPOCH= get distinct identities and identical inputs get the same
+ones.
 
 * Reproducible builds
 

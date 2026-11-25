@@ -1364,6 +1364,40 @@ def test_home_root_does_not_rewrite_absolute_paths(tmp_path: Path) -> None:
     assert "/home/<user>opt" not in rendered
 
 
+def test_spdx_identities_follow_source_date_epoch_and_repeat_for_equal_inputs(
+    tmp_path: Path,
+) -> None:
+    source = _fake_source(tmp_path)
+    info = _write_info(tmp_path / "build", [{"name": "eigen", "version": "3.4.0"}])
+
+    def identities(tag: str, epoch: str) -> tuple[bytes, bytes, str, set[str]]:
+        output = tmp_path / tag
+        _generate(
+            output,
+            info,
+            source_root=source,
+            environment={**os.environ, "SOURCE_DATE_EPOCH": epoch},
+        )
+        spdx = (output / "gpridge.spdx.json").read_bytes()
+        spdx3 = (output / "gpridge.spdx3.json").read_bytes()
+        ids = {
+            item["spdxId"]
+            for item in json.loads(spdx3)["@graph"]
+            if item.get("type") != "SoftwareAgent"
+        }
+        return spdx, spdx3, json.loads(spdx)["documentNamespace"], ids
+
+    first = identities("epoch-0", "0")
+    again = identities("epoch-0-again", "0")
+    later = identities("epoch-1", "86400")
+    assert first == again
+    assert first[2] != later[2]
+    assert not first[3] & later[3]
+    namespace3 = {item.split("#", 1)[0] for item in first[3]}
+    assert len(namespace3) == 1
+    assert namespace3 != {item.split("#", 1)[0] for item in later[3]}
+
+
 def test_spdx3_created_by_names_an_agent_in_the_document(tmp_path: Path) -> None:
     output = _generate_case(tmp_path, [])
     document = json.loads((output / "gpridge.spdx3.json").read_text())
