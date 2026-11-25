@@ -19,25 +19,29 @@ inline double AtomicDimer::calculateCurvature(
     const gpr::Coord& orient, const gpr::Observation& approx_obs,
     const bool use_hssvd_analytic, const double cached_hssvd_curvature)
 {
-    if (use_hssvd_analytic && std::isfinite(cached_hssvd_curvature))
+    // Exact minimum-mode curvature is v^T H_mu v (doi:10.1063/1.480097).
+    // The cached value is that Rayleigh quotient for a spectral mode that
+    // still matches the orientation. Every other model uses the same
+    // contraction when it has an analytic posterior-mean Hessian. A model
+    // that does not reports a non-finite curvature; the forward difference
+    // of the predicted gradient is not a stand-in.
+    if (use_hssvd_analytic && std::isfinite(cached_hssvd_curvature) &&
+        gpr_model != nullptr && gpr_model->hasReusableHssvdPosterior())
         return cached_hssvd_curvature;
 
-    if (use_hssvd_analytic && gpr_model != nullptr &&
-        gpr_model->hasReusableHssvdPosterior() && orient.rows() == 1 &&
-        approx_obs.R.rows() >= 1 && approx_obs.R.cols() == orient.cols() &&
-        orient.allFinite() && approx_obs.R.row(0).allFinite()) {
-        Eigen::VectorXd direction = orient.row(0).transpose();
-        Eigen::VectorXd hessian_vector;
-        // Exact GP-mean directional curvature d^T H_mu(x) d from the
-        // analytic HS-SVD Hessian-vector product; the dimer method uses this
-        // scalar as its minimum-mode curvature (doi:10.1063/1.480097).
-        if (gpr_model->calculateMeanHessianVectorHssvd(
-                approx_obs.R.topRows(1), direction, hessian_vector) &&
-            hessian_vector.size() == direction.size() &&
-            hessian_vector.allFinite()) {
-            const double analytic_curvature = direction.dot(hessian_vector);
-            if (std::isfinite(analytic_curvature)) return analytic_curvature;
+    if (use_hssvd_analytic) {
+        if (gpr_model != nullptr && orient.rows() == 1 &&
+            approx_obs.R.rows() >= 1 && approx_obs.R.cols() == orient.cols() &&
+            orient.allFinite() && approx_obs.R.row(0).allFinite()) {
+            double analytic_curvature =
+                std::numeric_limits<double>::quiet_NaN();
+            const Eigen::VectorXd direction = orient.row(0).transpose();
+            if (gpr_model->calculateExactDirectionalCurvature(
+                    approx_obs.R.topRows(1), direction, analytic_curvature) &&
+                std::isfinite(analytic_curvature))
+                return analytic_curvature;
         }
+        return std::numeric_limits<double>::quiet_NaN();
     }
 
     if (approx_obs.G.rows() < 2 || approx_obs.G.cols() != orient.cols() ||

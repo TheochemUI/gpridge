@@ -1,0 +1,1 @@
+The dimer's analytic-curvature option now evaluates the directional curvature of the posterior mean, v^T H v, for every model that has an exact Hessian, not only spectral models. A model without an exact Hessian reports that the curvature is unavailable instead of substituting the forward difference of the predicted gradient.

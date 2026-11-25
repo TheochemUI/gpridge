@@ -4494,6 +4494,79 @@ TEST_F(AtomicDimerTest, HssvdCurvatureUsesAnalyticHessianVector)
                 std::max(1.0, std::abs(analytic_curvature)) * 1e-10);
 }
 
+TEST_F(AtomicDimerTest, NonHssvdAnalyticCurvatureIsNotAForwardDifference)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    gpr::Coord reference = dimer.atoms_config.positions;
+
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(false);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    ASSERT_FALSE(gp->hasReusableHssvdPosterior());
+
+    gpr::Coord orient(1, reference.cols());
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient.normalize();
+    const Eigen::VectorXd direction = orient.row(0).transpose();
+
+    Eigen::MatrixXd hessian;
+    ASSERT_TRUE(gp->calculateMeanHessian(reference, hessian));
+    ASSERT_EQ(hessian.rows(), reference.cols());
+    ASSERT_EQ(hessian.cols(), reference.cols());
+    const double exact_curvature = direction.dot(hessian * direction);
+    ASSERT_TRUE(std::isfinite(exact_curvature));
+    double reported = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(
+        gp->calculateExactDirectionalCurvature(reference, direction, reported));
+    // The dense matrix is accumulated in double. The directional
+    // contraction accumulates the same H(I - E_0) product in long double,
+    // so the Rayleigh quotients agree to about 1e-9 of the curvature and
+    // not to a unit roundoff.
+    EXPECT_NEAR(reported, exact_curvature,
+                std::max(1.0, std::abs(exact_curvature)) * 1e-9);
+
+    // The two image gradients are a forward difference of 50 along the
+    // orientation. That is the value calculateCurvature used to return for
+    // every non-spectral model, including this one.
+    constexpr double forward_difference_curvature = 50.0;
+    ASSERT_GT(std::abs(exact_curvature - forward_difference_curvature), 1.0);
+    // initializeDimerForFirstStepTrustTest installs this separation. The
+    // planted image gradient is the forward difference of 50 across it.
+    constexpr double dimer_sep = 0.01;
+
+    gpr::Observation approx_obs;
+    approx_obs.R.resize(2, reference.cols());
+    approx_obs.R.row(0) = reference.row(0);
+    approx_obs.R.row(1) = reference.row(0) + dimer_sep * orient.row(0);
+    approx_obs.G.resize(2, reference.cols());
+    approx_obs.G.row(0).setZero();
+    approx_obs.G.row(1) =
+        forward_difference_curvature * dimer_sep * orient.row(0);
+    approx_obs.E = gpr::FieldMatrixd::Zero(1, 2);
+
+    const double curvature = calculateCurvatureForTest(orient, approx_obs);
+    EXPECT_NEAR(curvature, exact_curvature,
+                std::max(1.0, std::abs(exact_curvature)) * 1e-10);
+    EXPECT_GT(std::abs(curvature - forward_difference_curvature), 1.0);
+
+    // A bond chart is not affine, so the pullback has no exact Cartesian
+    // Hessian. The requested curvature must come back non-finite rather than
+    // as the planted forward difference.
+    gp->setInternalCoordinateChart(makeHarmonicBondChart(), 1.0);
+    ASSERT_TRUE(gp->getSexpAtCovarianceFunction().usesManifoldChart());
+    ASSERT_FALSE(gp->hasReusableHssvdPosterior());
+    const double refused = calculateCurvatureForTest(orient, approx_obs);
+    EXPECT_FALSE(std::isfinite(refused));
+    EXPECT_NE(refused, forward_difference_curvature);
+}
+
 TEST_F(AtomicDimerTest, HssvdVarianceReportsGradientUncertainty)
 {
     gpr::Coord reference(1, 9);
