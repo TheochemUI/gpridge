@@ -1853,89 +1853,67 @@ if sbom_enabled
     # generator would otherwise race the libraries it hashes. depends: is
     # the link_with / cargo target for each in-tree library. A missing
     # file is an error in the generator; it does not hash a system copy.
+    # Each row is name@@subproject@@crate@@path. The generator reads every
+    # version and license from that subproject's own metadata (Meson project,
+    # wrap, Cargo manifest, or vendored source); none is written here.
     sbom_library_targets = []
     sbom_library_specs = []
     sbom_library_targets += libgpr_canonical_tiles
-    sbom_library_specs += meson.project_version() + '@@gpr_canonical_tiles@@' + libgpr_canonical_tiles.full_path()
+    sbom_library_specs += 'gpr_canonical_tiles@@@@@@' + libgpr_canonical_tiles.full_path()
     _core_math_lib = core_math_project.get_variable('core_math_lib')
-    _core_math_version = ''
-    foreach _line : fs.read(meson.project_source_root() / 'subprojects' / 'core-math.wrap').split('\n')
-        if _line.startswith('revision =')
-            _core_math_version = _line.split('=')[1].strip()
-        endif
-    endforeach
-    if _core_math_version == ''
-        error('subprojects/core-math.wrap has no revision')
-    endif
     sbom_library_targets += _core_math_lib
-    sbom_library_specs += _core_math_version + '@@core-math@@' + _core_math_lib.full_path()
+    sbom_library_specs += 'core-math@@core-math@@@@' + _core_math_lib.full_path()
     if minimage_dep.type_name() == 'internal'
         _minimage_lib = subproject('minimage').get_variable('minimage_cargo')[1]
         sbom_library_targets += _minimage_lib
-        sbom_library_specs += minimage_dep.version() + '@@minimage@@' + _minimage_lib.full_path()
+        sbom_library_specs += 'minimage@@minimage@@minimage@@' + _minimage_lib.full_path()
     endif
     if linkcell_dep.type_name() == 'internal'
         _linkcell_lib = subproject('linkcell').get_variable('linkcell_cargo')[1]
         sbom_library_targets += _linkcell_lib
-        sbom_library_specs += linkcell_dep.version() + '@@linkcell@@' + _linkcell_lib.full_path()
+        sbom_library_specs += 'linkcell@@linkcell@@linkcell@@' + _linkcell_lib.full_path()
     endif
     if get_option('use_readcon') and is_variable('readcon_proj')
         _readcon_cargo = readcon_proj.get_variable('readcon_cargo')
         _readcon_lib = get_option('default_library') == 'static' ? _readcon_cargo[1] : _readcon_cargo[0]
         sbom_library_targets += _readcon_lib
-        sbom_library_specs += readcon_dep.version() + '@@readcon-core@@' + _readcon_lib.full_path()
+        sbom_library_specs += 'readcon-core@@readcon-core@@readcon-core@@' + _readcon_lib.full_path()
     endif
     if use_readcon_db and readcon_db_dep.type_name() == 'internal'
-        _readcon_db_cargo = subproject('readcon-db').get_variable('readcon_cargo')
+        _readcon_db_cargo = subproject('readcon-db').get_variable(
+            'readcon_cargo',
+        )
         _readcon_db_lib = get_option('default_library') == 'static' ? _readcon_db_cargo[1] : _readcon_db_cargo[0]
         sbom_library_targets += _readcon_db_lib
-        sbom_library_specs += readcon_db_dep.version() + '@@readcon-db@@' + _readcon_db_lib.full_path()
+        sbom_library_specs += 'readcon-db@@readcon-db@@readcon-db@@' + _readcon_db_lib.full_path()
     endif
     if is_variable('rgmin_dep') and rgmin_dep.found() and rgmin_dep.type_name() == 'internal'
         _rgmin_lib = subproject('rgmin').get_variable('rgmin_cargo')[1]
         sbom_library_targets += _rgmin_lib
-        sbom_library_specs += rgmin_dep.version() + '@@rgmin@@' + _rgmin_lib.full_path()
+        sbom_library_specs += 'rgmin@@rgmin@@rgmin@@' + _rgmin_lib.full_path()
     endif
     if is_variable('anneal_project')
         _anneal_lib = anneal_project.get_variable('anneal_cargo')
-        _anneal_version = run_command(
-            find_program('python3'),
-            '-c',
-            'import sys, tomllib; data = tomllib.load(open(sys.argv[1], "rb")); print(next((item["version"] for item in data["package"] if item["name"] == "anneal-core"), ""))',
-            meson.project_source_root() / 'subprojects' / 'anneal' / 'Cargo.lock',
-            check: true,
-        ).stdout().strip()
-        if _anneal_version == ''
-            error('subprojects/anneal/Cargo.lock has no anneal-core package version')
-        endif
         sbom_library_targets += _anneal_lib
-        sbom_library_specs += _anneal_version + '@@anneal-core@@' + _anneal_lib.full_path()
+        sbom_library_specs += 'anneal-core@@anneal@@anneal-core@@' + _anneal_lib.full_path()
     endif
     _rgpot_lib = rgpot_proj.get_variable('rgpot')
     sbom_library_targets += _rgpot_lib
-    sbom_library_specs += rgpot_dep.version() + '@@rgpot@@' + _rgpot_lib.full_path()
+    sbom_library_specs += 'rgpot@@rgpot@@@@' + _rgpot_lib.full_path()
     # Vendored vesin is an internal dependency. A system vesin has no
     # in-tree archive and is hashed only if Meson recorded it as external.
+    # vesin_dep inherits rgpot's project version, so it is not vesin's.
     _vesin_dep = rgpot_proj.get_variable('vesin_dep')
     if _vesin_dep.type_name() == 'internal'
         _vesin_lib = rgpot_proj.get_variable('vesin_int')
-        _vesin_version = _vesin_dep.version()
-        _vesin_version_reason = ''
-        if _vesin_version == '' or _vesin_version.to_lower() == 'unknown'
-            _vesin_version = 'unknown'
-            _vesin_version_reason = 'rgpot vesin_dep.version() did not report a version'
-        endif
         sbom_library_targets += _vesin_lib
-        sbom_library_specs += _vesin_version + '@@vesin@@' + _vesin_lib.full_path() + '@@' + _vesin_version_reason
+        sbom_library_specs += 'vesin@@rgpot@@@@' + _vesin_lib.full_path()
     endif
     sbom_in_tree_manifest = meson.project_build_root() / 'sbom-in-tree-libraries.json'
+    # Rewritten only when its bytes change; the generator's depfile lists it.
     run_command(
         find_program('python3'),
-        '-c',
-        'import json, pathlib, sys; out = pathlib.Path(sys.argv[1]); items = []; ' +
-        '[items.append({"version": a, "name": b, "path": c, **({"version_reason": d} if d else {})}) for a, b, c, d in ((row.split("@@", 3) + [""])[:4] for row in sys.argv[2:])]; ' +
-        'items.sort(key=lambda item: item["name"]); ' +
-        'out.write_text(json.dumps(items) + chr(10), encoding="utf-8")',
+        files('scripts/sbom_manifest.py'),
         sbom_in_tree_manifest,
         sbom_library_specs,
         check: true,
@@ -1955,18 +1933,30 @@ if sbom_enabled
         command: [
             find_program('python3'),
             '@INPUT0@',
-            '--source-root', meson.project_source_root(),
-            '--meson-info', meson.project_build_root() / 'meson-info',
-            '--name', 'gpr_optim',
-            '--version', meson.project_version(),
-            '--license', 'MIT',
-            '--cdx', '@OUTPUT0@',
-            '--spdx', '@OUTPUT1@',
-            '--spdx3', '@OUTPUT2@',
-            '--sha', '@OUTPUT3@',
-            '--header', '@OUTPUT4@',
-            '--depfile', '@DEPFILE@',
-            '--in-tree-manifest', sbom_in_tree_manifest,
+            '--source-root',
+            meson.project_source_root(),
+            '--meson-info',
+            meson.project_build_root() / 'meson-info',
+            '--name',
+            'gpr_optim',
+            '--version',
+            meson.project_version(),
+            '--license',
+            'MIT',
+            '--cdx',
+            '@OUTPUT0@',
+            '--spdx',
+            '@OUTPUT1@',
+            '--spdx3',
+            '@OUTPUT2@',
+            '--sha',
+            '@OUTPUT3@',
+            '--header',
+            '@OUTPUT4@',
+            '--depfile',
+            '@DEPFILE@',
+            '--in-tree-manifest',
+            sbom_in_tree_manifest,
         ],
         install: true,
         install_dir: [
@@ -1984,7 +1974,11 @@ if sbom_enabled
     eb_stack_package_inspect = false
     if eb_stack.found()
         eb_stack_package_inspect = run_command(
-            eb_stack, 'package', 'inspect', '--help', check: false
+            eb_stack,
+            'package',
+            'inspect',
+            '--help',
+            check: false,
         ).returncode() == 0
     endif
     if eb_stack_package_inspect
@@ -1998,10 +1992,14 @@ if sbom_enabled
             command: [
                 find_program('python3'),
                 '@INPUT0@',
-                '--eb-stack', eb_stack.full_path(),
-                '--source', '@INPUT1@',
-                '--output', '@OUTPUT0@',
-                '--sha', '@OUTPUT1@',
+                '--eb-stack',
+                eb_stack.full_path(),
+                '--source',
+                '@INPUT1@',
+                '--output',
+                '@OUTPUT0@',
+                '--sha',
+                '@OUTPUT1@',
             ],
             install: true,
             install_dir: [
