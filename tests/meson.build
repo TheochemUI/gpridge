@@ -3203,18 +3203,28 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
-    test(
-        'test_build_sbom',
+    _sbom_python_modules = run_command(
         python_for_checks,
-        args: [
-            '-m', 'pytest',
-            meson.project_source_root() / 'tests' / 'integration' / 'test_build_sbom.py',
-            '-q',
-            '--tb=line',
-        ],
-        workdir: meson.project_source_root(),
-        timeout: 7200,
+        '-c',
+        'import importlib.util, sys; sys.exit(not all(importlib.util.find_spec(name) for name in ("pytest", "jsonschema")))',
+        check: false,
     )
+    if _sbom_python_modules.returncode() == 0
+        test(
+            'test_build_sbom',
+            python_for_checks,
+            args: [
+                '-m', 'pytest',
+                meson.project_source_root() / 'tests' / 'integration' / 'test_build_sbom.py',
+                '-q',
+                '--tb=line',
+            ],
+            workdir: meson.project_source_root(),
+            timeout: 180,
+        )
+    else
+        message('Skipping test_build_sbom: pytest and jsonschema are required')
+    endif
 endif
 
 if featomic_dep.found()

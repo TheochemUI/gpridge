@@ -1898,8 +1898,18 @@ if sbom_enabled
     endif
     if is_variable('anneal_project')
         _anneal_lib = anneal_project.get_variable('anneal_cargo')
+        _anneal_version = run_command(
+            find_program('python3'),
+            '-c',
+            'import sys, tomllib; data = tomllib.load(open(sys.argv[1], "rb")); print(next((item["version"] for item in data["package"] if item["name"] == "anneal-core"), ""))',
+            meson.project_source_root() / 'subprojects' / 'anneal' / 'Cargo.lock',
+            check: true,
+        ).stdout().strip()
+        if _anneal_version == ''
+            error('subprojects/anneal/Cargo.lock has no anneal-core package version')
+        endif
         sbom_library_targets += _anneal_lib
-        sbom_library_specs += anneal_dep.version() + '@@anneal-core@@' + _anneal_lib.full_path()
+        sbom_library_specs += _anneal_version + '@@anneal-core@@' + _anneal_lib.full_path()
     endif
     _rgpot_lib = rgpot_proj.get_variable('rgpot')
     sbom_library_targets += _rgpot_lib
@@ -1908,8 +1918,18 @@ if sbom_enabled
     # in-tree archive and is hashed only if Meson recorded it as external.
     if rgpot_proj.get_variable('vesin_dep').type_name() == 'internal'
         _vesin_lib = rgpot_proj.get_variable('vesin_int')
+        _vesin_version = ''
+        foreach _line : fs.read(meson.project_source_root() / 'subprojects' / 'rgpot.wrap').split('\n')
+            _line = _line.strip()
+            if _line.startswith('# vesin_version =')
+                _vesin_version = _line.split('=')[1].strip()
+            endif
+        endforeach
+        if _vesin_version == ''
+            error('subprojects/rgpot.wrap has no vesin_version')
+        endif
         sbom_library_targets += _vesin_lib
-        sbom_library_specs += rgpot_dep.version() + '@@vesin@@' + _vesin_lib.full_path()
+        sbom_library_specs += _vesin_version + '@@vesin@@' + _vesin_lib.full_path()
     endif
     sbom_in_tree_manifest = meson.project_build_root() / 'sbom-in-tree-libraries.json'
     run_command(
