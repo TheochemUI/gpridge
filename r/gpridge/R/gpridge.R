@@ -487,7 +487,8 @@ bq_create <- function(config = list()) {
 #' every trial failed raises `gpridge_error` instead.
 #' An operation that builds a posterior (`train`, `train_bounded`, `append`,
 #' `fit_hyperparameters`, and on a trained model `set_lengthscales`,
-#' `set_magn_sigma2`, `set_extra_sigma2` and `set_basis`) raises `gpridge_error` with `status` `GPR_ERR_CHOLESKY` when
+#' `set_magn_sigma2`, `set_extra_sigma2` and `set_basis`) raises
+#' `gpridge_error` with `status` `GPR_ERR_CHOLESKY` when
 #' the covariance does not factor and `GPR_ERR_OPTIMIZER` when hyperparameter
 #' inference fails, and leaves the model unchanged.
 #' @param bq A `gpr_bq` handle.
@@ -501,6 +502,15 @@ bq_call <- function(bq, operation, ...) {
 }
 
 #' Train a Bayesian quadrature model
+#'
+#' Fits the scalar GP on `(x, y)` with the given observation noise and
+#' installs the posterior. This is the `train` operation of `bq_call()`.
+#'
+#' @param bq A `gpr_bq` handle.
+#' @param x Numeric matrix of training inputs, one row per observation.
+#' @param y Numeric training outputs, one per row of `x`.
+#' @param noise_var Observation noise variance.
+#' @return `bq`, invisibly.
 #' @export
 bq_train <- function(bq, x, y, noise_var) {
   bq_call(bq, "train", x = as.matrix(x), y = as.numeric(y),
@@ -513,6 +523,13 @@ bq_train <- function(bq, x, y, noise_var) {
 #' `lower` and `upper` are finite, `lower < upper` in every coordinate, and
 #' every training row lies in the closed box. The stored box is used when
 #' length scales are fitted.
+#'
+#' @param bq A `gpr_bq` handle.
+#' @param x Numeric matrix of training inputs, one row per observation.
+#' @param y Numeric training outputs, one per row of `x`.
+#' @param noise_var Observation noise variance.
+#' @param lower,upper Numeric box bounds, one entry per input coordinate.
+#' @return `bq`, invisibly.
 #' @export
 bq_train_bounded <- function(bq, x, y, noise_var, lower, upper) {
   bq_call(bq, "train_bounded", x = as.matrix(x), y = as.numeric(y),
@@ -522,10 +539,25 @@ bq_train_bounded <- function(bq, x, y, noise_var, lower, upper) {
 }
 
 #' Predict scalar GP means and variances
+#'
+#' @param bq A trained `gpr_bq` handle.
+#' @param x Numeric matrix of query inputs, one row per query.
+#' @return A list with numeric vectors `mean` and `variance`, one entry per
+#'   row of `x`.
 #' @export
 bq_predict <- function(bq, x) bq_call(bq, "predict", x = as.matrix(x))
 
 #' Integrate the scalar GP over a box
+#'
+#' Integrates the scalar GP posterior over the axis-aligned box from
+#' `lower` to `upper`.
+#'
+#' @param bq A trained `gpr_bq` handle.
+#' @param lower,upper Numeric box bounds, one entry per input coordinate.
+#' @param report `TRUE` requests the integral report. `FALSE` returns the
+#'   integral mean and variance.
+#' @return For `report = FALSE`, a list with `mean` and `variance`. For
+#'   `report = TRUE`, the named integral report.
 #' @export
 bq_integrate <- function(bq, lower, upper, report = FALSE) {
   bq_call(bq, if (isTRUE(report)) "integrate_report" else "integrate",
@@ -533,6 +565,17 @@ bq_integrate <- function(bq, lower, upper, report = FALSE) {
 }
 
 #' Integrate under a Lebesgue box, a uniform box, or a Gaussian measure
+#'
+#' `kind` selects a Lebesgue box (`GPR_BQ_MEASURE_LEBESGUE_BOX`, `0L`), a
+#' uniform box (`GPR_BQ_MEASURE_UNIFORM_BOX`, `1L`), or a Gaussian measure
+#' (`GPR_BQ_MEASURE_GAUSSIAN`, `2L`).
+#'
+#' @param bq A trained `gpr_bq` handle.
+#' @param kind A `GPR_BQ_MEASURE_*` value from `gpr_constants()`.
+#' @param lower,upper Numeric box bounds. Empty for a Gaussian measure.
+#' @param mean,covariance Gaussian mean and covariance, column-major.
+#'   Empty for a box measure.
+#' @return A list with `mean`, `variance`, and `measure_mass`.
 #' @export
 bq_integrate_measure <- function(bq, kind, lower = numeric(), upper = numeric(),
                                  mean = numeric(), covariance = numeric()) {
@@ -542,6 +585,19 @@ bq_integrate_measure <- function(bq, kind, lower = numeric(), upper = numeric(),
 }
 
 #' Split integral uncertainty by source
+#'
+#' Uses the same measure argument as `bq_integrate_measure()` and returns
+#' the integral uncertainty decomposed by source.
+#'
+#' @param bq A trained `gpr_bq` handle.
+#' @param kind A `GPR_BQ_MEASURE_*` value from `gpr_constants()`.
+#' @param lower,upper Numeric box bounds. Empty for a Gaussian measure.
+#' @param mean,covariance Gaussian mean and covariance, column-major.
+#'   Empty for a box measure.
+#' @return A list with `mean`, `variance`, `gp_variance`,
+#'   `observation_noise_variance`, `hyperparameter_variance`,
+#'   `numerical_abs_tolerance`, `loo_predictive_scale`, `variance_model`,
+#'   `measure_mass`, and `quadrature_models`.
 #' @export
 bq_integrate_uncertainty <- function(bq, kind, lower = numeric(),
                                      upper = numeric(), mean = numeric(),
@@ -552,6 +608,13 @@ bq_integrate_uncertainty <- function(bq, kind, lower = numeric(),
 }
 
 #' Select a Bayes-Sard basis
+#'
+#' `basis` is `GPR_BQ_BASIS_FOLLOW_CONFIG` (`-1L`), `GPR_BQ_BASIS_NONE`
+#' (`0L`), `GPR_BQ_BASIS_CONSTANT` (`1L`), or `GPR_BQ_BASIS_AFFINE` (`2L`).
+#'
+#' @param bq A `gpr_bq` handle.
+#' @param basis A `GPR_BQ_BASIS_*` value from `gpr_constants()`.
+#' @return `bq`, invisibly.
 #' @export
 bq_set_basis <- function(bq, basis) {
   bq_call(bq, "set_basis", basis = as.integer(basis))

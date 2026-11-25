@@ -80,10 +80,12 @@ test_that("use_hssvd_backend reaches the C API as a gpr_hssvd_backend_t", {
   model_set_hssvd_backend(model, 2)
   expect_false(model_hssvd_backend(model))
   model_set_hssvd_backend(model, k$GPR_HSSVD_BACKEND_DEFAULT)
+  expect_identical(k$GPR_HSSVD_BACKEND_DEFAULT, 0L)
   expect_true(model_hssvd_backend(model))
   model_init(model, atoms, use_hssvd_backend = FALSE)
   expect_false(model_hssvd_backend(model))
   model_init(model, atoms, use_hssvd_backend = k$GPR_HSSVD_BACKEND_DEFAULT)
+  expect_identical(k$GPR_HSSVD_BACKEND_DEFAULT, 0L)
   expect_true(model_hssvd_backend(model))
 })
 
