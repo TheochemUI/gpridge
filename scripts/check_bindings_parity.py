@@ -1326,7 +1326,7 @@ _ABI_1_15_STRUCTS = {
     "gpr_htst_half_t",
 }
 
-_PENDING_ABI_1_15_LANGUAGES = {"cpp", "rust", "fortran", "r", "julia", "python"}
+_PENDING_ABI_1_15_LANGUAGES = {"rust", "fortran", "r", "julia", "python"}
 
 
 def _spec_for_binding(spec: dict, lang: str) -> dict:
