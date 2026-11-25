@@ -91,6 +91,8 @@ py.install_sources(
     'gpr_optim/baker_board.py',
     'gpr_optim/ase_active_gp.py',
     'gpr_optim/ase_bridge.py',
+    'gpr_optim/build_info.py',
+    'gpr_optim/component_registry.py',
     'gpr_optim/engine.py',
     'gpr_optim/errors.py',
     'gpr_optim/_observers.py',
@@ -104,6 +106,15 @@ py.install_sources(
     'gpr_optim/surrogate.py',
     subdir: 'gpr_optim',
 )
+
+if sbom_enabled
+    meson.add_install_script(
+        files('../scripts/install_python_sbom.py'),
+        meson.project_build_root(),
+        py.get_install_dir() / 'gpr_optim' / 'sbom',
+        install_tag: 'runtime',
+    )
+endif
 
 # New class-based API submodules: gp, neb, dimer.
 py.install_sources(
