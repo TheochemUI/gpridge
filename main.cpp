@@ -2885,7 +2885,8 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
         hessian.cols() == dof && dimer.secantHessian().available()) {
         const Eigen::MatrixXd unseeded_hessian = hessian;
         const auto seed_status = gpr::optim::seedHessianFromSecant(
-            hessian, dimer.secantHessian(), Eigen::MatrixXd::Ones(dof, dof));
+            hessian, dimer.secantHessian(), Eigen::MatrixXd::Ones(dof, dof),
+            gpr::optim::SecantSeedSupport::MeasuredSteps);
         if (seed_status != gpr::optim::SecantSeedStatus::Seeded) {
             hessian = unseeded_hessian;
             std::cout << "[secant-seed] surrogate-index probe keeps the "
