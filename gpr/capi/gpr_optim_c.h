@@ -2246,6 +2246,8 @@ int gpr_model_condition_fixed_hessian_checked(
  * formed in log space; a half whose eigenvalues, frequencies, ln_sum or
  * ln_sum_std leave the normal double range has status
  * GPR_HTST_UNAVAILABLE and a message, never an infinite or flushed value.
+ * Every call that writes an unavailable half returns GPR_SUCCESS and
+ * leaves its message in gpr_last_error().
  *
  * Modes (gpr_htst_mode_t):
  * - GPR_HTST_REFINED (default): the GP posterior-mean Hessian, corrected

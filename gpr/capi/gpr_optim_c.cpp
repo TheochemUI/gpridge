@@ -3709,6 +3709,16 @@ void write_half(const StoredHalf& stored, gpr_htst_half_t* half,
         std::copy(stored.measured.begin(), stored.measured.end(), measured_out);
 }
 
+// The C half has no message field: an unavailable half leaves its reason in
+// gpr_last_error() while gpr_last_status() stays GPR_SUCCESS.
+void write_reported_half(const StoredHalf& stored, gpr_htst_half_t* half,
+                         double* frequencies_out, int* measured_out)
+{
+    write_half(stored, half, frequencies_out, measured_out);
+    if (stored.half.status == GPR_HTST_UNAVAILABLE && !stored.message.empty())
+        set_error(stored.message.c_str());
+}
+
 int read_stored_half(const char* function, const StoredHalves& halves,
                      int point, gpr_htst_half_t* half, double* frequencies_out,
                      int* measured_out, int n_coords)
@@ -3727,9 +3737,7 @@ int read_stored_half(const char* function, const StoredHalves& halves,
                     (std::string(function) +
                      ": n_coords must be the search's moving coordinates")
                         .c_str());
-    write_half(stored, half, frequencies_out, measured_out);
-    if (stored.half.status == GPR_HTST_UNAVAILABLE && !stored.message.empty())
-        set_error(stored.message.c_str());
+    write_reported_half(stored, half, frequencies_out, measured_out);
     return GPR_SUCCESS;
 }
 
@@ -3796,7 +3804,8 @@ int gpr_htst_half_from_hessian(const gpr_htst_options_t* options,
     const htst::Half core =
         htst::fromHessian(hessian, point, static_cast<htst::Kind>(kind),
                           core_htst_options(parsed, masses, n_masses));
-    write_half(stored_half(core, n_coords), half, frequencies_out, nullptr);
+    write_reported_half(stored_half(core, n_coords), half, frequencies_out,
+                        nullptr);
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -3899,8 +3908,8 @@ int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
         return htst::refined(*model->model, unlocked, point, core_kind,
                              core_options);
     });
-    write_half(stored_half(core, n_coords), half, frequencies_out,
-               measured_out);
+    write_reported_half(stored_half(core, n_coords), half, frequencies_out,
+                        measured_out);
     return GPR_SUCCESS;
     GPR_CATCH
 }

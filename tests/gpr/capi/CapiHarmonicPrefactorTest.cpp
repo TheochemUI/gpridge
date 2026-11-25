@@ -592,6 +592,38 @@ TEST(CapiHarmonicPrefactor, OverflowingFrequencyIsUnavailableNotInfinite)
               GPR_HTST_UNAVAILABLE);
 }
 
+TEST(CapiHarmonicPrefactor, UnavailableHalfLeavesItsReasonInLastError)
+{
+    // The C half has no message field. A direct call that writes an
+    // unavailable half succeeds and names the reason, as the search reads do.
+    const double huge[3] = {1e300, 2e300, 4e300};
+    const gpr_htst_half_t overflow =
+        diagonalHalf(huge, 1e200, GPR_HTST_MINIMUM);
+    ASSERT_EQ(overflow.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+    EXPECT_NE(std::string(gpr_last_error()).find("overflows"),
+              std::string::npos)
+        << gpr_last_error();
+
+    // One atom with translations and rotations projected has no modes left.
+    gpr_htst_options_t projected = gpr_htst_options_defaults();
+    const double x[3] = {0.2, -0.1, 0.4};
+    const double H[9] = {1.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 5.0};
+    gpr_htst_half_t none = freshHalf();
+    ASSERT_EQ(gpr_htst_half_from_hessian(&projected, nullptr, 0, H, x, 3,
+                                         GPR_HTST_MINIMUM, nullptr, &none),
+              GPR_SUCCESS);
+    ASSERT_EQ(none.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+    EXPECT_NE(std::string(gpr_last_error()).find("no vibrational modes"),
+              std::string::npos)
+        << gpr_last_error();
+
+    const double plain[3] = {1.0, 3.0, 5.0};
+    ASSERT_EQ(diagonalHalf(plain, 1.0, GPR_HTST_MINIMUM).status, GPR_HTST_OK);
+    EXPECT_STREQ(gpr_last_error(), "");
+}
+
 TEST(CapiHarmonicPrefactor, UnderflowingFrequencyIsUnavailableNotZero)
 {
     // sqrt(1e-300) 1e-300 / (2 pi) is below the smallest subnormal.
