@@ -287,3 +287,8 @@ IrcSaddleHessian.model @1
 NebParams.ircSaddleHessian @40 IrcSaddleHessian
 Uncertainty.rffForceTolFraction @6 Float64
 ScgCurvatureMode.nlmlHessianVector @2
+InputParameters.oraclePlugin @26 OraclePlugin
+OraclePlugin.libraryPath @1 Text
+OraclePlugin.opaquePayload @3 Data
+OraclePlugin.paramsPath @2 Text
+OraclePlugin.pluginName @0 Text
