@@ -974,6 +974,41 @@ The Python class =GaussianProcess= and the C++ class
 =gpr::GaussianProcessRegression= expose the same model with more
 configuration than the C struct carries.
 
+** Posterior derivatives and harmonic prefactors
+
+ABI 1.15 adds batched derivatives of a trained model's posterior and the
+harmonic (Vineyard) rate prefactor built on them. The
+[[file:../../howto/rate_prefactors.org][rate prefactor how-to]] shows both in use.
+
+| Group                  | Functions |
+|------------------------+-----------|
+| Derivative options     | =gpr_derivative_options_defaults=, =gpr_derivative_options_t=, =gpr_derivative_report_t=, =gpr_energy_unit_t=, =gpr_length_unit_t= |
+| Mean derivatives       | =gpr_model_mean_hessian_batch=, =gpr_model_mean_hessian_action_batch= and their =_checked= forms =gpr_model_mean_hessian_batch_checked=, =gpr_model_mean_hessian_action_batch_checked= |
+| Uncertainty            | =gpr_model_hessian_bilinear_covariance=, =gpr_model_hessian_trace_variance=, =gpr_model_posterior_variance_batch=, =gpr_model_hessian_bilinear_covariance_checked=, =gpr_model_hessian_trace_variance_checked=, =gpr_model_posterior_variance_batch_checked= |
+| Refinement             | =gpr_model_condition_fixed=, =gpr_model_condition_fixed_checked=, =gpr_model_condition_fixed_hessian=, =gpr_model_condition_fixed_hessian_checked=, =gpr_hvp_fn= |
+| Prefactor halves       | =gpr_htst_options_defaults=, =gpr_htst_half_from_hessian=, =gpr_htst_half_from_hessian_checked=, =gpr_htst_half=, =gpr_htst_half_checked=, =gpr_htst_ln_prefactor= |
+| Prefactors of searches | =gpr_request_prefactor=, =gpr_search_prefactor=, =gpr_search_prefactor_checked=, =gpr_neb_result_prefactor=, =gpr_neb_result_prefactor_checked= |
+
+Rules that the functions share:
+
+- The units are those of the training data. =energy_unit= and
+  =length_unit= are tags the report echoes; nothing is converted and the
+  derivative primitives apply no mass weighting.
+- Hessians are raw unless =project_rigid= is set. The residuals of
+  =gpr_model_mean_hessian_batch= measure how far the raw Hessian is from
+  rigid invariance at each point.
+- Every failure is a typed status, never a NaN. =GPR_ERR_OUT_OF_SUPPORT=
+  (=-12=) means a point lies outside the training support by the caller's
+  =max_energy_std=; the report carries the largest posterior standard
+  deviation.
+- Variances, covariances and =ln_sum_std= are probabilistic estimates under
+  the fitted GP, not bounds.
+- Every NEB search and =gpr_minimize= computes halves for its stationary
+  points by default with the surrogate, at no extra oracle call. The NEB
+  saddle half uses the index certificate's measured stencil when
+  =gpr_neb_request_index_certificate= is on. =gpr_request_prefactor= selects
+  the refined or measured mode, or turns the halves off.
+
 ** Runtime configuration
 
 These are the =gprd= and =gprn= options of the same names, process-wide;
