@@ -12,7 +12,7 @@
 //   bench_mean_hessian sweep [MAX_SECONDS_PER_CALL]
 //
 // KERNEL  sexpat | pullback_se | matern52
-// METHOD  dense      closed-form dense Hessian (KernelOperator dense hook)
+// METHOD  dense      Hessian assembled from the stable action interface
 //         columns    prepared Hessian action applied to the D unit vectors
 //         hvp        prepare at the query, then one Hessian action
 //         hvp_reuse  one Hessian action of an operator prepared beforehand

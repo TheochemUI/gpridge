@@ -1381,18 +1381,17 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
  * H_out is row-major (n_coords x n_coords). The stored matrix is the
  * symmetric part, and a failing call does not write it. Outside an
  * atomic-environment model, a kernel with an exact Hessian assembles the
- * matrix directly: the kernel's dense form when it has one, otherwise the
- * columns of its exact action. Refusal of that operator is final and is
- * not replaced by a finite-difference stencil. For the inverse-distance
- * squared exponential the dense form is two long-double products over the
- * training rows, the 3x3 pair blocks, then the action's translation frame.
- * In a mean with one exact term and one generic term, refusal of the exact
- * term refuses the matrix. An atomic-environment model skips that exact
- * assembly. Without an exact kernel Hessian, and when the model is neither
- * an atomic environment nor an active posterior, a prepared HS-SVD operator
- * applied to the identity is the matrix. A failed apply is final: it does
- * not fall through to the action columns or to the fourth-order stencil,
- * GPR_ERR_UNSUPPORTED is returned, and H_out is not written. When that
+ * matrix from the columns of its exact action. Refusal of that operator is
+ * final and is not replaced by a finite-difference stencil. For the
+ * inverse-distance squared exponential the dense form is two long-double
+ * products over the training rows, the 3x3 pair blocks, then the action's
+ * translation frame. In a mean with one exact term and one generic term,
+ * refusal of the exact term refuses the matrix. An atomic-environment model
+ * skips that exact assembly. Without an exact kernel Hessian, and when the
+ * model is neither an atomic environment nor an active posterior, a prepared
+ * HS-SVD operator applied to the identity is the matrix. A failed apply is
+ * final: it does not fall through to the action columns or to the fourth-order
+ * stencil, GPR_ERR_UNSUPPORTED is returned, and H_out is not written. When that
  * operator is not prepared, the matrix is the columns of the prepared
  * mean-Hessian action. That action uses the fourth-order gradient stencil
  * only when the kernel has no analytic contraction; an atomic-environment

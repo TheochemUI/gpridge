@@ -244,14 +244,6 @@ KernelOperator::MeanHessianPreparation ConditionedKernel::prepareMeanHessian(
     return state_->kernel->prepareMeanHessian(positions, combined);
 }
 
-KernelOperator::MeanHessianMatrixFunction
-ConditionedKernel::prepareMeanHessianMatrix(
-    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
-{
-    const auto [positions, combined] = meanExpansion(training, weights);
-    return state_->kernel->prepareMeanHessianMatrix(positions, combined);
-}
-
 const std::shared_ptr<const KernelOperator>& ConditionedKernel::childKernel()
     const noexcept
 {

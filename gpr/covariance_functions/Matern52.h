@@ -51,25 +51,6 @@ public:
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const override;
 
-    /// @brief Closed-form mean Hessian on an affine chart.
-    ///
-    /// Includes the limit w f1(0) I at a training centre. A curved chart
-    /// has no exact chart curvature here, so this returns empty.
-    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
-        const Eigen::MatrixXd& training,
-        const Eigen::VectorXd& weights) const override;
-    /// @brief Hessian-vector product of the affine-chart mean Hessian.
-    ///
-    /// A curved chart returns an empty function.
-    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
-        const Eigen::MatrixXd& training,
-        const Eigen::VectorXd& weights) const override;
-    /// @brief Dense affine-chart mean Hessian.
-    ///
-    /// A curved chart returns an empty function.
-    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
-        const Eigen::MatrixXd& training,
-        const Eigen::VectorXd& weights) const override;
     /// @brief Apply the affine-chart mean Hessian to one direction.
     ///
     /// Returns false on a curved chart.

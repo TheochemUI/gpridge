@@ -45,13 +45,6 @@ public:
                 };
             };
     }
-
-    [[nodiscard]] gpr::KernelOperator::MeanHessianMatrixFunction
-    prepareMeanHessianMatrix(const Eigen::MatrixXd&,
-                             const Eigen::VectorXd&) const override
-    {
-        return [](const Eigen::VectorXd&, Eigen::MatrixXd&) { return false; };
-    }
 };
 
 }  // namespace

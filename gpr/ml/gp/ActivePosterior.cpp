@@ -2459,10 +2459,8 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         state.residual_hessian_exact = prepared_hessian;
         state.residual_hessian =
             makeKernelMeanHessian(state.kernel, training, weights);
-        state.residual_hessian_refusal =
-            makeRefusalAwareKernelMeanHessian(
-                state.kernel, training, weights,
-                &state.residual_hessian_exact);
+        state.residual_hessian_refusal = makeRefusalAwareKernelMeanHessian(
+            state.kernel, training, weights, &state.residual_hessian_exact);
     }
     state.mean_weights.resize(0);
     state.background_mean = {};
@@ -2470,9 +2468,10 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     state.background_hessian_refusal = {};
     state.background_hessian_exact = false;
     state.residual_hessian_matrix =
-        state.kernel ? state.kernel->prepareMeanHessianMatrix(
-                           state.observations.R, state.posterior.weights())
-                     : KernelOperator::MeanHessianMatrixFunction{};
+        state.kernel
+            ? makeKernelMeanHessianMatrix(state.kernel, state.observations.R,
+                                          state.posterior.weights())
+            : KernelOperator::MeanHessianMatrixFunction{};
     state.background_hessian_matrix = {};
     if (!sexpat_cov_func ||
         (use_hssvd_backend_ &&
@@ -2528,11 +2527,10 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         background_hessian = makeKernelMeanHessian(
             background, state.mean_positions, state.mean_weights);
     state.background_hessian =
-        [owner = primitive,
-         hessian = std::move(background_hessian)](
+        [owner = primitive, hessian = std::move(background_hessian)](
             const Eigen::VectorXd& position) { return hessian(position); };
-    state.background_hessian_matrix = background->prepareMeanHessianMatrix(
-        state.mean_positions, state.mean_weights);
+    state.background_hessian_matrix = makeKernelMeanHessianMatrix(
+        background, state.mean_positions, state.mean_weights);
     const double constant =
         const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
     state.background_mean_offset = static_cast<double>(
@@ -2854,7 +2852,7 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
         }
         return true;
     };
-    // The kernel's dense Hessian, else the columns of its own exact action.
+    // Assemble the kernel's Hessian through its stable exact action interface.
     const auto exact_term =
         [&](const KernelOperator::MeanHessianMatrixFunction& dense,
             const KernelOperator::MeanHessianPreparation& prepare,
@@ -2913,11 +2911,9 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
         !atomic_environment_model_ && !active_posterior_) {
         if (auto kernel = mapSexpatMeanKernel(dof, weights)) {
             const auto& positions = full_fit_observations_.R;
-            auto dense = kernel->prepareMeanHessianMatrix(positions, weights);
-            auto prepare = dense
-                               ? KernelOperator::MeanHessianPreparation{}
-                               : kernel->prepareMeanHessian(positions, weights);
-            if (dense || prepare) exact = exact_term(dense, prepare, hessian);
+            auto dense =
+                makeKernelMeanHessianMatrix(kernel, positions, weights);
+            exact = exact_term(dense, {}, hessian);
         }
     }
     if (exact) {

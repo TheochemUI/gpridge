@@ -380,55 +380,7 @@ bool applySexpatMeanHessian(const SexpatMeanHessian& hessian, Eigen::Index dof,
     return action.allFinite();
 }
 
-bool assembleSexpatMeanHessian(const SexpatMeanHessian& hessian,
-                               Eigen::Index dof, Eigen::MatrixXd& result)
-{
-    // Two long-double products over the training rows, the 3x3 pair
-    // blocks, then the action's translation frame. Formed once, not as
-    // one Hessian action per column. A double product differs at rounding
-    // and moves the GP-dimer escape.
-    if (dof <= 0) return false;
-    const LongMatrix left = hessian.weighted_scalar.asDiagonal() * hessian.u +
-                            hessian.kernel.asDiagonal() * hessian.v;
-    LongMatrix dense = hessian.u.transpose() * left;
-    dense.noalias() +=
-        hessian.v.transpose() * (hessian.kernel.asDiagonal() * hessian.u);
-    for (std::size_t p = 0; p < hessian.pairs.size(); ++p) {
-        const auto& pair = hessian.pairs[p];
-        const LongMatrix3& block = hessian.local[p];
-        const Eigen::Index first = 3 * pair.first;
-        const Eigen::Index second = 3 * pair.second;
-        dense.block<3, 3>(first, first) += block;
-        if (pair.second < dof / 3) {
-            dense.block<3, 3>(first, second) -= block;
-            dense.block<3, 3>(second, first) -= block;
-            dense.block<3, 3>(second, second) += block;
-        }
-    }
-    if (hessian.translation_invariant) {
-        LongMatrix translation = LongMatrix::Zero(dof, 3);
-        for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
-            translation += dense.middleCols(3 * atom, 3);
-        dense.leftCols(3) -= translation;
-    }
-    result = dense.cast<double>();
-    return result.allFinite();
-}
-
 }  // namespace
-
-KernelOperator::MeanHessianMatrixFunction Sexpat::prepareMeanHessianMatrix(
-    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
-{
-    auto basis = prepareSexpatMeanBasis(*primitive_, training, weights);
-    if (!basis) return {};
-    return [basis = std::move(basis)](const Eigen::VectorXd& position,
-                                      Eigen::MatrixXd& hessian) {
-        const auto prepared = prepareSexpatMeanHessian(*basis, position);
-        return prepared &&
-               assembleSexpatMeanHessian(*prepared, basis->dof, hessian);
-    };
-}
 
 KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
