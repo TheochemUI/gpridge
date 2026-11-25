@@ -7882,12 +7882,18 @@ TEST_F(GaussianProcessRegressionTest, LocalLooGradientMatchesRichardson)
         EXPECT_LE(std::fabs(gradient(j) - richardson), 1e-8 * scale)
             << "component " << j;
 
-        const double retired =
-            std::cbrt(std::numeric_limits<double>::epsilon()) *
-            std::max(std::abs(in.w(j)), 1.0);
-        const double old_fd = central(retired);
-        EXPECT_LE(std::fabs(gradient(j) - old_fd), 1e-6 * scale)
-            << "component " << j << " retired step " << retired;
+        // A second, independent reference. The energy carries rounding noise
+        // of 3e-12 to 7e-12 here, so a central difference at the step this
+        // check used before, cbrt(eps) = 6e-6, is off by 5e-7 to 1e-6 from
+        // the noise alone, up to the whole bound. A step of 1e-2 with the
+        // sixth-order Richardson combination of the steps h, h/2 and h/4
+        // keeps the noise and the truncation together near 1e-9.
+        constexpr double wide = 1e-2;
+        const double sixth = (64.0 * central(wide / 4.0) -
+                              20.0 * central(wide / 2.0) + central(wide)) /
+                             45.0;
+        EXPECT_LE(std::fabs(gradient(j) - sixth), 1e-6 * scale)
+            << "component " << j << " sixth-order reference " << sixth;
     }
 }
 
