@@ -1494,8 +1494,8 @@ TEST_F(GaussianProcessRegressionTest,
     getSexpAtCovarianceFunction().setMagnSigma2(1.0);
     updateModelWithFullData(training);
     ASSERT_TRUE(hasReusableHssvdPosterior());
-    // A local active set keeps the dense path on the HS-SVD block. The
-    // exact Sexpat matrix would answer before that block is tried.
+    // A local active set keeps the dense path on the HS-SVD block. The exact
+    // kernel action would answer before that block is tried.
     setHssvdLocalActiveSetSize(static_cast<int>(training.R.rows()));
     const gpr::Coord position = h2ZblPositions(0.40);
     Eigen::MatrixXd columns(position.cols(), position.cols());

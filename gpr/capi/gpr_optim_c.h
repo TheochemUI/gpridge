@@ -1383,9 +1383,9 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
  * atomic-environment model, a kernel with an exact Hessian assembles the
  * matrix from the columns of its exact action. Refusal of that operator is
  * final and is not replaced by a finite-difference stencil. For the
- * inverse-distance squared exponential the dense form is two long-double
- * products over the training rows, the 3x3 pair blocks, then the action's
- * translation frame. In a mean with one exact term and one generic term,
+ * inverse-distance squared exponential, each matrix column applies the
+ * prepared extended-precision contraction and its pair-local radial blocks.
+ * In a mean with one exact term and one generic term,
  * refusal of the exact term refuses the matrix. An atomic-environment model
  * skips that exact assembly. Without an exact kernel Hessian, and when the
  * model is neither an atomic environment nor an active posterior, a prepared

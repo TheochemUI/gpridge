@@ -1236,13 +1236,13 @@ public:
     [[nodiscard]] MeanHessianAction prepareMeanHessian(const Coord& R);
     /// @brief Dense Hessian of the physical posterior mean at one geometry.
     ///
-    /// A kernel with an exact Hessian assembles it directly (BLAS-3 where the
-    /// kernel provides it) and its refusal is final. Without that operator,
-    /// and outside an atomic environment or an active posterior, a prepared
-    /// HS-SVD block applied to the identity is the matrix. A failed apply
-    /// returns false and leaves the matrix empty; the action columns and the
-    /// stencil are not substitutes. When that block is not prepared, the
-    /// matrix is the columns of prepareMeanHessian(R).
+    /// A kernel with an exact Hessian assembles its matrix from the prepared
+    /// action's columns, and its refusal is final. Without that operator, and
+    /// outside an atomic environment or an active posterior, a prepared HS-SVD
+    /// block applied to the identity is the matrix. A failed apply returns
+    /// false and leaves the matrix empty; the action columns and the stencil
+    /// are not substitutes. When that block is not prepared, the matrix is the
+    /// columns of prepareMeanHessian(R).
     [[nodiscard]] bool calculateMeanHessian(const Coord& R,
                                             Eigen::MatrixXd& hessian);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(

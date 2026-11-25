@@ -17,7 +17,7 @@ and all 384 native test results for =v0.7.0-rc.13=.
   any other tag name is rejected.
 - EasyBuild with the modules that =easybuild/GPRidge.eb.in= names: the
   =foss= toolchain and its versions of Meson, Ninja, CMake, Rust, LLVM,
-  pkgconf, googlebenchmark, Python, SymPy, Eigen and HDF5. Read the file for the versions;
+  pkgconf, googlebenchmark, Eigen and HDF5. Read the file for the versions;
   they are not repeated here. If your site has other versions, edit the
   generated recipe. An edited recipe no longer matches the =recipe_sha256=
   in the provenance record.

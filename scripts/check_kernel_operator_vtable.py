@@ -40,8 +40,7 @@ def main() -> int:
     ]
     if names != expected:
         raise SystemExit(
-            "KernelOperator vtable prefix changed: "
-            f"expected {expected}, got {names}"
+            f"KernelOperator vtable prefix changed: expected {expected}, got {names}"
         )
     return 0
 
