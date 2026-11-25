@@ -1065,6 +1065,144 @@ TEST(KernelOperatorTest,
     EXPECT_FALSE(invalid_precision.prepareMeanHessianMatrix(training, weights));
 }
 
+namespace {
+
+std::vector<gpr::AtomsConfiguration> sexpatVocabularyAndCutoffConfigurations()
+{
+    gpr::AtomsConfiguration cutoff = makeTriatomicConfiguration();
+    cutoff.pair_cutoff = 2.2;
+    cutoff.pair_cutoff_width = 0.4;
+    return {makeTriatomicConfiguration(), cutoff};
+}
+
+// Neighbouring atoms carry gradient weights of opposite sign at the binary64
+// limit, so their pair weight difference overflows though every weight is
+// finite.
+Eigen::VectorXd extremeSexpatWeights(Eigen::Index n, Eigen::Index dof)
+{
+    Eigen::VectorXd weights =
+        Eigen::VectorXd::LinSpaced(n * (dof + 1), -0.7, 1.1);
+    const double big = 0.9 * std::numeric_limits<double>::max();
+    for (Eigen::Index channel = 0; channel < dof; ++channel) {
+        const double sign = (channel / 3) % 2 == 0 ? 1.0 : -1.0;
+        weights.segment((channel + 1) * n, n).setConstant(sign * big);
+    }
+    return weights;
+}
+
+void expectExactZeroSexpatHessian(const gpr::Sexpat& kernel,
+                                  const gpr::Coord& training,
+                                  const Eigen::VectorXd& weights,
+                                  const Eigen::VectorXd& point)
+{
+    const Eigen::Index dof = training.cols();
+    const auto dense = kernel.prepareMeanHessianMatrix(training, weights);
+    ASSERT_TRUE(dense);
+    Eigen::MatrixXd hessian;
+    ASSERT_TRUE(dense(point, hessian));
+    EXPECT_EQ(hessian, Eigen::MatrixXd::Zero(dof, dof));
+    const auto prepare = kernel.prepareMeanHessian(training, weights);
+    ASSERT_TRUE(prepare);
+    const auto action = prepare(point);
+    ASSERT_TRUE(action);
+    Eigen::VectorXd product;
+    ASSERT_TRUE(action(Eigen::VectorXd::LinSpaced(dof, -0.4, 0.6), product));
+    EXPECT_EQ(product, Eigen::VectorXd::Zero(dof));
+    EXPECT_FALSE(dense(point.head(dof - 3), hessian));
+    EXPECT_FALSE(prepare(point.head(dof - 3)));
+}
+
+}  // namespace
+
+TEST(KernelOperatorTest, SexpatZeroMagnitudeHessianIsExactlyZeroForTinyLength)
+{
+    const gpr::Coord training = linearReferencePath();
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    const Eigen::VectorXd centre = training.row(1).transpose();
+    for (const auto& conf: sexpatVocabularyAndCutoffConfigurations()) {
+        for (const auto precision:
+             {gpr::Sexpat::HessianPrecision::Double,
+              gpr::Sexpat::HessianPrecision::LongDouble}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "cutoff=" << conf.pair_cutoff
+                         << " precision=" << static_cast<int>(precision));
+            gpr::SexpatCF primitive;
+            primitive.setConfInfo(conf);
+            primitive.setMagnSigma2(0.0);
+            primitive.setLengthScale(1e-160);
+            expectExactZeroSexpatHessian(gpr::Sexpat(primitive, precision),
+                                         training, weights, centre);
+        }
+    }
+}
+
+TEST(KernelOperatorTest,
+     SexpatZeroMagnitudeHessianIsExactlyZeroForExtremeCoefficients)
+{
+    const gpr::Coord training = linearReferencePath();
+    const Eigen::VectorXd weights =
+        extremeSexpatWeights(training.rows(), training.cols());
+    ASSERT_TRUE(weights.allFinite());
+    const Eigen::VectorXd centre = training.row(1).transpose();
+    for (const auto& conf: sexpatVocabularyAndCutoffConfigurations()) {
+        for (const auto precision:
+             {gpr::Sexpat::HessianPrecision::Double,
+              gpr::Sexpat::HessianPrecision::LongDouble}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "cutoff=" << conf.pair_cutoff
+                         << " precision=" << static_cast<int>(precision));
+            gpr::SexpatCF primitive;
+            primitive.setConfInfo(conf);
+            primitive.setMagnSigma2(0.0);
+            primitive.setLengthScale(0.5);
+            expectExactZeroSexpatHessian(gpr::Sexpat(primitive, precision),
+                                         training, weights, centre);
+        }
+    }
+}
+
+TEST(KernelOperatorTest,
+     SexpatDoubleHessianRejectsUnrepresentableLengthOrContraction)
+{
+    const gpr::Coord training = linearReferencePath();
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    const Eigen::VectorXd extreme =
+        extremeSexpatWeights(training.rows(), training.cols());
+    const Eigen::VectorXd point = training.row(1).transpose();
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.6);
+    Eigen::VectorXd action;
+    for (const auto& conf: sexpatVocabularyAndCutoffConfigurations()) {
+        SCOPED_TRACE(::testing::Message() << "cutoff=" << conf.pair_cutoff);
+        for (const double length: {1e-160, 1e160}) {
+            gpr::SexpatCF primitive;
+            primitive.setConfInfo(conf);
+            primitive.setMagnSigma2(1.3);
+            primitive.setLengthScale(length);
+            const gpr::Sexpat kernel(primitive,
+                                     gpr::Sexpat::HessianPrecision::Double);
+            EXPECT_THROW((void)kernel.prepareMeanHessian(training, weights),
+                         std::range_error);
+            EXPECT_THROW(
+                (void)kernel.prepareMeanHessianMatrix(training, weights),
+                std::range_error);
+            EXPECT_THROW((void)kernel.meanHessianVector(
+                             training, weights, point, direction, action),
+                         std::range_error);
+        }
+
+        gpr::SexpatCF primitive;
+        primitive.setConfInfo(conf);
+        primitive.setMagnSigma2(1.3);
+        primitive.setLengthScale(0.5);
+        const gpr::Sexpat kernel(primitive,
+                                 gpr::Sexpat::HessianPrecision::Double);
+        EXPECT_THROW((void)kernel.prepareMeanHessian(training, extreme),
+                     std::range_error);
+        EXPECT_THROW((void)kernel.prepareMeanHessianMatrix(training, extreme),
+                     std::range_error);
+    }
+}
+
 TEST(KernelOperatorTest, SumOfSexpatAndGeodesicHeatIsAdditive)
 {
     const gpr::AtomsConfiguration configuration = makeTriatomicConfiguration();
