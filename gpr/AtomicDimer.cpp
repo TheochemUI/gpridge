@@ -59,6 +59,7 @@
 #include "optimization/PhysicalCurvatureBasis.h"
 #include "optimization/RestrictedPartitionedRfo.h"
 #include "optimization/RichardsonCurvature.h"
+#include "optimization/SecantHessian.h"
 #include "optimization/SmoothedCurvatureSpectrum.h"
 #include "optimization/SpectralResidualStep.h"
 #include "optimization/SpectralTrustRegion.h"
@@ -2842,27 +2843,11 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     bool refresh_due = false;
     bool measured_here = false;
     Eigen::VectorXd lowest;
-    // Symmetric secant update (Murtagh-Sargent and Powell-symmetric-Broyden,
-    // weighted by the angle between the residual and the step) that makes
-    // a model map ~s~ onto the measured gradient change ~y~.
-    const auto secant = [](Eigen::MatrixXd& matrix, const Eigen::VectorXd& s,
-                           const Eigen::VectorXd& y) {
-        const Eigen::VectorXd residual = y - matrix * s;
-        const double rs = residual.dot(s);
-        const double ss = s.squaredNorm();
-        const double rr = residual.squaredNorm();
-        if (!(ss > 0.0) || !(rr > 0.0)) return;
-        const double phi = rs * rs / (rr * ss);
-        Eigen::MatrixXd update =
-            (1.0 - phi) *
-            ((residual * s.transpose() + s * residual.transpose()) / ss -
-             rs / (ss * ss) * s * s.transpose());
-        if (std::abs(rs) > 0.0)
-            update += phi * residual * residual.transpose() / rs;
-        if (update.allFinite()) matrix += 0.5 * (update + update.transpose());
-    };
     const auto bofill = [&](const Eigen::VectorXd& s,
-                            const Eigen::VectorXd& y) { secant(model, s, y); };
+                            const Eigen::VectorXd& y) {
+        (void)gpr::optim::SecantHessian::update(
+            model, gpr::optim::SecantHessianMethod::Bofill, s, y);
+    };
     // Each trial is one oracle call, as each outer iteration of the dimer
     // is; the walk takes the dimer's outer-iteration limit and its oracle
     // budget.
