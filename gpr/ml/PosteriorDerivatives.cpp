@@ -337,6 +337,47 @@ DerivativeReport hessianBilinearCovariance(
     return report;
 }
 
+DerivativeReport hessianBilinearVariances(
+    GaussianProcessRegression& gp, const Eigen::MatrixXd& points,
+    const std::vector<Eigen::MatrixXd>& directions,
+    const DerivativeOptions& options, std::vector<Eigen::VectorXd>& variances)
+{
+    const std::size_t count = static_cast<std::size_t>(points.rows());
+    if (directions.size() != count)
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "one direction block per point");
+    for (const auto& block: directions)
+        if (block.rows() == 0 || block.cols() != points.cols() ||
+            !block.allFinite())
+            return refuse(DerivativeStatus::InvalidArgument,
+                          "direction blocks must be finite k x d");
+    DerivativeReport report = admit(gp, points, options);
+    if (!report.ok()) return report;
+    const double step = varianceStep(options);
+    std::vector<Eigen::VectorXd> out(count);
+    for (std::size_t b = 0; b < count; ++b) {
+        const Eigen::VectorXd x = points.row(static_cast<Eigen::Index>(b));
+        Eigen::MatrixXd vectors = directions[b];
+        if (options.project_rigid) {
+            const Eigen::MatrixXd P = rigidProjector(x, gp.getAtomsConfig());
+            vectors = (vectors * P).eval();
+        }
+        out[b].resize(vectors.rows());
+        for (Eigen::Index k = 0; k < vectors.rows(); ++k) {
+            try {
+                const Eigen::MatrixXd covariance =
+                    stencilCovariance(gp, x, vectors.row(k), vectors.row(k),
+                                      step);
+                out[b](k) = std::max(0.0, covariance(0, 0));
+            } catch (const std::length_error& e) {
+                return refuse(DerivativeStatus::Unsupported, e.what());
+            }
+        }
+    }
+    variances = std::move(out);
+    return report;
+}
+
 DerivativeReport hessianTraceVariance(
     GaussianProcessRegression& gp, const Eigen::MatrixXd& points,
     const std::vector<Eigen::MatrixXd>& weights,

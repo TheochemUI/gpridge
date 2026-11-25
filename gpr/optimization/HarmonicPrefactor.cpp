@@ -293,6 +293,10 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
                                oracle ? Source::Refined : Source::Surrogate,
                                dof, report.message);
     }
+    if (hessians.empty())
+        return unavailableHalf(kind,
+                               oracle ? Source::Refined : Source::Surrogate,
+                               dof, "posterior returned no Hessian");
     const Eigen::MatrixXd surrogate_hessian = hessians[0];
     posterior::DerivativeOptions variance_options;
     variance_options.variance_step = options.variance_step;
@@ -330,38 +334,33 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
             for (Eigen::Index k = 0; k < count; ++k)
                 block.row(k) =
                     outside.col(open[static_cast<std::size_t>(k)]).transpose();
-            std::vector<Eigen::MatrixXd> covariance;
-            const auto status = posterior::hessianBilinearCovariance(
-                gp, x.transpose(), {block}, {block}, variance_options,
-                covariance);
+            std::vector<Eigen::VectorXd> variance;
+            const auto status = posterior::hessianBilinearVariances(
+                gp, x.transpose(), {block}, variance_options, variance);
             if (!status.ok()) {
                 half = summarize(s, x, kind, options, 0.0);
                 half.status = Status::Unavailable;
                 half.message = status.message;
                 break;
             }
-            const Eigen::MatrixXd& cov = covariance[0];
+            const Eigen::VectorXd& diagonal = variance[0];
             Eigen::VectorXd weights = Eigen::VectorXd::Zero(count);
             for (Eigen::Index k = 0; k < count; ++k) {
                 const Eigen::Index i = open[static_cast<std::size_t>(k)];
                 spread(i) = 0.5 *
                             std::sqrt(std::max(
-                                cov(k * count + k, k * count + k), 0.0)) /
+                                diagonal(k), 0.0)) /
                             std::max(std::abs(s.eigenvalues(i)),
                                      std::numeric_limits<double>::min());
                 if (s.eigenvalues(i) > zero_cut)
                     weights(k) = 0.5 / s.eigenvalues(i);
             }
-            double correlated_variance = 0.0;
+            double ln_variance = 0.0;
             for (Eigen::Index a = 0; a < count; ++a) {
                 if (weights(a) == 0.0) continue;
-                for (Eigen::Index b = 0; b < count; ++b) {
-                    if (weights(b) == 0.0) continue;
-                    correlated_variance += weights(a) * weights(b) *
-                                           cov(a * count + a, b * count + b);
-                }
+                ln_variance += weights(a) * weights(a) * diagonal(a);
             }
-            ln_sum_std = std::sqrt(std::max(0.0, correlated_variance));
+            ln_sum_std = std::sqrt(std::max(0.0, ln_variance));
         }
         half = summarize(s, x, kind, options, ln_sum_std);
         half.measured = inside;
@@ -555,7 +554,8 @@ Half searchHalf(const EvaluationRecord& record, const Eigen::VectorXd& x,
                    ? refined(gp, oracle, x, kind, options)
                    : surrogate(gp, x, kind, options);
     } catch (const std::bad_alloc&) {
-        throw;
+        return unavailableHalf(kind, requested_source, x.size(),
+                               "prefactor allocation failed");
     } catch (const std::exception& error) {
         return unavailableHalf(kind, requested_source, x.size(), error.what());
     } catch (...) {
