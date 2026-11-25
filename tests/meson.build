@@ -792,6 +792,25 @@ test(
     ],
 )
 
+# Every USE_RGMIN-guarded source still compiles in a use_rgmin=disabled
+# build. A disabled build proves that by compiling, so the check belongs to
+# the rgmin builds, which would otherwise never compile the other arm.
+if gpr_optim_args.contains('-DUSE_RGMIN')
+    test(
+        'test_rgmin_disabled_compiles',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_rgmin_disabled_build.py',
+            meson.project_source_root(),
+            meson.project_build_root(),
+            '--ninja',
+            find_program('ninja', 'samu').full_path(),
+        ],
+        is_parallel: false,
+        timeout: 1800,
+    )
+endif
+
 # The header, the recorded symbol list and the built library agree.
 test(
     'test_capi_abi_symbols',
