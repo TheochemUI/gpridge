@@ -544,7 +544,7 @@ the same class. These groups cover everything it exports:
 | GP model         | =GaussianProcessRegression=, =StudentTProcessRegression=, =GPModelProfile=, =UncertaintyMode=, =HyperparameterOptimizationMode=, =HyperparameterObjectiveMode=, =OptimizationAlgorithms=, =LinalgMode= |
 | Priors           | =PriorBase=, =PriorGaussian=, =PriorLogNormal=, =PriorLogUnif=, =PriorSqrtt=, =PriorT=, =PriorUnif= |
 | Band             | =NEBPath=, =Image=, =GPNEBConfig=, =GPNEBResult=, =OCINEBConfig=, =OCINEBResult=, =PeriodicBandDefaults=, =NEBMode=, =ConvergenceNorm=, =BandEngineKind=, =AcquisitionType= |
-| Other enumerations | =DistanceMetricType=, =DebugLevels=                                  |
+| Other enumerations | =DistanceMetricType=, =DebugLevels=, =HssvdBackend=                  |
 | Band functions   | =gp_neb=, =run_ocineb=, =neb_linear_path=, =neb_idpp_path=, =neb_idpp_collective_path=, =neb_sidpp_path=, =neb_sidpp_geodesic_path=, =periodic_band_defaults= |
 | Dimer functions  | =canonical_dimer_parameters=, =initialize_atoms_config=                |
 | Runtime          | The functions in the next section                                      |
