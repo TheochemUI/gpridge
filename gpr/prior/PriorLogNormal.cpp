@@ -47,7 +47,7 @@ FieldMatrixd PriorLogNormal::calculateLogPriorGradient(const FieldMatrixd& x)
     for (Eigen::Index n = 0; n < lpg.size(); ++n) {
         double xn = *(x.data() + n);
         if (!(xn > 0.0) || !std::isfinite(xn)) {
-            *(lpg.data() + n) = -std::numeric_limits<double>::infinity();
+            *(lpg.data() + n) = std::numeric_limits<double>::quiet_NaN();
             continue;
         }
         double xn_rec = 1. / xn;

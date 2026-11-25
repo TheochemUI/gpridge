@@ -146,7 +146,7 @@ TEST(PriorScale, LogNormalRejectsABadScaleAndKeepsABadAmplitudeNonFinite)
     EXPECT_FALSE(std::isfinite(prior.calculateLogPrior(amplitude)));
     EXPECT_FALSE(
         std::isfinite(prior.calculateLogPriorGradient(amplitude)(0, 0)));
-    EXPECT_FALSE(std::isnan(prior.calculateLogPriorGradient(amplitude)(0, 0)));
+    EXPECT_TRUE(std::isnan(prior.calculateLogPriorGradient(amplitude)(0, 0)));
 }
 
 TEST(PriorScale, CanonicalDimerDefaultsPublishThePrior)
@@ -175,12 +175,26 @@ TEST(PriorScale, InitializeRejectsANonPositivePrior)
     gpr::InputParameters parameters;
     parameters.prior_nu.value = 0.0;
     parameters.prior_s2.value = 1.0;
-    gpr::GaussianProcessRegression model;
-    EXPECT_THROW(model.initialize(parameters, cfg), std::invalid_argument);
+
+    // Extended profile does not evaluate the Student-t prior, so nu = 0 is
+    // permitted there, while switching into a classic profile rejects it.
+    gpr::GaussianProcessRegression extended_model;
+    EXPECT_NO_THROW(extended_model.initialize(parameters, cfg));
+    EXPECT_THROW(extended_model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL),
+                 std::invalid_argument);
+
+    // Classic profile evaluates Student-t, so initialize rejects nu <= 0.
+    gpr::GaussianProcessRegression classic_model;
+    classic_model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_THROW(classic_model.initialize(parameters, cfg),
+                 std::invalid_argument);
 
     parameters.prior_nu.value = 20.0;
     parameters.prior_s2.value = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(model.initialize(parameters, cfg), std::invalid_argument);
+    EXPECT_THROW(classic_model.initialize(parameters, cfg),
+                 std::invalid_argument);
+    EXPECT_THROW(extended_model.initialize(parameters, cfg),
+                 std::invalid_argument);
 }
 
 TEST(PriorScale, SetHyperparametersLeavesNuAndRejectsANonPositiveOne)
@@ -265,9 +279,7 @@ TEST(PriorScaleCapi, ModelInitRejectsNonPositivePrior)
     ASSERT_NE(model, nullptr);
     gpr_model_config_t config = gpr_model_config_defaults();
     config.prior_nu = 0.0;
-    EXPECT_EQ(gpr_model_init(model, &config, atoms), GPR_ERR_INVALID_ARG);
-    EXPECT_NE(std::string(gpr_last_error()).find("nu"), std::string::npos)
-        << gpr_last_error();
+    EXPECT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
 

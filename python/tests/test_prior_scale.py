@@ -61,9 +61,15 @@ def _two_atoms():
 def test_initialize_rejects_nonpositive_prior():
     params = gpr_optim.default_gpr_parameters()
     params["prior_nu"] = 0.0
-    model = GaussianProcessRegression()
+    extended_model = GaussianProcessRegression()
+    extended_model.initialize(params, _two_atoms())
     with pytest.raises(InvalidArgumentError, match="nu"):
-        model.initialize(params, _two_atoms())
+        extended_model.set_model_profile(gpr_optim.GPModelProfile.GPRD_ZBL)
+
+    classic_model = GaussianProcessRegression()
+    classic_model.set_model_profile(gpr_optim.GPModelProfile.GPRD_ZBL)
+    with pytest.raises(InvalidArgumentError, match="nu"):
+        classic_model.initialize(params, _two_atoms())
 
     params = gpr_optim.default_gpr_parameters()
     params["prior_s2"] = float("nan")
