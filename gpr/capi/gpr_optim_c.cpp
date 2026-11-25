@@ -213,6 +213,8 @@ static int status_from_exception() noexcept
         return fail(GPR_ERR_OPTIMIZER, e.what());
     } catch (const gpr::bo::FreeEnergyRateUnsupportedError& e) {
         return fail(GPR_ERR_UNSUPPORTED, e.what());
+    } catch (const gpr::bo::FreeEnergySaddleNotFoundError& e) {
+        return fail(GPR_ERR_NOT_CONVERGED, e.what());
     } catch (const std::exception& e) {
         return fail(g_oracle_failed ? GPR_ERR_ORACLE : GPR_ERR_INTERNAL,
                     e.what());
@@ -3135,6 +3137,7 @@ static gpr_fes_rate_config_t fes_rate_config_defaults()
     config.beta = 0.0;
     config.diffusion = 0.0;
     config.credible_mass = 0.95;
+    config.saddle_tolerance = 1e-6;
     return config;
 }
 
@@ -3408,6 +3411,7 @@ int gpr_fes_rate_path_checked(gpr_fes_t fes, const double* path,
     rate.beta = settings.beta;
     rate.diffusion = settings.diffusion;
     rate.credible_mass = settings.credible_mass;
+    rate.saddle_tolerance = settings.saddle_tolerance;
     const gpr::bo::KramersRateSummary summary =
         fes->model->pathRate(bq_matrix(path, n_path, dimension), reactant_index,
                              product_index, rate);
@@ -3425,6 +3429,7 @@ int gpr_fes_rate_path_checked(gpr_fes_t fes, const double* path,
     result.rate_upper = summary.rate_upper;
     result.samples_requested = summary.samples_requested;
     result.samples_accepted = summary.samples_accepted;
+    result.saddle_gradient_norm = summary.saddle_gradient_norm;
     std::memcpy(report, &result, std::min(report->struct_size, sizeof(result)));
     return GPR_SUCCESS;
     GPR_CATCH

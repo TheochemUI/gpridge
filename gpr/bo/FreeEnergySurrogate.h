@@ -45,9 +45,19 @@ public:
     using std::runtime_error::runtime_error;
 };
 
-/// The posterior does not support the requested rate: too few draws had a
-/// positive-definite reactant Hessian and an index-one saddle.
+/// The posterior does not support the requested rate: the saddle of the
+/// posterior mean is not above the reactant, or too few draws had a
+/// positive-definite reactant Hessian, an index-one saddle and a positive
+/// barrier.
 class FreeEnergyRateUnsupportedError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+/// The saddle search found no stationary point of the posterior mean with
+/// exactly one negative Hessian eigenvalue on the path between reactant and
+/// product.
+class FreeEnergySaddleNotFoundError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
@@ -110,11 +120,21 @@ struct KramersRateConfig {
     double beta = 0.0;
     double diffusion = 0.0;
     double credible_mass = 0.95;
+    /// The saddle search converges when |l .* grad F| <= saddle_tolerance *
+    /// sqrt(signal variance), with grad F the gradient of the posterior mean
+    /// and l the length scales: a gradient in length-scale units relative to
+    /// the prior standard deviation, which no unit of a coordinate changes.
+    double saddle_tolerance = 1e-6;
 };
 
 /// Summaries over the accepted posterior draws. Intervals are equal-tailed,
 /// from the type-7 (linear interpolation) quantiles of the draws.
 struct KramersRateSummary {
+    /// Index-one stationary point of the posterior mean used as the saddle,
+    /// and its gradient norm in the units of KramersRateConfig::
+    /// saddle_tolerance.
+    Eigen::VectorXd saddle;
+    double saddle_gradient_norm = 0.0;
     double barrier_mean = 0.0;
     double barrier_std = 0.0;
     double barrier_lower = 0.0;
@@ -184,7 +204,19 @@ public:
         const Eigen::MatrixXd& path) const;
 
     /// Overdamped Kramers-Langer rate from reactant to product along path,
-    /// sampled from the joint posterior of F and its Hessians.
+    /// sampled from the joint posterior of F and its Hessians at the reactant
+    /// path point and at the saddle of the posterior mean.
+    ///
+    /// The saddle search starts at the interior path point with the highest
+    /// posterior mean and takes Newton steps on the mean, uphill along the
+    /// lowest Hessian mode and downhill along the others, each at most half
+    /// a length scale, for at most 100 steps. It succeeds at a point whose
+    /// gradient meets config.saddle_tolerance, whose mean Hessian has
+    /// exactly one negative eigenvalue, and whose nearest point on the path
+    /// between reactant and product lies within one length scale and is not
+    /// an end of that stretch; otherwise it throws
+    /// FreeEnergySaddleNotFoundError. A saddle whose mean F is not above
+    /// the reactant throws FreeEnergyRateUnsupportedError.
     [[nodiscard]] KramersRateSummary pathRate(
         const Eigen::MatrixXd& path, int reactant, int product,
         const KramersRateConfig& config) const;
@@ -221,6 +253,13 @@ public:
         const Eigen::VectorXd& lengthscales, double signal_variance);
 
 private:
+    /// Index-one stationary point of the posterior mean on the stretch of
+    /// path between reactant and product; see pathRate.
+    [[nodiscard]] Eigen::VectorXd locateSaddle(const Eigen::MatrixXd& path,
+                                               int reactant, int product,
+                                               double tolerance,
+                                               double& gradient_norm) const;
+
     int dimension_;
     FreeEnergySurrogateConfig config_;
     Eigen::MatrixXd points_;

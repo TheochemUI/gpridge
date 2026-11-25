@@ -945,6 +945,8 @@ test_that("the free-energy rate is seeded and needs a saddle", {
   expect_lt(abs(report$barrier_mean - 1), 0.05)
   expect_lte(report$rate_lower, report$rate_mean)
   expect_gte(report$rate_upper, report$rate_mean)
+  expect_identical(defaults$saddle_tolerance, 1e-6)
+  expect_lte(report$saddle_gradient_norm, defaults$saddle_tolerance)
   expect_identical(fes_rate_path(fes, path, 1L, 9L, config), report)
 
   uphill <- rbind(c(-1, 0), c(-1, 0.4), c(-1, 0.8))
@@ -952,7 +954,7 @@ test_that("the free-energy rate is seeded and needs a saddle", {
     fes_rate_path(fes, uphill, 1L, 3L, config),
     gpridge_error = function(e) e
   )
-  expect_identical(err$status_name, "GPR_ERR_UNSUPPORTED")
+  expect_identical(err$status_name, "GPR_ERR_NOT_CONVERGED")
   err <- tryCatch(
     fes_rate_path(fes, path, 0L, 9L, config),
     gpridge_error = function(e) e

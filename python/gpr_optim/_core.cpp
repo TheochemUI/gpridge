@@ -5219,7 +5219,8 @@ NB_MODULE(_core, m) {
       .def_rw("seed", &gpr_fes_rate_config_t::seed)
       .def_rw("beta", &gpr_fes_rate_config_t::beta)
       .def_rw("diffusion", &gpr_fes_rate_config_t::diffusion)
-      .def_rw("credible_mass", &gpr_fes_rate_config_t::credible_mass);
+      .def_rw("credible_mass", &gpr_fes_rate_config_t::credible_mass)
+      .def_rw("saddle_tolerance", &gpr_fes_rate_config_t::saddle_tolerance);
 
   nb::class_<gpr_fes_rate_report_t>(m, "FESRateReport")
       .def_ro("struct_size", &gpr_fes_rate_report_t::struct_size)
@@ -5234,7 +5235,9 @@ NB_MODULE(_core, m) {
       .def_ro("rate_lower", &gpr_fes_rate_report_t::rate_lower)
       .def_ro("rate_upper", &gpr_fes_rate_report_t::rate_upper)
       .def_ro("samples_requested", &gpr_fes_rate_report_t::samples_requested)
-      .def_ro("samples_accepted", &gpr_fes_rate_report_t::samples_accepted);
+      .def_ro("samples_accepted", &gpr_fes_rate_report_t::samples_accepted)
+      .def_ro("saddle_gradient_norm",
+              &gpr_fes_rate_report_t::saddle_gradient_norm);
 
   m.def(
       "fes_noise_from_weights",

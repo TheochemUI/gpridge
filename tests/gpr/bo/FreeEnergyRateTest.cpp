@@ -133,9 +133,9 @@ struct ReferenceRate {
     std::vector<double> rates;
 };
 
-/// Independent sampler: Mersenne-Twister normals, long-double factor.
+/// Independent sampler of a two-point posterior (reactant, then saddle):
+/// Mersenne-Twister normals, long-double factor.
 ReferenceRate sampleReference(const ReferencePosterior& posterior, int d,
-                              int path_points, int reactant, int product,
                               int draws)
 {
     const Eigen::SelfAdjointEigenSolver<RealMatrix> eigen(posterior.covariance);
@@ -151,10 +151,6 @@ ReferenceRate sampleReference(const ReferencePosterior& posterior, int d,
         for (Eigen::Index i = 0; i < z.size(); ++i)
             z[i] = normal(engine);
         const RealVector sample = posterior.mean + root * z;
-        int saddle = std::min(reactant, product) + 1;
-        for (int p = saddle; p < std::max(reactant, product); ++p) {
-            if (sample[p * stride] > sample[saddle * stride]) saddle = p;
-        }
         const auto hessian = [&](int point) {
             Eigen::MatrixXd h(d, d);
             int index = point * stride + 1;
@@ -166,13 +162,13 @@ ReferenceRate sampleReference(const ReferencePosterior& posterior, int d,
             return Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(h)
                 .eigenvalues();
         };
-        const Eigen::VectorXd a = hessian(reactant);
-        const Eigen::VectorXd s = hessian(saddle);
-        if (a.minCoeff() <= 0.0 || s[0] >= 0.0 || (d > 1 && s[1] <= 0.0)) {
+        const Eigen::VectorXd a = hessian(0);
+        const Eigen::VectorXd s = hessian(1);
+        const double barrier = static_cast<double>(sample[stride] - sample[0]);
+        if (barrier <= 0.0 || a.minCoeff() <= 0.0 || s[0] >= 0.0 ||
+            (d > 1 && s[1] <= 0.0)) {
             continue;
         }
-        const double barrier = static_cast<double>(sample[saddle * stride] -
-                                                   sample[reactant * stride]);
         out.barriers.push_back(barrier);
         out.rates.push_back(-s[0] / (2.0 * kPi) *
                             std::sqrt(a.prod() / std::abs(s.prod())) *
@@ -305,7 +301,7 @@ TEST(FreeEnergyRate, BarrierUsesTheJointCovariance)
     ASSERT_GT(std::abs(joint - independent), 3.0 * tolerance * joint);
 
     const KramersRateSummary summary =
-        surrogate.pathRate(path, 0, 2, rateConfig(20000, 7));
+        surrogate.pathRate(path, 0, 2, rateConfig(20000, 2));
     ASSERT_EQ(summary.samples_accepted, summary.samples_requested);
     const double sampled = summary.barrier_std * summary.barrier_std;
     EXPECT_NEAR(sampled, joint, tolerance * joint);
@@ -328,13 +324,15 @@ TEST(FreeEnergyRate, MatchesDenseReferenceSampler)
     };
     for (const auto& c: cases) {
         const FreeEnergySurrogate surrogate = trained(c.dimension, c.data);
-        const ReferencePosterior posterior =
-            referencePosterior(surrogate, c.data, c.path);
-        const ReferenceRate reference = sampleReference(
-            posterior, c.dimension, static_cast<int>(c.path.rows()), 0,
-            c.product, 40000);
         const KramersRateSummary summary =
             surrogate.pathRate(c.path, 0, c.product, rateConfig(8192, 11));
+        Eigen::MatrixXd points(2, c.dimension);
+        points.row(0) = c.path.row(0);
+        points.row(1) = summary.saddle.transpose();
+        const ReferencePosterior posterior =
+            referencePosterior(surrogate, c.data, points);
+        const ReferenceRate reference =
+            sampleReference(posterior, c.dimension, 40000);
         ASSERT_GE(reference.rates.size(), 36000U);
         EXPECT_NEAR(static_cast<double>(summary.samples_accepted) /
                         summary.samples_requested,
@@ -398,12 +396,61 @@ TEST(FreeEnergyRate, RejectsPathsWithoutASaddle)
     Eigen::MatrixXd uphill(3, 1);
     uphill << -1.0, -1.1, -1.2;
     EXPECT_THROW((void)surrogate.pathRate(uphill, 0, 2, rateConfig(256, 1)),
-                 gpr::bo::FreeEnergyRateUnsupportedError);
-    Eigen::MatrixXd from_saddle(3, 1);
-    from_saddle << 0.0, 0.5, 1.0;
+                 gpr::bo::FreeEnergySaddleNotFoundError);
+    // The search climbs from 0.75 to the saddle at 0, outside the path.
+    Eigen::MatrixXd beside_saddle(3, 1);
+    beside_saddle << 0.5, 0.75, 1.0;
     EXPECT_THROW(
-        (void)surrogate.pathRate(from_saddle, 0, 2, rateConfig(256, 1)),
-        gpr::bo::FreeEnergyRateUnsupportedError);
+        (void)surrogate.pathRate(beside_saddle, 0, 2, rateConfig(256, 1)),
+        gpr::bo::FreeEnergySaddleNotFoundError);
+}
+
+TEST(FreeEnergyRate, TheSaddleIsTheStationaryPointNotTheHighestSample)
+{
+    // Neither interior point is the saddle at 0; the higher one, -0.3, lies
+    // 0.17 below it.
+    const FreeEnergySurrogate surrogate = trained(1, quarticData());
+    Eigen::MatrixXd path(4, 1);
+    path << -1.0, -0.3, 0.45, 1.0;
+    const KramersRateConfig config = rateConfig(4096, 5);
+    const KramersRateSummary summary = surrogate.pathRate(path, 0, 3, config);
+    EXPECT_NEAR(summary.barrier_mean, 1.0, 0.02);
+    ASSERT_EQ(summary.saddle.size(), 1);
+    EXPECT_NEAR(summary.saddle[0], 0.0, 1e-3);
+    EXPECT_LE(summary.saddle_gradient_norm, config.saddle_tolerance);
+    Eigen::VectorXd value;
+    Eigen::MatrixXd gradient;
+    surrogate.predict(summary.saddle.transpose(), value, &gradient, nullptr);
+    EXPECT_LE(std::abs(gradient(0, 0)) * surrogate.lengthscales()[0],
+              config.saddle_tolerance * std::sqrt(surrogate.signalVariance()));
+    EXPECT_LT(surrogate.meanHessian(summary.saddle)(0, 0), 0.0);
+}
+
+TEST(FreeEnergyRate, TheSaddleIsFoundOffTheSampledPoints)
+{
+    // A path through (0.2, 0.3): the saddle at the origin lies off every
+    // path point, and the rate still matches the one on the axis.
+    const FreeEnergySurrogate surrogate = trained(2, wellData());
+    Eigen::MatrixXd path(3, 2);
+    path << -1.0, 0.0, 0.2, 0.3, 1.0, 0.0;
+    const KramersRateSummary off =
+        surrogate.pathRate(path, 0, 2, rateConfig(4096, 3));
+    const KramersRateSummary on =
+        surrogate.pathRate(wellPath(), 0, 8, rateConfig(4096, 3));
+    EXPECT_LT(off.saddle.norm(), 1e-3);
+    EXPECT_NEAR(off.barrier_mean, on.barrier_mean, 1e-6);
+    EXPECT_NEAR(off.rate_mean, on.rate_mean, 1e-6 * on.rate_mean);
+}
+
+TEST(FreeEnergyRate, RejectsANonPositiveBarrier)
+{
+    // The reactant (-1.45, 0) sits on the convex outer wall of the well,
+    // F = 1.215 there, above the saddle at the origin.
+    const FreeEnergySurrogate surrogate = trained(2, wellData());
+    Eigen::MatrixXd path(3, 2);
+    path << -1.45, 0.0, 0.0, 0.0, 1.0, 0.0;
+    EXPECT_THROW((void)surrogate.pathRate(path, 0, 2, rateConfig(256, 1)),
+                 gpr::bo::FreeEnergyRateUnsupportedError);
 }
 
 TEST(FreeEnergyRate, RejectsInvalidRequests)
@@ -429,6 +476,9 @@ TEST(FreeEnergyRate, RejectsInvalidRequests)
     rejects(path, 0, 4, config);
     config = rateConfig(64, 1);
     config.credible_mass = 1.0;
+    rejects(path, 0, 4, config);
+    config = rateConfig(64, 1);
+    config.saddle_tolerance = 0.0;
     rejects(path, 0, 4, config);
     const FreeEnergySurrogate untrained(1, {});
     EXPECT_THROW((void)untrained.pathRate(path, 0, 4, rateConfig(64, 1)),

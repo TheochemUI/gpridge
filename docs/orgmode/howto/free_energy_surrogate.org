@@ -179,11 +179,21 @@ print(f"barrier {report.barrier_mean:.3f} kJ/mol")
 
 * When the rate is refused
 
-Each posterior draw takes the highest interior point of the path as its
-saddle. A draw counts only when the reactant Hessian is positive definite
+The path only guides the saddle search: the saddle is the stationary point
+of the posterior mean with one negative Hessian eigenvalue, found by
+following Hessian eigenvectors from the highest interior path point, so it
+need not be a path point. =gpr_fes_rate_path_checked= returns
+=GPR_ERR_NOT_CONVERGED= when the search does not reach =saddle_tolerance=,
+reaches a stationary point that is not an index-one saddle, or reaches one
+more than a length scale from the path or beyond the reactant or product.
+Draw the path across the barrier between the two basins, or add data where
+the saddle should be.
+
+At the saddle, a mean barrier that is not positive returns
+=GPR_ERR_UNSUPPORTED=: the reactant is not below the saddle. A draw counts
+only when its barrier is positive, the reactant Hessian is positive definite
 and the saddle Hessian has exactly one negative eigenvalue. When fewer than
-90% of the draws count, =gpr_fes_rate_path_checked= returns
-=GPR_ERR_UNSUPPORTED= and writes no report: the path does not cross a
-saddle the data resolve, or the reactant is not a resolved minimum. Refine
-the path through the saddle, or add data near the reactant and the saddle,
-rather than lowering the threshold.
+90% of the draws count, the call returns =GPR_ERR_UNSUPPORTED= and writes
+no report: the data do not resolve the saddle, or the reactant is not a
+resolved minimum. Add data near the reactant and the saddle rather than
+lowering the threshold.

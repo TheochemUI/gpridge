@@ -693,18 +693,20 @@ fes_well_gradient(s) = hcat(4 .* s[:, 1] .* (s[:, 1] .^ 2 .- 1), 2 .* s[:, 2])
 
     defaults = fes_rate_config_defaults()
     @test defaults.posterior_samples == 2048
+    @test defaults.saddle_tolerance == 1e-6
     rate = FESRateConfig(sizeof(FESRateConfig), 256, UInt64(17), 4.0, 1.0,
-                         defaults.credible_mass)
+                         defaults.credible_mass, defaults.saddle_tolerance)
     path = hcat(collect(range(-1.0, 1.0; length=9)), zeros(9))
     report = fes_rate_path(fes, path, 1, 9, rate)
     @test report.samples_requested == 256
     @test report.samples_accepted >= 231
     @test abs(report.barrier_mean - 1.0) < 0.05
     @test report.rate_lower <= report.rate_mean <= report.rate_upper
+    @test report.saddle_gradient_norm <= rate.saddle_tolerance
     @test fes_rate_path(fes, path, 1, 9, rate) == report
     uphill = [-1.0 0.0; -1.0 0.4; -1.0 0.8]
     @test bq_status(() -> fes_rate_path(fes, uphill, 1, 3, rate)) ==
-          Int(GPR_ERR_UNSUPPORTED)
+          Int(GPR_ERR_NOT_CONVERGED)
     @test bq_status(() -> fes_rate_path(fes, path, 0, 9, rate)) ==
           Int(GPR_ERR_INVALID_ARG)
     @test fes_noise_from_weights([4.0, 2.0, 1.0], 0.01, 0.1) ≈ [0.01, 0.02, 0.04]

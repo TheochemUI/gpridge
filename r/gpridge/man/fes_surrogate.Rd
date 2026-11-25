@@ -35,7 +35,7 @@ fes_rate_path(fes, path, reactant, product, config = list())
 \item{config}{Named overrides of \code{gpr_fes_config_t} (\code{kernel},
   \code{ard}) for \code{fes_create}, or of \code{gpr_fes_rate_config_t}
   (\code{posterior_samples}, \code{seed}, \code{beta}, \code{diffusion},
-  \code{credible_mass}) for \code{fes_rate_path}.}
+  \code{credible_mass}, \code{saddle_tolerance}) for \code{fes_rate_path}.}
 \item{grad_noise_var}{\code{NULL}, or one variance per collective variable
   added to each observed gradient component; \code{NULL} divides
   \code{sigma2 + jitter_sigma2} by the squared spread of the training points

@@ -3415,14 +3415,16 @@ static void fes_rate_config_update(gpr_fes_rate_config_t* c, SEXP x)
     FES_DBL(c->beta, x, "beta");
     FES_DBL(c->diffusion, x, "diffusion");
     FES_DBL(c->credible_mass, x, "credible_mass");
+    FES_DBL(c->saddle_tolerance, x, "saddle_tolerance");
 }
 
 static SEXP gpridge_fes_rate_config_defaults(void)
 {
     gpr_fes_rate_config_t c;
-    const char* names[] = {"struct_size", "posterior_samples", "seed",
-                           "beta",        "diffusion",         "credible_mass"};
-    SEXP e[6], out;
+    const char* names[] = {
+        "struct_size",   "posterior_samples", "seed", "beta", "diffusion",
+        "credible_mass", "saddle_tolerance"};
+    SEXP e[7], out;
     int status = gpr_fes_rate_config_init(&c, sizeof c);
     if (status) gpr_r_error(status);
     PROTECT(e[0] = scalar_real((double)c.struct_size));
@@ -3431,8 +3433,9 @@ static SEXP gpridge_fes_rate_config_defaults(void)
     PROTECT(e[3] = scalar_real(c.beta));
     PROTECT(e[4] = scalar_real(c.diffusion));
     PROTECT(e[5] = scalar_real(c.credible_mass));
-    PROTECT(out = named_list(names, e, 6));
-    UNPROTECT(7);
+    PROTECT(e[6] = scalar_real(c.saddle_tolerance));
+    PROTECT(out = named_list(names, e, 7));
+    UNPROTECT(8);
     return out;
 }
 
@@ -3590,11 +3593,12 @@ static SEXP gpridge_fes_rate_path(SEXP ext, SEXP path, SEXP reactant,
     int n, d, status;
     double* rows = fes_rows(path, "path", &n, &d);
     const char* names[] = {
-        "barrier_mean",  "barrier_std",       "barrier_lower",
-        "barrier_upper", "prefactor_mean",    "prefactor_std",
-        "rate_mean",     "rate_std",          "rate_lower",
-        "rate_upper",    "samples_requested", "samples_accepted"};
-    SEXP e[12], out;
+        "barrier_mean",        "barrier_std",       "barrier_lower",
+        "barrier_upper",       "prefactor_mean",    "prefactor_std",
+        "rate_mean",           "rate_std",          "rate_lower",
+        "rate_upper",          "samples_requested", "samples_accepted",
+        "saddle_gradient_norm"};
+    SEXP e[13], out;
     status = gpr_fes_rate_config_init(&c, sizeof c);
     if (status) gpr_r_error(status);
     fes_rate_config_update(&c, config);
@@ -3616,8 +3620,9 @@ static SEXP gpridge_fes_rate_path(SEXP ext, SEXP path, SEXP reactant,
     PROTECT(e[9] = scalar_real(r.rate_upper));
     PROTECT(e[10] = scalar_int(r.samples_requested));
     PROTECT(e[11] = scalar_int(r.samples_accepted));
-    PROTECT(out = named_list(names, e, 12));
-    UNPROTECT(13);
+    PROTECT(e[12] = scalar_real(r.saddle_gradient_norm));
+    PROTECT(out = named_list(names, e, 13));
+    UNPROTECT(14);
     return out;
 }
 

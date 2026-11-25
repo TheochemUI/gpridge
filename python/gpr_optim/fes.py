@@ -54,6 +54,7 @@ class RateReport:
     rate_upper: float
     samples_requested: int
     samples_accepted: int
+    saddle_gradient_norm: float
 
 
 def _rows(name: str, value: ArrayLike, dimension: int) -> NDArray[np.float64]:
@@ -211,14 +212,21 @@ class FreeEnergySurrogate:
         posterior_samples: int = 2048,
         seed: int = 0,
         credible_mass: float = 0.95,
+        saddle_tolerance: float = 1e-6,
     ) -> RateReport:
         """Kramers-Langer rate from ``reactant_index`` to ``product_index``.
 
-        Each posterior draw samples :math:`F` and its Hessian at every path
-        point jointly, takes the highest interior point as the saddle and
-        counts only when the reactant Hessian is positive definite and the
-        saddle has one negative eigenvalue. Fewer than 90% counted draws
-        raise :class:`~gpr_optim.errors.UnsupportedError`.
+        The saddle is the stationary point of the posterior mean with one
+        negative Hessian eigenvalue, searched from the highest interior
+        path point until the gradient in length-scale units is at most
+        ``saddle_tolerance`` times the prior standard deviation. No such
+        point on the path raises
+        :class:`~gpr_optim.errors.NotConvergedError`. Each posterior draw
+        samples :math:`F` and its Hessian at the reactant and the saddle
+        jointly and counts only when its barrier is positive, the reactant
+        Hessian is positive definite and the saddle has one negative
+        eigenvalue. A mean barrier that is not positive, or fewer than 90%
+        counted draws, raise :class:`~gpr_optim.errors.UnsupportedError`.
         """
         points = _rows("path", path, self.dimension)
         config = _core.FESRateConfig()
@@ -227,6 +235,7 @@ class FreeEnergySurrogate:
         config.beta = beta
         config.diffusion = diffusion
         config.credible_mass = credible_mass
+        config.saddle_tolerance = saddle_tolerance
         report = self._core.rate_path(points, reactant_index, product_index, config)
         return RateReport(
             barrier_mean=report.barrier_mean,
@@ -241,4 +250,5 @@ class FreeEnergySurrogate:
             rate_upper=report.rate_upper,
             samples_requested=report.samples_requested,
             samples_accepted=report.samples_accepted,
+            saddle_gradient_norm=report.saddle_gradient_norm,
         )

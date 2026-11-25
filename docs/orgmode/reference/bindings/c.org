@@ -132,14 +132,22 @@ approximation that ignores correlation between samples.
 =gpr_fes_rate_path_checked= estimates the overdamped Kramers-Langer rate
 \[ k = \frac{\beta D |\lambda_-|}{2\pi}
        \sqrt{\frac{\det H_A}{|\det H_\ddagger|}}\, e^{-\beta \Delta F} \]
-from path point =reactant_index= to =product_index=. Each posterior draw
-samples \(F\) and its Hessian at every path point jointly; the draw's saddle
-is the interior path point with the largest \(F\), so the barrier
+from path point =reactant_index= to =product_index=. The saddle is the
+stationary point of the posterior mean with one negative Hessian
+eigenvalue. The search starts at the interior path point with the highest
+mean and follows Hessian eigenvectors, uphill along the lowest mode and
+downhill along the others, until the gradient in length-scale units falls
+below =saddle_tolerance= times the prior standard deviation. When it does
+not converge, or the stationary point it reaches has another inertia or
+lies more than one length scale from the path or beyond either end, the
+call returns =GPR_ERR_NOT_CONVERGED=. Each posterior draw then samples
+\(F\) and its Hessian at the reactant and the saddle jointly, so the barrier
 \(\Delta F = F_\ddagger - F_A\) carries the covariance between the two
-values rather than the sum of their variances. A draw counts only when
-\(H_A\) is positive definite and \(H_\ddagger\) has exactly one negative
-eigenvalue \(\lambda_-\); when fewer than 90% of the draws count, the call
-returns =GPR_ERR_UNSUPPORTED= and writes no report. The report holds means,
+values rather than the sum of their variances. A mean barrier that is not
+positive returns =GPR_ERR_UNSUPPORTED=. A draw counts only when its barrier
+is positive, \(H_A\) is positive definite and \(H_\ddagger\) has exactly
+one negative eigenvalue \(\lambda_-\); when fewer than 90% of the draws
+count, the call returns =GPR_ERR_UNSUPPORTED= and writes no report. The report holds means,
 sample standard deviations and equal-tailed intervals over the accepted
 draws, which come from a seeded SplitMix64 stream.
 
@@ -573,7 +581,7 @@ status.
 | =GPR_ERR_ALLOC=         | -4    | Memory allocation failed                                  |
 | =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed, or a =gpr_bq_*= call could not factor its covariance (=gpr::bo::BayesianQuadratureCholeskyError=) |
 | =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or returned a non-finite objective or a wrong number of length scales (=gpr_model_train_marginal_likelihood_checked=), or a =gpr_bq_*= call failed in hyperparameter inference (=gpr::bo::BayesianQuadratureInferenceError=) |
-| =GPR_ERR_NOT_CONVERGED= | -7    | Reserved: no function returns it                          |
+| =GPR_ERR_NOT_CONVERGED= | -7    | =gpr_fes_rate_path_checked= found no index-one saddle of the posterior mean on the path (=gpr::bo::FreeEnergySaddleNotFoundError=) |
 | =GPR_ERR_SIZE_LIMIT=    | -8    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)  |
 | =GPR_ERR_ORACLE=        | -9    | The oracle failed past the bound the search tolerates     |
 | =GPR_ERR_UNSUPPORTED=   | -10   | A feature, library, provider or CPU extension is missing  |
@@ -617,8 +625,7 @@ Which pointer produces it depends on the family.
   handle that is not live frees nothing and sets =GPR_ERR_INVALID_ARG= in
   =gpr_last_status()=.
 
-=GPR_ERR_NOT_CONVERGED= is defined so that a caller can switch on it;
-the library never returns it today. =gpr_status_name(status)= gives the
+=gpr_status_name(status)= gives the
 name of a code. =gpr_last_error_copy(buf, n)= copies the message into a
 caller buffer with =snprintf= semantics: the copy is terminated when
 =n > 0=, and a return value of at least =n= means it was cut.

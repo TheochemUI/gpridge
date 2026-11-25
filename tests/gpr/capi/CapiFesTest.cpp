@@ -104,6 +104,7 @@ TEST(CapiFes, ConfigInitWritesDefaultsUpToTheCallerSize)
     EXPECT_EQ(rate.beta, 0.0);
     EXPECT_EQ(rate.diffusion, 0.0);
     EXPECT_EQ(rate.credible_mass, 0.95);
+    EXPECT_EQ(rate.saddle_tolerance, 1e-6);
 
     gpr_fes_rate_config_t truncated;
     std::memset(&truncated, 0x7f, sizeof(truncated));
@@ -370,6 +371,7 @@ TEST(CapiFes, RateIsSeededAndBracketsTheWellBarrier)
     EXPECT_NEAR(first.rate_mean, analytic, 0.15 * analytic);
     EXPECT_LE(first.rate_lower, first.rate_mean);
     EXPECT_GE(first.rate_upper, first.rate_mean);
+    EXPECT_LE(first.saddle_gradient_norm, config.saddle_tolerance);
 
     gpr_fes_rate_config_t other_seed = config;
     other_seed.seed = config.seed + 1;
@@ -463,10 +465,22 @@ TEST(CapiFes, RateRejectsInvalidRequestsAndPathsWithoutASaddle)
               GPR_ERR_INVALID_ARG);
 
     config = rateConfig();
+    config.saddle_tolerance = -1.0;
+    EXPECT_EQ(gpr_fes_rate_path_checked(fes, path.data(), path.size(), 9, 2, 0,
+                                        8, &config, &report),
+              GPR_ERR_INVALID_ARG);
+
+    config = rateConfig();
     const double uphill[] = {-1.0, 0.0, -1.0, 0.4, -1.0, 0.8};
     EXPECT_EQ(
         gpr_fes_rate_path_checked(fes, uphill, 6, 3, 2, 0, 2, &config, &report),
-        GPR_ERR_UNSUPPORTED);
+        GPR_ERR_NOT_CONVERGED);
+    // The reactant (-1.45, 0) sits on the convex outer wall of the well,
+    // above the saddle at the origin.
+    const double downhill[] = {-1.45, 0.0, 0.0, 0.0, 1.0, 0.0};
+    EXPECT_EQ(gpr_fes_rate_path_checked(fes, downhill, 6, 3, 2, 0, 2, &config,
+                                        &report),
+              GPR_ERR_UNSUPPORTED);
     EXPECT_EQ(std::memcmp(&report, &before, sizeof(report)), 0);
     gpr_fes_destroy(fes);
 }

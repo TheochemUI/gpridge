@@ -940,7 +940,113 @@ Eigen::MatrixXd unpackHessian(const Eigen::VectorXd& sample, Eigen::Index start,
     return hessian;
 }
 
+constexpr int kMaxSaddleSteps = 100;
+/// Largest saddle-search step, in length scales.
+constexpr double kSaddleTrustRadius = 0.5;
+
+/// Distance from u to the polyline through the rows of points, and the
+/// position of its nearest point as segment index plus fraction.
+std::pair<double, double> nearestOnPolyline(const Eigen::MatrixXd& points,
+                                            const Eigen::VectorXd& u)
+{
+    double best_distance = std::numeric_limits<double>::infinity();
+    double best_position = 0.0;
+    for (Eigen::Index j = 0; j + 1 < points.rows(); ++j) {
+        const Eigen::VectorXd a = points.row(j).transpose();
+        const Eigen::VectorXd segment = points.row(j + 1).transpose() - a;
+        const double length = segment.squaredNorm();
+        const double t =
+            length > 0.0 ? std::clamp((u - a).dot(segment) / length, 0.0, 1.0)
+                         : 0.0;
+        const double distance = (a + t * segment - u).norm();
+        if (distance < best_distance) {
+            best_distance = distance;
+            best_position = static_cast<double>(j) + t;
+        }
+    }
+    return {best_distance, best_position};
+}
+
 }  // namespace
+
+Eigen::VectorXd FreeEnergySurrogate::locateSaddle(const Eigen::MatrixXd& path,
+                                                  int reactant, int product,
+                                                  double tolerance,
+                                                  double& gradient_norm) const
+{
+    const int first = std::min(reactant, product);
+    const int last = std::max(reactant, product);
+    Eigen::VectorXd interior_values;
+    predict(path.middleRows(first + 1, last - first - 1), interior_values,
+            nullptr, nullptr);
+    Eigen::Index highest = 0;
+    interior_values.maxCoeff(&highest);
+    Eigen::VectorXd point = path.row(first + 1 + highest).transpose();
+
+    const Eigen::VectorXd& scale = lengthscales_;
+    const double prior_sd = std::sqrt(signal_variance_);
+    const double curvature_floor = 1e-12 * signal_variance_;
+    bool converged = false;
+    Eigen::VectorXd modes;
+    for (int step = 0; step <= kMaxSaddleSteps; ++step) {
+        Eigen::VectorXd value;
+        Eigen::MatrixXd gradient;
+        predict(point.transpose(), value, &gradient, nullptr);
+        const Eigen::VectorXd scaled_gradient =
+            gradient.row(0).transpose().cwiseProduct(scale);
+        gradient_norm = scaled_gradient.norm() / prior_sd;
+        const Eigen::MatrixXd scaled_hessian =
+            scale.asDiagonal() * meanHessian(point) * scale.asDiagonal();
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(
+            scaled_hessian);
+        if (eigen.info() != Eigen::Success) break;
+        if (gradient_norm <= tolerance) {
+            converged = true;
+            modes = eigen.eigenvalues();
+            break;
+        }
+        if (step == kMaxSaddleSteps) break;
+        // Uphill along the lowest mode, downhill along the rest, each by
+        // the Newton step on |curvature|.
+        const Eigen::VectorXd projected =
+            eigen.eigenvectors().transpose() * scaled_gradient;
+        Eigen::VectorXd move(projected.size());
+        for (Eigen::Index i = 0; i < projected.size(); ++i) {
+            const double curvature =
+                std::max(std::abs(eigen.eigenvalues()[i]), curvature_floor);
+            move[i] = (i == 0 ? projected[i] : -projected[i]) / curvature;
+        }
+        Eigen::VectorXd scaled_step = eigen.eigenvectors() * move;
+        const double length = scaled_step.norm();
+        if (length > kSaddleTrustRadius) {
+            scaled_step *= kSaddleTrustRadius / length;
+        }
+        point += scaled_step.cwiseProduct(scale);
+        if (!point.allFinite()) break;
+    }
+    if (!converged) {
+        throw FreeEnergySaddleNotFoundError(
+            "the saddle search on the posterior mean did not reach the "
+            "gradient tolerance within " +
+            std::to_string(kMaxSaddleSteps) + " steps");
+    }
+    if (!(modes[0] < 0.0) || (dimension_ > 1 && !(modes[1] > 0.0))) {
+        throw FreeEnergySaddleNotFoundError(
+            "the stationary point of the posterior mean reached from the "
+            "path is not an index-one saddle");
+    }
+    const Eigen::MatrixXd stretch = path.middleRows(first, last - first + 1) *
+                                    scale.cwiseInverse().asDiagonal();
+    const auto [distance, position] =
+        nearestOnPolyline(stretch, point.cwiseQuotient(scale));
+    if (!(distance <= 1.0) || !(position > 0.0) ||
+        !(position < static_cast<double>(last - first))) {
+        throw FreeEnergySaddleNotFoundError(
+            "the index-one saddle of the posterior mean does not lie on the "
+            "path between reactant and product");
+    }
+    return point;
+}
 
 KramersRateSummary FreeEnergySurrogate::pathRate(
     const Eigen::MatrixXd& path, int reactant, int product,
@@ -958,6 +1064,10 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
             "reactant and product must be path indices with an interior "
             "point between them");
     }
+    if (path.cols() != dimension_) {
+        throw std::invalid_argument("path dimension differs");
+    }
+    requireFinite(path, "free-energy path");
     if (config.posterior_samples < 2) {
         throw std::invalid_argument(
             "a rate needs at least two posterior samples");
@@ -970,7 +1080,24 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
     if (!(config.credible_mass > 0.0) || !(config.credible_mass < 1.0)) {
         throw std::invalid_argument("credible mass must lie in (0, 1)");
     }
-    const FreeEnergyPathPosterior posterior = pathPosterior(path);
+    if (!(config.saddle_tolerance > 0.0) ||
+        !std::isfinite(config.saddle_tolerance)) {
+        throw std::invalid_argument(
+            "the saddle tolerance must be positive and finite");
+    }
+    double gradient_norm = 0.0;
+    const Eigen::VectorXd saddle = locateSaddle(
+        path, reactant, product, config.saddle_tolerance, gradient_norm);
+    Eigen::MatrixXd points(2, dimension_);
+    points.row(0) = path.row(reactant);
+    points.row(1) = saddle.transpose();
+    const FreeEnergyPathPosterior posterior = pathPosterior(points);
+    const Eigen::Index stride = 1 + dimension_ * (dimension_ + 1) / 2;
+    if (!(posterior.mean[stride] - posterior.mean[0] > 0.0)) {
+        throw FreeEnergyRateUnsupportedError(
+            "the saddle of the posterior mean is not above the reactant: "
+            "the barrier is not positive");
+    }
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(
         posterior.covariance);
     if (eigen.info() != Eigen::Success) {
@@ -980,9 +1107,6 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
     const Eigen::MatrixXd root =
         eigen.eigenvectors() *
         eigen.eigenvalues().cwiseMax(0.0).cwiseSqrt().asDiagonal();
-    const Eigen::Index stride = 1 + dimension_ * (dimension_ + 1) / 2;
-    const int first = std::min(reactant, product) + 1;
-    const int last = std::max(reactant, product) - 1;
     const double two_pi = 2.0 * std::acos(-1.0);
 
     SplitMix64 generator(config.seed);
@@ -991,20 +1115,15 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
     for (int draw = 0; draw < config.posterior_samples; ++draw) {
         fillStandardNormal(generator, normal);
         const Eigen::VectorXd sample = posterior.mean + root * normal;
-        int saddle = first;
-        for (int p = first + 1; p <= last; ++p) {
-            if (sample[p * stride] > sample[saddle * stride]) saddle = p;
-        }
-        const double barrier =
-            sample[saddle * stride] - sample[reactant * stride];
+        const double barrier = sample[stride] - sample[0];
+        if (!(barrier > 0.0)) continue;
         const Eigen::VectorXd reactant_modes =
             Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
-                unpackHessian(sample, reactant * stride + 1, dimension_),
-                Eigen::EigenvaluesOnly)
+                unpackHessian(sample, 1, dimension_), Eigen::EigenvaluesOnly)
                 .eigenvalues();
         const Eigen::VectorXd saddle_modes =
             Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
-                unpackHessian(sample, saddle * stride + 1, dimension_),
+                unpackHessian(sample, stride + 1, dimension_),
                 Eigen::EigenvaluesOnly)
                 .eigenvalues();
         if (!(reactant_modes.minCoeff() > 0.0)) continue;
@@ -1027,11 +1146,13 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
     if (accepted < 2 || 10LL * accepted < 9LL * static_cast<long long>(
                                                     config.posterior_samples)) {
         throw FreeEnergyRateUnsupportedError(
-            "fewer than 90% of posterior draws have a minimum at the reactant "
-            "and an index-one saddle on the path");
+            "fewer than 90% of posterior draws have a minimum at the reactant, "
+            "an index-one saddle and a positive barrier");
     }
     const double tail = 0.5 * (1.0 - config.credible_mass);
     KramersRateSummary summary;
+    summary.saddle = saddle;
+    summary.saddle_gradient_norm = gradient_norm;
     meanAndStd(barriers, summary.barrier_mean, summary.barrier_std);
     summary.barrier_lower = quantile(barriers, tail);
     summary.barrier_upper = quantile(barriers, 1.0 - tail);
