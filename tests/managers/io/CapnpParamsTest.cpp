@@ -472,9 +472,129 @@ TEST(ParameterLoading, ExplicitCustomPriorRoundTripsAndZeroIsStillRejected)
         gpr::InputParameters loaded;
         gpr::io::loadParametersFromCapnp(path.string(), loaded);
         EXPECT_DOUBLE_EQ(loaded.prior_nu.value, 0.0);
-        gpr::GaussianProcessRegression model;
-        EXPECT_THROW(model.initialize(loaded, cfg), std::invalid_argument);
+        gpr::GaussianProcessRegression extended_model;
+        EXPECT_NO_THROW(extended_model.initialize(loaded, cfg));
+        EXPECT_THROW(
+            extended_model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL),
+            std::invalid_argument);
 
+        gpr::GaussianProcessRegression classic_model;
+        classic_model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+        EXPECT_THROW(classic_model.initialize(loaded, cfg),
+                     std::invalid_argument);
+
+        std::filesystem::remove(path);
+    }
+}
+
+TEST(ParameterLoading, SchemaVersionFourRoundTripsAndRejectsNewerVersions)
+{
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 4u);
+
+    const auto cfg = twoAtomsForCapnpInit();
+
+    // v1 fixture still loads cleanly.
+    {
+        gpr::io::UnifiedConfigMessage v1("tests/data/older-unified-params.bin");
+        EXPECT_EQ(v1.reader().getSchemaVersion(), 1u);
+        gpr::InputParameters loaded;
+        EXPECT_NO_THROW(
+            gpr::io::applyDimerConfigFromCapnp(v1.reader(), loaded));
+    }
+
+    // v3 message with omitted prior decodes published defaults and loads.
+    {
+        capnp::MallocMessageBuilder message;
+        auto written = message.initRoot<gpr::schema::InputParameters>();
+        written.setSchemaVersion(3);
+        written.getGpr().setGpSigma2(1e-4);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto path = std::filesystem::temp_directory_path() /
+                          "v3-omitted-prior.capnp.bin";
+        {
+            std::ofstream out(path, std::ios::binary);
+            const auto raw = bytes.asBytes();
+            out.write(reinterpret_cast<const char*>(raw.begin()),
+                      static_cast<std::streamsize>(raw.size()));
+        }
+        gpr::io::UnifiedConfigMessage unified(path.string());
+        EXPECT_EQ(unified.reader().getSchemaVersion(), 3u);
+        gpr::InputParameters via;
+        gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
+        EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);
+        EXPECT_DOUBLE_EQ(via.prior_nu.value, 20.0);
+        EXPECT_DOUBLE_EQ(via.prior_s2.value, 1.0);
+        gpr::GaussianProcessRegression model;
+        EXPECT_NO_THROW(model.initialize(via, cfg));
+        std::filesystem::remove(path);
+    }
+
+    // v3 message with custom prior round-trips cleanly.
+    {
+        capnp::MallocMessageBuilder message;
+        auto written = message.initRoot<gpr::schema::InputParameters>();
+        written.setSchemaVersion(3);
+        auto prior = written.getGpr().getPrior();
+        prior.setMu(0.15);
+        prior.setNu(12.0);
+        prior.setS2(2.5);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto path = std::filesystem::temp_directory_path() /
+                          "v3-custom-prior.capnp.bin";
+        {
+            std::ofstream out(path, std::ios::binary);
+            const auto raw = bytes.asBytes();
+            out.write(reinterpret_cast<const char*>(raw.begin()),
+                      static_cast<std::streamsize>(raw.size()));
+        }
+        gpr::io::UnifiedConfigMessage unified(path.string());
+        gpr::InputParameters via;
+        gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
+        EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.15);
+        EXPECT_DOUBLE_EQ(via.prior_nu.value, 12.0);
+        EXPECT_DOUBLE_EQ(via.prior_s2.value, 2.5);
+        std::filesystem::remove(path);
+    }
+
+    // v5 message is rejected cleanly.
+    {
+        capnp::MallocMessageBuilder message;
+        auto written = message.initRoot<gpr::schema::InputParameters>();
+        written.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION + 1);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto path =
+            std::filesystem::temp_directory_path() / "newer-version.capnp.bin";
+        {
+            std::ofstream out(path, std::ios::binary);
+            const auto raw = bytes.asBytes();
+            out.write(reinterpret_cast<const char*>(raw.begin()),
+                      static_cast<std::streamsize>(raw.size()));
+        }
+        EXPECT_THROW((void)gpr::io::UnifiedConfigMessage(path.string()),
+                     std::runtime_error);
+        std::filesystem::remove(path);
+    }
+
+    // Legacy -> unified conversion stamps CURRENT_SCHEMA_VERSION and preserves
+    // both omitted and custom priors.
+    {
+        capnp::MallocMessageBuilder message;
+        auto legacy = message.initRoot<::InputParameters>();
+        legacy.getGpr().setGpSigma2(1e-4);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto path = std::filesystem::temp_directory_path() /
+                          "legacy-to-v4-omitted.capnp.bin";
+        {
+            std::ofstream out(path, std::ios::binary);
+            const auto raw = bytes.asBytes();
+            out.write(reinterpret_cast<const char*>(raw.begin()),
+                      static_cast<std::streamsize>(raw.size()));
+        }
+        gpr::io::UnifiedConfigMessage unified(path.string());
+        EXPECT_EQ(unified.reader().getSchemaVersion(),
+                  gpr::schema::CURRENT_SCHEMA_VERSION);
+        EXPECT_DOUBLE_EQ(unified.reader().getGpr().getPrior().getNu(), 20.0);
+        EXPECT_DOUBLE_EQ(unified.reader().getGpr().getPrior().getS2(), 1.0);
         std::filesystem::remove(path);
     }
 }
