@@ -751,6 +751,7 @@ if get_option('gp_predict_via_pcg')
 endif
 
 gpr_optim_sources = files(
+    'gpr/bo/FreeEnergySurrogate.cpp',
     'gpr/bo/BayesianQuadrature.cpp',
     'gpr/quantum/GaussianSegments.cpp',
     'gpr/quantum/ArcTailNewton.cpp',
@@ -2912,6 +2913,7 @@ if get_option('do_install')
             'BayesianQuadrature.h',
             'BayesianQuadratureMoments.h',
             'ExpectedImprovement.h',
+            'FreeEnergySurrogate.h',
             'ParameterSearch.h',
             'ScalarGaussianProcess.h',
             'StationaryKernel.h',

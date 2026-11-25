@@ -1207,6 +1207,11 @@ test_array = [  #
         'test_bayesian_quadrature_hyper_state',
         files('gpr/bo/BayesianQuadratureHyperStateTest.cpp'),
     ],
+    [
+        'test_free_energy_surrogate',
+        files('gpr/bo/FreeEnergySurrogateTest.cpp'),
+    ],
+    ['test_free_energy_rate', files('gpr/bo/FreeEnergyRateTest.cpp')],
     ['test_radial_derivative', files('gpr/bo/RadialDerivativeTest.cpp')],
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
