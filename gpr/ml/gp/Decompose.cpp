@@ -1098,12 +1098,17 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
 {
+    // The spectral weights differentiate the MAP mean. A Laplace, SVGD, or
+    // BMA mean is a factor mixture with its own derivative dispatch.
+    const bool map_mean = uncertainty_mode_ == UncertaintyMode::MAP ||
+                          uncertainty_mode_ == UncertaintyMode::EB ||
+                          uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE;
     const bool feature_mean =
         rff_model_.isBuilt() &&
         (rff_replaces_exact_ ||
          (uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
           rff_features_ > 0));
-    if (active_posterior_ || feature_mean || !sexpat_cov_func ||
+    if (!map_mean || active_posterior_ || feature_mean || !sexpat_cov_func ||
         sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel())
         return false;
