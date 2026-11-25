@@ -2056,6 +2056,22 @@ static SEXP gpridge_model_jitter(SEXP model)
     return scalar_real(value);
 }
 
+static SEXP gpridge_model_set_hssvd_backend(SEXP model, SEXP enabled)
+{
+    int status = gpr_model_set_hssvd_backend(
+        as_model(model), hssvd_selection(enabled, "enabled"));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_model_hssvd_backend(SEXP model)
+{
+    int value = 0;
+    int status = gpr_model_get_hssvd_backend(as_model(model), &value);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return Rf_ScalarLogical(value != GPR_HSSVD_BACKEND_CHOLESKY);
+}
+
 static SEXP gpridge_model_alpha(SEXP model, SEXP capacity)
 {
     int cap = require_int(capacity);
@@ -2890,6 +2906,14 @@ static SEXP gpridge_ocineb_search(SEXP fn, SEXP atoms, SEXP reactant,
     return neb_result(path, n_coords);
 }
 
+static SEXP gpridge_minimize_request_max_inner_steps(SEXP max_inner_steps)
+{
+    int status =
+        gpr_minimize_request_max_inner_steps(require_int(max_inner_steps));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
 static SEXP gpridge_minimize(SEXP fn, SEXP x_init, SEXP atoms, SEXP conv_tol,
                              SEXP max_iter, SEXP max_oracle_calls, SEXP verbose)
 {
@@ -3531,6 +3555,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_model_sigma2", (DL_FUNC)&gpridge_model_sigma2, 1},
     {"gpridge_model_set_sigma2", (DL_FUNC)&gpridge_model_set_sigma2, 2},
     {"gpridge_model_jitter", (DL_FUNC)&gpridge_model_jitter, 1},
+    {"gpridge_model_set_hssvd_backend",
+     (DL_FUNC)&gpridge_model_set_hssvd_backend, 2},
+    {"gpridge_model_hssvd_backend", (DL_FUNC)&gpridge_model_hssvd_backend, 1},
     {"gpridge_model_alpha", (DL_FUNC)&gpridge_model_alpha, 2},
     {"gpridge_model_tp_prefactor", (DL_FUNC)&gpridge_model_tp_prefactor, 1},
     {"gpridge_potential_from_force", (DL_FUNC)&gpridge_potential_from_force, 1},
@@ -3556,6 +3583,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_neb_request_index_certificate",
      (DL_FUNC)&gpridge_neb_request_index_certificate, 2},
     {"gpridge_neb_request_sidpp", (DL_FUNC)&gpridge_neb_request_sidpp, 1},
+    {"gpridge_minimize_request_max_inner_steps",
+     (DL_FUNC)&gpridge_minimize_request_max_inner_steps, 1},
     {"gpridge_neb_search", (DL_FUNC)&gpridge_neb_search, 8},
     {"gpridge_neb_search_potential", (DL_FUNC)&gpridge_neb_search_potential,
      10},
