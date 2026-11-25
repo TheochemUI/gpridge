@@ -105,6 +105,7 @@ VibrationalIndexDecision fromMeasurement(const VibrationalIndexMeasurement& meas
     decision.negative = measured.negative;
     decision.unresolved = measured.unresolved;
     decision.resolution = measured.resolution;
+    decision.curvatures = measured.curvatures;
     decision.variance = variance;
     decision.variance_threshold = threshold;
     decision.step = measured.step;

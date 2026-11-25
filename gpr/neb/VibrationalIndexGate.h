@@ -336,6 +336,8 @@ struct VibrationalIndexDecision {
     int negative = 0;
     int unresolved = 0;
     double resolution = 0.0;
+    /// Mass-weighted vibrational curvatures of the deciding Hessian.
+    Eigen::VectorXd curvatures;
     double variance = 0.0;
     double variance_threshold = 0.0;
     Eigen::VectorXd step;
