@@ -123,9 +123,9 @@ end program minimize_pair
 
 #+DOC_OUTPUT:
 #+begin_example
-converged T after 6 oracle calls
+converged T after 9 oracle calls
 E =  -1.00000  separation =   1.12247
-potential at the result: E =  -1.00000  max |gradient| =  2.13E-04
+potential at the result: E =  -1.00000  max |gradient| =  4.23E-04
 #+end_example
 
 The numbers are from the reference x86-64 build; the program asserts that
