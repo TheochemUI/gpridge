@@ -2065,6 +2065,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
     for (Eigen::Index col = 0; col < selected_right.rows(); ++col)
         selected_right.row(col) = psi.row(right_channels(matched_right[col]));
     const EigenMatrix correction = weighted_left * selected_right.transpose();
+    const bool stable = linalg::stablePosteriorVarianceEnabled();
 
     for (Eigen::Index local_col = 0; local_col < correction.cols();
          ++local_col) {
@@ -2074,19 +2075,47 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
              ++local_row) {
             const Eigen::Index row = matched_left[local_row];
             const Eigen::Index train_row = training_channels(row);
-            double inverse_entry =
-                train_row == train_col ? complement_weight : 0.0;
-            inverse_entry += correction(local_row, local_col);
-            double latent =
-                (train_row == train_col ? statistical_sigma2 : 0.0) -
-                statistical_sigma2 * statistical_sigma2 * inverse_entry;
-            if (!std::isfinite(latent)) continue;
-            if (train_row == train_col && latent < 0.0)
-                latent = StableBasisND::floorLatentVariance(
-                    latent,
-                    hssvd_basis_.trainingRowLatentErrorBound(
-                        train_row, statistical_sigma2),
-                    nullptr);
+            double latent = 0.0;
+            if (stable && train_row == train_col) {
+                // The same exact accumulation as the diagonal identity, so a
+                // marginal read from this block equals the one read from
+                // applyHssvdTrainingRowLatentVariance. A value that is not
+                // finite and nonnegative within roundoff is refused; there is
+                // no binary64 subtraction and no floor behind it.
+                linalg::ExactSum inverse_entry;
+                inverse_entry.add(complement_weight);
+                const auto basis_row = psi.row(train_row);
+                for (Eigen::Index mode = 0; mode < inverse_correction.size();
+                     ++mode)
+                    inverse_entry.addTripleProduct(basis_row(mode),
+                                                   basis_row(mode),
+                                                   inverse_correction(mode));
+                const double q = inverse_entry.value();
+                linalg::ExactSum accumulated;
+                accumulated.add(statistical_sigma2);
+                accumulated.addTripleProduct(-statistical_sigma2,
+                                             statistical_sigma2, q);
+                latent = accumulated.value();
+                if (!linalg::acceptStablePosteriorVariance(latent,
+                                                           statistical_sigma2))
+                    throw linalg::StableVarianceError(
+                        "stable posterior covariance: the training-row "
+                        "identity failed");
+            } else {
+                double inverse_entry =
+                    train_row == train_col ? complement_weight : 0.0;
+                inverse_entry += correction(local_row, local_col);
+                latent =
+                    (train_row == train_col ? statistical_sigma2 : 0.0) -
+                    statistical_sigma2 * statistical_sigma2 * inverse_entry;
+                if (!std::isfinite(latent)) continue;
+                if (train_row == train_col && latent < 0.0)
+                    latent = StableBasisND::floorLatentVariance(
+                        latent,
+                        hssvd_basis_.trainingRowLatentErrorBound(
+                            train_row, statistical_sigma2),
+                        nullptr);
+            }
             covariance(row, col) = latent;
             if (replaced_diagonal && row == col)
                 (*replaced_diagonal)[static_cast<std::size_t>(row)] = 1;
