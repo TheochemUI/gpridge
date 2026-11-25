@@ -31,6 +31,7 @@ TEST(GPMinimizerTest, ConstructConfig)
     gpr::optim::MinimizationConfig config;
     EXPECT_EQ(config.max_iter, 500);
     EXPECT_EQ(gpr::optim::MinimizationConfig::kDefaultMaxInnerSteps, 200);
+    EXPECT_EQ(config.max_inner_steps, 200);
     EXPECT_NEAR(config.trust_radius, 0.1, 1e-15);
     EXPECT_NEAR(config.conv_tol, 5e-3, 1e-15);
 }
@@ -899,10 +900,10 @@ TEST(GPMinimizerTest,
         EXPECT_LE(pair_res.total_iterations, 60);
     }
 
-    // 2) After an oracle evaluation with e_new > best_observed_energy rolls
-    // back to best_observed_x while retraining is suppressed by policy, the
-    // rollback gp_stepper.forget() clears stale curvature history so later
-    // outer cycles keep the steepest-descent probe scaling.
+    // 2) After an admitted oracle evaluation triggers conditioning at the top
+    // of the next outer cycle while retraining is suppressed by policy, the
+    // post-refit/conditioning gp_stepper.forget() clears stale curvature
+    // history so later outer cycles keep the steepest-descent probe scaling.
     {
         Eigen::VectorXd x_init(6);
         x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
@@ -950,6 +951,330 @@ TEST(GPMinimizerTest,
         ASSERT_EQ(policy.events.size(), 3u);
         EXPECT_EQ(policy.events[2].second - policy.events[1].second, 5);
     }
+}
+
+TEST(GPMinimizerTest, PolicyHooksShareInnerStepIterationScale)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+    struct ScaleRecorder : gpr::policy::DefaultTrainingPolicy {
+        enum class Hook { Oracle, Retrain, Rebuild };
+        mutable std::vector<std::pair<Hook, int>> timeline;
+
+        bool should_call_oracle(
+            const gpr::policy::SearchState& state) const override
+        {
+            if (state.role != gpr::policy::OracleRole::InitialDesign) {
+                timeline.emplace_back(Hook::Oracle, state.iteration);
+            }
+            return true;
+        }
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState& state) const override
+        {
+            timeline.emplace_back(Hook::Retrain, state.iteration);
+            return true;
+        }
+        bool should_rebuild_factor(
+            const gpr::policy::SearchState& state) const override
+        {
+            timeline.emplace_back(Hook::Rebuild, state.iteration);
+            return true;
+        }
+    } recorder;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.trust_radius = 0.02;
+    config.max_move = 0.02;
+    config.conv_tol = 1.0e-4;
+    config.max_iter = 4;
+
+    const auto result = gpr::optim::gp_minimize(
+        ljPair, x_init, pairConfiguration(), config, &recorder);
+
+    int retrain_count = 0;
+    int oracle_count = 0;
+    int last_iter = -1;
+    int last_oracle_iter = -1;
+    for (const auto& [hook, iter]: recorder.timeline) {
+        EXPECT_GE(iter, last_iter);
+        last_iter = iter;
+        if (hook == ScaleRecorder::Hook::Oracle) {
+            ++oracle_count;
+            last_oracle_iter = iter;
+        } else if (hook == ScaleRecorder::Hook::Retrain) {
+            ++retrain_count;
+            if (last_oracle_iter >= 0) {
+                EXPECT_EQ(iter, last_oracle_iter);
+            }
+        }
+    }
+    EXPECT_GE(retrain_count, 3);
+    EXPECT_GE(oracle_count, 3);
+    EXPECT_GT(last_iter, retrain_count);
+    EXPECT_LE(last_iter, result.total_iterations);
+}
+
+TEST(GPMinimizerTest, DeclinedInitialRefitDoesNotAdvanceSeedTracking)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+    // Decline the first refit (at 3 initial rows), then allow the second
+    // refit (at 4 rows). Without the fix, has_fitted_gp and seeded_row_count
+    // advanced on the declined refit, so the first actual refit ran with
+    // reinit_seeds=false from unseeded defaults (magnSigma2 ~ 1.505 after 1
+    // SCG step) instead of data-driven seeds (magnSigma2 ~ 0.879).
+    struct DeclineFirstRetrainPolicy : gpr::policy::DefaultTrainingPolicy {
+        mutable int retrain_queries = 0;
+        mutable double signal_variance_after_first_refit = -1.0;
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState&) const override
+        {
+            return (retrain_queries++) >= 1;
+        }
+        bool should_call_oracle(
+            const gpr::policy::SearchState& state) const override
+        {
+            if (state.hyperparameter_refits >= 1 &&
+                signal_variance_after_first_refit < 0.0 &&
+                state.gp != nullptr) {
+                signal_variance_after_first_refit =
+                    state.gp->getSexpAtCovarianceFunction().getMagnSigma2();
+            }
+            return true;
+        }
+    } policy;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 2;
+    config.perturb_scale = 0.05;
+    config.trust_radius = 0.03;
+    config.max_move = 0.03;
+    config.gp_train_iter = 1;
+    config.max_iter = 3;
+
+    const auto result = gpr::optim::gp_minimize(
+        ljPair, x_init, pairConfiguration(), config, &policy);
+
+    EXPECT_GE(policy.retrain_queries, 2);
+    EXPECT_NEAR(policy.signal_variance_after_first_refit, 0.8787390638695773,
+                1.0e-4);
+    EXPECT_GT(result.total_iterations, 0);
+}
+
+TEST(GPMinimizerTest, PostRefitResetClearsStepperAcrossAcceptedCycles)
+{
+    // Exercises ONLY the post-refit/conditioning reset at the top of the
+    // outer loop: every oracle step lowers energy (no rollback reset) and no
+    // surrogate overshoot occurs (no inner-loop overshoot reset).
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.8, 0.0, 0.0;
+
+    struct TrustExitCounter : gpr::policy::DefaultTrainingPolicy {
+        mutable std::vector<std::pair<gpr::policy::OracleRole, int>> events;
+        bool should_call_oracle(
+            const gpr::policy::SearchState& state) const override
+        {
+            if (state.role != gpr::policy::OracleRole::InitialDesign) {
+                events.emplace_back(state.role, state.iteration);
+            }
+            return true;
+        }
+    } policy;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.trust_radius = 0.03;
+    config.max_move = 0.01;
+    config.conv_tol = 1.0e-4;
+    config.max_iter = 3;
+
+    const auto result = gpr::optim::gp_minimize(
+        ljPair, x_init, pairConfiguration(), config, &policy);
+
+    EXPECT_FALSE(result.converged);
+    ASSERT_EQ(policy.events.size(), 3u);
+    EXPECT_EQ(policy.events[1].first, gpr::policy::OracleRole::TrustExit);
+    EXPECT_EQ(policy.events[2].first, gpr::policy::OracleRole::TrustExit);
+    // Cycle 2 starts after refitGP + gp_stepper.forget() with probe scaling
+    // (0.25 * max_move = 0.0025), taking 12 inner steps to cross trust_radius
+    // = 0.03 rather than reusing stale L-BFGS curvature from cycle 1.
+    EXPECT_EQ(policy.events[2].second - policy.events[1].second, 12);
+    EXPECT_EQ(result.total_iterations, 17);
+}
+
+TEST(GPMinimizerTest, SurrogateOvershootResetClearsStepper)
+{
+    // Exercises the surrogate-overshoot reset inside the inner loop
+    // (GPMinimizer.cpp:544): when a pruned 2-point GP surrogate overshoots its
+    // local minimum onto the trust boundary with higher predicted energy,
+    // gp_stepper.forget() clears prior curvature so the damped continuation
+    // takes a fresh steepest-descent probe step (65 inner steps across 15
+    // outer cycles vs 64 without the reset).
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 3;
+    config.max_training_points = 2;
+    config.fps_history = 2;
+    config.max_iter = 15;
+
+    const auto result =
+        gpr::optim::gp_minimize(ljPair, x_init, pairConfiguration(), config);
+
+    EXPECT_EQ(result.total_iterations, 65);
+}
+
+TEST(GPMinimizerTest,
+     SurrogateConvergedRollbackResetClearsStepperOnDeclinedAdmission)
+{
+    // Exercises the surrogate_converged rollback reset when e_true >
+    // best_observed_energy and admission is declined (so no refit occurs on
+    // the next outer cycle). With gp_stepper.forget(), outer cycle 1 retraces
+    // cleanly from best_observed_x in 14 inner steps to iter 25.
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+    int calls = 0;
+    const auto trap_oracle =
+        [&calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        if (calls <= 2) {
+            return ljPair(x);
+        }
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+        g(3) = -10.0;
+        return {10.0, g};
+    };
+
+    struct DeclineAfterInitialPolicy : gpr::policy::DefaultTrainingPolicy {
+        mutable int seen = 0;
+        mutable std::vector<int> check_iters;
+        std::vector<int> select_training_points(
+            const std::vector<gpr::policy::CandidatePoint>& candidates,
+            const std::vector<Eigen::VectorXd>&) const override
+        {
+            ++seen;
+            if (seen <= 2 && !candidates.empty()) {
+                return {0};
+            }
+            return {};
+        }
+        bool should_call_oracle(
+            const gpr::policy::SearchState& state) const override
+        {
+            if (state.role == gpr::policy::OracleRole::ConvergenceCheck) {
+                check_iters.push_back(state.iteration);
+            }
+            return true;
+        }
+    } policy;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 1;
+    config.perturb_scale = 0.2;
+    config.trust_radius = 0.35;
+    config.max_move = 0.04;
+    config.conv_tol = 1.0e-3;
+    config.max_iter = 2;
+    config.max_oracle_calls = 5;
+
+    const auto result = gpr::optim::gp_minimize(
+        trap_oracle, x_init, pairConfiguration(), config, &policy);
+
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.oracle_calls, 4);
+    EXPECT_EQ(result.total_iterations, 25);
+    ASSERT_EQ(policy.check_iters.size(), 2u);
+    EXPECT_EQ(policy.check_iters[0], 11);
+    EXPECT_EQ(policy.check_iters[1], 25);
+}
+
+TEST(GPMinimizerTest, TrustExitRollbackResetClearsStepperOnDeclinedAdmission)
+{
+    // Exercises the TrustExit rollback reset when e_new > best_observed_energy
+    // and admission is declined (so no refit occurs on the next outer cycle).
+    // Requires >= 2 inner steps to reach the trust boundary so previous_x_ !=
+    // best_observed_x; with gp_stepper.forget(), outer cycle 1 retraces the
+    // same 4 steps to the already-measured boundary point and stops without
+    // a redundant TrustExit oracle call.
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+    int calls = 0;
+    const auto high_exit_oracle =
+        [&calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        if (calls <= 2) {
+            return ljPair(x);
+        }
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+        g(3) = -10.0;
+        return {10.0, g};
+    };
+
+    struct AdmitOnlyInitialPolicy : gpr::policy::DefaultTrainingPolicy {
+        mutable int seen = 0;
+        std::vector<int> select_training_points(
+            const std::vector<gpr::policy::CandidatePoint>& candidates,
+            const std::vector<Eigen::VectorXd>&) const override
+        {
+            ++seen;
+            if (seen <= 2 && !candidates.empty()) {
+                return {0};
+            }
+            return {};
+        }
+    } policy;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 1;
+    config.perturb_scale = 0.05;
+    config.trust_radius = 0.04;
+    config.max_move = 0.02;
+    config.conv_tol = 1.0e-4;
+    config.max_iter = 2;
+    config.max_oracle_calls = 5;
+
+    const auto result = gpr::optim::gp_minimize(
+        high_exit_oracle, x_init, pairConfiguration(), config, &policy);
+
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.oracle_calls, 3);
+    EXPECT_EQ(result.total_iterations, 8);
+}
+
+TEST(GPMinimizerTest, MaxInnerStepsOptionCapsInnerLoopPerOuterCycle)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.8, 0.0, 0.0;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 1;
+    config.perturb_scale = 0.1;
+    config.max_iter = 1;
+    config.max_inner_steps = 2;
+    config.trust_radius = 100.0;
+    config.max_move = 0.005;
+    config.conv_tol = -1.0;
+
+    const auto result =
+        gpr::optim::gp_minimize(ljPair, x_init, pairConfiguration(), config);
+
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.oracle_calls, 2);
+    EXPECT_EQ(result.total_iterations, 2);
 }
 
 }  // namespace

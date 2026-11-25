@@ -55,7 +55,7 @@ struct SearchState {
     SearchKind kind = SearchKind::Minimize;
     OracleRole role = OracleRole::Unspecified;
     /// Outer iteration index for NEB/Dimer; inner surrogate steps taken so far
-    /// for Minimize.
+    /// for Minimize (shared across oracle and hyperparameter-retraining hooks).
     int iteration = 0;
     int oracle_calls = 0;
     int training_size = 0;

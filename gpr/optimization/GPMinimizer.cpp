@@ -236,6 +236,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 
     int hyperparameter_refits = 0;
     bool has_fitted_gp = false;
+    bool has_conditioned_gp = false;
     Eigen::Index seeded_row_count = 0;
 
     // Every attempted evaluation counts toward max_oracle_calls, finite or
@@ -269,7 +270,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             state.engine_would_call_oracle = true;
             state.positions = x.data();
             state.n_coords = d;
-            state.gp = has_fitted_gp ? &session.gp : nullptr;
+            state.gp = has_conditioned_gp ? &session.gp : nullptr;
             return policy::consensusShouldCallOracle(*policy, state);
         };
     double best_observed_energy = std::numeric_limits<double>::infinity();
@@ -418,8 +419,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         if (session.training_obs.R.rows() == 0) break;
 
         session.publishPolicyProgress(
-            outer, result.oracle_calls,
-            hyperparameter_refits,
+            result.total_iterations, result.oracle_calls, hyperparameter_refits,
             static_cast<int>(session.training_obs.R.rows()));
         if (session.hyperparametersNeedRefit()) {
             session.gp.setOptimizationSubsetHistory(config.fps_history);
@@ -429,12 +429,13 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 (seeded_row_count < 3 && current_rows > seeded_row_count);
             if (session.refitGP(reinit_seeds)) {
                 ++hyperparameter_refits;
+                has_fitted_gp = true;
+                if (reinit_seeds) {
+                    seeded_row_count = std::min<Eigen::Index>(
+                        3, std::max(seeded_row_count, current_rows));
+                }
             }
-            has_fitted_gp = true;
-            if (reinit_seeds) {
-                seeded_row_count = std::min<Eigen::Index>(
-                    3, std::max(seeded_row_count, current_rows));
-            }
+            has_conditioned_gp = true;
 #ifdef USE_RGMIN
             gp_stepper.forget();
 #endif
@@ -442,7 +443,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 
         const double trust_boundary_tol =
             1e-9 * std::max(1.0, config.trust_radius);
-        const int max_inner_steps = MinimizationConfig::kDefaultMaxInnerSteps;
+        const int max_inner_steps = config.max_inner_steps;
         Eigen::VectorXd x_inner = x_curr;
         bool surrogate_converged = false;
         bool left_trust_region = false;
@@ -633,9 +634,6 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                     : energyVarianceAt(session.gp, x_inner);
         if (!allow_call(policy::OracleRole::TrustExit, x_inner, variance,
                         exit_min_dist, false, false)) {
-#ifdef USE_RGMIN
-            gp_stepper.forget();
-#endif
             break;
         }
 
