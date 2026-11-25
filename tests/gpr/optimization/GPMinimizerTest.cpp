@@ -1179,6 +1179,71 @@ TEST(GPMinimizerTest, BfgsSecantSeedsMinimizerCurvature)
     EXPECT_EQ(result.secant_curvature_seed_steps, 1);
 }
 
+// The consistency probe is an oracle evaluation like any other: the policy
+// sees its distance to the training rows, the search continues from it when
+// it is the best point, and a gradient below conv_tol ends the search there.
+TEST(GPMinimizerTest, ConsistencyProbeIsMeasuredLikeAnyOracleCall)
+{
+    constexpr double kStep = 0.0137;
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    std::vector<Eigen::VectorXd> calls;
+    int probe_call = 0;
+    const auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        const bool probe =
+            !calls.empty() &&
+            std::abs((x - calls.back()).norm() - kStep) < 1.0e-12;
+        calls.push_back(x);
+        if (probe) {
+            probe_call = static_cast<int>(calls.size());
+            return {-10.0, Eigen::VectorXd::Zero(x.size())};
+        }
+        return harmonic_oracle(x);
+    };
+    struct ProbeRecorder : gpr::policy::DefaultTrainingPolicy {
+        mutable std::vector<double> exit_distances;
+        mutable std::vector<bool> exit_within_trust;
+        bool should_call_oracle(
+            const gpr::policy::SearchState& state) const override
+        {
+            if (state.role == gpr::policy::OracleRole::TrustExit) {
+                exit_distances.push_back(state.distance_to_training);
+                exit_within_trust.push_back(state.within_trust);
+            }
+            return true;
+        }
+    } recorder;
+
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 3;
+    config.max_oracle_calls = 8;
+    config.gp_train_iter = 5;
+    config.n_initial_perturb = 1;
+    config.conv_tol = 1.0e-3;
+    config.verbose = false;
+    config.secant.method = gpr::optim::SecantHessianMethod::BFGS;
+    config.secant.consistency_check = true;
+    config.secant.consistency_relative_tolerance = 0.0;
+    config.secant.finite_difference_step = kStep;
+
+    const auto result = gpr::optim::gp_minimize(
+        oracle, x_init, pairConfiguration(), config, &recorder);
+
+    ASSERT_EQ(result.finite_difference_hvp_calls, 1);
+    ASSERT_GT(probe_call, 0);
+    ASSERT_FALSE(recorder.exit_distances.empty());
+    EXPECT_LT(recorder.exit_distances.front(), kStep)
+        << "the policy sees the distance to the nearest training row, not "
+           "the probe length";
+    EXPECT_TRUE(recorder.exit_within_trust.front());
+    EXPECT_TRUE(result.converged);
+    EXPECT_EQ(result.oracle_calls, probe_call);
+    EXPECT_EQ(result.e_final, -10.0);
+    EXPECT_TRUE(
+        (result.x_final.array() == calls[probe_call - 1].array()).all());
+}
+
 TEST(GPMinimizerTest, QuadraticPriorMeanIsResidualizedAndRestored)
 {
     Eigen::VectorXd x_init(6);
