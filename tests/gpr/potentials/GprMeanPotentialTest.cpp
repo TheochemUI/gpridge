@@ -4,8 +4,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
+#include "../../../gpr/covariance_functions/KernelOperator.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/potentials/GprMeanPotential.h"
 #include "../support/CuH2TwoPoint.h"
@@ -23,6 +27,32 @@ void fitCholesky(gpr::GaussianProcessRegression& model,
 {
     gpr::tests::fitCuH2Cholesky(model, train);
 }
+
+// The preparation exists, so the kernel is exact, and every action returns
+// false. That is a refusal, not a request for the gradient stencil.
+class RefusingMapHessian final : public gpr::Sexpat {
+public:
+    using gpr::Sexpat::Sexpat;
+
+    [[nodiscard]] gpr::KernelOperator::MeanHessianPreparation
+    prepareMeanHessian(const Eigen::MatrixXd&,
+                       const Eigen::VectorXd&) const override
+    {
+        return
+            [](const Eigen::VectorXd&) -> gpr::KernelOperator::HessianAction {
+                return [](const Eigen::VectorXd&, Eigen::VectorXd&) {
+                    return false;
+                };
+            };
+    }
+
+    [[nodiscard]] gpr::KernelOperator::MeanHessianMatrixFunction
+    prepareMeanHessianMatrix(const Eigen::MatrixXd&,
+                             const Eigen::VectorXd&) const override
+    {
+        return [](const Eigen::VectorXd&, Eigen::MatrixXd&) { return false; };
+    }
+};
 
 }  // namespace
 
@@ -120,13 +150,74 @@ TEST(GprMeanPotentialTest, ExposesRgpotAnalyticHessianAction)
                                   .box = box.data()};
 
     surface.hessianVectorImpl(input, direction.data(), action.data());
+    const auto apply = model.prepareMeanHessian(positions);
+    ASSERT_TRUE(apply);
     Eigen::VectorXd expected;
-    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
-        positions, Eigen::Map<const Eigen::VectorXd>(direction.data(), 6),
-        expected));
+    ASSERT_TRUE(apply(Eigen::Map<const Eigen::VectorXd>(direction.data(), 6),
+                      expected));
     ASSERT_EQ(expected.size(), 6);
     for (int i = 0; i < 6; ++i)
         EXPECT_DOUBLE_EQ(action[static_cast<std::size_t>(i)], expected(i));
+}
+
+TEST(GprMeanPotentialTest,
+     MapHessianVectorRefusesExactKernelInsteadOfStenciling)
+{
+    gpr::GaussianProcessRegression model;
+    const gpr::Observation train = twoPoint();
+    fitCholesky(model, train);
+    model.setMapMeanKernelForTesting(std::make_shared<RefusingMapHessian>(
+        model.getSexpAtCovarianceFunction()));
+    const Eigen::RowVectorXd positions = train.R.row(0);
+    Eigen::VectorXd direction(6);
+    direction << 1.0, -2.0, 3.0, -4.0, 5.0, -6.0;
+
+    const auto prepared = model.prepareMeanHessian(positions);
+    ASSERT_TRUE(prepared);
+    Eigen::VectorXd refused;
+    EXPECT_FALSE(prepared(direction, refused));
+
+    Eigen::VectorXd stencil;
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(positions, direction,
+                                                           stencil));
+    ASSERT_EQ(stencil.size(), 6);
+    ASSERT_TRUE(stencil.allFinite());
+    ASSERT_GT(stencil.norm(), 0.0);
+    gpr::Observation plus, minus;
+    const double step = 1e-5;
+    plus.R = positions + step * direction.transpose();
+    minus.R = positions - step * direction.transpose();
+    model.calculatePotentialDispatched(plus);
+    model.calculatePotentialDispatched(minus);
+    const Eigen::VectorXd finite_difference =
+        (plus.G - minus.G).transpose() / (2.0 * step);
+    const double scale = std::max(1.0, stencil.norm());
+    EXPECT_LT((stencil - finite_difference).norm(), 1e-4 * scale);
+
+    pot::GprMeanPotential surface(model);
+    const std::vector<int> atomic_numbers{29, 1};
+    const std::array<double, 9> box{};
+    std::array<double, 6> action{};
+    const rgpot::ForceInput input{.nAtoms = 2,
+                                  .pos = positions.data(),
+                                  .atmnrs = atomic_numbers.data(),
+                                  .box = box.data()};
+    bool refused_by_surface = false;
+    try {
+        surface.hessianVectorImpl(input, direction.data(), action.data());
+    } catch (const std::runtime_error& error) {
+        refused_by_surface = true;
+        EXPECT_NE(std::string(error.what()).find("unavailable"),
+                  std::string::npos);
+    }
+    if (!refused_by_surface) {
+        const Eigen::Map<const Eigen::VectorXd> got(action.data(), 6);
+        EXPECT_DOUBLE_EQ((got - stencil).norm(), 0.0);
+        ADD_FAILURE() << "MAP HVP returned the dispatched finite-difference "
+                         "stencil after an exact refusal; ||Hv - stencil|| = "
+                      << (got - stencil).norm();
+    }
+    EXPECT_TRUE(refused_by_surface);
 }
 
 TEST(GprMeanPotentialTest, ForceBatchMatchesTwoSequentialForces)
