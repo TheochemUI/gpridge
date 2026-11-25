@@ -354,6 +354,7 @@ def test_six_coordinate_quadratic_converges_in_at_most_three_oracle_calls():
 
     config = MinimizationConfig()
     config.verbose = False
+    config.n_initial_perturb = 0
     result = gp_minimize(quadratic, start, _atoms(), config)
     assert result.converged
     assert result.oracle_calls <= 3
@@ -377,6 +378,7 @@ def test_freeze_policy_leaves_hyperparameter_refits_at_zero():
 
     config = MinimizationConfig()
     config.verbose = False
+    config.n_initial_perturb = 0
     config.max_oracle_calls = 6
     policy = NeverRetrainPolicy()
     gp_minimize(_oracle, _start(), _atoms(), config, policy)
@@ -391,6 +393,7 @@ def test_lj_pair_and_trimer_converge_within_six_oracle_calls():
         config = MinimizationConfig()
         config.conv_tol = tol
         config.verbose = False
+        config.n_initial_perturb = 0
         res = gp_minimize(_oracle, pair_start, pair_atoms, config)
         assert res.converged
         assert res.oracle_calls <= 6
@@ -412,6 +415,7 @@ def test_lj_pair_and_trimer_converge_within_six_oracle_calls():
     config = MinimizationConfig()
     config.conv_tol = 5.0e-3
     config.verbose = False
+    config.n_initial_perturb = 0
     res_tri = gp_minimize(
         lambda positions: potential_lj(positions, 3),
         trimer_start,
@@ -437,6 +441,7 @@ def test_trust_exit_truncates_to_boundary_and_reject_rolls_back():
 
     config = MinimizationConfig()
     config.verbose = False
+    config.n_initial_perturb = 0
     config.trust_radius = 0.015
     config.max_move = 0.2
     config.max_iter = 5
@@ -526,6 +531,7 @@ def test_policy_hooks_share_inner_step_iteration_scale():
 
     config = MinimizationConfig()
     config.verbose = False
+    config.n_initial_perturb = 0
     config.trust_radius = 0.03
     config.max_move = 0.01
     config.max_iter = 4
@@ -555,6 +561,7 @@ def test_policy_hooks_share_inner_step_iteration_scale():
 
 def test_minimization_config_max_inner_steps_override():
     default_cfg = MinimizationConfig()
+    assert default_cfg.n_initial_perturb == 4
     assert default_cfg.max_inner_steps == 200
 
     config = MinimizationConfig()
@@ -596,15 +603,19 @@ def test_minimization_config_max_inner_steps_override():
 
 def test_minimize_request_max_inner_steps_and_gp_minimize_clears_request():
     import gpr_optim._core as core
+    from gpr_optim import minimize_request_max_inner_steps
+
+    assert "minimize_request_max_inner_steps" in gpr_optim.__all__
+    assert minimize_request_max_inner_steps is core.minimize_request_max_inner_steps
 
     with pytest.raises(InvalidArgumentError, match="max_inner_steps"):
-        core.minimize_request_max_inner_steps(0)
+        minimize_request_max_inner_steps(0)
     with pytest.raises(InvalidArgumentError, match="max_inner_steps"):
-        core.minimize_request_max_inner_steps(-2)
+        minimize_request_max_inner_steps(-2)
 
     # gp_minimize uses MinimizationConfig.max_inner_steps and consumes/clears
     # any pending C-API request on the thread.
-    core.minimize_request_max_inner_steps(3)
+    minimize_request_max_inner_steps(3)
     cfg = MinimizationConfig()
     cfg.verbose = False
     cfg.max_iter = 1

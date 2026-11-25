@@ -32,6 +32,7 @@ TEST(GPMinimizerTest, ConstructConfig)
     EXPECT_EQ(config.max_iter, 500);
     EXPECT_EQ(gpr::optim::MinimizationConfig::kDefaultMaxInnerSteps, 200);
     EXPECT_EQ(config.max_inner_steps, 200);
+    EXPECT_EQ(config.n_initial_perturb, 4);
     EXPECT_NEAR(config.trust_radius, 0.1, 1e-15);
     EXPECT_NEAR(config.conv_tol, 5e-3, 1e-15);
 }
@@ -247,6 +248,7 @@ TEST(GPMinimizerTest, SixCoordinateQuadraticConvergesWithinThreeOracleCalls)
     };
     gpr::optim::MinimizationConfig config;
     config.verbose = false;
+    config.n_initial_perturb = 0;
 
     const auto result =
         gpr::optim::gp_minimize(quadratic, x_init, pairConfiguration(), config);
@@ -354,6 +356,7 @@ TEST(GPMinimizerTest, NeverRetrainPolicyLeavesHyperparameterRefitsAtZero)
 
     gpr::optim::MinimizationConfig config;
     config.verbose = false;
+    config.n_initial_perturb = 0;
     config.max_oracle_calls = 6;
 
     const auto result = gpr::optim::gp_minimize(
@@ -522,6 +525,7 @@ TEST(GPMinimizerTest, DeclinedAdmissionDoesNotReMeasureSamePoint)
 
     gpr::optim::MinimizationConfig config;
     config.verbose = false;
+    config.n_initial_perturb = 0;
     config.trust_radius = 0.015;
     config.max_move = 0.1;
     config.max_iter = 5;
@@ -547,6 +551,7 @@ TEST(GPMinimizerTest,
         gpr::optim::MinimizationConfig config;
         config.conv_tol = tol;
         config.verbose = false;
+        config.n_initial_perturb = 0;
         const auto result = gpr::optim::gp_minimize(
             ljPair, x_init, pairConfiguration(), config);
         expectOracleResult(result, ljPair, config.conv_tol);
@@ -560,6 +565,7 @@ TEST(GPMinimizerTest,
     // (aggressive initial trust step into the repulsive wall).
     gpr::optim::MinimizationConfig aggressive;
     aggressive.verbose = false;
+    aggressive.n_initial_perturb = 0;
     aggressive.trust_radius = 0.22;
     aggressive.max_move = 0.22;
     aggressive.conv_tol = 5.0e-3;
@@ -576,6 +582,7 @@ TEST(GPMinimizerTest, NonFiniteSurrogatePosteriorStopsExplicitlyWithoutStep)
 
     gpr::optim::MinimizationConfig config;
     config.verbose = false;
+    config.n_initial_perturb = 0;
     config.jitter_sigma2 = std::numeric_limits<double>::quiet_NaN();
     config.max_oracle_calls = 10;
 
@@ -613,6 +620,7 @@ TEST(GPMinimizerTest, TrustRegionCrossingTruncatesToBoundaryAndClipsPerAtom)
 
     gpr::optim::MinimizationConfig config;
     config.verbose = false;
+    config.n_initial_perturb = 0;
     config.trust_radius = 0.015;
     config.max_move = 0.25;
     config.max_iter = 1;
@@ -678,6 +686,7 @@ TEST(GPMinimizerTest, PerAtomMoveAndTrustBoundaryDoNotShrinkWithSqrtNAtoms)
 
         gpr::optim::MinimizationConfig config;
         config.verbose = false;
+        config.n_initial_perturb = 0;
         config.trust_radius = 0.015;
         config.max_move = 0.08;
         config.max_iter = 1;
@@ -723,6 +732,7 @@ TEST(GPMinimizerTest, PolicyRejectingTrustExitDoesNotCommitUnsupportedPoint)
 
     gpr::optim::MinimizationConfig config;
     config.verbose = false;
+    config.n_initial_perturb = 0;
     config.trust_radius = 0.015;
     config.max_move = 0.1;
     config.max_iter = 5;
@@ -936,6 +946,7 @@ TEST(GPMinimizerTest,
 
         gpr::optim::MinimizationConfig cfg;
         cfg.verbose = false;
+        cfg.n_initial_perturb = 0;
         cfg.trust_radius = 0.22;
         cfg.max_move = 0.22;
         cfg.conv_tol = 5.0e-3;
@@ -1000,6 +1011,7 @@ TEST(GPMinimizerTest,
 
         gpr::optim::MinimizationConfig config;
         config.verbose = false;
+        config.n_initial_perturb = 0;
         config.trust_radius = 0.02;
         config.max_move = 0.02;
         config.conv_tol = 1.0e-4;
@@ -1047,6 +1059,7 @@ TEST(GPMinimizerTest, PolicyHooksShareInnerStepIterationScale)
 
     gpr::optim::MinimizationConfig config;
     config.verbose = false;
+    config.n_initial_perturb = 0;
     config.trust_radius = 0.02;
     config.max_move = 0.02;
     config.conv_tol = 1.0e-4;
@@ -1149,6 +1162,7 @@ TEST(GPMinimizerTest, PostRefitResetClearsStepperAcrossAcceptedCycles)
 
     gpr::optim::MinimizationConfig config;
     config.verbose = false;
+    config.n_initial_perturb = 0;
     config.trust_radius = 0.03;
     config.max_move = 0.01;
     config.conv_tol = 1.0e-4;
@@ -1174,16 +1188,18 @@ TEST(GPMinimizerTest, PostRefitResetClearsStepperAcrossAcceptedCycles)
 TEST(GPMinimizerTest, SurrogateOvershootResetClearsStepper)
 {
     // 1. Exercises the 15-cycle two-point-pruned GP surrogate-overshoot
-    // regression on live develop: at x_init = 1.45 with trust_radius = 0.30,
-    // an aggressive L-BFGS inner step overshoots onto the trust boundary with
-    // rising predicted energy and reversed directional gradient;
-    // gp_stepper.forget() restarts from steepest-descent probe scaling and
-    // converges cleanly in 16 oracle calls / 42 inner steps (without the
-    // overshoot reset it fails to converge in 19 oracle calls / 50 inner
-    // steps).
+    // regression across OpenBLAS coretypes: at x_init = 1.55 with
+    // trust_radius = 0.30, an aggressive L-BFGS inner step overshoots onto
+    // the trust boundary with rising predicted energy and reversed directional
+    // gradient; gp_stepper.forget() restarts from steepest-descent probe
+    // scaling and converges cleanly in 10 oracle calls / 17 inner steps
+    // (without the overshoot reset it degrades to 12 oracle calls / 35 inner
+    // steps). Unlike x_init = 1.45, this trajectory stays away from the
+    // borderline 0.8 SCG flip-ratio split between Haswell and Cooperlake/
+    // SkylakeX/GENERIC kernels.
     {
         Eigen::VectorXd x_init(6);
-        x_init << 0.0, 0.0, 0.0, 1.45, 0.0, 0.0;
+        x_init << 0.0, 0.0, 0.0, 1.55, 0.0, 0.0;
 
         gpr::optim::MinimizationConfig config;
         config.verbose = false;
@@ -1199,8 +1215,8 @@ TEST(GPMinimizerTest, SurrogateOvershootResetClearsStepper)
 
         expectOracleResult(result, ljPair, config.conv_tol);
         EXPECT_TRUE(result.converged);
-        EXPECT_EQ(result.oracle_calls, 16);
-        EXPECT_EQ(result.total_iterations, 42);
+        EXPECT_EQ(result.oracle_calls, 10);
+        EXPECT_EQ(result.total_iterations, 17);
     }
 
     // 2. Also pin the default-radius 15-cycle two-point-pruned GP trajectory
