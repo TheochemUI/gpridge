@@ -41,10 +41,13 @@ def default_parameters():
 
     The dimer keys (separation, rotation and translation methods,
     tolerances, phase limits) carry the values ``gprd`` runs with, from
-    :func:`gpr_optim._core.canonical_dimer_parameters`; the remaining keys
-    are neutral placeholders that a search fills in (coordinates, cell,
-    GP hyperparameters). Modify the returned dict and pass it to
-    :func:`run_dimer`.
+    :func:`gpr_optim._core.canonical_dimer_parameters`. ``prior_nu`` and
+    ``prior_s2`` are the published Student-t, 20 and 1, in the literal and
+    again in that update. Zero is not a sentinel: the densities divide by
+    both, and the same ``prior_s2`` is the Gaussian length-prior scale.
+    The remaining keys are neutral placeholders that a search fills in
+    (coordinates, cell, GP hyperparameters). Modify the returned dict and
+    pass it to :func:`run_dimer`.
 
     The keys correspond directly to the ``InputParameters`` struct fields
     in the C++ code.  Array-valued parameters (``R_init``, ``G_init``,
@@ -123,8 +126,8 @@ def default_parameters():
             "scalapack_nprow": 0,
             "cutlass_plugin_path": "",
             "prior_mu": 0.0,
-            "prior_nu": 0.0,
-            "prior_s2": 0.0,
+            "prior_nu": 20.0,
+            "prior_s2": 1.0,
             "es_dist_metric": DistanceMetricType.EMD,
             "es_threshold": 1.2,
             "es_use_adaptive_threshold": False,

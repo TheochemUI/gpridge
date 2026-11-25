@@ -19,6 +19,8 @@ struct CanonicalDimerDefaultOptions {
     int fps_history = 10;
 };
 
+/// Also installs the published Student-t magnitude prior (nu = 20, s2 = 1).
+/// prior_s2 is the scale of the Gaussian length prior as well.
 void applyCanonicalReadconDimerDefaults(
     InputParameters& parameters,
     const CanonicalDimerDefaultOptions& options = {});

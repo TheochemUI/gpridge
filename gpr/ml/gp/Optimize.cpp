@@ -22,6 +22,7 @@
 #include <limits>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <type_traits>
 #include <typeinfo>
 #include <unordered_set>
@@ -594,6 +595,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     bool optimizer_attempted = false;
 
     while (retry_count <= max_retries) {
+        last_input_marginal_likelihood_nonfinite_ = false;
         if (wallClockLimitReached()) {
             failedOptimizer = true;
             last_fit_stop_reason_ = "wall-clock limit";
@@ -684,6 +686,17 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                             << " retained observations and length scales.\n";
                 }
                 continue;
+            }
+            // A non-finite marginal at the input theta is recorded. The
+            // retain above keeps the input theta, which is the failed-fit
+            // contract the noise floor and a short search then continue
+            // from; the count and the stop reason are what make that retain
+            // visible. An illegal prior does not arrive here as a NaN:
+            // the density throws before it divides by nu or s2.
+            if (!last_failed_fit_improved_ &&
+                last_input_marginal_likelihood_nonfinite_) {
+                ++nonfinite_marginal_likelihood_rejections_;
+                last_fit_stop_reason_ = "non-finite marginal likelihood";
             }
             break;
         }
@@ -2559,9 +2572,19 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             // when it is finite there. The probe runs only when the caller
             // gates its all-rows retry on this answer.
             const auto note_input_evaluability = [&]() {
+                double value = 0.0;
+                Eigen::VectorXd gradient(initial_parameters.size());
+                EnergyAndGradient result(value, gradient);
+                (objective.*callback)(initial_parameters, opt_R_matrix,
+                                      opt_R_indices, opt_energy_and_gradient,
+                                      result);
+                if (!std::isfinite(value))
+                    last_input_marginal_likelihood_nonfinite_ = true;
+                funcmin::applyMapPenalty(
+                    initial_parameters, map_objective_config, value, &gradient);
                 if (!subset_failure_escalation_)
                     last_failed_fit_evaluable_ =
-                        std::isfinite(objective_value(initial_parameters));
+                        std::isfinite(value) && gradient.allFinite();
             };
             if (!parameters_cf.allFinite()) {
                 note_input_evaluability();

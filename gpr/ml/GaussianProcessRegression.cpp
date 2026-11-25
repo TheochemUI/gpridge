@@ -43,6 +43,7 @@
 #include "gpr/linalg/MpiContext.h"
 #include "gpr/linalg/ProbeExecutor.h"
 #include "gpr/prior/CovalentBondPrior.h"
+#include "gpr/prior/PriorScale.h"
 #include "laplace/ScopedKernelState.h"
 #include "laplace/SliceSampler.h"
 #include "laplace/SteinVariational.h"
@@ -808,6 +809,12 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     configureFFPriorMean(this->atoms_config);
     fps_options.history = parameters.fps_history.value;
     fps_options.metric = parameters.fps_metric.value;
+    // Zero is not a sentinel. PriorSqrtt and PriorT divide by nu and s2,
+    // and a non-positive scale makes every later marginal likelihood NaN.
+    requirePositiveFinitePriorParameter("prior", "nu",
+                                        parameters.prior_nu.value);
+    requirePositiveFinitePriorParameter("prior", "s2",
+                                        parameters.prior_s2.value);
     PriorBase prior_parameters;
 
     use_precision_ = parameters.use_precision.value;
@@ -1397,6 +1404,15 @@ void GaussianProcessRegression::setHyperparameters(
     if (update_sqrt_prior && std::isfinite(target_variance) &&
         target_variance > 0.0) {
         prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
+        // nu is the configured degrees of freedom of the classic Student-t
+        // prior, not a data-seeded hyperparameter. This rescales s2 and
+        // leaves nu as it was stored. Only a classic profile evaluates that
+        // density, so a non-positive nu is rejected there rather than
+        // replaced. An extended model keeps its unused prior untouched.
+        if (usesClassicJointEnergyForcePrior(model_profile_)) {
+            requirePositiveFinitePriorParameter("Student-t prior", "nu",
+                                                prior_parameters.getNu());
+        }
         prior_parameters.setS2(target_variance);
         sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
     }

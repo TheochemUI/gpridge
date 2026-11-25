@@ -636,9 +636,12 @@ struct InputParameters {
     KeyValuePair<int> scalapack_nprow = {"scalapack_nprow", 0};
     KeyValuePair<std::string> cutlass_plugin_path = {"cutlass_plugin_path", ""};
 
+    // Zero is not a sentinel. PriorSqrtt and PriorT divide by nu and s2,
+    // and initialize rejects a non-positive value. prior_s2 is also the
+    // scale of the Gaussian length prior.
     KeyValuePair<double> prior_mu = {"prior_mu", 0.};
-    KeyValuePair<double> prior_nu = {"prior_nu", 0.};
-    KeyValuePair<double> prior_s2 = {"prior_s2", 0.};
+    KeyValuePair<double> prior_nu = {"prior_nu", 20.};
+    KeyValuePair<double> prior_s2 = {"prior_s2", 1.};
 
     KeyValuePair<DistanceMetricType> es_dist_metric = {"es_dist_metric",
                                                        DistanceMetricType::EMD};

@@ -788,6 +788,11 @@ static nb::dict canonical_dimer_parameters(int report_level) {
   };
   nb::dict d;
   d["dimer_sep"] = p.dimer_sep.value;
+  // The published Student-t (nu = 20, s2 = 1). prior_s2 is also the scale
+  // of the Gaussian length prior; initialize copies this one value onto both.
+  d["prior_mu"] = p.prior_mu.value;
+  d["prior_nu"] = p.prior_nu.value;
+  d["prior_s2"] = p.prior_s2.value;
   d["method_rot"] = p.method_rot.value;
   d["method_trans"] = p.method_trans.value;
   d["param_trans"] = array({p.param_trans.value[0], p.param_trans.value[1]});
