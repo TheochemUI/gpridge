@@ -27,6 +27,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <sstream>
+#include <string>
 
 #include "gpr/ml/GaussianProcessRegression.h"
 
@@ -79,7 +81,7 @@ gpr::Observation trainingSet()
 
 /// A model configured identically apart from the factorisation.
 void configure(gpr::GaussianProcessRegression& gp, const gpr::Observation& obs,
-               gpr::AtomsConfiguration& cfg, bool hssvd)
+               gpr::AtomsConfiguration& cfg, bool hssvd, int report_level = 0)
 {
     gpr::InputParameters params;
     params.gp_sigma2.value = 1e-4;
@@ -87,7 +89,7 @@ void configure(gpr::GaussianProcessRegression& gp, const gpr::Observation& obs,
     params.jitter_sigma2.value = 1e-10;
     params.magnSigma2.value = 1.0;
     params.constSigma2.value = 1.0;
-    params.report_level.value = 0;
+    params.report_level.value = report_level;
     gp.initialize(params, cfg);
     gp.setHssvdBackend(hssvd);
     if (hssvd) gp.setHssvdDualLapackRrr(true);
@@ -833,6 +835,36 @@ TEST(HssvdCholeskyAgreement, IntegratedJointCovarianceMatchesItsMarginals)
                     .isApprox(gpr::FieldMatrixd::Constant(2, 6, noise), 1e-8));
         }
     }
+}
+
+// The dual-kernel factorization keeps no Mercer multi-index, so numBasis()
+// is 0. The report must not print that 0 as the basis size.
+TEST(HssvdCholeskyAgreement, DualKernelReportDoesNotCallTheMercerBasisZero)
+{
+    std::ostringstream captured;
+    std::streambuf* const previous = std::clog.rdbuf(captured.rdbuf());
+    gpr::AtomsConfiguration cfg = twoAtomConfig();
+    const gpr::Observation obs = trainingSet();
+    gpr::GaussianProcessRegression gp;
+    configure(gp, obs, cfg, true, /*report_level=*/2);
+    std::clog.rdbuf(previous);
+
+    ASSERT_TRUE(gp.hssvdDualKernelActiveForTesting());
+    const gpr::StableBasisND& basis = gp.hssvdBasisForTesting();
+    ASSERT_GT(basis.rank(), 0);
+    ASSERT_EQ(basis.numBasis(), 0);
+
+    const std::string log = captured.str();
+    const auto at = log.find("dual kernel factorize done");
+    ASSERT_NE(at, std::string::npos) << log;
+    const auto end = log.find('\n', at);
+    const std::string line =
+        log.substr(at, end == std::string::npos ? std::string::npos : end - at);
+    EXPECT_NE(line.find("rank=" + std::to_string(basis.rank())),
+              std::string::npos)
+        << line;
+    EXPECT_NE(line.find("basis=none"), std::string::npos) << line;
+    EXPECT_EQ(line.find("basis=0"), std::string::npos) << line;
 }
 
 }  // namespace
