@@ -1886,6 +1886,28 @@ gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
 
 # Build provenance. The built-in generator always writes the primary build
 # SBOM; eb-stack adds a recipe-level companion when it is available.
+if get_option('with_python')
+    py = import('python').find_installation(pure: false)
+    # One nanobind: the package this interpreter imports. wrap_mode=forcefallback
+    # would otherwise compile _core against the vendored 2.10.2 headers while the
+    # GIL probe preprocesses a different import. A missing import is an error.
+    nb_resolved = run_command(
+        py,
+        files('python' / 'resolve_nanobind.py'),
+        check: true,
+    ).stdout().strip().split('\n')
+    if nb_resolved.length() != 7
+        error('nanobind resolution did not return version, includes, source, header hash, cmake dir, and source dir')
+    endif
+    nb_version = nb_resolved[0]
+    nb_include = nb_resolved[1]
+    nb_robin = nb_resolved[2]
+    nb_source = nb_resolved[3]
+    nb_header_sha = nb_resolved[4]
+    nb_cmake = nb_resolved[5]
+    nb_srcdir = nb_resolved[6]
+endif
+
 sbom_mode = get_option('sbom')
 sbom_enabled = sbom_mode != 'disabled'
 configure_file(
@@ -1900,6 +1922,9 @@ if sbom_enabled
         'meson_options.txt',
         'pyproject.toml',
     )
+    if get_option('with_python')
+        sbom_inputs += files('python/resolve_nanobind.py')
+    endif
     # libgpr_optim compiles the digest header this target writes, so the
     # generator would otherwise race the libraries it hashes. depends: is
     # the link_with / cargo target for each in-tree library. A missing
@@ -1969,6 +1994,31 @@ if sbom_enabled
         sbom_library_specs,
         check: true,
     )
+    sbom_python_manifest = meson.project_build_root() / 'sbom-python-components.json'
+    sbom_extra_args = []
+    if get_option('with_python')
+        run_command(
+            find_program('python3'),
+            files('scripts/sbom_manifest.py'),
+            '--python',
+            sbom_python_manifest,
+            nb_version,
+            nb_include,
+            nb_robin,
+            nb_source,
+            nb_header_sha,
+            check: true,
+        )
+        sbom_extra_args += ['--python-components', sbom_python_manifest]
+    else
+        run_command(
+            find_program('python3'),
+            files('scripts/sbom_manifest.py'),
+            '--remove',
+            sbom_python_manifest,
+            check: true,
+        )
+    endif
     gpr_sbom_gen = custom_target(
         'gpridge-sbom',
         input: sbom_inputs,
@@ -2008,7 +2058,7 @@ if sbom_enabled
             '@DEPFILE@',
             '--in-tree-manifest',
             sbom_in_tree_manifest,
-        ],
+        ] + sbom_extra_args,
         # A wheel (do_install=false) carries the copy in gpr_optim/sbom only.
         install: get_option('do_install'),
         install_dir: [
