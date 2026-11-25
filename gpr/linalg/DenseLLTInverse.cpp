@@ -6,7 +6,7 @@
 
 #include <stdexcept>
 
-#include "LinalgThreads.h"
+#include "SerialEigenThreads.h"
 
 namespace gpr {
 namespace linalg {
