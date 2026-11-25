@@ -738,38 +738,30 @@ def _home_path() -> Path | None:
     return home
 
 
-def scrub(value: Any, source_root: Path, build_root: Path) -> Any:
-    """Remove this build's roots and exact user path segments."""
-    if isinstance(value, str):
-        result = _replace_path(value, build_root, "/build")
-        result = _replace_path(result, source_root, "/source")
-        home = _home_path()
-        if home is not None:
-            result = _replace_path(result, home, "/home/<user>")
-        usernames = sorted(
-            {
-                item
-                for item in (os.environ.get("USER"), os.environ.get("USERNAME"))
-                if item
-            }
-        )
-        for username in usernames:
-            result = re.sub(
-                rf"(?:(?<=/)|(?<=\\)){re.escape(username)}(?=(?:/|\\|$))",
-                "<user>",
-                result,
-            )
-        return result
-    if isinstance(value, list):
-        return [scrub(item, source_root, build_root) for item in value]
-    if isinstance(value, dict):
-        return {
-            key: scrub(item, source_root, build_root) for key, item in value.items()
+def _scrub_roots(value: str, source_root: Path, build_root: Path) -> str:
+    """Replace this build's roots, the home directory and user path segments."""
+    result = _replace_path(value, build_root, "/build")
+    result = _replace_path(result, source_root, "/source")
+    home = _home_path()
+    if home is not None:
+        result = _replace_path(result, home, "/home/<user>")
+    usernames = sorted(
+        {
+            item
+            for item in (os.environ.get("USER"), os.environ.get("USERNAME"))
+            if item
         }
-    return value
+    )
+    for username in usernames:
+        result = re.sub(
+            rf"(?:(?<=/)|(?<=\\)){re.escape(username)}(?=(?:/|\\|$))",
+            "<user>",
+            result,
+        )
+    return result
 
 
-# Absolute paths a document may name as written: the roots scrub() writes
+# Absolute paths a document may name as written: the roots _scrub_roots writes
 # and distribution directories. Any other absolute path is host-specific.
 _PUBLIC_PATH_ROOTS = (
     "/source",
@@ -801,7 +793,8 @@ def redact_paths(text: str) -> str:
 
     A path under one of ``_PUBLIC_PATH_ROOTS`` is kept. Any other keeps only
     its last component, behind a digest of its directory, so two files of
-    one name in different directories stay distinct. Apply after scrub().
+    one name in different directories stay distinct. Apply after
+    ``_scrub_roots``.
     """
 
     def placeholder(path: str) -> str:
@@ -819,15 +812,21 @@ def redact_paths(text: str) -> str:
     )
 
 
-def publish(value: Any, source_root: Path, build_root: Path) -> Any:
-    """``value`` with build roots scrubbed and host-specific paths redacted."""
+def scrub(value: Any, source_root: Path, build_root: Path) -> Any:
+    """``value`` with no host path: roots replaced, other paths redacted.
+
+    The build and source roots, the home directory and user path segments
+    are replaced first (``_scrub_roots``); every remaining absolute path
+    outside ``_PUBLIC_PATH_ROOTS``, bare or in a flag, is then a
+    placeholder (``redact_paths``).
+    """
     if isinstance(value, str):
-        return redact_paths(scrub(value, source_root, build_root))
+        return redact_paths(_scrub_roots(value, source_root, build_root))
     if isinstance(value, list):
-        return [publish(item, source_root, build_root) for item in value]
+        return [scrub(item, source_root, build_root) for item in value]
     if isinstance(value, dict):
         return {
-            key: publish(item, source_root, build_root) for key, item in value.items()
+            key: scrub(item, source_root, build_root) for key, item in value.items()
         }
     return value
 
@@ -972,7 +971,7 @@ def published_build_options(
         entry = {
             key: option[key] for key in ("name", "section", "machine") if key in option
         }
-        entry["value"] = publish(
+        entry["value"] = scrub(
             _redact_secret_assignments(option.get("value")), source_root, build_root
         )
         published.append(entry)
@@ -1546,7 +1545,7 @@ def relative_filename(scrubbed: str) -> str:
 def file_entry(path: Path, source_root: Path, build_root: Path) -> dict[str, str]:
     """A hashed artifact. SPDX 2.3 requires SHA-1 on every file."""
     data = path.read_bytes()
-    scrubbed = str(publish(str(path), source_root, build_root))
+    scrubbed = str(scrub(str(path), source_root, build_root))
     return {
         "path": scrubbed,
         "relative": relative_filename(scrubbed),
@@ -2508,7 +2507,7 @@ def python_components(
                 NOASSERTION,
                 "",
                 "robin-map include directory is missing: "
-                + publish(raw_robin, source_root, build_root),
+                + scrub(raw_robin, source_root, build_root),
             )
             rm_license, rm_license_source = (
                 dependency_license({"name": "robin-map"}),
@@ -2624,7 +2623,7 @@ def main() -> None:
         build_root,
     )
     raw_compilers = read_json(args.meson_info, "intro-compilers.json", {})
-    compilers = publish(raw_compilers, root, build_root)
+    compilers = scrub(raw_compilers, root, build_root)
     hash_files = not args.source_distribution
     toolchain_dirs = compiler_search_directories(raw_compilers) if hash_files else None
     search_source = "compiler" if toolchain_dirs is not None else "default-list"
