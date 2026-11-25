@@ -707,6 +707,13 @@ public:
     void execute(pot::PotentialWrapper& general_potential);
     /// Replace the true-force secant and drop its history.
     void setSecantHessianConfig(const gpr::optim::SecantHessianConfig& config);
+    /// A caller that already seeded the orientation from a secant of its own
+    /// turns this off, so the dimer's secant, replayed from whatever rows it
+    /// was handed, does not replace that seed. The Hessian seeds are kept.
+    void setSecantOrientationSeed(bool enabled) noexcept
+    {
+        secant_orientation_seed_ = enabled;
+    }
     [[nodiscard]] const gpr::optim::SecantHessian& secantHessian()
         const noexcept
     {
@@ -2770,6 +2777,7 @@ private:
     gpr::optim::SecantCurvatureCounts secant_counts_;
     std::size_t secant_pairs_checked_ = 0;
     bool secant_probe_in_progress_ = false;
+    bool secant_orientation_seed_ = true;
     void syncSecantQuadraticPrior();
     /// Feed a true-force measurement to the secant. Its pair counts join the
     /// ledger only when this dimer is the one that measured it.
