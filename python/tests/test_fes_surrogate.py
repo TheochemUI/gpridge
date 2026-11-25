@@ -178,6 +178,25 @@ def test_rate_takes_one_diffusion_per_variable(trained):
         trained.rate_path(PATH, 0, 8, beta=4.0, diffusion=[1.0, 0.0])
 
 
+def test_grad_F_is_the_gradient_and_a_mean_force_is_negated():
+    # F = x^2 from its values at +-1 and one gradient at 0.5, where the mean
+    # force is -2x = -1.
+    s = np.array([[-1.0], [0.5], [1.0]])
+    mean_force = np.array([[0.0], [-1.0], [0.0]])
+    fes = FreeEnergySurrogate(1, noise_variance=1e-8, jitter_variance=1e-8)
+    fes.train(
+        s,
+        s[:, 0] ** 2,
+        grad_F=-mean_force,
+        grad_noise_var=np.full(s.shape, 1e-8),
+        grad_present=[False, True, False],
+    )
+    step = 1e-4
+    F, grad, _ = fes.predict([[0.5 - step], [0.5], [0.5 + step]], with_gradient=True)
+    assert (F[2] - F[0]) / (2.0 * step) == pytest.approx(1.0, abs=1e-3)
+    assert grad[1, 0] == pytest.approx(1.0, abs=1e-3)
+
+
 def test_noise_from_weights_scales_as_the_inverse_weight():
     np.testing.assert_allclose(
         noise_from_weights([4.0, 2.0, 1.0, 1e-6], 0.01, 0.1), [0.01, 0.02, 0.04, 0.1]
