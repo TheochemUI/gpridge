@@ -83,6 +83,7 @@ from gpr_optim.errors import (
     OracleError,
     OutOfSupportError,
     SizeLimitError,
+    UnitMismatchError,
     UnsupportedError,
     status_name,
 )
@@ -283,6 +284,7 @@ __all__ = [
     "UnsupportedError",
     "ABIError",
     "OutOfSupportError",
+    "UnitMismatchError",
     "InternalError",
     "EngineError",
     "status_name",

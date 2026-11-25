@@ -817,6 +817,29 @@ end
     @test cond.report.factor_appended in (0, 1)
 end
 
+@testset "ln prefactor refuses halves of different omega_scale" begin
+    native = GPRidge.with(htst_options_defaults(); project_translation=Cint(0),
+                          project_rotation=Cint(0))
+    scaled = GPRidge.with(native; omega_scale=9.82269385e13)
+    x = [0.2, -0.1, 0.4]
+    h_min = [1.0 0.0 0.0; 0.0 3.0 0.0; 0.0 0.0 5.0]
+    h_sad = [-2.0 0.0 0.0; 0.0 3.0 0.0; 0.0 0.0 5.0]
+    minimum = htst_half_from_hessian(h_min, x, GPR_HTST_MINIMUM; options=scaled).half
+    saddle = htst_half_from_hessian(h_sad, x, GPR_HTST_SADDLE; options=native).half
+    @test minimum.omega_scale == 9.82269385e13
+    @test saddle.omega_scale == 1.0
+    err = try
+        htst_ln_prefactor(minimum, saddle)
+        nothing
+    catch e
+        e
+    end
+    @test err isa GPRidgeError && err.status == GPR_ERR_UNIT_MISMATCH
+    scaled_saddle = htst_half_from_hessian(h_sad, x, GPR_HTST_SADDLE; options=scaled).half
+    @test isapprox(htst_ln_prefactor(minimum, scaled_saddle).ln_nu,
+                   log(9.82269385e13 / (2pi)); atol=1e-12)
+end
+
 @testset "harmonic prefactor halves" begin
     model, r_min = lj_dimer_model()
     x0 = [0.0, 0.0, 0.0, r_min, 0.0, 0.0]

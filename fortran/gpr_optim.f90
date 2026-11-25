@@ -25,6 +25,7 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_ERR_UNSUPPORTED  = -10
   integer(c_int), parameter, public :: GPR_ERR_ABI          = -11
   integer(c_int), parameter, public :: GPR_ERR_OUT_OF_SUPPORT = -12
+  integer(c_int), parameter, public :: GPR_ERR_UNIT_MISMATCH = -13
   integer(c_int), parameter, public :: GPR_ERR_INTERNAL     = -99
 
   !> C ABI version this module was written against (gpr_optim_c.h).
@@ -1134,6 +1135,8 @@ module gpr_optim
     !> GP-variance estimate of the spread of ln_sum, never a certificate.
     real(c_double) :: ln_sum_std = 0.0d0
     real(c_double) :: imaginary_frequency = 0.0d0
+    !> omega_scale of ln_sum and the frequencies.
+    real(c_double) :: omega_scale = 0.0d0
   end type
 
   !> Local-band knobs (gpr_local_band_config_t). The initializers are

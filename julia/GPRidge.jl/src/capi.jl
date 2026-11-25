@@ -15,6 +15,7 @@ const GPR_ERR_ORACLE = Cint(-9)
 const GPR_ERR_UNSUPPORTED = Cint(-10)
 const GPR_ERR_ABI = Cint(-11)
 const GPR_ERR_OUT_OF_SUPPORT = Cint(-12)
+const GPR_ERR_UNIT_MISMATCH = Cint(-13)
 const GPR_ERR_INTERNAL = Cint(-99)
 
 # Model types (gpr_model_type_t)
@@ -2440,7 +2441,10 @@ function htst_half(x::AbstractVector{<:Real}, kind::Integer; model=nothing, orac
     return (half=half[], frequencies=freq, measured=meas .!= 0)
 end
 
-"""`ln nu = minimum.ln_sum - saddle.ln_sum` and its GP-variance spread."""
+"""
+`ln nu = minimum.ln_sum - saddle.ln_sum` and its GP-variance spread. Halves
+computed with different `omega_scale` throw `GPR_ERR_UNIT_MISMATCH`.
+"""
 function htst_ln_prefactor(minimum::HtstHalf, saddle::HtstHalf)
     lo = Ref(minimum)
     hi = Ref(saddle)

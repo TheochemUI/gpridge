@@ -52,6 +52,7 @@ enum class Status : int {
     Abi = GPR_ERR_ABI,
     Internal = GPR_ERR_INTERNAL,
     OutOfSupport = GPR_ERR_OUT_OF_SUPPORT,
+    UnitMismatch = GPR_ERR_UNIT_MISMATCH,
 };
 
 enum class OptimAlg : int {

@@ -730,6 +730,8 @@ const char* gpr_status_name(int status)
             return "GPR_ERR_ABI";
         case GPR_ERR_OUT_OF_SUPPORT:
             return "GPR_ERR_OUT_OF_SUPPORT";
+        case GPR_ERR_UNIT_MISMATCH:
+            return "GPR_ERR_UNIT_MISMATCH";
         case GPR_ERR_INTERNAL:
             return "GPR_ERR_INTERNAL";
         default:
@@ -3664,6 +3666,7 @@ StoredHalf stored_half(const htst::Half& h, int n_coords)
     half.ln_sum = h.ln_sum;
     half.ln_sum_std = h.ln_sum_std;
     half.imaginary_frequency = h.imaginary_frequency;
+    half.omega_scale = h.omega_scale;
     out.frequencies.assign(static_cast<std::size_t>(n_coords), 0.0);
     out.measured.assign(static_cast<std::size_t>(n_coords), 0);
     for (Eigen::Index i = 0; i < h.frequencies.size() && i < n_coords; ++i)
@@ -3922,7 +3925,8 @@ int gpr_htst_ln_prefactor(const gpr_htst_half_t* minimum,
     const auto usable = [](const gpr_htst_half_t* half, int kind) {
         return half &&
                half->struct_size >=
-                   offsetof(gpr_htst_half_t, ln_sum_std) + sizeof(double) &&
+                   offsetof(gpr_htst_half_t, omega_scale) + sizeof(double) &&
+               half->omega_scale > 0.0 && std::isfinite(half->omega_scale) &&
                half->kind == kind &&
                (half->status == GPR_HTST_OK ||
                 half->status == GPR_HTST_NOT_CONVERGED);
@@ -3936,6 +3940,10 @@ int gpr_htst_ln_prefactor(const gpr_htst_half_t* minimum,
         return fail(GPR_ERR_INVALID_ARG,
                     "gpr_htst_ln_prefactor needs the minimum half to have "
                     "exactly one more real mode than the saddle half");
+    if (minimum->omega_scale != saddle->omega_scale)
+        return fail(GPR_ERR_UNIT_MISMATCH,
+                    "gpr_htst_ln_prefactor needs both halves computed with "
+                    "the same omega_scale");
     *ln_nu = minimum->ln_sum - saddle->ln_sum;
     if (ln_nu_std)
         *ln_nu_std = std::hypot(minimum->ln_sum_std, saddle->ln_sum_std);

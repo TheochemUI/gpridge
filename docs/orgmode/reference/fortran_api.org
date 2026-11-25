@@ -420,6 +420,7 @@ integer(c_int) :: converged = 0
 real(c_double) :: ln_sum = 0.0d0
 real(c_double) :: ln_sum_std = 0.0d0
 real(c_double) :: imaginary_frequency = 0.0d0
+real(c_double) :: omega_scale = 0.0d0
 #+end_src
 
 ** ~LocalBandConfig~
@@ -2583,6 +2584,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | ~GPR_ERR_UNSUPPORTED~ | -10 |
 | ~GPR_ERR_ABI~ | -11 |
 | ~GPR_ERR_OUT_OF_SUPPORT~ | -12 |
+| ~GPR_ERR_UNIT_MISMATCH~ | -13 |
 | ~GPR_ERR_INTERNAL~ | -99 |
 
 ** C ABI version this module was written against (gpr_optim_c.h)

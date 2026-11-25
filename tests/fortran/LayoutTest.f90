@@ -140,7 +140,7 @@ program layout_test
   call compare('gpr_htst_options_t', 18_c_int, c_sizeof(htst_options), &
       offset_of(c_loc(htst_options), c_loc(htst_options%variance_step)))
   call compare('gpr_htst_half_t', 19_c_int, c_sizeof(htst_half), &
-      offset_of(c_loc(htst_half), c_loc(htst_half%imaginary_frequency)))
+      offset_of(c_loc(htst_half), c_loc(htst_half%omega_scale)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.

@@ -41,6 +41,9 @@ program prefactor_test
   type(DerivativeReport) :: report
   type(HTSTOptions) :: measured_options
   type(HTSTHalf) :: surrogate, measured, refined, half
+  type(HTSTOptions) :: native_options, scaled_options
+  type(HTSTHalf) :: scaled_minimum, native_saddle
+  real(c_double) :: H_min3(9), H_sad3(9), x3(3)
   type(MinimizeConfig) :: minimize_config
   real(c_double) :: R(n_obs * n_coords), E(n_obs), G(n_obs * n_coords)
   real(c_double) :: x0(n_coords), far(n_coords), v(n_coords), e3(n_coords)
@@ -163,6 +166,28 @@ program prefactor_test
 
   call gpr_htst_ln_prefactor(measured, refined, ln_nu, stat=stat)
   if (stat /= GPR_ERR_INVALID_ARG) error stop 'two minima are not a prefactor'
+
+  ! Halves in different frequency units are not a prefactor.
+  native_options = gpr_htst_options_defaults()
+  native_options%project_translation = 0
+  native_options%project_rotation = 0
+  scaled_options = native_options
+  scaled_options%omega_scale = GPR_HTST_OMEGA_EV_ANGSTROM_AMU
+  x3 = [0.2d0, -0.1d0, 0.4d0]
+  H_min3 = 0.0d0
+  H_min3([1, 5, 9]) = [1.0d0, 3.0d0, 5.0d0]
+  H_sad3 = H_min3
+  H_sad3(1) = -2.0d0
+  call gpr_htst_half_from_hessian(H_min3, x3, GPR_HTST_MINIMUM, &
+      scaled_minimum, scaled_options, stat=stat)
+  if (stat /= GPR_SUCCESS) error stop 'scaled minimum half failed'
+  call gpr_htst_half_from_hessian(H_sad3, x3, GPR_HTST_SADDLE, &
+      native_saddle, native_options, stat=stat)
+  if (stat /= GPR_SUCCESS) error stop 'native saddle half failed'
+  if (scaled_minimum%omega_scale /= GPR_HTST_OMEGA_EV_ANGSTROM_AMU) &
+      error stop 'half omega_scale not recorded'
+  call gpr_htst_ln_prefactor(scaled_minimum, native_saddle, ln_nu, stat=stat)
+  if (stat /= GPR_ERR_UNIT_MISMATCH) error stop 'mixed omega_scale accepted'
 
   E_new = 0.0d0
   G_new = 0.0d0

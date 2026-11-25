@@ -119,13 +119,14 @@ double zeroCutoff(const Spectrum& s, Eigen::Index dof)
 }
 
 Half unavailableHalf(Kind kind, Source source, Eigen::Index n_coords,
-                     std::string message)
+                     double omega_scale, std::string message)
 {
     Half half;
     half.status = Status::Unavailable;
     half.kind = kind;
     half.source = source;
     half.n_coords = static_cast<int>(n_coords);
+    half.omega_scale = omega_scale;
     half.message = std::move(message);
     return half;
 }
@@ -154,6 +155,7 @@ Half summarize(const Spectrum& s, const Eigen::VectorXd& x, Kind kind,
     half.kind = kind;
     half.n_coords = static_cast<int>(x.size());
     half.n_projected = s.n_projected;
+    half.omega_scale = options.omega_scale;
     const Eigen::Index modes = s.eigenvalues.size();
     if (modes == 0) {
         half.status = Status::Unavailable;
@@ -306,12 +308,12 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
             throw std::invalid_argument(report.message);
         return unavailableHalf(kind,
                                oracle ? Source::Refined : Source::Surrogate,
-                               dof, report.message);
+                               dof, options.omega_scale, report.message);
     }
     if (hessians.empty())
-        return unavailableHalf(kind,
-                               oracle ? Source::Refined : Source::Surrogate,
-                               dof, "posterior returned no Hessian");
+        return unavailableHalf(
+            kind, oracle ? Source::Refined : Source::Surrogate, dof,
+            options.omega_scale, "posterior returned no Hessian");
     const Eigen::MatrixXd surrogate_hessian = hessians[0];
     posterior::DerivativeOptions variance_options;
     variance_options.variance_step = options.variance_step;
@@ -552,6 +554,7 @@ Half searchHalf(const EvaluationRecord& record, const Eigen::VectorXd& x,
                    ? Source::Measured
                    : (request.mode == Mode::Refined ? Source::Refined
                                                     : Source::Surrogate));
+    const double scale = request.options.omega_scale;
     try {
         const Options options =
             geometryOptions(request.options, atoms, x.size());
@@ -564,13 +567,13 @@ Half searchHalf(const EvaluationRecord& record, const Eigen::VectorXd& x,
         }
         if (request.mode == Mode::Measured) {
             if (!oracle)
-                return unavailableHalf(kind, requested_source, x.size(),
+                return unavailableHalf(kind, requested_source, x.size(), scale,
                                        "measured prefactor requires an oracle");
             return measured(oracle, x, kind, options);
         }
         const Observation obs = record.nearest(x, kSearchHalfRows);
         if (obs.R.rows() == 0)
-            return unavailableHalf(kind, requested_source, x.size(),
+            return unavailableHalf(kind, requested_source, x.size(), scale,
                                    "no evaluations near stationary point");
         GaussianProcessRegression gp;
         gp.initialize(params, atoms);
@@ -579,18 +582,19 @@ Half searchHalf(const EvaluationRecord& record, const Eigen::VectorXd& x,
         gp.setHyperparameters(obs, atoms);
         gp.optimize(obs);
         if (!gp.isDecomposedSuccessfully())
-            return unavailableHalf(kind, requested_source, x.size(),
+            return unavailableHalf(kind, requested_source, x.size(), scale,
                                    "GP Cholesky decomposition failed");
         return request.mode == Mode::Refined
                    ? refined(gp, oracle, x, kind, options)
                    : surrogate(gp, x, kind, options);
     } catch (const std::bad_alloc&) {
-        return unavailableHalf(kind, requested_source, x.size(),
+        return unavailableHalf(kind, requested_source, x.size(), scale,
                                "prefactor allocation failed");
     } catch (const std::exception& error) {
-        return unavailableHalf(kind, requested_source, x.size(), error.what());
+        return unavailableHalf(kind, requested_source, x.size(), scale,
+                               error.what());
     } catch (...) {
-        return unavailableHalf(kind, requested_source, x.size(),
+        return unavailableHalf(kind, requested_source, x.size(), scale,
                                "prefactor computation failed");
     }
 }

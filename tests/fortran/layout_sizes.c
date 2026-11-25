@@ -128,7 +128,7 @@ size_t gpr_layout_last_offset(int which)
         case LAYOUT_HTST_OPTIONS:
             return offsetof(gpr_htst_options_t, variance_step);
         case LAYOUT_HTST_HALF:
-            return offsetof(gpr_htst_half_t, imaginary_frequency);
+            return offsetof(gpr_htst_half_t, omega_scale);
         default:
             return 0;
     }

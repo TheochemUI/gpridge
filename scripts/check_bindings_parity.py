@@ -948,6 +948,7 @@ def check_python(spec: dict) -> dict:
         "GPR_ERR_UNSUPPORTED": ("errors", "UnsupportedError"),
         "GPR_ERR_ABI": ("errors", "ABIError"),
         "GPR_ERR_OUT_OF_SUPPORT": ("errors", "OutOfSupportError"),
+        "GPR_ERR_UNIT_MISMATCH": ("errors", "UnitMismatchError"),
         "GPR_ERR_INTERNAL": ("errors", "InternalError"),
         "GPR_OPT_SCG": ("core_enum", "OptimizationAlgorithms.SCG_opt"),
         "GPR_OPT_FACTORIZED": ("core_enum", "OptimizationAlgorithms.INLA_opt"),

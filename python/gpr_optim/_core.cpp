@@ -432,6 +432,9 @@ static void raise_for_c_status(int status,
   case GPR_ERR_OUT_OF_SUPPORT:
     cls = "OutOfSupportError";
     break;
+  case GPR_ERR_UNIT_MISMATCH:
+    cls = "UnitMismatchError";
+    break;
   default:
     cls = "InternalError";
     break;
@@ -1273,6 +1276,7 @@ static void copy_c_prefactors(gpr_neb_t handle, gpr::neb::GPNEBResult &out) {
     core.ln_sum = half.ln_sum;
     core.ln_sum_std = half.ln_sum_std;
     core.imaginary_frequency = half.imaginary_frequency;
+    core.omega_scale = half.omega_scale;
     core.oracle_calls = half.oracle_calls;
     core.n_measured = half.n_measured;
     core.converged = half.converged != 0;
@@ -1541,6 +1545,7 @@ htst::Half half_from_c(const gpr_htst_half_t &half,
   out.ln_sum = half.ln_sum;
   out.ln_sum_std = half.ln_sum_std;
   out.imaginary_frequency = half.imaginary_frequency;
+  out.omega_scale = half.omega_scale;
   out.oracle_calls = half.oracle_calls;
   out.n_measured = half.n_measured;
   out.converged = half.converged != 0;
@@ -1578,6 +1583,7 @@ gpr_htst_half_t half_to_c(const htst::Half &half) {
   out.ln_sum = half.ln_sum;
   out.ln_sum_std = half.ln_sum_std;
   out.imaginary_frequency = half.imaginary_frequency;
+  out.omega_scale = half.omega_scale;
   return out;
 }
 
@@ -2539,6 +2545,8 @@ NB_MODULE(_core, m) {
               "mode's diagonal curvature variance. No covariance between "
               "modes.")
       .def_ro("imaginary_frequency", &htst::Half::imaginary_frequency)
+      .def_ro("omega_scale", &htst::Half::omega_scale,
+              "HtstOptions.omega_scale of ln_sum and the frequencies.")
       .def_ro("frequencies", &htst::Half::frequencies,
               "Signed mode frequencies (negative: imaginary), padded with "
               "zeros to n_coords.")
@@ -5320,7 +5328,8 @@ NB_MODULE(_core, m) {
       },
       "minimum"_a, "saddle"_a,
       "(ln nu, std) = ln_sum(minimum) - ln_sum(saddle). Raises "
-      "InvalidArgumentError unless both halves are usable.");
+      "InvalidArgumentError unless both halves are usable, and "
+      "UnitMismatchError when their omega_scale differ.");
 
   m.def(
       "request_prefactor",

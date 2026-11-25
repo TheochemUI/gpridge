@@ -588,6 +588,7 @@ gpr_constants <- function() {
     GPR_ERR_UNSUPPORTED = -10L,
     GPR_ERR_ABI = -11L,
     GPR_ERR_OUT_OF_SUPPORT = -12L,
+    GPR_ERR_UNIT_MISMATCH = -13L,
     GPR_ERR_INTERNAL = -99L,
     GPR_OPT_SCG = 0L,
     GPR_OPT_FACTORIZED = 2L,

@@ -691,6 +691,7 @@ class HtstHalf:
     ln_sum: float
     ln_sum_std: float
     imaginary_frequency: float
+    omega_scale: float
     frequencies: NDArray[np.float64]
     measured: list[int]
     message: str
