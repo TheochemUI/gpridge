@@ -193,26 +193,47 @@ def read_build_info() -> dict[str, Any]:
     ``gpr_optim._core.build_info`` supplied the digest compiled from
     ``gpr_sbom_digest.h`` and the installed CycloneDX bytes match it.
 
+    A library built with ``-Dsbom=disabled`` embeds an empty digest. Then
+    ``source`` is ``sbom-disabled``, ``dependencies`` is empty, and no
+    directory is searched: another installation's SBOM does not describe
+    this build. Without the extension, the first complete installed SBOM is
+    read unverified; if there is none, ``SbomLookupError`` is raised.
+
     ``runtime_components`` is ``gpr_optim.provenance.component_registry()``'s
     component list, or None when the extension is not importable.
     """
-    embedded = _core_build_info() or {}
+    embedded = _core_build_info()
     runtime = _runtime_components()
-    embedded_digest = embedded.get("sbom_sha256", "")
+    if embedded is not None and not embedded.get("sbom_sha256"):
+        return {
+            "version": embedded.get("version", ""),
+            "sbom_sha256": "",
+            "source_date_epoch": embedded.get("source_date_epoch", ""),
+            "dependencies": {},
+            "source": "sbom-disabled",
+            "digest_verified": False,
+            "runtime_components": runtime,
+        }
+    embedded_digest = embedded["sbom_sha256"] if embedded is not None else ""
     documents, digest = _select_documents(embedded_digest)
-    version = embedded.get("version", "")
+    if documents is None:
+        raise SbomLookupError(
+            "gpr_optim._core is not importable and no complete installed SBOM was found"
+        )
+    version = embedded.get("version", "") if embedded is not None else ""
+    cyclonedx = json.loads(documents["gpridge.cdx.json"])
     dependencies: dict[str, Any] = {}
-    if documents is not None:
-        cyclonedx = json.loads(documents["gpridge.cdx.json"])
-        if isinstance(cyclonedx, dict):
-            component = cyclonedx.get("metadata", {}).get("component", {})
-            if not version and isinstance(component, dict):
-                version = str(component.get("version") or "")
-            dependencies = _dependencies_from_cyclonedx(cyclonedx)
+    if isinstance(cyclonedx, dict):
+        component = cyclonedx.get("metadata", {}).get("component", {})
+        if not version and isinstance(component, dict):
+            version = str(component.get("version") or "")
+        dependencies = _dependencies_from_cyclonedx(cyclonedx)
     return {
         "version": version,
         "sbom_sha256": digest,
-        "source_date_epoch": embedded.get("source_date_epoch", ""),
+        "source_date_epoch": (
+            embedded.get("source_date_epoch", "") if embedded is not None else ""
+        ),
         "dependencies": dependencies,
         "source": "build-sbom",
         "digest_verified": bool(embedded_digest) and digest == embedded_digest,
