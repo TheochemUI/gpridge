@@ -46,6 +46,7 @@
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/ml/PhaseTimers.h"
+#include "gpr/optimization/HarmonicPrefactor.h"
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "gpr/optimization/StencilIndex.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
@@ -3616,6 +3617,10 @@ struct GPNEBResult {
         return oracle_calls_endpoints + oracle_calls_initial +
                oracle_calls_outer;
     }
+    /// Harmonic prefactor halves for reactant, transition and product.
+    /// Empty when this search did not compute that point. Owned by the
+    /// result, so a later search does not replace them.
+    std::array<std::optional<gpr::htst::Half>, 3> harmonic_halves{};
 };
 
 /**

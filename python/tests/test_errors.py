@@ -30,6 +30,7 @@ STATUS_CLASSES = [
     errors.UnsupportedError,
     errors.ABIError,
     errors.InternalError,
+    errors.OutOfSupportError,
 ]
 
 
@@ -62,6 +63,7 @@ def test_every_c_status_code_has_one_class():
         (errors.InternalError, RuntimeError),
         (errors.AllocationError, MemoryError),
         (errors.EngineError, RuntimeError),
+        (errors.OutOfSupportError, ValueError),
     ],
 )
 def test_each_class_keeps_its_builtin_base(cls, builtin):

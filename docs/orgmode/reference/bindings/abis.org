@@ -31,7 +31,7 @@ rgpot prints:
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
-[startup] abi library=gpr_optim header=1/392/536 loaded=1/392/536 status=verified
+[startup] abi library=gpr_optim header=1/752/896 loaded=1/752/896 status=verified
 #+end_example
 
 The stamps depend on the revisions pinned in =subprojects/*.wrap= and on the
