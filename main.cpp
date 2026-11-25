@@ -2883,8 +2883,12 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                         forces.data(), &energy, nullptr, cell.data());
         return std::pair<double, Eigen::VectorXd>{energy, -forces};
     };
+    // A lone atom moves in an external field, so every coordinate is
+    // measured.
     const Eigen::MatrixXd directions =
-        gpr::optim::physicalCurvatureBasis(positions, atoms);
+        positions.cols() == 3
+            ? Eigen::MatrixXd::Identity(3, 3)
+            : gpr::optim::physicalCurvatureBasis(positions, atoms);
     gpr::neb::CartesianOracleStencil stencil;
     if (raw_candidate != nullptr) {
         const gpr::neb::CartesianOracleCenter measured{
