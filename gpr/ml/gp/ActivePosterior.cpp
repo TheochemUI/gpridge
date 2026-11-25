@@ -16,6 +16,7 @@
 #include "../../covariance_functions/ConditionedKernel.h"
 #include "../../covariance_functions/KernelOperator.h"
 #include "../../covariance_functions/SpeciesEnvironmentKernel.h"
+#include "../../linalg/ExactSchur.h"
 #include "../../linalg/ExactSum.h"
 #ifdef GPR_USE_FEATOMIC
 #include "../../covariance_functions/FeatomicEnvironmentDescriptor.h"
@@ -3051,6 +3052,7 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
     EigenMatrix target_candidate(target_queries.size() * dimensions, channels);
     double target_variance = 0.0;
     linalg::ExactSum stable_target_variance;
+    linalg::ExactSum stable_target_signal;
     Eigen::Index first = 0;
     for (const Eigen::Index target: target_queries) {
         const Coord target_position = positions.middleRows(target, 1);
@@ -3063,6 +3065,8 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
             if (linalg::stablePosteriorVarianceEnabled()) {
                 stable_target_variance.add(background(source, source));
                 stable_target_variance.add(residual_self(channel, channel));
+                stable_target_signal.add(background(source, source));
+                stable_target_signal.add(residual_self(channel, channel));
                 for (Eigen::Index row = 0; row < whitened.rows(); ++row)
                     stable_target_variance.addProduct(-whitened(row, source),
                                                       whitened(row, source));
@@ -3079,8 +3083,12 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
         }
         first += dimensions;
     }
-    if (linalg::stablePosteriorVarianceEnabled())
+    if (linalg::stablePosteriorVarianceEnabled()) {
         target_variance = stable_target_variance.value();
+        if (!linalg::acceptStablePosteriorVariance(
+                target_variance, stable_target_signal.value()))
+            return std::nullopt;
+    }
     return jointObservationVarianceReduction(std::move(candidate),
                                              target_candidate, target_variance,
                                              noise_variance);
@@ -3171,20 +3179,28 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         !hasTrainingCholeskyFactor(training_energy.rows()))
         return false;
     Eigen::VectorXd variance;
-    if (linalg::stablePosteriorVarianceEnabled())
-        variance = backend().bordered_cholesky_diagonal(L, training_energy,
-                                                        prior_diag);
-    else
-        variance =
-            prior_diag - trainingSolver().quadraticDiagonal(training_energy);
+    try {
+        if (linalg::stablePosteriorVarianceEnabled())
+            variance = backend().bordered_cholesky_diagonal(L, training_energy,
+                                                            prior_diag);
+        else
+            variance = prior_diag -
+                       trainingSolver().quadraticDiagonal(training_energy);
+    } catch (const linalg::StableVarianceError&) {
+        return false;
+    }
     if (variance.size() != n || !variance.allFinite()) return false;
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const double scale = linalg::stablePosteriorVarianceEnabled()
-                                 ? std::abs(prior_diag(i))
-                                 : std::max(1.0, std::abs(prior_diag(i)));
-        const double roundoff = std::numeric_limits<double>::epsilon() * scale;
-        if (variance(i) < 0.0 && std::abs(variance(i)) <= roundoff)
-            variance(i) = 0.0;
+    if (linalg::stablePosteriorVarianceEnabled()) {
+        if (!linalg::acceptStablePosteriorVariance(variance, prior_diag))
+            return false;
+    } else {
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const double scale = std::max(1.0, std::abs(prior_diag(i)));
+            const double roundoff =
+                std::numeric_limits<double>::epsilon() * scale;
+            if (variance(i) < 0.0 && std::abs(variance(i)) <= roundoff)
+                variance(i) = 0.0;
+        }
     }
     variance *= outputVarianceScaleSquared();
 

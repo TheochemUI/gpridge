@@ -12,6 +12,8 @@
 
 #include <Eigen/Core>
 #include <atomic>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "../../backend/Macros.h"
@@ -29,6 +31,73 @@ inline void configureStablePosteriorVariance(bool enabled) noexcept
 [[nodiscard]] inline bool stablePosteriorVarianceEnabled() noexcept
 {
     return stable_posterior_variance.load(std::memory_order_relaxed);
+}
+
+/// Ulps of the signal variance that a compensated posterior variance may
+/// sit below zero. Higham's bound on compensated summation is about
+/// 2*eps*sum|terms|. A prior and the squares that cancel it are at most
+/// two copies of the signal variance, so a mathematical zero rounds no
+/// lower than -4*eps*sigma2. The constant does not grow with the number
+/// of training rows.
+inline constexpr int kStablePosteriorVarianceRoundoffUlps = 4;
+
+class StableVarianceError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+/// Accept one stable posterior variance.
+/// A nonnegative finite value is unchanged. A negative value at or above
+/// -kStablePosteriorVarianceRoundoffUlps * eps * signal_variance is
+/// replaced by 0. Any more negative value, and any NaN or infinity, is
+/// rejected. signal_variance is the variance of the diagonal that entered
+/// the reduction: the kernel signal k(x,x), plus observation noise when
+/// that noise was added to the same diagonal. For the training-row latent
+/// identity the same role is the noise variance that bounds the identity.
+/// signal_variance is read only for a negative value.
+[[nodiscard]] inline bool acceptStablePosteriorVariance(
+    double& variance, double signal_variance) noexcept
+{
+    if (!std::isfinite(variance)) return false;
+    if (variance >= 0.0) return true;
+    if (!(signal_variance > 0.0) || !std::isfinite(signal_variance))
+        return false;
+    const double allowance =
+        static_cast<double>(kStablePosteriorVarianceRoundoffUlps) *
+        std::numeric_limits<double>::epsilon() * signal_variance;
+    if (variance >= -allowance) {
+        variance = 0.0;
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] inline bool acceptStablePosteriorVariance(
+    Eigen::VectorXd& variance, const Eigen::VectorXd& signal) noexcept
+{
+    if (variance.size() != signal.size()) return false;
+    for (Eigen::Index i = 0; i < variance.size(); ++i)
+        if (!acceptStablePosteriorVariance(variance(i), signal(i)))
+            return false;
+    return true;
+}
+
+inline void requireStablePosteriorVariance(double& variance,
+                                           double signal_variance)
+{
+    if (!acceptStablePosteriorVariance(variance, signal_variance))
+        throw StableVarianceError(
+            "stable posterior variance is not finite and nonnegative");
+}
+
+inline void requireStablePosteriorVariance(Eigen::VectorXd& variance,
+                                           const Eigen::VectorXd& signal)
+{
+    if (variance.size() != signal.size())
+        throw StableVarianceError(
+            "stable posterior variance and signal variance disagree");
+    for (Eigen::Index i = 0; i < variance.size(); ++i)
+        requireStablePosteriorVariance(variance(i), signal(i));
 }
 
 /**
@@ -66,6 +135,7 @@ template <typename Derived>
             pivot.addProduct(-value, value);
         }
         diagonal(column) = pivot.value();
+        requireStablePosteriorVariance(diagonal(column), prior(column));
     }
     return diagonal;
 }
@@ -96,15 +166,21 @@ template <typename PriorDerived, typename WeightDerived, typename SolvedDerived>
         return static_cast<double>(prior_variance - projected_variance);
     }
     ExactSum pivot;
+    ExactSum signal;
     for (Eigen::Index column = 0; column < prior.cols(); ++column)
-        for (Eigen::Index row = 0; row < prior.rows(); ++row)
+        for (Eigen::Index row = 0; row < prior.rows(); ++row) {
             pivot.addTripleProduct(weights(row), prior(row, column),
                                    weights(column));
+            signal.addTripleProduct(weights(row), prior(row, column),
+                                    weights(column));
+        }
     for (Eigen::Index row = 0; row < whitened_action.size(); ++row) {
         const double value = whitened_action(row);
         pivot.addProduct(-value, value);
     }
-    return pivot.value();
+    double variance = pivot.value();
+    requireStablePosteriorVariance(variance, signal.value());
+    return variance;
 }
 
 }  // namespace gpr::linalg
