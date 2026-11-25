@@ -192,7 +192,19 @@ tree and =SOURCE_DATE_EPOCH=, generates the SBOM in each, and compares all
 five outputs byte for byte. Source, build, and home paths are scrubbed from
 the introspected properties before serialization, including a path glued to
 =-I=, =-L= or =-isystem= and a path joined by a comma in =-Wl,-rpath,= or
-=-Wl,-rpath-link,=.
+=-Wl,-rpath-link,=. They become =/source=, =/build= and =/home/<user>=.
+Any other absolute path in a build option, a compiler record, or an artifact
+path is kept only under =/usr=, =/lib*=, =/bin= or =/sbin=; elsewhere it
+becomes =<path-DIGEST>/name=, where the digest is of its directory.
+
+=gpridge:build-options= carries only the options in the generator's
+allowlist: the options of =meson_options.txt= and the Meson options that
+shape the binaries (build type, optimization, compiler standards and
+arguments, base options, install directories). A name that suggests a
+secret (=token=, =key=, =password=, =secret=, =credential=) is never
+published, and a =NAME=value= argument with such a name keeps only
+=NAME=<redacted>=. =gpridge:build-options-withheld= lists the names of the
+other options, subproject options included, without their values.
 
 The integration test validates the generated CycloneDX 1.5, SPDX 2.3, and SPDX
 3.0.1 documents against the official JSON schemas stored beside the test. It

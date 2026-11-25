@@ -489,7 +489,7 @@ def test_documents_do_not_leak_host_paths_or_over_scrub_usernames(
         json.dumps(
             [
                 {
-                    "name": "fixture",
+                    "name": "cpp_args",
                     "value": [
                         str(fake_source),
                         str(info.parent),
@@ -533,7 +533,8 @@ def test_documents_do_not_leak_host_paths_or_over_scrub_usernames(
     assert str(fake_source) not in rendered
     assert str(info.parent) not in rendered
     assert str(Path.home()) not in rendered
-    assert "/srv/<user>/cache" in rendered
+    assert "/srv/" not in rendered
+    assert re.search(r"<path-[0-9a-f]{12}>/cache(?![/\w])", rendered)
     assert "banner" in rendered
     assert "annotation" in rendered
     assert "-L/build" in rendered
@@ -1743,7 +1744,7 @@ def test_home_root_does_not_rewrite_absolute_paths(tmp_path: Path) -> None:
     source = _fake_source(tmp_path)
     info = tmp_path / "build" / "meson-info"
     info.mkdir(parents=True)
-    marker = "/opt/sbom/libfoo.so"
+    marker = "/usr/lib/sbom/libfoo.so"
     (info / "intro-buildoptions.json").write_text(
         json.dumps([{"name": "prefix", "value": marker}])
     )
@@ -1763,6 +1764,174 @@ def test_home_root_does_not_rewrite_absolute_paths(tmp_path: Path) -> None:
     rendered = (output / "gpridge.cdx.json").read_text()
     assert marker in rendered
     assert "/home/<user>opt" not in rendered
+
+
+def _generate_with_info(
+    tmp_path: Path,
+    *,
+    options: list,
+    compilers: dict | None = None,
+    dependencies: list | None = None,
+) -> tuple[Path, str]:
+    source = _fake_source(tmp_path)
+    info = _write_info(tmp_path / "build", dependencies or [])
+    (info / "intro-buildoptions.json").write_text(json.dumps(options))
+    (info / "intro-compilers.json").write_text(json.dumps(compilers or {}))
+    output = tmp_path / "out"
+    _generate(
+        output,
+        info,
+        source_root=source,
+        environment={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+    )
+    rendered = "\n".join(
+        (output / name).read_text()
+        for name in ("gpridge.cdx.json", "gpridge.spdx.json", "gpridge.spdx3.json")
+    )
+    return output, rendered
+
+
+def test_only_allowlisted_option_values_are_published(tmp_path: Path) -> None:
+    output, rendered = _generate_with_info(
+        tmp_path,
+        options=[
+            {"name": "buildtype", "value": "release", "section": "core"},
+            {"name": "with_tests", "value": True, "section": "user"},
+            {"name": "fixture_cache", "value": "hidden-value", "section": "user"},
+            {"name": "rgpot:with_rpc", "value": True, "section": "user"},
+            {"name": "upload_token", "value": "tok-0001", "section": "user"},
+            {"name": "registry_password", "value": "pw-0002", "section": "user"},
+            {
+                "name": "cpp_args",
+                "value": ["-O2", "-DAPI_KEY=key-0003", "-DCLIENT_SECRET=sec-0004"],
+                "section": "compiler",
+                "machine": "host",
+            },
+        ],
+    )
+    for secret in ("hidden-value", "tok-0001", "pw-0002", "key-0003", "sec-0004"):
+        assert secret not in rendered
+    properties = _component_properties(
+        json.loads((output / "gpridge.cdx.json").read_text())
+    )
+    published = {
+        item["name"]: item["value"]
+        for item in json.loads(properties["gpridge:build-options"])
+    }
+    assert published == {
+        "buildtype": "release",
+        "with_tests": True,
+        "cpp_args": ["-O2", "-DAPI_KEY=<redacted>", "-DCLIENT_SECRET=<redacted>"],
+    }
+    assert json.loads(properties["gpridge:build-options-withheld"]) == [
+        "fixture_cache",
+        "registry_password",
+        "rgpot:with_rpc",
+        "upload_token",
+    ]
+
+
+def test_a_secret_named_option_is_withheld_even_when_allowlisted() -> None:
+    module = _generator_module()
+    assert not [
+        name
+        for name in module.PUBLISHED_OPTIONS
+        if module.SECRET_OPTION_NAME.search(name)
+    ]
+    published, withheld = module.published_build_options(
+        [{"name": "prefix", "value": "/usr"}, {"name": "github_token", "value": "x"}],
+        Path("/nonexistent-source"),
+        Path("/nonexistent-build"),
+        allowlist=frozenset({"prefix", "github_token"}),
+    )
+    assert published == [{"name": "prefix", "value": "/usr"}]
+    assert withheld == ["github_token"]
+
+
+def test_option_allowlist_decides_every_project_option() -> None:
+    module = _generator_module()
+    declared = set(
+        re.findall(
+            r"^option\(\s*'([^']+)'",
+            (ROOT / "meson_options.txt").read_text(encoding="utf-8"),
+            flags=re.MULTILINE,
+        )
+    )
+    assert declared
+    assert declared == set(module.PROJECT_OPTIONS)
+    assert set(module.PROJECT_OPTIONS) <= module.PUBLISHED_OPTIONS
+
+
+def test_absolute_paths_outside_public_roots_become_placeholders(
+    tmp_path: Path,
+) -> None:
+    libdir = tmp_path / "site" / "lib"
+    libdir.mkdir(parents=True)
+    (libdir / "libsite.so").write_bytes(b"site")
+    output, rendered = _generate_with_info(
+        tmp_path,
+        options=[
+            {"name": "prefix", "value": "/opt/site/prefix"},
+            {"name": "libdir", "value": "lib/x86_64-linux-gnu"},
+            {
+                "name": "cpp_link_args",
+                "value": ["-L/opt/site/lib", "-Wl,-rpath,/usr/lib/site"],
+            },
+        ],
+        compilers={
+            "host": {
+                "cpp": {
+                    "id": "gcc",
+                    "exelist": ["/opt/toolchain/bin/g++"],
+                    "linker_exelist": ["/usr/bin/g++"],
+                }
+            }
+        },
+        dependencies=[
+            {"name": "site", "version": "1.0", "link_args": [f"-L{libdir}", "-lsite"]}
+        ],
+    )
+    assert "/opt/" not in rendered
+    assert str(tmp_path) not in rendered
+    placeholder = r"<path-[0-9a-f]{12}>"
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    properties = _component_properties(cdx)
+    published = {
+        item["name"]: item["value"]
+        for item in json.loads(properties["gpridge:build-options"])
+    }
+    assert re.fullmatch(f"{placeholder}/prefix", published["prefix"])
+    assert published["libdir"] == "lib/x86_64-linux-gnu"
+    linked = published["cpp_link_args"]
+    assert re.fullmatch(f"-L{placeholder}/lib", linked[0])
+    assert linked[1] == "-Wl,-rpath,/usr/lib/site"
+    compiler = json.loads(properties["gpridge:compilers"])["host"]["cpp"]
+    assert re.fullmatch(f"{placeholder}/g\\+\\+", compiler["exelist"][0])
+    assert compiler["linker_exelist"] == ["/usr/bin/g++"]
+    (component,) = cdx["components"]
+    artifact = _properties(component)["gpridge:artifact-path"]
+    assert re.fullmatch(f"{placeholder}/libsite.so", artifact)
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    assert [item["fileName"] for item in spdx["files"]] == [artifact]
+    module = _generator_module()
+    assert module.redact_paths("/srv/a/libx.so") != module.redact_paths(
+        "/srv/b/libx.so"
+    )
+
+
+def test_a_missing_robin_map_directory_is_reported_without_its_host_path(
+    tmp_path: Path,
+) -> None:
+    module = _generator_module()
+    components = module.python_components(
+        {"nanobind": {"version": "2.0.0", "robin": "/opt/site/robin-map"}},
+        tmp_path / "source",
+        tmp_path / "build",
+        hash_files=False,
+    )
+    reason = {item["name"]: item for item in components}["robin-map"]["version_reason"]
+    assert "/opt/site" not in reason
+    assert re.search(r"<path-[0-9a-f]{12}>/robin-map$", reason)
 
 
 def test_spdx_identities_follow_source_date_epoch_and_repeat_for_equal_inputs(

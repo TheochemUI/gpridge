@@ -712,6 +712,216 @@ def scrub(value: Any, source_root: Path, build_root: Path) -> Any:
     return value
 
 
+# Absolute paths a document may name as written: the roots scrub() writes
+# and distribution directories. Any other absolute path is host-specific.
+_PUBLIC_PATH_ROOTS = (
+    "/source",
+    "/build",
+    "/home/<user>",
+    "/usr",
+    "/lib",
+    "/lib32",
+    "/lib64",
+    "/libx32",
+    "/bin",
+    "/sbin",
+)
+
+
+def _absolute_path_pattern() -> re.Pattern[str]:
+    flags = "|".join(
+        re.escape(flag)
+        for flag in sorted(_ATTACHED_PATH_FLAGS, key=len, reverse=True)
+    )
+    return re.compile(rf"(?P<lead>^|{flags}|[,:=\s'\"])(?P<path>/(?!/)[^\s,:'\"]*)")
+
+
+_ABSOLUTE_PATH = _absolute_path_pattern()
+
+
+def redact_paths(text: str) -> str:
+    """Replace each host-specific absolute path with ``<path-DIGEST>/name``.
+
+    A path under one of ``_PUBLIC_PATH_ROOTS`` is kept. Any other keeps only
+    its last component, behind a digest of its directory, so two files of
+    one name in different directories stay distinct. Apply after scrub().
+    """
+
+    def placeholder(path: str) -> str:
+        if any(path == root or path.startswith(root + "/") for root in _PUBLIC_PATH_ROOTS):
+            return path
+        directory, _sep, name = path.rstrip("/").rpartition("/")
+        digest = hashlib.sha256((directory or "/").encode()).hexdigest()[:12]
+        return f"<path-{digest}>/{name}"
+
+    # A value that is one absolute path may contain spaces.
+    if re.fullmatch(r"/(?!/)[^,:'\"\n]*", text):
+        return placeholder(text)
+    return _ABSOLUTE_PATH.sub(
+        lambda match: match.group("lead") + placeholder(match.group("path")), text
+    )
+
+
+def publish(value: Any, source_root: Path, build_root: Path) -> Any:
+    """``value`` with build roots scrubbed and host-specific paths redacted."""
+    if isinstance(value, str):
+        return redact_paths(scrub(value, source_root, build_root))
+    if isinstance(value, list):
+        return [publish(item, source_root, build_root) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: publish(item, source_root, build_root) for key, item in value.items()
+        }
+    return value
+
+
+SECRET_OPTION_NAME = re.compile(r"token|key|passw(?:or)?d|secret|credential", re.I)
+_SECRET_ASSIGNMENT = re.compile(r"(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)=(?P<value>[^\s,]*)")
+# The options declared in meson_options.txt. A new option is published only
+# once it is added here.
+PROJECT_OPTIONS = (
+    "use_mkl",
+    "allocator",
+    "use_hdf5",
+    "use_capnp",
+    "use_highs",
+    "use_ceres",
+    "use_chemfiles",
+    "do_install",
+    "sbom",
+    "with_tests",
+    "with_fuzzers",
+    "with_drivers",
+    "with_python",
+    "use_openblas",
+    "linalg_backend",
+    "use_highway",
+    "use_openmp",
+    "use_stdpar",
+    "use_stdpar_gpu",
+    "stdpar_gpu_arch",
+    "use_openmp_local_oracle",
+    "use_readcon",
+    "use_readcon_db",
+    "use_anneal",
+    "use_rgmin",
+    "with_ira",
+    "ira_libdir",
+    "ira_includedir",
+    "use_rgpot_xtb",
+    "use_rgpot_metatomic",
+    "use_rgpot_uma",
+    "use_rgpot_mopac",
+    "use_rgpot_nwchem",
+    "use_lammps",
+    "use_cp2k",
+    "use_rgpot_skala",
+    "use_mpi",
+    "use_cutlass",
+    "cutlass_include_dir",
+    "cutlass_cuda_arch",
+    "deterministic_reductions",
+    "gp_predict_via_pcg",
+    "simd_baseline",
+    "use_featomic",
+    "mkl_libdir",
+    "onednn_library",
+    "scheme2_cuda",
+    "scheme2_cuda_arch",
+    "enzyme",
+)
+# Meson built-in, base, and compiler options that shape the binaries.
+_MESON_OPTIONS = (
+    "buildtype",
+    "debug",
+    "optimization",
+    "default_library",
+    "default_both_libraries",
+    "warning_level",
+    "werror",
+    "unity",
+    "unity_size",
+    "prefer_static",
+    "strip",
+    "wrap_mode",
+    "force_fallback_for",
+    "prefix",
+    "bindir",
+    "libdir",
+    "libexecdir",
+    "includedir",
+    "datadir",
+    "b_asneeded",
+    "b_coverage",
+    "b_lto",
+    "b_lto_mode",
+    "b_lto_threads",
+    "b_lundef",
+    "b_ndebug",
+    "b_pch",
+    "b_pgo",
+    "b_pie",
+    "b_sanitize",
+    "b_staticpic",
+    *(
+        f"{language}_{suffix}"
+        for language in ("c", "cpp", "fortran", "rust", "cuda")
+        for suffix in ("std", "args", "link_args")
+    ),
+    "cpp_eh",
+    "cpp_rtti",
+    "cpp_debugstl",
+)
+PUBLISHED_OPTIONS = frozenset((*PROJECT_OPTIONS, *_MESON_OPTIONS))
+
+
+def _redact_secret_assignments(value: Any) -> Any:
+    if isinstance(value, str):
+        return _SECRET_ASSIGNMENT.sub(
+            lambda match: f"{match.group('name')}=<redacted>"
+            if SECRET_OPTION_NAME.search(match.group("name"))
+            else match.group(0),
+            value,
+        )
+    if isinstance(value, list):
+        return [_redact_secret_assignments(item) for item in value]
+    return value
+
+
+def published_build_options(
+    options: list[Any],
+    source_root: Path,
+    build_root: Path,
+    *,
+    allowlist: frozenset[str] = PUBLISHED_OPTIONS,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """``(published, withheld)``: allowlisted option values, other names.
+
+    An option is published only when its name is allowlisted and does not
+    look like a secret. Its value is scrubbed, its host-specific paths are
+    redacted, and a ``NAME=value`` whose name looks like a secret keeps only
+    the name. Every other option is listed by name alone; a subproject
+    option (``sub:name``) is never allowlisted.
+    """
+    published: list[dict[str, Any]] = []
+    withheld: set[str] = set()
+    for option in options:
+        if not isinstance(option, dict) or not isinstance(option.get("name"), str):
+            continue
+        name = option["name"]
+        if name not in allowlist or SECRET_OPTION_NAME.search(name):
+            withheld.add(name)
+            continue
+        entry = {
+            key: option[key] for key in ("name", "section", "machine") if key in option
+        }
+        entry["value"] = publish(
+            _redact_secret_assignments(option.get("value")), source_root, build_root
+        )
+        published.append(entry)
+    return sorted(published, key=canonical), sorted(withheld)
+
+
 def _git(root: Path, args: list[str], *, binary: bool = False) -> str | bytes | None:
     try:
         completed = subprocess.run(
@@ -1279,7 +1489,7 @@ def relative_filename(scrubbed: str) -> str:
 def file_entry(path: Path, source_root: Path, build_root: Path) -> dict[str, str]:
     """A hashed artifact. SPDX 2.3 requires SHA-1 on every file."""
     data = path.read_bytes()
-    scrubbed = str(scrub(str(path), source_root, build_root))
+    scrubbed = str(publish(str(path), source_root, build_root))
     return {
         "path": scrubbed,
         "relative": relative_filename(scrubbed),
@@ -2190,7 +2400,8 @@ def python_components(
             rm_version, rm_version_source, rm_version_reason = (
                 NOASSERTION,
                 "",
-                f"robin-map include directory is missing: {raw_robin}",
+                "robin-map include directory is missing: "
+                + publish(raw_robin, source_root, build_root),
             )
             rm_license, rm_license_source = (
                 dependency_license({"name": "robin-map"}),
@@ -2300,16 +2511,13 @@ def main() -> None:
     if not isinstance(python_manifest, dict):
         raise SystemExit("--python-components must be a JSON object")
     project = read_json(args.meson_info, "intro-projectinfo.json", {})
-    options = sorted(
-        scrub(
-            read_json(args.meson_info, "intro-buildoptions.json", []),
-            root,
-            build_root,
-        ),
-        key=canonical,
+    options, withheld_options = published_build_options(
+        read_json(args.meson_info, "intro-buildoptions.json", []),
+        root,
+        build_root,
     )
     raw_compilers = read_json(args.meson_info, "intro-compilers.json", {})
-    compilers = scrub(raw_compilers, root, build_root)
+    compilers = publish(raw_compilers, root, build_root)
     hash_files = not args.source_distribution
     toolchain_dirs = compiler_search_directories(raw_compilers) if hash_files else None
     search_source = "compiler" if toolchain_dirs is not None else "default-list"
@@ -2360,6 +2568,10 @@ def main() -> None:
         {
             "name": "gpridge:build-options",
             "value": json.dumps(options, sort_keys=True, separators=(",", ":")),
+        },
+        {
+            "name": "gpridge:build-options-withheld",
+            "value": json.dumps(withheld_options, separators=(",", ":")),
         },
         {
             "name": "gpridge:inventory",
