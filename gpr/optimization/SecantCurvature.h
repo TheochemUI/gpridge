@@ -76,10 +76,17 @@ inline Eigen::VectorXd secantLowestMode(const SecantHessian& secant,
     const double scale = spectrum.eigenvalues().cwiseAbs().maxCoeff();
     const double tolerance = std::max(1.0, scale) *
                              std::sqrt(std::numeric_limits<double>::epsilon());
-    if (!(std::abs(spectrum.eigenvalues()(0)) > tolerance))
+    Eigen::Index selected = -1;
+    for (Eigen::Index k = 0; k < spectrum.eigenvalues().size(); ++k) {
+        if (std::abs(spectrum.eigenvalues()(k)) > tolerance) {
+            selected = k;
+            break;
+        }
+    }
+    if (selected < 0)
         throw std::logic_error(
             "secant curvature seed has no resolved lowest-curvature mode");
-    Eigen::VectorXd mode = spectrum.eigenvectors().col(0);
+    Eigen::VectorXd mode = spectrum.eigenvectors().col(selected);
     const double norm = mode.norm();
     if (!(norm > 0.0) || !std::isfinite(norm))
         throw std::runtime_error("secant curvature seed mode is degenerate");
