@@ -82,16 +82,25 @@ def test_without_a_supplied_wheel_exactly_one_is_built(tmp_path):
     assert built == [tmp_path / "built.whl"]
 
 
-def _synthetic_wheel(path, extra_members=()):
+def _declared_requires_dist():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    lines = list(project["dependencies"])
+    for extra, dependencies in project["optional-dependencies"].items():
+        lines += [f'{dependency}; extra == "{extra}"' for dependency in dependencies]
+    return lines
+
+
+def _synthetic_wheel(path, extra_members=(), requires_dist=None):
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    if requires_dist is None:
+        requires_dist = _declared_requires_dist()
     lines = [
         "Metadata-Version: 2.1",
         "Name: gpr_optim",
         "Version: 0.7.0",
         f"Summary: {project['description']}",
         f"Requires-Python: {project['requires-python']}",
-        *(f"Requires-Dist: {dependency}" for dependency in project["dependencies"]),
-        'Requires-Dist: pytest>=7; extra == "test"',
+        *(f"Requires-Dist: {requirement}" for requirement in requires_dist),
     ]
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("gpr_optim-0.7.0.dist-info/METADATA", "\n".join(lines))
@@ -109,6 +118,49 @@ def test_the_metadata_check_rejects_a_second_record(tmp_path):
     wheel = _synthetic_wheel(
         tmp_path / "gpr_optim-0.7.0-py3-none-any.whl",
         extra_members=("gpr_optim/METADATA",),
+    )
+    with pytest.raises(AssertionError):
+        wheel_metadata.test_wheel_metadata_is_a_single_meson_python_record(wheel)
+
+
+def _replaced(lines, old, new):
+    assert lines.count(old) == 1, old
+    return [new if line == old else line for line in lines]
+
+
+def _removed(lines, old):
+    assert lines.count(old) == 1, old
+    return [line for line in lines if line != old]
+
+
+_REQUIRES_DIST_MISMATCHES = {
+    "duplicate": lambda lines: [*lines, lines[0]],
+    "extras": lambda lines: _replaced(lines, "numpy", "numpy[dev]"),
+    "direct reference": lambda lines: _replaced(
+        lines, "numpy", "numpy @ https://example.invalid/numpy-2.0-py3-none-any.whl"
+    ),
+    "always-true marker": lambda lines: _replaced(
+        lines, "numpy", 'numpy; python_version >= "3"'
+    ),
+    "foreign-platform requirement": lambda lines: [
+        *lines,
+        'pywin32; sys_platform == "win32"',
+    ],
+    "specifier": lambda lines: _replaced(lines, "scipy>=1.10", "scipy>=1.11"),
+    "moved to another extra": lambda lines: _replaced(
+        lines, 'pytest>=7; extra == "test"', 'pytest>=7; extra == "ase"'
+    ),
+    "missing optional requirement": lambda lines: _removed(
+        lines, 'pytest>=7; extra == "test"'
+    ),
+}
+
+
+@pytest.mark.parametrize("mismatch", sorted(_REQUIRES_DIST_MISMATCHES))
+def test_the_metadata_check_rejects_requirements_that_differ(tmp_path, mismatch):
+    requires_dist = _REQUIRES_DIST_MISMATCHES[mismatch](_declared_requires_dist())
+    wheel = _synthetic_wheel(
+        tmp_path / "gpr_optim-0.7.0-py3-none-any.whl", requires_dist=requires_dist
     )
     with pytest.raises(AssertionError):
         wheel_metadata.test_wheel_metadata_is_a_single_meson_python_record(wheel)
