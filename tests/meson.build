@@ -3203,6 +3203,15 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    test(
+        'test_toml_json_schema',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'gen_toml_json_schema.py',
+            '--check',
+        ],
+        workdir: meson.project_source_root(),
+    )
 endif
 
 if featomic_dep.found()
