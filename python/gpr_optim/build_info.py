@@ -7,6 +7,9 @@ The component registry belongs to the config-provenance work. This module
 reads it through ``gpr_optim.component_registry``, which is the only lookup.
 Until that accessor is importable, the dependency list is the installed
 CycloneDX SBOM and ``source`` is ``gpridge-internal-fallback``.
+
+``read_build_info`` is the function. The module stays importable as
+``gpr_optim.build_info``; the package does not rebind that name.
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -23,6 +27,10 @@ _SBOM_NAMES = (
     "gpridge.spdx.json",
     "gpridge.spdx3.json",
 )
+
+
+class SbomLookupError(RuntimeError):
+    """An installed SBOM is missing or does not match the library digest."""
 
 
 def _runtime_dependency_versions() -> Any | None:
@@ -57,22 +65,51 @@ def _core_build_info() -> dict[str, str] | None:
     return {str(key): "" if item is None else str(item) for key, item in value.items()}
 
 
-def sbom_directories() -> list[Path]:
-    """Places an installed or just-generated SBOM may live."""
-    found = []
+def sbom_directories(module_file: Path | None = None) -> list[Path]:
+    """Places an installed or just-generated SBOM may live.
+
+    Search order is ``GPRIDGE_SBOM_DIR`` when it is set, the ``sbom``
+    directory next to this module, then ``<prefix>/share/gpridge/sbom``
+    for each ancestor of the module and for the interpreter prefix. A
+    non-Python install keeps the documents under that share directory.
+    """
+    origin = Path(module_file or __file__).resolve()
+    found: list[Path] = []
+    seen: set[str] = set()
+
+    def add(path: Path) -> None:
+        key = os.path.normpath(str(path))
+        if key not in seen:
+            seen.add(key)
+            found.append(path)
+
     override = os.environ.get("GPRIDGE_SBOM_DIR", "").strip()
     if override:
-        found.append(Path(override))
-    found.append(Path(__file__).resolve().parent / "sbom")
+        add(Path(override))
+    add(origin.parent / "sbom")
+    for ancestor in origin.parents:
+        add(ancestor / "share" / "gpridge" / "sbom")
+        if ancestor == Path(ancestor.anchor):
+            break
+    add(Path(sys.prefix) / "share" / "gpridge" / "sbom")
+    base_prefix = getattr(sys, "base_prefix", "")
+    if base_prefix:
+        add(Path(base_prefix) / "share" / "gpridge" / "sbom")
     return found
 
 
-def _load_documents() -> dict[str, bytes] | None:
-    for directory in sbom_directories():
-        paths = [directory / name for name in _SBOM_NAMES]
-        if all(path.is_file() for path in paths):
-            return {path.name: path.read_bytes() for path in paths}
-    return None
+def _complete_documents(directory: Path) -> dict[str, bytes] | None:
+    paths = [directory / name for name in _SBOM_NAMES]
+    if not all(path.is_file() for path in paths):
+        return None
+    return {path.name: path.read_bytes() for path in paths}
+
+
+def _same_directory(left: Path, right: Path) -> bool:
+    try:
+        return left.resolve() == right.resolve()
+    except OSError:
+        return os.path.normpath(str(left)) == os.path.normpath(str(right))
 
 
 def _dependencies_from_cyclonedx(document: dict[str, Any]) -> dict[str, Any]:
@@ -111,33 +148,63 @@ def _dependencies_from_cyclonedx(document: dict[str, Any]) -> dict[str, Any]:
     return dependencies
 
 
-def build_info() -> dict[str, Any]:
+def _select_documents(
+    embedded_digest: str,
+) -> tuple[dict[str, bytes] | None, str]:
+    """Pick an SBOM directory and the digest to report.
+
+    A ``GPRIDGE_SBOM_DIR`` whose CycloneDX digest does not match the
+    embedded digest is stale: try the later directories. If none match,
+    raise ``SbomLookupError`` naming that variable. Any other directory
+    that does not match is an install error, also ``SbomLookupError``.
+    """
+    override_text = os.environ.get("GPRIDGE_SBOM_DIR", "").strip()
+    override = Path(override_text) if override_text else None
+    stale: tuple[Path, str] | None = None
+    for directory in sbom_directories():
+        documents = _complete_documents(directory)
+        if documents is None:
+            continue
+        file_digest = hashlib.sha256(documents["gpridge.cdx.json"]).hexdigest()
+        if embedded_digest and file_digest != embedded_digest:
+            if override is not None and _same_directory(directory, override):
+                stale = (directory, file_digest)
+                continue
+            raise SbomLookupError(
+                f"{directory} CycloneDX digest {file_digest} does not match "
+                f"the embedded SBOM digest {embedded_digest}"
+            )
+        return documents, embedded_digest or file_digest
+    if stale is not None:
+        directory, file_digest = stale
+        raise SbomLookupError(
+            f"GPRIDGE_SBOM_DIR={directory} is stale: CycloneDX digest "
+            f"{file_digest} does not match the embedded SBOM digest "
+            f"{embedded_digest}, and no later SBOM directory matched"
+        )
+    return None, embedded_digest
+
+
+def read_build_info() -> dict[str, Any]:
     """Version, SBOM digest, and the dependency list.
 
     ``source`` is ``config-provenance`` when ``component_registry`` answered,
     and ``runtime`` when only ``runtime_dependency_versions`` answered.
     Until either exists, ``source`` is ``gpridge-internal-fallback`` and the
-    dependency list is the CycloneDX components. The extension's Python
-    ``build_info`` result supplies the digest when it is available. The
-    registry answer replaces that list; the SBOM is not parsed into a second
-    inventory.
+    dependency list is the CycloneDX components. ``gpr_optim._core.build_info``
+    supplies the digest compiled from ``gpr_sbom_digest.h`` when that
+    function exists. The registry answer replaces the dependency list; the
+    SBOM is not parsed into a second inventory.
     """
     from gpr_optim.component_registry import dependencies_from_record, find_accessor
 
     embedded = _core_build_info() or {}
-    documents = _load_documents()
     digest = embedded.get("sbom_sha256", "")
     recorded_epoch = embedded.get("source_date_epoch", "")
     version = embedded.get("version", "")
+    documents, digest = _select_documents(digest)
     dependencies: dict[str, Any] = {}
     if documents is not None:
-        file_digest = hashlib.sha256(documents["gpridge.cdx.json"]).hexdigest()
-        if not digest:
-            digest = file_digest
-        elif digest != file_digest:
-            raise ValueError(
-                "embedded SBOM digest does not match the installed CycloneDX SBOM"
-            )
         cyclonedx = json.loads(documents["gpridge.cdx.json"])
         if isinstance(cyclonedx, dict):
             component = cyclonedx.get("metadata", {}).get("component", {})

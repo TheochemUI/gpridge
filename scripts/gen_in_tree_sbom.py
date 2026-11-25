@@ -15,7 +15,24 @@ from pathlib import Path
 from typing import Any
 
 SPDX3_CONTEXT = "https://spdx.org/rdf/3.0.1/spdx-context.jsonld"
+TOOL_ID = "https://gpridge.org/tool/gpridge-sbom"
 UUID_NAMESPACE = uuid.UUID("d12c991e-e903-5f7d-9718-852ee3cc4955")
+AGENT_TYPES = frozenset({"Agent", "Person", "Organization", "SoftwareAgent"})
+
+# Linker search order after any -L directories. /usr/lib64 is the multilib
+# location on RPM distributions; omitting it dropped those libraries.
+SYSTEM_LIBRARY_DIRECTORIES: tuple[str, ...] = (
+    "/usr/lib",
+    "/usr/lib64",
+    "/usr/lib/x86_64-linux-gnu",
+    "/usr/local/lib",
+    "/usr/local/lib64",
+    "/lib",
+    "/lib64",
+    "/lib/x86_64-linux-gnu",
+)
+
+_LIBRARY_NAME = re.compile(r"^lib(.+?)\.(?:so(?:\..*)?|a|dylib)$")
 
 
 def canonical(value: Any) -> bytes:
@@ -42,17 +59,40 @@ def _replace_path(value: str, path: Path, replacement: str) -> str:
     return value
 
 
+def _home_path() -> Path | None:
+    """User home, or None when replacing it would rewrite every absolute path.
+
+    ``HOME=/`` makes ``Path.home()`` return ``/``. Substituting that prefix
+    corrupts every path in the document.
+    """
+    try:
+        home = Path.home()
+    except (RuntimeError, OSError):
+        return None
+    try:
+        resolved = home.resolve()
+    except OSError:
+        resolved = home
+    if str(home) in {"", "/"} or str(resolved) in {"", "/"}:
+        return None
+    return home
+
+
 def scrub(value: Any, source_root: Path, build_root: Path) -> Any:
     """Remove this build's roots and exact user path segments."""
     if isinstance(value, str):
         result = _replace_path(value, source_root, "/source")
         result = _replace_path(result, build_root, "/build")
-        result = _replace_path(result, Path.home(), "/home/<user>")
-        usernames = {
-            item
-            for item in (os.environ.get("USER"), os.environ.get("USERNAME"))
-            if item
-        }
+        home = _home_path()
+        if home is not None:
+            result = _replace_path(result, home, "/home/<user>")
+        usernames = sorted(
+            {
+                item
+                for item in (os.environ.get("USER"), os.environ.get("USERNAME"))
+                if item
+            }
+        )
         for username in usernames:
             result = re.sub(
                 rf"(?:(?<=/)|(?<=\\)){re.escape(username)}(?=(?:/|\\|$))",
@@ -69,16 +109,101 @@ def scrub(value: Any, source_root: Path, build_root: Path) -> Any:
     return value
 
 
-def git_commit(root: Path, fallback: str) -> str:
+def _git(root: Path, args: list[str], *, binary: bool = False) -> str | bytes | None:
     try:
-        return subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "HEAD"],
+        completed = subprocess.run(
+            ["git", "-C", str(root), *args],
             check=True,
             capture_output=True,
-            text=True,
-        ).stdout.strip()
-    except (FileNotFoundError, subprocess.CalledProcessError):
-        return fallback
+            text=not binary,
+        )
+    except (FileNotFoundError, subprocess.CalledProcessError, OSError):
+        return None
+    return completed.stdout
+
+
+def _own_git_root(root: Path) -> bool:
+    """True when ``root`` is a git work tree, not a directory inside another one."""
+    toplevel = _git(root, ["rev-parse", "--show-toplevel"])
+    if not isinstance(toplevel, str):
+        return False
+    try:
+        return Path(toplevel.strip()).resolve() == root.resolve()
+    except OSError:
+        return False
+
+
+def git_provenance(root: Path, fallback: str) -> tuple[str, str]:
+    """Return ``(commit, dirty)`` for this source root.
+
+    ``dirty`` is ``"true"`` when a tracked file differs from HEAD. A directory
+    nested in some other repository does not inherit that repository's HEAD.
+    """
+    if not _own_git_root(root):
+        return fallback, "false"
+    commit = _git(root, ["rev-parse", "HEAD"])
+    if not isinstance(commit, str) or not commit.strip():
+        return fallback, "false"
+    status = _git(root, ["status", "--porcelain", "--untracked-files=no"])
+    if not isinstance(status, str):
+        return commit.strip(), "false"
+    return commit.strip(), "true" if status.strip() else "false"
+
+
+def _tracked_entries(root: Path) -> list[tuple[str, str, str]]:
+    """Tracked ``(path, mode, object)`` rows for this source root, path-sorted."""
+    if not _own_git_root(root):
+        return []
+    listed = _git(root, ["ls-files", "-s", "-z"], binary=True)
+    if not isinstance(listed, bytes):
+        return []
+    entries: list[tuple[str, str, str]] = []
+    for item in listed.split(b"\0"):
+        if not item or b"\t" not in item:
+            continue
+        meta, path = item.split(b"\t", 1)
+        parts = meta.split()
+        if len(parts) < 3:
+            continue
+        try:
+            rel = path.decode()
+        except UnicodeDecodeError:
+            rel = path.decode("utf-8", "surrogateescape")
+        entries.append((rel, parts[0].decode(), parts[1].decode()))
+    entries.sort(key=lambda row: row[0].encode())
+    return entries
+
+
+def source_digest(root: Path) -> tuple[str, str]:
+    """SHA-256 of the tracked work tree, or of ``meson.build`` outside git.
+
+    The second value is the scope name recorded on the document:
+    ``tracked-tree`` or ``meson-build``.
+    """
+    entries = _tracked_entries(root)
+    if not entries:
+        meson_build = root / "meson.build"
+        return hashlib.sha256(meson_build.read_bytes()).hexdigest(), "meson-build"
+    hasher = hashlib.sha256()
+    for rel, mode, obj in entries:
+        hasher.update(rel.encode())
+        hasher.update(b"\0")
+        file_path = root / rel
+        if mode == "160000":
+            hasher.update(obj.encode())
+        elif file_path.is_symlink():
+            hasher.update(os.readlink(file_path).encode())
+        elif file_path.is_file():
+            hasher.update(file_path.read_bytes())
+        hasher.update(b"\0")
+    return hasher.hexdigest(), "tracked-tree"
+
+
+def tracked_source_files(root: Path) -> list[Path]:
+    entries = _tracked_entries(root)
+    if not entries:
+        return [root / "meson.build"]
+    return [root / rel for rel, _mode, _obj in entries]
 
 
 def _tokens(value: Any):
@@ -92,47 +217,195 @@ def _tokens(value: Any):
             yield from _tokens(item)
 
 
-def _artifact_candidates(dependency: dict[str, Any]) -> list[Path]:
-    search_dirs: list[Path] = []
-    library_names: list[str] = []
-    candidates: list[Path] = []
-    for token in _tokens(dependency):
+def _string_list(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return value.split()
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, str)]
+    return []
+
+
+def _library_id(path: Path) -> str | None:
+    match = _LIBRARY_NAME.match(path.name)
+    return match.group(1) if match else None
+
+
+def _iter_link_tokens(dependency: dict[str, Any]) -> list[str]:
+    """Link arguments in document order, then any other absolute library paths."""
+    tokens: list[str] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            tokens.extend(_string_list(node.get("link_args")))
+            for key, item in node.items():
+                if key != "link_args":
+                    walk(item)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, str):
+            path = Path(node)
+            if node not in tokens and path.is_absolute() and _library_id(path):
+                tokens.append(node)
+
+    walk(dependency)
+    return tokens
+
+
+def _search_directories(tokens: list[str], system_dirs: tuple[str, ...]) -> list[Path]:
+    directories: list[Path] = []
+    seen: set[str] = set()
+    for token in tokens:
         if token.startswith("-L") and len(token) > 2:
-            search_dirs.append(Path(token[2:]))
-        elif token.startswith("-l") and len(token) > 2:
-            library_names.append(token[2:])
+            directories.append(Path(token[2:]))
+    directories.extend(Path(item) for item in system_dirs)
+    unique: list[Path] = []
+    for directory in directories:
+        key = str(directory)
+        if key not in seen:
+            seen.add(key)
+            unique.append(directory)
+    return unique
+
+
+def _find_in_directories(name: str, directories: list[Path]) -> Path | None:
+    """The library the linker would open for ``-lname`` in these directories."""
+    for directory in directories:
+        if not directory.is_dir():
+            continue
+        shared = directory / f"lib{name}.so"
+        if shared.is_file():
+            return shared.resolve()
+        dylib = directory / f"lib{name}.dylib"
+        if dylib.is_file():
+            return dylib.resolve()
+        versioned = sorted(
+            (
+                path
+                for path in directory.glob(f"lib{name}.so.*")
+                if path.is_file() and _library_id(path) == name
+            ),
+            key=lambda path: path.name,
+        )
+        if versioned:
+            return versioned[0].resolve()
+        static = directory / f"lib{name}.a"
+        if static.is_file():
+            return static.resolve()
+    return None
+
+
+def resolve_libraries(
+    dependency: dict[str, Any],
+    system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
+) -> list[Path]:
+    """Resolved libraries in link-argument order, one file per ``-l`` name."""
+    tokens = _iter_link_tokens(dependency)
+    directories = _search_directories(tokens, system_dirs)
+    resolved: list[Path] = []
+    seen: set[Path] = set()
+
+    def add(path: Path) -> None:
+        try:
+            resolved_path = path.resolve()
+        except OSError:
+            return
+        if (
+            resolved_path.is_file()
+            and _library_id(resolved_path)
+            and resolved_path not in seen
+        ):
+            seen.add(resolved_path)
+            resolved.append(resolved_path)
+
+    for token in tokens:
+        if token.startswith("-l") and not token.startswith("-L") and len(token) > 2:
+            found = _find_in_directories(token[2:], directories)
+            if found is not None:
+                add(found)
         elif token == "-fopenmp":
-            library_names.extend(("gomp", "omp"))
+            for name in ("gomp", "omp"):
+                found = _find_in_directories(name, directories)
+                if found is not None:
+                    add(found)
+                    break
         else:
             candidate = Path(token)
-            if candidate.is_absolute() and candidate.is_file():
-                candidates.append(candidate)
-    search_dirs.extend(
-        Path(item)
-        for item in (
-            "/usr/lib",
-            "/usr/lib/x86_64-linux-gnu",
-            "/usr/local/lib",
-            "/lib",
-            "/lib/x86_64-linux-gnu",
-        )
-    )
-    for name in library_names:
-        for directory in search_dirs:
-            for pattern in (f"lib{name}.so", f"lib{name}.so.*", f"lib{name}.a"):
-                candidates.extend(directory.glob(pattern))
-    return sorted(
-        {path.resolve() for path in candidates if path.is_file()},
-        key=lambda path: str(path),
-    )
+            if candidate.is_absolute():
+                add(candidate)
+    return resolved
 
 
-def _artifact(dependency: dict[str, Any]) -> tuple[Path, str] | None:
-    candidates = _artifact_candidates(dependency)
-    if not candidates:
+def _artifact_candidates(
+    dependency: dict[str, Any],
+    system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
+) -> list[Path]:
+    return resolve_libraries(dependency, system_dirs)
+
+
+def primary_library(dependency: dict[str, Any], libraries: list[Path]) -> Path | None:
+    """The library named by the dependency, otherwise the first ``-l`` argument.
+
+    Alphabetical order is not a selector: ``libgmp`` sorts before ``libmpfr``,
+    and ``libgtest`` sorts before ``libgtest_main``.
+    """
+    if not libraries:
         return None
-    path = candidates[0]
-    return path, hashlib.sha256(path.read_bytes()).hexdigest()
+    by_id: dict[str, list[Path]] = {}
+    for path in libraries:
+        ident = _library_id(path)
+        if ident:
+            by_id.setdefault(ident, []).append(path)
+    name = dependency.get("name")
+    if isinstance(name, str) and name:
+        short = name.rsplit("::", 1)[-1]
+        for ident, paths in by_id.items():
+            if ident == short:
+                return paths[0]
+        for ident, paths in by_id.items():
+            if ident.lower() == short.lower():
+                return paths[0]
+    for token in _iter_link_tokens(dependency):
+        if token.startswith("-l") and not token.startswith("-L") and len(token) > 2:
+            paths = by_id.get(token[2:])
+            if paths:
+                return paths[0]
+        candidate = Path(token)
+        if candidate.is_absolute() and candidate.is_file():
+            try:
+                resolved = candidate.resolve()
+            except OSError:
+                continue
+            for path in libraries:
+                if path == resolved:
+                    return path
+    return libraries[0]
+
+
+def _has_library_link(dependency: dict[str, Any]) -> bool:
+    for token in _iter_link_tokens(dependency):
+        if token == "-fopenmp":
+            return True
+        if token.startswith("-l") and not token.startswith("-L") and len(token) > 2:
+            return True
+        path = Path(token)
+        if path.is_absolute() and _library_id(path):
+            return True
+    return False
+
+
+def relative_filename(scrubbed: str) -> str:
+    """SPDX 2.3 fileName: a relative path, never an absolute path or a URI."""
+    text = scrubbed.replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    drive = re.match(r"^[A-Za-z]:(.*)$", text)
+    if drive:
+        text = drive.group(1)
+    text = text.lstrip("/")
+    if "://" in text:
+        text = text.split("://", 1)[1].lstrip("/")
+    return text or "unknown"
 
 
 def _safe_id(value: str) -> str:
@@ -141,48 +414,104 @@ def _safe_id(value: str) -> str:
 
 
 def collect_components(
-    dependencies: list[dict[str, Any]], source_root: Path, build_root: Path
-) -> list[dict[str, str]]:
-    components: list[dict[str, str]] = []
+    dependencies: list[dict[str, Any]],
+    source_root: Path,
+    build_root: Path,
+    system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
+) -> list[dict[str, Any]]:
+    components: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
-    for dependency in sorted(dependencies, key=lambda item: item.get("name", "")):
+    ordered_deps = sorted(
+        (item for item in dependencies if isinstance(item, dict)),
+        key=lambda item: str(item.get("name", "")),
+    )
+    for dependency in ordered_deps:
         name = dependency.get("name")
         version = dependency.get("version")
         if not isinstance(name, str) or not name:
             continue
         if not isinstance(version, str) or not version or version.lower() == "unknown":
             continue
-        found = _artifact(dependency)
-        if found is None or (name, version) in seen:
+        if (name, version) in seen:
             continue
         seen.add((name, version))
-        artifact, digest = found
-        components.append(
+        libraries = resolve_libraries(dependency, system_dirs)
+        primary = primary_library(dependency, libraries)
+        ordered = [primary] if primary is not None else []
+        ordered.extend(path for path in libraries if path != primary)
+        files: list[dict[str, str]] = []
+        for path in ordered:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            scrubbed = scrub(str(path), source_root, build_root)
+            files.append(
+                {
+                    "path": str(scrubbed),
+                    "relative": relative_filename(str(scrubbed)),
+                    "sha256": digest,
+                }
+            )
+        component: dict[str, Any] = {
+            "name": name,
+            "version": version,
+            "purl": f"pkg:generic/{name}@{version}",
+            "files": files,
+            "header_only": not files and not _has_library_link(dependency),
+        }
+        if files:
+            component["artifact"] = files[0]["path"]
+            component["sha256"] = files[0]["sha256"]
+        components.append(component)
+    return components
+
+
+def _cyclonedx_component(item: dict[str, Any]) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "bom-ref": item["purl"],
+        "type": "library",
+        "name": item["name"],
+        "version": item["version"],
+        "purl": item["purl"],
+    }
+    if item.get("sha256"):
+        payload["hashes"] = [{"alg": "SHA-256", "content": item["sha256"]}]
+    properties: list[dict[str, str]] = []
+    if item.get("artifact"):
+        properties.append({"name": "gpridge:artifact-path", "value": item["artifact"]})
+    if item.get("header_only"):
+        properties.append({"name": "gpridge:header-only", "value": "true"})
+    if item.get("files"):
+        properties.append(
             {
-                "name": name,
-                "version": version,
-                "purl": f"pkg:generic/{name}@{version}",
-                "artifact": scrub(str(artifact), source_root, build_root),
-                "sha256": digest,
+                "name": "gpridge:resolved-files",
+                "value": json.dumps(
+                    [
+                        {"path": entry["relative"], "sha256": entry["sha256"]}
+                        for entry in item["files"]
+                    ],
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
             }
         )
-    return components
+    if properties:
+        payload["properties"] = properties
+    return payload
 
 
 def cyclonedx_document(
     name: str,
     version: str,
     license_text: str,
-    components: list[dict[str, str]],
+    components: list[dict[str, Any]],
     properties: list[dict[str, str]],
-    source_digest: str,
+    source_digest_value: str,
 ) -> dict[str, Any]:
     payload = {
         "name": name,
         "version": version,
         "components": components,
         "properties": properties,
-        "source": source_digest,
+        "source": source_digest_value,
     }
     serial = uuid.uuid5(UUID_NAMESPACE, canonical(payload).decode()).urn
     return {
@@ -197,24 +526,11 @@ def cyclonedx_document(
                 "name": name,
                 "version": version,
                 "licenses": [{"expression": license_text}],
-                "hashes": [{"alg": "SHA-256", "content": source_digest}],
+                "hashes": [{"alg": "SHA-256", "content": source_digest_value}],
                 "properties": properties,
             }
         },
-        "components": [
-            {
-                "bom-ref": item["purl"],
-                "type": "library",
-                "name": item["name"],
-                "version": item["version"],
-                "purl": item["purl"],
-                "hashes": [{"alg": "SHA-256", "content": item["sha256"]}],
-                "properties": [
-                    {"name": "gpridge:artifact-path", "value": item["artifact"]}
-                ],
-            }
-            for item in components
-        ],
+        "components": [_cyclonedx_component(item) for item in components],
         "dependencies": [
             {
                 "ref": f"pkg:generic/{name}@{version}",
@@ -224,17 +540,21 @@ def cyclonedx_document(
     }
 
 
+def _package_checksum(digest: str) -> list[dict[str, str]]:
+    return [{"algorithm": "SHA256", "checksumValue": digest}]
+
+
 def spdx2_document(
     name: str,
     version: str,
     license_text: str,
-    components: list[dict[str, str]],
+    components: list[dict[str, Any]],
     created: str,
     namespace_digest: str,
-    source_digest: str,
+    source_digest_value: str,
 ) -> dict[str, Any]:
     root_id = f"SPDXRef-Package-{_safe_id(name)}"
-    packages = [
+    packages: list[dict[str, Any]] = [
         {
             "SPDXID": root_id,
             "name": name,
@@ -242,10 +562,11 @@ def spdx2_document(
             "downloadLocation": "NOASSERTION",
             "licenseConcluded": license_text,
             "licenseDeclared": license_text,
-            "checksums": [{"algorithm": "SHA256", "checksumValue": source_digest}],
+            "checksums": _package_checksum(source_digest_value),
         }
     ]
     files: list[dict[str, Any]] = []
+    file_ids: dict[str, str] = {}
     relationships = [
         {
             "spdxElementId": "SPDXRef-DOCUMENT",
@@ -255,44 +576,49 @@ def spdx2_document(
     ]
     for index, item in enumerate(components):
         package_id = f"SPDXRef-Package-{index}-{_safe_id(item['name'])}"
-        file_id = f"SPDXRef-File-{index}-{_safe_id(item['name'])}"
-        packages.append(
-            {
-                "SPDXID": package_id,
-                "name": item["name"],
-                "versionInfo": item["version"],
-                "downloadLocation": "NOASSERTION",
-                "checksums": [{"algorithm": "SHA256", "checksumValue": item["sha256"]}],
-                "externalRefs": [
-                    {
-                        "referenceCategory": "PACKAGE-MANAGER",
-                        "referenceType": "purl",
-                        "referenceLocator": item["purl"],
-                    }
-                ],
-            }
-        )
-        files.append(
-            {
-                "SPDXID": file_id,
-                "fileName": item["artifact"],
-                "checksums": [{"algorithm": "SHA256", "checksumValue": item["sha256"]}],
-            }
-        )
-        relationships.extend(
-            [
+        package: dict[str, Any] = {
+            "SPDXID": package_id,
+            "name": item["name"],
+            "versionInfo": item["version"],
+            "downloadLocation": "NOASSERTION",
+            "externalRefs": [
                 {
-                    "spdxElementId": root_id,
-                    "relationshipType": "DEPENDS_ON",
-                    "relatedSpdxElement": package_id,
-                },
+                    "referenceCategory": "PACKAGE-MANAGER",
+                    "referenceType": "purl",
+                    "referenceLocator": item["purl"],
+                }
+            ],
+        }
+        if item.get("sha256"):
+            package["checksums"] = _package_checksum(item["sha256"])
+        packages.append(package)
+        relationships.append(
+            {
+                "spdxElementId": root_id,
+                "relationshipType": "DEPENDS_ON",
+                "relatedSpdxElement": package_id,
+            }
+        )
+        for entry in item["files"]:
+            relative = entry["relative"]
+            file_id = file_ids.get(relative)
+            if file_id is None:
+                file_id = f"SPDXRef-File-{len(file_ids)}-{_safe_id(item['name'])}"
+                file_ids[relative] = file_id
+                files.append(
+                    {
+                        "SPDXID": file_id,
+                        "fileName": relative,
+                        "checksums": _package_checksum(entry["sha256"]),
+                    }
+                )
+            relationships.append(
                 {
                     "spdxElementId": package_id,
                     "relationshipType": "CONTAINS",
                     "relatedSpdxElement": file_id,
-                },
-            ]
-        )
+                }
+            )
     return {
         "SPDXID": "SPDXRef-DOCUMENT",
         "spdxVersion": "SPDX-2.3",
@@ -310,7 +636,7 @@ def _creation_info(created: str) -> dict[str, Any]:
     return {
         "type": "CreationInfo",
         "created": created,
-        "createdBy": ["https://gpridge.org/tool/gpridge-sbom"],
+        "createdBy": [TOOL_ID],
         "specVersion": "3.0.1",
     }
 
@@ -318,10 +644,10 @@ def _creation_info(created: str) -> dict[str, Any]:
 def spdx3_document(
     name: str,
     version: str,
-    components: list[dict[str, str]],
+    components: list[dict[str, Any]],
     created: str,
     namespace_digest: str,
-    source_digest: str,
+    source_digest_value: str,
 ) -> dict[str, Any]:
     namespace = f"https://gpridge.org/spdx/{namespace_digest}"
     creation = _creation_info(created)
@@ -336,6 +662,12 @@ def spdx3_document(
             "rootElement": [root_id],
         },
         {
+            "type": "SoftwareAgent",
+            "spdxId": TOOL_ID,
+            "name": "gpridge-sbom",
+            "creationInfo": creation,
+        },
+        {
             "type": "software_Package",
             "spdxId": root_id,
             "name": name,
@@ -345,49 +677,67 @@ def spdx3_document(
                 {
                     "type": "Hash",
                     "algorithm": "sha256",
-                    "hashValue": source_digest,
+                    "hashValue": source_digest_value,
                 }
             ],
         },
     ]
     package_ids: list[str] = []
+    file_ids: dict[str, str] = {}
     for index, item in enumerate(components):
         package_id = f"{namespace}#package-{index}-{_safe_id(item['name'])}"
-        file_id = f"{namespace}#file-{index}-{_safe_id(item['name'])}"
         package_ids.append(package_id)
-        digest = {
-            "type": "Hash",
-            "algorithm": "sha256",
-            "hashValue": item["sha256"],
+        package: dict[str, Any] = {
+            "type": "software_Package",
+            "spdxId": package_id,
+            "name": item["name"],
+            "creationInfo": creation,
+            "software_packageVersion": item["version"],
+            "software_packageUrl": item["purl"],
         }
-        graph.extend(
-            [
+        if item.get("sha256"):
+            package["verifiedUsing"] = [
                 {
-                    "type": "software_Package",
-                    "spdxId": package_id,
-                    "name": item["name"],
-                    "creationInfo": creation,
-                    "software_packageVersion": item["version"],
-                    "software_packageUrl": item["purl"],
-                    "verifiedUsing": [digest],
-                },
-                {
-                    "type": "software_File",
-                    "spdxId": file_id,
-                    "name": item["artifact"],
-                    "creationInfo": creation,
-                    "verifiedUsing": [digest],
-                },
+                    "type": "Hash",
+                    "algorithm": "sha256",
+                    "hashValue": item["sha256"],
+                }
+            ]
+        graph.append(package)
+        contained: list[str] = []
+        for entry in item["files"]:
+            relative = entry["relative"]
+            file_id = file_ids.get(relative)
+            if file_id is None:
+                file_id = f"{namespace}#file-{len(file_ids)}-{_safe_id(item['name'])}"
+                file_ids[relative] = file_id
+                graph.append(
+                    {
+                        "type": "software_File",
+                        "spdxId": file_id,
+                        "name": relative,
+                        "creationInfo": creation,
+                        "verifiedUsing": [
+                            {
+                                "type": "Hash",
+                                "algorithm": "sha256",
+                                "hashValue": entry["sha256"],
+                            }
+                        ],
+                    }
+                )
+            contained.append(file_id)
+        if contained:
+            graph.append(
                 {
                     "type": "Relationship",
                     "spdxId": f"{namespace}#contains-{index}",
                     "creationInfo": creation,
                     "from": package_id,
                     "relationshipType": "contains",
-                    "to": [file_id],
-                },
-            ]
-        )
+                    "to": contained,
+                }
+            )
     if package_ids:
         graph.append(
             {
@@ -449,10 +799,12 @@ def main() -> None:
         read_json(args.meson_info, "intro-compilers.json", {}), root, build_root
     )
     components = collect_components(dependencies, root, build_root)
-    source_file = root / "meson.build"
-    source_digest = hashlib.sha256(source_file.read_bytes()).hexdigest()
+    source_digest_value, source_scope = source_digest(root)
+    commit, dirty = git_provenance(root, args.version)
     properties = [
-        {"name": "gpridge:git-commit", "value": git_commit(root, args.version)},
+        {"name": "gpridge:git-commit", "value": commit},
+        {"name": "gpridge:git-dirty", "value": dirty},
+        {"name": "gpridge:source-digest-scope", "value": source_scope},
         {
             "name": "gpridge:meson-project-version",
             "value": str(project.get("version", args.version)),
@@ -472,7 +824,7 @@ def main() -> None:
         args.license,
         components,
         properties,
-        source_digest,
+        source_digest_value,
     )
     cdx = canonical(cdx_document)
     digest = hashlib.sha256(cdx).hexdigest()
@@ -485,7 +837,7 @@ def main() -> None:
             components,
             created,
             digest,
-            source_digest,
+            source_digest_value,
         )
     )
     spdx3 = canonical(
@@ -495,7 +847,7 @@ def main() -> None:
             components,
             created,
             digest,
-            source_digest,
+            source_digest_value,
         )
     )
     for path, data in ((args.cdx, cdx), (args.spdx, spdx), (args.spdx3, spdx3)):
@@ -514,6 +866,7 @@ def main() -> None:
             root / "meson.build",
             root / "meson_options.txt",
             root / "pyproject.toml",
+            *tracked_source_files(root),
             *args.meson_info.glob("intro-*.json"),
             *(
                 path
