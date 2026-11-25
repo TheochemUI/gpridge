@@ -698,6 +698,8 @@ struct GPNEBConfig {
     bool ls_seed_chemical_floor = false;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
+    // Opt-in rigid-motion nullspace deflation for free systems (default off).
+    bool use_rigid_null_deflation = false;
     // Refit on every retained row after a failed subset fit; false keeps the
     // subset estimator (GaussianProcessRegression::setSubsetFailureEscalation).
     bool subset_failure_escalation = true;

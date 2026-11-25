@@ -8621,6 +8621,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setOutputScaleFloor(config.output_scale_floor);
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
+    gp.setRigidNullDeflation(config.use_rigid_null_deflation);
     gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
     gp.setUseLogNormalMagnPrior(config.use_lognormal_magn_prior);
@@ -8737,6 +8738,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHssvdObjectiveContractions(config.use_hssvd_objective_contractions ||
                                      effective_objective_requires_hssvd);
     gp.setChemFactorizedHyperparameters(config.use_chem_factorized_hyper);
+    gp.setRigidNullDeflation(config.use_rigid_null_deflation);
 }
 
 namespace {

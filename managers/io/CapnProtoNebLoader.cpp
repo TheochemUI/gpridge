@@ -405,6 +405,7 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     parameters.profile_predict_mean.value = gp.getProfilePredictMean();
     parameters.profile_energy_split.value = gp.getProfileEnergySplit();
     parameters.profile_gradient_split.value = gp.getProfileGradientSplit();
+    parameters.use_rigid_null_deflation.value = gp.getUseRigidNullDeflation();
     parameters.log_training_geometry.value = gp.getLogTrainingGeometry();
     parameters.log_rank_block_cholesky.value = gp.getLogRankBlockCholesky();
     const auto prior = gp.getPrior();
@@ -529,6 +530,7 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     config.disable_output_normalization =
         gpr_model.getDisableOutputNormalization();
     config.use_zbl_prior_mean = gpr_model.getUseZblPriorMean();
+    config.use_rigid_null_deflation = gpr_model.getUseRigidNullDeflation();
 
     auto linalg = params.getLinearAlgebra();
     config.scalapack_block_size = linalg.getScalapackBlockSize();

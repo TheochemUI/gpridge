@@ -636,7 +636,8 @@ struct CliArgs {
     bool disable_output_norm = false;  // --gp-no-output-norm
     bool output_scale_floor = false;   // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
-    bool use_ff_prior_mean = false;    // --gp-ff-prior-mean
+    bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
+    bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
     bool learn_noise = false;          // --gp-learn-noise (NLML only)
     double robust_nu = 0.0;            // --gp-robust-nu (0 = Gaussian)
     // Two-sided log-Gaussian length-scale prior. The band path enables this
@@ -1572,6 +1573,15 @@ CliArgs parseCli(int argc, char** argv)
                        args.use_zbl_prior_mean =
                            !v || parseCliBool("--gp-zbl-prior-mean", *v);
                    }));
+    parser.add(
+        Option("--gp-rigid-null-deflation")
+            .argName("[BOOL]")
+            .help("deflate rigid-motion nullspace modes from free-system "
+                  "training kernels [true|false] (default=false)")
+            .handler([&](std::optional<std::string_view> v) {
+                args.use_rigid_null_deflation =
+                    !v || parseCliBool("--gp-rigid-null-deflation", *v);
+            }));
     parser.add(Option("--gp-ff-prior-mean")
                    .argName("[BOOL]")
                    .help("gp-ff-prior-mean [true|false] (bare=true); Teng "
@@ -1964,6 +1974,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     gp->setOutputScaleFloor(cli.output_scale_floor);
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
+    gp->setRigidNullDeflation(cli.use_rigid_null_deflation);
     gp->setUseFFPriorMean(cli.use_ff_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);
     gp->setUseLogNormalMagnPrior(cli.lognormal_magn_prior);
