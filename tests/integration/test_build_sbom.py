@@ -24,7 +24,7 @@ finally:
     sys.path.pop(0)
 
 
-def _meson_setup(build: Path, mode: str) -> None:
+def _meson_setup(build: Path, mode: str, *, drivers: str = "disabled") -> None:
     subprocess.run(
         [
             "meson",
@@ -34,7 +34,7 @@ def _meson_setup(build: Path, mode: str) -> None:
             f"-Dsbom={mode}",
             "-Dwith_tests=false",
             "-Dwith_python=false",
-            "-Dwith_drivers=disabled",
+            f"-Dwith_drivers={drivers}",
             "-Duse_hdf5=false",
         ],
         check=True,
@@ -174,7 +174,9 @@ def sbom_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
     if shutil.which("meson") is None:
         pytest.skip("meson is required")
     build = tmp_path_factory.mktemp("sbom-build")
-    _meson_setup(build, "enabled")
+    # Drivers stay at the project default (enabled). IRA is configured only
+    # then, and its license has to be a real expression in that build.
+    _meson_setup(build, "enabled", drivers="enabled")
     subprocess.run(["meson", "compile", "-C", str(build), "gpridge-sbom"], check=True)
     return build
 
@@ -308,7 +310,9 @@ def test_build_has_only_available_static_component_metadata(
         "dlpk",
     }
     assert expected <= components.keys()
-    assert "ira" not in components
+    ira = components["ira"]
+    assert ira["licenses"][0]["expression"] == "GPL-3.0-or-later AND Apache-2.0"
+    assert _properties(ira)["gpridge:license-source"] == "spdx-header"
     assert components["rgsaddle"]["version"] == "0.3.2"
     lowered = [name.lower() for name in components]
     assert len(lowered) == len(set(lowered))
@@ -336,6 +340,12 @@ def test_documents_do_not_leak_host_paths_or_over_scrub_usernames(
                         "/srv/ann/cache",
                         "banner",
                         "annotation",
+                        f"-L{info.parent}",
+                        f"-I{fake_source}",
+                        f"-Wl,-rpath,{Path.home()}",
+                        f"-Wl,-rpath-link,{info.parent}",
+                        f"-isystem{fake_source}/include",
+                        f"-Wl,-rpath,{info.parent}/lib,-rpath,{fake_source}",
                     ],
                 }
             ]
@@ -369,6 +379,23 @@ def test_documents_do_not_leak_host_paths_or_over_scrub_usernames(
     assert "/srv/<user>/cache" in rendered
     assert "banner" in rendered
     assert "annotation" in rendered
+    assert "-L/build" in rendered
+    assert "-I/source" in rendered
+    assert "-Wl,-rpath,/home/<user>" in rendered
+    assert "-Wl,-rpath-link,/build" in rendered
+    assert "-isystem/source/include" in rendered
+    assert "-Wl,-rpath,/build/lib,-rpath,/source" in rendered
+
+
+def test_real_build_sbom_contains_neither_build_dir_nor_home(
+    sbom_dir: Path, sbom_build: Path
+) -> None:
+    rendered = "\n".join(
+        (sbom_dir / name).read_text(encoding="utf-8")
+        for name in ("gpridge.cdx.json", "gpridge.spdx.json", "gpridge.spdx3.json")
+    )
+    assert str(sbom_build.resolve()) not in rendered
+    assert str(Path.home()) not in rendered
 
 
 def test_scrub_replaces_a_nested_build_root_before_its_source_root(
@@ -1724,6 +1751,29 @@ def test_linker_state_selects_the_archive_or_the_shared_object(
     assert unresolved == ["-lversioned"]
 
 
+def test_combined_wl_group_switches_static_per_library(tmp_path: Path) -> None:
+    module = _generator_module()
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    for name in ("foo", "bar"):
+        (libdir / f"lib{name}.so").write_bytes(f"{name}-shared".encode())
+        (libdir / f"lib{name}.a").write_bytes(f"{name}-static".encode())
+    resolved = module.resolve_libraries(
+        {
+            "name": "foo",
+            "link_args": [
+                f"-L{libdir}",
+                "-Wl,-Bstatic,-lfoo,-Bdynamic,-lbar",
+            ],
+        },
+        system_dirs=(),
+    )
+    assert [path.read_bytes() for path in resolved] == [
+        b"foo-static",
+        b"bar-shared",
+    ]
+
+
 def test_unresolved_link_name_is_recorded_not_dropped(tmp_path: Path) -> None:
     libdir = tmp_path / "lib"
     libdir.mkdir()
@@ -1910,6 +1960,50 @@ def test_every_sbom_script_is_wired_into_the_build() -> None:
     assert scripts
     for script in scripts:
         assert f"scripts/{script.name}" in wiring, script.name
+
+
+def test_license_file_honours_spdx_identifier_headers(tmp_path: Path) -> None:
+    module = _generator_module()
+    directory = tmp_path / "ira"
+    directory.mkdir()
+    (directory / "LICENSE.txt").write_text(
+        "Copyright (c) 2021, MAMMASMIAS Consortium\n"
+        "SPDX-License-Identifier: Apache-2.0\n"
+        "SPDX-License-Identifier: GPL-3.0-or-later\n",
+        encoding="utf-8",
+    )
+    (directory / "meson.build").write_text(
+        "## SPDX-License-Identifier: GPL-3.0-or-later AND Apache-2.0\n"
+        "project('ira', ['c', 'fortran'], version: '2.2.0')\n",
+        encoding="utf-8",
+    )
+    assert module._license_file_title(directory) == (
+        "Apache-2.0 AND GPL-3.0-or-later"
+    )
+    (directory.parent / "ira.wrap").write_text(
+        "[wrap-git]\ndirectory = ira\nrevision = abc\n",
+        encoding="utf-8",
+    )
+    metadata = module.SubprojectMetadata(
+        directory.parent,
+        {
+            "version": "0.7.0",
+            "subproject_dir": ".",
+            "subprojects": [{"name": "ira", "version": "2.2.0"}],
+        },
+    )
+    assert metadata.license("ira") == (
+        "GPL-3.0-or-later AND Apache-2.0",
+        "spdx-header",
+    )
+
+
+def test_recipe_sbom_install_follows_do_install() -> None:
+    build = (ROOT / "meson.build").read_text(encoding="utf-8")
+    start = build.index("'gpridge-recipe-sbom'")
+    block = build[start : start + 900]
+    assert "install: get_option('do_install')" in block
+    assert "install: true" not in block
 
 
 def test_newsfragment_describes_the_sbom_outputs() -> None:
