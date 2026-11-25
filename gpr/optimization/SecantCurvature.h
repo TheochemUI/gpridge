@@ -3,6 +3,7 @@
 // See LICENSE for details.
 #pragma once
 
+#include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
@@ -73,7 +74,8 @@ enum class SecantSeedStatus {
     NoAcceptedPair,
     DimensionMismatch,
     NoResolvedCurvature,
-    NoCurrentDirection
+    NoCurrentDirection,
+    NotPositiveDefinite
 };
 
 [[nodiscard]] inline const char* secantSeedStatusName(
@@ -90,6 +92,8 @@ enum class SecantSeedStatus {
             return "no resolved curvature";
         case SecantSeedStatus::NoCurrentDirection:
             return "no usable current direction";
+        case SecantSeedStatus::NotPositiveDefinite:
+            return "not positive definite";
     }
     return "unknown";
 }
@@ -182,6 +186,46 @@ inline std::optional<double> secantPositiveInverseScale(
     const double curvature = step.dot(secant.hessian() * step) / ss;
     if (!(curvature > 0.0) || !std::isfinite(curvature)) return std::nullopt;
     return 1.0 / curvature;
+}
+
+/// Factor of a secant Hessian that a minimization Newton step may solve
+/// with. Every eigenvalue has to exceed the square root of epsilon times the
+/// largest magnitude, so the test has no units. Any other Hessian is refused
+/// with its status and no factor.
+struct SecantNewtonFactor {
+    SecantSeedStatus status = SecantSeedStatus::NoAcceptedPair;
+    Eigen::LLT<Eigen::MatrixXd> factor;
+};
+
+[[nodiscard]] inline SecantNewtonFactor secantNewtonFactor(
+    const SecantHessian& secant)
+{
+    SecantNewtonFactor out;
+    if (!secant.available()) return out;
+    const Eigen::MatrixXd symmetric =
+        0.5 * (secant.hessian() + secant.hessian().transpose());
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+        symmetric, Eigen::EigenvaluesOnly);
+    if (spectrum.info() != Eigen::Success ||
+        !spectrum.eigenvalues().allFinite()) {
+        out.status = SecantSeedStatus::NotPositiveDefinite;
+        return out;
+    }
+    const double scale = spectrum.eigenvalues().cwiseAbs().maxCoeff();
+    if (!(scale > 0.0)) {
+        out.status = SecantSeedStatus::NoResolvedCurvature;
+        return out;
+    }
+    if (!(spectrum.eigenvalues().minCoeff() >
+          scale * std::sqrt(std::numeric_limits<double>::epsilon()))) {
+        out.status = SecantSeedStatus::NotPositiveDefinite;
+        return out;
+    }
+    out.factor.compute(symmetric);
+    out.status = out.factor.info() == Eigen::Success
+                     ? SecantSeedStatus::Seeded
+                     : SecantSeedStatus::NotPositiveDefinite;
+    return out;
 }
 
 /// Which part of a secant Hessian may replace the model. WholeHessian takes
