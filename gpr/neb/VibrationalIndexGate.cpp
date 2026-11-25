@@ -224,26 +224,27 @@ VibrationalIndexDecision decideVibrationalIndex(
     }
     const Eigen::MatrixXd directions =
         stencilDirections(frame, positions, stencil);
-    CartesianOracleStencil stencil;
+    CartesianOracleStencil oracle_stencil;
     if (gradient_ptr != nullptr) {
         const CartesianOracleCenter center{positions, 0.0, gradient};
-        stencil =
+        oracle_stencil =
             evaluateCartesianOracleStencil(positions, stencil_step, directions,
                                            *oracle, center, batch, batch_chunk);
     } else {
-        stencil = evaluateCartesianOracleStencil(
+        oracle_stencil = evaluateCartesianOracleStencil(
             positions, stencil_step, directions, *oracle, batch, batch_chunk);
     }
     int true_calls = 0;
-    if (!stencil.complete()) return decision;
+    if (!oracle_stencil.complete()) return decision;
     // The center column is reused when a gradient was supplied. Every
     // other column is one displaced force evaluation.
-    true_calls = static_cast<int>(stencil.positions.cols() - (gradient_ptr ? 1 : 0));
-    const Eigen::MatrixXd columns = stencilHessianColumns(stencil);
+    true_calls = static_cast<int>(oracle_stencil.positions.cols() -
+                                  (gradient_ptr ? 1 : 0));
+    const Eigen::MatrixXd columns = stencilHessianColumns(oracle_stencil);
     if (columns.rows() != positions.size()) return decision;
     const auto measured = indexFromCartesianColumns(
         columns, positions, frame.masses, move, gradient_ptr, frame.frozen_ptr,
-        frame.anchored, &stencil.directions);
+        frame.anchored, &oracle_stencil.directions);
     auto truth = fromMeasurement(measured, "true", true_calls, variance,
                                  variance_threshold);
     std::cout << "[neb] vibrational index: source=true"
