@@ -2137,7 +2137,6 @@ TEST(CapiHarmonicPrefactor, LocalBandHalvesIgnorePositionsStoredInTheHandle)
     }
 }
 
-
 /// A trained model of the harmonic bowl on n_atoms atoms around x0.
 void trainBowl(Model& m, int n_atoms, const std::vector<double>& x0)
 {
