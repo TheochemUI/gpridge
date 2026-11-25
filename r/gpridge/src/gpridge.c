@@ -900,14 +900,24 @@ static SEXP gpridge_atoms_simple_config(SEXP n_atoms)
 static SEXP gpridge_model_config_defaults(void)
 {
     gpr_model_config_t c = gpr_model_config_defaults();
-    const char* names[16] = {
-        "sigma2",           "jitter_sigma2",   "magn_sigma2",
-        "const_sigma2",     "prior_mu",        "prior_nu",
-        "prior_s2",         "optim_alg",       "max_iter",
-        "tol_func",         "tol_sol",         "report_level",
-        "tp_hyperprior_a",  "tp_hyperprior_b", "use_zbl_prior_mean",
-        "use_ff_prior_mean"};
-    SEXP elts[16], out;
+    const char* names[17] = {"sigma2",
+                             "jitter_sigma2",
+                             "magn_sigma2",
+                             "const_sigma2",
+                             "prior_mu",
+                             "prior_nu",
+                             "prior_s2",
+                             "optim_alg",
+                             "max_iter",
+                             "tol_func",
+                             "tol_sol",
+                             "report_level",
+                             "tp_hyperprior_a",
+                             "tp_hyperprior_b",
+                             "use_zbl_prior_mean",
+                             "use_ff_prior_mean",
+                             "use_hssvd_backend"};
+    SEXP elts[17], out;
     PROTECT(elts[0] = scalar_real(c.sigma2));
     PROTECT(elts[1] = scalar_real(c.jitter_sigma2));
     PROTECT(elts[2] = scalar_real(c.magn_sigma2));
@@ -924,8 +934,9 @@ static SEXP gpridge_model_config_defaults(void)
     PROTECT(elts[13] = scalar_real(c.tp_hyperprior_b));
     PROTECT(elts[14] = scalar_int(c.use_zbl_prior_mean));
     PROTECT(elts[15] = scalar_int(c.use_ff_prior_mean));
-    PROTECT(out = named_list(names, elts, 16));
-    UNPROTECT(17);
+    PROTECT(elts[16] = scalar_int(c.use_hssvd_backend));
+    PROTECT(out = named_list(names, elts, 17));
+    UNPROTECT(18);
     return out;
 }
 
