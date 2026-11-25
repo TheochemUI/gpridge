@@ -1,7 +1,7 @@
 Added opt-in stable posterior variances, enabled with
 `--stable-posterior-variance` on `gprd` and `gprn` or with
 `[uncertainty] stable_posterior_variance = true` (Cap'n Proto field
-`Uncertainty.stablePosteriorVariance`, schema version 6). Dense Cholesky
+`Uncertainty.stablePosteriorVariance`, schema version 5). Dense Cholesky
 energy, derivative, and directional variances use the bordered Cholesky
 pivot reduced in one exact sum. HS-SVD variances, joint covariances, and
 linear actions use nonnegative eigenmode sums at a variance noise floor of

@@ -3030,6 +3030,7 @@ if get_option('do_install')
             'TrustRadius.h',
         ],
         'gpr/ml/gp': [
+            'ExtendedReal.h',
             'PairLocalKernel.h',
             'StableBasis.h',
         ],

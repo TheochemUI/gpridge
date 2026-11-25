@@ -297,6 +297,23 @@ template <typename Derived>
                                       inverse_norm1);
 }
 
+/// Schur relative error of a variance-subset factor.
+///
+/// A dense host factor is read with denseCholeskySchurRelativeError. An
+/// empty host factor is what a distributed factorization leaves behind: the
+/// factor is cached on the backend, and the empty matrix reads as +inf,
+/// which makes borderedCholeskyDiagonal fall back to four ulps. The
+/// backend's cached_factor_schur_relative_error is that factor's
+/// conditioning. `order` is the cached factor's dimension.
+template <typename Backend, typename Derived>
+[[nodiscard]] double subsetFactorSchurRelativeError(
+    Backend& backend, const Eigen::MatrixBase<Derived>& factor, int order)
+{
+    if (factor.size() == 0)
+        return backend.cached_factor_schur_relative_error(order);
+    return denseCholeskySchurRelativeError(factor);
+}
+
 /**
  * @brief Squared final pivots of bordered Cholesky factorizations.
  *

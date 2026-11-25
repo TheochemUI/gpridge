@@ -2511,7 +2511,7 @@ void StableBasisND::designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
 void StableBasisND::designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
                                          const Eigen::MatrixXd& residuals,
                                          Eigen::MatrixXd& A_E,
-                                         Eigen::VectorXd* kself_exact) const
+                                         AffinePriorDiagonal* kself_exact) const
 {
     Eigen::MatrixXd Phi;
     std::vector<Eigen::MatrixXd> dPhi;
@@ -2528,17 +2528,27 @@ void StableBasisND::designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
         // -- a first-order residual expansion whose Parseval mass UNDERSTATES
         // the diagonal off-span, making the posterior overconfident exactly
         // at extrapolation.
+        //
+        // The design variance compares this diagonal with ||A_E row||^2 in
+        // the working type. ExactSum::value() rounds that sum to the nearest
+        // binary64, and the rounded value lies below the working norm of an
+        // on-span row, so the comparison throws. Rounding the sum upward
+        // would keep the inequality, but it is still a binary64 perturbation
+        // of a cancellation this path forms in the working type: the same
+        // perturbation of the cross covariance moves the variance by far
+        // more than the final rounding. The unrounded working squared norm
+        // is the value the comparison already computes for the design row,
+        // so an on-span row matches it and the residual mass stays exact in
+        // that type.
         kself_exact->resize(m);
+        using Work = gpr::extended::WorkingReal;
         if (linalg::stablePosteriorVarianceEnabled()) {
-            for (Eigen::Index i = 0; i < m; ++i) {
-                linalg::ExactSum sum;
-                for (Eigen::Index column = 0; column < Phi_s.cols(); ++column)
-                    sum.addProduct(Phi_s(i, column), Phi_s(i, column));
-                (*kself_exact)(i) = sum.value();
-            }
+            for (Eigen::Index i = 0; i < m; ++i)
+                (*kself_exact)(i) = Phi_s.row(i).cast<Work>().squaredNorm();
         } else {
             for (Eigen::Index i = 0; i < m; ++i)
-                (*kself_exact)(i) = Phi_s.row(i).squaredNorm();
+                (*kself_exact)(i) =
+                    static_cast<Work>(Phi_s.row(i).squaredNorm());
         }
     }
     A_E = Eigen::MatrixXd::Zero(m, N * (1 + affine_full_dim_));
@@ -4487,7 +4497,7 @@ using DesignVarianceReal = gpr::extended::WorkingReal;
 }  // namespace
 
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
-    const Eigen::MatrixXd& A_E, const Eigen::VectorXd& kself_exact,
+    const Eigen::MatrixXd& A_E, const AffinePriorDiagonal& kself_exact,
     bool has_exact_kself, double sigma2) const
 {
     sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
@@ -4536,7 +4546,7 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         const ExtendedVector res = a_star - A_train_ext.transpose() * u;
         Extended value = res.squaredNorm() + sigma2_ext * u.squaredNorm();
         if (has_exact_kself) {
-            const Extended kself = static_cast<Extended>(kself_exact(i));
+            const Extended kself = kself_exact(i);
             if (!(kself >= a_norm2)) {
                 throw BorderedVarianceError(
                     "affine prior diagonal is smaller than its truncated "
@@ -4555,7 +4565,7 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergy(
     Eigen::MatrixXd A_E;
     std::vector<Eigen::MatrixXd> A_g;
     designAt(Xstar, A_E, A_g);
-    Eigen::VectorXd unused;
+    AffinePriorDiagonal unused;
     return rangeVarianceFromDesign(A_E, unused, false, sigma2);
 }
 
@@ -4564,7 +4574,7 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
     double sigma2) const
 {
     Eigen::MatrixXd A_E;
-    Eigen::VectorXd kself;
+    AffinePriorDiagonal kself;
     designAtAffineEnergy(Ustar, residuals, A_E, &kself);
     return rangeVarianceFromDesign(A_E, kself, true, sigma2);
 }
@@ -4660,7 +4670,7 @@ int StableBasisND::designVarianceWorkingDigitsForTesting() noexcept
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesignForTesting(
     const Eigen::MatrixXd& A_E, double sigma2) const
 {
-    Eigen::VectorXd unused;
+    AffinePriorDiagonal unused;
     return rangeVarianceFromDesign(A_E, unused, false, sigma2);
 }
 
