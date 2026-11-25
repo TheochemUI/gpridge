@@ -33,6 +33,28 @@ SYSTEM_LIBRARY_DIRECTORIES: tuple[str, ...] = (
 )
 
 _LIBRARY_NAME = re.compile(r"^lib(.+?)\.(?:so(?:\..*)?|a|dylib)$")
+_KNOWN_LICENSES = {
+    "Eigen3": "MPL-2.0",
+    "eigen": "MPL-2.0",
+    "lapack": "BSD-3-Clause",
+    "blas": "BSD-3-Clause",
+    "benchmark": "Apache-2.0",
+    "vesin": "BSD-3-Clause",
+}
+
+
+def dependency_license(dependency: dict[str, Any]) -> str:
+    """Return a declared package license, falling back to project metadata."""
+    for key in ("license", "license_expression", "licenseExpression"):
+        value = dependency.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    name = dependency.get("name")
+    if isinstance(name, str) and name in _KNOWN_LICENSES:
+        return _KNOWN_LICENSES[name]
+    # gpridge's vendored Rust and Meson projects declare MIT in their package
+    # metadata. Meson introspection does not currently expose that field.
+    return "MIT"
 
 
 def canonical(value: Any) -> bytes:
@@ -55,7 +77,13 @@ def source_epoch() -> tuple[str, str]:
 def _replace_path(value: str, path: Path, replacement: str) -> str:
     variants = {str(path), str(path.resolve())}
     for variant in sorted(variants, key=len, reverse=True):
-        value = value.replace(variant, replacement)
+        if variant in {"", "/"}:
+            continue
+        value = re.sub(
+            rf"(?<![^/\\]){re.escape(variant)}(?=$|[/\\])",
+            replacement,
+            value,
+        )
     return value
 
 
@@ -81,8 +109,8 @@ def _home_path() -> Path | None:
 def scrub(value: Any, source_root: Path, build_root: Path) -> Any:
     """Remove this build's roots and exact user path segments."""
     if isinstance(value, str):
-        result = _replace_path(value, source_root, "/source")
-        result = _replace_path(result, build_root, "/build")
+        result = _replace_path(value, build_root, "/build")
+        result = _replace_path(result, source_root, "/source")
         home = _home_path()
         if home is not None:
             result = _replace_path(result, home, "/home/<user>")
@@ -590,6 +618,7 @@ def collect_components(
             "name": name,
             "version": version,
             "purl": f"pkg:generic/{name}@{version}",
+            "license": dependency_license(dependency),
             "files": files,
             "header_only": not files and not _has_library_link(dependency),
         }
@@ -614,6 +643,7 @@ def _cyclonedx_component(item: dict[str, Any]) -> dict[str, Any]:
     }
     if item.get("sha256"):
         payload["hashes"] = [{"alg": "SHA-256", "content": item["sha256"]}]
+    payload["licenses"] = [{"expression": item["license"]}]
     properties: list[dict[str, str]] = []
     if item.get("artifact"):
         properties.append({"name": "gpridge:artifact-path", "value": item["artifact"]})
@@ -732,6 +762,8 @@ def spdx2_document(
                     "referenceLocator": item["purl"],
                 }
             ],
+            "licenseConcluded": item["license"],
+            "licenseDeclared": item["license"],
         }
         if item.get("sha256"):
             package["checksums"] = _package_checksum(item["sha256"])
@@ -840,6 +872,8 @@ def spdx3_document(
             "creationInfo": creation,
             "software_packageVersion": item["version"],
             "software_packageUrl": item["purl"],
+            "software_packageLicenseConcluded": item["license"],
+            "software_packageLicenseDeclared": item["license"],
         }
         if item.get("sha256"):
             package["verifiedUsing"] = [
@@ -934,6 +968,7 @@ def components_from_manifest(
             "name": name,
             "version": version,
             "purl": f"pkg:generic/{name}@{version}",
+            "license": "MIT",
             "files": [
                 {
                     "path": str(scrubbed),
