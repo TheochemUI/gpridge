@@ -1423,13 +1423,28 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
                                     int n_queries, int n_coords);
 
 /**
- * @brief Hessian of the posterior mean at a query point.
+ * @brief Dense Hessian of the posterior mean at a query point.
  *
- * H_out is row-major (n_coords x n_coords) and symmetrized. The matrix is
- * assembled from n_coords actions of the model's mean-Hessian operator, so
- * it is the second derivative of the same mean that gpr_model_predict
- * differentiates once. Models without a mean-Hessian operator return
- * GPR_ERR_UNSUPPORTED.
+ * H_out is row-major (n_coords x n_coords). The stored matrix is the
+ * symmetric part, and a failing call does not write it. The sources are
+ * tried in this order. An active posterior whose background and residual
+ * kernels are both exact assembles their matrices. Otherwise, when the model
+ * is neither an atomic environment nor an active posterior, a prepared HS-SVD
+ * operator applied to the identity is the matrix, and it is tried before any
+ * exact MAP kernel Hessian. A failed apply is final: it does not fall through
+ * to the exact kernel, the action columns or the fourth-order stencil,
+ * GPR_ERR_UNSUPPORTED is returned, and H_out is not written. When that
+ * operator is not prepared, a MAP kernel with an exact Hessian assembles the
+ * matrix from the columns of its exact action. For the inverse-distance
+ * squared exponential, each column applies the prepared extended-precision
+ * contraction and its pair-local radial blocks. Refusal of an exact term is
+ * final and is not replaced by a finite-difference stencil, including in a
+ * mean with one exact term and one generic term. A generic term without an
+ * analytic contraction is not a refusal; the matrix is then the columns of
+ * the prepared mean-Hessian action, whose generic miss uses the fourth-order
+ * stencil of the mean gradient. An atomic-environment model skips the exact and
+ * HS-SVD assembly and always uses the dispatched product. GPR_ERR_UNSUPPORTED
+ * reports a refusal or an unavailable Hessian.
  *
  * @param model    Trained model handle
  * @param R_query  Positions (n_coords)
@@ -1440,12 +1455,16 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
                               double* H_out, int n_coords);
 
 /**
- * @brief One action of the posterior-mean Hessian (ABI 1.8):
+ * @brief One action of the prepared posterior-mean Hessian (ABI 1.8):
  * Hv_out = H(R_query) v.
  *
- * The operator gpr_model_predict_hessian applies n_coords times, applied
- * once, so a caller that needs directional curvature never forms H. Models
- * without a mean-Hessian operator return GPR_ERR_UNSUPPORTED.
+ * An exact kernel that returns no action, or an action that returns false,
+ * refuses, including when that term is one part of a mean whose other term
+ * is generic. A kernel without an analytic contraction uses the
+ * fourth-order gradient stencil. An atomic-environment model uses the
+ * dispatched product. A failing call does not write Hv_out.
+ * GPR_ERR_UNSUPPORTED reports a missing action or an action that returns
+ * false. GPR_ERR_INTERNAL reports a product whose length is not n_coords.
  *
  * @param model    Trained model handle
  * @param R_query  Positions (n_coords)
