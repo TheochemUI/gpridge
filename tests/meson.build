@@ -3236,7 +3236,8 @@ if python_for_checks.found()
     else
         _sbom_missing = 'test_build_sbom requires ' + ', '.join(_sbom_modules)
         warning(_sbom_missing)
-        # CI installs the python test extra, so a missing module fails there.
+        # CI runs meson test in the pixi default environment, which locks
+        # these modules, so a missing module fails there.
         test(
             'test_build_sbom',
             python_for_checks,
