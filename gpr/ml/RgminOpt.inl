@@ -163,7 +163,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
     // The penalized, projected gradient at the fit's start: the opening
     // step scale, and the first point of the pair record.
     std::vector<double> prev_grad;
-    if (!inertial) {
+    if (!inertial || opening_value_out != nullptr) {
         try {
             const auto& start = ctx.evalAt(w);
             if (start.retainable()) {
@@ -171,13 +171,17 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
                 Eigen::VectorXd gradient = start.gradient;
                 applyMapPenalty(w, map_cfg, energy, &gradient);
                 if (opening_value_out != nullptr) *opening_value_out = energy;
-                projectMapGradient(map_cfg, gradient);
-                prev_grad.assign(gradient.data(),
-                                 gradient.data() + gradient.size());
-                const double norm = gradient.norm();
-                if (initial_log_move > 0.0 && initial_log_move_whole_session &&
-                    std::isfinite(norm) && norm > 0.0)
-                    ctrl.istep = std::min(ctrl.istep, initial_log_move / norm);
+                if (!inertial) {
+                    projectMapGradient(map_cfg, gradient);
+                    prev_grad.assign(gradient.data(),
+                                     gradient.data() + gradient.size());
+                    const double norm = gradient.norm();
+                    if (initial_log_move > 0.0 &&
+                        initial_log_move_whole_session &&
+                        std::isfinite(norm) && norm > 0.0)
+                        ctrl.istep =
+                            std::min(ctrl.istep, initial_log_move / norm);
+                }
             }
         } catch (...) {
             // The failure latches as it would in the solver's own first
