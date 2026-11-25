@@ -152,31 +152,109 @@ def attach_metatomic(atoms: Atoms, model_path: str) -> Atoms:
     return atoms
 
 
-def central_difference_stencil(atoms: Atoms, h: float) -> tuple[np.ndarray, float]:
+def hessian_columns_from_directions(
+    positions: np.ndarray,
+    gradient: np.ndarray,
+    directions: np.ndarray,
+    actions: np.ndarray,
+) -> np.ndarray:
+    """Cartesian Hessian columns of a stencil along orthonormal directions.
+
+    `directions` holds one direction per row and `actions` the central
+    difference of the gradient along each, one per column. A complete set is
+    the measurement itself. Otherwise the removed rigid columns follow from
+    invariance, as the driver rebuilds them: translations have zero action and
+    a rotation about the centroid acts as the rotated gradient,
+    H (w x r) = w x g. Rotations are restored when more than translations
+    were removed.
+    """
+    dimension = positions.size
+    count = directions.shape[0]
+    if count == dimension:
+        return actions @ directions
+    if np.all((directions == 0.0) | (directions == 1.0)) and np.all(
+        directions.sum(axis=1) == 1.0
+    ):
+        raise ValueError(
+            "stencil directions are the moving coordinates of a geometry "
+            "with frozen atoms; this analysis treats every atom as free"
+        )
+    rigid = 6 if dimension - count > 3 else 3
+    basis = np.zeros((dimension, count + rigid))
+    acted = np.zeros_like(basis)
+    basis[:, :count] = directions.T
+    acted[:, :count] = actions
+    points = positions.reshape(-1, 3)
+    relative = points - points.mean(axis=0)
+    rows = gradient.reshape(-1, 3)
+    for axis in range(3):
+        translation = np.zeros_like(points)
+        translation[:, axis] = 1.0
+        basis[:, count + axis] = translation.ravel()
+        if rigid == 6:
+            generator = np.eye(3)[axis]
+            basis[:, count + 3 + axis] = np.cross(generator, relative).ravel()
+            acted[:, count + 3 + axis] = np.cross(generator, rows).ravel()
+    norms = np.linalg.norm(basis[:, count:], axis=0)
+    scale = np.where(norms > 0.0, norms, 1.0)
+    basis[:, count:] /= scale
+    acted[:, count:] /= scale
+    coefficients = np.linalg.lstsq(basis, np.eye(dimension), rcond=None)[0]
+    return acted @ coefficients
+
+
+def central_difference_stencil(
+    atoms: Atoms, h: float, directions: np.ndarray | None = None
+) -> tuple[np.ndarray, float]:
     """Mass-weighted Hessian in eV/(A^2 * amu) via central FD on forces.
 
+    The stencil runs along the Cartesian axes, or along the orthonormal rows
+    of `directions` (a stored schema 3 stencil); the Cartesian matrix is then
+    rebuilt with hessian_columns_from_directions.
+
     Returns the symmetrized Hessian and an empirical resolution diagnostic:
-    the spectral norm of the antisymmetric part of the measured matrix.
+    the spectral norm of the antisymmetric part of the measured matrix, on
+    the block measured_basis spans when the rigid columns were rebuilt.
     This detects asymmetric measurement or truncation error; it does not
     bound symmetric error. Eigenvalues inside this scale remain unresolved.
     """
     n = len(atoms)
     pos0 = atoms.get_positions().copy()
-    H = np.zeros((3 * n, 3 * n))
-    for i in range(n):
-        for k in range(3):
-            atoms.set_positions(pos0 + h * np.eye(n * 3)[i * 3 + k].reshape(n, 3))
-            f_plus = -atoms.get_forces().ravel()
-            atoms.set_positions(pos0 - h * np.eye(n * 3)[i * 3 + k].reshape(n, 3))
-            f_minus = -atoms.get_forces().ravel()
-            H[:, i * 3 + k] = (f_plus - f_minus) / (2.0 * h)
+    if directions is None:
+        directions = np.eye(3 * n)
+    actions = np.zeros((3 * n, directions.shape[0]))
+    for k, direction in enumerate(directions):
+        atoms.set_positions(pos0 + h * direction.reshape(n, 3))
+        f_plus = -atoms.get_forces().ravel()
+        atoms.set_positions(pos0 - h * direction.reshape(n, 3))
+        f_minus = -atoms.get_forces().ravel()
+        actions[:, k] = (f_plus - f_minus) / (2.0 * h)
     atoms.set_positions(pos0)
+    gradient = (
+        -atoms.get_forces().ravel() if directions.shape[0] < 3 * n else None
+    )
+    H = hessian_columns_from_directions(pos0.ravel(), gradient, directions, actions)
     masses = np.repeat(atoms.get_masses(), 3)
     M_inv_sqrt = 1.0 / np.sqrt(masses)
     weight = np.outer(M_inv_sqrt, M_inv_sqrt)
     antisymmetric = 0.5 * (H - H.T) * weight
+    if directions.shape[0] < 3 * n:
+        block = measured_basis(atoms, directions)
+        antisymmetric = block.T @ antisymmetric @ block
     resolution = float(np.linalg.norm(antisymmetric, 2)) if H.size else 0.0
     return 0.5 * (H + H.T) * weight, resolution
+
+
+def measured_basis(atoms: Atoms, directions: np.ndarray) -> np.ndarray:
+    """Orthonormal mass-weighted image sqrt(M) D^T of stencil directions.
+
+    The block of the mass-weighted Hessian on this image reads only the
+    measured columns. For the vibrational directions of a free molecule it
+    spans the vibrational complement.
+    """
+    root = np.sqrt(np.repeat(atoms.get_masses(), 3))
+    basis, _ = np.linalg.qr(root[:, None] * directions.T)
+    return basis
 
 
 def central_difference_hessian(atoms: Atoms, h: float) -> np.ndarray:
@@ -502,15 +580,29 @@ def analyze_saddle(
     irc_step: float = 0.0,
     irc_force: float = 0.005,
     refinement_evaluator=None,
+    directions=None,
 ) -> dict:
-    """Evaluate force, projected Cartesian frequencies, and optional basin descents."""
+    """Evaluate force, projected Cartesian frequencies, and optional basin descents.
+
+    `directions` are the orthonormal rows of a stored stencil; None measures
+    along the Cartesian axes.
+    """
     saddle_energy = float(atoms.get_potential_energy())
     forces = atoms.get_forces()
     max_force = float(np.max(np.linalg.norm(forces, axis=1)))
     force_l2 = float(np.linalg.norm(forces))
 
-    Hmw, stencil_resolution = central_difference_stencil(atoms, displacement)
+    Hmw, stencil_resolution = central_difference_stencil(
+        atoms, displacement, directions
+    )
     basis = vibrational_basis(atoms)
+    if directions is not None and directions.shape[0] < 3 * len(atoms):
+        # A periodic stencil also measures the rotations; the spectrum
+        # still leaves them out. Directions measured with other masses keep
+        # their own image, which reads only the measured columns.
+        image = measured_basis(atoms, directions)
+        if np.linalg.norm(basis - image @ (image.T @ basis)) > 1e-8:
+            basis = image
     Hproj = basis.T @ Hmw @ basis
     eigvals, eigvecs = np.linalg.eigh(0.5 * (Hproj + Hproj.T))
     n_dof = basis.shape[1]
@@ -770,6 +862,7 @@ def main() -> int:
         args.irc_step,
         args.irc_force,
         refinement_evaluator=evaluator,
+        directions=calculator.directions if args.oracle_stencil else None,
     )
     report.update(
         geometry=args.geometry or str(args.oracle_stencil),
