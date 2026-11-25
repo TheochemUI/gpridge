@@ -48,6 +48,7 @@
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/optimization/SecantHessian.h"
 #include "gpr/policy/TrainingPolicy.h"
 #include "structures/Structures.h"
 
@@ -228,6 +229,30 @@ struct ActiveLearningSession {
     /// Growing training data. Appended by every oracle call from
     /// every phase (NEB explore, NEB CI, Dimer MMF).
     gpr::Observation training_obs;
+
+    /// Configure true-gradient secants independently of GP row retention.
+    /// Changing the method starts a new ordered measurement history.
+    void setSecantHessianConfig(const optim::SecantHessianConfig& config)
+    {
+        secant_config_ = config;
+        global_secant_ = optim::SecantHessian(config.method);
+        image_secants_.clear();
+    }
+
+    [[nodiscard]] const optim::SecantHessian& globalSecantHessian()
+        const noexcept
+    {
+        return global_secant_;
+    }
+
+    [[nodiscard]] const optim::SecantHessian* imageSecantHessian(
+        int image_idx) const noexcept
+    {
+        if (image_idx < 0 ||
+            image_idx >= static_cast<int>(image_secants_.size()))
+            return nullptr;
+        return &image_secants_[static_cast<std::size_t>(image_idx)];
+    }
 
     /// Conditioning-only virtual observations (Riihimaki-Vehtari style
     /// conjugate constraints). Each row sits at an internal-trust clip
@@ -1315,6 +1340,7 @@ struct ActiveLearningSession {
                            ObservationRetention retention =
                                ObservationRetention::RecordAcquisition)
     {
+        observeSecant(-1, positions, gradient);
 #ifdef USE_READCON_DB
         // Every acquisition reaches the ledger, merged draws included.
         if (observation_archive_ &&
@@ -1576,6 +1602,7 @@ struct ActiveLearningSession {
                            ObservationRetention retention =
                                ObservationRetention::RecordAcquisition)
     {
+        observeSecant(image_idx, positions, gradient);
 #ifdef USE_READCON_DB
         if (observation_archive_ &&
             retention == ObservationRetention::RecordAcquisition)
@@ -3142,6 +3169,24 @@ struct ActiveLearningSession {
     }
 
 private:
+    void observeSecant(int image_idx, const Eigen::VectorXd& positions,
+                       const Eigen::VectorXd& gradient)
+    {
+        if (!secant_config_.enabled()) return;
+        if (image_idx < 0) {
+            (void)global_secant_.observe(positions, gradient);
+            return;
+        }
+        const auto slot = static_cast<std::size_t>(image_idx);
+        while (image_secants_.size() <= slot)
+            image_secants_.emplace_back(secant_config_.method);
+        (void)image_secants_[slot].observe(positions, gradient);
+    }
+
+    optim::SecantHessianConfig secant_config_;
+    optim::SecantHessian global_secant_;
+    std::vector<optim::SecantHessian> image_secants_;
+
     void mergeRepeatedObservation(int row, double energy,
                                   const Eigen::VectorXd& gradient)
     {
