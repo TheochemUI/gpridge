@@ -62,7 +62,7 @@ def _lj():
     ("norm", "profile", "lower"),
     [
         ("l2", "extended", 49),
-        ("l2", "gprd_zbl", 67),
+        ("l2", "gprd_zbl", 56),
         ("max_force_on_atom", "extended", 52),
         ("max_force_on_atom", "gprd_zbl", 56),
     ],

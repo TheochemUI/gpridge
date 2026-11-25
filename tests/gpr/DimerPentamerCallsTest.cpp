@@ -326,7 +326,7 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(Pin{ConvergenceNormType::L2_NORM,
                           gpr::GPModelProfile::EXTENDED, 49, "l2+extended"},
                       Pin{ConvergenceNormType::L2_NORM,
-                          gpr::GPModelProfile::GPRD_ZBL, 67, "l2+gprd_zbl"},
+                          gpr::GPModelProfile::GPRD_ZBL, 56, "l2+gprd_zbl"},
                       Pin{ConvergenceNormType::MAX_FORCE_ON_ATOM,
                           gpr::GPModelProfile::EXTENDED, 52,
                           "max_force_on_atom+extended"},

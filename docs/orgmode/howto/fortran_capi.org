@@ -227,7 +227,7 @@ end program dimer_on_a_bond
 #+DOC_OUTPUT:
 #+begin_example
 converged 1, stop reason 1
-force calls 7, curvature  -1.9232
+force calls 7, curvature  -1.9236
 bond length   2.9998, E =  -0.0000
 #+end_example
 

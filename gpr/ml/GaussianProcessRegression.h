@@ -2477,10 +2477,7 @@ public:
     /// A dimer search sets this so an L-BFGS recovery that does not lower
     /// the MAP objective is discarded and the SCG point is kept. A flat
     /// ridge otherwise moves the hyperparameters without a better fit.
-    void setRequireScgFallbackImprovement(bool enabled) noexcept
-    {
-        require_scg_fallback_improvement_ = enabled;
-    }
+    void setRequireScgFallbackImprovement(bool enabled) noexcept;
     [[nodiscard]] bool lastScgHitIterationBudgetForTesting() const noexcept
     {
         return last_scg_exhausted_iteration_budget_;
@@ -3576,10 +3573,7 @@ public:
     /// marginal likelihood there was non-finite. The stop reason names the
     /// same event.
     [[nodiscard]] std::size_t nonfiniteMarginalLikelihoodRejections()
-        const noexcept
-    {
-        return nonfinite_marginal_likelihood_rejections_;
-    }
+        const noexcept;
 
     /// True after the most recent covariance factorization succeeded.
     /// Dest INLA lives in a free helper, so it cannot read the
@@ -4291,7 +4285,6 @@ private:
     /// released, because those change the objective without changing the
     /// parameter dimension.
     bool scg_stalled_ = false;
-    bool require_scg_fallback_improvement_ = false;
     ScgStallScope scg_stall_scope_;
     bool last_warm_start_infeasible_ = false;
 
@@ -5026,10 +5019,6 @@ private:
     // fitted theta and at the input theta; only tracked when
     // subset_failure_escalation_ is off.
     bool last_failed_fit_evaluable_ = true;
-    // Cleared at the start of each optimize() attempt so a non-finite
-    // subset can still escalate before the retain path throws.
-    bool last_input_marginal_likelihood_nonfinite_ = false;
-    std::size_t nonfinite_marginal_likelihood_rejections_ = 0;
     bool subset_failure_escalation_ = true;
     double rgmin_initial_log_move_ = 1.0;
     bool rgmin_initial_log_move_whole_session_ = true;
