@@ -517,6 +517,12 @@ end
     @test model_jitter(model) > 0.0
     @test length(model_alpha(model, n_obs * (1 + n_coords))) == n_obs * (1 + n_coords)
 
+    @test !model_rigid_null_deflation(model)
+    model_set_rigid_null_deflation(model, true)
+    @test model_rigid_null_deflation(model)
+    model_set_rigid_null_deflation(model, false)
+    @test !model_rigid_null_deflation(model)
+
     ml = model_train_marginal_likelihood(model, positions, energies, gradients)
     @test ml.n_lengthscales > 0
     # Marginal-likelihood pin: rgmin "library" 28, builtin SCG "tolerances" 18.

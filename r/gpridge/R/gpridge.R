@@ -558,7 +558,7 @@ bq_set_basis <- function(bq, basis) {
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 17L,
+    GPR_C_ABI_MINOR = 18L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -829,6 +829,16 @@ model_set_rff_features <- function(model, n_features, force_tol_fraction = 0) {
 }
 #' @export
 model_rff_selection <- function(model) .Call("gpridge_model_rff_selection", model, PACKAGE = "gpridge")
+#' @export
+model_set_rigid_null_deflation <- function(model, enabled) {
+  .Call("gpridge_model_set_rigid_null_deflation", model, as.logical(enabled),
+        PACKAGE = "gpridge")
+  invisible(model)
+}
+#' @export
+model_rigid_null_deflation <- function(model) {
+  .Call("gpridge_model_rigid_null_deflation", model, PACKAGE = "gpridge")
+}
 #' @export
 model_n_lengthscales <- function(model) .Call("gpridge_model_n_lengthscales", model, PACKAGE = "gpridge")
 #' @export

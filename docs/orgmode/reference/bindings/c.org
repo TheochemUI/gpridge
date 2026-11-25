@@ -914,6 +914,7 @@ Tier 2 is the model of the second example. The functions group as follows.
 | Derivatives      | =gpr_model_predict_hessian=, =gpr_model_predict_hessian_action= (ABI 1.8) |
 | Kernel support   | =gpr_model_prediction_supported= (ABI 1.12) |
 | Random features  | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= (ABI 1.9): a fixed count, off, or automatic selection, and the report of the last selection |
+| Rigid-null deflation | =gpr_model_set_rigid_null_deflation=, =gpr_model_get_rigid_null_deflation= (ABI 1.18): opt-in rigid-motion nullspace projection on free-system training factorizations |
 | Prediction parts | =gpr_model_prediction_factors=: the kernel row, the weights and the scale of one energy prediction |
 | Hyperparameters  | =gpr_model_n_lengthscales=, =gpr_model_get_lengthscales=, =gpr_model_set_lengthscales=, =gpr_model_get_magn_sigma2=, =gpr_model_set_magn_sigma2=, =gpr_model_get_sigma2=, =gpr_model_set_sigma2=, =gpr_model_get_jitter=, =gpr_model_get_alpha=, =gpr_model_n_observations=, =gpr_model_tp_prefactor= |
 | Timing           | =gpr_train_phase_reset=, =gpr_train_phase_read=, =gpr_train_phase_read_leaves=, =gpr_set_library_serial= |
@@ -1092,10 +1093,11 @@ repository:
 | 1.15  | =gpr_model_fit_restarts=, the restart count of the last train, with the C++ wrapper, Fortran, Python, Rust, R and Julia bindings. A prior-free marginal-likelihood fit whose first start does not converge restarts once, and its report's =optimizer_iterations= cover both passes. No struct layout changed. |
 | 1.16  | =gpr_neb_request_sidpp= selects SIDPP or classic IDPP for the next NEB search on the calling thread. =gpr_neb_config_t= remains byte-for-byte compatible with ABI 1.14. A periodic band with =initial= SIDPP builds that sequential IDPP path. |
 | 1.17  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. |
+| 1.18  | =gpr_model_set_rigid_null_deflation= and =gpr_model_get_rigid_null_deflation= expose opt-in rigid-motion nullspace deflation on initialized GP handles (toggling invalidates cached posterior factors). =gpr_model_config_t= and all existing struct layouts are unchanged. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 17. The R package and the Rust crate check the
+The Julia package pins minor 18. The R package and the Rust crate check the
 library against the header version they were built with.
 
 Contract fix in ABI 1.17 (without a minor bump): every =*_destroy= function

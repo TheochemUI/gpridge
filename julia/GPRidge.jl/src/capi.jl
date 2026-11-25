@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 17
+const GPR_C_ABI_MINOR = 18
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -1102,6 +1102,20 @@ function model_rff_selection(model::Model)
     end
     check(status)
     return out[]
+end
+
+function model_set_rigid_null_deflation(model::Model, enabled::Bool)
+    check(ccall((:gpr_model_set_rigid_null_deflation, lib[]), Cint,
+                (Ptr{Cvoid}, Cint),
+                handle(model), Cint(enabled ? 1 : 0)))
+    return model
+end
+
+function model_rigid_null_deflation(model::Model)
+    out = Ref{Cint}(0)
+    check(ccall((:gpr_model_get_rigid_null_deflation, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
+    return out[] != 0
 end
 
 model_n_lengthscales(model::Model) =

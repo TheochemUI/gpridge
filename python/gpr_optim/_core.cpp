@@ -2657,10 +2657,18 @@ NB_MODULE(_core, m) {
       .def("get_hssvd_backend",
            &gpr::GaussianProcessRegression::getHssvdBackend,
            "Return whether the HS-SVD stable-basis backend is enabled.")
-      .def("set_rigid_null_deflation",
-           &gpr::GaussianProcessRegression::setRigidNullDeflation, "enabled"_a,
-           "Enable or disable rigid-motion nullspace deflation on training "
-           "factorizations.")
+      .def(
+          "set_rigid_null_deflation",
+          [](gpr::GaussianProcessRegression &gp, bool enabled) {
+            try {
+              gp.setRigidNullDeflation(enabled);
+            } catch (const std::invalid_argument &e) {
+              raise_gpridge("InvalidArgumentError", e.what());
+            }
+          },
+          "enabled"_a,
+          "Enable or disable rigid-motion nullspace deflation on training "
+          "factorizations.")
       .def("rigid_null_deflation_enabled",
            &gpr::GaussianProcessRegression::rigidNullDeflationEnabled,
            "Return whether rigid-motion nullspace deflation is enabled.")

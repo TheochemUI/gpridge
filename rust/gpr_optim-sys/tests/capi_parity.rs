@@ -184,6 +184,16 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     let rff = model.rff_selection().expect("rff_selection");
     assert_eq!(rff.automatic, 0);
 
+    assert!(!model.rigid_null_deflation().expect("rigid_null_deflation"));
+    model
+        .set_rigid_null_deflation(true)
+        .expect("set_rigid_null_deflation(true)");
+    assert!(model.rigid_null_deflation().expect("rigid_null_deflation"));
+    model
+        .set_rigid_null_deflation(false)
+        .expect("set_rigid_null_deflation(false)");
+    assert!(!model.rigid_null_deflation().expect("rigid_null_deflation"));
+
     model.set_sigma2(1e-4).expect("set_sigma2");
     assert!((model.sigma2().expect("sigma2") - 1e-4).abs() < 1e-12);
 
