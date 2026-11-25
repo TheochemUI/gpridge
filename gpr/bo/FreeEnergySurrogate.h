@@ -65,6 +65,7 @@ struct FreeEnergySurrogateConfig {
     int max_iter = 400;
     double tol_func = 1e-3;
     double tol_sol = 1e-3;
+    /// Optimizer report level in [0, 255].
     int report_level = 0;
 };
 
@@ -125,6 +126,7 @@ struct KramersRateSummary {
 /// noise[i] = reference * max(w) / max(w[i], min_relative * max(w)).
 /// Scale-invariant in the weights. Every weight is positive and finite,
 /// reference is positive and finite, and min_relative lies in (0, 1].
+/// Throws std::domain_error when a noise variance overflows.
 Eigen::VectorXd freeEnergyNoiseFromWeights(const Eigen::VectorXd& weights,
                                            double reference_variance,
                                            double min_relative_weight);

@@ -275,6 +275,27 @@ TEST(FreeEnergySurrogate, NoiseFromWeightsIsScaleInvariant)
                  std::invalid_argument);
 }
 
+TEST(FreeEnergySurrogate, NoiseFromWeightsDoesNotOverflowOnLargeWeights)
+{
+    // reference * max(w) overflows here although every variance is finite.
+    const Eigen::VectorXd noise = gpr::bo::freeEnergyNoiseFromWeights(
+        Eigen::Vector2d(1e10, 1e9), 1e300, 1e-3);
+    EXPECT_DOUBLE_EQ(noise[0], 1e300);
+    EXPECT_DOUBLE_EQ(noise[1], 1e301);
+    EXPECT_THROW((void)gpr::bo::freeEnergyNoiseFromWeights(
+                     Eigen::Vector2d(1.0, 1e-9), 1e300, 1e-12),
+                 std::domain_error);
+}
+
+TEST(FreeEnergySurrogate, RejectsReportLevelsPastTheOptimizerRange)
+{
+    FreeEnergySurrogateConfig config;
+    config.report_level = 255;
+    EXPECT_NO_THROW(FreeEnergySurrogate(1, config));
+    config.report_level = 256;
+    EXPECT_THROW(FreeEnergySurrogate(1, config), std::invalid_argument);
+}
+
 TEST(FreeEnergySurrogate, RejectsInvalidTrainingAndKeepsThePosterior)
 {
     const FreeEnergyObservations good =
