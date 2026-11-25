@@ -77,7 +77,7 @@ def test_develop_sources_and_abi_are_preserved() -> None:
 def test_python_modules_and_sboms_are_installed() -> None:
     python_meson = (ROOT / "python" / "meson.build").read_text(encoding="utf-8")
     assert "'gpr_optim/build_info.py'" in python_meson
-    assert "'gpr_optim/component_registry.py'" in python_meson
+    assert "component_registry.py" not in python_meson
     assert "'python-package-sbom'" in python_meson
     assert (
         "python_sbom_dir = py.get_install_dir() / 'gpr_optim' / 'sbom'" in python_meson
@@ -445,25 +445,81 @@ def test_build_info_rejects_a_mismatched_embedded_digest(
         sys.path.pop(0)
 
 
-def test_python_fallback_reads_the_primary_digest(
+def test_without_the_extension_the_sbom_is_read_unverified(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     digest = _write_minimal_documents(tmp_path)
     monkeypatch.setenv("GPRIDGE_SBOM_DIR", str(tmp_path))
     try:
         module = _load_build_info()
-        # The source-tree extension may embed a digest from a different build.
-        # This test exercises the Python-only fallback, not cross-build digest
-        # validation (covered by the preceding test).
         monkeypatch.setattr(module, "_core_build_info", lambda: None)
-        import gpr_optim.component_registry as registry
-
-        monkeypatch.setattr(registry, "find_accessor", lambda: None)
+        monkeypatch.setattr(module, "_runtime_components", lambda: None)
         info = module.read_build_info()
     finally:
         sys.path.pop(0)
-    assert info["source"] == "gpridge-internal-fallback"
+    assert info["source"] == "build-sbom"
     assert info["sbom_sha256"] == digest
+    assert info["digest_verified"] is False
+    assert info["runtime_components"] is None
+
+
+def _write_inventory_documents(directory: Path, names: list[str]) -> str:
+    documents = {
+        "gpridge.cdx.json": {
+            "bomFormat": "CycloneDX",
+            "metadata": {"component": {"version": project_version()}},
+            "components": [
+                {
+                    "name": name,
+                    "version": "1.0",
+                    "purl": f"pkg:generic/{name}@1.0",
+                    "licenses": [{"expression": "MIT"}],
+                }
+                for name in names
+            ],
+        },
+        "gpridge.spdx.json": {"spdxVersion": "SPDX-2.3"},
+        "gpridge.spdx3.json": {"@graph": []},
+    }
+    for name, document in documents.items():
+        (directory / name).write_text(json.dumps(document, sort_keys=True))
+    return hashlib.sha256((directory / "gpridge.cdx.json").read_bytes()).hexdigest()
+
+
+def test_build_inventory_is_not_replaced_by_the_runtime_registry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import types
+
+    digest = _write_inventory_documents(tmp_path, ["openblas", "rgpot", "vesin"])
+    runtime = {
+        "canonical_json": "{}",
+        "sha256": "0" * 64,
+        "components": [{"name": "gpr_optim", "version": "0", "role": "core"}],
+    }
+    fake = types.ModuleType("gpr_optim.provenance")
+    fake.component_registry = lambda: runtime
+    try:
+        module = _load_build_info()
+        monkeypatch.setitem(sys.modules, "gpr_optim.provenance", fake)
+        monkeypatch.delenv("GPRIDGE_SBOM_DIR", raising=False)
+        monkeypatch.setattr(module, "sbom_directories", lambda *_a, **_k: [tmp_path])
+        monkeypatch.setattr(
+            module,
+            "_core_build_info",
+            lambda: {"sbom_sha256": digest, "source_date_epoch": "0", "version": "0"},
+        )
+        info = module.read_build_info()
+    finally:
+        sys.path.pop(0)
+    assert info["source"] == "build-sbom"
+    assert set(info["dependencies"]) == {
+        "pkg:generic/openblas@1.0",
+        "pkg:generic/rgpot@1.0",
+        "pkg:generic/vesin@1.0",
+    }
+    assert info["runtime_components"] == runtime["components"]
+    assert info["digest_verified"] is True
 
 
 def _write_info(directory: Path, dependencies: list) -> Path:
