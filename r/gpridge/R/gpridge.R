@@ -62,6 +62,22 @@ NULL
   }
 }
 
+.safe_hvp <- function(fn) {
+  force(fn)
+  function(vector) {
+    tryCatch(
+      {
+        hv <- as.numeric(fn(vector))
+        if (length(hv) != length(vector)) {
+          stop("the hvp callback length does not match the direction")
+        }
+        list(ok = TRUE, hv = hv)
+      },
+      error = function(e) list(ok = FALSE, message = conditionMessage(e))
+    )
+  }
+}
+
 .safe_force <- function(fn) {
   force(fn)
   function(positions, atomic_numbers) {
@@ -558,7 +574,7 @@ bq_set_basis <- function(bq, basis) {
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 17L,
+    GPR_C_ABI_MINOR = 18L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -571,6 +587,7 @@ gpr_constants <- function() {
     GPR_ERR_ORACLE = -9L,
     GPR_ERR_UNSUPPORTED = -10L,
     GPR_ERR_ABI = -11L,
+    GPR_ERR_OUT_OF_SUPPORT = -12L,
     GPR_ERR_INTERNAL = -99L,
     GPR_OPT_SCG = 0L,
     GPR_OPT_FACTORIZED = 2L,
@@ -642,7 +659,34 @@ gpr_constants <- function() {
     GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP = 12L,
     GPR_NEB_NOT_CONVERGED = 0L,
     GPR_NEB_FORCE_TOLERANCE = 1L,
-    GPR_NEB_MODEL_NOISE_FLOOR = 2L
+    GPR_NEB_MODEL_NOISE_FLOOR = 2L,
+    GPR_ENERGY_UNIT_NATIVE = 0L,
+    GPR_ENERGY_UNIT_EV = 1L,
+    GPR_ENERGY_UNIT_HARTREE = 2L,
+    GPR_ENERGY_UNIT_KCAL_PER_MOL = 3L,
+    GPR_ENERGY_UNIT_KJ_PER_MOL = 4L,
+    GPR_LENGTH_UNIT_NATIVE = 0L,
+    GPR_LENGTH_UNIT_ANGSTROM = 1L,
+    GPR_LENGTH_UNIT_BOHR = 2L,
+    GPR_LENGTH_UNIT_NANOMETER = 3L,
+    GPR_HTST_REFINED = 0L,
+    GPR_HTST_MEASURED = 1L,
+    GPR_HTST_SURROGATE = 2L,
+    GPR_HTST_MINIMUM = 0L,
+    GPR_HTST_SADDLE = 1L,
+    GPR_HTST_OK = 0L,
+    GPR_HTST_NOT_CONVERGED = 1L,
+    GPR_HTST_WRONG_INDEX = 2L,
+    GPR_HTST_UNAVAILABLE = 3L,
+    GPR_HTST_SOURCE_REFINED = 0L,
+    GPR_HTST_SOURCE_MEASURED = 1L,
+    GPR_HTST_SOURCE_STENCIL = 2L,
+    GPR_HTST_SOURCE_SURROGATE = 3L,
+    GPR_HTST_SOURCE_CONDITIONED = 4L,
+    GPR_HTST_REACTANT = 0L,
+    GPR_HTST_TRANSITION = 1L,
+    GPR_HTST_PRODUCT = 2L,
+    GPR_HTST_OMEGA_EV_ANGSTROM_AMU = 9.82269385e13
   )
 }
 
@@ -977,4 +1021,105 @@ minimize <- function(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL,
   .Call("gpridge_minimize", .safe_oracle(oracle), as.numeric(x_init), atoms,
         .opt_num(conv_tol), .opt_int(max_iter), .opt_int(max_oracle_calls),
         .opt_int(verbose), PACKAGE = "gpridge")
+}
+
+# Posterior-mean derivatives and harmonic prefactors (ABI 1.15). Points are
+# matrices with one point per row; see ?prefactors.
+
+.points <- function(x) {
+  if (is.matrix(x)) x else matrix(as.numeric(x), nrow = 1L)
+}
+
+#' @export
+derivative_options_defaults <- function() {
+  .Call("gpridge_derivative_options_defaults", PACKAGE = "gpridge")
+}
+#' @export
+model_mean_hessian_batch <- function(model, points, options = NULL,
+                                     residuals = FALSE, checked = TRUE) {
+  .Call("gpridge_model_mean_hessian_batch", model, .points(points), options,
+        isTRUE(residuals), isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_mean_hessian_action_batch <- function(model, points, vectors,
+                                            options = NULL, checked = TRUE) {
+  .Call("gpridge_model_mean_hessian_action_batch", model, .points(points),
+        .points(vectors), options, isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_hessian_bilinear_covariance <- function(model, points, left, right,
+                                              options = NULL, checked = TRUE) {
+  .Call("gpridge_model_hessian_bilinear_covariance", model, .points(points),
+        .points(left), .points(right), options, isTRUE(checked),
+        PACKAGE = "gpridge")
+}
+#' @export
+model_hessian_trace_variance <- function(model, points, matrices,
+                                         options = NULL, checked = TRUE) {
+  if (is.matrix(matrices)) matrices <- list(matrices)
+  .Call("gpridge_model_hessian_trace_variance", model, .points(points),
+        lapply(matrices, function(m) matrix(as.numeric(m), nrow(m), ncol(m))),
+        options, isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_posterior_variance_batch <- function(model, points, options = NULL,
+                                           checked = TRUE) {
+  .Call("gpridge_model_posterior_variance_batch", model, .points(points),
+        options, isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_condition_fixed <- function(model, positions, energies, gradients,
+                                  queries, options = NULL, checked = TRUE,
+                                  hessian = NULL, hvp = NULL) {
+  if (!is.null(hessian) || !is.null(hvp)) {
+    return(model_condition_fixed_hessian(
+      model, positions, energies, gradients, queries,
+      hessian = hessian, hvp = hvp, options = options, checked = checked
+    ))
+  }
+  .Call("gpridge_model_condition_fixed", model, .points(positions),
+        as.numeric(energies), .points(gradients), .points(queries), options,
+        isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_condition_fixed_hessian <- function(model, positions, energies, gradients,
+                                          queries, hessian = NULL, hvp = NULL,
+                                          options = NULL, checked = TRUE) {
+  h <- if (is.null(hessian)) NULL else as.matrix(hessian) + 0.0
+  fn <- if (is.null(hvp)) NULL else .safe_hvp(hvp)
+  .Call("gpridge_model_condition_fixed_hessian", model, .points(positions),
+        as.numeric(energies), .points(gradients), h, fn, .points(queries),
+        options, isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+htst_options_defaults <- function() {
+  .Call("gpridge_htst_options_defaults", PACKAGE = "gpridge")
+}
+#' @export
+htst_half_from_hessian <- function(hessian, x, kind, options = NULL,
+                                   masses = NULL, checked = TRUE) {
+  .Call("gpridge_htst_half_from_hessian", as.matrix(hessian) + 0.0,
+        as.numeric(x), as.integer(kind), options, .opt_num(masses),
+        isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+htst_half <- function(x, kind, model = NULL, oracle = NULL, options = NULL,
+                      masses = NULL, checked = TRUE) {
+  fn <- if (is.null(oracle)) NULL else .safe_oracle(oracle)
+  .Call("gpridge_htst_half", model, fn, as.numeric(x), as.integer(kind),
+        options, .opt_num(masses), isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+htst_ln_prefactor <- function(minimum, saddle) {
+  .Call("gpridge_htst_ln_prefactor", minimum, saddle, PACKAGE = "gpridge")
+}
+#' @export
+request_prefactor <- function(options = NULL, masses = NULL) {
+  invisible(.Call("gpridge_request_prefactor", options, .opt_num(masses),
+                  PACKAGE = "gpridge"))
+}
+#' @export
+search_prefactor <- function(point, n_coords = NULL, checked = TRUE) {
+  .Call("gpridge_search_prefactor", as.integer(point), .opt_int(n_coords),
+        isTRUE(checked), PACKAGE = "gpridge")
 }
