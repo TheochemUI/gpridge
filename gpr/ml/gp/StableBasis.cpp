@@ -2922,14 +2922,25 @@ inline double spectralFloorSigma2(const Eigen::VectorXd& Sr, double sigma2,
 {
     if (Sr.size() == 0) return sigma2;
     if (!(resolution_factor > 0.0 && resolution_factor < 1.0)) return sigma2;
-    const double kappa_target = 1.0 / resolution_factor;
-    const double s2_max = Sr(0) * Sr(0);  // Sr is descending
+    namespace dir = gpr::extended::directed;
+    // f = (s2_max - kappa s2_min)/(kappa - 1) with kappa = 1/r, r the
+    // resolution factor, is
+    //   f = (r s2_max - s2_min)/(1 - r).
+    // r is n eps or eps, both exact in binary64. The floor is a lower limit on
+    // the noise, so the stored value must not fall below f: s2_max, the
+    // product with r and the quotient round up, s2_min and the divisor round
+    // down, and the difference rounds up. Round-to-nearest here could store a
+    // floor below the exact value by an ulp.
+    const double s2_max = dir::mulUp(Sr(0), Sr(0));  // Sr is descending
     // The discarded observation-space complement has zero signal in the
     // retained model. Its minimum eigenvalue controls inverse conditioning.
     const double s2_min =
-        Sr.size() < nobs ? 0.0 : Sr(Sr.size() - 1) * Sr(Sr.size() - 1);
-    const double floor =
-        (s2_max - kappa_target * s2_min) / (kappa_target - 1.0);
+        Sr.size() < nobs ? 0.0
+                         : dir::mulDown(Sr(Sr.size() - 1), Sr(Sr.size() - 1));
+    const double numerator =
+        dir::subUp(dir::mulUp(resolution_factor, s2_max), s2_min);
+    const double denominator = dir::subDown(1.0, resolution_factor);
+    const double floor = dir::divUp(numerator, denominator);
     return (std::isfinite(floor) && floor > sigma2) ? floor : sigma2;
 }
 
@@ -3053,6 +3064,12 @@ double StableBasisND::conditionFlooredNoise(double sigma2) const
 double StableBasisND::varianceFlooredNoise(double sigma2) const
 {
     return varianceFlooredSigma2(Sr_, sigma2, Psi_.rows());
+}
+
+double StableBasisND::conditionFlooredSigma2ForTesting(
+    const Eigen::VectorXd& singular_values, double sigma2, Eigen::Index nobs)
+{
+    return conditionFlooredSigma2(singular_values, sigma2, nobs);
 }
 
 StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
@@ -4569,6 +4586,12 @@ double StableBasisND::posteriorVarianceAction(const Eigen::MatrixXd& cross,
         projected.col(0), residual.col(0), Sr_, sigma2,
         covarianceComplementEigenvalue(), dropped_s2_max_ > 0.0, local_prior);
 }
+
+namespace {
+// The type the design variance accumulates in. It must carry more than
+// binary64, so it follows the working type, not the native long double.
+using DesignVarianceReal = gpr::extended::WorkingReal;
+}  // namespace
 
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     const Eigen::MatrixXd& A_E, const Eigen::VectorXd& kself_exact,

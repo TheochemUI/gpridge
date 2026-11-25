@@ -1314,6 +1314,7 @@ void GaussianProcessRegression::
                                  /*serial_per_rank=*/true);
     }
 
+    bool used_global_hssvd = false;
     if (canUseHssvdVariance()) {
         const bool used_local =
             allow_hssvd_local && !diagonal_only &&
@@ -1337,14 +1338,49 @@ void GaussianProcessRegression::
                                : subtractStableBasisProjectedCovariance(
                                      hssvd_basis_, cross_covariance, prior,
                                      total_sigma2, K_post, n_query));
-            if (reduced)
-                used_global_hssvd = true;
-            else if (linalg::stablePosteriorVarianceEnabled())
-                throw linalg::StableVarianceError(
-                    "stable posterior covariance: the HS-SVD cross covariance "
-                    "does not match the basis or the reduction failed");
-            else
+            if (!reduced) {
+                if (linalg::stablePosteriorVarianceEnabled())
+                    throw linalg::StableVarianceError(
+                        "stable posterior covariance: the HS-SVD cross "
+                        "covariance does not match the basis or the reduction "
+                        "failed");
                 K_post = prior;
+            } else {
+                used_global_hssvd = true;
+                // The latent training-row formula rewrites the entries of the
+                // channels it matches, so it runs before the certified floor,
+                // which then skips them and counts only what remains.
+                std::vector<char> replaced;
+                if (diagonal_only) {
+                    Eigen::VectorXd diagonal = K_post.col(0);
+                    if (!applyHssvdTrainingRowLatentVariance(
+                            positions, diagonal, total_sigma2, nullptr,
+                            &replaced) &&
+                        linalg::stablePosteriorVarianceEnabled())
+                        throw linalg::StableVarianceError(
+                            "stable posterior variance: the training-row "
+                            "identity failed");
+                    K_post = diagonal;
+                } else {
+                    applyHssvdTrainingRowLatentCovariance(
+                        positions, K_post, total_sigma2, &replaced);
+                }
+                if (!linalg::stablePosteriorVarianceEnabled()) {
+                    Eigen::VectorXd schur_diagonal =
+                        diagonal_only ? Eigen::VectorXd(K_post.col(0))
+                                      : Eigen::VectorXd(K_post.diagonal());
+                    const Eigen::VectorXd schur_prior =
+                        diagonal_only ? Eigen::VectorXd(prior.col(0))
+                                      : Eigen::VectorXd(prior.diagonal());
+                    hssvd_basis_.floorCertifiedSchurDiagonal(
+                        cross_covariance, schur_prior, total_sigma2,
+                        schur_diagonal, &replaced);
+                    if (diagonal_only)
+                        K_post.col(0) = schur_diagonal;
+                    else
+                        K_post.diagonal() = schur_diagonal;
+                }
+            }
         }
     } else if (!hasTrainingCholeskyFactor(R_matrix.rows())) {
         K_post = prior;
@@ -1387,22 +1423,6 @@ void GaussianProcessRegression::
 #endif
     }
 
-    if (used_global_hssvd) {
-        const double total_sigma2 = totalPosteriorNoiseVariance();
-        if (diagonal_only) {
-            Eigen::VectorXd diagonal = K_post.col(0);
-            if (!applyHssvdTrainingRowLatentVariance(positions, diagonal,
-                                                     total_sigma2) &&
-                linalg::stablePosteriorVarianceEnabled())
-                throw linalg::StableVarianceError(
-                    "stable posterior variance: the training-row identity "
-                    "failed");
-            K_post = diagonal;
-        } else {
-            applyHssvdTrainingRowLatentCovariance(positions, K_post,
-                                                  total_sigma2);
-        }
-    }
     if (!diagonal_only) K_post = 0.5 * (K_post + K_post.transpose()).eval();
     if (linalg::stablePosteriorVarianceEnabled()) {
         for (Eigen::Index i = 0; i < K_post.rows(); ++i) {

@@ -20,8 +20,8 @@
 #include <string>
 #include <vector>
 
-#include "../ml/gp/MpmathPosteriorVariance.h"
 #include "../ml/gp/BorderedCertificateEnvelope.h"
+#include "../ml/gp/MpmathPosteriorVariance.h"
 #include "../ml/gp/MpmathSpectrumFloor.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpr_optim_c.h"

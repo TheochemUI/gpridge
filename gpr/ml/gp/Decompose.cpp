@@ -1904,6 +1904,12 @@ bool GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
             latent = statistical_sigma2 -
                      statistical_sigma2 * statistical_sigma2 * q;
             if (!std::isfinite(latent)) continue;
+            if (latent < 0.0)
+                latent = StableBasisND::floorLatentVariance(
+                    latent,
+                    hssvd_basis_.trainingRowLatentErrorBound(
+                        train_channel, statistical_sigma2),
+                    nullptr);
         }
         double written =
             latent +
@@ -1916,6 +1922,7 @@ bool GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
                 return false;
         }
         VarEG_R(query_channel) = written;
+        if (replaced) (*replaced)[static_cast<std::size_t>(query_channel)] = 1;
     }
     return true;
 }
@@ -2124,6 +2131,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             const Eigen::VectorXd& signal = prior_diag;
             Eigen::VectorXd VarEG_R;
             bool ready = false;
+            std::vector<char> replaced;
             if (linalg::stablePosteriorVarianceEnabled()) {
                 stableRangePosteriorDiagonal(hssvd_basis_, Kstar, prior_diag,
                                              signal, N_im, total_sigma2,
@@ -2139,11 +2147,18 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 }
             }
             if (ready) {
+                // The latent training-row formula replaces the Schur value of
+                // the channels it matches, so it runs first; the certified
+                // floor then sees, and counts, only the entries that remain.
                 if (!applyHssvdTrainingRowLatentVariance(
-                        image1.R, VarEG_R, total_sigma2, &observation_noise))
+                        image1.R, VarEG_R, total_sigma2, &observation_noise,
+                        &replaced))
                     throw linalg::StableVarianceError(
                         "stable posterior variance is not finite and "
                         "nonnegative");
+                if (!linalg::stablePosteriorVarianceEnabled())
+                    hssvd_basis_.floorCertifiedSchurDiagonal(
+                        Kstar, prior_diag, total_sigma2, VarEG_R, &replaced);
 
                 // LOO calibration factor rescales the REPORTED variance only
                 // (see hssvd_variance_calibration_factor_); the threshold
@@ -2210,10 +2225,14 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     } else {
         VarEG_R = prior_diag - projected;
     }
+    std::vector<char> replaced;
     if (!applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, total_sigma2,
-                                             &observation_noise))
+                                             &observation_noise, &replaced))
         throw linalg::StableVarianceError(
             "stable posterior variance is not finite and nonnegative");
+    if (!linalg::stablePosteriorVarianceEnabled())
+        hssvd_basis_.floorCertifiedSchurDiagonal(
+            Kstar, prior_diag, total_sigma2, VarEG_R, &replaced);
 
     // LOO calibration factor rescales the REPORTED variance only (see
     // hssvd_variance_calibration_factor_); the threshold that gates against
