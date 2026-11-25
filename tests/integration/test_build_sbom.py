@@ -2144,14 +2144,21 @@ def _license_inventories(output: Path) -> tuple[dict, dict, dict]:
     cyclonedx[cdx["metadata"]["component"]["name"]] = (
         cdx["metadata"]["component"].get("licenses") or [{}]
     )[0].get("expression")
-    spdx2 = {
-        item["name"]: (
-            None
-            if item["licenseDeclared"] == "NOASSERTION"
-            else item["licenseDeclared"]
-        )
-        for item in spdx["packages"]
+    curated = {
+        item["name"]
+        for item in cdx["components"]
+        if _properties(item).get("gpridge:license-source") == "curated"
     }
+    spdx2 = {}
+    for item in spdx["packages"]:
+        declared = item["licenseDeclared"]
+        concluded = item["licenseConcluded"]
+        if item["name"] in curated:
+            assert declared == "NOASSERTION", item
+            spdx2[item["name"]] = concluded
+        else:
+            assert concluded == "NOASSERTION", item
+            spdx2[item["name"]] = None if declared == "NOASSERTION" else declared
     graph = spdx3["@graph"]
     names = {
         item["spdxId"]: item["name"]
@@ -2173,8 +2180,16 @@ def _license_inventories(output: Path) -> tuple[dict, dict, dict]:
             (target,) = item["to"]
             bucket = declared if kind == "hasDeclaredLicense" else concluded
             bucket[names[item["from"]]] = expressions[target]
-    assert declared == concluded
-    return cyclonedx, spdx2, declared
+    for name in names.values():
+        if name in curated:
+            assert declared[name] is None, name
+        else:
+            assert concluded[name] is None, name
+    effective = {
+        name: concluded[name] if name in curated else declared[name]
+        for name in names.values()
+    }
+    return cyclonedx, spdx2, effective
 
 
 def test_spdx3_carries_the_licenses_of_cyclonedx_and_spdx2(tmp_path: Path) -> None:
@@ -2198,6 +2213,68 @@ def test_spdx3_carries_the_licenses_of_cyclonedx_and_spdx2(tmp_path: Path) -> No
     assert spdx3["openblas"] == "BSD-3-Clause"
     assert spdx3["mystery"] is None
     assert spdx3["gpr_optim"] == "MIT"
+
+
+def test_curated_licenses_are_concluded_and_metadata_licenses_declared(
+    tmp_path: Path,
+) -> None:
+    output = _generate_case(
+        tmp_path,
+        [
+            {
+                "name": "openblas",
+                "type": "pkgconfig",
+                "version": "0.3.26",
+                "link_args": [],
+            },
+            {
+                "name": "stated",
+                "type": "pkgconfig",
+                "version": "1",
+                "license": "Zlib",
+                "link_args": [],
+            },
+            {"name": "mystery", "type": "pkgconfig", "version": "1", "link_args": []},
+        ],
+    )
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    fields = {
+        item["name"]: (item["licenseDeclared"], item["licenseConcluded"])
+        for item in spdx["packages"]
+    }
+    assert fields == {
+        "gpr_optim": ("MIT", "NOASSERTION"),
+        "openblas": ("NOASSERTION", "BSD-3-Clause"),
+        "stated": ("Zlib", "NOASSERTION"),
+        "mystery": ("NOASSERTION", "NOASSERTION"),
+    }
+    graph = json.loads((output / "gpridge.spdx3.json").read_text())["@graph"]
+    names = {item["spdxId"]: item["name"] for item in graph if "name" in item}
+    expressions = {
+        item["spdxId"]: item["simplelicensing_licenseExpression"]
+        for item in graph
+        if item.get("type") == "simplelicensing_LicenseExpression"
+    }
+    links = sorted(
+        (names[item["from"]], item["relationshipType"], expressions[item["to"][0]])
+        for item in graph
+        if item.get("relationshipType") in {"hasDeclaredLicense", "hasConcludedLicense"}
+    )
+    assert links == [
+        ("gpr_optim", "hasDeclaredLicense", "MIT"),
+        ("openblas", "hasConcludedLicense", "BSD-3-Clause"),
+        ("stated", "hasDeclaredLicense", "Zlib"),
+    ]
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    sources = {
+        item["name"]: _properties(item).get("gpridge:license-source")
+        for item in cdx["components"]
+    }
+    assert sources == {
+        "openblas": "curated",
+        "stated": "dependency-metadata",
+        "mystery": None,
+    }
 
 
 @pytest.mark.slow
