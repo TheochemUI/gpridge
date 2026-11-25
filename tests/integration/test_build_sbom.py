@@ -2155,6 +2155,71 @@ def test_source_digest_separates_file_kind_mode_and_entry_boundaries(
     assert again == digests["file"]
 
 
+def _committed_repo(directory: Path, files: dict[str, str]) -> Path:
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Rohit Goswami",
+        "GIT_AUTHOR_EMAIL": "rgoswami@ieee.org",
+        "GIT_COMMITTER_NAME": "Rohit Goswami",
+        "GIT_COMMITTER_EMAIL": "rgoswami@ieee.org",
+    }
+    directory.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=directory, check=True, env=env)
+    for rel, text in files.items():
+        (directory / rel).parent.mkdir(parents=True, exist_ok=True)
+        (directory / rel).write_text(text)
+    subprocess.run(["git", "add", "-A"], cwd=directory, check=True, env=env)
+    subprocess.run(
+        ["git", "commit", "-q", "-m", "init"], cwd=directory, check=True, env=env
+    )
+    return directory
+
+
+def test_git_inspection_failures_stop_generation(tmp_path: Path) -> None:
+    module = _generator_module()
+    source = _committed_repo(tmp_path / "repo", {"meson.build": "project('t')\n"})
+    real_git = shutil.which("git")
+    assert real_git is not None
+    shims = tmp_path / "shims"
+    shims.mkdir()
+    (shims / "git").write_text(
+        "#!/bin/sh\n"
+        'case " $* " in *" status "*) echo "status is broken" >&2; exit 128;; esac\n'
+        f"exec '{real_git}' \"$@\"\n"
+    )
+    (shims / "git").chmod(0o755)
+    broken = {**os.environ, "PATH": f"{shims}{os.pathsep}{os.environ['PATH']}"}
+    info = _write_info(tmp_path / "build", [])
+    with pytest.raises(subprocess.CalledProcessError):
+        _generate(
+            tmp_path / "status",
+            info,
+            source_root=source,
+            environment={**broken, "SOURCE_DATE_EPOCH": "0"},
+        )
+    unreadable = tmp_path / "unreadable"
+    unreadable.mkdir()
+    (unreadable / "meson.build").write_text("project('t')\n")
+    (unreadable / ".git").write_text("gitdir: /nonexistent/gitdir\n")
+    with pytest.raises(subprocess.CalledProcessError):
+        _generate(
+            tmp_path / "unreadable-out",
+            info,
+            source_root=unreadable,
+            environment={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+        )
+    with pytest.raises(module.GitInspectionError):
+        module.git_provenance(unreadable, "v")
+    with pytest.raises(module.GitInspectionError):
+        module.source_digest(unreadable)
+
+
+def test_a_repository_without_a_commit_is_dirty(tmp_path: Path) -> None:
+    module = _generator_module()
+    source = _tracked_tree(tmp_path / "unborn", {"meson.build": ("file", b"x\n")})
+    assert module.git_provenance(source, "v") == ("v", "true")
+
+
 def test_home_root_does_not_rewrite_absolute_paths(tmp_path: Path) -> None:
     source = _fake_source(tmp_path)
     info = tmp_path / "build" / "meson-info"
