@@ -910,9 +910,9 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
     }
 }
 
-TEST(TomlConfigLoader, SchemaVersionBumpedToFourAndBackwardCompatibleWithV3)
+TEST(TomlConfigLoader, SchemaVersionBumpedToFiveAndBackwardCompatibleThroughV4)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 4u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 5u);
 
     const auto path = writeTempToml(
         "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = false\n");
@@ -921,28 +921,51 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToFourAndBackwardCompatibleWithV3)
     std::remove(path.c_str());
     const auto reader =
         message.getRoot<gpr::schema::InputParameters>().asReader();
-    EXPECT_EQ(reader.getSchemaVersion(), 4u);
+    EXPECT_EQ(reader.getSchemaVersion(), 5u);
     EXPECT_TRUE(reader.getGpr().getUseRigidNullDeflation());
     EXPECT_FALSE(reader.getHsSvd().getPrincipledNugget());
 
-    // A v3 message (before useRigidNullDeflation existed) still loads cleanly
-    // and defaults useRigidNullDeflation to false.
-    capnp::MallocMessageBuilder v3_msg;
-    auto v3_root = v3_msg.initRoot<gpr::schema::InputParameters>();
-    v3_root.setSchemaVersion(3u);
-    v3_root.getMethod().initNeb();
-    const auto words = capnp::messageToFlatArray(v3_msg);
-    const auto bytes = words.asBytes();
-    const auto v3_path = writeTempToml("");
-    {
-        std::ofstream out(v3_path, std::ios::binary);
-        out.write(reinterpret_cast<const char*>(bytes.begin()), bytes.size());
-        ASSERT_TRUE(out);
+    // Older messages (v3 and v4, before useRigidNullDeflation was claimed at
+    // v5) still load cleanly and default useRigidNullDeflation to false.
+    for (const uint16_t older_version: {uint16_t{3}, uint16_t{4}}) {
+        capnp::MallocMessageBuilder old_msg;
+        auto old_root = old_msg.initRoot<gpr::schema::InputParameters>();
+        old_root.setSchemaVersion(older_version);
+        old_root.getMethod().initNeb();
+        const auto words = capnp::messageToFlatArray(old_msg);
+        const auto bytes = words.asBytes();
+        const auto old_path = writeTempToml("");
+        {
+            std::ofstream out(old_path, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(bytes.begin()),
+                      bytes.size());
+            ASSERT_TRUE(out);
+        }
+        gpr::io::UnifiedConfigMessage loaded(old_path);
+        std::remove(old_path.c_str());
+        EXPECT_EQ(loaded.reader().getSchemaVersion(), older_version);
+        EXPECT_FALSE(loaded.reader().getGpr().getUseRigidNullDeflation());
     }
-    gpr::io::UnifiedConfigMessage loaded(v3_path);
-    std::remove(v3_path.c_str());
-    EXPECT_EQ(loaded.reader().getSchemaVersion(), 3u);
-    EXPECT_FALSE(loaded.reader().getGpr().getUseRigidNullDeflation());
+
+    // A v6 message (newer than currentSchemaVersion 5) must be rejected.
+    {
+        capnp::MallocMessageBuilder v6_msg;
+        auto v6_root = v6_msg.initRoot<gpr::schema::InputParameters>();
+        v6_root.setSchemaVersion(6u);
+        v6_root.getMethod().initNeb();
+        const auto words = capnp::messageToFlatArray(v6_msg);
+        const auto bytes = words.asBytes();
+        const auto v6_path = writeTempToml("");
+        {
+            std::ofstream out(v6_path, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(bytes.begin()),
+                      bytes.size());
+            ASSERT_TRUE(out);
+        }
+        EXPECT_THROW(gpr::io::UnifiedConfigMessage{v6_path},
+                     std::runtime_error);
+        std::remove(v6_path.c_str());
+    }
 }
 
 TEST(TomlConfigLoader, RejectsRigidNullDeflationWithPrincipledNugget)

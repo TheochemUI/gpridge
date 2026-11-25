@@ -102,7 +102,8 @@ fields.
 |       1 | The schema before =schemaVersion=                                      |
 |       2 | =LinearAlgebra.mode=, =threads= and =trainingProductLibrary=           |
 |       3 | =InputParameters.potentialConfig=: the oracle's settings as an rgpot =PotentialConfig= |
-|       4 | =GprModel.useRigidNullDeflation=: opt-in rigid-motion nullspace deflation |
+|       4 | Reserved                                                               |
+|       5 | =GprModel.useRigidNullDeflation=: opt-in rigid-motion nullspace deflation |
 
 * Evolution rules
 
