@@ -1580,6 +1580,13 @@ class PolicyCandidate:
     gradient: NDArray[np.float64]
     posterior_variance: float
 
+def minimize_request_max_inner_steps(max_inner_steps: int) -> None:
+    """Set the inner surrogate L-BFGS step cap for the next C API
+    ``gpr_minimize`` call on this thread (must be >= 1). ``gp_minimize``
+    reads ``MinimizationConfig.max_inner_steps`` directly and clears any
+    pending request."""
+    ...
+
 def gp_minimize(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     x_init: NDArray[np.float64],

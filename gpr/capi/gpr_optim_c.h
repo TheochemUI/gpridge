@@ -1056,8 +1056,9 @@ int gpr_neb_request_sidpp(int enable);
 typedef struct {
     double trust_radius;     /**< Default: 0.1 */
     double conv_tol;         /**< Oracle gradient norm. Default: 5e-3 */
-    int max_iter;            /**< Outer surrogate-relaxation cycles (up to
-                                  max_inner_steps inner surrogate steps each).
+    int max_iter;            /**< Outer surrogate-relaxation cycles (up to 200
+                                  inner surrogate steps by default; override
+                                  with gpr_minimize_request_max_inner_steps()).
                                   Default: 500 */
     int max_oracle_calls;    /**< Hard cap, 0=unlimited. Default: 0 */
     int gp_train_iter;       /**< SCG iterations for retraining. Default: 300 */
@@ -1069,12 +1070,22 @@ typedef struct {
     double jitter_sigma2;    /**< Default: 1e-6 */
     int verbose;             /**< Default: 1 */
     unsigned int seed;       /**< Default: 42 */
-    int max_inner_steps;     /**< Max inner surrogate L-BFGS steps per outer
-                                  cycle (>= 1; ABI 1.18). Default: 200 */
 } gpr_minimize_config_t;
 
 /** @brief Library defaults of every gpr_minimize_config_t field. */
 gpr_minimize_config_t gpr_minimize_config_defaults(void);
+
+/**
+ * @brief Set the inner surrogate L-BFGS step cap for the next gpr_minimize
+ * call on this thread (ABI 1.18).
+ *
+ * Each outer cycle (bounded by gpr_minimize_config_t::max_iter) runs up to
+ * max_inner_steps inner surrogate L-BFGS steps. The library default is 200;
+ * passing a value less than 1 returns GPR_ERR_INVALID_ARG without altering
+ * any pending request. The request is consumed by the next gpr_minimize call
+ * on the calling thread, including when validation rejects the call.
+ */
+int gpr_minimize_request_max_inner_steps(int max_inner_steps);
 
 /** @} */
 
@@ -2552,8 +2563,8 @@ gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
  * near-coincident row): the converged point, or the lowest-energy evaluation
  * when the search did not converge. Every oracle call counts toward
  * max_oracle_calls, which is never exceeded. Each outer cycle (bounded by
- * max_iter) runs up to max_inner_steps inner surrogate L-BFGS steps (default
- * 200; must be >= 1 or GPR_ERR_INVALID_ARG is returned).
+ * max_iter) runs up to 200 inner surrogate L-BFGS steps by default, or the
+ * cap set by gpr_minimize_request_max_inner_steps() on this thread.
  *
  * @param oracle         Energy/gradient callback
  * @param user_data      Opaque pointer

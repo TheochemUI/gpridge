@@ -48,6 +48,7 @@
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/AotiPackageIsa.h"
 #include "../potentials/PotentialWrapper.h"
+#include "minimize_request.hpp"
 #include "neb_request.hpp"
 
 // ---------------------------------------------------------------------------
@@ -71,6 +72,19 @@ void gpr::capi::detail::clear_sidpp_request() noexcept
 }
 
 using gpr::capi::detail::NebRequestScope;
+
+// Consumed by the next gpr_minimize call on this thread.
+struct MinimizeRequest {
+    int max_inner_steps = -1;
+};
+static thread_local MinimizeRequest g_minimize_request;
+
+void gpr::capi::detail::clear_minimize_request() noexcept
+{
+    g_minimize_request.max_inner_steps = -1;
+}
+
+using gpr::capi::detail::MinimizeRequestScope;
 
 // Never throws: an allocation failure keeps an empty message.
 static void set_error(const char* msg) noexcept
@@ -1146,8 +1160,16 @@ gpr_minimize_config_t gpr_minimize_config_defaults(void)
     c.jitter_sigma2 = 1e-6;
     c.verbose = 1;
     c.seed = 42;
-    c.max_inner_steps = gpr::optim::MinimizationConfig::kDefaultMaxInnerSteps;
     return c;
+}
+
+int gpr_minimize_request_max_inner_steps(int max_inner_steps)
+{
+    if (max_inner_steps < 1)
+        return fail(GPR_ERR_INVALID_ARG, "max_inner_steps must be at least 1");
+    g_minimize_request.max_inner_steps = max_inner_steps;
+    clear_error();
+    return GPR_SUCCESS;
 }
 
 // ======================================================================
@@ -4884,6 +4906,7 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
                  int* n_oracle_calls)
 {
     GPR_TRY
+    const MinimizeRequestScope request_scope;
     if (const int dead = reject_dead_atoms(__func__, atoms)) return dead;
     if (!oracle || !R_init || !atoms || !config || !R_final || !E_final)
         return fail(GPR_ERR_INVALID_ARG,
@@ -4891,9 +4914,6 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
                     "config, R_final and E_final");
     if (n_coords <= 0)
         return fail(GPR_ERR_INVALID_ARG, "n_coords must be positive");
-    if (config->max_inner_steps < 1)
-        return fail(GPR_ERR_INVALID_ARG,
-                    "gpr_minimize requires config->max_inner_steps >= 1");
 
     // Map C oracle. The minimizer has no rejected-trial path, so the first
     // failed evaluation ends the run with GPR_ERR_ORACLE.
@@ -4924,7 +4944,9 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
     min_cfg.jitter_sigma2 = config->jitter_sigma2;
     min_cfg.verbose = (config->verbose != 0);
     min_cfg.seed = config->seed;
-    min_cfg.max_inner_steps = config->max_inner_steps;
+    if (g_minimize_request.max_inner_steps >= 1) {
+        min_cfg.max_inner_steps = g_minimize_request.max_inner_steps;
+    }
 
     Eigen::VectorXd x_init =
         Eigen::Map<const Eigen::VectorXd>(R_init, n_coords);
