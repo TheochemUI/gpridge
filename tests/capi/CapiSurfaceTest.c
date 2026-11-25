@@ -1156,6 +1156,60 @@ static void test_marginal_likelihood_restarts(void)
     gpr_atoms_destroy(atoms);
 }
 
+/* A refused dense mean Hessian is reported as GPR_ERR_UNSUPPORTED and leaves
+ * H_out as it was. Two coincident atoms put the query on the pole of the
+ * inverse-distance descriptor. The default model prepares its HS-SVD block
+ * there, the block does not apply, and that refusal is final: the dense call
+ * does not fall through to the exact kernel or a stencil. The action does
+ * fall through, and the exact kernel's pair features reject the zero
+ * distance as an invalid argument without writing Hv_out. A non-finite query
+ * is refused before any assembly. */
+static void test_model_hessian_refusal(void)
+{
+    const double good_query[N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    const double coincident[N_COORDS] = {0.3, -0.1, 0.2, 0.3, -0.1, 0.2};
+    const double v[N_COORDS] = {0.3, -0.7, 0.2, 0.5, 1.1, -0.4};
+    const double sentinel = -3.5;
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = trained_model(GPR_MODEL_GP, atoms);
+    double h[N_COORDS * N_COORDS], hv[N_COORDS], nan_query[N_COORDS];
+    int i;
+
+    CHECK(gpr_model_predict_hessian(model, good_query, h, N_COORDS) ==
+          GPR_SUCCESS);
+
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        h[i] = sentinel;
+    CHECK(gpr_model_predict_hessian(model, coincident, h, N_COORDS) ==
+          GPR_ERR_UNSUPPORTED);
+    CHECK(gpr_last_status() == GPR_ERR_UNSUPPORTED);
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        CHECK(h[i] == sentinel);
+    for (i = 0; i < N_COORDS; ++i)
+        hv[i] = sentinel;
+    CHECK(gpr_model_predict_hessian_action(model, coincident, v, hv,
+                                           N_COORDS) == GPR_ERR_INVALID_ARG);
+    CHECK(strstr(gpr_last_error(), "pair distance") != NULL);
+    for (i = 0; i < N_COORDS; ++i)
+        CHECK(hv[i] == sentinel);
+
+    memcpy(nan_query, good_query, sizeof(nan_query));
+    nan_query[4] = NAN;
+    CHECK(gpr_model_predict_hessian(model, nan_query, h, N_COORDS) ==
+          GPR_ERR_UNSUPPORTED);
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        CHECK(h[i] == sentinel);
+
+    /* The refusal belongs to that query: the next one is answered. */
+    CHECK(gpr_model_predict_hessian(model, good_query, h, N_COORDS) ==
+          GPR_SUCCESS);
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        CHECK(isfinite(h[i]));
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 int main(void)
 {
     test_atoms_descriptor();
@@ -1163,6 +1217,7 @@ int main(void)
     test_model_predictions();
     test_checked_extents();
     test_model_hessian();
+    test_model_hessian_refusal();
     test_model_hyperparameters();
     test_tp_prefactor();
     test_analytic_potentials();
