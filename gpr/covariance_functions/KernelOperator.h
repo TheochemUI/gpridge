@@ -398,8 +398,37 @@ public:
         bool valid = false;
     };
 
+    enum class HessianPrecision {
+        /// Blocked compensated binary64 per-query setup. Preparation throws
+        /// std::range_error when 2 / l^2 or a gradient-weight contraction is
+        /// not representable in binary64.
+        Double,
+        LongDouble  ///< Extended-precision (long double) per-query setup.
+    };
+
     explicit Sexpat(const SexpatCF& primitive);
+    Sexpat(const SexpatCF& primitive, HessianPrecision precision);
     explicit Sexpat(std::shared_ptr<const SexpatCF> primitive);
+    Sexpat(std::shared_ptr<const SexpatCF> primitive,
+           HessianPrecision precision);
+
+    void setHessianPrecision(HessianPrecision precision) noexcept
+    {
+        hessian_precision_ = precision;
+    }
+    [[nodiscard]] HessianPrecision hessianPrecision() const noexcept
+    {
+        return hessian_precision_;
+    }
+    void setUseLongDoubleHessian(bool enabled) noexcept
+    {
+        hessian_precision_ =
+            enabled ? HessianPrecision::LongDouble : HessianPrecision::Double;
+    }
+    [[nodiscard]] bool useLongDoubleHessian() const noexcept
+    {
+        return hessian_precision_ == HessianPrecision::LongDouble;
+    }
 
     [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
         const Eigen::MatrixXd& positions) const override;
@@ -415,6 +444,13 @@ public:
     [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
+
+    using MeanHessianMatrixFunction =
+        std::function<bool(const Eigen::VectorXd&, Eigen::MatrixXd&)>;
+
+    /// @brief Dense Sexpat mean Hessian from two GEMMs and the pair blocks.
+    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
+        const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const;
 
     [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
     {
@@ -482,6 +518,7 @@ public:
 private:
     std::shared_ptr<const SexpatCF> owned_primitive_;
     const SexpatCF* primitive_;
+    HessianPrecision hessian_precision_ = HessianPrecision::Double;
 };
 
 /// Finite spectral heat kernel as a KernelOperator summand.
