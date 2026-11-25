@@ -5046,9 +5046,14 @@ static gpr::AtomsConfiguration local_prefactor_atoms(const gpr_atoms_s* atoms,
     if (n_coords <= 0 || n_coords % 3 != 0)
         throw std::invalid_argument(
             "prefactor requests need coordinates for a whole number of atoms");
+    // The band's own positions and cell, never the handle's: a descriptor
+    // that carries reference positions from an earlier use must not stand in
+    // for this band's R_initial, and a band without a box is isolated.
     gpr::AtomsConfiguration cfg;
     if (atoms) {
-        cfg = search_atoms_config(*atoms, R_initial);
+        gpr_atoms_s reference = *atoms;
+        reference.config.positions.resize(0, 0);
+        cfg = search_atoms_config(reference, R_initial);
     } else {
         gpr_atoms_config_t simple = gpr_atoms_simple(n_coords / 3);
         gpr_atoms_s made{make_atoms_config(&simple),
@@ -5059,6 +5064,7 @@ static gpr::AtomsConfiguration local_prefactor_atoms(const gpr_atoms_s* atoms,
                          false};
         cfg = search_atoms_config(made, R_initial);
     }
+    std::fill(std::begin(cfg.cell), std::end(cfg.cell), 0.0);
     if (box) gpr::geometry::copyMicLattice(cfg.cell, box);
     return cfg;
 }
