@@ -428,6 +428,14 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 break;
             }
 
+#ifdef USE_RGMIN
+            // The gradient the step is taken from belongs to the surrogate
+            // unless a held exact evaluation replaces it below. The stepper
+            // drops its curvature history when this changes between steps.
+            RgminStep::Objective step_objective =
+                RgminStep::Objective::Surrogate;
+#endif
+
             // The surrogate gradient only proposes a stop. Convergence,
             // x_final, e_final and g_final must come from an actual oracle
             // evaluation at that exact point; a measured gradient above the
@@ -445,6 +453,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                     }
 #ifdef USE_RGMIN
                     gp_stepper.forget();
+                    step_objective = RgminStep::Objective::Exact;
 #endif
                     g_pred = held->gradient;
                     g_norm = g_pred.norm();
@@ -466,7 +475,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 g_atom_max > probe_cap) {
                 empty_scale = probe_cap / g_atom_max;
             }
-            if (!gp_stepper.step(x_trial, g_pred, 0.0, empty_scale)) {
+            if (!gp_stepper.step(x_trial, g_pred, 0.0, empty_scale,
+                                 step_objective)) {
                 inner_stopped = true;
                 break;
             }
