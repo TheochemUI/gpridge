@@ -2260,6 +2260,22 @@ foreach test : test_array
             env: test_env,
             timeout: 60,
         )
+        foreach ranks : ['1', '2']
+            test(
+                'test_stable_laplace_variance_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    test_executable,
+                    '--gtest_filter=*StableLaplaceVarianceRaisesOnEveryRank',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
     endif
     if test.get(0) == 'test_atomic_dimer' and linalg_backend in [
         'scalapack',
