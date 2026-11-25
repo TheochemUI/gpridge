@@ -622,6 +622,59 @@ TEST(KernelOperatorTest, DenseSexpatHessianMatchesActionAndAutoDiff)
     EXPECT_FALSE(dense(point.head(6), hessian));
 }
 
+// A fitted chart length is not the pair length. The closed-form Hessian
+// has to follow the kernel that produced the energy and the gradient.
+TEST(KernelOperatorTest, SexpatMeanHessianUsesThePairLengthNotTheChartLength)
+{
+    gpr::Coord training = linearReferencePath();
+    for (Eigen::Index row = 0; row < training.rows(); ++row) {
+        training(row, 1) += 0.05 * static_cast<double>(row);
+        training(row, 5) -= 0.04 * static_cast<double>(row % 2);
+        training(row, 8) += 0.03 * static_cast<double>(row);
+    }
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    Eigen::VectorXd point = training.row(2).transpose();
+    point(7) += 0.03;
+    point(1) -= 0.02;
+    constexpr double variance = 1.3;
+    constexpr double pair_length = 0.5;
+    constexpr double chart_length = 1.7;
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(makeTriatomicConfiguration());
+    primitive.setMagnSigma2(variance);
+    primitive.setLengthScale(pair_length);
+    primitive.setManifoldChart(makeWaterChart(), chart_length);
+    ASSERT_DOUBLE_EQ(primitive.getLengthScaleRef()(0, 0), chart_length);
+    ASSERT_DOUBLE_EQ(primitive.getAtomisticLengthScaleRef()(0, 0), pair_length);
+    const gpr::Sexpat kernel(primitive);
+    const auto dense = kernel.prepareMeanHessianMatrix(training, weights);
+    ASSERT_TRUE(dense);
+    Eigen::MatrixXd hessian;
+    ASSERT_TRUE(dense(point, hessian));
+    const Eigen::Index dof = point.size();
+    const auto gradient_at =
+        [&](const Eigen::VectorXd& position) -> Eigen::VectorXd {
+        return kernel
+            .applyJointCrossCovariance(position.transpose(), training, weights)
+            .tail(dof);
+    };
+    constexpr double step = 1e-5;
+    Eigen::MatrixXd finite_difference(dof, dof);
+    for (Eigen::Index column = 0; column < dof; ++column) {
+        const Eigen::VectorXd direction = Eigen::VectorXd::Unit(dof, column);
+        finite_difference.col(column) =
+            (gradient_at(point + step * direction) -
+             gradient_at(point - step * direction)) /
+            (2.0 * step);
+    }
+    const Eigen::MatrixXd autodiff =
+        inverse_distance_mean_reference::autodiffHessian(
+            training, weights, variance, pair_length, point);
+    const double scale = std::max(autodiff.norm(), 1.0);
+    EXPECT_LT((hessian - autodiff).norm(), 1e-12 * scale);
+    EXPECT_LT((hessian - finite_difference).norm(), 1e-6 * scale);
+}
+
 namespace {
 
 gpr::AtomsConfiguration movingAtoms(int atoms)
