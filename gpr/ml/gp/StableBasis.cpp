@@ -3575,24 +3575,16 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     //   Var(B) = ||B(I-VV^T)||^2
     //          + sum_i sigma2/(s_i^2+sigma2) (B v_i)^2.
     // The affine Mercer map can carry exact prior mass beyond B's finite
-    // feature row; that nonnegative tail is included separately.
+    // feature row; that nonnegative tail is included separately. Randomized
+    // discarded right-space modes are also unresolved here: the production
+    // primal mean uses the retained reduced coefficients (hssvd_p_), not the
+    // observation-space alpha complement approximation.
     const Eigen::MatrixXd right_basis = W_ * Sr_.asDiagonal();
     Eigen::MatrixXd projected = A_E * right_basis;
     Eigen::MatrixXd residual = A_E - projected * right_basis.transpose();
     const Eigen::MatrixXd correction = residual * right_basis;
     residual.noalias() -= correction * right_basis.transpose();
     projected += correction;
-    double complement_attenuation = 1.0;
-    if (dropped_s2_max_ > 0.0) {
-        if (!std::isfinite(dropped_s2_max_)) return {};
-        // Randomized/truncated factorization models the discarded right-space
-        // spectrum by delta=dropped_s2_max_. The mean uses
-        // 1/(delta+sigma2), so the same posterior attenuates discarded feature
-        // coordinates by sigma2/(delta+sigma2). A true null complement keeps
-        // attenuation one.
-        complement_attenuation =
-            sigma2 / (dropped_s2_max_ + sigma2);
-    }
 
     Eigen::VectorXd variance(A_E.rows());
     for (Eigen::Index row = 0; row < A_E.rows(); ++row) {
@@ -3615,8 +3607,7 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         linalg::ExactSum sum;
         sum.add(external_tail);
         for (Eigen::Index column = 0; column < residual.cols(); ++column)
-            sum.addTripleProduct(residual(row, column), residual(row, column),
-                                 complement_attenuation);
+            sum.addProduct(residual(row, column), residual(row, column));
         for (Eigen::Index mode = 0; mode < Sr_.size(); ++mode) {
             const double s2 = Sr_(mode) * Sr_(mode);
             sum.addTripleProduct(projected(row, mode), projected(row, mode),
