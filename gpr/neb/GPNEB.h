@@ -750,6 +750,9 @@ struct GPNEBConfig {
     // factorization (see gpr::linalg::configureDistributedFactorization).
     gpr::linalg::DistributedFactorization linalg_mode =
         gpr::linalg::DistributedFactorization::Reproducible;
+    // Cancellation-free posterior variance reductions; applied process-wide
+    // (see gpr::linalg::configureStablePosteriorVariance).
+    bool stable_posterior_variance = false;
     // Scale-free MAP stationarity gate for fixed-theta posterior refresh:
     // skip hyperparameter optimization when ||H^{-1} g_new|| is below this
     // tolerance at the current MAP parameters. Zero disables the gate.

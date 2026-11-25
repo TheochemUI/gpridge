@@ -251,6 +251,8 @@ void setUpProblemFromCon(
         gpr::io::UnifiedConfigMessage config(
             config_file, gpr::io::UnifiedConfigMethod::Dimer);
         gpr::io::applyDimerConfigFromCapnp(config.reader(), parameters);
+        if (config.reader().getUncertainty().getStablePosteriorVariance())
+            gpr::linalg::configureStablePosteriorVariance(true);
     }
 #else
     if (config_file) {

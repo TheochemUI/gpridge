@@ -498,6 +498,7 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     config.rff_features = uncertainty.getRffFeatures();
     config.rff_force_tol_fraction = uncertainty.getRffForceTolFraction();
     config.inner_unc_relative = uncertainty.getInnerUncRelative();
+    config.stable_posterior_variance = uncertainty.getStablePosteriorVariance();
 
     // --- Shared GP conditioning blocks -----------------------------------
     auto hssvd = params.getHsSvd();

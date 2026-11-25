@@ -910,4 +910,37 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
     }
 }
 
+TEST(TomlConfigLoader, CopiesStablePosteriorVarianceIntoGpnebConfig)
+{
+    {
+        capnp::MallocMessageBuilder message;
+        const auto path = writeTempToml("[uncertainty]\nmode = \"map\"\n");
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        gpr::neb::GPNEBConfig neb;
+        neb.stable_posterior_variance = true;
+        gpr::io::applyNebConfigFromCapnp(
+            message.getRoot<gpr::schema::InputParameters>(), neb);
+        EXPECT_FALSE(neb.stable_posterior_variance);
+    }
+    {
+        capnp::MallocMessageBuilder message;
+        const auto path =
+            writeTempToml("[uncertainty]\nstable_posterior_variance = true\n");
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        const auto root = message.getRoot<gpr::schema::InputParameters>();
+        EXPECT_TRUE(root.getUncertainty().getStablePosteriorVariance());
+        gpr::neb::GPNEBConfig neb;
+        gpr::io::applyNebConfigFromCapnp(root, neb);
+        EXPECT_TRUE(neb.stable_posterior_variance);
+    }
+    const auto bad_path =
+        writeTempToml("[uncertainty]\nstable_posterior_variance = 1.5\n");
+    capnp::MallocMessageBuilder bad_message;
+    EXPECT_ANY_THROW(
+        gpr::io::loadInputParametersFromToml(bad_path, bad_message));
+    std::remove(bad_path.c_str());
+}
+
 }  // namespace
