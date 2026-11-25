@@ -912,8 +912,6 @@ def spdx3_document(
             "creationInfo": creation,
             "software_packageVersion": item["version"],
             "software_packageUrl": item["purl"],
-            "software_packageLicenseConcluded": item["license"],
-            "software_packageLicenseDeclared": item["license"],
         }
         if item.get("sha256"):
             package["verifiedUsing"] = [
