@@ -51,19 +51,6 @@ public:
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const override;
 
-    /// @brief Apply the affine-chart mean Hessian to one direction.
-    ///
-    /// Returns false on a curved chart.
-    [[nodiscard]] bool meanHessianVector(
-        const Coord& training, const Eigen::VectorXd& weights,
-        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
-        Eigen::VectorXd& action) const override;
-    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
-    {
-        return chart().providesDirectionalJacobian() ? MeanCurvature::Exact
-                                                     : MeanCurvature::Unknown;
-    }
-
 private:
     struct ChartPoint {
         Eigen::VectorXd coordinates;
