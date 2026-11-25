@@ -33,6 +33,58 @@ from gpr_optim.instanton.spectral.spectral import (
 _SPRING = 0.5
 
 
+def _fortran_compiler():
+    import json
+    import os
+    import shlex
+    import shutil
+    import sys
+    from pathlib import Path
+
+    candidates = []
+    if os.environ.get("FC"):
+        candidates.append(shlex.split(os.environ["FC"]))
+
+    build_root = os.environ.get("MESON_BUILD_ROOT")
+    if build_root:
+        compilers = Path(build_root) / "meson-info" / "intro-compilers.json"
+        if compilers.is_file():
+            configured = json.loads(compilers.read_text())
+            for machine in ("host", "build"):
+                compiler = configured.get(machine, {}).get("fortran", {})
+                if compiler.get("exelist"):
+                    candidates.append(compiler["exelist"])
+
+    try:
+        configured = np.show_config(mode="dicts")
+    except TypeError:
+        configured = {}
+    for language in ("fortran", "f90", "f77"):
+        command = (
+            configured.get("Compilers", {}).get(language, {}).get("commands")
+        )
+        if command:
+            candidates.append(shlex.split(command))
+
+    prefix = Path(os.environ.get("CONDA_PREFIX", sys.prefix))
+    candidates.extend(
+        [str(path)] for path in sorted((prefix / "bin").glob("*-gfortran"))
+    )
+    candidates.append(["gfortran"])
+
+    attempted = []
+    for command in candidates:
+        if not command:
+            continue
+        attempted.append(command[0])
+        if shutil.which(command[0]):
+            return command
+    raise RuntimeError(
+        "no Fortran compiler found; set FC to a working compiler "
+        f"(tried: {', '.join(attempted) or 'no candidates'})"
+    )
+
+
 class _OneAtomWell:
     """V = (x^2 - 1)^2 + spring on y and z. The saddle is the origin."""
 
@@ -383,24 +435,59 @@ def test_cbe_saddle_gradient_is_a_rounding_residue(tmp_path):
     from gpr_optim.instanton.cbe import analytic_hessian, load
 
     fortran = Path(__file__).resolve().parents[2] / "bench" / "instanton_gp" / "fortran"
+    compiler = _fortran_compiler()
     subprocess.run(
-        ["gfortran", "-c", "-O2", "-std=legacy", "-fPIC", "-o", "utility.o", str(fortran / "utility.f")],
+        compiler
+        + [
+            "-c",
+            "-O2",
+            "-std=legacy",
+            "-fPIC",
+            "-o",
+            "utility.o",
+            str(fortran / "utility.f"),
+        ],
         cwd=tmp_path,
         check=True,
     )
     subprocess.run(
-        ["gfortran", "-c", "-O2", "-std=legacy", "-fPIC", "-o", "ch52008.o", str(fortran / "ch52008.f")],
+        compiler
+        + [
+            "-c",
+            "-O2",
+            "-std=legacy",
+            "-fPIC",
+            "-o",
+            "ch52008.o",
+            str(fortran / "ch52008.f"),
+        ],
         cwd=tmp_path,
         check=True,
     )
     subprocess.run(
-        ["gfortran", "-c", "-O2", "-fPIC", "-o", "cbe_batch.o", str(fortran / "cbe_batch.f90")],
+        compiler
+        + [
+            "-c",
+            "-O2",
+            "-fPIC",
+            "-o",
+            "cbe_batch.o",
+            str(fortran / "cbe_batch.f90"),
+        ],
         cwd=tmp_path,
         check=True,
     )
     library = tmp_path / "libcbe.so"
     subprocess.run(
-        ["gfortran", "-shared", "-o", str(library), "utility.o", "ch52008.o", "cbe_batch.o"],
+        compiler
+        + [
+            "-shared",
+            "-o",
+            str(library),
+            "utility.o",
+            "ch52008.o",
+            "cbe_batch.o",
+        ],
         cwd=tmp_path,
         check=True,
     )
@@ -484,7 +571,6 @@ def test_fortran_flush_is_a_no_op_without_libgfortran(monkeypatch):
 
 
 def test_gfn2_water_gradient_matches_the_pool():
-    pytest.importorskip("tblite")
     from gpr_optim.instanton.gfn2 import GFN2, GFN2Pool, scf_accuracy
 
     assert scf_accuracy(1e-4, 100.0) == pytest.approx(1.0)

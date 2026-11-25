@@ -149,7 +149,6 @@ def test_a_non_finite_section_stops_the_ladder():
 
 
 def test_gfn2_energy_only_and_the_worker_initializer():
-    pytest.importorskip("tblite")
     from gpr_optim.instanton import gfn2
 
     frames = np.array([[0.0, 0.0, 0.0], [0.74, 0.0, 0.0]])
