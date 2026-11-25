@@ -2744,8 +2744,9 @@ test(
 )
 
 # HS-SVD ND gates (#87/#88): Catch2 (Catch2WithMain provides main); pins the
-# production-regime kernel match (eps = 1/l + descriptor standardization) and
-# the randomized range finder reproducing the dense SVD factor.
+# production-regime kernel match (eps = 1/l + descriptor standardization), the
+# randomized range finder reproducing the dense SVD factor, and the stable
+# posterior variance oracles.
 catch2_dep = dependency(
     'Catch2',
     method: 'cmake',
@@ -2777,6 +2778,7 @@ if catch2_dep.found()
         ),
         workdir: meson.project_source_root(),
         env: test_env,
+        timeout: 300,
     )
     test(
         'test_lowrank_solve',

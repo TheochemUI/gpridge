@@ -1066,6 +1066,14 @@ inline Eigen::VectorXd bordered_cholesky_diagonal(
 {
     const int m = static_cast<int>(B.rows());
     const int ncols = static_cast<int>(B.cols());
+    if (prior.size() != ncols)
+        throw std::invalid_argument(
+            "bordered Cholesky prior and cross covariance disagree");
+    if (m == 0 || ncols == 0) {
+        Eigen::VectorXd diagonal = prior;
+        requireStablePosteriorVariance(diagonal, prior);
+        return diagonal;
+    }
 
     if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "bordered_cholesky_diagonal", st);
@@ -1079,7 +1087,10 @@ inline Eigen::VectorXd bordered_cholesky_diagonal(
     cached_trsm_left_lower(m, ncols, cross.data(), descriptor,
                            /*transpose=*/false, "bordered_cholesky_diagonal",
                            st);
-    return columnSchurComplementsExact(cross, descriptor, m, ncols, prior, st);
+    Eigen::VectorXd diagonal =
+        columnSchurComplementsExact(cross, descriptor, m, ncols, prior, st);
+    requireStablePosteriorVariance(diagonal, prior);
+    return diagonal;
 }
 
 /// Distributed bilinear form M = (L^{-1} KK)^T (L^{-1} KK).

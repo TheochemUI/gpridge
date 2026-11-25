@@ -2860,6 +2860,23 @@ public:
     {
         return assembleHssvdDualFullCrossCovariance(positions, Kstar, nullptr);
     }
+    /// @brief The whitened panel L^{-1} K(X, x*) and prior diagonal that the
+    /// dense Cholesky marginal variance of @p positions reduces, built by the
+    /// same assembly and triangular solve as calculateVariance.
+    /// @return False without a dense training factor.
+    [[nodiscard]] bool denseVariancePanelForTesting(
+        const EigenMatrix& positions, EigenMatrix& whitened,
+        Eigen::VectorXd& prior) const;
+    /// @brief The dual-kernel cross covariance and prior diagonal that the
+    /// HS-SVD variance routes contract; @p energy_only selects the energy
+    /// columns the energy gate reads.
+    [[nodiscard]] bool assembleHssvdDualCrossCovarianceForTesting(
+        const EigenMatrix& positions, EigenMatrix& Kstar,
+        Eigen::VectorXd& prior_diag, bool energy_only) const
+    {
+        return assembleHssvdDualCrossCovariance(positions, Kstar, &prior_diag,
+                                                energy_only);
+    }
     [[nodiscard]] bool assembleHssvdDualTrainingKernelForTesting(
         EigenMatrix& kernel) const
     {
