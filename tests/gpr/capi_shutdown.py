@@ -13,12 +13,7 @@ import tempfile
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", required=True)
-    parser.add_argument("--source", required=True)
     args = parser.parse_args()
-
-    source = Path(args.source).read_text()
-    if "static LiveHandles* handles = new LiveHandles();" not in source:
-        raise RuntimeError("the C API handle registry must outlive shutdown")
 
     with tempfile.TemporaryDirectory(prefix="gpr-capi-shutdown-") as temporary:
         marker = Path(temporary) / "marker.txt"

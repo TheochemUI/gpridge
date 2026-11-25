@@ -2663,8 +2663,6 @@ if get_option('with_tests')
                 meson.project_source_root() / 'tests/gpr/capi_shutdown.py',
                 '--probe',
                 capi_shutdown_probe,
-                '--source',
-                meson.project_source_root() / 'gpr/capi/gpr_optim_c.cpp',
             ],
             env: shutdown_env,
             timeout: 60,

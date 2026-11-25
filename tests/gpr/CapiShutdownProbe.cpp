@@ -49,8 +49,8 @@ void probeCapiAtExit()
 
 __attribute__((constructor)) void registerProbe()
 {
-    // Register this callback before LiveHandles' destructor. A non-leaked
-    // registry is then already destroyed when probeCapiAtExit runs.
+    // Register before the first handle creates the registry. If the registry
+    // is not process-lifetime, its destructor runs before probeCapiAtExit.
     std::atexit(probeCapiAtExit);
     primeCapiHandleRegistry();
 }
