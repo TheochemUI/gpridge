@@ -951,8 +951,9 @@ def collect_components(
 ) -> list[dict[str, Any]]:
     """Meson's resolved dependencies, one component per name.
 
-    ``hash_files=False`` records the same components without opening any
-    library (a source distribution).
+    A dependency Meson reports without a version is kept, with version
+    ``unknown`` and the reason. ``hash_files=False`` records the same
+    components without opening any library (a source distribution).
     """
     components: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -965,11 +966,18 @@ def collect_components(
         version = dependency.get("version")
         if not isinstance(name, str) or not name:
             continue
-        if not isinstance(version, str) or version.strip().lower() in UNKNOWN_VERSIONS:
-            continue
         if name.lower() in seen:
             continue
         seen.add(name.lower())
+        version_reason = ""
+        if not isinstance(version, str) or version.strip().lower() in UNKNOWN_VERSIONS:
+            kind = dependency.get("type")
+            version = "unknown"
+            version_reason = (
+                f"Meson reports no version for the {kind} dependency {name}"
+                if isinstance(kind, str) and kind
+                else f"Meson reports no version for dependency {name}"
+            )
         in_tree = dependency_is_in_tree(dependency, build_root)
         if not hash_files:
             libraries = []
@@ -997,8 +1005,12 @@ def collect_components(
             "purl": purl(name, version),
             "license": dependency_license(dependency),
             "files": files,
-            "header_only": not files and not _has_library_link(dependency),
+            "header_only": not _has_library_link(dependency)
+            and dependency.get("type") != "builtin"
+            and not _string_list(dependency.get("link_args")),
         }
+        if version_reason:
+            component["version_reason"] = version_reason
         component["origin"] = "in-tree" if in_tree else "system"
         if files:
             component["artifact"] = files[0]["path"]
