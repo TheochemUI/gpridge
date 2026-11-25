@@ -799,3 +799,200 @@ def test_extension_exports_build_info_from_the_digest_header() -> None:
     assert "GPR_SOURCE_DATE_EPOCH" in text
     stub = (ROOT / "python" / "gpr_optim" / "_core.pyi").read_text(encoding="utf-8")
     assert "def build_info(" in stub
+
+
+def _generator_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("gen_in_tree_sbom", GENERATOR)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_missing_in_tree_library_is_an_error_not_a_system_hash(tmp_path: Path) -> None:
+    module = _generator_module()
+    build_lib = tmp_path / "build" / "subprojects" / "minimage"
+    build_lib.mkdir(parents=True)
+    system = tmp_path / "system"
+    system.mkdir()
+    (system / "libminimage.so").write_bytes(b"system-copy")
+    dependency = {
+        "name": "minimage",
+        "version": "0.2.0",
+        "type": "internal",
+        "link_args": ["-L" + str(build_lib), "-lminimage"],
+    }
+    with pytest.raises(module.InTreeArtifactMissing, match="minimage"):
+        module.collect_components(
+            [dependency],
+            _fake_source(tmp_path),
+            tmp_path / "build",
+            system_dirs=(str(system),),
+        )
+
+
+def test_missing_in_tree_archive_is_an_error(tmp_path: Path) -> None:
+    module = _generator_module()
+    archive = tmp_path / "build" / "subprojects" / "minimage" / "libminimage.a"
+    system = tmp_path / "usr" / "lib"
+    system.mkdir(parents=True)
+    (system / "libminimage.so").write_bytes(b"system-copy")
+    dependency = {
+        "name": "minimage",
+        "version": "0.2.0",
+        "type": "internal",
+        "link_args": [str(archive)],
+    }
+    with pytest.raises(module.InTreeArtifactMissing, match="libminimage.a"):
+        module.collect_components(
+            [dependency],
+            _fake_source(tmp_path),
+            tmp_path / "build",
+            system_dirs=(str(system),),
+        )
+
+
+def test_present_in_tree_library_is_not_replaced_by_the_system_copy(
+    tmp_path: Path,
+) -> None:
+    build_lib = tmp_path / "build" / "subprojects" / "minimage"
+    build_lib.mkdir(parents=True)
+    in_tree = build_lib / "libminimage.a"
+    in_tree.write_bytes(b"in-tree-minimage")
+    system = tmp_path / "system"
+    system.mkdir()
+    (system / "libminimage.so").write_bytes(b"system-copy")
+    output = _generate_case(
+        tmp_path,
+        [
+            {
+                "name": "minimage",
+                "version": "0.2.0",
+                "type": "internal",
+                "link_args": ["-L" + str(build_lib), "-lminimage"],
+            }
+        ],
+    )
+    document = json.loads((output / "gpridge.cdx.json").read_text())
+    component = document["components"][0]
+    assert (
+        component["hashes"][0]["content"]
+        == hashlib.sha256(b"in-tree-minimage").hexdigest()
+    )
+    origin = next(
+        item["value"]
+        for item in component["properties"]
+        if item["name"] == "gpridge:artifact-origin"
+    )
+    assert origin == "in-tree"
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    package = next(item for item in spdx["packages"] if item["name"] == "minimage")
+    assert package["comment"] == "artifact-origin: in-tree"
+
+
+def test_system_library_records_its_origin(tmp_path: Path) -> None:
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    blob = b"system-lapack"
+    (libdir / "liblapack.so").write_bytes(blob)
+    output = _generate_case(
+        tmp_path,
+        [
+            {
+                "name": "lapack",
+                "version": "3.12.0",
+                "type": "pkgconfig",
+                "link_args": [str(libdir / "liblapack.so")],
+            }
+        ],
+    )
+    document = json.loads((output / "gpridge.cdx.json").read_text())
+    component = document["components"][0]
+    origin = next(
+        item["value"]
+        for item in component["properties"]
+        if item["name"] == "gpridge:artifact-origin"
+    )
+    assert origin == "system"
+    assert component["hashes"][0]["content"] == hashlib.sha256(blob).hexdigest()
+
+
+def test_manifest_missing_file_names_the_dependency(tmp_path: Path) -> None:
+    module = _generator_module()
+    missing = tmp_path / "build" / "libminimage.a"
+    with pytest.raises(module.InTreeArtifactMissing, match="minimage"):
+        module.components_from_manifest(
+            [{"name": "minimage", "version": "0.2.0", "path": str(missing)}],
+            _fake_source(tmp_path),
+            tmp_path / "build",
+        )
+
+
+def test_clean_parallel_builds_hash_in_tree_libraries(tmp_path: Path) -> None:
+    if shutil.which("meson") is None or shutil.which("ninja") is None:
+        pytest.skip("meson and ninja are required")
+    jobs = os.cpu_count() or 1
+    epoch = {"SOURCE_DATE_EPOCH": "123456789", **os.environ}
+    digests: list[bytes] = []
+    last_build: Path | None = None
+    for index in range(5):
+        build = tmp_path / f"clean-{index}"
+        subprocess.run(
+            [
+                "meson",
+                "setup",
+                str(build),
+                str(ROOT),
+                "-Dsbom=enabled",
+                "-Dwith_tests=false",
+                "-Dwith_python=false",
+                "-Dwith_drivers=disabled",
+                "-Duse_hdf5=false",
+            ],
+            check=True,
+            env=epoch,
+        )
+        # Build the generator output first. Its order-only edge pulls in
+        # every in-tree library, so a clean parallel run cannot hash a
+        # system copy. -j64 is one of the repeats.
+        parallel = "64" if index == 4 else str(jobs)
+        subprocess.run(
+            ["ninja", "-C", str(build), "-j", parallel, "gpridge.cdx.json"],
+            check=True,
+            env=epoch,
+        )
+        digests.append((build / "gpridge.cdx.json").read_bytes())
+        last_build = build
+    assert len(set(digests)) == 1
+    assert last_build is not None
+    ninja_text = (last_build / "build.ninja").read_text(
+        encoding="utf-8", errors="replace"
+    )
+    sbom_edge = next(
+        line
+        for line in ninja_text.splitlines()
+        if line.startswith("build gpridge.cdx.json ")
+    )
+    assert "libminimage" in sbom_edge
+    manifest = json.loads(
+        (last_build / "sbom-in-tree-libraries.json").read_text(encoding="utf-8")
+    )
+    document = json.loads(digests[0])
+    by_name = {item["name"]: item for item in document["components"]}
+    assert "minimage" in by_name
+    assert "rgpot" in by_name
+    for entry in manifest:
+        component = by_name[entry["name"]]
+        library = Path(entry["path"])
+        assert library.is_file()
+        assert library.resolve().is_relative_to(last_build.resolve())
+        digest = hashlib.sha256(library.read_bytes()).hexdigest()
+        assert component["hashes"][0]["content"] == digest
+        origin = next(
+            item["value"]
+            for item in component["properties"]
+            if item["name"] == "gpridge:artifact-origin"
+        )
+        assert origin == "in-tree"
