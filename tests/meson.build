@@ -1132,6 +1132,10 @@ test_array = [  #
     ['test_rg_lbfgs_engine', files('gpr/neb/RgLbfgsEngineTest.cpp')],
     ['test_rg_dimer_rotation', files('gpr/dimer/RgDimerRotationTest.cpp')],
     ['test_rgmin_step', files('gpr/optimization/RgminStepTest.cpp')],
+    [
+        'test_trust_region_segment',
+        files('gpr/optimization/TrustRegionSegmentTest.cpp'),
+    ],
     ['test_rg_fire_engine', files('gpr/neb/RgFireEngineTest.cpp')],
     ['test_rgsaddle_client', files('gpr/neb/RgsaddleClientTest.cpp')],
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
