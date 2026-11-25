@@ -1,1 +1,0 @@
-The C ABI minor in the pkg-config and CMake package files is the meson variable, so it stays with the header. SBOM schema checks read the vendored CycloneDX and SPDX schemas. A source distribution does not ship the digest header under share/gpridge/sbom. The SBOM depfile resolves -fopenmp with the recorded compiler's runtime.
