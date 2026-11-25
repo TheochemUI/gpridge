@@ -84,8 +84,10 @@ in the same document.
 A system library is found the way GNU ld finds it. Every =-L= directory is
 searched first, then the directories the compiler that links reports with
 =-print-search-dirs=. In each directory =-l<name>= opens =lib<name>.so=
-before =lib<name>.a=, and only the archive after =-Wl,-Bstatic= until the
-next =-Wl,-Bdynamic=. =-l:<file>= names the file exactly. A name the model
+before =lib<name>.a=, and only the archive after =-Bstatic= until the next
+=-Bdynamic=. Those two modes apply inside one comma-joined group as well, so
+=-Wl,-Bstatic,-lfoo,-Bdynamic,-lbar= links the archive of =foo= and the
+shared object of =bar=. =-l:<file>= names the file exactly. A name the model
 cannot find is listed in =gpridge:unresolved-link-names=; it is not dropped.
 A dependency Meson reports without a version, such as =dl= or =threads=, is
 kept with version =unknown= and =gpridge:version-unknown-reason=.
@@ -107,7 +109,8 @@ value came from.
 | version | =wrap-revision=        | the =revision= of a git wrap whose project declares no version |
 | license | =cargo-manifest=       | the crate's =license=, or the workspace =license=              |
 | license | =meson-project=        | the =license= keyword of the subproject's =project()= call     |
-| license | =license-file=         | the title line of the subproject's =LICENSE= file              |
+| license | =spdx-header=          | an =SPDX-License-Identifier= above the subproject's =project()= |
+| license | =license-file=         | =SPDX-License-Identifier= headers in the license file, else its title |
 | license | =curated=              | a table for code that ships no license metadata of its own     |
 
 A license nothing declares is =NOASSERTION= in SPDX 2.3, has no license
@@ -141,7 +144,9 @@ match byte for byte.
 =scripts/repro_build.sh= configures two build directories for the same source
 tree and =SOURCE_DATE_EPOCH=, generates the SBOM in each, and compares all
 five outputs byte for byte. Source, build, and home paths are scrubbed from
-the introspected properties before serialization.
+the introspected properties before serialization, including a path glued to
+=-I=, =-L= or =-isystem= and a path joined by a comma in =-Wl,-rpath,= or
+=-Wl,-rpath-link,=.
 
 The integration test validates the generated CycloneDX 1.5, SPDX 2.3, and SPDX
 3.0.1 documents against their official JSON schemas. It also checks artifact

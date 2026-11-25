@@ -241,14 +241,51 @@ def wrap_metadata(subprojects: Path, name: str) -> dict[str, str]:
     return {}
 
 
+_SPDX_LICENSE_LINE = re.compile(
+    r"SPDX-License-Identifier:\s*(.+?)\s*$",
+    re.M,
+)
+
+
+def _spdx_expression(text: str) -> str | None:
+    """SPDX-License-Identifier headers, joined with AND when several are set.
+
+    One header that is already an expression is kept as written. Several
+    identifiers are a conjunction, which is how SPDX combines repeated tags.
+    """
+    found: list[str] = []
+    for match in _SPDX_LICENSE_LINE.finditer(text):
+        value = match.group(1).strip().strip("*").strip()
+        if value and value not in found:
+            found.append(value)
+    if not found:
+        return None
+    if len(found) == 1:
+        return found[0]
+    compounds = [item for item in found if re.search(r"\b(?:AND|OR|WITH)\b", item)]
+    simples = [item for item in found if item not in compounds]
+    if len(compounds) == 1 and all(item in compounds[0] for item in simples):
+        return compounds[0]
+    return " AND ".join(found)
+
+
+def _meson_header_spdx(text: str) -> str | None:
+    """The SPDX expression in the comments above the first ``project()``."""
+    return _spdx_expression(text.partition("project(")[0])
+
+
 def _license_file_title(directory: Path) -> str | None:
     for name in _LICENSE_FILE_NAMES:
         path = directory / name
         if not path.is_file():
             continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        spdx = _spdx_expression(text)
+        if spdx:
+            return spdx
         lines = [
             " ".join(line.split())
-            for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+            for line in text.splitlines()
             if line.strip()
         ][:2]
         title = " ".join(lines)
@@ -348,10 +385,14 @@ class SubprojectMetadata:
                 return declared, "cargo-manifest"
         meson_build = directory / "meson.build"
         if meson_build.is_file():
-            keywords = meson_project_keywords(meson_build.read_text(encoding="utf-8"))
+            text = meson_build.read_text(encoding="utf-8")
+            keywords = meson_project_keywords(text)
             declared = _normalise_license(keywords.get("license"))
             if declared:
                 return declared, "meson-project"
+            declared = _meson_header_spdx(text)
+            if declared:
+                return declared, "spdx-header"
         declared = cargo_license(directory, None)
         if declared:
             return declared, "cargo-manifest"
@@ -435,16 +476,57 @@ def source_epoch() -> tuple[str, str]:
     return value, timestamp.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+# Compiler flags that take an absolute path with no space: -I/path, -L/path.
+_ATTACHED_PATH_FLAGS = (
+    "-iwithprefixbefore",
+    "-iframework",
+    "-idirafter",
+    "-iwithprefix",
+    "-isysroot",
+    "-imacros",
+    "-include",
+    "-iquote",
+    "-iprefix",
+    "-isystem",
+    "-sysroot",
+    "-L",
+    "-I",
+    "-B",
+    "-F",
+    "-J",
+)
+
+
 def _replace_path(value: str, path: Path, replacement: str) -> str:
+    """Replace ``path`` when it is a whole path, including inside a flag.
+
+    The path may sit at the start of the string, after a separator, or
+    glued to a compiler flag (``-I/path``, ``-L/path``, ``-isystem/path``).
+    Comma-joined linker options count too (``-Wl,-rpath,/path`` and
+    ``-Wl,-rpath-link,/path``). A longer directory that merely contains
+    the same characters is left alone.
+    """
     variants = {str(path), str(path.resolve())}
+    flags = "|".join(
+        re.escape(flag)
+        for flag in sorted(_ATTACHED_PATH_FLAGS, key=len, reverse=True)
+    )
     for variant in sorted(variants, key=len, reverse=True):
         if variant in {"", "/"}:
             continue
-        value = re.sub(
-            rf"(?<![^/\\]){re.escape(variant)}(?=$|[/\\])",
-            replacement,
-            value,
+        # The lead is consumed and written back. A flag or a separator may
+        # sit immediately before the absolute path; a bare path has an empty
+        # lead. Lookbehinds stay fixed-width, which the runtime requires.
+        pattern = re.compile(
+            rf"(?P<lead>{flags}|[,:=\s'\"]|(?<![^/\\]))"
+            + re.escape(variant)
+            + r"(?=$|[/\\,:\s'\"])"
         )
+
+        def repl(match: re.Match[str], text: str = replacement) -> str:
+            return match.group("lead") + text
+
+        value = pattern.sub(repl, value)
     return value
 
 
@@ -778,13 +860,14 @@ def resolve_libraries(
     static = False
     for token in tokens:
         flags = _linker_flags(token)
+        # -Bstatic and -l may share one -Wl group. The mode that precedes
+        # each -l in that group is the mode that selects the file.
         for flag in flags:
             if flag in _STATIC_LINK_FLAGS:
                 static = True
             elif flag in _DYNAMIC_LINK_FLAGS:
                 static = False
-        for flag in flags:
-            if flag.startswith("-l") and len(flag) > 2:
+            elif flag.startswith("-l") and len(flag) > 2:
                 found = _find_in_directories(flag[2:], directories, static)
                 if found is None:
                     missing(flag)

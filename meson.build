@@ -2002,7 +2002,7 @@ if sbom_enabled
                 '--sha',
                 '@OUTPUT1@',
             ],
-            install: true,
+            install: get_option('do_install'),
             install_dir: [
                 get_option('datadir') / 'gpridge' / 'sbom',
                 get_option('datadir') / 'gpridge' / 'sbom',
