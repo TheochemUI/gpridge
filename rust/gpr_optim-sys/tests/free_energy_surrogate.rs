@@ -73,23 +73,24 @@ fn rate_is_seeded_and_refuses_a_path_without_a_saddle() {
     config.posterior_samples = 256;
     config.seed = 17;
     config.beta = 4.0;
-    config.diffusion = 1.0;
     let path = well_path();
-    let report = fes.rate_path(&path, 9, 0, 8, &config).expect("rate");
+    let report = fes.rate_path(&path, 9, 0, 8, &[1.0, 1.0], &config).expect("rate");
     assert_eq!(report.samples_requested, 256);
     assert!(report.samples_accepted >= 231);
     assert!((report.barrier_mean - 1.0).abs() < 0.05);
     assert!(report.rate_lower <= report.rate_mean && report.rate_mean <= report.rate_upper);
     assert_eq!(config.saddle_tolerance, 1e-6);
     assert!(report.saddle_gradient_norm <= config.saddle_tolerance);
-    let again = fes.rate_path(&path, 9, 0, 8, &config).expect("rate");
+    let again = fes.rate_path(&path, 9, 0, 8, &[1.0, 1.0], &config).expect("rate");
     assert_eq!(again.rate_mean.to_bits(), report.rate_mean.to_bits());
 
     let uphill = [-1.0, 0.0, -1.0, 0.4, -1.0, 0.8];
-    let err = fes.rate_path(&uphill, 3, 0, 2, &config).unwrap_err();
+    let err = fes.rate_path(&uphill, 3, 0, 2, &[1.0, 1.0], &config).unwrap_err();
     assert_eq!(err.status, gpr_optim_sys::GPR_ERR_NOT_CONVERGED as i32);
+    let err = fes.rate_path(&path, 9, 0, 8, &[1.0], &config).unwrap_err();
+    assert_eq!(err.status, gpr_optim_sys::GPR_ERR_INVALID_ARG as i32);
     config.beta = 0.0;
-    let err = fes.rate_path(&path, 9, 0, 8, &config).unwrap_err();
+    let err = fes.rate_path(&path, 9, 0, 8, &[1.0, 1.0], &config).unwrap_err();
     assert_eq!(err.status, gpr_optim_sys::GPR_ERR_INVALID_ARG as i32);
 }
 

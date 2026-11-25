@@ -31,10 +31,15 @@ does not do that step.
 
 The library converts no units, so every array shares one energy unit and one
 unit per variable, and =beta= of the rate is \(1/k_BT\) in the inverse
-energy unit. Rows with =grad_present= 0 are values only; their gradient
-entries are not read. =gpr_model_config_t.sigma2= and =.jitter_sigma2= add
-to the variance of every \(F\) observation, in energy squared, so set them
-small when the variances are measured. Gradient components carry a
+energy unit. The rate takes a diagonal diffusion tensor, one entry per
+variable in the squared unit of that variable per time, so variables in
+different units each get a coefficient in their own unit; the unstable rate
+at the saddle is the negative eigenvalue of \(\beta D H_\ddagger\).
+
+Rows with =grad_present= 0 are values only; their gradient entries are not
+read. =gpr_model_config_t.sigma2= and =.jitter_sigma2= add to the variance
+of every \(F\) observation, in energy squared, so set them small when the
+variances are measured. Gradient components carry a
 different unit, energy squared per unit of their variable squared, so they
 get their own added variance: the =grad_noise_var= argument of
 =gpr_fes_create=, one entry per variable, or by default
@@ -70,8 +75,8 @@ matches \(\nabla F\).
 The program fits the double well \(F = 10\,((x^2 - 1)^2 + y^2)\) kJ/mol from
 values and gradients on a 7 x 5 grid, predicts at a point between the
 basins, and estimates the rate from \((-1, 0)\) to \((1, 0)\) through the
-saddle at the origin at 300 K with \(D = 1\) (variable unit squared per
-time unit).
+saddle at the origin at 300 K with \(D = \mathrm{diag}(1, 1)\) (variable
+unit squared per time unit).
 
 #+begin_src c :expect "rate interval brackets the mean"
 #include <math.h>
@@ -129,12 +134,12 @@ int main(void)
     gpr_fes_rate_config_t rate;
     gpr_fes_rate_config_init(&rate, sizeof(rate));
     rate.beta = 1.0 / (0.0083144626 * 300.0);
-    rate.diffusion = 1.0;
     rate.seed = 2026;
+    const double diffusion[2] = {1.0, 1.0};
     gpr_fes_rate_report_t report;
     report.struct_size = sizeof(report);
-    if (gpr_fes_rate_path_checked(fes, path, 18, 9, 2, 0, 8, &rate, &report) !=
-        GPR_SUCCESS) {
+    if (gpr_fes_rate_path_checked(fes, path, 18, 9, 2, 0, 8, diffusion, 2, &rate,
+                                  &report) != GPR_SUCCESS) {
         fprintf(stderr, "%s\n", gpr_last_error_message());
         return 1;
     }
@@ -152,7 +157,7 @@ int main(void)
 
 The exact barrier is 10 kJ/mol. With \(H_A = \mathrm{diag}(80, 20)\) and
 \(H_\ddagger = \mathrm{diag}(-40, 20)\) the rate is
-\(\beta D \cdot 40 / 2\pi \cdot \sqrt{2}\, e^{-10\beta}\), about
+\(\beta D_x \cdot 40 / 2\pi \cdot \sqrt{2}\, e^{-10\beta}\), about
 \(6.55 \times 10^{-2}\) per time unit at 300 K; the posterior mean lies close
 to it and the interval says how far the data allow it to move.
 
@@ -172,7 +177,7 @@ fes.train(s, F, F_noise_var=np.full(len(s), 1e-4), grad_F=grad,
           grad_noise_var=np.full(s.shape, 1e-4))
 path = np.column_stack([np.linspace(-1.0, 1.0, 9), np.zeros(9)])
 report = fes.rate_path(path, 0, 8, beta=1.0 / (0.0083144626 * 300.0),
-                       diffusion=1.0, seed=2026)
+                       diffusion=[1.0, 1.0], seed=2026)
 assert report.barrier_lower <= 10.0 <= report.barrier_upper
 print(f"barrier {report.barrier_mean:.3f} kJ/mol")
 #+end_src

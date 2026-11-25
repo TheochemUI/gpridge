@@ -5218,7 +5218,6 @@ NB_MODULE(_core, m) {
       .def_rw("posterior_samples", &gpr_fes_rate_config_t::posterior_samples)
       .def_rw("seed", &gpr_fes_rate_config_t::seed)
       .def_rw("beta", &gpr_fes_rate_config_t::beta)
-      .def_rw("diffusion", &gpr_fes_rate_config_t::diffusion)
       .def_rw("credible_mass", &gpr_fes_rate_config_t::credible_mass)
       .def_rw("saddle_tolerance", &gpr_fes_rate_config_t::saddle_tolerance);
 
@@ -5343,16 +5342,19 @@ NB_MODULE(_core, m) {
           "rate_path",
           [](PyFreeEnergySurrogate &self, const FesRows &path,
              int reactant_index, int product_index,
+             const Eigen::VectorXd &diffusion,
              const gpr_fes_rate_config_t &config) {
             gpr_fes_rate_report_t report{};
             report.struct_size = sizeof(report);
             raise_for_c_status(gpr_fes_rate_path_checked(
                 self.ptr, path.data(), path.size(),
                 static_cast<int>(path.rows()), static_cast<int>(path.cols()),
-                reactant_index, product_index, &config, &report));
+                reactant_index, product_index, diffusion.data(),
+                diffusion.size(), &config, &report));
             return report;
           },
-          "path"_a, "reactant_index"_a, "product_index"_a, "config"_a);
+          "path"_a, "reactant_index"_a, "product_index"_a, "diffusion"_a,
+          "config"_a);
 
   m.attr("__version__") = gpr_version();
 }

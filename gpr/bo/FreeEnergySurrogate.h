@@ -118,7 +118,9 @@ struct KramersRateConfig {
     int posterior_samples = 2048;
     std::uint64_t seed = 0;
     double beta = 0.0;
-    double diffusion = 0.0;
+    /// Diagonal of the diffusion tensor, one positive entry per coordinate,
+    /// each in the squared unit of its coordinate per time.
+    Eigen::VectorXd diffusion;
     double credible_mass = 0.95;
     /// The saddle search converges when |l .* grad F| <= saddle_tolerance *
     /// sqrt(signal variance), with grad F the gradient of the posterior mean
@@ -217,6 +219,10 @@ public:
     /// an end of that stretch; otherwise it throws
     /// FreeEnergySaddleNotFoundError. A saddle whose mean F is not above
     /// the reactant throws FreeEnergyRateUnsupportedError.
+    ///
+    /// Each draw's rate is |kappa| / (2 pi) sqrt(det H_reactant /
+    /// |det H_saddle|) exp(-beta barrier), with kappa the negative eigenvalue
+    /// of beta D H_saddle and D = diag(config.diffusion).
     [[nodiscard]] KramersRateSummary pathRate(
         const Eigen::MatrixXd& path, int reactant, int product,
         const KramersRateConfig& config) const;

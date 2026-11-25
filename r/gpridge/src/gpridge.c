@@ -3413,7 +3413,6 @@ static void fes_rate_config_update(gpr_fes_rate_config_t* c, SEXP x)
         c->seed = (uint64_t)v;
     }
     FES_DBL(c->beta, x, "beta");
-    FES_DBL(c->diffusion, x, "diffusion");
     FES_DBL(c->credible_mass, x, "credible_mass");
     FES_DBL(c->saddle_tolerance, x, "saddle_tolerance");
 }
@@ -3421,21 +3420,19 @@ static void fes_rate_config_update(gpr_fes_rate_config_t* c, SEXP x)
 static SEXP gpridge_fes_rate_config_defaults(void)
 {
     gpr_fes_rate_config_t c;
-    const char* names[] = {
-        "struct_size",   "posterior_samples", "seed", "beta", "diffusion",
-        "credible_mass", "saddle_tolerance"};
-    SEXP e[7], out;
+    const char* names[] = {"struct_size",   "posterior_samples", "seed", "beta",
+                           "credible_mass", "saddle_tolerance"};
+    SEXP e[6], out;
     int status = gpr_fes_rate_config_init(&c, sizeof c);
     if (status) gpr_r_error(status);
     PROTECT(e[0] = scalar_real((double)c.struct_size));
     PROTECT(e[1] = scalar_int(c.posterior_samples));
     PROTECT(e[2] = scalar_real((double)c.seed));
     PROTECT(e[3] = scalar_real(c.beta));
-    PROTECT(e[4] = scalar_real(c.diffusion));
-    PROTECT(e[5] = scalar_real(c.credible_mass));
-    PROTECT(e[6] = scalar_real(c.saddle_tolerance));
-    PROTECT(out = named_list(names, e, 7));
-    UNPROTECT(8);
+    PROTECT(e[4] = scalar_real(c.credible_mass));
+    PROTECT(e[5] = scalar_real(c.saddle_tolerance));
+    PROTECT(out = named_list(names, e, 6));
+    UNPROTECT(7);
     return out;
 }
 
@@ -3585,7 +3582,7 @@ static SEXP gpridge_fes_predict(SEXP ext, SEXP s, SEXP gradient, SEXP variance)
 }
 
 static SEXP gpridge_fes_rate_path(SEXP ext, SEXP path, SEXP reactant,
-                                  SEXP product, SEXP config)
+                                  SEXP product, SEXP diffusion, SEXP config)
 {
     gpr_fes_t fes = as_fes(ext);
     gpr_fes_rate_config_t c;
@@ -3599,14 +3596,16 @@ static SEXP gpridge_fes_rate_path(SEXP ext, SEXP path, SEXP reactant,
         "rate_upper",          "samples_requested", "samples_accepted",
         "saddle_gradient_norm"};
     SEXP e[13], out;
+    if (TYPEOF(diffusion) != REALSXP) Rf_error("diffusion must be numeric");
     status = gpr_fes_rate_config_init(&c, sizeof c);
     if (status) gpr_r_error(status);
     fes_rate_config_update(&c, config);
     memset(&r, 0, sizeof r);
     r.struct_size = sizeof r;
-    status = gpr_fes_rate_path_checked(fes, rows, (size_t)n * (size_t)d, n, d,
-                                       require_int(reactant) - 1,
-                                       require_int(product) - 1, &c, &r);
+    status = gpr_fes_rate_path_checked(
+        fes, rows, (size_t)n * (size_t)d, n, d, require_int(reactant) - 1,
+        require_int(product) - 1, REAL(diffusion), (size_t)Rf_length(diffusion),
+        &c, &r);
     if (status) gpr_r_error(status);
     PROTECT(e[0] = scalar_real(r.barrier_mean));
     PROTECT(e[1] = scalar_real(r.barrier_std));
@@ -3683,7 +3682,7 @@ static const R_CallMethodDef CallEntries[] = {
      3},
     {"gpridge_fes_train", (DL_FUNC)&gpridge_fes_train, 7},
     {"gpridge_fes_predict", (DL_FUNC)&gpridge_fes_predict, 4},
-    {"gpridge_fes_rate_path", (DL_FUNC)&gpridge_fes_rate_path, 5},
+    {"gpridge_fes_rate_path", (DL_FUNC)&gpridge_fes_rate_path, 6},
     {"gpridge_atoms_simple", (DL_FUNC)&gpridge_atoms_simple, 1},
     {"gpridge_atoms_create", (DL_FUNC)&gpridge_atoms_create, 6},
     {"gpridge_atoms_n_moving", (DL_FUNC)&gpridge_atoms_n_moving, 1},

@@ -860,13 +860,15 @@ public:
     [[nodiscard]] FesRateReport rate_path(const std::vector<double>& path,
                                           int n_path, int reactant_index,
                                           int product_index,
+                                          const std::vector<double>& diffusion,
                                           const FesRateConfig& config) const
     {
         FesRateReport report{};
         report.struct_size = sizeof(report);
         check(gpr_fes_rate_path_checked(
             require_handle(), path.data(), path.size(), n_path, dimension(),
-            reactant_index, product_index, &config, &report));
+            reactant_index, product_index, diffusion.data(), diffusion.size(),
+            &config, &report));
         return report;
     }
 

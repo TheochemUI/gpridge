@@ -938,8 +938,8 @@ test_that("the free-energy rate is seeded and needs a saddle", {
   defaults <- fes_rate_config_defaults()
   expect_identical(defaults$posterior_samples, 2048L)
   path <- cbind(seq(-1, 1, length.out = 9), 0)
-  config <- list(posterior_samples = 256L, seed = 17, beta = 4, diffusion = 1)
-  report <- fes_rate_path(fes, path, 1L, 9L, config)
+  config <- list(posterior_samples = 256L, seed = 17, beta = 4)
+  report <- fes_rate_path(fes, path, 1L, 9L, c(1, 1), config)
   expect_identical(report$samples_requested, 256L)
   expect_gte(report$samples_accepted, 231L)
   expect_lt(abs(report$barrier_mean - 1), 0.05)
@@ -947,19 +947,26 @@ test_that("the free-energy rate is seeded and needs a saddle", {
   expect_gte(report$rate_upper, report$rate_mean)
   expect_identical(defaults$saddle_tolerance, 1e-6)
   expect_lte(report$saddle_gradient_norm, defaults$saddle_tolerance)
-  expect_identical(fes_rate_path(fes, path, 1L, 9L, config), report)
+  expect_identical(fes_rate_path(fes, path, 1L, 9L, c(1, 1), config), report)
 
   uphill <- rbind(c(-1, 0), c(-1, 0.4), c(-1, 0.8))
   err <- tryCatch(
-    fes_rate_path(fes, uphill, 1L, 3L, config),
+    fes_rate_path(fes, uphill, 1L, 3L, c(1, 1), config),
     gpridge_error = function(e) e
   )
   expect_identical(err$status_name, "GPR_ERR_NOT_CONVERGED")
   err <- tryCatch(
-    fes_rate_path(fes, path, 0L, 9L, config),
+    fes_rate_path(fes, path, 0L, 9L, c(1, 1), config),
     gpridge_error = function(e) e
   )
   expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  err <- tryCatch(
+    fes_rate_path(fes, path, 1L, 9L, 1, config),
+    gpridge_error = function(e) e
+  )
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  anisotropic <- fes_rate_path(fes, path, 1L, 9L, c(3, 0.25), config)
+  expect_equal(anisotropic$rate_mean, 3 * report$rate_mean, tolerance = 1e-3)
   expect_equal(fes_noise_from_weights(c(4, 2, 1), 0.01, 0.1),
                c(0.01, 0.02, 0.04))
 })

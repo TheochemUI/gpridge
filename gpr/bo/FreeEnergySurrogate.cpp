@@ -1072,10 +1072,15 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
         throw std::invalid_argument(
             "a rate needs at least two posterior samples");
     }
-    if (!(config.beta > 0.0) || !std::isfinite(config.beta) ||
-        !(config.diffusion > 0.0) || !std::isfinite(config.diffusion)) {
+    if (!(config.beta > 0.0) || !std::isfinite(config.beta)) {
+        throw std::invalid_argument("beta must be positive and finite");
+    }
+    if (config.diffusion.size() != dimension_ ||
+        !(config.diffusion.array() > 0.0).all() ||
+        !config.diffusion.allFinite()) {
         throw std::invalid_argument(
-            "beta and the diffusion coefficient must be positive and finite");
+            "the diffusion diagonal needs one positive finite entry per "
+            "coordinate");
     }
     if (!(config.credible_mass > 0.0) || !(config.credible_mass < 1.0)) {
         throw std::invalid_argument("credible mass must lie in (0, 1)");
@@ -1108,6 +1113,7 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
         eigen.eigenvectors() *
         eigen.eigenvalues().cwiseMax(0.0).cwiseSqrt().asDiagonal();
     const double two_pi = 2.0 * std::acos(-1.0);
+    const Eigen::VectorXd diffusion_root = config.diffusion.cwiseSqrt();
 
     SplitMix64 generator(config.seed);
     Eigen::VectorXd normal(posterior.mean.size());
@@ -1121,21 +1127,29 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
             Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
                 unpackHessian(sample, 1, dimension_), Eigen::EigenvaluesOnly)
                 .eigenvalues();
+        const Eigen::MatrixXd saddle_hessian =
+            unpackHessian(sample, stride + 1, dimension_);
         const Eigen::VectorXd saddle_modes =
             Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
-                unpackHessian(sample, stride + 1, dimension_),
-                Eigen::EigenvaluesOnly)
+                saddle_hessian, Eigen::EigenvaluesOnly)
                 .eigenvalues();
         if (!(reactant_modes.minCoeff() > 0.0)) continue;
         if (!(saddle_modes[0] < 0.0) ||
             (dimension_ > 1 && !(saddle_modes[1] > 0.0))) {
             continue;
         }
-        const double unstable = -saddle_modes[0];
+        // The unstable rate is the negative eigenvalue of beta D H, which
+        // shares its spectrum with beta D^1/2 H D^1/2.
+        const double unstable =
+            -Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
+                 diffusion_root.asDiagonal() * saddle_hessian *
+                     diffusion_root.asDiagonal(),
+                 Eigen::EigenvaluesOnly)
+                 .eigenvalues()[0];
         const double determinant_ratio =
             reactant_modes.prod() / std::abs(saddle_modes.prod());
-        const double prefactor = config.beta * config.diffusion * unstable /
-                                 two_pi * std::sqrt(determinant_ratio);
+        const double prefactor =
+            config.beta * unstable / two_pi * std::sqrt(determinant_ratio);
         const double rate = prefactor * std::exp(-config.beta * barrier);
         if (!std::isfinite(prefactor) || !std::isfinite(rate)) continue;
         barriers.push_back(barrier);

@@ -130,9 +130,12 @@ sample weights into noise variances that scale as the inverse weight, an
 approximation that ignores correlation between samples.
 
 =gpr_fes_rate_path_checked= estimates the overdamped Kramers-Langer rate
-\[ k = \frac{\beta D |\lambda_-|}{2\pi}
+\[ k = \frac{|\kappa|}{2\pi}
        \sqrt{\frac{\det H_A}{|\det H_\ddagger|}}\, e^{-\beta \Delta F} \]
-from path point =reactant_index= to =product_index=. The saddle is the
+from path point =reactant_index= to =product_index=, with \(\kappa\) the
+negative eigenvalue of \(\beta D H_\ddagger\) and \(D\) the diagonal
+diffusion tensor whose =dimension= entries the call takes, each in the
+squared unit of its variable per time. The saddle is the
 stationary point of the posterior mean with one negative Hessian
 eigenvalue. The search starts at the interior path point with the highest
 mean and follows Hessian eigenvectors, uphill along the lowest mode and

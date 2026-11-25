@@ -193,13 +193,12 @@ module gpr_optim
   end type
 
   !> gpr_fes_rate_config_t (ABI 1.22). fes_rate_config_defaults() fills it;
-  !> beta and diffusion must then be set.
+  !> beta must then be set.
   type, public, bind(C) :: FESRateConfig
     integer(c_size_t) :: struct_size = 0
     integer(c_int) :: posterior_samples = 0
     integer(c_int64_t) :: seed = 0
     real(c_double) :: beta = 0.0_c_double
-    real(c_double) :: diffusion = 0.0_c_double
     real(c_double) :: credible_mass = 0.0_c_double
     real(c_double) :: saddle_tolerance = 0.0_c_double
   end type
@@ -923,12 +922,13 @@ module gpr_optim
     end function
 
     integer(c_int) function c_gpr_fes_rate_path_checked(fes, path, path_len, &
-        n_path, dimension, reactant_index, product_index, config, report) &
+        n_path, dimension, reactant_index, product_index, diffusion, &
+        diffusion_len, config, report) &
         bind(C, name='gpr_fes_rate_path_checked')
       import :: c_ptr, c_int, c_double, c_size_t, FESRateConfig, FESRateReport
       type(c_ptr), value :: fes
-      real(c_double), intent(in) :: path(*)
-      integer(c_size_t), value :: path_len
+      real(c_double), intent(in) :: path(*), diffusion(*)
+      integer(c_size_t), value :: path_len, diffusion_len
       integer(c_int), value :: n_path, dimension, reactant_index, product_index
       type(FESRateConfig), intent(in) :: config
       type(FESRateReport), intent(inout) :: report
@@ -4589,12 +4589,14 @@ contains
   end subroutine
 
   !> Posterior-sampled Kramers rate along the columns of path. The indices
-  !> are 1-based.
-  subroutine fes_rate_path(self, path, reactant, product, config, report, &
-      stat, errmsg)
+  !> are 1-based; diffusion(dimension) is the diagonal of the diffusion
+  !> tensor.
+  subroutine fes_rate_path(self, path, reactant, product, diffusion, config, &
+      report, stat, errmsg)
     class(FESSurrogate), intent(in) :: self
     real(c_double), intent(in) :: path(:,:)
     integer, intent(in) :: reactant, product
+    real(c_double), intent(in) :: diffusion(:)
     type(FESRateConfig), intent(in) :: config
     type(FESRateReport), intent(inout) :: report
     integer, intent(out), optional :: stat
@@ -4606,7 +4608,8 @@ contains
     rc = c_gpr_fes_rate_path_checked(self%handle, path, &
         size(path, kind=c_size_t), int(size(path, 2), c_int), &
         int(size(path, 1), c_int), int(reactant - 1, c_int), &
-        int(product - 1, c_int), config, result)
+        int(product - 1, c_int), diffusion, size(diffusion, kind=c_size_t), &
+        config, result)
     if (rc == GPR_SUCCESS) report = result
     call report_status(rc, stat, errmsg)
   end subroutine

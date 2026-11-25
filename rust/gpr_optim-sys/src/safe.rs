@@ -1190,8 +1190,8 @@ pub fn fes_config_defaults() -> Result<raw::gpr_fes_config_t> {
     Ok(config)
 }
 
-/// Defaults of `gpr_fes_rate_config_t`; `beta` and `diffusion` start at 0 and
-/// must be set before a rate call.
+/// Defaults of `gpr_fes_rate_config_t`; `beta` starts at 0 and must be set
+/// before a rate call.
 pub fn fes_rate_config_defaults() -> Result<raw::gpr_fes_rate_config_t> {
     let mut config: raw::gpr_fes_rate_config_t = unsafe { std::mem::zeroed() };
     check(unsafe {
@@ -1359,12 +1359,15 @@ impl FreeEnergySurrogate {
         Ok((mean, gradient, variance))
     }
 
+    /// `diffusion` holds the diagonal of the diffusion tensor, one entry per
+    /// collective variable.
     pub fn rate_path(
         &self,
         path: &[f64],
         n_path: i32,
         reactant_index: i32,
         product_index: i32,
+        diffusion: &[f64],
         config: &raw::gpr_fes_rate_config_t,
     ) -> Result<raw::gpr_fes_rate_report_t> {
         let mut report: raw::gpr_fes_rate_report_t = unsafe { std::mem::zeroed() };
@@ -1378,6 +1381,8 @@ impl FreeEnergySurrogate {
                 self.dimension(),
                 reactant_index,
                 product_index,
+                diffusion.as_ptr(),
+                diffusion.len(),
                 config,
                 &mut report,
             )
