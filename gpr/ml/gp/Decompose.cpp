@@ -103,11 +103,11 @@ Eigen::VectorXd rangeSelfQuadraticByChannelBlock(const StableBasisND& basis,
 }
 
 // Same range quadratic as rangeSelfQuadraticByChannelBlock, reduced with
-// ExactSum. `signal` is the variance of the diagonal that enters the sum
-// (the kernel self-covariance, plus observation noise when that noise was
-// added to the same diagonal). A structural mismatch returns false. A
-// non-finite or materially negative diagonal throws.
-bool stableRangePosteriorDiagonal(const StableBasisND& basis,
+// ExactSum by StableBasisND::stableRangePosteriorDiagonal in the same
+// channel blocks, so the joint energy channel and the energy-only gate
+// contract operands of one shape. Every failure throws
+// linalg::StableVarianceError.
+void stableRangePosteriorDiagonal(const StableBasisND& basis,
                                   const Eigen::MatrixXd& Kstar,
                                   const Eigen::VectorXd& prior,
                                   const Eigen::VectorXd& signal,
@@ -115,49 +115,22 @@ bool stableRangePosteriorDiagonal(const StableBasisND& basis,
                                   Eigen::VectorXd& variance)
 {
     if (prior.size() != Kstar.cols() || signal.size() != prior.size())
-        return false;
-    const double sigma2 = basis.conditionFlooredNoise(total_sigma2);
-    const auto& psi = basis.leftSingularVectors();
-    const auto& singular = basis.singularValues();
-    if (Kstar.rows() != psi.rows() || psi.cols() != singular.size() ||
-        !(sigma2 > 0.0) || !std::isfinite(sigma2))
-        return false;
-    const Eigen::ArrayXd inverse =
-        (singular.array().square() + sigma2).inverse();
-    const auto reduce = [&](const Eigen::MatrixXd& block,
-                            const Eigen::VectorXd& block_prior,
-                            const Eigen::VectorXd& block_signal,
-                            Eigen::VectorXd& out) {
-        out.resize(block.cols());
-        if (block.cols() == 0) return;
-        const Eigen::MatrixXd coordinates = psi.transpose() * block;
-        for (Eigen::Index column = 0; column < block.cols(); ++column) {
-            linalg::ExactSum pivot;
-            pivot.add(block_prior(column));
-            for (Eigen::Index mode = 0; mode < coordinates.rows(); ++mode) {
-                const double coordinate = coordinates(mode, column);
-                pivot.addTripleProduct(-coordinate, coordinate, inverse(mode));
-            }
-            out(column) = pivot.value();
-            linalg::requireStablePosteriorVariance(out(column),
-                                                   block_signal(column));
-        }
-    };
+        throw linalg::StableVarianceError(
+            "stable range posterior variance: prior, signal and query "
+            "columns disagree");
     if (n_energy <= 0 || n_energy >= Kstar.cols()) {
-        reduce(Kstar, prior, signal, variance);
-        return true;
+        variance = basis.stableRangePosteriorDiagonal(Kstar, prior, signal,
+                                                      total_sigma2);
+        return;
     }
-    Eigen::VectorXd energy;
-    Eigen::VectorXd gradient;
-    reduce(Kstar.leftCols(n_energy), prior.head(n_energy),
-           signal.head(n_energy), energy);
-    reduce(Kstar.rightCols(Kstar.cols() - n_energy),
-           prior.tail(prior.size() - n_energy),
-           signal.tail(signal.size() - n_energy), gradient);
+    const Eigen::Index n_gradient = Kstar.cols() - n_energy;
     variance.resize(Kstar.cols());
-    variance.head(n_energy) = energy;
-    variance.tail(gradient.size()) = gradient;
-    return true;
+    variance.head(n_energy) = basis.stableRangePosteriorDiagonal(
+        Kstar.leftCols(n_energy), prior.head(n_energy), signal.head(n_energy),
+        total_sigma2);
+    variance.tail(n_gradient) = basis.stableRangePosteriorDiagonal(
+        Kstar.rightCols(n_gradient), prior.tail(n_gradient),
+        signal.tail(n_gradient), total_sigma2);
 }
 
 template <typename Emit>
@@ -2152,9 +2125,10 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             Eigen::VectorXd VarEG_R;
             bool ready = false;
             if (linalg::stablePosteriorVarianceEnabled()) {
-                ready = stableRangePosteriorDiagonal(hssvd_basis_, Kstar,
-                                                     prior_diag, signal, N_im,
-                                                     total_sigma2, VarEG_R);
+                stableRangePosteriorDiagonal(hssvd_basis_, Kstar, prior_diag,
+                                             signal, N_im, total_sigma2,
+                                             VarEG_R);
+                ready = true;
             } else {
                 const Eigen::VectorXd projected =
                     rangeSelfQuadraticByChannelBlock(hssvd_basis_, Kstar, N_im,
@@ -2231,12 +2205,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     const Eigen::VectorXd& signal = prior_diag;
     Eigen::VectorXd VarEG_R;
     if (linalg::stablePosteriorVarianceEnabled()) {
-        if (!stableRangePosteriorDiagonal(hssvd_basis_, Kstar, prior_diag,
-                                          signal, N_im, total_sigma2,
-                                          VarEG_R)) {
-            fillConservativeVariance(image1);
-            return;
-        }
+        stableRangePosteriorDiagonal(hssvd_basis_, Kstar, prior_diag, signal,
+                                     N_im, total_sigma2, VarEG_R);
     } else {
         VarEG_R = prior_diag - projected;
     }

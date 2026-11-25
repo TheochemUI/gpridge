@@ -3179,20 +3179,15 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         !hasTrainingCholeskyFactor(training_energy.rows()))
         return false;
     Eigen::VectorXd variance;
-    try {
-        if (linalg::stablePosteriorVarianceEnabled())
-            variance = backend().bordered_cholesky_diagonal(L, training_energy,
-                                                            prior_diag);
-        else
-            variance = prior_diag -
-                       trainingSolver().quadraticDiagonal(training_energy);
-    } catch (const linalg::StableVarianceError&) {
-        return false;
-    }
+    if (linalg::stablePosteriorVarianceEnabled())
+        variance = trainingSolver().posteriorVarianceDiagonal(training_energy,
+                                                              prior_diag);
+    else
+        variance =
+            prior_diag - trainingSolver().quadraticDiagonal(training_energy);
     if (variance.size() != n || !variance.allFinite()) return false;
     if (linalg::stablePosteriorVarianceEnabled()) {
-        if (!linalg::acceptStablePosteriorVariance(variance, prior_diag))
-            return false;
+        linalg::requireStablePosteriorVariance(variance, prior_diag);
     } else {
         for (Eigen::Index i = 0; i < n; ++i) {
             const double scale = std::max(1.0, std::abs(prior_diag(i)));
