@@ -92,7 +92,6 @@ py.install_sources(
     'gpr_optim/ase_active_gp.py',
     'gpr_optim/ase_bridge.py',
     'gpr_optim/build_info.py',
-    'gpr_optim/component_registry.py',
     'gpr_optim/engine.py',
     'gpr_optim/errors.py',
     'gpr_optim/_observers.py',
