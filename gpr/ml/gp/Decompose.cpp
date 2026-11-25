@@ -18,6 +18,7 @@
 #include "../PhaseTimers.h"
 #include "Helpers.h"
 #include "KernelGeometryIdentity.h"
+#include "OptimizerState.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -1634,6 +1635,7 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvd(
     const Eigen::MatrixXd& directions, Eigen::MatrixXd& hessian_block) const
 {
     ++hssvd_hessian_vector_calls_for_testing_;
+    if (optimizer_state_->mean_hessian.hssvd_block_apply_fails) return false;
     return applyMeanHessianBlockHssvdImpl(prepared, directions, hessian_block);
 }
 
