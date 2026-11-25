@@ -235,6 +235,60 @@ TEST(PriorScale, SetHyperparametersLeavesNuAndRejectsANonPositiveOne)
     EXPECT_NO_THROW(model.setHyperparameters(observation, cfg));
 }
 
+TEST(PriorScale, SetHyperparametersRejectsNonPositiveNuWhereverItIsConsumed)
+{
+    const gpr::AtomsConfiguration cfg = twoAtoms();
+    gpr::InputParameters parameters;
+    parameters.prior_mu.value = 0.0;
+    parameters.prior_nu.value = 20.0;
+    parameters.prior_s2.value = 1.0;
+    parameters.sigma2.value = 1e-4;
+    parameters.jitter_sigma2.value = 1e-4;
+    parameters.gp_sigma2.value = 1e-4;
+
+    // Identical energies leave target variance at zero, so the s2 rescale
+    // does not run. The classic density still divides by the stored nu.
+    gpr::Observation flat = twoEnergies(cfg);
+    flat.E.setConstant(1.0);
+    gpr::GaussianProcessRegression flat_model;
+    flat_model.initialize(parameters, cfg);
+    flat_model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+    gpr::PriorBase corrupted =
+        flat_model.getSexpAtCovarianceFunction().getPriorParametersSqrtt();
+    corrupted.setNu(0.0);
+    flat_model.getSexpAtCovarianceFunction().setPriorParametersSqrtt(corrupted);
+    EXPECT_THROW(flat_model.setHyperparameters(flat, cfg),
+                 std::invalid_argument);
+    EXPECT_DOUBLE_EQ(flat_model.getSexpAtCovarianceFunction()
+                         .getPriorParametersSqrtt()
+                         .getNu(),
+                     0.0);
+
+    // A call that does not ask to rescale the sqrt prior still consumes nu
+    // on a classic profile.
+    const gpr::Observation observation = twoEnergies(cfg);
+    gpr::GaussianProcessRegression held;
+    held.initialize(parameters, cfg);
+    held.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+    held.getSexpAtCovarianceFunction().setPriorParametersSqrtt(corrupted);
+    EXPECT_THROW(held.setHyperparameters(observation, cfg, false, false, false),
+                 std::invalid_argument);
+}
+
+TEST(PriorScale, SetHyperparametersRejectsAMissingCovarianceFunction)
+{
+    const gpr::AtomsConfiguration cfg = twoAtoms();
+    const gpr::Observation observation = twoEnergies(cfg);
+    gpr::InputParameters parameters;
+    parameters.prior_nu.value = 20.0;
+    parameters.prior_s2.value = 1.0;
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, cfg);
+    model.sexpat_cov_func.reset();
+    EXPECT_THROW(model.setHyperparameters(observation, cfg),
+                 std::invalid_argument);
+}
+
 TEST(PriorScale, NonFiniteMarginalLikelihoodRefitIsReported)
 {
     NanMarginalRegression model;
