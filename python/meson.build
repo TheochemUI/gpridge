@@ -137,6 +137,12 @@ py.install_sources(
     'gpr_optim/instanton/solve.py',
     subdir: 'gpr_optim/instanton',
 )
+# The published 150 K ring that the CBE seed reads. The benchmark scripts
+# read the same file from bench/instanton_gp/data.
+py.install_sources(
+    '../bench/instanton_gp/data/cbe150_n160.txt',
+    subdir: 'gpr_optim/instanton/data',
+)
 py.install_sources(
     'gpr_optim/instanton/bead/__init__.py',
     'gpr_optim/instanton/bead/banded.py',

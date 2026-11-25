@@ -9,6 +9,8 @@ converged orbit and is not a training update.
 
 from __future__ import annotations
 
+from importlib import resources
+
 import numpy as np
 
 from .spectral.cc_galerkin import dealias_M, newton_cc
@@ -83,15 +85,9 @@ class TruePotential:
 
 def _seed(temperature, beta, x_ts, h_ts, masses):
     if temperature == 150.0:
-        from pathlib import Path
-
-        ring = np.loadtxt(
-            Path(__file__).resolve().parents[3]
-            / "bench"
-            / "instanton_gp"
-            / "data"
-            / "cbe150_n160.txt"
-        )
+        data = resources.files(__package__).joinpath("data", "cbe150_n160.txt")
+        with data.open("r", encoding="ascii") as handle:
+            ring = np.loadtxt(handle)
         # Local import keeps this solver usable for the CBE protocol.
         n = ring.shape[0]
         # Fourier resample onto 64 beads, then cosine coefficients.

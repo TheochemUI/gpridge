@@ -1,0 +1,1 @@
+The 150 K seed of the CBE instanton solve reads its published ring from the package, through `importlib.resources`, instead of from `bench/instanton_gp/data` beside the source tree. An installed wheel contains the file, so the seed no longer fails with `FileNotFoundError` outside a checkout.
