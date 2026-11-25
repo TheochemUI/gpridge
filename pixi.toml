@@ -591,6 +591,9 @@ platforms = ["linux-build"]
 python = ">=3.11,<3.13"
 matplotlib-base = ">=3.10,<4"
 numpy = ">=2.0,<3"
+# The bench environment builds with the ScaLAPACK feature, which
+# configures tests. The radial mean-Hessian derivation imports SymPy.
+sympy = ">=1.13,<2"
 
 [feature.bench.pypi-dependencies]
 asv = ">=0.6.4,<0.7"
