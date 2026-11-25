@@ -27,7 +27,16 @@ struct Spectrum {
     /// mass-weighted mode, so eigenvalue_i = u_i^T H u_i.
     Eigen::MatrixXd directions;
     int n_projected = 0;
+    /// False when the mass-weighted Hessian overflows the double range.
+    bool finite = true;
 };
+
+/// A positive scale that keeps every significant bit: subnormal values
+/// carry too few to scale a Hessian or a frequency.
+bool normalPositive(double value)
+{
+    return value > 0.0 && std::isnormal(value);
+}
 
 Eigen::VectorXd coordinateMasses(const Eigen::VectorXd& x,
                                  const Options& options)
@@ -35,9 +44,10 @@ Eigen::VectorXd coordinateMasses(const Eigen::VectorXd& x,
     const Eigen::Index dof = x.size();
     if (options.masses.size() == 0) return Eigen::VectorXd::Ones(dof);
     if (dof % 3 != 0 || options.masses.size() * 3 != dof ||
-        !options.masses.allFinite() || !(options.masses.minCoeff() > 0.0))
+        !options.masses.unaryExpr(&normalPositive).all())
         throw std::invalid_argument(
-            "HTST needs one positive mass per atom of the coordinates");
+            "HTST needs one positive mass per atom of the coordinates, "
+            "each a normal double");
     Eigen::VectorXd out(dof);
     for (Eigen::Index k = 0; k < dof; ++k)
         out(k) = options.masses(k / 3);
@@ -52,10 +62,10 @@ void validate(const Eigen::VectorXd& x, const Options& options)
         x.size() % 3 != 0)
         throw std::invalid_argument(
             "rigid-mode projection needs 3N coordinates");
-    if (!(options.omega_scale > 0.0) || !std::isfinite(options.omega_scale) ||
-        !(options.tolerance > 0.0) || !std::isfinite(options.tolerance) ||
-        !(options.fd_step > 0.0) || !std::isfinite(options.fd_step) ||
-        options.max_measured < 0 || !std::isfinite(options.variance_step))
+    if (!normalPositive(options.omega_scale) || !(options.tolerance > 0.0) ||
+        !std::isfinite(options.tolerance) || !(options.fd_step > 0.0) ||
+        !std::isfinite(options.fd_step) || options.max_measured < 0 ||
+        !std::isfinite(options.variance_step))
         throw std::invalid_argument("invalid HTST option");
 }
 
@@ -102,6 +112,12 @@ Spectrum spectrum(const Eigen::MatrixXd& hessian, const Eigen::VectorXd& x,
                                      inverse_root.asDiagonal();
     Eigen::MatrixXd block = basis.transpose() * weighted * basis;
     block = (0.5 * (block + block.transpose())).eval();
+    if (!block.allFinite()) {
+        out.finite = false;
+        out.eigenvalues = Eigen::VectorXd::Constant(
+            block.rows(), std::numeric_limits<double>::quiet_NaN());
+        return out;
+    }
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(block);
     if (solver.info() != Eigen::Success)
         throw std::runtime_error("HTST eigensolve failed");
@@ -148,6 +164,12 @@ void markUnavailable(Half& half, int calls, Eigen::Index measured_directions,
 /// measured directions, of sqrt(var_i) / (2 lambda_i): the standard
 /// deviation of ln nu_i from the mode's diagonal curvature variance var_i.
 /// Covariance between modes is not included.
+///
+/// ln nu_i = ln|lambda_i| / 2 + ln(omega_scale / 2 pi) is summed in log
+/// space, so no square root or product of scales overflows before the log.
+/// A half whose eigenvalues, frequencies or sums leave the normal double
+/// range is Unavailable: a subnormal eigenvalue or frequency has lost its
+/// significant bits, and an infinite one has no value at all.
 Half summarize(const Spectrum& s, const Eigen::VectorXd& x, Kind kind,
                const Options& options, double ln_sum_std)
 {
@@ -157,17 +179,26 @@ Half summarize(const Spectrum& s, const Eigen::VectorXd& x, Kind kind,
     half.n_projected = s.n_projected;
     half.omega_scale = options.omega_scale;
     const Eigen::Index modes = s.eigenvalues.size();
-    if (modes == 0) {
+    const auto unavailable = [&half](const char* message) {
         half.status = Status::Unavailable;
-        half.message = "no vibrational modes remain after rigid projection";
+        half.message = message;
+        half.frequencies.resize(0);
+        half.n_negative = 0;
+        half.n_modes = 0;
+        half.ln_sum = 0.0;
+        half.ln_sum_std = 0.0;
+        half.imaginary_frequency = 0.0;
         return half;
-    }
-    if (!s.eigenvalues.allFinite()) {
-        half.status = Status::Unavailable;
-        half.message = "Hessian eigenvalues are not finite";
-        return half;
-    }
-    const double to_frequency = options.omega_scale / kTwoPi;
+    };
+    if (modes == 0)
+        return unavailable(
+            "no vibrational modes remain after rigid projection");
+    if (!s.finite)
+        return unavailable(
+            "the mass-weighted Hessian overflows the double range");
+    if (!s.eigenvalues.allFinite())
+        return unavailable("Hessian eigenvalues are not finite");
+    const double ln_scale = std::log(options.omega_scale) - std::log(kTwoPi);
     half.frequencies.resize(modes);
     const double zero_cut = zeroCutoff(s, x.size());
     double ln_sum = 0.0;
@@ -181,7 +212,20 @@ Half summarize(const Spectrum& s, const Eigen::VectorXd& x, Kind kind,
             half.frequencies(i) = 0.0;
             continue;
         }
-        const double frequency = std::sqrt(std::abs(value)) * to_frequency;
+        if (!std::isnormal(value))
+            return unavailable(
+                "a Hessian eigenvalue is subnormal and has lost its "
+                "significant bits");
+        const double ln_frequency = 0.5 * std::log(std::abs(value)) + ln_scale;
+        const double frequency = std::exp(ln_frequency);
+        if (!std::isfinite(frequency))
+            return unavailable(
+                "a vibrational frequency overflows the double range at this "
+                "omega_scale");
+        if (!std::isnormal(frequency))
+            return unavailable(
+                "a vibrational frequency underflows the normal double range "
+                "at this omega_scale");
         if (value < 0.0) {
             half.frequencies(i) = -frequency;
             ++negative;
@@ -190,9 +234,15 @@ Half summarize(const Spectrum& s, const Eigen::VectorXd& x, Kind kind,
             continue;
         }
         half.frequencies(i) = frequency;
-        ln_sum += std::log(frequency);
+        ln_sum += ln_frequency;
         ++real;
     }
+    if (!std::isfinite(ln_sum))
+        return unavailable("ln_sum overflows the double range");
+    if (!std::isfinite(ln_sum_std) || ln_sum_std < 0.0)
+        return unavailable(
+            "the estimated spread of ln_sum is not finite in double "
+            "precision");
     half.n_negative = negative;
     half.n_modes = real;
     half.ln_sum = ln_sum;
@@ -326,6 +376,13 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
     for (int round = 0;; ++round) {
         const Spectrum s = spectrum(corrected, x, options);
         const Eigen::Index modes = s.eigenvalues.size();
+        if (!s.finite || !s.eigenvalues.allFinite()) {
+            half = summarize(s, x, kind, options, 0.0);
+            half.n_measured = static_cast<int>(S.cols());
+            half.oracle_calls = calls;
+            half.source = oracle ? Source::Refined : Source::Surrogate;
+            break;
+        }
         const int budget =
             options.max_measured > 0
                 ? std::min<int>(options.max_measured, static_cast<int>(modes))
@@ -347,10 +404,16 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
         double ln_sum_std = 0.0;
         if (!open.empty()) {
             const Eigen::Index count = static_cast<Eigen::Index>(open.size());
+            // Unit query directions keep the variance in range for any mass
+            // scale; var(o^T H o) = |o|^4 var(u^T H u) for o = |o| u.
             Eigen::MatrixXd block(count, dof);
-            for (Eigen::Index k = 0; k < count; ++k)
-                block.row(k) =
-                    outside.col(open[static_cast<std::size_t>(k)]).transpose();
+            Eigen::VectorXd norms(count);
+            for (Eigen::Index k = 0; k < count; ++k) {
+                const auto column =
+                    outside.col(open[static_cast<std::size_t>(k)]);
+                norms(k) = column.stableNorm();
+                block.row(k) = (column / norms(k)).transpose();
+            }
             std::vector<Eigen::VectorXd> variance;
             const auto status = posterior::hessianBilinearVariances(
                 gp, x.transpose(), {block}, variance_options, variance);
@@ -365,21 +428,22 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
                 break;
             }
             const Eigen::VectorXd& diagonal = variance[0];
-            Eigen::VectorXd weights = Eigen::VectorXd::Zero(count);
+            // sqrt(var_i) / (2 lambda_i) in log space: neither the fourth
+            // power of |o| nor 1 / lambda_i^2 is formed.
+            Eigen::VectorXd terms = Eigen::VectorXd::Zero(count);
             for (Eigen::Index k = 0; k < count; ++k) {
                 const Eigen::Index i = open[static_cast<std::size_t>(k)];
-                spread(i) = 0.5 * std::sqrt(std::max(diagonal(k), 0.0)) /
-                            std::max(std::abs(s.eigenvalues(i)),
-                                     std::numeric_limits<double>::min());
+                const double ln_root = std::log(0.5) +
+                                       0.5 * std::log(diagonal(k)) +
+                                       2.0 * std::log(norms(k));
+                spread(i) = std::exp(
+                    ln_root -
+                    std::log(std::max(std::abs(s.eigenvalues(i)),
+                                      std::numeric_limits<double>::min())));
                 if (s.eigenvalues(i) > zero_cut)
-                    weights(k) = 0.5 / s.eigenvalues(i);
+                    terms(k) = std::exp(ln_root - std::log(s.eigenvalues(i)));
             }
-            double ln_variance = 0.0;
-            for (Eigen::Index a = 0; a < count; ++a) {
-                if (weights(a) == 0.0) continue;
-                ln_variance += weights(a) * weights(a) * diagonal(a);
-            }
-            ln_sum_std = std::sqrt(std::max(0.0, ln_variance));
+            ln_sum_std = terms.stableNorm();
         }
         half = summarize(s, x, kind, options, ln_sum_std);
         half.measured = inside;
@@ -471,21 +535,20 @@ void validateSearchRequest(const SearchRequest& request,
         searchRequest() = SearchRequest{};
         throw;
     }
-    if (!(effective.omega_scale > 0.0) ||
-        !std::isfinite(effective.omega_scale) || !(effective.tolerance > 0.0) ||
-        !std::isfinite(effective.tolerance) || !(effective.fd_step > 0.0) ||
-        !std::isfinite(effective.fd_step) || effective.max_measured < 0 ||
-        !std::isfinite(effective.variance_step)) {
+    if (!normalPositive(effective.omega_scale) ||
+        !(effective.tolerance > 0.0) || !std::isfinite(effective.tolerance) ||
+        !(effective.fd_step > 0.0) || !std::isfinite(effective.fd_step) ||
+        effective.max_measured < 0 || !std::isfinite(effective.variance_step)) {
         searchRequest() = SearchRequest{};
         throw std::invalid_argument("invalid HTST option");
     }
     if (effective.masses.size() > 0) {
         if (dof <= 0 || dof % 3 != 0 || effective.masses.size() * 3 != dof ||
-            !effective.masses.allFinite() ||
-            !(effective.masses.minCoeff() > 0.0)) {
+            !effective.masses.unaryExpr(&normalPositive).all()) {
             searchRequest() = SearchRequest{};
             throw std::invalid_argument(
-                "HTST needs one positive mass per atom of the coordinates");
+                "HTST needs one positive mass per atom of the coordinates, "
+                "each a normal double");
         }
     }
 }

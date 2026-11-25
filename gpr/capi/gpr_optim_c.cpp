@@ -3605,7 +3605,7 @@ int read_htst_options(const char* function, const gpr_htst_options_t* options,
     if (!flag(local.enabled) || !flag(local.project_translation) ||
         !flag(local.project_rotation) || local.mode < GPR_HTST_REFINED ||
         local.mode > GPR_HTST_SURROGATE || local.max_measured < 0 ||
-        !(local.omega_scale > 0.0) || !std::isfinite(local.omega_scale) ||
+        !(local.omega_scale > 0.0) || !std::isnormal(local.omega_scale) ||
         !(local.tolerance > 0.0) || !std::isfinite(local.tolerance) ||
         !(local.fd_step > 0.0) || !std::isfinite(local.fd_step) ||
         !std::isfinite(local.variance_step))
@@ -3616,16 +3616,23 @@ int read_htst_options(const char* function, const gpr_htst_options_t* options,
     return GPR_SUCCESS;
 }
 
+bool normal_positive(const double* values, int n)
+{
+    return std::all_of(values, values + n, [](double value) {
+        return value > 0.0 && std::isnormal(value);
+    });
+}
+
 int check_masses(const char* function, const double* masses, int n_masses,
                  int n_coords)
 {
     if (!masses && n_masses == 0) return GPR_SUCCESS;
     if (!masses || n_masses <= 0 || 3LL * n_masses != n_coords ||
-        !all_finite(masses, n_masses) ||
-        *std::min_element(masses, masses + n_masses) <= 0.0)
+        !normal_positive(masses, n_masses))
         return fail(GPR_ERR_INVALID_ARG,
                     (std::string(function) +
-                     ": masses must be NULL or n_coords / 3 positive values")
+                     ": masses must be NULL or n_coords / 3 positive normal "
+                     "values")
                         .c_str());
     return GPR_SUCCESS;
 }
@@ -3962,11 +3969,10 @@ int gpr_request_prefactor(const gpr_htst_options_t* options,
             return bad;
     }
     if ((masses == nullptr) != (n_masses == 0) || n_masses < 0 ||
-        (masses && (!all_finite(masses, n_masses) ||
-                    *std::min_element(masses, masses + n_masses) <= 0.0)))
+        (masses && !normal_positive(masses, n_masses)))
         return fail(GPR_ERR_INVALID_ARG,
                     "gpr_request_prefactor: masses must be NULL with 0, or "
-                    "n_masses positive values");
+                    "n_masses positive normal values");
     htst::SearchRequest request;
     request.enabled = parsed.enabled != 0;
     request.mode = static_cast<htst::Mode>(parsed.mode);

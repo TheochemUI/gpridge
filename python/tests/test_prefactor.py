@@ -266,6 +266,66 @@ def test_ln_prefactor_refuses_halves_of_different_omega_scale():
     )
 
 
+def _diagonal_half(eigenvalues, omega_scale, kind=HtstKind.MINIMUM):
+    options = HtstOptions()
+    options.project_translation = False
+    options.project_rotation = False
+    options.omega_scale = omega_scale
+    return htst_half_from_hessian(
+        np.diag(eigenvalues), np.array([0.2, -0.1, 0.4]), kind, options=options
+    )
+
+
+@pytest.mark.parametrize(
+    "eigenvalues, omega_scale, kind, reason",
+    [
+        ([1e300, 2e300, 4e300], 1e200, HtstKind.MINIMUM, "overflows"),
+        ([-1e300, 1e296, 2e296], 1e160, HtstKind.SADDLE, "overflows"),
+        ([1e10, 2e10, 4e10], 1e308, HtstKind.MINIMUM, "overflows"),
+        ([1e-300, 2e-300, 4e-300], 1e-300, HtstKind.MINIMUM, "underflows"),
+        ([1e-300, 2e-300, 4e-300], 1e-160, HtstKind.MINIMUM, "underflows"),
+        ([3e-320, 5e-320, 7e-320], 1.0, HtstKind.MINIMUM, "subnormal"),
+    ],
+)
+def test_unrepresentable_spectra_are_unavailable(eigenvalues, omega_scale, kind, reason):
+    half = _diagonal_half(eigenvalues, omega_scale, kind)
+    assert half.status == HtstStatus.UNAVAILABLE
+    assert reason in half.message
+    assert math.isfinite(half.ln_sum)
+    assert math.isfinite(half.imaginary_frequency)
+    assert np.all(np.isfinite(half.frequencies))
+
+
+def test_extreme_but_representable_spectra_stay_exact():
+    for eigenvalues, omega_scale in (
+        ([1e300, 2e300, 4e300], 1e-200),
+        ([1e-300, 2e-300, 4e-300], 1e200),
+    ):
+        half = _diagonal_half(eigenvalues, omega_scale)
+        assert half.status == HtstStatus.OK
+        expected = sum(
+            0.5 * math.log(value) - math.log(TWO_PI) + math.log(omega_scale)
+            for value in eigenvalues
+        )
+        assert half.ln_sum == pytest.approx(expected, rel=1e-12)
+
+
+def test_subnormal_omega_scale_and_masses_are_invalid():
+    with pytest.raises(InvalidArgumentError):
+        _diagonal_half([1.0, 3.0, 5.0], 1e-310)
+    options = HtstOptions()
+    options.omega_scale = 1e-310
+    with pytest.raises(InvalidArgumentError):
+        request_prefactor(options)
+    with pytest.raises(InvalidArgumentError):
+        htst_half_from_hessian(
+            np.diag([1.0, 3.0, 5.0]),
+            np.array([0.2, -0.1, 0.4]),
+            HtstKind.MINIMUM,
+            masses=np.array([1e-310]),
+        )
+
+
 def test_options_defaults_and_argument_errors():
     options = HtstOptions()
     assert options.enabled

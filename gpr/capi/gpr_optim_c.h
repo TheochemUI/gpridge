@@ -2242,6 +2242,10 @@ int gpr_model_condition_fixed_hessian_checked(
  * unit masses), and omega_scale converts sqrt(energy / (length^2 mass))
  * to the caller's angular-frequency unit: 1 keeps native units,
  * GPR_HTST_OMEGA_EV_ANGSTROM_AMU gives rad/s for eV, Angstrom and amu.
+ * omega_scale and the masses must be positive normal doubles. ln nu_i is
+ * formed in log space; a half whose eigenvalues, frequencies, ln_sum or
+ * ln_sum_std leave the normal double range has status
+ * GPR_HTST_UNAVAILABLE and a message, never an infinite or flushed value.
  *
  * Modes (gpr_htst_mode_t):
  * - GPR_HTST_REFINED (default): the GP posterior-mean Hessian, corrected
@@ -2282,7 +2286,8 @@ typedef enum {
     GPR_HTST_NOT_CONVERGED = 1, /**< measurement budget spent first */
     GPR_HTST_WRONG_INDEX =
         2, /**< negative or singular modes are not the kind's */
-    GPR_HTST_UNAVAILABLE = 3 /**< no Hessian could be formed */
+    GPR_HTST_UNAVAILABLE = 3 /**< no Hessian could be formed, or its
+                                  spectrum is not representable */
 } gpr_htst_status_t;
 
 /** @brief Where a half's Hessian came from (ABI 1.19). */
