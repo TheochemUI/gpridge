@@ -2,9 +2,6 @@ import importlib.util
 import sys
 from pathlib import Path
 
-import pytest
-
-
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "prepare_petmad_assets.py"
 
@@ -32,7 +29,8 @@ def test_default_petmad_assets_are_repo_local():
 
 
 def test_write_capnp_params_from_toml(tmp_path):
-    capnp = pytest.importorskip("capnp")
+    import capnp
+
     module = load_module()
     output = tmp_path / "d016_params.bin"
 
@@ -66,7 +64,8 @@ def test_write_capnp_params_from_toml(tmp_path):
 
 
 def test_write_capnp_params_missing_prior_defaults_and_initializes(tmp_path):
-    capnp = pytest.importorskip("capnp")
+    import capnp
+
     module = load_module()
     schema_path = ROOT / "schema" / "gprd_params.capnp"
     schema = capnp.load(str(schema_path))
@@ -85,6 +84,7 @@ def test_write_capnp_params_missing_prior_defaults_and_initializes(tmp_path):
         )
         with out_path.open("rb") as handle:
             loaded = schema.InputParameters.read(handle)
+        assert loaded.gpr._has("prior")
         assert loaded.gpr.prior.mu == 0.0
         assert loaded.gpr.prior.nu == 20.0
         assert loaded.gpr.prior.s2 == 1.0

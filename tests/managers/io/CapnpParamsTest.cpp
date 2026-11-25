@@ -350,11 +350,13 @@ TEST(ParameterLoading, OldLayoutFileLoadsPublishedPriorAndInitializes)
     EXPECT_NO_THROW(model_unified.initialize(via_unified, cfg));
 }
 
-TEST(ParameterLoading, OmittedPriorUsesPublishedDefaultsAndInitializes)
+TEST(ParameterLoading, OmittedPriorMeansZerosBeforeSchemaFourAndPublishedAfter)
 {
     const auto cfg = twoAtomsForCapnpInit();
 
-    // Legacy message with null GprModel.prior pointer.
+    // Legacy message with null GprModel.prior pointer: it predates the
+    // published defaults, so it keeps meaning zeros, which initialization
+    // rejects by name.
     {
         capnp::MallocMessageBuilder message;
         auto legacy = message.initRoot<::InputParameters>();
@@ -372,24 +374,24 @@ TEST(ParameterLoading, OmittedPriorUsesPublishedDefaultsAndInitializes)
         gpr::InputParameters direct;
         gpr::io::loadParametersFromCapnp(path.string(), direct);
         EXPECT_DOUBLE_EQ(direct.prior_mu.value, 0.0);
-        EXPECT_DOUBLE_EQ(direct.prior_nu.value, 20.0);
-        EXPECT_DOUBLE_EQ(direct.prior_s2.value, 1.0);
+        EXPECT_DOUBLE_EQ(direct.prior_nu.value, 0.0);
+        EXPECT_DOUBLE_EQ(direct.prior_s2.value, 0.0);
         gpr::GaussianProcessRegression model;
-        EXPECT_NO_THROW(model.initialize(direct, cfg));
+        EXPECT_THROW(model.initialize(direct, cfg), std::invalid_argument);
 
         gpr::io::UnifiedConfigMessage unified(path.string());
         gpr::InputParameters via;
         gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
         EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);
-        EXPECT_DOUBLE_EQ(via.prior_nu.value, 20.0);
-        EXPECT_DOUBLE_EQ(via.prior_s2.value, 1.0);
+        EXPECT_DOUBLE_EQ(via.prior_nu.value, 0.0);
+        EXPECT_DOUBLE_EQ(via.prior_s2.value, 0.0);
         gpr::GaussianProcessRegression model_via;
-        EXPECT_NO_THROW(model_via.initialize(via, cfg));
+        EXPECT_THROW(model_via.initialize(via, cfg), std::invalid_argument);
 
         std::filesystem::remove(path);
     }
 
-    // Unified message with null GprModel.prior pointer.
+    // Current-schema message with null GprModel.prior pointer.
     {
         capnp::MallocMessageBuilder message;
         auto written = message.initRoot<gpr::schema::InputParameters>();
@@ -502,7 +504,7 @@ TEST(ParameterLoading, SchemaVersionFourRoundTripsAndRejectsNewerVersions)
             gpr::io::applyDimerConfigFromCapnp(v1.reader(), loaded));
     }
 
-    // v3 message with omitted prior decodes published defaults and loads.
+    // v3 message with omitted prior keeps its old meaning of zeros.
     {
         capnp::MallocMessageBuilder message;
         auto written = message.initRoot<gpr::schema::InputParameters>();
@@ -522,10 +524,10 @@ TEST(ParameterLoading, SchemaVersionFourRoundTripsAndRejectsNewerVersions)
         gpr::InputParameters via;
         gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
         EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);
-        EXPECT_DOUBLE_EQ(via.prior_nu.value, 20.0);
-        EXPECT_DOUBLE_EQ(via.prior_s2.value, 1.0);
+        EXPECT_DOUBLE_EQ(via.prior_nu.value, 0.0);
+        EXPECT_DOUBLE_EQ(via.prior_s2.value, 0.0);
         gpr::GaussianProcessRegression model;
-        EXPECT_NO_THROW(model.initialize(via, cfg));
+        EXPECT_THROW(model.initialize(via, cfg), std::invalid_argument);
         std::filesystem::remove(path);
     }
 
@@ -575,8 +577,8 @@ TEST(ParameterLoading, SchemaVersionFourRoundTripsAndRejectsNewerVersions)
         std::filesystem::remove(path);
     }
 
-    // Legacy -> unified conversion stamps CURRENT_SCHEMA_VERSION and preserves
-    // both omitted and custom priors.
+    // Legacy -> unified conversion stamps CURRENT_SCHEMA_VERSION and writes
+    // an omitted legacy prior as explicit zeros, not the schema 4 default.
     {
         capnp::MallocMessageBuilder message;
         auto legacy = message.initRoot<::InputParameters>();
@@ -593,8 +595,9 @@ TEST(ParameterLoading, SchemaVersionFourRoundTripsAndRejectsNewerVersions)
         gpr::io::UnifiedConfigMessage unified(path.string());
         EXPECT_EQ(unified.reader().getSchemaVersion(),
                   gpr::schema::CURRENT_SCHEMA_VERSION);
-        EXPECT_DOUBLE_EQ(unified.reader().getGpr().getPrior().getNu(), 20.0);
-        EXPECT_DOUBLE_EQ(unified.reader().getGpr().getPrior().getS2(), 1.0);
+        EXPECT_TRUE(unified.reader().getGpr().hasPrior());
+        EXPECT_DOUBLE_EQ(unified.reader().getGpr().getPrior().getNu(), 0.0);
+        EXPECT_DOUBLE_EQ(unified.reader().getGpr().getPrior().getS2(), 0.0);
         std::filesystem::remove(path);
     }
 }
