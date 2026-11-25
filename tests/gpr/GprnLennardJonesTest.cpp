@@ -371,9 +371,11 @@ TEST(GprnLennardJones, SecantCurvatureReachesBandWithoutCrossImageMean)
 // form at most N - 1 pairs. The configured outer budget is an upper bound,
 // while the consistency and HVP budgets can only decrease down the pipeline.
 // Under the Annealed MAP-prior default this deterministic run spends two
-// endpoint calls, 18 outer-band calls, and the full 50-call dimer budget.
-// Five calls initialize independent force-history streams; the remaining 65
-// measurements each close one accepted secant.
+// endpoint calls, nine outer-band calls, and 45 dimer calls over two bursts.
+// The burst dimer keeps the climbing image's own mode, so the second burst
+// reaches the saddle in 37 calls. Two calls initialize independent
+// force-history streams; the remaining 54 measurements each close one
+// accepted secant.
 TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
 {
     ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
@@ -396,8 +398,8 @@ TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
         << run.output;
     EXPECT_GT(accepted, 0) << run.output;
     EXPECT_LE(run.oracle_calls, 70) << run.output;
-    EXPECT_EQ(run.oracle_calls, 70) << run.output;
-    EXPECT_EQ(accepted, 65) << run.output;
+    EXPECT_EQ(run.oracle_calls, 56) << run.output;
+    EXPECT_EQ(accepted, 54) << run.output;
     const int rejections =
         secantCount(run.output, "Secant Hessian-consistency rejections");
     const int hvp = secantCount(run.output, "Secant HVP calls");
