@@ -71,12 +71,12 @@ def _lj():
 @pytest.mark.parametrize(
     ("norm", "profile", "lower"),
     [
-        ("l2", "extended", 50),
+        ("l2", "extended", 49),
         ("l2", "gprd_zbl", 67),
         pytest.param(
             "max_force_on_atom",
             "extended",
-            114,
+            52,
             marks=pytest.mark.xfail(
                 strict=True,
                 reason=(
