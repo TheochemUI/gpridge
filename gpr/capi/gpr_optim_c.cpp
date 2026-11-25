@@ -4920,8 +4920,12 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
     std::optional<gpr::AtomsConfiguration> atom_config;
     if (n_coords % 3 == 0) {
         gpr_atoms_config_t atoms_cfg = gpr_atoms_simple(n_coords / 3);
-        gpr_atoms_s atoms{make_atoms_config(&atoms_cfg), n_coords / 3,
-                          n_coords / 3, 1, 0.0, false};
+        gpr_atoms_s atoms{make_atoms_config(&atoms_cfg),
+                          n_coords / 3,
+                          n_coords / 3,
+                          1,
+                          0.0,
+                          false};
         atom_config = search_atoms_config(atoms, R_initial);
     }
     auto cpp_oracle =
@@ -4992,14 +4996,14 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
     };
     gpr_atoms_config_t atoms_cfg = gpr_atoms_simple(n_atoms);
     atoms_cfg.atomic_nrs = atomic_nrs;
-    gpr_atoms_s atoms{make_atoms_config(&atoms_cfg), n_atoms, n_atoms, 1, 0.0,
-                      true};
-    gpr::AtomsConfiguration atom_config =
-        search_atoms_config(atoms, R_initial);
+    gpr_atoms_s atoms{
+        make_atoms_config(&atoms_cfg), n_atoms, n_atoms, 1, 0.0, true};
+    gpr::AtomsConfiguration atom_config = search_atoms_config(atoms, R_initial);
     gpr::geometry::copyMicLattice(atom_config.cell, box_arr.data());
     return run_search(pot->failed, [&] {
         return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final,
-                                n_coords, n_images, config, calls, &atom_config);
+                                n_coords, n_images, config, calls,
+                                &atom_config);
     });
     GPR_CATCH_NULL
 }

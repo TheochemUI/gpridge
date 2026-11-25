@@ -347,9 +347,7 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
             Eigen::VectorXd weights = Eigen::VectorXd::Zero(count);
             for (Eigen::Index k = 0; k < count; ++k) {
                 const Eigen::Index i = open[static_cast<std::size_t>(k)];
-                spread(i) = 0.5 *
-                            std::sqrt(std::max(
-                                diagonal(k), 0.0)) /
+                spread(i) = 0.5 * std::sqrt(std::max(diagonal(k), 0.0)) /
                             std::max(std::abs(s.eigenvalues(i)),
                                      std::numeric_limits<double>::min());
                 if (s.eigenvalues(i) > zero_cut)

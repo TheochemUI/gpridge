@@ -165,7 +165,8 @@ void countedForce(long n_atoms, const double* x, const int*, double* force,
 {
     std::vector<double> gradient(3 * n_atoms);
     countedOracle(3 * n_atoms, x, energy, gradient.data(), data);
-    for (long i = 0; i < 3 * n_atoms; ++i) force[i] = -gradient[i];
+    for (long i = 0; i < 3 * n_atoms; ++i)
+        force[i] = -gradient[i];
 }
 
 // ---------------------------------------------------------------- models
@@ -912,13 +913,15 @@ TEST(CapiHarmonicPrefactor, ClassicPotentialNebReportsRequestedHalves)
     gpr_neb_config_t config = gpr_neb_config_defaults();
     config.mode = GPR_NEB_STANDARD;
     ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
-    gpr_neb_t neb = gpr_neb_search_potential(
-        potential, atomic_nrs, box, reactant.data(), product.data(), 9, 5, &config);
+    gpr_neb_t neb =
+        gpr_neb_search_potential(potential, atomic_nrs, box, reactant.data(),
+                                 product.data(), 9, 5, &config);
     ASSERT_NE(neb, nullptr) << gpr_last_error();
     for (int point = 0; point < 3; ++point) {
         gpr_htst_half_t half = freshHalf();
-        EXPECT_EQ(gpr_neb_result_prefactor(neb, point, &half, nullptr, nullptr, 0),
-                  GPR_SUCCESS);
+        EXPECT_EQ(
+            gpr_neb_result_prefactor(neb, point, &half, nullptr, nullptr, 0),
+            GPR_SUCCESS);
         EXPECT_EQ(half.n_coords, 9);
     }
     gpr_neb_result_destroy(neb);
@@ -1561,8 +1564,9 @@ TEST(CapiHarmonicPrefactor, SearchPrefactorValidatesMassCountAndScopesRequest)
         GPR_SUCCESS)
         << gpr_last_error();
     gpr_htst_half_t half = freshHalf();
-    EXPECT_EQ(gpr_search_prefactor(GPR_HTST_REACTANT, &half, nullptr, nullptr, 0),
-              GPR_ERR_UNSUPPORTED);
+    EXPECT_EQ(
+        gpr_search_prefactor(GPR_HTST_REACTANT, &half, nullptr, nullptr, 0),
+        GPR_ERR_UNSUPPORTED);
 
     // 3. An explicit request restores the existing surrogate-half path.
     ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
@@ -1679,8 +1683,8 @@ TEST(CapiHarmonicPrefactor, DiagonalUncertaintyMatchesIndependentModeReference)
     // The full trace functional remains covered separately; it includes the
     // inter-mode covariance deliberately excluded from the diagonal estimate.
     EXPECT_NE(total_var, diagonal_total_var);
-    EXPECT_NEAR(surr.ln_sum_std,
-                std::sqrt(std::max(diagonal_total_var, 0.0)), 1e-10);
+    EXPECT_NEAR(surr.ln_sum_std, std::sqrt(std::max(diagonal_total_var, 0.0)),
+                1e-10);
     EXPECT_GT(surr.ln_sum_std, max_mode_std * 1.1);
 
     gpr_htst_options_t mid_opts = withMode(GPR_HTST_SURROGATE);
