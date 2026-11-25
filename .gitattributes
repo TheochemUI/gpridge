@@ -2,3 +2,5 @@
 pixi.lock linguist-language=YAML
 # Upstream SPDX 3.0.1 is published with CRLF. Keep the vendored copy as LF.
 tests/integration/sbom-schemas/*.json text eol=lf
+# Wrap patches keep the upstream file's own whitespace in their context.
+subprojects/packagefiles/**/*.patch -whitespace
