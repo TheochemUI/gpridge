@@ -10140,28 +10140,6 @@ GPNEBResult runGpOieNeb(
     if (config.training_policy != nullptr)
         noteNebPolicyProgress(session, 0, result,
                               static_cast<int>(training_obs.R.rows()));
-    const auto apply_secant_consistency = [&]() {
-        if (!config.secant_hessian.consistency_check) return;
-        if (session == nullptr)
-            throw std::logic_error(
-                "secant consistency requested but the band has no session");
-        const bool bought = session->purchaseSecantConsistencyProbe(
-            [&](const Eigen::VectorXd& probe) {
-                const std::pair<double, Eigen::VectorXd> measured =
-                    oracle(probe);
-                if (!std::isfinite(measured.first) ||
-                    measured.second.size() != probe.size() ||
-                    !measured.second.allFinite())
-                    throw std::runtime_error(
-                        "secant consistency probe did not return a finite "
-                        "true force");
-                session->appendObservation(probe, measured.first,
-                                           measured.second);
-                ++result.oracle_calls;
-                ++result.oracle_calls_outer;
-            });
-        if (bought) (void)session->refitGP(false);
-    };
     bool initial_hyperparameters_refit = true;
     if (session) {
         if (config.training_policy != nullptr &&
@@ -10182,7 +10160,6 @@ GPNEBResult runGpOieNeb(
         ++result.hyperparameter_refits;
     else
         ++result.fixed_theta_refreshes;
-    apply_secant_consistency();
 
     // Global L-BFGS band optimizer. The whole interior band is a
     // single objective vector, matching the eOn NEB optimizer
@@ -10699,6 +10676,30 @@ GPNEBResult runGpOieNeb(
     // relaxation.
     // Seed rows are exempt from the first prune window: the counter
     // starts at the seeded size so pruning first arms only after
+    // The probe is an oracle call like any other: it waits for the wall-clock
+    // limit, counts toward the consecutive-failure bound, and an oracle that
+    // refuses it leaves the probe unbought.
+    const auto apply_secant_consistency = [&]() {
+        if (!config.secant_hessian.consistency_check) return;
+        if (session == nullptr)
+            throw std::logic_error(
+                "secant consistency requested but the band has no session");
+        const bool bought = session->purchaseSecantConsistencyProbe(
+            [&](const Eigen::VectorXd& probe) {
+                if (wallClockReached()) return false;
+                std::vector<char> measured;
+                const auto results =
+                    evaluateBandTargets({probe}, nullptr, measured);
+                ++result.oracle_calls;
+                ++result.oracle_calls_outer;
+                if (!measured.front()) return false;
+                session->appendObservation(probe, results.front().energy,
+                                           results.front().gradient);
+                return true;
+            });
+        if (bought) (void)session->refitGP(false);
+    };
+    apply_secant_consistency();
     // adaptive_prune_growth ACQUIRED rows, past the activation
     // bootstrap.
     Eigen::Index last_prune_ntrain = training_obs.R.rows();
