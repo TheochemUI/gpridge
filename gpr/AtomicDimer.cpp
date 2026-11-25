@@ -965,22 +965,18 @@ void AtomicDimer::purchaseSecantConsistency(pot::PotentialWrapper& potential)
 
 void AtomicDimer::seedOrientationFromSecant(gpr::Coord& orient) const
 {
-    // Without an accepted pair, or without a resolved negative mode, the
-    // secant has no direction to offer and the orientation stays as it is.
-    if (!secant_hessian_.available()) return;
-    if (orient.rows() < 1 || orient.cols() == 0)
-        throw std::logic_error(
-            "secant curvature seed requested but the dimer has no orientation");
-    const double length = orient.row(0).norm();
-    if (!(length > 0.0) || !std::isfinite(length))
-        throw std::runtime_error(
-            "secant curvature seed orientation is degenerate");
-    const Eigen::VectorXd mode = gpr::optim::secantLowestMode(
-        secant_hessian_, orient.row(0).transpose());
-    if (mode.size() != orient.cols())
-        throw std::logic_error(
-            "secant curvature seed does not match the dimer orientation");
-    orient.row(0) = (mode * length).transpose();
+    const bool has_orientation = orient.rows() >= 1 && orient.cols() > 0;
+    const Eigen::VectorXd current =
+        has_orientation ? Eigen::VectorXd(orient.row(0).transpose())
+                        : Eigen::VectorXd();
+    const gpr::optim::SecantSeed seed =
+        gpr::optim::secantSeedDirection(secant_hessian_, current);
+    if (seed.status != gpr::optim::SecantSeedStatus::Seeded) {
+        std::cout << "[secant-seed] orientation keeps its direction: "
+                  << gpr::optim::secantSeedStatusName(seed.status) << "\n";
+        return;
+    }
+    orient.row(0) = (seed.direction * current.norm()).transpose();
 }
 
 void AtomicDimer::optimizeGPRModel()
@@ -2965,13 +2961,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // basis fixed at the start does not appear as a flat mode.
     Eigen::MatrixXd model = cartesian_model.cwiseProduct(inverse_mass_weight);
     if (secant_config_.seed_curvature) {
-        if (!secant_hessian_.available() ||
-            secant_hessian_.hessian().rows() != model.rows())
-            throw std::logic_error(
-                "secant curvature seed requested but no matching pair has "
-                "been accepted");
-        gpr::optim::seedHessianOnSecantRange(
-            model, secant_hessian_.hessian().cwiseProduct(inverse_mass_weight));
+        const gpr::optim::SecantSeedStatus seeded =
+            gpr::optim::seedHessianFromSecant(model, secant_hessian_,
+                                              inverse_mass_weight);
+        if (seeded != gpr::optim::SecantSeedStatus::Seeded)
+            std::cout << "[secant-seed] measured walk keeps the surrogate "
+                         "Hessian: "
+                      << gpr::optim::secantSeedStatusName(seeded) << "\n";
     }
     // Probes stay out of the training set; every rank uses the root's
     // measurement, so every rank takes the same steps.
