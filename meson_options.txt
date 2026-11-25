@@ -6,7 +6,7 @@ option('use_highs', type: 'boolean', value: false, description: 'Use HiGHs for E
 option('use_ceres', type: 'boolean', value: false, description: 'Enable Ceres-Opt for hyperparameters')
 option('use_chemfiles', type: 'boolean', value: false, description: 'Use chemfiles for molecular file I/O')
 option('do_install', type: 'boolean', value: true, description: 'Installs the built library')
-option('sbom', type: 'combo', choices: ['auto', 'enabled', 'disabled'], value: 'auto', description: 'Build-time SBOM. auto and enabled use the in-tree generator without requiring eb-stack; disabled writes an empty digest header.')
+option('sbom', type: 'combo', choices: ['auto', 'enabled', 'disabled'], value: 'auto', description: 'Build-time SBOM. auto and enabled use the in-tree generator without requiring eb-stack; auto is disabled without the license-expression Python package, which enabled requires; disabled writes an empty digest header.')
 option('with_tests', type: 'boolean', value: false, description: 'Builds testsuite')
 option('with_fuzzers', type: 'boolean', value: false, description: 'Build libFuzzer targets for the C API, environment-type text, seed-kernel records, readcon frames, and, when use_capnp is true, the TOML and binary configuration parsers. Requires Clang and with_tests=true. Default off.')
 option('with_drivers', type: 'feature', value: 'auto', description: 'Build and install the gprd and gprn command-line drivers. auto: on for a top-level build, off when gpridge is a subproject. with_tests=true needs them and rejects disabled.')

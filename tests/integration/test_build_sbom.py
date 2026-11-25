@@ -25,9 +25,16 @@ finally:
 
 
 def _meson_setup(
-    build: Path, mode: str, *, drivers: str = "disabled", extra: tuple[str, ...] = ()
-) -> None:
-    subprocess.run(
+    build: Path,
+    mode: str,
+    *,
+    drivers: str = "disabled",
+    python: str = "false",
+    extra: tuple[str, ...] = (),
+    env: dict[str, str] | None = None,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
         [
             "meson",
             "setup",
@@ -35,13 +42,19 @@ def _meson_setup(
             str(ROOT),
             f"-Dsbom={mode}",
             "-Dwith_tests=false",
-            "-Dwith_python=false",
+            f"-Dwith_python={python}",
             f"-Dwith_drivers={drivers}",
             "-Duse_hdf5=false",
             *extra,
         ],
-        check=True,
+        env=env,
+        capture_output=True,
+        check=False,
+        text=True,
     )
+    if check and result.returncode != 0:
+        pytest.fail(f"meson setup failed\n{result.stdout}\n{result.stderr}")
+    return result
 
 
 def _target_names(build: Path) -> str:
@@ -60,6 +73,56 @@ def test_disabled_sbom_configure_writes_an_empty_digest(tmp_path: Path) -> None:
     assert header.is_file()
     assert '#define GPR_SBOM_SHA256 ""' in header.read_text(encoding="utf-8")
     assert '"name": "gpridge-sbom"' not in _target_names(build)
+
+
+def _path_without_license_expression(directory: Path) -> dict[str, str]:
+    """An environment whose ``python3`` on PATH cannot import license_expression."""
+    blocked = directory / "blocked"
+    blocked.mkdir()
+    (blocked / "license_expression.py").write_text(
+        "raise ImportError('license_expression is blocked')\n"
+    )
+    bindir = directory / "bin"
+    bindir.mkdir()
+    shim = bindir / "python3"
+    shim.write_text(
+        f"#!/bin/sh\nPYTHONPATH='{blocked}' exec '{sys.executable}' \"$@\"\n"
+    )
+    shim.chmod(0o755)
+    return {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
+
+
+def test_auto_sbom_configures_disabled_without_license_expression(
+    tmp_path: Path,
+) -> None:
+    env = _path_without_license_expression(tmp_path)
+    build = tmp_path / "auto"
+    result = _meson_setup(build, "auto", env=env)
+    assert "-Dsbom=auto needs the license-expression Python package" in result.stdout
+    assert "building without the SBOM" in result.stdout
+    assert (build / "sbom-mode.txt").read_text(encoding="utf-8").strip() == "disabled"
+    header = (build / "gpr_sbom_digest.h").read_text(encoding="utf-8")
+    assert '#define GPR_SBOM_SHA256 ""' in header
+    assert '"name": "gpridge-sbom"' not in _target_names(build)
+
+
+def test_enabled_sbom_stops_configure_without_license_expression(
+    tmp_path: Path,
+) -> None:
+    env = _path_without_license_expression(tmp_path)
+    result = _meson_setup(tmp_path / "enabled", "enabled", env=env, check=False)
+    assert result.returncode != 0
+    assert "-Dsbom=enabled needs the license-expression Python package" in (
+        result.stdout + result.stderr
+    )
+
+
+def test_python_build_checks_licenses_with_the_meson_python(tmp_path: Path) -> None:
+    env = _path_without_license_expression(tmp_path)
+    build = tmp_path / "python"
+    _meson_setup(build, "enabled", python="true", env=env)
+    assert (build / "sbom-mode.txt").read_text(encoding="utf-8").strip() == "enabled"
+    assert '"name": "gpridge-sbom"' in _target_names(build)
 
 
 def _rust_toolchain(directory: Path, *, cargo: bool) -> Path:

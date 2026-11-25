@@ -166,9 +166,11 @@ identifier as written has to be a current SPDX license list identifier or
 exception. An alias (=GPL=), a deprecated identifier (=GPL-2.0+=), a
 =LicenseRef-= the document does not define, or a malformed expression stops
 generation with the component and the expression named; it is never
-written. A build with =-Dsbom= other than =disabled= therefore needs
-=license-expression= in the =python3= that Meson finds, and configure stops
-when it is missing.
+written. The generator runs in the Python that builds the extension when
+=with_python= is set, and otherwise in the =python3= that Meson finds; that
+interpreter needs =license-expression=. Without it =-Dsbom=enabled= stops
+configure, and =-Dsbom=auto= configures the build as =disabled= with a
+Meson message naming the missing package.
 
 Several =SPDX-License-Identifier= headers, or a Meson license list, combine
 with =AND=. An operand that is a disjunction keeps its parentheses, so
@@ -185,7 +187,8 @@ hash host-compiled files, so its components carry no file hashes.
 The Meson option =-Dsbom= is =auto= by default. Both =-Dsbom=auto= and
 =-Dsbom=enabled= write
 the primary build SBOM with the in-tree generator; neither requires
-=eb-stack=. =disabled= still compiles the library, with an empty digest.
+=eb-stack=. =auto= falls back to =disabled= when =license-expression= is
+missing, which =enabled= refuses. =disabled= still compiles the library, with an empty digest.
 When a compatible =eb-stack= is on =PATH=, it additionally writes a
 recipe-level CycloneDX companion with =package inspect --source --sbom-out=.
 
