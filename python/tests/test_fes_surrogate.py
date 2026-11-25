@@ -165,3 +165,48 @@ def test_noise_from_weights_scales_as_the_inverse_weight():
     )
     with pytest.raises(InvalidArgumentError):
         noise_from_weights([1.0, -1.0], 0.01, 0.1)
+
+
+def test_gradient_noise_follows_the_unit_of_each_variable(grid):
+    factor = 50.0
+    scaled = grid * np.array([1.0, factor])
+    grad = well_gradient(grid)
+    query = np.array([[0.3, 0.4], [-0.7, -0.2]])
+    # Unfitted, the two surrogates differ only by rounding. A fit stops on a
+    # step tolerance along a nearly flat y length scale, so tightly
+    # converged fits agree to about 1e-6.
+    for max_iter, tolerance in ((0, 1e-7), (400, 1e-6)):
+        means = []
+        for points, gradients, noise, at in (
+            (grid, grad, np.full(grid.shape, 1e-4), query),
+            (
+                scaled,
+                grad / np.array([1.0, factor]),
+                np.full(grid.shape, 1e-4) / np.array([1.0, factor**2]),
+                query * np.array([1.0, factor]),
+            ),
+        ):
+            fes = FreeEnergySurrogate(2, ard=True, max_iter=max_iter,
+                                      tol_func=1e-12, tol_sol=1e-12)
+            fes.train(points, well(grid), F_noise_var=np.full(len(grid), 1e-4),
+                      grad_F=gradients, grad_noise_var=noise)
+            means.append(fes.predict(at)[0])
+        np.testing.assert_allclose(means[1], means[0], rtol=tolerance,
+                                   atol=tolerance)
+
+
+def test_gradient_noise_variance_needs_one_entry_per_variable(grid):
+    with pytest.raises(ValueError):
+        FreeEnergySurrogate(2, gradient_noise_variance=[1e-4])
+    with pytest.raises(InvalidArgumentError):
+        FreeEnergySurrogate(2, gradient_noise_variance=[1e-4, -1.0])
+    loose = FreeEnergySurrogate(2, gradient_noise_variance=[1e-6, 1e2])
+    loose.train(grid, well(grid), F_noise_var=np.full(len(grid), 1e-6),
+                grad_F=well_gradient(grid),
+                grad_noise_var=np.full(grid.shape, 1e-6))
+    default = FreeEnergySurrogate(2)
+    default.train(grid, well(grid), F_noise_var=np.full(len(grid), 1e-6),
+                  grad_F=well_gradient(grid),
+                  grad_noise_var=np.full(grid.shape, 1e-6))
+    at = np.array([[0.3, 0.55]])
+    assert loose.predict(at)[0][0] != default.predict(at)[0][0]

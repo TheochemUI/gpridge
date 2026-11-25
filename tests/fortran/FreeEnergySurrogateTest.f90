@@ -134,6 +134,23 @@ program free_energy_surrogate_test
   if (stat /= GPR_ERR_INVALID_ARG .or. fes%is_valid()) &
       error stop 'dimension zero'
 
+  fes = FESSurrogate(2, grad_noise_var=[1e-4_c_double, 1e-4_c_double, &
+      1e-4_c_double], stat=stat)
+  if (stat /= GPR_ERR_INVALID_ARG .or. fes%is_valid()) &
+      error stop 'gradient noise of the wrong length'
+  fes = FESSurrogate(2, grad_noise_var=[1e-6_c_double, 1e2_c_double], &
+      stat=stat)
+  if (stat /= GPR_SUCCESS) error stop 'create with gradient noise'
+  call fes%train(s, F, F_noise, grad, grad_noise, present_rows, stat=stat)
+  if (stat /= GPR_SUCCESS) error stop 'train with gradient noise'
+  query(:, 1) = [0.3_c_double, 0.55_c_double]
+  call fes%predict(query(:, 1:1), mean(1:1), stat=stat)
+  copy = FESSurrogate(2)
+  call copy%train(s, F, F_noise, grad, grad_noise, present_rows, stat=stat)
+  call copy%predict(query(:, 1:1), mean(2:2), stat=stat)
+  if (stat /= GPR_SUCCESS .or. mean(1) == mean(2)) &
+      error stop 'gradient noise has no effect'
+
 contains
 
   pure function well(x, y) result(value)

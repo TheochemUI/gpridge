@@ -244,7 +244,8 @@ class FreeEnergySurrogate:
                  sigma2: float | None = None, jitter_sigma2: float | None = None,
                  magn_sigma2: float | None = None, max_iter: int | None = None,
                  tol_func: float | None = None, tol_sol: float | None = None,
-                 report_level: int | None = None) -> None: ...
+                 report_level: int | None = None,
+                 grad_noise_var: NDArray[np.float64] | None = None) -> None: ...
     @property
     def dimension(self) -> int: ...
     @property

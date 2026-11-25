@@ -17,7 +17,8 @@ variance of F, and samples the overdamped Kramers-Langer rate along a path
 from joint posterior draws of F and its Hessians.
 }
 \usage{
-fes_create(dimension, model = list(), config = list())
+fes_create(dimension, model = list(), config = list(),
+           grad_noise_var = NULL)
 fes_config_defaults()
 fes_rate_config_defaults()
 fes_dimension(fes)
@@ -35,6 +36,10 @@ fes_rate_path(fes, path, reactant, product, config = list())
   \code{ard}) for \code{fes_create}, or of \code{gpr_fes_rate_config_t}
   (\code{posterior_samples}, \code{seed}, \code{beta}, \code{diffusion},
   \code{credible_mass}) for \code{fes_rate_path}.}
+\item{grad_noise_var}{\code{NULL}, or one variance per collective variable
+  added to each observed gradient component; \code{NULL} divides
+  \code{sigma2 + jitter_sigma2} by the squared spread of the training points
+  along each variable.}
 \item{fes}{A \code{gpr_fes} handle.}
 \item{weights, reference_variance, min_relative_weight}{Relative sample
   weights and the noise variance at the largest weight; the smallest weight

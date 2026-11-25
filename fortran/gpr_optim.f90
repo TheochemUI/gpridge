@@ -2208,12 +2208,14 @@ module gpr_optim
   end interface
 
   interface
-    type(c_ptr) function c_gpr_fes_create(dimension, model_config, fes_config) &
-        bind(C, name='gpr_fes_create')
-      import :: c_ptr, c_int, ModelConfig, FESConfig
+    type(c_ptr) function c_gpr_fes_create(dimension, model_config, fes_config, &
+        grad_noise_var, grad_noise_var_len) bind(C, name='gpr_fes_create')
+      import :: c_ptr, c_int, c_size_t, ModelConfig, FESConfig
       integer(c_int), value :: dimension
       type(ModelConfig), intent(in) :: model_config
       type(FESConfig), intent(in) :: fes_config
+      type(c_ptr), value :: grad_noise_var
+      integer(c_size_t), value :: grad_noise_var_len
     end function
   end interface
 
@@ -4424,16 +4426,23 @@ contains
   end subroutine
 
   !> Create a surrogate; absent configurations take the library defaults.
-  function fes_constructor(dimension, model_config, fes_config, stat, &
-      errmsg) result(self)
+  !> grad_noise_var(dimension) is added to each observed gradient component;
+  !> absent, the library divides the value noise by the squared spread of
+  !> the training points along each coordinate.
+  function fes_constructor(dimension, model_config, fes_config, &
+      grad_noise_var, stat, errmsg) result(self)
     integer, intent(in) :: dimension
     type(ModelConfig), intent(in), optional :: model_config
     type(FESConfig), intent(in), optional :: fes_config
+    real(c_double), intent(in), optional :: grad_noise_var(:)
     integer, intent(out), optional :: stat
     character(len=*), intent(inout), optional :: errmsg
     type(FESSurrogate) :: self
     type(ModelConfig) :: model
     type(FESConfig) :: fes
+    real(c_double), allocatable, target :: noise(:)
+    type(c_ptr) :: noise_ptr
+    integer(c_size_t) :: noise_len
     integer(c_int) :: rc
 
     if (present(model_config)) then
@@ -4446,7 +4455,15 @@ contains
     else
       rc = c_gpr_fes_config_init(fes, c_sizeof(fes))
     end if
-    self%handle = c_gpr_fes_create(int(dimension, c_int), model, fes)
+    noise_ptr = c_null_ptr
+    noise_len = 0
+    if (present(grad_noise_var)) then
+      noise = grad_noise_var
+      noise_ptr = c_loc(noise)
+      noise_len = size(noise, kind=c_size_t)
+    end if
+    self%handle = c_gpr_fes_create(int(dimension, c_int), model, fes, &
+        noise_ptr, noise_len)
     if (c_associated(self%handle)) then
       allocate(self%references, source=1)
       rc = GPR_SUCCESS

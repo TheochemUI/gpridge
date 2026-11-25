@@ -71,7 +71,8 @@ ReferencePosterior referencePosterior(const FreeEnergySurrogate& surrogate,
         for (int k = 0; k < d; ++k) {
             train.push_back({data.points.row(i).transpose(), {k}});
             targets.push_back(data.gradients(i, k));
-            noise.push_back(data.gradient_noise(i, k) + added);
+            noise.push_back(data.gradient_noise(i, k) +
+                            surrogate.gradientNoiseVariance()[k]);
         }
     }
     std::vector<Operand> query;

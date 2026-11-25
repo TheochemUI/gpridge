@@ -558,14 +558,20 @@ bq_set_basis <- function(bq, basis) {
 #' `n x dimension`, one row per point.
 #' @param dimension Number of collective variables.
 #' @param model Named overrides of `gpr_model_config_t` fields: `sigma2` and
-#'   `jitter_sigma2` add to every noise variance, `magn_sigma2 > 0` fixes the
-#'   signal variance, and `max_iter`, `tol_func`, `tol_sol` and
+#'   `jitter_sigma2` add to every F noise variance, `magn_sigma2 > 0` fixes
+#'   the signal variance, and `max_iter`, `tol_func`, `tol_sol` and
 #'   `report_level` drive the hyperparameter fit.
 #' @param config Named overrides of `gpr_fes_config_t` (`kernel`, `ard`).
+#' @param grad_noise_var `NULL`, or one variance per collective variable added
+#'   to each observed gradient component, in F units squared per variable
+#'   unit squared. `NULL` divides `sigma2 + jitter_sigma2` by the squared
+#'   spread of the training points along each variable.
 #' @return A managed `gpr_fes` handle.
 #' @export
-fes_create <- function(dimension, model = list(), config = list()) {
+fes_create <- function(dimension, model = list(), config = list(),
+                       grad_noise_var = NULL) {
   .Call("gpridge_fes_create", as.integer(dimension), model, config,
+        if (is.null(grad_noise_var)) NULL else as.numeric(grad_noise_var),
         PACKAGE = "gpridge")
 }
 

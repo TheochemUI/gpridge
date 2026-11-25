@@ -26,7 +26,7 @@ fn trained_well() -> FreeEnergySurrogate {
     let present = vec![true; f.len()];
     let config = fes_config_defaults().expect("FES defaults");
     let mut fes =
-        FreeEnergySurrogate::new(2, &model_config_defaults(), &config).expect("create FES");
+        FreeEnergySurrogate::new(2, &model_config_defaults(), &config, None).expect("create FES");
     fes.train(
         &s,
         &f,
@@ -97,5 +97,5 @@ fn noise_from_weights_and_invalid_construction() {
     assert_eq!(noise, vec![0.01, 0.02, 0.04]);
     assert!(fes_noise_from_weights(&[1.0, -1.0], 0.01, 0.1).is_err());
     let config = fes_config_defaults().expect("FES defaults");
-    assert!(FreeEnergySurrogate::new(0, &model_config_defaults(), &config).is_err());
+    assert!(FreeEnergySurrogate::new(0, &model_config_defaults(), &config, None).is_err());
 }

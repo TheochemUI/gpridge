@@ -375,8 +375,10 @@ struct PyBayesianQuadrature {
 struct PyFreeEnergySurrogate {
   gpr_fes_t ptr = nullptr;
   PyFreeEnergySurrogate(int dimension, const gpr_model_config_t &model,
-                        const gpr_fes_config_t &config)
-      : ptr(gpr_fes_create(dimension, &model, &config)) {
+                        const gpr_fes_config_t &config,
+                        const double *grad_noise_var, size_t grad_noise_var_len)
+      : ptr(gpr_fes_create(dimension, &model, &config, grad_noise_var,
+                           grad_noise_var_len)) {
     if (!ptr)
       raise_fes_create_failure();
   }
@@ -5256,7 +5258,8 @@ NB_MODULE(_core, m) {
              std::optional<double> jitter_sigma2,
              std::optional<double> magn_sigma2, std::optional<int> max_iter,
              std::optional<double> tol_func, std::optional<double> tol_sol,
-             std::optional<int> report_level) {
+             std::optional<int> report_level,
+             const std::optional<Eigen::VectorXd> &grad_noise_var) {
             gpr_model_config_t model = gpr_model_config_defaults();
             if (sigma2)
               model.sigma2 = *sigma2;
@@ -5272,7 +5275,10 @@ NB_MODULE(_core, m) {
               model.tol_sol = *tol_sol;
             if (report_level)
               model.report_level = *report_level;
-            new (self) PyFreeEnergySurrogate(dimension, model, config);
+            new (self) PyFreeEnergySurrogate(
+                dimension, model, config,
+                grad_noise_var ? grad_noise_var->data() : nullptr,
+                grad_noise_var ? grad_noise_var->size() : 0);
           },
           "dimension"_a,
           "config"_a =
@@ -5280,7 +5286,8 @@ NB_MODULE(_core, m) {
           nb::kw_only(), "sigma2"_a = nb::none(),
           "jitter_sigma2"_a = nb::none(), "magn_sigma2"_a = nb::none(),
           "max_iter"_a = nb::none(), "tol_func"_a = nb::none(),
-          "tol_sol"_a = nb::none(), "report_level"_a = nb::none())
+          "tol_sol"_a = nb::none(), "report_level"_a = nb::none(),
+          "grad_noise_var"_a = nb::none())
       .def_prop_ro("dimension",
                    [](const PyFreeEnergySurrogate &self) {
                      return gpr_fes_dimension(self.ptr);

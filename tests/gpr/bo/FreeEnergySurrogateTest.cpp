@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "FreeEnergyTestData.h"
@@ -210,6 +211,102 @@ TEST(FreeEnergySurrogate, MaskedGradientRowsAreNotRead)
     for (Eigen::Index i = 0; i < grid.rows(); ++i) {
         EXPECT_DOUBLE_EQ(clean_mean[i], poisoned_mean[i]);
     }
+}
+
+TEST(FreeEnergySurrogate, RescalingACoordinateLeavesPredictionsConsistent)
+{
+    // y in a unit 50 times smaller: its gradients shrink by 50 and their
+    // variances by 2500, and every prediction must follow exactly.
+    constexpr double factor = 50.0;
+    const FreeEnergyObservations data = fes_test::observeWell(
+        fes_test::grid2(-1.6, 1.6, 7, -1.0, 1.0, 5), 1e-4, 1e-4);
+    FreeEnergyObservations scaled = data;
+    scaled.points.col(1) *= factor;
+    scaled.gradients.col(1) /= factor;
+    scaled.gradient_noise.col(1) /= factor * factor;
+    const Eigen::MatrixXd queries = fes_test::grid2(-1.3, 1.1, 5, -0.8, 0.7, 4);
+    Eigen::MatrixXd scaled_queries = queries;
+    scaled_queries.col(1) *= factor;
+    // Unfitted, the two surrogates differ only by rounding. A fit stops on a
+    // step tolerance, and the objective is nearly flat along the y
+    // lengthscale, so the two fits agree only to about 1e-5 there.
+    for (const int max_iter: {0, 400}) {
+        SCOPED_TRACE("max_iter " + std::to_string(max_iter));
+        const double lengthscale_tolerance = max_iter == 0 ? 1e-12 : 1e-4;
+        const double tolerance = max_iter == 0 ? 1e-7 : 1e-6;
+        FreeEnergySurrogateConfig config;
+        config.ard = true;
+        config.max_iter = max_iter;
+        config.tol_func = 1e-12;
+        config.tol_sol = 1e-12;
+        FreeEnergySurrogate original(2, config);
+        FreeEnergySurrogate rescaled(2, config);
+        original.train(data);
+        rescaled.train(scaled);
+        EXPECT_NEAR(
+            rescaled.lengthscales()[1], factor * original.lengthscales()[1],
+            lengthscale_tolerance * factor * original.lengthscales()[1]);
+        Eigen::VectorXd mean, scaled_mean, variance, scaled_variance;
+        Eigen::MatrixXd gradient, scaled_gradient;
+        original.predict(queries, mean, &gradient, &variance);
+        rescaled.predict(scaled_queries, scaled_mean, &scaled_gradient,
+                         &scaled_variance);
+        for (Eigen::Index i = 0; i < queries.rows(); ++i) {
+            EXPECT_NEAR(scaled_mean[i], mean[i],
+                        tolerance * (1.0 + std::abs(mean[i])))
+                << "query " << i;
+            EXPECT_NEAR(scaled_gradient(i, 0), gradient(i, 0),
+                        tolerance * (1.0 + std::abs(gradient(i, 0))));
+            EXPECT_NEAR(factor * scaled_gradient(i, 1), gradient(i, 1),
+                        tolerance * (1.0 + std::abs(gradient(i, 1))));
+            EXPECT_NEAR(scaled_variance[i], variance[i],
+                        tolerance * original.signalVariance());
+        }
+    }
+}
+
+TEST(FreeEnergySurrogate, GradientNoiseIsSeparateFromValueNoise)
+{
+    const FreeEnergyObservations data = fes_test::observeWell(
+        fes_test::grid2(-1.6, 1.6, 7, -1.0, 1.0, 5), 1e-4, 1e-4);
+    FreeEnergySurrogateConfig config;
+    config.max_iter = 0;
+    FreeEnergySurrogate derived(2, config);
+    derived.train(data);
+    const Eigen::RowVectorXd centre = data.points.colwise().mean();
+    const Eigen::VectorXd spread_squared =
+        (data.points.rowwise() - centre).array().square().colwise().mean();
+    ASSERT_EQ(derived.gradientNoiseVariance().size(), 2);
+    for (int k = 0; k < 2; ++k) {
+        EXPECT_DOUBLE_EQ(derived.gradientNoiseVariance()[k],
+                         (config.noise_variance + config.jitter_variance) /
+                             spread_squared[k]);
+    }
+
+    config.gradient_noise_variance = Eigen::Vector2d(0.5, 2e-6);
+    FreeEnergySurrogate explicit_noise(2, config);
+    explicit_noise.train(data);
+    EXPECT_TRUE(explicit_noise.gradientNoiseVariance() ==
+                config.gradient_noise_variance);
+    Eigen::VectorXd derived_mean, explicit_mean;
+    const Eigen::MatrixXd query = Eigen::RowVector2d(0.3, 0.2);
+    derived.predict(query, derived_mean, nullptr, nullptr);
+    explicit_noise.predict(query, explicit_mean, nullptr, nullptr);
+    EXPECT_NE(derived_mean[0], explicit_mean[0]);
+
+    FreeEnergySurrogate values_only(2, config);
+    values_only.train(fes_test::observeWell(data.points, 1e-4, -1.0));
+    EXPECT_EQ(values_only.gradientNoiseVariance().size(), 0);
+
+    config.gradient_noise_variance = Eigen::Vector3d::Ones();
+    EXPECT_THROW(FreeEnergySurrogate(2, config), std::invalid_argument);
+    config.gradient_noise_variance = Eigen::Vector2d(1.0, -1.0);
+    EXPECT_THROW(FreeEnergySurrogate(2, config), std::invalid_argument);
+    config.gradient_noise_variance.resize(0);
+    FreeEnergyObservations flat = data;
+    flat.points.col(1).setConstant(0.25);
+    FreeEnergySurrogate no_spread(2, config);
+    EXPECT_THROW(no_spread.train(flat), std::invalid_argument);
 }
 
 TEST(FreeEnergySurrogate, NoisyValuesAreDownWeighted)
