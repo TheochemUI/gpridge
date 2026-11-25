@@ -134,16 +134,18 @@ the search converged and that the true gradient at the result is below
 
 About the result:
 
-- =E_final= and =G_final= are an evaluation of your routine at =R_final=,
-  never a model prediction. =converged= is true only when that gradient's
-  norm is below =conv_tol=; a small model gradient only proposes the stop.
-  Without convergence the result is the lowest point the oracle measured.
+- =E_final= and =G_final= are an exact evaluation of your routine at
+  =R_final=, never a model prediction or a merged near-coincident row.
+  =converged= is true only when that gradient's norm is below =conv_tol=;
+  a small model gradient only proposes the stop. Without convergence the
+  result is the lowest point the oracle measured.
 - The GP kernel is a function of pair distances. A potential that depends
   on absolute positions, such as a harmonic well at the origin, gives the
   model no features to fit. The minimizer then spends its oracle budget
   without converging. Use a potential of an atomic system.
-- =config%max_oracle_calls= is never exceeded; 0 leaves the calls
-  unbounded.
+- =config%max_iter= bounds outer surrogate-relaxation cycles of up to 200
+  inner surrogate steps each. =config%max_oracle_calls= is never exceeded;
+  0 leaves the calls unbounded.
 - The first failed oracle evaluation ends =gpr_minimize= with
   =GPR_ERR_ORACLE=.
 

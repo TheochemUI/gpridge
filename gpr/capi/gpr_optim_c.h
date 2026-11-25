@@ -1056,7 +1056,8 @@ int gpr_neb_request_sidpp(int enable);
 typedef struct {
     double trust_radius;     /**< Default: 0.1 */
     double conv_tol;         /**< Oracle gradient norm. Default: 5e-3 */
-    int max_iter;            /**< Default: 500 */
+    int max_iter;            /**< Outer surrogate-relaxation cycles (up to 200
+                                  inner surrogate steps each). Default: 500 */
     int max_oracle_calls;    /**< Hard cap, 0=unlimited. Default: 0 */
     int gp_train_iter;       /**< SCG iterations for retraining. Default: 300 */
     int n_initial_perturb;   /**< Initial perturbation samples. Default: 0 */
@@ -2541,11 +2542,14 @@ gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
 /**
  * @brief GP-accelerated geometry minimization.
  *
- * The GP-predicted gradient only proposes a stop; converged is set when the
- * oracle gradient norm at that position is below conv_tol. R_final, E_final
- * and G_final are always an oracle evaluation: the converged point, or the
- * lowest-energy evaluation when the search did not converge. Every oracle
- * call counts toward max_oracle_calls, which is never exceeded.
+ * The GP-predicted gradient only proposes a stop; converged is set when an
+ * actual oracle evaluation at that exact position has gradient norm below
+ * conv_tol. R_final, E_final and G_final are always an exact oracle
+ * evaluation at R_final (never a surrogate prediction or an averaged
+ * near-coincident row): the converged point, or the lowest-energy evaluation
+ * when the search did not converge. Every oracle call counts toward
+ * max_oracle_calls, which is never exceeded. Each outer cycle (bounded by
+ * max_iter) runs up to 200 inner surrogate L-BFGS steps.
  *
  * @param oracle         Energy/gradient callback
  * @param user_data      Opaque pointer

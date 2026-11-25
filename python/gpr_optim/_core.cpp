@@ -4125,9 +4125,10 @@ NB_MODULE(_core, m) {
 
   nb::class_<PolicyState>(
       m, "PolicyState",
-      "Read-only search state passed to a training policy. positions and "
-      "hyperparameters are copies. hyperparameters is empty when the search "
-      "has no posterior yet.")
+      "Read-only search state passed to a training policy. iteration counts "
+      "inner surrogate steps for minimize and outer iterations for NEB and "
+      "dimer. positions and hyperparameters are copies. hyperparameters is "
+      "empty when the search has no posterior yet.")
       .def_ro("kind", &PolicyState::kind)
       .def_ro("role", &PolicyState::role)
       .def_ro("iteration", &PolicyState::iteration)
@@ -4486,7 +4487,9 @@ NB_MODULE(_core, m) {
   // --- Minimizer ---
   nb::class_<gpr::optim::MinimizationConfig>(
       m, "MinimizationConfig",
-      "Configuration for GP-accelerated geometry minimization.")
+      "Configuration for GP-accelerated geometry minimization. max_iter bounds "
+      "outer surrogate-relaxation cycles of up to 200 inner surrogate steps "
+      "each.")
       .def(nb::init<>())
       .def_rw("trust_radius", &gpr::optim::MinimizationConfig::trust_radius)
       .def_rw("conv_tol", &gpr::optim::MinimizationConfig::conv_tol)
@@ -4507,8 +4510,11 @@ NB_MODULE(_core, m) {
       .def_rw("verbose", &gpr::optim::MinimizationConfig::verbose)
       .def_rw("seed", &gpr::optim::MinimizationConfig::seed);
 
-  nb::class_<gpr::optim::MinimizationResult>(m, "MinimizationResult",
-                                             "Result of gp_minimize.")
+  nb::class_<gpr::optim::MinimizationResult>(
+      m, "MinimizationResult",
+      "Result of gp_minimize. x_final, e_final, and g_final are an exact "
+      "oracle evaluation at x_final; total_iterations counts inner surrogate "
+      "steps taken across outer cycles.")
       .def_ro("x_final", &gpr::optim::MinimizationResult::x_final)
       .def_ro("e_final", &gpr::optim::MinimizationResult::e_final)
       .def_ro("g_final", &gpr::optim::MinimizationResult::g_final)

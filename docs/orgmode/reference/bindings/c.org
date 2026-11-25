@@ -786,10 +786,13 @@ and also returns =energy_noise_rms= and =force_noise_rms=; either may be
 =NULL=.
 
 =gpr_minimize= uses the gradient the GP predicts only to propose a stop.
-=converged= is set when the oracle gradient at that position is under
-=conv_tol=. On success =R_final=, =E_final= and =G_final= are always an
-oracle evaluation: the converged point, or the lowest-energy oracle
-evaluation when the search did not converge. The C entry calls
+=converged= is set when an actual oracle evaluation at that exact position
+has gradient norm under =conv_tol=. On success =R_final=, =E_final= and
+=G_final= are always an exact oracle evaluation at =R_final= (never a
+surrogate prediction or an averaged near-coincident row): the converged
+point, or the lowest-energy oracle evaluation when the search did not
+converge. =config.max_iter= bounds outer surrogate-relaxation cycles, each
+running up to 200 inner surrogate steps. The C entry calls
 =gpr::optim::gp_minimize= with no training policy, so the initial point
 is measured before any surrogate step, and a point is measured before it
 is reported. =G_final=, =converged= and =n_oracle_calls= may be =NULL=;

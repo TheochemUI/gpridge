@@ -916,6 +916,8 @@ module gpr_optim
 
   !> Minimizer configuration (gpr_minimize_config_t). The initializers
   !> are gpr_minimize_config_defaults(), which MinimizeConfig() returns.
+  !> max_iter bounds outer surrogate-relaxation cycles of up to 200 inner
+  !> surrogate steps each.
   type, public, bind(C) :: MinimizeConfig
     real(c_double) :: trust_radius = 0.1d0
     real(c_double) :: conv_tol = 5.0d-3
@@ -4105,9 +4107,11 @@ contains
   end subroutine
 
   !> GP-accelerated minimization from R_init. R_final, E_final and G_final
-  !> are an oracle evaluation; converged is true when its gradient norm is
-  !> below conv_tol. The first failed oracle evaluation ends the run with
-  !> GPR_ERR_ORACLE.
+  !> are always an exact oracle evaluation at R_final (never a surrogate
+  !> prediction or an averaged near-coincident row); converged is true when
+  !> its gradient norm is below conv_tol. config%max_iter bounds outer
+  !> surrogate-relaxation cycles (up to 200 inner steps each). The first
+  !> failed oracle evaluation ends the run with GPR_ERR_ORACLE.
   subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, &
       converged, n_oracle_calls, stat, errmsg, G_final, user_data)
     procedure(gpr_oracle_interface) :: oracle

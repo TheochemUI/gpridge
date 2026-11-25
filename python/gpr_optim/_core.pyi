@@ -1504,7 +1504,9 @@ def check_abi() -> None:
     ...
 
 class MinimizationConfig:
-    """Configuration for GP-accelerated geometry minimization."""
+    """Configuration for GP-accelerated geometry minimization. ``max_iter``
+    bounds outer surrogate-relaxation cycles of up to 200 inner surrogate steps
+    each."""
 
     trust_radius: float
     conv_tol: float
@@ -1523,7 +1525,9 @@ class MinimizationConfig:
     def __init__(self) -> None: ...
 
 class MinimizationResult:
-    """Result of gp_minimize."""
+    """Result of gp_minimize. ``x_final``, ``e_final``, and ``g_final`` are
+    an exact oracle evaluation at ``x_final``; ``total_iterations`` counts
+    inner surrogate steps taken across outer cycles."""
 
     @property
     def x_final(self) -> NDArray[np.float64]: ...
@@ -1541,7 +1545,9 @@ class MinimizationResult:
     def energy_trajectory(self) -> list[float]: ...
 
 class PolicyState:
-    """Read-only search state passed to a training policy."""
+    """Read-only search state passed to a training policy. ``iteration`` is
+    the inner surrogate step count for ``gp_minimize`` and the outer iteration
+    index for NEB and dimer searches."""
 
     kind: str
     role: str
