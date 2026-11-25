@@ -50,12 +50,19 @@ if rgmin_abi_floor_pytest_probe.returncode() == 0
         timeout: 60,
     )
 endif
+# Only the pentamer pins evaluate ASE's LennardJones. They are registered
+# when this interpreter has numpy and ase, so every other test configures
+# and runs without ASE.
 ase_python = import('python').find_installation(
     'python3',
     modules: ['numpy', 'ase'],
-    required: true,
+    required: false,
 )
-test_env.set('GPR_ASE_PYTHON', ase_python.full_path())
+if ase_python.found()
+    test_env.set('GPR_ASE_PYTHON', ase_python.full_path())
+else
+    message('ASE not found: test_dimer_pentamer_calls is not registered')
+endif
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 compiler_runtime = run_command(
     cpp_compiler,
@@ -417,7 +424,10 @@ test(
 
 fortran_bq_coverage_test = executable(
     'test_fortran_bayesian_quadrature_coverage',
-    files('../fortran/gpr_optim.f90', 'fortran/BayesianQuadratureCoverageTest.f90'),
+    files(
+        '../fortran/gpr_optim.f90',
+        'fortran/BayesianQuadratureCoverageTest.f90',
+    ),
     fortran_args: ['-std=f2018'],
     link_language: 'fortran',
     dependencies: test_deps,
@@ -1209,6 +1219,7 @@ test_array = [  #
     ['test_prior_tt', files('gpr/prior/PriorTTest.cpp')],
     ['test_prior_unif', files('gpr/prior/PriorUnifTest.cpp')],
     ['test_atomic_dimer', files('gpr/AtomicDimerTest.cpp')],
+    ['test_ase_oracle_pipe', files('gpr/AseOraclePipeTest.cpp')],
     # test_dimer_integration registered separately below with extended timeout
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
@@ -1959,7 +1970,9 @@ if sympy_pytest_probe.returncode() == 0
         'test_sympy_nlml_hvp',
         find_program('python3'),
         args: [
-            '-m', 'pytest', '--noconftest',
+            '-m',
+            'pytest',
+            '--noconftest',
             meson.project_source_root() / 'python/tests/test_sympy_nlml_hvp.py',
         ],
         workdir: meson.project_source_root(),
@@ -2511,6 +2524,12 @@ test(
 )
 
 # Tests that run full GP/TP optimization (slow in debug, need extended timeout)
+ase_slow_tests = []
+if ase_python.found()
+    ase_slow_tests += [
+        ['test_dimer_pentamer_calls', files('gpr/DimerPentamerCallsTest.cpp')],
+    ]
+endif
 foreach slow_test : [
     [
         'test_gpr',
@@ -2523,7 +2542,6 @@ foreach slow_test : [
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
     ['test_h2co_rotation_fit', files('gpr/ml/H2coRotationFitTest.cpp')],
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
-    ['test_dimer_pentamer_calls', files('gpr/DimerPentamerCallsTest.cpp')],
     ['test_solid_state_search', files('gpr/neb/SolidStateSearchTest.cpp')],
     [
         'test_ci_index_certificate',
@@ -2531,7 +2549,7 @@ foreach slow_test : [
     ],
     ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
     ['test_thread_scaling', files('gpr/ml/ThreadScalingIntegrationTest.cpp')],
-]
+] + ase_slow_tests
     slow_executable = executable(
         slow_test.get(0),
         sources: [slow_test.get(1)],
@@ -2932,35 +2950,38 @@ if get_option('use_capnp')
     # Both run under pytest. An interpreter without it (the Python module
     # of a toolchain stack, say) cannot run them, and they are left out.
     _pytest_check = run_command(
-        find_program('python3'), '-c', 'import pytest', check: false,
+        find_program('python3'),
+        '-c',
+        'import pytest',
+        check: false,
     )
     if _pytest_check.returncode() == 0
-    _gen_capnp_test = meson.project_source_root() / 'python/tests/test_gen_capnp_params.py'
-    test(
-        'test_gen_capnp_params',
-        find_program('python3'),
-        args: [
-            '-m',
-            'pytest',
-            '--noconftest',
-            _gen_capnp_test + '::test_missing_generated_schema_hint_names_the_dimer_schema',
-            _gen_capnp_test + '::test_populate_message_from_toml_defaults_prior',
-        ],
-        workdir: meson.project_source_root(),
-        env: test_env,
-    )
-    test(
-        'test_write_capnp_params_from_toml',
-        find_program('python3'),
-        args: [
-            '-m',
-            'pytest',
-            '--noconftest',
-            meson.project_source_root() / 'python/tests/test_prepare_petmad_assets.py::test_write_capnp_params_from_toml',
-        ],
-        workdir: meson.project_source_root(),
-        env: test_env,
-    )
+        _gen_capnp_test = meson.project_source_root() / 'python/tests/test_gen_capnp_params.py'
+        test(
+            'test_gen_capnp_params',
+            find_program('python3'),
+            args: [
+                '-m',
+                'pytest',
+                '--noconftest',
+                _gen_capnp_test + '::test_missing_generated_schema_hint_names_the_dimer_schema',
+                _gen_capnp_test + '::test_populate_message_from_toml_defaults_prior',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+        )
+        test(
+            'test_write_capnp_params_from_toml',
+            find_program('python3'),
+            args: [
+                '-m',
+                'pytest',
+                '--noconftest',
+                meson.project_source_root() / 'python/tests/test_prepare_petmad_assets.py::test_write_capnp_params_from_toml',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+        )
     endif
 endif
 
