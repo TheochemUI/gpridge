@@ -2974,24 +2974,30 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         if (!state.background_hessian || !background_is_exact() ||
             (state.kernel && !mean_is_exact(*state.kernel)))
             return false;
-        Eigen::MatrixXd hessian;
-        if (!state.background_hessian_matrix ||
-            state.background_hessian_matrix(position, hessian) !=
-                KernelOperator::MeanHessianStatus::Computed ||
-            hessian.rows() != direction.size() ||
-            hessian.cols() != direction.size())
+        // One direction, one action. The stored matrix functions walk every
+        // Cartesian axis and are the dense assembly this query does not make.
+        bool exact_refusal = false;
+        const auto background =
+            state.background_hessian_refusal
+                ? state.background_hessian_refusal(position, exact_refusal)
+                : RefusalAwareHessianAction{};
+        if (exact_refusal || !background) return false;
+        Eigen::VectorXd hessian_vector;
+        if (!background(direction, hessian_vector, exact_refusal) ||
+            exact_refusal || hessian_vector.size() != direction.size())
             return false;
         if (state.kernel) {
-            Eigen::MatrixXd residual;
-            if (!state.residual_hessian_matrix ||
-                state.residual_hessian_matrix(position, residual) !=
-                    KernelOperator::MeanHessianStatus::Computed ||
-                residual.rows() != direction.size() ||
-                residual.cols() != direction.size())
+            const auto residual =
+                state.residual_hessian_refusal
+                    ? state.residual_hessian_refusal(position, exact_refusal)
+                    : RefusalAwareHessianAction{};
+            if (exact_refusal || !residual) return false;
+            Eigen::VectorXd term;
+            if (!residual(direction, term, exact_refusal) || exact_refusal ||
+                term.size() != direction.size())
                 return false;
-            hessian += residual;
+            hessian_vector += term;
         }
-        Eigen::VectorXd hessian_vector = hessian * direction;
         add_prior(hessian_vector);
         return finish(hessian_vector);
     }
@@ -3024,25 +3030,39 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         return finish(hessian_vector);
     }
 
+    // Mixture means are not the MAP product of the primal HS-SVD basis.
+    if (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
+        uncertainty_mode_ == UncertaintyMode::SVGD ||
+        uncertainty_mode_ == UncertaintyMode::BMA)
+        return false;
+
+    // The spectral mean is one contraction. The MAP kernel is that
+    // contraction only when a test asks it to replace the spectral mean,
+    // and only when the kernel reports Exact.
+    if (!optimizer_state_->mean_hessian.map_kernel_overrides_hssvd &&
+        (use_hssvd_backend_ || descriptor_predictor_ready_)) {
+        Eigen::VectorXd hessian_vector;
+        if (calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
+            return finish(hessian_vector);
+    }
+
     if (Eigen::VectorXd weights;
         auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
-        Eigen::MatrixXd hessian;
-        const auto dense = makeKernelMeanHessianMatrix(
-            kernel, full_fit_observations_.R, weights);
-        if (!dense ||
-            dense(position, hessian) !=
-                KernelOperator::MeanHessianStatus::Computed ||
-            hessian.rows() != direction.size() ||
-            hessian.cols() != direction.size())
+        if (!mean_is_exact(*kernel)) return false;
+        bool all_exact = false;
+        auto prepare = makeRefusalAwareKernelMeanHessian(
+            kernel, full_fit_observations_.R, weights, &all_exact);
+        bool query_refused = false;
+        const auto action = prepare(position, query_refused);
+        if (query_refused || !action) return false;
+        Eigen::VectorXd hessian_vector;
+        bool exact_refusal = false;
+        if (!action(direction, hessian_vector, exact_refusal) ||
+            exact_refusal || hessian_vector.size() != direction.size())
             return false;
-        Eigen::VectorXd hessian_vector = hessian * direction;
         add_prior(hessian_vector);
         return finish(hessian_vector);
     }
-
-    Eigen::VectorXd hessian_vector;
-    if (calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
-        return finish(hessian_vector);
     return false;
 }
 

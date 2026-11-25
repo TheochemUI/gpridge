@@ -70,6 +70,11 @@ public:
         const gpr::Coord& R, const gpr::Coord& seed_orient);
     double calculateCurvatureForTest(const gpr::Coord& orient,
                                      const gpr::Observation& approx_obs);
+    // The search entry in clear() and execute() clears this latch.
+    void resetInexactCurvatureLogForTest()
+    {
+        dimer.inexact_curvature_logged_ = false;
+    }
     double performRotationAndTranslationWithGPR(
         const double stop_dimer_gp, gpr::Observation& middle_point,
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
