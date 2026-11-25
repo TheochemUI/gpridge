@@ -137,7 +137,7 @@ numbers follow the revisions pinned in =subprojects/*.wrap= and
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
-[startup] abi library=gpr_optim header=1/848/992 loaded=1/848/992 status=verified
+[startup] abi library=gpr_optim header=1/872/1016 loaded=1/872/1016 status=verified
 #+end_example
 
 * Mismatch messages
