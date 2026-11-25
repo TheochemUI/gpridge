@@ -619,6 +619,11 @@ public:
         climbing_curvature_direction_.resize(0);
     }
 
+    [[nodiscard]] const Eigen::VectorXd& climbingCurvatureDirection() const
+    {
+        return climbing_curvature_direction_;
+    }
+
     /// Current signal-scaled posterior-variance confidence threshold.
     [[nodiscard]] double posteriorVarianceThreshold() const
     {

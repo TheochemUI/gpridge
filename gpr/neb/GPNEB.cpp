@@ -9558,14 +9558,11 @@ private:
     std::size_t cholesky0_;
 };
 
-// The GP-OIE driver: the outer acquisition loop, the inner GP relaxation, the
-// climbing-image certification and the hook protocol. It shares nothing with
-// the standard and AIE branches beyond the initial path and the values threaded
-// in here, and it always returns rather than falling through to them, so it is
-// a separate function rather than the first two thirds of gpNEB's body.
-void installSecantClimbingDirection(NEBPath& path,
-                                    ActiveLearningSession* session,
-                                    const GPNEBConfig& config)
+}  // namespace
+
+void detail::installSecantClimbingDirection(NEBPath& path,
+                                            ActiveLearningSession* session,
+                                            const GPNEBConfig& config)
 {
     if (!config.secant_hessian.seed_curvature) return;
     if (session == nullptr)
@@ -9583,13 +9580,16 @@ void installSecantClimbingDirection(NEBPath& path,
     }
     const optim::SecantSeed seed =
         optim::secantSeedDirection(*secant, path.tangentAt(climb));
-    if (seed.direction.size() == 0 ||
-        seed.status == optim::SecantSeedStatus::NoAcceptedPair) {
+    // Any other status carries the tangent of this call, which would freeze
+    // the climb axis while the band moves.
+    if (seed.status != optim::SecantSeedStatus::Seeded) {
         path.clearClimbingCurvatureDirection();
         return;
     }
     path.setClimbingCurvatureDirection(seed.direction);
 }
+
+namespace {
 
 std::optional<double> secantBandInverseCurvature(ActiveLearningSession* session,
                                                  const GPNEBConfig& config)
@@ -9613,6 +9613,11 @@ void noteMeasuredSecant(ActiveLearningSession* session,
     session->noteTrueForceSecant(image_index, positions, energy, gradient);
 }
 
+// The GP-OIE driver: the outer acquisition loop, the inner GP relaxation, the
+// climbing-image certification and the hook protocol. It shares nothing with
+// the standard and AIE branches beyond the initial path and the values threaded
+// in here, and it always returns rather than falling through to them, so it is
+// a separate function rather than the first two thirds of gpNEB's body.
 GPNEBResult runGpOieNeb(
     NEBOracle& oracle, const GPNEBConfig& config,
     ActiveLearningSession* session, std::unique_ptr<NEBPath>& path_ptr,
@@ -11395,7 +11400,7 @@ GPNEBResult runGpOieNeb(
             predict_wall.stop();
             (void)detail::refreshOieClimbingImageMarkerAndResetHistory(
                 ci_active, path, band_stepper, protected_oie_ci_idx);
-            installSecantClimbingDirection(path, session, config);
+            detail::installSecantClimbingDirection(path, session, config);
             path.computeNEBForces();
             {
                 // The climbing reflection has positive curvature near an
@@ -20383,14 +20388,14 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                         neb_log()
                             << "[oracle-refused] band refresh what=" << failure
                             << std::endl;
-                    installSecantClimbingDirection(path, session, config);
+                    detail::installSecantClimbingDirection(path, session, config);
                     path.computeNEBForces();
                     return false;
                 }
                 oracle_failures.measured();
             }
         }
-        installSecantClimbingDirection(path, session, config);
+        detail::installSecantClimbingDirection(path, session, config);
         path.computeNEBForces();
         return true;
     };
@@ -20783,7 +20788,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         // (step = inner_step_size * nebForce, clipped to 0.1 A) can
         // park the barrier near the saddle while leaving max force
         // above conv_tol; L-BFGS is the force-reducing step.
-        installSecantClimbingDirection(path, session, config);
+        detail::installSecantClimbingDirection(path, session, config);
         path.computeNEBForces();
         // The measured band before the step, restored when the oracle
         // refuses a geometry the step moved an image to.

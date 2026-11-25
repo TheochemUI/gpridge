@@ -587,6 +587,38 @@ TEST(GPNEBTest, SecantCountsOnePairPerMeasurementAcrossImages)
     EXPECT_EQ(pairsCounted(session.secantCounts()), 3);
 }
 
+// Along its measured steps the climbing image's secant is convex, so it has no
+// mode to climb. The climb must follow the live tangent rather than freeze the
+// tangent of the call that found nothing.
+TEST(GPNEBTest, UnresolvedClimbingSecantLeavesTheLiveTangent)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    gpr::neb::GPNEBConfig config;
+    config.secant_hessian.method = gpr::optim::SecantHessianMethod::Bofill;
+    config.secant_hessian.seed_curvature = true;
+    session.setSecantHessianConfig(config.secant_hessian);
+    for (int row = 0; row < 3; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    const auto* image = session.imageSecantHessian(1);
+    ASSERT_NE(image, nullptr);
+    ASSERT_TRUE(image->available());
+
+    gpr::neb::NEBPath path(secantProbePosition(-1.0), secantProbePosition(1.0),
+                           3, 1.0);
+    path.image(1).is_climbing = true;
+    ASSERT_NE(gpr::optim::secantSeedDirection(*image, path.tangentAt(1)).status,
+              gpr::optim::SecantSeedStatus::Seeded);
+    path.setClimbingCurvatureDirection(Eigen::VectorXd::Unit(6, 0));
+    gpr::neb::detail::installSecantClimbingDirection(path, &session, config);
+    EXPECT_EQ(path.climbingCurvatureDirection().size(), 0)
+        << path.climbingCurvatureDirection().transpose();
+}
+
 TEST(GPNEBTest, RefusedSecantPairNeverSetsTheReferenceEnergyOfAnySecant)
 {
     gpr::neb::ActiveLearningSession session;
