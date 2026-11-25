@@ -3565,6 +3565,14 @@ public:
         return failedOptimizer;
     }
 
+    /// Refits that kept the input theta because the marginal likelihood
+    /// there was non-finite. The stop reason names the same event.
+    [[nodiscard]] std::size_t nonfiniteMarginalLikelihoodRejections()
+        const noexcept
+    {
+        return nonfinite_marginal_likelihood_rejections_;
+    }
+
     /// True after the most recent covariance factorization succeeded.
     /// Dest INLA lives in a free helper, so it cannot read the
     /// protected flag.
@@ -5009,6 +5017,10 @@ private:
     // fitted theta and at the input theta; only tracked when
     // subset_failure_escalation_ is off.
     bool last_failed_fit_evaluable_ = true;
+    // Cleared at the start of each optimize() attempt so a non-finite
+    // subset can still escalate before the retain path throws.
+    bool last_input_marginal_likelihood_nonfinite_ = false;
+    std::size_t nonfinite_marginal_likelihood_rejections_ = 0;
     bool subset_failure_escalation_ = true;
     double rgmin_initial_log_move_ = 1.0;
     bool rgmin_initial_log_move_whole_session_ = true;

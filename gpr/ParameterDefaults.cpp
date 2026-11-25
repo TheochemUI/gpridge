@@ -26,6 +26,8 @@ constexpr int kPruneWarmup = 10;
 constexpr int kPruneDropCount = 4;
 constexpr double kPruneThreshold = 0.5;
 constexpr double kRotationRemovalProjectionThreshold = 50000.0;
+constexpr double kPublishedPriorNu = 20.0;
+constexpr double kPublishedPriorS2 = 1.0;
 
 }  // namespace
 
@@ -63,6 +65,12 @@ void applyCanonicalReadconDimerDefaults(
     parameters.prune_threshold.value = kPruneThreshold;
     parameters.rotation_removal_projection_threshold.value =
         kRotationRemovalProjectionThreshold;
+    // Published Student-t magnitude prior. prior_s2 is also the scale of
+    // the Gaussian length prior: initialize copies this one value onto both
+    // densities. Zero is not a sentinel; the densities divide by nu and s2.
+    parameters.prior_mu.value = 0.0;
+    parameters.prior_nu.value = kPublishedPriorNu;
+    parameters.prior_s2.value = kPublishedPriorS2;
 }
 
 CanonicalDimerDefaultOptions gprdUnflaggedDimerOptions()
@@ -85,9 +93,11 @@ void applyGprdDimerDefaults(InputParameters& parameters,
     parameters.sigma2.value = 1e-4;
     parameters.magnSigma2.value = 0.0;
     parameters.constSigma2.value = 0.0;
+    // Restate the canonical prior after the GP block so this helper still
+    // publishes nu = 20, s2 = 1 when a caller zeros the struct first.
     parameters.prior_mu.value = 0;
-    parameters.prior_nu.value = 20;
-    parameters.prior_s2.value = 1;
+    parameters.prior_nu.value = kPublishedPriorNu;
+    parameters.prior_s2.value = kPublishedPriorS2;
     parameters.optimization_alg.value = "SCG_opt";
     parameters.max_iter.value = 400;
     parameters.tolerance_func.value = 1e-3;

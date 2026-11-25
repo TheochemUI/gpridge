@@ -1199,6 +1199,7 @@ test_array = [  #
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
     ['test_prior_logunif', files('gpr/prior/PriorLogUnifTest.cpp')],
     ['test_prior_sqrtt', files('gpr/prior/PriorSqrttTest.cpp')],
+    ['test_prior_scale', files('gpr/prior/PriorScaleRejectTest.cpp')],
     ['test_prior_tt', files('gpr/prior/PriorTTest.cpp')],
     ['test_prior_unif', files('gpr/prior/PriorUnifTest.cpp')],
     ['test_atomic_dimer', files('gpr/AtomicDimerTest.cpp')],
@@ -2516,6 +2517,7 @@ foreach slow_test : [
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
     ['test_h2co_rotation_fit', files('gpr/ml/H2coRotationFitTest.cpp')],
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
+    ['test_dimer_pentamer_calls', files('gpr/DimerPentamerCallsTest.cpp')],
     ['test_solid_state_search', files('gpr/neb/SolidStateSearchTest.cpp')],
     [
         'test_ci_index_certificate',

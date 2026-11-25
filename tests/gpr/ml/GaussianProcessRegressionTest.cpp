@@ -8060,6 +8060,8 @@ TEST_F(GaussianProcessRegressionTest,
     initial_parameters = reg.getSexpAtCovarianceFunction().combineParameters();
 
     reg.optimize(observation);
+    EXPECT_GE(reg.nonfiniteMarginalLikelihoodRejections(), 1u);
+    EXPECT_STREQ(reg.lastFitStopReason(), "non-finite marginal likelihood");
 
     final_parameters = reg.getSexpAtCovarianceFunction().combineParameters();
 
@@ -8098,6 +8100,8 @@ TEST_F(GaussianProcessRegressionTest,
     observation.G = gpr::FieldMatrixd::Zero(4, x1.cols());
 
     reg.optimize(observation);
+    EXPECT_GE(reg.nonfiniteMarginalLikelihoodRejections(), 1u);
+    EXPECT_STREQ(reg.lastFitStopReason(), "non-finite marginal likelihood");
 
     EXPECT_TRUE(reg.failedOptim());
     const std::vector<Eigen::Index> expected_rows{2, 4};
@@ -8150,6 +8154,8 @@ TEST_F(GaussianProcessRegressionTest,
     configureStalledFit(reg, conf_info);
     reg.setSubsetFailureEscalation(false);
     reg.optimize(fourConfigurationObservation(x1));
+    EXPECT_GE(reg.nonfiniteMarginalLikelihoodRejections(), 1u);
+    EXPECT_STREQ(reg.lastFitStopReason(), "non-finite marginal likelihood");
     EXPECT_TRUE(reg.failedOptim());
     const std::vector<Eigen::Index> expected_rows{2, 4};
     EXPECT_EQ(reg.fitted_row_counts, expected_rows);
@@ -9598,6 +9604,8 @@ TEST_F(GaussianProcessRegressionTest,
     theta(0) = 0.5 * (energy_ceiling + objective.max_log_magnSigma2);
     model.setParameters(theta);
     model.optimize(observation);
+    EXPECT_GE(model.nonfiniteMarginalLikelihoodRejections(), 1u);
+    EXPECT_STREQ(model.lastFitStopReason(), "non-finite marginal likelihood");
     ASSERT_EQ(model.first_parameters.size(), theta.size());
     EXPECT_EQ((model.first_parameters - theta).norm(), 0.0);
 }

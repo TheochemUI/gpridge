@@ -8,15 +8,16 @@
 #include <limits>
 
 #include "../numerics/PortableMath.h"
+#include "PriorScale.h"
 
 namespace gpr {
 
 double PriorLogNormal::calculateLogPrior(const FieldMatrixd& x)
 {
-    // Non-positive scale, or a non-positive amplitude, is outside the
-    // support. Reject it instead of returning a NaN from log.
-    if (!(s2 > 0.0) || !std::isfinite(s2) || !std::isfinite(mu))
-        return -std::numeric_limits<double>::infinity();
+    // A non-positive scale is an illegal parameter. A non-positive
+    // amplitude is outside the support and stays non-finite.
+    requirePositiveFinitePriorParameter("log-normal prior", "s2", s2);
+    requireFinitePriorParameter("log-normal prior", "mu", mu);
 
     double lp = 0.;
     double log_2_pi_s2 = numerics::log(2 * M_PI * s2);
@@ -40,12 +41,13 @@ FieldMatrixd PriorLogNormal::calculateLogPriorGradient(const FieldMatrixd& x)
 
     lpg.resize(x.rows(), x.cols());
 
-    const bool scale_ok = s2 > 0.0 && std::isfinite(s2) && std::isfinite(mu);
-    double s2_rec = scale_ok ? 1. / s2 : 0.;
+    requirePositiveFinitePriorParameter("log-normal prior", "s2", s2);
+    requireFinitePriorParameter("log-normal prior", "mu", mu);
+    double s2_rec = 1. / s2;
     for (Eigen::Index n = 0; n < lpg.size(); ++n) {
         double xn = *(x.data() + n);
-        if (!scale_ok || !(xn > 0.0) || !std::isfinite(xn)) {
-            *(lpg.data() + n) = std::numeric_limits<double>::quiet_NaN();
+        if (!(xn > 0.0) || !std::isfinite(xn)) {
+            *(lpg.data() + n) = -std::numeric_limits<double>::infinity();
             continue;
         }
         double xn_rec = 1. / xn;
