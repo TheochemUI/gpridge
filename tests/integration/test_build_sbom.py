@@ -2157,6 +2157,42 @@ def test_cbindgen_wrapper_keeps_the_anneal_header_out_of_the_checkout(
     assert "refusing" in refused.stderr
 
 
+def _require_git_checkout(subprojects: Path, name: str) -> Path:
+    """The checkout of a wrap; skipped only outside CI.
+
+    A source archive ships no ``.git``. CI configures the git wrap, so a
+    missing checkout there is a failure.
+    """
+    checkout = subprojects / name
+    if (checkout / ".git").is_dir():
+        return checkout
+    wrap = subprojects / f"{name}.wrap"
+    if os.environ.get("CI") and wrap.is_file() and "[wrap-git]" in wrap.read_text():
+        pytest.fail(f"{name} is a git wrap but {checkout} is not a git checkout")
+    pytest.skip(f"{name} wrap is not a git checkout")
+
+
+def test_missing_git_wrap_checkout_fails_under_ci(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def outcome() -> type[BaseException] | None:
+        try:
+            _require_git_checkout(tmp_path, "anneal")
+        except (pytest.fail.Exception, pytest.skip.Exception) as exc:
+            return type(exc)
+        return None
+
+    (tmp_path / "anneal").mkdir()
+    (tmp_path / "anneal.wrap").write_text("[wrap-git]\nurl = https://example\n")
+    monkeypatch.setenv("CI", "true")
+    assert outcome() is pytest.fail.Exception
+    monkeypatch.delenv("CI")
+    assert outcome() is pytest.skip.Exception
+    (tmp_path / "anneal" / ".git").mkdir()
+    monkeypatch.setenv("CI", "true")
+    assert _require_git_checkout(tmp_path, "anneal") == tmp_path / "anneal"
+
+
 def test_python_test_extra_installs_the_session_build_tools() -> None:
     import tomllib
 
@@ -2169,9 +2205,7 @@ def test_python_test_extra_installs_the_session_build_tools() -> None:
 
 @pytest.mark.slow
 def test_anneal_checkout_stays_clean(sbom_build: Path) -> None:
-    anneal = ROOT / "subprojects" / "anneal"
-    if not (anneal / ".git").is_dir():
-        pytest.skip("anneal wrap is not a git checkout")
+    anneal = _require_git_checkout(ROOT / "subprojects", "anneal")
     # The pin's default target is the one that writes the source-tree
     # header. Building it has to leave that path untouched.
     subprocess.run(
