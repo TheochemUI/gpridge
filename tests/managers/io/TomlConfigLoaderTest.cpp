@@ -51,7 +51,9 @@ std::string writeTempToml(const std::string& content)
 
 TEST(TomlConfigLoader, ExplicitBandForceNormSurvivesBinaryRoundTrip)
 {
-    for (const std::string norm: {"auto", "l2", "linf", "max_force_on_atom"}) {
+    for (const std::string norm:
+         {"auto", "l2", "l2_norm", "l2Norm", "linf", "linf_norm", "linfNorm",
+          "max_force_on_atom", "maxForceOnAtom"}) {
         const auto path = writeTempToml("[band]\nconvergence_force_norm = \"" +
                                         norm + "\"\n");
         capnp::MallocMessageBuilder message;
@@ -1010,6 +1012,16 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
         ok_message.getRoot<gpr::schema::InputParameters>(), neb);
     EXPECT_EQ(neb.rff_features, -1);
     EXPECT_DOUBLE_EQ(neb.rff_force_tol_fraction, 0.2);
+
+    const auto count_path = writeTempToml("[uncertainty]\nrff_features = 64\n");
+    capnp::MallocMessageBuilder count_message;
+    ASSERT_NO_THROW(
+        gpr::io::loadInputParametersFromToml(count_path, count_message));
+    std::remove(count_path.c_str());
+    gpr::neb::GPNEBConfig count_neb;
+    gpr::io::applyNebConfigFromCapnp(
+        count_message.getRoot<gpr::schema::InputParameters>(), count_neb);
+    EXPECT_EQ(count_neb.rff_features, 64);
 
     for (const std::string bad_text:
          {"[uncertainty]\nrff_features = -1\n",

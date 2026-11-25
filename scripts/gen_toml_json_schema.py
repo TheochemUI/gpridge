@@ -11,12 +11,14 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 from typing import Any
 
 import gen_config_reference as config
 
 ROOT = config.ROOT
 OUTPUT = ROOT / "schema" / "toml-config.schema.json"
+FORCE_NORM_HEADER = ROOT / "gpr" / "auxiliary" / "ForceNorm.h"
 
 TYPE_MAP = {
     "bool": "boolean",
@@ -28,16 +30,36 @@ TYPE_MAP = {
     "std::string": "string",
 }
 
+
+def _force_norm_aliases() -> list[str]:
+    text = FORCE_NORM_HEADER.read_text(encoding="utf-8")
+    match = re.search(
+        r"parseForceNorm\([^{]*\{(?P<body>.*?)\n\}",
+        text,
+        re.S,
+    )
+    if not match:
+        raise RuntimeError(f"parseForceNorm not found in {FORCE_NORM_HEADER}")
+    return list(dict.fromkeys(re.findall(r'name == "([^"]+)"', match.group("body"))))
+
+
 # Values accepted by hand-written parsing logic in TomlConfigLoader.cpp,
 # where parse_loader cannot infer enum alternatives.
 VALUE_OVERRIDES: dict[str, list[str]] = {
-    "uncertainty.rff_features": ["auto"],
+    "band.convergence_force_norm": _force_norm_aliases(),
     "band.irc_saddle_hessian": ["measured", "model"],
     "linalg.mode": ["reproducible", "library"],
 }
 
 
 def _schema_for_leaf(key: config.Key, loader_text: str) -> dict[str, Any]:
+    if key.path == "uncertainty.rff_features":
+        return {
+            "oneOf": [
+                {"type": "integer", "minimum": 1},
+                {"type": "string", "enum": ["auto"]},
+            ]
+        }
     values = list(config.enum_values(loader_text, key.path))
     values += VALUE_OVERRIDES.get(key.path, [])
     if values:

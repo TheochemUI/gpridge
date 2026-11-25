@@ -67,6 +67,17 @@
           "type": "number"
         },
         "convergence_force_norm": {
+          "enum": [
+            "auto",
+            "l2",
+            "l2_norm",
+            "l2Norm",
+            "linf",
+            "linf_norm",
+            "linfNorm",
+            "max_force_on_atom",
+            "maxForceOnAtom"
+          ],
           "type": "string"
         },
         "endpoint_assign": {
@@ -499,10 +510,18 @@
           "type": "string"
         },
         "rff_features": {
-          "enum": [
-            "auto"
-          ],
-          "type": "string"
+          "oneOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "enum": [
+                "auto"
+              ],
+              "type": "string"
+            }
+          ]
         },
         "rff_force_tol_fraction": {
           "type": "number"

@@ -3,25 +3,52 @@
 
 """TOML schema drift and behavior checks."""
 
+from importlib.metadata import PackageNotFoundError, version as pkg_version
 import json
-import re
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tomllib
+from typing import Any
 
-from jsonschema import Draft202012Validator
+import jsonschema
 
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = ROOT / "schema" / "toml-config.schema.json"
 
 
-def _validator() -> Draft202012Validator:
-    return Draft202012Validator(json.loads(SCHEMA_PATH.read_text(encoding="utf-8")))
+def _validator_cls() -> Any:
+    try:
+        raw_version = pkg_version("jsonschema")
+    except PackageNotFoundError:
+        raw_version = getattr(jsonschema, "__version__", "0")
+    major_match = re.match(r"(\d+)", str(raw_version))
+    major = int(major_match.group(1)) if major_match else 0
+    if major >= 4 and hasattr(jsonschema, "Draft202012Validator"):
+        return jsonschema.Draft202012Validator
+    for name in (
+        "Draft202012Validator",
+        "Draft201909Validator",
+        "Draft7Validator",
+        "Draft6Validator",
+        "Draft4Validator",
+    ):
+        cls = getattr(jsonschema, name, None)
+        if cls is not None:
+            return cls
+    raise RuntimeError("jsonschema does not provide a supported draft validator")
 
 
-def _schema_errors(validator: Draft202012Validator, text: str) -> list[str]:
+def _validator() -> Any:
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    cls = _validator_cls()
+    cls.check_schema(schema)
+    return cls(schema)
+
+
+def _schema_errors(validator: Any, text: str) -> list[str]:
     data = tomllib.loads(text)
     return [error.message for error in validator.iter_errors(data)]
 
@@ -51,6 +78,17 @@ def test_schema_nests_subtables_and_enforces_enums():
 
     expected_enums = {
         ("band", "mode"): {"standard", "aie", "oie", "gp_aie", "gp_oie"},
+        ("band", "convergence_force_norm"): {
+            "auto",
+            "l2",
+            "l2_norm",
+            "l2Norm",
+            "linf",
+            "linf_norm",
+            "linfNorm",
+            "max_force_on_atom",
+            "maxForceOnAtom",
+        },
         ("acquisition", "kind"): {
             "ucb",
             "imspe",
@@ -102,6 +140,38 @@ def test_schema_nests_subtables_and_enforces_enums():
         for segment in path:
             node = node[segment]["properties"] if segment != path[-1] else node[segment]
         assert set(node["enum"]) == values
+
+    assert props["uncertainty"]["properties"]["rff_features"] == {
+        "oneOf": [
+            {"type": "integer", "minimum": 1},
+            {"type": "string", "enum": ["auto"]},
+        ]
+    }
+
+
+def test_schema_validates_rff_features_and_convergence_force_norm():
+    validator = _validator()
+    for valid_rff in ("1", "64", '"auto"'):
+        assert _schema_errors(validator, f"[uncertainty]\nrff_features = {valid_rff}\n") == []
+    for invalid_rff in ("0", "-1", '"bogus"', "true", "1.5"):
+        assert _schema_errors(validator, f"[uncertainty]\nrff_features = {invalid_rff}\n")
+
+    for alias in (
+        "auto",
+        "l2",
+        "l2_norm",
+        "l2Norm",
+        "linf",
+        "linf_norm",
+        "linfNorm",
+        "max_force_on_atom",
+        "maxForceOnAtom",
+    ):
+        assert (
+            _schema_errors(validator, f'[band]\nconvergence_force_norm = "{alias}"\n')
+            == []
+        )
+    assert _schema_errors(validator, '[band]\nconvergence_force_norm = "l1"\n')
 
 
 def test_schema_accepts_docs_examples_and_fuzz_positive_seeds():

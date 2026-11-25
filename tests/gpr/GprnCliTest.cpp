@@ -1035,15 +1035,17 @@ TEST(GprnCliTest, RepeatedTomlParsesKeepConfigurationStrings)
 TEST(GprnCliTest, PrintResolvedConfigRoundTripsThroughBinaryConfig)
 {
     NebConfigFixture fixture;
-    const auto source_path =
-        fixture.write("run.toml",
-                      "[run]\nreactant = 'file-r.con'\nproduct = 'file-p.con'\n"
-                      "[band]\nnimages = 17\nspring_constant = 7.25\n");
+    const auto source_path = fixture.write(
+        "run.toml",
+        "[run]\nreactant = 'file-r.con'\nproduct = 'file-p.con'\n"
+        "[band]\nmode = 'gp_oie'\nnimages = 17\nspring_constant = 7.25\n");
     const auto dump_path = fixture.write("resolved.bin", "");
-    std::array<char*, 7> argv = {
+    std::array<char*, 9> argv = {
         const_cast<char*>("gprn"),
         const_cast<char*>("--config"),
         const_cast<char*>(source_path.c_str()),
+        const_cast<char*>("--nebmode"),
+        const_cast<char*>("standard"),
         const_cast<char*>("--nimages"),
         const_cast<char*>("11"),
         const_cast<char*>("--print-resolved-config"),
@@ -1052,7 +1054,7 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsThroughBinaryConfig)
     std::string first_binary;
     {
         testing::internal::CaptureStdout();
-        EXPECT_EQ(gprn_main_for_test(6, argv.data()), 0);
+        EXPECT_EQ(gprn_main_for_test(8, argv.data()), 0);
         first_binary = testing::internal::GetCapturedStdout();
         std::ofstream output(dump_path, std::ios::binary);
         output.write(first_binary.data(),
@@ -1061,10 +1063,16 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsThroughBinaryConfig)
     }
     gpr::io::UnifiedConfigMessage resolved(dump_path);
     const auto reader = resolved.reader();
+    EXPECT_EQ(reader.getMethod().getNeb().getMode(),
+              gpr::schema::NebMode::STANDARD);
     EXPECT_EQ(reader.getMethod().getNeb().getNImages(), 11);
     EXPECT_DOUBLE_EQ(reader.getMethod().getNeb().getSpringConstant(), 7.25);
     EXPECT_EQ(std::string(reader.getReactant().cStr()), "file-r.con");
     EXPECT_EQ(std::string(reader.getProduct().cStr()), "file-p.con");
+
+    gpr::neb::GPNEBConfig loaded_neb;
+    gpr::io::loadNebConfigFromCapnp(dump_path, loaded_neb);
+    EXPECT_EQ(loaded_neb.mode, gpr::neb::NEBMode::Standard);
 
     capnp::MallocMessageBuilder stable;
     stable.setRoot(reader);
@@ -1079,6 +1087,8 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsThroughBinaryConfig)
     }
     gpr::io::UnifiedConfigMessage rerun_resolved(rerun_path);
     const auto rerun_reader = rerun_resolved.reader();
+    EXPECT_EQ(rerun_reader.getMethod().getNeb().getMode(),
+              reader.getMethod().getNeb().getMode());
     EXPECT_EQ(rerun_reader.getMethod().getNeb().getNImages(),
               reader.getMethod().getNeb().getNImages());
     EXPECT_DOUBLE_EQ(rerun_reader.getMethod().getNeb().getSpringConstant(),

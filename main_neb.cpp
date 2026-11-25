@@ -4236,6 +4236,27 @@ static int runGprn(int argc, char** argv)
         auto params = copy.getRoot<gpr::schema::InputParameters>();
         auto neb = params.getMethod().getNeb();
         // Keep resolved output consistent with the run's final CLI state.
+        switch (parseNebMode(cli.nebmode)) {
+            case gpr::neb::NEBMode::Standard:
+                neb.setMode(gpr::schema::NebMode::STANDARD);
+                break;
+            case gpr::neb::NEBMode::AIE:
+                neb.setMode(gpr::schema::NebMode::AIE);
+                break;
+            case gpr::neb::NEBMode::OIE:
+                neb.setMode(gpr::schema::NebMode::OIE);
+                break;
+            case gpr::neb::NEBMode::GP_AIE:
+                neb.setMode(gpr::schema::NebMode::GP_AIE);
+                break;
+            case gpr::neb::NEBMode::GP_OIE:
+                neb.setMode(gpr::schema::NebMode::GP_OIE);
+                break;
+            case gpr::neb::NEBMode::GP_LOCAL:
+                throw std::invalid_argument(
+                    "--print-resolved-config does not support --nebmode "
+                    "gp_local");
+        }
         neb.setNImages(cli.n_images);
         neb.setConvergedForce(cli.converged_force);
         neb.setMaxIterations(cli.max_iterations);
