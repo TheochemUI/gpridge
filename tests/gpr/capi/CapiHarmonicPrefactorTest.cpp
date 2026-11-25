@@ -1553,15 +1553,24 @@ TEST(CapiHarmonicPrefactor, SearchPrefactorValidatesMassCountAndScopesRequest)
               std::string::npos)
         << gpr_last_error();
 
-    // 2. Because the per-search masses are consumed and cleared on failure,
-    //    the next search on this thread succeeds without leaking the 2-mass
-    //    request.
+    // 2. The default is opt-in: after the rejected request is consumed, a
+    //    search succeeds but deliberately publishes no prefactor.
     ASSERT_EQ(
         gpr_minimize(countedOracle, &oracle, start.data(), d, atoms, &min_cfg,
                      x_out.data(), &e_out, g_out.data(), &converged, &n_calls),
         GPR_SUCCESS)
         << gpr_last_error();
     gpr_htst_half_t half = freshHalf();
+    EXPECT_EQ(gpr_search_prefactor(GPR_HTST_REACTANT, &half, nullptr, nullptr, 0),
+              GPR_ERR_UNSUPPORTED);
+
+    // 3. An explicit request restores the existing surrogate-half path.
+    ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
+    ASSERT_EQ(
+        gpr_minimize(countedOracle, &oracle, start.data(), d, atoms, &min_cfg,
+                     x_out.data(), &e_out, g_out.data(), &converged, &n_calls),
+        GPR_SUCCESS)
+        << gpr_last_error();
     ASSERT_EQ(
         gpr_search_prefactor(GPR_HTST_REACTANT, &half, nullptr, nullptr, 0),
         GPR_SUCCESS)
@@ -1569,7 +1578,7 @@ TEST(CapiHarmonicPrefactor, SearchPrefactorValidatesMassCountAndScopesRequest)
     EXPECT_NE(half.status, GPR_HTST_UNAVAILABLE);
     EXPECT_EQ(half.source, GPR_HTST_SOURCE_SURROGATE);
 
-    // 3. Same check for gpr_neb_search_gp: wrong mass count fails with
+    // 4. Same check for gpr_neb_search_gp: wrong mass count fails with
     //    GPR_ERR_INVALID_ARG and does not poison the next band search.
     const Triatomic mb{mullerBrownScaledInternal, kMbOffset};
     Counted mb_oracle;
@@ -1590,7 +1599,7 @@ TEST(CapiHarmonicPrefactor, SearchPrefactorValidatesMassCountAndScopesRequest)
     EXPECT_NE(std::string(gpr_last_error()).find("one positive mass per atom"),
               std::string::npos);
 
-    // 4. An empty EvaluationRecord in SURROGATE mode reports
+    // 5. An empty EvaluationRecord in SURROGATE mode reports
     // Status::Unavailable
     //    with Source::Surrogate (matching the requested mode, never Refined).
     gpr::htst::EvaluationRecord empty_record;
@@ -1607,7 +1616,7 @@ TEST(CapiHarmonicPrefactor, SearchPrefactorValidatesMassCountAndScopesRequest)
     gpr_atoms_destroy(atoms);
 }
 
-TEST(CapiHarmonicPrefactor, CorrelatedUncertaintyMatchesHessianTraceVariance)
+TEST(CapiHarmonicPrefactor, DiagonalUncertaintyMatchesIndependentModeReference)
 {
     const Triatomic eckart{eckartInternal, kEckartOffset};
     Counted oracle;
@@ -1646,6 +1655,7 @@ TEST(CapiHarmonicPrefactor, CorrelatedUncertaintyMatchesHessianTraceVariance)
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(H_proj);
     Eigen::MatrixXd W = Eigen::MatrixXd::Zero(9, 9);
     double max_mode_std = 0.0;
+    double diagonal_total_var = 0.0;
     for (Eigen::Index i = 0; i < basis.cols(); ++i) {
         const double lam = es.eigenvalues()(i);
         if (lam <= 1e-8) continue;
@@ -1657,6 +1667,7 @@ TEST(CapiHarmonicPrefactor, CorrelatedUncertaintyMatchesHessianTraceVariance)
                                              W_i.data(), &var_i, nullptr),
             GPR_SUCCESS)
             << gpr_last_error();
+        diagonal_total_var += var_i;
         max_mode_std = std::max(max_mode_std, std::sqrt(std::max(var_i, 0.0)));
         W += W_i;
     }
@@ -1665,7 +1676,11 @@ TEST(CapiHarmonicPrefactor, CorrelatedUncertaintyMatchesHessianTraceVariance)
                                                W.data(), &total_var, nullptr),
               GPR_SUCCESS)
         << gpr_last_error();
-    EXPECT_NEAR(surr.ln_sum_std, std::sqrt(std::max(total_var, 0.0)), 1e-10);
+    // The full trace functional remains covered separately; it includes the
+    // inter-mode covariance deliberately excluded from the diagonal estimate.
+    EXPECT_NE(total_var, diagonal_total_var);
+    EXPECT_NEAR(surr.ln_sum_std,
+                std::sqrt(std::max(diagonal_total_var, 0.0)), 1e-10);
     EXPECT_GT(surr.ln_sum_std, max_mode_std * 1.1);
 
     gpr_htst_options_t mid_opts = withMode(GPR_HTST_SURROGATE);
