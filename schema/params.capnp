@@ -251,14 +251,16 @@ struct GprModel {
   useZblPriorMean @13 :Bool = false;    # --gp-zbl-prior-mean
   disableOutputNormalization @14 :Bool = false;  # --gp-no-output-norm
 
-  # Student-t hyperprior on the magnitude (params.prior_mu/nu/s2;
-  # gprn defaults mu=0, nu=20, s2=1).
+  # Published Student-t prior (params.prior_mu/nu/s2; defaults mu=0, nu=20,
+  # s2=1). Default lives on the struct pointer rather than on Prior.nu/s2 so
+  # existing binary messages serialized with zero primitive defaults are not
+  # XOR-corrupted.
   struct Prior {
     mu @0 :Float64;
     nu @1 :Float64;
     s2 @2 :Float64;
   }
-  prior @3 :Prior;
+  prior @3 :Prior = (mu = 0.0, nu = 20.0, s2 = 1.0);
 }
 
 # HS-SVD stable-basis solver options. Maps to the --gp-hssvd* CLI

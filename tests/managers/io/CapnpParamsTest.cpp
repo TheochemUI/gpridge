@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "../../../structures/Structures.h"
+#include "gpr/auxiliary/ProblemSetUp.h"
+#include "gpr/ml/GaussianProcessRegression.h"
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/FileManager.h"
 #include "managers/io/UnifiedConfigMessage.h"
@@ -295,5 +297,187 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     EXPECT_EQ(unified.reader().getRunSelector().getIDist(), 17);
     EXPECT_EQ(unified.reader().getSchemaVersion(), 1);
 }
+
+namespace {
+
+gpr::AtomsConfiguration twoAtomsForCapnpInit()
+{
+    gpr::AtomsConfiguration cfg;
+    constexpr int n = 2;
+    cfg.positions.resize(1, 3 * n);
+    cfg.positions << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0;
+    cfg.is_frozen.resize(1, n);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, n);
+    cfg.id << 0, 1;
+    cfg.atomicNrs.resize(1, n);
+    cfg.atomicNrs.setConstant(18);
+    cfg.type.resize(1, n);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(n);
+    cfg.atoms_mov.type.setZero();
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype.setConstant(EMPTY);
+    cfg.n_pt = 0;
+    aux::ProblemSetUp setup;
+    setup.setPairtypeForMovingAtoms(cfg.atoms_mov.type, cfg.n_pt, cfg.pairtype);
+    return cfg;
+}
+
+}  // namespace
+
+TEST(ParameterLoading, OldLayoutFileLoadsPublishedPriorAndInitializes)
+{
+    gpr::InputParameters direct;
+    ASSERT_NO_THROW(
+        gpr::io::loadParametersFromCapnp("input/capnp_params.bin", direct));
+    EXPECT_DOUBLE_EQ(direct.prior_mu.value, 0.0);
+    EXPECT_DOUBLE_EQ(direct.prior_nu.value, 20.0);
+    EXPECT_DOUBLE_EQ(direct.prior_s2.value, 1.0);
+
+    gpr::io::UnifiedConfigMessage shipped("input/capnp_params.bin");
+    gpr::InputParameters via_unified;
+    gpr::io::applyDimerConfigFromCapnp(shipped.reader(), via_unified);
+    EXPECT_DOUBLE_EQ(via_unified.prior_mu.value, 0.0);
+    EXPECT_DOUBLE_EQ(via_unified.prior_nu.value, 20.0);
+    EXPECT_DOUBLE_EQ(via_unified.prior_s2.value, 1.0);
+
+    const auto cfg = twoAtomsForCapnpInit();
+    gpr::GaussianProcessRegression model_direct;
+    EXPECT_NO_THROW(model_direct.initialize(direct, cfg));
+    gpr::GaussianProcessRegression model_unified;
+    EXPECT_NO_THROW(model_unified.initialize(via_unified, cfg));
+}
+
+TEST(ParameterLoading, OmittedPriorUsesPublishedDefaultsAndInitializes)
+{
+    const auto cfg = twoAtomsForCapnpInit();
+
+    // Legacy message with null GprModel.prior pointer.
+    {
+        capnp::MallocMessageBuilder message;
+        auto legacy = message.initRoot<::InputParameters>();
+        legacy.getGpr().setGpSigma2(1e-4);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto path = std::filesystem::temp_directory_path() /
+                          "legacy-omitted-prior.capnp.bin";
+        {
+            std::ofstream out(path, std::ios::binary);
+            const auto raw = bytes.asBytes();
+            out.write(reinterpret_cast<const char*>(raw.begin()),
+                      static_cast<std::streamsize>(raw.size()));
+        }
+
+        gpr::InputParameters direct;
+        gpr::io::loadParametersFromCapnp(path.string(), direct);
+        EXPECT_DOUBLE_EQ(direct.prior_mu.value, 0.0);
+        EXPECT_DOUBLE_EQ(direct.prior_nu.value, 20.0);
+        EXPECT_DOUBLE_EQ(direct.prior_s2.value, 1.0);
+        gpr::GaussianProcessRegression model;
+        EXPECT_NO_THROW(model.initialize(direct, cfg));
+
+        gpr::io::UnifiedConfigMessage unified(path.string());
+        gpr::InputParameters via;
+        gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
+        EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);
+        EXPECT_DOUBLE_EQ(via.prior_nu.value, 20.0);
+        EXPECT_DOUBLE_EQ(via.prior_s2.value, 1.0);
+        gpr::GaussianProcessRegression model_via;
+        EXPECT_NO_THROW(model_via.initialize(via, cfg));
+
+        std::filesystem::remove(path);
+    }
+
+    // Unified message with null GprModel.prior pointer.
+    {
+        capnp::MallocMessageBuilder message;
+        auto written = message.initRoot<gpr::schema::InputParameters>();
+        written.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
+        written.getGpr().setGpSigma2(1e-4);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto path = std::filesystem::temp_directory_path() /
+                          "unified-omitted-prior.capnp.bin";
+        {
+            std::ofstream out(path, std::ios::binary);
+            const auto raw = bytes.asBytes();
+            out.write(reinterpret_cast<const char*>(raw.begin()),
+                      static_cast<std::streamsize>(raw.size()));
+        }
+
+        gpr::io::UnifiedConfigMessage unified(path.string());
+        gpr::InputParameters via;
+        gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
+        EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);
+        EXPECT_DOUBLE_EQ(via.prior_nu.value, 20.0);
+        EXPECT_DOUBLE_EQ(via.prior_s2.value, 1.0);
+        gpr::GaussianProcessRegression model;
+        EXPECT_NO_THROW(model.initialize(via, cfg));
+
+        std::filesystem::remove(path);
+    }
+}
+
+TEST(ParameterLoading, ExplicitCustomPriorRoundTripsAndZeroIsStillRejected)
+{
+    const auto cfg = twoAtomsForCapnpInit();
+
+    // Non-default custom prior round-trips cleanly without XOR corruption.
+    {
+        capnp::MallocMessageBuilder message;
+        auto legacy = message.initRoot<::InputParameters>();
+        auto prior = legacy.getGpr().getPrior();
+        prior.setMu(0.25);
+        prior.setNu(28.0);
+        prior.setS2(1.5);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto path = std::filesystem::temp_directory_path() /
+                          "legacy-custom-prior.capnp.bin";
+        {
+            std::ofstream out(path, std::ios::binary);
+            const auto raw = bytes.asBytes();
+            out.write(reinterpret_cast<const char*>(raw.begin()),
+                      static_cast<std::streamsize>(raw.size()));
+        }
+
+        gpr::InputParameters loaded;
+        gpr::io::loadParametersFromCapnp(path.string(), loaded);
+        EXPECT_DOUBLE_EQ(loaded.prior_mu.value, 0.25);
+        EXPECT_DOUBLE_EQ(loaded.prior_nu.value, 28.0);
+        EXPECT_DOUBLE_EQ(loaded.prior_s2.value, 1.5);
+        gpr::GaussianProcessRegression model;
+        EXPECT_NO_THROW(model.initialize(loaded, cfg));
+
+        std::filesystem::remove(path);
+    }
+
+    // Explicit zero nu stays zero and is rejected by initialize().
+    {
+        capnp::MallocMessageBuilder message;
+        auto legacy = message.initRoot<::InputParameters>();
+        auto prior = legacy.getGpr().getPrior();
+        prior.setMu(0.0);
+        prior.setNu(0.0);
+        prior.setS2(1.0);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto path = std::filesystem::temp_directory_path() /
+                          "legacy-zero-prior.capnp.bin";
+        {
+            std::ofstream out(path, std::ios::binary);
+            const auto raw = bytes.asBytes();
+            out.write(reinterpret_cast<const char*>(raw.begin()),
+                      static_cast<std::streamsize>(raw.size()));
+        }
+
+        gpr::InputParameters loaded;
+        gpr::io::loadParametersFromCapnp(path.string(), loaded);
+        EXPECT_DOUBLE_EQ(loaded.prior_nu.value, 0.0);
+        gpr::GaussianProcessRegression model;
+        EXPECT_THROW(model.initialize(loaded, cfg), std::invalid_argument);
+
+        std::filesystem::remove(path);
+    }
+}
+
 } /* namespace tests */
 } /* namespace gpr */
