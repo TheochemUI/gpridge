@@ -1882,7 +1882,8 @@ TEST(CapiIntervalFloor, SupraGapNoiseCertifies)
 TEST(CapiIntervalFloor, StablePosteriorVarianceMatchesMpmathAtEveryQuery)
 {
     LjSubFloor trained = trainLjSubFloor();
-    ASSERT_EQ(gpr::capi::testing::setHssvdBackend(trained.model, false),
+    ASSERT_EQ(gpr::capi::testing::setHssvdBackend(trained.model,
+                                                  GPR_HSSVD_BACKEND_CHOLESKY),
               GPR_SUCCESS)
         << gpr_last_error();
     gpr::GaussianProcessRegression* native =
