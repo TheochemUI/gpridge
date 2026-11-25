@@ -3,6 +3,7 @@ import logging
 import os
 import subprocess
 import sys
+import tomllib
 import types
 from pathlib import Path
 
@@ -128,3 +129,13 @@ def test_populate_message_from_toml_defaults_prior_initializes_gp(
         params["prior_s2"] = float(loaded.gpr.prior.s2)
         gp = GaussianProcessRegression()
         gp.initialize(params, atoms_cfg)
+
+
+def test_cibuildwheel_test_requires_lists_pycapnp():
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    test_requires = pyproject["tool"]["cibuildwheel"]["test-requires"]
+    assert any(
+        req == "pycapnp" or req.startswith(("pycapnp>", "pycapnp=", "pycapnp~"))
+        for req in test_requires
+    )
+
