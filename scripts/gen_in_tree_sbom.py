@@ -397,6 +397,22 @@ def _license_file_title(directory: Path) -> str | None:
     return None
 
 
+def license_file_copyright(directory: Path) -> str:
+    """The ``Copyright`` lines of the first license file, else NOASSERTION."""
+    for name in _LICENSE_FILE_NAMES:
+        path = directory / name
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        lines = [
+            " ".join(line.split())
+            for line in text.splitlines()
+            if re.match(r"\s*Copyright\b", line)
+        ]
+        return "\n".join(lines) if lines else NOASSERTION
+    return NOASSERTION
+
+
 def _toml(path: Path) -> dict[str, Any]:
     try:
         return tomllib.loads(path.read_text(encoding="utf-8"))
@@ -1653,7 +1669,16 @@ def spdx2_document(
     namespace_digest: str,
     source_digest_value: str,
     source_scope: str,
+    *,
+    copyright_text: str,
 ) -> dict[str, Any]:
+    """SPDX 2.3 JSON.
+
+    Every license and copyright field is written, ``NOASSERTION`` when it is
+    unknown: SPDX 2.3 reads an absent one the same way, but SPDX 2.2
+    requires them. Only the root's copyright is known, from its license
+    file; the generator does not analyse any file's contents.
+    """
     root_id = f"SPDXRef-Package-{_safe_id(name)}"
     root_declared, root_concluded = license_fields(license_text, ROOT_LICENSE_SOURCE)
     packages: list[dict[str, Any]] = [
@@ -1665,6 +1690,7 @@ def spdx2_document(
             "filesAnalyzed": False,
             "licenseConcluded": root_concluded,
             "licenseDeclared": root_declared,
+            "copyrightText": copyright_text,
             "annotations": [
                 {
                     "annotationDate": created,
@@ -1697,6 +1723,9 @@ def spdx2_document(
                         *_package_checksum(entry["sha256"]),
                         {"algorithm": "SHA1", "checksumValue": entry["sha1"]},
                     ],
+                    "licenseConcluded": NOASSERTION,
+                    "licenseInfoInFiles": [NOASSERTION],
+                    "copyrightText": NOASSERTION,
                 }
             )
         return found
@@ -1733,6 +1762,7 @@ def spdx2_document(
             ],
             "licenseConcluded": concluded,
             "licenseDeclared": declared,
+            "copyrightText": NOASSERTION,
         }
         if item.get("sha256"):
             package["checksums"] = _package_checksum(item["sha256"])
@@ -1742,6 +1772,7 @@ def spdx2_document(
             package["packageVerificationCode"] = {
                 "packageVerificationCodeValue": package_verification_code(contained)
             }
+            package["licenseInfoFromFiles"] = [NOASSERTION]
         comments = []
         if item.get("origin"):
             comments.append(f"artifact-origin: {item['origin']}")
@@ -2360,6 +2391,7 @@ def main() -> None:
             namespace,
             source_digest_value,
             source_scope,
+            copyright_text=license_file_copyright(root),
         ),
         digest,
     )
