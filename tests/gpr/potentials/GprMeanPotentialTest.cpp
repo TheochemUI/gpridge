@@ -168,6 +168,7 @@ TEST(GprMeanPotentialTest,
     fitCholesky(model, train);
     model.setMapMeanKernelForTesting(std::make_shared<RefusingMapHessian>(
         model.getSexpAtCovarianceFunction()));
+    model.setMapMeanKernelOverridesHssvdForTesting(true);
     const Eigen::RowVectorXd positions = train.R.row(0);
     Eigen::VectorXd direction(6);
     direction << 1.0, -2.0, 3.0, -4.0, 5.0, -6.0;

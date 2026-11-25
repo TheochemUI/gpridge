@@ -241,7 +241,7 @@ KernelOperator::MeanHessianPreparation ConditionedKernel::prepareMeanHessian(
     // Exact only when the child prepares its own Hessian. The generic
     // wrapper is not an analytic contraction.
     const auto [positions, combined] = meanExpansion(training, weights);
-    return makeAnalyticKernelMeanHessian(state_->kernel, positions, combined);
+    return state_->kernel->prepareMeanHessian(positions, combined);
 }
 
 KernelOperator::MeanHessianMatrixFunction

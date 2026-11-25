@@ -124,6 +124,12 @@ void GaussianProcessRegression::setMapMeanKernelForTesting(
     optimizer_state_->mean_hessian.map_kernel = std::move(kernel);
 }
 
+void GaussianProcessRegression::setMapMeanKernelOverridesHssvdForTesting(
+    bool override) noexcept
+{
+    optimizer_state_->mean_hessian.map_kernel_overrides_hssvd = override;
+}
+
 bool GaussianProcessRegression::installActivePosteriorHessianActionsForTesting(
     MeanHessianPreparation background, bool background_exact,
     MeanHessianPreparation residual, bool residual_exact)

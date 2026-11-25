@@ -24,6 +24,7 @@ struct GaussianProcessRegression::OptimizerState {
     /// hooks existed.
     struct MeanHessianTesting {
         std::shared_ptr<const KernelOperator> map_kernel;
+        bool map_kernel_overrides_hssvd = false;
         bool active_posterior_actions = false;
         GaussianProcessRegression::MeanHessianPreparation background;
         bool background_exact = false;

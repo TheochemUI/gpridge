@@ -1349,10 +1349,10 @@ TEST(KernelOperatorTest, MeanHessianPreparationNeedsAPreparationInEveryKernel)
     // the posterior probes the sum instead of trusting a stand-in.
     EXPECT_EQ(prepares(*sum({sexpat, exact})), neither);
     EXPECT_EQ(prepares(*sum({exact, exact})), neither);
-    EXPECT_EQ(prepares(*sum({sexpat, matern})), neither);
+    EXPECT_EQ(prepares(*sum({sexpat, matern})), both);
     EXPECT_EQ(prepares(*sum({exact, matern})), neither);
-    EXPECT_EQ(prepares(*sum({matern, matern})), neither);
-    EXPECT_EQ(prepares(*sum({matern})), neither);
+    EXPECT_EQ(prepares(*sum({matern, matern})), both);
+    EXPECT_EQ(prepares(*sum({matern})), both);
     EXPECT_EQ(prepares(*sum({refused, sexpat})), neither);
     EXPECT_EQ(sum({refused, sexpat})->meanCurvature(),
               gpr::KernelOperator::MeanCurvature::Refused);
@@ -1362,11 +1362,10 @@ TEST(KernelOperatorTest, MeanHessianPreparationNeedsAPreparationInEveryKernel)
               both);
     EXPECT_EQ(prepares(gpr::ConditionedKernel(exact, training, noise)),
               neither);
-    EXPECT_EQ(prepares(gpr::ConditionedKernel(matern, training, noise)),
-              neither);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(matern, training, noise)), both);
     EXPECT_EQ(prepares(gpr::ConditionedKernel(sum({sexpat, matern}), training,
                                               noise)),
-              neither);
+              both);
 }
 
 TEST(KernelOperatorTest, PullbackHessianVectorUsesExactChartCurvature)

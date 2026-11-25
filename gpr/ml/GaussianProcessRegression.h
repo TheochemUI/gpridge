@@ -1577,6 +1577,8 @@ public:
     /// A null pointer restores the Sexpat expansion.
     void setMapMeanKernelForTesting(
         std::shared_ptr<const KernelOperator> kernel);
+    /// @brief Make an installed MAP test kernel take precedence over HS-SVD.
+    void setMapMeanKernelOverridesHssvdForTesting(bool override) noexcept;
     /// @brief Replace the active posterior's Hessian actions for one test.
     ///
     /// The fitted mean stays in place. A true exact flag makes a false
