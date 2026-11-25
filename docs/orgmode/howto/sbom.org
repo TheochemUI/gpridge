@@ -108,8 +108,14 @@ before =lib<name>.a=, and only the archive after =-Bstatic= until the next
 =-Wl,-Bstatic,-lfoo,-Bdynamic,-lbar= links the archive of =foo= and the
 shared object of =bar=. =-l:<file>= names the file exactly. A name the model
 cannot find is listed in =gpridge:unresolved-link-names=; it is not dropped.
-A dependency Meson reports without a version, such as =dl= or =threads=, is
-kept with version =unknown= and =gpridge:version-unknown-reason=.
+Meson reports =dl= and =threads= without a version; the C library provides
+both, so they take the glibc release printed in the =libc.so.6= that the
+recorded compiler links (=-print-file-name=libc.so.6=), with
+=gpridge:version-source= =glibc-release=. Any other dependency without a
+version, and those two under another C library, is kept with
+=gpridge:version-unknown-reason=: SPDX 2.3 =versionInfo= is =NOASSERTION=,
+and CycloneDX and SPDX 3.0.1 leave the optional version out. No document
+writes the version =unknown=.
 
 * Where versions and licenses come from
 
