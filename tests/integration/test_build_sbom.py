@@ -366,10 +366,11 @@ def sbom_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
     Every test that requests this fixture is marked slow. The default
     pytest lane and the Meson target both pass ``-m not slow``, so this
-    setup stays out of that lane. A full pytest run still builds it.
+    setup stays out of that lane. A full pytest run still builds it, and
+    fails without meson and ninja; the test extra installs both.
     """
     if shutil.which("meson") is None or shutil.which("ninja") is None:
-        pytest.skip("meson and ninja are required")
+        pytest.fail("meson and ninja are required for the SBOM build")
     # Start from the pin. A wrap diff already applied to this checkout, or
     # a header left by an earlier build, must not count as something this
     # build created. The build is then required to leave the pin clean.
@@ -426,6 +427,31 @@ def sbom_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
         env=_sbom_environment(),
     )
     return build
+
+
+def test_session_build_fails_without_meson_and_ninja(tmp_path: Path) -> None:
+    empty = tmp_path / "bin"
+    empty.mkdir()
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            f"{Path(__file__).resolve()}::test_anneal_checkout_stays_clean",
+            "-p",
+            "no:cacheprovider",
+            "-q",
+            "-rs",
+        ],
+        cwd=ROOT,
+        env={**os.environ, "PATH": str(empty)},
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    assert result.returncode != 0, result.stdout
+    assert "meson and ninja are required for the SBOM build" in result.stdout
+    assert "skipped" not in result.stdout
 
 
 def _generate(
