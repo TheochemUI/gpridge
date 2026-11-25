@@ -224,7 +224,7 @@ integer(c_int) :: use_ff_prior_mean = 0
 
 ** ~MinimizeConfig~
 
-Minimizer configuration (gpr_minimize_config_t). The initializers are gpr_minimize_config_defaults(), which MinimizeConfig() returns.
+Minimizer configuration (gpr_minimize_config_t). The initializers are gpr_minimize_config_defaults(), which MinimizeConfig() returns. max_iter bounds outer surrogate-relaxation cycles of up to 200 inner surrogate steps each.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -1935,7 +1935,7 @@ subroutine gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle,
 
 ** ~gpr_minimize~
 
-GP-accelerated minimization from R_init. R_final, E_final and G_final are an oracle evaluation; converged is true when its gradient norm is below conv_tol. The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
+GP-accelerated minimization from R_init. R_final, E_final and G_final are always an exact oracle evaluation at R_final (never a surrogate prediction or an averaged near-coincident row); converged is true when its gradient norm is below conv_tol. config%max_iter bounds outer surrogate-relaxation cycles (up to 200 inner steps each). The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, G_final, user_data)

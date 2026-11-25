@@ -42,8 +42,9 @@ not rewrite it.
 =role= is =unspecified=, =initial_design=, =acquisition=, =trust_exit=,
 =convergence_check= or =dimer_midpoint=.
 =iteration=, =oracle_calls=, =training_size=, =hyperparameter_refits= and
-=image_index= are ints. =image_index= is -1 when the decision is not about
-one image.
+=image_index= are ints. =iteration= is the inner surrogate step count for
+=minimize= and the outer iteration index for =neb=, =oci_neb=, and =dimer=.
+=image_index= is -1 when the decision is not about one image.
 =posterior_variance= and =force_variance= are floats, in eV^2 and
 eV^2/Angstrom^2. A value that is not finite means the search has no
 posterior for this decision.
