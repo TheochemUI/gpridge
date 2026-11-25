@@ -193,7 +193,10 @@ Fortran, R, Julia and Rust). The library validates the shape, finiteness and
 symmetry of the supplied Hessian or HVP operator before mutating the model:
 an invalid shape, non-finite entry or asymmetric operator fails immediately
 with =GPR_ERR_INVALID_ARG= (=InvalidArgumentError= in Python) and leaves the
-model and outputs untouched, with no silent fallback to GP curvature. When
+model and outputs untouched, with no silent fallback to GP curvature. An HVP
+callback that raises in Python, R or Julia is an oracle failure instead
+(=OracleError= in Python, =GPR_ERR_ORACLE= in R and Julia) with the same
+untouched model; Python chains the raised exception as its cause. When
 valid, a subsequent =gpr_htst_half= / =htst_half= at that fixed point uses
 the exact Hessian in the Vineyard prefactor instead of GP curvature, at zero
 additional oracle calls (=GPR_HTST_SOURCE_CONDITIONED=):

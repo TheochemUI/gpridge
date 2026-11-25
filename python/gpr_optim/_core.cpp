@@ -3511,15 +3511,18 @@ NB_MODULE(_core, m) {
                 gradient, energy_variance, gradient_variance);
             if (!report.ok() && hvp_exc_value.is_valid() &&
                 !hvp_exc_value.is_none()) {
+              // A raising callback is an oracle failure, as in the R and
+              // Julia bindings and htst_half, whatever status the core
+              // reported for the non-finite action it left behind.
               std::string message = report.message.empty()
-                                        ? "InvalidArgumentError"
+                                        ? "hvp callback raised"
                                         : report.message;
               const std::string cause_msg =
                   nb::cast<std::string>(nb::str(hvp_exc_value));
               if (!cause_msg.empty())
                 message += ": " + cause_msg;
-              nb::object type = nb::module_::import_("gpr_optim.errors")
-                                    .attr("InvalidArgumentError");
+              nb::object type =
+                  nb::module_::import_("gpr_optim.errors").attr("OracleError");
               nb::object error = type(message);
               error.attr("report") = nb::cast(report);
               PyObject *cause = hvp_exc_value.ptr();

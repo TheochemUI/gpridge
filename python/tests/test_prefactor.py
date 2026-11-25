@@ -665,10 +665,11 @@ def test_condition_fixed_hessian_and_hvp_on_eckart_and_muller_brown_rgpot():
     def raising_hvp(_v):
         raise RuntimeError("hvp boom")
 
-    with pytest.raises(InvalidArgumentError, match="hvp boom") as exc_info:
+    with pytest.raises(OracleError, match="hvp boom") as exc_info:
         gp_hvp.condition_fixed(obs_hvp, added, queries, hvp=raising_hvp)
     assert isinstance(exc_info.value.__cause__, RuntimeError)
     assert str(exc_info.value.__cause__) == "hvp boom"
+    assert not isinstance(exc_info.value, InvalidArgumentError)
     assert obs_hvp.R.shape[0] == n_before
 
     # Valid exact SymPy Hessian and HVP callback succeed and drive Vineyard prefactor.
