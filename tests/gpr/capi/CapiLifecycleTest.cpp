@@ -28,6 +28,18 @@
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 
+// Complete the public API's opaque handle with its implementation layout so
+// the C++ gate can select the dense backend without adding a C ABI symbol.
+struct gpr_model_s {
+    gpr_model_type_t type;
+    std::unique_ptr<gpr::GaussianProcessRegression> model;
+    gpr::AtomsConfiguration atoms_config;
+    gpr::Observation training_data;
+    bool initialized = false;
+    bool trained = false;
+    int n_coords = 0;
+};
+
 TEST(CapiLifecycle, AtomsCreateDestroySimple)
 {
     gpr_atoms_t atoms = gpr_atoms_create_simple(3);
@@ -1684,9 +1696,12 @@ TEST(CapiIntervalFloor, SupraGapNoiseCertifies)
 TEST(CapiIntervalFloor, StablePosteriorVarianceGateChangesCapiVariancePath)
 {
     LjSubFloor trained = trainLjSubFloor();
+    trained.model->model->setHssvdBackend(false);
+    trained.model->model->updateModelWithFullData(trained.model->training_data);
     std::mt19937_64 rng(1002);
     std::uniform_real_distribution<double> delta(-0.25, 0.25);
     bool saw_finite = true;
+    bool saw_difference = false;
     for (int trial = 0; trial < 512; ++trial) {
         double query[LjSubFloor::n_coords];
         std::copy(trained.queries, trained.queries + LjSubFloor::n_coords,
@@ -1718,6 +1733,11 @@ TEST(CapiIntervalFloor, StablePosteriorVarianceGateChangesCapiVariancePath)
         for (int i = 0; i < LjSubFloor::n_coords; ++i)
             saw_finite = saw_finite && std::isfinite(off_gradient[i]) &&
                          std::isfinite(on_gradient[i]);
+        saw_difference =
+            saw_difference ||
+            std::memcmp(&off_energy, &on_energy, sizeof(double)) != 0 ||
+            std::memcmp(off_gradient, on_gradient, sizeof(off_gradient)) != 0;
     }
     EXPECT_TRUE(saw_finite);
+    EXPECT_TRUE(saw_difference);
 }

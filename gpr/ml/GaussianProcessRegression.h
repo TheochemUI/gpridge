@@ -4368,6 +4368,7 @@ private:
         UncertaintyMode mode = UncertaintyMode::MAP;
         bool active = false;
         bool hssvd = false;
+        bool stable_variance = false;
         bool rff = false;
         bool precision = false;
         bool subset_footprint = false;

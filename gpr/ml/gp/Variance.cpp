@@ -65,17 +65,6 @@ Eigen::VectorXd applyStableBasisStatisticalInverse(const StableBasisND& basis,
                                                    const Eigen::VectorXd& rhs,
                                                    double noise)
 {
-    if (linalg::stablePosteriorVarianceEnabled()) {
-        // This helper feeds conditional posterior means, not variance
-        // diagonals. Reuse the mean operator so its n*eps
-        // projector-conditioning floor and discarded-complement model cannot
-        // diverge from the base mean weights.
-        const StableBasisPosteriorWeights weights =
-            basis.noisyPosteriorWeights(rhs, noise);
-        return weights.alpha;
-    }
-    // Preserve the historical default operator and complement policy bit for
-    // bit while the cancellation-free variance feature remains opt-in.
     const auto& psi = basis.leftSingularVectors();
     const auto& singular = basis.singularValues();
     const double sigma2 = basis.conditionFlooredNoise(noise);
@@ -177,12 +166,14 @@ bool subtractStableBasisProjectedCrossCovariance(
         Z.transpose() * inv_projected.matrix().asDiagonal() * Z_other;
     const double w_c = basis.covarianceComplementWeight(sigma2_eff);
     if (w_c > 0.0) posterior.noalias() -= w_c * (R.transpose() * R_other);
-    for (Eigen::Index i = 0; i < posterior.rows() && i < posterior.cols();
-         ++i) {
-        const double roundoff =
-            std::numeric_limits<double>::epsilon() * std::abs(prior(i, i));
-        if (posterior(i, i) < 0.0 && std::abs(posterior(i, i)) <= roundoff)
-            posterior(i, i) = 0.0;
+    if (linalg::stablePosteriorVarianceEnabled()) {
+        for (Eigen::Index i = 0; i < posterior.rows() && i < posterior.cols();
+             ++i) {
+            const double roundoff =
+                std::numeric_limits<double>::epsilon() * std::abs(prior(i, i));
+            if (posterior(i, i) < 0.0 && std::abs(posterior(i, i)) <= roundoff)
+                posterior(i, i) = 0.0;
+        }
     }
     if (linalg::stablePosteriorVarianceEnabled() && same_operand &&
         posterior.rows() == posterior.cols() && prior.rows() == prior.cols()) {
@@ -236,14 +227,6 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
             diagonal.rows() != K_post.rows() || diagonal.cols() != 1)
             return false;
         K_post.diagonal() = diagonal.col(0);
-    } else {
-        for (Eigen::Index row = 0; row < K_post.rows(); ++row) {
-            const double roundoff = std::numeric_limits<double>::epsilon() *
-                                    std::max(1.0, std::abs(K_qq(row, row)));
-            if (K_post(row, row) < 0.0 &&
-                std::abs(K_post(row, row)) <= roundoff)
-                K_post(row, row) = 0.0;
-        }
     }
     return true;
 }
@@ -253,20 +236,6 @@ bool subtractStableBasisProjectedDiagonal(const StableBasisND& basis,
                                           const Eigen::VectorXd& prior,
                                           double noise, EigenMatrix& posterior)
 {
-    if (!linalg::stablePosteriorVarianceEnabled()) {
-        const Eigen::VectorXd projected =
-            basis.noisyRangeSelfQuadratic(cross, noise);
-        if (projected.size() != prior.size() || !projected.allFinite())
-            return false;
-        posterior = prior - projected;
-        for (Eigen::Index i = 0; i < posterior.rows(); ++i) {
-            const double roundoff = std::numeric_limits<double>::epsilon() *
-                                    std::max(1.0, std::abs(prior(i)));
-            if (posterior(i, 0) < 0.0 && std::abs(posterior(i, 0)) <= roundoff)
-                posterior(i, 0) = 0.0;
-        }
-        return posterior.allFinite();
-    }
     const auto& psi = basis.leftSingularVectors();
     const auto& singular = basis.singularValues();
     const double sigma2 = basis.conditionFlooredNoise(noise);
@@ -680,17 +649,6 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
                 hssvd_basis_.noisyRangeSelfQuadratic(Kstar, total_sigma2);
             if (projected.size() != n || !projected.allFinite()) return false;
             var_e = prior_diag - projected;
-            for (Eigen::Index row = 0; row < var_e.size(); ++row) {
-                const double roundoff =
-                    std::numeric_limits<double>::epsilon() *
-                    std::max(1.0, std::abs(prior_diag(row)));
-                if (!std::isfinite(var_e(row)))
-                    var_e(row) = std::numeric_limits<double>::infinity();
-                else if (var_e(row) < 0.0)
-                    var_e(row) = std::abs(var_e(row)) <= roundoff
-                                     ? 0.0
-                                     : std::numeric_limits<double>::infinity();
-            }
         }
         if (var_e.size() != n || !var_e.allFinite()) return false;
         Eigen::VectorXd var_full = Eigen::VectorXd::Zero(n * (D + 1));
@@ -703,6 +661,12 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         applyHssvdTrainingRowLatentVariance(query.R, var_full, total_sigma2,
                                             &observation_noise);
         var_e = var_full.head(n);
+        if (!linalg::stablePosteriorVarianceEnabled()) {
+            for (Eigen::Index row = 0; row < var_e.size(); ++row) {
+                if (!std::isfinite(var_e(row)) || !(var_e(row) >= 0.0))
+                    return false;
+            }
+        }
         const double s2 = y_scale_ * y_scale_;
         var_e *= s2 * hssvd_variance_calibration_factor_;
         energy_variance = var_e.transpose();

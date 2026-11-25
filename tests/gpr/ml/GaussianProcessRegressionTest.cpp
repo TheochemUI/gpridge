@@ -18640,8 +18640,8 @@ TEST_F(GaussianProcessRegressionTest,
        BatchedVarianceSolveAgreesWithTheInverseForm)
 {
     const Observation training = makeLikelihoodNoiseFloorObservation(x1);
-    configureLikelihoodNoiseFloorModel(*this, training, conf_info, true, 0.05,
-                                       0.05);
+    configureLikelihoodNoiseFloorModel(*this, training, conf_info, true, 0.0,
+                                       0.0);
     this->setHssvdBackend(false);
     this->setUsePrecisionMatrix(true);
     this->setVarianceConvention(VarianceConvention::Latent);
@@ -19103,6 +19103,7 @@ TEST_F(GaussianProcessRegressionTest,
     std::mt19937_64 rng(17651);
     std::uniform_real_distribution<double> delta(-0.25, 0.25);
     bool saw_finite = false;
+    bool saw_difference = false;
     for (int trial = 0; trial < 512; ++trial) {
         Observation query;
         query.R.resize(1, training.R.cols());
@@ -19122,8 +19123,13 @@ TEST_F(GaussianProcessRegressionTest,
         const Eigen::VectorXd on = channels_for(true);
         ASSERT_EQ(off.size(), on.size());
         saw_finite = saw_finite || (off.allFinite() && on.allFinite());
+        saw_difference =
+            saw_difference || std::memcmp(off.data(), on.data(),
+                                          static_cast<std::size_t>(off.size()) *
+                                              sizeof(double)) != 0;
     }
     EXPECT_TRUE(saw_finite);
+    EXPECT_TRUE(saw_difference);
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -19177,6 +19183,43 @@ TEST_F(GaussianProcessRegressionTest,
     };
     const Eigen::RowVectorXd off = gate_energy(false);
     const Eigen::RowVectorXd on = gate_energy(true);
+    EigenMatrix Kstar_full;
+    ASSERT_TRUE(this->assembleHssvdDualFullCrossCovarianceForTesting(
+        query.R, Kstar_full));
+    const EigenMatrix Kstar = Kstar_full.leftCols(query.R.rows());
+    Eigen::VectorXd query_indices = Eigen::VectorXd::Zero(query.R.rows());
+    EigenMatrix query_prior;
+    this->evaluateTrainingCovarianceMatrix(query.R, query_indices, query_prior,
+                                           /*serial_per_rank=*/true);
+    Eigen::VectorXd prior = query_prior.diagonal();
+    const double total_sigma2 =
+        this->getLikGaussian().getSigma2() + this->getJitterSigma2();
+    const StableBasisND& basis = this->hssvdBasisForTesting();
+    const Eigen::VectorXd projected =
+        basis.noisyRangeSelfQuadratic(Kstar, total_sigma2);
+    ASSERT_EQ(projected.size(), query.R.rows());
+    Eigen::VectorXd legacy = prior - projected;
+    const double statistical_sigma2 = basis.conditionFlooredNoise(total_sigma2);
+    const double complement =
+        basis.covarianceComplementWeight(statistical_sigma2);
+    const Eigen::ArrayXd correction =
+        (basis.singularValues().array().square() + statistical_sigma2)
+            .inverse() -
+        complement;
+    const double inverse_diagonal =
+        complement +
+        (basis.leftSingularVectors().row(0).array().square().transpose() *
+         correction)
+            .sum();
+    legacy(0) = statistical_sigma2 -
+                statistical_sigma2 * statistical_sigma2 * inverse_diagonal +
+                this->getLikGaussian().getSigma2();
+    legacy *= this->hssvdVarianceCalibrationFactorForTesting();
+    ASSERT_EQ(off.size(), legacy.size());
+    EXPECT_EQ(
+        std::memcmp(off.data(), legacy.data(),
+                    static_cast<std::size_t>(off.size()) * sizeof(double)),
+        0);
     EXPECT_GT((off - on).cwiseAbs().maxCoeff(), 0.0);
 }
 
