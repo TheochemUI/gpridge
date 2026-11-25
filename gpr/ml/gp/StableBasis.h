@@ -37,6 +37,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -831,6 +832,23 @@ public:
     /// succeed where the platform has neither an extended long double nor
     /// IEEE binary64 for the double-double fallback. Clears the factor cache.
     void assumeExtendedCertificationForTesting(bool available);
+    /// Install a caller-built retained basis and spectrum, so a test can
+    /// give the projection a basis whose columns have lost orthogonality.
+    /// Only the range variance reductions, which read Psi_ and Sr_, are
+    /// meaningful afterwards; every cached factorization is dropped.
+    void setRetainedSpectrumForTesting(Eigen::MatrixXd psi,
+                                       Eigen::VectorXd singular_values)
+    {
+        if (psi.cols() != singular_values.size())
+            throw std::invalid_argument(
+                "retained basis and spectrum must have the same rank");
+        Psi_ = std::move(psi);
+        Sr_ = std::move(singular_values);
+        rank_ = static_cast<int>(Sr_.size());
+        dropped_s2_max_ = 0.0;
+        noisy_eigvals_.resize(0);
+        clearBorderedCache();
+    }
     // The design matrices that define the represented kernel, so that a test
     // can build a dense reference posterior from the same finite feature map:
     // K = A A^T, k* = A_E A^T, and k** = |A_E row|^2 (energy) or the exact

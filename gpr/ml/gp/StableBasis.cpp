@@ -3054,6 +3054,21 @@ double nonnegativeEigenmodeVariance(const Eigen::VectorXd& projected,
     return variance.value();
 }
 
+// Second projection of the query cross covariance onto the retained basis,
+// so a retained-range query enters the unresolved tail quadratically in the
+// orthogonality error.
+void projectOntoStableBasis(const Eigen::MatrixXd& psi,
+                            const Eigen::MatrixXd& cross,
+                            Eigen::MatrixXd& projected,
+                            Eigen::MatrixXd& residual)
+{
+    projected = psi.transpose() * cross;
+    residual = cross - psi * projected;
+    const Eigen::MatrixXd correction = psi.transpose() * residual;
+    residual.noalias() -= psi * correction;
+    projected += correction;
+}
+
 }  // namespace
 
 double StableBasisND::conditionFlooredNoise(double sigma2) const
@@ -3192,7 +3207,8 @@ Eigen::VectorXd StableBasisND::stableRangePosteriorDiagonal(
             "positive");
     Eigen::VectorXd variance(rhs.cols());
     if (rhs.cols() == 0) return variance;
-    const Eigen::MatrixXd projected = Psi_.transpose() * rhs;
+    Eigen::MatrixXd projected, residual;
+    projectOntoStableBasis(Psi_, rhs, projected, residual);
     const Eigen::VectorXd no_residual;
     for (Eigen::Index column = 0; column < rhs.cols(); ++column) {
         linalg::ExactSum local_prior;
@@ -4428,25 +4444,6 @@ bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
     covariance.diagonal() = diagonal;
     return true;
 }
-
-namespace {
-
-// Second projection of the query cross covariance onto the retained basis,
-// so a retained-range query enters the unresolved tail quadratically in the
-// orthogonality error.
-void projectOntoStableBasis(const Eigen::MatrixXd& psi,
-                            const Eigen::MatrixXd& cross,
-                            Eigen::MatrixXd& projected,
-                            Eigen::MatrixXd& residual)
-{
-    projected = psi.transpose() * cross;
-    residual = cross - psi * projected;
-    const Eigen::MatrixXd correction = psi.transpose() * residual;
-    residual.noalias() -= psi * correction;
-    projected += correction;
-}
-
-}  // namespace
 
 Eigen::VectorXd StableBasisND::posteriorVarianceDiagonal(
     const Eigen::MatrixXd& cross, const Eigen::VectorXd& prior,
