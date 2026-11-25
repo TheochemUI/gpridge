@@ -47,10 +47,12 @@ $Cxx.namespace("gpr::schema");
 # schema/params.capnp.ordinals.
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
-# threads and trainingProductLibrary; 3, InputParameters.potentialConfig.
+# threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
+# 4, canonical dimer defaults publish prior_nu=20 and prior_s2=1 (legacy
+# gprd_params still defaults prior.nu=0 until converted).
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 3;
+const currentSchemaVersion :UInt16 = 4;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
