@@ -1083,7 +1083,11 @@ gpr_minimize_config_t gpr_minimize_config_defaults(void);
  * max_inner_steps inner surrogate L-BFGS steps. The library default is 200;
  * passing a value less than 1 returns GPR_ERR_INVALID_ARG without altering
  * any pending request. The request is consumed by the next gpr_minimize call
- * on the calling thread, including when validation rejects the call.
+ * on the calling thread, including when validation rejects the call. A call
+ * takes the request when it starts and leaves none pending while it runs, so
+ * a gpr_minimize call made from inside an oracle callback does not inherit
+ * its caller's request. A request made in a callback applies to the next call
+ * after it, nested or not, and stays pending if no call follows.
  */
 int gpr_minimize_request_max_inner_steps(int max_inner_steps);
 

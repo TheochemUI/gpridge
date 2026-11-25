@@ -4539,8 +4539,8 @@ NB_MODULE(_core, m) {
       "max_inner_steps"_a,
       "Set the inner surrogate L-BFGS step cap for the next C API\n"
       "gpr_minimize call on this thread (must be >= 1). gp_minimize reads\n"
-      "MinimizationConfig.max_inner_steps directly and clears any pending\n"
-      "request.");
+      "MinimizationConfig.max_inner_steps directly and discards any request\n"
+      "pending when it starts.");
 
   m.def(
       "gp_minimize",
