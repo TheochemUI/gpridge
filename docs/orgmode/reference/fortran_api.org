@@ -295,6 +295,7 @@ real(c_double) :: es_t_min = 0.15d0
 real(c_double) :: es_delta_explore = 0.35d0
 integer(c_int) :: es_half_life = 50
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: vibrational_stencil = 0
 #+end_src
 
 ** ~DimerReport~
@@ -384,6 +385,7 @@ integer(c_int) :: cycles = 2
 integer(c_int) :: sweep = 0
 integer(c_int) :: force_stop_certificate = 0
 real(c_double) :: certificate_step = 0.0d0
+integer(c_int) :: vibrational_stencil = 0
 #+end_src
 
 ** ~PeriodicBandConfig~
@@ -2146,6 +2148,17 @@ subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
 
+** ~gpr_neb_request_vibrational_stencil~
+
+Stencil of the next non-local NEB search on this thread. mode 0 measures every coordinate; mode 1 measures the vibrational directions. A local or periodic band takes LocalBandConfig instead.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_neb_request_vibrational_stencil(mode, stat, errmsg)
+  integer, intent(in) :: mode
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
 ** ~gpr_neb_search_gp~
 
 GP-accelerated NEB (gpr_neb_search_gp): R_initial and R_final hold every atom of atoms (3*n_atoms values); frozen atoms stay put and the oracle sees full-length arrays. config%mode must be GPR_NEB_GP_OIE or GPR_NEB_GP_AIE. model defaults to the gprn NEB GP settings.
@@ -2305,7 +2318,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 19 |
+| ~GPR_C_ABI_MINOR~ | 23 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
