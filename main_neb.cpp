@@ -487,6 +487,7 @@ struct CliArgs {
     // it uses with gprd.
     const char* uncertainty_mode = nullptr;      // --uncertainty-mode
     std::string variance_convention = "latent";  // --gp-variance-convention
+    bool stable_posterior_variance = false;  // --stable-posterior-variance
     const char* hyperparameter_mode = nullptr;   // --hyperparameter-mode
     const char* rgsaddle_library = nullptr;      // --rgsaddle-library
     const char* index_test = nullptr;            // --index-test dimer|lanczos
@@ -2250,6 +2251,7 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     strOpt("--gp-variance-convention", a.variance_convention);
+    boolOpt("--stable-posterior-variance", a.stable_posterior_variance);
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
     cstrOpt("--index-test", a.index_test);
@@ -2699,6 +2701,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
     add("variance_convention", a.variance_convention);
+    add("stable_posterior_variance", bstr(a.stable_posterior_variance));
     add("hyperparameter_mode", cstr(a.hyperparameter_mode));
     add("rgsaddle_library", cstr(a.rgsaddle_library));
     add("index_test", cstr(a.index_test));
@@ -4191,6 +4194,8 @@ static int runGprn(int argc, char** argv)
     pot::resetOracleEvaluations();
 
     auto cli = parseCli(argc, argv);
+    gpr::linalg::configureStablePosteriorVariance(
+        cli.stable_posterior_variance);
     gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     gpr::linalg::configureTileThreads(cli.linalg_threads);
