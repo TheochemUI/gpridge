@@ -3190,7 +3190,7 @@ Eigen::VectorXd StableBasisND::noisyRangeSelfQuadratic(
 
 Eigen::VectorXd StableBasisND::stableRangePosteriorDiagonal(
     const Eigen::MatrixXd& rhs, const Eigen::VectorXd& prior,
-    const Eigen::VectorXd& signal, double sigma2) const
+    const Eigen::VectorXd& signal, double sigma2, bool check_variance) const
 {
     if (prior.size() != rhs.cols() || signal.size() != prior.size())
         throw linalg::StableVarianceError(
@@ -3216,8 +3216,9 @@ Eigen::VectorXd StableBasisND::stableRangePosteriorDiagonal(
         variance(column) = nonnegativeEigenmodeVariance(
             projected.col(column), no_residual, Sr_, sigma2, 0.0,
             /*use_complement=*/false, local_prior);
-        linalg::requireStablePosteriorVariance(variance(column),
-                                               signal(column));
+        if (check_variance)
+            linalg::requireStablePosteriorVariance(variance(column),
+                                                   signal(column));
     }
     return variance;
 }

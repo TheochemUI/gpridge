@@ -120,17 +120,18 @@ void stableRangePosteriorDiagonal(const StableBasisND& basis,
             "columns disagree");
     if (n_energy <= 0 || n_energy >= Kstar.cols()) {
         variance = basis.stableRangePosteriorDiagonal(Kstar, prior, signal,
-                                                      total_sigma2);
+                                                      total_sigma2,
+                                                      /*check_variance=*/false);
         return;
     }
     const Eigen::Index n_gradient = Kstar.cols() - n_energy;
     variance.resize(Kstar.cols());
     variance.head(n_energy) = basis.stableRangePosteriorDiagonal(
         Kstar.leftCols(n_energy), prior.head(n_energy), signal.head(n_energy),
-        total_sigma2);
+        total_sigma2, /*check_variance=*/false);
     variance.tail(n_gradient) = basis.stableRangePosteriorDiagonal(
         Kstar.rightCols(n_gradient), prior.tail(n_gradient),
-        signal.tail(n_gradient), total_sigma2);
+        signal.tail(n_gradient), total_sigma2, /*check_variance=*/false);
 }
 
 template <typename Emit>
@@ -2185,6 +2186,12 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                     throw linalg::StableVarianceError(
                         "stable posterior variance is not finite and "
                         "nonnegative");
+                if (linalg::stablePosteriorVarianceEnabled())
+                    for (Eigen::Index channel = 0; channel < VarEG_R.size();
+                         ++channel)
+                        if (!replaced[static_cast<std::size_t>(channel)])
+                            linalg::requireStablePosteriorVariance(
+                                VarEG_R(channel), signal(channel));
                 if (!linalg::stablePosteriorVarianceEnabled())
                     hssvd_basis_.floorCertifiedSchurDiagonal(
                         Kstar, prior_diag, total_sigma2, VarEG_R, &replaced);
@@ -2259,6 +2266,11 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                                              &observation_noise, &replaced))
         throw linalg::StableVarianceError(
             "stable posterior variance is not finite and nonnegative");
+    if (linalg::stablePosteriorVarianceEnabled())
+        for (Eigen::Index channel = 0; channel < VarEG_R.size(); ++channel)
+            if (!replaced[static_cast<std::size_t>(channel)])
+                linalg::requireStablePosteriorVariance(VarEG_R(channel),
+                                                       signal(channel));
     if (!linalg::stablePosteriorVarianceEnabled())
         hssvd_basis_.floorCertifiedSchurDiagonal(
             Kstar, prior_diag, total_sigma2, VarEG_R, &replaced);
