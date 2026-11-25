@@ -610,9 +610,15 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
             prior_diag.size() != n)
             return false;
         const double total_sigma2 = totalPosteriorNoiseVariance();
-        Eigen::VectorXd var_e = hssvd_basis_.posteriorVarianceDiagonal(
-            Kstar, prior_diag, total_sigma2);
-        if (!linalg::stablePosteriorVarianceEnabled()) {
+        Eigen::VectorXd var_e;
+        if (linalg::stablePosteriorVarianceEnabled()) {
+            var_e = hssvd_basis_.posteriorVarianceDiagonal(
+                Kstar, prior_diag, total_sigma2);
+        } else {
+            Eigen::VectorXd projected =
+                hssvd_basis_.noisyRangeSelfQuadratic(Kstar, total_sigma2);
+            if (projected.size() != n || !projected.allFinite()) return false;
+            var_e = prior_diag - projected;
             for (Eigen::Index row = 0; row < var_e.size(); ++row) {
                 const double roundoff =
                     std::numeric_limits<double>::epsilon() *
