@@ -1138,7 +1138,7 @@ gpr_minimize_config_t gpr_minimize_config_defaults(void)
     c.max_iter = 500;
     c.max_oracle_calls = 0;
     c.gp_train_iter = 300;
-    c.n_initial_perturb = 4;
+    c.n_initial_perturb = 0;
     c.perturb_scale = 0.1;
     c.max_move = 0.1;
     c.max_training_points = 0;
