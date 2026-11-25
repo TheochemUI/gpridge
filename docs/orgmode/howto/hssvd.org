@@ -33,9 +33,15 @@ conditions the whole energy and gradient system. With noise variance
 
 Here \(r\) is the number of kept modes. The matrix \(K\) is never formed, so
 no jitter rescue is needed. The production route is the dual form. It
-eigendecomposes the \(n_{obs} \times n_{obs}\) kernel with LAPACK =dsyevr=, and
-it drops spectrum below a chop tolerance of 1e-6. (Sources: =gpr/ml/gp/StableBasis.h=;
-commits =34930aee1=, =b0e69c294=, =2937db94f=.)
+eigendecomposes the \(n_{obs} \times n_{obs}\) kernel with Eigen's
+self-adjoint solver on the host, never LAPACK =dsyevr=. On one MPI rank,
+cuSOLVER =syevd= is tried first whenever that library can be loaded, in
+both linalg modes, and a success replaces the Eigen pairs, so that GPU
+result is outside the bit-reproducible host claim. ScaLAPACK's distributed
+eigensolve runs only when =GPR_UNCONSTRAINED_REDUCTIONS= is set, more than
+one rank is present and the matrix order is at least 512. The route drops
+spectrum below a chop tolerance of 1e-6. (Sources: =gpr/ml/gp/StableBasis.cpp=
+=hostSymmetricEigenpairs=, =fastAllEigenpairs=, =dispatchAllEigenpairs=.)
 
 * Switches
 

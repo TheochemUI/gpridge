@@ -4391,10 +4391,16 @@ NB_MODULE(_core, m) {
       },
       "mode"_a,
       "Select the distributed factorization, process-wide: 'reproducible'\n"
-      "(tile-ordered kernels, the same bits at every rank and thread count,\n"
-      "and Eigen's own HS-SVD kernel eigensolver; the default) or 'library'\n"
-      "(ScaLAPACK/SLATE with threaded BLAS, and the linked LAPACK, ScaLAPACK\n"
-      "or cuSOLVER eigensolver).\n"
+      "(tile-ordered kernels, the same bits at every rank and thread count;\n"
+      "the default) or 'library' (ScaLAPACK/SLATE routines). The HS-SVD\n"
+      "kernel eigensolve does not follow this mode. The host solver is\n"
+      "always Eigen's self-adjoint solver, never LAPACK dsyevr. cuSOLVER\n"
+      "syevd is tried on one MPI rank whenever that library can be loaded,\n"
+      "in both modes, and a success replaces the Eigen pairs, so that GPU\n"
+      "result is outside the bit-reproducible host claim. ScaLAPACK's\n"
+      "distributed eigensolve runs only when GPR_UNCONSTRAINED_REDUCTIONS\n"
+      "is set, more than one rank is present and the matrix order is\n"
+      "at least 512; the mode does not select it.\n"
       "gp_neb and run_ocineb take theirs from GPNEBConfig.linalg_mode.\n"
       "Raises ValueError for any other name.");
   m.def(

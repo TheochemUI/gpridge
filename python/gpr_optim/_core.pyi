@@ -1452,11 +1452,17 @@ def set_linalg_mode(mode: str) -> None:
     """Select the distributed factorization for the whole process.
 
     ``"reproducible"`` (the default) uses tile-ordered kernels that give the
-    same bits at every rank and thread count, and Eigen's own solver for the
-    HS-SVD kernel eigensolve. ``"library"`` uses ScaLAPACK/SLATE with
-    threaded BLAS and the linked LAPACK, ScaLAPACK or cuSOLVER eigensolver
-    (``gprn --linalg-mode``). Any other name raises
-    ``InvalidArgumentError``, a ``ValueError``.
+    same bits at every rank and thread count. ``"library"`` calls the
+    ScaLAPACK/SLATE routines (``gprn --linalg-mode``). The HS-SVD kernel
+    eigensolve does not follow this mode: the host solver is always Eigen's
+    self-adjoint solver, never LAPACK ``dsyevr``. cuSOLVER ``syevd`` is tried
+    on one MPI rank whenever that library can be loaded, in both modes, and a
+    success replaces the Eigen pairs, so that GPU result is outside the
+    bit-reproducible host claim. ScaLAPACK's distributed eigensolve runs only
+    when ``GPR_UNCONSTRAINED_REDUCTIONS`` is set, more than one rank is
+    present and the matrix order is at least 512; the mode does not
+    select it. Any other name raises ``InvalidArgumentError``, a
+    ``ValueError``.
     """
 
 def linalg_mode() -> str:
