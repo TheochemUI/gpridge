@@ -233,6 +233,28 @@ UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path,
 
 UnifiedConfigMessage::~UnifiedConfigMessage() = default;
 
+OracleSelection readOracleSelection(gpr::schema::InputParameters::Reader params)
+{
+    OracleSelection out;
+    if (params.hasPotential()) out.potential = params.getPotential().cStr();
+    if (params.hasPotentialConfig()) {
+        capnp::MallocMessageBuilder message;
+        message.setRoot(params.getPotentialConfig());
+        const auto words = capnp::messageToFlatArray(message);
+        const auto bytes = words.asBytes();
+        out.potential_config.assign(bytes.begin(), bytes.end());
+    }
+    if (params.hasOraclePlugin()) {
+        const auto plugin = params.getOraclePlugin();
+        out.plugin_name = plugin.getPluginName().cStr();
+        out.library_path = plugin.getLibraryPath().cStr();
+        out.params_path = plugin.getParamsPath().cStr();
+        const auto payload = plugin.getOpaquePayload();
+        out.opaque_payload.assign(payload.begin(), payload.end());
+    }
+    return out;
+}
+
 gpr::schema::InputParameters::Reader UnifiedConfigMessage::reader() const
 {
     if (toml_message_) {

@@ -4,7 +4,7 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.17).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.18).
  */
 
 #ifndef GPR_OPTIM_HPP
@@ -55,6 +55,12 @@ enum class Status : int {
 enum class OptimAlg : int {
     Scg = GPR_OPT_SCG,
     Factorized = GPR_OPT_FACTORIZED,
+};
+
+enum class HssvdBackend : int {
+    Default = GPR_HSSVD_BACKEND_DEFAULT,
+    Hssvd = GPR_HSSVD_BACKEND_HSSVD,
+    Cholesky = GPR_HSSVD_BACKEND_CHOLESKY,
 };
 
 enum class NebMode : int {
@@ -1389,6 +1395,20 @@ public:
         return out;
     }
 
+    void set_hssvd_backend(bool enabled)
+    {
+        check(gpr_model_set_hssvd_backend(
+            handle_,
+            enabled ? GPR_HSSVD_BACKEND_HSSVD : GPR_HSSVD_BACKEND_CHOLESKY));
+    }
+
+    [[nodiscard]] bool hssvd_backend() const
+    {
+        int out = 0;
+        check(gpr_model_get_hssvd_backend(handle_, &out));
+        return out != GPR_HSSVD_BACKEND_CHOLESKY;
+    }
+
     [[nodiscard]] int n_observations() const
     {
         return gpr_model_n_observations(handle_);
@@ -1412,6 +1432,16 @@ private:
     gpr_model_t handle_ = nullptr;
     bool owns_ = false;
 };
+
+struct NebPosteriorFactorizations {
+    long hssvd = 0;
+    long cholesky = 0;
+};
+
+/// Factorizations performed by the band GP of a C-API NEB result.
+/// Both are zero when result is null or the run did not train a GP.
+[[nodiscard]] NebPosteriorFactorizations neb_posterior_factorizations(
+    gpr_neb_t result);
 
 class NebResult {
 public:
@@ -1540,6 +1570,11 @@ public:
         return rep;
     }
 
+    [[nodiscard]] NebPosteriorFactorizations posterior_factorizations() const
+    {
+        return neb_posterior_factorizations(handle_);
+    }
+
 private:
     gpr_neb_t handle_ = nullptr;
     bool owns_ = false;
@@ -1596,6 +1631,11 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
 inline void neb_request_sidpp(bool enable)
 {
     check(gpr_neb_request_sidpp(enable ? 1 : 0));
+}
+
+inline void minimize_request_max_inner_steps(int max_inner_steps)
+{
+    check(gpr_minimize_request_max_inner_steps(max_inner_steps));
 }
 
 [[nodiscard]] inline NebResult neb_search(gpr_oracle_fn oracle, void* user_data,

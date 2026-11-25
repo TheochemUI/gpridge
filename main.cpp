@@ -562,6 +562,11 @@ struct CliArgs {
     // table and the compiled-in backend elsewhere.
     std::string oracle_path = "auto";
     std::string potential_library;   // --potential-library PATH (engine path)
+    // --potential-params FILE or [oracle.plugin]: the engine's parameters
+    // message; set, any engine library loads without a table entry.
+    std::string potential_params;
+    std::vector<unsigned char> potential_payload;  // [oracle.plugin] payload
+    std::string plugin_name;                       // [oracle.plugin] name
     std::string engine_dir;          // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
@@ -1731,6 +1736,36 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << colorizer.warning(parser.formatUsage(progname)) << '\n';
         std::exit(1);
     }
+
+#ifdef USE_CAPNP
+    // [oracle] of a TOML --config names the oracle as it does for gprn. A
+    // flag given on the command line wins over the file.
+    if (gpr::io::isTomlConfigPath(args.config_file)) {
+        gpr::io::OracleSelection oracle;
+        try {
+            gpr::io::UnifiedConfigMessage message(
+                args.config_file, gpr::io::UnifiedConfigMethod::Dimer);
+            oracle = gpr::io::readOracleSelection(message.reader());
+        } catch (const std::exception& error) {
+            std::cerr << "--config " << args.config_file << ": "
+                      << error.what() << "\n";
+            std::exit(1);
+        }
+        if (!args.potential_set && !oracle.potential.empty()) {
+            args.potential = oracle.potential;
+            args.potential_set = true;
+        }
+        if (args.potential_parameters.empty())
+            args.potential_parameters = std::move(oracle.potential_config);
+        if (args.potential_library.empty())
+            args.potential_library = oracle.library_path;
+        if (args.potential_params.empty()) {
+            args.potential_params = oracle.params_path;
+            args.potential_payload = std::move(oracle.opaque_payload);
+        }
+        if (args.plugin_name.empty()) args.plugin_name = oracle.plugin_name;
+    }
+#endif
 
     if (!args.gp_environment_types.empty() && args.pos_file.empty())
         throw std::invalid_argument("--gp-environment-types requires --pos");
@@ -3591,8 +3626,10 @@ static int runGprd(int argc, char** argv)
 #endif
 
         ::gpr::rgpot_abi::requireCompatibleLibrary();
-        const pot::OraclePathChoice oracle_choice =
-            pot::selectOraclePath(cli.oracle_path, cli.potential);
+        const bool oracle_plugin =
+            !cli.potential_params.empty() || !cli.potential_payload.empty();
+        const pot::OraclePathChoice oracle_choice = pot::selectOraclePath(
+            cli.oracle_path, cli.potential, oracle_plugin);
         if (shouldReportProcessStatus()) {
             std::cout << pot::formatOraclePath(oracle_choice, cli.potential)
                       << "\n";
@@ -3610,6 +3647,9 @@ static int runGprd(int argc, char** argv)
             request.potential_config = native_request.config;
             request.library = cli.potential_library;
             request.engine_dir = cli.engine_dir;
+            request.params_path = cli.potential_params;
+            request.params_payload = cli.potential_payload;
+            request.plugin_name = cli.plugin_name;
             request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
             request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
             request.cp2k_max_scf = cli.cp2k_max_scf;

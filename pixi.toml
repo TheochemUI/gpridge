@@ -187,6 +187,8 @@ depends-on = ["mkrst", "doxybuild", "sphinxbld", "install-doxyhtml"]
 nanobind = ">=2.10.2,<3"
 meson-python = ">=0.19.0,<0.20"
 python-build = ">=1.2,<2"
+meson = ">=1.10,<2"
+ninja = ">=1.13,<2"
 gcc_linux-64 = ">=14"
 gxx_linux-64 = ">=14"
 gfortran_linux-64 = ">=14"
@@ -254,7 +256,7 @@ prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 install-cbindgen = { cmd = "bash scripts/install_cbindgen_pixi.sh" }
 build = { cmd = "pip install --no-build-isolation -e .", depends-on = ["install-cbindgen"] }
 test = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ -v", depends-on = ["build"] }
-test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
+test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --ignore=python/tests/test_wheel_metadata.py --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 # Needs a meson build tree with gprn, gprd and libgpr_optim in ./builddir
 # (or GPRIDGE_BUILD_DIR): every code block of the org pages runs as written.

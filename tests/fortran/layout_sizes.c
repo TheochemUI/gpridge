@@ -10,6 +10,11 @@
 
 #include "gpr/capi/gpr_optim_c.h"
 
+_Static_assert(sizeof(gpr_model_config_t) == 120,
+               "gpr_model_config_t must remain 120 bytes since ABI 1.19");
+_Static_assert(offsetof(gpr_model_config_t, use_hssvd_backend) == 112,
+               "use_hssvd_backend must stay at offset 112");
+
 enum {
     LAYOUT_ATOMS_CONFIG = 0,
     LAYOUT_MODEL_CONFIG = 1,
@@ -78,7 +83,7 @@ size_t gpr_layout_last_offset(int which)
         case LAYOUT_ATOMS_CONFIG:
             return offsetof(gpr_atoms_config_t, actdist_fro);
         case LAYOUT_MODEL_CONFIG:
-            return offsetof(gpr_model_config_t, use_ff_prior_mean);
+            return offsetof(gpr_model_config_t, use_hssvd_backend);
         case LAYOUT_DIMER_CONFIG:
             return offsetof(gpr_dimer_config_t, use_ff_prior_mean);
         case LAYOUT_NEB_CONFIG:

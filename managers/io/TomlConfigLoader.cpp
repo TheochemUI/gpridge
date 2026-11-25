@@ -838,7 +838,8 @@ void populateOracle(const toml::table& root,
 {
     const auto* oracle = tableAt(root, "oracle");
     if (!oracle) return;
-    rejectUnknownKeys(*oracle, {"potential", "parameters", "metatomic"},
+    rejectUnknownKeys(*oracle,
+                      {"potential", "parameters", "metatomic", "plugin"},
                       "oracle");
     setIfPresent<std::string>(*oracle, "potential", [&](const auto& value) {
         params.setPotential(value.c_str());
@@ -846,6 +847,26 @@ void populateOracle(const toml::table& root,
     if (const auto* parameters = tableAt(*oracle, "parameters"))
         populatePotentialStruct(*parameters,
                                 capnp::toDynamic(params.initPotentialConfig()));
+    if (const auto* plugin = tableAt(*oracle, "plugin")) {
+        rejectUnknownKeys(*plugin,
+                          {"plugin_name", "library_path", "params_path"},
+                          "oracle.plugin");
+        auto fields = params.initOraclePlugin();
+        setIfPresent<std::string>(*plugin, "plugin_name",
+                                  [&](const auto& value) {
+                                      fields.setPluginName(value.c_str());
+                                  });
+        setIfPresent<std::string>(*plugin, "library_path",
+                                  [&](const auto& value) {
+                                      fields.setLibraryPath(value.c_str());
+                                  });
+        setIfPresent<std::string>(*plugin, "params_path",
+                                  [&](const auto& value) {
+                                      fields.setParamsPath(value.c_str());
+                                  });
+        if (fields.getLibraryPath().size() == 0)
+            throw std::invalid_argument("oracle.plugin needs library_path");
+    }
     const auto* table = tableAt(*oracle, "metatomic");
     if (!table) return;
     rejectUnknownKeys(*table,

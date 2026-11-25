@@ -4,10 +4,9 @@
 
 """Tests for StudentTProcessRegression Python bindings."""
 
+import gpr_optim
 import numpy as np
 import pytest
-
-import gpr_optim
 
 
 def _make_lj_problem():
@@ -105,7 +104,7 @@ class TestStudentTProcess:
 
         alpha_before = np.asarray(tp.get_alpha()).copy()
         prefactor_before = tp.get_tp_prefactor()
-        mean_e_before, mean_g_before, var_e_before, var_g_before = _predict(tp)
+        mean_e_before, mean_g_before, _var_e_before, _var_g_before = _predict(tp)
 
         params_reinit = dict(params)
         params_reinit["magnSigma2"] = tp.get_magn_sigma2()

@@ -105,6 +105,14 @@ class ContributorGuideTest(unittest.TestCase):
                     (ROOT / entry).read_text(encoding="utf-8"),
                 )
 
+    def test_pixi_manifest_sympy_comment_matches_dependencies(self):
+        manifest_path = ROOT / "pixi.toml"
+        with manifest_path.open("rb") as handle:
+            manifest = tomllib.load(handle)
+        self.assertIn("sympy", manifest["dependencies"])
+        raw = manifest_path.read_text(encoding="utf-8")
+        self.assertNotIn("SymPy is not a workspace dependency", raw)
+
 
 class CodemetaAndJsonLdTest(unittest.TestCase):
     def test_codemeta_matches_citation_cff(self):

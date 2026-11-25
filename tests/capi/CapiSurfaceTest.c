@@ -99,6 +99,58 @@ static gpr_model_t trained_model(gpr_model_type_t type, gpr_atoms_t atoms)
     return model;
 }
 
+static void test_hssvd_backend(void)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    int enabled = -1;
+
+    CHECK(config.use_hssvd_backend == GPR_HSSVD_BACKEND_HSSVD);
+    CHECK(gpr_model_get_hssvd_backend(NULL, &enabled) == GPR_ERR_NULL_HANDLE);
+    CHECK(gpr_model_set_hssvd_backend(NULL, 0) == GPR_ERR_NULL_HANDLE);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_set_hssvd_backend(model, 0) == GPR_ERR_INVALID_ARG);
+    CHECK(atoms != NULL);
+    CHECK(model != NULL);
+
+    /* {0} is DEFAULT, which keeps the library HS-SVD selection. */
+    {
+        gpr_model_config_t zero = {0};
+        CHECK(zero.use_hssvd_backend == GPR_HSSVD_BACKEND_DEFAULT);
+        CHECK(zero.optim_alg == GPR_OPT_SCG);
+        CHECK(gpr_model_init(model, &zero, atoms) == GPR_SUCCESS);
+        CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+        CHECK(enabled == GPR_HSSVD_BACKEND_DEFAULT);
+    }
+
+    config.use_hssvd_backend = 7;
+    CHECK(gpr_model_init(model, &config, atoms) == GPR_ERR_INVALID_ARG);
+    config.use_hssvd_backend = GPR_HSSVD_BACKEND_CHOLESKY;
+    CHECK(gpr_model_init(model, &config, atoms) == GPR_SUCCESS);
+    CHECK(gpr_model_get_hssvd_backend(model, NULL) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+    CHECK(enabled == GPR_HSSVD_BACKEND_CHOLESKY);
+    CHECK(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_HSSVD) ==
+          GPR_SUCCESS);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+    CHECK(enabled == GPR_HSSVD_BACKEND_HSSVD);
+    CHECK(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_DEFAULT) ==
+          GPR_SUCCESS);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+    CHECK(enabled == GPR_HSSVD_BACKEND_DEFAULT);
+    CHECK(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_CHOLESKY) ==
+          GPR_SUCCESS);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+    CHECK(enabled == GPR_HSSVD_BACKEND_CHOLESKY);
+    CHECK(gpr_model_set_hssvd_backend(model, 7) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+    CHECK(enabled == GPR_HSSVD_BACKEND_CHOLESKY);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 static void test_model_predictions(void)
 {
     const double queries[2 * N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0,
@@ -1056,12 +1108,68 @@ static void test_marginal_likelihood_restarts(void)
     gpr_atoms_destroy(atoms);
 }
 
+/* A refused dense mean Hessian is reported as GPR_ERR_UNSUPPORTED and leaves
+ * H_out as it was. Two coincident atoms put the query on the pole of the
+ * inverse-distance descriptor. The default model prepares its HS-SVD block
+ * there, the block does not apply, and that refusal is final: the dense call
+ * does not fall through to the exact kernel or a stencil. The action does
+ * fall through, and the exact kernel's pair features reject the zero
+ * distance as an invalid argument without writing Hv_out. A non-finite query
+ * is refused before any assembly. */
+static void test_model_hessian_refusal(void)
+{
+    const double good_query[N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    const double coincident[N_COORDS] = {0.3, -0.1, 0.2, 0.3, -0.1, 0.2};
+    const double v[N_COORDS] = {0.3, -0.7, 0.2, 0.5, 1.1, -0.4};
+    const double sentinel = -3.5;
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = trained_model(GPR_MODEL_GP, atoms);
+    double h[N_COORDS * N_COORDS], hv[N_COORDS], nan_query[N_COORDS];
+    int i;
+
+    CHECK(gpr_model_predict_hessian(model, good_query, h, N_COORDS) ==
+          GPR_SUCCESS);
+
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        h[i] = sentinel;
+    CHECK(gpr_model_predict_hessian(model, coincident, h, N_COORDS) ==
+          GPR_ERR_UNSUPPORTED);
+    CHECK(gpr_last_status() == GPR_ERR_UNSUPPORTED);
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        CHECK(h[i] == sentinel);
+    for (i = 0; i < N_COORDS; ++i)
+        hv[i] = sentinel;
+    CHECK(gpr_model_predict_hessian_action(model, coincident, v, hv,
+                                           N_COORDS) == GPR_ERR_INVALID_ARG);
+    CHECK(strstr(gpr_last_error(), "pair distance") != NULL);
+    for (i = 0; i < N_COORDS; ++i)
+        CHECK(hv[i] == sentinel);
+
+    memcpy(nan_query, good_query, sizeof(nan_query));
+    nan_query[4] = NAN;
+    CHECK(gpr_model_predict_hessian(model, nan_query, h, N_COORDS) ==
+          GPR_ERR_UNSUPPORTED);
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        CHECK(h[i] == sentinel);
+
+    /* The refusal belongs to that query: the next one is answered. */
+    CHECK(gpr_model_predict_hessian(model, good_query, h, N_COORDS) ==
+          GPR_SUCCESS);
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        CHECK(isfinite(h[i]));
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 int main(void)
 {
     test_atoms_descriptor();
+    test_hssvd_backend();
     test_model_predictions();
     test_checked_extents();
     test_model_hessian();
+    test_model_hessian_refusal();
     test_model_hyperparameters();
     test_tp_prefactor();
     test_analytic_potentials();

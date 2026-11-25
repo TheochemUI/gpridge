@@ -41,7 +41,7 @@ namespace gpr::capi::testing {
  *         GPR_ERR_NOT_TRAINED before gpr_model_train, or the status of a
  *         failed conditioning.
  */
-int setHssvdBackend(gpr_model_t model, bool enabled);
+int setHssvdBackend(gpr_model_t model, gpr_hssvd_backend_t selection);
 
 }  // namespace gpr::capi::testing
 

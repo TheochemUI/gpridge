@@ -9069,6 +9069,36 @@ bool admitRecoveryGrowthObservation(
 
 namespace {
 
+thread_local PosteriorFactorizationCounts* posterior_factorization_sink =
+    nullptr;
+
+void add_factorization_delta(gpr::GaussianProcessRegression& model,
+                             std::size_t hssvd_baseline,
+                             std::size_t cholesky_baseline)
+{
+    if (posterior_factorization_sink == nullptr) return;
+    posterior_factorization_sink->hssvd +=
+        model.hssvdFullFactorizationsForTesting() - hssvd_baseline;
+    posterior_factorization_sink->cholesky +=
+        model.fullCholeskyFactorizationsForTesting() - cholesky_baseline;
+}
+
+}  // namespace
+
+PosteriorFactorizationScope::PosteriorFactorizationScope(
+    PosteriorFactorizationCounts& counts)
+    : previous_(posterior_factorization_sink)
+{
+    posterior_factorization_sink = &counts;
+}
+
+PosteriorFactorizationScope::~PosteriorFactorizationScope()
+{
+    posterior_factorization_sink = previous_;
+}
+
+namespace {
+
 // Post-convergence competing-channel survey (surrogate-only, zero
 // oracle cost). Re-relaxes perturbed copies of the INITIAL band on the
 // final GP with a plain steepest-descent NEB and reports where each
@@ -9498,6 +9528,40 @@ void resolvePendingFixedPointCampaign(
         }
     }
 }
+
+class PosteriorFactorizationGuard {
+public:
+    PosteriorFactorizationGuard(gpr::GaussianProcessRegression& gp,
+                                ActiveLearningSession* session)
+        : gp_(gp),
+          session_(session),
+          hssvd0_(gp.hssvdFullFactorizationsForTesting()),
+          cholesky0_(gp.fullCholeskyFactorizationsForTesting())
+    {
+    }
+
+    ~PosteriorFactorizationGuard()
+    {
+        add_factorization_delta(gp_, hssvd0_, cholesky0_);
+        if (session_ == nullptr) return;
+        for (auto& slot: session_->image_models) {
+            gpr::GaussianProcessRegression* model = slot.gp();
+            if (model == nullptr || model == &gp_) continue;
+            add_factorization_delta(*model, 0, 0);
+        }
+    }
+
+    PosteriorFactorizationGuard(const PosteriorFactorizationGuard&) = delete;
+    PosteriorFactorizationGuard& operator=(const PosteriorFactorizationGuard&) =
+        delete;
+
+private:
+    gpr::GaussianProcessRegression& gp_;
+    ActiveLearningSession* session_;
+    std::size_t hssvd0_;
+    std::size_t cholesky0_;
+};
+
 // The GP-OIE driver: the outer acquisition loop, the inner GP relaxation, the
 // climbing-image certification and the hook protocol. It shares nothing with
 // the standard and AIE branches beyond the initial path and the values threaded
@@ -9538,6 +9602,7 @@ GPNEBResult runGpOieNeb(
 
     gpr::GaussianProcessRegression local_gp;
     gpr::GaussianProcessRegression& gp = session ? session->gp : local_gp;
+    PosteriorFactorizationGuard factorization_guard(gp, session);
 
     gpr::Observation local_training_obs;
     gpr::Observation& training_obs =

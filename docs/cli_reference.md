@@ -318,6 +318,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--task-name <name>` | string | `omol` | UMA task head. |
 | `--oracle-path <engine\|direct>` | choice | `auto` | Reach the potential through its rgpot engine plugin (engine) or the backend compiled into this binary (direct). Default: the engine for potentials with a generic engine (UMA, CPMD, CP2K, LAMMPS), direct for the rest. |
 | `--potential-library <PATH>` | path | unset | Engine library to load instead of the potential name's default (engine path). |
+| `--potential-params <FILE>` | path | unset | Parameters message handed unread to the engine library, which then needs no table entry: any rgpot engine plugin loads from `--potential-library` and this file. Selects the engine path. TOML: [oracle.plugin] library_path and params_path. |
 | `--engine-dir <DIR>` | path | unset | Directory holding the engine libraries (engine path); else `$RGPOT_ENGINE_PATH`, the install prefix's lib next to the executable, the build tree's rgpot subproject, then the loader's search path. |
 | `--uma-charge <N>` | int | `0` | UMA total charge. |
 | `--uma-spin <N>` | int | `1` | UMA spin multiplicity (fairchem atoms.info["spin"]). |
@@ -346,7 +347,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 
 ### Shared oracle options
 
-`gprn` and `gprd` register the same potential options from `gpr/cli/PotentialOptions.h`: `--potential`, `--list-potentials`, `--potential-config`, `--model`, `--device`, `--task-name`, the `--uma-*`, `--mopac-*`, `--cpmd-*` and `--cp2k-*` options, `--potential-library`, `--engine-dir`, `--lammps-params` and `--oracle-path`.
+`gprn` and `gprd` register the same potential options from `gpr/cli/PotentialOptions.h`: `--potential`, `--list-potentials`, `--potential-config`, `--model`, `--device`, `--task-name`, the `--uma-*`, `--mopac-*`, `--cpmd-*` and `--cp2k-*` options, `--potential-library`, `--potential-params`, `--engine-dir`, `--lammps-params` and `--oracle-path`.
 `--list-potentials` prints the rgpot backends compiled into the executable and their build requirements.
 A compiled backend can still need an external calculator library or a model file.
 `--potential-config` takes a Cap'n Proto `PotentialConfig` message; a TOML file carries the same message under `[oracle]`, see {doc}`/reference/config_keys`.
