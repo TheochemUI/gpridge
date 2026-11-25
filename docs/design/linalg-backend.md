@@ -95,7 +95,7 @@ Eigen or LAPACK is called directly and a backend swap does not reach it.
 |---|---|---|---|
 | HS-SVD of the stable basis | `ml/gp/StableBasis.cpp`: `BDCSVD` at 679, 726, 1496, 1656, 1962, 2067, 2169, 2329; randomized path (StableBasis.h:254) | `Eigen::MatrixXd` | bypass |
 | Distributed SVD | `distributed_thin_svd`, `_colblock`, `_tsqr` (BackendContext) | BLACS | scalapack/slate |
-| Large symmetric eigen (HS-SVD kernel, N x N) | `StableBasis.cpp`: `LapackRrrLib` dsyevr (35-510, driver dsyevr/dsyevd), `SelfAdjointEigenSolver` (960, 1049, 1292, 1407, 1566); `linalg/TwoStageEigen.cpp` dsbevd; `linalg/CusolverEigh.cpp` cuSOLVER eigh | LAPACK, cuSOLVER | bypass (own dispatch) |
+| Large symmetric eigen (HS-SVD kernel, N x N) | `StableBasis.cpp` `hostSymmetricEigenpairs` calls `teamDivideConquerEigen` (`Eigen::SelfAdjointEigenSolver`, never LAPACK `dsyevr`) in both linalg modes. `fastAllEigenpairs` tries cuSOLVER `syevd` when `nprocs == 1` and the library loads, regardless of mode; a success replaces the Eigen pairs. ScaLAPACK `distributed_symmetric_eigen` runs only when `GPR_UNCONSTRAINED_REDUCTIONS` is set, more than one rank is present and the matrix order is at least 512 | Eigen host, optional cuSOLVER, optional ScaLAPACK | bypass (own dispatch) |
 | Distributed eigen | `distributed_symmetric_eigen` (pdsyevd or `slate_kernels::heev_lower`) | BLACS | scalapack/slate |
 | Small dense (k x k, 3N x 3N) | `RayleighRitz.h:163`, `ArrowheadEigen.cpp:341`, `optimization/*Curvature*`, `quantum/*`, `neb/VibrationalIndexGate`, `ml/LaplaceINLA.cpp:92,260`, `BayesianModelAveraging.cpp:82`, `ARDGridSearch.cpp:95`, `IterGP.cpp:64` | `Eigen::SelfAdjointEigenSolver` | bypass, host by design |
 
@@ -147,7 +147,7 @@ HS-SVD, eigendecomposition and SVD, by size:
 | Size | Sites | Solver | Route |
 |---|---|---|---|
 | Thin SVD of the design, `nobs x N` | `StableBasis1D::factorize`, `StableBasisND::factorizeGPCartesian`, the randomized range finder, `factorizeKernelAppend`, `affineSpanBasis` | `BDCSVD`, `HouseholderQR` | bypass; `factorizeGPCartesianDistributed` goes through `distributed_thin_svd_tsqr` (`pdgesvd_` variants exist and the TSQR path is the one used) |
-| Dual-kernel eigen, order n | `factorizeKernel`, `factorizeKernelDistributed`, `factorizeKernelLapackRrr`, `factorizeNoisyKernel*`, `factorizeKernelAppend` | `dsyevr`, `CusolverEigh`, `TeamEigen`, `pdsyev*`, SLATE `heev`, `SelfAdjointEigenSolver` fallback | own dispatch chain (`fastAllEigenpairs`, `dispatchAllEigenpairs`) |
+| Dual-kernel eigen, order n | `factorizeKernel`, `factorizeKernelDistributed`, `factorizeKernelLapackRrr` (the name is the configuration key; the host path does not call LAPACK `dsyevr`), `factorizeNoisyKernel*`, `factorizeKernelAppend` | host `Eigen::SelfAdjointEigenSolver` via `teamDivideConquerEigen`; cuSOLVER `syevd` when `nprocs == 1` and the library loads, in both linalg modes, replacing the Eigen pairs; ScaLAPACK/SLATE `distributed_symmetric_eigen` only when `GPR_UNCONSTRAINED_REDUCTIONS` is set, `nprocs > 1` and the order is at least 512 | own dispatch chain (`fastAllEigenpairs`, `dispatchAllEigenpairs`) |
 | Hyperparameter and Laplace spectra | `Optimize.cpp`, `LaplaceINLA.cpp`, `ARDGridSearch.cpp`, `BayesianModelAveraging.cpp`, `IterGP.cpp` | `SelfAdjointEigenSolver` | bypass |
 | Iterative | `linop/Krylov.*` (Lanczos variance cache, stochastic Lanczos quadrature), `quantum/SpectralDeterminant.h` | matvec plus a small `SelfAdjointEigenSolver` on the tridiagonal | linop; host |
 | 3N x 3N, k x k, 3 x 3 | IRC, dimer, NEB, `AtomicDimer.cpp` (`RayleighRitz.h`), curvature spectra, Kabsch | `SelfAdjointEigenSolver`, `JacobiSVD`, `GeneralizedSelfAdjointEigenSolver` (one site) | bypass; host by design |
@@ -258,8 +258,10 @@ that the backend interface does not yet name (section 6).
 * Small dense solves (k x k, 3N x 3N, Rayleigh-Ritz, arrowhead): too small to
   amortise a launch, and the spectral post-processing branches on the result.
 * HS-SVD and the large symmetric eigensolvers until a backend implements
-  `eigh` and thin SVD; they keep their own dispatch (dsyevr, dsbevd,
-  cuSOLVER eigh).
+  `eigh` and thin SVD; they keep their own dispatch (host Eigen
+  self-adjoint, cuSOLVER `syevd` on one rank when the library loads,
+  ScaLAPACK when `GPR_UNCONSTRAINED_REDUCTIONS` is set with more than one
+  rank and order at least 512).
 * Anything that must equal the serial Eigen bits (`SerialEqual`), by
   declaration.
 
