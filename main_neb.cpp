@@ -1733,7 +1733,8 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     }
 
     gpr::neb::GPNEBConfig neb_cfg;
-    gpr::io::applyNebConfigFromCapnp(params, neb_cfg);
+    gpr::io::applyNebConfigFromCapnp(params, neb_cfg,
+                                     /*validate_rigid_deflation=*/false);
     gpr::neb::OCINEBConfig oci_cfg;
     gpr::io::applyOciConfigFromCapnp(params, oci_cfg);
     gpr::io::MetatomicConfigFields meta_cfg;
