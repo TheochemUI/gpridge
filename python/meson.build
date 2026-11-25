@@ -108,10 +108,37 @@ py.install_sources(
 )
 
 if sbom_enabled
-    meson.add_install_script(
-        files('../scripts/install_python_sbom.py'),
-        meson.project_build_root(),
-        py.get_install_dir() / 'gpr_optim' / 'sbom',
+    python_sbom_dir = py.get_install_dir() / 'gpr_optim' / 'sbom'
+    custom_target(
+        'python-package-sbom',
+        input: [
+            gpr_sbom_gen[0],
+            gpr_sbom_gen[1],
+            gpr_sbom_gen[2],
+            gpr_sbom_gen[3],
+        ],
+        output: [
+            'gpridge.cdx.json',
+            'gpridge.spdx.json',
+            'gpridge.spdx3.json',
+            'gpridge.sbom.sha256',
+        ],
+        command: [
+            find_program('python3'),
+            '-c',
+            'import shutil, sys; [shutil.copyfile(src, dst) for src, dst in zip(sys.argv[1:5], sys.argv[5:9])]',
+            '@INPUT@',
+            '@OUTPUT@',
+        ],
+        depends: gpr_sbom_gen,
+        build_by_default: true,
+        install: true,
+        install_dir: [
+            python_sbom_dir,
+            python_sbom_dir,
+            python_sbom_dir,
+            python_sbom_dir,
+        ],
         install_tag: 'runtime',
     )
 endif
