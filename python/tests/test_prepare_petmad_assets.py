@@ -89,8 +89,8 @@ def test_write_capnp_params_missing_prior_defaults_and_initializes(tmp_path):
         assert loaded.gpr.prior.nu == 20.0
         assert loaded.gpr.prior.s2 == 1.0
 
-    gpr_optim = pytest.importorskip("gpr_optim")
-    ase = pytest.importorskip("ase")
+    import ase
+    import gpr_optim
     from gpr_optim._api import default_parameters
     from gpr_optim._core import GaussianProcessRegression
     from gpr_optim.ase_bridge import make_atoms_configuration
