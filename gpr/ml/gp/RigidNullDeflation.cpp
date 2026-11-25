@@ -577,7 +577,7 @@ bool prepareRigidDeflationState(
         }
         const double vavg = vsum / static_cast<double>(D);
         if (!std::isfinite(vmin) || !std::isfinite(vmax) || !(vmin > 0.0) ||
-            (vmax - vmin) > 1e-12 * std::max(1.0, vmax)) {
+            (vmax - vmin) > 1e-12 * vmax) {
             state.reset();
             diag.reason = "nonuniform_gradient_noise";
             return false;
@@ -631,6 +631,7 @@ bool verifySignalKernelRigidNullspace(const EigenMatrix& signal_kernel,
 
     double kr_sq = 0.0;
     double k_grad_sq = 0.0;
+    double schur_err = 0.0;
     const Eigen::Index M = state.num_geometries;
     const Eigen::Index D = state.grad_dim;
 
@@ -641,7 +642,9 @@ bool verifySignalKernelRigidNullspace(const EigenMatrix& signal_kernel,
                 signal_kernel.middleCols(blk.full_row_offset + 1, D);
             k_grad_sq += K_cols.squaredNorm();
             const EigenMatrix KR = K_cols * blk.R;
-            kr_sq += KR.squaredNorm();
+            const double blk_kr_sq = KR.squaredNorm();
+            kr_sq += blk_kr_sq;
+            schur_err += blk_kr_sq / blk.grad_noise_variance;
         }
     } else {
         EigenMatrix K_cols(state.full_rows, D);
@@ -652,7 +655,9 @@ bool verifySignalKernelRigidNullspace(const EigenMatrix& signal_kernel,
             }
             k_grad_sq += K_cols.squaredNorm();
             const EigenMatrix KR = K_cols * blk.R;
-            kr_sq += KR.squaredNorm();
+            const double blk_kr_sq = KR.squaredNorm();
+            kr_sq += blk_kr_sq;
+            schur_err += blk_kr_sq / blk.grad_noise_variance;
         }
     }
 
@@ -660,11 +665,14 @@ bool verifySignalKernelRigidNullspace(const EigenMatrix& signal_kernel,
     const double k_grad_norm = std::sqrt(k_grad_sq);
     const double scale = std::max(1.0e-30, k_grad_norm);
     const double rel_norm = kr_norm / scale;
+    const double rel_schur_err = schur_err / scale;
     diag.kernel_null_norm = kr_norm;
     diag.kernel_relative_null_norm = rel_norm;
+    diag.kernel_schur_null_error = schur_err;
+    diag.kernel_relative_schur_null_error = rel_schur_err;
 
     if (!std::isfinite(kr_norm) || !std::isfinite(k_grad_norm) ||
-        kr_norm > rel_tol * scale) {
+        !std::isfinite(schur_err) || kr_norm > rel_tol * scale) {
         diag.applied = false;
         diag.reason = "kernel_nullspace_check_failed";
         diag.deflated_rows = diag.full_rows;
@@ -673,7 +681,80 @@ bool verifySignalKernelRigidNullspace(const EigenMatrix& signal_kernel,
     }
 
     diag.applied = true;
-    diag.reason = "deflated_exact";
+    diag.reason =
+        (rel_schur_err <= rel_tol) ? "deflated_exact" : "deflated_projected";
+    return true;
+}
+
+bool verifyCrossBlockRigidNullspace(const EigenMatrix& cross_kernel,
+                                    const RigidDeflationState& tail_state,
+                                    const RigidDeflationState& old_state,
+                                    RigidDeflationDiagnostic& diag,
+                                    double rel_tol)
+{
+    if (!tail_state.factor_order || !old_state.factor_order ||
+        cross_kernel.rows() != tail_state.full_rows ||
+        cross_kernel.cols() != old_state.full_rows) {
+        diag.applied = false;
+        diag.reason = "kernel_nullspace_check_failed";
+        return false;
+    }
+
+    double left_kr_sq = 0.0;
+    double left_grad_sq = 0.0;
+    double left_schur_err = 0.0;
+    for (Eigen::Index i = 0; i < tail_state.num_geometries; ++i) {
+        const auto& blk = tail_state.blocks[static_cast<std::size_t>(i)];
+        const auto K_rows =
+            cross_kernel.middleRows(blk.full_row_offset + 1, blk.full_grad_dim);
+        left_grad_sq += K_rows.squaredNorm();
+        const EigenMatrix RK = blk.R.transpose() * K_rows;
+        const double blk_sq = RK.squaredNorm();
+        left_kr_sq += blk_sq;
+        left_schur_err += blk_sq / blk.grad_noise_variance;
+    }
+
+    double right_kr_sq = 0.0;
+    double right_grad_sq = 0.0;
+    double right_schur_err = 0.0;
+    for (Eigen::Index j = 0; j < old_state.num_geometries; ++j) {
+        const auto& blk = old_state.blocks[static_cast<std::size_t>(j)];
+        const auto K_cols =
+            cross_kernel.middleCols(blk.full_row_offset + 1, blk.full_grad_dim);
+        right_grad_sq += K_cols.squaredNorm();
+        const EigenMatrix KR = K_cols * blk.R;
+        const double blk_sq = KR.squaredNorm();
+        right_kr_sq += blk_sq;
+        right_schur_err += blk_sq / blk.grad_noise_variance;
+    }
+
+    const double kr_norm = std::sqrt(left_kr_sq + right_kr_sq);
+    const double k_grad_norm = std::sqrt(left_grad_sq + right_grad_sq);
+    const double scale = std::max(1.0e-30, k_grad_norm);
+    const double rel_norm = kr_norm / scale;
+    const double schur_err = left_schur_err + right_schur_err;
+    const double rel_schur_err = schur_err / scale;
+
+    diag.kernel_null_norm = std::max(diag.kernel_null_norm, kr_norm);
+    diag.kernel_relative_null_norm =
+        std::max(diag.kernel_relative_null_norm, rel_norm);
+    diag.kernel_schur_null_error =
+        std::max(diag.kernel_schur_null_error, schur_err);
+    diag.kernel_relative_schur_null_error =
+        std::max(diag.kernel_relative_schur_null_error, rel_schur_err);
+
+    if (!std::isfinite(kr_norm) || !std::isfinite(k_grad_norm) ||
+        !std::isfinite(schur_err) || kr_norm > rel_tol * scale) {
+        diag.applied = false;
+        diag.reason = "kernel_nullspace_check_failed";
+        diag.deflated_rows = diag.full_rows;
+        diag.rigid_modes = 0;
+        return false;
+    }
+
+    if (rel_schur_err > rel_tol) {
+        diag.reason = "deflated_projected";
+    }
     return true;
 }
 

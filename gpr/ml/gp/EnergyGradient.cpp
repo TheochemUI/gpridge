@@ -199,25 +199,13 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     EnergyAndGradient& energy_and_gradient)
 {
     if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
-    struct ScopedDeflationClear {
-        detail::RigidDeflationState saved;
-        detail::RigidDeflationState& target;
-        explicit ScopedDeflationClear(detail::RigidDeflationState& state)
-            : saved(std::move(state)), target(state)
-        {
-            target.reset();
-        }
-        ~ScopedDeflationClear()
-        {
-            target = std::move(saved);
-        }
-    } local_deflation_guard(rigid_deflation_);
     // Local-only NLML + gradient evaluator. Uses Eigen LLT on a stack-
     // local copy of the training kernel; never enters the ScaLAPACK
-    // collective Cholesky path. Required by the SVGD particle oracle
-    // distributed across MPI ranks: each rank holds a different theta_k
-    // and a collective Cholesky would either deadlock or feed different
-    // matrices into the same global call.
+    // collective Cholesky path and never mutates rigid_deflation_. Required
+    // by the SVGD particle oracle distributed across MPI ranks: each rank
+    // holds a different theta_k and a collective Cholesky would either
+    // deadlock or feed different matrices into the same global call.
+    const detail::RigidDeflationState no_deflation;
     setParameters(w);
 
     const Eigen::Index n = x.rows();
@@ -341,11 +329,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, no_inverse,
                                  *const_cov_fun, gdata, gprior,
                                  /*serial_per_rank=*/true, gradient_geometry,
-                                 &matrix_llt);
+                                 &matrix_llt, &no_deflation);
     calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, no_inverse,
                                  *sexpat_cov_func, gdata, gprior,
                                  /*serial_per_rank=*/true, gradient_geometry,
-                                 &matrix_llt);
+                                 &matrix_llt, &no_deflation);
 
     FieldMatrixd gprior_lik;
     if (lik_gaussian) lik_gaussian->evaluateLogPriorGradient(gprior_lik);
@@ -358,8 +346,8 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     // on that dense factor. A collective trace_inverse would write it
     // over the shared distributed factor cache.
     appendLikelihoodNoiseGradient(alpha_local, no_inverse, matrix_llt,
-                                  /*use_solve_based_trace=*/true, gdata,
-                                  gprior);
+                                  /*use_solve_based_trace=*/true, gdata, gprior,
+                                  &no_deflation);
 
     if (gprior.size() != 0) {
         if (energy_and_gradient.gradient.rows() != gprior.size()) {
@@ -2346,13 +2334,16 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 }
 
 double GaussianProcessRegression::traceInverseProduct(
-    const EigenMatrix& factor, const EigenMatrix& observation_order) const
+    const EigenMatrix& factor, const EigenMatrix& observation_order,
+    const detail::RigidDeflationState* deflation_override) const
 {
     if (observation_order.rows() != observation_order.cols())
         return std::numeric_limits<double>::quiet_NaN();
-    if (rigid_deflation_.isActiveForFullOrder(observation_order.rows()) &&
-        factor.rows() == rigid_deflation_.deflated_rows &&
-        factor.cols() == rigid_deflation_.deflated_rows) {
+    const detail::RigidDeflationState& active_deflation =
+        deflation_override != nullptr ? *deflation_override : rigid_deflation_;
+    if (active_deflation.isActiveForFullOrder(observation_order.rows()) &&
+        factor.rows() == active_deflation.deflated_rows &&
+        factor.cols() == active_deflation.deflated_rows) {
         EigenMatrix factor_order = observation_order;
         if (hasTrainingPermutation() &&
             static_cast<Eigen::Index>(training_permutation_.perm.size()) ==
@@ -2361,7 +2352,7 @@ double GaussianProcessRegression::traceInverseProduct(
                                                        training_permutation_);
         }
         return linalg::trace_solve_product(
-            factor, rigid_deflation_.projectSymmetric(factor_order));
+            factor, active_deflation.projectSymmetric(factor_order));
     }
     if (factor.rows() != observation_order.rows() ||
         factor.cols() != observation_order.cols())
