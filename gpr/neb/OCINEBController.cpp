@@ -2837,8 +2837,16 @@ void OCINEBController::runBurstUnderSessionModelLease(
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
     dimer.setSecantHessianConfig(neb_config.secant_hessian);
+    const gpr::optim::SecantCurvatureCounts replayed_secants =
+        dimer.secantLedger();
     dimer.execute(potential);
-    session.addSecantCounts(dimer.secantLedger());
+    gpr::optim::SecantCurvatureCounts fresh_secants = dimer.secantLedger();
+    fresh_secants.pairs_accepted -= replayed_secants.pairs_accepted;
+    fresh_secants.pairs_rejected -= replayed_secants.pairs_rejected;
+    fresh_secants.hvp_calls -= replayed_secants.hvp_calls;
+    fresh_secants.consistency_rejections -=
+        replayed_secants.consistency_rejections;
+    session.addSecantCounts(fresh_secants);
 
     result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
     mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
@@ -4990,8 +4998,16 @@ IndexEscapeResult runIndexEscapeGpDimer(
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
     dimer.setSecantHessianConfig(neb_config.secant_hessian);
+    const gpr::optim::SecantCurvatureCounts replayed_secants =
+        dimer.secantLedger();
     dimer.execute(potential);
-    session.addSecantCounts(dimer.secantLedger());
+    gpr::optim::SecantCurvatureCounts fresh_secants = dimer.secantLedger();
+    fresh_secants.pairs_accepted -= replayed_secants.pairs_accepted;
+    fresh_secants.pairs_rejected -= replayed_secants.pairs_rejected;
+    fresh_secants.hvp_calls -= replayed_secants.hvp_calls;
+    fresh_secants.consistency_rejections -=
+        replayed_secants.consistency_rejections;
+    session.addSecantCounts(fresh_secants);
 
     out.oracle_calls = static_cast<int>(dimer.getTotalForceCalls());
     out.phases = static_cast<int>(dimer.getPhaseHistory().size());
