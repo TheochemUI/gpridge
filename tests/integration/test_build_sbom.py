@@ -604,7 +604,7 @@ def test_documents_do_not_leak_host_paths_or_over_scrub_usernames(
     )
     for name, value in (
         ("intro-dependencies.json", []),
-        ("intro-projectinfo.json", {"version": "1"}),
+        ("intro-projectinfo.json", {"version": "1", "license": ["MIT"]}),
         ("intro-compilers.json", {}),
     ):
         (info / name).write_text(json.dumps(value))
@@ -927,7 +927,9 @@ def _write_info(directory: Path, dependencies: list) -> Path:
     info = directory / "meson-info"
     info.mkdir(parents=True, exist_ok=True)
     (info / "intro-dependencies.json").write_text(json.dumps(dependencies))
-    (info / "intro-projectinfo.json").write_text(json.dumps({"version": "1"}))
+    (info / "intro-projectinfo.json").write_text(
+        json.dumps({"version": "1", "license": ["MIT"]})
+    )
     (info / "intro-compilers.json").write_text(json.dumps({}))
     (info / "intro-buildoptions.json").write_text(json.dumps([]))
     return info
@@ -1569,6 +1571,69 @@ def test_generation_stops_on_an_invalid_license(tmp_path: Path) -> None:
     assert "'MIT-ish'" in root.stderr
 
 
+def _generate_root_license(
+    tmp_path: Path, license: list[str] | None
+) -> subprocess.CompletedProcess[str]:
+    info = _write_info(tmp_path / "build", [])
+    project: dict = {"version": "1"}
+    if license is not None:
+        project["license"] = license
+    (info / "intro-projectinfo.json").write_text(json.dumps(project))
+    output = tmp_path / "out"
+    output.mkdir()
+    return subprocess.run(
+        [
+            sys.executable,
+            str(GENERATOR),
+            "--source-root",
+            str(_fake_source(tmp_path)),
+            "--meson-info",
+            str(info),
+            "--name",
+            "fixture",
+            "--version",
+            "1",
+            *(
+                item
+                for flag, name in (
+                    ("--cdx", "gpridge.cdx.json"),
+                    ("--spdx", "gpridge.spdx.json"),
+                    ("--spdx3", "gpridge.spdx3.json"),
+                    ("--sha", "gpridge.sbom.sha256"),
+                    ("--header", "gpr_sbom_digest.h"),
+                )
+                for item in (flag, str(output / name))
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+    )
+
+
+def test_root_license_is_the_project_license_meson_records(tmp_path: Path) -> None:
+    generated = _generate_root_license(tmp_path, ["MIT OR Apache-2.0", "BSD-3-Clause"])
+    assert generated.returncode == 0, generated.stderr
+    cdx = json.loads((tmp_path / "out" / "gpridge.cdx.json").read_text())
+    assert cdx["metadata"]["component"]["licenses"] == [
+        {"expression": "(MIT OR Apache-2.0) AND BSD-3-Clause"}
+    ]
+    for path, flag in (
+        (ROOT / "meson.build", "'--license'"),
+        (ROOT / "scripts" / "dist_sbom.py", '"--license"'),
+    ):
+        assert flag not in path.read_text(encoding="utf-8"), path
+
+
+def test_a_project_without_a_license_needs_one_on_the_command_line(
+    tmp_path: Path,
+) -> None:
+    generated = _generate_root_license(tmp_path, None)
+    assert generated.returncode != 0
+    assert "no root license" in generated.stderr
+    assert not (tmp_path / "out" / "gpridge.cdx.json").exists()
+
+
 def test_unknown_license_is_not_fabricated_as_mit() -> None:
     module = _generator_module()
     assert module.dependency_license({"name": "unmapped"}) == "NOASSERTION"
@@ -2002,7 +2067,7 @@ def test_home_root_does_not_rewrite_absolute_paths(tmp_path: Path) -> None:
     )
     for name, value in (
         ("intro-dependencies.json", []),
-        ("intro-projectinfo.json", {"version": "1"}),
+        ("intro-projectinfo.json", {"version": "1", "license": ["MIT"]}),
         ("intro-compilers.json", {}),
     ):
         (info / name).write_text(json.dumps(value))
@@ -3485,7 +3550,9 @@ def test_depfile_uses_the_compiler_openmp_runtime(tmp_path: Path) -> None:
             ]
         )
     )
-    (info / "intro-projectinfo.json").write_text(json.dumps({"version": "1"}))
+    (info / "intro-projectinfo.json").write_text(
+        json.dumps({"version": "1", "license": ["MIT"]})
+    )
     (info / "intro-compilers.json").write_text(
         json.dumps({"host": {"cpp": {"id": "clang"}}})
     )
