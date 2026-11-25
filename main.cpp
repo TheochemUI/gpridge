@@ -1747,8 +1747,8 @@ CliArgs parseCli(int argc, char** argv)
                 args.config_file, gpr::io::UnifiedConfigMethod::Dimer);
             oracle = gpr::io::readOracleSelection(message.reader());
         } catch (const std::exception& error) {
-            std::cerr << "--config " << args.config_file << ": "
-                      << error.what() << "\n";
+            std::cerr << "--config " << args.config_file << ": " << error.what()
+                      << "\n";
             std::exit(1);
         }
         if (!args.potential_set && !oracle.potential.empty()) {
