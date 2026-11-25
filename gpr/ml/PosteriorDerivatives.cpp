@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "../auxiliary/AdditionalFunctionality.h"
 #include "../optimization/PhysicalCurvatureBasis.h"
 #include "../optimization/StencilIndex.h"
 
@@ -22,6 +23,39 @@ DerivativeReport refuse(DerivativeStatus status, std::string message)
     report.status = status;
     report.message = std::move(message);
     return report;
+}
+
+std::string negativeMessage(const char* what, double value, int point)
+{
+    return std::string(what) + " " + std::to_string(value) + " at point " +
+           std::to_string(point) +
+           " is negative beyond round-off of its prior scale";
+}
+
+/// Background-kernel prior variance of every channel at each row of
+/// `positions`, in physical units and the joint channel order: every energy,
+/// then gradient column c of every row.
+Eigen::VectorXd priorMarginals(GaussianProcessRegression& gp,
+                               const Eigen::MatrixXd& positions)
+{
+    const Eigen::Index n = positions.rows();
+    const Eigen::Index channels = positions.cols() + 1;
+    Eigen::VectorXd out(n * channels);
+    const double scale = gp.outputScale();
+    const double scale2 = scale * scale;
+    aux::AuxiliaryFunctionality aux_func;
+    for (Eigen::Index p = 0; p < n; ++p) {
+        const Coord row = positions.row(p);
+        EigenMatrix rows;
+        Eigen::VectorXd indices;
+        aux_func.assembleMatrixOfRepetitiveCoordinates(row, rows, indices);
+        EigenMatrix prior;
+        gp.evaluateCovarianceMatrix(rows, rows, indices, indices, prior,
+                                    /*serial_per_rank=*/true);
+        for (Eigen::Index c = 0; c < channels; ++c)
+            out(c * n + p) = prior(c, c) * scale2;
+    }
+    return out;
 }
 
 bool knownUnits(const DerivativeOptions& options)
@@ -70,7 +104,16 @@ DerivativeReport admit(GaussianProcessRegression& gp,
         if (query.E.size() < 1 || !std::isfinite(query.E(0, 0)))
             return refuse(DerivativeStatus::Unsupported,
                           "posterior energy variance is not finite");
-        const double std_dev = std::sqrt(std::max(query.E(0, 0), 0.0));
+        const double raw = query.E(0, 0);
+        const auto variance =
+            raw < 0.0 ? roundoffVariance(
+                            raw, priorMarginals(gp, points.row(b))(0))
+                      : std::optional<double>(raw);
+        if (!variance)
+            return refuse(DerivativeStatus::Unsupported,
+                          negativeMessage("posterior energy variance", raw,
+                                          static_cast<int>(b)));
+        const double std_dev = std::sqrt(*variance);
         if (report.max_energy_std_point < 0 ||
             std_dev > report.max_energy_std) {
             report.max_energy_std = std_dev;
@@ -128,12 +171,19 @@ double representable(long double value, const char* what)
     return out;
 }
 
-/// Covariance of the stencil functionals sum_c L(r, c) dG_c along each
-/// right vector. Rows of `left` are the v_i. Positions are x +/- h w_j.
-Eigen::MatrixXd stencilCovariance(GaussianProcessRegression& gp,
-                                  const Eigen::VectorXd& x,
-                                  const Eigen::MatrixXd& left,
-                                  const Eigen::MatrixXd& right, double step)
+using LongMatrix = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+
+/// Stencil functionals sum_c L(r, c) dG_c along each right vector: row
+/// i * kr + j of `weights` over the joint channels at `positions`.
+struct Stencil {
+    EigenMatrix positions;
+    LongMatrix weights;
+};
+
+/// Rows of `left` are the v_i. Positions are x +/- h w_j.
+Stencil stencilFunctionals(const Eigen::VectorXd& x,
+                           const Eigen::MatrixXd& left,
+                           const Eigen::MatrixXd& right, double step)
 {
     const Eigen::Index dof = x.size();
     const Eigen::Index kl = left.rows();
@@ -161,16 +211,10 @@ Eigen::MatrixXd stencilCovariance(GaussianProcessRegression& gp,
         positions.row(2 * j) = x.transpose() + step * unit;
         positions.row(2 * j + 1) = x.transpose() - step * unit;
     }
-    EigenMatrix joint;
-    gp.calculateObservationPosteriorCovariance(positions, joint);
-    if (joint.rows() != n * (dof + 1) || joint.cols() != n * (dof + 1))
-        throw std::runtime_error("posterior covariance has the wrong shape");
     // Channel order: every energy, then gradient column c of every point.
     // Formed in long double: |v| |w| can leave the double range even when
     // the covariance itself does not.
-    Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic> w =
-        Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>::Zero(
-            kl * kr, n * (dof + 1));
+    LongMatrix w = LongMatrix::Zero(kl * kr, n * (dof + 1));
     for (Eigen::Index i = 0; i < kl; ++i)
         for (Eigen::Index j = 0; j < kr; ++j) {
             const long double scale = static_cast<long double>(signs(j)) *
@@ -184,8 +228,39 @@ Eigen::MatrixXd stencilCovariance(GaussianProcessRegression& gp,
                 w(i * kr + j, base + 2 * j + 1) -= term;
             }
         }
-    const Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic> product =
-        w * joint.cast<long double>() * w.transpose();
+    return {std::move(positions), std::move(w)};
+}
+
+/// sum_c |w(r, c)| sqrt(K_cc) over the prior marginals for each functional
+/// r: the square root of its prior scale in kNegativeVarianceTolerance.
+Eigen::Matrix<long double, Eigen::Dynamic, 1> stencilPriorRoots(
+    GaussianProcessRegression& gp, const Stencil& stencil)
+{
+    const Eigen::VectorXd marginals = priorMarginals(gp, stencil.positions);
+    Eigen::Matrix<long double, Eigen::Dynamic, 1> roots(marginals.size());
+    for (Eigen::Index c = 0; c < marginals.size(); ++c)
+        roots(c) = std::sqrt(
+            static_cast<long double>(std::max(marginals(c), 0.0)));
+    return stencil.weights.cwiseAbs() * roots;
+}
+
+double stencilPriorScale(GaussianProcessRegression& gp,
+                         const Stencil& stencil, Eigen::Index r)
+{
+    const long double root = stencilPriorRoots(gp, stencil)(r);
+    return static_cast<double>(root * root);
+}
+
+Eigen::MatrixXd stencilCovariance(GaussianProcessRegression& gp,
+                                  const Stencil& stencil)
+{
+    const Eigen::Index joint_dim = stencil.weights.cols();
+    EigenMatrix joint;
+    gp.calculateObservationPosteriorCovariance(stencil.positions, joint);
+    if (joint.rows() != joint_dim || joint.cols() != joint_dim)
+        throw std::runtime_error("posterior covariance has the wrong shape");
+    const LongMatrix& w = stencil.weights;
+    const LongMatrix product = w * joint.cast<long double>() * w.transpose();
     Eigen::MatrixXd covariance(product.rows(), product.cols());
     for (Eigen::Index i = 0; i < product.rows(); ++i)
         for (Eigen::Index j = 0; j < product.cols(); ++j)
@@ -224,6 +299,17 @@ private:
 };
 
 }  // namespace
+
+std::optional<double> roundoffVariance(double variance,
+                                       double prior_scale) noexcept
+{
+    if (!std::isfinite(variance)) return std::nullopt;
+    if (variance >= 0.0) return variance;
+    if (std::isfinite(prior_scale) && prior_scale > 0.0 &&
+        -variance <= kNegativeVarianceTolerance * prior_scale)
+        return 0.0;
+    return std::nullopt;
+}
 
 Eigen::MatrixXd rigidGenerators(const Eigen::VectorXd& positions)
 {
@@ -382,7 +468,20 @@ DerivativeReport hessianBilinearCovariance(
             w = (w * P).eval();
         }
         try {
-            out[b] = stencilCovariance(gp, x, v, w, step);
+            const Stencil stencil = stencilFunctionals(x, v, w, step);
+            Eigen::MatrixXd covariance = stencilCovariance(gp, stencil);
+            for (Eigen::Index r = 0; r < covariance.rows(); ++r) {
+                const double raw = covariance(r, r);
+                if (!(raw < 0.0)) continue;
+                const auto variance =
+                    roundoffVariance(raw, stencilPriorScale(gp, stencil, r));
+                if (!variance)
+                    return refuse(DerivativeStatus::Unsupported,
+                                  negativeMessage("Hessian bilinear variance",
+                                                  raw, static_cast<int>(b)));
+                covariance(r, r) = *variance;
+            }
+            out[b] = std::move(covariance);
         } catch (const std::length_error& e) {
             return refuse(DerivativeStatus::Unsupported, e.what());
         } catch (const std::range_error& e) {
@@ -421,9 +520,19 @@ DerivativeReport hessianBilinearVariances(
         out[b].resize(vectors.rows());
         for (Eigen::Index k = 0; k < vectors.rows(); ++k) {
             try {
-                const Eigen::MatrixXd covariance = stencilCovariance(
-                    gp, x, vectors.row(k), vectors.row(k), step);
-                out[b](k) = std::max(0.0, covariance(0, 0));
+                const Stencil stencil = stencilFunctionals(
+                    x, vectors.row(k), vectors.row(k), step);
+                const double raw = stencilCovariance(gp, stencil)(0, 0);
+                const auto variance =
+                    raw < 0.0
+                        ? roundoffVariance(raw,
+                                           stencilPriorScale(gp, stencil, 0))
+                        : std::optional<double>(raw);
+                if (!variance)
+                    return refuse(DerivativeStatus::Unsupported,
+                                  negativeMessage("Hessian bilinear variance",
+                                                  raw, static_cast<int>(b)));
+                out[b](k) = *variance;
             } catch (const std::length_error& e) {
                 return refuse(DerivativeStatus::Unsupported, e.what());
             } catch (const std::range_error& e) {
@@ -463,8 +572,6 @@ DerivativeReport hessianTraceVariance(
             const Eigen::MatrixXd P = rigidProjector(x, gp.getAtomsConfig());
             A = (P * A * P).eval();
         }
-        using LongMatrix =
-            Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
         const LongMatrix Al = A.cast<long double>();
         const Eigen::SelfAdjointEigenSolver<LongMatrix> spectrum(Al);
         if (spectrum.info() != Eigen::Success)
@@ -494,23 +601,36 @@ DerivativeReport hessianTraceVariance(
             modes.row(k) = mode.transpose().cast<double>();
             lambda(k) = spectrum.eigenvalues()(idx);
         }
-        Eigen::MatrixXd pairs;
         try {
-            pairs = stencilCovariance(gp, x, modes, modes, step);
+            const Stencil stencil = stencilFunctionals(x, modes, modes, step);
+            const Eigen::MatrixXd pairs = stencilCovariance(gp, stencil);
+            // tr(A H) = sum_k lambda_k u_k^T H u_k: the diagonal pairs
+            // k * r + k.
+            long double total = 0.0L;
+            for (Eigen::Index k = 0; k < r; ++k)
+                for (Eigen::Index l = 0; l < r; ++l)
+                    total +=
+                        lambda(k) * lambda(l) *
+                        static_cast<long double>(pairs(k * r + k, l * r + l));
+            const double raw = representable(total, "Hessian trace variance");
+            std::optional<double> variance(raw);
+            if (raw < 0.0) {
+                // |sum_kl lambda_k lambda_l C_kl| <= (sum_k |lambda_k| s_k)^2
+                // for each mode's prior root s_k.
+                const auto roots = stencilPriorRoots(gp, stencil);
+                long double bound = 0.0L;
+                for (Eigen::Index k = 0; k < r; ++k)
+                    bound += std::abs(lambda(k)) * roots(k * r + k);
+                variance =
+                    roundoffVariance(raw, static_cast<double>(bound * bound));
+            }
+            if (!variance)
+                return refuse(DerivativeStatus::Unsupported,
+                              negativeMessage("Hessian trace variance", raw,
+                                              static_cast<int>(b)));
+            out(static_cast<Eigen::Index>(b)) = *variance;
         } catch (const std::length_error& e) {
             return refuse(DerivativeStatus::Unsupported, e.what());
-        } catch (const std::range_error& e) {
-            return refuse(DerivativeStatus::Unsupported, e.what());
-        }
-        // tr(A H) = sum_k lambda_k u_k^T H u_k: the diagonal pairs k * r + k.
-        long double total = 0.0L;
-        for (Eigen::Index k = 0; k < r; ++k)
-            for (Eigen::Index l = 0; l < r; ++l)
-                total += lambda(k) * lambda(l) *
-                         static_cast<long double>(pairs(k * r + k, l * r + l));
-        try {
-            out(static_cast<Eigen::Index>(b)) =
-                std::max(0.0, representable(total, "Hessian trace variance"));
         } catch (const std::range_error& e) {
             return refuse(DerivativeStatus::Unsupported, e.what());
         }
