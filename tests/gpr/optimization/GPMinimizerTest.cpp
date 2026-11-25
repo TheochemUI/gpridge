@@ -46,6 +46,62 @@ TEST(GPMinimizerTest, ConstructConfig)
     EXPECT_NEAR(config.trust_radius, 0.1, 1e-15);
     EXPECT_NEAR(config.conv_tol, 5e-3, 1e-15);
     EXPECT_FALSE(config.secant.enabled());
+    EXPECT_EQ(config.abi_version, gpr::optim::kMinimizationLayoutVersion);
+    EXPECT_EQ(config.config_bytes, sizeof(config));
+    EXPECT_EQ(config.result_bytes, sizeof(gpr::optim::MinimizationResult));
+}
+
+TEST(GPMinimizerTest, StaleLayoutIsRefusedBeforeTheOracle)
+{
+    const auto driver = gpr::optim::compiledMinimizationLayout();
+    const auto library = gpr::optim::libraryMinimizationLayout();
+    EXPECT_EQ(driver.version, gpr::optim::kMinimizationLayoutVersion);
+    EXPECT_EQ(driver.config_bytes, sizeof(gpr::optim::MinimizationConfig));
+    EXPECT_EQ(driver.result_bytes, sizeof(gpr::optim::MinimizationResult));
+    EXPECT_TRUE(
+        gpr::optim::minimizationLayoutMismatch(driver, library).empty());
+    EXPECT_NO_THROW(gpr::optim::requireMinimizationLayout());
+
+    auto stale = driver;
+    stale.config_bytes += 8;
+    const std::string grown =
+        gpr::optim::minimizationLayoutMismatch(driver, stale);
+    EXPECT_NE(
+        grown.find("MinimizationConfig " + std::to_string(driver.config_bytes)),
+        std::string::npos)
+        << grown;
+    EXPECT_NE(
+        grown.find("MinimizationConfig " + std::to_string(stale.config_bytes)),
+        std::string::npos)
+        << grown;
+
+    gpr::optim::MinimizationConfig config;
+    int calls = 0;
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        return {0.0, Eigen::VectorXd::Zero(x.size())};
+    };
+    Eigen::VectorXd x(3);
+    x.setZero();
+    const auto atoms = pairConfiguration();
+    auto expect_refuse = [&](std::uint32_t version, std::uint32_t config_bytes,
+                             std::uint32_t result_bytes) {
+        auto broken = config;
+        broken.abi_version = version;
+        broken.config_bytes = config_bytes;
+        broken.result_bytes = result_bytes;
+        EXPECT_THROW(gpr::optim::gp_minimize(oracle, x, atoms, broken),
+                     std::runtime_error);
+        EXPECT_THROW(gpr::optim::gp_minimize(oracle, x, atoms, broken, nullptr),
+                     std::runtime_error);
+    };
+    expect_refuse(0, config.config_bytes, config.result_bytes);
+    expect_refuse(config.abi_version, config.config_bytes + 8,
+                  config.result_bytes);
+    expect_refuse(config.abi_version, config.config_bytes,
+                  config.result_bytes + 8);
+    EXPECT_EQ(calls, 0);
 }
 
 TEST(SecantHessianTest, RecoversOneDimensionalQuadraticExactly)
