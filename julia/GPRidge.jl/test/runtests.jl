@@ -353,6 +353,62 @@ end
     @test length(variance.gradient) == n_coords
 end
 
+@testset "use_hssvd_backend reaches the C API as a gpr_hssvd_backend_t" begin
+    n_obs = 5
+    positions = zeros(n_obs, 6)
+    energies = zeros(n_obs)
+    gradients = zeros(n_obs, 6)
+    for i in 1:n_obs
+        x = [0.0, 0.0, 0.0, 1.0 + 0.12 * (i - 1), 0.04 * (i - 1), 0.0]
+        pot = lennard_jones(x; n_atoms=2)
+        positions[i, :] = x
+        energies[i] = pot.energy
+        gradients[i, :] = pot.gradient
+    end
+    atoms = atoms_simple(2)
+    model = model_create(GPR_MODEL_GP)
+    model_init(model, atoms; max_iter=25, use_hssvd_backend=GPR_HSSVD_BACKEND_CHOLESKY)
+    @test !model_hssvd_backend(model)
+    model_train(model, positions, energies, gradients)
+    @test !model_hssvd_backend(model)
+    @test isfinite(model_predict(model, [0.0, 0.0, 0.0, 1.2, 0.02, 0.0]).energy)
+
+    for invalid in (-1, 3, 7)
+        err = try
+            model_init(model, atoms; use_hssvd_backend=invalid)
+            nothing
+        catch caught
+            caught
+        end
+        @test err isa GPRidgeError
+        @test err.status_name == "GPR_ERR_INVALID_ARG"
+        @test occursin("use_hssvd_backend", err.message)
+        @test model_n_observations(model) == n_obs
+        err = try
+            model_set_hssvd_backend(model, invalid)
+            nothing
+        catch caught
+            caught
+        end
+        @test err isa GPRidgeError
+        @test err.status_name == "GPR_ERR_INVALID_ARG"
+        @test !model_hssvd_backend(model)
+    end
+    @test_throws InexactError model_set_hssvd_backend(model, Int64(2)^40)
+    @test !model_hssvd_backend(model)
+
+    model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_HSSVD)
+    @test model_hssvd_backend(model)
+    model_set_hssvd_backend(model, 2)
+    @test !model_hssvd_backend(model)
+    model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_DEFAULT)
+    @test model_hssvd_backend(model)
+    model_init(model, atoms; use_hssvd_backend=false)
+    @test !model_hssvd_backend(model)
+    model_init(model, atoms; use_hssvd_backend=GPR_HSSVD_BACKEND_DEFAULT)
+    @test model_hssvd_backend(model)
+end
+
 @testset "Muller-Brown" begin
     oracle = function (x)
         pot = muller_brown(x)
@@ -448,7 +504,7 @@ end
     @test !isempty(version())
 end
 
-@testset "ABI 1.13 parity: HVP, support, RFF, uncertainty, certificate, minimize" begin
+@testset "C API parity (ABI 1.13 to 1.18): HVP, support, RFF, uncertainty, certificate, minimize" begin
     maj, min = abi_version()
     @test maj == GPR_C_ABI_MAJOR
     @test min >= GPR_C_ABI_MINOR
@@ -515,6 +571,10 @@ end
     model_set_sigma2(model, 1e-4)
     @test isapprox(model_sigma2(model), 1e-4; atol=1e-12)
     @test model_jitter(model) > 0.0
+    @test model_hssvd_backend(model)
+    model_set_hssvd_backend(model, false)
+    @test !model_hssvd_backend(model)
+    model_set_hssvd_backend(model, true)
     @test length(model_alpha(model, n_obs * (1 + n_coords))) == n_obs * (1 + n_coords)
 
     ml = model_train_marginal_likelihood(model, positions, energies, gradients)
@@ -583,6 +643,29 @@ end
     )
     @test 0 < min_res.oracle_calls <= 25
     @test isfinite(min_res.e_final)
+end
+
+@testset "minimize max_inner_steps request is spent only by its own call" begin
+    atoms = atoms_simple(2)
+    x0 = [0.0, 0.0, 0.0, 1.4, 0.0, 0.0]
+    lj(x) = oracle_lj(x; n_atoms=2)
+    # One outer cycle. With a single inner step the surrogate reaches neither
+    # the trust boundary nor its own minimum, so only the initial design is
+    # measured; the default cap reaches one of them and measures once more.
+    capped = minimize(lj, x0, atoms; conv_tol=1e-3, max_iter=1, verbose=0,
+                      max_inner_steps=1)
+    default = minimize(lj, x0, atoms; conv_tol=1e-3, max_iter=1, verbose=0)
+    @test capped.oracle_calls < default.oracle_calls
+
+    # A call that fails before reaching the library must not leave its request
+    # pending for the next search on this thread.
+    dead = atoms_simple(2)
+    GPRidge.destroy!(dead)
+    @test_throws ErrorException minimize(lj, x0, dead; max_inner_steps=1)
+    after_failure = minimize(lj, x0, atoms; conv_tol=1e-3, max_iter=1, verbose=0)
+    @test after_failure.oracle_calls == default.oracle_calls
+
+    @test_throws GPRidgeError minimize(lj, x0, atoms; max_inner_steps=0)
 end
 
 @testset "oracle callback errors" begin

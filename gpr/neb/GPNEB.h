@@ -3490,6 +3490,29 @@ struct MeasuredBandProposalAssessment {
                                                  double fidelity);
 }  // namespace detail
 
+/// Posterior factorizations of one GP-NEB or OCINEB search.
+/// hssvd counts stable-basis factorizations. cholesky counts dense
+/// training-covariance factorizations. Both stay zero until a search
+/// records them.
+struct PosteriorFactorizationCounts {
+    std::size_t hssvd = 0;
+    std::size_t cholesky = 0;
+};
+
+/// While one of these is alive, runGpOieNeb adds the band GP's new
+/// factorizations to counts. Nested scopes add to the innermost counts.
+class PosteriorFactorizationScope {
+public:
+    explicit PosteriorFactorizationScope(PosteriorFactorizationCounts& counts);
+    ~PosteriorFactorizationScope();
+    PosteriorFactorizationScope(const PosteriorFactorizationScope&) = delete;
+    PosteriorFactorizationScope& operator=(const PosteriorFactorizationScope&) =
+        delete;
+
+private:
+    PosteriorFactorizationCounts* previous_;
+};
+
 /// Push a GPNEBConfig onto a GP: profile first, then the explicit
 /// objective and every switch keyed on the effective objective.
 void applyConfigToGP(const GPNEBConfig& config,
@@ -3610,6 +3633,11 @@ struct GPNEBResult {
     double force_stop_negative_pair_upper = 0.0;
     bool force_stop_refinement_recorded = false;
     bool force_stop_refinement_higher_order = false;
+    /// Stable-basis factorizations of the band GP. Filled for a result
+    /// rebuilt from the C API. Zero for a result returned by gpNEB itself.
+    long hssvd_factorizations = 0;
+    /// Dense Cholesky factorizations of that GP's training covariance.
+    long cholesky_factorizations = 0;
     // Algorithmic cost: endpoints + initial design + outer-iter
     // acquisitions. Excludes validation pass.
     int oracle_calls_to_convergence() const

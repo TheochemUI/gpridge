@@ -242,12 +242,18 @@ model_create <- function(type = c("gp", "tp")) {
 #' @param atoms A `gpr_atoms` handle.
 #' @param max_iter Optimizer iteration budget, or `NULL` for the library default.
 #' @param report_level `0` silent, `1` summary, `2` verbose, or `NULL`.
+#' @param use_hssvd_backend Posterior solver: a `GPR_HSSVD_BACKEND_*` value
+#'   from [gpr_constants()], passed unchanged, `TRUE` for HSSVD, `FALSE` for
+#'   CHOLESKY, or `NULL` for the library default. Any other number is
+#'   refused with `GPR_ERR_INVALID_ARG`.
 #' @return `model`, invisibly.
 #' @export
-model_init <- function(model, atoms, max_iter = NULL, report_level = NULL) {
+model_init <- function(model, atoms, max_iter = NULL, report_level = NULL,
+                       use_hssvd_backend = NULL) {
   .Call(
     "gpridge_model_init", model, atoms,
-    .opt_int(max_iter), .opt_int(report_level), PACKAGE = "gpridge")
+    .opt_int(max_iter), .opt_int(report_level), use_hssvd_backend,
+    PACKAGE = "gpridge")
   invisible(model)
 }
 
@@ -592,6 +598,9 @@ gpr_constants <- function() {
     GPR_ERR_INTERNAL = -99L,
     GPR_OPT_SCG = 0L,
     GPR_OPT_FACTORIZED = 2L,
+    GPR_HSSVD_BACKEND_DEFAULT = 0L,
+    GPR_HSSVD_BACKEND_HSSVD = 1L,
+    GPR_HSSVD_BACKEND_CHOLESKY = 2L,
     GPR_NEB_STANDARD = 0L,
     GPR_NEB_AIE = 1L,
     GPR_NEB_OIE = 2L,
@@ -896,6 +905,15 @@ model_set_sigma2 <- function(model, value) {
 #' @export
 model_jitter <- function(model) .Call("gpridge_model_jitter", model, PACKAGE = "gpridge")
 #' @export
+model_set_hssvd_backend <- function(model, enabled) {
+  .Call("gpridge_model_set_hssvd_backend", model, enabled, PACKAGE = "gpridge")
+  invisible(model)
+}
+#' @export
+model_hssvd_backend <- function(model) {
+  .Call("gpridge_model_hssvd_backend", model, PACKAGE = "gpridge")
+}
+#' @export
 model_alpha <- function(model, capacity) {
   .Call("gpridge_model_alpha", model, as.integer(capacity), PACKAGE = "gpridge")
 }
@@ -1015,6 +1033,11 @@ dimer_search_potential <- function(pot, atoms, positions, orientation,
   .Call("gpridge_dimer_search_potential", pot, atoms,
         as.numeric(positions), as.numeric(orientation),
         .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
+}
+#' @export
+minimize_request_max_inner_steps <- function(max_inner_steps) {
+  .Call("gpridge_minimize_request_max_inner_steps", as.integer(max_inner_steps), PACKAGE = "gpridge")
+  invisible(NULL)
 }
 #' @export
 minimize <- function(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL,

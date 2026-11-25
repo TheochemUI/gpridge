@@ -287,8 +287,8 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     EXPECT_EQ(fixture_root_pointers, 22u);
     // The unified-reader discriminator depends on this exact current root
     // layout; a schema addition must deliberately update this compatibility
-    // pin.
-    EXPECT_EQ(current_root_pointers, 23u);
+    // pin. 24 counts InputParameters.oraclePlugin (schema version 4).
+    EXPECT_EQ(current_root_pointers, 24u);
     EXPECT_FALSE(gpr::io::readerIsLegacyDimer(reader));
 
     gpr::io::UnifiedConfigMessage unified(fixture_path);

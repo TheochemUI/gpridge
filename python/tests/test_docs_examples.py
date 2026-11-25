@@ -97,6 +97,13 @@ def test_c_abi_history_ends_at_the_current_minor():
     assert f"| 1.{header_abi_minor()}  |" in text
 
 
+def test_policy_hooks_note_names_the_current_abi():
+    minor = header_abi_minor()
+    text = (ROOT / "docs" / "design" / "training-policy-hooks.md").read_text()
+    assert f"current C ABI is 1.{minor}" in text
+    assert f"`GPR_C_ABI_MINOR` is {minor}" in text
+
+
 def test_termination_reason_table_lists_every_name_the_binding_returns():
     import re
 

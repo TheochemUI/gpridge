@@ -45,6 +45,11 @@ const GPR_BQ_BASIS_AFFINE = Cint(2)
 const GPR_OPT_SCG = Cint(0)
 const GPR_OPT_FACTORIZED = Cint(2)
 
+# Posterior solver on ModelConfig.use_hssvd_backend. Zero keeps HS-SVD.
+const GPR_HSSVD_BACKEND_DEFAULT = Cint(0)
+const GPR_HSSVD_BACKEND_HSSVD = Cint(1)
+const GPR_HSSVD_BACKEND_CHOLESKY = Cint(2)
+
 # NEB modes (gpr_neb_mode_t)
 const NEB_STANDARD = Cint(0)
 const NEB_AIE = Cint(1)
@@ -458,10 +463,19 @@ function model_create(type::Integer=GPR_MODEL_GP)
     return Model(ptr)
 end
 
-function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=nothing)
+# true and false select HSSVD and CHOLESKY. Any other integer reaches the C API
+# unchanged as a gpr_hssvd_backend_t, so the library refuses values outside it.
+hssvd_selection(enabled::Bool) =
+    enabled ? GPR_HSSVD_BACKEND_HSSVD : GPR_HSSVD_BACKEND_CHOLESKY
+hssvd_selection(selection::Integer) = Cint(selection)
+
+function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=nothing,
+                    use_hssvd_backend=nothing)
     cfg = ccall((:gpr_model_config_defaults, lib[]), ModelConfig, ())
     max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
     report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
+    use_hssvd_backend === nothing ||
+        (cfg = with(cfg; use_hssvd_backend=hssvd_selection(use_hssvd_backend)))
     pref = Ref(cfg)
     status = GC.@preserve pref begin
         ccall((:gpr_model_init, lib[]), Cint,
@@ -1171,6 +1185,19 @@ function model_jitter(model::Model)
     out = Ref{Cdouble}(0.0)
     check(ccall((:gpr_model_get_jitter, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
     return out[]
+end
+
+function model_set_hssvd_backend(model::Model, selection::Integer)
+    check(ccall((:gpr_model_set_hssvd_backend, lib[]), Cint,
+                (Ptr{Cvoid}, Cint), handle(model), hssvd_selection(selection)))
+    return model
+end
+
+function model_hssvd_backend(model::Model)
+    out = Ref{Cint}(0)
+    check(ccall((:gpr_model_get_hssvd_backend, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
+    return out[] != GPR_HSSVD_BACKEND_CHOLESKY
 end
 
 function model_alpha(model::Model, capacity::Integer)
@@ -1937,8 +1964,15 @@ function ocineb_search(oracle, atoms::Atoms, reactant, product; n_images::Intege
     return _consume_neb(path, length(initial))
 end
 
+function minimize_request_max_inner_steps(max_inner_steps::Integer)
+    check(ccall((:gpr_minimize_request_max_inner_steps, lib[]), Cint, (Cint,),
+                Cint(max_inner_steps)))
+    return nothing
+end
+
 function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
-                  conv_tol=nothing, max_iter=nothing, max_oracle_calls=nothing, verbose=nothing)
+                  conv_tol=nothing, max_iter=nothing, max_oracle_calls=nothing,
+                  verbose=nothing, max_inner_steps=nothing)
     r0 = Vector{Float64}(x_init)
     n_coords = length(r0)
     cfg = minimize_config_defaults()
@@ -1953,11 +1987,17 @@ function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
     conv = Ref{Cint}(0)
     ncalls = Ref{Cint}(0)
     cb = Callback(oracle)
-    status = GC.@preserve cb r0 pref r_final g_final e_final conv ncalls begin
+    atoms_handle = handle(atoms)
+    n_c = Cint(n_coords)
+    # The request is spent by the next gpr_minimize call on this thread, so it
+    # is made only once nothing before that call can throw: a request left
+    # pending by a failed validation would reach an unrelated later search.
+    max_inner_steps === nothing || minimize_request_max_inner_steps(max_inner_steps)
+    status = GC.@preserve atoms cb r0 pref r_final g_final e_final conv ncalls begin
         ccall((:gpr_minimize, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Cint, Ptr{Cvoid}, Ptr{MinimizeConfig},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cint}),
-              oracle_c[], pointer_from_objref(cb), r0, Cint(n_coords), handle(atoms),
+              oracle_c[], pointer_from_objref(cb), r0, n_c, atoms_handle,
               Base.unsafe_convert(Ptr{MinimizeConfig}, pref),
               r_final, e_final, g_final, conv, ncalls)
     end

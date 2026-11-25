@@ -38,7 +38,10 @@ rgmin_abi_floor_pytest_probe = run_command(
     find_program('python3'), '-c', 'import pytest', check: false,
 )
 if rgmin_abi_floor_pytest_probe.returncode() == 0
-    test_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
+    # CXX belongs to this test alone. Setting it on test_env would hand the
+    # project's compiler command to every test that shares that object.
+    rgmin_abi_floor_env = environment(test_thread_env)
+    rgmin_abi_floor_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
     test(
         'test_rgmin_abi_floor',
         find_program('python3'),
@@ -47,7 +50,16 @@ if rgmin_abi_floor_pytest_probe.returncode() == 0
             meson.project_source_root() / 'python/tests/test_rgmin_abi_floor.py',
         ],
         workdir: meson.project_source_root(),
-        env: test_env,
+        env: rgmin_abi_floor_env,
+        timeout: 60,
+    )
+    test(
+        'test_meson_test_env_isolation',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'tests' / 'mesonenv' / 'check_test_env_isolation.py',
+            meson.project_build_root(),
+        ],
         timeout: 60,
     )
 endif
@@ -473,6 +485,7 @@ foreach _capi_c : [
     ['test_capi_gp_neb', 'capi/CapiGpNebTest.c'],
     ['test_capi_neb_sidpp', 'capi/CapiNebSidppTest.c'],
     ['test_capi_neb_abi_1_14_caller', 'capi/CapiNebAbi114CallerTest.c'],
+    ['test_capi_hssvd_diagnostic', 'capi/CapiHssvdDiagnosticTest.c'],
 ]
     _capi_c_exe = executable(
         _capi_c[0],
@@ -802,6 +815,17 @@ test(
     ],
 )
 
+# New virtuals inserted before covarianceBlock reinterpret every later vtable
+# slot for callers compiled against the public 1.17 header.
+test(
+    'test_kernel_operator_vtable_layout',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_kernel_operator_vtable.py',
+        meson.project_source_root() / 'gpr' / 'covariance_functions' / 'KernelOperator.h',
+    ],
+)
+
 # The declarative catalogue is the cross-surface contract for every TOML
 # option.  Keep it in sync with the canonical Cap'n Proto schema and CLI
 # reference before a binding adds another projection.
@@ -1110,6 +1134,7 @@ test_array = [  #
     ['test_capi_bq_wrapper', files('gpr/capi/CapiBqWrapperTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
+    ['test_capi_hssvd_neb', files('gpr/capi/CapiHssvdNebTest.cpp')],
     ['test_ocineb_curvature', files('gpr/capi/OcinebCurvatureTest.cpp')],
     [
         'test_capi_posterior_derivatives',
@@ -1127,6 +1152,10 @@ test_array = [  #
     ['test_capi_search', files('gpr/capi/CapiSearchTest.cpp')],
     ['test_capi_audit', files('gpr/capi/CapiAuditTest.cpp')],
     ['test_capi_neb_request', files('gpr/capi/CapiNebRequestTest.cpp')],
+    [
+        'test_capi_minimize_request',
+        files('gpr/capi/CapiMinimizeRequestTest.cpp'),
+    ],
     ['test_capi_cpp_wrapper', files('gpr/capi/CapiCppWrapperTest.cpp')],
     [
         'test_cache_free_fit_cost',
@@ -1150,6 +1179,10 @@ test_array = [  #
     ['test_rg_lbfgs_engine', files('gpr/neb/RgLbfgsEngineTest.cpp')],
     ['test_rg_dimer_rotation', files('gpr/dimer/RgDimerRotationTest.cpp')],
     ['test_rgmin_step', files('gpr/optimization/RgminStepTest.cpp')],
+    [
+        'test_trust_region_segment',
+        files('gpr/optimization/TrustRegionSegmentTest.cpp'),
+    ],
     ['test_rg_fire_engine', files('gpr/neb/RgFireEngineTest.cpp')],
     ['test_rgsaddle_client', files('gpr/neb/RgsaddleClientTest.cpp')],
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
@@ -1990,6 +2023,8 @@ fake_engine = shared_library(
     'gpr/potentials/FakeEngine.cpp',
     dependencies: [cpp_compiler.find_library('dl', required: false)],
     include_directories: gpr_optim_incdirs,
+    # dlsym lives in libdl before glibc 2.34; --no-undefined needs it named.
+    dependencies: cpp_compiler.find_library('dl', required: false),
     install: false,
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
@@ -2166,6 +2201,7 @@ foreach test : test_array
         depends: runtime_dependencies,
         timeout: test.get(0) in [
             'test_gpneb',
+            'test_capi_hssvd_neb',
             'test_atomic_dimer',
             'test_team_kernel_threads',
             'test_rff_feature_selection',
@@ -2559,6 +2595,30 @@ foreach slow_test : [
         env: test_env,
         timeout: 600,
     )
+    # The index escape certifies at two BLAS threads as well as one, so
+    # the same binary runs again with that pool.
+    if slow_test.get(0) == 'test_ci_index_certificate'
+        ci_two_threads = environment(test_thread_env)
+        ci_two_threads.set('OPENBLAS_NUM_THREADS', '2')
+        ci_two_threads.set('OMP_NUM_THREADS', '2')
+        ci_two_threads.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            ci_two_threads.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        if compiler_runtime_dir != ''
+            ci_two_threads.prepend(
+                'LD_LIBRARY_PATH',
+                compiler_runtime_dir,
+            )
+        endif
+        test(
+            'test_ci_index_certificate_2threads',
+            slow_executable,
+            workdir: meson.project_source_root(),
+            env: ci_two_threads,
+            timeout: 600,
+        )
+    endif
     if slow_test.get(0) == 'test_gpr' and linalg_backend in [
         'scalapack',
         'slate',
@@ -2938,6 +2998,39 @@ if get_option('use_capnp')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    # An engine plugin selected by [oracle.plugin] alone: the in-tree
+    # harmonic engine with a parameters file, and rgpot's classical engine
+    # against the compiled Lennard-Jones when the subproject built it.
+    # A disabler passed as an argument disables the whole call, so the
+    # fallback is an empty list that adds nothing.
+    _classical_engine = []
+    _classical_engine += rgpot_proj.get_variable('classical_engine', [])
+    _oracle_plugin_depends = [fake_engine]
+    if _classical_engine.length() == 1
+        test_env.set(
+            'GPR_CLASSICAL_ENGINE_LIBRARY',
+            _classical_engine[0].full_path(),
+        )
+        _oracle_plugin_depends += _classical_engine
+    endif
+    test(
+        'test_oracle_plugin_config',
+        executable(
+            'test_oracle_plugin_config',
+            sources: [
+                files('gpr/potentials/OraclePluginConfigTest.cpp'),
+                gen_capnp_unified[1],
+            ],
+            dependencies: [test_deps, capnp_rpc_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+        depends: _oracle_plugin_depends,
+    )
     # Both run under pytest. An interpreter without it (the Python module
     # of a toolchain stack, say) cannot run them, and they are left out.
     _pytest_check = run_command(
@@ -3071,6 +3164,18 @@ if python_for_checks.found()
                 'pytest',
                 '-q',
                 meson.project_source_root() / 'scripts' / 'test_check_install_closure.py',
+            ],
+            workdir: meson.project_source_root(),
+        )
+        test(
+            'test_check_bindings_parity_julia_structs',
+            python_for_checks,
+            args: [
+                '-m',
+                'pytest',
+                '-q',
+                '--import-mode=importlib',
+                meson.project_source_root() / 'scripts' / 'test_check_bindings_parity.py',
             ],
             workdir: meson.project_source_root(),
         )

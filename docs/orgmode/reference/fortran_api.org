@@ -104,6 +104,7 @@ real(c_double) :: tp_hyperprior_a = 1.0d-20
 real(c_double) :: tp_hyperprior_b = 1.0d-20
 integer(c_int) :: use_zbl_prior_mean = 0
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: use_hssvd_backend = 1
 #+end_src
 
 ** ~MarginalLikelihoodReport~
@@ -224,7 +225,7 @@ integer(c_int) :: use_ff_prior_mean = 0
 
 ** ~MinimizeConfig~
 
-Minimizer configuration (gpr_minimize_config_t). The initializers are gpr_minimize_config_defaults(), which MinimizeConfig() returns.
+Minimizer configuration (gpr_minimize_config_t). The initializers are gpr_minimize_config_defaults(), which MinimizeConfig() returns. max_iter bounds outer surrogate-relaxation cycles (up to 200 inner surrogate steps by default; override via gpr_minimize_request_max_inner_steps).
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -673,6 +674,8 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%get_sigma2~ | ~gpmodel_get_sigma2~ |
 | ~%set_sigma2~ | ~gpmodel_set_sigma2~ |
 | ~%get_jitter~ | ~gpmodel_get_jitter~ |
+| ~%set_hssvd_backend~ | ~gpmodel_set_hssvd_backend~ |
+| ~%get_hssvd_backend~ | ~gpmodel_get_hssvd_backend~ |
 | ~%get_alpha~ | ~gpmodel_get_alpha~ |
 | ~%n_observations~ | ~gpmodel_n_observations~ |
 | ~%tp_prefactor~ | ~gpmodel_tp_prefactor~ |
@@ -1165,6 +1168,28 @@ Configured numerical diagonal jitter variance. INTENT(INOUT) preserves the calle
 subroutine gpmodel_get_jitter(self, val, ierr)
   class(GPModel), intent(in) :: self
   real(c_double), intent(inout) :: val
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%set_hssvd_backend~
+
+Select the HS-SVD stable-basis backend for the next training call.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_hssvd_backend(self, enabled, ierr)
+  class(GPModel), intent(inout) :: self
+  logical, intent(in) :: enabled
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%get_hssvd_backend~
+
+Return whether the HS-SVD stable-basis backend is selected.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_get_hssvd_backend(self, enabled, ierr)
+  class(GPModel), intent(in) :: self
+  logical, intent(out) :: enabled
   integer, intent(out), optional :: ierr
 #+end_src
 
@@ -2162,7 +2187,7 @@ subroutine gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle,
 
 ** ~gpr_minimize~
 
-GP-accelerated minimization from R_init. R_final, E_final and G_final are an oracle evaluation; converged is true when its gradient norm is below conv_tol. The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
+GP-accelerated minimization from R_init. R_final, E_final and G_final are always an exact oracle evaluation at R_final (never a surrogate prediction or an averaged near-coincident row); converged is true when its gradient norm is below conv_tol. config%max_iter bounds outer surrogate-relaxation cycles (up to 200 inner steps each by default, or the cap set by gpr_minimize_request_max_inner_steps). The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, G_final, user_data)
@@ -2178,6 +2203,17 @@ subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converg
   character(len=*), intent(inout), optional :: errmsg
   real(c_double), intent(inout), optional :: G_final(:)
   type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_minimize_request_max_inner_steps~
+
+Set the inner surrogate L-BFGS step cap (default 200, must be >= 1) for the next gpr_minimize call on this thread. The request is consumed by that call, including when validation rejects it.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_minimize_request_max_inner_steps(max_inner_steps, stat, errmsg)
+  integer, intent(in) :: max_inner_steps
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
 #+end_src
 
 ** ~gpr_dimer_search_potential~
@@ -2669,6 +2705,14 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 |------+-------|
 | ~GPR_OPT_SCG~ | 0 |
 | ~GPR_OPT_FACTORIZED~ | 2 |
+
+** Posterior solver on ModelConfig%use_hssvd_backend. Zero keeps HS-SVD
+
+| Name | Value |
+|------+-------|
+| ~GPR_HSSVD_BACKEND_DEFAULT~ | 0 |
+| ~GPR_HSSVD_BACKEND_HSSVD~ | 1 |
+| ~GPR_HSSVD_BACKEND_CHOLESKY~ | 2 |
 
 ** NEB modes (gpr_neb_mode_t)
 

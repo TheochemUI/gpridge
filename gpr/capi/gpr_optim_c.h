@@ -242,6 +242,20 @@ typedef enum {
                                 with GPR_ERR_INVALID_ARG. */
 } gpr_optim_alg_t;
 
+/**
+ * @brief Posterior solver selected by gpr_model_config_t::use_hssvd_backend
+ * (ABI 1.19).
+ *
+ * Zero is unset, not Cholesky. A zero-initialized config keeps the library
+ * default, which is the HS-SVD stable basis. Cholesky is an explicit choice.
+ */
+typedef enum {
+    GPR_HSSVD_BACKEND_DEFAULT =
+        0, /**< Unset. Keeps the library HS-SVD default. */
+    GPR_HSSVD_BACKEND_HSSVD = 1,   /**< HS-SVD stable-basis posterior. */
+    GPR_HSSVD_BACKEND_CHOLESKY = 2 /**< Cholesky posterior. */
+} gpr_hssvd_backend_t;
+
 /** @brief NEB evaluation mode. */
 typedef enum {
     GPR_NEB_STANDARD = 0, /**< All images, no GP acceleration */
@@ -481,6 +495,20 @@ typedef struct {
     double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
     int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
     int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
+    /**
+     * Posterior solver, a gpr_hssvd_backend_t value.
+     * GPR_HSSVD_BACKEND_DEFAULT (0) leaves the library default, HS-SVD,
+     * so a zero-initialized config ({0}) does not select Cholesky.
+     * GPR_HSSVD_BACKEND_HSSVD (1) selects the stable basis
+     * K = Psi diag(S^2) Psi^T. GPR_HSSVD_BACKEND_CHOLESKY (2) selects
+     * Cholesky. gpr_model_config_defaults() stores HSSVD. The setter
+     * takes these same three values and rejects any other.
+     *
+     * This trailing field grows this non-size-versioned struct. Callers
+     * compiled with an older header must recompile before passing it to
+     * gpr_model_init; appending preserves every preceding field offset.
+     */
+    int use_hssvd_backend;
 } gpr_model_config_t;
 
 /** @brief Library defaults of every gpr_model_config_t field. */
@@ -1060,7 +1088,10 @@ int gpr_neb_request_sidpp(int enable);
 typedef struct {
     double trust_radius;     /**< Default: 0.1 */
     double conv_tol;         /**< Oracle gradient norm. Default: 5e-3 */
-    int max_iter;            /**< Default: 500 */
+    int max_iter;            /**< Outer surrogate-relaxation cycles (up to 200
+                                  inner surrogate steps by default; override
+                                  with gpr_minimize_request_max_inner_steps()).
+                                  Default: 500 */
     int max_oracle_calls;    /**< Hard cap, 0=unlimited. Default: 0 */
     int gp_train_iter;       /**< SCG iterations for retraining. Default: 300 */
     int n_initial_perturb;   /**< Initial perturbation samples. Default: 4 */
@@ -1075,6 +1106,22 @@ typedef struct {
 
 /** @brief Library defaults of every gpr_minimize_config_t field. */
 gpr_minimize_config_t gpr_minimize_config_defaults(void);
+
+/**
+ * @brief Set the inner surrogate L-BFGS step cap for the next gpr_minimize
+ * call on this thread (ABI 1.18).
+ *
+ * Each outer cycle (bounded by gpr_minimize_config_t::max_iter) runs up to
+ * max_inner_steps inner surrogate L-BFGS steps. The library default is 200;
+ * passing a value less than 1 returns GPR_ERR_INVALID_ARG without altering
+ * any pending request. The request is consumed by the next gpr_minimize call
+ * on the calling thread, including when validation rejects the call. A call
+ * takes the request when it starts and leaves none pending while it runs, so
+ * a gpr_minimize call made from inside an oracle callback does not inherit
+ * its caller's request. A request made in a callback applies to the next call
+ * after it, nested or not, and stays pending if no call follows.
+ */
+int gpr_minimize_request_max_inner_steps(int max_inner_steps);
 
 /** @} */
 
@@ -1380,13 +1427,28 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
                                     int n_queries, int n_coords);
 
 /**
- * @brief Hessian of the posterior mean at a query point.
+ * @brief Dense Hessian of the posterior mean at a query point.
  *
- * H_out is row-major (n_coords x n_coords) and symmetrized. The matrix is
- * assembled from n_coords actions of the model's mean-Hessian operator, so
- * it is the second derivative of the same mean that gpr_model_predict
- * differentiates once. Models without a mean-Hessian operator return
- * GPR_ERR_UNSUPPORTED.
+ * H_out is row-major (n_coords x n_coords). The stored matrix is the
+ * symmetric part, and a failing call does not write it. The sources are
+ * tried in this order. An active posterior whose background and residual
+ * kernels are both exact assembles their matrices. Otherwise, when the model
+ * is neither an atomic environment nor an active posterior, a prepared HS-SVD
+ * operator applied to the identity is the matrix, and it is tried before any
+ * exact MAP kernel Hessian. A failed apply is final: it does not fall through
+ * to the exact kernel, the action columns or the fourth-order stencil,
+ * GPR_ERR_UNSUPPORTED is returned, and H_out is not written. When that
+ * operator is not prepared, a MAP kernel with an exact Hessian assembles the
+ * matrix from the columns of its exact action. For the inverse-distance
+ * squared exponential, each column applies the prepared extended-precision
+ * contraction and its pair-local radial blocks. Refusal of an exact term is
+ * final and is not replaced by a finite-difference stencil, including in a
+ * mean with one exact term and one generic term. A generic term without an
+ * analytic contraction is not a refusal; the matrix is then the columns of
+ * the prepared mean-Hessian action, whose generic miss uses the fourth-order
+ * stencil of the mean gradient. An atomic-environment model skips the exact and
+ * HS-SVD assembly and always uses the dispatched product. GPR_ERR_UNSUPPORTED
+ * reports a refusal or an unavailable Hessian.
  *
  * @param model    Trained model handle
  * @param R_query  Positions (n_coords)
@@ -1397,12 +1459,16 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
                               double* H_out, int n_coords);
 
 /**
- * @brief One action of the posterior-mean Hessian (ABI 1.8):
+ * @brief One action of the prepared posterior-mean Hessian (ABI 1.8):
  * Hv_out = H(R_query) v.
  *
- * The operator gpr_model_predict_hessian applies n_coords times, applied
- * once, so a caller that needs directional curvature never forms H. Models
- * without a mean-Hessian operator return GPR_ERR_UNSUPPORTED.
+ * An exact kernel that returns no action, or an action that returns false,
+ * refuses, including when that term is one part of a mean whose other term
+ * is generic. A kernel without an analytic contraction uses the
+ * fourth-order gradient stencil. An atomic-environment model uses the
+ * dispatched product. A failing call does not write Hv_out.
+ * GPR_ERR_UNSUPPORTED reports a missing action or an action that returns
+ * false. GPR_ERR_INTERNAL reports a product whose length is not n_coords.
  *
  * @param model    Trained model handle
  * @param R_query  Positions (n_coords)
@@ -2579,6 +2645,18 @@ int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out);
 /** @brief Get the initialized model's numerical diagonal jitter variance. */
 int gpr_model_get_jitter(gpr_model_t model, double* out);
 
+/**
+ * @brief Select the posterior solver for the next train (ABI 1.19).
+ * The value is a gpr_hssvd_backend_t, the same encoding as
+ * gpr_model_config_t::use_hssvd_backend. DEFAULT (0) keeps the library
+ * HS-SVD selection. HSSVD (1) selects it. CHOLESKY (2) selects Cholesky.
+ * Any other value is rejected and leaves the model unchanged.
+ */
+int gpr_model_set_hssvd_backend(gpr_model_t model, int selection);
+
+/** @brief Get the selected solver, a gpr_hssvd_backend_t (ABI 1.19). */
+int gpr_model_get_hssvd_backend(gpr_model_t model, int* out);
+
 /** @brief Number of training observations currently stored. */
 int gpr_model_n_observations(gpr_model_t model);
 
@@ -3109,11 +3187,15 @@ gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
 /**
  * @brief GP-accelerated geometry minimization.
  *
- * The GP-predicted gradient only proposes a stop; converged is set when the
- * oracle gradient norm at that position is below conv_tol. R_final, E_final
- * and G_final are always an oracle evaluation: the converged point, or the
- * lowest-energy evaluation when the search did not converge. Every oracle
- * call counts toward max_oracle_calls, which is never exceeded.
+ * The GP-predicted gradient only proposes a stop; converged is set when an
+ * actual oracle evaluation at that exact position has gradient norm below
+ * conv_tol. R_final, E_final and G_final are always an exact oracle
+ * evaluation at R_final (never a surrogate prediction or an averaged
+ * near-coincident row): the converged point, or the lowest-energy evaluation
+ * when the search did not converge. Every oracle call counts toward
+ * max_oracle_calls, which is never exceeded. Each outer cycle (bounded by
+ * max_iter) runs up to 200 inner surrogate L-BFGS steps by default, or the
+ * cap set by gpr_minimize_request_max_inner_steps() on this thread.
  *
  * @param oracle         Energy/gradient callback
  * @param user_data      Opaque pointer
