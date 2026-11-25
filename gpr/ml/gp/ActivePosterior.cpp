@@ -2992,29 +2992,26 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         if (active_posterior_->mean_weights.size() == 0) return false;
         requireActivePosteriorBackground();
         const auto& state = *active_posterior_;
-        if (!state.background_hessian || !background_is_exact() ||
-            (state.kernel && !mean_is_exact(*state.kernel)))
+        if (!state.background_hessian_refusal || !background_is_exact() ||
+            (state.kernel && (!state.residual_hessian_refusal ||
+                              !mean_is_exact(*state.kernel))))
             return false;
         // One direction, one action. The stored matrix functions walk every
         // Cartesian axis and are the dense assembly this query does not make.
-        bool exact_refusal = false;
+        bool refused = false;
         const auto background =
-            state.background_hessian_refusal
-                ? state.background_hessian_refusal(position, exact_refusal)
-                : RefusalAwareHessianAction{};
-        if (exact_refusal || !background) return false;
+            state.background_hessian_refusal(position, refused);
+        const auto residual =
+            state.kernel ? state.residual_hessian_refusal(position, refused)
+                         : RefusalAwareHessianAction{};
+        if (refused || !background || (state.kernel && !residual)) return false;
         Eigen::VectorXd hessian_vector;
-        if (!background(direction, hessian_vector, exact_refusal) ||
-            exact_refusal || hessian_vector.size() != direction.size())
+        if (!background(direction, hessian_vector, refused) || refused ||
+            hessian_vector.size() != direction.size())
             return false;
-        if (state.kernel) {
-            const auto residual =
-                state.residual_hessian_refusal
-                    ? state.residual_hessian_refusal(position, exact_refusal)
-                    : RefusalAwareHessianAction{};
-            if (exact_refusal || !residual) return false;
+        if (residual) {
             Eigen::VectorXd term;
-            if (!residual(direction, term, exact_refusal) || exact_refusal ||
+            if (!residual(direction, term, refused) || refused ||
                 term.size() != direction.size())
                 return false;
             hessian_vector += term;
