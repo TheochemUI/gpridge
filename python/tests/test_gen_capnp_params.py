@@ -1,13 +1,12 @@
 import importlib.util
 import logging
 import os
-from pathlib import Path
 import subprocess
 import sys
 import types
+from pathlib import Path
 
-import pytest
-
+import capnp
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -69,7 +68,6 @@ def test_missing_generated_schema_hint_names_the_dimer_schema(tmp_path):
 
 
 def test_populate_message_from_toml_defaults_prior(tmp_path, monkeypatch):
-    capnp = pytest.importorskip("capnp")
     schema = capnp.load(str(ROOT / "schema" / "gprd_params.capnp"))
     module = _load_gen_capnp_params(monkeypatch, schema)
 
@@ -84,6 +82,7 @@ def test_populate_message_from_toml_defaults_prior(tmp_path, monkeypatch):
             msg.write(handle)
         with out.open("rb") as handle:
             loaded = schema.InputParameters.read(handle)
+        assert loaded.gpr._has("prior")
         assert loaded.gpr.prior.mu == 0.0
         assert loaded.gpr.prior.nu == 20.0
         assert loaded.gpr.prior.s2 == 1.0
@@ -99,7 +98,6 @@ def test_populate_message_from_toml_defaults_prior(tmp_path, monkeypatch):
 def test_populate_message_from_toml_defaults_prior_initializes_gp(
     tmp_path, monkeypatch
 ):
-    capnp = pytest.importorskip("capnp")
     schema = capnp.load(str(ROOT / "schema" / "gprd_params.capnp"))
     module = _load_gen_capnp_params(monkeypatch, schema)
 

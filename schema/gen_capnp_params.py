@@ -183,10 +183,12 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
                 "rank-block Cholesky logging was removed"
             )
         params.gpr.logRankBlockCholesky = False
-        if "prior" in cfg:
-            params.gpr.prior.mu = cfg["prior"].get("mu", 0.0)
-            params.gpr.prior.nu = cfg["prior"].get("nu", 20.0)
-            params.gpr.prior.s2 = cfg["prior"].get("s2", 1.0)
+        # Always written: a gprd_params message that omits gpr.prior is read
+        # as zeros, which GP initialization rejects.
+        prior_cfg = cfg.get("prior", {})
+        params.gpr.prior.mu = prior_cfg.get("mu", 0.0)
+        params.gpr.prior.nu = prior_cfg.get("nu", 20.0)
+        params.gpr.prior.s2 = prior_cfg.get("s2", 1.0)
 
     if "early_stopping" in config:
         cfg = config["early_stopping"]

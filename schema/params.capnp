@@ -48,8 +48,11 @@ $Cxx.namespace("gpr::schema");
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
 # threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
-# 4, canonical dimer defaults publish prior_nu=20 and prior_s2=1 (legacy
-# gprd_params still defaults prior.nu=0 until converted).
+# 4, canonical dimer defaults publish prior_nu=20 and prior_s2=1. A version
+# 4 message that omits gpr.prior reads as those defaults. A message of an
+# earlier version, or a legacy gprd_params message, that omits it keeps
+# reading as zeros; nothing converts them, and GP initialization rejects a
+# non-positive nu or s2 by name.
 # =====================================================================
 
 const currentSchemaVersion :UInt16 = 4;
