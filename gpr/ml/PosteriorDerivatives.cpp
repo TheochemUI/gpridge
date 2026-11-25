@@ -365,9 +365,8 @@ DerivativeReport hessianBilinearVariances(
         out[b].resize(vectors.rows());
         for (Eigen::Index k = 0; k < vectors.rows(); ++k) {
             try {
-                const Eigen::MatrixXd covariance =
-                    stencilCovariance(gp, x, vectors.row(k), vectors.row(k),
-                                      step);
+                const Eigen::MatrixXd covariance = stencilCovariance(
+                    gp, x, vectors.row(k), vectors.row(k), step);
                 out[b](k) = std::max(0.0, covariance(0, 0));
             } catch (const std::length_error& e) {
                 return refuse(DerivativeStatus::Unsupported, e.what());
