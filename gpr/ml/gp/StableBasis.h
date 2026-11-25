@@ -786,6 +786,11 @@ public:
     /// observation-space projector. With the option off this equals
     /// conditionFlooredNoise.
     [[nodiscard]] double varianceFlooredNoise(double sigma2) const;
+    /// The condition floor of a descending singular spectrum, as
+    /// conditionFlooredNoise computes it from the retained one.
+    [[nodiscard]] static double conditionFlooredSigma2ForTesting(
+        const Eigen::VectorXd& singular_values, double sigma2,
+        Eigen::Index nobs);
 
     int rank() const
     {
@@ -830,10 +835,6 @@ public:
     // can build a dense reference posterior from the same finite feature map:
     // K = A A^T, k* = A_E A^T, and k** = |A_E row|^2 (energy) or the exact
     // span norm kself (affine).
-    const Eigen::MatrixXd& trainingDesignForTesting() const
-    {
-        return A_train_;
-    }
     Eigen::MatrixXd energyDesignForTesting(const Eigen::MatrixXd& Xstar) const
     {
         Eigen::MatrixXd energy;
@@ -848,6 +849,34 @@ public:
         Eigen::MatrixXd energy;
         designAtAffineEnergy(Ustar, residuals, energy, &kself);
         return energy;
+    }
+    /// Significand digits of the working type the design-variance
+    /// accumulation runs in.
+    [[nodiscard]] static int designVarianceWorkingDigitsForTesting() noexcept;
+    /// Operations a term of the training-row latent variance passes through,
+    /// which trainingRowLatentErrorBound scales the unit roundoff by.
+    [[nodiscard]] static long long latentVarianceOperationDepthForTesting(
+        Eigen::Index rank) noexcept;
+    /// The design variance of the rows of A_E at sigma2, and the retained
+    /// training design it contracts against.
+    [[nodiscard]] Eigen::VectorXd rangeVarianceFromDesignForTesting(
+        const Eigen::MatrixXd& A_E, double sigma2) const;
+    [[nodiscard]] const Eigen::MatrixXd& trainingDesignForTesting() const
+    {
+        return A_train_;
+    }
+    /// The bordered factor's eps_K as hi + lo binary64 limbs, and the number
+    /// of rounded operations the directed margin on it counts.
+    void borderedEpsKForTesting(double& hi, double& lo, int& operations) const;
+    /// The exact stored kernel and its binary64 assembly error bound, the two
+    /// inputs eps_K is derived from.
+    [[nodiscard]] const Eigen::MatrixXd& borderedKernelForTesting() const
+    {
+        return bordered_kernel_;
+    }
+    [[nodiscard]] double borderedAssemblyErrorForTesting() const
+    {
+        return bordered_assembly_error_;
     }
     // True when the training cross-covariance A_train is retained (serial
     // factorize). The distributed path leaves it empty, so posteriorVariance*
