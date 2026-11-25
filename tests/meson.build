@@ -3056,6 +3056,18 @@ if python_for_checks.found()
             ],
             workdir: meson.project_source_root(),
         )
+        test(
+            'test_check_bindings_parity_julia_structs',
+            python_for_checks,
+            args: [
+                '-m',
+                'pytest',
+                '-q',
+                '--import-mode=importlib',
+                meson.project_source_root() / 'scripts' / 'test_check_bindings_parity.py',
+            ],
+            workdir: meson.project_source_root(),
+        )
     endif
     # The generated header is reproducible only under the SymPy release
     # pinned in radial_kernel_jets.py (the one pixi.lock resolves). Exit 77

@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Regression tests for the bindings parity checker."""
 
-from check_bindings_parity import julia_struct_fields
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_bindings_parity import julia_struct_fields  # noqa: E402
 
 
 def test_julia_struct_field_ending_in_end_keeps_the_struct_open() -> None:
