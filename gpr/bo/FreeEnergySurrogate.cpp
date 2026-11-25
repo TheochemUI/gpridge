@@ -550,6 +550,81 @@ TrainingSet buildTrainingSet(const FreeEnergyObservations& observations,
             std::move(gradient_added)};
 }
 
+/// Starting point and MAP configuration of the hyperparameter fit, shared by
+/// train() and mapObjective().
+struct FitStart {
+    Eigen::VectorXd log_hyperparameters;
+    Eigen::VectorXd initial_lengthscales;
+    funcmin::MapObjectiveConfig map;
+};
+
+FitStart fitStart(const FreeEnergyObservations& observations,
+                  const TrainingSet& set,
+                  const FreeEnergySurrogateConfig& config, int dimension)
+{
+    const Design& design = set.design;
+    const Eigen::Index n = design.points.rows();
+    const Eigen::RowVectorXd centre = design.points.colwise().mean();
+    const Eigen::VectorXd spread =
+        (design.points.rowwise() - centre).array().square().colwise().mean();
+    FitStart start;
+    if (config.ard) {
+        start.initial_lengthscales = spread.cwiseSqrt();
+    } else {
+        start.initial_lengthscales =
+            Eigen::VectorXd::Constant(1, std::sqrt(spread.mean()));
+    }
+    if (!start.initial_lengthscales.allFinite() ||
+        (start.initial_lengthscales.array() <= 0.0).any()) {
+        throw std::invalid_argument(
+            "free-energy points have no spread along a fitted length scale");
+    }
+    const Eigen::VectorXd expanded =
+        expandLengthscales(start.initial_lengthscales, dimension);
+
+    const bool fit_signal = config.signal_variance == 0.0;
+    double signal = config.signal_variance;
+    double anchor = sampleVariance(observations.values);
+    if (!set.gradient_rows.empty()) {
+        double gradient_scale = 0.0;
+        for (const int i: set.gradient_rows) {
+            for (int axis = 0; axis < dimension; ++axis) {
+                const double g = observations.gradients(i, axis);
+                gradient_scale += g * g * expanded[axis] * expanded[axis];
+            }
+        }
+        gradient_scale /=
+            static_cast<double>(set.gradient_rows.size()) * dimension;
+        anchor = std::max(anchor, gradient_scale);
+    }
+    if (fit_signal) {
+        if (!(anchor > 0.0) || !std::isfinite(anchor)) {
+            throw std::invalid_argument(
+                "constant observations do not determine a signal variance; "
+                "set it explicitly");
+        }
+        signal = anchor;
+    }
+
+    const int parameter_count =
+        static_cast<int>(start.initial_lengthscales.size()) + 1;
+    start.log_hyperparameters.resize(parameter_count);
+    start.log_hyperparameters[0] = std::log(signal);
+    start.log_hyperparameters.tail(parameter_count - 1) =
+        start.initial_lengthscales.array().log();
+
+    funcmin::MapObjectiveConfig& map = start.map;
+    map.signal_variance = signal;
+    map.use_magn_ceiling = fit_signal;
+    map.max_log_magnSigma2 = funcmin::mapMaxLogMagnSigma2(signal);
+    map.barrier_strength = std::min(1e-4 + 1e-3 * static_cast<double>(n), 0.5);
+    map.lengthscale_rho0 = start.initial_lengthscales;
+    map.active_parameters.assign(static_cast<std::size_t>(parameter_count),
+                                 true);
+    map.active_parameters[0] = fit_signal;
+    return start;
+}
+
 }  // namespace
 
 double FreeEnergySurrogate::marginalObjective(
@@ -573,74 +648,49 @@ double FreeEnergySurrogate::marginalObjective(
     return energy;
 }
 
+double FreeEnergySurrogate::mapObjective(
+    const FreeEnergyObservations& observations,
+    const Eigen::VectorXd& log_hyperparameters, Eigen::VectorXd* gradient) const
+{
+    const Eigen::Index expected = config_.ard ? dimension_ + 1 : 2;
+    if (log_hyperparameters.size() != expected) {
+        throw std::invalid_argument(
+            "log hyperparameters hold the signal variance and each length "
+            "scale");
+    }
+    const TrainingSet set = buildTrainingSet(observations, config_, dimension_);
+    const FitStart start = fitStart(observations, set, config_, dimension_);
+    double energy = std::numeric_limits<double>::infinity();
+    Eigen::VectorXd objective_gradient =
+        Eigen::VectorXd::Zero(log_hyperparameters.size());
+    if (funcmin::mapParametersInDomain(log_hyperparameters, start.map)) {
+        MarginalLikelihoodObjective objective(set.design, dimension_);
+        gpr::EnergyAndGradient result(energy, objective_gradient);
+        objective.evaluate(log_hyperparameters, EigenMatrix{},
+                           Eigen::VectorXd{}, Eigen::VectorXd{}, result);
+        funcmin::applyMapPenalty(log_hyperparameters, start.map, energy,
+                                 &objective_gradient);
+        funcmin::projectMapGradient(start.map, objective_gradient);
+    }
+    if (gradient != nullptr) *gradient = objective_gradient;
+    return energy;
+}
+
 void FreeEnergySurrogate::train(const FreeEnergyObservations& observations)
 {
     TrainingSet set = buildTrainingSet(observations, config_, dimension_);
     Design& design = set.design;
     std::vector<int>& gradient_rows = set.gradient_rows;
     const double prior_mean = set.prior_mean;
-    const Eigen::Index n = design.points.rows();
-    const Eigen::RowVectorXd centre = design.points.colwise().mean();
-    const Eigen::VectorXd spread =
-        (design.points.rowwise() - centre).array().square().colwise().mean();
-    Eigen::VectorXd initial_lengthscales;
-    if (config_.ard) {
-        initial_lengthscales = spread.cwiseSqrt();
-    } else {
-        initial_lengthscales =
-            Eigen::VectorXd::Constant(1, std::sqrt(spread.mean()));
-    }
-    if (!initial_lengthscales.allFinite() ||
-        (initial_lengthscales.array() <= 0.0).any()) {
-        throw std::invalid_argument(
-            "free-energy points have no spread along a fitted length scale");
-    }
-    const Eigen::VectorXd expanded =
-        expandLengthscales(initial_lengthscales, dimension_);
-
-    const bool fit_signal = config_.signal_variance == 0.0;
-    double signal = config_.signal_variance;
-    double anchor = sampleVariance(observations.values);
-    if (!gradient_rows.empty()) {
-        double gradient_scale = 0.0;
-        for (const int i: gradient_rows) {
-            for (int axis = 0; axis < dimension_; ++axis) {
-                const double g = observations.gradients(i, axis);
-                gradient_scale += g * g * expanded[axis] * expanded[axis];
-            }
-        }
-        gradient_scale /=
-            static_cast<double>(gradient_rows.size()) * dimension_;
-        anchor = std::max(anchor, gradient_scale);
-    }
-    if (fit_signal) {
-        if (!(anchor > 0.0) || !std::isfinite(anchor)) {
-            throw std::invalid_argument(
-                "constant observations do not determine a signal variance; "
-                "set it explicitly");
-        }
-        signal = anchor;
-    }
-
-    const int parameter_count =
-        static_cast<int>(initial_lengthscales.size()) + 1;
-    Eigen::VectorXd w(parameter_count);
-    w[0] = std::log(signal);
-    w.tail(parameter_count - 1) = initial_lengthscales.array().log();
+    FitStart start = fitStart(observations, set, config_, dimension_);
+    Eigen::VectorXd& w = start.log_hyperparameters;
+    const Eigen::VectorXd& initial_lengthscales = start.initial_lengthscales;
+    const funcmin::MapObjectiveConfig& map = start.map;
+    const int parameter_count = static_cast<int>(w.size());
 
     FreeEnergyFitReport report;
     MarginalLikelihoodObjective objective(design, dimension_);
     if (config_.max_iter > 0) {
-        funcmin::MapObjectiveConfig map;
-        map.signal_variance = signal;
-        map.use_magn_ceiling = fit_signal;
-        map.max_log_magnSigma2 = funcmin::mapMaxLogMagnSigma2(signal);
-        map.barrier_strength =
-            std::min(1e-4 + 1e-3 * static_cast<double>(n), 0.5);
-        map.lengthscale_rho0 = initial_lengthscales;
-        map.active_parameters.assign(static_cast<std::size_t>(parameter_count),
-                                     true);
-        map.active_parameters[0] = fit_signal;
         gpr::ScgOptimizationSettings settings;
         settings.common.max_iter = static_cast<gpr::Index_t>(config_.max_iter);
         settings.common.tolerance_func = config_.tol_func;
@@ -672,6 +722,10 @@ void FreeEnergySurrogate::train(const FreeEnergyObservations& observations)
                            Eigen::VectorXd{}, result);
     }
     const double fitted_signal = std::exp(w[0]);
+    double fitted_objective = fitted_energy;
+    if (config_.max_iter > 0) {
+        funcmin::applyMapPenalty(w, map, fitted_objective, nullptr);
+    }
     const Eigen::VectorXd fitted_lengthscales = expandLengthscales(
         w.tail(parameter_count - 1).array().exp(), dimension_);
     EigenMatrix covariance =
@@ -685,7 +739,12 @@ void FreeEnergySurrogate::train(const FreeEnergyObservations& observations)
             "free-energy training covariance does not factor at the fitted "
             "hyperparameters");
     }
-    report.objective = fitted_energy;
+    if (!std::isfinite(fitted_objective)) {
+        throw FreeEnergyInferenceError(
+            "free-energy hyperparameters ended outside the prior barrier");
+    }
+    report.objective = fitted_objective;
+    report.negative_log_marginal_likelihood = fitted_energy;
     Eigen::VectorXd alpha = gpr::linalg::back_solve(
         factor, gpr::linalg::forward_solve(factor, design.targets));
     Eigen::VectorXd lengthscales = fitted_lengthscales;

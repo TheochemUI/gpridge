@@ -100,7 +100,12 @@ struct FreeEnergyObservations {
 
 /// Last hyperparameter fit.
 struct FreeEnergyFitReport {
+    /// The function the fit minimised, at the fitted hyperparameters:
+    /// FreeEnergySurrogate::mapObjective when max_iter > 0, and the negative
+    /// log marginal likelihood when max_iter is 0 and nothing is fitted.
     double objective = 0.0;
+    /// Negative log marginal likelihood at the fitted hyperparameters.
+    double negative_log_marginal_likelihood = 0.0;
     int iterations = 0;
     std::string stop_reason;
 };
@@ -189,6 +194,21 @@ public:
     /// length scale unless ard), with its gradient when requested. Infinite
     /// where the covariance does not factor.
     [[nodiscard]] double marginalObjective(
+        const FreeEnergyObservations& observations,
+        const Eigen::VectorXd& log_hyperparameters,
+        Eigen::VectorXd* gradient) const;
+
+    /// The objective train() hands to SCG: marginalObjective plus the MAP
+    /// penalty of funcmin::applyMapPenalty, weighted by the barrier
+    /// strength min(1e-4 + 1e-3 n, 0.5) for n training rows. The penalty
+    /// holds a half-Cauchy prior on the signal standard deviation, a
+    /// half-Student-t (4 degrees of freedom) prior on each length scale over
+    /// the standard deviation of the points along its coordinates, and,
+    /// when the signal variance is fitted, a log barrier below a ceiling set
+    /// by the data. The gradient covers the fitted parameters only (zero for
+    /// a fixed signal variance). Infinite outside the barrier or where the
+    /// covariance does not factor.
+    [[nodiscard]] double mapObjective(
         const FreeEnergyObservations& observations,
         const Eigen::VectorXd& log_hyperparameters,
         Eigen::VectorXd* gradient) const;

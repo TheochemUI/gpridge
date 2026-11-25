@@ -2062,11 +2062,22 @@ int gpr_fes_config_init(gpr_fes_config_t* out, size_t out_size);
  *        F observation, in the unit of F squared, and never to a gradient
  *        observation; magn_sigma2 > 0 fixes the signal variance and 0
  *        fits it; max_iter, tol_func, tol_sol and report_level (in [0, 255])
- *        drive the SCG fit of the signal variance and length scales
- *        (max_iter 0 keeps the initial values). optim_alg must be GPR_OPT_SCG.
- * const_sigma2, use_zbl_prior_mean and use_ff_prior_mean must be zero.
- * prior_mu, prior_nu, prior_s2 and the tp_hyperprior fields are not read: the
- *        prior mean is the mean of the observed F.
+ *        drive the SCG fit of the signal variance and length scales, which
+ *        minimises the negative log marginal likelihood plus a MAP penalty:
+ *        a half-Cauchy prior on the signal standard deviation, a
+ *        half-Student-t prior on each length scale over the standard
+ *        deviation of the points along its coordinates, and a log barrier
+ *        below a data-set ceiling on a fitted signal variance, the priors
+ *        and barrier weighted by min(1e-4 + 1e-3 n, 0.5) for n training
+ *        rows. max_iter 0 keeps the initial values: length scales at the
+ *        standard deviation of the points along each coordinate (with ard)
+ *        or the root mean of their variances (without), and the signal
+ *        variance at the larger of the variance of F and the mean squared
+ *        gradient component times its squared length scale. optim_alg
+ *        must be GPR_OPT_SCG. const_sigma2, use_zbl_prior_mean and
+ *        use_ff_prior_mean must be zero. prior_mu, prior_nu, prior_s2 and
+ *        the tp_hyperprior fields are not read: the prior mean is the mean
+ *        of the observed F.
  * @param fes_config Copied; NULL selects gpr_fes_config_init().
  * @param grad_noise_var dimension non-negative variances, copied; entry k
  *        is added to component k of every observed gradient, in the unit of

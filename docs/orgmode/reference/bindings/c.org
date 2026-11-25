@@ -115,8 +115,13 @@ squared: the =grad_noise_var= argument of =gpr_fes_create=, or by default
 training points along the coordinate, so a change of unit of one coordinate
 leaves the predictions unchanged. =magn_sigma2 > 0=
 fixes the signal variance, and SCG fits the signal variance and length
-scales by the maximum a posteriori marginal likelihood with =max_iter=,
-=tol_func= and =tol_sol=.
+scales with =max_iter=, =tol_func= and =tol_sol=. The function it minimises
+is the negative log marginal likelihood plus a maximum a posteriori
+penalty: a half-Cauchy prior on the signal standard deviation, a
+half-Student-t prior on each length scale over the standard deviation of
+the training points along its coordinates, and a log barrier on a fitted
+signal variance, weighted by \(\min(10^{-4} + 10^{-3} n, 0.5)\) for \(n\)
+training rows.
 
 =gpr_fes_train_checked= takes \(F\) at =n_obs= points with one noise
 variance each, and optionally the gradient of \(F\) with per-component

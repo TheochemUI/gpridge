@@ -122,11 +122,42 @@ TEST(FreeEnergySurrogate, FitLowersTheMarginalObjective)
     const FreeEnergySurrogate fitted = trainedQuartic(data);
     EXPECT_EQ(initial.fitReport().stop_reason, "fixed");
     EXPECT_GT(fitted.fitReport().iterations, 0);
-    EXPECT_LT(fitted.fitReport().objective, initial.fitReport().objective);
+    const Eigen::Vector2d start(std::log(initial.signalVariance()),
+                                std::log(initial.lengthscales()[0]));
+    EXPECT_EQ(initial.fitReport().objective,
+              initial.fitReport().negative_log_marginal_likelihood);
+    EXPECT_LT(fitted.fitReport().objective,
+              fitted.mapObjective(data, start, nullptr));
     const Eigen::Vector2d w(std::log(fitted.signalVariance()),
                             std::log(fitted.lengthscales()[0]));
     EXPECT_NEAR(fitted.marginalObjective(data, w, nullptr),
-                fitted.fitReport().objective, 1e-9);
+                fitted.fitReport().negative_log_marginal_likelihood, 1e-9);
+}
+
+TEST(FreeEnergySurrogate, TheReportedObjectiveIsTheOneTheFitMinimised)
+{
+    const FreeEnergyObservations data =
+        fes_test::observeQuartic(fes_test::linspace(-1.5, 1.5, 7), 1e-4, 1e-4);
+    FreeEnergySurrogateConfig config;
+    config.tol_func = 1e-12;
+    config.tol_sol = 1e-12;
+    FreeEnergySurrogate fitted(1, config);
+    fitted.train(data);
+    const Eigen::Vector2d w(std::log(fitted.signalVariance()),
+                            std::log(fitted.lengthscales()[0]));
+    Eigen::VectorXd map_gradient;
+    Eigen::VectorXd marginal_gradient;
+    const double map = fitted.mapObjective(data, w, &map_gradient);
+    const double marginal =
+        fitted.marginalObjective(data, w, &marginal_gradient);
+    EXPECT_NEAR(fitted.fitReport().objective, map, 1e-9 * std::abs(map));
+    EXPECT_NEAR(fitted.fitReport().negative_log_marginal_likelihood, marginal,
+                1e-9 * std::abs(marginal));
+    // Converged tightly, the fit stops where the penalised objective is
+    // stationary, which is not where the bare marginal likelihood is.
+    EXPECT_GT(std::abs(map - marginal), 1e-3);
+    EXPECT_LT(map_gradient.norm(), 1e-4);
+    EXPECT_GT(marginal_gradient.norm(), 10.0 * map_gradient.norm());
 }
 
 // Near-exact data make the weights large, so a predicted value carries a
