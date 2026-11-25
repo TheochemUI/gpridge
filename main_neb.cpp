@@ -2205,11 +2205,21 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--three-phase-picker", a.use_three_phase_picker);
     flagFalse("--no-three-phase-picker", a.use_three_phase_picker);
     intOpt("--oie-evals", a.evals_per_iter);
+    // A TOML config can only be read in a capnp build, so without capnp no
+    // config is TOML and the overrides leave the other estimators alone.
+    const auto configIsToml = [&a] {
+#ifdef USE_CAPNP
+        return a.config_is_toml;
+#else
+        (void)a;
+        return false;
+#endif
+    };
     parser.add(Option("--use-psis-laplace")
                    .argName("BOOL")
                    .handler([&](std::string_view v) {
                        a.use_psis_laplace = bopt("--use-psis-laplace", v);
-                       if (a.config_is_toml && a.use_psis_laplace) {
+                       if (configIsToml() && a.use_psis_laplace) {
                            a.use_psis_deterministic = false;
                            a.use_delta_method = false;
                        }
@@ -2219,7 +2229,7 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view v) {
                        a.use_psis_deterministic =
                            bopt("--use-psis-deterministic", v);
-                       if (a.config_is_toml && a.use_psis_deterministic) {
+                       if (configIsToml() && a.use_psis_deterministic) {
                            a.use_psis_laplace = false;
                            a.use_delta_method = false;
                        }
@@ -2228,7 +2238,7 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("BOOL")
                    .handler([&](std::string_view v) {
                        a.use_delta_method = bopt("--use-delta-method", v);
-                       if (a.config_is_toml && a.use_delta_method) {
+                       if (configIsToml() && a.use_delta_method) {
                            a.use_psis_laplace = false;
                            a.use_psis_deterministic = false;
                        }
