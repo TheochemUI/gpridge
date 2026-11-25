@@ -2166,6 +2166,53 @@ void trainBowl(Model& m, int n_atoms, const std::vector<double>& x0)
         << gpr_last_error();
 }
 
+TEST(CapiHarmonicPrefactor, SurrogateUncertaintyWorksPastFortyThreeMovingAtoms)
+{
+    // 44 atoms: 126 vibrational modes, one past the 123 that one joint
+    // variance system could hold under the covariance memory guard.
+    const int n_atoms = 44;
+    const int d = 3 * n_atoms;
+    std::vector<double> x0(d);
+    for (int a = 0; a < n_atoms; ++a) {
+        x0[3 * a] = 1.6 * (a % 4) + 0.1 * std::sin(a + 1.0);
+        x0[3 * a + 1] = 1.6 * ((a / 4) % 4) + 0.1 * std::cos(2.0 * a);
+        x0[3 * a + 2] = 1.6 * (a / 16) + 0.1 * std::sin(3.0 * a + 0.5);
+    }
+    Model m;
+    ASSERT_NO_FATAL_FAILURE(trainBowl(m, n_atoms, x0));
+
+    gpr_htst_options_t surrogate = withMode(GPR_HTST_SURROGATE);
+    gpr_htst_half_t half = freshHalf();
+    std::vector<double> frequencies(d);
+    std::vector<int> flags(d);
+    ASSERT_EQ(gpr_htst_half(m.model, nullptr, nullptr, &surrogate, nullptr, 0,
+                            x0.data(), d, GPR_HTST_MINIMUM, frequencies.data(),
+                            flags.data(), &half),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_NE(half.status, GPR_HTST_UNAVAILABLE) << gpr_last_error();
+    EXPECT_EQ(half.source, GPR_HTST_SOURCE_SURROGATE);
+    EXPECT_EQ(half.n_projected, 6);
+    EXPECT_EQ(half.n_modes + half.n_negative, d - 6);
+    EXPECT_TRUE(std::isfinite(half.ln_sum));
+    EXPECT_TRUE(std::isfinite(half.ln_sum_std));
+    EXPECT_GE(half.ln_sum_std, 0.0);
+
+    // Refined with a small measured budget: the oracle is reached.
+    gpr_htst_options_t refined = withMode(GPR_HTST_REFINED);
+    refined.max_measured = 2;
+    gpr_htst_half_t measured = freshHalf();
+    ASSERT_EQ(gpr_htst_half(m.model, harmonicBowl, nullptr, &refined, nullptr,
+                            0, x0.data(), d, GPR_HTST_MINIMUM,
+                            frequencies.data(), flags.data(), &measured),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_NE(measured.status, GPR_HTST_UNAVAILABLE) << gpr_last_error();
+    EXPECT_EQ(measured.source, GPR_HTST_SOURCE_REFINED);
+    EXPECT_EQ(measured.oracle_calls, 4);
+    EXPECT_EQ(measured.n_measured, 2);
+}
+
 TEST(CapiHarmonicPrefactor, UnavailableHalfKeepsSourceAndBookkeeping)
 {
     // 1. No oracle and no vibrational mode: the half is the surrogate's.
