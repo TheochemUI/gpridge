@@ -598,7 +598,7 @@ struct CliArgs {
     std::string environment_gpu_library;
     std::string training_product_library;
     std::string variance_convention = "latent";  // --gp-variance-convention
-    bool stable_posterior_variance = false;  // --stable-posterior-variance
+    bool stable_posterior_variance = false;      // --stable-posterior-variance
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode
                                       // scg|inla|map_lbfgs|rgmin_scg
