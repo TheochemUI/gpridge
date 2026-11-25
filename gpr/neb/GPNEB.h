@@ -3615,6 +3615,8 @@ struct GPNEBResult {
     /// The stencil was measured and did not resolve an index.
     bool force_stop_inconclusive = false;
     Eigen::MatrixXd force_stop_positions;
+    /// Orthonormal Cartesian directions of that stencil, one column each.
+    Eigen::MatrixXd force_stop_directions;
     Eigen::MatrixXd force_stop_gradients;
     Eigen::VectorXd force_stop_energies;
     /// Lowest Cartesian modes of the measured Hessian, lowest first.

@@ -14,6 +14,7 @@
 
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/neb/GPNEB.h"
+#include "gpr/optimization/PhysicalCurvatureBasis.h"
 #include "gpr/optimization/StencilIndex.h"
 
 namespace gpr::neb {
@@ -170,11 +171,14 @@ inline double stencilResolutionFloor(double antisymmetry, double scale,
 /// stencil's resolution. Frozen atoms fix the frame: the spectrum is the
 /// mass-weighted moving block, and rigid motion is not removed again.
 /// `frozen` is one flag per atom, nonzero when that atom is frozen.
+/// `measured` names the stencil directions when the other columns were
+/// rebuilt (gpr::optim::analyzeStencilIndex).
 inline VibrationalIndexMeasurement indexFromCartesianColumns(
     const Eigen::MatrixXd& columns, const Eigen::VectorXd& positions,
     const Eigen::VectorXd& masses, double move,
     const Eigen::VectorXd* center_gradient = nullptr,
-    const Eigen::VectorXi* frozen = nullptr, bool anchored = false)
+    const Eigen::VectorXi* frozen = nullptr, bool anchored = false,
+    const Eigen::MatrixXd* measured = nullptr)
 {
     VibrationalIndexMeasurement out;
     const Eigen::Index dof = positions.size();
@@ -210,8 +214,8 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
             out.reason = "no vibrational coordinates";
             return out;
         }
-        const auto index =
-            gpr::optim::analyzeStencilIndex(columns, positions, masses);
+        const auto index = gpr::optim::analyzeStencilIndex(columns, positions,
+                                                           masses, measured);
         if (!index.valid) {
             out.reason = "stencil index is not valid";
             return out;
@@ -272,7 +276,10 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
 
 /// Float64 central differences of `force` at `positions`. `force` maps a
 /// Cartesian geometry to its Cartesian gradient. Two evaluations per
-/// coordinate. Frozen atoms, when flagged, are not displaced.
+/// stencil direction (gpr::optim::vibrationalStencilDirections), and one
+/// at the center when `center_gradient` is not supplied: the removed rigid
+/// columns are rebuilt about it. Frozen atoms, when flagged, are not
+/// displaced, and every moving coordinate is.
 template <typename Force>
 VibrationalIndexMeasurement measureVibrationalIndex(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
@@ -288,29 +295,24 @@ VibrationalIndexMeasurement measureVibrationalIndex(
         out.reason = "invalid geometry";
         return out;
     }
-    Eigen::MatrixXd columns = Eigen::MatrixXd::Zero(dof, dof);
-    std::vector<Eigen::Index> probe;
-    if (frozen == nullptr) {
-        probe.resize(static_cast<std::size_t>(dof));
-        for (Eigen::Index j = 0; j < dof; ++j) probe[static_cast<std::size_t>(j)] = j;
-    } else {
-        if (frozen->size() != masses.size()) {
-            out.reason = "frozen flags do not match the atoms";
-            return out;
-        }
-        for (Eigen::Index atom = 0; atom < masses.size(); ++atom) {
-            if ((*frozen)(atom) != 0) continue;
-            for (int axis = 0; axis < 3; ++axis)
-                probe.push_back(3 * atom + axis);
-        }
+    if (frozen != nullptr && frozen->size() != masses.size()) {
+        out.reason = "frozen flags do not match the atoms";
+        return out;
     }
-    for (const Eigen::Index j: probe) {
-        Eigen::VectorXd plus = positions;
-        Eigen::VectorXd minus = positions;
-        plus(j) += step;
-        minus(j) -= step;
-        const Eigen::VectorXd g_plus = force(plus);
-        const Eigen::VectorXd g_minus = force(minus);
+    const Eigen::MatrixXd directions = gpr::optim::vibrationalStencilDirections(
+        positions, masses, /*periodic=*/false, /*anchored=*/false, frozen);
+    if (directions.cols() == 0) {
+        out.reason = "no vibrational coordinates";
+        return out;
+    }
+    const Eigen::MatrixXd points =
+        gpr::optim::centralDifferencePoints(positions, step, directions);
+    Eigen::MatrixXd actions(dof, directions.cols());
+    for (Eigen::Index k = 0; k < directions.cols(); ++k) {
+        const Eigen::VectorXd g_plus =
+            force(Eigen::VectorXd(points.col(2 * k)));
+        const Eigen::VectorXd g_minus =
+            force(Eigen::VectorXd(points.col(2 * k + 1)));
         out.force_calls += 2;
         if (g_plus.size() != dof || g_minus.size() != dof ||
             !g_plus.allFinite() || !g_minus.allFinite()) {
@@ -318,10 +320,28 @@ VibrationalIndexMeasurement measureVibrationalIndex(
             out.measured = false;
             return out;
         }
-        columns.col(j) = (g_plus - g_minus) / (2.0 * step);
+        actions.col(k) = (g_plus - g_minus) / (2.0 * step);
     }
-    auto measured = indexFromCartesianColumns(columns, positions, masses, move,
-                                              center_gradient, frozen);
+    Eigen::VectorXd center;
+    if (directions.cols() < dof &&
+        !gpr::optim::directionsAreCoordinateAxes(directions)) {
+        if (center_gradient != nullptr && center_gradient->size() == dof &&
+            center_gradient->allFinite()) {
+            center = *center_gradient;
+        } else {
+            center = force(positions);
+            out.force_calls += 1;
+        }
+    }
+    const Eigen::MatrixXd columns = gpr::optim::hessianColumnsFromDirections(
+        positions, center, directions, actions);
+    if (columns.rows() != dof) {
+        out.reason = "Hessian columns cannot be formed";
+        return out;
+    }
+    auto measured =
+        indexFromCartesianColumns(columns, positions, masses, move,
+                                  center_gradient, frozen, false, &directions);
     measured.force_calls = out.force_calls;
     return measured;
 }
@@ -376,6 +396,13 @@ inline constexpr double indexGateNoiseFloor() noexcept { return 1e-12; }
     double variance, double variance_threshold, double move,
     double stencil_step, const NEBOracle* oracle,
     const NEBBatchOracle* batch = nullptr, Eigen::Index batch_chunk = 0);
+
+/// Directions of a true-oracle Hessian stencil of a band geometry in the
+/// frame of `atoms` (masses, frozen atoms, cell), the same frame
+/// decideVibrationalIndex and certifyForceStoppedNeb measure in. Null
+/// `atoms` is a free molecule with unit masses.
+[[nodiscard]] Eigen::MatrixXd oracleStencilDirections(
+    const Eigen::VectorXd& positions, const gpr::AtomsConfiguration* atoms);
 
 /// Apply `decision` to a force-converged result. A refusal with outer
 /// iterations still below `outer_budget` steps the climbing image and

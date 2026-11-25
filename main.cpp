@@ -2883,33 +2883,33 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                         forces.data(), &energy, nullptr, cell.data());
         return std::pair<double, Eigen::VectorXd>{energy, -forces};
     };
+    const Eigen::MatrixXd directions =
+        gpr::optim::physicalCurvatureBasis(positions, atoms);
     gpr::neb::CartesianOracleStencil stencil;
     if (raw_candidate != nullptr) {
         const gpr::neb::CartesianOracleCenter measured{
             raw_candidate->R.row(0).transpose(), raw_candidate->E(0, 0),
             raw_candidate->G.row(0).transpose()};
         stencil = gpr::neb::evaluateCartesianOracleStencil(
-            positions.row(0).transpose(), cli.oracle_stencil_step, oracle,
-            measured);
+            positions.row(0).transpose(), cli.oracle_stencil_step, directions,
+            oracle, measured);
     } else {
         stencil = gpr::neb::evaluateCartesianOracleStencil(
-            positions.row(0).transpose(), cli.oracle_stencil_step, oracle);
+            positions.row(0).transpose(), cli.oracle_stencil_step, directions,
+            oracle);
     }
     const int stencil_local_calls = local_calls;
-    if (verdict != nullptr && stencil.complete() &&
-        atoms.atomic_masses.size() * 3 == positions.cols()) {
+    const Eigen::MatrixXd columns =
+        verdict != nullptr && atoms.atomic_masses.size() * 3 == positions.cols()
+            ? gpr::neb::stencilHessianColumns(stencil)
+            : Eigen::MatrixXd();
+    if (columns.rows() == positions.cols()) {
         const Eigen::Index dof = positions.cols();
         const Eigen::VectorXd center = positions.row(0).transpose();
         const double h = cli.oracle_stencil_step;
-        Eigen::MatrixXd columns(dof, dof);
-        for (Eigen::Index j = 0; j < dof; ++j)
-            columns.col(j) = (stencil.observations.gradient.row(2 * j + 1) -
-                              stencil.observations.gradient.row(2 * j + 2))
-                                 .transpose() /
-                             (2.0 * h);
         const Eigen::VectorXd& masses = atoms.atomic_masses;
-        const auto index =
-            gpr::optim::analyzeStencilIndex(columns, center, masses);
+        const auto index = gpr::optim::analyzeStencilIndex(
+            columns, center, masses, &stencil.directions);
         verdict->resolution = index.resolution;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             const auto state =

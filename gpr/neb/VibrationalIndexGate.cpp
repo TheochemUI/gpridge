@@ -23,8 +23,20 @@ struct Frame {
     Eigen::VectorXi frozen;
     const Eigen::VectorXi* frozen_ptr = nullptr;
     bool anchored = false;
+    bool periodic = false;
     bool usable = false;
 };
+
+/// The frame's stencil directions: the vibrational complement of a free
+/// geometry, every coordinate of an anchored one, the moving coordinates
+/// when the row also holds frozen atoms.
+Eigen::MatrixXd stencilDirections(const Frame& frame,
+                                  const Eigen::VectorXd& positions)
+{
+    return gpr::optim::vibrationalStencilDirections(
+        positions, frame.masses, frame.periodic, frame.anchored,
+        frame.frozen_ptr);
+}
 
 Frame frameFor(const Eigen::VectorXd& positions,
                const gpr::AtomsConfiguration* atoms)
@@ -70,6 +82,7 @@ Frame frameFor(const Eigen::VectorXd& positions,
         }
         frame.frozen_ptr = &frame.frozen;
     }
+    frame.periodic = gpr::geometry::cellIsMicLattice(atoms->cell);
     frame.usable = true;
     return frame;
 }
@@ -114,6 +127,15 @@ VibrationalIndexDecision fromMeasurement(const VibrationalIndexMeasurement& meas
 
 }  // namespace
 
+Eigen::MatrixXd oracleStencilDirections(const Eigen::VectorXd& positions,
+                                        const gpr::AtomsConfiguration* atoms)
+{
+    const Frame frame = frameFor(positions, atoms);
+    if (!frame.usable)
+        throw std::invalid_argument("invalid geometry for an oracle stencil");
+    return stencilDirections(frame, positions);
+}
+
 VibrationalIndexDecision decideVibrationalIndex(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& gradient,
     const gpr::AtomsConfiguration* atoms, gpr::GaussianProcessRegression* gp,
@@ -128,11 +150,12 @@ VibrationalIndexDecision decideVibrationalIndex(
         gradient.size() == positions.size() && gradient.allFinite() ? &gradient
                                                                    : nullptr;
     auto classify = [&](const Eigen::MatrixXd& columns, const char* source,
-                        int true_calls) {
+                        int true_calls,
+                        const Eigen::MatrixXd* measured = nullptr) {
         return fromMeasurement(
             indexFromCartesianColumns(columns, positions, frame.masses, move,
                                       gradient_ptr, frame.frozen_ptr,
-                                      frame.anchored),
+                                      frame.anchored, measured),
             source, true_calls, variance, variance_threshold);
     };
 
@@ -196,31 +219,27 @@ VibrationalIndexDecision decideVibrationalIndex(
         decision.checked = false;
         return decision;
     }
+    const Eigen::MatrixXd directions = stencilDirections(frame, positions);
     CartesianOracleStencil stencil;
     if (gradient_ptr != nullptr) {
         const CartesianOracleCenter center{positions, 0.0, gradient};
-        stencil = evaluateCartesianOracleStencil(positions, stencil_step,
-                                                 *oracle, center, batch,
-                                                 batch_chunk);
+        stencil =
+            evaluateCartesianOracleStencil(positions, stencil_step, directions,
+                                           *oracle, center, batch, batch_chunk);
     } else {
-        stencil = evaluateCartesianOracleStencil(positions, stencil_step,
-                                                 *oracle, batch, batch_chunk);
+        stencil = evaluateCartesianOracleStencil(
+            positions, stencil_step, directions, *oracle, batch, batch_chunk);
     }
     int true_calls = 0;
     if (!stencil.complete()) return decision;
     // The center column is reused when a gradient was supplied. Every
     // other column is one displaced force evaluation.
     true_calls = static_cast<int>(stencil.positions.cols() - (gradient_ptr ? 1 : 0));
-    Eigen::MatrixXd columns(positions.size(), positions.size());
-    for (Eigen::Index j = 0; j < positions.size(); ++j) {
-        columns.col(j) = (stencil.observations.gradient.row(2 * j + 1) -
-                          stencil.observations.gradient.row(2 * j + 2))
-                             .transpose() /
-                         (2.0 * stencil_step);
-    }
+    const Eigen::MatrixXd columns = stencilHessianColumns(stencil);
+    if (columns.rows() != positions.size()) return decision;
     const auto measured = indexFromCartesianColumns(
         columns, positions, frame.masses, move, gradient_ptr, frame.frozen_ptr,
-        frame.anchored);
+        frame.anchored, &stencil.directions);
     auto truth = fromMeasurement(measured, "true", true_calls, variance,
                                  variance_threshold);
     std::cout << "[neb] vibrational index: source=true"
@@ -514,15 +533,16 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
         const bool reuse = climbing.gradient.size() == center.size() &&
                            climbing.gradient.allFinite() &&
                            std::isfinite(climbing.energy);
+        const Eigen::MatrixXd directions = stencilDirections(frame, center);
         if (reuse) {
             const CartesianOracleCenter held{center, climbing.energy,
                                              climbing.gradient};
             stencil = evaluateCartesianOracleStencil(
-                center, step, oracle, held, &config.batch_oracle,
+                center, step, directions, oracle, held, &config.batch_oracle,
                 config.oracle_batch_chunk);
         } else {
             stencil = evaluateCartesianOracleStencil(
-                center, step, oracle, &config.batch_oracle,
+                center, step, directions, oracle, &config.batch_oracle,
                 config.oracle_batch_chunk);
         }
         measured.calls =
@@ -530,19 +550,13 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 ? static_cast<int>(stencil.positions.cols() -
                                    (stencil.center_reused ? 1 : 0))
                 : 0;
-        if (stencil.complete() && frame.usable) {
-            Eigen::MatrixXd columns(center.size(), center.size());
-            for (Eigen::Index j = 0; j < center.size(); ++j)
-                columns.col(j) =
-                    (stencil.observations.gradient.row(2 * j + 1) -
-                     stencil.observations.gradient.row(2 * j + 2))
-                        .transpose() /
-                    (2.0 * step);
+        const Eigen::MatrixXd columns = stencilHessianColumns(stencil);
+        if (columns.rows() == center.size() && frame.usable) {
             const Eigen::VectorXd* gradient =
                 reuse ? &climbing.gradient : nullptr;
             latest = indexFromCartesianColumns(
-                columns, center, frame.masses, step, gradient,
-                frame.frozen_ptr, frame.anchored);
+                columns, center, frame.masses, step, gradient, frame.frozen_ptr,
+                frame.anchored, &stencil.directions);
             measured.measured = latest.measured;
             measured.first_order = latest.pass;
             measured.higher_order = latest.negative > 1;
@@ -568,18 +582,13 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             prior.calls = 0;
             stencil = cached->second.stencil;
             latest = cached->second.index;
-            if (stencil.complete() && frame.masses.size() * 3 == climbing.positions.size()) {
-                Eigen::MatrixXd columns(climbing.positions.size(),
-                                        climbing.positions.size());
-                for (Eigen::Index j = 0; j < columns.cols(); ++j)
-                    columns.col(j) =
-                        (stencil.observations.gradient.row(2 * j + 1) -
-                         stencil.observations.gradient.row(2 * j + 2))
-                            .transpose() /
-                        (2.0 * step);
+            const Eigen::MatrixXd columns = stencilHessianColumns(stencil);
+            if (columns.rows() == climbing.positions.size() &&
+                frame.masses.size() * 3 == climbing.positions.size()) {
                 prior.hessian = columns;
                 prior.lowest_modes = gpr::optim::forceStopLowestModes(
-                    columns, climbing.positions, frame.masses, 4);
+                    columns, climbing.positions, frame.masses, 4,
+                    &stencil.directions);
                 prior.positions = stencil.positions;
                 prior.gradients = stencil.observations.gradient;
                 prior.center = climbing.positions;
@@ -679,6 +688,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     }
     result.force_stop_certified = outcome.certified;
     result.force_stop_positions = stencil.positions;
+    result.force_stop_directions = stencil.directions;
     result.force_stop_gradients = stencil.observations.gradient;
     result.force_stop_energies = Eigen::Map<const Eigen::VectorXd>(
         stencil.observations.energy.data(),
@@ -711,19 +721,16 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     // The same adaptive certificate the dimer uses. A final-stage band
     // records its probes so the written stencil carries the index evidence.
     // A following saddle owns that measurement and must not repeat it.
-    if (!config.saddle_stage_follows && !result.force_stop_deferred &&
-        stencil.complete() && frame.usable &&
-        frame.masses.size() * 3 == climbing.positions.size()) {
-        Eigen::MatrixXd columns(climbing.positions.size(),
-                                climbing.positions.size());
-        for (Eigen::Index j = 0; j < columns.cols(); ++j)
-            columns.col(j) =
-                (stencil.observations.gradient.row(2 * j + 1) -
-                 stencil.observations.gradient.row(2 * j + 2))
-                    .transpose() /
-                (2.0 * step);
+    const Eigen::MatrixXd final_columns =
+        !config.saddle_stage_follows && !result.force_stop_deferred &&
+                frame.usable &&
+                frame.masses.size() * 3 == climbing.positions.size()
+            ? stencilHessianColumns(stencil)
+            : Eigen::MatrixXd();
+    if (final_columns.rows() == climbing.positions.size()) {
+        const Eigen::MatrixXd& columns = final_columns;
         const auto index = gpr::optim::analyzeStencilIndex(
-            columns, climbing.positions, frame.masses);
+            columns, climbing.positions, frame.masses, &stencil.directions);
         int probes = 0;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             probes += static_cast<int>(points.cols());
