@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Regression tests for the bindings parity checker."""
+
+from check_bindings_parity import julia_struct_fields
+
+
+def test_julia_struct_field_ending_in_end_keeps_the_struct_open() -> None:
+    text = """struct ModelConfig
+    use_ff_prior_mean::Cint
+    use_hssvd_backend::Cint
+    report_level::Cint
+end
+
+struct NebConfig
+    mode::Cint
+end
+"""
+    assert julia_struct_fields(text) == {
+        "ModelConfig": ["use_ff_prior_mean", "use_hssvd_backend", "report_level"],
+        "NebConfig": ["mode"],
+    }
