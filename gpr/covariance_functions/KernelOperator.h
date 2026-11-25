@@ -176,6 +176,20 @@ makeAnalyticKernelMeanHessian(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
 
+/// @brief Hessian action that reports whether an exact child refused.
+using RefusalAwareHessianAction = std::function<bool(
+    const Eigen::VectorXd&, Eigen::VectorXd&, bool& exact_refusal)>;
+/// @brief Query preparation that reports whether an exact child refused.
+using RefusalAwareHessianPreparation = std::function<RefusalAwareHessianAction(
+    const Eigen::VectorXd&, bool& exact_refusal)>;
+
+/// @brief Prepare a fitted kernel Hessian action that propagates exact-child
+/// refusals through composite operators.
+[[nodiscard]] RefusalAwareHessianPreparation makeRefusalAwareKernelMeanHessian(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights,
+    bool* all_exact = nullptr, bool* has_exact_or_refusal = nullptr);
+
 [[nodiscard]] KernelOperator::MeanHessianPreparation makeKernelMeanHessian(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);

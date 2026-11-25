@@ -252,6 +252,12 @@ ConditionedKernel::prepareMeanHessianMatrix(
     return state_->kernel->prepareMeanHessianMatrix(positions, combined);
 }
 
+const std::shared_ptr<const KernelOperator>& ConditionedKernel::childKernel()
+    const noexcept
+{
+    return state_->kernel;
+}
+
 std::pair<Coord, Eigen::VectorXd> ConditionedKernel::meanExpansion(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
@@ -285,6 +291,10 @@ bool ConditionedKernel::meanHessianVector(const Coord& training,
                                           const Eigen::VectorXd& direction,
                                           Eigen::VectorXd& action) const
 {
+    if (auto prepare = prepareMeanHessian(training, weights)) {
+        const auto apply = prepare(position);
+        return apply && apply(direction, action);
+    }
     const auto& state = *state_;
     const Eigen::VectorXd anchor_weights =
         state.solve(state.kernel->applyJointCrossCovariance(state.anchors,

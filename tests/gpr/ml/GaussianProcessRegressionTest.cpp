@@ -17469,6 +17469,172 @@ TEST(ActivePosteriorTest, RefusedExactTermInAMixedPosteriorIsNotAStencil)
     EXPECT_EQ(dense.size(), 0);
 }
 
+TEST(ActivePosteriorTest,
+     RefusedChildInMixedSumAndNestedCompositesIsNotAStencil)
+{
+    using gpr::geometry::AffineCoordinateChart;
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    const auto full = activePosteriorTraining();
+    const Eigen::VectorXd anchor = full.R.row(0).transpose();
+    const auto affine = std::make_shared<AffineCoordinateChart>(
+        anchor, Eigen::MatrixXd(0, anchor.size()));
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1)});
+    const auto curved_matern = std::make_shared<Matern52>(
+        std::make_shared<InternalCoordinateChart>(internals, anchor), 0.7, 0.9);
+    const auto exact_pullback = std::make_shared<Pullback>(affine, 0.8, 0.6);
+    const auto generic = std::make_shared<RelativeCoordinateCorrection>();
+
+    GaussianProcessRegression template_model;
+    configureActivePosteriorModel(template_model);
+    const auto exact_sexpat =
+        std::make_shared<Sexpat>(template_model.getSexpAtCovarianceFunction());
+    const auto refusing_sexpat = std::make_shared<RefusingHessianSexpat>(
+        template_model.getSexpAtCovarianceFunction());
+    const auto empty_query_sexpat = std::make_shared<EmptyQueryHessianSexpat>(
+        template_model.getSexpAtCovarianceFunction());
+
+    const auto sum2 = [](std::shared_ptr<const KernelOperator> first,
+                         std::shared_ptr<const KernelOperator> second)
+        -> std::shared_ptr<const KernelOperator> {
+        return std::make_shared<Sum>(
+            std::vector<std::shared_ptr<const KernelOperator>>{
+                std::move(first), std::move(second)});
+    };
+    const Eigen::VectorXd anchor_noise =
+        Eigen::VectorXd::Constant(anchor.size() + 1, 1e-3);
+    const auto condition = [&](std::shared_ptr<const KernelOperator> child)
+        -> std::shared_ptr<const KernelOperator> {
+        return std::make_shared<ConditionedKernel>(
+            std::move(child), full.R.topRows(1), anchor_noise);
+    };
+
+    const std::vector<std::shared_ptr<const KernelOperator>> composites{
+        // Mixed Sum: refusing curved Matern52 + exact child, in both orders.
+        sum2(curved_matern, exact_pullback),
+        sum2(exact_pullback, curved_matern),
+        sum2(curved_matern, exact_sexpat),
+        sum2(exact_sexpat, curved_matern),
+        // Mixed Sum: refusing exact Sexpat + generic child, in both orders.
+        sum2(refusing_sexpat, generic),
+        sum2(generic, refusing_sexpat),
+        sum2(empty_query_sexpat, generic),
+        sum2(generic, empty_query_sexpat),
+        // Refusing exact child + valid exact child, in both orders.
+        sum2(refusing_sexpat, exact_sexpat),
+        sum2(exact_sexpat, refusing_sexpat),
+        sum2(empty_query_sexpat, exact_sexpat),
+        sum2(exact_sexpat, empty_query_sexpat),
+        // Nested composites (Sum inside Sum, ConditionedKernel inside Sum,
+        // Sum inside ConditionedKernel).
+        sum2(sum2(curved_matern, exact_pullback), exact_sexpat),
+        sum2(exact_sexpat, sum2(exact_pullback, curved_matern)),
+        sum2(sum2(refusing_sexpat, exact_sexpat), generic),
+        sum2(generic, sum2(exact_sexpat, refusing_sexpat)),
+        sum2(condition(sum2(curved_matern, exact_pullback)), exact_sexpat),
+        sum2(exact_sexpat, condition(sum2(exact_pullback, curved_matern))),
+        condition(sum2(refusing_sexpat, generic)),
+        condition(sum2(generic, refusing_sexpat)),
+        condition(sum2(curved_matern, exact_pullback)),
+        condition(sum2(exact_pullback, curved_matern)),
+    };
+
+    const Coord position = h2ZblPositions(1.17);
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+
+    for (std::size_t idx = 0; idx < composites.size(); ++idx) {
+        SCOPED_TRACE(idx);
+        {
+            GaussianProcessRegression model;
+            configureActivePosteriorModel(model);
+            model.setHssvdBackend(false);
+            Observation old;
+            old.R = full.R.topRows(1);
+            old.E = full.E.topRows(1);
+            old.G = full.G.topRows(1);
+            model.updateModelWithFullData(old);
+            ASSERT_TRUE(model.conditionActivePosterior(full, composites[idx]));
+            Eigen::VectorXd action;
+            const auto hessian = model.prepareMeanHessian(position);
+            ASSERT_TRUE(hessian);
+            EXPECT_FALSE(hessian(direction, action));
+            EXPECT_EQ(action.size(), 0);
+            EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(
+                position, direction, action));
+            EXPECT_EQ(action.size(), 0);
+            Eigen::MatrixXd dense;
+            EXPECT_FALSE(model.calculateMeanHessian(position, dense));
+            EXPECT_EQ(dense.size(), 0);
+        }
+        {
+            GaussianProcessRegression model;
+            configureActivePosteriorModel(model);
+            model.setHssvdBackend(false);
+            model.updateModelWithFullData(full);
+            model.setMapMeanKernelForTesting(composites[idx]);
+            Eigen::VectorXd action;
+            const auto hessian = model.prepareMeanHessian(position);
+            ASSERT_TRUE(hessian);
+            EXPECT_FALSE(hessian(direction, action));
+            EXPECT_EQ(action.size(), 0);
+            EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(
+                position, direction, action));
+            EXPECT_EQ(action.size(), 0);
+            Eigen::MatrixXd dense;
+            EXPECT_FALSE(model.calculateMeanHessian(position, dense));
+            EXPECT_EQ(dense.size(), 0);
+        }
+    }
+}
+
+TEST(ActivePosteriorTest, HssvdMapDoesNotBuildUnusedExactSexpatHessianAction)
+{
+    const auto full = activePosteriorTraining();
+    Coord position = h2ZblPositions(1.17);
+    position(0, 4) = 0.05;
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    for (const bool spectral: {true, false}) {
+        SCOPED_TRACE(spectral);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(spectral);
+        model.setUseZBLPriorMean(true);
+        model.updateModelWithFullData(full);
+
+        Eigen::VectorXd expected_hssvd;
+        ASSERT_TRUE(model.calculateMeanHessianVectorHssvd(position, direction,
+                                                          expected_hssvd));
+        model.resetHssvdHessianVectorCallsForTesting();
+        model.resetDispatchedMapMeanHessianActionsForTesting();
+
+        Eigen::VectorXd dispatched;
+        ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+            position, direction, dispatched));
+        EXPECT_EQ(model.getHssvdHessianVectorCallsForTesting(), 1u);
+        EXPECT_EQ(model.getDispatchedMapMeanHessianActionsForTesting(), 0u);
+        ASSERT_EQ(dispatched.size(), expected_hssvd.size());
+        EXPECT_TRUE((dispatched.array() == expected_hssvd.array()).all());
+
+        model.setMapMeanKernelForTesting(
+            std::make_shared<Sexpat>(model.getSexpAtCovarianceFunction()));
+        model.resetHssvdHessianVectorCallsForTesting();
+        model.resetDispatchedMapMeanHessianActionsForTesting();
+        Eigen::VectorXd consumed;
+        ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+            position, direction, consumed));
+        EXPECT_EQ(model.getHssvdHessianVectorCallsForTesting(), 0u);
+        EXPECT_EQ(model.getDispatchedMapMeanHessianActionsForTesting(), 1u);
+        EXPECT_LT((consumed - expected_hssvd).norm(),
+                  1e-12 * expected_hssvd.norm());
+    }
+}
+
 // The exact-refusal flag is one call's answer. A later direction whose
 // exact term succeeds, or whose miss is generic, must not inherit it.
 TEST(ActivePosteriorTest, ExactRefusalDoesNotLeakIntoTheNextCall)

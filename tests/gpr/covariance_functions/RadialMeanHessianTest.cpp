@@ -11,6 +11,7 @@
 #include <random>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/covariance_functions/ConditionedKernel.h"
 #include "../../../gpr/covariance_functions/KernelOperator.h"
 #include "../../../gpr/covariance_functions/Matern52.h"
 #include "../../../gpr/covariance_functions/RadialMeanHessian.h"
@@ -337,4 +338,89 @@ TEST(RadialMeanHessian, SumIsExactOnlyWhenEverySummandPreparesOne)
     EXPECT_TRUE(exact->prepareMeanHessianMatrix(e.training, e.weights));
     EXPECT_TRUE(gpr::makeKernelMeanHessian(mixed, curved_rows.training,
                                            curved_rows.weights));
+}
+
+TEST(RadialMeanHessian, MixedSumAndNestedCompositesPropagateRefusalInBothOrders)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    const Eigen::Index dof = 9;
+    Eigen::VectorXd anchor(dof);
+    anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0;
+    const auto affine = affineChart(anchor, Eigen::MatrixXd(0, dof));
+    const auto exact_se =
+        makeKernel(Profile::SquaredExponential, affine, 1.0, 0.8);
+    const auto exact_m52 = makeKernel(Profile::Matern52, affine, 0.6, 1.4);
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        3, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
+                                       PrimitiveInternal::bond(1, 2),
+                                       PrimitiveInternal::angle(0, 1, 2)});
+    const auto curved_m52 = std::make_shared<gpr::Matern52>(
+        std::make_shared<InternalCoordinateChart>(internals, anchor), 1.0, 1.0);
+
+    Expansion e;
+    e.training = anchor.transpose();
+    e.weights = Eigen::VectorXd::LinSpaced(dof + 1, -0.5, 0.5);
+    const Eigen::VectorXd query = anchor + 0.02 * Eigen::VectorXd::Ones(dof);
+    const Eigen::VectorXd direction = Eigen::VectorXd::Unit(dof, 3);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(dof + 1, 1e-3);
+
+    const auto sum2 = [](std::shared_ptr<const gpr::KernelOperator> first,
+                         std::shared_ptr<const gpr::KernelOperator> second)
+        -> std::shared_ptr<const gpr::KernelOperator> {
+        return std::make_shared<gpr::Sum>(
+            std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+                std::move(first), std::move(second)});
+    };
+    const auto condition = [&](std::shared_ptr<const gpr::KernelOperator> child)
+        -> std::shared_ptr<const gpr::KernelOperator> {
+        return std::make_shared<gpr::ConditionedKernel>(std::move(child),
+                                                        e.training, noise);
+    };
+
+    const std::vector<std::shared_ptr<const gpr::KernelOperator>> composites{
+        sum2(curved_m52, exact_se),
+        sum2(exact_se, curved_m52),
+        sum2(curved_m52, exact_m52),
+        sum2(exact_m52, curved_m52),
+        sum2(sum2(curved_m52, exact_se), exact_m52),
+        sum2(exact_m52, sum2(exact_se, curved_m52)),
+        condition(sum2(curved_m52, exact_se)),
+        condition(sum2(exact_se, curved_m52)),
+        sum2(condition(sum2(curved_m52, exact_se)), exact_m52),
+        sum2(exact_m52, condition(sum2(exact_se, curved_m52))),
+    };
+
+    for (std::size_t idx = 0; idx < composites.size(); ++idx) {
+        SCOPED_TRACE(idx);
+        const auto& kernel = composites[idx];
+        EXPECT_FALSE(kernel->prepareMeanHessian(e.training, e.weights));
+        EXPECT_FALSE(kernel->prepareMeanHessianMatrix(e.training, e.weights));
+        bool all_exact = true;
+        bool has_exact_or_refusal = false;
+        const auto refusal_prepare = gpr::makeRefusalAwareKernelMeanHessian(
+            kernel, e.training, e.weights, &all_exact, &has_exact_or_refusal);
+        EXPECT_FALSE(all_exact);
+        EXPECT_TRUE(has_exact_or_refusal);
+        bool query_refused = false;
+        const auto refusal_action = refusal_prepare(query, query_refused);
+        ASSERT_TRUE(refusal_action);
+        Eigen::VectorXd action;
+        bool direction_refused = false;
+        EXPECT_FALSE(refusal_action(direction, action, direction_refused));
+        EXPECT_TRUE(direction_refused);
+        EXPECT_FALSE(kernel->meanHessianVector(e.training, e.weights, query,
+                                               direction, action));
+        EXPECT_FALSE(gpr::makeKernelMeanHessianVector(
+            kernel, e.training, e.weights)(query, direction, action));
+        const auto prepared =
+            gpr::makeKernelMeanHessian(kernel, e.training, e.weights)(query);
+        ASSERT_TRUE(prepared);
+        EXPECT_FALSE(prepared(direction, action));
+        Eigen::MatrixXd dense;
+        EXPECT_FALSE(gpr::makeKernelMeanHessianMatrix(kernel, e.training,
+                                                      e.weights)(query, dense));
+    }
 }

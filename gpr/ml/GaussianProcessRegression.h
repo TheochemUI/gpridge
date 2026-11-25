@@ -1598,6 +1598,11 @@ public:
     {
         return hssvd_hessian_vector_calls_for_testing_;
     }
+    /// @brief Reset the count of exact MAP Hessian actions built by dispatch.
+    void resetDispatchedMapMeanHessianActionsForTesting() const noexcept;
+    /// @brief Count of exact MAP Hessian actions built by dispatch.
+    [[nodiscard]] std::size_t getDispatchedMapMeanHessianActionsForTesting()
+        const noexcept;
 
     // Disable output target standardization (y_scale_=1, y_mean_=0): the GP
     // trains on raw E/G targets. For the HS-SVD path, whose stable basis solves

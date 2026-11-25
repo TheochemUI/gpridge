@@ -144,6 +144,19 @@ void GaussianProcessRegression::setHssvdHessianBlockApplyFailsForTesting(
     optimizer_state_->mean_hessian.hssvd_block_apply_fails = fail;
 }
 
+void GaussianProcessRegression::resetDispatchedMapMeanHessianActionsForTesting()
+    const noexcept
+{
+    optimizer_state_->mean_hessian.dispatched_map_hessian_actions = 0;
+}
+
+std::size_t
+GaussianProcessRegression::getDispatchedMapMeanHessianActionsForTesting()
+    const noexcept
+{
+    return optimizer_state_->mean_hessian.dispatched_map_hessian_actions;
+}
+
 GaussianProcessRegression::GaussianProcessRegression(
     std::shared_ptr<const linalg::MpiCommunicator> communication)
     : GaussianProcessRegression()
