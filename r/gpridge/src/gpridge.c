@@ -4,9 +4,7 @@
 #define R_NO_REMAP
 #include <R.h>
 #include <R_ext/Rdynload.h>
-
 #include <Rinternals.h>
-
 #include <gpr/capi/gpr_optim_c.h>
 #include <limits.h>
 #include <string.h>
@@ -174,6 +172,55 @@ static void oracle_cb(int n_coords, const double* positions, double* energy,
         return;
     }
     read_numeric_out(cb, res, n_coords, energy, gradient, "gradient");
+    UNPROTECT(3);
+}
+
+static void hvp_cb(int n_coords, const double* positions, const double* vector,
+                   double* hv_out, void* user_data)
+{
+    callback_context_t* cb = (callback_context_t*)user_data;
+    SEXP vec, call, res, ok, msg, hv;
+    int i;
+    (void)positions;
+    if (cb == NULL || cb->failed || n_coords <= 0) {
+        for (i = 0; i < n_coords; ++i)
+            hv_out[i] = R_NaN;
+        return;
+    }
+    PROTECT(vec = Rf_allocVector(REALSXP, n_coords));
+    memcpy(REAL(vec), vector, (size_t)n_coords * sizeof(double));
+    PROTECT(call = Rf_lang2(cb->fn, vec));
+    res = eval_callback(cb, call);
+    if (res == NULL) {
+        for (i = 0; i < n_coords; ++i)
+            hv_out[i] = R_NaN;
+        UNPROTECT(2);
+        return;
+    }
+    ok = list_elt(res, "ok");
+    if (ok == R_NilValue || TYPEOF(ok) != LGLSXP || LOGICAL(ok)[0] != 1) {
+        msg = list_elt(res, "message");
+        if (TYPEOF(msg) == STRSXP && Rf_length(msg) > 0)
+            cb_fail(cb, CHAR(STRING_ELT(msg, 0)));
+        else
+            cb_fail(cb, "hvp callback failed");
+        for (i = 0; i < n_coords; ++i)
+            hv_out[i] = R_NaN;
+        UNPROTECT(3);
+        return;
+    }
+    hv = list_elt(res, "hv");
+    if (TYPEOF(hv) != REALSXP || Rf_length(hv) != n_coords) {
+        char message[256];
+        snprintf(message, sizeof message,
+                 "hvp callback returned no numeric hv of length %d", n_coords);
+        cb_fail(cb, message);
+        for (i = 0; i < n_coords; ++i)
+            hv_out[i] = R_NaN;
+        UNPROTECT(3);
+        return;
+    }
+    memcpy(hv_out, REAL(hv), (size_t)n_coords * sizeof(double));
     UNPROTECT(3);
 }
 
@@ -466,7 +513,8 @@ static double* copy_real(SEXP x, int n)
     return out;
 }
 
-static void copy_rows(const double* col_major, int nrow, int ncol, double* row_major)
+static void copy_rows(const double* col_major, int nrow, int ncol,
+                      double* row_major)
 {
     int i, j;
     for (i = 0; i < nrow; ++i)
@@ -477,22 +525,34 @@ static void copy_rows(const double* col_major, int nrow, int ncol, double* row_m
 static const char* dimer_stop_name(int stop)
 {
     switch (stop) {
-    case GPR_DIMER_STOP_UNSPECIFIED: return "unspecified";
-    case GPR_DIMER_STOP_FORCE_CONVERGED: return "force_converged";
-    case GPR_DIMER_STOP_MEASURED_NON_DESCENT: return "measured_non_descent";
-    case GPR_DIMER_STOP_DEGENERATE_PROBE: return "degenerate_probe";
-    case GPR_DIMER_STOP_UNINFORMATIVE_ROTATION:
-        return "uninformative_rotation";
-    case GPR_DIMER_STOP_ALIGNMENT_LOSS: return "alignment_loss";
-    case GPR_DIMER_STOP_ITERATION_BUDGET: return "iteration_budget";
-    case GPR_DIMER_STOP_INTERATOMIC_COLLAPSE: return "interatomic_collapse";
-    case GPR_DIMER_STOP_INVALID_ATOMS: return "invalid_atoms";
-    case GPR_DIMER_STOP_ORACLE_BUDGET: return "oracle_budget";
-    case GPR_DIMER_STOP_INVALID_PARAMETERS: return "invalid_parameters";
-    case GPR_DIMER_STOP_MEASURED_INDEX_ZERO: return "measured_index_zero";
+        case GPR_DIMER_STOP_UNSPECIFIED:
+            return "unspecified";
+        case GPR_DIMER_STOP_FORCE_CONVERGED:
+            return "force_converged";
+        case GPR_DIMER_STOP_MEASURED_NON_DESCENT:
+            return "measured_non_descent";
+        case GPR_DIMER_STOP_DEGENERATE_PROBE:
+            return "degenerate_probe";
+        case GPR_DIMER_STOP_UNINFORMATIVE_ROTATION:
+            return "uninformative_rotation";
+        case GPR_DIMER_STOP_ALIGNMENT_LOSS:
+            return "alignment_loss";
+        case GPR_DIMER_STOP_ITERATION_BUDGET:
+            return "iteration_budget";
+        case GPR_DIMER_STOP_INTERATOMIC_COLLAPSE:
+            return "interatomic_collapse";
+        case GPR_DIMER_STOP_INVALID_ATOMS:
+            return "invalid_atoms";
+        case GPR_DIMER_STOP_ORACLE_BUDGET:
+            return "oracle_budget";
+        case GPR_DIMER_STOP_INVALID_PARAMETERS:
+            return "invalid_parameters";
+        case GPR_DIMER_STOP_MEASURED_INDEX_ZERO:
+            return "measured_index_zero";
         case GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP:
             return "uncertified_force_stop";
-    default: return "unknown";
+        default:
+            return "unknown";
     }
 }
 
@@ -560,12 +620,12 @@ static SEXP gpridge_last_error_copy(SEXP capacity)
     const char* names[2] = {"length", "text"};
     SEXP elts[2], out;
     if (cap <= 0) {
-    len = gpr_last_error_copy(NULL, 0);
-    PROTECT(elts[0] = scalar_real((double)len));
-    PROTECT(elts[1] = scalar_str(""));
-    PROTECT(out = named_list(names, elts, 2));
-    UNPROTECT(3);
-    return out;
+        len = gpr_last_error_copy(NULL, 0);
+        PROTECT(elts[0] = scalar_real((double)len));
+        PROTECT(elts[1] = scalar_str(""));
+        PROTECT(out = named_list(names, elts, 2));
+        UNPROTECT(3);
+        return out;
     }
     buf = (char*)R_alloc((size_t)cap, 1);
     len = gpr_last_error_copy(buf, (size_t)cap);
@@ -625,7 +685,7 @@ static SEXP gpridge_set_linalg_mode(SEXP mode)
 {
     int status;
     if (TYPEOF(mode) != STRSXP || Rf_length(mode) != 1)
-    Rf_error("mode must be a string");
+        Rf_error("mode must be a string");
     status = gpr_set_linalg_mode(CHAR(STRING_ELT(mode, 0)));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
@@ -650,7 +710,7 @@ static SEXP gpridge_set_training_product(SEXP spec)
 {
     int status;
     if (TYPEOF(spec) != STRSXP || Rf_length(spec) != 1)
-    Rf_error("spec must be a string");
+        Rf_error("spec must be a string");
     status = gpr_set_training_product(CHAR(STRING_ELT(spec, 0)));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
@@ -665,7 +725,7 @@ static SEXP gpridge_check_model_package(SEXP path)
 {
     int status;
     if (TYPEOF(path) != STRSXP || Rf_length(path) != 1)
-    Rf_error("path must be a string");
+        Rf_error("path must be a string");
     status = gpr_check_model_package(CHAR(STRING_ELT(path, 0)));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return scalar_lgl(1);
@@ -1199,7 +1259,8 @@ static SEXP gpridge_model_init(SEXP model, SEXP atoms, SEXP max_iter,
     gpr_model_config_t cfg = gpr_model_config_defaults();
     int status;
     if (max_iter != R_NilValue) cfg.max_iter = require_int(max_iter);
-    if (report_level != R_NilValue) cfg.report_level = require_int(report_level);
+    if (report_level != R_NilValue)
+        cfg.report_level = require_int(report_level);
     status = gpr_model_init(as_model(model), &cfg, as_atoms(atoms));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
@@ -2127,12 +2188,708 @@ static void fill_neb_config(gpr_neb_config_t* cfg, SEXP mode, SEXP max_outer,
     if (verbose != R_NilValue) cfg->verbose = require_int(verbose);
 }
 
+/* ---- Posterior-mean derivatives and harmonic prefactors (ABI 1.15) ---- */
+
+static int use_checked_flag(SEXP checked)
+{
+    return (checked == R_NilValue) ? 1 : (Rf_asLogical(checked) != 0);
+}
+
+/* A numeric matrix with one point per row, copied row-major. */
+static double* point_rows(SEXP m, int* n_rows, int* n_cols, const char* what)
+{
+    double* out;
+    if (!Rf_isMatrix(m) || TYPEOF(m) != REALSXP)
+        Rf_error("%s must be a numeric matrix", what);
+    *n_rows = Rf_nrows(m);
+    *n_cols = Rf_ncols(m);
+    if (*n_rows <= 0 || *n_cols <= 0) Rf_error("%s must be non-empty", what);
+    out = (double*)R_alloc((size_t)*n_rows * (size_t)*n_cols, sizeof(double));
+    copy_rows(REAL(m), *n_rows, *n_cols, out);
+    return out;
+}
+
+static SEXP rows_to_matrix(const double* row_major, int nrow, int ncol)
+{
+    int i, j;
+    SEXP out = Rf_allocMatrix(REALSXP, nrow, ncol);
+    for (i = 0; i < nrow; ++i)
+        for (j = 0; j < ncol; ++j)
+            REAL(out)[i + j * nrow] = row_major[i * ncol + j];
+    return out;
+}
+
+/* n_blocks row-major n x n blocks as a list of matrices. */
+static SEXP square_blocks(const double* flat, int n_blocks, int n)
+{
+    int b;
+    SEXP out;
+    PROTECT(out = Rf_allocVector(VECSXP, n_blocks));
+    for (b = 0; b < n_blocks; ++b)
+        SET_VECTOR_ELT(out, b, rows_to_matrix(flat + (size_t)b * n * n, n, n));
+    UNPROTECT(1);
+    return out;
+}
+
+static gpr_derivative_options_t derivative_options_from_r(SEXP opts)
+{
+    gpr_derivative_options_t o = gpr_derivative_options_defaults();
+    SEXP v;
+    if (opts == R_NilValue) return o;
+    if (TYPEOF(opts) != VECSXP) Rf_error("options must be a list or NULL");
+    if ((v = list_elt(opts, "energy_unit")) != R_NilValue)
+        o.energy_unit = require_int(v);
+    if ((v = list_elt(opts, "length_unit")) != R_NilValue)
+        o.length_unit = require_int(v);
+    if ((v = list_elt(opts, "project_rigid")) != R_NilValue)
+        o.project_rigid = require_int(v);
+    if ((v = list_elt(opts, "max_energy_std")) != R_NilValue)
+        o.max_energy_std = require_double(v);
+    if ((v = list_elt(opts, "variance_step")) != R_NilValue)
+        o.variance_step = require_double(v);
+    return o;
+}
+
+static SEXP gpridge_derivative_options_defaults(void)
+{
+    gpr_derivative_options_t o = gpr_derivative_options_defaults();
+    const char* names[5] = {"energy_unit", "length_unit", "project_rigid",
+                            "max_energy_std", "variance_step"};
+    SEXP elts[5], out;
+    PROTECT(elts[0] = scalar_int(o.energy_unit));
+    PROTECT(elts[1] = scalar_int(o.length_unit));
+    PROTECT(elts[2] = scalar_int(o.project_rigid));
+    PROTECT(elts[3] = scalar_real(o.max_energy_std));
+    PROTECT(elts[4] = scalar_real(o.variance_step));
+    PROTECT(out = named_list(names, elts, 5));
+    UNPROTECT(6);
+    return out;
+}
+
+static gpr_derivative_report_t derivative_report_init(void)
+{
+    gpr_derivative_report_t r;
+    memset(&r, 0, sizeof r);
+    r.struct_size = sizeof r;
+    return r;
+}
+
+static SEXP derivative_report_to_r(const gpr_derivative_report_t* r)
+{
+    const char* names[9] = {"energy_unit",
+                            "length_unit",
+                            "n_points",
+                            "projected",
+                            "max_energy_std",
+                            "max_energy_std_point",
+                            "max_translation_residual",
+                            "max_rotation_residual",
+                            "factor_appended"};
+    SEXP elts[9], out;
+    PROTECT(elts[0] = scalar_int(r->energy_unit));
+    PROTECT(elts[1] = scalar_int(r->length_unit));
+    PROTECT(elts[2] = scalar_int(r->n_points));
+    PROTECT(elts[3] = scalar_lgl(r->projected));
+    PROTECT(elts[4] = scalar_real(r->max_energy_std));
+    PROTECT(elts[5] = scalar_int(r->max_energy_std_point));
+    PROTECT(elts[6] = scalar_real(r->max_translation_residual));
+    PROTECT(elts[7] = scalar_real(r->max_rotation_residual));
+    PROTECT(elts[8] = scalar_int(r->factor_appended));
+    PROTECT(out = named_list(names, elts, 9));
+    UNPROTECT(10);
+    return out;
+}
+
+/* GPR_ERR_OUT_OF_SUPPORT names the posterior std the threshold refused. */
+static NORET void derivative_error(int status,
+                                   const gpr_derivative_report_t* report)
+{
+    char msg[512];
+    if (status == GPR_ERR_OUT_OF_SUPPORT) {
+        snprintf(msg, sizeof msg,
+                 "point %d is outside the training support: posterior "
+                 "energy std %g exceeds max_energy_std",
+                 report->max_energy_std_point, report->max_energy_std);
+        gpr_r_error_msg(status, msg);
+    }
+    gpr_r_error(status);
+}
+
+static SEXP gpridge_model_mean_hessian_batch(SEXP model, SEXP points,
+                                             SEXP options, SEXP residuals,
+                                             SEXP checked)
+{
+    int n_points, n_coords, status, want_residuals;
+    size_t n_h;
+    double *r, *h, *res = NULL;
+    gpr_derivative_options_t o = derivative_options_from_r(options);
+    gpr_derivative_report_t report = derivative_report_init();
+    const char* names[3] = {"hessians", "residuals", "report"};
+    SEXP elts[3], out;
+    r = point_rows(points, &n_points, &n_coords, "points");
+    n_h = (size_t)n_points * (size_t)n_coords * (size_t)n_coords;
+    h = (double*)R_alloc(n_h, sizeof(double));
+    want_residuals = Rf_asLogical(residuals) == 1;
+    if (want_residuals)
+        res = (double*)R_alloc((size_t)n_points * 6, sizeof(double));
+    if (use_checked_flag(checked)) {
+        status = gpr_model_mean_hessian_batch_checked(
+            as_model(model), &o, r, (size_t)n_points * (size_t)n_coords,
+            n_points, n_coords, h, n_h, res, res ? (size_t)n_points * 6 : 0,
+            &report);
+    } else {
+        status = gpr_model_mean_hessian_batch(as_model(model), &o, r, n_points,
+                                              n_coords, h, res, &report);
+    }
+    if (status != GPR_SUCCESS) derivative_error(status, &report);
+    PROTECT(elts[0] = square_blocks(h, n_points, n_coords));
+    PROTECT(elts[1] = res ? rows_to_matrix(res, n_points, 6) : R_NilValue);
+    PROTECT(elts[2] = derivative_report_to_r(&report));
+    PROTECT(out = named_list(names, elts, 3));
+    UNPROTECT(4);
+    return out;
+}
+
+static SEXP gpridge_model_mean_hessian_action_batch(SEXP model, SEXP points,
+                                                    SEXP vectors, SEXP options,
+                                                    SEXP checked)
+{
+    int n_points, n_coords, n_rows, n_cols, n_vectors, status;
+    double *r, *v, *hv;
+    gpr_derivative_options_t o = derivative_options_from_r(options);
+    gpr_derivative_report_t report = derivative_report_init();
+    r = point_rows(points, &n_points, &n_coords, "points");
+    v = point_rows(vectors, &n_rows, &n_cols, "vectors");
+    if (n_cols != n_coords || n_rows % n_points != 0)
+        Rf_error("vectors must have n_points * n_vectors rows of length %d",
+                 n_coords);
+    n_vectors = n_rows / n_points;
+    hv = (double*)R_alloc((size_t)n_rows * (size_t)n_coords, sizeof(double));
+    if (use_checked_flag(checked)) {
+        status = gpr_model_mean_hessian_action_batch_checked(
+            as_model(model), &o, r, (size_t)n_points * (size_t)n_coords,
+            n_points, n_coords, v, (size_t)n_rows * (size_t)n_coords, n_vectors,
+            hv, (size_t)n_rows * (size_t)n_coords, &report);
+    } else {
+        status = gpr_model_mean_hessian_action_batch(as_model(model), &o, r,
+                                                     n_points, n_coords, v,
+                                                     n_vectors, hv, &report);
+    }
+    if (status != GPR_SUCCESS) derivative_error(status, &report);
+    return rows_to_matrix(hv, n_rows, n_coords);
+}
+
+static SEXP gpridge_model_hessian_bilinear_covariance(SEXP model, SEXP points,
+                                                      SEXP left, SEXP right,
+                                                      SEXP options,
+                                                      SEXP checked)
+{
+    int n_points, n_coords, n_lr, n_lc, n_rr, n_rc, n_left, n_right, status;
+    size_t n_cov;
+    double *r, *v, *w, *cov;
+    gpr_derivative_options_t o = derivative_options_from_r(options);
+    gpr_derivative_report_t report = derivative_report_init();
+    r = point_rows(points, &n_points, &n_coords, "points");
+    v = point_rows(left, &n_lr, &n_lc, "left");
+    w = point_rows(right, &n_rr, &n_rc, "right");
+    if (n_lc != n_coords || n_rc != n_coords || n_lr % n_points != 0 ||
+        n_rr % n_points != 0)
+        Rf_error("left and right must hold whole blocks of vectors per point");
+    n_left = n_lr / n_points;
+    n_right = n_rr / n_points;
+    n_cov = (size_t)n_points * (size_t)(n_left * n_right) *
+            (size_t)(n_left * n_right);
+    cov = (double*)R_alloc(n_cov, sizeof(double));
+    if (use_checked_flag(checked)) {
+        status = gpr_model_hessian_bilinear_covariance_checked(
+            as_model(model), &o, r, (size_t)n_points * (size_t)n_coords,
+            n_points, n_coords, v, (size_t)n_lr * (size_t)n_coords, n_left, w,
+            (size_t)n_rr * (size_t)n_coords, n_right, cov, n_cov, &report);
+    } else {
+        status = gpr_model_hessian_bilinear_covariance(
+            as_model(model), &o, r, n_points, n_coords, v, n_left, w, n_right,
+            cov, &report);
+    }
+    if (status != GPR_SUCCESS) derivative_error(status, &report);
+    return square_blocks(cov, n_points, n_left * n_right);
+}
+
+static SEXP gpridge_model_hessian_trace_variance(SEXP model, SEXP points,
+                                                 SEXP matrices, SEXP options,
+                                                 SEXP checked)
+{
+    int n_points, n_coords, b, status;
+    size_t block;
+    double *r, *a;
+    gpr_derivative_options_t o = derivative_options_from_r(options);
+    gpr_derivative_report_t report = derivative_report_init();
+    SEXP out;
+    r = point_rows(points, &n_points, &n_coords, "points");
+    if (TYPEOF(matrices) != VECSXP || Rf_length(matrices) != n_points)
+        Rf_error("matrices must be a list with one matrix per point");
+    block = (size_t)n_coords * (size_t)n_coords;
+    a = (double*)R_alloc((size_t)n_points * block, sizeof(double));
+    for (b = 0; b < n_points; ++b) {
+        SEXP m = VECTOR_ELT(matrices, b);
+        if (!Rf_isMatrix(m) || TYPEOF(m) != REALSXP ||
+            Rf_nrows(m) != n_coords || Rf_ncols(m) != n_coords)
+            Rf_error("matrices[[%d]] must be a %d x %d numeric matrix", b + 1,
+                     n_coords, n_coords);
+        copy_rows(REAL(m), n_coords, n_coords, a + (size_t)b * block);
+    }
+    PROTECT(out = Rf_allocVector(REALSXP, n_points));
+    if (use_checked_flag(checked)) {
+        status = gpr_model_hessian_trace_variance_checked(
+            as_model(model), &o, r, (size_t)n_points * (size_t)n_coords,
+            n_points, n_coords, a, (size_t)n_points * block, REAL(out),
+            (size_t)n_points, &report);
+    } else {
+        status = gpr_model_hessian_trace_variance(
+            as_model(model), &o, r, n_points, n_coords, a, REAL(out), &report);
+    }
+    UNPROTECT(1);
+    if (status != GPR_SUCCESS) derivative_error(status, &report);
+    return out;
+}
+
+static SEXP gpridge_model_posterior_variance_batch(SEXP model, SEXP points,
+                                                   SEXP options, SEXP checked)
+{
+    int n_points, n_coords, status;
+    double *r, *var_e, *var_g;
+    gpr_derivative_options_t o = derivative_options_from_r(options);
+    gpr_derivative_report_t report = derivative_report_init();
+    const char* names[2] = {"energy_variance", "gradient_variance"};
+    SEXP elts[2], out;
+    r = point_rows(points, &n_points, &n_coords, "points");
+    var_e = (double*)R_alloc((size_t)n_points, sizeof(double));
+    var_g =
+        (double*)R_alloc((size_t)n_points * (size_t)n_coords, sizeof(double));
+    if (use_checked_flag(checked)) {
+        status = gpr_model_posterior_variance_batch_checked(
+            as_model(model), &o, r, (size_t)n_points * (size_t)n_coords,
+            n_points, n_coords, var_e, (size_t)n_points, var_g,
+            (size_t)n_points * (size_t)n_coords, &report);
+    } else {
+        status = gpr_model_posterior_variance_batch(
+            as_model(model), &o, r, n_points, n_coords, var_e, var_g, &report);
+    }
+    if (status != GPR_SUCCESS) derivative_error(status, &report);
+    PROTECT(elts[0] = Rf_allocVector(REALSXP, n_points));
+    memcpy(REAL(elts[0]), var_e, (size_t)n_points * sizeof(double));
+    PROTECT(elts[1] = rows_to_matrix(var_g, n_points, n_coords));
+    PROTECT(out = named_list(names, elts, 2));
+    UNPROTECT(3);
+    return out;
+}
+
+static SEXP gpridge_model_condition_fixed(SEXP model, SEXP positions,
+                                          SEXP energies, SEXP gradients,
+                                          SEXP queries, SEXP options,
+                                          SEXP checked)
+{
+    int n_new, n_coords, n_gr, n_gc, n_query, n_qc, status;
+    double *r_new, *g_new, *r_q, *e, *g, *var_e, *var_g;
+    size_t n_qd;
+    gpr_derivative_options_t o = derivative_options_from_r(options);
+    gpr_derivative_report_t report = derivative_report_init();
+    const char* names[5] = {"energy", "gradient", "energy_variance",
+                            "gradient_variance", "report"};
+    SEXP elts[5], out;
+    r_new = point_rows(positions, &n_new, &n_coords, "positions");
+    g_new = point_rows(gradients, &n_gr, &n_gc, "gradients");
+    r_q = point_rows(queries, &n_query, &n_qc, "queries");
+    if (n_gr != n_new || n_gc != n_coords || n_qc != n_coords)
+        Rf_error("gradients and queries must match positions");
+    require_real(energies, n_new, "energies");
+    n_qd = (size_t)n_query * (size_t)n_coords;
+    e = (double*)R_alloc((size_t)n_query, sizeof(double));
+    var_e = (double*)R_alloc((size_t)n_query, sizeof(double));
+    g = (double*)R_alloc(n_qd, sizeof(double));
+    var_g = (double*)R_alloc(n_qd, sizeof(double));
+    if (use_checked_flag(checked)) {
+        status = gpr_model_condition_fixed_checked(
+            as_model(model), &o, r_new, (size_t)n_new * (size_t)n_coords,
+            REAL(energies), (size_t)n_new, g_new,
+            (size_t)n_new * (size_t)n_coords, n_new, r_q, n_qd, n_query,
+            n_coords, e, (size_t)n_query, g, n_qd, var_e, (size_t)n_query,
+            var_g, n_qd, &report);
+    } else {
+        status = gpr_model_condition_fixed(
+            as_model(model), &o, r_new, REAL(energies), g_new, n_new, r_q,
+            n_query, n_coords, e, g, var_e, var_g, &report);
+    }
+    if (status != GPR_SUCCESS) derivative_error(status, &report);
+    PROTECT(elts[0] = Rf_allocVector(REALSXP, n_query));
+    memcpy(REAL(elts[0]), e, (size_t)n_query * sizeof(double));
+    PROTECT(elts[1] = rows_to_matrix(g, n_query, n_coords));
+    PROTECT(elts[2] = Rf_allocVector(REALSXP, n_query));
+    memcpy(REAL(elts[2]), var_e, (size_t)n_query * sizeof(double));
+    PROTECT(elts[3] = rows_to_matrix(var_g, n_query, n_coords));
+    PROTECT(elts[4] = derivative_report_to_r(&report));
+    PROTECT(out = named_list(names, elts, 5));
+    UNPROTECT(6);
+    return out;
+}
+
+static SEXP gpridge_model_condition_fixed_hessian(SEXP model, SEXP positions,
+                                                  SEXP energies, SEXP gradients,
+                                                  SEXP hessian, SEXP hvp,
+                                                  SEXP queries, SEXP options,
+                                                  SEXP checked)
+{
+    int n_new, n_coords, n_gr, n_gc, n_query, n_qc, status;
+    double *r_new, *g_new, *r_q, *e, *g, *var_e, *var_g, *h_new = NULL;
+    size_t n_qd, h_len = 0;
+    gpr_hvp_fn hvp_fn = NULL;
+    callback_context_t cb;
+    gpr_derivative_options_t o = derivative_options_from_r(options);
+    gpr_derivative_report_t report = derivative_report_init();
+    const char* names[5] = {"energy", "gradient", "energy_variance",
+                            "gradient_variance", "report"};
+    SEXP elts[5], out;
+    r_new = point_rows(positions, &n_new, &n_coords, "positions");
+    g_new = point_rows(gradients, &n_gr, &n_gc, "gradients");
+    r_q = point_rows(queries, &n_query, &n_qc, "queries");
+    if (n_gr != n_new || n_gc != n_coords || n_qc != n_coords)
+        Rf_error("gradients and queries must match positions");
+    require_real(energies, n_new, "energies");
+    if (hessian != R_NilValue) {
+        if (!Rf_isMatrix(hessian) || TYPEOF(hessian) != REALSXP ||
+            Rf_nrows(hessian) != n_coords || Rf_ncols(hessian) != n_coords)
+            Rf_error("hessian must be a %d x %d numeric matrix", n_coords,
+                     n_coords);
+        h_len = (size_t)n_coords * (size_t)n_coords;
+        h_new = (double*)R_alloc(h_len, sizeof(double));
+        copy_rows(REAL(hessian), n_coords, n_coords, h_new);
+    }
+    cb_reset(&cb, hvp);
+    if (hvp != R_NilValue) hvp_fn = hvp_cb;
+    n_qd = (size_t)n_query * (size_t)n_coords;
+    e = (double*)R_alloc((size_t)n_query, sizeof(double));
+    var_e = (double*)R_alloc((size_t)n_query, sizeof(double));
+    g = (double*)R_alloc(n_qd, sizeof(double));
+    var_g = (double*)R_alloc(n_qd, sizeof(double));
+    if (use_checked_flag(checked)) {
+        status = gpr_model_condition_fixed_hessian_checked(
+            as_model(model), &o, r_new, (size_t)n_new * (size_t)n_coords,
+            REAL(energies), (size_t)n_new, g_new,
+            (size_t)n_new * (size_t)n_coords, n_new, h_new, h_len, hvp_fn, &cb,
+            r_q, n_qd, n_query, n_coords, e, (size_t)n_query, g, n_qd, var_e,
+            (size_t)n_query, var_g, n_qd, &report);
+    } else {
+        status = gpr_model_condition_fixed_hessian(
+            as_model(model), &o, r_new, REAL(energies), g_new, n_new, h_new,
+            hvp_fn, &cb, r_q, n_query, n_coords, e, g, var_e, var_g, &report);
+    }
+    if (status != GPR_SUCCESS) derivative_error(status, &report);
+    PROTECT(elts[0] = Rf_allocVector(REALSXP, n_query));
+    memcpy(REAL(elts[0]), e, (size_t)n_query * sizeof(double));
+    PROTECT(elts[1] = rows_to_matrix(g, n_query, n_coords));
+    PROTECT(elts[2] = Rf_allocVector(REALSXP, n_query));
+    memcpy(REAL(elts[2]), var_e, (size_t)n_query * sizeof(double));
+    PROTECT(elts[3] = rows_to_matrix(var_g, n_query, n_coords));
+    PROTECT(elts[4] = derivative_report_to_r(&report));
+    PROTECT(out = named_list(names, elts, 5));
+    UNPROTECT(6);
+    return out;
+}
+
+static gpr_htst_options_t htst_options_from_r(SEXP opts)
+{
+    gpr_htst_options_t o = gpr_htst_options_defaults();
+    SEXP v;
+    if (opts == R_NilValue) return o;
+    if (TYPEOF(opts) != VECSXP) Rf_error("options must be a list or NULL");
+    if ((v = list_elt(opts, "enabled")) != R_NilValue)
+        o.enabled = require_int(v);
+    if ((v = list_elt(opts, "mode")) != R_NilValue) o.mode = require_int(v);
+    if ((v = list_elt(opts, "project_translation")) != R_NilValue)
+        o.project_translation = require_int(v);
+    if ((v = list_elt(opts, "project_rotation")) != R_NilValue)
+        o.project_rotation = require_int(v);
+    if ((v = list_elt(opts, "max_measured")) != R_NilValue)
+        o.max_measured = require_int(v);
+    if ((v = list_elt(opts, "omega_scale")) != R_NilValue)
+        o.omega_scale = require_double(v);
+    if ((v = list_elt(opts, "tolerance")) != R_NilValue)
+        o.tolerance = require_double(v);
+    if ((v = list_elt(opts, "fd_step")) != R_NilValue)
+        o.fd_step = require_double(v);
+    if ((v = list_elt(opts, "variance_step")) != R_NilValue)
+        o.variance_step = require_double(v);
+    return o;
+}
+
+static SEXP gpridge_htst_options_defaults(void)
+{
+    gpr_htst_options_t o = gpr_htst_options_defaults();
+    const char* names[9] = {
+        "enabled",          "mode",         "project_translation",
+        "project_rotation", "max_measured", "omega_scale",
+        "tolerance",        "fd_step",      "variance_step"};
+    SEXP elts[9], out;
+    PROTECT(elts[0] = scalar_int(o.enabled));
+    PROTECT(elts[1] = scalar_int(o.mode));
+    PROTECT(elts[2] = scalar_int(o.project_translation));
+    PROTECT(elts[3] = scalar_int(o.project_rotation));
+    PROTECT(elts[4] = scalar_int(o.max_measured));
+    PROTECT(elts[5] = scalar_real(o.omega_scale));
+    PROTECT(elts[6] = scalar_real(o.tolerance));
+    PROTECT(elts[7] = scalar_real(o.fd_step));
+    PROTECT(elts[8] = scalar_real(o.variance_step));
+    PROTECT(out = named_list(names, elts, 9));
+    UNPROTECT(10);
+    return out;
+}
+
+static gpr_htst_half_t htst_half_init(void)
+{
+    gpr_htst_half_t h;
+    memset(&h, 0, sizeof h);
+    h.struct_size = sizeof h;
+    return h;
+}
+
+/* frequencies and measured may be NULL (n_coords ignored then). */
+static SEXP htst_half_to_r(const gpr_htst_half_t* h, const double* frequencies,
+                           const int* measured, int n_coords)
+{
+    const char* names[15] = {"status",
+                             "kind",
+                             "source",
+                             "n_coords",
+                             "n_projected",
+                             "n_modes",
+                             "n_negative",
+                             "oracle_calls",
+                             "n_measured",
+                             "converged",
+                             "ln_sum",
+                             "ln_sum_std",
+                             "imaginary_frequency",
+                             "frequencies",
+                             "measured"};
+    SEXP elts[15], out;
+    PROTECT(elts[0] = scalar_int(h->status));
+    PROTECT(elts[1] = scalar_int(h->kind));
+    PROTECT(elts[2] = scalar_int(h->source));
+    PROTECT(elts[3] = scalar_int(h->n_coords));
+    PROTECT(elts[4] = scalar_int(h->n_projected));
+    PROTECT(elts[5] = scalar_int(h->n_modes));
+    PROTECT(elts[6] = scalar_int(h->n_negative));
+    PROTECT(elts[7] = scalar_int(h->oracle_calls));
+    PROTECT(elts[8] = scalar_int(h->n_measured));
+    PROTECT(elts[9] = scalar_lgl(h->converged));
+    PROTECT(elts[10] = scalar_real(h->ln_sum));
+    PROTECT(elts[11] = scalar_real(h->ln_sum_std));
+    PROTECT(elts[12] = scalar_real(h->imaginary_frequency));
+    if (frequencies) {
+        PROTECT(elts[13] = Rf_allocVector(REALSXP, n_coords));
+        memcpy(REAL(elts[13]), frequencies, (size_t)n_coords * sizeof(double));
+    } else {
+        PROTECT(elts[13] = R_NilValue);
+    }
+    if (measured) {
+        int i;
+        PROTECT(elts[14] = Rf_allocVector(LGLSXP, n_coords));
+        for (i = 0; i < n_coords; ++i)
+            LOGICAL(elts[14])[i] = measured[i] != 0;
+    } else {
+        PROTECT(elts[14] = R_NilValue);
+    }
+    PROTECT(out = named_list(names, elts, 15));
+    UNPROTECT(16);
+    return out;
+}
+
+static gpr_htst_half_t htst_half_from_r(SEXP x, const char* what)
+{
+    gpr_htst_half_t h = htst_half_init();
+    if (TYPEOF(x) != VECSXP) Rf_error("%s must be a half list", what);
+    h.status = require_int(list_elt(x, "status"));
+    h.kind = require_int(list_elt(x, "kind"));
+    h.source = require_int(list_elt(x, "source"));
+    h.n_coords = require_int(list_elt(x, "n_coords"));
+    h.n_projected = require_int(list_elt(x, "n_projected"));
+    h.n_modes = require_int(list_elt(x, "n_modes"));
+    h.n_negative = require_int(list_elt(x, "n_negative"));
+    h.oracle_calls = require_int(list_elt(x, "oracle_calls"));
+    h.n_measured = require_int(list_elt(x, "n_measured"));
+    h.converged = require_int(list_elt(x, "converged"));
+    h.ln_sum = Rf_asReal(list_elt(x, "ln_sum"));
+    h.ln_sum_std = Rf_asReal(list_elt(x, "ln_sum_std"));
+    h.imaginary_frequency = Rf_asReal(list_elt(x, "imaginary_frequency"));
+    return h;
+}
+
+static const double* optional_masses(SEXP masses, int* n_masses)
+{
+    *n_masses = 0;
+    if (masses == R_NilValue) return NULL;
+    if (TYPEOF(masses) != REALSXP)
+        Rf_error("masses must be a numeric vector or NULL");
+    *n_masses = Rf_length(masses);
+    return copy_real(masses, *n_masses);
+}
+
+static SEXP gpridge_htst_half_from_hessian(SEXP hessian, SEXP x, SEXP kind,
+                                           SEXP options, SEXP masses,
+                                           SEXP checked)
+{
+    int n, n_masses, status;
+    double *h, *freq;
+    const double* m;
+    gpr_htst_options_t o = htst_options_from_r(options);
+    gpr_htst_half_t half = htst_half_init();
+    if (TYPEOF(x) != REALSXP || Rf_length(x) <= 0)
+        Rf_error("x must be a non-empty numeric vector");
+    n = Rf_length(x);
+    if (!Rf_isMatrix(hessian) || TYPEOF(hessian) != REALSXP ||
+        Rf_nrows(hessian) != n || Rf_ncols(hessian) != n)
+        Rf_error("hessian must be a %d x %d numeric matrix", n, n);
+    h = (double*)R_alloc((size_t)n * (size_t)n, sizeof(double));
+    copy_rows(REAL(hessian), n, n, h);
+    m = optional_masses(masses, &n_masses);
+    freq = (double*)R_alloc((size_t)n, sizeof(double));
+    if (use_checked_flag(checked)) {
+        status = gpr_htst_half_from_hessian_checked(
+            &o, m, (size_t)n_masses, n_masses, h, (size_t)n * (size_t)n,
+            REAL(x), (size_t)n, n, require_int(kind), freq, (size_t)n, &half);
+    } else {
+        status = gpr_htst_half_from_hessian(&o, m, n_masses, h, REAL(x), n,
+                                            require_int(kind), freq, &half);
+    }
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return htst_half_to_r(&half, freq, NULL, n);
+}
+
+static SEXP gpridge_htst_half(SEXP model, SEXP fn, SEXP x, SEXP kind,
+                              SEXP options, SEXP masses, SEXP checked)
+{
+    int n, n_masses, status, *meas;
+    double *freq, *xc;
+    const double* m;
+    gpr_model_t handle = model == R_NilValue ? NULL : as_model(model);
+    gpr_oracle_fn oracle = fn == R_NilValue ? NULL : oracle_cb;
+    callback_context_t cb;
+    gpr_htst_options_t o = htst_options_from_r(options);
+    gpr_htst_half_t half = htst_half_init();
+    if (TYPEOF(x) != REALSXP || Rf_length(x) <= 0)
+        Rf_error("x must be a non-empty numeric vector");
+    n = Rf_length(x);
+    xc = copy_real(x, n);
+    m = optional_masses(masses, &n_masses);
+    freq = (double*)R_alloc((size_t)n, sizeof(double));
+    meas = (int*)R_alloc((size_t)n, sizeof(int));
+    cb_reset(&cb, fn);
+    if (use_checked_flag(checked)) {
+        status =
+            gpr_htst_half_checked(handle, oracle, &cb, &o, m, (size_t)n_masses,
+                                  n_masses, xc, (size_t)n, n, require_int(kind),
+                                  freq, (size_t)n, meas, (size_t)n, &half);
+    } else {
+        status = gpr_htst_half(handle, oracle, &cb, &o, m, n_masses, xc, n,
+                               require_int(kind), freq, meas, &half);
+    }
+    if (cb.failed) cb_r_error(&cb);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return htst_half_to_r(&half, freq, meas, n);
+}
+
+static SEXP gpridge_htst_ln_prefactor(SEXP minimum, SEXP saddle)
+{
+    gpr_htst_half_t lo = htst_half_from_r(minimum, "minimum");
+    gpr_htst_half_t hi = htst_half_from_r(saddle, "saddle");
+    double ln_nu = 0.0, ln_nu_std = 0.0;
+    const char* names[2] = {"ln_nu", "ln_nu_std"};
+    SEXP elts[2], out;
+    int status = gpr_htst_ln_prefactor(&lo, &hi, &ln_nu, &ln_nu_std);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    PROTECT(elts[0] = scalar_real(ln_nu));
+    PROTECT(elts[1] = scalar_real(ln_nu_std));
+    PROTECT(out = named_list(names, elts, 2));
+    UNPROTECT(3);
+    return out;
+}
+
+static SEXP gpridge_request_prefactor(SEXP options, SEXP masses)
+{
+    int n_masses, status;
+    const double* m = optional_masses(masses, &n_masses);
+    gpr_htst_options_t o;
+    if (options == R_NilValue) {
+        status = gpr_request_prefactor(NULL, m, n_masses);
+    } else {
+        o = htst_options_from_r(options);
+        status = gpr_request_prefactor(&o, m, n_masses);
+    }
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_search_prefactor(SEXP point, SEXP n_coords, SEXP checked)
+{
+    int n = 0, status, *meas = NULL;
+    double* freq = NULL;
+    gpr_htst_half_t half = htst_half_init();
+    if (n_coords != R_NilValue) {
+        n = require_int(n_coords);
+        if (n <= 0) Rf_error("n_coords must be positive");
+        freq = (double*)R_alloc((size_t)n, sizeof(double));
+        meas = (int*)R_alloc((size_t)n, sizeof(int));
+    }
+    if (use_checked_flag(checked)) {
+        status = gpr_search_prefactor_checked(require_int(point), &half, freq,
+                                              freq ? (size_t)n : 0, meas,
+                                              meas ? (size_t)n : 0, n);
+    } else {
+        status = gpr_search_prefactor(require_int(point), &half, freq, meas, n);
+    }
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return htst_half_to_r(&half, freq, meas, n);
+}
+
+/* The three halves of a GP NEB result; NULL for a point it did not
+ * compute. */
+static SEXP neb_prefactor_halves(gpr_neb_t path, int n_coords)
+{
+    int p, status;
+    const char* names[3] = {"reactant", "transition", "product"};
+    SEXP elts[3], out;
+    (void)n_coords; /* image positions use the caller's count */
+    for (p = 0; p < 3; ++p) {
+        gpr_htst_half_t half = htst_half_init();
+        double* freq = NULL;
+        int* meas = NULL;
+        int m = 0;
+        /* Probe first. Frozen atoms make half.n_coords shorter than the
+         * caller's full coordinate count; allocating that full count makes
+         * the checked call reject the half as absent. */
+        status = gpr_neb_result_prefactor(path, p, &half, NULL, NULL, 0);
+        if (status == GPR_SUCCESS) m = half.n_coords;
+        if (status == GPR_SUCCESS && m > 0) {
+            freq = (double*)R_alloc((size_t)m, sizeof(double));
+            meas = (int*)R_alloc((size_t)m, sizeof(int));
+            status = gpr_neb_result_prefactor_checked(
+                path, p, &half, freq, (size_t)m, meas, (size_t)m, m);
+        }
+        if (status == GPR_SUCCESS && m > 0)
+            PROTECT(elts[p] = htst_half_to_r(&half, freq, meas, m));
+        else
+            PROTECT(elts[p] = R_NilValue);
+    }
+    PROTECT(out = named_list(names, elts, 3));
+    UNPROTECT(4);
+    return out;
+}
+
 static SEXP neb_result(gpr_neb_t path, int n_coords)
 {
     gpr_neb_report_t report;
     int n_img, i, status, res_conv, res_stat, res_calls, res_iters, res_max;
     double barrier, e0 = 0.0;
-    SEXP energies, positions, elts[20];
+    SEXP energies, positions, prefactor, elts[20];
     const char* names[20];
     double* image;
 
@@ -2182,6 +2939,7 @@ static SEXP neb_result(gpr_neb_t path, int n_coords)
         UNPROTECT(1);
     }
     barrier = gpr_neb_result_barrier(path);
+    PROTECT(prefactor = neb_prefactor_halves(path, n_coords));
     gpr_neb_result_destroy(path);
 
     names[0] = "converged";
@@ -2227,16 +2985,18 @@ static SEXP neb_result(gpr_neb_t path, int n_coords)
     PROTECT(elts[19] = scalar_lgl(report.certified));
     {
         /* Also keep 'index' on the returned list for backward compatibility. */
-        const char* all_names[21];
-        SEXP all_elts[21], out;
+        const char* all_names[22];
+        SEXP all_elts[22], out;
         for (i = 0; i < 20; ++i) {
             all_names[i] = names[i];
             all_elts[i] = elts[i];
         }
         all_names[20] = "index";
         PROTECT(all_elts[20] = scalar_int(report.index));
-        PROTECT(out = named_list(all_names, all_elts, 21));
-        UNPROTECT(22);
+        all_names[21] = "prefactor";
+        all_elts[21] = prefactor;
+        PROTECT(out = named_list(all_names, all_elts, 22));
+        UNPROTECT(23);
         return out;
     }
 }
@@ -2247,7 +3007,8 @@ static void check_pair(SEXP reactant, SEXP product, int* n_coords)
         Rf_error("reactant and product must be numeric vectors");
     if (Rf_length(reactant) <= 0 || Rf_length(reactant) != Rf_length(product))
         Rf_error("reactant and product must be non-empty and the same length");
-    if (Rf_length(reactant) > INT_MAX) Rf_error("coordinate vector is too long");
+    if (Rf_length(reactant) > INT_MAX)
+        Rf_error("coordinate vector is too long");
     *n_coords = (int)Rf_length(reactant);
 }
 
@@ -3299,6 +4060,30 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"gpridge_derivative_options_defaults",
+     (DL_FUNC)&gpridge_derivative_options_defaults, 0},
+    {"gpridge_model_mean_hessian_batch",
+     (DL_FUNC)&gpridge_model_mean_hessian_batch, 5},
+    {"gpridge_model_mean_hessian_action_batch",
+     (DL_FUNC)&gpridge_model_mean_hessian_action_batch, 5},
+    {"gpridge_model_hessian_bilinear_covariance",
+     (DL_FUNC)&gpridge_model_hessian_bilinear_covariance, 6},
+    {"gpridge_model_hessian_trace_variance",
+     (DL_FUNC)&gpridge_model_hessian_trace_variance, 5},
+    {"gpridge_model_posterior_variance_batch",
+     (DL_FUNC)&gpridge_model_posterior_variance_batch, 4},
+    {"gpridge_model_condition_fixed", (DL_FUNC)&gpridge_model_condition_fixed,
+     7},
+    {"gpridge_model_condition_fixed_hessian",
+     (DL_FUNC)&gpridge_model_condition_fixed_hessian, 9},
+    {"gpridge_htst_options_defaults", (DL_FUNC)&gpridge_htst_options_defaults,
+     0},
+    {"gpridge_htst_half_from_hessian", (DL_FUNC)&gpridge_htst_half_from_hessian,
+     6},
+    {"gpridge_htst_half", (DL_FUNC)&gpridge_htst_half, 7},
+    {"gpridge_htst_ln_prefactor", (DL_FUNC)&gpridge_htst_ln_prefactor, 2},
+    {"gpridge_request_prefactor", (DL_FUNC)&gpridge_request_prefactor, 2},
+    {"gpridge_search_prefactor", (DL_FUNC)&gpridge_search_prefactor, 3},
     {"gpridge_version", (DL_FUNC)&gpridge_version, 0},
     {"gpridge_version_components", (DL_FUNC)&gpridge_version_components, 0},
     {"gpridge_abi_check", (DL_FUNC)&gpridge_abi_check, 0},
