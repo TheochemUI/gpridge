@@ -66,8 +66,6 @@ def main() -> None:
             "gpr_optim",
             "--version",
             str(project["version"]),
-            "--license",
-            "MIT",
             "--cdx",
             str(out / "gpridge.cdx.json"),
             "--spdx",

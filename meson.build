@@ -2102,8 +2102,6 @@ if sbom_enabled
             'gpr_optim',
             '--version',
             meson.project_version(),
-            '--license',
-            'MIT',
             '--cdx',
             '@OUTPUT0@',
             '--spdx',
