@@ -160,6 +160,14 @@ void countedOracle(int n, const double* x, double* e, double* g, void* data)
               GPR_SUCCESS);
 }
 
+void countedForce(long n_atoms, const double* x, const int*, double* force,
+                  double* energy, double*, const double*, void* data)
+{
+    std::vector<double> gradient(3 * n_atoms);
+    countedOracle(3 * n_atoms, x, energy, gradient.data(), data);
+    for (long i = 0; i < 3 * n_atoms; ++i) force[i] = -gradient[i];
+}
+
 // ---------------------------------------------------------------- models
 
 struct Model {
@@ -887,6 +895,34 @@ TEST(CapiHarmonicPrefactor, BeadClusterMinimumWithMolecularMasses)
                             nullptr, &unit),
               GPR_SUCCESS);
     EXPECT_GT(unit.ln_sum, p.measured.ln_sum);
+}
+
+TEST(CapiHarmonicPrefactor, ClassicPotentialNebReportsRequestedHalves)
+{
+    const Triatomic mb{mullerBrownScaledInternal, kMbOffset};
+    Counted oracle;
+    oracle.triatomic = &mb;
+    constexpr double kMbOther[3] = {-0.050010822998206, 0.466694104871972, 0.0};
+    const auto reactant = triatomic(kMbOffset, kMbMinimum);
+    const auto product = triatomic(kMbOffset, kMbOther);
+    const int atomic_nrs[3] = {1, 1, 1};
+    const double box[9] = {};
+    gpr_potential_t potential = gpr_potential_from_force(countedForce, &oracle);
+    ASSERT_NE(potential, nullptr);
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_STANDARD;
+    ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
+    gpr_neb_t neb = gpr_neb_search_potential(
+        potential, atomic_nrs, box, reactant.data(), product.data(), 9, 5, &config);
+    ASSERT_NE(neb, nullptr) << gpr_last_error();
+    for (int point = 0; point < 3; ++point) {
+        gpr_htst_half_t half = freshHalf();
+        EXPECT_EQ(gpr_neb_result_prefactor(neb, point, &half, nullptr, nullptr, 0),
+                  GPR_SUCCESS);
+        EXPECT_EQ(half.n_coords, 9);
+    }
+    gpr_neb_result_destroy(neb);
+    gpr_potential_destroy(potential);
 }
 
 TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
