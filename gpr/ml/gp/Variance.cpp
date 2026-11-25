@@ -995,7 +995,8 @@ void GaussianProcessRegression::
         variance_subset_factor_, left_cross);
     const Eigen::VectorXd prior = observationKernelDiagonal(left);
     if (linalg::stablePosteriorVarianceEnabled())
-        diagonal = linalg::borderedCholeskyDiagonal(prior, whitened);
+        diagonal = linalg::borderedCholeskyDiagonal(prior, whitened,
+                                                    variance_subset_factor_);
     else
         diagonal = prior - whitened.colwise().squaredNorm().transpose();
     evaluateCovarianceMatrix(left_rows, right_rows, left_indices, right_indices,
@@ -1147,6 +1148,7 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
     }
 
     Eigen::VectorXd solved;
+    bool solved_with_subset_factor = false;
     if (hasTrainingCholeskyFactor(R_matrix.rows()) &&
         prepareVarianceSubset(positions)) {
         // A functional and the joint covariance condition on the same
@@ -1162,6 +1164,7 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
         solved = variance_subset_backend_->forward_solve(
             variance_subset_factor_, rhs);
         ++variance_subset_queries_;
+        solved_with_subset_factor = true;
     } else if (hasTrainingCholeskyFactor(R_matrix.rows())) {
         evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
                                  /*serial_per_rank=*/true);
@@ -1170,7 +1173,14 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
                 .cast<double>();
         solved = trainingSolver().whiten(permuteTrainingVector(rhs));
     }
-    return linalg::borderedCholeskyActionVariance(prior, weights, solved) *
+    return linalg::borderedCholeskyActionVarianceWith(
+               prior, weights, solved,
+               [&] {
+                   return solved_with_subset_factor
+                              ? linalg::denseCholeskySchurRelativeError(
+                                    variance_subset_factor_)
+                              : trainingSolver().schurRelativeError();
+               }) *
            variance_scale2;
 }
 
@@ -1417,8 +1427,9 @@ void GaussianProcessRegression::
                 trainingSolver().whitenColumns(cross_covariance);
             K_post = prior - solved.transpose() * solved;
             if (linalg::stablePosteriorVarianceEnabled())
-                K_post.diagonal() =
-                    linalg::borderedCholeskyDiagonal(prior.diagonal(), solved);
+                K_post.diagonal() = linalg::borderedCholeskyDiagonalWith(
+                    prior.diagonal(), solved,
+                    [&] { return trainingSolver().schurRelativeError(); });
         }
 #endif
     }
@@ -1675,8 +1686,8 @@ bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
         cross = variance_subset_backend_->forward_solve_mat(
             variance_subset_factor_, cross);
         K_post = prior - cross.transpose() * cross;
-        K_post.diagonal() =
-            linalg::borderedCholeskyDiagonal(prior.diagonal(), cross);
+        K_post.diagonal() = linalg::borderedCholeskyDiagonal(
+            prior.diagonal(), cross, variance_subset_factor_);
     }
     ++variance_subset_queries_;
     return true;
@@ -1813,7 +1824,7 @@ void GaussianProcessRegression::calculateVarianceLocal(
     L_local.triangularView<Eigen::Lower>().solveInPlace(KK);
     const Eigen::VectorXd VarEG_R =
         linalg::stablePosteriorVarianceEnabled()
-            ? linalg::borderedCholeskyDiagonal(V, KK)
+            ? linalg::borderedCholeskyDiagonal(V, KK, L_local)
             : V - KK.colwise().squaredNorm().transpose();
 
     const Index_t D = image1.R.cols();

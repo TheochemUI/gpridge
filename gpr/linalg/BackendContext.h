@@ -137,6 +137,15 @@ public:
 #endif
     }
 
+#ifdef GPR_LINALG_SCALAPACK
+    /// choleskySchurRelativeError of the cached distributed factor of order
+    /// m. Collective.
+    [[nodiscard]] double cached_factor_schur_relative_error(int m)
+    {
+        return linalg::cachedFactorSchurRelativeError(m, distributed());
+    }
+#endif
+
     [[nodiscard]] Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                                 const Eigen::VectorXd& b)
     {

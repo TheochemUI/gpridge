@@ -11,6 +11,8 @@
 #define GPR_LINALG_EXACT_SCHUR_H_
 
 #include <Eigen/Core>
+#include <Eigen/Dense>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -60,31 +62,49 @@ public:
 /// @brief Accept one stable posterior variance.
 ///
 /// A nonnegative finite value is unchanged. A negative value at or above
-/// -kStablePosteriorVarianceRoundoffUlps * eps * signal_variance is
-/// replaced by 0. Any more negative value, and any NaN or infinity, is
-/// rejected. signal_variance is the variance of the diagonal that entered
-/// the reduction: the kernel signal k(x,x), plus observation noise when
-/// that noise was added to the same diagonal. For the training-row latent
-/// identity the same role is the noise variance that bounds the identity.
-/// signal_variance is read only for a negative value.
+/// -relative_allowance * signal_variance is replaced by 0. Any more negative
+/// value, and any NaN or infinity, is rejected. signal_variance is the
+/// variance of the diagonal that entered the reduction: the kernel signal
+/// k(x,x), plus observation noise when that noise was added to the same
+/// diagonal. For the training-row latent identity the same role is the noise
+/// variance that bounds the identity. signal_variance is read only for a
+/// negative value.
+///
+/// The default relative allowance, kStablePosteriorVarianceRoundoffUlps
+/// machine epsilons, covers the rounding of a compensated sum. A Schur
+/// complement that follows a rounded Cholesky factorization and triangular
+/// solve carries the conditioning of the factor as well; its allowance is
+/// choleskySchurRelativeError.
 /// @param variance Variance to check; a roundoff negative becomes 0.
 /// @param signal_variance Variance of the diagonal that entered the sum.
+/// @param relative_allowance Forward error of the reduction relative to
+///        signal_variance. Infinite or NaN rejects every negative value.
 /// @return False when the value is rejected.
 [[nodiscard]] inline bool acceptStablePosteriorVariance(
-    double& variance, double signal_variance) noexcept
+    double& variance, double signal_variance,
+    double relative_allowance) noexcept
 {
     if (!std::isfinite(variance)) return false;
     if (variance >= 0.0) return true;
-    if (!(signal_variance > 0.0) || !std::isfinite(signal_variance))
+    if (!(signal_variance > 0.0) || !std::isfinite(signal_variance) ||
+        !std::isfinite(relative_allowance) || !(relative_allowance >= 0.0))
         return false;
-    const double allowance =
-        static_cast<double>(kStablePosteriorVarianceRoundoffUlps) *
-        std::numeric_limits<double>::epsilon() * signal_variance;
+    const double allowance = relative_allowance * signal_variance;
     if (variance >= -allowance) {
         variance = 0.0;
         return true;
     }
     return false;
+}
+
+/// @brief acceptStablePosteriorVariance with the compensated-sum allowance.
+[[nodiscard]] inline bool acceptStablePosteriorVariance(
+    double& variance, double signal_variance) noexcept
+{
+    return acceptStablePosteriorVariance(
+        variance, signal_variance,
+        static_cast<double>(kStablePosteriorVarianceRoundoffUlps) *
+            std::numeric_limits<double>::epsilon());
 }
 
 /// @brief Accept every entry of a stable posterior variance vector.
@@ -104,6 +124,16 @@ public:
 /// @brief Accept one stable posterior variance or throw.
 /// @throws StableVarianceError when acceptStablePosteriorVariance rejects
 ///         the value.
+inline void requireStablePosteriorVariance(double& variance,
+                                           double signal_variance,
+                                           double relative_allowance)
+{
+    if (!acceptStablePosteriorVariance(variance, signal_variance,
+                                       relative_allowance))
+        throw StableVarianceError(
+            "stable posterior variance is not finite and nonnegative");
+}
+
 inline void requireStablePosteriorVariance(double& variance,
                                            double signal_variance)
 {
@@ -126,6 +156,117 @@ inline void requireStablePosteriorVariance(Eigen::VectorXd& variance,
 }
 
 /**
+ * @brief Estimate of ||L^-1||_1 for a lower triangular L (Hager, with
+ *        Higham's alternating-sign probe).
+ *
+ * @p solve applies L^-1 to a vector and @p solve_transpose applies L^-T. The
+ * estimate is a lower bound on the norm, as in LAPACK's xTRCON, and in
+ * practice within a small factor of it. It costs at most ten triangular
+ * solves. Infinite when a solve is not finite, which is a singular factor.
+ */
+template <typename Solve, typename SolveTranspose>
+[[nodiscard]] double estimateLowerInverseNorm1(Eigen::Index order,
+                                               Solve&& solve,
+                                               SolveTranspose&& solve_transpose)
+{
+    const double infinity = std::numeric_limits<double>::infinity();
+    if (order <= 0) return 0.0;
+    Eigen::VectorXd x = Eigen::VectorXd::Constant(order, 1.0 / order);
+    double estimate = 0.0;
+    for (int iteration = 0; iteration < 5; ++iteration) {
+        const Eigen::VectorXd y = solve(x);
+        if (!y.allFinite()) return infinity;
+        estimate = std::max(estimate, y.lpNorm<1>());
+        Eigen::VectorXd signs(order);
+        for (Eigen::Index i = 0; i < order; ++i)
+            signs(i) = y(i) >= 0.0 ? 1.0 : -1.0;
+        const Eigen::VectorXd z = solve_transpose(signs);
+        if (!z.allFinite()) return infinity;
+        Eigen::Index largest = 0;
+        const double bound = z.cwiseAbs().maxCoeff(&largest);
+        if (bound <= z.dot(x)) break;
+        x = Eigen::VectorXd::Zero(order);
+        x(largest) = 1.0;
+    }
+    if (order > 1) {
+        Eigen::VectorXd alternating(order);
+        for (Eigen::Index i = 0; i < order; ++i)
+            alternating(i) = (i % 2 == 0 ? 1.0 : -1.0) *
+                             (1.0 + static_cast<double>(i) / (order - 1));
+        const Eigen::VectorXd y = solve(alternating);
+        if (!y.allFinite()) return infinity;
+        estimate = std::max(estimate, 2.0 * y.lpNorm<1>() / (3.0 * order));
+    }
+    return estimate;
+}
+
+/**
+ * @brief Relative forward error of a Schur complement computed from a rounded
+ *        Cholesky factor and triangular solve.
+ *
+ * Let L be the computed factor of order m, K + dK = L L^T its backward
+ * error, w = L^-1 b the exact solve and w^ the rounded one, and
+ * nu = ||L||_F ||L^-1||_1, which bounds kappa_2(L) / sqrt(m) because
+ * ||L||_2 <= ||L||_F and ||L^-1||_2 <= sqrt(m) ||L^-1||_1. With
+ * u = eps / 2 and gamma_k = k u / (1 - k u):
+ *
+ *  - substitution solves (L + dL) w^ = b with |dL| <= gamma_m |L|
+ *    (Higham, Accuracy and Stability, Thm 8.5), so
+ *    ||w^ - w||_2 <= a ||w^||_2 with a = gamma_m m nu;
+ *  - Cholesky has |dK| <= gamma_{m+1} |L||L^T| (Thm 10.3), which moves
+ *    b^T K^-1 b by at most b_f ||w||^2 with b_f = gamma_{m+1} m^2 nu^2.
+ *
+ * A valid Schur complement has ||w||^2 <= prior, so the computed one
+ * prior - ||w^||^2 is off by at most
+ * (a (2 + a) + b_f) / (1 - a - b_f)^2 of the prior, plus one rounding of
+ * the result, eps. The value is infinite when a + b_f >= 1: the solve then
+ * has no certified digit and no negative result can be called roundoff.
+ */
+[[nodiscard]] inline double choleskySchurRelativeError(
+    Eigen::Index order, double factor_frobenius_norm,
+    double inverse_norm1) noexcept
+{
+    const double infinity = std::numeric_limits<double>::infinity();
+    const double eps = std::numeric_limits<double>::epsilon();
+    if (order <= 0) return eps;
+    const double u = 0.5 * eps;
+    const double m = static_cast<double>(order);
+    const double nu = factor_frobenius_norm * inverse_norm1;
+    if (!std::isfinite(nu) || !(nu >= 0.0) || !((m + 1.0) * u < 1.0))
+        return infinity;
+    const double gamma_m = m * u / (1.0 - m * u);
+    const double gamma_m1 = (m + 1.0) * u / (1.0 - (m + 1.0) * u);
+    const double a = gamma_m * m * nu;
+    const double b = gamma_m1 * m * m * nu * nu;
+    const double total = a + b;
+    if (!std::isfinite(total) || !(total < 1.0)) return infinity;
+    const double rest = 1.0 - total;
+    return (a * (2.0 + a) + b) / (rest * rest) + eps;
+}
+
+/// @brief choleskySchurRelativeError of a dense lower Cholesky factor.
+template <typename Derived>
+[[nodiscard]] double denseCholeskySchurRelativeError(
+    const Eigen::MatrixBase<Derived>& factor)
+{
+    if (factor.rows() != factor.cols() || factor.rows() == 0)
+        return std::numeric_limits<double>::infinity();
+    const Eigen::MatrixXd lower = factor.derived().template cast<double>();
+    const double inverse_norm1 = estimateLowerInverseNorm1(
+        lower.rows(),
+        [&](const Eigen::VectorXd& v) -> Eigen::VectorXd {
+            return lower.template triangularView<Eigen::Lower>().solve(v);
+        },
+        [&](const Eigen::VectorXd& v) -> Eigen::VectorXd {
+            return lower.transpose()
+                .template triangularView<Eigen::Upper>()
+                .solve(v);
+        });
+    return choleskySchurRelativeError(lower.rows(), lower.norm(),
+                                      inverse_norm1);
+}
+
+/**
  * @brief Squared final pivots of bordered Cholesky factorizations.
  *
  * If @p whitened is @f$W=L^{-1}K_{tq}@f$, entry @f$j@f$ is
@@ -142,9 +283,10 @@ inline void requireStablePosteriorVariance(Eigen::VectorXd& variance,
  * @f$\gamma_n K_{qq,jj}@f$ from a length-@f$n@f$ dot product followed by a
  * cancellation.
  */
-template <typename Derived>
-[[nodiscard]] Eigen::VectorXd borderedCholeskyDiagonal(
-    const Eigen::VectorXd& prior, const Eigen::MatrixBase<Derived>& whitened)
+template <typename Derived, typename RelativeError>
+[[nodiscard]] Eigen::VectorXd borderedCholeskyDiagonalWith(
+    const Eigen::VectorXd& prior, const Eigen::MatrixBase<Derived>& whitened,
+    RelativeError&& relative_error)
 {
     if (prior.size() != whitened.cols())
         throw std::invalid_argument(
@@ -152,6 +294,8 @@ template <typename Derived>
     if (!stablePosteriorVarianceEnabled())
         return prior - whitened.colwise().squaredNorm().transpose();
     Eigen::VectorXd diagonal(prior.size());
+    bool have_error = false;
+    double error = 0.0;
     for (Eigen::Index column = 0; column < whitened.cols(); ++column) {
         ExactSum pivot;
         pivot.add(prior(column));
@@ -160,9 +304,48 @@ template <typename Derived>
             pivot.addProduct(-value, value);
         }
         diagonal(column) = pivot.value();
-        requireStablePosteriorVariance(diagonal(column), prior(column));
+        // The conditioning of the factor matters only for a negative value,
+        // and estimating it costs a few triangular solves, so it is asked for
+        // once and only then.
+        if (diagonal(column) < 0.0 && !have_error) {
+            error = relative_error();
+            have_error = true;
+        }
+        requireStablePosteriorVariance(diagonal(column), prior(column),
+                                       have_error ? error : 0.0);
     }
     return diagonal;
+}
+
+/// @brief borderedCholeskyDiagonal for a whitened block L^-1 K_tq with no
+///        factor in hand: the allowance is the rounding of the compensated
+///        sum alone.
+template <typename Derived>
+[[nodiscard]] Eigen::VectorXd borderedCholeskyDiagonal(
+    const Eigen::VectorXd& prior, const Eigen::MatrixBase<Derived>& whitened)
+{
+    return borderedCholeskyDiagonalWith(prior, whitened, [] {
+        return static_cast<double>(kStablePosteriorVarianceRoundoffUlps) *
+               std::numeric_limits<double>::epsilon();
+    });
+}
+
+/// @brief borderedCholeskyDiagonal for W = L^-1 K_tq solved with the dense
+///        lower factor @p factor; the allowance is
+///        choleskySchurRelativeError of that factor.
+///
+/// An empty factor means the factor is not held on the host (it is resident
+/// on a device), so its conditioning cannot be read; the allowance is then
+/// that of the two-argument form.
+template <typename Derived, typename FactorDerived>
+[[nodiscard]] Eigen::VectorXd borderedCholeskyDiagonal(
+    const Eigen::VectorXd& prior, const Eigen::MatrixBase<Derived>& whitened,
+    const Eigen::MatrixBase<FactorDerived>& factor)
+{
+    if (factor.size() == 0) return borderedCholeskyDiagonal(prior, whitened);
+    return borderedCholeskyDiagonalWith(prior, whitened, [&] {
+        return denseCholeskySchurRelativeError(factor);
+    });
 }
 
 /**
@@ -172,11 +355,13 @@ template <typename Derived>
  * @f$L^{-1}K_{tq}w@f$ share one exact accumulator. This is the scalar
  * bordered-Cholesky pivot for a directional or integrated observation.
  */
-template <typename PriorDerived, typename WeightDerived, typename SolvedDerived>
-[[nodiscard]] double borderedCholeskyActionVariance(
+template <typename PriorDerived, typename WeightDerived, typename SolvedDerived,
+          typename RelativeError>
+[[nodiscard]] double borderedCholeskyActionVarianceWith(
     const Eigen::MatrixBase<PriorDerived>& prior,
     const Eigen::MatrixBase<WeightDerived>& weights,
-    const Eigen::MatrixBase<SolvedDerived>& whitened_action)
+    const Eigen::MatrixBase<SolvedDerived>& whitened_action,
+    RelativeError&& relative_error)
 {
     if (prior.rows() != prior.cols() || prior.rows() != weights.size())
         throw std::invalid_argument(
@@ -204,8 +389,41 @@ template <typename PriorDerived, typename WeightDerived, typename SolvedDerived>
         pivot.addProduct(-value, value);
     }
     double variance = pivot.value();
-    requireStablePosteriorVariance(variance, signal.value());
+    requireStablePosteriorVariance(variance, signal.value(),
+                                   variance < 0.0 ? relative_error() : 0.0);
     return variance;
+}
+
+/// @brief borderedCholeskyActionVariance with the compensated-sum allowance.
+template <typename PriorDerived, typename WeightDerived, typename SolvedDerived>
+[[nodiscard]] double borderedCholeskyActionVariance(
+    const Eigen::MatrixBase<PriorDerived>& prior,
+    const Eigen::MatrixBase<WeightDerived>& weights,
+    const Eigen::MatrixBase<SolvedDerived>& whitened_action)
+{
+    return borderedCholeskyActionVarianceWith(
+        prior, weights, whitened_action, [] {
+            return static_cast<double>(kStablePosteriorVarianceRoundoffUlps) *
+                   std::numeric_limits<double>::epsilon();
+        });
+}
+
+/// @brief borderedCholeskyActionVariance for L^-1 K_tq w solved with the
+///        dense lower factor @p factor, with the allowance of
+///        choleskySchurRelativeError.
+template <typename PriorDerived, typename WeightDerived, typename SolvedDerived,
+          typename FactorDerived>
+[[nodiscard]] double borderedCholeskyActionVariance(
+    const Eigen::MatrixBase<PriorDerived>& prior,
+    const Eigen::MatrixBase<WeightDerived>& weights,
+    const Eigen::MatrixBase<SolvedDerived>& whitened_action,
+    const Eigen::MatrixBase<FactorDerived>& factor)
+{
+    if (factor.size() == 0)
+        return borderedCholeskyActionVariance(prior, weights, whitened_action);
+    return borderedCholeskyActionVarianceWith(
+        prior, weights, whitened_action,
+        [&] { return denseCholeskySchurRelativeError(factor); });
 }
 
 }  // namespace gpr::linalg

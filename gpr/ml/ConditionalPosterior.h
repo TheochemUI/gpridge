@@ -272,8 +272,11 @@ public:
             whitenPredictionCrossCovariance(cross_covariance);
         Eigen::MatrixXd posterior = query_prior - solved.transpose() * solved;
         if (linalg::stablePosteriorVarianceEnabled()) {
-            posterior.diagonal() = linalg::borderedCholeskyDiagonal(
-                query_prior.diagonal(), solved);
+            posterior.diagonal() = linalg::borderedCholeskyDiagonalWith(
+                query_prior.diagonal(), solved, [&] {
+                    return linalg::denseCholeskySchurRelativeError(
+                        lower_.toLower());
+                });
         }
         return 0.5 * (posterior + posterior.transpose()).eval();
     }
@@ -297,7 +300,9 @@ public:
                 .cwiseProduct(noise_variance_);
         const Eigen::MatrixXd solved =
             whitenPredictionCrossCovariance(cross_covariance);
-        return linalg::borderedCholeskyDiagonal(query_prior, solved);
+        return linalg::borderedCholeskyDiagonalWith(query_prior, solved, [&] {
+            return linalg::denseCholeskySchurRelativeError(lower_.toLower());
+        });
     }
 
     /// Columns are L^-1 C(B,X), so their inner products give the covariance

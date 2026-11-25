@@ -1237,6 +1237,10 @@ test_array = [  #
     ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
     ['test_linop_krylov', files('gpr/linalg/linop/KrylovTest.cpp')],
     [
+        'test_cholesky_schur_tolerance',
+        files('gpr/linalg/CholeskySchurToleranceTest.cpp'),
+    ],
+    [
         'test_environment_kernel_work',
         files('gpr/covariance_functions/EnvironmentKernelWorkTest.cpp'),
     ],
@@ -2274,6 +2278,21 @@ foreach test : test_array
                 workdir: meson.project_source_root(),
                 env: test_env,
                 timeout: 60,
+            )
+        endforeach
+    endif
+    if test.get(0) == 'test_cholesky_schur_tolerance' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        foreach ranks : ['2', '3']
+            test(
+                'test_cholesky_schur_tolerance_np' + ranks,
+                mpiexec,
+                args: ['-np', ranks, '--oversubscribe', test_executable],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 120,
             )
         endforeach
     endif

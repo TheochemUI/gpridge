@@ -1134,7 +1134,7 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
                 const double conditional =
                     linalg::stablePosteriorVarianceEnabled()
                         ? linalg::borderedCholeskyActionVariance(
-                              prior, *weights, projected)
+                              prior, *weights, projected, factor.L)
                         : weights->dot(prior * *weights) -
                               projected.squaredNorm();
                 const double mean_shift = weights->dot(delta);
@@ -1147,7 +1147,7 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
                     prior - projected.transpose() * projected;
                 if (linalg::stablePosteriorVarianceEnabled()) {
                     conditional.diagonal() = linalg::borderedCholeskyDiagonal(
-                        prior.diagonal(), projected);
+                        prior.diagonal(), projected, factor.L);
                 }
                 covariance.noalias() +=
                     factor.weight *
