@@ -2993,6 +2993,8 @@ inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
     jitter_sigma2 = parameters.jitter_sigma2;
     optimization_alg = parameters.optimization_alg;
     use_ls_prior_ = parameters.ls_prior;
+    detail::validateRigidNullDeflationConfiguration(
+        use_rigid_null_deflation_, parameters.principled_nugget);
     principled_nugget_ = parameters.principled_nugget;
     kappa_max_ = parameters.kappa_max;
     scg_opt_settings.map_prior_weight_mode = parameters.map_prior_weight_mode;

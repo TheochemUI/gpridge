@@ -1072,7 +1072,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "false."},
     {"GP model", "--gp-rigid-null-deflation <bool>",
      "Deflate per-geometry rigid-motion nullspace modes from the free-system "
-     "kernel before factorization. Default false."},
+     "kernel before factorization. Incompatible with --principled-nugget true "
+     "(pass --principled-nugget false) and rejected on ScaLAPACK builds. "
+     "Default false."},
     {"GP model", "--gp-virtual-obs <bool>",
      "Enable conditioning-only virtual observations at internal-trust "
      "clip points. Default false."},
@@ -2525,6 +2527,8 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << "--max-wall-seconds must be finite and nonnegative\n";
         std::exit(1);
     }
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        a.use_rigid_null_deflation, a.principled_nugget);
     if (!a.dump_cli_args && (!a.reactant_file || !a.product_file)) {
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "

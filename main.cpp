@@ -1577,7 +1577,8 @@ CliArgs parseCli(int argc, char** argv)
         Option("--gp-rigid-null-deflation")
             .argName("[BOOL]")
             .help("deflate rigid-motion nullspace modes from free-system "
-                  "training kernels [true|false] (default=false)")
+                  "training kernels [true|false] (default=false; requires "
+                  "--principled-nugget false; unsupported on ScaLAPACK)")
             .handler([&](std::optional<std::string_view> v) {
                 args.use_rigid_null_deflation =
                     !v || parseCliBool("--gp-rigid-null-deflation", *v);
@@ -1750,6 +1751,8 @@ CliArgs parseCli(int argc, char** argv)
          args.gp_fit_check_gradient) &&
         args.gp_fit_only.empty())
         throw std::invalid_argument("fit policy flags require --gp-fit-only");
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        args.use_rigid_null_deflation, args.principled_nugget);
     return args;
 }
 
@@ -1974,6 +1977,10 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     gp->setOutputScaleFloor(cli.output_scale_floor);
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        cli.use_rigid_null_deflation, cli.principled_nugget);
+    if (!cli.principled_nugget) gp->setPrincipledNugget(false);
+    if (!cli.use_rigid_null_deflation) gp->setRigidNullDeflation(false);
     gp->setRigidNullDeflation(cli.use_rigid_null_deflation);
     gp->setUseFFPriorMean(cli.use_ff_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);

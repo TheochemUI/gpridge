@@ -155,6 +155,21 @@ bool verifyCrossBlockRigidNullspace(const EigenMatrix& cross_kernel,
                                     RigidDeflationDiagnostic& diag,
                                     double rel_tol = 1e-10);
 
+inline constexpr bool kCompiledWithScalapack =
+#ifdef GPR_LINALG_SCALAPACK
+    true;
+#else
+    false;
+#endif
+
+/// Reject configurations where rigid-null deflation cannot be satisfied
+/// without silent fallback (ScaLAPACK distributed factorization or
+/// Marchildon-Zingg principled_nugget, whose coordinate-dependent
+/// eta * diag(K) couples rigid and internal subspaces).
+void validateRigidNullDeflationConfiguration(
+    bool use_rigid_null_deflation, bool principled_nugget,
+    bool scalapack_backend = kCompiledWithScalapack);
+
 }  // namespace detail
 }  // namespace gpr
 

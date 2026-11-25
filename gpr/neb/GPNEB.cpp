@@ -8621,6 +8621,10 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setOutputScaleFloor(config.output_scale_floor);
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        config.use_rigid_null_deflation, config.principled_nugget);
+    if (!config.principled_nugget) gp.setPrincipledNugget(false);
+    if (!config.use_rigid_null_deflation) gp.setRigidNullDeflation(false);
     gp.setRigidNullDeflation(config.use_rigid_null_deflation);
     gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
