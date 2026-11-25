@@ -16,6 +16,7 @@
 \alias{local_band_config_defaults}
 \alias{minimize}
 \alias{minimize_config_defaults}
+\alias{minimize_request_max_inner_steps}
 \alias{model_alpha}
 \alias{model_append_fixed}
 \alias{model_calibrate_forces}
@@ -75,9 +76,9 @@
 \alias{train_phase_reset}
 \alias{training_product_configured}
 \alias{version_components}
-\title{Additional C API ABI 1.18 wrappers}
+\title{Additional C API ABI 1.19 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.18) of libgpr_optim, including
+Wrappers exposing the full C API (ABI 1.19) of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
@@ -158,6 +159,7 @@ neb_search_periodic_potential(pot, atomic_numbers, box, reactant, product, n_ima
 ocineb_search(oracle, atoms, reactant, product, n_images, mode = "gp_oie", max_outer_iter = NULL, conv_tol = NULL, verbose = NULL, use_mmf = NULL)
 dimer_search_raw(force, atoms, positions, orientation, force_tol = NULL, report_level = NULL)
 dimer_search_potential(pot, atoms, positions, orientation, force_tol = NULL, report_level = NULL)
+minimize_request_max_inner_steps(max_inner_steps)
 minimize(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL, max_oracle_calls = NULL, verbose = NULL)
 }
 \arguments{
@@ -168,7 +170,7 @@ minimize(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL, max_oracle_cal
 \item{model, atoms, pot}{Library opaque handles.}
 \item{positions, energies, gradients, query, queries, direction, values, value, with_variance, checked, n_features, force_tol_fraction}{Model arguments.}
 \item{nominal_probability}{Target force-interval coverage probability.}
-\item{force, oracle, atomic_numbers, box, reactant, product, n_images, max_outer_iter, conv_tol, verbose, initial_sweep, inner_max, refit_iters, fmax, steps, convergence_norm, use_mmf, orientation, force_tol, report_level, x_init, max_iter, max_oracle_calls, enable, step}{Search and potential arguments.}
+\item{force, oracle, atomic_numbers, box, reactant, product, n_images, max_outer_iter, conv_tol, verbose, initial_sweep, inner_max, refit_iters, fmax, steps, convergence_norm, use_mmf, orientation, force_tol, report_level, x_init, max_iter, max_oracle_calls, max_inner_steps, enable, step}{Search and potential arguments.}
 }
 \value{
 See individual C API functions in \code{gpr_optim_c.h}.

@@ -103,6 +103,7 @@ reject that trial and continue; more than eight consecutive failures give
 | =gpr_ocineb_search(oracle, atoms, R_initial, R_final, n_images, config, result, stat, errmsg, oci, model, user_data)= | GP band with dimer bursts (=OCINEBConfig=) |
 | =gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle, E_saddle, report, stat, errmsg, orient_out, user_data)= | Dimer; =report= is a =DimerReport= |
 | =gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, G_final, user_data)= | GP minimizer |
+| =gpr_minimize_request_max_inner_steps(max_inner_steps, stat, errmsg)= | Inner surrogate step cap for the next =gpr_minimize= on this thread (ABI 1.18) |
 | =gpr_set_linalg_mode=, =gpr_linalg_mode= | =--linalg-mode=                   |
 | =gpr_set_linalg_threads=      | =--linalg-threads=                              |
 | =gpr_set_training_product=, =gpr_training_product_configured= | =--training-product-library= |
@@ -131,7 +132,7 @@ library. That includes the =GPModel= procedures =train=, =update=, =predict=,
 is left unwritten, where an assumed-size dummy argument used to let the C
 layer read or write past it. The =GPModel= calls go through the extent-checked
 C functions of ABI 1.11 through 1.13, and =set_hssvd_backend= /
-=get_hssvd_backend= are the ABI 1.18 solver selector, so the check lives in the C layer. A section such as
+=get_hssvd_backend= are the ABI 1.19 solver selector, so the check lives in the C layer. A section such as
 =query(7:12)= is accepted, and a non-contiguous section is copied by the
 compiler. =NEBResult%energies= returns an allocatable array.
 

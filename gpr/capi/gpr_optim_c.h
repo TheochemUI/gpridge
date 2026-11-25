@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 18
+#define GPR_C_ABI_MINOR 19
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -240,7 +240,7 @@ typedef enum {
 
 /**
  * @brief Posterior solver selected by gpr_model_config_t::use_hssvd_backend
- * (ABI 1.18).
+ * (ABI 1.19).
  *
  * Zero is unset, not Cholesky. A zero-initialized config keeps the library
  * default, which is the HS-SVD stable basis. Cholesky is an explicit choice.
@@ -1084,7 +1084,10 @@ int gpr_neb_request_sidpp(int enable);
 typedef struct {
     double trust_radius;     /**< Default: 0.1 */
     double conv_tol;         /**< Oracle gradient norm. Default: 5e-3 */
-    int max_iter;            /**< Default: 500 */
+    int max_iter;            /**< Outer surrogate-relaxation cycles (up to 200
+                                  inner surrogate steps by default; override
+                                  with gpr_minimize_request_max_inner_steps()).
+                                  Default: 500 */
     int max_oracle_calls;    /**< Hard cap, 0=unlimited. Default: 0 */
     int gp_train_iter;       /**< SCG iterations for retraining. Default: 300 */
     int n_initial_perturb;   /**< Initial perturbation samples. Default: 4 */
@@ -1099,6 +1102,22 @@ typedef struct {
 
 /** @brief Library defaults of every gpr_minimize_config_t field. */
 gpr_minimize_config_t gpr_minimize_config_defaults(void);
+
+/**
+ * @brief Set the inner surrogate L-BFGS step cap for the next gpr_minimize
+ * call on this thread (ABI 1.18).
+ *
+ * Each outer cycle (bounded by gpr_minimize_config_t::max_iter) runs up to
+ * max_inner_steps inner surrogate L-BFGS steps. The library default is 200;
+ * passing a value less than 1 returns GPR_ERR_INVALID_ARG without altering
+ * any pending request. The request is consumed by the next gpr_minimize call
+ * on the calling thread, including when validation rejects the call. A call
+ * takes the request when it starts and leaves none pending while it runs, so
+ * a gpr_minimize call made from inside an oracle callback does not inherit
+ * its caller's request. A request made in a callback applies to the next call
+ * after it, nested or not, and stays pending if no call follows.
+ */
+int gpr_minimize_request_max_inner_steps(int max_inner_steps);
 
 /** @} */
 
@@ -2040,7 +2059,7 @@ int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out);
 int gpr_model_get_jitter(gpr_model_t model, double* out);
 
 /**
- * @brief Select the posterior solver for the next train (ABI 1.18).
+ * @brief Select the posterior solver for the next train (ABI 1.19).
  * The value is a gpr_hssvd_backend_t, the same encoding as
  * gpr_model_config_t::use_hssvd_backend. DEFAULT (0) keeps the library
  * HS-SVD selection. HSSVD (1) selects it. CHOLESKY (2) selects Cholesky.
@@ -2048,7 +2067,7 @@ int gpr_model_get_jitter(gpr_model_t model, double* out);
  */
 int gpr_model_set_hssvd_backend(gpr_model_t model, int selection);
 
-/** @brief Get the selected solver, a gpr_hssvd_backend_t (ABI 1.18). */
+/** @brief Get the selected solver, a gpr_hssvd_backend_t (ABI 1.19). */
 int gpr_model_get_hssvd_backend(gpr_model_t model, int* out);
 
 /** @brief Number of training observations currently stored. */
@@ -2581,11 +2600,15 @@ gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
 /**
  * @brief GP-accelerated geometry minimization.
  *
- * The GP-predicted gradient only proposes a stop; converged is set when the
- * oracle gradient norm at that position is below conv_tol. R_final, E_final
- * and G_final are always an oracle evaluation: the converged point, or the
- * lowest-energy evaluation when the search did not converge. Every oracle
- * call counts toward max_oracle_calls, which is never exceeded.
+ * The GP-predicted gradient only proposes a stop; converged is set when an
+ * actual oracle evaluation at that exact position has gradient norm below
+ * conv_tol. R_final, E_final and G_final are always an exact oracle
+ * evaluation at R_final (never a surrogate prediction or an averaged
+ * near-coincident row): the converged point, or the lowest-energy evaluation
+ * when the search did not converge. Every oracle call counts toward
+ * max_oracle_calls, which is never exceeded. Each outer cycle (bounded by
+ * max_iter) runs up to 200 inner surrogate L-BFGS steps by default, or the
+ * cap set by gpr_minimize_request_max_inner_steps() on this thread.
  *
  * @param oracle         Energy/gradient callback
  * @param user_data      Opaque pointer
