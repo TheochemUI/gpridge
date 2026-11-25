@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,34 +47,44 @@ def main() -> None:
     )
     out = dist / "share" / "gpridge" / "sbom"
     out.mkdir(parents=True, exist_ok=True)
-    command = [
-        sys.executable,
-        str(ROOT / "scripts" / "gen_in_tree_sbom.py"),
-        "--source-root",
-        str(source),
-        "--meson-info",
-        str(build / "meson-info"),
-        "--name",
-        "gpr_optim",
-        "--version",
-        str(project["version"]),
-        "--license",
-        "MIT",
-        "--cdx",
-        str(out / "gpridge.cdx.json"),
-        "--spdx",
-        str(out / "gpridge.spdx.json"),
-        "--spdx3",
-        str(out / "gpridge.spdx3.json"),
-        "--sha",
-        str(out / "gpridge.sbom.sha256"),
-        "--header",
-        str(out / "gpr_sbom_digest.h"),
-        "--in-tree-manifest",
-        str(manifest),
-        "--source-distribution",
-    ]
-    subprocess.run(command, check=True)
+    # The digest header is a build input, not an installed document. Writing
+    # it under share/ would ship it in the sdist.
+    descriptor, header_name = tempfile.mkstemp(
+        prefix="gpr_sbom_digest.", suffix=".h", dir=build
+    )
+    os.close(descriptor)
+    header = Path(header_name)
+    try:
+        command = [
+            sys.executable,
+            str(ROOT / "scripts" / "gen_in_tree_sbom.py"),
+            "--source-root",
+            str(source),
+            "--meson-info",
+            str(build / "meson-info"),
+            "--name",
+            "gpr_optim",
+            "--version",
+            str(project["version"]),
+            "--license",
+            "MIT",
+            "--cdx",
+            str(out / "gpridge.cdx.json"),
+            "--spdx",
+            str(out / "gpridge.spdx.json"),
+            "--spdx3",
+            str(out / "gpridge.spdx3.json"),
+            "--sha",
+            str(out / "gpridge.sbom.sha256"),
+            "--header",
+            str(header),
+            "--in-tree-manifest",
+            str(manifest),
+            "--source-distribution",
+        ]
+        subprocess.run(command, check=True)
+    finally:
+        header.unlink(missing_ok=True)
     package = dist / "python" / "gpr_optim" / "sbom"
     package.mkdir(parents=True, exist_ok=True)
     for name in NAMES:

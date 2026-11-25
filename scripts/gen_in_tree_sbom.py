@@ -1020,10 +1020,11 @@ def _artifact_candidates(
     system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
     build_root: Path | None = None,
     targets: dict[str, list[Path]] | None = None,
+    openmp: tuple[str, ...] = ("gomp", "omp"),
 ) -> list[Path]:
     if dependency_is_in_tree(dependency, build_root):
         return in_tree_libraries(dependency, build_root, targets)
-    return resolve_libraries(dependency, system_dirs)
+    return resolve_libraries(dependency, system_dirs, openmp=openmp)
 
 
 def primary_library(dependency: dict[str, Any], libraries: list[Path]) -> Path | None:
@@ -1924,6 +1925,7 @@ def main() -> None:
                         else SYSTEM_LIBRARY_DIRECTORIES,
                         build_root=build_root,
                         targets=targets,
+                        openmp=openmp_runtime(raw_compilers),
                     )
                 ]
             ),

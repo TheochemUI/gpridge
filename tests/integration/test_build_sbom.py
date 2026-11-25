@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import importlib
 import json
@@ -11,7 +12,6 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from urllib.request import urlopen
 
 import pytest
 
@@ -70,8 +70,13 @@ def test_develop_sources_and_abi_are_preserved() -> None:
     header = (ROOT / "gpr" / "capi" / "gpr_optim_c.h").read_text(encoding="utf-8")
     minor = re.search(r"GPR_C_ABI_MINOR\s+(\d+)", header)
     assert minor is not None
-    assert f"c_abi_minor={minor.group(1)}" in build
-    assert re.search(r"'--abi-minor',\s*'" + minor.group(1) + r"'", build)
+    # The number is the meson variable. The pkg-config and CMake commands
+    # pass that variable, so a literal c_abi_minor=N would drift from it.
+    assert re.search(rf"(?m)^c_abi_minor = {minor.group(1)}$", build)
+    assert "'c_abi_minor=' + c_abi_minor.to_string()" in build
+    assert "c_abi_minor.to_string()" in build
+    assert f"'c_abi_minor={minor.group(1)}'" not in build
+    assert not re.search(r"'--abi-minor',\s*'" + minor.group(1) + r"'", build)
 
 
 def test_python_modules_and_sboms_are_installed() -> None:
@@ -412,22 +417,36 @@ def test_scrub_replaces_a_nested_build_root_before_its_source_root(
     )
 
 
+_SCHEMA_DIR = Path(__file__).resolve().parent / "sbom-schemas"
+_SCHEMA_FILES = {
+    "cyclonedx": "bom-1.5.schema.json",
+    "spdx2": "spdx-schema.json",
+    "spdx3": "spdx-json-schema.json",
+}
+
+
+def _schema_registry():
+    from referencing import Registry, Resource
+
+    resources = []
+    for path in sorted(_SCHEMA_DIR.glob("*.json")):
+        contents = json.loads(path.read_text(encoding="utf-8"))
+        resource = Resource.from_contents(contents)
+        resources.append((path.name, resource))
+        schema_id = contents.get("$id")
+        if isinstance(schema_id, str) and schema_id:
+            resources.append((schema_id, resource))
+    return Registry().with_resources(resources)
+
+
 @pytest.fixture(scope="module")
 def official_schemas() -> dict[str, dict]:
     pytest.importorskip("jsonschema")
-    urls = {
-        "cyclonedx": (
-            "https://raw.githubusercontent.com/CycloneDX/specification/"
-            "1.5/schema/bom-1.5.schema.json"
-        ),
-        "spdx2": (
-            "https://raw.githubusercontent.com/spdx/spdx-spec/"
-            "v2.3/schemas/spdx-schema.json"
-        ),
-        "spdx3": "https://spdx.org/schema/3.0.1/spdx-json-schema.json",
-    }
+    missing = [name for name in _SCHEMA_FILES.values() if not (_SCHEMA_DIR / name).is_file()]
+    assert not missing, missing
     return {
-        name: json.loads(urlopen(url, timeout=30).read()) for name, url in urls.items()
+        name: json.loads((_SCHEMA_DIR / filename).read_text(encoding="utf-8"))
+        for name, filename in _SCHEMA_FILES.items()
     }
 
 
@@ -448,7 +467,9 @@ def test_documents_validate_against_official_json_schemas(
     import jsonschema
 
     document = json.loads((sbom_dir / document_name).read_text())
-    jsonschema.validate(document, official_schemas[schema_name])
+    jsonschema.validate(
+        document, official_schemas[schema_name], registry=_schema_registry()
+    )
 
 
 def _write_minimal_documents(directory: Path) -> str:
@@ -1404,6 +1425,33 @@ def _component_inventory(document: dict) -> set[tuple[str, str, str]]:
     }
 
 
+def test_source_distribution_does_not_install_the_digest_header(
+    tmp_path: Path,
+) -> None:
+    source = _fake_source(tmp_path)
+    build = tmp_path / "build"
+    _write_info(build, [])
+    (build / "sbom-in-tree-libraries.json").write_text("[]\n", encoding="utf-8")
+    (build / "sbom-mode.txt").write_text("enabled\n", encoding="utf-8")
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "dist_sbom.py")],
+        check=True,
+        env={
+            **os.environ,
+            "MESON_DIST_ROOT": str(dist),
+            "MESON_SOURCE_ROOT": str(source),
+            "MESON_BUILD_ROOT": str(build),
+            "SOURCE_DATE_EPOCH": "0",
+        },
+    )
+    share = dist / "share" / "gpridge" / "sbom"
+    assert (share / "gpridge.cdx.json").is_file()
+    assert not (share / "gpr_sbom_digest.h").exists()
+    assert not list(share.glob("*.h"))
+
+
 def test_source_distribution_lists_the_build_components(
     sbom_build: Path, tmp_path: Path
 ) -> None:
@@ -1430,6 +1478,9 @@ def test_source_distribution_lists_the_build_components(
     manifest = json.loads((sbom_build / "sbom-in-tree-libraries.json").read_text())
     names = {item["name"] for item in source_document["components"]}
     assert {entry["name"] for entry in manifest} <= names
+    share = dist / "share" / "gpridge" / "sbom"
+    assert not (share / "gpr_sbom_digest.h").exists()
+    assert not list(share.glob("*.h"))
 
 
 def test_present_in_tree_library_is_not_replaced_by_the_system_copy(
@@ -1949,6 +2000,62 @@ def test_depfile_lists_the_in_tree_manifest(tmp_path: Path) -> None:
     )
     module = _generator_module()
     assert module.depfile_escape(manifest.resolve()) in depfile.read_text().split()
+
+
+def test_depfile_uses_the_compiler_openmp_runtime(tmp_path: Path) -> None:
+    source = _fake_source(tmp_path)
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    (libdir / "libgomp.so").write_bytes(b"gomp")
+    (libdir / "libomp.so").write_bytes(b"omp")
+    info = tmp_path / "build" / "meson-info"
+    info.mkdir(parents=True)
+    (info / "intro-dependencies.json").write_text(
+        json.dumps(
+            [
+                {
+                    "name": "openmp",
+                    "version": "unknown",
+                    "link_args": [f"-L{libdir}", "-fopenmp"],
+                }
+            ]
+        )
+    )
+    (info / "intro-projectinfo.json").write_text(json.dumps({"version": "1"}))
+    (info / "intro-compilers.json").write_text(
+        json.dumps({"host": {"cpp": {"id": "clang"}}})
+    )
+    (info / "intro-buildoptions.json").write_text("[]")
+    (info / "intro-targets.json").write_text("[]")
+    output = tmp_path / "out"
+    depfile = tmp_path / "gpridge-sbom.d"
+    _generate(
+        output,
+        info,
+        source_root=source,
+        environment={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+        extra=("--depfile", str(depfile)),
+    )
+    module = _generator_module()
+    text = depfile.read_text(encoding="utf-8")
+    assert module.depfile_escape((libdir / "libomp.so").resolve()) in text.split()
+    assert "libgomp" not in text
+
+
+def test_build_info_stub_body_is_an_ellipsis() -> None:
+    tree = ast.parse((ROOT / "python" / "gpr_optim" / "_core.pyi").read_text())
+    functions = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "build_info"
+    ]
+    assert len(functions) == 1
+    assert any(
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Constant)
+        and stmt.value.value is Ellipsis
+        for stmt in functions[0].body
+    )
 
 
 def test_every_sbom_script_is_wired_into_the_build() -> None:
