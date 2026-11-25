@@ -2852,35 +2852,15 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
         }
         return true;
     };
-    // Assemble the kernel's Hessian through its stable exact action interface.
-    const auto exact_term =
-        [&](const KernelOperator::MeanHessianMatrixFunction& dense,
-            const KernelOperator::MeanHessianPreparation& prepare,
-            Eigen::MatrixXd& result) {
-            if (dense) return dense(position, result);
-            return prepare && columns(prepare(position), result);
-        };
-    // Present when the mean has an exact kernel Hessian; its refusal is
-    // final, as for the prepared action.
-    std::optional<bool> exact;
-    if (!atomic_environment_model_ && active_posterior_ &&
-        active_posterior_->mean_weights.size() > 0 &&
-        active_posterior_->background_hessian) {
-        requireActivePosteriorBackground();
-        const auto& state = *active_posterior_;
-        if (state.background_hessian_exact &&
-            (!state.kernel || state.residual_hessian_exact)) {
-            Eigen::MatrixXd residual;
-            exact =
-                exact_term(state.background_hessian_matrix,
-                           state.background_hessian, hessian) &&
-                (!state.kernel || exact_term(state.residual_hessian_matrix,
-                                             state.residual_hessian, residual));
-            if (*exact && state.kernel) hessian += residual;
-        }
-    }
-    if (exact) {
-        if (*exact && hessian.rows() == dof && hessian.cols() == dof) {
+    using Status = KernelOperator::MeanHessianStatus;
+    // A computed kernel matrix takes the physical prior; a refusal is final.
+    // Unavailable leaves the matrix to the action columns below, whose
+    // generic miss reaches the stencil.
+    const auto finish_kernel_matrix =
+        [&](Status status) -> std::optional<bool> {
+        if (status == Status::Unavailable) return std::nullopt;
+        if (status == Status::Computed && hessian.rows() == dof &&
+            hessian.cols() == dof) {
             if (ffPriorMeanActive())
                 priors::addPriorHessianPairs(
                     ff_prior_mean_->hessianPairs(R.row(0)), hessian);
@@ -2891,6 +2871,22 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
         }
         hessian.resize(0, 0);
         return false;
+    };
+    if (!atomic_environment_model_ && active_posterior_ &&
+        active_posterior_->mean_weights.size() > 0 &&
+        active_posterior_->background_hessian) {
+        requireActivePosteriorBackground();
+        const auto& state = *active_posterior_;
+        if (state.background_hessian_exact &&
+            (!state.kernel || state.residual_hessian_exact)) {
+            Status status = state.background_hessian_matrix(position, hessian);
+            if (status == Status::Computed && state.kernel) {
+                Eigen::MatrixXd residual;
+                status = state.residual_hessian_matrix(position, residual);
+                if (status == Status::Computed) hessian += residual;
+            }
+            if (const auto done = finish_kernel_matrix(status)) return *done;
+        }
     }
     if (!atomic_environment_model_ && !active_posterior_ &&
         !optimizer_state_->mean_hessian.map_kernel_overrides_hssvd) {
@@ -2910,24 +2906,12 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
     if (Eigen::VectorXd weights;
         !atomic_environment_model_ && !active_posterior_) {
         if (auto kernel = mapSexpatMeanKernel(dof, weights)) {
-            const auto& positions = full_fit_observations_.R;
-            auto dense =
-                makeKernelMeanHessianMatrix(kernel, positions, weights);
-            exact = exact_term(dense, {}, hessian);
+            const auto dense = makeKernelMeanHessianMatrix(
+                kernel, full_fit_observations_.R, weights);
+            if (const auto done =
+                    finish_kernel_matrix(dense(position, hessian)))
+                return *done;
         }
-    }
-    if (exact) {
-        if (*exact && hessian.rows() == dof && hessian.cols() == dof) {
-            if (ffPriorMeanActive())
-                priors::addPriorHessianPairs(
-                    ff_prior_mean_->hessianPairs(R.row(0)), hessian);
-            else if (zblPriorMeanActive())
-                priors::addPriorHessianPairs(
-                    zbl_prior_mean_->hessianPairs(R.row(0)), hessian);
-            if (hessian.allFinite()) return true;
-        }
-        hessian.resize(0, 0);
-        return false;
     }
     if (columns(prepareMeanHessian(R), hessian) && hessian.allFinite())
         return true;

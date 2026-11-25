@@ -363,20 +363,28 @@ KernelOperator::MeanHessianMatrixFunction makeKernelMeanHessianMatrix(
         weights.size() != training.rows() * (training.cols() + 1) ||
         !weights.allFinite())
         throw std::invalid_argument("invalid fitted kernel Hessian");
-    return [prepare = makeKernelMeanHessian(kernel, training, weights)](
-               const Eigen::VectorXd& position, Eigen::MatrixXd& hessian) {
-        const auto action = prepare(position);
-        if (!action) return false;
+    using Status = KernelOperator::MeanHessianStatus;
+    // The refusal-aware action checks each column's length and finiteness,
+    // so a matrix built from successful columns is finite.
+    return [prepare = makeRefusalAwareKernelMeanHessian(std::move(kernel),
+                                                        training, weights)](
+               const Eigen::VectorXd& position,
+               Eigen::MatrixXd& hessian) -> Status {
+        hessian.resize(0, 0);
+        bool exact_refusal = false;
+        const auto action = prepare(position, exact_refusal);
+        if (!action)
+            return exact_refusal ? Status::Refused : Status::Unavailable;
         const Eigen::Index dof = position.size();
-        hessian.resize(dof, dof);
+        Eigen::MatrixXd result(dof, dof);
         Eigen::VectorXd column;
         for (Eigen::Index j = 0; j < dof; ++j) {
-            if (!action(Eigen::VectorXd::Unit(dof, j), column) ||
-                column.size() != dof)
-                return false;
-            hessian.col(j) = column;
+            if (!action(Eigen::VectorXd::Unit(dof, j), column, exact_refusal))
+                return exact_refusal ? Status::Refused : Status::Unavailable;
+            result.col(j) = column;
         }
-        return hessian.allFinite();
+        hessian = std::move(result);
+        return Status::Computed;
     };
 }
 

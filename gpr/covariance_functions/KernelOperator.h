@@ -41,8 +41,13 @@ public:
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
     using MeanHessianPreparation =
         std::function<HessianAction(const Eigen::VectorXd&)>;
-    using MeanHessianMatrixFunction =
-        std::function<bool(const Eigen::VectorXd&, Eigen::MatrixXd&)>;
+    /// Outcome of a dense mean Hessian. Refused is final: an exact term,
+    /// or a chart that cannot supply curvature, declined the query.
+    /// Unavailable means no term refused but a generic term has no
+    /// analytic contraction, so the caller's action path owns the answer.
+    enum class MeanHessianStatus { Computed, Refused, Unavailable };
+    using MeanHessianMatrixFunction = std::function<MeanHessianStatus(
+        const Eigen::VectorXd&, Eigen::MatrixXd&)>;
 
     /// Own the fitted mean coefficients and construct a scoped linear
     /// Hessian operator at each requested geometry. No query is retained by
@@ -184,7 +189,10 @@ using RefusalAwareHessianPreparation = std::function<RefusalAwareHessianAction(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
 
-/// @brief Dense mean Hessian of a kernel, or the columns of its action.
+/// @brief Dense mean Hessian of a kernel from the columns of its
+/// refusal-aware action. A failed column is Refused when an exact child
+/// refused it and Unavailable when only a generic child missed; the matrix
+/// is left empty in both cases.
 [[nodiscard]] KernelOperator::MeanHessianMatrixFunction
 makeKernelMeanHessianMatrix(std::shared_ptr<const KernelOperator> kernel,
                             const Eigen::MatrixXd& training,

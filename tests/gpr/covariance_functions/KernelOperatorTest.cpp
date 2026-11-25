@@ -588,8 +588,9 @@ TEST(KernelOperatorTest, DenseSexpatHessianMatchesActionAndAutoDiff)
     const auto prepare = kernel.prepareMeanHessian(training, weights);
     ASSERT_TRUE(dense);
     ASSERT_TRUE(prepare);
+    using Status = gpr::KernelOperator::MeanHessianStatus;
     Eigen::MatrixXd hessian;
-    ASSERT_TRUE(dense(point, hessian));
+    ASSERT_EQ(dense(point, hessian), Status::Computed);
     const auto action = prepare(point);
     ASSERT_TRUE(action);
     Eigen::MatrixXd columns(9, 9);
@@ -619,7 +620,8 @@ TEST(KernelOperatorTest, DenseSexpatHessianMatchesActionAndAutoDiff)
             translation(3 * atom + axis) = 1.0;
         EXPECT_LT((hessian * translation).norm(), 1e-14 * scale);
     }
-    EXPECT_FALSE(dense(point.head(6), hessian));
+    EXPECT_EQ(dense(point.head(6), hessian), Status::Refused);
+    EXPECT_EQ(hessian.size(), 0);
 }
 
 // A fitted chart length is not the pair length. The closed-form Hessian
@@ -651,7 +653,8 @@ TEST(KernelOperatorTest, SexpatMeanHessianUsesThePairLengthNotTheChartLength)
         std::make_shared<gpr::Sexpat>(primitive), training, weights);
     ASSERT_TRUE(dense);
     Eigen::MatrixXd hessian;
-    ASSERT_TRUE(dense(point, hessian));
+    ASSERT_EQ(dense(point, hessian),
+              gpr::KernelOperator::MeanHessianStatus::Computed);
     const Eigen::Index dof = point.size();
     const auto gradient_at =
         [&](const Eigen::VectorXd& position) -> Eigen::VectorXd {
@@ -741,7 +744,8 @@ void expectRawDenseSexpatHessian(const char* name,
     ASSERT_TRUE(dense);
     ASSERT_TRUE(prepare);
     Eigen::MatrixXd hessian;
-    ASSERT_TRUE(dense(point, hessian));
+    ASSERT_EQ(dense(point, hessian),
+              gpr::KernelOperator::MeanHessianStatus::Computed);
     const auto action = prepare(point);
     ASSERT_TRUE(action);
     const Eigen::Index dof = point.size();
@@ -1369,6 +1373,80 @@ TEST(KernelOperatorTest, MeanHessianPreparationNeedsAPreparationInEveryKernel)
     EXPECT_EQ(prepares(gpr::ConditionedKernel(sum({sexpat, matern}), training,
                                               noise)),
               neither);
+}
+
+// The dense helper keeps a refusal apart from a generic miss. An exact term
+// that declines refuses the matrix, alone or in a sum. A kernel without an
+// analytic contraction, alone or beside an exact summand, leaves it
+// unavailable so the caller's action path can serve it.
+TEST(KernelOperatorTest, DenseMeanHessianSeparatesRefusalFromAGenericMiss)
+{
+    class RefusingKernel final : public gpr::KernelOperator {
+    public:
+        [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+            const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
+        {
+            return [](const Eigen::VectorXd&) -> HessianAction {
+                return [](const Eigen::VectorXd&, Eigen::VectorXd&) {
+                    return false;
+                };
+            };
+        }
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index,
+                                        Eigen::Index) const override
+        {
+            return left * right.transpose();
+        }
+    };
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(makeTriatomicConfiguration());
+    primitive.setMagnSigma2(1.3);
+    primitive.setLengthScale(0.5);
+    const auto sexpat = std::make_shared<gpr::Sexpat>(primitive);
+    const auto matern = std::make_shared<gpr::Matern52>(
+        std::make_shared<gpr::geometry::AffineCoordinateChart>(
+            waterAnchor(), Eigen::MatrixXd(0, 9)),
+        1.0, 0.5);
+    const auto refusing = std::make_shared<RefusingKernel>();
+    ASSERT_EQ(matern->meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Unknown);
+    const auto sum =
+        [](std::vector<std::shared_ptr<const gpr::KernelOperator>> summands) {
+            return std::make_shared<gpr::Sum>(std::move(summands));
+        };
+    const gpr::Coord training = queryPositions();
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.4, 0.6);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(20, 1e-5);
+    Eigen::VectorXd point = training.row(0).transpose();
+    point(1) += 0.03;
+    point(7) -= 0.02;
+    using Status = gpr::KernelOperator::MeanHessianStatus;
+    const auto status = [&](std::shared_ptr<const gpr::KernelOperator> kernel) {
+        Eigen::MatrixXd hessian = Eigen::MatrixXd::Ones(2, 2);
+        const Status result = gpr::makeKernelMeanHessianMatrix(
+            std::move(kernel), training, weights)(point, hessian);
+        if (result == Status::Computed) {
+            EXPECT_EQ(hessian.rows(), 9);
+            EXPECT_EQ(hessian.cols(), 9);
+        } else {
+            EXPECT_EQ(hessian.size(), 0);
+        }
+        return result;
+    };
+    EXPECT_EQ(status(sexpat), Status::Computed);
+    EXPECT_EQ(status(sum({sexpat, sexpat})), Status::Computed);
+    EXPECT_EQ(status(matern), Status::Unavailable);
+    EXPECT_EQ(status(sum({sexpat, matern})), Status::Unavailable);
+    EXPECT_EQ(status(sum({matern, sexpat})), Status::Unavailable);
+    EXPECT_EQ(status(std::make_shared<gpr::ConditionedKernel>(
+                  sum({sexpat, matern}), training, noise)),
+              Status::Unavailable);
+    EXPECT_EQ(status(refusing), Status::Refused);
+    EXPECT_EQ(status(sum({refusing, matern})), Status::Refused);
+    EXPECT_EQ(status(sum({matern, refusing})), Status::Refused);
+    EXPECT_EQ(status(sum({sexpat, refusing})), Status::Refused);
 }
 
 TEST(KernelOperatorTest, MixedExactAndGenericSumUsesEveryHessianTerm)
