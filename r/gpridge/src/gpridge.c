@@ -440,6 +440,10 @@ static void potential_finalizer(SEXP ext)
     if (TYPEOF(ext) != EXTPTRSXP) return;
     p = (gpr_potential_t)R_ExternalPtrAddr(ext);
     if (p == NULL) return;
+#ifdef GPRIDGE_TESTING
+    extern int gpridge_test_potential_finalizations;
+    ++gpridge_test_potential_finalizations;
+#endif
     gpr_potential_destroy(p);
     R_ClearExternalPtr(ext);
 }
@@ -450,6 +454,10 @@ static void callback_context_finalizer(SEXP ext)
     if (TYPEOF(ext) != EXTPTRSXP) return;
     cb = (callback_context_t*)R_ExternalPtrAddr(ext);
     if (cb == NULL) return;
+#ifdef GPRIDGE_TESTING
+    extern int gpridge_test_callback_finalizations;
+    ++gpridge_test_callback_finalizations;
+#endif
     R_Free(cb);
     R_ClearExternalPtr(ext);
 }
@@ -468,12 +476,22 @@ typedef struct {
     gpr_potential_t p;
     callback_context_t* cb;
     SEXP fn_keep;
+    SEXP callback_ext;
+    SEXP ext;
+#ifdef GPRIDGE_TESTING
+    Rboolean force_error_after_external_pointers;
+#endif
 } potential_wrap_context_t;
 
 static void wrap_potential_cleanup(void* data, Rboolean jump)
 {
     potential_wrap_context_t* context = (potential_wrap_context_t*)data;
-    (void)jump;
+    if (jump) {
+        potential_finalizer(context->ext);
+        callback_context_finalizer(context->callback_ext);
+        context->ext = R_NilValue;
+        context->callback_ext = R_NilValue;
+    }
     if (context->p != NULL) gpr_potential_destroy(context->p);
     if (context->cb != NULL) R_Free(context->cb);
 }
@@ -484,25 +502,85 @@ static SEXP wrap_potential_impl(void* data)
     SEXP callback_ext, ext, klass;
     PROTECT(callback_ext = R_MakeExternalPtr(
                 context->cb, Rf_install("gpr_callback"), context->fn_keep));
-    R_RegisterCFinalizerEx(callback_ext, callback_context_finalizer, TRUE);
+    context->callback_ext = callback_ext;
     context->cb = NULL;
+    R_RegisterCFinalizerEx(callback_ext, callback_context_finalizer, TRUE);
     PROTECT(ext = R_MakeExternalPtr(context->p, Rf_install("gpr_potential"),
                                     callback_ext));
-    R_RegisterCFinalizerEx(ext, potential_finalizer, TRUE);
+    context->ext = ext;
     context->p = NULL;
+    R_RegisterCFinalizerEx(ext, potential_finalizer, TRUE);
+#ifdef GPRIDGE_TESTING
+    if (context->force_error_after_external_pointers)
+        Rf_error("forced potential wrapper unwind");
+#endif
     PROTECT(klass = Rf_mkString("gpr_potential"));
     Rf_setAttrib(ext, R_ClassSymbol, klass);
     UNPROTECT(3);
     return ext;
 }
 
+static SEXP wrap_potential_context(potential_wrap_context_t* context)
+{
+    return R_UnwindProtect(wrap_potential_impl, context, wrap_potential_cleanup,
+                           context, NULL);
+}
+
 static SEXP wrap_potential(gpr_potential_t p, callback_context_t* cb,
                            SEXP fn_keep)
 {
-    potential_wrap_context_t context = {p, cb, fn_keep};
-    return R_UnwindProtect(wrap_potential_impl, &context,
-                           wrap_potential_cleanup, &context, NULL);
+    potential_wrap_context_t context = {p,
+                                        cb,
+                                        fn_keep,
+                                        R_NilValue,
+                                        R_NilValue
+#ifdef GPRIDGE_TESTING
+                                        ,
+                                        FALSE
+#endif
+    };
+    return wrap_potential_context(&context);
 }
+
+#ifdef GPRIDGE_TESTING
+int gpridge_test_potential_finalizations;
+int gpridge_test_callback_finalizations;
+
+static SEXP gpridge_test_potential_unwind_reset(void)
+{
+    gpridge_test_potential_finalizations = 0;
+    gpridge_test_callback_finalizations = 0;
+    return R_NilValue;
+}
+
+static SEXP gpridge_test_potential_unwind_counts(void)
+{
+    SEXP counts;
+    PROTECT(counts = Rf_allocVector(INTSXP, 2));
+    INTEGER(counts)[0] = gpridge_test_potential_finalizations;
+    INTEGER(counts)[1] = gpridge_test_callback_finalizations;
+    UNPROTECT(1);
+    return counts;
+}
+
+/* Compiled only for the R package's test build. It injects an R error after
+ * both external pointers own their resources, exercising the unwind cleanup. */
+static SEXP gpridge_test_force_potential_unwind(SEXP fn)
+{
+    gpr_potential_t pot;
+    callback_context_t* cb = R_Calloc(1, callback_context_t);
+    potential_wrap_context_t context = {NULL,       cb,         fn,
+                                        R_NilValue, R_NilValue, TRUE};
+    cb_reset(cb, fn);
+    pot = gpr_potential_from_force(force_cb, cb);
+    if (!pot) {
+        R_Free(cb);
+        gpr_r_error(gpr_last_status());
+    }
+    context.p = pot;
+    return wrap_potential_context(&context);
+}
+#endif
 
 static void require_real(SEXP x, int n, const char* what)
 {
@@ -820,24 +898,14 @@ static SEXP gpridge_atoms_simple_config(SEXP n_atoms)
 static SEXP gpridge_model_config_defaults(void)
 {
     gpr_model_config_t c = gpr_model_config_defaults();
-    const char* names[17] = {"sigma2",
-                             "jitter_sigma2",
-                             "magn_sigma2",
-                             "const_sigma2",
-                             "prior_mu",
-                             "prior_nu",
-                             "prior_s2",
-                             "optim_alg",
-                             "max_iter",
-                             "tol_func",
-                             "tol_sol",
-                             "report_level",
-                             "tp_hyperprior_a",
-                             "tp_hyperprior_b",
-                             "use_zbl_prior_mean",
-                             "use_ff_prior_mean",
-                             "use_hssvd_backend"};
-    SEXP elts[17], out;
+    const char* names[16] = {
+        "sigma2",           "jitter_sigma2",   "magn_sigma2",
+        "const_sigma2",     "prior_mu",        "prior_nu",
+        "prior_s2",         "optim_alg",       "max_iter",
+        "tol_func",         "tol_sol",         "report_level",
+        "tp_hyperprior_a",  "tp_hyperprior_b", "use_zbl_prior_mean",
+        "use_ff_prior_mean"};
+    SEXP elts[16], out;
     PROTECT(elts[0] = scalar_real(c.sigma2));
     PROTECT(elts[1] = scalar_real(c.jitter_sigma2));
     PROTECT(elts[2] = scalar_real(c.magn_sigma2));
@@ -854,9 +922,8 @@ static SEXP gpridge_model_config_defaults(void)
     PROTECT(elts[13] = scalar_real(c.tp_hyperprior_b));
     PROTECT(elts[14] = scalar_int(c.use_zbl_prior_mean));
     PROTECT(elts[15] = scalar_int(c.use_ff_prior_mean));
-    PROTECT(elts[16] = scalar_int(c.use_hssvd_backend));
-    PROTECT(out = named_list(names, elts, 17));
-    UNPROTECT(18);
+    PROTECT(out = named_list(names, elts, 16));
+    UNPROTECT(17);
     return out;
 }
 
@@ -1987,22 +2054,6 @@ static SEXP gpridge_model_jitter(SEXP model)
     return scalar_real(value);
 }
 
-static SEXP gpridge_model_set_hssvd_backend(SEXP model, SEXP enabled)
-{
-    int status = gpr_model_set_hssvd_backend(
-        as_model(model), hssvd_selection(enabled, "enabled"));
-    if (status != GPR_SUCCESS) gpr_r_error(status);
-    return R_NilValue;
-}
-
-static SEXP gpridge_model_hssvd_backend(SEXP model)
-{
-    int value = 0;
-    int status = gpr_model_get_hssvd_backend(as_model(model), &value);
-    if (status != GPR_SUCCESS) gpr_r_error(status);
-    return Rf_ScalarLogical(value != GPR_HSSVD_BACKEND_CHOLESKY);
-}
-
 static SEXP gpridge_model_alpha(SEXP model, SEXP capacity)
 {
     int cap = require_int(capacity);
@@ -2837,14 +2888,6 @@ static SEXP gpridge_ocineb_search(SEXP fn, SEXP atoms, SEXP reactant,
     return neb_result(path, n_coords);
 }
 
-static SEXP gpridge_minimize_request_max_inner_steps(SEXP max_inner_steps)
-{
-    int status =
-        gpr_minimize_request_max_inner_steps(require_int(max_inner_steps));
-    if (status != GPR_SUCCESS) gpr_r_error(status);
-    return R_NilValue;
-}
-
 static SEXP gpridge_minimize(SEXP fn, SEXP x_init, SEXP atoms, SEXP conv_tol,
                              SEXP max_iter, SEXP max_oracle_calls, SEXP verbose)
 {
@@ -3486,9 +3529,6 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_model_sigma2", (DL_FUNC)&gpridge_model_sigma2, 1},
     {"gpridge_model_set_sigma2", (DL_FUNC)&gpridge_model_set_sigma2, 2},
     {"gpridge_model_jitter", (DL_FUNC)&gpridge_model_jitter, 1},
-    {"gpridge_model_set_hssvd_backend",
-     (DL_FUNC)&gpridge_model_set_hssvd_backend, 2},
-    {"gpridge_model_hssvd_backend", (DL_FUNC)&gpridge_model_hssvd_backend, 1},
     {"gpridge_model_alpha", (DL_FUNC)&gpridge_model_alpha, 2},
     {"gpridge_model_tp_prefactor", (DL_FUNC)&gpridge_model_tp_prefactor, 1},
     {"gpridge_potential_from_force", (DL_FUNC)&gpridge_potential_from_force, 1},
@@ -3497,6 +3537,14 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_potential_force", (DL_FUNC)&gpridge_potential_force, 4},
     {"gpridge_potential_force_with_uncertainty",
      (DL_FUNC)&gpridge_potential_force_with_uncertainty, 4},
+#ifdef GPRIDGE_TESTING
+    {"gpridge_test_potential_unwind_reset",
+     (DL_FUNC)&gpridge_test_potential_unwind_reset, 0},
+    {"gpridge_test_potential_unwind_counts",
+     (DL_FUNC)&gpridge_test_potential_unwind_counts, 0},
+    {"gpridge_test_force_potential_unwind",
+     (DL_FUNC)&gpridge_test_force_potential_unwind, 1},
+#endif
     {"gpridge_muller_brown", (DL_FUNC)&gpridge_muller_brown, 1},
     {"gpridge_leps", (DL_FUNC)&gpridge_leps, 1},
     {"gpridge_lj", (DL_FUNC)&gpridge_lj, 4},
@@ -3522,8 +3570,6 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_dimer_search_raw", (DL_FUNC)&gpridge_dimer_search_raw, 6},
     {"gpridge_dimer_search_potential", (DL_FUNC)&gpridge_dimer_search_potential,
      6},
-    {"gpridge_minimize_request_max_inner_steps",
-     (DL_FUNC)&gpridge_minimize_request_max_inner_steps, 1},
     {"gpridge_minimize", (DL_FUNC)&gpridge_minimize, 7},
     {NULL, NULL, 0}};
 

@@ -271,12 +271,9 @@ test_that("a dimer search converges to the bond maximum", {
   expect_gt(result$n_force_calls, 0)
 })
 
-test_that("ABI 1.19 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
+test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 19L)
-  expect_identical(minimize_config_defaults()$n_initial_perturb, 4L)
-  expect_null(minimize_request_max_inner_steps(5L))
-  expect_error(minimize_request_max_inner_steps(0L), "max_inner_steps")
+  expect_identical(consts$GPR_C_ABI_MINOR, 17L)
   expect_identical(consts$GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP, 12L)
   av <- abi_version()
   expect_identical(av$major, 1L)
@@ -342,10 +339,6 @@ test_that("ABI 1.19 constants, HVP, support, RFF, uncertainty, certificate and m
   model_set_sigma2(model, 1e-4)
   expect_lt(abs(model_sigma2(model) - 1e-4), 1e-12)
   expect_gt(model_jitter(model), 0)
-  expect_true(model_hssvd_backend(model))
-  model_set_hssvd_backend(model, FALSE)
-  expect_false(model_hssvd_backend(model))
-  model_set_hssvd_backend(model, TRUE)
   expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
 
   ml_after_train <- model_train_marginal_likelihood(
@@ -520,6 +513,27 @@ test_that("potential construction keeps its callback on ordinary return", {
   )
   expect_identical(result$energy, 2.7^2 / 2)
   expect_identical(result$forces, c(0, 0, 0, -2.7, 0, 0))
+})
+
+test_that("potential construction frees both handles on an R unwind", {
+  .Call("gpridge_test_potential_unwind_reset", PACKAGE = "gpridge")
+  expect_error(
+    .Call(
+      "gpridge_test_force_potential_unwind",
+      function(pos, z) list(energy = 0, forces = -pos),
+      PACKAGE = "gpridge"
+    ),
+    "forced potential wrapper unwind"
+  )
+  expect_identical(
+    .Call("gpridge_test_potential_unwind_counts", PACKAGE = "gpridge"),
+    c(1L, 1L)
+  )
+  gc()
+  expect_identical(
+    .Call("gpridge_test_potential_unwind_counts", PACKAGE = "gpridge"),
+    c(1L, 1L)
+  )
 })
 
 test_that("a callback error stays GPR_ERR_ORACLE over a later C status", {
