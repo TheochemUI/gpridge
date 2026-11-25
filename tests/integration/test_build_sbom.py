@@ -2640,6 +2640,23 @@ def test_spdx_identities_follow_source_date_epoch_and_repeat_for_equal_inputs(
     assert namespace3 != {item.split("#", 1)[0] for item in later[3]}
 
 
+def test_spdx3_document_is_not_a_member_of_its_element_list(tmp_path: Path) -> None:
+    output = _generate_case(tmp_path, [])
+    graph = json.loads((output / "gpridge.spdx3.json").read_text())["@graph"]
+    document = next(item for item in graph if item.get("type") == "SpdxDocument")
+    members = document["element"]
+    assert document["spdxId"] not in members
+    by_id = {item["spdxId"]: item for item in graph if "spdxId" in item}
+    assert all(by_id[member].get("type") != "SpdxDocument" for member in members)
+    assert members == [
+        item["spdxId"]
+        for item in graph
+        if "spdxId" in item and item.get("type") != "SpdxDocument"
+    ]
+    for root in document["rootElement"]:
+        assert by_id[root].get("type") != "SpdxDocument"
+
+
 def test_spdx3_created_by_names_an_agent_in_the_document(tmp_path: Path) -> None:
     output = _generate_case(tmp_path, [])
     document = json.loads((output / "gpridge.spdx3.json").read_text())
