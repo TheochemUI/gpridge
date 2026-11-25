@@ -1869,6 +1869,28 @@ def cyclonedx_document(
     }
     top_level, edges = dependency_graph(components)
     purls = {item["name"]: item["purl"] for item in components}
+    file_components: dict[str, dict[str, Any]] = {}
+    depends_on: dict[str, list[str]] = {}
+    for item in components:
+        node = edges[item["name"]]
+        targets = [purls[other] for other in node["packages"]]
+        for entry in node["files"]:
+            file_ref = f"file:{entry['relative']}"
+            file_components.setdefault(
+                file_ref,
+                {
+                    "bom-ref": file_ref,
+                    "type": "file",
+                    "name": entry["relative"],
+                    "hashes": [
+                        {"alg": "SHA-256", "content": entry["sha256"]},
+                        {"alg": "SHA-1", "content": entry["sha1"]},
+                    ],
+                },
+            )
+            targets.append(file_ref)
+        if targets:
+            depends_on[item["purl"]] = targets
     serial = uuid.uuid5(UUID_NAMESPACE, canonical(payload).decode()).urn
     return {
         "bomFormat": "CycloneDX",
@@ -1889,21 +1911,16 @@ def cyclonedx_document(
                 "properties": properties,
             }
         },
-        "components": [_cyclonedx_component(item) for item in components],
+        "components": [_cyclonedx_component(item) for item in components]
+        + list(file_components.values()),
         "dependencies": [
             {
                 "ref": f"pkg:generic/{name}@{version}",
                 "dependsOn": [purls[item] for item in top_level],
             },
             *(
-                {
-                    "ref": item["purl"],
-                    "dependsOn": [
-                        purls[other] for other in edges[item["name"]]["packages"]
-                    ],
-                }
-                for item in components
-                if edges[item["name"]]["packages"]
+                {"ref": ref, "dependsOn": targets}
+                for ref, targets in depends_on.items()
             ),
         ],
     }
