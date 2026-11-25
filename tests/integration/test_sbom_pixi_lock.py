@@ -44,6 +44,52 @@ def test_every_configuring_environment_locks_license_expression() -> None:
         assert any(item.startswith("license-expression-30.") for item in filenames)
 
 
+def _locked_filenames(lock: dict, environment: str) -> list[str]:
+    packages = lock["environments"][environment]["packages"]["linux-build"]
+    return [
+        entry.get("conda", entry.get("pypi", "")).rsplit("/", 1)[-1]
+        for entry in packages
+    ]
+
+
+def _locks_pytest(filenames: list[str]) -> bool:
+    return any(re.match(r"pytest-\d", name) for name in filenames)
+
+
+def _feature_depends_on_pytest(feature: dict) -> bool:
+    return any(
+        "pytest" in feature.get(section, {})
+        for section in ("dependencies", "pypi-dependencies")
+    )
+
+
+def test_default_environment_does_not_lock_pytest() -> None:
+    """Meson in the default environment must not be able to import pytest.
+
+    rgpot registers ipi_driver_ase when that import works. ASE is not in
+    the default environment, and the test then exits 5. pytest stays in
+    the environments whose features declare it.
+    """
+    manifest = tomllib.loads((ROOT / "pixi.toml").read_text(encoding="utf-8"))
+    assert "pytest" not in manifest["dependencies"]
+    default = manifest["environments"]["default"]
+    for feature_name in default["features"]:
+        assert not _feature_depends_on_pytest(manifest["feature"][feature_name])
+    lock = yaml.safe_load((ROOT / "pixi.lock").read_text(encoding="utf-8"))
+    assert not _locks_pytest(_locked_filenames(lock, "default"))
+    test_environments = [
+        name
+        for name, environment in manifest["environments"].items()
+        if any(
+            _feature_depends_on_pytest(manifest["feature"][feature_name])
+            for feature_name in environment.get("features", [])
+        )
+    ]
+    assert sorted(test_environments) == ["petmad-assets", "python", "symbolic"]
+    for name in test_environments:
+        assert _locks_pytest(_locked_filenames(lock, name)), name
+
+
 def test_default_environment_locks_every_meson_sbom_test_module() -> None:
     tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
     listed = re.search(r"_sbom_modules = \[([^\]]*)\]", tests_meson)

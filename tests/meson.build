@@ -34,7 +34,10 @@ if mpmath_python.found()
 endif
 test_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
 rgmin_abi_floor_pytest_probe = run_command(
-    find_program('python3'), '-c', 'import pytest', check: false,
+    find_program('python3'),
+    '-c',
+    'import pytest',
+    check: false,
 )
 if rgmin_abi_floor_pytest_probe.returncode() == 0
     test_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
@@ -42,7 +45,9 @@ if rgmin_abi_floor_pytest_probe.returncode() == 0
         'test_rgmin_abi_floor',
         find_program('python3'),
         args: [
-            '-m', 'pytest', '--noconftest',
+            '-m',
+            'pytest',
+            '--noconftest',
             meson.project_source_root() / 'python/tests/test_rgmin_abi_floor.py',
         ],
         workdir: meson.project_source_root(),
@@ -411,7 +416,10 @@ test(
 
 fortran_bq_coverage_test = executable(
     'test_fortran_bayesian_quadrature_coverage',
-    files('../fortran/gpr_optim.f90', 'fortran/BayesianQuadratureCoverageTest.f90'),
+    files(
+        '../fortran/gpr_optim.f90',
+        'fortran/BayesianQuadratureCoverageTest.f90',
+    ),
     fortran_args: ['-std=f2018'],
     link_language: 'fortran',
     dependencies: test_deps,
@@ -1952,7 +1960,9 @@ if sympy_pytest_probe.returncode() == 0
         'test_sympy_nlml_hvp',
         find_program('python3'),
         args: [
-            '-m', 'pytest', '--noconftest',
+            '-m',
+            'pytest',
+            '--noconftest',
             meson.project_source_root() / 'python/tests/test_sympy_nlml_hvp.py',
         ],
         workdir: meson.project_source_root(),
@@ -2922,33 +2932,36 @@ if get_option('use_capnp')
     # Both run under pytest. An interpreter without it (the Python module
     # of a toolchain stack, say) cannot run them, and they are left out.
     _pytest_check = run_command(
-        find_program('python3'), '-c', 'import pytest', check: false,
+        find_program('python3'),
+        '-c',
+        'import pytest',
+        check: false,
     )
     if _pytest_check.returncode() == 0
-    test(
-        'test_gen_capnp_params',
-        find_program('python3'),
-        args: [
-            '-m',
-            'pytest',
-            '--noconftest',
-            meson.project_source_root() / 'python/tests/test_gen_capnp_params.py',
-        ],
-        workdir: meson.project_source_root(),
-        env: test_env,
-    )
-    test(
-        'test_write_capnp_params_from_toml',
-        find_program('python3'),
-        args: [
-            '-m',
-            'pytest',
-            '--noconftest',
-            meson.project_source_root() / 'python/tests/test_prepare_petmad_assets.py::test_write_capnp_params_from_toml',
-        ],
-        workdir: meson.project_source_root(),
-        env: test_env,
-    )
+        test(
+            'test_gen_capnp_params',
+            find_program('python3'),
+            args: [
+                '-m',
+                'pytest',
+                '--noconftest',
+                meson.project_source_root() / 'python/tests/test_gen_capnp_params.py',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+        )
+        test(
+            'test_write_capnp_params_from_toml',
+            find_program('python3'),
+            args: [
+                '-m',
+                'pytest',
+                '--noconftest',
+                meson.project_source_root() / 'python/tests/test_prepare_petmad_assets.py::test_write_capnp_params_from_toml',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+        )
     endif
 endif
 
@@ -3203,8 +3216,13 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    # pytest is probed on its own and is not one of these. The default
+    # pixi environment does not install it: Meson's python3 is what a
+    # subproject probes, and rgpot registers ipi_driver_ase when that
+    # import works. ASE is not in the default environment, so the
+    # registered test exits 5. The python, symbolic and petmad-assets
+    # environments lock pytest and run the SBOM tests.
     _sbom_modules = [
-        'pytest',
         'jsonschema',
         'nanobind',
         'spdx_tools',
@@ -3217,7 +3235,13 @@ if python_for_checks.found()
         _sbom_modules,
         check: false,
     )
-    if _sbom_python_modules.returncode() == 0
+    _sbom_pytest = run_command(
+        python_for_checks,
+        '-c',
+        'import pytest',
+        check: false,
+    )
+    if _sbom_python_modules.returncode() == 0 and _sbom_pytest.returncode() == 0
         test(
             'test_build_sbom',
             python_for_checks,
@@ -3233,11 +3257,12 @@ if python_for_checks.found()
             workdir: meson.project_source_root(),
             timeout: 900,
         )
-    else
+    elif _sbom_python_modules.returncode() != 0
         _sbom_missing = 'test_build_sbom requires ' + ', '.join(_sbom_modules)
         warning(_sbom_missing)
         # CI runs meson test in the pixi default environment, which locks
-        # these modules, so a missing module fails there.
+        # these modules, so a missing module fails there. pytest is not
+        # one of them.
         test(
             'test_build_sbom',
             python_for_checks,
@@ -3247,6 +3272,10 @@ if python_for_checks.found()
                 _sbom_missing,
             ],
             workdir: meson.project_source_root(),
+        )
+    else
+        message(
+            'test_build_sbom is not registered: this interpreter has no pytest. The default environment omits it so a subproject probe does not register a pytest test.',
         )
     endif
 else
