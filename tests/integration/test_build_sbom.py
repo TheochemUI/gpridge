@@ -1725,13 +1725,89 @@ def test_anneal_pin_is_not_patched() -> None:
     build = (ROOT / "meson.build").read_text(encoding="utf-8")
     assert "anneal-deterministic-archive" in build
     assert "--enable-deterministic-archives" in build
+    assert "scripts/cbindgen_outside_source.py" in build
+
+
+def test_cbindgen_wrapper_keeps_the_anneal_header_out_of_the_checkout(
+    tmp_path: Path,
+) -> None:
+    anneal = tmp_path / "anneal"
+    (anneal / "include").mkdir(parents=True)
+    (anneal / "Cargo.toml").write_text(
+        '[package]\nname = "anneal-core"\nversion = "0.0.0"\n',
+        encoding="utf-8",
+    )
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    recorded = tmp_path / "args"
+    fake = bindir / "cbindgen"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "printf '%s\\n' \"$@\" > \"$CBINDGEN_ARGS\"\n"
+        "out=\n"
+        "next=0\n"
+        'for arg in "$@"; do\n'
+        "    if [ \"$next\" = 1 ]; then out=$arg; break; fi\n"
+        "    if [ \"$arg\" = --output ]; then next=1; fi\n"
+        "done\n"
+        'mkdir -p "$(dirname "$out")"\n'
+        "printf 'header\\n' > \"$out\"\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    wrapper = ROOT / "scripts" / "cbindgen_outside_source.py"
+    env = {
+        **os.environ,
+        "PATH": f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "CBINDGEN_ARGS": str(recorded),
+    }
+    source_header = anneal / "include" / "anneal-core.h"
+    build = tmp_path / "build"
+    build.mkdir()
+    subprocess.run(
+        [sys.executable, str(wrapper), "--output", str(source_header)],
+        check=True,
+        cwd=build,
+        env=env,
+    )
+    redirected = build / "anneal-header-outside-source" / "anneal-core.h"
+    assert redirected.read_text(encoding="utf-8") == "header\n"
+    assert not source_header.exists()
+    assert str(redirected) in recorded.read_text(encoding="utf-8")
+
+    other = build / "subprojects" / "anneal" / "anneal-core.h"
+    subprocess.run(
+        [sys.executable, str(wrapper), "--output", "subprojects/anneal/anneal-core.h"],
+        check=True,
+        cwd=build,
+        env=env,
+    )
+    assert other.read_text(encoding="utf-8") == "header\n"
+    assert not source_header.exists()
+
+    refused = subprocess.run(
+        [sys.executable, str(wrapper), "--output", str(source_header)],
+        cwd=anneal,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert refused.returncode != 0
+    assert not source_header.exists()
+    assert "refusing" in refused.stderr
 
 
 def test_anneal_checkout_stays_clean(sbom_build: Path) -> None:
-    del sbom_build
     anneal = ROOT / "subprojects" / "anneal"
     if not (anneal / ".git").is_dir():
         pytest.skip("anneal wrap is not a git checkout")
+    # The pin's default target is the one that writes the source-tree
+    # header. Building it has to leave that path untouched.
+    subprocess.run(
+        ["ninja", "-C", str(sbom_build), "subprojects/anneal/anneal-intree"],
+        check=True,
+        env=_sbom_environment(),
+    )
     diff = subprocess.run(
         ["git", "-C", str(anneal), "diff", "--quiet", "HEAD", "--"],
         capture_output=True,
@@ -1745,6 +1821,11 @@ def test_anneal_checkout_stays_clean(sbom_build: Path) -> None:
     assert diff.returncode == 0, status.stdout
     assert "meson_cargo_build.py" not in status.stdout
     assert "include/anneal-core.h" not in status.stdout
+    assert not (anneal / "include" / "anneal-core.h").exists()
+    redirected = sbom_build / "anneal-header-outside-source" / "anneal-core.h"
+    assert redirected.is_file()
+    assert redirected.stat().st_size > 0
+    assert not redirected.resolve().is_relative_to(anneal.resolve())
 
 
 def test_clean_parallel_build_hashes_in_tree_libraries(sbom_build: Path) -> None:
