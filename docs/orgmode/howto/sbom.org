@@ -114,14 +114,26 @@ value came from.
 | license | =meson-project=        | the =license= keyword of the subproject's =project()= call     |
 | license | =spdx-header=          | an =SPDX-License-Identifier= above the subproject's =project()= |
 | license | =license-file=         | =SPDX-License-Identifier= headers in the license file, else its title |
+| license | =dependency-metadata=  | a license recorded on the Meson dependency itself              |
 | license | =curated=              | a table for code that ships no license metadata of its own     |
 
-A license nothing declares is =NOASSERTION= in SPDX 2.3, has no license
-relationship in SPDX 3.0.1 (which reads as NoAssertion), and is left out of
-CycloneDX, where =NOASSERTION= is not a license expression. SPDX 3.0.1 links
-each known license through =hasDeclaredLicense= and =hasConcludedLicense= to a
-=simplelicensing_LicenseExpression= element, so the three formats carry the
-same licenses.
+Every source except =curated= is what the package itself states, so SPDX 2.3
+writes it as =licenseDeclared= and leaves =licenseConcluded= as =NOASSERTION=:
+the generator does not analyse the code. A =curated= license is this
+project's conclusion for code that declares none, so it is =licenseConcluded=
+and =licenseDeclared= is =NOASSERTION=. The root package's license is the one
+the project declares. SPDX 3.0.1 links a declared license through
+=hasDeclaredLicense= and a curated one through =hasConcludedLicense= to a
+=simplelicensing_LicenseExpression= element. A license nothing declares is
+=NOASSERTION= in both SPDX 2.3 fields, has no license relationship in SPDX
+3.0.1 (which reads as NoAssertion), and is left out of CycloneDX, where
+=NOASSERTION= is not a license expression. CycloneDX 1.5 carries the
+expression and names its origin in =gpridge:license-source=.
+
+Several =SPDX-License-Identifier= headers, or a Meson license list, combine
+with =AND=. An operand that is a disjunction keeps its parentheses, so
+=MIT OR Apache-2.0= and =BSD-3-Clause= become
+=(MIT OR Apache-2.0) AND BSD-3-Clause=.
 
 =meson dist= runs =scripts/dist_sbom.py=. It reads the same in-tree library
 manifest and subproject metadata as the build, so the source distribution

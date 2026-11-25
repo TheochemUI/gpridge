@@ -37,6 +37,8 @@ SYSTEM_LIBRARY_DIRECTORIES: tuple[str, ...] = (
 
 _LIBRARY_NAME = re.compile(r"^lib(.+?)\.(?:so(?:\..*)?|a|dylib)$")
 NOASSERTION = "NOASSERTION"
+CURATED = "curated"
+ROOT_LICENSE_SOURCE = "project-argument"
 UNKNOWN_VERSIONS = frozenset({"", "unknown", "undefined"})
 # Licenses of components that ship no license metadata of their own: system
 # libraries found through pkg-config or the linker, and code vendored without
@@ -98,22 +100,48 @@ _LICENSE_FILE_NAMES = ("LICENSE", "LICENSE.txt", "LICENSE.md", "LICENCE", "COPYI
 _WRAP_SECTIONS = ("wrap-git", "wrap-file", "wrap-hg", "wrap-svn")
 
 
-def dependency_license(dependency: dict[str, Any]) -> str:
-    """Return a declared package license, falling back to project metadata."""
+def dependency_license_source(dependency: dict[str, Any]) -> tuple[str, str]:
+    """``(license, source)``: the dependency's own metadata, else the table.
+
+    The source is ``dependency-metadata``, ``curated``, or empty with
+    ``NOASSERTION``.
+    """
     for key in ("license", "license_expression", "licenseExpression"):
         value = dependency.get(key)
         if isinstance(value, str) and value.strip():
-            return value.strip()
+            return value.strip(), "dependency-metadata"
     name = dependency.get("name")
     if isinstance(name, str):
         known = _KNOWN_LICENSES.get(name.rsplit("::", 1)[-1].lower())
         if known is not None:
-            return known
-    return NOASSERTION
+            return known, CURATED
+    return NOASSERTION, ""
+
+
+def dependency_license(dependency: dict[str, Any]) -> str:
+    """Return a declared package license, falling back to the curated table."""
+    return dependency_license_source(dependency)[0]
 
 
 def known_license(license_text: str | None) -> bool:
     return bool(license_text) and license_text != NOASSERTION
+
+
+def license_fields(license_text: str, source: str) -> tuple[str, str]:
+    """``(declared, concluded)`` for one package.
+
+    A license the package's own metadata or license text states is
+    declared; this generator draws no conclusion of its own about it. A
+    curated license is the project's conclusion for code that declares
+    none. The other field is ``NOASSERTION``.
+    """
+    if not known_license(license_text):
+        return NOASSERTION, NOASSERTION
+    if not source:
+        raise ValueError(f"license {license_text!r} has no recorded source")
+    if source == CURATED:
+        return NOASSERTION, license_text
+    return license_text, NOASSERTION
 
 
 _MESON_TOKEN = re.compile(
@@ -1254,11 +1282,12 @@ def collect_components(
                     "sha256": digest,
                 }
             )
+        license_text, license_source = dependency_license_source(dependency)
         component: dict[str, Any] = {
             "name": name,
             "version": version,
             "purl": purl(name, version),
-            "license": dependency_license(dependency),
+            "license": license_text,
             "files": files,
             "header_only": not _has_library_link(dependency)
             and dependency.get("type") != "builtin"
@@ -1266,6 +1295,8 @@ def collect_components(
         }
         if version_reason:
             component["version_reason"] = version_reason
+        if license_source:
+            component["license_source"] = license_source
         if unresolved:
             component["unresolved"] = unresolved
         component["origin"] = "in-tree" if in_tree else "system"
@@ -1489,14 +1520,15 @@ def spdx2_document(
     source_digest_value: str,
 ) -> dict[str, Any]:
     root_id = f"SPDXRef-Package-{_safe_id(name)}"
+    root_declared, root_concluded = license_fields(license_text, ROOT_LICENSE_SOURCE)
     packages: list[dict[str, Any]] = [
         {
             "SPDXID": root_id,
             "name": name,
             "versionInfo": version,
             "downloadLocation": "NOASSERTION",
-            "licenseConcluded": license_text,
-            "licenseDeclared": license_text,
+            "licenseConcluded": root_concluded,
+            "licenseDeclared": root_declared,
             "checksums": _package_checksum(source_digest_value),
         }
     ]
@@ -1511,6 +1543,9 @@ def spdx2_document(
     ]
     for index, item in enumerate(components):
         package_id = f"SPDXRef-Package-{index}-{_safe_id(item['name'])}"
+        declared, concluded = license_fields(
+            item["license"], str(item.get("license_source") or "")
+        )
         package: dict[str, Any] = {
             "SPDXID": package_id,
             "name": item["name"],
@@ -1523,8 +1558,8 @@ def spdx2_document(
                     "referenceLocator": item["purl"],
                 }
             ],
-            "licenseConcluded": item["license"],
-            "licenseDeclared": item["license"],
+            "licenseConcluded": concluded,
+            "licenseDeclared": declared,
         }
         if item.get("sha256"):
             package["checksums"] = _package_checksum(item["sha256"])
@@ -1599,9 +1634,10 @@ def spdx3_document(
     """SPDX 3.0.1 JSON-LD.
 
     A known license becomes one ``simplelicensing_LicenseExpression`` per
-    distinct expression, linked by ``hasDeclaredLicense`` and
-    ``hasConcludedLicense``. SPDX 3 reads a missing relationship as
-    NoAssertion, so an unknown license has none.
+    distinct expression, linked by ``hasDeclaredLicense`` when the package
+    states it and by ``hasConcludedLicense`` when it is curated. SPDX 3
+    reads a missing relationship as NoAssertion, so the other one, and both
+    for an unknown license, are absent.
     """
     namespace = f"https://gpridge.org/spdx/{namespace_digest}"
     creation = _creation_info(created)
@@ -1609,22 +1645,26 @@ def spdx3_document(
     license_ids: dict[str, str] = {}
     license_graph: list[dict[str, Any]] = []
 
-    def link_license(element_id: str, expression: str, tag: str) -> None:
-        if not known_license(expression):
-            return
-        license_id = license_ids.get(expression)
-        if license_id is None:
-            license_id = f"{namespace}#license-{len(license_ids)}"
-            license_ids[expression] = license_id
-            license_graph.append(
-                {
-                    "type": "simplelicensing_LicenseExpression",
-                    "spdxId": license_id,
-                    "creationInfo": creation,
-                    "simplelicensing_licenseExpression": expression,
-                }
-            )
-        for relationship in ("hasDeclaredLicense", "hasConcludedLicense"):
+    def link_license(element_id: str, expression: str, source: str, tag: str) -> None:
+        declared, concluded = license_fields(expression, source)
+        for relationship, value in (
+            ("hasDeclaredLicense", declared),
+            ("hasConcludedLicense", concluded),
+        ):
+            if not known_license(value):
+                continue
+            license_id = license_ids.get(value)
+            if license_id is None:
+                license_id = f"{namespace}#license-{len(license_ids)}"
+                license_ids[value] = license_id
+                license_graph.append(
+                    {
+                        "type": "simplelicensing_LicenseExpression",
+                        "spdxId": license_id,
+                        "creationInfo": creation,
+                        "simplelicensing_licenseExpression": value,
+                    }
+                )
             license_graph.append(
                 {
                     "type": "Relationship",
@@ -1636,7 +1676,7 @@ def spdx3_document(
                 }
             )
 
-    link_license(root_id, license_text, "root")
+    link_license(root_id, license_text, ROOT_LICENSE_SOURCE, "root")
     graph: list[dict[str, Any]] = [
         {
             "type": "SpdxDocument",
@@ -1691,7 +1731,12 @@ def spdx3_document(
                 }
             ]
         graph.append(package)
-        link_license(package_id, item["license"], str(index))
+        link_license(
+            package_id,
+            item["license"],
+            str(item.get("license_source") or ""),
+            str(index),
+        )
         contained: list[str] = []
         for entry in item["files"]:
             relative = entry["relative"]
