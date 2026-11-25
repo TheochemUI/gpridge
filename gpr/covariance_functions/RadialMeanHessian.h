@@ -22,10 +22,10 @@ enum class Profile { SquaredExponential, Matern52 };
 
 /// @brief Jet of a radial kernel and the factors of its mean Hessian.
 ///
-/// At separation d, r = |d|: f1 = k'/r, f2 = f1'/r, and the contraction
-/// f3 (c . d) with f3 = f2'/r. Matern 5/2 has f3 ~ 1/r, but |c . d| / r
-/// <= |c| and the term multiplies d d^T, so it vanishes at r = 0
-/// (scripts/derive_radial_mean_hessian.py).
+/// At separation d, r = norm(d): f1 = k'/r, f2 = f1'/r, and the contraction
+/// f3 (c . d) with f3 = f2'/r. Matern 5/2 has f3 ~ 1/r, but
+/// norm(c . d) / r <= norm(c) and the term multiplies d d^T, so it
+/// vanishes at r = 0 (scripts/derive_radial_mean_hessian.py).
 struct Jet {
     double value;
     double f1;
@@ -52,7 +52,7 @@ struct Jet {
 
 /// @brief Rank-structured Hessian of a radial posterior mean.
 ///
-/// m(q) = sum_j w_j k(|q - z_j|) + c_j . grad_{z_j} k in chart
+/// m(q) = sum_j w_j k(norm(q - z_j)) + c_j . grad_{z_j} k in chart
 /// coordinates. Its Hessian is
 ///     H = sum_j a_j I + B_j d_j d_j^T + C_j (c_j d_j^T + d_j c_j^T),
 /// with d_j = q - z_j, a = w f1 - f2 (c.d), B = w f2 - f3 (c.d), C = -f2.
