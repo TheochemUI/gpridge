@@ -9029,6 +9029,38 @@ int bestEvaluatedSaddleCandidate(const NEBPath& path)
     return best;
 }
 
+bool admitRecoveryGrowthObservation(
+    ActiveLearningSession& session, const policy::TrainingPolicy* policy,
+    int image_index, const Eigen::VectorXd& positions, double energy,
+    const Eigen::VectorXd& gradient, bool admitted_this_outer_step)
+{
+    // A recovery-growth target is never a row the training set already
+    // holds, so a row present here came from the acquisition batch, which
+    // archived it and counted the draw. It is certified and nothing is
+    // appended: a second append would archive it again and count the result
+    // as another draw. This holds with or without a training policy.
+    if (hasPosition(session.training_obs, positions)) {
+        session.recordCurrentChainCertificate(image_index, positions, energy,
+                                              gradient);
+        return false;
+    }
+    // A row the outer step dropped from the training set is admitted again
+    // for its certificate. Its oracle result is already in the archive.
+    session.appendCurrentChainObservation(
+        image_index, positions, energy, gradient,
+        admitted_this_outer_step ? ObservationRetention::AlreadyRecorded
+                                 : ObservationRetention::RecordAcquisition);
+    if (policy == nullptr) return false;
+    // Retention already ran on the admitted row. The policy is not asked a
+    // second time, and the revision is marked so the refit does not ask in
+    // its place.
+    if (admitted_this_outer_step) {
+        session.markCurrentTrainingRevisionRetainedByPolicy(policy);
+        return false;
+    }
+    return session.retainTrainingRowsForPolicy(*policy);
+}
+
 }  // namespace detail
 
 namespace {
@@ -14747,6 +14779,7 @@ GPNEBResult runGpOieNeb(
                 oracle_indices, oracle_positions_batch,
                 oracle_off_path_position, oracle_context_batch);
         bool pruned_in_outer = false;
+        bool recovery_row_admitted_in_outer = false;
         if (!oracle_positions_batch.empty()) {
             if (wallClockReached()) break;
             (void)detail::publishOracleSessionPathCheckpoint(config, path);
@@ -15001,12 +15034,14 @@ GPNEBResult runGpOieNeb(
                         adjacent_mep_trial.energy = e_oracle;
                         adjacent_mep_trial.gradient = g_oracle;
                     }
-                    if (oracle_uses_recovery_growth_proposal &&
+                    const bool is_recovery_growth_row =
+                        oracle_uses_recovery_growth_proposal &&
                         recovery_model_growth_target &&
                         image_idx == recovery_model_growth_target.image_index &&
                         detail::positionsCoincide(
                             oracle_positions,
-                            recovery_model_growth_target.positions)) {
+                            recovery_model_growth_target.positions);
+                    if (is_recovery_growth_row) {
                         recovery_growth_trial.measured = true;
                         recovery_growth_trial.energy = e_oracle;
                         recovery_growth_trial.gradient = g_oracle;
@@ -15043,6 +15078,9 @@ GPNEBResult runGpOieNeb(
                                         oracle_positions, e_oracle, g_oracle,
                                         training_obs);
                     if (policy_admits && session) {
+                        if (is_recovery_growth_row) {
+                            recovery_row_admitted_in_outer = true;
+                        }
                         if (force_quality_current_chain) {
                             session->appendCurrentChainObservation(
                                 image_idx, oracle_positions, e_oracle,
@@ -15136,16 +15174,14 @@ GPNEBResult runGpOieNeb(
             if (accepted) {
                 recovery_growth_backtrack_target.clear();
                 if (session) {
-                    session->appendCurrentChainObservation(
-                        fixed_image, recovery_growth_trial.positions,
-                        recovery_growth_trial.energy,
-                        recovery_growth_trial.gradient);
-                    if (config.training_policy != nullptr) {
-                        pruned_in_outer = retainTrainingObservation(
-                                              *config.training_policy,
-                                              training_obs, gp, session) ||
-                                          pruned_in_outer;
-                    }
+                    pruned_in_outer =
+                        detail::admitRecoveryGrowthObservation(
+                            *session, config.training_policy, fixed_image,
+                            recovery_growth_trial.positions,
+                            recovery_growth_trial.energy,
+                            recovery_growth_trial.gradient,
+                            recovery_row_admitted_in_outer) ||
+                        pruned_in_outer;
                 }
                 (void)recovery_stencil_anchor.reanchor(path, fixed_image_lease);
                 band_stepper.reset();
