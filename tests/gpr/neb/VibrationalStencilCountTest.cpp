@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+// A true-oracle Hessian check of a free molecule displaces only along its
+// vibrations: 2 (3N-6) calls, 2 (3N-5) for a linear molecule. Frozen atoms
+// anchor the rest, so only the moving coordinates are displaced. The
+// verdict and the vibrational curvatures are those of the stencil along
+// every Cartesian coordinate.
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/neb/NEBPath.h"
+#include "../../../gpr/neb/VibrationalIndexGate.h"
+
+namespace {
+
+constexpr double kStep = 1.0e-4;
+constexpr double kMove = 0.05;
+
+/// Harmonic springs between atom pairs: invariant under rigid motion.
+struct PairSurface {
+    Eigen::VectorXd reference;
+    std::vector<std::array<int, 2>> pairs;
+    std::vector<double> stiffness;
+    std::vector<double> rest;
+
+    Eigen::VectorXd gradient(const Eigen::VectorXd& x) const
+    {
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(x.size());
+        for (std::size_t p = 0; p < pairs.size(); ++p) {
+            const auto [i, j] = pairs[p];
+            const Eigen::Vector3d bond =
+                x.segment<3>(3 * j) - x.segment<3>(3 * i);
+            const double length = bond.norm();
+            const Eigen::Vector3d pull =
+                stiffness[p] * (length - rest[p]) * bond / length;
+            g.segment<3>(3 * j) += pull;
+            g.segment<3>(3 * i) -= pull;
+        }
+        return g;
+    }
+
+    double energy(const Eigen::VectorXd& x) const
+    {
+        double e = 0.0;
+        for (std::size_t p = 0; p < pairs.size(); ++p) {
+            const auto [i, j] = pairs[p];
+            const double stretch =
+                (x.segment<3>(3 * j) - x.segment<3>(3 * i)).norm() - rest[p];
+            e += 0.5 * stiffness[p] * stretch * stretch;
+        }
+        return e;
+    }
+};
+
+/// A distorted tetrahedron at rest, with one inverted spring: index one.
+PairSurface tetrahedron()
+{
+    PairSurface surface;
+    surface.reference.resize(12);
+    surface.reference << 0.0, 0.0, 0.0, 1.1, 0.0, 0.0, 0.3, 1.2, 0.0, 0.4, 0.5,
+        1.3;
+    for (int i = 0; i < 4; ++i) {
+        for (int j = i + 1; j < 4; ++j) {
+            surface.pairs.push_back({i, j});
+            surface.stiffness.push_back(i == 0 && j == 1 ? -1.5 : 2.0 + i + j);
+            surface.rest.push_back((surface.reference.segment<3>(3 * j) -
+                                    surface.reference.segment<3>(3 * i))
+                                       .norm());
+        }
+    }
+    return surface;
+}
+
+/// Four collinear atoms under tension, the middle bond inverted.
+PairSurface chain()
+{
+    PairSurface surface;
+    surface.reference.resize(12);
+    surface.reference << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.1, 0.0, 0.0, 3.0, 0.0,
+        0.0;
+    const std::array<std::array<int, 2>, 5> pairs{
+        {{0, 1}, {1, 2}, {2, 3}, {0, 2}, {1, 3}}};
+    for (const auto& pair: pairs) {
+        surface.pairs.push_back(pair);
+        surface.stiffness.push_back(pair[0] == 1 && pair[1] == 2 ? -1.0 : 2.0);
+        surface.rest.push_back(0.9 *
+                               (surface.reference.segment<3>(3 * pair[1]) -
+                                surface.reference.segment<3>(3 * pair[0]))
+                                   .norm());
+    }
+    return surface;
+}
+
+Eigen::VectorXd masses()
+{
+    Eigen::VectorXd m(4);
+    m << 1.008, 12.011, 14.007, 15.999;
+    return m;
+}
+
+gpr::AtomsConfiguration frameOf(const Eigen::VectorXd& m)
+{
+    gpr::AtomsConfiguration atoms;
+    atoms.atomic_masses = m;
+    return atoms;
+}
+
+/// The stencil along every Cartesian coordinate, as each check measured it
+/// before: two calls per coordinate.
+gpr::neb::VibrationalIndexMeasurement cartesianReference(
+    const PairSurface& surface, const Eigen::VectorXd& m,
+    const Eigen::VectorXi* frozen = nullptr)
+{
+    const Eigen::VectorXd& x = surface.reference;
+    Eigen::MatrixXd columns(x.size(), x.size());
+    for (Eigen::Index k = 0; k < x.size(); ++k) {
+        Eigen::VectorXd plus = x;
+        Eigen::VectorXd minus = x;
+        plus(k) += kStep;
+        minus(k) -= kStep;
+        columns.col(k) =
+            (surface.gradient(plus) - surface.gradient(minus)) / (2.0 * kStep);
+    }
+    const Eigen::VectorXd g = surface.gradient(x);
+    return gpr::neb::indexFromCartesianColumns(columns, x, m, kMove, &g,
+                                               frozen);
+}
+
+struct Counted {
+    int calls = 0;
+    gpr::neb::NEBOracle oracle;
+};
+
+std::unique_ptr<Counted> counting(const PairSurface& surface)
+{
+    auto counted = std::make_unique<Counted>();
+    Counted* raw = counted.get();
+    counted->oracle = [raw, &surface](const Eigen::VectorXd& x) {
+        ++raw->calls;
+        return std::pair<double, Eigen::VectorXd>{surface.energy(x),
+                                                  surface.gradient(x)};
+    };
+    return counted;
+}
+
+gpr::neb::VibrationalIndexDecision decide(const PairSurface& surface,
+                                          const gpr::AtomsConfiguration& atoms,
+                                          Counted& counted)
+{
+    const Eigen::VectorXd& x = surface.reference;
+    return gpr::neb::decideVibrationalIndex(
+        x, surface.gradient(x), &atoms, nullptr,
+        std::numeric_limits<double>::quiet_NaN(), 1.0e-6, kMove, kStep,
+        &counted.oracle);
+}
+
+void expectSameSpectrum(const Eigen::VectorXd& got, const Eigen::VectorXd& want)
+{
+    ASSERT_EQ(got.size(), want.size());
+    for (Eigen::Index k = 0; k < want.size(); ++k)
+        EXPECT_LE(std::abs(got(k) - want(k)), 1.0e-6 * std::abs(want(k)))
+            << "mode " << k << ": " << got(k) << " vs " << want(k);
+}
+
+}  // namespace
+
+TEST(VibrationalStencilCount, FreeMoleculeDisplacesOnlyItsVibrations)
+{
+    const PairSurface surface = tetrahedron();
+    const Eigen::VectorXd m = masses();
+    const gpr::AtomsConfiguration atoms = frameOf(m);
+    const auto counted = counting(surface);
+    const auto decision = decide(surface, atoms, *counted);
+    ASSERT_TRUE(decision.checked);
+    EXPECT_STREQ(decision.source, "true");
+    // Six vibrations of four free atoms, each displaced both ways. The
+    // center gradient was supplied. Every Cartesian coordinate cost 24.
+    EXPECT_EQ(decision.true_calls, 2 * (3 * 4 - 6));
+    EXPECT_EQ(counted->calls, 2 * (3 * 4 - 6));
+
+    const auto full = cartesianReference(surface, m);
+    ASSERT_TRUE(full.measured) << full.reason;
+    EXPECT_EQ(full.negative, 1);
+    EXPECT_EQ(decision.negative, full.negative);
+    EXPECT_EQ(decision.unresolved, full.unresolved);
+    EXPECT_TRUE(decision.accept);
+    expectSameSpectrum(decision.curvatures, full.curvatures);
+}
+
+TEST(VibrationalStencilCount, FrozenAtomDisplacesOnlyTheMovingAtoms)
+{
+    const PairSurface surface = tetrahedron();
+    const Eigen::VectorXd m = masses();
+    gpr::AtomsConfiguration atoms = frameOf(m);
+    atoms.is_frozen.resize(1, 4);
+    atoms.is_frozen.setConstant(MOVING_ATOM);
+    atoms.is_frozen(0, 3) = FROZEN_ATOM;
+    const auto counted = counting(surface);
+    const auto decision = decide(surface, atoms, *counted);
+    ASSERT_TRUE(decision.checked);
+    // The frozen atom anchors every rigid motion and never moves: each
+    // coordinate of the three moving atoms is displaced both ways.
+    EXPECT_EQ(decision.true_calls, 2 * 3 * 3);
+    EXPECT_EQ(counted->calls, 2 * 3 * 3);
+
+    Eigen::VectorXi frozen = Eigen::VectorXi::Zero(4);
+    frozen(3) = 1;
+    const auto full = cartesianReference(surface, m, &frozen);
+    ASSERT_TRUE(full.measured) << full.reason;
+    EXPECT_EQ(decision.negative, full.negative);
+    EXPECT_EQ(decision.unresolved, full.unresolved);
+    expectSameSpectrum(decision.curvatures, full.curvatures);
+}
+
+TEST(VibrationalStencilCount, LinearMoleculeDisplacesOnlyItsVibrations)
+{
+    const PairSurface surface = chain();
+    const Eigen::VectorXd m = masses();
+    const gpr::AtomsConfiguration atoms = frameOf(m);
+    const auto counted = counting(surface);
+    const auto decision = decide(surface, atoms, *counted);
+    ASSERT_TRUE(decision.checked);
+    // A linear molecule has two rotations: 3N-5 vibrations.
+    EXPECT_EQ(decision.true_calls, 2 * (3 * 4 - 5));
+    EXPECT_EQ(counted->calls, 2 * (3 * 4 - 5));
+
+    const auto full = cartesianReference(surface, m);
+    ASSERT_TRUE(full.measured) << full.reason;
+    EXPECT_EQ(decision.negative, full.negative);
+    EXPECT_EQ(decision.unresolved, full.unresolved);
+    expectSameSpectrum(decision.curvatures, full.curvatures);
+}
+
+TEST(VibrationalStencilCount, PeriodicCellKeepsTheRotations)
+{
+    const PairSurface surface = tetrahedron();
+    const Eigen::VectorXd m = masses();
+    gpr::AtomsConfiguration atoms = frameOf(m);
+    atoms.cell[0] = atoms.cell[4] = atoms.cell[8] = 12.0;
+    const auto counted = counting(surface);
+    const auto decision = decide(surface, atoms, *counted);
+    ASSERT_TRUE(decision.checked);
+    // Rotations are not symmetries of a periodic cell, so they are measured;
+    // only the three translations are rebuilt.
+    EXPECT_EQ(decision.true_calls, 2 * (3 * 4 - 3));
+    EXPECT_EQ(counted->calls, 2 * (3 * 4 - 3));
+
+    // The spectrum still leaves the rotations out, as the stencil along
+    // every coordinate does.
+    const auto full = cartesianReference(surface, m);
+    ASSERT_TRUE(full.measured) << full.reason;
+    EXPECT_EQ(decision.negative, full.negative);
+    EXPECT_EQ(decision.unresolved, full.unresolved);
+    expectSameSpectrum(decision.curvatures, full.curvatures);
+}
+
+TEST(VibrationalStencilCount, BandForceStopCertificateDisplacesOnlyVibrations)
+{
+    gpr::neb::resetForceStopStencilCache();
+    const PairSurface surface = tetrahedron();
+    const Eigen::VectorXd m = masses();
+    const gpr::AtomsConfiguration atoms = frameOf(m);
+    const Eigen::VectorXd& saddle = surface.reference;
+    Eigen::VectorXd shift = Eigen::VectorXd::Zero(saddle.size());
+    shift(3) = 0.3;
+
+    gpr::neb::GPNEBResult result;
+    result.converged = true;
+    result.max_energy_image = 1;
+    result.path =
+        std::make_unique<gpr::neb::NEBPath>(saddle - shift, saddle + shift, 1);
+    auto& climbing = result.path->image(1);
+    climbing.positions = saddle;
+    climbing.energy = surface.energy(saddle);
+    climbing.gradient = surface.gradient(saddle);
+    climbing.evaluated = true;
+
+    gpr::neb::GPNEBConfig config;
+    config.force_stop_certificate = true;
+    config.saddle_stage_follows = false;
+    config.conv_tol = 0.05;
+    config.ci_stencil_step = kStep;
+    const auto counted = counting(surface);
+    gpr::neb::certifyForceStoppedNeb(result, counted->oracle, config, &atoms);
+    EXPECT_TRUE(result.force_stop_certified);
+    EXPECT_EQ(result.index_negative, 1);
+    // The climbing image holds its gradient: the six vibrations, both ways.
+    EXPECT_EQ(result.force_stop_certificate_calls, 2 * (3 * 4 - 6));
+    EXPECT_EQ(counted->calls, 2 * (3 * 4 - 6));
+}

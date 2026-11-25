@@ -5371,6 +5371,7 @@ static int runGprn(int argc, char** argv)
     if (stencil_path != nullptr && force_stop_stencil) {
         gpr::neb::CartesianOracleStencil stencil;
         stencil.positions = result.force_stop_positions;
+        stencil.directions = result.force_stop_directions;
         stencil.displacement = result.force_stop_displacement;
         stencil.wall_seconds = result.force_stop_wall_s;
         stencil.center_reused = result.force_stop_center_reused;
@@ -5438,10 +5439,14 @@ static int runGprn(int argc, char** argv)
         const int calls_before =
             gpr::neb::reduceOracleProviderCalls(
                 static_cast<int>(pot::oracleEvaluations()));
+        const Eigen::VectorXd& saddle_positions =
+            result.path->image(result.max_energy_image).positions;
         const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
-            result.path->image(result.max_energy_image).positions,
-            cli.oracle_stencil_step, oracle, &config.batch_oracle,
-            config.oracle_batch_chunk);
+            saddle_positions, cli.oracle_stencil_step,
+            gpr::neb::oracleStencilDirections(
+                saddle_positions,
+                session_owner ? &session_owner->atoms_config : nullptr),
+            oracle, &config.batch_oracle, config.oracle_batch_chunk);
         const int validation_calls =
             gpr::neb::reduceOracleProviderCalls(
                 static_cast<int>(pot::oracleEvaluations())) -
@@ -5949,17 +5954,23 @@ static int runGprn(int argc, char** argv)
                     }
                     return false;
                 };
-                bool axis_stencil_held = true;
-                for (Eigen::Index j = 0; j < saddle.size() && axis_stencil_held;
-                     ++j) {
-                    Eigen::VectorXd plus = saddle;
-                    Eigen::VectorXd minus = saddle;
-                    plus(j) += hessian_step;
-                    minus(j) -= hessian_step;
-                    axis_stencil_held = row_held(plus) && row_held(minus);
-                }
+                const Eigen::MatrixXd* held_directions =
+                    result.force_stop_directions.rows() == saddle.size()
+                        ? &result.force_stop_directions
+                        : nullptr;
+                const Eigen::MatrixXd saddle_points =
+                    gpr::optim::centralDifferencePoints(
+                        saddle, hessian_step,
+                        gpr::optim::ircStencilDirections(
+                            saddle,
+                            gpr::optim::massesFromAtomicNumbers(numbers),
+                            held_directions));
+                bool stencil_held = saddle_points.cols() > 0;
+                for (Eigen::Index j = 0;
+                     j < saddle_points.cols() && stencil_held; ++j)
+                    stencil_held = row_held(saddle_points.col(j));
                 const bool model_saddle = cli.irc_saddle_hessian == "model";
-                if (model_saddle && !axis_stencil_held && session_owner &&
+                if (model_saddle && !stencil_held && session_owner &&
                     !(wall_clock_limit && wall_clock_limit->reached())) {
                     try {
                         auto apply = session_owner->gp.prepareMeanHessian(
@@ -5994,8 +6005,8 @@ static int runGprn(int argc, char** argv)
                     [&](const Eigen::VectorXd& position) {
                         return oracle(position);
                     },
-                    &endpoint_cache, gpr::optim::defaultStencilStep(),
-                    irc_stop, &known_rows, model_hessian_ptr);
+                    &endpoint_cache, gpr::optim::defaultStencilStep(), irc_stop,
+                    &known_rows, model_hessian_ptr, held_directions);
                 std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                           << "\n";
                 if (endpoint_report.unresolved && wall_clock_limit &&

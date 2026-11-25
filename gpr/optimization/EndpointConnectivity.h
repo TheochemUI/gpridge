@@ -29,6 +29,7 @@ extern "C" void openblas_set_num_threads(int);
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/IRAAlign.h"
+#include "PhysicalCurvatureBasis.h"
 #include "StencilIndex.h"
 
 #ifdef USE_RGMIN
@@ -136,7 +137,7 @@ struct EndpointConnectivityReport {
     int calls = 0;
     /// Oracle calls by the work that spent them. Deposit is the L-BFGS
     /// of the two endpoints. The checks are the vibrational minimum
-    /// spectra, or the Cartesian stencil when that spectrum cannot
+    /// spectra, or the complete stencil when that spectrum cannot
     /// resolve the sign. Descent is the steepest-descent walk, polish
     /// its L-BFGS.
     int calls_deposit = 0;
@@ -508,31 +509,65 @@ inline std::string formatEndpointConnectivity(
     return line.str();
 }
 
-/// Cartesian central-difference Hessian. `columns.col(j)` is
-/// d(gradient)/dx_j. The antisymmetric residual is the resolution.
-inline bool cartesianHessianColumns(Eigen::MatrixXd& columns, double& resolution,
-                                    const Eigen::VectorXd& center, double step,
-                                    const std::function<bool(const Eigen::VectorXd&,
-                                                             Eigen::VectorXd&)>&
-                                        gradient_at,
-                                    Eigen::MatrixXd* raw_columns = nullptr)
+/// Directions of the IRC's Hessian stencils at a free geometry: the held
+/// validation directions when they fit, so rows measured at the saddle are
+/// read again, and gpr::optim::vibrationalStencilDirections otherwise.
+inline Eigen::MatrixXd ircStencilDirections(
+    const Eigen::VectorXd& center, const Eigen::VectorXd& masses,
+    const Eigen::MatrixXd* held_directions)
+{
+    if (held_directions != nullptr &&
+        held_directions->rows() == center.size() &&
+        held_directions->cols() > 0 &&
+        held_directions->cols() <= center.size() &&
+        held_directions->allFinite())
+        return *held_directions;
+    return vibrationalStencilDirections(center, masses, /*periodic=*/false,
+                                        /*anchored=*/false);
+}
+
+/// Central-difference Hessian along `directions`, as Cartesian columns:
+/// `columns.col(j)` is d(gradient)/dx_j (hessianColumnsFromDirections,
+/// which reads the center gradient when rigid columns were removed). The
+/// resolution is the antisymmetric residual of the measured block: of the
+/// whole matrix for a complete stencil, of directions^T raw directions when
+/// the rigid columns were rebuilt rather than measured.
+inline bool cartesianHessianColumns(
+    Eigen::MatrixXd& columns, double& resolution, const Eigen::VectorXd& center,
+    double step, const Eigen::MatrixXd& directions,
+    const std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>&
+        gradient_at,
+    Eigen::MatrixXd* raw_columns = nullptr)
 {
     const Eigen::Index dof = center.size();
-    if (!(step > 0.0) || dof == 0 || !center.allFinite()) return false;
-    columns.resize(dof, dof);
-    Eigen::MatrixXd raw(dof, dof);
-    for (Eigen::Index j = 0; j < dof; ++j) {
-        Eigen::VectorXd plus = center;
-        Eigen::VectorXd minus = center;
-        plus(j) += step;
-        minus(j) -= step;
+    if (!(step > 0.0) || dof == 0 || !center.allFinite() ||
+        directions.rows() != dof || directions.cols() == 0)
+        return false;
+    const Eigen::MatrixXd points =
+        centralDifferencePoints(center, step, directions);
+    Eigen::MatrixXd actions(dof, directions.cols());
+    for (Eigen::Index k = 0; k < directions.cols(); ++k) {
         Eigen::VectorXd g_plus(dof);
         Eigen::VectorXd g_minus(dof);
-        if (!gradient_at(plus, g_plus) || !gradient_at(minus, g_minus))
+        if (!gradient_at(points.col(2 * k), g_plus) ||
+            !gradient_at(points.col(2 * k + 1), g_minus))
             return false;
-        raw.col(j) = (g_plus - g_minus) / (2.0 * step);
+        actions.col(k) = (g_plus - g_minus) / (2.0 * step);
     }
-    const Eigen::MatrixXd antisym = 0.5 * (raw - raw.transpose());
+    Eigen::VectorXd center_gradient;
+    if (directions.cols() < dof) {
+        center_gradient.resize(dof);
+        if (!gradient_at(center, center_gradient)) return false;
+    }
+    const Eigen::MatrixXd raw = hessianColumnsFromDirections(
+        center, center_gradient, directions, actions);
+    if (raw.rows() != dof || raw.cols() != dof) return false;
+    columns.resize(dof, dof);
+    const Eigen::MatrixXd full = 0.5 * (raw - raw.transpose());
+    const Eigen::MatrixXd antisym =
+        directions.cols() < dof
+            ? Eigen::MatrixXd(directions.transpose() * full * directions)
+            : full;
     resolution = antisym.size() == 0
                      ? 0.0
                      : Eigen::JacobiSVD<Eigen::MatrixXd>(antisym)
@@ -667,17 +702,26 @@ inline EndpointSpectrum spectrumOfColumns(
     return out;
 }
 
+/// The spectrum of one Hessian stencil along `held_directions`, or along
+/// the vibrational complement at `positions` (ircStencilDirections).
 inline EndpointSpectrum spectrumAt(
-    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses, double step,
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
+    double step,
     const std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>&
         gradient_at,
     double stiff_floor = std::numeric_limits<double>::infinity(),
-    Eigen::MatrixXd* raw_columns = nullptr)
+    Eigen::MatrixXd* raw_columns = nullptr,
+    const Eigen::MatrixXd* held_directions = nullptr)
 {
     EndpointSpectrum out;
     Eigen::MatrixXd hessian;
-    if (!cartesianHessianColumns(hessian, out.resolution, positions, step,
-                                 gradient_at, raw_columns))
+    if (positions.size() == 0 || positions.size() % 3 != 0 ||
+        masses.size() * 3 != positions.size())
+        return out;
+    if (!cartesianHessianColumns(
+            hessian, out.resolution, positions, step,
+            ircStencilDirections(positions, masses, held_directions),
+            gradient_at, raw_columns))
         return out;
     return spectrumOfColumns(hessian, out.resolution, positions, masses,
                              stiff_floor);
@@ -744,7 +788,7 @@ struct MinimumSpectrumCache {
 /// the spectrum at exhaustion of the complement. A Krylov subspace that
 /// stalls is extended by the least-represented complement direction. The
 /// probe reports nothing when that extension is impossible or a product
-/// cannot be measured; the caller then builds the Cartesian stencil.
+/// cannot be measured; the caller then builds the complete stencil.
 template <typename GradientAt>
 EndpointSpectrum probeVibrationalMinimum(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
@@ -771,12 +815,13 @@ EndpointSpectrum probeVibrationalMinimum(
                              Eigen::VectorXd& action) {
         const Eigen::VectorXd direction = basis * reduced;
         if (!(direction.norm() > 0.0) || !direction.allFinite()) return false;
+        const Eigen::MatrixXd points =
+            centralDifferencePoints(positions, step, direction);
         Eigen::VectorXd plus(dof);
         Eigen::VectorXd minus(dof);
-        if (!gradient_at(positions + step * direction, plus) ||
-            !gradient_at(positions - step * direction, minus) ||
-            plus.size() != dof || minus.size() != dof || !plus.allFinite() ||
-            !minus.allFinite())
+        if (!gradient_at(points.col(0), plus) ||
+            !gradient_at(points.col(1), minus) || plus.size() != dof ||
+            minus.size() != dof || !plus.allFinite() || !minus.allFinite())
             return false;
         action = basis.transpose() * ((plus - minus) / (2.0 * step));
         return action.size() == m && action.allFinite();
@@ -905,8 +950,9 @@ EndpointSpectrum probeVibrationalMinimum(
                              stiff_floor);
 }
 
-/// Vibrational Lanczos when the probe produced a spectrum. The Cartesian
-/// stencil is used only when the probe cannot be measured. A spectrum
+/// Vibrational Lanczos when the probe produced a spectrum. The complete
+/// stencil (spectrumAt) is used only when the probe cannot be measured. A
+/// spectrum
 /// stored at these coordinates is returned as it stands. A
 /// curvature inside the measured asymmetry is not a second stencil: the
 /// sign test is the same comparison, `lowest < -resolution`.
@@ -1200,7 +1246,9 @@ inline RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
 
 /// Relax the deposited endpoints once, walk downhill both ways from the
 /// saddle with the same L-BFGS and the same force tolerance, and decide
-/// whether those walks are the two relaxed minima.
+/// whether those walks are the two relaxed minima. `held_directions` are
+/// the directions of a stencil the search measured at the saddle, whose
+/// rows `known` carries; the saddle Hessian is measured along them.
 template <typename Oracle>
 EndpointConnectivityReport reportEndpointConnectivity(
     const Eigen::VectorXd& saddle, const Eigen::VectorXd& masses,
@@ -1210,7 +1258,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     double hessian_step = defaultStencilStep(),
     const std::function<bool()>* stop = nullptr,
     const std::vector<KnownOracleRow>* known = nullptr,
-    const Eigen::MatrixXd* model_hessian = nullptr)
+    const Eigen::MatrixXd* model_hessian = nullptr,
+    const Eigen::MatrixXd* held_directions = nullptr)
 {
     EndpointConnectivityReport report;
     const Eigen::Index dof = saddle.size();
@@ -1275,8 +1324,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
         return true;
     };
     // Endpoint and walk-end minima. The saddle stencil below stays the
-    // Cartesian measurement. A vibrational product that cannot be taken
-    // does not by itself fail the certificate: the Cartesian stencil is
+    // complete measurement. A vibrational product that cannot be taken
+    // does not by itself fail the certificate: the complete stencil is
     // the measurement when the sign is unresolved. A wall stop is not
     // that stencil.
     MinimumSpectrumCache minimum_cache;
@@ -1292,7 +1341,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
             probeVibrationalMinimum(position, masses, hessian_step, sample);
         if (state.stopped) return EndpointSpectrum{};
         // An unresolved curvature is still this probe's spectrum. Building
-        // the Cartesian stencil as well repeats the minimum measurement.
+        // the complete stencil as well repeats the minimum measurement.
         EndpointSpectrum out =
             vibrational.ok
                 ? vibrational
@@ -1480,18 +1529,19 @@ EndpointConnectivityReport reportEndpointConnectivity(
     // force/λ_max creep. Floppy modes stay.
     call_bucket = &report.calls_saddle;
     const double stiff_floor = force_tolerance / hessian_step;
-    bool axis_stencil_held = true;
-    for (Eigen::Index j = 0; j < dof && axis_stencil_held; ++j) {
-        Eigen::VectorXd plus = saddle;
-        Eigen::VectorXd minus = saddle;
-        plus(j) += hessian_step;
-        minus(j) -= hessian_step;
-        axis_stencil_held = memory.holds(plus) && memory.holds(minus);
-    }
+    // The saddle is measured along the validation stencil's directions, so
+    // the rows the search measured there are read again.
+    const Eigen::MatrixXd saddle_directions =
+        ircStencilDirections(saddle, masses, held_directions);
+    const Eigen::MatrixXd saddle_points =
+        centralDifferencePoints(saddle, hessian_step, saddle_directions);
+    bool stencil_held = saddle_points.cols() > 0;
+    for (Eigen::Index j = 0; j < saddle_points.cols() && stencil_held; ++j)
+        stencil_held = memory.holds(saddle_points.col(j));
     // The vibrational index rule. A stored stencil was already judged by
     // the search, so only a Hessian this walk measures is reported here.
     const auto note_measured_index = [&](const Eigen::MatrixXd& raw) {
-        if (axis_stencil_held) return;
+        if (stencil_held) return;
         const auto decision = decideMeasuredIndex(
             raw, saddle, masses, hessian_step,
             [&](const Eigen::MatrixXd& points) {
@@ -1506,7 +1556,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
                     rows.row(i) = gradient.transpose();
                 }
                 return rows;
-            });
+            },
+            &saddle_directions);
         if (!std::isfinite(decision.resolution)) return;
         report.measured_index = true;
         report.index_resolution = decision.resolution;
@@ -1519,15 +1570,16 @@ EndpointConnectivityReport reportEndpointConnectivity(
     EndpointSpectrum saddle_spectrum;
     bool model_mode = false;
     Eigen::MatrixXd measured_columns;
-    if (!axis_stencil_held && model_hessian != nullptr) {
+    if (!stencil_held && model_hessian != nullptr) {
         saddle_spectrum = spectrumOfModelHessian(*model_hessian, saddle, masses,
                                                  stiff_floor);
         model_mode = saddle_spectrum.ok &&
                      saddle_spectrum.curvature < -saddle_spectrum.resolution;
     }
     if (!model_mode) {
-        saddle_spectrum = spectrumAt(saddle, masses, hessian_step, gradient_at,
-                                     stiff_floor, &measured_columns);
+        saddle_spectrum =
+            spectrumAt(saddle, masses, hessian_step, gradient_at, stiff_floor,
+                       &measured_columns, &saddle_directions);
         if (saddle_spectrum.ok) note_measured_index(measured_columns);
     }
     call_bucket = &report.calls_descent;
@@ -1603,8 +1655,9 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const auto measure_saddle = [&]() {
         if (state.stopped) return false;
         call_bucket = &report.calls_saddle;
-        saddle_spectrum = spectrumAt(saddle, masses, hessian_step, gradient_at,
-                                     stiff_floor, &measured_columns);
+        saddle_spectrum =
+            spectrumAt(saddle, masses, hessian_step, gradient_at, stiff_floor,
+                       &measured_columns, &saddle_directions);
         call_bucket = &report.calls_descent;
         if (saddle_spectrum.ok) note_measured_index(measured_columns);
         if (!saddle_spectrum.ok ||

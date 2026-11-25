@@ -56,35 +56,25 @@ inline Eigen::VectorXd movingAtomicMasses(const gpr::AtomsConfiguration& config,
     return masses;
 }
 
-/// Cartesian orthonormal basis for the physical vibrational subspace.
-/// If R spans rigid displacements and M contains atomic masses, the Cartesian
-/// image of the mass-weighted vibrational space is ker(R^T M). Congruence on
-/// this space preserves the index without changing Cartesian probe lengths.
-inline Eigen::MatrixXd physicalCurvatureBasis(
-    const gpr::Coord& positions, const gpr::AtomsConfiguration& config,
-    bool exclude_rotations = true,
-    RigidMotionMetric metric = RigidMotionMetric::MassWeighted)
+namespace detail {
+
+/// Orthonormal Cartesian basis of ker(R^T M) for a free packed geometry.
+/// Empty `masses` selects the Cartesian metric.
+inline Eigen::MatrixXd rigidMotionComplement(const gpr::Coord& positions,
+                                             const Eigen::VectorXd& masses,
+                                             bool exclude_rotations)
 {
     const Eigen::Index dimension = positions.cols();
-    const bool anchored = config.atoms_froz_active.positions.size() > 0 ||
-                          config.atoms_froz_inactive.positions.size() > 0 ||
-                          (config.is_frozen.array() == FROZEN_ATOM).any();
-    if (anchored || positions.rows() != 1 || dimension % 3 != 0)
-        return Eigen::MatrixXd::Identity(dimension, dimension);
-
-    Eigen::MatrixXd excluded = dimer::rigid_motion_basis(
-        positions,
-        exclude_rotations && !gpr::geometry::cellIsMicLattice(config.cell));
-    if (metric == RigidMotionMetric::MassWeighted &&
-        config.atomic_masses.size() > 0) {
-        if (config.atomic_masses.size() != dimension / 3 ||
-            !config.atomic_masses.allFinite() ||
-            (config.atomic_masses.array() <= 0.0).any())
+    Eigen::MatrixXd excluded =
+        dimer::rigid_motion_basis(positions, exclude_rotations);
+    if (masses.size() > 0) {
+        if (masses.size() != dimension / 3 || !masses.allFinite() ||
+            (masses.array() <= 0.0).any())
             throw std::invalid_argument(
                 "physical curvature requires one positive finite mass per "
                 "atom");
-        for (Eigen::Index atom = 0; atom < config.atomic_masses.size(); ++atom)
-            excluded.middleRows(3 * atom, 3) *= config.atomic_masses(atom);
+        for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
+            excluded.middleRows(3 * atom, 3) *= masses(atom);
     }
 
     const Eigen::Index rigid = excluded.cols();
@@ -100,6 +90,97 @@ inline Eigen::MatrixXd physicalCurvatureBasis(
         basis = qr.householderQ() * basis;
     }
     return basis;
+}
+
+}  // namespace detail
+
+/// Cartesian orthonormal basis for the physical vibrational subspace.
+/// If R spans rigid displacements and M contains atomic masses, the Cartesian
+/// image of the mass-weighted vibrational space is ker(R^T M). Congruence on
+/// this space preserves the index without changing Cartesian probe lengths.
+inline Eigen::MatrixXd physicalCurvatureBasis(
+    const gpr::Coord& positions, const gpr::AtomsConfiguration& config,
+    bool exclude_rotations = true,
+    RigidMotionMetric metric = RigidMotionMetric::MassWeighted)
+{
+    const Eigen::Index dimension = positions.cols();
+    const bool anchored = config.atoms_froz_active.positions.size() > 0 ||
+                          config.atoms_froz_inactive.positions.size() > 0 ||
+                          (config.is_frozen.array() == FROZEN_ATOM).any();
+    if (anchored || positions.rows() != 1 || dimension % 3 != 0)
+        return Eigen::MatrixXd::Identity(dimension, dimension);
+    return detail::rigidMotionComplement(
+        positions,
+        metric == RigidMotionMetric::MassWeighted ? config.atomic_masses
+                                                  : Eigen::VectorXd(),
+        exclude_rotations && !gpr::geometry::cellIsMicLattice(config.cell));
+}
+
+/// Displacement directions of every true-oracle Hessian stencil: the
+/// orthonormal Cartesian basis B of ker(R^T M), 3N-6 columns (3N-5 for a
+/// linear molecule, 3N-3 in a periodic cell, where rotations are not
+/// symmetries). An anchored geometry keeps every coordinate. Frozen atoms
+/// (nonzero `frozen` flags, one per atom) anchor the rest and never move:
+/// the directions are then the moving atoms' coordinate axes. With Q the
+/// mass-weighted vibrational basis, M^{-1/2} Q = B C for C = B^T M^{-1/2} Q,
+/// so Q^T M^{-1/2} H M^{-1/2} Q = C^T (B^T H B) C reads only H B: the
+/// vibrational index needs no rigid column and no invariance of the oracle.
+inline Eigen::MatrixXd vibrationalStencilDirections(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
+    bool periodic, bool anchored, const Eigen::VectorXi* frozen = nullptr)
+{
+    const Eigen::Index dimension = positions.size();
+    if (frozen != nullptr && frozen->size() * 3 == dimension) {
+        const Eigen::Index moving = (frozen->array() == 0).count();
+        Eigen::MatrixXd axes = Eigen::MatrixXd::Zero(dimension, 3 * moving);
+        Eigen::Index column = 0;
+        for (Eigen::Index atom = 0; atom < frozen->size(); ++atom) {
+            if ((*frozen)(atom) != 0) continue;
+            for (int axis = 0; axis < 3; ++axis)
+                axes(3 * atom + axis, column++) = 1.0;
+        }
+        return axes;
+    }
+    if (anchored || dimension % 3 != 0)
+        return Eigen::MatrixXd::Identity(dimension, dimension);
+    return detail::rigidMotionComplement(positions.transpose(), masses,
+                                         !periodic);
+}
+
+/// True when every direction is a distinct coordinate axis: the stencil of
+/// a geometry whose other coordinates are frozen. No coordinate axis is
+/// orthogonal to the mass-weighted translations, so a vibrational basis
+/// never reads as one.
+inline bool directionsAreCoordinateAxes(const Eigen::MatrixXd& directions)
+{
+    for (Eigen::Index k = 0; k < directions.cols(); ++k) {
+        Eigen::Index ones = 0;
+        for (Eigen::Index i = 0; i < directions.rows(); ++i) {
+            const double value = directions(i, k);
+            if (value == 1.0)
+                ++ones;
+            else if (value != 0.0)
+                return false;
+        }
+        if (ones != 1) return false;
+    }
+    return directions.cols() > 0 &&
+           (directions.transpose() * directions).isIdentity(0.0);
+}
+
+/// Central-difference geometries along each direction: column 2k is
+/// center + step d_k and column 2k+1 is center - step d_k. Every stencil
+/// forms its points here, so a held row is found again bit for bit.
+inline Eigen::MatrixXd centralDifferencePoints(
+    const Eigen::VectorXd& center, double step,
+    const Eigen::MatrixXd& directions)
+{
+    Eigen::MatrixXd points(center.size(), 2 * directions.cols());
+    for (Eigen::Index k = 0; k < directions.cols(); ++k) {
+        points.col(2 * k) = center + step * directions.col(k);
+        points.col(2 * k + 1) = center - step * directions.col(k);
+    }
+    return points;
 }
 
 /// Orthonormal physical step directions in mass-weighted coordinates.
@@ -218,6 +299,43 @@ inline Eigen::MatrixXd transportMeasuredHessianActions(
         !(directions * coefficients).isApprox(physical, roundoff))
         return {};
     return physical * (physical.transpose() * (actions * coefficients));
+}
+
+/// Cartesian Hessian columns of a stencil measured along orthonormal
+/// `directions`, with `actions.col(k)` the central difference of the
+/// gradient along direction k. A complete set is the measurement itself.
+/// Otherwise the removed rigid columns are the identities of
+/// transportMeasuredHessianActions, about the measured center gradient:
+/// rotations when more than translations were removed. The columns along
+/// the directions stay the measured ones, so the vibrational block of the
+/// result is the measured block exactly, and only full-Cartesian consumers
+/// read the rigid columns: the spectrum and its resolution are taken on the
+/// measured block (analyzeStencilIndex). Coordinate-axis
+/// directions leave frozen coordinates, which carry no curvature: the
+/// result is the measured moving block with zero frozen rows and columns.
+/// Empty when the inputs cannot form that matrix.
+inline Eigen::MatrixXd hessianColumnsFromDirections(
+    const Eigen::VectorXd& center, const Eigen::VectorXd& center_gradient,
+    const Eigen::MatrixXd& directions, const Eigen::MatrixXd& actions)
+{
+    const Eigen::Index dimension = center.size();
+    if (dimension == 0 || directions.rows() != dimension ||
+        directions.cols() == 0 || directions.cols() > dimension ||
+        actions.rows() != dimension || actions.cols() != directions.cols() ||
+        !actions.allFinite())
+        return {};
+    if (directions.cols() == dimension) {
+        if (directions.isIdentity(0.0)) return actions;
+        return actions * directions.transpose();
+    }
+    if (directionsAreCoordinateAxes(directions))
+        return directions * (directions.transpose() * actions) *
+               directions.transpose();
+    if (center_gradient.size() != dimension) return {};
+    return transportMeasuredHessianActions(
+        center.transpose(), center_gradient.transpose(), directions, actions,
+        Eigen::MatrixXd::Identity(dimension, dimension),
+        dimension - directions.cols() > 3);
 }
 
 }  // namespace gpr::optim

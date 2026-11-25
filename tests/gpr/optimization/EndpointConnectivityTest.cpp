@@ -734,7 +734,8 @@ TEST(EndpointConnectivity, EachGeometryIsOneOracleCall)
 }
 
 // Rows the search already holds — the saddle's central-difference
-// stencil and the deposited endpoints — are not evaluated again. The
+// stencil along its vibrational directions and the deposited endpoints —
+// are not evaluated again. The
 // mode and both ends stay the bits of a walk that measured them. A
 // row one ulp off a stencil point is not that point: its gradient is
 // not the column of the Hessian.
@@ -756,15 +757,13 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
     known.push_back(oracleRow(reactant, surface(reactant)));
     known.push_back(oracleRow(product, surface(product)));
     std::vector<Eigen::VectorXd> stencil;
-    for (Eigen::Index j = 0; j < saddle.size(); ++j) {
-        Eigen::VectorXd plus = saddle;
-        Eigen::VectorXd minus = saddle;
-        plus(j) += step;
-        minus(j) -= step;
-        stencil.push_back(plus);
-        stencil.push_back(minus);
-        known.push_back(oracleRow(plus, surface(plus)));
-        known.push_back(oracleRow(minus, surface(minus)));
+    const Eigen::MatrixXd points = gpr::optim::centralDifferencePoints(
+        saddle, step,
+        gpr::optim::ircStencilDirections(saddle, surface.masses, nullptr));
+    for (Eigen::Index j = 0; j < points.cols(); ++j) {
+        const Eigen::VectorXd point = points.col(j);
+        stencil.push_back(point);
+        known.push_back(oracleRow(point, surface(point)));
     }
     int supplied_hits = 0;
     const auto reused = gpr::optim::reportEndpointConnectivity(
@@ -822,7 +821,7 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
         EXPECT_EQ(guarded.mode(i), plain.mode(i)) << i;
 }
 
-// The measured stencil is 2 * 3N force evaluations. A model Hessian of
+// The measured stencil is 2 (3N - 6) force evaluations. A model Hessian of
 // that same matrix is not measured again when the true force agrees the
 // mode is imaginary. A model Hessian the true force rejects is discarded
 // and the stencil is measured, so the mode is the measured one.
@@ -834,27 +833,23 @@ TEST(EndpointConnectivity, ModelHessianSkipsTheConfirmedStencil)
     const Eigen::VectorXd saddle = surface.geometry(1.0);
     const Eigen::VectorXd reactant = surface.geometry(0.0);
     const Eigen::VectorXd product = surface.geometry(2.0);
-    // The unsymmetrized central-difference matrix. The certificate
-    // symmetrizes it the same way it symmetrizes a measured stencil.
-    Eigen::MatrixXd hessian(saddle.size(), saddle.size());
-    for (Eigen::Index j = 0; j < saddle.size(); ++j) {
-        Eigen::VectorXd plus = saddle;
-        Eigen::VectorXd minus = saddle;
-        plus(j) += step;
-        minus(j) -= step;
-        const Eigen::VectorXd g_plus = surface(plus).second;
-        const Eigen::VectorXd g_minus = surface(minus).second;
-        hessian.col(j) = (g_plus - g_minus) / (2.0 * step);
-    }
+    // The symmetrized central-difference matrix the walk measures along
+    // the saddle's vibrational directions.
+    const Eigen::MatrixXd directions =
+        gpr::optim::ircStencilDirections(saddle, surface.masses, nullptr);
+    Eigen::MatrixXd hessian;
+    double measured_resolution = 0.0;
+    ASSERT_TRUE(gpr::optim::cartesianHessianColumns(
+        hessian, measured_resolution, saddle, step, directions,
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+            out = surface(x).second;
+            return true;
+        }));
     std::vector<Eigen::VectorXd> stencil;
-    for (Eigen::Index j = 0; j < saddle.size(); ++j) {
-        Eigen::VectorXd plus = saddle;
-        Eigen::VectorXd minus = saddle;
-        plus(j) += step;
-        minus(j) -= step;
-        stencil.push_back(plus);
-        stencil.push_back(minus);
-    }
+    const Eigen::MatrixXd points =
+        gpr::optim::centralDifferencePoints(saddle, step, directions);
+    for (Eigen::Index j = 0; j < points.cols(); ++j)
+        stencil.push_back(points.col(j));
     const auto count_stencil = [&](const Eigen::MatrixXd* model) {
         int hits = 0;
         const auto report = gpr::optim::reportEndpointConnectivity(
@@ -1024,7 +1019,7 @@ TEST(EndpointConnectivity, VibrationalProbeFindsTheDepositedNegativeMode)
 }
 
 // A dense product that the oracle refuses is not a spectrum. The
-// Cartesian stencil is still the answer.
+// complete stencil is still the answer.
 TEST(EndpointConnectivity, UnmeasuredVibrationalProductUsesTheCartesianStencil)
 {
     DoubleWell surface;
@@ -1035,12 +1030,15 @@ TEST(EndpointConnectivity, UnmeasuredVibrationalProductUsesTheCartesianStencil)
             out = surface(x).second;
             return true;
         });
+    // Only the center and the complete stencil's own points are answered.
+    const Eigen::MatrixXd points = gpr::optim::centralDifferencePoints(
+        minimum, 0.01,
+        gpr::optim::ircStencilDirections(minimum, surface.masses, nullptr));
     const auto gradient = [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
-        const Eigen::VectorXd delta = x - minimum;
-        int moved = 0;
-        for (Eigen::Index i = 0; i < delta.size(); ++i)
-            if (std::abs(delta(i)) > 0.0) ++moved;
-        if (moved > 1) return false;
+        bool stencil_point = sameGeometry(x, minimum);
+        for (Eigen::Index j = 0; j < points.cols() && !stencil_point; ++j)
+            stencil_point = sameGeometry(x, points.col(j));
+        if (!stencil_point) return false;
         out = surface(x).second;
         return true;
     };
