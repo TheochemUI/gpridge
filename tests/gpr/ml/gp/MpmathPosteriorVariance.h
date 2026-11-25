@@ -82,6 +82,8 @@ inline Eigen::VectorXd run(const std::string& body, const std::string& payload,
             throw std::runtime_error("could not write the mpmath operands");
     }
     const char* configured = std::getenv("GPR_TEST_PYTHON");
+    if (configured == nullptr || *configured == '\0')
+        configured = std::getenv("GPR_MPMATH_PYTHON");
     const std::string python =
         configured != nullptr && *configured != '\0' ? configured : "python3";
     const std::string command = "'" + python + "' '" + script_path + "' '" +
@@ -167,6 +169,57 @@ for j in range(len(p)):
         z = mp.fsum(U[k][i] * B[k][j] for k in range(n))
         terms.append(z * z / (s[i] * s[i] + sigma2))
     result.append(p[j] - mp.fsum(terms))
+)PY";
+    return mpmath_posterior_variance_detail::run(body, payload.str(),
+                                                 prior.size());
+}
+
+// The range posterior variance of a basis whose columns need not be
+// orthonormal: prior_j - sum_i c_i^2 / (s_i^2 + sigma2), where c is the
+// coefficient vector of the exact projection of cross_j onto span(psi). It is
+// found from a modified Gram-Schmidt QR of psi carried at 80 digits,
+// psi = Q R and c = R^{-1} Q^T cross_j, so it shares no projection formula
+// with the one- or two-pass Psi^T cross the implementations evaluate.
+inline Eigen::VectorXd mpmathQrRangePosteriorVariance(
+    const Eigen::MatrixXd& psi, const Eigen::VectorXd& singular, double sigma2,
+    const Eigen::MatrixXd& cross, const Eigen::VectorXd& prior)
+{
+    if (psi.rows() != cross.rows() || psi.cols() != singular.size() ||
+        cross.cols() != prior.size())
+        throw std::invalid_argument("mpmath QR range operands disagree");
+    std::ostringstream payload;
+    payload << '{';
+    mpmath_posterior_variance_detail::writeMatrix(payload, "U", psi);
+    payload << ',';
+    mpmath_posterior_variance_detail::writeMatrix(payload, "s",
+                                                  singular.transpose());
+    payload << ',';
+    mpmath_posterior_variance_detail::writeMatrix(payload, "B", cross);
+    payload << ',';
+    mpmath_posterior_variance_detail::writeMatrix(payload, "p",
+                                                  prior.transpose());
+    payload << ",\"sigma2\":" << std::setprecision(17) << sigma2 << '}';
+    const std::string body = R"PY(
+U = M(data["U"]); s = M(data["s"])[0]; B = M(data["B"]); p = M(data["p"])[0]
+sigma2 = mp.mpf(data["sigma2"]); n = len(U); r = len(s)
+V = [[U[i][j] for j in range(r)] for i in range(n)]
+Q = [[mp.mpf(0)] * r for _ in range(n)]
+R = [[mp.mpf(0)] * r for _ in range(r)]
+for j in range(r):
+    R[j][j] = mp.sqrt(mp.fsum(V[i][j] ** 2 for i in range(n)))
+    for i in range(n):
+        Q[i][j] = V[i][j] / R[j][j]
+    for k in range(j + 1, r):
+        R[j][k] = mp.fsum(Q[i][j] * V[i][k] for i in range(n))
+        for i in range(n):
+            V[i][k] -= R[j][k] * Q[i][j]
+result = []
+for j in range(len(p)):
+    qb = [mp.fsum(Q[i][k] * B[i][j] for i in range(n)) for k in range(r)]
+    c = [mp.mpf(0)] * r
+    for k in range(r - 1, -1, -1):
+        c[k] = (qb[k] - mp.fsum(R[k][m] * c[m] for m in range(k + 1, r))) / R[k][k]
+    result.append(p[j] - mp.fsum(c[i] ** 2 / (s[i] ** 2 + sigma2) for i in range(r)))
 )PY";
     return mpmath_posterior_variance_detail::run(body, payload.str(),
                                                  prior.size());

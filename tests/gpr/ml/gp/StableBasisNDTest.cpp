@@ -39,6 +39,7 @@
 #include "../../../support/ExactBinary128.h"
 #include "BorderedCertificateEnvelope.h"
 #include "BorderedVarianceExactFixture.h"
+#include "MpmathPosteriorVariance.h"
 #include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/ExactSchur.h"
 #include "gpr/linalg/TwoStageEigen.h"
@@ -5434,4 +5435,104 @@ TEST_CASE("Design variance forms the cross covariance in the working type",
     // variances the basis returns.
     CHECK(differing >= 1);
     CHECK(observable >= 1);
+}
+
+// A retained basis that has lost orthogonality: Psi = Q T with Q orthonormal
+// and T = I + 2e-4 W, so Psi^T Psi = I + O(1e-4). One projection Psi^T k then
+// misses the coefficient of k in span(Psi) by O(1e-4), and the unresolved tail
+// is a small difference of large terms, so the variance misses by 7 to 20
+// percent. The second pass of the reorthogonalized projection leaves a
+// coefficient error of O(1e-8), a variance error near 1e-4. The reference is a
+// high-precision QR of Psi, which projects exactly and shares no formula with
+// either pass.
+TEST_CASE(
+    "Stable range variance reorthogonalizes a basis that lost orthogonality",
+    "[hssvd][variance][reorthogonalization][mpmath]")
+{
+    const StablePosteriorVarianceScope stable_variance;
+    constexpr Eigen::Index observations = 8;
+    constexpr Eigen::Index rank = 4;
+    constexpr Eigen::Index queries = 3;
+    constexpr double orthogonality_loss = 2.0e-4;
+    constexpr double tail_fraction = 1.0e-2;
+    constexpr double sigma2 = 1.0e-6;
+
+    Eigen::MatrixXd raw(observations, rank);
+    for (Eigen::Index row = 0; row < observations; ++row)
+        for (Eigen::Index col = 0; col < rank; ++col)
+            raw(row, col) = std::sin(1.3 * static_cast<double>(row + 1) *
+                                         static_cast<double>(col + 1) +
+                                     0.4 * static_cast<double>(row));
+    const Eigen::MatrixXd orthonormal =
+        Eigen::HouseholderQR<Eigen::MatrixXd>(raw).householderQ() *
+        Eigen::MatrixXd::Identity(observations, rank);
+    Eigen::MatrixXd mixing = Eigen::MatrixXd::Identity(rank, rank);
+    for (Eigen::Index row = 0; row < rank; ++row)
+        for (Eigen::Index col = 0; col < rank; ++col)
+            mixing(row, col) += orthogonality_loss *
+                                std::sin(2.1 * static_cast<double>(row) -
+                                         1.7 * static_cast<double>(col) + 0.3);
+    const Eigen::MatrixXd psi = orthonormal * mixing;
+    Eigen::VectorXd singular(rank);
+    singular << 2.0, 1.0, 0.5, 0.25;
+    const double loss =
+        (psi.transpose() * psi - Eigen::MatrixXd::Identity(rank, rank))
+            .cwiseAbs()
+            .maxCoeff();
+    REQUIRE(loss > 1.0e-4);
+    REQUIRE(loss < 1.0e-3);
+
+    // Each query has a component in the range and one outside it, so the
+    // projection is a genuine reduction rather than an identity.
+    Eigen::MatrixXd cross(observations, queries);
+    for (Eigen::Index col = 0; col < queries; ++col) {
+        Eigen::VectorXd range_part(rank);
+        for (Eigen::Index mode = 0; mode < rank; ++mode)
+            range_part(mode) =
+                std::cos(0.9 * static_cast<double>((col + 1) * (mode + 2)));
+        for (Eigen::Index row = 0; row < observations; ++row)
+            cross(row, col) =
+                orthonormal.row(row).dot(range_part) +
+                0.5 *
+                    std::sin(1.1 * static_cast<double>((col + 2) * (row + 1)));
+    }
+
+    gpr::StableBasisND basis;
+    basis.setRetainedSpectrumForTesting(psi, singular);
+    const double floored = basis.varianceFlooredNoise(sigma2);
+
+    // The prior leaves a one percent unresolved tail over the exact
+    // coordinates.
+    const Eigen::MatrixXd exact_coefficients =
+        (psi.transpose() * psi).ldlt().solve(psi.transpose() * cross);
+    Eigen::VectorXd prior(queries);
+    Eigen::VectorXd signal(queries);
+    for (Eigen::Index col = 0; col < queries; ++col) {
+        prior(col) =
+            (1.0 + tail_fraction) *
+            exact_coefficients.col(col).cwiseQuotient(singular).squaredNorm();
+        signal(col) = prior(col);
+    }
+
+    const Eigen::VectorXd reference =
+        mpmathQrRangePosteriorVariance(psi, singular, floored, cross, prior);
+    const Eigen::VectorXd one_pass =
+        mpmathRangePosteriorVariance(psi, singular, floored, cross, prior);
+    const Eigen::VectorXd actual =
+        basis.stableRangePosteriorDiagonal(cross, prior, signal, sigma2);
+
+    constexpr double accepted_relative_error = 1.0e-3;
+    constexpr double one_pass_relative_error = 5.0e-3;
+    for (Eigen::Index col = 0; col < queries; ++col) {
+        REQUIRE(reference(col) > 0.0);
+        const double one_pass_error =
+            std::abs(one_pass(col) - reference(col)) / reference(col);
+        const double actual_error =
+            std::abs(actual(col) - reference(col)) / reference(col);
+        std::printf(
+            "[reorthogonalization] query=%lld one-pass=%.3e actual=%.3e\n",
+            static_cast<long long>(col), one_pass_error, actual_error);
+        CHECK(one_pass_error > one_pass_relative_error);
+        CHECK(actual_error <= accepted_relative_error);
+    }
 }
