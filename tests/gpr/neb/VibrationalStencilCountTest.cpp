@@ -271,6 +271,34 @@ TEST(VibrationalStencilCount, PeriodicCellKeepsTheRotations)
     expectSameSpectrum(decision.curvatures, full.curvatures);
 }
 
+TEST(VibrationalStencilCount, MeasureIndexKeepsPeriodicRotations)
+{
+    const PairSurface surface = tetrahedron();
+    const Eigen::VectorXd m = masses();
+    const Eigen::VectorXd center = surface.gradient(surface.reference);
+    const auto force = [&](const Eigen::VectorXd& x) {
+        return surface.gradient(x);
+    };
+    const auto periodic = gpr::neb::measureVibrationalIndex(
+        surface.reference, m, kStep, kMove, force, &center, nullptr,
+        gpr::optim::VibrationalStencil::Vibrational, true);
+    ASSERT_TRUE(periodic.measured) << periodic.reason;
+    // The same count decideVibrationalIndex reports for a periodic cell.
+    EXPECT_EQ(periodic.force_calls, 2 * (3 * 4 - 3));
+
+    const auto molecule = gpr::neb::measureVibrationalIndex(
+        surface.reference, m, kStep, kMove, force, &center, nullptr,
+        gpr::optim::VibrationalStencil::Vibrational);
+    ASSERT_TRUE(molecule.measured) << molecule.reason;
+    EXPECT_EQ(molecule.force_calls, 2 * (3 * 4 - 6));
+
+    const auto full = cartesianReference(surface, m);
+    ASSERT_TRUE(full.measured) << full.reason;
+    EXPECT_EQ(periodic.negative, full.negative);
+    EXPECT_EQ(periodic.unresolved, full.unresolved);
+    expectSameSpectrum(periodic.curvatures, full.curvatures);
+}
+
 TEST(VibrationalStencilCount, BandForceStopCertificateDisplacesOnlyVibrations)
 {
     gpr::neb::resetForceStopStencilCache();

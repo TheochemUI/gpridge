@@ -280,7 +280,9 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
 /// the coordinate axes and `center_gradient` is not supplied: the removed
 /// rigid columns are rebuilt about it. `stencil` Full displaces every
 /// coordinate. Vibrational uses gpr::optim::vibrationalStencilDirections:
-/// frozen atoms, when flagged, are not displaced.
+/// frozen atoms, when flagged, are not displaced. `periodic` keeps the
+/// rotations, which are not symmetries of a cell: a free molecule measures
+/// 3N-6 directions (3N-5 when linear) and a periodic cell measures 3N-3.
 template <typename Force>
 VibrationalIndexMeasurement measureVibrationalIndex(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
@@ -288,7 +290,8 @@ VibrationalIndexMeasurement measureVibrationalIndex(
     const Eigen::VectorXd* center_gradient = nullptr,
     const Eigen::VectorXi* frozen = nullptr,
     gpr::optim::VibrationalStencil stencil =
-        gpr::optim::VibrationalStencil::Full)
+        gpr::optim::VibrationalStencil::Full,
+    bool periodic = false)
 {
     VibrationalIndexMeasurement out;
     const Eigen::Index dof = positions.size();
@@ -303,8 +306,7 @@ VibrationalIndexMeasurement measureVibrationalIndex(
         return out;
     }
     const Eigen::MatrixXd directions = gpr::optim::stencilDirectionsForMode(
-        stencil, positions, masses, /*periodic=*/false, /*anchored=*/false,
-        frozen);
+        stencil, positions, masses, periodic, /*anchored=*/false, frozen);
     if (directions.cols() == 0) {
         out.reason = "no vibrational coordinates";
         return out;
