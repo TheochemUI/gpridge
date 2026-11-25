@@ -267,6 +267,26 @@ struct ResidualSession {
         stats.struct_size = sizeof(RgpotEngineGprStats);
     }
 
+    // Under RGPOT_GPR_HILL_TRUE the host's oracle answers deriv=2 in the
+    // Hill phase. The engine then serves no Hill curvature and keeps the
+    // posterior it held entering the phase, so an oracle point it acquires
+    // there is not learned. RGPOT_GPR_HILL_GP learns those points and
+    // answers the curvature from the posterior.
+    bool hill_from_oracle() const
+    {
+        return phase == RGPOT_GPR_PHASE_HILL &&
+               hill_policy == RGPOT_GPR_HILL_TRUE;
+    }
+
+    bool refuse_true_hill_curvature(std::string& error_out) const
+    {
+        if (!hill_from_oracle()) return false;
+        error_out =
+            "gpr engine: Hill phase under RGPOT_GPR_HILL_TRUE takes "
+            "curvature from the oracle";
+        return true;
+    }
+
     ~ResidualSession()
     {
         if (model != nullptr) gpr_model_destroy(model);
@@ -652,6 +672,9 @@ struct ResidualSession {
     int hessian(const double* x, std::size_t x_len, double* h_out,
                 std::size_t h_len, std::string& error_out)
     {
+        if (refuse_true_hill_curvature(error_out)) {
+            return RGPOT_ENGINE_ERR_UNSUPPORTED;
+        }
         if (x == nullptr || h_out == nullptr || x_len < n_dof ||
             h_len < n_dof * n_dof) {
             error_out = "gpr engine: invalid buffer length for hessian";
@@ -759,6 +782,9 @@ struct ResidualSession {
                        unsigned long long* ops_out, double* scale_out,
                        std::string& error_out)
     {
+        if (refuse_true_hill_curvature(error_out)) {
+            return RGPOT_ENGINE_ERR_UNSUPPORTED;
+        }
         const std::size_t d = n_dof;
         const std::size_t md = model_dof;
         if (x == nullptr || v == nullptr || hv_out == nullptr || x_len < d ||
@@ -1645,6 +1671,8 @@ int rgpot_engine_force(RgpotEnginePot* pot, long nAtoms,
         pot->residual->stats.true_energy_calls += 1;
         if (forces != nullptr) {
             pot->residual->stats.true_gradient_calls += 1;
+        }
+        if (forces != nullptr && !pot->residual->hill_from_oracle()) {
             std::vector<double> grad(d);
             for (std::size_t i = 0; i < d; ++i)
                 grad[i] = -forces[i];
@@ -1751,6 +1779,8 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
         if (forces != nullptr) {
             pot->residual->stats.true_gradient_calls +=
                 static_cast<unsigned long long>(n_sys);
+        }
+        if (forces != nullptr && !pot->residual->hill_from_oracle()) {
             std::vector<double> grads(stride * n_sys);
             for (std::size_t i = 0; i < stride * n_sys; ++i) {
                 grads[i] = -forces[i];

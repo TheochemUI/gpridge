@@ -1208,6 +1208,167 @@ TEST(GprEngineResidualPrior, RejectsAConfigWhosePayloadSizeOverflows)
     EXPECT_NE(err.find("overflows"), std::string::npos) << err;
 }
 
+namespace {
+
+int ljOracle(void* ctx, long nAtoms, const double* positions,
+             const int* atomicNrs, double* forces, double* energy,
+             const double* box)
+{
+    (void)atomicNrs;
+    (void)box;
+    if (nAtoms != 2) return -1;
+    ++*static_cast<int*>(ctx);
+    std::vector<double> g;
+    ljEnergyGradient(positions, *energy, g);
+    if (forces != nullptr) {
+        for (std::size_t i = 0; i < g.size(); ++i)
+            forces[i] = -g[i];
+    }
+    return 0;
+}
+
+std::vector<unsigned char> phaseHint(int phase)
+{
+    RgpotEngineGprHint hint{};
+    hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    hint.kind = RGPOT_ENGINE_GPR_HINT_SET_PHASE;
+    hint.phase = phase;
+    std::vector<unsigned char> msg(sizeof(hint));
+    std::memcpy(msg.data(), &hint, sizeof(hint));
+    return msg;
+}
+
+struct HillOutcome {
+    int oracle_calls = 0;
+    unsigned long long observations_entering = 0;
+    unsigned long long observations_after = 0;
+    unsigned long long true_energy_calls = 0;
+    int orbit_hessian_rc = 0;
+    int hill_hessian_rc = 0;
+    int hill_action_rc = 0;
+    std::string hill_error;
+};
+
+/// Learns four LJ dimer geometries at the saddle, reads the Orbit
+/// curvature, then enters the Hill phase and evaluates one geometry with
+/// force and two with forceBatch through the oracle before asking for
+/// Hill curvature.
+HillOutcome runHillPhase(const std::string& path, int hill_policy)
+{
+    HillOutcome out;
+    const std::size_t d = 6;
+    const std::vector<double> x_ts = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    std::vector<double> h_ts(d * d, 0.0);
+    for (std::size_t i = 0; i < d; ++i) {
+        h_ts[i * d + i] = static_cast<double>(i + 1);
+    }
+    std::string err;
+    auto engine = pot::EnginePotential::open(
+        path, buildResidualConfig(2, x_ts, 0.0, h_ts, hill_policy), err);
+    EXPECT_NE(engine, nullptr) << err;
+    if (!engine) return out;
+    RgpotEngineCallbacks cb{};
+    cb.ctx = &out.oracle_calls;
+    cb.oracle = ljOracle;
+    EXPECT_EQ(engine->setCallbacks(cb), RGPOT_ENGINE_OK);
+
+    const int z[2] = {1, 1};
+    for (int i = 0; i < 4; ++i) {
+        const double bond = 1.0 + 0.15 * static_cast<double>(i);
+        const double lat = 0.05 * static_cast<double>(i);
+        const std::vector<double> x = {0.0, 0.0, 0.0, bond, lat, 0.0};
+        std::vector<double> f(d, 0.0);
+        double e = 0.0;
+        EXPECT_EQ(engine->force(2, x.data(), z, nullptr, f.data(), &e, nullptr),
+                  RGPOT_ENGINE_OK)
+            << engine->lastError();
+    }
+    EXPECT_EQ(engine->hint(phaseHint(RGPOT_GPR_PHASE_ORBIT), err),
+              RGPOT_ENGINE_OK)
+        << err;
+    std::vector<double> hess(d * d, 0.0);
+    out.orbit_hessian_rc = engine->hessianChecked(
+        2, x_ts.data(), x_ts.size(), z, hess.data(), hess.size(), nullptr);
+
+    EXPECT_EQ(engine->hint(phaseHint(RGPOT_GPR_PHASE_HILL), err),
+              RGPOT_ENGINE_OK)
+        << err;
+    RgpotEngineGprStats st{};
+    EXPECT_EQ(engine->gprStats(st), RGPOT_ENGINE_OK);
+    out.observations_entering = st.observations;
+
+    const std::vector<double> x_hill = {0.0, 0.0, 0.0, 1.3, 0.08, 0.0};
+    std::vector<double> f(d, 0.0);
+    double e = 0.0;
+    EXPECT_EQ(
+        engine->force(2, x_hill.data(), z, nullptr, f.data(), &e, nullptr),
+        RGPOT_ENGINE_OK)
+        << engine->lastError();
+    const std::vector<double> x_batch = {0.0, 0.0, 0.0, 1.25, 0.1,  0.0,
+                                         0.0, 0.0, 0.0, 1.35, 0.03, 0.0};
+    std::vector<double> f_batch(2 * d, 0.0);
+    double e_batch[2] = {0.0, 0.0};
+    EXPECT_EQ(engine->forceBatch(2, 2, x_batch.data(), z, nullptr,
+                                 f_batch.data(), e_batch, nullptr),
+              RGPOT_ENGINE_OK)
+        << engine->lastError();
+
+    out.hill_hessian_rc = engine->hessianChecked(
+        2, x_hill.data(), x_hill.size(), z, hess.data(), hess.size(), nullptr);
+    if (out.hill_hessian_rc != RGPOT_ENGINE_OK) {
+        out.hill_error = engine->lastError();
+    }
+    const std::vector<double> v = {0.3, -0.7, 0.2, 0.5, 1.1, -0.4};
+    std::vector<double> hv(d, 0.0);
+    unsigned long long ops = 0;
+    double scale = 0.0;
+    out.hill_action_rc = engine->hessianActionChecked(
+        2, x_hill.data(), x_hill.size(), z, v.data(), v.size(), hv.data(),
+        hv.size(), nullptr, &ops, &scale);
+
+    EXPECT_EQ(engine->gprStats(st), RGPOT_ENGINE_OK);
+    out.observations_after = st.observations;
+    out.true_energy_calls = st.true_energy_calls;
+    return out;
+}
+
+}  // namespace
+
+TEST(GprEngineResidualPrior, HillPhaseFollowsTheHillPolicy)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+
+    // RGPOT_GPR_HILL_GP: Hill oracle points join the posterior, which
+    // answers the Hill curvature.
+    const HillOutcome gp = runHillPhase(path, RGPOT_GPR_HILL_GP);
+    EXPECT_EQ(gp.oracle_calls, 7);
+    EXPECT_EQ(gp.true_energy_calls, 7u);
+    EXPECT_EQ(gp.observations_entering, 4u);
+    EXPECT_EQ(gp.observations_after, 7u);
+    EXPECT_EQ(gp.orbit_hessian_rc, RGPOT_ENGINE_OK);
+    EXPECT_EQ(gp.hill_hessian_rc, RGPOT_ENGINE_OK) << gp.hill_error;
+    EXPECT_EQ(gp.hill_action_rc, RGPOT_ENGINE_OK);
+
+    // RGPOT_GPR_HILL_TRUE: the oracle still answers every Hill point, the
+    // posterior keeps its entering observations, and Hill curvature is
+    // refused so the host takes it from the oracle. Orbit curvature is
+    // unaffected.
+    const HillOutcome tr = runHillPhase(path, RGPOT_GPR_HILL_TRUE);
+    EXPECT_EQ(tr.oracle_calls, 7);
+    EXPECT_EQ(tr.true_energy_calls, 7u);
+    EXPECT_EQ(tr.observations_entering, 4u);
+    EXPECT_EQ(tr.observations_after, 4u);
+    EXPECT_EQ(tr.orbit_hessian_rc, RGPOT_ENGINE_OK);
+    EXPECT_EQ(tr.hill_hessian_rc, RGPOT_ENGINE_ERR_UNSUPPORTED);
+    EXPECT_NE(tr.hill_error.find("RGPOT_GPR_HILL_TRUE"), std::string::npos)
+        << tr.hill_error;
+    EXPECT_EQ(tr.hill_action_rc, RGPOT_ENGINE_ERR_UNSUPPORTED);
+}
+
 TEST(GprEngineResidualPrior, RejectsLearnPointsWhosePayloadSizeOverflows)
 {
     const std::string path = enginePath();
