@@ -319,11 +319,10 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         }
     }
     EigenMatrix solve_first =
-        deflated
-            ? rigid_deflation_.liftSolvedColumns(
-                  first, trainingSolver().solveColumns(
-                             rigid_deflation_.projectRows(first)))
-            : trainingSolver().solveColumns(first);
+        deflated ? rigid_deflation_.liftSolvedColumns(
+                       first, trainingSolver().solveColumns(
+                                  rigid_deflation_.projectRows(first)))
+                 : trainingSolver().solveColumns(first);
     const double trace_adad =
         backend().trace_product(solve_first, solve_first.transpose());
     const Eigen::VectorXd v = first * alpha;
@@ -818,11 +817,10 @@ bool GaussianProcessRegression::assembleHessianInDirections(
 
         const bool deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
         const EigenMatrix solve_first =
-            deflated
-                ? rigid_deflation_.liftSolvedColumns(
-                      first, trainingSolver().solveColumns(
-                                 rigid_deflation_.projectRows(first)))
-                : trainingSolver().solveColumns(first);
+            deflated ? rigid_deflation_.liftSolvedColumns(
+                           first, trainingSolver().solveColumns(
+                                      rigid_deflation_.projectRows(first)))
+                     : trainingSolver().solveColumns(first);
         const double trace_adad =
             backend().trace_product(solve_first, solve_first.transpose());
         const Eigen::VectorXd v = first * alpha;
