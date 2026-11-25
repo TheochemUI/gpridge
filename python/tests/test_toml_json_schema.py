@@ -74,6 +74,7 @@ def test_schema_nests_subtables_and_enforces_enums():
     expected_enums = {
         ("band", "mode"): {"standard", "aie", "oie", "gp_aie", "gp_oie"},
         ("band", "convergence_force_norm"): {
+            "",
             "auto",
             "l2",
             "l2_norm",
@@ -197,6 +198,7 @@ def test_schema_validates_rff_features_integral_numbers_and_convergence_force_no
         )
 
     for alias in (
+        "",
         "auto",
         "l2",
         "l2_norm",

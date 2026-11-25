@@ -22,8 +22,10 @@ inline std::optional<ConvergenceNormType> parseForceNorm(std::string_view name)
         return ConvergenceNormType::LINF_NORM;
     if (name == "max_force_on_atom" || name == "maxForceOnAtom")
         return ConvergenceNormType::MAX_FORCE_ON_ATOM;
-    throw std::invalid_argument("unknown convergence force norm: " +
-                                std::string(name));
+    throw std::invalid_argument(
+        "unknown convergence force norm: '" + std::string(name) +
+        "'. Valid values: '', 'auto', 'l2', 'l2_norm', 'l2Norm', 'linf', "
+        "'linf_norm', 'linfNorm', 'max_force_on_atom', 'maxForceOnAtom'.");
 }
 
 inline std::string_view forceNormName(std::optional<ConvergenceNormType> norm)

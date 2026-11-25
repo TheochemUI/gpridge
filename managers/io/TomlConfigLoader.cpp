@@ -424,13 +424,11 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
     });
     setIfPresent<std::string>(
         *band, "irc_saddle_hessian", [&](const auto& value) {
-            if (value == "measured")
-                neb.setIrcSaddleHessian(gpr::schema::IrcSaddleHessian::MEASURED);
-            else if (value == "model")
-                neb.setIrcSaddleHessian(gpr::schema::IrcSaddleHessian::MODEL);
-            else
-                throw std::invalid_argument(
-                    "Unknown band.irc_saddle_hessian: " + value);
+            neb.setIrcSaddleHessian(
+                parseEnumValue<gpr::schema::IrcSaddleHessian>(
+                    "band.irc_saddle_hessian", value,
+                    {{"measured", gpr::schema::IrcSaddleHessian::MEASURED},
+                     {"model", gpr::schema::IrcSaddleHessian::MODEL}}));
         });
     setIfPresent<double>(*band, "converged_force", [&](const auto& value) {
         neb.setConvergedForce(value);
@@ -1211,7 +1209,7 @@ void populateRun(const toml::table& root,
         (void)value;
         params.getPruning().setUsePrune(false);
         std::cerr << "warning: run.use_prune is deprecated and ignored; "
-                     "use gp.adaptive_prune for bounded active sets\n";
+                     "use --gp-adaptive-prune for bounded active sets\n";
     });
 }
 
@@ -1227,12 +1225,10 @@ void populateLinalg(const toml::table& root,
                       "linalg");
     auto linalg = params.getLinearAlgebra();
     setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
-        if (value == "reproducible")
-            linalg.setMode(gpr::schema::LinalgMode::REPRODUCIBLE);
-        else if (value == "library")
-            linalg.setMode(gpr::schema::LinalgMode::LIBRARY);
-        else
-            throw std::invalid_argument("Unknown linalg.mode: " + value);
+        linalg.setMode(parseEnumValue<gpr::schema::LinalgMode>(
+            "linalg.mode", value,
+            {{"reproducible", gpr::schema::LinalgMode::REPRODUCIBLE},
+             {"library", gpr::schema::LinalgMode::LIBRARY}}));
     });
     setIfPresent<int32_t>(*table, "threads", [&](const auto& value) {
         if (value < 1)

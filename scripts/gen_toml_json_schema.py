@@ -42,7 +42,9 @@ def _force_norm_aliases() -> list[str]:
     )
     if not match:
         raise RuntimeError(f"parseForceNorm not found in {FORCE_NORM_HEADER}")
-    return list(dict.fromkeys(re.findall(r'name == "([^"]+)"', match.group("body"))))
+    body = match.group("body")
+    aliases = [""] if "name.empty()" in body else []
+    return list(dict.fromkeys(aliases + re.findall(r'name == "([^"]+)"', body)))
 
 
 # Values accepted by hand-written parsing logic in TomlConfigLoader.cpp,

@@ -344,6 +344,8 @@ TEST(TomlConfigLoader, RejectsEveryUnknownEnum)
 {
     const std::pair<const char*, const char*> cases[] = {
         {"[band]\nmode = 'gp_oie_typo'\n", "band.mode"},
+        {"[band]\nirc_saddle_hessian = 'modle'\n", "band.irc_saddle_hessian"},
+        {"[linalg]\nmode = 'fastest'\n", "linalg.mode"},
         {"[acquisition]\nkind = 'tpe_typo'\n", "acquisition.kind"},
         {"[uncertainty]\nmode = 'map_typo'\n", "uncertainty.mode"},
         {"[uncertainty]\nvariance_arm = 'none_typo'\n",
