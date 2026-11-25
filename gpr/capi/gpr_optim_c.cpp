@@ -1274,6 +1274,10 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     // accepted settings are SCG, INLA and MAP-LBFGS. Selecting it used to
     // yield SCG without saying so.
     if (config->optim_alg != GPR_OPT_SCG) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (config->use_hssvd_backend != 0 && config->use_hssvd_backend != 1) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_model_init: use_hssvd_backend must be 0 or 1");
+    }
 
     gpr::InputParameters params = make_input_params(config);
 
@@ -1298,7 +1302,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     replacement->initialize(params, atoms_config);
     replacement->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     replacement->setUseFFPriorMean(config->use_ff_prior_mean != 0);
-    replacement->setHssvdBackend(config->use_hssvd_backend != 0);
+    replacement->setHssvdBackend(config->use_hssvd_backend == 1);
     model->model = std::move(replacement);
     model->atoms_config = std::move(atoms_config);
     model->training_data = gpr::Observation();
@@ -3127,8 +3131,12 @@ int gpr_model_set_hssvd_backend(gpr_model_t model, int enabled)
     GPR_TRY
     if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (enabled != 0 && enabled != 1) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_model_set_hssvd_backend: enabled must be 0 or 1");
+    }
     model->model->switchHssvdBackend(
-        enabled != 0, model->trained ? &model->training_data : nullptr);
+        enabled == 1, model->trained ? &model->training_data : nullptr);
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -4554,7 +4562,7 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
         neb_cfg.use_ff_prior_mean =
             neb_cfg.use_ff_prior_mean || model->use_ff_prior_mean != 0;
         neb_cfg.use_hssvd_solver =
-            neb_cfg.use_hssvd_solver && model->use_hssvd_backend != 0;
+            neb_cfg.use_hssvd_solver && model->use_hssvd_backend == 1;
     }
 
     // The kernel's atoms, the frozen ones at their R_initial positions.
@@ -4644,6 +4652,8 @@ static const char* check_gp_neb_args(gpr_atoms_t atoms,
         return "GP NEB needs mode GPR_NEB_GP_OIE or GPR_NEB_GP_AIE";
     if (model && model->optim_alg != GPR_OPT_SCG)
         return "the NEB GP optimizes its hyperparameters with GPR_OPT_SCG";
+    if (model && model->use_hssvd_backend != 0 && model->use_hssvd_backend != 1)
+        return "use_hssvd_backend must be 0 or 1";
     if (!all_finite(R_initial, n_coords) || !all_finite(R_final, n_coords))
         return "R_initial and R_final must be finite";
     return nullptr;

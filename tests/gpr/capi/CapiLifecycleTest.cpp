@@ -343,7 +343,17 @@ TEST_P(CapiModelState, HssvdBackendSwitchReconditionsTrainedPosterior)
     EXPECT_EQ(enabled, 0);
     ASSERT_NO_FATAL_FAILURE(checkAlpha());
 
-    ASSERT_EQ(gpr_model_set_hssvd_backend(model, 7), GPR_SUCCESS);
+    for (const int invalid: {7, -1, 2}) {
+        SCOPED_TRACE(invalid);
+        EXPECT_EQ(gpr_model_set_hssvd_backend(model, invalid),
+                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+        EXPECT_EQ(enabled, 0);
+        ASSERT_NO_FATAL_FAILURE(checkAlpha());
+    }
+
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, 1), GPR_SUCCESS);
     native->switchHssvdBackend(true, &observations);
     ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
     EXPECT_EQ(enabled, 1);
@@ -360,6 +370,22 @@ TEST_P(CapiModelState, HssvdBackendConfigSelectsSolverAtInit)
     EXPECT_EQ(enabled, 0);
     ASSERT_NO_FATAL_FAILURE(train());
     checkAlpha();
+}
+
+TEST_P(CapiModelState, HssvdBackendConfigRefusesValuesOtherThanZeroOrOne)
+{
+    ASSERT_NO_FATAL_FAILURE(train());
+    for (const int invalid: {7, -1, 2}) {
+        SCOPED_TRACE(invalid);
+        config.use_hssvd_backend = invalid;
+        EXPECT_EQ(gpr_model_init(model, &config, atoms), GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        int enabled = -1;
+        ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+        EXPECT_EQ(enabled, 1);
+        EXPECT_EQ(gpr_model_n_observations(model), 2);
+        ASSERT_NO_FATAL_FAILURE(checkAlpha());
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(GaussianAndStudentT, CapiModelState,
@@ -396,6 +422,39 @@ TEST(CapiModelStateValidation, HssvdBackendRefusesInvalidHandlesWithoutWriting)
     ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
     EXPECT_EQ(gpr_model_get_hssvd_backend(model, nullptr), GPR_ERR_INVALID_ARG);
     gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
+void countingZeroOracle(int n_coords, const double*, double* energy,
+                        double* gradient, void* user_data)
+{
+    ++*static_cast<int*>(user_data);
+    *energy = 0.0;
+    std::fill(gradient, gradient + n_coords, 0.0);
+}
+
+TEST(CapiModelStateValidation, GpNebRefusesHssvdBackendOtherThanZeroOrOne)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    const double initial[6] = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
+    const double final_state[6] = {0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_GP_OIE;
+    gpr_model_config_t model = gpr_model_config_defaults();
+    for (const int invalid: {7, -1, 2}) {
+        SCOPED_TRACE(invalid);
+        model.use_hssvd_backend = invalid;
+        int calls = 0;
+        EXPECT_EQ(gpr_neb_search_gp(countingZeroOracle, &calls, atoms, &model,
+                                    initial, final_state, 6, 3, &config),
+                  nullptr);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        EXPECT_NE(std::string(gpr_last_error()).find("use_hssvd_backend"),
+                  std::string::npos)
+            << gpr_last_error();
+        EXPECT_EQ(calls, 0);
+    }
     gpr_atoms_destroy(atoms);
 }
 

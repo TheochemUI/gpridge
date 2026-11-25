@@ -481,7 +481,8 @@ typedef struct {
                                  basis, 0 on the Cholesky factor. The GP
                                  NEB searches also turn the band's stable
                                  basis off for 0, unless their LOO objective
-                                 needs it. Default: 1 */
+                                 needs it. Any other value is
+                                 GPR_ERR_INVALID_ARG. Default: 1 */
 } gpr_model_config_t;
 
 /** @brief Library defaults of every gpr_model_config_t field. */
@@ -1968,14 +1969,15 @@ int gpr_model_get_sigma2(gpr_model_t model, double* out);
 int gpr_model_set_sigma2(gpr_model_t model, double value);
 
 /**
- * @brief Select the posterior solver (ABI 1.21): nonzero `enabled` conditions
- * on the HS-SVD stable basis, 0 on the Cholesky factor.
+ * @brief Select the posterior solver (ABI 1.21): `enabled` 1 conditions on
+ * the HS-SVD stable basis, 0 on the Cholesky factor.
  *
  * gpr_model_init sets it from gpr_model_config_t::use_hssvd_backend. On a
  * trained model a change conditions the posterior again on the training
  * data at the current hyperparameters, as gpr_model_set_sigma2 does; the
  * next train or update fits with the selected solver. GPR_ERR_NULL_HANDLE
- * for a NULL model and GPR_ERR_INVALID_ARG for an uninitialised one.
+ * for a NULL model, GPR_ERR_INVALID_ARG for an uninitialised one or an
+ * `enabled` other than 0 or 1, which leave the solver unchanged.
  */
 int gpr_model_set_hssvd_backend(gpr_model_t model, int enabled);
 
