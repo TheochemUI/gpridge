@@ -13,6 +13,9 @@ Any other path is read as a binary Cap'n Proto message of type `gpr::schema::Inp
 Both readers need a build with `-Duse_capnp=true`; the default of that option is `false`.
 Without it, `gprn` prints `--config requires a build with use_capnp=true` and exits with status 1.
 A file that cannot be read or that holds an unknown key, an unknown enum name or a value of the wrong type stops `gprn` with `--config PATH: ` followed by the reason, and exit status 1.
+Unknown-key errors list the full key path, nearby spellings and the valid keys in that table.
+For forward-compatibility probes only, `GPR_TOML_ALLOW_UNKNOWN_KEYS=true` (or `1`, `yes`, `on`) demotes unknown keys to warnings and ignores them.
+Leave it unset in production so misspelled keys fail fast.
 
 `gprd --config FILE` is a different mechanism.
 It reads a binary Cap'n Proto parameter file in a build with `use_capnp=true`, and a text parameter file of `key = value` lines (read by `FileManager::readInputFile`) in a build without it.
@@ -66,11 +69,20 @@ builddir/gprn --config run.toml --nimages 5
 This runs five intermediate images and takes the remaining values from the file.
 Add `--dump-cli-args` to print the command-line settings after the file is applied, without starting a search.
 The dump does not show the binary-file overrides described below, because they are applied when the run configuration is built.
+Add `--print-resolved-config` to print the resolved unified binary configuration to stdout.
+Redirect it to a file and re-read it verbatim:
+
+```sh
+builddir/gprn --config run.toml --print-resolved-config > resolved.bin
+builddir/gprn --config resolved.bin --dump-cli-args
+```
 
 The TOML reader accepts the tables `[run]`, `[band]`, `[band.lbfgs]`, `[band.mmf]`, `[gp]`, `[gp.hssvd]`, `[uncertainty]`, `[acquisition]`, `[trust]`, `[oracle]`, `[oracle.metatomic]` and `[linalg]`.
 Trace settings belong to `[run]`.
 `[oracle.parameters]` carries an rgpot `PotentialConfig`, and `--potential-config FILE` replaces it.
 The loader rejects any other key, in these tables or at the top level.
+`schema/toml-config.schema.json` is the machine-readable JSON Schema generated
+from the same loader + Cap'n Proto sources (`python scripts/gen_toml_json_schema.py --write`).
 
 These `[gp]` keys set the GP initialization.
 Each is applied only when the file supplies it, and an explicit zero counts as supplied:

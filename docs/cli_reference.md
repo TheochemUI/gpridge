@@ -393,4 +393,5 @@ Basin descents with `--irc-step` need a live model because they request position
 | `--verbose` | flag | `on` | Verbose run logging (`GPNEBConfig::verbose` = true). Cancels a preceding `--quiet`. |
 | `--quiet` | flag | `off` | Suppress verbose run logging (`GPNEBConfig::verbose` = false). Cancels a preceding `--verbose`; last flag wins. |
 | `--dump-cli-args` | flag | n/a | Print every CliArgs field as a sorted key=value line, then exit 0. |
+| `--print-resolved-config` | flag | n/a | Print the resolved unified binary configuration to stdout and exit. Requires `--config` and `use_capnp=true`. |
 | `--help, -h` | flag | n/a | Show this help message and exit. |
