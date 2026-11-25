@@ -3758,6 +3758,14 @@ void write_reported_half(const StoredHalf& stored, gpr_htst_half_t* half,
         set_error(stored.message.c_str());
 }
 
+int reject_negative_coords(const char* function, int n_coords)
+{
+    if (n_coords >= 0) return GPR_SUCCESS;
+    return fail(GPR_ERR_INVALID_ARG,
+                (std::string(function) + ": n_coords must not be negative")
+                    .c_str());
+}
+
 int read_stored_half(const char* function, const StoredHalves& halves,
                      int point, gpr_htst_half_t* half, double* frequencies_out,
                      int* measured_out, int n_coords)
@@ -3765,6 +3773,7 @@ int read_stored_half(const char* function, const StoredHalves& halves,
     if (const int bad = check_half_out(function, half)) return bad;
     if (point < GPR_HTST_REACTANT || point > GPR_HTST_PRODUCT)
         return fail_in(function, GPR_ERR_INVALID_ARG);
+    if (const int bad = reject_negative_coords(function, n_coords)) return bad;
     const StoredHalf& stored = halves[static_cast<std::size_t>(point)];
     if (!stored.present)
         return fail(GPR_ERR_UNSUPPORTED,
@@ -4058,6 +4067,7 @@ int gpr_search_prefactor_checked(int point, gpr_htst_half_t* half,
                                  size_t frequencies_len, int* measured_out,
                                  size_t measured_len, int n_coords)
 {
+    if (const int bad = reject_negative_coords(__func__, n_coords)) return bad;
     const long long extent = n_coords > 0 ? n_coords : -1;
     GPR_CHECK_EXTENT("frequencies_out", frequencies_out, frequencies_len,
                      extent);
@@ -4083,6 +4093,8 @@ int gpr_neb_result_prefactor_checked(gpr_neb_t result, int point,
                                      size_t frequencies_len, int* measured_out,
                                      size_t measured_len, int n_coords)
 {
+    if (const int live = guard_neb(__func__, result)) return live;
+    if (const int bad = reject_negative_coords(__func__, n_coords)) return bad;
     const long long extent = n_coords > 0 ? n_coords : -1;
     GPR_CHECK_EXTENT("frequencies_out", frequencies_out, frequencies_len,
                      extent);

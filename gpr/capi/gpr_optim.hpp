@@ -315,6 +315,14 @@ inline void check(int status)
     }
 }
 
+namespace detail {
+inline void require_nonnegative_coords(int n_coords)
+{
+    if (n_coords < 0)
+        throw Error(GPR_ERR_INVALID_ARG, "n_coords must not be negative");
+}
+}  // namespace detail
+
 [[nodiscard]] inline std::string version()
 {
     return gpr_version();
@@ -1911,6 +1919,7 @@ public:
     /// coordinates.
     [[nodiscard]] HtstHalf prefactor(HtstPoint point, int n_coords) const
     {
+        detail::require_nonnegative_coords(n_coords);
         HtstHalf out;
         out.frequencies.resize(static_cast<std::size_t>(n_coords));
         out.measured.resize(static_cast<std::size_t>(n_coords));
@@ -2205,6 +2214,7 @@ inline void request_prefactor(const HtstOptions* options = nullptr,
 /// A half of the last search on this thread.
 [[nodiscard]] inline HtstHalf search_prefactor(HtstPoint point, int n_coords)
 {
+    detail::require_nonnegative_coords(n_coords);
     HtstHalf out;
     out.frequencies.resize(static_cast<std::size_t>(n_coords));
     out.measured.resize(static_cast<std::size_t>(n_coords));

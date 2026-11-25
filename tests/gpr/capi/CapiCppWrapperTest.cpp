@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <type_traits>
 #include <vector>
 
@@ -538,6 +539,22 @@ TEST(CapiCppWrapper, DerivativesAndPrefactorsOnLjDimer)
     EXPECT_EQ(half.info.oracle_calls, 0);
     EXPECT_THROW((void)capi::search_prefactor(capi::HtstPoint::Transition, 6),
                  capi::Error);
+    const capi::NebResult no_band;
+    for (const int n_coords: {-1, std::numeric_limits<int>::min()}) {
+        try {
+            (void)capi::search_prefactor(capi::HtstPoint::Reactant, n_coords);
+            ADD_FAILURE() << "search_prefactor accepted n_coords " << n_coords;
+        } catch (const capi::Error& e) {
+            EXPECT_EQ(e.status(), GPR_ERR_INVALID_ARG);
+        }
+        try {
+            (void)no_band.prefactor(capi::HtstPoint::Reactant, n_coords);
+            ADD_FAILURE() << "NebResult::prefactor accepted n_coords "
+                          << n_coords;
+        } catch (const capi::Error& e) {
+            EXPECT_EQ(e.status(), GPR_ERR_INVALID_ARG);
+        }
+    }
 
     // Condition with an exact Hessian (and fail-before on asymmetry).
     auto [e0, g0] = capi::potential_lj(x0, 2);
