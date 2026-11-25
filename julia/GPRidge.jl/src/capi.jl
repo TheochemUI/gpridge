@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 17
+const GPR_C_ABI_MINOR = 18
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -1877,7 +1877,8 @@ function ocineb_search(oracle, atoms::Atoms, reactant, product; n_images::Intege
 end
 
 function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
-                  conv_tol=nothing, max_iter=nothing, max_oracle_calls=nothing, verbose=nothing)
+                  conv_tol=nothing, max_iter=nothing, max_oracle_calls=nothing,
+                  verbose=nothing, max_inner_steps=nothing)
     r0 = Vector{Float64}(x_init)
     n_coords = length(r0)
     cfg = minimize_config_defaults()
@@ -1885,6 +1886,7 @@ function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
     max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
     max_oracle_calls === nothing || (cfg = with(cfg; max_oracle_calls=Cint(max_oracle_calls)))
     verbose === nothing || (cfg = with(cfg; verbose=Cint(verbose)))
+    max_inner_steps === nothing || (cfg = with(cfg; max_inner_steps=Cint(max_inner_steps)))
     pref = Ref(cfg)
     r_final = Vector{Float64}(undef, n_coords)
     g_final = Vector{Float64}(undef, n_coords)

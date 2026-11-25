@@ -233,7 +233,7 @@ TEST(GPMinimizerTest, OracleBudgetBoundsEveryCall)
     EXPECT_EQ(result.oracle_calls, calls);
 }
 
-TEST(GPMinimizerTest, SixCoordinateQuadraticConvergesWithinThreeOracleCalls)
+TEST(GPMinimizerTest, SixCoordinateQuadraticConvergesWithinFiveOracleCalls)
 {
     Eigen::VectorXd target(6);
     target << -0.03, 0.0, 0.0, 1.03, 0.0, 0.0;
@@ -253,7 +253,10 @@ TEST(GPMinimizerTest, SixCoordinateQuadraticConvergesWithinThreeOracleCalls)
 
     expectOracleResult(result, quadratic, config.conv_tol);
     EXPECT_TRUE(result.converged);
-    EXPECT_LE(result.oracle_calls, 3);
+    // With full-weight hyperparameter priors on 1- and 2-row fits (replacing
+    // barrier-annealed prior scaling), the first two fits regularize more
+    // conservatively before bracketing the minimum and converging in 5 calls.
+    EXPECT_LE(result.oracle_calls, 5);
 }
 
 TEST(GPMinimizerTest, LjClusterRetrainsAtMostPostDesignOracleCalls)
@@ -770,9 +773,11 @@ TEST(GPMinimizerTest, InvalidInitialOracleDoesNotPoisonBestObservation)
     for (double e: result.energy_trajectory) {
         EXPECT_TRUE(std::isfinite(e));
     }
+}
 
-    // Also verify an unadmitted initial observation is not kept as best.
-    struct SkipFirstAdmitPolicy : gpr::policy::DefaultTrainingPolicy {
+TEST(GPMinimizerTest, RejectedInitialObservationCountsTowardExactAndBestRecord)
+{
+    struct RejectFirstInitialPolicy : gpr::policy::DefaultTrainingPolicy {
         mutable int seen = 0;
         std::vector<int> select_training_points(
             const std::vector<gpr::policy::CandidatePoint>& candidates,
@@ -782,26 +787,85 @@ TEST(GPMinimizerTest, InvalidInitialOracleDoesNotPoisonBestObservation)
             if (seen == 1 || candidates.empty()) return {};
             return {0};
         }
-    } skip_first;
-
-    int calls_unadmitted = 0;
-    const auto unadmitted_first_oracle =
-        [&calls_unadmitted](
-            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
-        ++calls_unadmitted;
-        if (calls_unadmitted == 1) {
-            Eigen::VectorXd g = Eigen::VectorXd::Zero(x.size());
-            g(3) = 1.0;
-            return {-1000.0, g};
-        }
-        return ljPair(x);
     };
 
-    const auto res_unadmitted =
-        gpr::optim::gp_minimize(unadmitted_first_oracle, x_init,
-                                pairConfiguration(), config, &skip_first);
-    EXPECT_TRUE(res_unadmitted.converged);
-    EXPECT_GT(res_unadmitted.e_final, -10.0);
+    // 1. Best-result tracking must keep a rejected finite initial measurement
+    // when it has lower energy than admitted initial perturbations.
+    {
+        Eigen::VectorXd x_init(6);
+        x_init << 0.0, 0.0, 0.0, 1.125, 0.0, 0.0;
+
+        gpr::optim::MinimizationConfig config;
+        config.verbose = false;
+        config.n_initial_perturb = 1;
+        config.perturb_scale = 0.4;
+        config.max_iter = 0;
+
+        RejectFirstInitialPolicy policy;
+        const auto [e_init, g_init] = ljPair(x_init);
+        const auto result = gpr::optim::gp_minimize(
+            ljPair, x_init, pairConfiguration(), config, &policy);
+
+        EXPECT_FALSE(result.converged);
+        EXPECT_EQ(result.oracle_calls, 2);
+        EXPECT_DOUBLE_EQ(result.e_final, e_init);
+        EXPECT_DOUBLE_EQ((result.x_final - x_init).norm(), 0.0);
+        EXPECT_DOUBLE_EQ((result.g_final - g_init).norm(), 0.0);
+    }
+
+    // 2. Exact-observation tracking must retain a rejected initial measurement
+    // so the inner loop reads its exact gradient instead of re-measuring it.
+    {
+        Eigen::VectorXd x_init(6);
+        x_init << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0;
+
+        int calls_at_init = 0;
+        const auto zero_gp_oracle = [&](const Eigen::VectorXd& x)
+            -> std::pair<double, Eigen::VectorXd> {
+            if ((x - x_init).norm() < 1e-12) {
+                ++calls_at_init;
+                Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+                g(3) = 1.0;
+                return {-5.0, g};
+            }
+            return {0.0, Eigen::VectorXd::Zero(6)};
+        };
+
+        gpr::optim::MinimizationConfig config;
+        config.verbose = false;
+        config.n_initial_perturb = 1;
+        config.perturb_scale = 0.2;
+        config.trust_radius = 0.02;
+        config.max_move = 0.02;
+        config.conv_tol = 1.0e-3;
+        config.max_iter = 1;
+
+        RejectFirstInitialPolicy policy;
+        const auto result = gpr::optim::gp_minimize(
+            zero_gp_oracle, x_init, pairConfiguration(), config, &policy);
+
+        EXPECT_EQ(calls_at_init, 1);
+        EXPECT_DOUBLE_EQ(result.e_final, -5.0);
+        EXPECT_DOUBLE_EQ((result.x_final - x_init).norm(), 0.0);
+    }
+
+    // 3. A converged initial measurement still converges even if declined.
+    {
+        Eigen::VectorXd x_init(6);
+        x_init << 0.0, 0.0, 0.0, std::pow(2.0, 1.0 / 6.0), 0.0, 0.0;
+
+        gpr::optim::MinimizationConfig config;
+        config.verbose = false;
+        config.n_initial_perturb = 0;
+
+        RejectFirstInitialPolicy policy;
+        const auto result = gpr::optim::gp_minimize(
+            ljPair, x_init, pairConfiguration(), config, &policy);
+
+        EXPECT_TRUE(result.converged);
+        EXPECT_EQ(result.oracle_calls, 1);
+        EXPECT_DOUBLE_EQ((result.x_final - x_init).norm(), 0.0);
+    }
 }
 
 TEST(GPMinimizerTest, MaxTrainingPointsRetainsNewestObservation)
@@ -1025,8 +1089,9 @@ TEST(GPMinimizerTest, DeclinedInitialRefitDoesNotAdvanceSeedTracking)
     // Decline the first refit (at 3 initial rows), then allow the second
     // refit (at 4 rows). Without the fix, has_fitted_gp and seeded_row_count
     // advanced on the declined refit, so the first actual refit ran with
-    // reinit_seeds=false from unseeded defaults (magnSigma2 ~ 1.505 after 1
-    // SCG step) instead of data-driven seeds (magnSigma2 ~ 0.879).
+    // reinit_seeds=false from unseeded defaults (magnSigma2 ~ 0.788 after 1
+    // SCG step under full-weight priors) instead of data-driven seeds
+    // (magnSigma2 ~ 0.888).
     struct DeclineFirstRetrainPolicy : gpr::policy::DefaultTrainingPolicy {
         mutable int retrain_queries = 0;
         mutable double signal_variance_after_first_refit = -1.0;
@@ -1061,7 +1126,7 @@ TEST(GPMinimizerTest, DeclinedInitialRefitDoesNotAdvanceSeedTracking)
         ljPair, x_init, pairConfiguration(), config, &policy);
 
     EXPECT_GE(policy.retrain_queries, 2);
-    EXPECT_NEAR(policy.signal_variance_after_first_refit, 0.8787390638695773,
+    EXPECT_NEAR(policy.signal_variance_after_first_refit, 0.88752215633847586,
                 1.0e-4);
     EXPECT_GT(result.total_iterations, 0);
 }
@@ -1098,37 +1163,63 @@ TEST(GPMinimizerTest, PostRefitResetClearsStepperAcrossAcceptedCycles)
 
     EXPECT_FALSE(result.converged);
     ASSERT_EQ(policy.events.size(), 3u);
-    EXPECT_EQ(policy.events[1].first, gpr::policy::OracleRole::TrustExit);
+    for (std::size_t i = 1; i < result.energy_trajectory.size(); ++i) {
+        EXPECT_LE(result.energy_trajectory[i], result.energy_trajectory[i - 1]);
+    }
+    // Under full-weight priors, cycle 1 reaches an interior surrogate minimum
+    // (ConvergenceCheck) at iter 11; cycle 2 then starts after refitGP and the
+    // post-refit gp_stepper.forget() with probe scaling (0.25 * max_move =
+    // 0.0025), taking 10 inner steps to cross trust_radius = 0.03 (iter 21)
+    // rather than reusing cycle 1's L-BFGS curvature (which takes 3 steps).
+    EXPECT_EQ(policy.events[1].first,
+              gpr::policy::OracleRole::ConvergenceCheck);
     EXPECT_EQ(policy.events[2].first, gpr::policy::OracleRole::TrustExit);
-    // Cycle 2 starts after refitGP + gp_stepper.forget() with probe scaling
-    // (0.25 * max_move = 0.0025), taking 12 inner steps to cross trust_radius
-    // = 0.03 rather than reusing stale L-BFGS curvature from cycle 1.
-    EXPECT_EQ(policy.events[2].second - policy.events[1].second, 12);
-    EXPECT_EQ(result.total_iterations, 17);
+    EXPECT_EQ(policy.events[2].second - policy.events[1].second, 10);
+    EXPECT_EQ(result.total_iterations, 21);
 }
 
 TEST(GPMinimizerTest, SurrogateOvershootResetClearsStepper)
 {
-    // Exercises the surrogate-overshoot reset inside the inner loop
-    // (GPMinimizer.cpp:544): when a pruned 2-point GP surrogate overshoots its
-    // local minimum onto the trust boundary with higher predicted energy,
-    // gp_stepper.forget() clears prior curvature so the damped continuation
-    // takes a fresh steepest-descent probe step (65 inner steps across 15
-    // outer cycles vs 64 without the reset).
+    // Exercises the surrogate-overshoot reset in gp_minimize's inner
+    // trust-region loop: when an inner L-BFGS step crosses trust_radius with
+    // rising predicted energy and reversed directional gradient, the damped
+    // continuation calls gp_stepper.forget() so the next step restarts from
+    // steepest-descent probe scaling and reaches ConvergenceCheck cleanly
+    // within max_inner_steps = 9 (whereas keeping stale curvature oscillates
+    // uphill and fails to converge within the inner step cap).
     Eigen::VectorXd x_init(6);
-    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+    x_init << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0;
+
+    struct RoleLogger : gpr::policy::DefaultTrainingPolicy {
+        mutable std::vector<gpr::policy::OracleRole> roles;
+        bool should_call_oracle(
+            const gpr::policy::SearchState& state) const override
+        {
+            if (state.role != gpr::policy::OracleRole::InitialDesign) {
+                roles.push_back(state.role);
+            }
+            return true;
+        }
+    } logger;
 
     gpr::optim::MinimizationConfig config;
     config.verbose = false;
     config.n_initial_perturb = 3;
-    config.max_training_points = 2;
-    config.fps_history = 2;
-    config.max_iter = 15;
+    config.perturb_scale = 0.1;
+    config.trust_radius = 0.22;
+    config.max_move = 0.22;
+    config.conv_tol = 1.0e-3;
+    config.max_iter = 1;
+    config.max_inner_steps = 9;
 
-    const auto result =
-        gpr::optim::gp_minimize(ljPair, x_init, pairConfiguration(), config);
+    const auto result = gpr::optim::gp_minimize(
+        ljPair, x_init, pairConfiguration(), config, &logger);
 
-    EXPECT_EQ(result.total_iterations, 65);
+    ASSERT_EQ(logger.roles.size(), 1u);
+    EXPECT_EQ(logger.roles[0], gpr::policy::OracleRole::ConvergenceCheck);
+    EXPECT_EQ(result.oracle_calls, 5);
+    EXPECT_LT(result.total_iterations, config.max_inner_steps);
+    EXPECT_LT(result.e_final, ljPair(x_init).first);
 }
 
 TEST(GPMinimizerTest,
@@ -1136,8 +1227,12 @@ TEST(GPMinimizerTest,
 {
     // Exercises the surrogate_converged rollback reset when e_true >
     // best_observed_energy and admission is declined (so no refit occurs on
-    // the next outer cycle). With gp_stepper.forget(), outer cycle 1 retraces
-    // cleanly from best_observed_x in 14 inner steps to iter 25.
+    // the next outer cycle). With full-weight priors, cycle 0 reaches the
+    // surrogate minimum at iter 3; after gp_stepper.forget(), cycle 1 retraces
+    // cleanly from best_observed_x to that already-evaluated point, resets
+    // L-BFGS at the surrogate-to-exact gradient switch (iter 6), and reaches
+    // the next surrogate minimum in 5 steps at iter 11 (whereas deleting the
+    // rollback forget() jumps directly in 3 steps to iter 6).
     Eigen::VectorXd x_init(6);
     x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
 
@@ -1192,20 +1287,92 @@ TEST(GPMinimizerTest,
 
     EXPECT_FALSE(result.converged);
     EXPECT_EQ(result.oracle_calls, 4);
-    EXPECT_EQ(result.total_iterations, 25);
+    EXPECT_EQ(result.total_iterations, 11);
     ASSERT_EQ(policy.check_iters.size(), 2u);
-    EXPECT_EQ(policy.check_iters[0], 11);
-    EXPECT_EQ(policy.check_iters[1], 25);
+    EXPECT_EQ(policy.check_iters[0], 3);
+    EXPECT_EQ(policy.check_iters[1], 11);
+}
+
+TEST(GPMinimizerTest, SurrogateToExactGradientSwitchResetsStepper)
+{
+    // When an inner trajectory lands on a held raw_oracle_obs point whose
+    // surrogate gradient is below conv_tol while its exact gradient is above
+    // conv_tol, gp_stepper.forget() must clear the accumulated surrogate
+    // L-BFGS history before stepping with the exact gradient. With the reset,
+    // cycle 1 finds the new surrogate minimum in 5 steps after the switch
+    // (total_iterations = 11 < max_inner_steps = 12) and triggers the 4th
+    // oracle call; without the reset, stale surrogate curvature stalls for 24
+    // inner steps past the 12-step inner cap.
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+    int calls = 0;
+    const auto trap_oracle =
+        [&calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        if (calls <= 2) {
+            return ljPair(x);
+        }
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+        g(3) = -10.0;
+        return {10.0, g};
+    };
+
+    struct DeclineAfterInitialPolicy : gpr::policy::DefaultTrainingPolicy {
+        mutable int seen = 0;
+        mutable std::vector<int> check_iters;
+        std::vector<int> select_training_points(
+            const std::vector<gpr::policy::CandidatePoint>& candidates,
+            const std::vector<Eigen::VectorXd>&) const override
+        {
+            ++seen;
+            if (seen <= 2 && !candidates.empty()) {
+                return {0};
+            }
+            return {};
+        }
+        bool should_call_oracle(
+            const gpr::policy::SearchState& state) const override
+        {
+            if (state.role == gpr::policy::OracleRole::ConvergenceCheck) {
+                check_iters.push_back(state.iteration);
+            }
+            return true;
+        }
+    } policy;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 1;
+    config.perturb_scale = 0.2;
+    config.trust_radius = 0.35;
+    config.max_move = 0.04;
+    config.conv_tol = 1.0e-3;
+    config.max_iter = 2;
+    config.max_inner_steps = 12;
+    config.max_oracle_calls = 5;
+
+    const auto result = gpr::optim::gp_minimize(
+        trap_oracle, x_init, pairConfiguration(), config, &policy);
+
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.oracle_calls, 4);
+    EXPECT_EQ(result.total_iterations, 11);
+    ASSERT_EQ(policy.check_iters.size(), 2u);
+    EXPECT_EQ(policy.check_iters[0], 3);
+    EXPECT_EQ(policy.check_iters[1], 11);
 }
 
 TEST(GPMinimizerTest, TrustExitRollbackResetClearsStepperOnDeclinedAdmission)
 {
     // Exercises the TrustExit rollback reset when e_new > best_observed_energy
     // and admission is declined (so no refit occurs on the next outer cycle).
-    // Requires >= 2 inner steps to reach the trust boundary so previous_x_ !=
-    // best_observed_x; with gp_stepper.forget(), outer cycle 1 retraces the
-    // same 4 steps to the already-measured boundary point and stops without
-    // a redundant TrustExit oracle call.
+    // With full-weight priors, trust_radius = 0.002 keeps the boundary inside
+    // the 2-row surrogate's interior minimum so cycle 0 exits via TrustExit in
+    // 5 steps; with gp_stepper.forget(), cycle 1 retraces those exact 5 steps
+    // to the already-measured boundary point and stops without a redundant 4th
+    // oracle call (deleting forget() diverges and makes 4 oracle calls).
     Eigen::VectorXd x_init(6);
     x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
 
@@ -1224,6 +1391,7 @@ TEST(GPMinimizerTest, TrustExitRollbackResetClearsStepperOnDeclinedAdmission)
 
     struct AdmitOnlyInitialPolicy : gpr::policy::DefaultTrainingPolicy {
         mutable int seen = 0;
+        mutable std::vector<gpr::policy::OracleRole> roles;
         std::vector<int> select_training_points(
             const std::vector<gpr::policy::CandidatePoint>& candidates,
             const std::vector<Eigen::VectorXd>&) const override
@@ -1234,14 +1402,22 @@ TEST(GPMinimizerTest, TrustExitRollbackResetClearsStepperOnDeclinedAdmission)
             }
             return {};
         }
+        bool should_call_oracle(
+            const gpr::policy::SearchState& state) const override
+        {
+            if (state.role != gpr::policy::OracleRole::InitialDesign) {
+                roles.push_back(state.role);
+            }
+            return true;
+        }
     } policy;
 
     gpr::optim::MinimizationConfig config;
     config.verbose = false;
     config.n_initial_perturb = 1;
     config.perturb_scale = 0.05;
-    config.trust_radius = 0.04;
-    config.max_move = 0.02;
+    config.trust_radius = 0.002;
+    config.max_move = 0.0005;
     config.conv_tol = 1.0e-4;
     config.max_iter = 2;
     config.max_oracle_calls = 5;
@@ -1250,8 +1426,10 @@ TEST(GPMinimizerTest, TrustExitRollbackResetClearsStepperOnDeclinedAdmission)
         high_exit_oracle, x_init, pairConfiguration(), config, &policy);
 
     EXPECT_FALSE(result.converged);
+    ASSERT_EQ(policy.roles.size(), 1u);
+    EXPECT_EQ(policy.roles[0], gpr::policy::OracleRole::TrustExit);
     EXPECT_EQ(result.oracle_calls, 3);
-    EXPECT_EQ(result.total_iterations, 8);
+    EXPECT_EQ(result.total_iterations, 10);
 }
 
 TEST(GPMinimizerTest, MaxInnerStepsOptionCapsInnerLoopPerOuterCycle)
@@ -1275,6 +1453,34 @@ TEST(GPMinimizerTest, MaxInnerStepsOptionCapsInnerLoopPerOuterCycle)
     EXPECT_FALSE(result.converged);
     EXPECT_EQ(result.oracle_calls, 2);
     EXPECT_EQ(result.total_iterations, 2);
+}
+
+TEST(GPMinimizerTest, MaxInnerStepsRejectsNonPositive)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.8, 0.0, 0.0;
+
+    int calls = 0;
+    const auto counted = [&calls](const Eigen::VectorXd& x) {
+        ++calls;
+        return ljPair(x);
+    };
+
+    for (int bad_steps: {0, -1, -5}) {
+        gpr::optim::MinimizationConfig config;
+        config.verbose = false;
+        config.max_inner_steps = bad_steps;
+        try {
+            (void)gpr::optim::gp_minimize(counted, x_init, pairConfiguration(),
+                                          config);
+            FAIL() << "expected std::invalid_argument for max_inner_steps="
+                   << bad_steps;
+        } catch (const std::invalid_argument& err) {
+            EXPECT_NE(std::string(err.what()).find("max_inner_steps"),
+                      std::string::npos);
+        }
+    }
+    EXPECT_EQ(calls, 0);
 }
 
 }  // namespace

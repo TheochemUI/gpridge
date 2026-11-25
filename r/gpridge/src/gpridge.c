@@ -799,7 +799,7 @@ static SEXP gpridge_model_config_defaults(void)
 static SEXP gpridge_minimize_config_defaults(void)
 {
     gpr_minimize_config_t c = gpr_minimize_config_defaults();
-    const char* names[13] = {"trust_radius",
+    const char* names[14] = {"trust_radius",
                              "conv_tol",
                              "max_iter",
                              "max_oracle_calls",
@@ -811,8 +811,9 @@ static SEXP gpridge_minimize_config_defaults(void)
                              "fps_history",
                              "jitter_sigma2",
                              "verbose",
-                             "seed"};
-    SEXP elts[13], out;
+                             "seed",
+                             "max_inner_steps"};
+    SEXP elts[14], out;
     PROTECT(elts[0] = scalar_real(c.trust_radius));
     PROTECT(elts[1] = scalar_real(c.conv_tol));
     PROTECT(elts[2] = scalar_int(c.max_iter));
@@ -826,8 +827,9 @@ static SEXP gpridge_minimize_config_defaults(void)
     PROTECT(elts[10] = scalar_real(c.jitter_sigma2));
     PROTECT(elts[11] = scalar_int(c.verbose));
     PROTECT(elts[12] = scalar_real((double)c.seed));
-    PROTECT(out = named_list(names, elts, 13));
-    UNPROTECT(14);
+    PROTECT(elts[13] = scalar_int(c.max_inner_steps));
+    PROTECT(out = named_list(names, elts, 14));
+    UNPROTECT(15);
     return out;
 }
 

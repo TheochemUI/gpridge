@@ -205,6 +205,11 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const MinimizationConfig& config,
                                const policy::TrainingPolicy* policy)
 {
+    if (config.max_inner_steps < 1) {
+        throw std::invalid_argument(
+            "MinimizationConfig::max_inner_steps must be >= 1");
+    }
+
     const int d = static_cast<int>(x_init.size());
     MinimizationResult result;
     result.x_final = x_init;
@@ -349,21 +354,18 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 !gradient.allFinite()) {
                 return false;
             }
-            const bool admitted = admit(x, energy, gradient, true);
+            raw_oracle_obs.push_back({x, energy, gradient});
             result.energy_trajectory.push_back(energy);
-            if (admitted) {
-                raw_oracle_obs.push_back({x, energy, gradient});
-                if (!has_best_observed || energy < best_observed_energy) {
-                    best_observed_energy = energy;
-                    best_observed_x = x;
-                    best_observed_g = gradient;
-                    has_best_observed = true;
-                    result.x_final = x;
-                    result.e_final = energy;
-                    result.g_final = gradient;
-                }
+            if (!has_best_observed || energy < best_observed_energy) {
+                best_observed_energy = energy;
+                best_observed_x = x;
+                best_observed_g = gradient;
+                has_best_observed = true;
+                result.x_final = x;
+                result.e_final = energy;
+                result.g_final = gradient;
             }
-            return admitted;
+            return admit(x, energy, gradient, true);
         };
 
     // Step 1: Initial oracle evaluations
@@ -395,7 +397,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     }
     retain_admitted();
 
-    if (!has_best_observed || session.training_obs.R.rows() == 0) {
+    if (!has_best_observed) {
         return result;
     }
 
@@ -405,6 +407,10 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         result.x_final = best_observed_x;
         result.e_final = best_observed_energy;
         result.g_final = best_observed_g;
+        return result;
+    }
+
+    if (session.training_obs.R.rows() == 0) {
         return result;
     }
 
@@ -480,6 +486,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                         inner_stopped = true;
                         break;
                     }
+#ifdef USE_RGMIN
+                    gp_stepper.forget();
+#endif
                     g_pred = held->gradient;
                     g_norm = g_pred.norm();
                 } else {
