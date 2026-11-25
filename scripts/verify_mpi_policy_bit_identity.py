@@ -36,7 +36,9 @@ def main() -> int:
                 exe,
                 "--gtest_filter=PolicyMpiTest.RankDivergentPolicyMatchesRootAndNeverCallsNonRoot",
             ]
-            proc = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            proc = subprocess.run(
+                cmd, check=False, env=env, capture_output=True, text=True
+            )
             if proc.returncode != 0:
                 sys.stderr.write(
                     f"mpiexec -np {ranks} failed (rc={proc.returncode}):\n"

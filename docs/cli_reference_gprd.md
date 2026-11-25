@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp`.
 It reads one CON geometry with `--pos`.
-The page lists 135 options.
+The page lists 136 options.
 
 ## Build and invoke
 
@@ -161,6 +161,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--mopac-spin <N>` | int | `0` | OpenMOPAC spin excitations, not multiplicity. |
 | `--mopac-model <N>` | int | `4` | OpenMOPAC model (4 = AM1). |
 | `--potential-library <VALUE>` | path | unset | Explicit engine library path. |
+| `--potential-params <VALUE>` | path | unset | Engine parameters message passed unread to the engine library; loads any engine plugin without a table entry. |
 | `--engine-dir <VALUE>` | path | unset | Directory containing engine libraries. |
 | `--lammps-params <VALUE>` | string | unset | LAMMPS pair style, coefficients and atom types. |
 | `--cpmd-scf-max-iter <N>` | int | `400` | Maximum CPMD SCF steps per evaluation. |

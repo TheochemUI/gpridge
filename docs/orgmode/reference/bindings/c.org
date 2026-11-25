@@ -788,10 +788,15 @@ and also returns =energy_noise_rms= and =force_noise_rms=; either may be
 =NULL=.
 
 =gpr_minimize= uses the gradient the GP predicts only to propose a stop.
-=converged= is set when the oracle gradient at that position is under
-=conv_tol=. On success =R_final=, =E_final= and =G_final= are always an
-oracle evaluation: the converged point, or the lowest-energy oracle
-evaluation when the search did not converge. The C entry calls
+=converged= is set when an actual oracle evaluation at that exact position
+has gradient norm under =conv_tol=. On success =R_final=, =E_final= and
+=G_final= are always an exact oracle evaluation at =R_final= (never a
+surrogate prediction or an averaged near-coincident row): the converged
+point, or the lowest-energy oracle evaluation when the search did not
+converge. =config.max_iter= bounds outer surrogate-relaxation cycles, each
+running up to 200 inner surrogate steps, or up to the cap that
+=gpr_minimize_request_max_inner_steps= (ABI 1.18) set for the next call on
+the calling thread. The C entry calls
 =gpr::optim::gp_minimize= with no training policy, so the initial point
 is measured before any surrogate step, and a point is measured before it
 is reported. =G_final=, =converged= and =n_oracle_calls= may be =NULL=;
@@ -917,7 +922,7 @@ Tier 2 is the model of the second example. The functions group as follows.
 | Kernel support   | =gpr_model_prediction_supported= (ABI 1.12) |
 | Random features  | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= (ABI 1.9): a fixed count, off, or automatic selection, and the report of the last selection |
 | Prediction parts | =gpr_model_prediction_factors=: the kernel row, the weights and the scale of one energy prediction |
-| Hyperparameters  | =gpr_model_n_lengthscales=, =gpr_model_get_lengthscales=, =gpr_model_set_lengthscales=, =gpr_model_get_magn_sigma2=, =gpr_model_set_magn_sigma2=, =gpr_model_get_sigma2=, =gpr_model_set_sigma2=, =gpr_model_get_jitter=, =gpr_model_get_alpha=, =gpr_model_n_observations=, =gpr_model_tp_prefactor= |
+| Hyperparameters  | =gpr_model_n_lengthscales=, =gpr_model_get_lengthscales=, =gpr_model_set_lengthscales=, =gpr_model_get_magn_sigma2=, =gpr_model_set_magn_sigma2=, =gpr_model_get_sigma2=, =gpr_model_set_sigma2=, =gpr_model_get_jitter=, =gpr_model_set_hssvd_backend=, =gpr_model_get_hssvd_backend=, =gpr_model_get_alpha=, =gpr_model_n_observations=, =gpr_model_tp_prefactor= |
 | Timing           | =gpr_train_phase_reset=, =gpr_train_phase_read=, =gpr_train_phase_read_leaves=, =gpr_set_library_serial= |
 
 Rules that the functions share:
@@ -946,10 +951,10 @@ Rules that the functions share:
   ignored; otherwise a call behaves as the unchecked call of the same name.
   The Fortran =GPModel= type calls the checked forms.
 - =gpr_model_predict_hessian= fills a symmetric row-major
-  \(n_{\mathrm{coords}} \times n_{\mathrm{coords}}\) matrix from
-  =n_coords= actions of the operator that
-  =gpr_model_predict_hessian_action= applies once. A model without a
-  mean-Hessian operator returns =GPR_ERR_UNSUPPORTED=.
+  \(n_{\mathrm{coords}} \times n_{\mathrm{coords}}\) matrix with the dense
+  posterior-mean Hessian. =gpr_model_predict_hessian_action= applies that
+  operator to one vector. A model whose mean Hessian is refused returns
+  =GPR_ERR_UNSUPPORTED=.
 - =gpr_model_prediction_supported= returns the same correlation-support
   decision used by the GP active-learning loops. It adds no distance or
   uncertainty threshold. An untrained model reports zero. The checked form
@@ -1105,7 +1110,18 @@ The rules:
 
 - A minor version counts additions: a function, a struct field at the end
   of a size-versioned struct, an enumerator. A caller built against an
-  older header keeps working with a newer library.
+  older header keeps working with a newer library. =gpr_model_config_t= is
+  not size-versioned: ABI 1.19 appends =use_hssvd_backend=, which preserves
+  all preceding field offsets but grows =sizeof(gpr_model_config_t)=.
+  Callers compiled against an older header must recompile before passing
+  that struct to =gpr_model_init=. The field is tri-state:
+  =GPR_HSSVD_BACKEND_DEFAULT= (0) leaves the library default, which is
+  HS-SVD, so a zero-initialized config keeps that solver;
+  =GPR_HSSVD_BACKEND_HSSVD= (1) selects it explicitly;
+  =GPR_HSSVD_BACKEND_CHOLESKY= (2) selects Cholesky.
+  =gpr_model_config_defaults= stores HSSVD. =gpr_model_set_hssvd_backend=
+  takes the same three values and rejects any other; the getter returns
+  that value.
 - A major version changes when an existing declaration changes in a way
   that breaks a compiled caller: a struct layout, a signature or a removed
   symbol.
@@ -1137,7 +1153,9 @@ repository:
 | 1.15  | =gpr_model_fit_restarts=, the restart count of the last train, with the C++ wrapper, Fortran, Python, Rust, R and Julia bindings. A prior-free marginal-likelihood fit whose first start does not converge restarts once, and its report's =optimizer_iterations= cover both passes. No struct layout changed. |
 | 1.16  | =gpr_neb_request_sidpp= selects SIDPP or classic IDPP for the next NEB search on the calling thread. =gpr_neb_config_t= remains byte-for-byte compatible with ABI 1.14. A periodic band with =initial= SIDPP builds that sequential IDPP path. |
 | 1.17  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. |
-| 1.19  | Posterior derivatives and harmonic prefactor APIs. |
+| 1.18  | =gpr_minimize_request_max_inner_steps= sets the inner surrogate L-BFGS step cap (default 200, must be >= 1) for the next =gpr_minimize= call on the calling thread without changing =gpr_minimize_config_t= layout. The call takes the request when it starts, so a =gpr_minimize= call made from an oracle callback does not inherit its caller's request, and a request made in a callback applies to the next call after it. |
+| 1.19  | =gpr_model_set_hssvd_backend= and =gpr_model_get_hssvd_backend= select and report the stable-basis HS-SVD posterior solver. =gpr_model_config_t= appends =use_hssvd_backend=. 0 leaves the library default (HS-SVD), 1 selects it, and 2 selects Cholesky; the setter rejects any other value. Because this struct has no size field, clients built with an older header must recompile before calling =gpr_model_init=. GP-NEB and OCINEB copy the choice onto =use_hssvd_solver=. |
+| 1.20  | Posterior derivatives and harmonic prefactor APIs. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
