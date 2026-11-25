@@ -57,9 +57,10 @@ patchelf = ">=0.17.2,<1"
 mpmath = ">=1.3,<1.4"
 
 [environments]
-# SymPy stays on the default environment. The docs feature needs Python
-# 3.14 and the symbolic feature stays on 3.11 or 3.12, so it is not a
-# workspace dependency.
+# SymPy is not a workspace dependency. The default environment is Python
+# 3.14. The ScaLAPACK feature is Python 3.11 or 3.12 and carries SymPy
+# itself, because mean_hessian_sympy cannot be added to that solve. The
+# symbolic feature stays on 3.11 or 3.12.
 default = {features = ["mean_hessian_sympy"]}
 analysis = {features = ["analysis"]}
 bench = {features = ["bench", "scalapack"], solve-group = "default"}
@@ -69,6 +70,7 @@ jcim = {features = ["jcim"], no-default-feature = true}
 petmad-assets = {features = ["petmad_assets"]}
 python = {features = ["python"]}
 proofs = {features = ["proofs"]}
+# SymPy for the mean-Hessian derivation comes from feature.scalapack.
 scalapack = {features = ["scalapack"], solve-group = "default"}
 scalapack-cutlass = {features = ["scalapack", "cutlass"], solve-group = "default"}
 # scalapack + CUDA-built torch wheels, separate solve group so the
@@ -475,6 +477,8 @@ rust = ">=1.88"
 libclang = ">=20,<22"
 xtb = ">=6.7,<7"
 python = ">=3.11,<3.13"
+# The radial mean-Hessian derivation is a required configure test.
+sympy = ">=1.13,<2"
 curl = ">=8.14,<9"
 make = ">=4.4,<5"
 libunwind = ">=1.8,<2"

@@ -23,6 +23,10 @@ builddependencies = [
     ('LLVM', '21.1.8'),
     ('pkgconf', '2.5.1'),
     ('googlebenchmark', '1.9.5'),
+    # meson -Dwith_tests=true imports sympy while configuring, and the
+    # suite runs the same radial mean-Hessian derivation.
+    ('Python', '3.14.2'),
+    ('sympy', '1.14.0'),
 ]
 dependencies = [('Eigen', '3.4.1'), ('HDF5', '2.1.1')]
 
