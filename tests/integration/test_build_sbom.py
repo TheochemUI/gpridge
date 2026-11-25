@@ -1431,6 +1431,7 @@ def test_crates_and_vendored_code_hang_off_their_owning_component() -> None:
         "0" * 64,
         "tracked-tree",
         copyright_text="NOASSERTION",
+        provenance="",
     )
     assert _spdx2_edges(document) == {
         ("DOCUMENT", "DESCRIBES", "gpr_optim"),
@@ -1921,10 +1922,11 @@ def test_source_tree_digest_is_an_annotation_not_a_package_checksum(
     spdx = json.loads((output / "gpridge.spdx.json").read_text())
     (package,) = [item for item in spdx["packages"] if item["name"] == "gpr_optim"]
     assert "checksums" not in package
-    (annotation,) = package["annotations"]
+    annotation, provenance = package["annotations"]
     assert annotation["annotationType"] == "OTHER"
     assert annotation["annotator"] == "Tool: gpridge-sbom"
     assert annotation["comment"] == statement
+    assert provenance["comment"].startswith("gpridge build provenance: ")
     graph = json.loads((output / "gpridge.spdx3.json").read_text())["@graph"]
     (root3,) = [
         item
@@ -1932,7 +1934,12 @@ def test_source_tree_digest_is_an_annotation_not_a_package_checksum(
         if item.get("type") == "software_Package" and item["name"] == "gpr_optim"
     ]
     assert "verifiedUsing" not in root3
-    (note,) = [item for item in graph if item.get("type") == "Annotation"]
+    (note,) = [
+        item
+        for item in graph
+        if item.get("type") == "Annotation"
+        and item["spdxId"].endswith("#source-tree-digest")
+    ]
     assert note["subject"] == root3["spdxId"]
     assert note["annotationType"] == "other"
     assert note["statement"] == statement
@@ -2034,6 +2041,53 @@ def _generate_with_info(
         for name in ("gpridge.cdx.json", "gpridge.spdx.json", "gpridge.spdx3.json")
     )
     return output, rendered
+
+
+def test_spdx_documents_carry_the_cyclonedx_build_provenance(tmp_path: Path) -> None:
+    output, _rendered = _generate_with_info(
+        tmp_path,
+        options=[
+            {"name": "buildtype", "value": "release", "section": "core"},
+            {"name": "fixture_cache", "value": "hidden-value", "section": "user"},
+        ],
+        compilers={"host": {"cpp": {"id": "gcc", "exelist": ["/usr/bin/g++"]}}},
+    )
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    expected = _component_properties(cdx)
+    source_tree = expected.pop("gpridge:source-tree-sha256")
+    assert expected.pop("gpridge:source-digest-scope") == "meson-build"
+    assert {
+        "gpridge:git-commit",
+        "gpridge:compilers",
+        "gpridge:build-options",
+        "gpridge:build-options-withheld",
+        "gpridge:inventory",
+        "gpridge:library-search-directories",
+    } <= set(expected)
+    prefix = "gpridge build provenance: "
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    (described,) = [
+        item["relatedSpdxElement"]
+        for item in spdx["relationships"]
+        if item["relationshipType"] == "DESCRIBES"
+    ]
+    (root,) = [item for item in spdx["packages"] if item["SPDXID"] == described]
+    (spdx2,) = [
+        item["comment"]
+        for item in root["annotations"]
+        if item["comment"].startswith(prefix)
+    ]
+    assert json.loads(spdx2.removeprefix(prefix)) == expected
+    assert source_tree not in spdx2
+    spdx3 = json.loads((output / "gpridge.spdx3.json").read_text())
+    (annotation,) = [
+        item
+        for item in spdx3["@graph"]
+        if item["type"] == "Annotation" and item["statement"].startswith(prefix)
+    ]
+    root_id = spdx3["@graph"][0]["rootElement"][0]
+    assert annotation["subject"] == root_id
+    assert json.loads(annotation["statement"].removeprefix(prefix)) == expected
 
 
 def test_only_allowlisted_option_values_are_published(tmp_path: Path) -> None:
