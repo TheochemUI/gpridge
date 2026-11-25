@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <sstream>
 #include <string>
 
@@ -837,24 +838,36 @@ TEST(HssvdCholeskyAgreement, IntegratedJointCovarianceMatchesItsMarginals)
     }
 }
 
+// Puts std::clog back even when configure() throws before the test can.
+struct ClogCapture {
+    std::ostringstream buffer;
+    std::streambuf* previous;
+    ClogCapture() : previous(std::clog.rdbuf(buffer.rdbuf())) { }
+    ~ClogCapture()
+    {
+        std::clog.rdbuf(previous);
+    }
+};
+
 // The dual-kernel factorization keeps no Mercer multi-index, so numBasis()
 // is 0. The report must not print that 0 as the basis size.
 TEST(HssvdCholeskyAgreement, DualKernelReportDoesNotCallTheMercerBasisZero)
 {
-    std::ostringstream captured;
-    std::streambuf* const previous = std::clog.rdbuf(captured.rdbuf());
     gpr::AtomsConfiguration cfg = twoAtomConfig();
     const gpr::Observation obs = trainingSet();
     gpr::GaussianProcessRegression gp;
-    configure(gp, obs, cfg, true, /*report_level=*/2);
-    std::clog.rdbuf(previous);
+    std::string log;
+    {
+        ClogCapture captured;
+        configure(gp, obs, cfg, true, /*report_level=*/2);
+        log = captured.buffer.str();
+    }
 
     ASSERT_TRUE(gp.hssvdDualKernelActiveForTesting());
     const gpr::StableBasisND& basis = gp.hssvdBasisForTesting();
     ASSERT_GT(basis.rank(), 0);
     ASSERT_EQ(basis.numBasis(), 0);
 
-    const std::string log = captured.str();
     const auto at = log.find("dual kernel factorize done");
     ASSERT_NE(at, std::string::npos) << log;
     const auto end = log.find('\n', at);
