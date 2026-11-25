@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 18
+const GPR_C_ABI_MINOR = 19
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
