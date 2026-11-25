@@ -534,7 +534,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return fail();
     clearHssvdBasisState();
     rigid_deflation_.reset();
-    EigenMatrix full_kernel_for_lift;
+    Eigen::Index full_rows_for_lift = 0;
     EigenMatrix kernel_deflated;
     const EigenMatrix* kernel_to_factor = &kernel;
     bool rigid_deflated_hssvd = false;
@@ -566,7 +566,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                     x, x_ind, noise_diag, jitter_sigma2, kernel_deflated,
                     Eigen::VectorXd(), unused_constant,
                     /*factor_order=*/false)) {
-                full_kernel_for_lift = std::move(kernel);
+                full_rows_for_lift = kernel.rows();
                 kernel_to_factor = &kernel_deflated;
                 rigid_deflated_hssvd = true;
             }
@@ -629,9 +629,9 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         if (hssvd_dual_factorized && hssvd_basis_.rank() > 0) {
             Eigen::MatrixXd lifted_psi = rigid_deflation_.liftRowsZeroRigid(
                 hssvd_basis_.leftSingularVectors());
-            hssvd_basis_.liftFromDeflatedSubspace(full_kernel_for_lift.rows(),
-                                                  std::move(lifted_psi),
-                                                  full_kernel_for_lift);
+            hssvd_basis_.liftFromDeflatedSubspace(
+                full_rows_for_lift, std::move(lifted_psi), rigid_deflation_,
+                2.0 * rigid_deflation_diag_.kernel_null_norm);
         }
         // The HS-SVD basis is now in full N-row observation space; clear the
         // active dense-factor projector while retaining rigid_deflation_diag_.
@@ -3230,7 +3230,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             if (!detail::verifySignalKernelRigidNullspace(right_raw, tail_state,
                                                           tail_diag))
                 return false;
-            left_block = tail_state.projectRows(kernel.leftCols(n_old));
+            EigenMatrix left_raw = kernel.leftCols(n_old);
+            if (!detail::verifyCrossBlockRigidNullspace(
+                    left_raw, tail_state, rigid_deflation_, tail_diag))
+                return false;
+            left_block = tail_state.projectRows(left_raw);
             left_block = rigid_deflation_.projectRows(left_block.transpose())
                              .transpose();
             right_block = tail_state.projectSymmetric(right_raw);
@@ -3303,8 +3307,24 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             rigid_deflation_diag_.deflated_rows = m_new;
             rigid_deflation_diag_.geometries = rigid_deflation_.num_geometries;
             rigid_deflation_diag_.rigid_modes += tail_diag.rigid_modes;
+            rigid_deflation_diag_.kernel_null_norm =
+                std::max(rigid_deflation_diag_.kernel_null_norm,
+                         tail_diag.kernel_null_norm);
+            rigid_deflation_diag_.kernel_relative_null_norm =
+                std::max(rigid_deflation_diag_.kernel_relative_null_norm,
+                         tail_diag.kernel_relative_null_norm);
+            rigid_deflation_diag_.kernel_schur_null_error =
+                std::max(rigid_deflation_diag_.kernel_schur_null_error,
+                         tail_diag.kernel_schur_null_error);
+            rigid_deflation_diag_.kernel_relative_schur_null_error =
+                std::max(rigid_deflation_diag_.kernel_relative_schur_null_error,
+                         tail_diag.kernel_relative_schur_null_error);
             rigid_deflation_diag_.applied = true;
-            rigid_deflation_diag_.reason = "deflated_exact";
+            rigid_deflation_diag_.reason =
+                (rigid_deflation_diag_.reason == "deflated_exact" &&
+                 tail_diag.reason == "deflated_exact")
+                    ? "deflated_exact"
+                    : "deflated_projected";
             training_inverse_diagonal_.resize(0);
         } else {
             extendTrainingInverseDiagonal(m_old, m_new);

@@ -1510,10 +1510,7 @@ public:
      * SCG+L-BFGS iteration counts (e.g. 28 -> 33, or 38 -> 49 across
      * max_iter=15 restarts).
      */
-    void setRigidNullDeflation(bool enabled) noexcept
-    {
-        use_rigid_null_deflation_ = enabled;
-    }
+    void setRigidNullDeflation(bool enabled);
     [[nodiscard]] bool rigidNullDeflationEnabled() const noexcept
     {
         return use_rigid_null_deflation_;
@@ -3416,12 +3413,11 @@ private:
     void ensurePosteriorFactorForPrediction();
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;
-    void appendLikelihoodNoiseGradient(const Eigen::VectorXd& alpha,
-                                       const EigenMatrix& invC,
-                                       const EigenMatrix& L_factor,
-                                       bool use_solve_based_trace,
-                                       FieldMatrixd& gdata,
-                                       FieldMatrixd& gprior) const;
+    void appendLikelihoodNoiseGradient(
+        const Eigen::VectorXd& alpha, const EigenMatrix& invC,
+        const EigenMatrix& L_factor, bool use_solve_based_trace,
+        FieldMatrixd& gdata, FieldMatrixd& gprior,
+        const detail::RigidDeflationState* deflation_override = nullptr) const;
 
     /**
      * @brief Calculate gradient with respect to covariance function.
@@ -3436,7 +3432,8 @@ private:
         [[maybe_unused]] const EigenMatrix& invC, CovFunc& cov_func,
         FieldMatrixd& gdata, FieldMatrixd& gprior, bool serial_per_rank = false,
         const TrainingKernelGeometry* training_geom = nullptr,
-        const EigenMatrix* trace_factor = nullptr);
+        const EigenMatrix* trace_factor = nullptr,
+        const detail::RigidDeflationState* deflation_override = nullptr);
 
     /// Complete matrices are replicated; disjoint contributions require a sum.
     enum class CovarianceAssemblyOwnership { Complete, Disjoint };
@@ -3670,7 +3667,8 @@ public:
 
     /// tr(K^{-1} A) through the training factor. A is in observation order.
     [[nodiscard]] double traceInverseProduct(
-        const EigenMatrix& factor, const EigenMatrix& observation_order) const;
+        const EigenMatrix& factor, const EigenMatrix& observation_order,
+        const detail::RigidDeflationState* deflation_override = nullptr) const;
 
     /**
      * @brief Remove column from the dense matrix.

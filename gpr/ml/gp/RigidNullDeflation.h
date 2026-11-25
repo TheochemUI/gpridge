@@ -26,6 +26,8 @@ struct RigidDeflationDiagnostic {
     Eigen::Index geometries = 0;
     double kernel_null_norm = 0.0;
     double kernel_relative_null_norm = 0.0;
+    double kernel_schur_null_error = 0.0;
+    double kernel_relative_schur_null_error = 0.0;
 };
 
 namespace detail {
@@ -135,11 +137,23 @@ bool prepareRigidDeflationState(
     RigidDeflationDiagnostic& diag);
 
 /// Verify ||K_signal * R||_F <= rel_tol * max(1e-30, ||K_signal_grad||_F)
-/// on the assembled signal kernel (without diagonal likelihood/jitter).
+/// on the assembled signal kernel (without diagonal likelihood/jitter), and
+/// compare the Schur-complement coupling bound sum_i ||K_i R_i||_F^2 /
+/// sigma_i^2 against rel_tol * max(1e-30, ||K_signal_grad||_F) to report either
+/// "deflated_exact" or "deflated_projected".
 bool verifySignalKernelRigidNullspace(const EigenMatrix& signal_kernel,
                                       const RigidDeflationState& state,
                                       RigidDeflationDiagnostic& diag,
                                       double rel_tol = 1e-10);
+
+/// Verify both left (tail_state) and right (old_state) rigid-motion nullspace
+/// residuals on an appended cross-covariance block K_cross
+/// (tail_state.full_rows x old_state.full_rows) in factor order.
+bool verifyCrossBlockRigidNullspace(const EigenMatrix& cross_kernel,
+                                    const RigidDeflationState& tail_state,
+                                    const RigidDeflationState& old_state,
+                                    RigidDeflationDiagnostic& diag,
+                                    double rel_tol = 1e-10);
 
 }  // namespace detail
 }  // namespace gpr

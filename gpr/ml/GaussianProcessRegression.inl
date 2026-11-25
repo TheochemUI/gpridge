@@ -566,8 +566,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     const EigenMatrix& invC, CovFunc& cov_func, FieldMatrixd& gdata,
     FieldMatrixd& gprior, bool serial_per_rank,
     const TrainingKernelGeometry* training_geom,
-    const EigenMatrix* trace_factor)
+    const EigenMatrix* trace_factor,
+    const detail::RigidDeflationState* deflation_override)
 {
+    const detail::RigidDeflationState& active_deflation =
+        deflation_override != nullptr ? *deflation_override : rigid_deflation_;
     ScopedPhaseTimer gradient_timer(PhaseTimers::gradient_seconds);
     ++PhaseTimers::gradient_count;
     const double diagonal_nugget = kernelNuggetCoefficient(x.rows());
@@ -2136,7 +2139,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             const bool accumulate_quad_blocks = alpha_k_quadratic.empty();
             bool dense_pair_local_done = false;
             const Eigen::Index expected_trace_rows =
-                activeFactorOrder(static_cast<Eigen::Index>(Ddim_rows));
+                active_deflation.activeOrderFor(
+                    static_cast<Eigen::Index>(Ddim_rows));
             const bool solve_trace =
                 trace_factor != nullptr &&
                 trace_factor->rows() == expected_trace_rows &&
@@ -2317,8 +2321,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             ScopedPhaseTimer inverse_timer(
                                 PhaseTimers::gradient_inverse_seconds);
                             for (Index_t elt = 0; elt < n_hp; ++elt)
-                                Cdl[elt] += traceInverseProduct(*trace_factor,
-                                                                solved_dk[elt]);
+                                Cdl[elt] += traceInverseProduct(
+                                    *trace_factor, solved_dk[elt],
+                                    &active_deflation);
                         }
 #ifndef GPR_LINALG_CHOLMOD
                         else {
@@ -2535,8 +2540,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 ScopedPhaseTimer inverse_timer(
                     PhaseTimers::gradient_inverse_seconds);
                 for (Index_t elt = 0; elt < n_hp; ++elt)
-                    Cdl[elt] +=
-                        traceInverseProduct(*trace_factor, dk_trace[elt]);
+                    Cdl[elt] += traceInverseProduct(
+                        *trace_factor, dk_trace[elt], &active_deflation);
             }
         }
 

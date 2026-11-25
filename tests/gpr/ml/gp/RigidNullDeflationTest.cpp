@@ -176,7 +176,9 @@ gpr::Observation makeTwoTestPoints()
 
 class TestGP : public gpr::GaussianProcessRegression {
 public:
+    using gpr::GaussianProcessRegression::decomposeCovarianceMatrix;
     using gpr::GaussianProcessRegression::evaluateEnergy;
+    using gpr::GaussianProcessRegression::evaluateEnergyAndGradientLocal;
     using gpr::GaussianProcessRegression::evaluateGradient;
 
     const Eigen::VectorXd& getTargets() const
@@ -187,6 +189,16 @@ public:
     Eigen::VectorXd getKernelParameters() const
     {
         return sexpat_cov_func->combineParameters();
+    }
+
+    bool hasActiveDenseDeflationState() const noexcept
+    {
+        return rigid_deflation_.active;
+    }
+
+    bool hasValidHssvdBasis() const noexcept
+    {
+        return hasReusableHssvdPosterior();
     }
 };
 
@@ -591,22 +603,18 @@ TEST(RigidNullDeflationTest,
     }
 }
 
-// Captures the IntervalFloor conditioning difference on a free 2-atom
-// Lennard-Jones system at sub-floor noise (sigma2 = 1e-28, jitter = 0.0):
-//   - With use_rigid_null_deflation = false (default), the 28x28 covariance
-//     retains 20 rigid-motion null modes; Cholesky fails on the full frame, so
-//     optimize() keeps initial lengthscale = 1.0, the floored noise sits below
-//     the certificate gap (certified = false), and interval certification
+// Verifies the mechanism-driven bordered-variance certification difference on
+// a free 2-atom Lennard-Jones system at identical fixed hyperparameters across
+// a sweep of sub-floor noise variances (jitter = 0.0):
+//   - Without deflation, the 28x28 signal kernel retains 20 rigid-motion null
+//     modes, so lambda_min_cert == 0 and certificate_gap = eps_k > 0. Whenever
+//     the condition-floored noise sits below certificate_gap, certification
 //     fails.
-//   - With use_rigid_null_deflation = true, projecting out the 20 null modes
-//     yields a strictly positive-definite 8x8 factor (K_r + 1e-28 I), so
-//     optimize() converges and the energy-variance interval certifies.
-// Note on marginal-likelihood optimization trajectories: on a 5-observation
-// free 2-atom LJ marginal-likelihood fit, removing the zero rigid modes
-// eliminates ~4e-11 rounding drift at step 0, shifting rgmin SCG+L-BFGS
-// iteration counts from 28 to 33 (and from 38 to 49 across a max_iter = 15
-// restart). Keeping use_rigid_null_deflation opt-in (default false) preserves
-// all existing pins.
+//   - With deflation, the 8x8 deflated kernel K_r = T^T K T removes the 20
+//     rigid null modes and is strictly positive definite (rk == 8,
+//     lambda_min_cert >> eps_k), so certificate_gap < 0 < floored and the
+//     energy-variance interval certifies with a wide margin across the entire
+//     sub-floor sweep.
 TEST(RigidNullDeflationTest, FreeTwoAtomLjSubFloorCertifiesOnlyWhenDeflated)
 {
     gpr::AtomsConfiguration cfg;
@@ -650,63 +658,382 @@ TEST(RigidNullDeflationTest, FreeTwoAtomLjSubFloorCertifiesOnlyWhenDeflated)
     query.R(1, 3) = 1.28;
     query.R(1, 4) = 0.02;
 
-    auto run_subfloor = [&](bool enable_deflation, TestGP& gp) {
+    auto configure_fixed_subfloor = [&](double sigma2_val,
+                                        bool enable_deflation, TestGP& gp) {
         gpr::InputParameters params;
-        params.gp_sigma2.value = 1e-28;
-        params.sigma2.value = 1e-28;
+        params.gp_sigma2.value = sigma2_val;
+        params.sigma2.value = sigma2_val;
         params.jitter_sigma2.value = 0.0;
-        params.magnSigma2.value = 0.0;
+        params.magnSigma2.value = 1.0;
         params.constSigma2.value = 0.0;
-        params.prior_mu.value = 0.0;
-        params.prior_nu.value = 20.0;
-        params.prior_s2.value = 1.0;
-        params.max_iter.value = 40;
-        params.tolerance_func.value = 1e-3;
-        params.tolerance_sol.value = 1e-3;
         params.report_level.value = 0;
-        params.optimization_alg.value = "SCG_opt";
         params.use_rigid_null_deflation.value = enable_deflation;
 
         gp.initialize(params, cfg);
+        gp.setHssvdBackend(true);
+        gp.setHssvdDualLapackRrr(false);
+        gp.setDisableOutputNormalization(true);
         gp.setUseZBLPriorMean(false);
         gp.setUseFFPriorMean(false);
-        gp.setHyperparameters(obs, cfg);
-        gp.optimize(obs);
+        gp.setHyperparameters(obs, cfg, false, false, false);
+        gpr::GPRSetup setup;
+        setup.sigma2 = sigma2_val;
+        setup.jitter_sigma2 = 0.0;
+        gp.setParameters(setup);
+        gp.getLikGaussian().setSigma2(sigma2_val);
+        gp.getConstantCovarianceFunction().setConstSigma2(0.0);
+        gp.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 1);
+        gp.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(0.2);
+        gp.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        gp.getSexpAtCovarianceFunction().setConfInfo(cfg);
+        gp.updateModelWithFullData(const_cast<gpr::Observation&>(obs));
     };
 
-    TestGP gp_undef;
-    run_subfloor(/*enable_deflation=*/false, gp_undef);
-    EXPECT_FALSE(gp_undef.rigidNullDeflationEnabled());
-    EXPECT_FALSE(gp_undef.rigidDeflationDiagnostic().applied);
-    gpr::BorderedNoiseReport report_undef{};
-    ASSERT_TRUE(gp_undef.tryBorderedNoiseReport(report_undef));
-    EXPECT_FALSE(report_undef.certified);
-    EXPECT_LT(report_undef.floored, report_undef.certificate_gap);
-    Eigen::RowVectorXd lo_undef, hi_undef;
-    EXPECT_THROW(
-        (void)gp_undef.tryGateEnergyVarianceInterval(query, lo_undef, hi_undef),
-        std::domain_error);
+    for (double sigma2_val: {1e-28, 1e-26, 1e-24, 1e-20, 1e-18, 1e-16}) {
+        SCOPED_TRACE(sigma2_val);
+        TestGP gp_undef;
+        configure_fixed_subfloor(sigma2_val, /*enable_deflation=*/false,
+                                 gp_undef);
+        gpr::BorderedNoiseReport report_undef{};
+        ASSERT_TRUE(gp_undef.tryBorderedNoiseReport(report_undef));
 
+        TestGP gp_def;
+        configure_fixed_subfloor(sigma2_val, /*enable_deflation=*/true, gp_def);
+        gpr::BorderedNoiseReport report_def{};
+        ASSERT_TRUE(gp_def.tryBorderedNoiseReport(report_def));
+
+        EXPECT_FALSE(report_undef.certified);
+        EXPECT_LT(report_undef.floored * 1.25, report_undef.certificate_gap);
+        Eigen::RowVectorXd lo_undef, hi_undef;
+        EXPECT_THROW((void)gp_undef.tryGateEnergyVarianceInterval(
+                         query, lo_undef, hi_undef),
+                     std::domain_error);
+
+        const auto& diag = gp_def.rigidDeflationDiagnostic();
+        EXPECT_TRUE(diag.applied);
+        EXPECT_EQ(diag.full_rows, 28);
+        EXPECT_EQ(diag.deflated_rows, 8);
+        if (sigma2_val <= 1e-20) {
+            EXPECT_EQ(diag.reason, "deflated_projected");
+            EXPECT_GT(diag.kernel_relative_schur_null_error, 1e-10);
+        } else {
+            EXPECT_EQ(diag.reason, "deflated_exact");
+            EXPECT_LE(diag.kernel_relative_schur_null_error, 1e-10);
+        }
+        EXPECT_TRUE(report_def.certified);
+        EXPECT_LT(report_def.certificate_gap, -1e-6);
+        EXPECT_GT(report_def.floored, report_def.certificate_gap);
+        Eigen::RowVectorXd lo_def, hi_def;
+        ASSERT_TRUE(
+            gp_def.tryGateEnergyVarianceInterval(query, lo_def, hi_def));
+        ASSERT_EQ(lo_def.size(), 2);
+        ASSERT_EQ(hi_def.size(), 2);
+        for (Eigen::Index i = 0; i < 2; ++i) {
+            EXPECT_TRUE(std::isfinite(lo_def(i)));
+            EXPECT_TRUE(std::isfinite(hi_def(i)));
+            EXPECT_GE(hi_def(i), lo_def(i));
+            EXPECT_GE(lo_def(i), 0.0);
+        }
+    }
+}
+
+TEST(RigidNullDeflationTest, VerifySignalKernelTiesExactStatusToNoiseScale)
+{
+    auto cfg = freeFourAtomConfig();
+    const auto obs = makeThreeGeometryTrainingSet();
+    TestGP gp;
+    configureFixedModel(gp, obs, cfg, /*hssvd=*/false,
+                        /*enable_deflation=*/true);
+    const gpr::EigenMatrix x = gp.getRMatrix();
+    const Eigen::VectorXd x_ind = gp.getRIndices();
+
+    // Build an invariant synthetic kernel with a controlled float64-sized rigid
+    // perturbation (~1e-13): at sigma2=1e-4, ||KR||^2/sigma2 is tiny
+    // ("deflated_exact"); at sigma2=1e-28, ||KR||^2/sigma2 >> 1e-10*||K||
+    // ("deflated_projected").
+    gpr::detail::RigidDeflationState basis_state;
+    gpr::RigidDeflationDiagnostic basis_diag;
+    ASSERT_TRUE(gpr::detail::prepareRigidDeflationState(
+        true, /*factor_order=*/false, cfg, x, x_ind,
+        Eigen::VectorXd::Constant(39, 1e-4), 0.0, false, basis_state,
+        basis_diag));
+
+    const gpr::EigenMatrix K_r = gpr::EigenMatrix::Identity(21, 21);
+    gpr::EigenMatrix K_sig =
+        basis_state
+            .liftRowsZeroRigid(basis_state.liftRowsZeroRigid(K_r).transpose())
+            .transpose();
+    // Inject a 1e-13 rigid-space perturbation (well below 1e-10 relative norm).
+    const auto& blk0 = basis_state.blocks[0];
+    Eigen::VectorXd r0 = Eigen::VectorXd::Zero(39);
+    for (Eigen::Index c = 0; c < basis_state.grad_dim; ++c) {
+        r0((c + 1) * basis_state.num_geometries + 0) = blk0.R(c, 0);
+    }
+    K_sig += 1e-13 * (r0 * r0.transpose());
+
+    {
+        gpr::detail::RigidDeflationState state;
+        gpr::RigidDeflationDiagnostic diag;
+        ASSERT_TRUE(gpr::detail::prepareRigidDeflationState(
+            true, /*factor_order=*/false, cfg, x, x_ind,
+            Eigen::VectorXd::Constant(39, 1e-4), 0.0, false, state, diag));
+        ASSERT_TRUE(
+            gpr::detail::verifySignalKernelRigidNullspace(K_sig, state, diag));
+        EXPECT_TRUE(diag.applied);
+        EXPECT_EQ(diag.reason, "deflated_exact");
+        EXPECT_LE(diag.kernel_relative_schur_null_error, 1e-10);
+    }
+    {
+        gpr::detail::RigidDeflationState state;
+        gpr::RigidDeflationDiagnostic diag;
+        ASSERT_TRUE(gpr::detail::prepareRigidDeflationState(
+            true, /*factor_order=*/false, cfg, x, x_ind,
+            Eigen::VectorXd::Constant(39, 1e-28), 0.0, false, state, diag));
+        ASSERT_TRUE(
+            gpr::detail::verifySignalKernelRigidNullspace(K_sig, state, diag));
+        EXPECT_TRUE(diag.applied);
+        EXPECT_EQ(diag.reason, "deflated_projected");
+        EXPECT_GT(diag.kernel_schur_null_error, 1.0);
+        EXPECT_GT(diag.kernel_relative_schur_null_error, 1e-10);
+    }
+}
+
+TEST(RigidNullDeflationTest, VerifyCrossBlockRigidNullspaceAndIncrementalAppend)
+{
+    auto cfg = freeFourAtomConfig();
+    const auto obs3 = makeThreeGeometryTrainingSet();
+
+    // Prepare a 2-geometry old_state and 1-geometry tail_state in factor order.
+    gpr::Observation obs2;
+    obs2.R = obs3.R.topRows(2);
+    obs2.E = obs3.E.leftCols(2);
+    obs2.G = obs3.G.topRows(2);
+
+    gpr::Observation obs1;
+    obs1.R = obs3.R.bottomRows(1);
+    obs1.E = obs3.E.rightCols(1);
+    obs1.G = obs3.G.bottomRows(1);
+
+    TestGP gp2;
+    configureFixedModel(gp2, obs2, cfg, /*hssvd=*/false,
+                        /*enable_deflation=*/true);
+    ASSERT_TRUE(gp2.isDecomposedSuccessfully());
+    ASSERT_EQ(gp2.getL().rows(), 14);
+    const std::size_t appends_before =
+        gp2.incrementalCholeskyUpdatesForTesting();
+
+    // Direct unit check of verifyCrossBlockRigidNullspace: valid vs corrupted.
+    {
+        const Eigen::Index D = 12;
+        gpr::EigenMatrix x_old(2 * (1 + D), D + 1);
+        Eigen::VectorXd ind_old(2 * (1 + D));
+        for (int i = 0; i < 2; ++i) {
+            for (int c = 0; c <= D; ++c) {
+                x_old.row(i * (1 + D) + c).head(D) = obs2.R.row(i);
+                x_old(i * (1 + D) + c, D) = static_cast<double>(c);
+                ind_old(i * (1 + D) + c) = static_cast<double>(c);
+            }
+        }
+        gpr::EigenMatrix x_tail(1 + D, D + 1);
+        Eigen::VectorXd ind_tail(1 + D);
+        for (int c = 0; c <= D; ++c) {
+            x_tail.row(c).head(D) = obs1.R.row(0);
+            x_tail(c, D) = static_cast<double>(c);
+            ind_tail(c) = static_cast<double>(c);
+        }
+
+        gpr::detail::RigidDeflationState old_state, tail_state;
+        gpr::RigidDeflationDiagnostic old_diag, tail_diag;
+        ASSERT_TRUE(gpr::detail::prepareRigidDeflationState(
+            true, /*factor_order=*/true, cfg, x_old, ind_old,
+            Eigen::VectorXd::Constant(x_old.rows(), 1e-4), 0.0, false,
+            old_state, old_diag));
+        ASSERT_TRUE(gpr::detail::prepareRigidDeflationState(
+            true, /*factor_order=*/true, cfg, x_tail, ind_tail,
+            Eigen::VectorXd::Constant(x_tail.rows(), 1e-4), 0.0, false,
+            tail_state, tail_diag));
+
+        // Invariant cross block T_tail * M * T_old^T passes.
+        const gpr::EigenMatrix M_r = gpr::EigenMatrix::Constant(
+            tail_state.deflated_rows, old_state.deflated_rows, 0.25);
+        const gpr::EigenMatrix valid_cross =
+            old_state
+                .liftRowsZeroRigid(
+                    tail_state.liftRowsZeroRigid(M_r).transpose())
+                .transpose();
+        tail_diag.applied = true;
+        tail_diag.reason = "deflated_exact";
+        EXPECT_TRUE(gpr::detail::verifyCrossBlockRigidNullspace(
+            valid_cross, tail_state, old_state, tail_diag));
+        EXPECT_EQ(tail_diag.reason, "deflated_exact");
+
+        // Left rigid-null leakage (tail block R) must be rejected.
+        gpr::EigenMatrix bad_left = valid_cross;
+        bad_left.middleRows(1, D).col(0) += 0.1 * tail_state.blocks[0].R.col(0);
+        gpr::RigidDeflationDiagnostic bad_left_diag = tail_diag;
+        EXPECT_FALSE(gpr::detail::verifyCrossBlockRigidNullspace(
+            bad_left, tail_state, old_state, bad_left_diag));
+        EXPECT_FALSE(bad_left_diag.applied);
+        EXPECT_EQ(bad_left_diag.reason, "kernel_nullspace_check_failed");
+
+        // Right rigid-null leakage (old block R) must be rejected.
+        gpr::EigenMatrix bad_right = valid_cross;
+        bad_right.row(0).segment(1, D) +=
+            0.1 * old_state.blocks[0].R.col(0).transpose();
+        gpr::RigidDeflationDiagnostic bad_right_diag = tail_diag;
+        EXPECT_FALSE(gpr::detail::verifyCrossBlockRigidNullspace(
+            bad_right, tail_state, old_state, bad_right_diag));
+        EXPECT_FALSE(bad_right_diag.applied);
+        EXPECT_EQ(bad_right_diag.reason, "kernel_nullspace_check_failed");
+    }
+
+    // End-to-end incremental Cholesky append on a deflated model vs undeflated
+    // incremental append from the same initial 2-geometry state.
+    TestGP gp2_ref;
+    configureFixedModel(gp2_ref, obs2, cfg, /*hssvd=*/false,
+                        /*enable_deflation=*/false);
+    gp2_ref.updateModelWithFullData(const_cast<gpr::Observation&>(obs3));
+
+    gp2.updateModelWithFullData(const_cast<gpr::Observation&>(obs3));
+    EXPECT_GT(gp2.incrementalCholeskyUpdatesForTesting(), appends_before);
+    EXPECT_EQ(gp2.getL().rows(), 21);
+    EXPECT_TRUE(gp2.rigidDeflationDiagnostic().applied);
+    EXPECT_EQ(gp2.rigidDeflationDiagnostic().reason, "deflated_exact");
+
+    gpr::Observation pred_append = makeTwoTestPoints();
+    gpr::Observation pred_ref = makeTwoTestPoints();
+    gp2.calculatePotential(pred_append);
+    gp2_ref.calculatePotential(pred_ref);
+    for (Eigen::Index i = 0; i < pred_ref.E.size(); ++i) {
+        expectRelativeClose(pred_append.E(0, i), pred_ref.E(0, i), 1e-10,
+                            "deflated append mean E");
+    }
+    for (Eigen::Index i = 0; i < pred_ref.G.size(); ++i) {
+        expectRelativeClose(pred_append.G.data()[i], pred_ref.G.data()[i],
+                            1e-10, "deflated append mean G");
+    }
+}
+
+TEST(RigidNullDeflationTest,
+     EvaluateEnergyAndGradientLocalPreservesDeflationState)
+{
+    auto cfg = freeFourAtomConfig();
+    const auto obs = makeThreeGeometryTrainingSet();
+
+    TestGP gp_ref;
+    configureFixedModel(gp_ref, obs, cfg, /*hssvd=*/false,
+                        /*enable_deflation=*/false);
     TestGP gp_def;
-    run_subfloor(/*enable_deflation=*/true, gp_def);
-    EXPECT_TRUE(gp_def.rigidNullDeflationEnabled());
-    EXPECT_TRUE(gp_def.rigidDeflationDiagnostic().applied);
-    EXPECT_EQ(gp_def.rigidDeflationDiagnostic().reason, "deflated_exact");
-    EXPECT_EQ(gp_def.rigidDeflationDiagnostic().full_rows, 28);
-    EXPECT_EQ(gp_def.rigidDeflationDiagnostic().deflated_rows, 8);
-    gpr::BorderedNoiseReport report_def{};
-    ASSERT_TRUE(gp_def.tryBorderedNoiseReport(report_def));
-    EXPECT_TRUE(report_def.certified);
-    EXPECT_GT(report_def.floored, report_def.certificate_gap);
-    Eigen::RowVectorXd lo_def, hi_def;
-    ASSERT_TRUE(gp_def.tryGateEnergyVarianceInterval(query, lo_def, hi_def));
-    ASSERT_EQ(lo_def.size(), 2);
-    ASSERT_EQ(hi_def.size(), 2);
-    for (Eigen::Index i = 0; i < 2; ++i) {
-        EXPECT_TRUE(std::isfinite(lo_def(i)));
-        EXPECT_TRUE(std::isfinite(hi_def(i)));
-        EXPECT_GE(hi_def(i), lo_def(i));
-        EXPECT_GE(lo_def(i), 0.0);
+    configureFixedModel(gp_def, obs, cfg, /*hssvd=*/false,
+                        /*enable_deflation=*/true);
+    ASSERT_TRUE(gp_def.hasActiveDenseDeflationState());
+
+    const Eigen::VectorXd w = gp_def.getKernelParameters();
+    double e_ref = 0.0;
+    double e_def = 0.0;
+    Eigen::VectorXd g_ref;
+    Eigen::VectorXd g_def;
+    gpr::EnergyAndGradient eg_ref(e_ref, g_ref);
+    gpr::EnergyAndGradient eg_def(e_def, g_def);
+    gp_ref.evaluateEnergyAndGradientLocal(w, gp_ref.getRMatrix(),
+                                          gp_ref.getRIndices(),
+                                          gp_ref.getTargets(), eg_ref);
+    gp_def.evaluateEnergyAndGradientLocal(w, gp_def.getRMatrix(),
+                                          gp_def.getRIndices(),
+                                          gp_def.getTargets(), eg_def);
+
+    EXPECT_TRUE(gp_def.hasActiveDenseDeflationState());
+    EXPECT_EQ(gp_def.getL().rows(), 21);
+    expectRelativeClose(e_def, e_ref, 1e-10, "local NLML energy");
+    ASSERT_EQ(g_def.size(), g_ref.size());
+    for (Eigen::Index i = 0; i < g_ref.size(); ++i) {
+        expectRelativeClose(g_def(i), g_ref(i), 1e-9, "local NLML gradient");
+    }
+}
+
+TEST(RigidNullDeflationTest, UniformNoiseGuardIsRelativeAtSmallVariance)
+{
+    auto cfg = freeFourAtomConfig();
+    const auto obs = makeThreeGeometryTrainingSet();
+    TestGP gp;
+    configureFixedModel(gp, obs, cfg, /*hssvd=*/false,
+                        /*enable_deflation=*/true);
+    const gpr::EigenMatrix x = gp.getRMatrix();
+    const Eigen::VectorXd x_ind = gp.getRIndices();
+
+    // Small uniform variance (1e-14) must be accepted.
+    {
+        const Eigen::VectorXd small_uniform =
+            Eigen::VectorXd::Constant(39, 1e-14);
+        gpr::detail::RigidDeflationState state;
+        gpr::RigidDeflationDiagnostic diag;
+        EXPECT_TRUE(gpr::detail::prepareRigidDeflationState(
+            true, /*factor_order=*/false, cfg, x, x_ind, small_uniform, 0.0,
+            false, state, diag));
+    }
+
+    // 2x disparity at 1e-14 (difference 1e-14 << 1e-12 absolute, but 50%
+    // relative) must be rejected.
+    {
+        Eigen::VectorXd small_nonuniform = Eigen::VectorXd::Constant(39, 1e-14);
+        small_nonuniform(3) = 2e-14;
+        gpr::detail::RigidDeflationState state;
+        gpr::RigidDeflationDiagnostic diag;
+        EXPECT_FALSE(gpr::detail::prepareRigidDeflationState(
+            true, /*factor_order=*/false, cfg, x, x_ind, small_nonuniform, 0.0,
+            false, state, diag));
+        EXPECT_FALSE(diag.applied);
+        EXPECT_EQ(diag.reason, "nonuniform_gradient_noise");
+    }
+}
+
+TEST(RigidNullDeflationTest,
+     RuntimeSetterInvalidatesFactoredPosteriorAndRefactorsOnNextUse)
+{
+    auto cfg = freeFourAtomConfig();
+    const auto obs = makeThreeGeometryTrainingSet();
+
+    // Dense path: factor undeflated, toggle on -> invalidated, next factor is
+    // deflated; toggle off -> invalidated, next factor is undeflated.
+    {
+        TestGP gp;
+        configureFixedModel(gp, obs, cfg, /*hssvd=*/false,
+                            /*enable_deflation=*/false);
+        ASSERT_TRUE(gp.isDecomposedSuccessfully());
+        ASSERT_EQ(gp.getL().rows(), 39);
+
+        gp.setRigidNullDeflation(true);
+        EXPECT_FALSE(gp.isDecomposedSuccessfully());
+        EXPECT_EQ(gp.getL().rows(), 0);
+        EXPECT_FALSE(gp.hasActiveDenseDeflationState());
+
+        ASSERT_TRUE(
+            gp.decomposeCovarianceMatrix(gp.getRMatrix(), gp.getRIndices()));
+        EXPECT_EQ(gp.getL().rows(), 21);
+        EXPECT_TRUE(gp.rigidDeflationDiagnostic().applied);
+
+        gp.setRigidNullDeflation(false);
+        EXPECT_FALSE(gp.isDecomposedSuccessfully());
+        EXPECT_EQ(gp.getL().rows(), 0);
+        EXPECT_FALSE(gp.hasActiveDenseDeflationState());
+
+        ASSERT_TRUE(
+            gp.decomposeCovarianceMatrix(gp.getRMatrix(), gp.getRIndices()));
+        EXPECT_EQ(gp.getL().rows(), 39);
+        EXPECT_FALSE(gp.rigidDeflationDiagnostic().applied);
+    }
+
+    // HS-SVD path: factor deflated, toggle off -> invalidated.
+    {
+        TestGP gp;
+        configureFixedModel(gp, obs, cfg, /*hssvd=*/true,
+                            /*enable_deflation=*/true);
+        ASSERT_TRUE(gp.hasValidHssvdBasis());
+        ASSERT_TRUE(gp.rigidDeflationDiagnostic().applied);
+
+        gp.setRigidNullDeflation(false);
+        EXPECT_FALSE(gp.hasValidHssvdBasis());
+        EXPECT_FALSE(gp.rigidDeflationDiagnostic().applied);
     }
 }
 
