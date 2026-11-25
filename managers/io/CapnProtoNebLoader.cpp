@@ -180,7 +180,8 @@ gpr::schema::NebParams::Reader requireNeb(
 }
 
 void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
-                        gpr::neb::GPNEBConfig& config)
+                        gpr::neb::GPNEBConfig& config,
+                        bool validate_rigid_deflation = true)
 {
     auto neb = requireNeb(params, "loadNebConfigFromCapnp");
 
@@ -269,8 +270,10 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.kappa_max = hssvd.getKappaMax();
     config.use_rigid_null_deflation =
         params.getGpr().getUseRigidNullDeflation();
-    gpr::detail::validateRigidNullDeflationConfiguration(
-        config.use_rigid_null_deflation, config.principled_nugget);
+    if (validate_rigid_deflation) {
+        gpr::detail::validateRigidNullDeflationConfiguration(
+            config.use_rigid_null_deflation, config.principled_nugget);
+    }
     config.use_ls_prior =
         params.getOptimizer().getLengthScalePriors().getLengthScalePrior();
 }
@@ -497,9 +500,10 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 }
 
 void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
-                             gpr::neb::GPNEBConfig& config)
+                             gpr::neb::GPNEBConfig& config,
+                             bool validate_rigid_deflation)
 {
-    applyCoreNebConfig(params, config);
+    applyCoreNebConfig(params, config, validate_rigid_deflation);
 
     // --- Uncertainty / variance arm ----------------------------------------
     auto uncertainty = params.getUncertainty();

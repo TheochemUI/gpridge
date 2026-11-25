@@ -553,8 +553,6 @@ void populateGp(const toml::table& root,
     setIfPresent<bool>(*table, "principled_nugget", [&](const auto& value) {
         hssvd.setPrincipledNugget(value);
     });
-    gpr::detail::validateRigidNullDeflationConfiguration(
-        model.getUseRigidNullDeflation(), hssvd.getPrincipledNugget());
     setIfPresent<double>(*table, "kappa_max",
                          [&](const auto& value) { hssvd.setKappaMax(value); });
     if (const auto* options = tableAt(*table, "hssvd")) {
