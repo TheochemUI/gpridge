@@ -59,6 +59,8 @@ _KNOWN_LICENSES = {
     "eindir-core": "MIT",
     "rgsaddle": "MIT",
     "dlpk": "Apache-2.0",
+    "nanobind": "BSD-3-Clause",
+    "robin-map": "MIT",
 }
 # Crates compiled into an in-tree Cargo archive. They are not Meson
 # subprojects, so their parent component activates them.
@@ -1333,6 +1335,10 @@ def _cyclonedx_component(item: dict[str, Any]) -> dict[str, Any]:
                 ),
             }
         )
+    if item.get("header_sha256"):
+        properties.append(
+            {"name": "gpridge:header-sha256", "value": str(item["header_sha256"])}
+        )
     if properties:
         payload["properties"] = properties
     return payload
@@ -1722,6 +1728,172 @@ def components_from_manifest(
     return components
 
 
+def _tree_sha256(root: Path) -> str:
+    files = sorted(path for path in root.rglob("*") if path.is_file())
+    if not files:
+        raise InTreeArtifactMissing(f"python-resolved header tree is empty: {root}")
+    digest = hashlib.sha256()
+    for path in files:
+        digest.update(path.relative_to(root).as_posix().encode())
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def _robin_map_version(robin_dir: Path) -> tuple[str, str, str]:
+    header = robin_dir / "tsl" / "robin_growth_policy.h"
+    if not header.is_file():
+        return (
+            "unknown",
+            "",
+            f"{robin_dir.name}/tsl/robin_growth_policy.h is missing",
+        )
+    text = header.read_text(encoding="utf-8", errors="replace")
+    parts: list[str] = []
+    for macro in ("TSL_RH_VERSION_MAJOR", "TSL_RH_VERSION_MINOR", "TSL_RH_VERSION_PATCH"):
+        match = re.search(rf"^\s*#\s*define\s+{macro}\s+(\d+)\b", text, re.M)
+        if not match:
+            return (
+                "unknown",
+                "",
+                f"{header.name} does not define {macro}",
+            )
+        parts.append(match.group(1))
+    return ".".join(parts), "vendored-source", ""
+
+
+def _robin_map_license(robin_dir: Path) -> tuple[str, str]:
+    for relative in ("tsl/robin_map.h", "tsl/robin_growth_policy.h", "tsl/robin_hash.h"):
+        path = robin_dir / relative
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")[:1500]
+        spdx = _spdx_expression(text)
+        if spdx:
+            return spdx, "spdx-header"
+        if "MIT License" in text:
+            return "MIT", "license-header"
+    return dependency_license({"name": "robin-map"}), "curated"
+
+
+def _nanobind_license(version: str, source: Path) -> tuple[str, str]:
+    site_packages = source.parent.parent.parent
+    candidates = [
+        site_packages / f"nanobind-{version}.dist-info" / "licenses" / "LICENSE",
+        site_packages / f"nanobind-{version}.dist-info" / "LICENSE",
+        source.parent.parent / "LICENSE",
+    ]
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        text = candidate.read_text(encoding="utf-8", errors="replace")
+        if (
+            "Redistribution and use in source and binary forms" in text
+            and "Neither the name of the" in text
+        ):
+            return "BSD-3-Clause", "license-file"
+    return dependency_license({"name": "nanobind"}), "curated"
+
+
+def python_components(
+    data: dict[str, Any],
+    source_root: Path,
+    build_root: Path,
+    *,
+    hash_files: bool = True,
+) -> list[dict[str, Any]]:
+    """Python-resolved binding dependencies (nanobind and vendored robin-map)."""
+    nb = data.get("nanobind")
+    if not isinstance(nb, dict):
+        return []
+    components: list[dict[str, Any]] = []
+    version = str(nb.get("version") or "unknown").strip() or "unknown"
+    raw_source = str(nb.get("source") or "")
+    raw_robin = str(nb.get("robin") or "")
+    header_sha = str(nb.get("header_sha256") or "")
+    source = Path(raw_source) if raw_source else None
+    files: list[dict[str, str]] = []
+    if hash_files:
+        if source is None or not source.is_file():
+            raise InTreeArtifactMissing(
+                f"python-resolved SBOM artifact for nanobind is missing: {raw_source or 'no path'}"
+            )
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        scrubbed = scrub(str(source.resolve()), source_root, build_root)
+        files = [
+            {
+                "path": str(scrubbed),
+                "relative": relative_filename(str(scrubbed)),
+                "sha256": digest,
+            }
+        ]
+    nb_license, nb_license_source = (
+        _nanobind_license(version, source)
+        if source is not None
+        else (dependency_license({"name": "nanobind"}), "curated")
+    )
+    nb_component: dict[str, Any] = {
+        "name": "nanobind",
+        "version": version,
+        "purl": purl("nanobind", version),
+        "license": nb_license,
+        "license_source": nb_license_source,
+        "version_source": "python-package" if version != "unknown" else "",
+        "files": files,
+        "header_only": False,
+        "origin": "system",
+    }
+    if not nb_component["version_source"]:
+        nb_component.pop("version_source")
+    if files:
+        nb_component["artifact"] = files[0]["path"]
+        nb_component["sha256"] = files[0]["sha256"]
+    if hash_files and header_sha:
+        nb_component["header_sha256"] = header_sha
+    components.append(nb_component)
+
+    if raw_robin:
+        robin_dir = Path(raw_robin)
+        if hash_files and not robin_dir.is_dir():
+            raise InTreeArtifactMissing(
+                f"python-resolved SBOM artifact for robin-map is missing: {raw_robin}"
+            )
+        if robin_dir.is_dir():
+            rm_version, rm_version_source, rm_version_reason = _robin_map_version(robin_dir)
+            rm_license, rm_license_source = _robin_map_license(robin_dir)
+            rm_header_sha = _tree_sha256(robin_dir) if hash_files else ""
+        else:
+            rm_version, rm_version_source, rm_version_reason = (
+                "unknown",
+                "",
+                f"robin-map include directory is missing: {raw_robin}",
+            )
+            rm_license, rm_license_source = (
+                dependency_license({"name": "robin-map"}),
+                "curated",
+            )
+            rm_header_sha = ""
+        rm_component: dict[str, Any] = {
+            "name": "robin-map",
+            "version": rm_version,
+            "purl": purl("robin-map", rm_version),
+            "license": rm_license,
+            "license_source": rm_license_source,
+            "files": [],
+            "header_only": True,
+            "origin": "system",
+        }
+        if rm_version_source:
+            rm_component["version_source"] = rm_version_source
+        if rm_version_reason:
+            rm_component["version_reason"] = rm_version_reason
+        if rm_header_sha:
+            rm_component["header_sha256"] = rm_header_sha
+        components.append(rm_component)
+    return components
+
+
 def target_outputs(records: list[dict[str, Any]]) -> dict[str, list[Path]]:
     outputs: dict[str, list[Path]] = {}
     for record in records:
@@ -1776,6 +1948,7 @@ def main() -> None:
     parser.add_argument("--header", type=Path, required=True)
     parser.add_argument("--depfile", type=Path)
     parser.add_argument("--in-tree-manifest", type=Path)
+    parser.add_argument("--python-components", type=Path)
     parser.add_argument(
         "--source-distribution",
         action="store_true",
@@ -1795,6 +1968,13 @@ def main() -> None:
     )
     if not isinstance(manifest, list):
         raise SystemExit("--in-tree-manifest must be a JSON list")
+    python_manifest = (
+        json.loads(args.python_components.read_text(encoding="utf-8"))
+        if args.python_components is not None
+        else {}
+    )
+    if not isinstance(python_manifest, dict):
+        raise SystemExit("--python-components must be a JSON object")
     project = read_json(args.meson_info, "intro-projectinfo.json", {})
     options = sorted(
         scrub(
@@ -1825,6 +2005,10 @@ def main() -> None:
         by_name = {item["name"].lower(): item for item in components}
         for extra in components_from_manifest(
             manifest, root, build_root, metadata, hash_files=hash_files
+        ):
+            by_name[extra["name"].lower()] = extra
+        for extra in python_components(
+            python_manifest, root, build_root, hash_files=hash_files
         ):
             by_name[extra["name"].lower()] = extra
         components = [by_name[name] for name in sorted(by_name)]
@@ -1931,9 +2115,38 @@ def main() -> None:
             ),
             *([args.in_tree_manifest] if args.in_tree_manifest is not None else []),
             *(
+                [args.python_components]
+                if args.python_components is not None
+                else []
+            ),
+            *(
                 Path(entry["path"])
                 for entry in manifest
                 if isinstance(entry, dict) and isinstance(entry.get("path"), str)
+            ),
+            *(
+                []
+                if args.source_distribution
+                or not isinstance(python_manifest.get("nanobind"), dict)
+                else [
+                    *(
+                        [Path(python_manifest["nanobind"]["source"])]
+                        if isinstance(python_manifest["nanobind"].get("source"), str)
+                        else []
+                    ),
+                    *(
+                        sorted(Path(python_manifest["nanobind"]["include"]).rglob("*"))
+                        if isinstance(python_manifest["nanobind"].get("include"), str)
+                        and Path(python_manifest["nanobind"]["include"]).is_dir()
+                        else []
+                    ),
+                    *(
+                        sorted(Path(python_manifest["nanobind"]["robin"]).rglob("*"))
+                        if isinstance(python_manifest["nanobind"].get("robin"), str)
+                        and Path(python_manifest["nanobind"]["robin"]).is_dir()
+                        else []
+                    ),
+                ]
             ),
         ]
         write_depfile(args.depfile, args.cdx, deps)

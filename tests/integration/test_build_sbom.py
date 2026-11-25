@@ -173,9 +173,21 @@ subprojects = {
     for prop in component.get("properties", [])
     if prop["name"] == "gpridge:meson-subproject"
 }
-# The wheel builds with wrap_mode=forcefallback: these are subprojects
-# (nanobind is resolved from the active Python environment instead of a wrap).
+# The wheel builds with wrap_mode=forcefallback: these are subprojects.
 assert {"eigen", "highway", "rgpot", "anneal"} <= subprojects, subprojects
+by_name = {component["name"]: component for component in document["components"]}
+assert {"nanobind", "robin-map"} <= by_name.keys(), sorted(by_name)
+nb = by_name["nanobind"]
+assert nb["version"] == _core._nanobind_version
+assert nb["licenses"][0]["expression"] == "BSD-3-Clause"
+assert len(nb["hashes"][0]["content"]) == 64
+nb_props = {item["name"]: item["value"] for item in nb["properties"]}
+assert nb_props["gpridge:header-sha256"] == _core._nanobind_header_sha256
+rm = by_name["robin-map"]
+assert rm["version"] != "unknown"
+assert rm["licenses"][0]["expression"] == "MIT"
+rm_props = {item["name"]: item["value"] for item in rm["properties"]}
+assert len(rm_props["gpridge:header-sha256"]) == 64
 for component in document["components"]:
     props = {item["name"]: item["value"] for item in component.get("properties", [])}
     if props.get("gpridge:artifact-origin") == "in-tree":
@@ -2320,3 +2332,129 @@ def test_newsfragment_describes_the_sbom_outputs() -> None:
     text = "\n".join(matching)
     for required in ("read_build_info", "share/gpridge/sbom", "gpr_optim/sbom"):
         assert required in text
+
+
+def test_python_components_emit_nanobind_and_robin_map(tmp_path: Path) -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "resolve_nanobind", ROOT / "python" / "resolve_nanobind.py"
+    )
+    assert spec is not None and spec.loader is not None
+    resolver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(resolver)
+    resolved = resolver.resolve()
+
+    source = _fake_source(tmp_path)
+    build = tmp_path / "build"
+    info = _write_info(build, [])
+    py_manifest = build / "sbom-python-components.json"
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "sbom_manifest.py"),
+            "--python",
+            str(py_manifest),
+            resolved["version"],
+            resolved["include"],
+            resolved["robin"],
+            resolved["source"],
+            resolved["header_sha256"],
+        ],
+        check=True,
+    )
+    output = tmp_path / "out"
+    output.mkdir()
+    depfile = tmp_path / "sbom.d"
+    subprocess.run(
+        [
+            sys.executable,
+            str(GENERATOR),
+            "--source-root",
+            str(source),
+            "--meson-info",
+            str(info),
+            "--name",
+            "fixture",
+            "--version",
+            "1",
+            "--cdx",
+            str(output / "gpridge.cdx.json"),
+            "--spdx",
+            str(output / "gpridge.spdx.json"),
+            "--spdx3",
+            str(output / "gpridge.spdx3.json"),
+            "--sha",
+            str(output / "gpridge.sbom.sha256"),
+            "--header",
+            str(output / "gpr_sbom_digest.h"),
+            "--depfile",
+            str(depfile),
+            "--python-components",
+            str(py_manifest),
+        ],
+        check=True,
+    )
+    dep_text = depfile.read_text(encoding="utf-8")
+    assert str(py_manifest) in dep_text
+    assert str(Path(resolved["source"])) in dep_text
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    by_name = {item["name"]: item for item in cdx["components"]}
+    assert {"nanobind", "robin-map"} <= by_name.keys()
+    nb = by_name["nanobind"]
+    assert nb["version"] == resolved["version"]
+    assert nb["licenses"][0]["expression"] == "BSD-3-Clause"
+    assert (
+        nb["hashes"][0]["content"]
+        == hashlib.sha256(Path(resolved["source"]).read_bytes()).hexdigest()
+    )
+    assert _properties(nb)["gpridge:header-sha256"] == resolved["header_sha256"]
+    rm = by_name["robin-map"]
+    assert rm["version"] != "unknown"
+    assert rm["licenses"][0]["expression"] == "MIT"
+    assert _properties(rm)["gpridge:header-only"] == "true"
+    assert len(_properties(rm)["gpridge:header-sha256"]) == 64
+
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    assert {"nanobind", "robin-map"} <= {item["name"] for item in spdx["packages"]}
+    spdx3 = json.loads((output / "gpridge.spdx3.json").read_text())
+    assert {"nanobind", "robin-map"} <= {
+        item["name"] for item in spdx3["@graph"] if "name" in item
+    }
+
+    sdist_out = tmp_path / "sdist-out"
+    sdist_out.mkdir()
+    subprocess.run(
+        [
+            sys.executable,
+            str(GENERATOR),
+            "--source-root",
+            str(source),
+            "--meson-info",
+            str(info),
+            "--name",
+            "fixture",
+            "--version",
+            "1",
+            "--cdx",
+            str(sdist_out / "gpridge.cdx.json"),
+            "--spdx",
+            str(sdist_out / "gpridge.spdx.json"),
+            "--spdx3",
+            str(sdist_out / "gpridge.spdx3.json"),
+            "--sha",
+            str(sdist_out / "gpridge.sbom.sha256"),
+            "--header",
+            str(sdist_out / "gpr_sbom_digest.h"),
+            "--python-components",
+            str(py_manifest),
+            "--source-distribution",
+        ],
+        check=True,
+    )
+    sdist_cdx = json.loads((sdist_out / "gpridge.cdx.json").read_text())
+    sdist_by_name = {item["name"]: item for item in sdist_cdx["components"]}
+    assert {"nanobind", "robin-map"} <= sdist_by_name.keys()
+    assert "hashes" not in sdist_by_name["nanobind"]
+    assert "gpridge:header-sha256" not in _properties(sdist_by_name["nanobind"])
+    assert "gpridge:header-sha256" not in _properties(sdist_by_name["robin-map"])

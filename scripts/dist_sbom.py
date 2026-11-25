@@ -82,6 +82,9 @@ def main() -> None:
             str(manifest),
             "--source-distribution",
         ]
+        python_manifest = build / "sbom-python-components.json"
+        if python_manifest.is_file():
+            command.extend(["--python-components", str(python_manifest)])
         subprocess.run(command, check=True)
     finally:
         header.unlink(missing_ok=True)
