@@ -1278,7 +1278,8 @@ TEST(GPMinimizerTest, SecantNewtonFactorRefusesWhatItCannotSolve)
     ASSERT_TRUE(sr1.available());
     gpr::optim::SecantNewtonFactor refused;
     EXPECT_NO_THROW(refused = gpr::optim::secantNewtonFactor(sr1));
-    EXPECT_EQ(refused.status, gpr::optim::SecantSeedStatus::NotPositiveDefinite);
+    EXPECT_EQ(refused.status,
+              gpr::optim::SecantSeedStatus::NotPositiveDefinite);
 
     const Eigen::Matrix2d stiff = Eigen::Vector2d(1.0, 1.0e-10).asDiagonal();
     gpr::optim::SecantHessian unresolved(gpr::optim::SecantHessianMethod::BFGS);

@@ -20388,7 +20388,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                         neb_log()
                             << "[oracle-refused] band refresh what=" << failure
                             << std::endl;
-                    detail::installSecantClimbingDirection(path, session, config);
+                    detail::installSecantClimbingDirection(path, session,
+                                                           config);
                     path.computeNEBForces();
                     return false;
                 }
