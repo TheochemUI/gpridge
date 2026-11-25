@@ -2568,9 +2568,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                            : std::numeric_limits<double>::infinity();
             };
             // With no feasible fitted point the input theta is the only
-            // candidate; the objective is evaluable on this data exactly
-            // when it is finite there. The probe runs only when the caller
-            // gates its all-rows retry on this answer.
+            // candidate; probe it to record whether the marginal likelihood
+            // is non-finite there, and when subset_failure_escalation_ is off
+            // also record whether the penalized objective is evaluable.
             const auto note_input_evaluability = [&]() {
                 double value = 0.0;
                 Eigen::VectorXd gradient(initial_parameters.size());

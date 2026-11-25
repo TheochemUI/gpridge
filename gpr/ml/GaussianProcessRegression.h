@@ -3565,8 +3565,9 @@ public:
         return failedOptimizer;
     }
 
-    /// Refits that kept the input theta because the marginal likelihood
-    /// there was non-finite. The stop reason names the same event.
+    /// Lifetime count of refits that kept the input theta because the
+    /// marginal likelihood there was non-finite. The stop reason names the
+    /// same event.
     [[nodiscard]] std::size_t nonfiniteMarginalLikelihoodRejections()
         const noexcept
     {

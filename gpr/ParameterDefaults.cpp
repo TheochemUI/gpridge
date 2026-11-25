@@ -65,9 +65,12 @@ void applyCanonicalReadconDimerDefaults(
     parameters.prune_threshold.value = kPruneThreshold;
     parameters.rotation_removal_projection_threshold.value =
         kRotationRemovalProjectionThreshold;
-    // Published Student-t magnitude prior. prior_s2 is also the scale of
-    // the Gaussian length prior: initialize copies this one value onto both
-    // densities. Zero is not a sentinel; the densities divide by nu and s2.
+    // Published Student-t prior parameters (mu = 0, nu = 20, s2 = 1).
+    // initialize() copies this triple onto the Student-t magnitude, Gaussian
+    // length-scale, and log-normal priors as their initial values;
+    // data-bearing setHyperparameters() then replaces Student-t s2 with
+    // target_variance and Gaussian s2 with seed_length_scale_^2. Zero is not
+    // a sentinel; the densities divide by nu and s2.
     parameters.prior_mu.value = 0.0;
     parameters.prior_nu.value = kPublishedPriorNu;
     parameters.prior_s2.value = kPublishedPriorS2;
