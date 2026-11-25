@@ -19,8 +19,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "gpr_optim_testing.h"
 #include "gpr_optim.hpp"
+#include "gpr_optim_testing.h"
 #include "gpr_optim_version.h"
 
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
