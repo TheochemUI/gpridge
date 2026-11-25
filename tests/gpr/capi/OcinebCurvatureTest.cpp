@@ -9,7 +9,9 @@
 // moves that value, and the pin is the curvature measured afterwards.
 // The HS-SVD dual eigenpairs come from Eigen's solver, not OpenBLAS
 // dsyevr, so OPENBLAS_CORETYPE=Haswell and the native SkylakeX kernel
-// take the same 55 calls to the same bits.
+// take the same 55 calls to the same bits. The library builds Eigen
+// unvectorized with no fused multiply-add, so every simd_baseline takes them
+// too.
 
 #include <gtest/gtest.h>
 
@@ -122,13 +124,13 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
     ASSERT_NE(result, nullptr);
     const double curvature = gpr::neb::testingHelpedModeCurvature();
 #if defined(GPR_LINALG_CHOLMOD)
-    // -8.6814103606355069
-    constexpr int kCalls = 55;
-    constexpr double kCurvature = -0x1.15ce1d19c2b8ep+3;
+    // -8.6351050959594957
+    constexpr int kCalls = 53;
+    constexpr double kCurvature = -0x1.1452c7ec15684p+3;
 #else
-    // -8.6117117387587054
+    // -8.7006105109523482
     constexpr int kCalls = 55;
-    constexpr double kCurvature = -0x1.1393247f1188bp+3;
+    constexpr double kCurvature = -0x1.166b66bbf8c62p+3;
 #endif
     EXPECT_EQ(state.calls, kCalls);
     EXPECT_EQ(curvature, kCurvature);

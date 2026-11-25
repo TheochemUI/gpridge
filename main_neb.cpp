@@ -846,7 +846,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Runtime", "--linalg-mode <reproducible|library>",
      "Distributed factorization: reproducible runs the tile-ordered kernels "
      "(same bits at every rank and thread count), library calls the "
-     "ScaLAPACK/SLATE routines. In-process Eigen and BLAS products remain "
+     "ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's own "
+     "solver in reproducible mode and the linked LAPACK, ScaLAPACK or "
+     "cuSOLVER in library mode. In-process Eigen and BLAS products remain "
      "single-threaded in both modes. Default reproducible."},
     {"Runtime", "--oracle-batch-chunk <K>",
      "Oracle points per batch chunk shared out over the MPI ranks: 0 "

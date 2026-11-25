@@ -10495,12 +10495,14 @@ TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
 // bounds the largest atomic displacement of a step by the translation
 // limit. The soft mode moves more than one atom, so the radius grows past
 // 0.1. The surface is the quadratic the model holds, so every step on the
-// bound reproduces the measured gradient and the bound itself doubles: the
-// floor is crossed on the fifth call, where the fixed atomic bound took
+// bound reproduces the measured gradient and the bound itself doubles. The
+// canonical scalar norm reaches that geometric bound one step earlier than the
+// former packet reduction, so the floor is crossed on the fourth call, where
+// the fixed atomic bound took
 // seven and the capped walk nine.
 TEST_F(AtomicDimerTest, CompleteStencilRefinementBoundsTheAtomicDisplacement)
 {
-    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 5, 0.1, true);
+    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 4, 0.1, true);
 }
 
 // The stencil reports a soft negative second mode where the surface rises

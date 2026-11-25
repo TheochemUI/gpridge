@@ -14,6 +14,9 @@
     defined(EIGEN_USE_MKL_ALL)
 #error "Canonical tile kernels require private, compiled Eigen arithmetic"
 #endif
+#ifdef EIGEN_VECTORIZE
+#error "Canonical tile kernels require scalar Eigen (EIGEN_DONT_VECTORIZE)"
+#endif
 
 namespace gpr::linalg::portable_tiles {
 namespace {
@@ -351,6 +354,21 @@ void solveLeftGeneral(const double* factor, std::ptrdiff_t factor_stride,
     else
         solveColumns(triangular.transpose().triangularView<Eigen::Upper>(),
                      result, items);
+}
+
+void solveVectorGeneral(const double* factor, std::ptrdiff_t factor_stride,
+                        bool lower_factor, double* rhs, std::ptrdiff_t order)
+{
+    if (order <= 0 || factor == nullptr || rhs == nullptr) return;
+    using Stride = Eigen::OuterStride<>;
+    const Eigen::Map<const Eigen::MatrixXd, 0, Stride> triangular(
+        factor, order, order, Stride(factor_stride));
+    Eigen::Map<Eigen::VectorXd> result(rhs, order);
+    if (lower_factor)
+        triangular.triangularView<Eigen::Lower>().solveInPlace(result);
+    else
+        triangular.transpose().triangularView<Eigen::Upper>().solveInPlace(
+            result);
 }
 
 void assignTransposeGram(const double* b, std::ptrdiff_t b_stride, double* c,

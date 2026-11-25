@@ -1131,9 +1131,11 @@ CliArgs parseCli(int argc, char** argv)
             .argName("NAME")
             .help("distributed factorization: reproducible (tile-ordered "
                   "kernels, same bits at every rank and thread count) or "
-                  "library (ScaLAPACK/SLATE routines); in-process Eigen and "
-                  "BLAS products remain single-threaded in both modes; "
-                  "default reproducible")
+                  "library (ScaLAPACK/SLATE routines); the HS-SVD kernel "
+                  "eigensolve runs Eigen's own solver in reproducible mode "
+                  "and the linked LAPACK, ScaLAPACK or cuSOLVER in library "
+                  "mode; in-process Eigen and BLAS products remain "
+                  "single-threaded in both modes; default reproducible")
             .handler([&](std::string_view value) {
                 const auto mode =
                     gpr::linalg::parseDistributedFactorization(value);

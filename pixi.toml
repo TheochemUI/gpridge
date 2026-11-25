@@ -218,6 +218,10 @@ pydseamslib = ">=2.11.1"
 featomic = ">=0.6.7"
 snakemake = ">=8.0"
 readcon-chemfiles = ">=0.23.2, <0.24"
+# The H2H endpoint round trip ingests CON frames through readcon_db.
+readcon-db = ">=0.2.0"
+# GFN2-xTB gradients are checked against tblite's serial evaluator.
+tblite = ">=0.8.0, <0.9"
 
 [feature.jcim.dependencies]
 python = ">=3.12,<3.13"

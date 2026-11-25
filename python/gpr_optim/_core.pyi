@@ -1467,9 +1467,11 @@ def set_linalg_mode(mode: str) -> None:
     """Select the distributed factorization for the whole process.
 
     ``"reproducible"`` (the default) uses tile-ordered kernels that give the
-    same bits at every rank and thread count. ``"library"`` uses
-    ScaLAPACK/SLATE with threaded BLAS (``gprn --linalg-mode``). Any other
-    name raises ``InvalidArgumentError``, a ``ValueError``.
+    same bits at every rank and thread count, and Eigen's own solver for the
+    HS-SVD kernel eigensolve. ``"library"`` uses ScaLAPACK/SLATE with
+    threaded BLAS and the linked LAPACK, ScaLAPACK or cuSOLVER eigensolver
+    (``gprn --linalg-mode``). Any other name raises
+    ``InvalidArgumentError``, a ``ValueError``.
     """
 
 def linalg_mode() -> str:

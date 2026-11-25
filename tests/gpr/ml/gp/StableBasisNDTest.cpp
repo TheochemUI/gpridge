@@ -37,6 +37,7 @@
 #include "../../../support/ExactBinary128.h"
 #include "BorderedCertificateEnvelope.h"
 #include "BorderedVarianceExactFixture.h"
+#include "InRangeCancellationBound.h"
 #include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/ExtendedReal.h"
@@ -2475,12 +2476,13 @@ TEST_CASE("StableBasis cross covariance cancels an in-range query",
     Eigen::MatrixXd posterior;
     REQUIRE(gpr::subtractStableBasisProjectedCrossCovariance(
         basis, cross, cross, prior, sigma2, posterior));
-    const double ulp =
-        std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
     // The query is a retained basis column, so the exact posterior diagonal
-    // is zero. Preserve the floating-point result instead of snapping it.
+    // is zero. The computed one is negative by the rounding of the column
+    // norm, and the floor below follows from the summation error of that
+    // norm. See inRangeDiagonalFloor. Preserve the negative floating-point
+    // result instead of snapping it.
     CHECK(posterior(0, 0) < 0.0);
-    CHECK(posterior(0, 0) >= -ulp);
+    CHECK(posterior(0, 0) >= -gpr::tests::inRangeDiagonalFloor(basis, noise));
 }
 
 TEST_CASE("Bordered variance enclosure uses an extended working type",
