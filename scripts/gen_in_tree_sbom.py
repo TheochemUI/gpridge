@@ -1019,8 +1019,9 @@ def _own_git_root(root: Path) -> bool:
 def git_provenance(root: Path, fallback: str) -> tuple[str, str]:
     """Return ``(commit, dirty)`` for this source root.
 
-    ``dirty`` is ``"true"`` when a tracked file differs from HEAD or when
-    the repository has no commit yet. A directory nested in some
+    ``dirty`` is ``"true"`` when a tracked file differs from HEAD, when an
+    untracked or ignored build input is present (``untracked_build_inputs``),
+    or when the repository has no commit yet. A directory nested in some
     other repository does not inherit that repository's HEAD. A git failure
     raises ``GitInspectionError``; it is never read as a clean tree.
     """
@@ -1038,7 +1039,8 @@ def git_provenance(root: Path, fallback: str) -> tuple[str, str]:
     commit = head.stdout.strip()
     status = _git(root, ["status", "--porcelain", "--untracked-files=no"])
     assert isinstance(status, str)
-    return commit, "true" if status.strip() else "false"
+    dirty = bool(status.strip()) or bool(untracked_build_inputs(root))
+    return commit, "true" if dirty else "false"
 
 
 def _tracked_entries(root: Path) -> list[tuple[str, str, str]]:
@@ -1066,8 +1068,136 @@ def _tracked_entries(root: Path) -> list[tuple[str, str, str]]:
     return entries
 
 
+# Files that Meson, the compilers, Cargo or the Python build read when they
+# sit in the source tree. An untracked or ignored one changes the build
+# without changing any tracked path.
+BUILD_INPUT_SUFFIXES = frozenset(
+    {
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".c++",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".h++",
+        ".inl",
+        ".ipp",
+        ".tpp",
+        ".tcc",
+        ".f",
+        ".for",
+        ".f90",
+        ".f95",
+        ".f03",
+        ".f08",
+        ".cu",
+        ".cuh",
+        ".rs",
+        ".py",
+        ".pyx",
+        ".pxd",
+        ".in",
+        ".toml",
+        ".wrap",
+        ".capnp",
+        ".ld",
+        ".map",
+        ".sym",
+        ".def",
+        ".diff",
+        ".patch",
+    }
+)
+BUILD_INPUT_NAMES = frozenset(
+    {"meson.build", "meson_options.txt", "meson.options", "Cargo.lock"}
+)
+
+
+def _is_build_input(path: Path) -> bool:
+    return path.name in BUILD_INPUT_NAMES or path.suffix.lower() in BUILD_INPUT_SUFFIXES
+
+
+def _pruned(directory: Path) -> bool:
+    """A Meson build directory or an installed environment prefix.
+
+    Their files are outputs or external dependencies, which the document
+    records as components, not source inputs.
+    """
+    return (
+        (directory / "meson-private").is_dir()
+        or (directory / "pyvenv.cfg").is_file()
+        or (directory / "conda-meta").is_dir()
+    )
+
+
+def _walk_source_files(root: Path, *, skip_wrap_checkouts: bool) -> list[str]:
+    """Relative paths of the regular files and symlinks under ``root``.
+
+    ``.git``, ``__pycache__``, build directories and environment prefixes
+    are skipped. With ``skip_wrap_checkouts``, so are the directories under
+    ``subprojects/`` other than ``packagefiles``: Meson downloads them and
+    each is its own component.
+    """
+    found: list[str] = []
+    for current, directories, files in os.walk(root):
+        here = Path(current)
+        kept = []
+        for name in directories:
+            child = here / name
+            if name in {".git", "__pycache__"} or child.is_symlink() or _pruned(child):
+                if child.is_symlink():
+                    found.append(child.relative_to(root).as_posix())
+                continue
+            if (
+                skip_wrap_checkouts
+                and here == root / "subprojects"
+                and name != "packagefiles"
+            ):
+                continue
+            kept.append(name)
+        directories[:] = sorted(kept)
+        for name in files:
+            found.append((here / name).relative_to(root).as_posix())
+    return sorted(found, key=lambda rel: rel.encode("utf-8", "surrogateescape"))
+
+
+def _promoted_wrap(root: Path, rel: str) -> bool:
+    """An untracked ``subprojects/<name>.wrap`` that Meson promoted.
+
+    Meson copies a wrap from a subproject's own ``subprojects/`` into the
+    top level; the copy is that subproject's input, byte for byte.
+    """
+    path = root / rel
+    parts = Path(rel).parts
+    if len(parts) != 2 or parts[0] != "subprojects" or path.suffix != ".wrap":
+        return False
+    content = path.read_bytes()
+    return any(
+        nested.read_bytes() == content
+        for nested in (root / "subprojects").glob(f"*/subprojects/{path.name}")
+        if nested.is_file()
+    )
+
+
+def untracked_build_inputs(root: Path) -> list[str]:
+    """Untracked or ignored build inputs of a git source root, path-sorted."""
+    if not _own_git_root(root):
+        return []
+    tracked = {rel for rel, _mode, _obj in _tracked_entries(root)}
+    return [
+        rel
+        for rel in _walk_source_files(root, skip_wrap_checkouts=True)
+        if rel not in tracked
+        and _is_build_input(root / rel)
+        and not _promoted_wrap(root, rel)
+    ]
+
+
 def _work_tree_entry(root: Path, rel: str, mode: str, obj: str) -> tuple[str, bytes]:
-    """``(kind, content)`` of one tracked path as it is in the work tree.
+    """``(kind, content)`` of one source path as it is in the work tree.
 
     The kind is the git mode the path has on disk (``100644``, ``100755``,
     ``120000``, ``160000``), ``absent`` for a deleted path, or ``other``.
@@ -1088,34 +1218,48 @@ def _work_tree_entry(root: Path, rel: str, mode: str, obj: str) -> tuple[str, by
     return "other", b""
 
 
-def source_digest(root: Path) -> tuple[str, str]:
-    """SHA-256 of the tracked work tree, or of ``meson.build`` outside git.
+def source_input_paths(root: Path) -> tuple[list[str], str]:
+    """The relative paths the source-tree digest covers, and its scope.
 
-    Each tracked path contributes its kind, path, and content, every field
+    A git work tree contributes its tracked paths and its untracked or
+    ignored build inputs (scope ``tracked-tree``). Any other tree, such as
+    an unpacked source archive, contributes every file
+    (``_walk_source_files``; scope ``source-tree``).
+    """
+    if _own_git_root(root):
+        tracked = [rel for rel, _mode, _obj in _tracked_entries(root)]
+        paths = sorted(
+            {*tracked, *untracked_build_inputs(root)},
+            key=lambda rel: rel.encode("utf-8", "surrogateescape"),
+        )
+        return paths, "tracked-tree"
+    return _walk_source_files(root, skip_wrap_checkouts=False), "source-tree"
+
+
+def source_digest(root: Path) -> tuple[str, str]:
+    """SHA-256 over the source input paths, and the scope name.
+
+    Each path contributes its kind, path, and content, every field
     length-prefixed, so a symlink, an executable, and a regular file with
     the same bytes differ, and no content can mimic an entry boundary.
 
-    The second value is the scope name recorded on the document:
-    ``tracked-tree`` or ``meson-build``.
+    The scope is ``tracked-tree`` or ``source-tree`` (``source_input_paths``).
     """
-    entries = _tracked_entries(root)
-    if not entries:
-        meson_build = root / "meson.build"
-        return hashlib.sha256(meson_build.read_bytes()).hexdigest(), "meson-build"
+    paths, scope = source_input_paths(root)
+    modes = {rel: (mode, obj) for rel, mode, obj in _tracked_entries(root)}
     hasher = hashlib.sha256()
-    for rel, mode, obj in entries:
+    for rel in paths:
+        mode, obj = modes.get(rel, ("", ""))
         kind, content = _work_tree_entry(root, rel, mode, obj)
         for field in (kind.encode(), rel.encode("utf-8", "surrogateescape"), content):
             hasher.update(len(field).to_bytes(8, "big"))
             hasher.update(field)
-    return hasher.hexdigest(), "tracked-tree"
+    return hasher.hexdigest(), scope
 
 
 def tracked_source_files(root: Path) -> list[Path]:
-    entries = _tracked_entries(root)
-    if not entries:
-        return [root / "meson.build"]
-    return [root / rel for rel, _mode, _obj in entries]
+    paths, _scope = source_input_paths(root)
+    return [root / rel for rel in paths]
 
 
 def _tokens(value: Any):
@@ -1955,13 +2099,13 @@ def _package_checksum(digest: str) -> list[dict[str, str]]:
 def source_tree_statement(digest: str, scope: str) -> str:
     """The root annotation that carries the source-tree digest.
 
-    The digest is this generator's own encoding of the tracked tree, not
-    the checksum of any file or archive, so it is never a package hash.
+    The digest is this generator's own encoding of the source input paths,
+    not the checksum of any file or archive, so it is never a package hash.
     """
     return (
         f"{SOURCE_TREE_PROPERTY}={digest} gpridge:source-digest-scope={scope}. "
-        "SHA-256 over the gpridge source-tree encoding (each tracked path's "
-        "git mode, path and content, length-prefixed); it is not the "
+        "SHA-256 over the gpridge source-tree encoding (each source input "
+        "path's git mode, path and content, length-prefixed); it is not the "
         "checksum of a distributed file."
     )
 

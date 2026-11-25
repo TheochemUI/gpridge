@@ -58,8 +58,15 @@ built with =-Dsbom=disabled= embeds an empty digest: =source= is then
 =sbom-disabled=, the inventory is empty, and no directory is searched, so
 another installation's SBOM is never reported for this build.
 
-The source-tree digest is SHA-256 over the tracked source tree (=git ls-files=,
-sorted by path) when that tree's git toplevel is the source root. It is this
+The source-tree digest is SHA-256 over the tracked source tree (=git ls-files=)
+together with its untracked and ignored build inputs, sorted by path, when
+the source root has its own =.git=. A build input is a file Meson, the
+compilers, Cargo or the Python build read: C, C++, Fortran, CUDA and Rust
+sources and headers, Python, =.in= templates, TOML, wraps, Cap'n Proto
+schemas, linker scripts, patches, =meson.build=, =meson_options.txt= and
+=Cargo.lock=. Build directories, environment prefixes, =__pycache__=, the
+wrap checkouts under =subprojects/= and a wrap Meson promoted from one of
+them are not inputs of the tree; each subproject is its own component. It is this
 generator's own encoding, not the checksum of any file or archive, so no
 format records it as a package hash: CycloneDX carries it in the root
 property =gpridge:source-tree-sha256=, SPDX 2.3 in an =OTHER= annotation on
@@ -67,11 +74,15 @@ the root package, and SPDX 3.0.1 in an =Annotation= whose subject is the root
 package. Both annotations begin =gpridge:source-tree-sha256=<hex>=. Each path
 contributes its work-tree kind (=100644=, =100755=, =120000= symlink, =160000=
 submodule, or =absent=), the path, and its content (a symlink's target, a
-submodule's commit), each field prefixed by its length. Otherwise
-it is the hash of =meson.build=, and =gpridge:source-digest-scope= says which.
-=gpridge:git-dirty= is =true= when a tracked file differs from HEAD. A
-directory inside some other repository does not inherit that repository's
-commit.
+submodule's commit), each field prefixed by its length. A source root
+without its own =.git=, such as an unpacked source archive, hashes every file
+under it the same way, minus build directories, environment prefixes and
+=__pycache__=. =gpridge:source-digest-scope= is =tracked-tree= or
+=source-tree= accordingly. =gpridge:git-dirty= is =true= when a tracked file
+differs from HEAD, when an untracked or ignored build input is present, or
+when the repository has no commit. A directory inside some other repository
+does not inherit that repository's commit. A =.git= that git cannot read
+stops generation; it is never reported as a clean tree.
 
 Each dependency is hashed from the library that matches its name, or from the
 first =-l= argument when the name does not match. That library is the only
