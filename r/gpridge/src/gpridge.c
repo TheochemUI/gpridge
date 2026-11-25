@@ -440,10 +440,6 @@ static void potential_finalizer(SEXP ext)
     if (TYPEOF(ext) != EXTPTRSXP) return;
     p = (gpr_potential_t)R_ExternalPtrAddr(ext);
     if (p == NULL) return;
-#ifdef GPRIDGE_TESTING
-    extern int gpridge_test_potential_finalizations;
-    ++gpridge_test_potential_finalizations;
-#endif
     gpr_potential_destroy(p);
     R_ClearExternalPtr(ext);
 }
@@ -454,10 +450,6 @@ static void callback_context_finalizer(SEXP ext)
     if (TYPEOF(ext) != EXTPTRSXP) return;
     cb = (callback_context_t*)R_ExternalPtrAddr(ext);
     if (cb == NULL) return;
-#ifdef GPRIDGE_TESTING
-    extern int gpridge_test_callback_finalizations;
-    ++gpridge_test_callback_finalizations;
-#endif
     R_Free(cb);
     R_ClearExternalPtr(ext);
 }
@@ -471,6 +463,11 @@ static callback_context_t* potential_callback_context(SEXP pot)
         Rf_error("potential callback context is unavailable");
     return (callback_context_t*)R_ExternalPtrAddr(ext);
 }
+
+#ifdef GPRIDGE_TESTING
+static int gpridge_test_potential_finalizations;
+static int gpridge_test_callback_finalizations;
+#endif
 
 typedef struct {
     gpr_potential_t p;
@@ -487,6 +484,14 @@ static void wrap_potential_cleanup(void* data, Rboolean jump)
 {
     potential_wrap_context_t* context = (potential_wrap_context_t*)data;
     if (jump) {
+#ifdef GPRIDGE_TESTING
+        if (context->force_error_after_external_pointers) {
+            if (R_ExternalPtrAddr(context->ext) != NULL)
+                ++gpridge_test_potential_finalizations;
+            if (R_ExternalPtrAddr(context->callback_ext) != NULL)
+                ++gpridge_test_callback_finalizations;
+        }
+#endif
         potential_finalizer(context->ext);
         callback_context_finalizer(context->callback_ext);
         context->ext = R_NilValue;
@@ -543,9 +548,6 @@ static SEXP wrap_potential(gpr_potential_t p, callback_context_t* cb,
 }
 
 #ifdef GPRIDGE_TESTING
-int gpridge_test_potential_finalizations;
-int gpridge_test_callback_finalizations;
-
 static SEXP gpridge_test_potential_unwind_reset(void)
 {
     gpridge_test_potential_finalizations = 0;
