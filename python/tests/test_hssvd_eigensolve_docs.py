@@ -37,13 +37,21 @@ def test_numerics_and_hssvd_pages_name_the_real_path_and_c_api():
     numerics = _text("docs/orgmode/explanation/methods/numerics.org")
     assert "does not call LAPACK =dsyevr_=" in numerics
     assert "timedSymmetricEigen" in numerics
-    assert "gpr_model_set_hssvd_backend= (ABI 1.19" in numerics
+    assert "gpr_model_set_hssvd_backend=" in numerics
+    assert "use_hssvd_backend=" in numerics
+    assert "ABI 1.19" in numerics
+    assert "GPR_HSSVD_BACKEND_CHOLESKY=" in numerics
     assert "C API has no switch" not in numerics
     assert "909c3c085" not in numerics
 
     hssvd = _text("docs/orgmode/howto/hssvd.org")
-    assert "gpr_model_set_hssvd_backend= (ABI 1.19)" in hssvd
+    assert "gpr_model_set_hssvd_backend=" in hssvd
+    assert "use_hssvd_backend=" in hssvd
+    assert "ABI 1.19" in hssvd
     assert "neither call uses LAPACK =dsyevr_=" in hssvd
+    assert "GPModel%set_hssvd_backend" in hssvd
+    assert "model_set_hssvd_backend" in hssvd
+    assert "Model::set_hssvd_backend" in hssvd
     assert "C API has no switch" not in hssvd
     assert "909c3c085" not in hssvd
 

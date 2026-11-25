@@ -11,7 +11,7 @@
 //   bench_mean_hessian run KERNEL METHOD N D [REPS]
 //   bench_mean_hessian sweep [MAX_SECONDS_PER_CALL]
 //
-// KERNEL  sexpat | pullback_se
+// KERNEL  sexpat | sexpat_long_double | pullback_se
 // METHOD  dense      Hessian assembled from the stable action interface
 //         columns    prepared Hessian action applied to the D unit vectors
 //         hvp        prepare at the query, then one Hessian action
@@ -119,14 +119,19 @@ Problem makeProblem(const std::string& kernel, Eigen::Index n, Eigen::Index dof)
     p.direction =
         Eigen::VectorXd::NullaryExpr(dof, [&] { return uniform(rng); });
     p.variance = 1.3;
-    if (kernel == "sexpat") {
+    if (kernel == "sexpat" || kernel == "sexpat_long_double") {
         p.length = 0.5;
         auto primitive = std::make_shared<gpr::SexpatCF>();
         primitive->setConfInfo(configuration(atoms, base));
         primitive->setMagnSigma2(p.variance);
         primitive->setLengthScale(p.length);
+        const auto precision = kernel == "sexpat_long_double"
+                                   ? gpr::Sexpat::HessianPrecision::LongDouble
+                                   : gpr::Sexpat::HessianPrecision::Double;
+        primitive->setHessianPrecision(precision);
         p.kernel = std::make_shared<gpr::Sexpat>(
-            std::shared_ptr<const gpr::SexpatCF>(std::move(primitive)));
+            std::shared_ptr<const gpr::SexpatCF>(std::move(primitive)),
+            precision);
         return p;
     }
     // Rigid translations are the chart's constraints, so the chart has
@@ -333,7 +338,8 @@ int main(int argc, char** argv)
         // Seconds of each method at the last (N, D) per kernel, to skip a
         // cell whose predicted cost (linear in N, cubic in D) is over budget.
         std::map<std::string, std::pair<double, double>> last;
-        for (const char* kernel: {"sexpat", "pullback_se"}) {
+        for (const char* kernel:
+             {"sexpat", "sexpat_long_double", "pullback_se"}) {
             for (const Eigen::Index dof: {9, 30, 90}) {
                 for (const Eigen::Index n: {50, 200, 800}) {
                     const Problem p = makeProblem(kernel, n, dof);
