@@ -340,6 +340,11 @@ fn abi_1_15_refined_half_matches_the_measured_hessian() {
     assert!((ln_nu - reference).abs() < 1e-2);
     let err = safe::htst_ln_prefactor(&halves[1].0.half, &halves[0].0.half).expect_err("swapped");
     assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
+    assert_eq!(halves[0].1.half.omega_scale, 1.0);
+    let mut other_unit = halves[0].1.half;
+    other_unit.omega_scale = 2.0;
+    let err = safe::htst_ln_prefactor(&other_unit, &halves[1].1.half).expect_err("mixed omega_scale");
+    assert_eq!(err.status, gpr::GPR_ERR_UNIT_MISMATCH);
 
     // A failing closure is an oracle error, not a value.
     let mut broken = |_: &[f64]| -> (f64, Vec<f64>) { panic!("oracle down") };

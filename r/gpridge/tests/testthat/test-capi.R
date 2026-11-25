@@ -951,6 +951,32 @@ test_that("posterior-mean derivatives agree with each other", {
   expect_true(cond$report$factor_appended %in% c(0L, 1L))
 })
 
+test_that("ln prefactor refuses halves of different omega_scale", {
+  consts <- gpr_constants()
+  native <- htst_options_defaults()
+  native$project_translation <- 0L
+  native$project_rotation <- 0L
+  scaled <- native
+  scaled$omega_scale <- 9.82269385e13
+  x <- c(0.2, -0.1, 0.4)
+  minimum <- htst_half_from_hessian(diag(c(1, 3, 5)), x,
+                                    consts$GPR_HTST_MINIMUM, options = scaled)
+  saddle <- htst_half_from_hessian(diag(c(-2, 3, 5)), x,
+                                   consts$GPR_HTST_SADDLE, options = native)
+  expect_identical(minimum$omega_scale, 9.82269385e13)
+  expect_identical(saddle$omega_scale, 1)
+  err <- tryCatch(htst_ln_prefactor(minimum, saddle),
+                  gpridge_error = function(e) e)
+  expect_s3_class(err, "gpridge_error")
+  expect_identical(err$status, consts$GPR_ERR_UNIT_MISMATCH)
+  expect_identical(err$status_name, "GPR_ERR_UNIT_MISMATCH")
+  scaled_saddle <- htst_half_from_hessian(diag(c(-2, 3, 5)), x,
+                                          consts$GPR_HTST_SADDLE,
+                                          options = scaled)
+  expect_equal(htst_ln_prefactor(minimum, scaled_saddle)$ln_nu,
+               log(9.82269385e13 / (2 * pi)), tolerance = 1e-12)
+})
+
 test_that("harmonic halves match the analytic Lennard-Jones stretch", {
   consts <- gpr_constants()
   fit <- lj_dimer_model()

@@ -389,6 +389,75 @@ TEST(CapiHarmonicPrefactor, SaddleIndexAndVineyardRatio)
               GPR_ERR_INVALID_ARG);
 }
 
+TEST(CapiHarmonicPrefactor, LnPrefactorRefusesHalvesOfDifferentOmegaScale)
+{
+    // The pair of SaddleIndexAndVineyardRatio, the minimum in rad/s for eV,
+    // Angstrom and amu and the saddle in native units.
+    gpr_htst_options_t native = gpr_htst_options_defaults();
+    native.project_translation = 0;
+    native.project_rotation = 0;
+    gpr_htst_options_t scaled = native;
+    scaled.omega_scale = GPR_HTST_OMEGA_EV_ANGSTROM_AMU;
+    const double x[3] = {0.2, -0.1, 0.4};
+    const double saddle_h[9] = {-2.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 5.0};
+    const double minimum_h[9] = {1.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 5.0};
+    gpr_htst_half_t minimum = freshHalf(), saddle = freshHalf();
+    ASSERT_EQ(gpr_htst_half_from_hessian(&scaled, nullptr, 0, minimum_h, x, 3,
+                                         GPR_HTST_MINIMUM, nullptr, &minimum),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_htst_half_from_hessian(&native, nullptr, 0, saddle_h, x, 3,
+                                         GPR_HTST_SADDLE, nullptr, &saddle),
+              GPR_SUCCESS);
+    ASSERT_EQ(minimum.status, GPR_HTST_OK);
+    ASSERT_EQ(saddle.status, GPR_HTST_OK);
+    EXPECT_EQ(minimum.omega_scale, GPR_HTST_OMEGA_EV_ANGSTROM_AMU);
+    EXPECT_EQ(saddle.omega_scale, 1.0);
+
+    double ln_nu = 7.0, ln_nu_std = 7.0;
+    EXPECT_EQ(gpr_htst_ln_prefactor(&minimum, &saddle, &ln_nu, &ln_nu_std),
+              GPR_ERR_UNIT_MISMATCH);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_UNIT_MISMATCH);
+    EXPECT_NE(std::string(gpr_last_error()).find("omega_scale"),
+              std::string::npos);
+    EXPECT_STREQ(gpr_status_name(GPR_ERR_UNIT_MISMATCH),
+                 "GPR_ERR_UNIT_MISMATCH");
+    EXPECT_EQ(ln_nu, 7.0);
+    EXPECT_EQ(ln_nu_std, 7.0);
+    EXPECT_EQ(gpr_htst_ln_prefactor(&saddle, &minimum, &ln_nu, &ln_nu_std),
+              GPR_ERR_INVALID_ARG);
+
+    // Both halves in rad/s: one more factor of omega_scale at the minimum.
+    gpr_htst_half_t native_minimum = freshHalf();
+    ASSERT_EQ(
+        gpr_htst_half_from_hessian(&native, nullptr, 0, minimum_h, x, 3,
+                                   GPR_HTST_MINIMUM, nullptr, &native_minimum),
+        GPR_SUCCESS);
+    double native_ln_nu = 0.0;
+    ASSERT_EQ(
+        gpr_htst_ln_prefactor(&native_minimum, &saddle, &native_ln_nu, nullptr),
+        GPR_SUCCESS);
+    gpr_htst_half_t scaled_saddle = freshHalf();
+    ASSERT_EQ(
+        gpr_htst_half_from_hessian(&scaled, nullptr, 0, saddle_h, x, 3,
+                                   GPR_HTST_SADDLE, nullptr, &scaled_saddle),
+        GPR_SUCCESS);
+    ASSERT_EQ(gpr_htst_ln_prefactor(&minimum, &scaled_saddle, &ln_nu, nullptr),
+              GPR_SUCCESS);
+    EXPECT_NEAR(ln_nu, native_ln_nu + std::log(GPR_HTST_OMEGA_EV_ANGSTROM_AMU),
+                1e-12);
+
+    // A half without a usable omega_scale is not a half to combine.
+    gpr_htst_half_t short_half = minimum;
+    short_half.struct_size = offsetof(gpr_htst_half_t, omega_scale);
+    EXPECT_EQ(
+        gpr_htst_ln_prefactor(&short_half, &scaled_saddle, &ln_nu, nullptr),
+        GPR_ERR_INVALID_ARG);
+    gpr_htst_half_t unset = minimum;
+    unset.omega_scale = 0.0;
+    EXPECT_EQ(gpr_htst_ln_prefactor(&unset, &scaled_saddle, &ln_nu, nullptr),
+              GPR_ERR_INVALID_ARG);
+}
+
 TEST(CapiHarmonicPrefactor, ArgumentsAndStructSizes)
 {
     const double x[3] = {0.0, 0.0, 0.0};

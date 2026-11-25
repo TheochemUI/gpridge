@@ -2656,7 +2656,7 @@ static gpr_htst_half_t htst_half_init(void)
 static SEXP htst_half_to_r(const gpr_htst_half_t* h, const double* frequencies,
                            const int* measured, int n_coords)
 {
-    const char* names[15] = {"status",
+    const char* names[16] = {"status",
                              "kind",
                              "source",
                              "n_coords",
@@ -2669,9 +2669,10 @@ static SEXP htst_half_to_r(const gpr_htst_half_t* h, const double* frequencies,
                              "ln_sum",
                              "ln_sum_std",
                              "imaginary_frequency",
+                             "omega_scale",
                              "frequencies",
                              "measured"};
-    SEXP elts[15], out;
+    SEXP elts[16], out;
     PROTECT(elts[0] = scalar_int(h->status));
     PROTECT(elts[1] = scalar_int(h->kind));
     PROTECT(elts[2] = scalar_int(h->source));
@@ -2685,22 +2686,23 @@ static SEXP htst_half_to_r(const gpr_htst_half_t* h, const double* frequencies,
     PROTECT(elts[10] = scalar_real(h->ln_sum));
     PROTECT(elts[11] = scalar_real(h->ln_sum_std));
     PROTECT(elts[12] = scalar_real(h->imaginary_frequency));
+    PROTECT(elts[13] = scalar_real(h->omega_scale));
     if (frequencies) {
-        PROTECT(elts[13] = Rf_allocVector(REALSXP, n_coords));
-        memcpy(REAL(elts[13]), frequencies, (size_t)n_coords * sizeof(double));
-    } else {
-        PROTECT(elts[13] = R_NilValue);
-    }
-    if (measured) {
-        int i;
-        PROTECT(elts[14] = Rf_allocVector(LGLSXP, n_coords));
-        for (i = 0; i < n_coords; ++i)
-            LOGICAL(elts[14])[i] = measured[i] != 0;
+        PROTECT(elts[14] = Rf_allocVector(REALSXP, n_coords));
+        memcpy(REAL(elts[14]), frequencies, (size_t)n_coords * sizeof(double));
     } else {
         PROTECT(elts[14] = R_NilValue);
     }
-    PROTECT(out = named_list(names, elts, 15));
-    UNPROTECT(16);
+    if (measured) {
+        int i;
+        PROTECT(elts[15] = Rf_allocVector(LGLSXP, n_coords));
+        for (i = 0; i < n_coords; ++i)
+            LOGICAL(elts[15])[i] = measured[i] != 0;
+    } else {
+        PROTECT(elts[15] = R_NilValue);
+    }
+    PROTECT(out = named_list(names, elts, 16));
+    UNPROTECT(17);
     return out;
 }
 
@@ -2721,6 +2723,7 @@ static gpr_htst_half_t htst_half_from_r(SEXP x, const char* what)
     h.ln_sum = Rf_asReal(list_elt(x, "ln_sum"));
     h.ln_sum_std = Rf_asReal(list_elt(x, "ln_sum_std"));
     h.imaginary_frequency = Rf_asReal(list_elt(x, "imaginary_frequency"));
+    h.omega_scale = Rf_asReal(list_elt(x, "omega_scale"));
     return h;
 }
 

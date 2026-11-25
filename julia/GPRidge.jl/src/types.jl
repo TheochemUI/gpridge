@@ -429,6 +429,7 @@ struct HtstHalf
     ln_sum::Cdouble
     ln_sum_std::Cdouble
     imaginary_frequency::Cdouble
+    omega_scale::Cdouble
 end
 
 # name => (sizeof, (field, offsetof)...)
@@ -584,12 +585,12 @@ const _LAYOUT = (
         (:project_translation, 16), (:project_rotation, 20),
         (:max_measured, 24), (:omega_scale, 32), (:tolerance, 40),
         (:fd_step, 48), (:variance_step, 56))),
-    (HtstHalf, 72, (
+    (HtstHalf, 80, (
         (:struct_size, 0), (:status, 8), (:kind, 12), (:source, 16),
         (:n_coords, 20), (:n_projected, 24), (:n_modes, 28),
         (:n_negative, 32), (:oracle_calls, 36), (:n_measured, 40),
         (:converged, 44), (:ln_sum, 48), (:ln_sum_std, 56),
-        (:imaginary_frequency, 64))),
+        (:imaginary_frequency, 64), (:omega_scale, 72))),
 )
 
 function check_layout()

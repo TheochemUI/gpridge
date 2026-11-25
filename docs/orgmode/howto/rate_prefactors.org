@@ -150,7 +150,9 @@ int main(void)
 The numbers are in native units: unit masses and \(\varepsilon = \sigma =
 1\). Pass one mass per atom and set =omega_scale= to
 =GPR_HTST_OMEGA_EV_ANGSTROM_AMU= for frequencies in Hz from eV, Angstrom and
-amu.
+amu. Each half records the =omega_scale= it was computed with, and
+=gpr_htst_ln_prefactor= returns =GPR_ERR_UNIT_MISMATCH= for two halves whose
+scales differ, since their =ln_sum= are in different units.
 
 * Build a prefactor from two halves
 

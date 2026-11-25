@@ -95,6 +95,8 @@ struct Half {
     double ln_sum_std = 0.0;
     /// |nu| of the unstable saddle mode; zero for a minimum.
     double imaginary_frequency = 0.0;
+    /// Options::omega_scale of ln_sum and the frequencies.
+    double omega_scale = 1.0;
     int oracle_calls = 0;
     int n_measured = 0;
     bool converged = false;

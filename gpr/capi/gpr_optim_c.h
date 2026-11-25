@@ -205,6 +205,8 @@ enum {
     GPR_ERR_ABI = -11,            /**< ABI 1.1: header and library disagree */
     GPR_ERR_OUT_OF_SUPPORT = -12, /**< ABI 1.19: a query's posterior energy
                                        std exceeds the caller's threshold */
+    GPR_ERR_UNIT_MISMATCH = -13,  /**< ABI 1.19: inputs that must share a
+                                       unit were computed in different ones */
     GPR_ERR_INTERNAL = -99
 };
 
@@ -2337,7 +2339,8 @@ gpr_htst_options_t gpr_htst_options_defaults(void);
  * the standard deviation of ln nu_i from the mode's diagonal curvature
  * variance var_i. Covariance between modes is not included. An estimate,
  * never a certificate, and 0 for a measured Hessian. oracle_calls counts
- * this half's own oracle calls.
+ * this half's own oracle calls. omega_scale records the option the half
+ * was computed with, so halves in different units are not combined.
  */
 typedef struct gpr_htst_half {
     size_t struct_size;
@@ -2354,6 +2357,8 @@ typedef struct gpr_htst_half {
     double ln_sum;
     double ln_sum_std;
     double imaginary_frequency; /**< |nu| of the unstable saddle mode */
+    double omega_scale; /**< gpr_htst_options_t::omega_scale of ln_sum and
+                             the frequencies */
 } gpr_htst_half_t;
 
 /**
@@ -2406,8 +2411,10 @@ int gpr_htst_half_checked(gpr_model_t model, gpr_oracle_fn oracle,
  * @brief ln nu = minimum->ln_sum - saddle->ln_sum and its spread
  * sqrt(std_min^2 + std_saddle^2). GPR_ERR_INVALID_ARG unless the halves
  * are a GPR_HTST_MINIMUM and a GPR_HTST_SADDLE with status OK or
- * NOT_CONVERGED, and the minimum has exactly one more real (positive)
- * mode than the saddle (n_modes).
+ * NOT_CONVERGED, struct_size covers omega_scale, and the minimum has
+ * exactly one more real (positive) mode than the saddle (n_modes).
+ * GPR_ERR_UNIT_MISMATCH when the halves were computed with different
+ * omega_scale values: their ln_sum are in different frequency units.
  */
 int gpr_htst_ln_prefactor(const gpr_htst_half_t* minimum,
                           const gpr_htst_half_t* saddle, double* ln_nu,

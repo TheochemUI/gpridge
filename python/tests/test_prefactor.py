@@ -42,6 +42,7 @@ from gpr_optim.errors import (
     NotTrainedError,
     OracleError,
     OutOfSupportError,
+    UnitMismatchError,
     UnsupportedError,
 )
 
@@ -233,6 +234,36 @@ def test_saddle_index_and_vineyard_ratio():
     assert math.isfinite(wrong.ln_sum)
     with pytest.raises(InvalidArgumentError):
         htst_ln_prefactor(wrong, saddle)
+
+
+def test_ln_prefactor_refuses_halves_of_different_omega_scale():
+    native = HtstOptions()
+    native.project_translation = False
+    native.project_rotation = False
+    scaled = HtstOptions()
+    scaled.project_translation = False
+    scaled.project_rotation = False
+    scaled.omega_scale = gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU
+    x = np.array([0.2, -0.1, 0.4])
+    saddle_h = np.diag([-2.0, 3.0, 5.0])
+    minimum_h = np.diag([1.0, 3.0, 5.0])
+    minimum = htst_half_from_hessian(minimum_h, x, HtstKind.MINIMUM, options=scaled)
+    saddle = htst_half_from_hessian(saddle_h, x, HtstKind.SADDLE, options=native)
+    assert minimum.omega_scale == gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU
+    assert saddle.omega_scale == 1.0
+    with pytest.raises(UnitMismatchError, match="omega_scale") as raised:
+        htst_ln_prefactor(minimum, saddle)
+    assert raised.value.status == -13
+    assert raised.value.status_name == "GPR_ERR_UNIT_MISMATCH"
+
+    native_ln_nu, _ = htst_ln_prefactor(
+        htst_half_from_hessian(minimum_h, x, HtstKind.MINIMUM, options=native), saddle
+    )
+    scaled_saddle = htst_half_from_hessian(saddle_h, x, HtstKind.SADDLE, options=scaled)
+    ln_nu, _ = htst_ln_prefactor(minimum, scaled_saddle)
+    assert ln_nu == pytest.approx(
+        native_ln_nu + math.log(gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU), abs=1e-12
+    )
 
 
 def test_options_defaults_and_argument_errors():

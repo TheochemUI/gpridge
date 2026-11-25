@@ -32,7 +32,8 @@ are probabilistic estimates, never certificates.
 A half is a list with the fields of \code{gpr_htst_half_t} plus
 \code{frequencies} and, for oracle halves, \code{measured} flags;
 \code{htst_ln_prefactor} combines a minimum and a saddle half into
-\eqn{\ln\nu}. Searches do not compute halves until
+\eqn{\ln\nu}, and fails with status \code{GPR_ERR_UNIT_MISMATCH} when
+their \code{omega_scale} differ. Searches do not compute halves until
 \code{request_prefactor} opts this thread in with \code{enabled = 1}.
 \code{NULL} options do so and select the surrogate. \code{neb_search}
 results then carry the halves as \code{prefactor}, including local and
