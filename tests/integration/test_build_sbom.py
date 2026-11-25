@@ -2016,7 +2016,7 @@ def test_git_commit_ignores_a_parent_repository(tmp_path: Path) -> None:
         assert props["gpridge:git-commit"] != parent
         assert props["gpridge:git-commit"] == project_version()
         assert props["gpridge:git-dirty"] == "false"
-        assert props["gpridge:source-digest-scope"] == "meson-build"
+        assert props["gpridge:source-digest-scope"] == "source-tree"
     finally:
         shutil.rmtree(source)
 
@@ -2075,7 +2075,7 @@ def test_source_tree_digest_is_an_annotation_not_a_package_checksum(
     module = _generator_module()
     output = _generate_case(tmp_path, [])
     digest, scope = module.source_digest(tmp_path / "source")
-    assert scope == "meson-build"
+    assert scope == "source-tree"
     cdx = json.loads((output / "gpridge.cdx.json").read_text())
     root = cdx["metadata"]["component"]
     assert "hashes" not in root
@@ -2173,6 +2173,77 @@ def _committed_repo(directory: Path, files: dict[str, str]) -> Path:
         ["git", "commit", "-q", "-m", "init"], cwd=directory, check=True, env=env
     )
     return directory
+
+
+def test_untracked_and_ignored_build_inputs_make_the_tree_dirty(
+    tmp_path: Path,
+) -> None:
+    module = _generator_module()
+    source = _committed_repo(
+        tmp_path / "repo",
+        {
+            "meson.build": "project('t')\n",
+            ".gitignore": "fallback/\n*.log\n",
+            "src.cpp": "int x;\n",
+        },
+    )
+    clean, scope = module.source_digest(source)
+    assert scope == "tracked-tree"
+    assert module.git_provenance(source, "v")[1] == "false"
+    (source / "notes.log").write_text("not read by the build\n")
+    (source / "README.local").write_text("not read by the build\n")
+    build = source / "builddir"
+    (build / "meson-private").mkdir(parents=True)
+    (build / "generated.h").write_text("#define OUTPUT 1\n")
+    venv = source / ".venv"
+    venv.mkdir()
+    (venv / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    (venv / "module.py").write_text("x = 1\n")
+    checkout = source / "subprojects" / "dep"
+    (checkout / "subprojects").mkdir(parents=True)
+    (checkout / "dep.h").write_text("#define DEP 1\n")
+    (checkout / "subprojects" / "inner.wrap").write_text("[wrap-file]\n")
+    (source / "subprojects" / "inner.wrap").write_text("[wrap-file]\n")
+    assert module.untracked_build_inputs(source) == []
+    assert module.source_digest(source) == (clean, "tracked-tree")
+    assert module.git_provenance(source, "v")[1] == "false"
+    for rel in ("fallback/config.h", "extra.h", "subprojects/other.wrap"):
+        path = source / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#define FALLBACK 1\n")
+        assert module.untracked_build_inputs(source) == [rel]
+        assert module.git_provenance(source, "v")[1] == "true", rel
+        first, _scope = module.source_digest(source)
+        assert first != clean, rel
+        path.write_text("#define FALLBACK 2\n")
+        assert module.source_digest(source)[0] not in {clean, first}, rel
+        assert source / rel in module.tracked_source_files(source)
+        path.unlink()
+    assert module.source_digest(source) == (clean, "tracked-tree")
+
+
+def test_a_tree_without_git_hashes_every_source_file(tmp_path: Path) -> None:
+    module = _generator_module()
+    source = _fake_source(tmp_path)
+    (source / "src.cpp").write_text("int x;\n")
+    first, scope = module.source_digest(source)
+    assert scope == "source-tree"
+    assert first != hashlib.sha256((source / "meson.build").read_bytes()).hexdigest()
+    (source / "src.cpp").write_text("int y;\n")
+    second = module.source_digest(source)[0]
+    assert second != first
+    (source / "data.txt").write_text("read by a custom target\n")
+    third = module.source_digest(source)[0]
+    assert third not in {first, second}
+    build = source / "build"
+    (build / "meson-private").mkdir(parents=True)
+    (build / "output.o").write_bytes(b"\0")
+    assert module.source_digest(source)[0] == third
+    assert set(module.tracked_source_files(source)) == {
+        source / "meson.build",
+        source / "src.cpp",
+        source / "data.txt",
+    }
 
 
 def test_git_inspection_failures_stop_generation(tmp_path: Path) -> None:
@@ -2283,7 +2354,7 @@ def test_spdx_documents_carry_the_cyclonedx_build_provenance(tmp_path: Path) -> 
     cdx = json.loads((output / "gpridge.cdx.json").read_text())
     expected = _component_properties(cdx)
     source_tree = expected.pop("gpridge:source-tree-sha256")
-    assert expected.pop("gpridge:source-digest-scope") == "meson-build"
+    assert expected.pop("gpridge:source-digest-scope") == "source-tree"
     assert {
         "gpridge:git-commit",
         "gpridge:compilers",
