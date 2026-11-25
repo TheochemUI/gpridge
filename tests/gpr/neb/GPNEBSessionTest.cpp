@@ -5200,6 +5200,129 @@ TEST(GPNEBTest, ImageNeighborhoodRecoversPrunedRowFromArchive)
     session.setObservationArchive(nullptr);
 }
 
+// Image 1 of a three-image session whose local set is two selected rows
+// (global rows 0 and 1) followed by one archived row, the geometry of an
+// acquisition the global set no longer holds.
+struct ArchivedNeighbourFixture {
+    gpr::neb::ActiveLearningSession session;
+    std::unique_ptr<gpr::neb::ObservationArchive> archive;
+    std::vector<Eigen::VectorXd> positions;
+
+    explicit ArchivedNeighbourFixture(const std::string& name)
+    {
+        session.gp_setup = [](gpr::InputParameters& params,
+                              gpr::AtomsConfiguration& atoms_config) {
+            params = makeTwoAtomGPParams();
+            atoms_config = makeTwoAtomGPConfig();
+        };
+        session.initialise();
+        const std::string archive_dir = ::testing::TempDir() + "/" + name;
+        std::filesystem::remove_all(archive_dir);
+        std::vector<int> z;
+        const auto& nrs = session.atoms_config.atomicNrs;
+        for (Eigen::Index c = 0; c < nrs.size(); ++c) {
+            z.push_back(static_cast<int>(nrs(0, c)));
+        }
+        std::array<double, 9> box{};
+        box[0] = box[4] = box[8] = 25.0;
+        archive =
+            std::make_unique<gpr::neb::ObservationArchive>(archive_dir, z, box);
+        session.setObservationArchive(archive.get());
+        for (int i = 0; i < 3; ++i)
+            positions.push_back(acquire(i));
+
+        gpr::Observation reduced;
+        reduced.R.resize(2, session.training_obs.R.cols());
+        reduced.E.resize(2, 1);
+        reduced.G.resize(2, session.training_obs.G.cols());
+        for (int k = 0; k < 2; ++k) {
+            const int src = k == 0 ? 0 : 2;
+            reduced.R.row(k) = session.training_obs.R.row(src);
+            reduced.E(k, 0) = session.training_obs.E(src, 0);
+            reduced.G.row(k) = session.training_obs.G.row(src);
+        }
+        session.training_obs = reduced;
+        session.initializePerImage(3);
+        session.setImageNeighborhood(1, {0, 1}, &positions[1]);
+    }
+
+    ~ArchivedNeighbourFixture()
+    {
+        session.setObservationArchive(nullptr);
+    }
+
+    Eigen::VectorXd acquire(int i)
+    {
+        Eigen::VectorXd position = makeTwoAtomGPConfig().positions.row(0);
+        position(2) += 0.05 * static_cast<double>(i + 1);
+        position(5) -= 0.04 * static_cast<double>(i + 1);
+        session.appendObservation(position, -1.0 - 0.25 * i, 0.1 * position);
+        return position;
+    }
+};
+
+// An image's local set is its selected rows in selection order followed by
+// the archived rows. A row the image is oracled at afterwards joins the
+// selected rows, so the archived rows stay behind them, and a repeated draw
+// at a selected row refreshes that row and no other.
+TEST(GPNEBTest, ImageRowsBindToSelectedIndicesWhenArchivedRowsRideBehind)
+{
+    ArchivedNeighbourFixture fixture("gpneb-archive-binding");
+    auto& session = fixture.session;
+    const auto& positions = fixture.positions;
+    const auto& model = session.image_models[1];
+    ASSERT_EQ(model.archivedKeys().size(), 1u);
+    ASSERT_EQ(model.observations().R.rows(), 3);
+
+    const Eigen::VectorXd fresh = fixture.acquire(3);
+    ASSERT_TRUE(session.attachImageObservation(1, 2));
+    ASSERT_EQ(model.selectedIndices(), (std::vector<int>{0, 1, 2}));
+    ASSERT_EQ(model.observations().R.rows(), 4);
+    const auto& local = model.observations();
+    for (std::size_t k = 0; k < model.selectedIndices().size(); ++k) {
+        const int global = model.selectedIndices()[k];
+        EXPECT_TRUE(local.R.row(static_cast<Eigen::Index>(k))
+                        .isApprox(session.training_obs.R.row(global), 0.0))
+            << "local row " << k << " is not global row " << global;
+    }
+    EXPECT_TRUE(local.R.row(3).transpose().isApprox(positions[1], 1.0e-12))
+        << "the archived row moved off the end of the local set";
+
+    session.appendObservation(1, positions[0], -9.0, 0.3 * positions[0]);
+    ASSERT_EQ(local.R.rows(), 4);
+    for (Eigen::Index a = 0; a < local.R.rows(); ++a) {
+        for (Eigen::Index b = a + 1; b < local.R.rows(); ++b) {
+            EXPECT_FALSE(
+                (local.R.row(a).array() == local.R.row(b).array()).all())
+                << "local rows " << a << " and " << b << " are one geometry";
+        }
+    }
+    EXPECT_TRUE(local.R.row(0).transpose().isApprox(positions[0], 1.0e-12));
+    EXPECT_NEAR(local.E(0, 0), session.training_obs.E(0, 0), 1.0e-12);
+    EXPECT_TRUE(local.R.row(2).transpose().isApprox(fresh, 1.0e-12));
+}
+
+// Removing a selected global row removes that row from the image's local
+// set, wherever archived rows sit, and leaves the archived rows in place.
+TEST(GPNEBTest, RemovingASelectedRowKeepsTheArchivedRowsOfTheImage)
+{
+    ArchivedNeighbourFixture fixture("gpneb-archive-removal");
+    auto& session = fixture.session;
+    const auto& positions = fixture.positions;
+    const auto& model = session.image_models[1];
+    ASSERT_EQ(model.selectedIndices(), (std::vector<int>{0, 1}));
+    ASSERT_EQ(model.observations().R.rows(), 3);
+
+    session.compactAfterRowRemoval(0);
+    ASSERT_EQ(model.selectedIndices(), (std::vector<int>{0}));
+    const auto& local = model.observations();
+    ASSERT_EQ(local.R.rows(), 2);
+    EXPECT_TRUE(local.R.row(0).transpose().isApprox(positions[2], 1.0e-12))
+        << "the surviving selected row is not the one the index names";
+    EXPECT_TRUE(local.R.row(1).transpose().isApprox(positions[1], 1.0e-12))
+        << "the archived row was lost or moved";
+}
+
 // Rows already in the archive are completed oracle evaluations. Joining
 // that archive trains on them. Per-image re-selection must not admit the
 // same geometry a second time once it is an active training row.
