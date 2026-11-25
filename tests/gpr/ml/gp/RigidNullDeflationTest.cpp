@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/PhaseTimers.h"
 #include "gpr/ml/gp/RigidNullDeflation.h"
@@ -1545,6 +1546,145 @@ TEST(RigidNullDeflationTest,
 {
     expectDeflatedProjectedCurvatureHasNoRigidModes(
         freeDimerConfig(), dimerTrainingSet(), /*modes_per_geometry=*/5);
+}
+
+void expectContractedCrossCovarianceHasNoRigidModes(
+    const gpr::AtomsConfiguration& cfg_in, const gpr::Observation& obs,
+    const gpr::Observation& queries, Eigen::Index modes_per_geometry)
+{
+    auto cfg = cfg_in;
+    TestGP gp;
+    configureSubFloorDenseModel(gp, obs, cfg, /*sigma2=*/1e-40,
+                                /*learn_noise=*/false);
+    ASSERT_TRUE(gp.isDecomposedSuccessfully());
+    ASSERT_TRUE(gp.rigidDeflationDiagnostic().applied);
+    ASSERT_EQ(gp.rigidDeflationDiagnostic().reason, "deflated_projected");
+    ASSERT_TRUE(gp.hasActiveDenseDeflationState());
+
+    const gpr::EigenMatrix left = queries.R.topRows(1);
+    const gpr::EigenMatrix right = queries.R.bottomRows(1);
+    const Eigen::Index D = left.cols();
+    const Eigen::Index channels = D + 1;
+    Eigen::VectorXd weights(channels);
+    for (Eigen::Index k = 0; k < channels; ++k) {
+        weights(k) = std::sin(0.7 * static_cast<double>(k) + 0.3) +
+                     0.1 * static_cast<double>(k % 3);
+    }
+
+    gpr::EigenMatrix sigma;
+    gp.calculateBackgroundObservationPosteriorCrossCovariance(left, right,
+                                                              sigma);
+    gpr::EigenMatrix contracted;
+    gp.calculateBackgroundObservationPosteriorCrossCovariance(
+        left, right, contracted, &weights);
+    ASSERT_EQ(sigma.rows(), channels);
+    ASSERT_EQ(sigma.cols(), channels);
+    ASSERT_EQ(contracted.rows(), channels);
+    ASSERT_EQ(contracted.cols(), 1);
+
+    // Query-side projectors P = blockdiag(1, B B^T) remove each query
+    // geometry's rigid gradient modes.
+    const auto query_projector = [&](const gpr::EigenMatrix& positions,
+                                     gpr::EigenMatrix& R) {
+        gpr::EigenMatrix B;
+        EXPECT_TRUE(gpr::detail::buildRigidMotionBasisForGeometry(
+            positions.row(0), cfg.cell, R, B));
+        EXPECT_EQ(R.cols(), modes_per_geometry);
+        gpr::EigenMatrix P = gpr::EigenMatrix::Zero(channels, channels);
+        P(0, 0) = 1.0;
+        P.bottomRightCorner(D, D) = B * B.transpose();
+        return P;
+    };
+    gpr::EigenMatrix R_left, R_right;
+    const gpr::EigenMatrix P_left = query_projector(left, R_left);
+    const gpr::EigenMatrix P_right = query_projector(right, R_right);
+    const Eigen::VectorXd explicit_contracted =
+        P_left * sigma * P_right * weights;
+
+    const auto& state = gp.deflationState();
+    const ExplicitRigidProjector T = explicitRigidProjector(state);
+    aux::AuxiliaryFunctionality layout;
+    gpr::EigenMatrix left_rows, right_rows;
+    Eigen::VectorXd left_indices, right_indices;
+    layout.assembleMatrixOfRepetitiveCoordinates(left, left_rows, left_indices);
+    layout.assembleMatrixOfRepetitiveCoordinates(right, right_rows,
+                                                 right_indices);
+    gpr::EigenMatrix prior, left_cross, right_cross;
+    gp.evaluateCovarianceMatrix(left_rows, right_rows, left_indices,
+                                right_indices, prior,
+                                /*serial_per_rank=*/true);
+    gp.evaluateCovarianceMatrix(gp.getRMatrix(), left_rows, gp.getRIndices(),
+                                left_indices, left_cross,
+                                /*serial_per_rank=*/true);
+    gp.evaluateCovarianceMatrix(gp.getRMatrix(), right_rows, gp.getRIndices(),
+                                right_indices, right_cross,
+                                /*serial_per_rank=*/true);
+    left_cross = gp.rowsInTrainingFactorLayout(left_cross);
+    right_cross = gp.rowsInTrainingFactorLayout(right_cross);
+
+    // Forward-error bound of K(l,r) w - K(l,X) T x with the Cholesky solve
+    // x = C_r^{-1} T^T K(X,r) w: (N_r + channels) * u times the prior term
+    // plus kappa_2(C_r) times the correction term, both before they cancel.
+    const gpr::EigenMatrix L = gp.getL().triangularView<Eigen::Lower>();
+    const Eigen::JacobiSVD<gpr::EigenMatrix> svd(L);
+    const double l_cond =
+        svd.singularValues().maxCoeff() / svd.singularValues().minCoeff();
+    const double condition = l_cond * l_cond;
+    ASSERT_TRUE(std::isfinite(condition));
+    const gpr::EigenMatrix left_r = T.T.transpose() * left_cross;
+    const Eigen::VectorXd solved =
+        L.transpose().triangularView<Eigen::Upper>().solve(
+            L.triangularView<Eigen::Lower>().solve(T.T.transpose() *
+                                                   (right_cross * weights)));
+    const double magnitude =
+        (prior.cwiseAbs() * weights.cwiseAbs()).maxCoeff() +
+        condition *
+            (left_r.cwiseAbs().transpose() * solved.cwiseAbs()).maxCoeff();
+    const double tol = static_cast<double>(state.deflated_rows + channels) *
+                       std::numeric_limits<double>::epsilon() * magnitude;
+
+    // The rigid lift U Sigma_R^{-1} U^T of the training solve is the leak this
+    // guards against; it is far above the tolerance here.
+    const Eigen::VectorXd inv_var = T.rigid_variance.cwiseInverse();
+    const Eigen::VectorXd leak =
+        left_cross.transpose() *
+        (T.U *
+         (inv_var.asDiagonal() * (T.U.transpose() * (right_cross * weights))));
+    ASSERT_GT(leak.cwiseAbs().maxCoeff(), 1e3 * tol);
+
+    const Eigen::VectorXd rigid_left =
+        R_left.transpose() * contracted.col(0).tail(D);
+    EXPECT_LE(rigid_left.cwiseAbs().maxCoeff(), tol)
+        << "contracted covariance along query rigid modes";
+    const Eigen::VectorXd explicit_rigid_left =
+        R_left.transpose() * explicit_contracted.tail(D);
+    EXPECT_LE(explicit_rigid_left.cwiseAbs().maxCoeff(), tol);
+    for (Eigen::Index k = 0; k < channels; ++k) {
+        EXPECT_LE(std::abs(contracted(k, 0) - explicit_contracted(k)), tol)
+            << "contracted vs P*Sigma*P*w at channel " << k
+            << " contracted=" << contracted(k, 0)
+            << " explicit=" << explicit_contracted(k);
+    }
+}
+
+TEST(RigidNullDeflationTest,
+     DeflatedProjectedContractedCrossCovarianceVanishesOnRigidModesNonlinear)
+{
+    expectContractedCrossCovarianceHasNoRigidModes(
+        freeFourAtomConfig(), makeThreeGeometryTrainingSet(),
+        makeTwoTestPoints(), /*modes_per_geometry=*/6);
+}
+
+TEST(RigidNullDeflationTest,
+     DeflatedProjectedContractedCrossCovarianceVanishesOnRigidModesLinear)
+{
+    gpr::Observation queries;
+    queries.R.resize(2, 6);
+    queries.R.row(0) = rotatedDimer(1.05, 0.68);
+    queries.R.row(1) = rotatedDimer(1.2, 0.73);
+    expectContractedCrossCovarianceHasNoRigidModes(freeDimerConfig(),
+                                                   dimerTrainingSet(), queries,
+                                                   /*modes_per_geometry=*/5);
 }
 
 TEST(RigidNullDeflationTest, PeriodicMicModeCountsFor1D2DAnd3D)

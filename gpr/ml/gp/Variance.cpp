@@ -874,21 +874,22 @@ void GaussianProcessRegression::
         EigenMatrix left_cross, right_cross;
         training_cross(left, left_rows, left_indices, left_cross, false);
         training_cross(right, right_rows, right_indices, right_cross, false);
-        if (contract) {
-            const Eigen::VectorXd rhs =
-                permuteTrainingVector(right_cross * *mean_weights);
-            const Eigen::VectorXd action =
-                solveTrainingCovarianceInFactorLayout(rhs);
-            covariance.col(0).noalias() -=
-                permuteTrainingRows(left_cross).transpose() * action;
-            covariance *= variance_scale2;
-            return;
-        }
         left_cross = permuteTrainingRows(left_cross);
-        right_cross = permuteTrainingRows(right_cross);
+        if (contract) {
+            right_cross = permuteTrainingRows(right_cross * *mean_weights);
+        } else {
+            right_cross = permuteTrainingRows(right_cross);
+        }
         if (rigid_deflation_.isActiveForFullOrder(left_cross.rows())) {
             left_cross = rigid_deflation_.projectRows(left_cross);
             right_cross = rigid_deflation_.projectRows(right_cross);
+        }
+        if (contract) {
+            const Eigen::VectorXd action =
+                trainingSolver().solve(right_cross.col(0));
+            covariance.col(0).noalias() -= left_cross.transpose() * action;
+            covariance *= variance_scale2;
+            return;
         }
         subtractCholeskyCrossCovariance(trainingSolver(), left_cross,
                                         right_cross, covariance);
