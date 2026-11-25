@@ -2811,6 +2811,33 @@ def write_depfile(path: Path, target: Path, dependencies: list[Path]) -> None:
     path.write_text(body + "\n", encoding="utf-8")
 
 
+def git_head_files(root: Path) -> list[Path]:
+    """``HEAD`` and the branch ref it names, for a git source root.
+
+    The document records the commit, so a new commit or a checkout has to
+    rerun the generator even when no tracked file changes.
+    """
+    if not _own_git_root(root):
+        return []
+    files = [_git_path(root, "HEAD")]
+    symbolic = subprocess.run(
+        ["git", "-C", str(root), "symbolic-ref", "--quiet", "HEAD"],
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    if symbolic.returncode == 0 and symbolic.stdout.strip():
+        files.append(_git_path(root, symbolic.stdout.strip()))
+    return files
+
+
+def _git_path(root: Path, name: str) -> Path:
+    resolved = _git(root, ["rev-parse", "--git-path", name])
+    assert isinstance(resolved, str)
+    path = Path(resolved.strip())
+    return path if path.is_absolute() else root / path
+
+
 def write_if_changed(path: Path, data: bytes) -> None:
     """Write generated output only when its bytes changed.
 
@@ -3021,6 +3048,7 @@ def main() -> None:
             root / "meson_options.txt",
             root / "pyproject.toml",
             *tracked_source_files(root),
+            *git_head_files(root),
             *args.meson_info.glob("intro-*.json"),
             *(
                 []
