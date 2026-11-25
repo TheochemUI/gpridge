@@ -3049,7 +3049,6 @@ if get_option('use_capnp')
         check: false,
     )
     if _pytest_check.returncode() == 0
-        _gen_capnp_test = meson.project_source_root() / 'python/tests/test_gen_capnp_params.py'
         test(
             'test_gen_capnp_params',
             find_program('python3'),
@@ -3057,8 +3056,7 @@ if get_option('use_capnp')
                 '-m',
                 'pytest',
                 '--noconftest',
-                _gen_capnp_test + '::test_missing_generated_schema_hint_names_the_dimer_schema',
-                _gen_capnp_test + '::test_populate_message_from_toml_defaults_prior',
+                meson.project_source_root() / 'python/tests/test_gen_capnp_params.py',
             ],
             workdir: meson.project_source_root(),
             env: test_env,

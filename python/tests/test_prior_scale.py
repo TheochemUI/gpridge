@@ -76,3 +76,72 @@ def test_initialize_rejects_nonpositive_prior():
     model = GaussianProcessRegression()
     with pytest.raises(InvalidArgumentError, match="s2"):
         model.initialize(params, _two_atoms())
+
+
+def test_populate_message_from_toml_defaults_prior_initializes_gp(
+    tmp_path, monkeypatch
+):
+    import importlib.util
+    import logging
+    import sys
+    import types
+    from pathlib import Path
+
+    import ase
+    import capnp
+    from gpr_optim.ase_bridge import make_atoms_configuration
+
+    root = Path(__file__).resolve().parents[2]
+    schema = capnp.load(str(root / "schema" / "gprd_params.capnp"))
+
+    tomli_mod = types.ModuleType("tomli")
+    rich_mod = types.ModuleType("rich")
+    rich_logging = types.ModuleType("rich.logging")
+    rich_console = types.ModuleType("rich.console")
+
+    class _DummyHandler(logging.NullHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__()
+
+    class _DummyConsole:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    rich_logging.RichHandler = _DummyHandler
+    rich_console.Console = _DummyConsole
+
+    monkeypatch.setitem(sys.modules, "tomli", tomli_mod)
+    monkeypatch.setitem(sys.modules, "rich", rich_mod)
+    monkeypatch.setitem(sys.modules, "rich.logging", rich_logging)
+    monkeypatch.setitem(sys.modules, "rich.console", rich_console)
+    monkeypatch.setitem(sys.modules, "gprd_params_capnp", schema)
+
+    spec = importlib.util.spec_from_file_location(
+        "gen_capnp_params_under_test", root / "schema" / "gen_capnp_params.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    atoms = ase.Atoms("H2", positions=[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    atoms_cfg = make_atoms_configuration(atoms)
+    for idx, cfg in enumerate(
+        [
+            {"gpr": {"gpSigma2": 1e-4, "prior": {"mu": 0.0}}},
+            {"gpr": {"gpSigma2": 1e-4}},
+            {},
+        ]
+    ):
+        out = tmp_path / f"gen_{idx}.bin"
+        msg = module.populate_message_from_toml(cfg)
+        with out.open("wb") as handle:
+            msg.write(handle)
+        with out.open("rb") as handle:
+            loaded = schema.InputParameters.read(handle)
+        params = default_parameters()
+        params["prior_mu"] = float(loaded.gpr.prior.mu)
+        params["prior_nu"] = float(loaded.gpr.prior.nu)
+        params["prior_s2"] = float(loaded.gpr.prior.s2)
+        gp = GaussianProcessRegression()
+        gp.initialize(params, atoms_cfg)
+

@@ -227,6 +227,12 @@ TEST(PriorScale, SetHyperparametersLeavesNuAndRejectsANonPositiveOne)
     EXPECT_DOUBLE_EQ(
         model.getSexpAtCovarianceFunction().getPriorParametersSqrtt().getNu(),
         0.0);
+
+    // Under a log-normal magnitude prior, the Student-t prior is inactive even
+    // in a classic profile, so setHyperparameters matches initialize() and
+    // setModelProfile() by allowing a non-positive nu.
+    model.getSexpAtCovarianceFunction().setUseLogNormalMagnPrior(true);
+    EXPECT_NO_THROW(model.setHyperparameters(observation, cfg));
 }
 
 TEST(PriorScale, NonFiniteMarginalLikelihoodRefitIsReported)

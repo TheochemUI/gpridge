@@ -1,6 +1,7 @@
 import importlib.util
 import logging
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -75,6 +76,7 @@ def test_populate_message_from_toml_defaults_prior(tmp_path, monkeypatch):
     cases = [
         {"gpr": {"gpSigma2": 1e-4, "prior": {"mu": 0.0}}},
         {"gpr": {"gpSigma2": 1e-4}},
+        {},
     ]
     for idx, cfg in enumerate(cases):
         out = tmp_path / f"gen_{idx}.bin"
@@ -96,41 +98,6 @@ def test_populate_message_from_toml_defaults_prior(tmp_path, monkeypatch):
     assert shipped.gpr.prior.s2 == 1.0
 
 
-def test_populate_message_from_toml_defaults_prior_initializes_gp(
-    tmp_path, monkeypatch
-):
-    schema = capnp.load(str(ROOT / "schema" / "gprd_params.capnp"))
-    module = _load_gen_capnp_params(monkeypatch, schema)
-
-    import ase
-    import gpr_optim
-    from gpr_optim._api import default_parameters
-    from gpr_optim._core import GaussianProcessRegression
-    from gpr_optim.ase_bridge import make_atoms_configuration
-
-    assert gpr_optim is not None
-    atoms = ase.Atoms("H2", positions=[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-    atoms_cfg = make_atoms_configuration(atoms)
-    for idx, cfg in enumerate(
-        [
-            {"gpr": {"gpSigma2": 1e-4, "prior": {"mu": 0.0}}},
-            {"gpr": {"gpSigma2": 1e-4}},
-        ]
-    ):
-        out = tmp_path / f"gen_{idx}.bin"
-        msg = module.populate_message_from_toml(cfg)
-        with out.open("wb") as handle:
-            msg.write(handle)
-        with out.open("rb") as handle:
-            loaded = schema.InputParameters.read(handle)
-        params = default_parameters()
-        params["prior_mu"] = float(loaded.gpr.prior.mu)
-        params["prior_nu"] = float(loaded.gpr.prior.nu)
-        params["prior_s2"] = float(loaded.gpr.prior.s2)
-        gp = GaussianProcessRegression()
-        gp.initialize(params, atoms_cfg)
-
-
 def test_cibuildwheel_test_requires_lists_pycapnp():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     test_requires = pyproject["tool"]["cibuildwheel"]["test-requires"]
@@ -138,4 +105,22 @@ def test_cibuildwheel_test_requires_lists_pycapnp():
         req == "pycapnp" or req.startswith(("pycapnp>", "pycapnp=", "pycapnp~"))
         for req in test_requires
     )
+
+
+def test_params_capnp_design_doc_matches_schema_version():
+    schema_text = (ROOT / "schema" / "params.capnp").read_text(encoding="utf-8")
+    match = re.search(
+        r"const\s+currentSchemaVersion\s*:UInt16\s*=\s*(\d+)\s*;", schema_text
+    )
+    assert match is not None
+    version = match.group(1)
+    design_doc = (
+        ROOT / "docs" / "orgmode" / "development" / "design" / "params_capnp.org"
+    ).read_text(encoding="utf-8")
+    assert re.search(rf"=currentSchemaVersion=\s+is\s+{version}\.", design_doc)
+
+    meson_text = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
+    assert "python/tests/test_gen_capnp_params.py::" not in meson_text
+    assert "_gen_capnp_test +" not in meson_text
+
 
