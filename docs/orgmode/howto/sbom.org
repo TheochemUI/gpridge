@@ -11,10 +11,16 @@ in-tree generator records Meson's resolved build dependencies.
 =recipe.yaml=, and an EasyBuild =.eb= file. It writes =package.sbom.cdx.json=
 (CycloneDX 1.5, no timestamp), =package.spdx.json= (SPDX 2.3), and
 =package.spdx3.json= (SPDX 3.0). Component identity is a package URL. A
-64-hex source digest is SHA-256. =scripts/emit_recipe_sboms.py= runs that
+64-hex source digest is SHA-256. =scripts/gen_recipe_sbom.py= runs that
 command for the recipes in this repository. There is no checked-in
 easyconfig; the EasyBuild document is produced after
 =easybuild/generate_easyconfig.py= writes one.
+
+#+begin_src bash :eval no
+python scripts/gen_recipe_sbom.py --eb-stack eb-stack \
+  --source packaging/spack/packages/gpridge/package.py \
+  --output gpridge.recipe.cdx.json --sha gpridge.recipe.sbom.sha256
+#+end_src
 
 * What the build inventory adds
 
@@ -66,13 +72,14 @@ SPDX 2.3 =fileName= values are relative paths. The SPDX 3
 =createdBy= IRI is the =SoftwareAgent= element =https://gpridge.org/tool/gpridge-sbom=
 in the same document.
 
-Dependency versions come from =runtime_dependency_versions= when that function
-is importable. Until then =read_build_info()["source"]= is
-=gpridge-internal-fallback= and the versions are the CycloneDX components.
+Dependency versions are read from the component registry when it is available.
+Otherwise =read_build_info()["source"]= is =gpridge-internal-fallback= and
+the versions are the CycloneDX components.
 
 * Turning it on
 
-The Meson option =sbom= is =auto= by default. Both =auto= and =enabled= write
+The Meson option =-Dsbom= is =auto= by default. Both =-Dsbom=auto= and
+=-Dsbom=enabled= write
 the primary build SBOM with the in-tree generator; neither requires
 =eb-stack=. =disabled= still compiles the library, with an empty digest.
 When a compatible =eb-stack= is on =PATH=, it additionally writes a
