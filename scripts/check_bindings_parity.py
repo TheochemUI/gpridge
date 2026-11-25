@@ -686,6 +686,8 @@ def check_python(spec: dict) -> dict:
         "gpr_model_get_sigma2": ("core_cls", "_core", "GaussianProcessRegression.get_sigma2", (), "float", ()),
         "gpr_model_set_sigma2": ("core_cls", "_core", "GaussianProcessRegression.set_sigma2", ("sigma2", "observations"), "None", ("InvalidArgumentError",)),
         "gpr_model_set_rff_features": ("core_cls", "_core", "GaussianProcessRegression.set_rff_features_requested", ("n_features",), "None", ()),
+        "gpr_model_set_rigid_null_deflation": ("core_cls", "_core", "GaussianProcessRegression.set_rigid_null_deflation", ("enabled",), "None", ("InvalidArgumentError",)),
+        "gpr_model_get_rigid_null_deflation": ("core_cls", "_core", "GaussianProcessRegression.rigid_null_deflation_enabled", (), "bool", ()),
         "gpr_model_predict_energy_variance_interval": ("core_cls", "_core", "GaussianProcessRegression.predict_energy_variance_interval", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError", "CholeskyError")),
         "gpr_model_predict_energy_variance_interval_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_energy_variance_interval", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError", "CholeskyError")),
         "gpr_model_get_noise_floor_report": ("core_cls", "_core", "GaussianProcessRegression.noise_floor_report", (), "NoiseFloorReport", ("NotTrainedError", "UnsupportedError", "CholeskyError")),

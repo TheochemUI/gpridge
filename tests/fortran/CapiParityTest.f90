@@ -180,6 +180,15 @@ program capi_parity_test
   call model%get_rff_selection(rff_sel, ierr)
   if (ierr /= GPR_SUCCESS .or. rff_sel%automatic /= 0) &
       error stop 'get_rff_selection failed'
+  if (model%get_rigid_null_deflation(ierr)) &
+      error stop 'rigid_null_deflation default /= false'
+  if (ierr /= GPR_SUCCESS) error stop 'get_rigid_null_deflation failed'
+  call model%set_rigid_null_deflation(.true., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'set_rigid_null_deflation(.true.) failed'
+  if (.not. model%get_rigid_null_deflation(ierr)) &
+      error stop 'rigid_null_deflation after enable /= true'
+  call model%set_rigid_null_deflation(.false., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'set_rigid_null_deflation(.false.) failed'
 
   ! PotentialHandle with uncertainty on Morse surface
   pot = gpr_potential_from_force_with_uncertainty(morse_force_u)

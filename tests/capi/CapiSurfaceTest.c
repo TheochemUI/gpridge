@@ -588,6 +588,54 @@ static void test_model_hessian(void)
         }
         gpr_model_destroy(rff_model);
 
+        /* Rigid-null deflation getter/setter (ABI 1.21): default off, rejects
+         * invalid arguments and TP models, invalidates a trained handle when
+         * toggled, and produces matching predictions once re-trained. */
+        {
+            gpr_model_t defl_model = gpr_model_create(GPR_MODEL_GP);
+            gpr_model_config_t defl_cfg = gpr_model_config_defaults();
+            int flag = -1;
+            double e_undef = 0.0, e_defl = 0.0;
+            double g_undef[N_COORDS], g_defl[N_COORDS];
+            CHECK(gpr_model_get_rigid_null_deflation(defl_model, &flag) ==
+                  GPR_ERR_INVALID_ARG);
+            CHECK(flag == -1);
+            CHECK(gpr_model_init(defl_model, &defl_cfg, atoms) == GPR_SUCCESS);
+            CHECK(gpr_model_get_rigid_null_deflation(defl_model, NULL) ==
+                  GPR_ERR_INVALID_ARG);
+            CHECK(gpr_model_get_rigid_null_deflation(defl_model, &flag) ==
+                  GPR_SUCCESS);
+            CHECK(flag == 0);
+            CHECK(gpr_model_set_rigid_null_deflation(defl_model, 2) ==
+                  GPR_ERR_INVALID_ARG);
+            CHECK(gpr_model_train(defl_model, R_train, E_train, G_train, 2,
+                                  N_COORDS) == GPR_SUCCESS);
+            CHECK(gpr_model_predict(defl_model, query, &e_undef, g_undef,
+                                    N_COORDS) == GPR_SUCCESS);
+            CHECK(gpr_model_set_rigid_null_deflation(defl_model, 1) ==
+                  GPR_SUCCESS);
+            CHECK(gpr_model_get_rigid_null_deflation(defl_model, &flag) ==
+                  GPR_SUCCESS);
+            CHECK(flag == 1);
+            /* Toggling must invalidate the trained posterior until retrain. */
+            CHECK(gpr_model_predict(defl_model, query, &e_defl, g_defl,
+                                    N_COORDS) == GPR_ERR_NOT_TRAINED);
+            CHECK(gpr_model_train(defl_model, R_train, E_train, G_train, 2,
+                                  N_COORDS) == GPR_SUCCESS);
+            CHECK(gpr_model_predict(defl_model, query, &e_defl, g_defl,
+                                    N_COORDS) == GPR_SUCCESS);
+            CHECK(fabs(e_defl - e_undef) < 1e-4);
+            gpr_model_destroy(defl_model);
+
+            gpr_model_t tp_defl = gpr_model_create(GPR_MODEL_TP);
+            CHECK(gpr_model_init(tp_defl, &defl_cfg, atoms) == GPR_SUCCESS);
+            CHECK(gpr_model_set_rigid_null_deflation(tp_defl, 1) ==
+                  GPR_ERR_INVALID_ARG);
+            CHECK(gpr_model_set_rigid_null_deflation(tp_defl, 0) ==
+                  GPR_SUCCESS);
+            gpr_model_destroy(tp_defl);
+        }
+
         /* Noise below the condition floor is floored as in training, so every
          * such noise names one posterior instead of being refused. */
         gpr_model_t subres_model = gpr_model_create(GPR_MODEL_GP);

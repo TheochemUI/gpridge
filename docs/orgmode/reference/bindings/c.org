@@ -919,6 +919,7 @@ Tier 2 is the model of the second example. The functions group as follows.
 | Derivatives      | =gpr_model_predict_hessian=, =gpr_model_predict_hessian_action= (ABI 1.8) |
 | Kernel support   | =gpr_model_prediction_supported= (ABI 1.12) |
 | Random features  | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= (ABI 1.9): a fixed count, off, or automatic selection, and the report of the last selection |
+| Rigid-null deflation | =gpr_model_set_rigid_null_deflation=, =gpr_model_get_rigid_null_deflation= (ABI 1.21): opt-in rigid-motion nullspace projection on free-system training factorizations |
 | Prediction parts | =gpr_model_prediction_factors=: the kernel row, the weights and the scale of one energy prediction |
 | Hyperparameters  | =gpr_model_n_lengthscales=, =gpr_model_get_lengthscales=, =gpr_model_set_lengthscales=, =gpr_model_get_magn_sigma2=, =gpr_model_set_magn_sigma2=, =gpr_model_get_sigma2=, =gpr_model_set_sigma2=, =gpr_model_get_jitter=, =gpr_model_set_hssvd_backend=, =gpr_model_get_hssvd_backend=, =gpr_model_get_alpha=, =gpr_model_n_observations=, =gpr_model_tp_prefactor= |
 | Timing           | =gpr_train_phase_reset=, =gpr_train_phase_read=, =gpr_train_phase_read_leaves=, =gpr_set_library_serial= |
@@ -1110,6 +1111,7 @@ repository:
 | 1.17  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. |
 | 1.18  | =gpr_minimize_request_max_inner_steps= sets the inner surrogate L-BFGS step cap (default 200, must be >= 1) for the next =gpr_minimize= call on the calling thread without changing =gpr_minimize_config_t= layout. The call takes the request when it starts, so a =gpr_minimize= call made from an oracle callback does not inherit its caller's request, and a request made in a callback applies to the next call after it. |
 | 1.19  | =gpr_model_set_hssvd_backend= and =gpr_model_get_hssvd_backend= select and report the stable-basis HS-SVD posterior solver. =gpr_model_config_t= appends =use_hssvd_backend=. 0 leaves the library default (HS-SVD), 1 selects it, and 2 selects Cholesky; the setter rejects any other value. Because this struct has no size field, clients built with an older header must recompile before calling =gpr_model_init=. GP-NEB and OCINEB copy the choice onto =use_hssvd_solver=. |
+| 1.21  | =gpr_model_set_rigid_null_deflation= and =gpr_model_get_rigid_null_deflation= expose opt-in rigid-motion nullspace deflation on initialized GP handles (toggling invalidates cached posterior factors). =gpr_model_config_t= and all existing struct layouts are unchanged. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
