@@ -371,6 +371,15 @@ fortran_extent_test = executable(
 )
 test('test_fortran_extent_checks', fortran_extent_test, env: test_env)
 
+fortran_prefactor_test = executable(
+    'test_fortran_prefactor',
+    files('../fortran/gpr_optim.f90', 'fortran/PrefactorTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_prefactor', fortran_prefactor_test, env: test_env)
+
 fortran_search_test = executable(
     'test_fortran_search',
     files('../fortran/gpr_optim.f90', 'fortran/SearchTest.f90'),

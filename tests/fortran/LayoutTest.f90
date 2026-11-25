@@ -90,6 +90,12 @@ program layout_test
   type(CalibrationReport), target :: calibration_report
   type(NoiseFloorReport), target :: noise_floor
   type(BQFitReport), target :: bq_fit_report
+  type(DerivativeOptions), target :: derivative_options
+  type(DerivativeOptions) :: library_derivative
+  type(DerivativeReport), target :: derivative_report
+  type(HTSTOptions), target :: htst_options
+  type(HTSTOptions) :: library_htst
+  type(HTSTHalf), target :: htst_half
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
@@ -125,6 +131,16 @@ program layout_test
       offset_of(c_loc(noise_floor), c_loc(noise_floor%certified)))
   call compare('gpr_bq_fit_report_t', 15_c_int, c_sizeof(bq_fit_report), &
       offset_of(c_loc(bq_fit_report), c_loc(bq_fit_report%failed_trials)))
+  call compare('gpr_derivative_options_t', 16_c_int, &
+      c_sizeof(derivative_options), offset_of(c_loc(derivative_options), &
+      c_loc(derivative_options%variance_step)))
+  call compare('gpr_derivative_report_t', 17_c_int, &
+      c_sizeof(derivative_report), offset_of(c_loc(derivative_report), &
+      c_loc(derivative_report%factor_appended)))
+  call compare('gpr_htst_options_t', 18_c_int, c_sizeof(htst_options), &
+      offset_of(c_loc(htst_options), c_loc(htst_options%variance_step)))
+  call compare('gpr_htst_half_t', 19_c_int, c_sizeof(htst_half), &
+      offset_of(c_loc(htst_half), c_loc(htst_half%imaginary_frequency)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.
@@ -315,6 +331,39 @@ program layout_test
       call drift('OCINEBConfig%perturb_along_tangent')
   if (oci%max_burst_displacement /= library_oci%max_burst_displacement) &
       call drift('OCINEBConfig%max_burst_displacement')
+
+  library_derivative = gpr_derivative_options_defaults()
+  if (derivative_options%energy_unit /= library_derivative%energy_unit) &
+      call drift('DerivativeOptions%energy_unit')
+  if (derivative_options%length_unit /= library_derivative%length_unit) &
+      call drift('DerivativeOptions%length_unit')
+  if (derivative_options%project_rigid /= library_derivative%project_rigid) &
+      call drift('DerivativeOptions%project_rigid')
+  if (derivative_options%max_energy_std /= &
+      library_derivative%max_energy_std) &
+      call drift('DerivativeOptions%max_energy_std')
+  if (derivative_options%variance_step /= library_derivative%variance_step) &
+      call drift('DerivativeOptions%variance_step')
+
+  library_htst = gpr_htst_options_defaults()
+  if (htst_options%enabled /= library_htst%enabled) &
+      call drift('HTSTOptions%enabled')
+  if (htst_options%mode /= library_htst%mode) &
+      call drift('HTSTOptions%mode')
+  if (htst_options%project_translation /= library_htst%project_translation) &
+      call drift('HTSTOptions%project_translation')
+  if (htst_options%project_rotation /= library_htst%project_rotation) &
+      call drift('HTSTOptions%project_rotation')
+  if (htst_options%max_measured /= library_htst%max_measured) &
+      call drift('HTSTOptions%max_measured')
+  if (htst_options%omega_scale /= library_htst%omega_scale) &
+      call drift('HTSTOptions%omega_scale')
+  if (htst_options%tolerance /= library_htst%tolerance) &
+      call drift('HTSTOptions%tolerance')
+  if (htst_options%fd_step /= library_htst%fd_step) &
+      call drift('HTSTOptions%fd_step')
+  if (htst_options%variance_step /= library_htst%variance_step) &
+      call drift('HTSTOptions%variance_step')
 
   library_local = gpr_local_band_config_defaults()
   if (local%fraction /= library_local%fraction) &
