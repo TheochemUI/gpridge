@@ -37,6 +37,7 @@
 #include "../../../gpr/ml/gp/Helpers.h"
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
+#include "../../../gpr/prior/MorsePriorMean.h"
 #include "../../../gpr/prior/PriorMeanHessian.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
 #include "gp/BorderedCertificateEnvelope.h"
@@ -1832,6 +1833,118 @@ TEST_F(GaussianProcessRegressionTest, RFFReplacementHonoursTheZBLPriorMean)
     query.G.setZero();
     this->calculatePotentialDispatched(query);
     const auto expected = prior.evaluate(query.R.row(0));
+    EXPECT_NEAR(query.E(0, 0), expected.energy,
+                std::abs(expected.energy) * 1.0e-6);
+    EXPECT_TRUE(
+        query.G.isApprox(expected.gradient, expected.gradient.norm() * 1.0e-6))
+        << query.G << "\n vs \n"
+        << expected.gradient;
+}
+
+// The random-feature model fits what the prior mean leaves and adds the
+// prior mean back at predict. Targets equal to the prior mean leave nothing
+// to fit, so the prediction has to be the prior mean itself, once.
+TEST_F(GaussianProcessRegressionTest,
+       RFFReplacementHonoursTheSecantQuadraticMean)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(0.36);
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+    const Eigen::VectorXd reference = h2ZblPositions(0.36).transpose();
+    const Eigen::VectorXd slope =
+        (Eigen::VectorXd(6) << 0.3, -0.1, 0.2, -0.3, 0.1, -0.2).finished();
+    Eigen::MatrixXd curvature = Eigen::MatrixXd::Identity(6, 6);
+    curvature(0, 3) = curvature(3, 0) = -0.4;
+    curvature(1, 4) = curvature(4, 1) = 0.25;
+    const double reference_energy = 0.7;
+    const auto quadratic_energy = [&](const Eigen::VectorXd& x) {
+        const Eigen::VectorXd d = x - reference;
+        return reference_energy + slope.dot(d) + 0.5 * d.dot(curvature * d);
+    };
+    const auto quadratic_gradient = [&](const Eigen::VectorXd& x) {
+        return Eigen::VectorXd(slope + curvature * (x - reference));
+    };
+    gpr::Observation obs;
+    const std::vector<double> distances = {0.30, 0.36, 0.42};
+    obs.R.resize(3, 6);
+    obs.E.resize(3, 1);
+    obs.G.resize(3, 6);
+    for (Eigen::Index row = 0; row < 3; ++row) {
+        const Eigen::VectorXd x =
+            h2ZblPositions(distances[static_cast<std::size_t>(row)])
+                .transpose();
+        obs.R.row(row) = x.transpose();
+        obs.E(row, 0) = quadratic_energy(x);
+        obs.G.row(row) = quadratic_gradient(x).transpose();
+    }
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setDisableOutputNormalization(true);
+    this->setSecantQuadraticPrior(reference, slope, curvature,
+                                  reference_energy);
+    ASSERT_FALSE(this->physicalPriorMeanActive());
+    this->setHyperparameters(obs, cfg);
+    this->setRFFFeaturesRequested(8);
+    this->updateModelWithFullData(obs);
+    EXPECT_EQ(this->getRFFFeatures(), 8)
+        << "the RFF model replaced the exact solve";
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R.row(0) = h2ZblPositions(0.38);
+    query.E.resize(1, 1);
+    query.E.setZero();
+    query.G.resize(1, 6);
+    query.G.setZero();
+    this->calculatePotentialDispatched(query);
+    const Eigen::VectorXd x = query.R.row(0).transpose();
+    EXPECT_NEAR(query.E(0, 0), quadratic_energy(x),
+                std::abs(quadratic_energy(x)) * 1.0e-6);
+    EXPECT_LT((query.G.row(0).transpose() - quadratic_gradient(x)).norm(),
+              quadratic_gradient(x).norm() * 1.0e-6)
+        << query.G;
+}
+
+TEST_F(GaussianProcessRegressionTest, RFFReplacementHonoursTheMorsePriorMean)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(0.80);
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+    const gpr::priors::MorsePriorMean prior(cfg);
+    ASSERT_TRUE(prior.active());
+    gpr::Observation obs;
+    const std::vector<double> distances = {0.74, 0.80, 0.86};
+    obs.R.resize(3, 6);
+    obs.E.resize(3, 1);
+    obs.G.resize(3, 6);
+    for (Eigen::Index row = 0; row < 3; ++row) {
+        obs.R.row(row) =
+            h2ZblPositions(distances[static_cast<std::size_t>(row)]);
+        const auto evaluation = prior.evaluate(obs.R.row(row));
+        obs.E(row, 0) = evaluation.energy;
+        obs.G.row(row) = evaluation.gradient;
+    }
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setUseFFPriorMean(true);
+    this->setDisableOutputNormalization(true);
+    this->setHyperparameters(obs, cfg);
+    this->setRFFFeaturesRequested(8);
+    this->updateModelWithFullData(obs);
+    EXPECT_EQ(this->getRFFFeatures(), 8);
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R.row(0) = h2ZblPositions(0.83);
+    query.E.resize(1, 1);
+    query.E.setZero();
+    query.G.resize(1, 6);
+    query.G.setZero();
+    this->calculatePotentialDispatched(query);
+    const auto expected = prior.evaluate(query.R.row(0));
+    ASSERT_GT(std::abs(expected.energy), 1.0e-6);
     EXPECT_NEAR(query.E(0, 0), expected.energy,
                 std::abs(expected.energy) * 1.0e-6);
     EXPECT_TRUE(
@@ -18153,6 +18266,51 @@ TEST(ActivePosteriorTest, DenseMeanHessianMatchesThePreparedActionColumns)
             EXPECT_LT((dense - columns).norm(),
                       (layout == 2 ? 1e-9 : 1e-12) * columns.norm());
         }
+    }
+}
+
+TEST(ActivePosteriorTest, ScopedHessianCarriesTheSecantQuadraticMean)
+{
+    for (const bool spectral: {false, true}) {
+        SCOPED_TRACE(spectral);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(spectral);
+        model.setUseZBLPriorMean(true);
+        const Coord position = h2ZblPositions(1.17);
+        Eigen::MatrixXd quadratic = Eigen::MatrixXd::Identity(6, 6);
+        quadratic(0, 3) = quadratic(3, 0) = -0.6;
+        quadratic(2, 5) = quadratic(5, 2) = 0.9;
+        quadratic(4, 4) = 2.5;
+        model.setSecantQuadraticPrior(position.row(0).transpose(),
+                                      Eigen::VectorXd::Constant(6, 0.1),
+                                      quadratic, 0.4);
+        const auto full = activePosteriorTraining();
+        Observation old;
+        old.R = full.R.topRows(1);
+        old.E = full.E.topRows(1);
+        old.G = full.G.topRows(1);
+        model.updateModelWithFullData(old);
+        ASSERT_TRUE(model.conditionActivePosterior(
+            full,
+            std::make_shared<Sexpat>(model.getSexpAtCovarianceFunction())));
+        ASSERT_TRUE(model.secantQuadraticPriorActive());
+        const auto hessian = model.prepareMeanHessian(position);
+        ASSERT_TRUE(hessian);
+        Eigen::VectorXd direction(6), action, direct;
+        direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+        ASSERT_TRUE(hessian(direction, action));
+        ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+            position, direction, direct));
+        EXPECT_LT((action - direct).norm(), 1e-11 * direct.norm());
+        Observation plus, minus;
+        plus.R = position + 1e-5 * direction.transpose();
+        minus.R = position - 1e-5 * direction.transpose();
+        model.calculatePotentialDispatched(plus);
+        model.calculatePotentialDispatched(minus);
+        const Eigen::VectorXd expected = (plus.G - minus.G).transpose() / 2e-5;
+        ASSERT_GT((quadratic * direction).norm(), 1.0e4 * 2e-6);
+        EXPECT_LT((action - expected).norm(), 2e-6);
     }
 }
 
