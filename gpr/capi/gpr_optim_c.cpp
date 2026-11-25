@@ -19,6 +19,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "gpr_optim.hpp"
 #include "gpr_optim_version.h"
 
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
@@ -48,6 +49,7 @@
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/AotiPackageIsa.h"
 #include "../potentials/PotentialWrapper.h"
+#include "minimize_request.hpp"
 #include "neb_request.hpp"
 
 // ---------------------------------------------------------------------------
@@ -71,6 +73,26 @@ void gpr::capi::detail::clear_sidpp_request() noexcept
 }
 
 using gpr::capi::detail::NebRequestScope;
+
+// Consumed by the next gpr_minimize call on this thread.
+struct MinimizeRequest {
+    int max_inner_steps = -1;
+};
+static thread_local MinimizeRequest g_minimize_request;
+
+int gpr::capi::detail::pending_minimize_request() noexcept
+{
+    return g_minimize_request.max_inner_steps;
+}
+
+int gpr::capi::detail::take_minimize_request() noexcept
+{
+    const int pending = g_minimize_request.max_inner_steps;
+    g_minimize_request.max_inner_steps = -1;
+    return pending;
+}
+
+using gpr::capi::detail::MinimizeRequestScope;
 
 // Never throws: an allocation failure keeps an empty message.
 static void set_error(const char* msg) noexcept
@@ -223,6 +245,8 @@ struct gpr_model_s {
     bool initialized = false;
     bool trained = false;
     int n_coords = 0;
+    /// Last gpr_hssvd_backend_t stored by init or the setter.
+    int hssvd_backend = GPR_HSSVD_BACKEND_DEFAULT;
 };
 
 struct gpr_bq_s {
@@ -290,6 +314,8 @@ struct gpr_neb_s {
     bool dimer_converged = false;
     long dimer_oracle_calls = 0;
     long mmf_bursts = 0;
+    long hssvd_factorizations = 0;
+    long cholesky_factorizations = 0;
 };
 
 struct gpr_potential_s {
@@ -756,6 +782,7 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.tp_hyperprior_b = 1e-20;
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
+    c.use_hssvd_backend = GPR_HSSVD_BACKEND_HSSVD;
     return c;
 }
 
@@ -1149,6 +1176,15 @@ gpr_minimize_config_t gpr_minimize_config_defaults(void)
     return c;
 }
 
+int gpr_minimize_request_max_inner_steps(int max_inner_steps)
+{
+    if (max_inner_steps < 1)
+        return fail(GPR_ERR_INVALID_ARG, "max_inner_steps must be at least 1");
+    g_minimize_request.max_inner_steps = max_inner_steps;
+    clear_error();
+    return GPR_SUCCESS;
+}
+
 // ======================================================================
 // Section 5: Atoms Configuration
 // ======================================================================
@@ -1273,6 +1309,13 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     // accepted settings are SCG, INLA and MAP-LBFGS. Selecting it used to
     // yield SCG without saying so.
     if (config->optim_alg != GPR_OPT_SCG) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (config->use_hssvd_backend != GPR_HSSVD_BACKEND_DEFAULT &&
+        config->use_hssvd_backend != GPR_HSSVD_BACKEND_HSSVD &&
+        config->use_hssvd_backend != GPR_HSSVD_BACKEND_CHOLESKY) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "use_hssvd_backend must be GPR_HSSVD_BACKEND_DEFAULT, "
+                    "GPR_HSSVD_BACKEND_HSSVD or GPR_HSSVD_BACKEND_CHOLESKY");
+    }
 
     gpr::InputParameters params = make_input_params(config);
 
@@ -1297,10 +1340,16 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     replacement->initialize(params, atoms_config);
     replacement->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     replacement->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+    // DEFAULT and HSSVD both keep the stable basis. CHOLESKY is the only
+    // value that turns it off. Re-init must apply DEFAULT too, or a
+    // previous Cholesky selection would survive a zeroed config.
+    replacement->setHssvdBackend(config->use_hssvd_backend !=
+                                 GPR_HSSVD_BACKEND_CHOLESKY);
     model->model = std::move(replacement);
     model->atoms_config = std::move(atoms_config);
     model->training_data = gpr::Observation();
     model->n_coords = 0;
+    model->hssvd_backend = config->use_hssvd_backend;
     model->initialized = true;
     model->trained = false;
 
@@ -1621,26 +1670,10 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
-    auto action = model->model->prepareMeanHessian(query.R);
-    if (!action) {
+    Eigen::MatrixXd hessian;
+    if (!model->model->calculateMeanHessian(query.R, hessian)) {
         return fail(GPR_ERR_UNSUPPORTED,
-                    "mean Hessian operator unavailable for this model");
-    }
-
-    Eigen::MatrixXd hessian(n_coords, n_coords);
-    Eigen::VectorXd direction = Eigen::VectorXd::Zero(n_coords);
-    Eigen::VectorXd column;
-    for (int j = 0; j < n_coords; ++j) {
-        direction.setZero();
-        direction(j) = 1.0;
-        if (!action(direction, column)) {
-            return fail(GPR_ERR_UNSUPPORTED,
-                        "mean Hessian action unavailable for this model");
-        }
-        if (column.size() != n_coords) {
-            return fail(GPR_ERR_INTERNAL, "mean Hessian action failed");
-        }
-        hessian.col(j) = column;
+                    "mean Hessian unavailable for this model");
     }
     const Eigen::MatrixXd symmetric = 0.5 * (hessian + hessian.transpose());
     for (int i = 0; i < n_coords; ++i) {
@@ -3188,6 +3221,41 @@ int gpr_model_get_jitter(gpr_model_t model, double* out)
     GPR_CATCH
 }
 
+int gpr_model_set_hssvd_backend(gpr_model_t model, int selection)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "model not initialized; call gpr_model_init first");
+    }
+    if (selection != GPR_HSSVD_BACKEND_DEFAULT &&
+        selection != GPR_HSSVD_BACKEND_HSSVD &&
+        selection != GPR_HSSVD_BACKEND_CHOLESKY) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "hssvd backend must be GPR_HSSVD_BACKEND_DEFAULT, "
+                    "GPR_HSSVD_BACKEND_HSSVD or GPR_HSSVD_BACKEND_CHOLESKY");
+    }
+    model->hssvd_backend = selection;
+    model->model->setHssvdBackend(selection != GPR_HSSVD_BACKEND_CHOLESKY);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_get_hssvd_backend(gpr_model_t model, int* out)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "model not initialized; call gpr_model_init first");
+    }
+    if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *out = model->hssvd_backend;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_n_observations(gpr_model_t model)
 {
     if (!usable_or_null(__func__, "model", live_handles().models, model) ||
@@ -4530,6 +4598,11 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
             neb_cfg.use_zbl_prior_mean || model->use_zbl_prior_mean != 0;
         neb_cfg.use_ff_prior_mean =
             neb_cfg.use_ff_prior_mean || model->use_ff_prior_mean != 0;
+        // DEFAULT leaves GPNEBConfig::use_hssvd_solver, which is on.
+        if (model->use_hssvd_backend == GPR_HSSVD_BACKEND_HSSVD)
+            neb_cfg.use_hssvd_solver = true;
+        else if (model->use_hssvd_backend == GPR_HSSVD_BACKEND_CHOLESKY)
+            neb_cfg.use_hssvd_solver = false;
     }
 
     // The kernel's atoms, the frozen ones at their R_initial positions.
@@ -4569,21 +4642,34 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
 
     auto result = std::make_unique<gpr_neb_s>();
     result->gp_used = true;
-    if (oci) {
-        gpr::neb::ActiveLearningSession session;
-        session.gp_setup = neb_cfg.gp_setup;
-        auto oci_result = gpr::neb::runOCINEBRefined(
-            std::move(band_oracle), initial, final_state, n_images, neb_cfg,
-            make_ocineb_config(*oci), session);
-        result->result = std::move(oci_result.neb_result);
-        result->dimer_ran = oci_result.dimer_ran;
-        result->dimer_converged = oci_result.dimer_converged;
-        result->dimer_oracle_calls = oci_result.dimer_oracle_calls;
-        result->mmf_bursts = oci_result.mmf_bursts;
-    } else {
-        result->result = gpr::neb::gpNEB(std::move(band_oracle), initial,
-                                         final_state, n_images, neb_cfg);
+    gpr::neb::PosteriorFactorizationCounts solver_counts;
+    {
+        gpr::neb::PosteriorFactorizationScope record(solver_counts);
+        if (oci) {
+            gpr::neb::ActiveLearningSession session;
+            session.gp_setup = neb_cfg.gp_setup;
+            auto oci_result = gpr::neb::runOCINEBRefined(
+                std::move(band_oracle), initial, final_state, n_images, neb_cfg,
+                make_ocineb_config(*oci), session);
+            result->result = std::move(oci_result.neb_result);
+            result->dimer_ran = oci_result.dimer_ran;
+            result->dimer_converged = oci_result.dimer_converged;
+            result->dimer_oracle_calls = oci_result.dimer_oracle_calls;
+            result->mmf_bursts = oci_result.mmf_bursts;
+            // Dimer bursts after the band still factorize this GP.
+            solver_counts.hssvd =
+                std::max(solver_counts.hssvd,
+                         session.gp.hssvdFullFactorizationsForTesting());
+            solver_counts.cholesky =
+                std::max(solver_counts.cholesky,
+                         session.gp.fullCholeskyFactorizationsForTesting());
+        } else {
+            result->result = gpr::neb::gpNEB(std::move(band_oracle), initial,
+                                             final_state, n_images, neb_cfg);
+        }
     }
+    result->hssvd_factorizations = static_cast<long>(solver_counts.hssvd);
+    result->cholesky_factorizations = static_cast<long>(solver_counts.cholesky);
     result->layout = std::move(layout);
     result->callback_calls = *calls;
     return publish_handle(live_handles().neb, std::move(result));
@@ -4619,6 +4705,11 @@ static const char* check_gp_neb_args(gpr_atoms_t atoms,
         return "GP NEB needs mode GPR_NEB_GP_OIE or GPR_NEB_GP_AIE";
     if (model && model->optim_alg != GPR_OPT_SCG)
         return "the NEB GP optimizes its hyperparameters with GPR_OPT_SCG";
+    if (model && model->use_hssvd_backend != GPR_HSSVD_BACKEND_DEFAULT &&
+        model->use_hssvd_backend != GPR_HSSVD_BACKEND_HSSVD &&
+        model->use_hssvd_backend != GPR_HSSVD_BACKEND_CHOLESKY)
+        return "use_hssvd_backend must be GPR_HSSVD_BACKEND_DEFAULT, "
+               "GPR_HSSVD_BACKEND_HSSVD or GPR_HSSVD_BACKEND_CHOLESKY";
     if (!all_finite(R_initial, n_coords) || !all_finite(R_final, n_coords))
         return "R_initial and R_final must be finite";
     return nullptr;
@@ -4883,6 +4974,7 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
                  int* n_oracle_calls)
 {
     GPR_TRY
+    const MinimizeRequestScope request_scope;
     if (const int dead = reject_dead_atoms(__func__, atoms)) return dead;
     if (!oracle || !R_init || !atoms || !config || !R_final || !E_final)
         return fail(GPR_ERR_INVALID_ARG,
@@ -4920,6 +5012,9 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
     min_cfg.jitter_sigma2 = config->jitter_sigma2;
     min_cfg.verbose = (config->verbose != 0);
     min_cfg.seed = config->seed;
+    if (request_scope.max_inner_steps() >= 1) {
+        min_cfg.max_inner_steps = request_scope.max_inner_steps();
+    }
 
     Eigen::VectorXd x_init =
         Eigen::Map<const Eigen::VectorXd>(R_init, n_coords);
@@ -5149,3 +5244,16 @@ int gpr_check_model_package(const char* path)
     GPR_CATCH
 }
 }  // extern "C"
+
+namespace gpr::capi {
+
+NebPosteriorFactorizations neb_posterior_factorizations(gpr_neb_t result)
+{
+    NebPosteriorFactorizations out;
+    if (!result) return out;
+    out.hssvd = result->hssvd_factorizations;
+    out.cholesky = result->cholesky_factorizations;
+    return out;
+}
+
+}  // namespace gpr::capi

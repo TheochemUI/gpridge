@@ -5,12 +5,18 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstddef>
 #include <type_traits>
 #include <vector>
 
 #include "gpr_optim/CapiWrapper.h"
 
 namespace capi = gpr::capi;
+
+static_assert(sizeof(gpr_model_config_t) == 120,
+              "gpr_model_config_t must remain 120 bytes since ABI 1.19");
+static_assert(offsetof(gpr_model_config_t, use_hssvd_backend) == 112,
+              "use_hssvd_backend must stay at offset 112");
 
 namespace {
 
@@ -102,6 +108,10 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     cfg.max_iter = 25;
     cfg.report_level = 0;
     model.init(cfg, atoms);
+    EXPECT_TRUE(model.hssvd_backend());
+    model.set_hssvd_backend(false);
+    EXPECT_FALSE(model.hssvd_backend());
+    model.set_hssvd_backend(true);
 
     // Before training: prediction_supported must report false.
     const std::vector<double> q0 = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};

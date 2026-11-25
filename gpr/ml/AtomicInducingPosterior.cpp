@@ -15,8 +15,8 @@
 
 #include "../linalg/CompensatedSum.h"
 #include "../linalg/DenseLLTInverse.h"
-#include "../linalg/LinalgThreads.h"
 #include "../linalg/MpiCollectives.h"
+#include "../linalg/SerialEigenThreads.h"
 #include "JointObservation.h"
 
 namespace gpr {

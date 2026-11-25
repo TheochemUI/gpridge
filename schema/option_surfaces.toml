@@ -843,6 +843,33 @@ cli = "`--metatomic-uncertainty`"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
+key = "oracle.plugin.library_path"
+type = "string"
+default = "required in [oracle.plugin]"
+doc = "Engine library to load: a path, or a bare name searched like the engine table's names. Same as --potential-library."
+capnp = "OraclePlugin.libraryPath"
+cli = "`--potential-library`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.plugin.params_path"
+type = "string"
+default = "unset"
+doc = "File whose bytes are handed unread to rgpot_engine_create. Set, the engine path is taken for any potential name and no engine table entry is needed. Same as --potential-params."
+capnp = "OraclePlugin.paramsPath"
+cli = "`--potential-params`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.plugin.plugin_name"
+type = "string"
+default = "unset"
+doc = "Label of the engine plugin in the startup report and the tracking run. It does not locate the library."
+capnp = "OraclePlugin.pluginName"
+cli = "none"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
 key = "oracle.potential"
 type = "string"
 default = "`lj`"

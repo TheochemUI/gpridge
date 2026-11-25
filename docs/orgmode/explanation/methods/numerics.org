@@ -304,9 +304,8 @@ test files and not in the design note
     \]
     It bounds the analytic-minus-finite-difference Hessian. The action has its
     own Richardson comparison and uses
-    \(32(\lVert A(h)-A(2h)\rVert_2/3 +
-    \varepsilon\lVert F(q)\rVert_2\lVert v\rVert_2/h)\), where \(h\) is the
-    directional step.
+    \(32(\lVert A(h)-A(2h)\rVert_2/3 + \varepsilon\lVert F(q)\rVert_2\lVert v\rVert_2/h)\),
+    where \(h\) is the directional step.
   - The factor 256 builds =algebra_tolerance=
     as \(256\,\varepsilon\lVert Hv\rVert_2\), where \(Hv\) is =first=, the
     analytic Hessian action on =direction=. It bounds
@@ -327,14 +326,24 @@ isolated and periodic cases (=docs/orgmode/explanation/line_integral_instanton.o
 
 ** Posterior-mean Hessian in the C API
 
-On develop, default. =gpr_model_predict_hessian=,
+On develop, default. =gpr_model_predict_hessian= takes the dense
+posterior-mean Hessian from the first available source. An active posterior
+whose terms are all exact assembles their matrices. Otherwise a MAP, EB or
+Laplace-slice model with a prepared HS-SVD descriptor operator applies it to
+the identity, before any exact MAP kernel is consulted; a failed apply returns
+=GPR_ERR_UNSUPPORTED= and is not replaced. Without that operator, the matrix
+is assembled from the columns of the prepared kernel action. For an
+inverse-distance squared-exponential model, each column uses the
+extended-precision contraction and pair-local radial blocks.
 =gpr_model_predict_hessian_action= (ABI 1.8) and
-=gpr_model_predict_hessian_action_checked= (ABI 1.12) call the same
-mean-Hessian operator. A random-feature mean uses the exact cosine-feature
-Hessian-vector product. =MeanHessianVectorIsExactAndMakesNoPredictions=
-checks that product against a Richardson difference and a frozen
-potential-call count. A mean with no analytic contraction still uses a
-fourth-order central difference of the posterior gradient.
+=gpr_model_predict_hessian_action_checked= (ABI 1.12) apply the prepared
+operator to one vector. A kernel that prepares an exact Hessian and then
+refuses it returns =GPR_ERR_UNSUPPORTED= rather than a finite-difference
+stencil. A random-feature mean uses the exact cosine-feature Hessian-vector
+product. =MeanHessianVectorIsExactAndMakesNoPredictions= checks that product
+against a Richardson difference and a frozen potential-call count. A mean
+with no analytic contraction still uses a fourth-order central difference
+of the posterior gradient.
 
 The ledger describes a branch with HVP variance, curvature mean and variance
 and a surface-functional variance (ABI 1.3 and 1.4, ledger 2026-11-12 and
