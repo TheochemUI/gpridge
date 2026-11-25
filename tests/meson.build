@@ -37,7 +37,10 @@ rgmin_abi_floor_pytest_probe = run_command(
     find_program('python3'), '-c', 'import pytest', check: false,
 )
 if rgmin_abi_floor_pytest_probe.returncode() == 0
-    test_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
+    # CXX belongs to this test alone. Setting it on test_env would hand the
+    # project's compiler command to every test that shares that object.
+    rgmin_abi_floor_env = environment(test_thread_env)
+    rgmin_abi_floor_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
     test(
         'test_rgmin_abi_floor',
         find_program('python3'),
@@ -46,7 +49,16 @@ if rgmin_abi_floor_pytest_probe.returncode() == 0
             meson.project_source_root() / 'python/tests/test_rgmin_abi_floor.py',
         ],
         workdir: meson.project_source_root(),
-        env: test_env,
+        env: rgmin_abi_floor_env,
+        timeout: 60,
+    )
+    test(
+        'test_meson_test_env_isolation',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'tests' / 'mesonenv' / 'check_test_env_isolation.py',
+            meson.project_build_root(),
+        ],
         timeout: 60,
     )
 endif
