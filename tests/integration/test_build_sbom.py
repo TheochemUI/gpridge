@@ -1106,6 +1106,143 @@ def test_spdx_document_passes_the_spdx_tools_validator(tmp_path: Path) -> None:
     assert _spdx_validation_messages(output / "gpridge.spdx.json") == []
 
 
+# SPDX 2.3 clauses 6 to 8: (clause, JSON field, cardinality in 2.3, in 2.2).
+# 2.3 relaxed the license and copyright fields to optional, an absent field
+# reading as NOASSERTION; 2.2 required them. spdx-tools checks neither, so
+# the field list is checked here, and every field either version requires
+# has to be written.
+_SPDX23_FIELDS = {
+    "document": (
+        ("6.1", "spdxVersion", "1..1", "1..1"),
+        ("6.2", "dataLicense", "1..1", "1..1"),
+        ("6.3", "SPDXID", "1..1", "1..1"),
+        ("6.4", "name", "1..1", "1..1"),
+        ("6.5", "documentNamespace", "1..1", "1..1"),
+        ("6.8", "creationInfo.creators", "1..*", "1..*"),
+        ("6.9", "creationInfo.created", "1..1", "1..1"),
+    ),
+    "package": (
+        ("7.1", "name", "1..1", "1..1"),
+        ("7.2", "SPDXID", "1..1", "1..1"),
+        ("7.7", "downloadLocation", "1..1", "1..1"),
+        ("7.13", "licenseConcluded", "0..1", "1..1"),
+        ("7.15", "licenseDeclared", "0..1", "1..1"),
+        ("7.17", "copyrightText", "0..1", "1..1"),
+    ),
+    # Required only when filesAnalyzed is true.
+    "analyzed-package": (
+        ("7.9", "packageVerificationCode", "0..1", "0..1"),
+        ("7.14", "licenseInfoFromFiles", "0..*", "1..*"),
+    ),
+    "file": (
+        ("8.1", "fileName", "1..1", "1..1"),
+        ("8.2", "SPDXID", "1..1", "1..1"),
+        ("8.4", "checksums", "1..*", "1..*"),
+        ("8.5", "licenseConcluded", "0..1", "1..1"),
+        ("8.6", "licenseInfoInFiles", "0..*", "1..*"),
+        ("8.8", "copyrightText", "0..1", "1..1"),
+    ),
+}
+_SPDX_LICENSE_FIELDS = frozenset(
+    {"licenseConcluded", "licenseDeclared", "licenseInfoFromFiles", "licenseInfoInFiles"}
+)
+
+
+def _spdx23_field(element: dict, dotted: str):
+    value = element
+    for part in dotted.split("."):
+        if not isinstance(value, dict) or part not in value:
+            return None
+        value = value[part]
+    return value
+
+
+def _spdx23_missing_fields(document: dict) -> list[str]:
+    """Each ``kind clause field`` a required SPDX 2.3 or 2.2 field lacks."""
+    from license_expression import get_spdx_licensing
+
+    licensing = get_spdx_licensing()
+    elements = [("document", document)]
+    for package in document.get("packages") or []:
+        elements.append(("package", package))
+        if package.get("filesAnalyzed", True):
+            elements.append(("analyzed-package", package))
+    elements.extend(("file", item) for item in document.get("files") or [])
+    missing = []
+    for kind, element in elements:
+        label = element.get("SPDXID", kind)
+        for clause, field, *cardinalities in _SPDX23_FIELDS[kind]:
+            required = kind == "analyzed-package" or any(
+                item.startswith("1") for item in cardinalities
+            )
+            if not required:
+                continue
+            value = _spdx23_field(element, field)
+            if value is None or value == "" or value == []:
+                missing.append(f"{label} {clause} {field}")
+                continue
+            if field in _SPDX_LICENSE_FIELDS:
+                for expression in value if isinstance(value, list) else [value]:
+                    if expression not in {"NOASSERTION", "NONE"}:
+                        licensing.parse(expression, validate=True, strict=True)
+            if field == "copyrightText" and not isinstance(value, str):
+                missing.append(f"{label} {clause} {field} is not text")
+    return missing
+
+
+def test_spdx_elements_carry_every_field_the_specification_requires(
+    tmp_path: Path,
+) -> None:
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    for name in ("mpfr", "gmp", "sz", "hdf5"):
+        (libdir / f"lib{name}.so").write_bytes(name.encode())
+    output = _generate_case(
+        tmp_path,
+        [
+            {
+                "name": "mpfr",
+                "version": "4.2.1",
+                "link_args": [f"-L{libdir}", "-lmpfr", "-lgmp"],
+            },
+            {
+                "name": "hdf5",
+                "version": "1.14.3",
+                "link_args": [f"-L{libdir}", "-lhdf5", "-lsz"],
+            },
+            {"name": "eigen", "version": "3.4.0", "link_args": []},
+        ],
+    )
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    assert spdx["files"]
+    assert any(item["filesAnalyzed"] for item in spdx["packages"])
+    assert _spdx23_missing_fields(spdx) == []
+    for item in spdx["files"]:
+        assert item["licenseConcluded"] == "NOASSERTION"
+        assert item["licenseInfoInFiles"] == ["NOASSERTION"]
+        assert item["copyrightText"] == "NOASSERTION"
+    assert {item["copyrightText"] for item in spdx["packages"]} == {"NOASSERTION"}
+
+
+def test_root_copyright_comes_from_the_project_license_file(tmp_path: Path) -> None:
+    source = _fake_source(tmp_path)
+    (source / "LICENSE").write_text(
+        "MIT License\n\nCopyright (c) gpridge developers of the fixture\n\n"
+        "Permission is hereby\n"
+    )
+    info = _write_info(tmp_path / "build", [])
+    output = tmp_path / "out"
+    _generate(
+        output,
+        info,
+        source_root=source,
+        environment={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+    )
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    (root,) = spdx["packages"]
+    assert root["copyrightText"] == "Copyright (c) gpridge developers of the fixture"
+
+
 def test_crates_and_vendored_code_hang_off_their_owning_component() -> None:
     module = _generator_module()
     artifact = {
@@ -1145,6 +1282,7 @@ def test_crates_and_vendored_code_hang_off_their_owning_component() -> None:
         "x",
         "0" * 64,
         "tracked-tree",
+        copyright_text="NOASSERTION",
     )
     assert _spdx2_edges(document) == {
         ("DOCUMENT", "DESCRIBES", "gpr_optim"),
@@ -1685,6 +1823,7 @@ def test_spdx_documents_from_a_build_satisfy_the_file_and_agent_rules(
     sbom_dir: Path,
 ) -> None:
     spdx = json.loads((sbom_dir / "gpridge.spdx.json").read_text())
+    assert _spdx23_missing_fields(spdx) == []
     for item in spdx.get("files") or []:
         name = item["fileName"]
         assert not name.startswith("/")

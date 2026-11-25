@@ -86,7 +86,12 @@ component edges. A package that contains its artifact has
 =filesAnalyzed= =true= and the SPDX 2.3 =packageVerificationCode= over the
 files it contains; every other package, the root included, has
 =filesAnalyzed= =false=. SPDX 2.3 files carry SHA-1, which the specification
-requires, beside SHA-256. A header-only dependency is recorded with no
+requires, beside SHA-256. Every SPDX 2.3 package and file writes its
+license and copyright fields (=licenseConcluded=, =licenseInfoInFiles= or
+=licenseInfoFromFiles=, =copyrightText=), =NOASSERTION= when unknown: SPDX
+2.3 reads an absent field that way, but SPDX 2.2 requires them. Only the
+root's =copyrightText= is known; it is the copyright notice lines of
+the project's license file. A header-only dependency is recorded with no
 file hash. A library this build produces and links into =libgpr_optim= is
 hashed from that file; =meson.build= lists these in
 =sbom-in-tree-libraries.json=, which is a generator input. Other configured
