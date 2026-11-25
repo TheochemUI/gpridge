@@ -2106,10 +2106,18 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         gradient_replicated_inverse_entries_for_testing_ =
             static_cast<std::size_t>(invC.size());
     }
+#ifdef GPR_LINALG_SCALAPACK
+    const bool distributed_factor = training_cholesky_is_distributed_;
+#else
+    constexpr bool distributed_factor = false;
+#endif
     const EigenMatrix* trace_factor = nullptr;
-    if (!prior_free_inverse && !use_hssvd_gradient && L.rows() == y.size() &&
-        L.cols() == y.size())
+    if (useDenseFactorForTrace(
+            prior_free_inverse, use_hssvd_gradient, distributed_factor,
+            static_cast<long long>(L.rows()), static_cast<long long>(L.cols()),
+            static_cast<long long>(y.size()))) {
         trace_factor = &L;
+    }
 
     const auto const_start = std::chrono::steady_clock::now();
     const double inverse_before_const = PhaseTimers::gradient_inverse_seconds;
@@ -2159,8 +2167,14 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 #else
     constexpr bool use_solve_based_trace = false;
 #endif
-    appendLikelihoodNoiseGradient(alpha, invC, L, use_solve_based_trace, gdata,
-                                  gprior);
+    // Use the same guarded trace_factor as the covariance derivatives: when
+    // prior_free_inverse, use_hssvd_gradient, a distributed factor, or a
+    // missing/mismatched factor leaves trace_factor null, passing an empty
+    // matrix avoids stale L and selects invC.trace() or the distributed trace.
+    const EigenMatrix no_factor;
+    appendLikelihoodNoiseGradient(
+        alpha, invC, trace_factor != nullptr ? *trace_factor : no_factor,
+        use_solve_based_trace, gdata, gprior);
     hssvd_trace_basis_ = nullptr;
     hssvd_trace_weighted_basis_ = nullptr;
     hssvd_trace_inv_noise_ = 0.0;

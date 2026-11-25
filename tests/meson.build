@@ -1386,6 +1386,23 @@ if linalg_backend not in ['scalapack', 'slate']
     )
 endif
 
+serial_eigen_guard_at_exit_exe = executable(
+    'test_serial_eigen_guard_at_exit',
+    sources: files('gpr/linalg/SerialEigenGuardAtExitTest.cpp'),
+    dependencies: test_deps,
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpr_optim,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+test(
+    'test_serial_eigen_guard_at_exit',
+    serial_eigen_guard_at_exit_exe,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 60,
+)
+
 deterministic_ranks_threads_exe = executable(
     'test_deterministic_ranks_threads',
     sources: files('gpr/linalg/DeterministicRanksThreadsTest.cpp'),
@@ -1406,6 +1423,26 @@ test(
 
 if distributed_linalg_backend or get_option('use_mpi')
     wall_clock_mpiexec = find_program('mpiexec', 'mpirun', required: true)
+    atomic_inducing_mpi_lock_scope = executable(
+        'test_atomic_inducing_mpi_lock_scope',
+        'gpr/ml/AtomicInducingPosteriorMpiLockScopeTest.cpp',
+        dependencies: gpr_optim_dep,
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+    )
+    test(
+        'test_atomic_inducing_mpi_lock_scope_np2',
+        wall_clock_mpiexec,
+        args: [
+            '-np',
+            '2',
+            '--oversubscribe',
+            atomic_inducing_mpi_lock_scope,
+        ],
+        env: test_env,
+        timeout: 90,
+        is_parallel: false,
+    )
     wall_clock_mpi_probe = executable(
         'test_wall_clock_mpi_probe',
         'gpr/neb/WallClockMpiProbe.cpp',
