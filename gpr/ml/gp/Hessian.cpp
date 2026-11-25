@@ -308,13 +308,22 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 #endif
         alpha = trainingSolver().unwhiten(b);
     const bool deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
-    if (deflated && alpha.size() == rigid_deflation_.deflated_rows) {
-        alpha = rigid_deflation_.liftVectorZeroRigid(alpha);
+    if (deflated) {
+        if (rigid_deflation_.a_rigid.size() != y.rows()) {
+            rigid_deflation_.updateTargetStats(
+                hasTrainingPermutation() ? permuteTrainingVector(y) : y);
+        }
+        if (alpha.size() == rigid_deflation_.deflated_rows) {
+            alpha = rigid_deflation_.liftVectorZeroRigid(alpha) +
+                    rigid_deflation_.a_rigid;
+        }
     }
     EigenMatrix solve_first =
-        deflated ? trainingSolver().solveColumns(
-                       rigid_deflation_.projectSymmetric(first))
-                 : trainingSolver().solveColumns(first);
+        deflated
+            ? rigid_deflation_.liftSolvedColumns(
+                  first, trainingSolver().solveColumns(
+                             rigid_deflation_.projectRows(first)))
+            : trainingSolver().solveColumns(first);
     const double trace_adad =
         backend().trace_product(solve_first, solve_first.transpose());
     const Eigen::VectorXd v = first * alpha;
@@ -412,6 +421,10 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
     EigenMatrix inverse = trainingSolver().inverse();
     const bool deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
     if (deflated) {
+        if (rigid_deflation_.a_rigid.size() != y.rows()) {
+            rigid_deflation_.updateTargetStats(
+                hasTrainingPermutation() ? permuteTrainingVector(y) : y);
+        }
         if (alpha.size() == rigid_deflation_.deflated_rows) {
             alpha = rigid_deflation_.liftVectorZeroRigid(alpha) +
                     rigid_deflation_.a_rigid;
@@ -745,8 +758,15 @@ bool GaussianProcessRegression::assembleHessianInDirections(
 #endif
             alpha = trainingSolver().unwhiten(b);
         const bool deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
-        if (deflated && alpha.size() == rigid_deflation_.deflated_rows) {
-            alpha = rigid_deflation_.liftVectorZeroRigid(alpha);
+        if (deflated) {
+            if (rigid_deflation_.a_rigid.size() != y.rows()) {
+                rigid_deflation_.updateTargetStats(
+                    hasTrainingPermutation() ? permuteTrainingVector(y) : y);
+            }
+            if (alpha.size() == rigid_deflation_.deflated_rows) {
+                alpha = rigid_deflation_.liftVectorZeroRigid(alpha) +
+                        rigid_deflation_.a_rigid;
+            }
         }
         // The trace tr(C^-1 C_dd) is linear in the second derivative.
         // One inverse of the common training factor serves every direction;
@@ -798,9 +818,11 @@ bool GaussianProcessRegression::assembleHessianInDirections(
 
         const bool deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
         const EigenMatrix solve_first =
-            deflated ? trainingSolver().solveColumns(
-                           rigid_deflation_.projectSymmetric(first))
-                     : trainingSolver().solveColumns(first);
+            deflated
+                ? rigid_deflation_.liftSolvedColumns(
+                      first, trainingSolver().solveColumns(
+                                 rigid_deflation_.projectRows(first)))
+                : trainingSolver().solveColumns(first);
         const double trace_adad =
             backend().trace_product(solve_first, solve_first.transpose());
         const Eigen::VectorXd v = first * alpha;
