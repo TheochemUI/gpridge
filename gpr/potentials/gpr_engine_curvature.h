@@ -90,6 +90,14 @@ typedef struct {
  * For RGPOT_ENGINE_GPR_HINT_LEARN_POINTS, the struct is followed immediately
  * by n_points * n_coords doubles of positions, n_points doubles of energies,
  * and n_points * n_coords doubles of gradients (dE/dx = -force).
+ *
+ * RGPOT_ENGINE_GPR_HINT_SET_TRAINING takes effect at the next fit. n_points
+ * is the training window: a full fit trains on the most recent n_points
+ * observations, or on all of them at zero. phase 1 selects the Cholesky
+ * posterior and, after the first full fit, conditions later observations on
+ * the fitted hyperparameters through gpr_model_append_fixed_checked; phase 0
+ * refits in full. An append needs a zero window and a Cartesian session and
+ * falls back to a full fit where the posterior cannot be extended.
  */
 #define RGPOT_ENGINE_GPR_HINT_MAGIC 0x47505248u /* "GPRH" */
 #define RGPOT_ENGINE_GPR_HINT_VERSION 1u
@@ -98,15 +106,19 @@ typedef enum {
     RGPOT_ENGINE_GPR_HINT_INCORPORATE = 0,
     RGPOT_ENGINE_GPR_HINT_SET_PHASE = 1,
     RGPOT_ENGINE_GPR_HINT_LEARN_POINTS = 2,
-    RGPOT_ENGINE_GPR_HINT_RECORD_TRUE_CALLS = 3
+    RGPOT_ENGINE_GPR_HINT_RECORD_TRUE_CALLS = 3,
+    RGPOT_ENGINE_GPR_HINT_SET_TRAINING = 4
 } rgpot_engine_gpr_hint_kind;
 
 typedef struct {
     unsigned magic;   /**< RGPOT_ENGINE_GPR_HINT_MAGIC */
     unsigned version; /**< RGPOT_ENGINE_GPR_HINT_VERSION */
     int kind;         /**< rgpot_engine_gpr_hint_kind */
-    int phase;        /**< rgpot_engine_gpr_phase when kind == SET_PHASE */
-    long n_points;    /**< Point count when kind == LEARN_POINTS */
+    int phase;        /**< rgpot_engine_gpr_phase when kind == SET_PHASE;
+                           fixed-hyperparameter appends (0 or 1) when
+                           kind == SET_TRAINING */
+    long n_points;    /**< Point count when kind == LEARN_POINTS; training
+                           window when kind == SET_TRAINING */
     long n_coords;    /**< Coordinate count when kind == LEARN_POINTS */
 } RgpotEngineGprHint;
 
@@ -124,6 +136,9 @@ typedef struct {
     unsigned long long gp_predictions;
     unsigned long long fits;
     unsigned long long observations;
+    /** Refits that appended rows at fixed hyperparameters; fits counts the
+     *  full ones. */
+    unsigned long long fixed_appends;
 } RgpotEngineGprStats;
 
 /**

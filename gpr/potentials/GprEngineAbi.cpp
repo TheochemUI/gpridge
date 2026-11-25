@@ -259,6 +259,9 @@ struct ResidualSession {
     std::vector<double> rows_g;
     std::set<std::vector<std::uint64_t>> seen;
     bool stale = false;
+    std::size_t training_window = 0;
+    bool fixed_refits = false;
+    std::size_t fitted_rows = 0;
     unsigned long long epoch = 0;
     RgpotEngineGprStats stats{};
 
@@ -491,28 +494,76 @@ struct ResidualSession {
         return true;
     }
 
+    int set_training(std::size_t window, bool fixed, std::string& error_out)
+    {
+        // Fixed appends extend a dense Cholesky factor, which the HS-SVD
+        // backend does not keep; the switch applies from the next full fit.
+        if (fixed && !fixed_refits) {
+            model_cfg.use_hssvd_backend = GPR_HSSVD_BACKEND_CHOLESKY;
+            if (model != nullptr &&
+                gpr_model_set_hssvd_backend(
+                    model, GPR_HSSVD_BACKEND_CHOLESKY) != GPR_SUCCESS) {
+                error_out = std::string("gpr engine: Cholesky backend: ") +
+                            gpr_last_error();
+                return RGPOT_ENGINE_ERR_EVAL;
+            }
+        }
+        training_window = window;
+        fixed_refits = fixed;
+        return RGPOT_ENGINE_OK;
+    }
+
     int fit(std::string& error_out)
     {
         if (!stale) return RGPOT_ENGINE_OK;
-        const std::size_t n = rows_e.size();
-        if (embed_coords && n > 0) {
+        const std::size_t total = rows_e.size();
+        const std::size_t md = model_dof;
+        // An embedded session re-derives its coordinate map at every full
+        // fit, so only a Cartesian posterior can be extended in place.
+        if (fixed_refits && training_window == 0 && !embed_coords &&
+            fitted_rows > 0 && fitted_rows < total) {
+            const std::size_t from = fitted_rows;
+            const std::size_t n_new = total - from;
+            const int rc = gpr_model_append_fixed_checked(
+                model, rows_x.data() + from * md, n_new * md,
+                rows_e.data() + from, n_new, rows_g.data() + from * md,
+                n_new * md, static_cast<int>(n_new), static_cast<int>(md));
+            if (rc == GPR_SUCCESS) {
+                ++stats.fixed_appends;
+                ++epoch;
+                fitted_rows = total;
+                stale = false;
+                return RGPOT_ENGINE_OK;
+            }
+            if (rc != GPR_ERR_UNSUPPORTED) {
+                error_out = "gpr_model_append_fixed_checked on " +
+                            std::to_string(n_new) +
+                            " rows: " + gpr_last_error();
+                return RGPOT_ENGINE_ERR_EVAL;
+            }
+        }
+        const std::size_t first = training_window > 0 && total > training_window
+                                      ? total - training_window
+                                      : 0;
+        const std::size_t n = total - first;
+        if (embed_coords && total > 0) {
             double scale = 0.0;
-            if (!derive_embed_scale(saddle.x, raw_x, n, scale, error_out)) {
+            if (!derive_embed_scale(saddle.x, raw_x, total, scale, error_out)) {
                 return RGPOT_ENGINE_ERR_INVALID;
             }
             if (!init_embedded_atoms(scale, error_out)) {
                 return RGPOT_ENGINE_ERR_EVAL;
             }
-            rows_x.resize(n * model_dof, 0.0);
-            for (std::size_t i = 0; i < n; ++i) {
+            rows_x.resize(total * model_dof, 0.0);
+            for (std::size_t i = 0; i < total; ++i) {
                 embed_point(raw_x.data() + i * n_dof,
                             rows_x.data() + i * model_dof);
             }
         }
         const int rc = gpr_model_train_checked(
-            model, rows_x.data(), rows_x.size(), rows_e.data(), rows_e.size(),
-            rows_g.data(), rows_g.size(), static_cast<int>(n),
-            static_cast<int>(model_dof));
+            model, rows_x.data() + first * md, n * md, rows_e.data() + first, n,
+            rows_g.data() + first * md, n * md, static_cast<int>(n),
+            static_cast<int>(md));
         if (rc != GPR_SUCCESS) {
             error_out = "gpr_model_train on " + std::to_string(n) +
                         " rows: " + gpr_last_error();
@@ -520,6 +571,7 @@ struct ResidualSession {
         }
         ++stats.fits;
         ++epoch;
+        fitted_rows = total;
         stale = false;
         return RGPOT_ENGINE_OK;
     }
@@ -2037,6 +2089,21 @@ int rgpot_engine_hint(RgpotEnginePot* pot, const void* msg, std::size_t msg_len,
                 }
             }
             return RGPOT_ENGINE_OK;
+        }
+        if (hint.kind == RGPOT_ENGINE_GPR_HINT_SET_TRAINING) {
+            if (hint.n_points < 0 || (hint.phase != 0 && hint.phase != 1)) {
+                set_err(errbuf, errlen,
+                        "gpr engine: invalid SET_TRAINING arguments");
+                return RGPOT_ENGINE_ERR_INVALID;
+            }
+            std::string err;
+            const int rc = pot->residual->set_training(
+                static_cast<std::size_t>(hint.n_points), hint.phase == 1, err);
+            if (rc != RGPOT_ENGINE_OK) {
+                pot->last_error = err;
+                set_err(errbuf, errlen, err.c_str());
+            }
+            return rc;
         }
         if (hint.kind == RGPOT_ENGINE_GPR_HINT_RECORD_TRUE_CALLS) {
             if (hint.n_points < 0 || hint.phase < 0 || hint.phase > 2) {
