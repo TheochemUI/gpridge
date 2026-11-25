@@ -327,9 +327,10 @@ isolated and periodic cases (=docs/orgmode/explanation/line_integral_instanton.o
 ** Posterior-mean Hessian in the C API
 
 On develop, default. =gpr_model_predict_hessian= assembles the dense
-posterior-mean Hessian. For an inverse-distance squared-exponential model
-that matrix is two long-double products over the training rows plus the
-3x3 pair blocks. =gpr_model_predict_hessian_action= (ABI 1.8) and
+posterior-mean Hessian from the columns of its prepared action. For an
+inverse-distance squared-exponential model, each column uses the
+extended-precision contraction and pair-local radial blocks.
+=gpr_model_predict_hessian_action= (ABI 1.8) and
 =gpr_model_predict_hessian_action_checked= (ABI 1.12) apply the prepared
 operator to one vector. A kernel that prepares an exact Hessian and then
 refuses it returns =GPR_ERR_UNSUPPORTED= rather than a finite-difference

@@ -599,9 +599,8 @@ TEST(KernelOperatorTest, DenseSexpatHessianMatchesActionAndAutoDiff)
         columns.col(j) = column;
     }
     const double scale = hessian.norm();
-    // Two long-double GEMMs plus the pair blocks. On this contraction they
-    // cast to the same doubles as the prepared-action columns. A double
-    // product does not.
+    // The matrix helper and this explicit loop apply the same prepared action
+    // to each coordinate basis vector, so their columns are bit-identical.
     EXPECT_EQ((hessian - columns).norm(), 0.0);
     const Eigen::MatrixXd expected =
         inverse_distance_mean_reference::autodiffHessian(training, weights, 1.3,
@@ -756,9 +755,9 @@ void expectRawDenseSexpatHessian(const char* name,
     }
     const double scale = hessian.cwiseAbs().maxCoeff();
     ASSERT_GT(scale, 0.0);
-    // Roundoff after the long-double products are cast to double. The
-    // pair blocks are one symmetric 3x3 radial curvature, and the
-    // translation frame only rewrites columns by a residual that is
+    // Roundoff after the extended-precision action is cast to double. The pair
+    // blocks are one symmetric 3x3 radial curvature, and the translation frame
+    // only rewrites columns by a residual that is
     // already that small, so the raw matrix is symmetric on its own.
     // The action columns are the same products reduced one direction at
     // a time; on a larger molecule that reduction differs in the last

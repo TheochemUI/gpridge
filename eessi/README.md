@@ -36,7 +36,6 @@ source of truth.
 | cbindgen                        | `pixi run -e scalapack install-cbindgen` | none: must already be on `PATH`      |
 | libhwy (Google Highway)         | conda-forge                            | conda-forge (comment: not in EESSI)    |
 | google benchmark, gtest         | conda-forge                            | conda-forge (comment: not in EESSI)    |
-| SymPy                           | conda-forge, in the `scalapack` feature | conda-forge (the test configure imports it) |
 | chemfiles, capnproto (optional) | conda-forge                            | conda-forge                            |
 
 The `foss` toolchain of EESSI 2025a contains GCC, OpenMPI, FlexiBLAS, FFTW and

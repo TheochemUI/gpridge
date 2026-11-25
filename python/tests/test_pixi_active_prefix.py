@@ -73,5 +73,6 @@ class ActivePrefixTest(unittest.TestCase):
                         [str(prefix / "lib/cmake/Torch"), "/preserved/cmake"],
                     )
 
+
 if __name__ == "__main__":
     unittest.main()

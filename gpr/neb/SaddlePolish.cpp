@@ -39,8 +39,8 @@ Eigen::VectorXd surrogateGradient(ActiveLearningSession& session,
     return probe.G.row(0).transpose();
 }
 
-/// Physical mean Hessian, assembled once at the query geometry.
-/// The Sexpat matrix is two long-double GEMMs plus the pair blocks.
+/// Physical mean Hessian, assembled once from the prepared action's columns at
+/// the query geometry.
 Eigen::MatrixXd surrogateHessian(ActiveLearningSession& session,
                                  const Eigen::VectorXd& x)
 {
