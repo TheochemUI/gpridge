@@ -326,8 +326,13 @@ isolated and periodic cases (=docs/orgmode/explanation/line_integral_instanton.o
 
 ** Posterior-mean Hessian in the C API
 
-On develop, default. =gpr_model_predict_hessian= assembles the dense
-posterior-mean Hessian from the columns of its prepared action. For an
+On develop, default. =gpr_model_predict_hessian= takes the dense
+posterior-mean Hessian from the first available source. An active posterior
+whose terms are all exact assembles their matrices. Otherwise a MAP, EB or
+Laplace-slice model with a prepared HS-SVD descriptor operator applies it to
+the identity, before any exact MAP kernel is consulted; a failed apply returns
+=GPR_ERR_UNSUPPORTED= and is not replaced. Without that operator, the matrix
+is assembled from the columns of the prepared kernel action. For an
 inverse-distance squared-exponential model, each column uses the
 extended-precision contraction and pair-local radial blocks.
 =gpr_model_predict_hessian_action= (ABI 1.8) and

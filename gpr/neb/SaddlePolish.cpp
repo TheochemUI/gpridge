@@ -39,8 +39,9 @@ Eigen::VectorXd surrogateGradient(ActiveLearningSession& session,
     return probe.G.row(0).transpose();
 }
 
-/// Physical mean Hessian, assembled once from the prepared action's columns at
-/// the query geometry.
+/// Physical mean Hessian at the query geometry, assembled once: a prepared
+/// HS-SVD block applied to the identity when the model has one, otherwise the
+/// exact kernel matrix or the prepared action's columns.
 Eigen::MatrixXd surrogateHessian(ActiveLearningSession& session,
                                  const Eigen::VectorXd& x)
 {
