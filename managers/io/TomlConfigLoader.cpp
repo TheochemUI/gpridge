@@ -912,6 +912,8 @@ std::string capnpTypeName(capnp::Type type)
             return "float";
         case T::TEXT:
             return "string";
+        case T::ENUM:
+            return "enumerant name";
         case T::LIST:
             return "array";
         case T::STRUCT:
@@ -919,6 +921,49 @@ std::string capnpTypeName(capnp::Type type)
         default:
             return "value";
     }
+}
+
+bool tomlKindMatches(const toml::node& node, capnp::Type type)
+{
+    using T = capnp::schema::Type;
+    switch (type.which()) {
+        case T::BOOL:
+            return node.is_boolean();
+        case T::INT8:
+        case T::INT16:
+        case T::INT32:
+        case T::INT64:
+        case T::UINT8:
+        case T::UINT16:
+        case T::UINT32:
+        case T::UINT64:
+        case T::FLOAT32:
+        case T::FLOAT64:
+            return node.is_number();
+        case T::TEXT:
+        case T::ENUM:
+            return node.is_string();
+        case T::LIST:
+            return node.is_array();
+        case T::STRUCT:
+            return node.is_table();
+        default:
+            return false;
+    }
+}
+
+// Cap'n Proto states why it refused a value (no such enumerant, out of range,
+// type mismatch); the message keeps that reason after the key path.
+[[noreturn]] void throwPotentialValueError(const toml::node& node,
+                                           capnp::Type type,
+                                           const std::string& path,
+                                           const kj::Exception& error)
+{
+    throw std::invalid_argument(
+        std::string(tomlKindMatches(node, type) ? "Invalid value"
+                                                : "Invalid type") +
+        " for configuration key: " + path + " (expected " +
+        capnpTypeName(type) + "): " + error.getDescription().cStr());
 }
 
 std::vector<std::pair<std::size_t, std::string>> schemaCandidates(
@@ -989,24 +1034,20 @@ void populatePotentialList(const toml::array& values,
         const std::string path =
             std::string(path_prefix) + "[" + std::to_string(i) + "]";
         const auto& value = values[i];
-        if (const auto* table = value.as_table())
-            populatePotentialStruct(*table,
-                                    output[i].as<capnp::DynamicStruct>(), path);
-        else if (const auto* list = value.as_array())
-            populatePotentialList(
-                *list, path,
-                output.init(i, list->size()).as<capnp::DynamicList>());
-        else
-            try {
-                output.set(
-                    i, potentialScalar(
-                           value, output.getSchema().getElementType(), path));
-            } catch (const kj::Exception&) {
-                throw std::invalid_argument(
-                    "Invalid type for configuration key: " + path +
-                    " (expected " +
-                    capnpTypeName(output.getSchema().getElementType()) + ")");
-            }
+        const auto element_type = output.getSchema().getElementType();
+        try {
+            if (const auto* table = value.as_table())
+                populatePotentialStruct(
+                    *table, output[i].as<capnp::DynamicStruct>(), path);
+            else if (const auto* list = value.as_array())
+                populatePotentialList(
+                    *list, path,
+                    output.init(i, list->size()).as<capnp::DynamicList>());
+            else
+                output.set(i, potentialScalar(value, element_type, path));
+        } catch (const kj::Exception& error) {
+            throwPotentialValueError(value, element_type, path, error);
+        }
     }
 }
 
@@ -1032,9 +1073,10 @@ void populatePotentialStruct(const toml::table& table,
             upper = false;
         }
         capnp::StructSchema::Field field;
-        try {
-            field = output.getSchema().getFieldByName(field_name.c_str());
-        } catch (const kj::Exception&) {
+        KJ_IF_MAYBE (found,
+                     output.getSchema().findFieldByName(field_name.c_str())) {
+            field = *found;
+        } else {
             const auto candidates = schemaCandidates(key_text, output);
             const std::string suggestion =
                 (!candidates.empty() &&
@@ -1063,22 +1105,20 @@ void populatePotentialStruct(const toml::table& table,
                     "Select one potential configuration arm");
             union_selected = true;
         }
-        if (const auto* nested = value.as_table()) {
-            populatePotentialStruct(
-                *nested, output.init(field).as<capnp::DynamicStruct>(), path);
-        } else if (const auto* list = value.as_array()) {
-            populatePotentialList(
-                *list, path,
-                output.init(field, list->size()).as<capnp::DynamicList>());
-        } else {
-            try {
+        try {
+            if (const auto* nested = value.as_table())
+                populatePotentialStruct(
+                    *nested, output.init(field).as<capnp::DynamicStruct>(),
+                    path);
+            else if (const auto* list = value.as_array())
+                populatePotentialList(
+                    *list, path,
+                    output.init(field, list->size()).as<capnp::DynamicList>());
+            else
                 output.set(field,
                            potentialScalar(value, field.getType(), path));
-            } catch (const kj::Exception&) {
-                throw std::invalid_argument(
-                    "Invalid type for configuration key: " + path +
-                    " (expected " + capnpTypeName(field.getType()) + ")");
-            }
+        } catch (const kj::Exception& error) {
+            throwPotentialValueError(value, field.getType(), path, error);
         }
     }
 }

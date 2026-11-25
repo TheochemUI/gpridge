@@ -1028,6 +1028,59 @@ TEST(TomlConfigLoader, OracleParametersErrorsReportFullKeyPaths)
     }
 }
 
+TEST(TomlConfigLoader, OracleParametersErrorsKeepTheSchemaReason)
+{
+    const struct {
+        const char* text;
+        const char* prefix;
+        const char* reason;
+    } cases[] = {
+        {"[oracle.parameters.metatomic]\ntorch_determinism = 'fastest'\n",
+         "Invalid value for configuration key: "
+         "oracle.parameters.metatomic.torch_determinism (expected enumerant "
+         "name): ",
+         "no such enumerant"},
+        {"[oracle.parameters.metatomic]\nintraop_threads = 4294967296\n",
+         "Invalid value for configuration key: "
+         "oracle.parameters.metatomic.intraop_threads (expected integer): ",
+         "out-of-range"},
+        {"[oracle.parameters.nwchem]\nmemory_mb = -1\n",
+         "Invalid value for configuration key: "
+         "oracle.parameters.nwchem.memory_mb (expected integer): ",
+         "out-of-range"},
+        {"[oracle.parameters.nwchem]\ninput_blocks = [1]\n",
+         "Invalid type for configuration key: "
+         "oracle.parameters.nwchem.input_blocks[0] (expected string): ",
+         "type mismatch"},
+        {"[oracle.parameters.morse]\ncutoff = {x = 1.0}\n",
+         "Invalid type for configuration key: "
+         "oracle.parameters.morse.cutoff (expected float): ",
+         "only valid for struct and object fields"},
+        {"[oracle.parameters.morse]\ncutoff = [1.0]\n",
+         "Invalid type for configuration key: "
+         "oracle.parameters.morse.cutoff (expected float): ",
+         "only valid for list, text, or data fields"},
+        {"[oracle.parameters.nwchem]\ninput_blocks = [{x = 1}]\n",
+         "Invalid type for configuration key: "
+         "oracle.parameters.nwchem.input_blocks[0] (expected string): ",
+         "type mismatch"},
+    };
+    for (const auto& [text, prefix, reason]: cases) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        try {
+            gpr::io::loadInputParametersFromToml(path, message);
+            ADD_FAILURE() << "invalid oracle.parameters input was accepted";
+        } catch (const std::invalid_argument& error) {
+            const std::string what(error.what());
+            EXPECT_EQ(what.rfind(prefix, 0), 0u) << what;
+            EXPECT_NE(what.find(reason), std::string::npos) << what;
+        }
+        std::remove(path.c_str());
+    }
+}
+
 TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
 {
     const auto ok_path = writeTempToml(
