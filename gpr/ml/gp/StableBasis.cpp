@@ -2389,8 +2389,14 @@ void StableBasisND::designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
         // the diagonal off-span, making the posterior overconfident exactly
         // at extrapolation.
         kself_exact->resize(m);
-        for (Eigen::Index i = 0; i < m; ++i)
-            (*kself_exact)(i) = Phi_s.row(i).squaredNorm();
+        for (Eigen::Index i = 0; i < m; ++i) {
+            // One rounding of the exact reduction, so the stable variance
+            // never compares it with an accumulation that rounded per term.
+            linalg::ExactSum norm;
+            for (Eigen::Index column = 0; column < Phi_s.cols(); ++column)
+                norm.addProduct(Phi_s(i, column), Phi_s(i, column));
+            (*kself_exact)(i) = norm.value();
+        }
     }
     A_E = Eigen::MatrixXd::Zero(m, N * (1 + affine_full_dim_));
     const double sqrt2 = std::sqrt(2.0);
@@ -3248,6 +3254,39 @@ Eigen::MatrixXd StableBasisND::posteriorMeanGradient(
 
 namespace {
 
+// Fraction of the span prior mass that the affine energy design row does not
+// carry. The row is exp(-|r|^2) [1, sqrt2 r_1, ..., sqrt2 r_p] times the span
+// features, so its squared norm is exp(-2|r|^2) (1 + 2|r_p|^2) of the span
+// norm and the remainder is
+//   1 - e^{-x}(1 + y) = P2(x) + (x - y) e^{-x},  x = 2|r|^2, y = 2|r_p|^2,
+// with P2(x) = 1 - e^{-x}(1 + x) = e^{-x} sum_{k>=2} x^k / k!. Both terms are
+// nonnegative, and P2 is summed from its positive series below x = 1, where
+// the closed form would cancel to x^2 / 2.
+double affineUnrepresentedFraction(double residual_norm2, double span_norm2)
+{
+    if (!(residual_norm2 >= 0.0) || !(span_norm2 >= 0.0) ||
+        !std::isfinite(residual_norm2) || !std::isfinite(span_norm2) ||
+        span_norm2 > residual_norm2)
+        return std::numeric_limits<double>::quiet_NaN();
+    const double x = 2.0 * residual_norm2;
+    const double y = 2.0 * span_norm2;
+    const double decay = std::exp(-x);
+    double p2;
+    if (x >= 1.0) {
+        p2 = -std::expm1(-x) - x * decay;
+    } else {
+        double term = 0.5 * x * x;
+        double sum = term;
+        for (int k = 3; term > std::numeric_limits<double>::epsilon() * sum;
+             ++k) {
+            term *= x / static_cast<double>(k);
+            sum += term;
+        }
+        p2 = decay * sum;
+    }
+    return p2 + (x - y) * decay;
+}
+
 double nonnegativeEigenmodeVariance(const Eigen::VectorXd& projected,
                                     const Eigen::VectorXd& residual,
                                     const Eigen::VectorXd& singular_values,
@@ -3543,7 +3582,7 @@ double StableBasisND::posteriorVarianceAction(const Eigen::MatrixXd& cross,
 
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     const Eigen::MatrixXd& A_E, const Eigen::VectorXd& kself_exact,
-    double sigma2) const
+    const Eigen::VectorXd& unrepresented_prior, double sigma2) const
 {
     sigma2 = varianceFlooredSigma2(Sr_, sigma2, Psi_.rows());
     if (!linalg::stablePosteriorVarianceEnabled()) {
@@ -3566,7 +3605,8 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         }
         return var;
     }
-    if (A_E.rows() != kself_exact.size() || W_.cols() != Sr_.size() ||
+    if (A_E.rows() != kself_exact.size() ||
+        A_E.rows() != unrepresented_prior.size() || W_.cols() != Sr_.size() ||
         W_.rows() != A_E.cols() || !(sigma2 > 0.0))
         return {};
 
@@ -3587,20 +3627,14 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
 
     Eigen::VectorXd variance(A_E.rows());
     for (Eigen::Index row = 0; row < A_E.rows(); ++row) {
-        linalg::ExactSum local;
-        local.add(kself_exact(row));
-        for (Eigen::Index column = 0; column < A_E.cols(); ++column)
-            local.addProduct(-A_E(row, column), A_E(row, column));
-        double external_tail = local.value();
-        const double tail_roundoff =
-            std::numeric_limits<double>::epsilon() * std::abs(kself_exact(row));
-        if (external_tail < 0.0) {
-            if (std::abs(external_tail) <= tail_roundoff)
-                external_tail = 0.0;
-            else {
-                variance(row) = std::numeric_limits<double>::quiet_NaN();
-                continue;
-            }
+        // The prior mass outside the design row is supplied in a form that
+        // never subtracts two roundings of the same row: zero when the prior
+        // is defined as the row norm, and an analytic nonnegative fraction of
+        // the span norm for the affine map.
+        const double external_tail = unrepresented_prior(row);
+        if (!(external_tail >= 0.0) || !std::isfinite(external_tail)) {
+            variance(row) = std::numeric_limits<double>::quiet_NaN();
+            continue;
         }
 
         linalg::ExactSum sum;
@@ -3624,11 +3658,13 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergy(
     std::vector<Eigen::MatrixXd> A_g;
     designAt(Xstar, A_E, A_g);
     // Non-affine design: the row norm IS the Mercer-truncated diagonal
-    // (accurate in-domain at the configured degree).
+    // (accurate in-domain at the configured degree), so no prior mass lies
+    // outside the design row.
     Eigen::VectorXd kself(A_E.rows());
     for (Eigen::Index i = 0; i < A_E.rows(); ++i)
         kself(i) = A_E.row(i).squaredNorm();
-    return rangeVarianceFromDesign(A_E, kself, sigma2);
+    return rangeVarianceFromDesign(A_E, kself,
+                                   Eigen::VectorXd::Zero(A_E.rows()), sigma2);
 }
 
 Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
@@ -3638,7 +3674,14 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
     Eigen::MatrixXd A_E;
     Eigen::VectorXd kself;
     designAtAffineEnergy(Ustar, residuals, A_E, &kself);
-    return rangeVarianceFromDesign(A_E, kself, sigma2);
+    Eigen::VectorXd unrepresented(A_E.rows());
+    for (Eigen::Index i = 0; i < A_E.rows(); ++i) {
+        const double total = residuals.row(i).squaredNorm();
+        const double span =
+            residuals.row(i).head(affine_full_dim_).squaredNorm();
+        unrepresented(i) = kself(i) * affineUnrepresentedFraction(total, span);
+    }
+    return rangeVarianceFromDesign(A_E, kself, unrepresented, sigma2);
 }
 
 double StableBasisND::conditionNumber() const

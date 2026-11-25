@@ -3101,6 +3101,83 @@ TEST_CASE("StableBasis variance floor and error do not grow with observations",
 
 namespace {
 
+using LongMatrix = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+using LongVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+
+// Posterior of the finite feature model f = A w, w ~ N(0, I), observed as
+// y = A_train w + noise, evaluated in extended precision from the design
+// matrices of the basis under test.
+struct ReferencePosterior {
+    LongVector mean;
+    LongVector variance;
+    LongVector prior;
+};
+
+ReferencePosterior referencePosterior(const Eigen::MatrixXd& training_design,
+                                      const Eigen::MatrixXd& query_design,
+                                      const Eigen::VectorXd& prior_diagonal,
+                                      const Eigen::VectorXd& y, double sigma2)
+{
+    const LongMatrix train = training_design.cast<long double>();
+    const LongMatrix query = query_design.cast<long double>();
+    LongMatrix noisy = train * train.transpose();
+    noisy.diagonal().array() += static_cast<long double>(sigma2);
+    const Eigen::LDLT<LongMatrix> factor(noisy);
+    const LongMatrix cross = query * train.transpose();
+    const LongVector alpha = factor.solve(y.cast<long double>());
+    const LongMatrix solved = factor.solve(cross.transpose());
+    ReferencePosterior reference;
+    reference.mean = cross * alpha;
+    reference.prior = prior_diagonal.cast<long double>();
+    reference.variance.resize(cross.rows());
+    for (Eigen::Index row = 0; row < cross.rows(); ++row)
+        reference.variance(row) =
+            reference.prior(row) - cross.row(row).dot(solved.col(row));
+    return reference;
+}
+
+Eigen::MatrixXd jitteredCube(int side, int dim, double lo, double hi,
+                             double jitter, std::mt19937& rng)
+{
+    std::uniform_real_distribution<double> jd(-jitter, jitter);
+    Eigen::Index count = 1;
+    for (int axis = 0; axis < dim; ++axis)
+        count *= side;
+    Eigen::MatrixXd X(count, dim);
+    for (Eigen::Index row = 0; row < count; ++row) {
+        Eigen::Index rest = row;
+        for (int axis = 0; axis < dim; ++axis) {
+            const int cell = static_cast<int>(rest % side);
+            rest /= side;
+            X(row, axis) = lo + (hi - lo) * cell / (side - 1) + jd(rng);
+        }
+    }
+    return X;
+}
+
+Eigen::VectorXd smoothObservations(Eigen::Index count)
+{
+    Eigen::VectorXd y(count);
+    for (Eigen::Index i = 0; i < count; ++i)
+        y(i) = std::sin(0.37 * static_cast<double>(i + 1)) +
+               0.25 * std::cos(1.3 * static_cast<double>(i));
+    return y;
+}
+
+// Unit roundoff times the accumulation length of the rounded design entries:
+// each entry is a product of dim Hermite factors, a Gaussian weight and the
+// square root of an eigenvalue, so its relative error is a small multiple of
+// dim + degree roundings, and ExactSum adds no error of its own.
+double designEntryRoundoff(int dim, int degree)
+{
+    return static_cast<double>(dim + degree + 2) *
+           std::numeric_limits<double>::epsilon();
+}
+
+}  // namespace
+
+namespace {
+
 template <typename Work>
 void checkVarianceScaleRoundsOutward()
 {
@@ -4094,6 +4171,184 @@ const std::vector<double>& directedEdgeValues()
 }
 
 }  // namespace
+
+TEST_CASE(
+    "StableBasisND: stable energy variance is finite and matches the "
+    "extended-precision posterior",
+    "[hssvd][variance][stable][accuracy]")
+{
+    struct Case {
+        int dim;
+        int side;
+        int degree;
+    };
+    for (const Case problem:
+         {Case{1, 24, 26}, Case{2, 6, 22}, Case{3, 4, 12}}) {
+        DYNAMIC_SECTION("dim " << problem.dim)
+        {
+            const StablePosteriorVarianceScope stable_variance;
+            std::mt19937 rng(7 + problem.dim);
+            const Eigen::MatrixXd X =
+                jitteredCube(problem.side, problem.dim, -1.8, 1.8, 0.12, rng);
+            const Eigen::MatrixXd Xq =
+                jitteredCube(problem.dim == 1 ? 40 : (problem.dim == 2 ? 7 : 4),
+                             problem.dim, -2.2, 2.2, 0.35, rng);
+            gpr::StableBasisND basis;
+            basis.factorize(X, Eigen::VectorXd::Constant(problem.dim, EPS),
+                            ALPHA, problem.degree,
+                            /*gradient_enhanced=*/true);
+            REQUIRE(basis.hasCrossCovariance());
+            const double sigma2 = 1e-6;
+            const double noise = basis.conditionFlooredNoise(sigma2);
+            const Eigen::VectorXd y = smoothObservations(basis.numObs());
+
+            const Eigen::MatrixXd A_E = basis.energyDesignForTesting(Xq);
+            Eigen::VectorXd prior(A_E.rows());
+            for (Eigen::Index row = 0; row < A_E.rows(); ++row)
+                prior(row) = A_E.row(row).squaredNorm();
+            const ReferencePosterior reference = referencePosterior(
+                basis.trainingDesignForTesting(), A_E, prior, y, noise);
+
+            const Eigen::VectorXd variance =
+                basis.posteriorVarianceEnergy(Xq, sigma2);
+            const Eigen::VectorXd mean =
+                basis.posteriorMeanEnergy(Xq, basis.solveNoisy(y, sigma2));
+            REQUIRE(variance.size() == Xq.rows());
+
+            const double roundoff =
+                designEntryRoundoff(problem.dim, problem.degree);
+            long double worst_variance = 0.0L;
+            int nan_rows = 0;
+            for (Eigen::Index row = 0; row < Xq.rows(); ++row) {
+                if (!std::isfinite(variance(row))) ++nan_rows;
+                worst_variance = std::max(
+                    worst_variance,
+                    std::abs(static_cast<long double>(variance(row)) -
+                             reference.variance(row)) /
+                        (roundoff * std::max(reference.prior(row), 1.0L)));
+            }
+            CHECK(nan_rows == 0);
+            CHECK(variance.minCoeff() >= 0.0);
+            CHECK(worst_variance <= 1.0L);
+
+            // The mean error is the solve error of (K + noise I) alpha = y
+            // pushed through k*: the eigensolver backward error is
+            // nobs * eps relative to the largest eigenvalue, which the
+            // smallest shift `noise` amplifies by (s_max^2 + noise)/noise.
+            const Eigen::VectorXd alpha = basis.solveNoisy(y, sigma2);
+            const double s_max = basis.singularValues().maxCoeff();
+            const double condition = (s_max * s_max + noise) / noise;
+            const Eigen::MatrixXd cross =
+                A_E * basis.trainingDesignForTesting().transpose();
+            for (Eigen::Index row = 0; row < Xq.rows(); ++row) {
+                const long double tolerance =
+                    static_cast<long double>(basis.numObs()) *
+                    std::numeric_limits<double>::epsilon() * condition *
+                    cross.row(row).norm() * alpha.norm();
+                CHECK(std::abs(static_cast<long double>(mean(row)) -
+                               reference.mean(row)) <= tolerance);
+            }
+        }
+    }
+}
+
+TEST_CASE(
+    "StableBasisND: stable affine energy variance is finite and matches the "
+    "extended-precision posterior",
+    "[hssvd][variance][stable][affine][accuracy]")
+{
+    const StablePosteriorVarianceScope stable_variance;
+    constexpr int span_dim = 2;
+    constexpr int descriptor_dim = 4;
+    constexpr int degree = 18;
+    Eigen::MatrixXd span(descriptor_dim, span_dim);
+    span << 1.0, 0.1, -0.6, 0.9, 0.4, -0.5, 0.2, 0.3;
+    Eigen::HouseholderQR<Eigen::MatrixXd> qr(span);
+    const Eigen::MatrixXd frame =
+        qr.householderQ() * Eigen::MatrixXd::Identity(descriptor_dim, span_dim);
+
+    std::mt19937 rng(11);
+    const Eigen::MatrixXd coordinates =
+        jitteredCube(4, span_dim, -1.3, 1.3, 0.1, rng);
+    const Eigen::Index count = coordinates.rows();
+    const Eigen::MatrixXd X = coordinates * frame.transpose();
+    const Eigen::MatrixXd centered = X.rowwise() - X.colwise().mean();
+    const Eigen::MatrixXd basis = gpr::StableBasisND::affineSpanBasis(centered);
+    REQUIRE(basis.cols() == span_dim);
+    Eigen::MatrixXd coords;
+    Eigen::MatrixXd residuals;
+    gpr::StableBasisND::projectToAffineSpan(centered, basis, coords, residuals);
+
+    std::vector<Eigen::MatrixXd> jac_tangent(static_cast<std::size_t>(count));
+    std::vector<Eigen::MatrixXd> jac_normal(static_cast<std::size_t>(count));
+    for (Eigen::Index i = 0; i < count; ++i) {
+        Eigen::MatrixXd J(descriptor_dim, 2);
+        J << 0.4 + 0.1 * i, -0.2, 0.3, 0.7 - 0.05 * i, -0.6 + 0.02 * i, 0.5,
+            0.2, -0.4 - 0.03 * i;
+        jac_tangent[static_cast<std::size_t>(i)] = basis.transpose() * J;
+        jac_normal[static_cast<std::size_t>(i)] =
+            J - basis * basis.transpose() * J;
+    }
+    const double magnitude = 1.3;
+    gpr::StableBasisND sb;
+    sb.factorizeGPCartesianAffine(
+        coords, Eigen::VectorXd::Constant(basis.cols(), 1.0), ALPHA, magnitude,
+        degree, jac_tangent, jac_normal, /*component_major=*/false,
+        /*sv_rtol=*/1e-13, /*sketch_size=*/0, /*n_power_iter=*/2,
+        /*mode_prune_rtol=*/1e-13);
+    REQUIRE(sb.hasCrossCovariance());
+
+    // Queries sweep the distance from the span: on it, a fraction of the
+    // length scale away, and several length scales away (the exponentially
+    // small tail, where the represented mass is almost nothing).
+    Eigen::MatrixXd queries(24, descriptor_dim);
+    std::uniform_real_distribution<double> within(-1.4, 1.4);
+    for (Eigen::Index row = 0; row < queries.rows(); ++row) {
+        const double distance =
+            row < 6 ? 0.0 : (row < 12 ? 0.3 : (row < 18 ? 1.0 : 2.5));
+        Eigen::VectorXd offset = Eigen::VectorXd::Zero(descriptor_dim);
+        Eigen::VectorXd direction(descriptor_dim);
+        for (int axis = 0; axis < descriptor_dim; ++axis)
+            direction(axis) = within(rng);
+        direction -= frame * (frame.transpose() * direction);
+        direction.normalize();
+        offset = distance * direction;
+        Eigen::VectorXd along(span_dim);
+        for (int axis = 0; axis < span_dim; ++axis)
+            along(axis) = within(rng);
+        queries.row(row) = (frame * along + offset).transpose();
+    }
+    const Eigen::MatrixXd query_centered =
+        queries.rowwise() - X.colwise().mean();
+    Eigen::MatrixXd Uq;
+    Eigen::MatrixXd Rq;
+    gpr::StableBasisND::projectToAffineSpan(query_centered, basis, Uq, Rq);
+
+    const double sigma2 = 1e-6;
+    const double noise = sb.conditionFlooredNoise(sigma2);
+    Eigen::VectorXd kself;
+    const Eigen::MatrixXd A_E = sb.affineEnergyDesignForTesting(Uq, Rq, kself);
+    const Eigen::VectorXd y = smoothObservations(sb.numObs());
+    const ReferencePosterior reference =
+        referencePosterior(sb.trainingDesignForTesting(), A_E, kself, y, noise);
+    const Eigen::VectorXd variance =
+        sb.posteriorVarianceEnergyAffine(Uq, Rq, sigma2);
+    REQUIRE(variance.size() == queries.rows());
+
+    const double roundoff = designEntryRoundoff(span_dim, degree);
+    int nan_rows = 0;
+    long double worst = 0.0L;
+    for (Eigen::Index row = 0; row < queries.rows(); ++row) {
+        if (!std::isfinite(variance(row))) ++nan_rows;
+        worst = std::max(worst,
+                         std::abs(static_cast<long double>(variance(row)) -
+                                  reference.variance(row)) /
+                             (roundoff * std::max(reference.prior(row), 1.0L)));
+    }
+    CHECK(nan_rows == 0);
+    CHECK(variance.minCoeff() >= 0.0);
+    CHECK(worst <= 1.0L);
+}
 
 // Each directed operation over every pair of edge values: zeros of both signs,
 // subnormals, the smallest normal, operands near the underflow guard, DBL_MAX,
