@@ -1224,7 +1224,7 @@ int rgpot_engine_abi_compatible(const RgpotEngineAbiStamp* stamp)
     if (stamp == nullptr) return 0;
     return stamp->abi_major == RGPOT_ENGINE_ABI_VERSION &&
                    stamp->layout_revision == RGPOT_ENGINE_ABI_LAYOUT_REVISION &&
-                   RGPOT_ENGINE_ABI_MINOR <= stamp->abi_minor
+                   RGPOT_ENGINE_ABI_MINOR >= stamp->abi_minor
                ? 1
                : 0;
 }
