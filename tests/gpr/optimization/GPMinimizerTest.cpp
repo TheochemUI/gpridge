@@ -1187,49 +1187,83 @@ TEST(GPMinimizerTest, PostRefitResetClearsStepperAcrossAcceptedCycles)
 
 TEST(GPMinimizerTest, SurrogateOvershootResetClearsStepper)
 {
-    // 1. Exercises the 15-cycle two-point-pruned GP surrogate-overshoot
-    // regression across OpenBLAS coretypes: at x_init = 1.55 with
-    // trust_radius = 0.30, an aggressive L-BFGS inner step overshoots onto
-    // the trust boundary with rising predicted energy and reversed directional
-    // gradient; gp_stepper.forget() restarts from steepest-descent probe
-    // scaling and converges cleanly in 10 oracle calls / 17 inner steps
-    // (without the overshoot reset it degrades to 12 oracle calls / 35 inner
-    // steps). Unlike x_init = 1.45, this trajectory stays away from the
-    // borderline 0.8 SCG flip-ratio split between Haswell and Cooperlake/
-    // SkylakeX/GENERIC kernels.
+    // 1. Deterministic single-cycle check (no SCG hyperparameter refit) that
+    // directly distinguishes gp_stepper.forget() on surrogate overshoot from
+    // keeping stale L-BFGS curvature across the pullback:
+    // at x_init = 1.40 with trust_radius = 0.34, max_move = 0.15, the inner
+    // L-BFGS trajectory overshoots onto the trust boundary (x3 = 1.06) past
+    // the surrogate minimum (x3 ~= 1.1217) where predicted energy rises and
+    // directional gradient reverses, triggering the pullback + forget().
+    // With the reset, the stepper restarts from steepest-descent probe
+    // scaling and exits cleanly via TrustExit at iteration 5 (x3 = 1.06);
+    // without forget(), stale curvature steers the pullback back toward the
+    // surrogate minimum and emits ConvergenceCheck at iteration 7 instead.
     {
+        struct NeverRetrainOvershootProbe : gpr::policy::DefaultTrainingPolicy {
+            mutable std::vector<std::pair<gpr::policy::OracleRole, int>> events;
+            mutable Eigen::VectorXd last_pos;
+            mutable double last_dist = -1.0;
+
+            bool should_retrain_hyperparameters(
+                const gpr::policy::SearchState&) const override
+            {
+                return false;
+            }
+
+            bool should_call_oracle(
+                const gpr::policy::SearchState& state) const override
+            {
+                if (state.role != gpr::policy::OracleRole::InitialDesign) {
+                    events.emplace_back(state.role, state.iteration);
+                    last_dist = state.distance_to_training;
+                    if (state.positions != nullptr && state.n_coords > 0) {
+                        last_pos = Eigen::Map<const Eigen::VectorXd>(
+                            state.positions, state.n_coords);
+                    }
+                }
+                return true;
+            }
+        } policy;
+
         Eigen::VectorXd x_init(6);
-        x_init << 0.0, 0.0, 0.0, 1.55, 0.0, 0.0;
+        x_init << 0.0, 0.0, 0.0, 1.40, 0.0, 0.0;
 
         gpr::optim::MinimizationConfig config;
         config.verbose = false;
-        config.n_initial_perturb = 3;
-        config.max_training_points = 2;
-        config.fps_history = 2;
-        config.trust_radius = 0.30;
-        config.max_move = 0.30;
-        config.max_iter = 15;
+        config.n_initial_perturb = 0;
+        config.trust_radius = 0.34;
+        config.max_move = 0.15;
+        config.max_iter = 1;
 
         const auto result = gpr::optim::gp_minimize(
-            ljPair, x_init, pairConfiguration(), config);
+            ljPair, x_init, pairConfiguration(), config, &policy);
 
-        expectOracleResult(result, ljPair, config.conv_tol);
-        EXPECT_TRUE(result.converged);
-        EXPECT_EQ(result.oracle_calls, 10);
-        EXPECT_EQ(result.total_iterations, 17);
+        EXPECT_FALSE(result.converged);
+        ASSERT_EQ(policy.events.size(), 1u);
+        EXPECT_EQ(policy.events[0].first, gpr::policy::OracleRole::TrustExit);
+        EXPECT_EQ(policy.events[0].second, 5);
+        EXPECT_EQ(result.total_iterations, 5);
+        ASSERT_EQ(policy.last_pos.size(), 6);
+        EXPECT_NEAR(policy.last_pos(3), 1.06, 1.0e-12);
+        EXPECT_NEAR(policy.last_dist, 0.34, 1.0e-12);
     }
 
-    // 2. Also pin the default-radius 15-cycle two-point-pruned GP trajectory
-    // on live develop (16 inner steps, 10 oracle calls).
-    {
+    // 2. Two-point-pruned multi-cycle LJ runs still converge cleanly across
+    // compilers and BLAS kernels (without pinning platform-sensitive SCG step
+    // counts).
+    for (double tr: {0.30, -1.0}) {
         Eigen::VectorXd x_init(6);
-        x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+        x_init << 0.0, 0.0, 0.0, tr > 0.0 ? 1.45 : 1.40, 0.0, 0.0;
 
         gpr::optim::MinimizationConfig config;
         config.verbose = false;
         config.n_initial_perturb = 3;
         config.max_training_points = 2;
         config.fps_history = 2;
+        if (tr > 0.0) {
+            config.trust_radius = tr;
+            config.max_move = tr;
+        }
         config.max_iter = 15;
 
         const auto result = gpr::optim::gp_minimize(
@@ -1237,8 +1271,6 @@ TEST(GPMinimizerTest, SurrogateOvershootResetClearsStepper)
 
         expectOracleResult(result, ljPair, config.conv_tol);
         EXPECT_TRUE(result.converged);
-        EXPECT_EQ(result.oracle_calls, 10);
-        EXPECT_EQ(result.total_iterations, 16);
     }
 }
 
