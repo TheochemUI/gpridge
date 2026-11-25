@@ -6,6 +6,7 @@
 #include <cmath>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -274,9 +275,37 @@ void forEachPairUnion(const LeftRow& left, const CutoffPairFeatures& right,
            !(source.farFieldRadius() > 0.0 && conf.pair_cutoff > 0.0);
 }
 
+// k = sigma^2 exp(-d) vanishes identically at sigma^2 = 0, so its Hessian is
+// exactly zero for every length scale and coefficient.
+Sexpat::MeanHessianMatrixFunction zeroSexpatMeanHessianMatrix(Eigen::Index dof)
+{
+    return [dof](const Eigen::VectorXd& position, Eigen::MatrixXd& hessian) {
+        if (position.size() != dof || !position.allFinite()) return false;
+        hessian = Eigen::MatrixXd::Zero(dof, dof);
+        return true;
+    };
+}
+
+KernelOperator::MeanHessianPreparation zeroSexpatMeanHessian(Eigen::Index dof)
+{
+    return
+        [dof](
+            const Eigen::VectorXd& position) -> KernelOperator::HessianAction {
+            if (position.size() != dof || !position.allFinite()) return {};
+            return [dof](const Eigen::VectorXd& direction,
+                         Eigen::VectorXd& action) {
+                if (direction.size() != dof || !direction.allFinite())
+                    return false;
+                action = Eigen::VectorXd::Zero(dof);
+                return true;
+            };
+        };
+}
+
 struct SexpatMeanBasisDouble {
     std::shared_ptr<const SexpatCF> primitive;
     Eigen::VectorXd energy_weights;
+    std::vector<double> inverse_lengths;
     Eigen::Index n = 0;
     Eigen::Index dof = 0;
     bool fixed_vocabulary = false;
@@ -330,6 +359,25 @@ std::shared_ptr<const SexpatMeanBasisDouble> prepareSexpatMeanBasisDouble(
     basis->energy_weights = weights.head(n);
     const auto& conf = primitive->getConfInfo();
     const auto& lengths = primitive->getAtomisticLengthScaleRef();
+    // Every pair term carries 2 / l^2, so l^2 and 2 / l^2 must both be normal
+    // binary64; the long double path has the wider exponent range.
+    basis->inverse_lengths.resize(static_cast<std::size_t>(lengths.size()));
+    for (Eigen::Index t = 0; t < lengths.size(); ++t) {
+        const double square = lengths.data()[t] * lengths.data()[t];
+        const double inverse = 1.0 / square;
+        if (!std::isnormal(square) || !std::isnormal(2.0 * inverse))
+            throw std::range_error(
+                "Sexpat double Hessian: inverse squared length scale is not "
+                "representable in binary64; use HessianPrecision::LongDouble");
+        basis->inverse_lengths[static_cast<std::size_t>(t)] = inverse;
+    }
+    const auto representable = [](double contraction) {
+        if (!std::isfinite(contraction))
+            throw std::range_error(
+                "Sexpat double Hessian: gradient-weight contraction is not "
+                "representable in binary64; use HessianPrecision::LongDouble");
+        return contraction;
+    };
     const auto rows =
         radialPairFeatures(training, conf, primitive->farFieldRadius());
     for (Eigen::Index i = 0; i < n; ++i) {
@@ -386,7 +434,7 @@ std::shared_ptr<const SexpatMeanBasisDouble> prepareSexpatMeanBasisDouble(
                     }
                     basis->packed_values[offset + k] = pair.value;
                     basis->packed_contractions[offset + k] =
-                        contraction.value();
+                        representable(contraction.value());
                 }
             }
         }
@@ -408,7 +456,7 @@ std::shared_ptr<const SexpatMeanBasisDouble> prepareSexpatMeanBasisDouble(
                     contraction.add((first - second) * pair.gradient(d));
                 }
                 dst.push_back({pair.first, pair.second, pair.type, pair.value,
-                               contraction.value()});
+                               representable(contraction.value())});
             }
         }
     }
@@ -435,8 +483,8 @@ std::shared_ptr<const SexpatMeanHessianDouble> prepareSexpatMeanHessianDouble(
             return nullptr;
     }
     const auto inverse_length = [&](Eigen::Index type) -> double {
-        const double length = lengths.data()[lengths.size() == 1 ? 0 : type];
-        return 1.0 / (length * length);
+        return basis.inverse_lengths[static_cast<std::size_t>(
+            lengths.size() == 1 ? 0 : type)];
     };
 
     if (basis.fixed_vocabulary) {
@@ -927,6 +975,13 @@ bool assembleSexpatMeanHessianLong(const SexpatMeanHessianLong& hessian,
 Sexpat::MeanHessianMatrixFunction Sexpat::prepareMeanHessianMatrix(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
+    if (hessian_precision_ != HessianPrecision::Double &&
+        hessian_precision_ != HessianPrecision::LongDouble)
+        return {};
+    if (primitive_->getMagnSigma2() == 0.0)
+        return validSexpatHessianInputs(*primitive_, training, weights)
+                   ? zeroSexpatMeanHessianMatrix(training.cols())
+                   : MeanHessianMatrixFunction{};
     if (hessian_precision_ == HessianPrecision::Double) {
         auto basis =
             prepareSexpatMeanBasisDouble(*primitive_, training, weights);
@@ -952,9 +1007,17 @@ Sexpat::MeanHessianMatrixFunction Sexpat::prepareMeanHessianMatrix(
     }
     return {};
 }
+
 KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
+    if (hessian_precision_ != HessianPrecision::Double &&
+        hessian_precision_ != HessianPrecision::LongDouble)
+        return {};
+    if (primitive_->getMagnSigma2() == 0.0)
+        return validSexpatHessianInputs(*primitive_, training, weights)
+                   ? zeroSexpatMeanHessian(training.cols())
+                   : MeanHessianPreparation{};
     if (hessian_precision_ == HessianPrecision::Double) {
         auto basis =
             prepareSexpatMeanBasisDouble(*primitive_, training, weights);

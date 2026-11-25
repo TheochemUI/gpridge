@@ -399,7 +399,10 @@ public:
     };
 
     enum class HessianPrecision {
-        Double,     ///< Blocked compensated binary64 per-query setup.
+        /// Blocked compensated binary64 per-query setup. Preparation throws
+        /// std::range_error when 2 / l^2 or a gradient-weight contraction is
+        /// not representable in binary64.
+        Double,
         LongDouble  ///< Extended-precision (long double) per-query setup.
     };
 
