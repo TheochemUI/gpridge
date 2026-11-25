@@ -805,6 +805,12 @@ function fes_train!(fes::FreeEnergySurrogate, s::AbstractMatrix{<:Real}, F;
                     F_noise_var=nothing, grad_F=nothing, grad_noise_var=nothing,
                     grad_present=nothing)
     flat, n, d = row_major(s)
+    for (name, rows) in (("grad_F", grad_F), ("grad_noise_var", grad_noise_var))
+        rows === nothing || size(rows) == (n, d) ||
+            throw(ArgumentError("$name must have the shape of s, ($n, $d), not $(size(rows))"))
+    end
+    grad_present === nothing || length(grad_present) == n ||
+        throw(ArgumentError("grad_present must hold one flag per row of s"))
     values = Vector{Float64}(F)
     noise = F_noise_var === nothing ? nothing : Vector{Float64}(F_noise_var)
     grad = grad_F === nothing ? nothing : first(row_major(grad_F))

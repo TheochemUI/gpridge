@@ -933,6 +933,30 @@ test_that("the free-energy surrogate predicts the double well", {
   expect_identical(fes_n_observations(fes), 35L)
 })
 
+test_that("free-energy gradient arrays must have the shape of the points", {
+  s <- as.matrix(expand.grid(seq(-1.5, 1.5, by = 0.5), seq(-1, 1, by = 0.5)))
+  fes <- fes_trained_well()
+  noise <- matrix(1e-6, nrow(s), 2)
+  flags <- rep(TRUE, nrow(s))
+  # A transposed gradient holds as many entries as the right one.
+  expect_error(
+    fes_train(fes, s, fes_well(s), grad_F = t(fes_well_gradient(s)),
+              grad_noise_var = noise, grad_present = flags),
+    "grad_F must be a 35 x 2 matrix"
+  )
+  expect_error(
+    fes_train(fes, s, fes_well(s), grad_F = fes_well_gradient(s),
+              grad_noise_var = t(noise), grad_present = flags),
+    "grad_noise_var must be a 35 x 2 matrix"
+  )
+  expect_error(
+    fes_train(fes, s, fes_well(s), grad_F = fes_well_gradient(s),
+              grad_noise_var = noise, grad_present = c(flags, TRUE)),
+    "grad_present must hold one flag per row"
+  )
+  expect_identical(fes_n_observations(fes), 35L)
+})
+
 test_that("the free-energy rate is seeded and needs a saddle", {
   fes <- fes_trained_well()
   defaults <- fes_rate_config_defaults()
