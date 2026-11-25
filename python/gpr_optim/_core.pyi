@@ -1883,7 +1883,10 @@ def request_prefactor(
     options: HtstOptions | None = None,
     masses: NDArray[np.float64] | None = None,
 ) -> None:
-    """Set how this thread's later searches compute prefactor halves."""
+    """Opt this thread's later searches into prefactor halves.
+
+    Searches stay off until this call. None sets enabled = 1 and SURROGATE.
+    """
     ...
 
 def search_prefactor(point: HtstPoint) -> HtstHalf:
