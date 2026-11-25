@@ -332,6 +332,12 @@ struct gpr_potential_s {
 // reports an error and does not touch the freed object. The header allows
 // one thread per handle; the mutex only covers the sets.
 struct LiveHandles {
+    // Reaching teardown violates the process-lifetime registry contract.
+    ~LiveHandles()
+    {
+        std::abort();
+    }
+
     std::mutex mutex;
     std::unordered_set<gpr_atoms_s*> atoms;
     std::unordered_set<gpr_model_s*> models;
