@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../../structures/Structures.h"
+#include "ExactSchur.h"
 #include "KokkosDensePosterior.h"
 #include "KokkosDeviceOps.h"
 #include "KokkosJointKernel.h"
@@ -863,6 +864,13 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
     if (variance) {
         detail::to_eigen(s.posterior.variance(), *variance);
         s.stats.output_bytes += variance->size() * sizeof(double);
+        if (stable_variance) {
+            Eigen::VectorXd signal;
+            detail::to_eigen(s.prior, signal);
+            s.stats.output_bytes +=
+                static_cast<std::size_t>(signal.size()) * sizeof(double);
+            requireStablePosteriorVariance(*variance, signal);
+        }
     }
 }
 void KokkosMolecularPosterior::setTargets(const Eigen::VectorXd& targets)

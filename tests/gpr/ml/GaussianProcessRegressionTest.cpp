@@ -19223,6 +19223,101 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GT((off - on).cwiseAbs().maxCoeff(), 0.0);
 }
 
+TEST(StablePosteriorVariancePolicy, ClampsOnlyWithinFourSignalUlps)
+{
+    const double sigma2 = 1.0;
+    const double allowance =
+        static_cast<double>(gpr::linalg::kStablePosteriorVarianceRoundoffUlps) *
+        std::numeric_limits<double>::epsilon() * sigma2;
+
+    double boundary = -allowance;
+    EXPECT_TRUE(gpr::linalg::acceptStablePosteriorVariance(boundary, sigma2));
+    EXPECT_EQ(boundary, 0.0);
+
+    double inside = std::nextafter(-allowance, 0.0);
+    EXPECT_TRUE(gpr::linalg::acceptStablePosteriorVariance(inside, sigma2));
+    EXPECT_EQ(inside, 0.0);
+
+    double outside =
+        std::nextafter(-allowance, -std::numeric_limits<double>::infinity());
+    const double outside_kept = outside;
+    EXPECT_FALSE(gpr::linalg::acceptStablePosteriorVariance(outside, sigma2));
+    EXPECT_EQ(outside, outside_kept);
+
+    double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(gpr::linalg::acceptStablePosteriorVariance(nan, sigma2));
+    double positive_infinity = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(
+        gpr::linalg::acceptStablePosteriorVariance(positive_infinity, sigma2));
+    double negative_infinity = -std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(
+        gpr::linalg::acceptStablePosteriorVariance(negative_infinity, sigma2));
+
+    double positive = 0.25;
+    EXPECT_TRUE(gpr::linalg::acceptStablePosteriorVariance(positive, sigma2));
+    EXPECT_EQ(positive, 0.25);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       StablePosteriorVarianceGateChangesHssvdJointVariancePath)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix rows = x1.topRows(2);
+    gpr::AtomsConfiguration local_conf = conf_info;
+    local_conf.atoms_mov.positions = rows.topRows(1);
+    this->initialize(params, local_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = 1.0e-4;
+    this->setParameters(setup);
+    this->getLikGaussian().setSigma2(1.0e-4);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.05;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    this->getSexpAtCovarianceFunction().setConfInfo(local_conf);
+    gpr::Observation observation_all;
+    observation_all.R.resize(3, rows.cols());
+    observation_all.R.row(0) = rows.row(0);
+    observation_all.R.row(1) = rows.row(1);
+    observation_all.R.row(2) = rows.row(0);
+    observation_all.R(2, 0) += 1.0e-9;
+    observation_all.E.resize(1, 3);
+    observation_all.E << 0.0, 3.7e-4, 2.2e-11;
+    observation_all.G = gpr::EigenMatrix::Zero(3, rows.cols());
+    observation_all.G(0, 0) = 2.2e-2;
+    observation_all.G(1, 0) = 2.1e-2;
+    observation_all.G(2, 0) = 2.2e-2;
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    gpr::Observation query;
+    query.R.resize(2, rows.cols());
+    query.R.row(0) = rows.row(0);
+    query.R.row(1) = rows.row(1);
+    query.R(1, 0) += 0.05;
+
+    const auto channels_for = [&](const bool stable) {
+        const StablePosteriorVarianceScope gate(stable);
+        gpr::Observation predicted = query;
+        this->calculateVariance(predicted);
+        Eigen::VectorXd channels;
+        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+            predicted, channels);
+        return channels;
+    };
+    const Eigen::VectorXd off = channels_for(false);
+    const Eigen::VectorXd on = channels_for(true);
+    ASSERT_EQ(off.size(), on.size());
+    ASSERT_GT(on.size(), 0);
+    EXPECT_GT((off - on).cwiseAbs().maxCoeff(), 0.0);
+    EXPECT_TRUE(on.allFinite());
+    EXPECT_GE(on.minCoeff(), 0.0);
+}
+
 #ifdef GPR_LINALG_KOKKOS
 TEST_F(GaussianProcessRegressionTest,
        StablePosteriorVarianceGateChangesKokkosHostVariancePath)

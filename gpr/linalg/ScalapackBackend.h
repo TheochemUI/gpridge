@@ -23,6 +23,7 @@
 #include "CompensatedSum.h"
 #include "CovarianceEquilibration.h"
 #include "DistributedState.h"
+#include "ExactSchur.h"
 #include "LinalgThreads.h"
 #include "LocalExecutor.h"
 #include "MpiCollectives.h"
@@ -1112,6 +1113,8 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
                 throw std::invalid_argument(
                     "bordered Cholesky prior and cross covariance disagree");
             *posterior_diagonal = *prior;
+            if (stablePosteriorVarianceEnabled())
+                requireStablePosteriorVariance(*posterior_diagonal, *prior);
         }
         return EigenMatrix::Zero(ncols, ncols);
     }
@@ -1128,9 +1131,12 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     cached_trsm_left_lower(m, ncols, b_buf.data(), local_desc_b,
                            /*transpose=*/false,
                            "forward_solve_mat_bilinear_distributed", st);
-    if (prior != nullptr && posterior_diagonal != nullptr)
+    if (prior != nullptr && posterior_diagonal != nullptr) {
         *posterior_diagonal = columnSchurComplementsExact(b_buf, local_desc_b,
                                                           m, ncols, *prior, st);
+        if (stablePosteriorVarianceEnabled())
+            requireStablePosteriorVariance(*posterior_diagonal, *prior);
+    }
 
 #ifdef GPR_LINALG_SLATE
     if (st.reproducible()) {
@@ -1201,7 +1207,11 @@ inline Eigen::VectorXd bordered_cholesky_diagonal_distributed(
     if (prior.size() != ncols)
         throw std::invalid_argument(
             "bordered Cholesky prior and cross covariance disagree");
-    if (m == 0 || ncols == 0) return prior;
+    if (m == 0 || ncols == 0) {
+        Eigen::VectorXd diagonal = prior;
+        requireStablePosteriorVariance(diagonal, prior);
+        return diagonal;
+    }
     if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "bordered_cholesky_diagonal_distributed",
                                  st);
@@ -1215,7 +1225,10 @@ inline Eigen::VectorXd bordered_cholesky_diagonal_distributed(
     cached_trsm_left_lower(m, ncols, b_buf.data(), descriptor,
                            /*transpose=*/false,
                            "bordered_cholesky_diagonal_distributed", st);
-    return columnSchurComplementsExact(b_buf, descriptor, m, ncols, prior, st);
+    Eigen::VectorXd diagonal =
+        columnSchurComplementsExact(b_buf, descriptor, m, ncols, prior, st);
+    requireStablePosteriorVariance(diagonal, prior);
+    return diagonal;
 }
 
 /// Diagonal of (L L^T)^-1 from distributed columns of L^-1.

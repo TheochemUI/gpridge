@@ -473,7 +473,9 @@ double LocalCartesianGP::energyVariance(const Eigen::VectorXd& x) const
     pivot.add(sf2_);
     for (Eigen::Index row = 0; row < v.size(); ++row)
         pivot.addProduct(-v(row), v(row));
-    return std::max(pivot.value(), 0.0);
+    double variance = pivot.value();
+    linalg::requireStablePosteriorVariance(variance, sf2_);
+    return variance;
 }
 
 }  // namespace neb

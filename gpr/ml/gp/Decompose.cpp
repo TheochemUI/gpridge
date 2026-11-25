@@ -11,6 +11,7 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../auxiliary/MinImage.h"
+#include "../../linalg/ExactSchur.h"
 #include "../GaussianProcessRegression.h"
 #ifdef GPR_LINALG_KOKKOS
 #include "../../linalg/KokkosMolecularPosterior.h"
@@ -99,6 +100,64 @@ Eigen::VectorXd rangeSelfQuadraticByChannelBlock(const StableBasisND& basis,
     projected.head(n_energy) = energy;
     projected.tail(gradient.size()) = gradient;
     return projected;
+}
+
+// Same range quadratic as rangeSelfQuadraticByChannelBlock, reduced with
+// ExactSum. `signal` is the variance of the diagonal that enters the sum
+// (the kernel self-covariance, plus observation noise when that noise was
+// added to the same diagonal). A structural mismatch returns false. A
+// non-finite or materially negative diagonal throws.
+bool stableRangePosteriorDiagonal(const StableBasisND& basis,
+                                  const Eigen::MatrixXd& Kstar,
+                                  const Eigen::VectorXd& prior,
+                                  const Eigen::VectorXd& signal,
+                                  Eigen::Index n_energy, double total_sigma2,
+                                  Eigen::VectorXd& variance)
+{
+    if (prior.size() != Kstar.cols() || signal.size() != prior.size())
+        return false;
+    const double sigma2 = basis.conditionFlooredNoise(total_sigma2);
+    const auto& psi = basis.leftSingularVectors();
+    const auto& singular = basis.singularValues();
+    if (Kstar.rows() != psi.rows() || psi.cols() != singular.size() ||
+        !(sigma2 > 0.0) || !std::isfinite(sigma2))
+        return false;
+    const Eigen::ArrayXd inverse =
+        (singular.array().square() + sigma2).inverse();
+    const auto reduce = [&](const Eigen::MatrixXd& block,
+                            const Eigen::VectorXd& block_prior,
+                            const Eigen::VectorXd& block_signal,
+                            Eigen::VectorXd& out) {
+        out.resize(block.cols());
+        if (block.cols() == 0) return;
+        const Eigen::MatrixXd coordinates = psi.transpose() * block;
+        for (Eigen::Index column = 0; column < block.cols(); ++column) {
+            linalg::ExactSum pivot;
+            pivot.add(block_prior(column));
+            for (Eigen::Index mode = 0; mode < coordinates.rows(); ++mode) {
+                const double coordinate = coordinates(mode, column);
+                pivot.addTripleProduct(-coordinate, coordinate, inverse(mode));
+            }
+            out(column) = pivot.value();
+            linalg::requireStablePosteriorVariance(out(column),
+                                                   block_signal(column));
+        }
+    };
+    if (n_energy <= 0 || n_energy >= Kstar.cols()) {
+        reduce(Kstar, prior, signal, variance);
+        return true;
+    }
+    Eigen::VectorXd energy;
+    Eigen::VectorXd gradient;
+    reduce(Kstar.leftCols(n_energy), prior.head(n_energy),
+           signal.head(n_energy), energy);
+    reduce(Kstar.rightCols(Kstar.cols() - n_energy),
+           prior.tail(prior.size() - n_energy),
+           signal.tail(signal.size() - n_energy), gradient);
+    variance.resize(Kstar.cols());
+    variance.head(n_energy) = energy;
+    variance.tail(gradient.size()) = gradient;
+    return true;
 }
 
 template <typename Emit>
@@ -1788,7 +1847,7 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
     return training_channels;
 }
 
-void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
+bool GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
     double total_sigma2, const Eigen::VectorXd* observation_noise,
     std::vector<char>* replaced) const
@@ -1800,7 +1859,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     // prior minus a rank-r projection and therefore leaves residual force
     // variance O(prior) even when the query is an exact training geometry.
     if (!(total_sigma2 > 0.0) || !std::isfinite(total_sigma2)) {
-        return;
+        return true;
     }
 
     const Eigen::VectorXi training_channels =
@@ -1808,7 +1867,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     if (training_channels.size() == 0 ||
         VarEG_R.size() != training_channels.size() ||
         (observation_noise && observation_noise->size() != VarEG_R.size())) {
-        return;
+        return true;
     }
     // The identity K - K (K + eta2 I)^-1 K = eta2 I - eta2^2 (K + eta2 I)^-1
     // holds only for the eta2 inside the inverse. The inverse diagonal is
@@ -1817,7 +1876,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     const double statistical_sigma2 =
         hssvd_basis_.conditionFlooredNoise(total_sigma2);
     if (!(statistical_sigma2 > 0.0) || !std::isfinite(statistical_sigma2)) {
-        return;
+        return true;
     }
     // Only the channels this query actually matched are read, so the
     // diagonal is formed for those rows rather than for every observation.
@@ -1825,7 +1884,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     // the diagonal of the joint training-row covariance.
     const Eigen::MatrixXd& psi = hssvd_basis_.leftSingularVectors();
     const Eigen::VectorXd& singular_values = hssvd_basis_.singularValues();
-    if (psi.cols() != singular_values.size()) return;
+    if (psi.cols() != singular_values.size()) return true;
     const double complement_weight =
         hssvd_basis_.covarianceComplementWeight(statistical_sigma2);
     const Eigen::ArrayXd inverse_correction =
@@ -1836,25 +1895,56 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
          query_channel < training_channels.size(); ++query_channel) {
         const Eigen::Index train_channel = training_channels(query_channel);
         if (train_channel < 0 || train_channel >= psi.rows()) continue;
-        const double q = complement_weight +
-                         (psi.row(train_channel).array().square().transpose() *
-                          inverse_correction)
-                             .sum();
-        if (!(q > 0.0) || !std::isfinite(q)) continue;
-        double latent =
-            statistical_sigma2 - statistical_sigma2 * statistical_sigma2 * q;
-        if (!std::isfinite(latent)) continue;
-        if (latent < 0.0)
-            latent = StableBasisND::floorLatentVariance(
-                latent,
-                hssvd_basis_.trainingRowLatentErrorBound(train_channel,
-                                                         statistical_sigma2),
-                nullptr);
-        VarEG_R(query_channel) =
+        const bool stable = linalg::stablePosteriorVarianceEnabled();
+        double q = 0.0;
+        if (stable) {
+            linalg::ExactSum accumulated;
+            accumulated.add(complement_weight);
+            const auto row = psi.row(train_channel);
+            for (Eigen::Index mode = 0; mode < inverse_correction.size();
+                 ++mode)
+                accumulated.addTripleProduct(row(mode), row(mode),
+                                             inverse_correction(mode));
+            q = accumulated.value();
+        } else {
+            q = complement_weight +
+                (psi.row(train_channel).array().square().transpose() *
+                 inverse_correction)
+                    .sum();
+        }
+        if (!std::isfinite(q)) {
+            if (stable) return false;
+            continue;
+        }
+        if (!(q > 0.0)) continue;
+        double latent = 0.0;
+        if (stable) {
+            linalg::ExactSum accumulated;
+            accumulated.add(statistical_sigma2);
+            accumulated.addTripleProduct(-statistical_sigma2,
+                                         statistical_sigma2, q);
+            latent = accumulated.value();
+            if (!linalg::acceptStablePosteriorVariance(latent,
+                                                       statistical_sigma2))
+                return false;
+        } else {
+            latent = statistical_sigma2 -
+                     statistical_sigma2 * statistical_sigma2 * q;
+            if (!std::isfinite(latent)) continue;
+        }
+        double written =
             latent +
             (observation_noise ? (*observation_noise)(query_channel) : 0.0);
-        if (replaced) (*replaced)[static_cast<std::size_t>(query_channel)] = 1;
+        if (stable) {
+            const double noise =
+                observation_noise ? (*observation_noise)(query_channel) : 0.0;
+            const double scale = statistical_sigma2 + std::max(0.0, noise);
+            if (!linalg::acceptStablePosteriorVariance(written, scale))
+                return false;
+        }
+        VarEG_R(query_channel) = written;
     }
+    return true;
 }
 
 void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
@@ -2056,19 +2146,30 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 }
             }
             const double total_sigma2 = totalPosteriorNoiseVariance();
-            Eigen::VectorXd projected = rangeSelfQuadraticByChannelBlock(
-                hssvd_basis_, Kstar, N_im, total_sigma2);
-            if (projected.size() == Kstar.cols() && projected.allFinite()) {
-                Eigen::VectorXd VarEG_R = prior_diag - projected;
-                // The latent training-row formula replaces the Schur value of
-                // the channels it matches, so it runs first; the certified
-                // floor then sees, and counts, only the entries that remain.
-                std::vector<char> replaced;
-                applyHssvdTrainingRowLatentVariance(
-                    image1.R, VarEG_R, total_sigma2, &observation_noise,
-                    &replaced);
-                hssvd_basis_.floorCertifiedSchurDiagonal(
-                    Kstar, prior_diag, total_sigma2, VarEG_R, &replaced);
+            // The allowance tracks the diagonal that is cancelled, which
+            // already includes observation noise when that noise was added.
+            const Eigen::VectorXd& signal = prior_diag;
+            Eigen::VectorXd VarEG_R;
+            bool ready = false;
+            if (linalg::stablePosteriorVarianceEnabled()) {
+                ready = stableRangePosteriorDiagonal(hssvd_basis_, Kstar,
+                                                     prior_diag, signal, N_im,
+                                                     total_sigma2, VarEG_R);
+            } else {
+                const Eigen::VectorXd projected =
+                    rangeSelfQuadraticByChannelBlock(hssvd_basis_, Kstar, N_im,
+                                                     total_sigma2);
+                if (projected.size() == Kstar.cols() && projected.allFinite()) {
+                    VarEG_R = prior_diag - projected;
+                    ready = true;
+                }
+            }
+            if (ready) {
+                if (!applyHssvdTrainingRowLatentVariance(
+                        image1.R, VarEG_R, total_sigma2, &observation_noise))
+                    throw linalg::StableVarianceError(
+                        "stable posterior variance is not finite and "
+                        "nonnegative");
 
                 // LOO calibration factor rescales the REPORTED variance only
                 // (see hssvd_variance_calibration_factor_); the threshold
@@ -2111,23 +2212,38 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
 
     const double total_sigma2 = totalPosteriorNoiseVariance();
     // R_mod is dim-major, so its first N_im rows are the energy channels.
-    Eigen::VectorXd projected = rangeSelfQuadraticByChannelBlock(
-        hssvd_basis_, Kstar, N_im, total_sigma2);
-    if (projected.size() != R_mod.rows()) {
-        fillConservativeVariance(image1);
-        return;
+    Eigen::VectorXd projected;
+    if (!linalg::stablePosteriorVarianceEnabled()) {
+        projected = rangeSelfQuadraticByChannelBlock(hssvd_basis_, Kstar, N_im,
+                                                     total_sigma2);
+        if (projected.size() != R_mod.rows()) {
+            fillConservativeVariance(image1);
+            return;
+        }
     }
 
     Eigen::VectorXd observation_noise =
         Eigen::VectorXd::Zero(prior_diag.size());
     priorFromKernelDiagonal(R_mod, observation_noise);
     prior_diag += observation_noise;
-    Eigen::VectorXd VarEG_R = prior_diag - projected;
-    std::vector<char> replaced;
-    applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, total_sigma2,
-                                        &observation_noise, &replaced);
-    hssvd_basis_.floorCertifiedSchurDiagonal(Kstar, prior_diag, total_sigma2,
-                                             VarEG_R, &replaced);
+    // The allowance tracks the diagonal that is cancelled, which already
+    // includes observation noise.
+    const Eigen::VectorXd& signal = prior_diag;
+    Eigen::VectorXd VarEG_R;
+    if (linalg::stablePosteriorVarianceEnabled()) {
+        if (!stableRangePosteriorDiagonal(hssvd_basis_, Kstar, prior_diag,
+                                          signal, N_im, total_sigma2,
+                                          VarEG_R)) {
+            fillConservativeVariance(image1);
+            return;
+        }
+    } else {
+        VarEG_R = prior_diag - projected;
+    }
+    if (!applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, total_sigma2,
+                                             &observation_noise))
+        throw linalg::StableVarianceError(
+            "stable posterior variance is not finite and nonnegative");
 
     // LOO calibration factor rescales the REPORTED variance only (see
     // hssvd_variance_calibration_factor_); the threshold that gates against

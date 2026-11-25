@@ -4652,7 +4652,10 @@ private:
     /// variance the caller's prior carries on top of the kernel (what
     /// priorFromKernelDiagonal adds to zero); a matched channel reports its
     /// latent variance plus that term, as the dense posterior does.
-    void applyHssvdTrainingRowLatentVariance(
+    /// Returns false when stable posterior variance is on and a matched
+    /// channel is non-finite or negative by more than the rounding allowance.
+    /// The flag-off path keeps the historical updates and returns true.
+    [[nodiscard]] bool applyHssvdTrainingRowLatentVariance(
         const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
         double total_sigma2, const Eigen::VectorXd* observation_noise = nullptr,
         std::vector<char>* replaced = nullptr) const;
