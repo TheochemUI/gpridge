@@ -304,9 +304,8 @@ test files and not in the design note
     \]
     It bounds the analytic-minus-finite-difference Hessian. The action has its
     own Richardson comparison and uses
-    \(32(\lVert A(h)-A(2h)\rVert_2/3 +
-    \varepsilon\lVert F(q)\rVert_2\lVert v\rVert_2/h)\), where \(h\) is the
-    directional step.
+    \(32(\lVert A(h)-A(2h)\rVert_2/3 + \varepsilon\lVert F(q)\rVert_2\lVert v\rVert_2/h)\),
+    where \(h\) is the directional step.
   - The factor 256 builds =algebra_tolerance=
     as \(256\,\varepsilon\lVert Hv\rVert_2\), where \(Hv\) is =first=, the
     analytic Hessian action on =direction=. It bounds
