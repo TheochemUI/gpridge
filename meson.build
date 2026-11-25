@@ -88,13 +88,12 @@ endif
 meson.add_dist_script('scripts/pack_cargo_home.py')
 meson.add_dist_script('scripts/dist_sbom.py')
 
-# Every Rust subproject uses the crate cache carried by a wheel sdist.
-if fs.is_dir(meson.current_source_dir() / 'subprojects' / 'cargo-home')
-    meson.override_find_program(
-        'cargo',
-        find_program('scripts/cargo_with_cache.sh'),
-    )
-endif
+# Every Cargo invocation stamps archive members from SOURCE_DATE_EPOCH.
+# The same wrapper points a wheel sdist at subprojects/cargo-home.
+meson.override_find_program(
+    'cargo',
+    find_program('scripts/cargo_with_cache.sh'),
+)
 
 if get_option('with_fuzzers')
     if not get_option('with_tests')
@@ -1357,32 +1356,75 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
     if anneal_dep.found()
         gpr_optim_args += ['-DUSE_ANNEAL']
         anneal_project = subproject('anneal')
-        # The library compiles against include/anneal-core.h. Install copies
-        # the other cbindgen output, subprojects/anneal/anneal-core.h, which
-        # nothing else builds.
-        cinstall_targets += [
-            anneal_project.get_variable('anneal_header_build'),
-            anneal_project.get_variable('anneal_header_intree'),
-        ]
-        if get_option('default_library') == 'static' and anneal_dep.type_name() == 'internal'
-            # A static libgpr_optim is a thin archive, and ar refuses to
-            # absorb the cargo-built archive the dependency hands over as a
-            # source. The archive stays a link argument; the generated header
-            # joins the sources and the archive gates the library's link.
-            gpr_optim_sources += anneal_project.get_variable(
-                'anneal_header_intree',
-            )
-            openblas_uma_link_depends += [
-                anneal_project.get_variable('anneal_cargo'),
-            ]
-            gpr_optim_deps += anneal_dep.partial_dependency(
-                compile_args: true,
-                includes: true,
-                link_args: true,
-                links: true,
+        # cbindgen writes this header into the build tree. The pin also has
+        # a target that writes include/anneal-core.h into the git checkout.
+        # Nothing in this build depends on that target: a test build must
+        # leave the pin's tracked files untouched.
+        anneal_header = anneal_project.get_variable('anneal_header_build')
+        _anneal_raw = anneal_project.get_variable('anneal_cargo')
+        if host_machine.system() == 'linux' and anneal_dep.type_name() == 'internal'
+            # objcopy's default follows how binutils was built. -D makes the
+            # ar header deterministic even when that default stores the wall
+            # clock. The rewrite is a build output; the pin's script stays
+            # the upstream file.
+            anneal_archive = custom_target(
+                'anneal-deterministic-archive',
+                input: _anneal_raw,
+                output: 'libanneal_core.a',
+                command: [
+                    find_program('objcopy'),
+                    '--enable-deterministic-archives',
+                    '@INPUT@',
+                    '@OUTPUT@',
+                ],
+                build_by_default: true,
             )
         else
-            gpr_optim_deps += anneal_dep
+            anneal_archive = _anneal_raw
+        endif
+        cinstall_targets += anneal_header
+        openblas_uma_link_depends += anneal_archive
+        # includes keeps dlpack on the search path. sources stays off so
+        # the checkout header target is not built. link_args stays off so
+        # the link uses the sealed archive rather than the cargo output.
+        gpr_optim_deps += anneal_dep.partial_dependency(
+            compile_args: true,
+            includes: true,
+            link_args: false,
+            links: false,
+            sources: false,
+        )
+        # The partial above drops the archive path and, with it, the nested
+        # Rust system libraries. Restore the ones the pin's dependency adds.
+        if anneal_dep.type_name() == 'internal'
+            gpr_optim_deps += dependency('threads')
+            if host_machine.system() == 'linux'
+                gpr_optim_deps += [
+                    cpp_compiler.find_library('dl', required: true),
+                    cpp_compiler.find_library('m', required: true),
+                ]
+            elif host_machine.system() == 'windows'
+                gpr_optim_deps += [
+                    cpp_compiler.find_library('ws2_32', required: true),
+                    cpp_compiler.find_library('userenv', required: true),
+                    cpp_compiler.find_library('bcrypt', required: true),
+                    cpp_compiler.find_library('ntdll', required: true),
+                ]
+            endif
+        endif
+        if get_option('default_library') == 'static' and anneal_dep.type_name() == 'internal'
+            # A static libgpr_optim is a thin archive, and ar refuses to
+            # absorb the cargo-built archive handed over as a source. The
+            # archive stays a link argument; link_depends orders it.
+            gpr_optim_deps += declare_dependency(
+                sources: anneal_header,
+                link_args: [anneal_archive.full_path()],
+            )
+        else
+            gpr_optim_deps += declare_dependency(
+                sources: [anneal_header, anneal_archive],
+                link_args: [anneal_archive.full_path()],
+            )
         endif
         if get_option('with_tests')
             # The Cargo suite creates its own test threads and runs alone
@@ -1893,7 +1935,7 @@ if sbom_enabled
         sbom_library_specs += 'rgmin@@rgmin@@rgmin@@' + _rgmin_lib.full_path()
     endif
     if is_variable('anneal_project')
-        _anneal_lib = anneal_project.get_variable('anneal_cargo')
+        _anneal_lib = anneal_archive
         sbom_library_targets += _anneal_lib
         sbom_library_specs += 'anneal-core@@anneal@@anneal-core@@' + _anneal_lib.full_path()
     endif
