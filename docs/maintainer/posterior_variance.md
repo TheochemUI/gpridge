@@ -90,3 +90,11 @@ f=\frac{s_{\max}^2-\kappa s_{\min}^2}{\kappa-1},
 and use \(\sigma_{\rm eff}^2=\max(\sigma^2,f)\). For a null complement,
 \(f=\varepsilon s_{\max}^2/(1-\varepsilon)\). The floor is therefore
 independent of the training observation count.
+
+This local floor applies only to the cancellation-free variance operators.
+Stable-basis inverse, posterior-mean, log-determinant, and leave-one-out
+operators still form an observation-space eigenspace projector. Its
+backward-error scale is \(n\varepsilon\), and an inverse can amplify that
+projector residual by \(1/\sigma^2\), so those conditioning paths retain the
+historical \(\gamma_n s_{\max}^2\) floor. Separating the two floors prevents
+the variance from growing with \(n\) without weakening rank-deficient solves.
