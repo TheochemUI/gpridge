@@ -13,11 +13,13 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -2337,6 +2339,55 @@ TEST(CapiHarmonicPrefactor, NonFiniteMeasuredActionIsUnavailableNotACrash)
     EXPECT_EQ(calls, 2);
     EXPECT_EQ(half.n_measured, 1);
     EXPECT_EQ(half.measured.size(), 3u);
+}
+
+TEST(CapiHarmonicPrefactor, RefinedOracleRunsWithoutTheModelLock)
+{
+    const std::vector<double> x0 = {0.0, 0.0, 0.0, 1.6, 0.1, 0.0,
+                                    0.1, 1.6, 0.2, 1.5, 1.7, 1.4};
+    Model m;
+    ASSERT_NO_FATAL_FAILURE(trainBowl(m, 4, x0));
+    struct Probe {
+        gpr_model_t model;
+        const double* x;
+        std::future<int> other;
+        bool reached = false;
+        bool answered = false;
+    } probe{m.model, x0.data(), {}};
+    const auto oracle = [](int n, const double* x, double* e, double* g,
+                           void* data) {
+        auto* p = static_cast<Probe*>(data);
+        if (!p->reached) {
+            p->reached = true;
+            // Another thread asks the same model for a surrogate half. It
+            // can only finish if this callback does not hold the lock.
+            p->other = std::async(std::launch::async, [p] {
+                gpr_htst_options_t surrogate = gpr_htst_options_defaults();
+                surrogate.mode = GPR_HTST_SURROGATE;
+                gpr_htst_half_t half;
+                std::memset(&half, 0, sizeof half);
+                half.struct_size = sizeof half;
+                return gpr_htst_half(p->model, nullptr, nullptr, &surrogate,
+                                     nullptr, 0, p->x, 12, GPR_HTST_MINIMUM,
+                                     nullptr, nullptr, &half);
+            });
+            p->answered = p->other.wait_for(std::chrono::seconds(5)) ==
+                          std::future_status::ready;
+        }
+        harmonicBowl(n, x, e, g, nullptr);
+    };
+    gpr_htst_options_t refined = withMode(GPR_HTST_REFINED);
+    gpr_htst_half_t half = freshHalf();
+    ASSERT_EQ(
+        gpr_htst_half(m.model, oracle, &probe, &refined, nullptr, 0, x0.data(),
+                      12, GPR_HTST_MINIMUM, nullptr, nullptr, &half),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_TRUE(probe.reached);
+    EXPECT_TRUE(probe.answered)
+        << "a derivative call from another thread waited on the oracle";
+    ASSERT_TRUE(probe.other.valid());
+    EXPECT_EQ(probe.other.get(), GPR_SUCCESS);
 }
 
 }  // namespace

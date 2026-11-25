@@ -3862,11 +3862,31 @@ int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
     const htst::Half core = run_search(failed, [&] {
         if (parsed.mode == GPR_HTST_MEASURED)
             return htst::measured(gradient, point, core_kind, core_options);
-        std::lock_guard<std::mutex> lock(model->derivative_mutex);
+        std::unique_lock<std::mutex> lock(model->derivative_mutex);
         if (parsed.mode == GPR_HTST_SURROGATE)
             return htst::surrogate(*model->model, point, core_kind,
                                    core_options);
-        return htst::refined(*model->model, gradient, point, core_kind,
+        // The caller's oracle runs with the lock released, so a callback
+        // that reaches this model again cannot deadlock and other threads
+        // are not held behind user code. The lock is retaken before the
+        // posterior is read again.
+        htst::GradientOracle unlocked;
+        if (gradient)
+            unlocked = [&lock, &gradient](const Eigen::VectorXd& at) {
+                struct Relock {
+                    std::unique_lock<std::mutex>& held;
+                    ~Relock() noexcept
+                    {
+                        try {
+                            held.lock();
+                        } catch (...) {
+                        }
+                    }
+                } relock{lock};
+                lock.unlock();
+                return gradient(at);
+            };
+        return htst::refined(*model->model, unlocked, point, core_kind,
                              core_options);
     });
     write_half(stored_half(core, n_coords), half, frequencies_out,
@@ -5047,8 +5067,8 @@ static gpr::AtomsConfiguration local_prefactor_atoms(const gpr_atoms_s* atoms,
         throw std::invalid_argument(
             "prefactor requests need coordinates for a whole number of atoms");
     // The band's own positions and cell, never the handle's: a descriptor
-    // that carries reference positions from an earlier use must not stand in
-    // for this band's R_initial, and a band without a box is isolated.
+    // that carries reference positions or a cell from an earlier search
+    // must not stand in for this band's R_initial and box.
     gpr::AtomsConfiguration cfg;
     if (atoms) {
         gpr_atoms_s reference = *atoms;
