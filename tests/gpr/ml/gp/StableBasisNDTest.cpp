@@ -2914,7 +2914,19 @@ TEST_CASE("Bordered Cholesky variance has local rather than N-scaled error",
         const Eigen::Index order = orders[sample];
         const double entry = std::sqrt(static_cast<double>(
             (1.0L - target_variance) / static_cast<long double>(order)));
-        Eigen::MatrixXd whitened = Eigen::MatrixXd::Constant(order, 1, entry);
+        Eigen::MatrixXd whitened(order, 1);
+        // Synthetic diagonal Cholesky fit with cond(K) near 1/eps. Powers of
+        // two make k_i/L_ii exact, so the ill-conditioned triangular solve
+        // isolates the rounding error of the bordered-pivot update.
+        constexpr int factor_exponent =
+            std::numeric_limits<double>::digits / 2;
+        for (Eigen::Index row = 0; row < order; ++row) {
+            const int exponent = static_cast<int>(
+                factor_exponent * row / std::max<Eigen::Index>(1, order - 1));
+            const double factor_diagonal = std::ldexp(1.0, -exponent);
+            const double cross = std::ldexp(entry, -exponent);
+            whitened(row, 0) = cross / factor_diagonal;
+        }
         const Eigen::VectorXd prior = Eigen::VectorXd::Ones(1);
 
         double old_projection = 0.0;

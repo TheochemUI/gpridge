@@ -53,6 +53,18 @@ public:
                               std::size_t dim);
     static bool scgStallLatched(const gpr::GaussianProcessRegression& model,
                                 std::size_t dim);
+    // The background posterior moments the active posterior reads directly,
+    // without a checked public entry in front of them.
+    static void backgroundPosteriorCovariance(
+        gpr::GaussianProcessRegression& model,
+        const gpr::EigenMatrix& positions, gpr::EigenMatrix& covariance);
+    static void backgroundMarginalAndCrossCovariance(
+        gpr::GaussianProcessRegression& model, const gpr::EigenMatrix& left,
+        const gpr::EigenMatrix& right, gpr::EigenMatrix& diagonal,
+        gpr::EigenMatrix& cross);
+    static double backgroundFunctionalVariance(
+        gpr::GaussianProcessRegression& model,
+        const gpr::EigenMatrix& positions, const Eigen::VectorXd& weights);
 };
 
 } /* namespace tests */
