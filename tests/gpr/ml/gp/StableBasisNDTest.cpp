@@ -53,6 +53,22 @@ constexpr double EPS = 0.5;  // per-dim shape (flat -> ill-conditioned direct K)
 constexpr double ALPHA = 1.0;
 constexpr int DIM = 2;
 
+class StablePosteriorVarianceScope {
+public:
+    StablePosteriorVarianceScope()
+        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
+    {
+        gpr::linalg::configureStablePosteriorVariance(true);
+    }
+    ~StablePosteriorVarianceScope()
+    {
+        gpr::linalg::configureStablePosteriorVariance(previous_);
+    }
+
+private:
+    bool previous_;
+};
+
 // Smooth test energy f(x) and its gradient on points X (M x DIM).
 void target(const Eigen::MatrixXd& X, Eigen::VectorXd& f, Eigen::MatrixXd& g)
 {
@@ -2906,6 +2922,7 @@ TEST_CASE(
 TEST_CASE("Bordered Cholesky variance has local rather than N-scaled error",
           "[variance][cholesky][accuracy]")
 {
+    const StablePosteriorVarianceScope stable_variance;
     constexpr long double target_variance = 0.01L;
     constexpr std::array<Eigen::Index, 5> orders = {8, 32, 128, 512, 8192};
     std::array<long double, orders.size()> old_errors{};
@@ -2972,6 +2989,7 @@ TEST_CASE("Bordered Cholesky variance has local rather than N-scaled error",
 TEST_CASE("StableBasis variance floor and error do not grow with observations",
           "[hssvd][variance][floor][accuracy]")
 {
+    const StablePosteriorVarianceScope stable_variance;
     constexpr std::array<Eigen::Index, 2> orders = {16, 256};
     std::array<double, orders.size()> floors{};
     constexpr double requested_noise = 0.0;

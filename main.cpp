@@ -598,6 +598,7 @@ struct CliArgs {
     std::string environment_gpu_library;
     std::string training_product_library;
     std::string variance_convention = "latent";  // --gp-variance-convention
+    bool stable_posterior_variance = false;  // --stable-posterior-variance
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode
                                       // scg|inla|map_lbfgs|rgmin_scg
@@ -1100,6 +1101,10 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.variance_convention = std::string(value);
                    }));
+    parser.add(Option("--stable-posterior-variance")
+                   .help("use cancellation-free posterior variances and the "
+                         "local spectral floor; default off")
+                   .handler([&]() { args.stable_posterior_variance = true; }));
     parser.add(
         Option("--linalg-threads")
             .argName("N")
@@ -3427,6 +3432,8 @@ static int runGprd(int argc, char** argv)
     pot::resetOracleEvaluations();
 
     auto cli = parseCli(argc, argv);
+    gpr::linalg::configureStablePosteriorVariance(
+        cli.stable_posterior_variance);
     gpr::abi::requireAllOrExit();
     if (shouldReportProcessStatus()) {
         for (const auto& line: gpr::abi::reportLines())

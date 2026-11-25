@@ -1,5 +1,11 @@
 # Stable posterior variance
 
+The cancellation-free implementation is opt-in with
+`--stable-posterior-variance`. The default retains the historical reductions
+because the stable variance changes search decisions in the 44-cell
+determinism gate. Promotion of the option follows the acceptance
+study in `bench/variance-floor-spec.md`.
+
 Posterior variances must not be evaluated as a binary64 subtraction of two
 independently rounded quantities at the prior scale. Near an observed point,
 
