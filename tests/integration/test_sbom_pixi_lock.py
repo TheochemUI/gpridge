@@ -61,6 +61,25 @@ def test_default_environment_locks_every_meson_sbom_test_module() -> None:
         assert any(item.startswith(tuple(names)) for item in filenames), module
 
 
+def test_every_locked_python_meets_requires_python() -> None:
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    floor = re.fullmatch(r">=(\d+)\.(\d+)", pyproject["project"]["requires-python"])
+    assert floor is not None
+    minimum = (int(floor.group(1)), int(floor.group(2)))
+    lock = yaml.safe_load((ROOT / "pixi.lock").read_text(encoding="utf-8"))
+    checked = 0
+    for name, environment in lock["environments"].items():
+        for entry in environment["packages"].get("linux-build", []):
+            filename = entry.get("conda", "").rsplit("/", 1)[-1]
+            version = re.match(r"python-(\d+)\.(\d+)\.", filename)
+            if version is None:
+                continue
+            checked += 1
+            found = (int(version.group(1)), int(version.group(2)))
+            assert found >= minimum, (name, filename)
+    assert checked
+
+
 def test_pixi_python_environment_locks_spdx_tools() -> None:
     manifest = tomllib.loads((ROOT / "pixi.toml").read_text(encoding="utf-8"))
     requirement = manifest["feature"]["python"]["pypi-dependencies"]["spdx-tools"]

@@ -117,6 +117,34 @@ def test_enabled_sbom_stops_configure_without_license_expression(
     )
 
 
+def _path_with_python_310(directory: Path) -> dict[str, str]:
+    """An environment whose ``python3`` on PATH reports version 3.10."""
+    bindir = directory / "bin"
+    bindir.mkdir()
+    shim = bindir / "python3"
+    shim.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "--version" ]; then echo "Python 3.10.12"; exit 0; fi\n'
+        f"exec '{sys.executable}' \"$@\"\n"
+    )
+    shim.chmod(0o755)
+    return {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
+
+
+def test_sbom_needs_the_python_that_requires_python_names(tmp_path: Path) -> None:
+    env = _path_with_python_310(tmp_path)
+    build = tmp_path / "auto"
+    result = _meson_setup(build, "auto", env=env)
+    assert "-Dsbom=auto needs Python 3.11 or newer" in result.stdout
+    assert (build / "sbom-mode.txt").read_text(encoding="utf-8").strip() == "disabled"
+    assert '"name": "gpridge-sbom"' not in _target_names(build)
+    enabled = _meson_setup(tmp_path / "enabled", "enabled", env=env, check=False)
+    assert enabled.returncode != 0
+    assert "-Dsbom=enabled needs Python 3.11 or newer" in (
+        enabled.stdout + enabled.stderr
+    )
+
+
 def test_python_build_checks_licenses_with_the_meson_python(tmp_path: Path) -> None:
     env = _path_without_license_expression(tmp_path)
     build = tmp_path / "python"
