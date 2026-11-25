@@ -552,13 +552,111 @@ bq_set_basis <- function(bq, basis) {
   invisible(bq)
 }
 
+#' Free-energy surrogate on collective variables (ABI 1.22)
+#'
+#' A Gaussian process over a free energy F(s). Point matrices are
+#' `n x dimension`, one row per point.
+#' @param dimension Number of collective variables.
+#' @param model Named overrides of `gpr_model_config_t` fields: `sigma2` and
+#'   `jitter_sigma2` add to every noise variance, `magn_sigma2 > 0` fixes the
+#'   signal variance, and `max_iter`, `tol_func`, `tol_sol` and
+#'   `report_level` drive the hyperparameter fit.
+#' @param config Named overrides of `gpr_fes_config_t` (`kernel`, `ard`).
+#' @return A managed `gpr_fes` handle.
+#' @export
+fes_create <- function(dimension, model = list(), config = list()) {
+  .Call("gpridge_fes_create", as.integer(dimension), model, config,
+        PACKAGE = "gpridge")
+}
+
+#' Defaults of `gpr_fes_config_t` and `gpr_fes_rate_config_t`
+#' @export
+fes_config_defaults <- function() {
+  .Call("gpridge_fes_config_defaults", PACKAGE = "gpridge")
+}
+
+#' @rdname fes_config_defaults
+#' @export
+fes_rate_config_defaults <- function() {
+  .Call("gpridge_fes_rate_config_defaults", PACKAGE = "gpridge")
+}
+
+#' Dimension and training-point count of a free-energy surrogate
+#' @param fes A `gpr_fes` handle.
+#' @export
+fes_dimension <- function(fes) {
+  .Call("gpridge_fes_dimension", fes, PACKAGE = "gpridge")
+}
+
+#' @rdname fes_dimension
+#' @export
+fes_n_observations <- function(fes) {
+  .Call("gpridge_fes_n_observations", fes, PACKAGE = "gpridge")
+}
+
+#' Noise variances from relative sample weights
+#'
+#' `reference_variance * max(w) / max(w, min_relative_weight * max(w))`. This
+#' treats the variance of each estimate as inversely proportional to its
+#' weight and ignores correlation between samples.
+#' @export
+fes_noise_from_weights <- function(weights, reference_variance,
+                                   min_relative_weight) {
+  .Call("gpridge_fes_noise_from_weights", as.numeric(weights),
+        as.numeric(reference_variance), as.numeric(min_relative_weight),
+        PACKAGE = "gpridge")
+}
+
+#' Train a free-energy surrogate
+#'
+#' `grad_F` and `grad_noise_var` (`n x dimension`) and the logical
+#' `grad_present` (length `n`) are given together or not at all.
+#' @export
+fes_train <- function(fes, s, F, F_noise_var = NULL, grad_F = NULL,
+                      grad_noise_var = NULL, grad_present = NULL) {
+  as_matrix <- function(x) if (is.null(x)) NULL else {
+    x <- as.matrix(x)
+    storage.mode(x) <- "double"
+    x
+  }
+  .Call("gpridge_fes_train", fes, as_matrix(s), as.numeric(F),
+        if (is.null(F_noise_var)) NULL else as.numeric(F_noise_var),
+        as_matrix(grad_F), as_matrix(grad_noise_var),
+        if (is.null(grad_present)) NULL else as.logical(grad_present),
+        PACKAGE = "gpridge")
+  invisible(fes)
+}
+
+#' Posterior mean, gradient and latent variance of F
+#' @return A list with `mean`, and `gradient` (`n x dimension`) and
+#'   `variance` when requested, else `NULL`.
+#' @export
+fes_predict <- function(fes, s, gradient = FALSE, variance = FALSE) {
+  s <- as.matrix(s)
+  storage.mode(s) <- "double"
+  .Call("gpridge_fes_predict", fes, s, isTRUE(gradient), isTRUE(variance),
+        PACKAGE = "gpridge")
+}
+
+#' Posterior-sampled Kramers rate along a path
+#'
+#' `reactant` and `product` are 1-based row indices of `path`. `config` holds
+#' overrides of `gpr_fes_rate_config_t`; `beta` and `diffusion` are required.
+#' @export
+fes_rate_path <- function(fes, path, reactant, product, config = list()) {
+  path <- as.matrix(path)
+  storage.mode(path) <- "double"
+  .Call("gpridge_fes_rate_path", fes, path, as.integer(reactant),
+        as.integer(product), config, PACKAGE = "gpridge")
+}
+
 #' Enum constants of the gpr_optim C API
 #'
 #' @export
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 19L,
+    GPR_C_ABI_MINOR = 22L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,

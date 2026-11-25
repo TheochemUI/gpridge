@@ -1181,6 +1181,209 @@ impl Drop for BayesianQuadrature {
     }
 }
 
+/// Defaults of `gpr_fes_config_t` (squared exponential, shared length scale).
+pub fn fes_config_defaults() -> Result<raw::gpr_fes_config_t> {
+    let mut config: raw::gpr_fes_config_t = unsafe { std::mem::zeroed() };
+    check(unsafe {
+        raw::gpr_fes_config_init(&mut config, std::mem::size_of::<raw::gpr_fes_config_t>())
+    })?;
+    Ok(config)
+}
+
+/// Defaults of `gpr_fes_rate_config_t`; `beta` and `diffusion` start at 0 and
+/// must be set before a rate call.
+pub fn fes_rate_config_defaults() -> Result<raw::gpr_fes_rate_config_t> {
+    let mut config: raw::gpr_fes_rate_config_t = unsafe { std::mem::zeroed() };
+    check(unsafe {
+        raw::gpr_fes_rate_config_init(
+            &mut config,
+            std::mem::size_of::<raw::gpr_fes_rate_config_t>(),
+        )
+    })?;
+    Ok(config)
+}
+
+/// Noise variances from relative sample weights (an approximation; see
+/// `gpr_fes_noise_from_weights_checked`).
+pub fn fes_noise_from_weights(
+    weights: &[f64],
+    reference_variance: f64,
+    min_relative_weight: f64,
+) -> Result<Vec<f64>> {
+    let mut noise = vec![0.0; weights.len()];
+    check(unsafe {
+        raw::gpr_fes_noise_from_weights_checked(
+            weights.as_ptr(),
+            weights.len(),
+            reference_variance,
+            min_relative_weight,
+            noise.as_mut_ptr(),
+            noise.len(),
+            len_to_i32(weights.len(), "weights")?,
+        )
+    })?;
+    Ok(noise)
+}
+
+/// Observed gradients of F: row-major `n_obs x dimension` values and noise
+/// variances, and one presence flag per row.
+pub struct FesGradients<'a> {
+    pub grad_f: &'a [f64],
+    pub noise_var: &'a [f64],
+    pub present: &'a [bool],
+}
+
+/// Owner of a `gpr_fes_t`, a Gaussian process over a free energy on
+/// collective variables. Arrays are row-major, one row per point.
+pub struct FreeEnergySurrogate {
+    ptr: raw::gpr_fes_t,
+}
+
+unsafe impl Send for FreeEnergySurrogate {}
+
+impl FreeEnergySurrogate {
+    pub fn new(
+        dimension: i32,
+        model_config: &raw::gpr_model_config_t,
+        config: &raw::gpr_fes_config_t,
+    ) -> Result<Self> {
+        let ptr = unsafe { raw::gpr_fes_create(dimension, model_config, config) };
+        if ptr.is_null() {
+            Err(last_error_err())
+        } else {
+            Ok(Self { ptr })
+        }
+    }
+
+    pub fn as_ptr(&self) -> raw::gpr_fes_t {
+        self.ptr
+    }
+
+    pub fn dimension(&self) -> i32 {
+        unsafe { raw::gpr_fes_dimension(self.ptr) }
+    }
+
+    pub fn n_observations(&self) -> i32 {
+        unsafe { raw::gpr_fes_n_observations(self.ptr) }
+    }
+
+    pub fn train(
+        &mut self,
+        s: &[f64],
+        f: &[f64],
+        f_noise_var: Option<&[f64]>,
+        gradients: Option<FesGradients<'_>>,
+    ) -> Result<()> {
+        let n_obs = len_to_i32(f.len(), "F")?;
+        let (noise_ptr, noise_len) =
+            f_noise_var.map_or((ptr::null(), 0), |v| (v.as_ptr(), v.len()));
+        let flags: Vec<u8> = gradients
+            .as_ref()
+            .map_or_else(Vec::new, |g| g.present.iter().map(|&p| u8::from(p)).collect());
+        let (grad_ptr, grad_len, grad_noise_ptr, grad_noise_len, flag_ptr) = match &gradients {
+            Some(g) => (
+                g.grad_f.as_ptr(),
+                g.grad_f.len(),
+                g.noise_var.as_ptr(),
+                g.noise_var.len(),
+                flags.as_ptr(),
+            ),
+            None => (ptr::null(), 0, ptr::null(), 0, ptr::null()),
+        };
+        check(unsafe {
+            raw::gpr_fes_train_checked(
+                self.ptr,
+                s.as_ptr(),
+                s.len(),
+                f.as_ptr(),
+                f.len(),
+                noise_ptr,
+                noise_len,
+                grad_ptr,
+                grad_len,
+                grad_noise_ptr,
+                grad_noise_len,
+                flag_ptr,
+                flags.len(),
+                n_obs,
+                self.dimension(),
+            )
+        })
+    }
+
+    /// Posterior mean of F, its gradient and the latent variance of F.
+    pub fn predict(
+        &self,
+        s_query: &[f64],
+        n_queries: i32,
+        with_gradient: bool,
+        with_variance: bool,
+    ) -> Result<(Vec<f64>, Option<Vec<f64>>, Option<Vec<f64>>)> {
+        let rows = dim_to_usize(n_queries, "n_queries")?;
+        let dims = dim_to_usize(self.dimension(), "dimension")?;
+        let mut mean = vec![0.0; rows];
+        let mut gradient = with_gradient.then(|| vec![0.0; rows * dims]);
+        let mut variance = with_variance.then(|| vec![0.0; rows]);
+        let (grad_ptr, grad_len) = gradient
+            .as_mut()
+            .map_or((ptr::null_mut(), 0), |v| (v.as_mut_ptr(), v.len()));
+        let (var_ptr, var_len) = variance
+            .as_mut()
+            .map_or((ptr::null_mut(), 0), |v| (v.as_mut_ptr(), v.len()));
+        check(unsafe {
+            raw::gpr_fes_predict_batch_checked(
+                self.ptr,
+                s_query.as_ptr(),
+                s_query.len(),
+                mean.as_mut_ptr(),
+                mean.len(),
+                grad_ptr,
+                grad_len,
+                var_ptr,
+                var_len,
+                n_queries,
+                self.dimension(),
+            )
+        })?;
+        Ok((mean, gradient, variance))
+    }
+
+    pub fn rate_path(
+        &self,
+        path: &[f64],
+        n_path: i32,
+        reactant_index: i32,
+        product_index: i32,
+        config: &raw::gpr_fes_rate_config_t,
+    ) -> Result<raw::gpr_fes_rate_report_t> {
+        let mut report: raw::gpr_fes_rate_report_t = unsafe { std::mem::zeroed() };
+        report.struct_size = std::mem::size_of::<raw::gpr_fes_rate_report_t>();
+        check(unsafe {
+            raw::gpr_fes_rate_path_checked(
+                self.ptr,
+                path.as_ptr(),
+                path.len(),
+                n_path,
+                self.dimension(),
+                reactant_index,
+                product_index,
+                config,
+                &mut report,
+            )
+        })?;
+        Ok(report)
+    }
+}
+
+impl Drop for FreeEnergySurrogate {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe { raw::gpr_fes_destroy(self.ptr) };
+            self.ptr = ptr::null_mut();
+        }
+    }
+}
+
 /// RAII wrapper for `gpr_atoms_t`.
 pub struct Atoms {
     ptr: raw::gpr_atoms_t,

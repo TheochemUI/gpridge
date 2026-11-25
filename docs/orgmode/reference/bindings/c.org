@@ -95,6 +95,61 @@ preserving a pending =GPR_ERR_ORACLE=, and a second =gpr_bq_destroy= sets
 fails, the call returns =GPR_ERR_OPTIMIZER= and the model keeps its previous
 state. No other treatment is substituted.
 
+* Free-energy surrogate on collective variables (ABI 1.22)
+
+A =gpr_fes_t= is a Gaussian process over a free energy \(F(s)\) on a
+=dimension=-dimensional collective-variable space. =gpr_fes_create= builds
+it from a =gpr_model_config_t= (=NULL= selects =gpr_model_config_defaults=)
+and a =gpr_fes_config_t= (=NULL= selects =gpr_fes_config_init=), copying
+both; =gpr_fes_destroy= releases it, and =gpr_fes_dimension= and
+=gpr_fes_n_observations= report its shape. The prior is the
+squared-exponential kernel of the scaled distance, with one length scale or,
+when =ard= is 1, one per coordinate, around a constant mean equal to the mean
+of the observed \(F\). Another kernel returns =GPR_ERR_UNSUPPORTED=, as do
+=const_sigma2= and the ZBL and force-field prior means. =sigma2= and
+=jitter_sigma2= add to every observation noise variance, =magn_sigma2 > 0=
+fixes the signal variance, and SCG fits the signal variance and length
+scales by the maximum a posteriori marginal likelihood with =max_iter=,
+=tol_func= and =tol_sol=.
+
+=gpr_fes_train_checked= takes \(F\) at =n_obs= points with one noise
+variance each, and optionally the gradient of \(F\) with per-component
+noise variances and one presence flag per row. The surrogate does not see a
+bias potential: a metadynamics bias, an umbrella restraint or an unweighted
+histogram must be converted to \(F\) before training.
+=gpr_fes_predict_batch_checked= returns the posterior mean of \(F\), its
+gradient, and the latent posterior variance of \(F\), which excludes
+observation noise. =gpr_fes_noise_from_weights_checked= turns relative
+sample weights into noise variances that scale as the inverse weight, an
+approximation that ignores correlation between samples.
+
+=gpr_fes_rate_path_checked= estimates the overdamped Kramers-Langer rate
+\[ k = \frac{\beta D |\lambda_-|}{2\pi}
+       \sqrt{\frac{\det H_A}{|\det H_\ddagger|}}\, e^{-\beta \Delta F} \]
+from path point =reactant_index= to =product_index=. Each posterior draw
+samples \(F\) and its Hessian at every path point jointly; the draw's saddle
+is the interior path point with the largest \(F\), so the barrier
+\(\Delta F = F_\ddagger - F_A\) carries the covariance between the two
+values rather than the sum of their variances. A draw counts only when
+\(H_A\) is positive definite and \(H_\ddagger\) has exactly one negative
+eigenvalue \(\lambda_-\); when fewer than 90% of the draws count, the call
+returns =GPR_ERR_UNSUPPORTED= and writes no report. The report holds means,
+sample standard deviations and equal-tailed intervals over the accepted
+draws, which come from a seeded SplitMix64 stream.
+
+=gpr_fes_config_t=, =gpr_fes_rate_config_t= and =gpr_fes_rate_report_t=
+begin with =struct_size=. =gpr_fes_config_init= and
+=gpr_fes_rate_config_init= write the first =min(out_size, sizeof)= bytes of
+the defaults and set =struct_size= to that count, and a call reads or writes
+only the first =struct_size= bytes, so a caller built against a shorter
+structure keeps working when fields are appended.
+
+A =gpr_fes_t= has one writer at a time: =gpr_fes_train_checked= and
+=gpr_fes_destroy= must not overlap another call on the same handle. A failed
+train keeps the previous posterior. =GPR_ERR_CHOLESKY= means the training
+covariance does not factor at the fitted hyperparameters and
+=GPR_ERR_OPTIMIZER= that the fit diverged.
+
 * Example: a Muller-Brown band in C
 
 The program below runs a nudged elastic band between two minima of the
@@ -1110,10 +1165,11 @@ repository:
 | 1.17  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. |
 | 1.18  | =gpr_minimize_request_max_inner_steps= sets the inner surrogate L-BFGS step cap (default 200, must be >= 1) for the next =gpr_minimize= call on the calling thread without changing =gpr_minimize_config_t= layout. The call takes the request when it starts, so a =gpr_minimize= call made from an oracle callback does not inherit its caller's request, and a request made in a callback applies to the next call after it. |
 | 1.19  | =gpr_model_set_hssvd_backend= and =gpr_model_get_hssvd_backend= select and report the stable-basis HS-SVD posterior solver. =gpr_model_config_t= appends =use_hssvd_backend=. 0 leaves the library default (HS-SVD), 1 selects it, and 2 selects Cholesky; the setter rejects any other value. Because this struct has no size field, clients built with an older header must recompile before calling =gpr_model_init=. GP-NEB and OCINEB copy the choice onto =use_hssvd_solver=. |
+| 1.22  | Free-energy surrogate on collective variables: =gpr_fes_t= with =gpr_fes_create=, =gpr_fes_destroy=, =gpr_fes_dimension=, =gpr_fes_n_observations=, =gpr_fes_train_checked= (values with optional gradient observations), =gpr_fes_predict_batch_checked= (mean, gradient and latent variance), =gpr_fes_noise_from_weights_checked=, and the posterior-sampled Kramers rate =gpr_fes_rate_path_checked=, with the size-prefixed =gpr_fes_config_t=, =gpr_fes_rate_config_t= and =gpr_fes_rate_report_t= and their init functions. No existing declaration or struct layout changed. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 18. The R package and the Rust crate check the
+The Julia package pins minor 22. The R package and the Rust crate check the
 library against the header version they were built with.
 
 Contract fix in ABI 1.17 (without a minor bump): every =*_destroy= function

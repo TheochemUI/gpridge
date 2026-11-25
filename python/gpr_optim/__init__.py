@@ -217,6 +217,7 @@ try:
         VarianceThresholdPolicy,
     )
     from gpr_optim.session import GPNEBSession, map_acquisition
+    from gpr_optim.fes import FreeEnergySurrogate
 
     # Public class-based API
     from gpr_optim.surrogate import Surrogate
@@ -279,6 +280,7 @@ __all__ = [
     "search_periodic",
     "GPNEB",
     "GPNEBSession",
+    "FreeEnergySurrogate",
     "Surrogate",
     "map_acquisition",
     # Legacy

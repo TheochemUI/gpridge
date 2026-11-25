@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 19
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 22
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -185,6 +185,41 @@ module gpr_optim
     integer(c_int) :: quadrature_models
   end type
 
+  !> gpr_fes_config_t (ABI 1.22). fes_config_defaults() fills it.
+  type, public, bind(C) :: FESConfig
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: kernel = 0
+    integer(c_int) :: ard = 0
+  end type
+
+  !> gpr_fes_rate_config_t (ABI 1.22). fes_rate_config_defaults() fills it;
+  !> beta and diffusion must then be set.
+  type, public, bind(C) :: FESRateConfig
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: posterior_samples = 0
+    integer(c_int64_t) :: seed = 0
+    real(c_double) :: beta = 0.0_c_double
+    real(c_double) :: diffusion = 0.0_c_double
+    real(c_double) :: credible_mass = 0.0_c_double
+  end type
+
+  !> gpr_fes_rate_report_t (ABI 1.22).
+  type, public, bind(C) :: FESRateReport
+    integer(c_size_t) :: struct_size = 0
+    real(c_double) :: barrier_mean = 0.0_c_double
+    real(c_double) :: barrier_std = 0.0_c_double
+    real(c_double) :: barrier_lower = 0.0_c_double
+    real(c_double) :: barrier_upper = 0.0_c_double
+    real(c_double) :: prefactor_mean = 0.0_c_double
+    real(c_double) :: prefactor_std = 0.0_c_double
+    real(c_double) :: rate_mean = 0.0_c_double
+    real(c_double) :: rate_std = 0.0_c_double
+    real(c_double) :: rate_lower = 0.0_c_double
+    real(c_double) :: rate_upper = 0.0_c_double
+    integer(c_int) :: samples_requested = 0
+    integer(c_int) :: samples_accepted = 0
+  end type
+
   ! =====================================================================
   ! C API bindings (private)
   ! =====================================================================
@@ -207,6 +242,11 @@ module gpr_optim
   public :: c_gpr_bq_candidate_variance_reduction_checked
   public :: c_gpr_bq_select_batch_candidates_checked
   public :: c_gpr_bq_calibrate_loo_checked, c_gpr_bq_calibrate_loo_scores_checked
+  public :: c_gpr_fes_config_init, c_gpr_fes_rate_config_init
+  public :: c_gpr_fes_create, c_gpr_fes_destroy, c_gpr_fes_dimension
+  public :: c_gpr_fes_n_observations, c_gpr_fes_noise_from_weights_checked
+  public :: c_gpr_fes_train_checked, c_gpr_fes_predict_batch_checked
+  public :: c_gpr_fes_rate_path_checked
   interface
     ! Version
     type(c_ptr) function c_gpr_version() bind(C, name='gpr_version')
@@ -810,6 +850,86 @@ module gpr_optim
       type(*) :: report
       real(c_double) :: scores(*)
       integer(c_size_t), value :: n
+    end function
+
+    integer(c_int) function c_gpr_fes_config_init(out, out_size) &
+        bind(C, name='gpr_fes_config_init')
+      import :: c_int, c_size_t, FESConfig
+      type(FESConfig), intent(inout) :: out
+      integer(c_size_t), value :: out_size
+    end function
+
+    integer(c_int) function c_gpr_fes_rate_config_init(out, out_size) &
+        bind(C, name='gpr_fes_rate_config_init')
+      import :: c_int, c_size_t, FESRateConfig
+      type(FESRateConfig), intent(inout) :: out
+      integer(c_size_t), value :: out_size
+    end function
+
+    subroutine c_gpr_fes_destroy(fes) bind(C, name='gpr_fes_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: fes
+    end subroutine
+
+    integer(c_int) function c_gpr_fes_dimension(fes) bind(C, name='gpr_fes_dimension')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: fes
+    end function
+
+    integer(c_int) function c_gpr_fes_n_observations(fes) &
+        bind(C, name='gpr_fes_n_observations')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: fes
+    end function
+
+    integer(c_int) function c_gpr_fes_noise_from_weights_checked(weights, &
+        weights_len, reference_variance, min_relative_weight, noise, &
+        noise_len, n_obs) bind(C, name='gpr_fes_noise_from_weights_checked')
+      import :: c_int, c_double, c_size_t
+      real(c_double), intent(in) :: weights(*)
+      integer(c_size_t), value :: weights_len
+      real(c_double), value :: reference_variance, min_relative_weight
+      real(c_double) :: noise(*)
+      integer(c_size_t), value :: noise_len
+      integer(c_int), value :: n_obs
+    end function
+
+    integer(c_int) function c_gpr_fes_train_checked(fes, s, s_len, F, F_len, &
+        F_noise, F_noise_len, grad, grad_len, grad_noise, grad_noise_len, &
+        present, present_len, n_obs, dimension) &
+        bind(C, name='gpr_fes_train_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: fes
+      real(c_double), intent(in) :: s(*), F(*)
+      integer(c_size_t), value :: s_len, F_len
+      type(c_ptr), value :: F_noise, grad, grad_noise, present
+      integer(c_size_t), value :: F_noise_len, grad_len, grad_noise_len
+      integer(c_size_t), value :: present_len
+      integer(c_int), value :: n_obs, dimension
+    end function
+
+    integer(c_int) function c_gpr_fes_predict_batch_checked(fes, s, s_len, &
+        F, F_len, grad, grad_len, var, var_len, n_queries, dimension) &
+        bind(C, name='gpr_fes_predict_batch_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: fes
+      real(c_double), intent(in) :: s(*)
+      real(c_double) :: F(*)
+      type(c_ptr), value :: grad, var
+      integer(c_size_t), value :: s_len, F_len, grad_len, var_len
+      integer(c_int), value :: n_queries, dimension
+    end function
+
+    integer(c_int) function c_gpr_fes_rate_path_checked(fes, path, path_len, &
+        n_path, dimension, reactant_index, product_index, config, report) &
+        bind(C, name='gpr_fes_rate_path_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, FESRateConfig, FESRateReport
+      type(c_ptr), value :: fes
+      real(c_double), intent(in) :: path(*)
+      integer(c_size_t), value :: path_len
+      integer(c_int), value :: n_path, dimension, reactant_index, product_index
+      type(FESRateConfig), intent(in) :: config
+      type(FESRateReport), intent(inout) :: report
     end function
   end interface
 
@@ -2060,6 +2180,44 @@ module gpr_optim
   end type
 
   ! =====================================================================
+  ! Free-energy surrogate handle (ABI 1.22)
+  ! =====================================================================
+
+  !> Gaussian process over a free energy F(s) on collective variables.
+  !> Point arrays are s(dimension, n): one column per point.
+  type, public :: FESSurrogate
+    private
+    type(c_ptr) :: handle = c_null_ptr
+    integer, pointer :: references => null()
+  contains
+    procedure :: dimension => fes_dimension
+    procedure :: n_observations => fes_n_observations
+    procedure :: train => fes_train
+    procedure :: predict => fes_predict
+    procedure :: rate_path => fes_rate_path
+    procedure :: is_valid => fes_is_valid
+    procedure :: get_handle => fes_get_handle
+    procedure :: release => fes_release
+    procedure, private :: assign => fes_assign
+    generic, public :: assignment(=) => assign
+    final     :: fes_finalize
+  end type
+
+  interface FESSurrogate
+    module procedure fes_constructor
+  end interface
+
+  interface
+    type(c_ptr) function c_gpr_fes_create(dimension, model_config, fes_config) &
+        bind(C, name='gpr_fes_create')
+      import :: c_ptr, c_int, ModelConfig, FESConfig
+      integer(c_int), value :: dimension
+      type(ModelConfig), intent(in) :: model_config
+      type(FESConfig), intent(in) :: fes_config
+    end function
+  end interface
+
+  ! =====================================================================
   ! Public module procedures
   ! =====================================================================
 
@@ -2105,6 +2263,8 @@ module gpr_optim
   public :: gpr_neb_config_defaults, gpr_minimize_config_defaults
   public :: gpr_ocineb_config_defaults, gpr_local_band_config_defaults
   public :: gpr_periodic_band_config_defaults
+  public :: fes_config_defaults, fes_rate_config_defaults
+  public :: fes_noise_from_weights
 
 contains
 
@@ -4220,6 +4380,262 @@ contains
     n_oracle_calls = int(calls)
     if (present(G_final) .and. rc == GPR_SUCCESS) G_final = gradient
     call report_status(rc, stat, errmsg)
+  end subroutine
+
+  ! ===================================================================
+  ! Free-energy surrogate (ABI 1.22)
+  ! ===================================================================
+
+  !> gpr_fes_config_init() of the loaded library.
+  function fes_config_defaults() result(config)
+    type(FESConfig) :: config
+    integer(c_int) :: rc
+    rc = c_gpr_fes_config_init(config, c_sizeof(config))
+    call report_status(rc)
+  end function
+
+  !> gpr_fes_rate_config_init() of the loaded library.
+  function fes_rate_config_defaults() result(config)
+    type(FESRateConfig) :: config
+    integer(c_int) :: rc
+    rc = c_gpr_fes_rate_config_init(config, c_sizeof(config))
+    call report_status(rc)
+  end function
+
+  !> Noise variances from relative sample weights; an approximation that
+  !> ignores correlation between samples (see the C reference).
+  subroutine fes_noise_from_weights(weights, reference_variance, &
+      min_relative_weight, noise_var, stat, errmsg)
+    real(c_double), intent(in) :: weights(:)
+    real(c_double), intent(in) :: reference_variance, min_relative_weight
+    real(c_double), intent(inout) :: noise_var(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    integer(c_int) :: rc
+    real(c_double), allocatable :: out(:)
+
+    allocate(out(size(noise_var)))
+    rc = c_gpr_fes_noise_from_weights_checked(weights, &
+        int(size(weights), c_size_t), reference_variance, &
+        min_relative_weight, out, int(size(out), c_size_t), &
+        int(size(weights), c_int))
+    if (rc == GPR_SUCCESS) noise_var = out
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> Create a surrogate; absent configurations take the library defaults.
+  function fes_constructor(dimension, model_config, fes_config, stat, &
+      errmsg) result(self)
+    integer, intent(in) :: dimension
+    type(ModelConfig), intent(in), optional :: model_config
+    type(FESConfig), intent(in), optional :: fes_config
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(FESSurrogate) :: self
+    type(ModelConfig) :: model
+    type(FESConfig) :: fes
+    integer(c_int) :: rc
+
+    if (present(model_config)) then
+      model = model_config
+    else
+      model = c_gpr_model_config_defaults()
+    end if
+    if (present(fes_config)) then
+      fes = fes_config
+    else
+      rc = c_gpr_fes_config_init(fes, c_sizeof(fes))
+    end if
+    self%handle = c_gpr_fes_create(int(dimension, c_int), model, fes)
+    if (c_associated(self%handle)) then
+      allocate(self%references, source=1)
+      rc = GPR_SUCCESS
+    else
+      rc = failed_status()
+    end if
+    call report_status(rc, stat, errmsg)
+  end function
+
+  function fes_dimension(self) result(n)
+    class(FESSurrogate), intent(in) :: self
+    integer :: n
+    n = int(c_gpr_fes_dimension(self%handle))
+  end function
+
+  function fes_n_observations(self) result(n)
+    class(FESSurrogate), intent(in) :: self
+    integer :: n
+    n = int(c_gpr_fes_n_observations(self%handle))
+  end function
+
+  !> Train on F at the columns of s. grad_F, grad_noise_var (both
+  !> dimension x n) and grad_present (n) are all present or all absent.
+  subroutine fes_train(self, s, F, F_noise_var, grad_F, grad_noise_var, &
+      grad_present, stat, errmsg)
+    class(FESSurrogate), intent(inout) :: self
+    real(c_double), intent(in) :: s(:,:), F(:)
+    real(c_double), intent(in), optional :: F_noise_var(:)
+    real(c_double), intent(in), optional :: grad_F(:,:), grad_noise_var(:,:)
+    logical, intent(in), optional :: grad_present(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    real(c_double), allocatable, target :: noise(:), grad(:,:), grad_noise(:,:)
+    integer(c_int8_t), allocatable, target :: flags(:)
+    type(c_ptr) :: noise_ptr, grad_ptr, grad_noise_ptr, flags_ptr
+    integer(c_size_t) :: noise_len, grad_len, grad_noise_len, flags_len
+    integer(c_int) :: rc
+
+    noise_ptr = c_null_ptr
+    noise_len = 0
+    if (present(F_noise_var)) then
+      noise = F_noise_var
+      noise_ptr = c_loc(noise)
+      noise_len = size(noise, kind=c_size_t)
+    end if
+    grad_ptr = c_null_ptr
+    grad_noise_ptr = c_null_ptr
+    flags_ptr = c_null_ptr
+    grad_len = 0
+    grad_noise_len = 0
+    flags_len = 0
+    if (present(grad_F)) then
+      grad = grad_F
+      grad_ptr = c_loc(grad)
+      grad_len = size(grad, kind=c_size_t)
+    end if
+    if (present(grad_noise_var)) then
+      grad_noise = grad_noise_var
+      grad_noise_ptr = c_loc(grad_noise)
+      grad_noise_len = size(grad_noise, kind=c_size_t)
+    end if
+    if (present(grad_present)) then
+      allocate(flags(size(grad_present)))
+      flags = 0_c_int8_t
+      where (grad_present) flags = 1_c_int8_t
+      flags_ptr = c_loc(flags)
+      flags_len = size(flags, kind=c_size_t)
+    end if
+    if (size(s, 2) /= size(F)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'FESSurrogate%train: s needs one column per F')
+      return
+    end if
+    rc = c_gpr_fes_train_checked(self%handle, s, size(s, kind=c_size_t), F, &
+        size(F, kind=c_size_t), noise_ptr, noise_len, grad_ptr, grad_len, &
+        grad_noise_ptr, grad_noise_len, flags_ptr, flags_len, &
+        int(size(F), c_int), int(size(s, 1), c_int))
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> Posterior mean F at the columns of s, with the mean gradient
+  !> grad_F(dimension, n) and the latent variance var_F(n) when present.
+  subroutine fes_predict(self, s, F, grad_F, var_F, stat, errmsg)
+    class(FESSurrogate), intent(in) :: self
+    real(c_double), intent(in) :: s(:,:)
+    real(c_double), intent(inout) :: F(:)
+    real(c_double), intent(inout), optional :: grad_F(:,:), var_F(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    real(c_double), allocatable :: mean(:)
+    real(c_double), allocatable, target :: grad(:,:), var(:)
+    type(c_ptr) :: grad_ptr, var_ptr
+    integer(c_size_t) :: grad_len, var_len
+    integer(c_int) :: rc
+
+    allocate(mean(size(F)))
+    grad_ptr = c_null_ptr
+    var_ptr = c_null_ptr
+    grad_len = 0
+    var_len = 0
+    if (present(grad_F)) then
+      allocate(grad(size(grad_F, 1), size(grad_F, 2)))
+      grad_ptr = c_loc(grad)
+      grad_len = size(grad, kind=c_size_t)
+    end if
+    if (present(var_F)) then
+      allocate(var(size(var_F)))
+      var_ptr = c_loc(var)
+      var_len = size(var, kind=c_size_t)
+    end if
+    rc = c_gpr_fes_predict_batch_checked(self%handle, s, &
+        size(s, kind=c_size_t), mean, size(mean, kind=c_size_t), grad_ptr, &
+        grad_len, var_ptr, var_len, int(size(s, 2), c_int), &
+        int(size(s, 1), c_int))
+    if (rc == GPR_SUCCESS) then
+      F = mean
+      if (present(grad_F)) grad_F = grad
+      if (present(var_F)) var_F = var
+    end if
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> Posterior-sampled Kramers rate along the columns of path. The indices
+  !> are 1-based.
+  subroutine fes_rate_path(self, path, reactant, product, config, report, &
+      stat, errmsg)
+    class(FESSurrogate), intent(in) :: self
+    real(c_double), intent(in) :: path(:,:)
+    integer, intent(in) :: reactant, product
+    type(FESRateConfig), intent(in) :: config
+    type(FESRateReport), intent(inout) :: report
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(FESRateReport) :: result
+    integer(c_int) :: rc
+
+    result%struct_size = c_sizeof(result)
+    rc = c_gpr_fes_rate_path_checked(self%handle, path, &
+        size(path, kind=c_size_t), int(size(path, 2), c_int), &
+        int(size(path, 1), c_int), int(reactant - 1, c_int), &
+        int(product - 1, c_int), config, result)
+    if (rc == GPR_SUCCESS) report = result
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  function fes_is_valid(self) result(valid)
+    class(FESSurrogate), intent(in) :: self
+    logical :: valid
+    valid = c_associated(self%handle)
+  end function
+
+  function fes_get_handle(self) result(h)
+    class(FESSurrogate), intent(in) :: self
+    type(c_ptr) :: h
+    h = self%handle
+  end function
+
+  !> Assignment shares the handle; each wrapper releases its own reference.
+  impure elemental subroutine fes_assign(self, other)
+    class(FESSurrogate), intent(inout) :: self
+    type(FESSurrogate), intent(in) :: other
+    type(c_ptr) :: handle
+    integer, pointer :: references
+
+    if (associated(self%references, other%references)) return
+    handle = other%handle
+    references => other%references
+    if (associated(references)) references = references + 1
+    call self%release()
+    self%handle = handle
+    self%references => references
+  end subroutine
+
+  subroutine fes_release(self)
+    class(FESSurrogate), intent(inout) :: self
+    if (associated(self%references)) then
+      self%references = self%references - 1
+      if (self%references == 0) then
+        call c_gpr_fes_destroy(self%handle)
+        deallocate(self%references)
+      end if
+    end if
+    self%handle = c_null_ptr
+    nullify(self%references)
+  end subroutine
+
+  impure elemental subroutine fes_finalize(self)
+    type(FESSurrogate), intent(inout) :: self
+    call self%release()
   end subroutine
 
 end module gpr_optim

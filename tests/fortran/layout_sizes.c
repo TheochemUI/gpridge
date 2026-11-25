@@ -26,7 +26,10 @@ enum {
     LAYOUT_MARGINAL_LIKELIHOOD_REPORT = 12,
     LAYOUT_CALIBRATION_REPORT = 13,
     LAYOUT_NOISE_FLOOR = 14,
-    LAYOUT_BQ_FIT_REPORT = 15
+    LAYOUT_BQ_FIT_REPORT = 15,
+    LAYOUT_FES_CONFIG = 16,
+    LAYOUT_FES_RATE_CONFIG = 17,
+    LAYOUT_FES_RATE_REPORT = 18
 };
 
 size_t gpr_layout_sizeof(int which);
@@ -67,6 +70,12 @@ size_t gpr_layout_sizeof(int which)
             return sizeof(gpr_noise_floor_report_t);
         case LAYOUT_BQ_FIT_REPORT:
             return sizeof(gpr_bq_fit_report_t);
+        case LAYOUT_FES_CONFIG:
+            return sizeof(gpr_fes_config_t);
+        case LAYOUT_FES_RATE_CONFIG:
+            return sizeof(gpr_fes_rate_config_t);
+        case LAYOUT_FES_RATE_REPORT:
+            return sizeof(gpr_fes_rate_report_t);
         default:
             return 0;
     }
@@ -109,6 +118,12 @@ size_t gpr_layout_last_offset(int which)
             return offsetof(gpr_noise_floor_report_t, certified);
         case LAYOUT_BQ_FIT_REPORT:
             return offsetof(gpr_bq_fit_report_t, failed_trials);
+        case LAYOUT_FES_CONFIG:
+            return offsetof(gpr_fes_config_t, ard);
+        case LAYOUT_FES_RATE_CONFIG:
+            return offsetof(gpr_fes_rate_config_t, credible_mass);
+        case LAYOUT_FES_RATE_REPORT:
+            return offsetof(gpr_fes_rate_report_t, samples_accepted);
         default:
             return 0;
     }

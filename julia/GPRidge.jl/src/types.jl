@@ -283,6 +283,40 @@ struct BQFitReport
     failed_trials::Cint
 end
 
+"""`gpr_fes_config_t` (ABI 1.22); fill it with `fes_config_defaults()`."""
+struct FESConfig
+    struct_size::Csize_t
+    kernel::Cint
+    ard::Cint
+end
+
+"""`gpr_fes_rate_config_t` (ABI 1.22); `beta` and `diffusion` must be set."""
+struct FESRateConfig
+    struct_size::Csize_t
+    posterior_samples::Cint
+    seed::UInt64
+    beta::Cdouble
+    diffusion::Cdouble
+    credible_mass::Cdouble
+end
+
+"""`gpr_fes_rate_report_t` (ABI 1.22)."""
+struct FESRateReport
+    struct_size::Csize_t
+    barrier_mean::Cdouble
+    barrier_std::Cdouble
+    barrier_lower::Cdouble
+    barrier_upper::Cdouble
+    prefactor_mean::Cdouble
+    prefactor_std::Cdouble
+    rate_mean::Cdouble
+    rate_std::Cdouble
+    rate_lower::Cdouble
+    rate_upper::Cdouble
+    samples_requested::Cint
+    samples_accepted::Cint
+end
+
 struct NebReport
     struct_size::Csize_t
     converged::Cint

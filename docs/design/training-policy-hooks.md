@@ -13,9 +13,9 @@ allocate. `DefaultTrainingPolicy` answers with the flags the engine already
 computed, so a search that is handed one matches a search that is handed
 nothing.
 
-The hook adds no C symbol. The current C ABI is 1.18
-(`GPR_C_ABI_MINOR` is 18), and the 1.18 addition is
-`gpr_minimize_request_max_inner_steps`, which does not touch this interface.
+The hook adds no C symbol. The current C ABI is 1.22
+(`GPR_C_ABI_MINOR` is 22), and the 1.22 addition is the free-energy
+surrogate (`gpr_fes_*`), which does not touch this interface.
 A later C callback struct for this interface takes the next free minor when it
 lands, with no reserved rows. The four-argument
 `gpr::optim::gp_minimize` symbol is unchanged. The policy is a separate
