@@ -68,7 +68,14 @@ variance does; with a null complement `posteriorMeanWeights` restricts
 \(\alpha\) to the retained basis, so a residual that the variance leaves
 unresolved is not multiplied by \(1/\sigma^2\) in the mean. The implementation
 reorthogonalizes the projected cross covariance once before squaring it and
-reduces all terms with `ExactSum`.
+reduces all terms with `ExactSum`. The exact reduction removes the rounding of
+forming the prior minus the squared coordinates; it does not remove the
+rounding of the coordinates themselves, which are length-\(n\) products
+against the training basis. The variance error of this path is therefore
+\(\gamma_n\) times the represented energy, bounded by the prior scale of the
+query, and not the local \(\gamma_q\sigma_a^2\) of the bordered Cholesky
+path above. A test that compares two stable evaluations should use that
+bound and check that it is below the resolution it claims to resolve.
 
 At an observed training row, the equivalent nonnegative identity is
 
