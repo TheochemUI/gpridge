@@ -2053,8 +2053,9 @@ int gpr_fes_config_init(gpr_fes_config_t* out, size_t out_size);
 /**
  * @brief Create an untrained free-energy surrogate.
  * @param model_config Copied; NULL selects gpr_model_config_defaults().
- *        sigma2 is added to every observation noise variance and jitter_sigma2
- *        to the diagonal; magn_sigma2 > 0 fixes the signal variance and 0
+ *        sigma2 and jitter_sigma2 are added to the noise variance of every
+ *        F observation, in the unit of F squared, and never to a gradient
+ *        observation; magn_sigma2 > 0 fixes the signal variance and 0
  *        fits it; max_iter, tol_func, tol_sol and report_level drive the SCG
  *        fit of the signal variance and length scales (max_iter 0 keeps the
  *        initial values). optim_alg must be GPR_OPT_SCG. const_sigma2,
@@ -2062,14 +2063,23 @@ int gpr_fes_config_init(gpr_fes_config_t* out, size_t out_size);
  *        prior_nu, prior_s2 and the tp_hyperprior fields are not read: the
  *        prior mean is the mean of the observed F.
  * @param fes_config Copied; NULL selects gpr_fes_config_init().
+ * @param grad_noise_var dimension non-negative variances, copied; entry k
+ *        is added to component k of every observed gradient, in the unit of
+ *        F squared per unit of coordinate k squared. NULL with length 0
+ *        selects (sigma2 + jitter_sigma2) / spread_k^2 at each train, with
+ *        spread_k the standard deviation of the training points along k, so
+ *        rescaling a coordinate rescales its gradient noise with it.
  * @return A new handle owned by the caller, or NULL with the status in
  *         gpr_last_status(): GPR_ERR_INVALID_ARG for a non-positive
- *         dimension or an invalid field, GPR_ERR_UNSUPPORTED for a kernel
- *         other than GPR_BQ_KERNEL_SE or a model option the surrogate does
- *         not implement.
+ *         dimension, an invalid field or a grad_noise_var whose length is
+ *         not dimension or that holds a negative or non-finite entry,
+ *         GPR_ERR_UNSUPPORTED for a kernel other than GPR_BQ_KERNEL_SE or a
+ *         model option the surrogate does not implement.
  */
 gpr_fes_t gpr_fes_create(int dimension, const gpr_model_config_t* model_config,
-                         const gpr_fes_config_t* fes_config);
+                         const gpr_fes_config_t* fes_config,
+                         const double* grad_noise_var,
+                         size_t grad_noise_var_len);
 
 /**
  * @brief Destroy a handle from gpr_fes_create. Destroying NULL or a live
@@ -2128,7 +2138,9 @@ int gpr_fes_noise_from_weights_checked(const double* weights,
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a short
  *         buffer, a dimension that differs from the handle, a non-finite
  *         value, a negative variance, a flag other than 0 or 1, points with
- *         no spread, or constant data with a fitted signal variance;
+ *         no spread, points with no spread along a coordinate when
+ *         gradients are observed and gpr_fes_create took no grad_noise_var,
+ *         or constant data with a fitted signal variance;
  *         GPR_ERR_CHOLESKY; GPR_ERR_OPTIMIZER. On failure the handle keeps
  *         its previous posterior.
  */

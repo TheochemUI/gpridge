@@ -712,6 +712,21 @@ fes_well_gradient(s) = hcat(4 .* s[:, 1] .* (s[:, 1] .^ 2 .- 1), 2 .* s[:, 2])
     @test_throws ErrorException fes_dimension(fes)
 end
 
+@testset "free-energy gradient noise per variable" begin
+    @test bq_status(() -> FreeEnergySurrogate(2; grad_noise_var=[1e-4, 1e-4, 1e-4])) ==
+          Int(GPR_ERR_INVALID_ARG)
+    s = hcat(vec([x for x in -1.5:0.5:1.5, y in -1.0:0.5:1.0]),
+             vec([y for x in -1.5:0.5:1.5, y in -1.0:0.5:1.0]))
+    means = map(([1e-6, 1e2], nothing)) do noise
+        fes = FreeEnergySurrogate(2; grad_noise_var=noise)
+        fes_train!(fes, s, fes_well(s); F_noise_var=fill(1e-6, size(s, 1)),
+                   grad_F=fes_well_gradient(s), grad_noise_var=fill(1e-6, size(s)),
+                   grad_present=trues(size(s, 1)))
+        fes_predict(fes, [0.3 0.55]).mean[1]
+    end
+    @test means[1] != means[2]
+end
+
 @testset "oracle callback errors outrank a later C status" begin
     atoms = atoms_simple(2)
     start = [0.0, 0.0, 0.0, 2.7, 0.0, 0.0]

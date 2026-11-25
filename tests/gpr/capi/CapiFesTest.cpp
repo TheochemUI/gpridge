@@ -52,7 +52,7 @@ WellData wellData()
 
 gpr_fes_t trainedWell()
 {
-    gpr_fes_t fes = gpr_fes_create(2, nullptr, nullptr);
+    gpr_fes_t fes = gpr_fes_create(2, nullptr, nullptr, nullptr, 0);
     if (!fes) return nullptr;
     WellData d = wellData();
     if (gpr_fes_train_checked(fes, d.s.data(), d.s.size(), d.F.data(),
@@ -127,39 +127,77 @@ TEST(CapiFes, ConfigInitWritesDefaultsUpToTheCallerSize)
 
 TEST(CapiFes, CreateRejectsWhatTheSurrogateDoesNotModel)
 {
-    EXPECT_EQ(gpr_fes_create(0, nullptr, nullptr), nullptr);
+    EXPECT_EQ(gpr_fes_create(0, nullptr, nullptr, nullptr, 0), nullptr);
     EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
 
     gpr_fes_config_t config{};
     ASSERT_EQ(gpr_fes_config_init(&config, sizeof(config)), GPR_SUCCESS);
     config.ard = 2;
-    EXPECT_EQ(gpr_fes_create(2, nullptr, &config), nullptr);
+    EXPECT_EQ(gpr_fes_create(2, nullptr, &config, nullptr, 0), nullptr);
     EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
 
     config.ard = 0;
     config.kernel = GPR_BQ_KERNEL_MATERN52_PRODUCT;
-    EXPECT_EQ(gpr_fes_create(2, nullptr, &config), nullptr);
+    EXPECT_EQ(gpr_fes_create(2, nullptr, &config, nullptr, 0), nullptr);
     EXPECT_EQ(gpr_last_status(), GPR_ERR_UNSUPPORTED);
 
     gpr_model_config_t model = gpr_model_config_defaults();
     model.const_sigma2 = 1.0;
-    EXPECT_EQ(gpr_fes_create(2, &model, nullptr), nullptr);
+    EXPECT_EQ(gpr_fes_create(2, &model, nullptr, nullptr, 0), nullptr);
     EXPECT_EQ(gpr_last_status(), GPR_ERR_UNSUPPORTED);
 
     model = gpr_model_config_defaults();
     model.use_zbl_prior_mean = 1;
-    EXPECT_EQ(gpr_fes_create(2, &model, nullptr), nullptr);
+    EXPECT_EQ(gpr_fes_create(2, &model, nullptr, nullptr, 0), nullptr);
     EXPECT_EQ(gpr_last_status(), GPR_ERR_UNSUPPORTED);
 
     model = gpr_model_config_defaults();
     model.optim_alg = GPR_OPT_FACTORIZED;
-    EXPECT_EQ(gpr_fes_create(2, &model, nullptr), nullptr);
+    EXPECT_EQ(gpr_fes_create(2, &model, nullptr, nullptr, 0), nullptr);
     EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+}
+
+TEST(CapiFes, CreateTakesOneGradientNoisePerDimension)
+{
+    const double noise[3] = {1e-4, 2e-4, 3e-4};
+    EXPECT_EQ(gpr_fes_create(2, nullptr, nullptr, noise, 3), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_fes_create(2, nullptr, nullptr, nullptr, 2), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    const double negative[2] = {1e-4, -1.0};
+    EXPECT_EQ(gpr_fes_create(2, nullptr, nullptr, negative, 2), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+
+    // A large gradient noise on y discounts the y gradients, which moves
+    // the mean away from the one with the default noise.
+    WellData d = wellData();
+    const double loose[2] = {1e-6, 1e2};
+    gpr_fes_t derived = gpr_fes_create(2, nullptr, nullptr, nullptr, 0);
+    gpr_fes_t explicit_noise = gpr_fes_create(2, nullptr, nullptr, loose, 2);
+    ASSERT_NE(derived, nullptr);
+    ASSERT_NE(explicit_noise, nullptr);
+    double means[2] = {kCanary, kCanary};
+    const double query[2] = {0.3, 0.55};
+    for (int i = 0; i < 2; ++i) {
+        gpr_fes_t fes = i == 0 ? derived : explicit_noise;
+        ASSERT_EQ(gpr_fes_train_checked(
+                      fes, d.s.data(), d.s.size(), d.F.data(), d.F.size(),
+                      d.F_noise.data(), d.F_noise.size(), d.grad.data(),
+                      d.grad.size(), d.grad_noise.data(), d.grad_noise.size(),
+                      d.present.data(), d.present.size(), d.n, 2),
+                  GPR_SUCCESS);
+        ASSERT_EQ(gpr_fes_predict_batch_checked(fes, query, 2, &means[i], 1,
+                                                nullptr, 0, nullptr, 0, 1, 2),
+                  GPR_SUCCESS);
+    }
+    EXPECT_NE(means[0], means[1]);
+    gpr_fes_destroy(derived);
+    gpr_fes_destroy(explicit_noise);
 }
 
 TEST(CapiFes, LifecycleAndNullHandles)
 {
-    gpr_fes_t fes = gpr_fes_create(3, nullptr, nullptr);
+    gpr_fes_t fes = gpr_fes_create(3, nullptr, nullptr, nullptr, 0);
     ASSERT_NE(fes, nullptr);
     EXPECT_EQ(gpr_fes_dimension(fes), 3);
     EXPECT_EQ(gpr_fes_n_observations(fes), 0);

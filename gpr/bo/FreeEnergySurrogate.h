@@ -55,10 +55,16 @@ public:
 struct FreeEnergySurrogateConfig {
     /// One length scale per coordinate when true, else one shared scale.
     bool ard = false;
-    /// Added to every per-observation noise variance (value and gradient).
+    /// Added to every value noise variance, in the units of F squared.
     double noise_variance = 1e-4;
-    /// Added to the diagonal with the noise.
+    /// Added to the value diagonal with the noise.
     double jitter_variance = 1e-4;
+    /// Added to component k of every observed gradient, in the units of F
+    /// squared per unit of coordinate k squared; one entry per coordinate.
+    /// Empty selects (noise_variance + jitter_variance) / spread_k^2, with
+    /// spread_k the standard deviation of the training points along k, so
+    /// the default follows the unit of each coordinate.
+    Eigen::VectorXd gradient_noise_variance;
     /// Signal variance; zero fits it with the length scales.
     double signal_variance = 0.0;
     /// SCG iterations; zero keeps the initial hyperparameters.
@@ -195,6 +201,12 @@ public:
     {
         return prior_mean_;
     }
+    /// Variance added to each gradient component in the last train, one
+    /// entry per coordinate; empty when that train observed no gradient.
+    [[nodiscard]] const Eigen::VectorXd& gradientNoiseVariance() const noexcept
+    {
+        return gradient_noise_variance_;
+    }
     [[nodiscard]] const FreeEnergyFitReport& fitReport() const noexcept
     {
         return fit_report_;
@@ -216,6 +228,7 @@ private:
     Eigen::VectorXd lengthscales_;
     double signal_variance_ = 0.0;
     double prior_mean_ = 0.0;
+    Eigen::VectorXd gradient_noise_variance_;
     Eigen::MatrixXd factor_;
     Eigen::VectorXd alpha_;
     FreeEnergyFitReport fit_report_;

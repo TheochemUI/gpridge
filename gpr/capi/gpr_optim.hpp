@@ -780,9 +780,12 @@ public:
     [[nodiscard]] static FreeEnergySurrogate create(
         int dimension,
         const ModelConfig& model_config = model_config_defaults(),
-        const FesConfig& config = fes_config_defaults())
+        const FesConfig& config = fes_config_defaults(),
+        const std::vector<double>& grad_noise_var = {})
     {
-        gpr_fes_t h = gpr_fes_create(dimension, &model_config, &config);
+        gpr_fes_t h = gpr_fes_create(dimension, &model_config, &config,
+                                     optional_data(grad_noise_var),
+                                     grad_noise_var.size());
         if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
         return FreeEnergySurrogate(h, adopt);
     }

@@ -3439,19 +3439,28 @@ static SEXP gpridge_fes_rate_config_defaults(void)
 #undef FES_INT
 #undef FES_DBL
 
-static SEXP gpridge_fes_create(SEXP dimension, SEXP model, SEXP config)
+static SEXP gpridge_fes_create(SEXP dimension, SEXP model, SEXP config,
+                               SEXP grad_noise_var)
 {
     gpr_model_config_t m = gpr_model_config_defaults();
     gpr_fes_config_t c;
     gpr_fes_t p;
     SEXP ext, klass, v;
+    const double* noise = NULL;
+    size_t noise_len = 0;
     int status = gpr_fes_config_init(&c, sizeof c);
     if (status) gpr_r_error(status);
     fes_model_config_update(&m, model);
     if ((v = list_elt(config, "kernel")) != R_NilValue)
         c.kernel = (gpr_bq_kernel_t)require_int(v);
     if ((v = list_elt(config, "ard")) != R_NilValue) c.ard = require_int(v);
-    p = gpr_fes_create(require_int(dimension), &m, &c);
+    if (grad_noise_var != R_NilValue) {
+        if (TYPEOF(grad_noise_var) != REALSXP)
+            Rf_error("grad_noise_var must be numeric");
+        noise = REAL(grad_noise_var);
+        noise_len = (size_t)Rf_length(grad_noise_var);
+    }
+    p = gpr_fes_create(require_int(dimension), &m, &c, noise, noise_len);
     if (!p) gpr_r_error(gpr_last_status());
     PROTECT(ext = R_MakeExternalPtr(p, Rf_install("gpr_fes"), R_NilValue));
     R_RegisterCFinalizerEx(ext, fes_finalizer, TRUE);
@@ -3662,7 +3671,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_fes_config_defaults", (DL_FUNC)&gpridge_fes_config_defaults, 0},
     {"gpridge_fes_rate_config_defaults",
      (DL_FUNC)&gpridge_fes_rate_config_defaults, 0},
-    {"gpridge_fes_create", (DL_FUNC)&gpridge_fes_create, 3},
+    {"gpridge_fes_create", (DL_FUNC)&gpridge_fes_create, 4},
     {"gpridge_fes_dimension", (DL_FUNC)&gpridge_fes_dimension, 1},
     {"gpridge_fes_n_observations", (DL_FUNC)&gpridge_fes_n_observations, 1},
     {"gpridge_fes_noise_from_weights", (DL_FUNC)&gpridge_fes_noise_from_weights,

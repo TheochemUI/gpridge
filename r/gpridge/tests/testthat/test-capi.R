@@ -961,3 +961,21 @@ test_that("the free-energy rate is seeded and needs a saddle", {
   expect_equal(fes_noise_from_weights(c(4, 2, 1), 0.01, 0.1),
                c(0.01, 0.02, 0.04))
 })
+
+test_that("the free-energy surrogate takes one gradient noise per variable", {
+  err <- tryCatch(fes_create(2L, grad_noise_var = c(1e-4, 1e-4, 1e-4)),
+                  gpridge_error = function(e) e)
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  s <- as.matrix(expand.grid(seq(-1.5, 1.5, by = 0.5), seq(-1, 1, by = 0.5)))
+  loose <- fes_create(2L, grad_noise_var = c(1e-6, 1e2))
+  fes_train(
+    loose, s, fes_well(s),
+    F_noise_var = rep(1e-6, nrow(s)),
+    grad_F = fes_well_gradient(s),
+    grad_noise_var = matrix(1e-6, nrow(s), 2),
+    grad_present = rep(TRUE, nrow(s))
+  )
+  query <- rbind(c(0.3, 0.55))
+  expect_false(fes_predict(loose, query)$mean ==
+                 fes_predict(fes_trained_well(), query)$mean)
+})

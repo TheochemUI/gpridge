@@ -784,7 +784,7 @@ def check_python(spec: dict) -> dict:
     })
     contracts.update({
         "gpr_fes_config_init": ("core_cls", "_core", "FESConfig.__init__", (), "None", ()),
-        "gpr_fes_create": ("core_cls", "_core", "FreeEnergySurrogate.__init__", ("dimension", "config"), "None", ()),
+        "gpr_fes_create": ("core_cls", "_core", "FreeEnergySurrogate.__init__", ("dimension", "config", "grad_noise_var"), "None", ()),
         "gpr_fes_destroy": ("core_cls", "_core", "FreeEnergySurrogate.__init__", (), "None", ()),
         "gpr_fes_dimension": ("core_cls", "_core", "FreeEnergySurrogate.dimension", (), "int", ()),
         "gpr_fes_n_observations": ("core_cls", "_core", "FreeEnergySurrogate.n_observations", (), "int", ()),

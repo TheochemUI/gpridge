@@ -741,17 +741,24 @@ end
 """
 Free-energy surrogate over `dimension` collective variables. Point
 matrices are `n x dimension`, one row per point; the binding converts them to
-the row-major layout of the C API.
+the row-major layout of the C API. `grad_noise_var` (`dimension` entries) is
+added to each observed gradient component; `nothing` lets the library divide
+the value noise by the squared spread of the points along each coordinate.
 """
 mutable struct FreeEnergySurrogate
     ptr::Ptr{Cvoid}
     function FreeEnergySurrogate(dimension::Integer;
                                  model::ModelConfig=model_config_defaults(),
-                                 config::FESConfig=fes_config_defaults())
+                                 config::FESConfig=fes_config_defaults(),
+                                 grad_noise_var=nothing)
         mref = Ref(model); fref = Ref(config)
-        ptr = GC.@preserve mref fref ccall((:gpr_fes_create, lib[]), Ptr{Cvoid},
-                                           (Cint, Ptr{ModelConfig}, Ptr{FESConfig}),
-                                           Cint(dimension), mref, fref)
+        noise = grad_noise_var === nothing ? nothing : Vector{Float64}(grad_noise_var)
+        ptr = GC.@preserve mref fref noise ccall(
+            (:gpr_fes_create, lib[]), Ptr{Cvoid},
+            (Cint, Ptr{ModelConfig}, Ptr{FESConfig}, Ptr{Cdouble}, Csize_t),
+            Cint(dimension), mref, fref,
+            noise === nothing ? Ptr{Cdouble}(0) : pointer(noise),
+            noise === nothing ? 0 : length(noise))
         obj = new(check_ptr(ptr))
         finalizer(destroy!, obj)
         return obj

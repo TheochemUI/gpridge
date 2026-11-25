@@ -3154,9 +3154,24 @@ int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size)
 }
 
 gpr_fes_t gpr_fes_create(int dimension, const gpr_model_config_t* model_config,
-                         const gpr_fes_config_t* fes_config)
+                         const gpr_fes_config_t* fes_config,
+                         const double* grad_noise_var,
+                         size_t grad_noise_var_len)
 {
     GPR_TRY
+    if (grad_noise_var != nullptr) {
+        if (dimension <= 0 ||
+            grad_noise_var_len != static_cast<std::size_t>(dimension)) {
+            fail(GPR_ERR_INVALID_ARG,
+                 "gpr_fes_create: grad_noise_var needs one entry per "
+                 "dimension");
+            return nullptr;
+        }
+    } else if (grad_noise_var_len != 0) {
+        fail(GPR_ERR_INVALID_ARG,
+             "gpr_fes_create: grad_noise_var is NULL with a nonzero length");
+        return nullptr;
+    }
     const gpr_model_config_t model =
         model_config != nullptr ? *model_config : gpr_model_config_defaults();
     if (fes_config != nullptr && fes_config->struct_size < sizeof(size_t)) {
@@ -3197,6 +3212,10 @@ gpr_fes_t gpr_fes_create(int dimension, const gpr_model_config_t* model_config,
     config.tol_func = model.tol_func;
     config.tol_sol = model.tol_sol;
     config.report_level = model.report_level;
+    if (grad_noise_var != nullptr) {
+        config.gradient_noise_variance =
+            Eigen::Map<const Eigen::VectorXd>(grad_noise_var, dimension);
+    }
     auto result = std::make_unique<gpr_fes_s>();
     result->model =
         std::make_unique<gpr::bo::FreeEnergySurrogate>(dimension, config);

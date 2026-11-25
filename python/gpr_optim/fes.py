@@ -93,8 +93,12 @@ class FreeEnergySurrogate:
     The prior is a squared-exponential kernel with one length scale, or one
     per coordinate when ``ard`` is true, around the mean of the observed
     :math:`F`. ``noise_variance`` and ``jitter_variance`` add to every
-    observation noise variance; ``signal_variance`` fixes the signal
-    variance, which is otherwise fitted with the length scales.
+    :math:`F` noise variance. ``gradient_noise_variance`` holds one variance
+    per coordinate added to each observed gradient component, in the unit of
+    :math:`F` squared per unit of that coordinate squared; ``None`` divides
+    ``noise_variance + jitter_variance`` by the squared spread of the
+    training points along each coordinate. ``signal_variance`` fixes the
+    signal variance, which is otherwise fitted with the length scales.
     """
 
     def __init__(
@@ -104,6 +108,7 @@ class FreeEnergySurrogate:
         ard: bool = False,
         noise_variance: float | None = None,
         jitter_variance: float | None = None,
+        gradient_noise_variance: ArrayLike | None = None,
         signal_variance: float | None = None,
         max_iter: int | None = None,
         tol_func: float | None = None,
@@ -111,6 +116,11 @@ class FreeEnergySurrogate:
     ) -> None:
         config = _core.FESConfig()
         config.ard = 1 if ard else 0
+        gradient_noise = (
+            None
+            if gradient_noise_variance is None
+            else _vector("gradient_noise_variance", gradient_noise_variance, dimension)
+        )
         self._core = _core.FreeEnergySurrogate(
             dimension,
             config,
@@ -120,6 +130,7 @@ class FreeEnergySurrogate:
             max_iter=max_iter,
             tol_func=tol_func,
             tol_sol=tol_sol,
+            grad_noise_var=gradient_noise,
         )
 
     @property

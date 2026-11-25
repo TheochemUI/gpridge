@@ -1762,10 +1762,12 @@ integer(c_int) function c_gpr_fes_rate_config_init(out, out_size)
 ** ~c_gpr_fes_create~
 
 #+begin_src fortran :eval no :why declaration-listing
-type(c_ptr) function c_gpr_fes_create(dimension, model_config, fes_config)
+type(c_ptr) function c_gpr_fes_create(dimension, model_config, fes_config, grad_noise_var, grad_noise_var_len)
   integer(c_int), value :: dimension
   type(ModelConfig), intent(in) :: model_config
   type(FESConfig), intent(in) :: fes_config
+  type(c_ptr), value :: grad_noise_var
+  integer(c_size_t), value :: grad_noise_var_len
 #+end_src
 
 ** ~c_gpr_fes_destroy~

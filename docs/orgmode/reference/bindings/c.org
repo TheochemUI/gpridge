@@ -107,7 +107,13 @@ squared-exponential kernel of the scaled distance, with one length scale or,
 when =ard= is 1, one per coordinate, around a constant mean equal to the mean
 of the observed \(F\). Another kernel returns =GPR_ERR_UNSUPPORTED=, as do
 =const_sigma2= and the ZBL and force-field prior means. =sigma2= and
-=jitter_sigma2= add to every observation noise variance, =magn_sigma2 > 0=
+=jitter_sigma2= add to every \(F\) noise variance, in the unit of \(F\)
+squared. Gradient components get their own added variance, one per
+coordinate in the unit of \(F\) squared per unit of that coordinate
+squared: the =grad_noise_var= argument of =gpr_fes_create=, or by default
+=(sigma2 + jitter_sigma2)= over the squared standard deviation of the
+training points along the coordinate, so a change of unit of one coordinate
+leaves the predictions unchanged. =magn_sigma2 > 0=
 fixes the signal variance, and SCG fits the signal variance and length
 scales by the maximum a posteriori marginal likelihood with =max_iter=,
 =tol_func= and =tol_sol=.

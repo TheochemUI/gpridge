@@ -391,6 +391,17 @@ FreeEnergySurrogate::FreeEnergySurrogate(
         throw std::invalid_argument(
             "noise, jitter and signal variances must be non-negative");
     }
+    if (config_.gradient_noise_variance.size() != 0) {
+        if (config_.gradient_noise_variance.size() != dimension_) {
+            throw std::invalid_argument(
+                "gradient noise variances need one entry per coordinate");
+        }
+        if (!config_.gradient_noise_variance.allFinite() ||
+            (config_.gradient_noise_variance.array() < 0.0).any()) {
+            throw std::invalid_argument(
+                "gradient noise variances must be non-negative and finite");
+        }
+    }
     if (config_.max_iter < 0 || !(config_.tol_func > 0.0) ||
         !(config_.tol_sol > 0.0) || !std::isfinite(config_.tol_func) ||
         !std::isfinite(config_.tol_sol) || config_.report_level < 0 ||
@@ -434,7 +445,30 @@ struct TrainingSet {
     Design design;
     std::vector<int> gradient_rows;
     double prior_mean = 0.0;
+    /// Added to each gradient component; empty without gradient rows.
+    Eigen::VectorXd gradient_added;
 };
+
+/// The configured gradient noise, or the value noise and jitter divided by
+/// the squared spread of the points along each coordinate.
+Eigen::VectorXd addedGradientNoise(const Eigen::MatrixXd& points,
+                                   const FreeEnergySurrogateConfig& config)
+{
+    if (config.gradient_noise_variance.size() != 0) {
+        return config.gradient_noise_variance;
+    }
+    const Eigen::RowVectorXd centre = points.colwise().mean();
+    const Eigen::VectorXd spread_squared =
+        (points.rowwise() - centre).array().square().colwise().mean();
+    if (!spread_squared.allFinite() || (spread_squared.array() <= 0.0).any()) {
+        throw std::invalid_argument(
+            "free-energy points have no spread along a coordinate with "
+            "observed gradients; set the gradient noise variances "
+            "explicitly");
+    }
+    const double added = config.noise_variance + config.jitter_variance;
+    return spread_squared.cwiseInverse() * added;
+}
 
 TrainingSet buildTrainingSet(const FreeEnergyObservations& observations,
                              const FreeEnergySurrogateConfig& config,
@@ -493,22 +527,27 @@ TrainingSet buildTrainingSet(const FreeEnergyObservations& observations,
     }
     const Eigen::Index rows = static_cast<Eigen::Index>(design.rows.size());
     const double prior_mean = observations.values.mean();
-    const double added = config.noise_variance + config.jitter_variance;
+    const double value_added = config.noise_variance + config.jitter_variance;
+    Eigen::VectorXd gradient_added;
+    if (!gradient_rows.empty()) {
+        gradient_added = addedGradientNoise(design.points, config);
+    }
     design.targets.resize(rows);
     design.noise.resize(rows);
     for (Eigen::Index r = 0; r < rows; ++r) {
         const Functional& row = design.rows[static_cast<std::size_t>(r)];
         if (row.axis < 0) {
             design.targets[r] = observations.values[row.point] - prior_mean;
-            design.noise[r] = observations.value_noise[row.point] + added;
+            design.noise[r] = observations.value_noise[row.point] + value_added;
         } else {
             design.targets[r] = observations.gradients(row.point, row.axis);
-            design.noise[r] =
-                observations.gradient_noise(row.point, row.axis) + added;
+            design.noise[r] = observations.gradient_noise(row.point, row.axis) +
+                              gradient_added[row.axis];
         }
     }
 
-    return {std::move(design), std::move(gradient_rows), prior_mean};
+    return {std::move(design), std::move(gradient_rows), prior_mean,
+            std::move(gradient_added)};
 }
 
 }  // namespace
@@ -658,6 +697,7 @@ void FreeEnergySurrogate::train(const FreeEnergyObservations& observations)
     lengthscales_ = std::move(lengthscales);
     signal_variance_ = fitted_signal;
     prior_mean_ = prior_mean;
+    gradient_noise_variance_ = std::move(set.gradient_added);
     alpha_ = std::move(alpha);
     factor_ = std::move(factor);
     fit_report_ = std::move(report);

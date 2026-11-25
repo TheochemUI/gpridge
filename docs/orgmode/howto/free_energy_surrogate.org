@@ -33,7 +33,15 @@ The library converts no units, so every array shares one energy unit and one
 unit per variable, and =beta= of the rate is \(1/k_BT\) in the inverse
 energy unit. Rows with =grad_present= 0 are values only; their gradient
 entries are not read. =gpr_model_config_t.sigma2= and =.jitter_sigma2= add
-to every variance, so set them small when the variances are measured.
+to the variance of every \(F\) observation, in energy squared, so set them
+small when the variances are measured. Gradient components carry a
+different unit, energy squared per unit of their variable squared, so they
+get their own added variance: the =grad_noise_var= argument of
+=gpr_fes_create=, one entry per variable, or by default
+\((\sigma^2 + \sigma^2_\mathrm{jitter}) / \mathrm{spread}_k^2\) with
+\(\mathrm{spread}_k\) the standard deviation of the training points along
+variable \(k\). Either way, expressing a variable in another unit rescales
+its gradient noise with it and leaves the predictions unchanged.
 
 * Data from rgflux, d-SEAMS and amsel
 
@@ -98,7 +106,7 @@ int main(void)
     gpr_model_config_t model = gpr_model_config_defaults();
     model.sigma2 = 1e-8;
     model.jitter_sigma2 = 1e-8;
-    gpr_fes_t fes = gpr_fes_create(2, &model, NULL);
+    gpr_fes_t fes = gpr_fes_create(2, &model, NULL, NULL, 0);
     if (!fes ||
         gpr_fes_train_checked(fes, s, 70, F, 35, F_var, 35, grad, 70,
                               grad_var, 70, present, 35, n, 2) != GPR_SUCCESS) {

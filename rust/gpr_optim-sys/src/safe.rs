@@ -1242,12 +1242,23 @@ pub struct FreeEnergySurrogate {
 unsafe impl Send for FreeEnergySurrogate {}
 
 impl FreeEnergySurrogate {
+    /// `grad_noise_var` holds one variance per coordinate added to each
+    /// observed gradient component; `None` lets the library divide the value
+    /// noise by the squared spread of the training points along each
+    /// coordinate.
     pub fn new(
         dimension: i32,
         model_config: &raw::gpr_model_config_t,
         config: &raw::gpr_fes_config_t,
+        grad_noise_var: Option<&[f64]>,
     ) -> Result<Self> {
-        let ptr = unsafe { raw::gpr_fes_create(dimension, model_config, config) };
+        let (noise_ptr, noise_len) = match grad_noise_var {
+            Some(noise) => (noise.as_ptr(), noise.len()),
+            None => (std::ptr::null(), 0),
+        };
+        let ptr = unsafe {
+            raw::gpr_fes_create(dimension, model_config, config, noise_ptr, noise_len)
+        };
         if ptr.is_null() {
             Err(last_error_err())
         } else {
