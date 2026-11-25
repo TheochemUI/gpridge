@@ -8,6 +8,7 @@
 // state, and route the result back to the caller.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../linalg/ExactSchur.h"
 #include "../GaussianProcessRegression.h"
 #include "../LaplaceINLA.h"
 #include "../laplace/ScopedKernelState.h"
@@ -1093,18 +1094,19 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
         if (weights) {
             const Eigen::VectorXd projected =
                 factor.L.triangularView<Eigen::Lower>().solve(cross * *weights);
-            const double conditional =
-                weights->dot(prior * *weights) - projected.squaredNorm();
+            const double conditional = linalg::borderedCholeskyActionVariance(
+                prior, *weights, projected);
             const double mean_shift = weights->dot(delta);
             covariance(0, 0) += factor.weight * (prefactor * conditional +
                                                  mean_shift * mean_shift);
         } else {
             const EigenMatrix projected =
                 factor.L.triangularView<Eigen::Lower>().solve(cross);
-            covariance.noalias() +=
-                factor.weight *
-                (prefactor * (prior - projected.transpose() * projected) +
-                 delta * delta.transpose());
+            EigenMatrix conditional = prior - projected.transpose() * projected;
+            conditional.diagonal() =
+                linalg::borderedCholeskyDiagonal(prior.diagonal(), projected);
+            covariance.noalias() += factor.weight * (prefactor * conditional +
+                                                     delta * delta.transpose());
         }
     }
     // The shared communicator assembles the rank-owned terms. Invalid local
