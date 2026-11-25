@@ -40,6 +40,9 @@ Eigen::VectorXd surrogateGradient(ActiveLearningSession& session,
 }
 
 /// Physical mean Hessian, assembled once at the query geometry.
+/// The prepared-action columns are the same operator and differ at rounding.
+/// On the GP-dimer escape from an index-two point those columns change the
+/// search, and this dense assembly keeps develop's measured trajectory.
 Eigen::MatrixXd surrogateHessian(ActiveLearningSession& session,
                                  const Eigen::VectorXd& x)
 {

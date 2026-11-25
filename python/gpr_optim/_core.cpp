@@ -2751,22 +2751,11 @@ NB_MODULE(_core, m) {
                             "positions must be non-empty");
             }
             gpr::FieldMatrixd query_R = positions.transpose();
-            auto action = gp.prepareMeanHessian(query_R);
-            if (!action) {
+            Eigen::MatrixXd hessian;
+            if (!gp.calculateMeanHessian(query_R, hessian) ||
+                hessian.rows() != n_coords || hessian.cols() != n_coords) {
               raise_gpridge("UnsupportedError",
-                            "mean Hessian operator unavailable for this model");
-            }
-            Eigen::MatrixXd hessian(n_coords, n_coords);
-            Eigen::VectorXd direction = Eigen::VectorXd::Zero(n_coords);
-            Eigen::VectorXd column;
-            for (Eigen::Index j = 0; j < n_coords; ++j) {
-              direction.setZero();
-              direction(j) = 1.0;
-              if (!action(direction, column) || column.size() != n_coords) {
-                raise_gpridge("UnsupportedError",
-                              "mean Hessian action unavailable for this model");
-              }
-              hessian.col(j) = column;
+                            "mean Hessian unavailable for this model");
             }
             return 0.5 * (hessian + hessian.transpose());
           },

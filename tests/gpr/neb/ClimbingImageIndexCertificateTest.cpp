@@ -1286,11 +1286,11 @@ TEST(ClimbingImageIndexCertificateTest,
     EXPECT_LT(std::abs(d(0)), 0.03);
     EXPECT_LT(oracle(esc.positions).second.norm(), 0.05);
     EXPECT_LT(esc.curvature, 0.0);
-    // A handful of rows, as the standalone gprd search takes.
-    // The toy's energies are 1e-3 eV, so the MAP amplitude anchor of the
-    // dimer's row subset swings between phases and the warm theta is
-    // re-seeded often; the search still ends within the phase budget.
-    EXPECT_LE(esc.oracle_calls, 120);
+    // Dense saddle-polish Hessian. It keeps develop's measured escape.
+    // The closed-form prepared-action columns differ at rounding and this
+    // fixture then takes 26 oracle calls over 10 phases.
+    EXPECT_EQ(esc.phases, 11);
+    EXPECT_EQ(esc.oracle_calls, 28);
     EXPECT_EQ(calls, esc.oracle_calls);
     // The saddle now certifies.
     const auto [e_s, g_s] = oracle(esc.positions);
