@@ -1,23 +1,4 @@
-py = import('python').find_installation(pure: false)
-
-# One nanobind: the package this interpreter imports. wrap_mode=forcefallback
-# would otherwise compile _core against the vendored 2.10.2 headers while the
-# GIL probe preprocesses a different import. A missing import is an error.
-nb_resolved = run_command(
-    py,
-    files('resolve_nanobind.py'),
-    check: true,
-).stdout().strip().split('\n')
-if nb_resolved.length() != 7
-    error('nanobind resolution did not return version, includes, source, header hash, cmake dir, and source dir')
-endif
-nb_version = nb_resolved[0]
-nb_include = nb_resolved[1]
-nb_robin = nb_resolved[2]
-nb_source = nb_resolved[3]
-nb_header_sha = nb_resolved[4]
-nb_cmake = nb_resolved[5]
-nb_srcdir = nb_resolved[6]
+# py and nb_* are resolved in the top-level meson.build before SBOM generation.
 nb_combined = custom_target(
     'nanobind_combined_cpp',
     output: 'nb_combined.cpp',
