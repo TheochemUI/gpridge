@@ -1984,6 +1984,8 @@ fake_engine = shared_library(
     'gpr/potentials/FakeEngine.cpp',
     dependencies: [cpp_compiler.find_library('dl', required: false)],
     include_directories: gpr_optim_incdirs,
+    # dlsym lives in libdl before glibc 2.34; --no-undefined needs it named.
+    dependencies: cpp_compiler.find_library('dl', required: false),
     install: false,
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
