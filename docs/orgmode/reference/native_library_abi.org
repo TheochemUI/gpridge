@@ -32,8 +32,9 @@ The source file states why that minor is the floor. Minor 43 declares
 =rgmin_lbfgs_pairs_push_rho=, which =gpr/optimization/LBFGS.cpp= calls to
 preserve the caller-computed reciprocal curvature. The revision pinned in
 =subprojects/rgmin.wrap= declares its own minor and layout revision in
-=subprojects/rgmin/include/rgmin.h= (currently 1.52/5); the start-up report
-below prints both.
+=subprojects/rgmin/include/rgmin.h=, which Meson fetches with the wrap. That
+header is the one source of both numbers, so this page does not copy them;
+the start-up report below prints them for the build at hand.
 
 The Meson check stops configuration with the required and the found version
 when the major differs or the minor is lower. The check does not run when
