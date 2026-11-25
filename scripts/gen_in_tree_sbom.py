@@ -442,11 +442,9 @@ def _license_file_title(directory: Path) -> str | None:
         spdx = _spdx_expression(text)
         if spdx:
             return spdx
-        lines = [
-            " ".join(line.split())
-            for line in text.splitlines()
-            if line.strip()
-        ][:2]
+        lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()][
+            :2
+        ]
         title = " ".join(lines)
         for pattern, license_id in _LICENSE_FILE_TITLES:
             if pattern.match(title):
@@ -697,8 +695,7 @@ def _replace_path(value: str, path: Path, replacement: str) -> str:
     """
     variants = {str(path), str(path.resolve())}
     flags = "|".join(
-        re.escape(flag)
-        for flag in sorted(_ATTACHED_PATH_FLAGS, key=len, reverse=True)
+        re.escape(flag) for flag in sorted(_ATTACHED_PATH_FLAGS, key=len, reverse=True)
     )
     for variant in sorted(variants, key=len, reverse=True):
         if variant in {"", "/"}:
@@ -746,11 +743,7 @@ def _scrub_roots(value: str, source_root: Path, build_root: Path) -> str:
     if home is not None:
         result = _replace_path(result, home, "/home/<user>")
     usernames = sorted(
-        {
-            item
-            for item in (os.environ.get("USER"), os.environ.get("USERNAME"))
-            if item
-        }
+        {item for item in (os.environ.get("USER"), os.environ.get("USERNAME")) if item}
     )
     for username in usernames:
         result = re.sub(
@@ -779,8 +772,7 @@ _PUBLIC_PATH_ROOTS = (
 
 def _absolute_path_pattern() -> re.Pattern[str]:
     flags = "|".join(
-        re.escape(flag)
-        for flag in sorted(_ATTACHED_PATH_FLAGS, key=len, reverse=True)
+        re.escape(flag) for flag in sorted(_ATTACHED_PATH_FLAGS, key=len, reverse=True)
     )
     return re.compile(rf"(?P<lead>^|{flags}|[,:=\s'\"])(?P<path>/(?!/)[^\s,:'\"]*)")
 
@@ -798,7 +790,9 @@ def redact_paths(text: str) -> str:
     """
 
     def placeholder(path: str) -> str:
-        if any(path == root or path.startswith(root + "/") for root in _PUBLIC_PATH_ROOTS):
+        if any(
+            path == root or path.startswith(root + "/") for root in _PUBLIC_PATH_ROOTS
+        ):
             return path
         directory, _sep, name = path.rstrip("/").rpartition("/")
         digest = hashlib.sha256((directory or "/").encode()).hexdigest()[:12]
@@ -832,7 +826,9 @@ def scrub(value: Any, source_root: Path, build_root: Path) -> Any:
 
 
 SECRET_OPTION_NAME = re.compile(r"token|key|passw(?:or)?d|secret|credential", re.I)
-_SECRET_ASSIGNMENT = re.compile(r"(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)=(?P<value>[^\s,]*)")
+_SECRET_ASSIGNMENT = re.compile(
+    r"(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)=(?P<value>[^\s,]*)"
+)
 # The options declared in meson_options.txt. A new option is published only
 # once it is added here.
 PROJECT_OPTIONS = (
@@ -2438,7 +2434,11 @@ def _robin_map_version(robin_dir: Path) -> tuple[str, str, str]:
         )
     text = header.read_text(encoding="utf-8", errors="replace")
     parts: list[str] = []
-    for macro in ("TSL_RH_VERSION_MAJOR", "TSL_RH_VERSION_MINOR", "TSL_RH_VERSION_PATCH"):
+    for macro in (
+        "TSL_RH_VERSION_MAJOR",
+        "TSL_RH_VERSION_MINOR",
+        "TSL_RH_VERSION_PATCH",
+    ):
         match = re.search(rf"^\s*#\s*define\s+{macro}\s+(\d+)\b", text, re.M)
         if not match:
             return (
@@ -2451,7 +2451,11 @@ def _robin_map_version(robin_dir: Path) -> tuple[str, str, str]:
 
 
 def _robin_map_license(robin_dir: Path) -> tuple[str, str]:
-    for relative in ("tsl/robin_map.h", "tsl/robin_growth_policy.h", "tsl/robin_hash.h"):
+    for relative in (
+        "tsl/robin_map.h",
+        "tsl/robin_growth_policy.h",
+        "tsl/robin_hash.h",
+    ):
         path = robin_dir / relative
         if not path.is_file():
             continue
@@ -2541,7 +2545,9 @@ def python_components(
                 f"python-resolved SBOM artifact for robin-map is missing: {raw_robin}"
             )
         if robin_dir.is_dir():
-            rm_version, rm_version_source, rm_version_reason = _robin_map_version(robin_dir)
+            rm_version, rm_version_source, rm_version_reason = _robin_map_version(
+                robin_dir
+            )
             rm_license, rm_license_source = _robin_map_license(robin_dir)
             rm_header_sha = _tree_sha256(robin_dir) if hash_files else ""
         else:
@@ -2834,11 +2840,7 @@ def main() -> None:
                 ]
             ),
             *([args.in_tree_manifest] if args.in_tree_manifest is not None else []),
-            *(
-                [args.python_components]
-                if args.python_components is not None
-                else []
-            ),
+            *([args.python_components] if args.python_components is not None else []),
             *(
                 Path(entry["path"])
                 for entry in manifest
