@@ -8316,13 +8316,20 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance(
         std::max(0.0, weights.dot(covariance * weights) *
                           model->reportedVarianceCalibrationFactor()));
     ASSERT_GT(expected, 0.0);
-    // Error model for the stable route. The dense reference and the
-    // contraction each reduce n = rows * (1 + dof) training channels, so each
-    // has an absolute variance error of at most gamma_n times the prior scale
-    // of the functional (see docs/maintainer/posterior_variance.md). The
-    // uncertainty is the square root of that variance, so the difference of
-    // two roots is at most min(sqrt(d), d / root_of_reference) for a variance
-    // difference d.
+    // Error model for the stable route. The exact accumulator removes the
+    // rounding of the reduction prior - sum c^2 itself, but each coordinate c
+    // is still a length-n product against the training basis, rounded once
+    // per entry (the second projection makes the residual second order, not
+    // zero). The sensitivity of the variance to those roundings is 2 c dc,
+    // which sums to at most 2 gamma_n times the represented energy, and that
+    // energy is bounded by the prior scale of the functional: n =
+    // rows * (1 + dof) training channels. A bound built from the local
+    // posterior (gamma_q times the posterior variance) would be violated by
+    // orders of magnitude here, because the posterior is a small difference
+    // of large represented terms whose inputs carry the rounding. The
+    // uncertainty is the square root of the variance, so the difference of
+    // two roots is at most min(sqrt(d), d / root_of_reference) for a
+    // variance difference d.
     gpr::EigenMatrix stencil_rows, prior;
     Eigen::VectorXd stencil_indices;
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
@@ -8344,6 +8351,15 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance(
     // micro-eV/A^2 is far below the meV/A^2 scale that changes a mode
     // classification, and the tolerance must still reject it.
     constexpr double curvature_resolution = 1.0e-7;
+    // The measured value lies within stable_tolerance of the expected one, so
+    // a shift of curvature_resolution is rejected only when twice the
+    // tolerance is below it. State that premise instead of assuming it: a
+    // looser bound then fails here rather than silently passing a shift it
+    // cannot reject.
+    if (stable)
+        ASSERT_LT(2.0 * stable_tolerance, curvature_resolution)
+            << "the stable tolerance " << stable_tolerance
+            << " cannot reject a curvature shift of " << curvature_resolution;
     // Dropping the correlation between the two stencil points is the error
     // this test guards against. Even channels are point 0, odd are point 1.
     gpr::EigenMatrix independent = covariance;
