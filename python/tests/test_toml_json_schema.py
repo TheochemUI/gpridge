@@ -143,18 +143,33 @@ def test_schema_nests_subtables_and_enforces_enums():
 
     assert props["uncertainty"]["properties"]["rff_features"] == {
         "oneOf": [
-            {"type": "integer", "minimum": 1},
+            {"type": ["integer", "number"], "multipleOf": 1, "minimum": 1},
             {"type": "string", "enum": ["auto"]},
         ]
     }
+    assert props["band"]["properties"]["nimages"] == {
+        "type": ["integer", "number"],
+        "multipleOf": 1,
+    }
+    assert props["run"]["properties"]["seed"] == {
+        "type": ["integer", "number"],
+        "multipleOf": 1,
+        "minimum": 0,
+    }
 
 
-def test_schema_validates_rff_features_and_convergence_force_norm():
+def test_schema_validates_rff_features_integral_numbers_and_convergence_force_norm():
     validator = _validator()
-    for valid_rff in ("1", "64", '"auto"'):
+    for valid_rff in ("1", "64", "64.0", '"auto"'):
         assert _schema_errors(validator, f"[uncertainty]\nrff_features = {valid_rff}\n") == []
     for invalid_rff in ("0", "-1", '"bogus"', "true", "1.5"):
         assert _schema_errors(validator, f"[uncertainty]\nrff_features = {invalid_rff}\n")
+
+    for valid_int in ("3", "3.0"):
+        assert _schema_errors(validator, f"[band]\nnimages = {valid_int}\n") == []
+    for invalid_int in ("3.5", '"3"', "true"):
+        assert _schema_errors(validator, f"[band]\nnimages = {invalid_int}\n")
+    assert _schema_errors(validator, "[run]\nseed = -1\n")
 
     for alias in (
         "auto",

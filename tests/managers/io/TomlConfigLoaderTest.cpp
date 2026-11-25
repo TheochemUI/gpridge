@@ -446,38 +446,49 @@ TEST(TomlConfigLoader, UnknownKeysSuggestTheClosestKnownKey)
 
 TEST(TomlConfigLoader, DistantUnknownKeysDoNotGetIrrelevantSuggestions)
 {
-    const auto path = writeTempToml("xyz = true\n");
-    capnp::MallocMessageBuilder message;
-    try {
-        gpr::io::loadInputParametersFromToml(path, message);
-        ADD_FAILURE() << "unknown top-level key was accepted";
-    } catch (const std::invalid_argument& error) {
-        const std::string text_error(error.what());
-        EXPECT_EQ(text_error.find("Did you mean"), std::string::npos)
-            << text_error;
+    for (const std::string text: {"xyz = true\n", "[zz]\n"}) {
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        try {
+            gpr::io::loadInputParametersFromToml(path, message);
+            ADD_FAILURE() << "unknown top-level key was accepted";
+        } catch (const std::invalid_argument& error) {
+            const std::string text_error(error.what());
+            EXPECT_EQ(text_error.find("Did you mean"), std::string::npos)
+                << text_error;
+        }
+        std::remove(path.c_str());
     }
-    std::remove(path.c_str());
 }
 
 TEST(TomlConfigLoader, UnknownKeysCanBeIgnoredForForwardCompatibility)
 {
     const auto path = writeTempToml(
-        "[band]\nnimages = 7\nmax_iteration = 3\n[run]\nreactant='a.con'\n");
+        "[band]\nnimages = 7\nmax_iteration = 3\n[run]\nreactant='a.con'\n"
+        "[oracle.parameters]\nfuture_arm = 1\n"
+        "[oracle.parameters.morse]\ncutoff = 5.0\nfuture_field = 2.0\n");
     unsetenv("GPR_TOML_ALLOW_UNKNOWN_KEYS");
     {
         capnp::MallocMessageBuilder message;
         EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
                      std::invalid_argument);
     }
+    const auto oracle_only_path =
+        writeTempToml("[oracle.parameters.morse]\nfuture_field = 2.0\n");
+    {
+        capnp::MallocMessageBuilder message;
+        EXPECT_THROW(
+            gpr::io::loadInputParametersFromToml(oracle_only_path, message),
+            std::invalid_argument);
+    }
+    std::remove(oracle_only_path.c_str());
     setenv("GPR_TOML_ALLOW_UNKNOWN_KEYS", "true", 1);
     capnp::MallocMessageBuilder message;
     EXPECT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
-    EXPECT_EQ(message.getRoot<gpr::schema::InputParameters>()
-                  .asReader()
-                  .getMethod()
-                  .getNeb()
-                  .getNImages(),
-              7);
+    const auto root =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+    EXPECT_EQ(root.getMethod().getNeb().getNImages(), 7);
+    EXPECT_DOUBLE_EQ(root.getPotentialConfig().getMorse().getCutoff(), 5.0);
     unsetenv("GPR_TOML_ALLOW_UNKNOWN_KEYS");
     std::remove(path.c_str());
 }
@@ -1013,19 +1024,24 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
     EXPECT_EQ(neb.rff_features, -1);
     EXPECT_DOUBLE_EQ(neb.rff_force_tol_fraction, 0.2);
 
-    const auto count_path = writeTempToml("[uncertainty]\nrff_features = 64\n");
-    capnp::MallocMessageBuilder count_message;
-    ASSERT_NO_THROW(
-        gpr::io::loadInputParametersFromToml(count_path, count_message));
-    std::remove(count_path.c_str());
-    gpr::neb::GPNEBConfig count_neb;
-    gpr::io::applyNebConfigFromCapnp(
-        count_message.getRoot<gpr::schema::InputParameters>(), count_neb);
-    EXPECT_EQ(count_neb.rff_features, 64);
+    for (const std::string count_text:
+         {"[uncertainty]\nrff_features = 64\n",
+          "[uncertainty]\nrff_features = 64.0\n"}) {
+        const auto count_path = writeTempToml(count_text);
+        capnp::MallocMessageBuilder count_message;
+        ASSERT_NO_THROW(
+            gpr::io::loadInputParametersFromToml(count_path, count_message));
+        std::remove(count_path.c_str());
+        gpr::neb::GPNEBConfig count_neb;
+        gpr::io::applyNebConfigFromCapnp(
+            count_message.getRoot<gpr::schema::InputParameters>(), count_neb);
+        EXPECT_EQ(count_neb.rff_features, 64);
+    }
 
     for (const std::string bad_text:
          {"[uncertainty]\nrff_features = -1\n",
           "[uncertainty]\nrff_features = -5\n",
+          "[uncertainty]\nrff_features = 64.5\n",
           "[uncertainty]\nrff_features = \"bogus\"\n",
           "[uncertainty]\nrff_force_tol_fraction = 1.0\n",
           "[uncertainty]\nrff_force_tol_fraction = -0.1\n"}) {

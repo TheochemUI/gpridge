@@ -1756,6 +1756,12 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     if (!driver_cfg.trace_con_output.empty())
         a.trace_con_output = store(driver_cfg.trace_con_output);
     a.gp_initialization = gpr::io::readGpInitializationOverrides(params);
+    if (a.gp_initialization.tolerance_func &&
+        a.gp_initialization.tolerance_sol &&
+        *a.gp_initialization.tolerance_func ==
+            *a.gp_initialization.tolerance_sol) {
+        a.gp_opt_tol = *a.gp_initialization.tolerance_func;
+    }
 
     a.potential = driver_cfg.potential;
     a.device = meta_cfg.device;
@@ -2199,9 +2205,34 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--three-phase-picker", a.use_three_phase_picker);
     flagFalse("--no-three-phase-picker", a.use_three_phase_picker);
     intOpt("--oie-evals", a.evals_per_iter);
-    boolOpt("--use-psis-laplace", a.use_psis_laplace);
-    boolOpt("--use-psis-deterministic", a.use_psis_deterministic);
-    boolOpt("--use-delta-method", a.use_delta_method);
+    parser.add(Option("--use-psis-laplace")
+                   .argName("BOOL")
+                   .handler([&](std::string_view v) {
+                       a.use_psis_laplace = bopt("--use-psis-laplace", v);
+                       if (a.config_is_toml && a.use_psis_laplace) {
+                           a.use_psis_deterministic = false;
+                           a.use_delta_method = false;
+                       }
+                   }));
+    parser.add(Option("--use-psis-deterministic")
+                   .argName("BOOL")
+                   .handler([&](std::string_view v) {
+                       a.use_psis_deterministic =
+                           bopt("--use-psis-deterministic", v);
+                       if (a.config_is_toml && a.use_psis_deterministic) {
+                           a.use_psis_laplace = false;
+                           a.use_delta_method = false;
+                       }
+                   }));
+    parser.add(Option("--use-delta-method")
+                   .argName("BOOL")
+                   .handler([&](std::string_view v) {
+                       a.use_delta_method = bopt("--use-delta-method", v);
+                       if (a.config_is_toml && a.use_delta_method) {
+                           a.use_psis_laplace = false;
+                           a.use_psis_deterministic = false;
+                       }
+                   }));
     parser.add(Option("--rff-features")
                    .argName("N")
                    .handler([&a](std::string_view value) {
@@ -4175,6 +4206,351 @@ void configureFrozenBandContacts(gpr::neb::GPNEBConfig& config,
     }
 }
 
+#ifdef USE_CAPNP
+void applyCliArgsToConfigMessage(const CliArgs& cli,
+                                 gpr::schema::InputParameters::Builder params)
+{
+    if (!cli.potential_config.empty()) {
+        const auto bytes = pot::readPotentialConfig(cli.potential_config);
+        if (bytes.size() % sizeof(capnp::word) != 0)
+            throw std::invalid_argument(
+                "--potential-config is not a word-aligned Cap'n Proto message");
+        kj::ArrayPtr<const capnp::word> words(
+            reinterpret_cast<const capnp::word*>(bytes.data()),
+            bytes.size() / sizeof(capnp::word));
+        capnp::FlatArrayMessageReader reader(words);
+        params.setPotentialConfig(reader.getRoot<::PotentialConfig>());
+    }
+
+    auto neb = params.getMethod().getNeb();
+    switch (parseNebMode(cli.nebmode)) {
+        case gpr::neb::NEBMode::Standard:
+            neb.setMode(gpr::schema::NebMode::STANDARD);
+            break;
+        case gpr::neb::NEBMode::AIE:
+            neb.setMode(gpr::schema::NebMode::AIE);
+            break;
+        case gpr::neb::NEBMode::OIE:
+            neb.setMode(gpr::schema::NebMode::OIE);
+            break;
+        case gpr::neb::NEBMode::GP_AIE:
+            neb.setMode(gpr::schema::NebMode::GP_AIE);
+            break;
+        case gpr::neb::NEBMode::GP_OIE:
+            neb.setMode(gpr::schema::NebMode::GP_OIE);
+            break;
+        case gpr::neb::NEBMode::GP_LOCAL:
+            throw std::invalid_argument(
+                "--print-resolved-config does not support --nebmode gp_local");
+    }
+    neb.setNImages(cli.n_images);
+    neb.setConvergedForce(cli.converged_force);
+    {
+        const auto norm = gpr::parseForceNorm(cli.convergence_force_norm);
+        auto force_norm = neb.initForceNorm();
+        if (!norm) {
+            force_norm.setAutomatic();
+        } else {
+            switch (*norm) {
+                case ConvergenceNormType::L2_NORM:
+                    force_norm.setSelected(
+                        gpr::schema::ConvergenceForceNorm::L2_NORM);
+                    break;
+                case ConvergenceNormType::LINF_NORM:
+                    force_norm.setSelected(
+                        gpr::schema::ConvergenceForceNorm::LINF_NORM);
+                    break;
+                case ConvergenceNormType::MAX_FORCE_ON_ATOM:
+                    force_norm.setSelected(
+                        gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
+                    break;
+            }
+        }
+    }
+    neb.setMaxIterations(cli.max_iterations);
+    neb.setMaxInnerIter(cli.neb_max_inner_iter);
+    neb.setSpringConstant(cli.spring_constant);
+    neb.setSpringConstantMin(cli.spring_constant_min);
+    neb.setGeometricSpring(cli.use_geometric_spring);
+    neb.setClimbingImage(cli.climbing_image);
+    neb.setClimbingImageConvergedOnly(cli.climbing_image_converged_only);
+    neb.setCiActivationTol(cli.ci_activation_tol);
+    neb.setCiActivationFactor(cli.ci_activation_factor);
+    neb.setIdpp(cli.use_idpp);
+    neb.setSidpp(cli.use_sidpp);
+    neb.setSidppAlpha(cli.sidpp_alpha);
+    neb.setSidppGeodesic(cli.sidpp_geodesic);
+    neb.setGeodesicImagePrior(cli.use_geodesic_image_prior);
+    neb.setEndpointAssign(cli.endpoint_assign);
+    neb.setEndpointAssignKmax(cli.endpoint_assign_kmax);
+    neb.setMidrunRealign(cli.midrun_realign);
+    neb.setReparamPeriod(cli.reparam_period);
+    neb.setReparamTol(cli.reparam_tol);
+    neb.setEonInnerMode(cli.eon_inner_mode);
+    neb.setIrcSaddleHessian(cli.irc_saddle_hessian == "model"
+                                ? gpr::schema::IrcSaddleHessian::MODEL
+                                : gpr::schema::IrcSaddleHessian::MEASURED);
+    switch (cli.acquisition) {
+        case gpr::neb::AcquisitionType::UCB:
+            neb.setAcquisition(gpr::schema::AcquisitionType::UCB);
+            break;
+        case gpr::neb::AcquisitionType::IMSPE:
+            neb.setAcquisition(gpr::schema::AcquisitionType::IMSPE);
+            break;
+        case gpr::neb::AcquisitionType::ExpectedImprovement:
+            neb.setAcquisition(
+                gpr::schema::AcquisitionType::EXPECTED_IMPROVEMENT);
+            break;
+        case gpr::neb::AcquisitionType::MaxVariance:
+            neb.setAcquisition(gpr::schema::AcquisitionType::MAX_VARIANCE);
+            break;
+        case gpr::neb::AcquisitionType::MaxForce:
+            neb.setAcquisition(gpr::schema::AcquisitionType::MAX_FORCE);
+            break;
+        case gpr::neb::AcquisitionType::ThompsonSampling:
+            neb.setAcquisition(gpr::schema::AcquisitionType::THOMPSON_SAMPLING);
+            break;
+        case gpr::neb::AcquisitionType::PriorityCascade:
+            neb.setAcquisition(gpr::schema::AcquisitionType::PRIORITY_CASCADE);
+            break;
+        case gpr::neb::AcquisitionType::TPE:
+            neb.setAcquisition(gpr::schema::AcquisitionType::TPE);
+            break;
+        case gpr::neb::AcquisitionType::PSBAX:
+            neb.setAcquisition(gpr::schema::AcquisitionType::PSBAX);
+            break;
+    }
+    neb.setThreePhasePicker(cli.use_three_phase_picker);
+    neb.setSeedFullChain(cli.seed_full_chain);
+    neb.setOieEvals(cli.evals_per_iter);
+    neb.setPerImageMinTrain(cli.per_image_min_train);
+    neb.setPerImageKnn(cli.per_image_knn);
+    neb.setImspeRefitSkipRelativeTol(cli.imspe_refit_skip_relative_tol);
+    neb.setThetaShiftSkipTol(cli.theta_shift_skip_tol);
+    neb.setThetaShiftSkipAuto(cli.theta_shift_skip_auto);
+    neb.setScalefreeTrust(cli.scalefree_trust);
+    neb.setScalefreeTau(cli.scalefree_tau);
+
+    auto lbfgs = neb.getLbfgs();
+    lbfgs.setMaxMove(cli.lbfgs_max_move);
+    lbfgs.setMemory(cli.lbfgs_memory);
+    lbfgs.setInverseCurvature(cli.lbfgs_inverse_curvature);
+    lbfgs.setFiniteDifference(cli.lbfgs_finite_difference);
+    lbfgs.setAutoScale(cli.lbfgs_auto_scale);
+    lbfgs.setAngleReset(cli.lbfgs_angle_reset);
+    lbfgs.setDistanceReset(cli.lbfgs_distance_reset);
+    lbfgs.setSketchHistory(cli.lbfgs_sketch_history);
+    lbfgs.setSketchSeed(cli.lbfgs_sketch_seed);
+    lbfgs.setSketchH0Rank(cli.lbfgs_sketch_h0_rank);
+    lbfgs.setSketchH0Eps(cli.lbfgs_sketch_h0_eps);
+
+    auto mmf = neb.getMmf();
+    mmf.setUseMmf(cli.use_mmf);
+    mmf.setRgMinmodeDimer(cli.rg_minmode_dimer);
+    mmf.setTriggerForce(cli.mmf_trigger_force);
+    mmf.setTriggerFactor(cli.mmf_trigger_factor);
+    mmf.setMaxSteps(cli.mmf_max_steps);
+    mmf.setAngleTol(cli.mmf_angle_tol);
+    mmf.setMaxPhases(cli.mmf_max_phases);
+    mmf.setMaxInnerIter(cli.mmf_max_inner_iter);
+    mmf.setMaxRotIter(cli.mmf_max_rot_iter);
+    mmf.setEvalImage1(cli.mmf_eval_image1);
+    mmf.setPerturb(cli.mmf_perturb);
+    mmf.setKeepImproving(cli.mmf_keep_improving);
+    mmf.setImspeSoftThreshold(cli.mmf_imspe_soft_threshold);
+
+    auto trust = neb.getTrust();
+    switch (parseTrustMetric(cli.trust_metric)) {
+        case DistanceMetricType::MAX_1D_LOG:
+            trust.setMetric(gpr::schema::DistanceMetric::MAX1_D_LOG);
+            break;
+        case DistanceMetricType::RMSD:
+            trust.setMetric(gpr::schema::DistanceMetric::RMSD);
+            break;
+        case DistanceMetricType::EMD:
+            trust.setMetric(gpr::schema::DistanceMetric::EMD);
+            break;
+    }
+    trust.setUseAdaptive(cli.use_adaptive_trust);
+    trust.setRadius(cli.trust_radius);
+    trust.setAdaptiveA(cli.trust_adaptive_A);
+    trust.setAdaptiveFloor(cli.trust_adaptive_floor);
+    trust.setTMin(cli.trust_t_min);
+    trust.setDeltaExplore(cli.trust_delta_explore);
+    trust.setHalfLife(cli.trust_half_life);
+    trust.setRatioAtLimit(cli.trust_ratio_at_limit);
+
+    auto uncertainty = params.getUncertainty();
+    switch (parseUncertaintyMode(cli.uncertainty_mode)) {
+        case gpr::UncertaintyMode::MAP:
+            uncertainty.setMode(gpr::schema::UncertaintyMode::MAP);
+            break;
+        case gpr::UncertaintyMode::LAPLACE:
+            uncertainty.setMode(gpr::schema::UncertaintyMode::LAPLACE);
+            break;
+        case gpr::UncertaintyMode::LAPLACE_SLICE:
+            uncertainty.setMode(gpr::schema::UncertaintyMode::LAPLACE_SLICE);
+            break;
+        case gpr::UncertaintyMode::BMA:
+            uncertainty.setMode(gpr::schema::UncertaintyMode::BMA);
+            break;
+        case gpr::UncertaintyMode::SVGD:
+            uncertainty.setMode(gpr::schema::UncertaintyMode::SVGD);
+            break;
+        case gpr::UncertaintyMode::EB:
+            uncertainty.setMode(gpr::schema::UncertaintyMode::EB);
+            break;
+    }
+    if (cli.use_delta_method) {
+        uncertainty.setVarianceArm(gpr::schema::VarianceArm::DELTA_METHOD);
+    } else if (cli.use_psis_laplace) {
+        uncertainty.setVarianceArm(gpr::schema::VarianceArm::PSIS_RANDOM);
+    } else if (cli.use_psis_deterministic) {
+        uncertainty.setVarianceArm(
+            gpr::schema::VarianceArm::PSIS_DETERMINISTIC);
+    } else {
+        uncertainty.setVarianceArm(gpr::schema::VarianceArm::NONE);
+    }
+    uncertainty.setRffFeatures(cli.rff_features);
+    uncertainty.setRffForceTolFraction(cli.rff_force_tol_fraction);
+    uncertainty.setAcceptTau(cli.variance_accept_tau);
+    uncertainty.setAcceptTauRelative(cli.variance_accept_tau_relative);
+    uncertainty.setInnerUncRelative(cli.inner_unc_relative);
+
+    auto gpr_model = params.getGpr();
+    gpr_model.setDisableOutputNormalization(cli.disable_output_norm);
+    gpr_model.setUseZblPriorMean(cli.use_zbl_prior_mean);
+    gpr_model.setProfilePredictMean(cli.profile_predict_mean);
+    gpr_model.setProfileEnergySplit(cli.profile_energy_split);
+    gpr_model.setProfileGradientSplit(cli.profile_gradient_split);
+
+    auto hssvd = params.getHsSvd();
+    hssvd.setPrincipledNugget(cli.principled_nugget);
+    hssvd.setKappaMax(cli.kappa_max);
+    hssvd.setUseSolver(cli.use_hssvd_solver);
+    hssvd.setUseObjectiveContractions(cli.use_hssvd_objective_contractions);
+    hssvd.setDualChopTol(cli.hssvd_dual_chop_tol);
+    hssvd.setDualRandomizedSketch(cli.hssvd_dual_randomized_sketch);
+    hssvd.setDualLapackRrr(cli.hssvd_dual_lapack_rrr);
+    hssvd.setLocalActiveSetSize(cli.hssvd_local_active_set_size);
+    hssvd.setLocalPosteriorActiveSetSize(
+        cli.hssvd_local_posterior_active_set_size);
+
+    auto optimizer = params.getOptimizer();
+    optimizer.getLengthScalePriors().setLengthScalePrior(cli.ls_prior);
+    if (cli.hyperparameter_mode != nullptr) {
+        optimizer.setWorkflowModeExplicit(true);
+        switch (parseHyperparameterMode(cli.hyperparameter_mode)) {
+            case gpr::HyperparameterOptimizationMode::MAP_LBFGS:
+                optimizer.setWorkflowMode(
+                    gpr::schema::HyperparameterWorkflowMode::MAP_LBFGS);
+                break;
+            case gpr::HyperparameterOptimizationMode::SCG:
+                optimizer.setWorkflowMode(
+                    gpr::schema::HyperparameterWorkflowMode::SCG);
+                break;
+            case gpr::HyperparameterOptimizationMode::INLA:
+                optimizer.setWorkflowMode(
+                    gpr::schema::HyperparameterWorkflowMode::INLA);
+                break;
+            default:
+                throw std::invalid_argument(
+                    "--print-resolved-config does not support "
+                    "--hyperparameter-mode " +
+                    std::string(cli.hyperparameter_mode));
+        }
+    }
+    if (cli.hyperparameter_objective != nullptr) {
+        optimizer.setObjectiveExplicit(true);
+        switch (
+            parseHyperparameterObjectiveMode(cli.hyperparameter_objective)) {
+            case gpr::HyperparameterObjectiveMode::NLML:
+                optimizer.setObjective(
+                    gpr::schema::HyperparameterObjective::NLML);
+                break;
+            case gpr::HyperparameterObjectiveMode::LOO:
+                optimizer.setObjective(
+                    gpr::schema::HyperparameterObjective::LOO);
+                break;
+            case gpr::HyperparameterObjectiveMode::LOCAL_LOO:
+                optimizer.setObjective(
+                    gpr::schema::HyperparameterObjective::BLOCK_LOO);
+                break;
+        }
+    }
+
+    using InitField = gpr::schema::GpInitializationField;
+    std::vector<InitField> init_fields;
+    if (cli.gp_initialization.gp_sigma2) {
+        gpr_model.setGpSigma2(*cli.gp_initialization.gp_sigma2);
+        init_fields.push_back(InitField::COVARIANCE_NOISE);
+    }
+    if (cli.gp_initialization.jitter_sigma2) {
+        gpr_model.setJitterSigma2(*cli.gp_initialization.jitter_sigma2);
+        init_fields.push_back(InitField::JITTER);
+    }
+    if (cli.gp_initialization.sigma2) {
+        gpr_model.setNoiseSigma2(*cli.gp_initialization.sigma2);
+        init_fields.push_back(InitField::LIKELIHOOD_NOISE);
+    }
+    if (cli.gp_initialization.max_iter) {
+        optimizer.setMaxIter(*cli.gp_initialization.max_iter);
+        init_fields.push_back(InitField::MAX_ITERATIONS);
+    }
+    if (cli.gp_initialization.tolerance_func) {
+        optimizer.setTolFunc(*cli.gp_initialization.tolerance_func);
+        init_fields.push_back(InitField::FUNCTION_TOLERANCE);
+    }
+    if (cli.gp_initialization.tolerance_sol) {
+        optimizer.setTolSol(*cli.gp_initialization.tolerance_sol);
+        init_fields.push_back(InitField::SOLUTION_TOLERANCE);
+    }
+    auto fields = params.initGpInitializationFields(init_fields.size());
+    for (std::size_t i = 0; i < init_fields.size(); ++i)
+        fields.set(i, init_fields[i]);
+
+    params.setSeed(cli.seed);
+    if (cli.reactant_file != nullptr) params.setReactant(cli.reactant_file);
+    if (cli.product_file != nullptr) params.setProduct(cli.product_file);
+    if (cli.output != nullptr) params.setOutput(cli.output);
+    if (cli.con_output != nullptr) params.setConOutput(cli.con_output);
+    params.getPruning().setUsePrune(cli.use_prune);
+    auto trace = params.getTrace();
+    trace.setBandHistory(cli.trace_band_history);
+    if (cli.trace_con_output != nullptr)
+        trace.setTraceConPath(cli.trace_con_output);
+    trace.setGeometriesConV2(cli.trace_con_output != nullptr &&
+                             std::string(cli.trace_con_output).size() > 0);
+    if (!cli.potential.empty()) params.setPotential(cli.potential.c_str());
+    if (cli.model_path != nullptr) params.setModel(cli.model_path);
+    if (!cli.device.empty()) params.setDevice(cli.device.c_str());
+    auto metatomic = params.getMetatomic();
+    metatomic.setRotations(cli.metatomic_rotations);
+    metatomic.setSo3Probe(cli.metatomic_so3_probe);
+    metatomic.setUncertaintyThreshold(cli.metatomic_uncertainty);
+    switch (cli.metatomic_so3_policy) {
+        case gpr::neb::MetatomicSO3Policy::Raw:
+            metatomic.setSo3Policy(gpr::schema::MetatomicSo3Policy::RAW);
+            break;
+        case gpr::neb::MetatomicSO3Policy::Always:
+            metatomic.setSo3Policy(gpr::schema::MetatomicSo3Policy::ALWAYS);
+            break;
+        case gpr::neb::MetatomicSO3Policy::Adaptive:
+            metatomic.setSo3Policy(gpr::schema::MetatomicSo3Policy::ADAPTIVE);
+            break;
+    }
+    auto linalg = params.getLinearAlgebra();
+    linalg.setScalapackBlockSize(cli.scalapack_block_size);
+    linalg.setScalapackNprow(cli.scalapack_nprow);
+    linalg.setThreads(cli.linalg_threads);
+    linalg.setTrainingProductLibrary(cli.training_product_library.c_str());
+    linalg.setMode(cli.linalg_mode ==
+                           gpr::linalg::DistributedFactorization::Library
+                       ? gpr::schema::LinalgMode::LIBRARY
+                       : gpr::schema::LinalgMode::REPRODUCIBLE);
+}
+#endif
+
 static int runGprn(int argc, char** argv)
 {
     // Parallelism policy (Baker 16 layer isolation, 2026-06-26):
@@ -4234,71 +4610,7 @@ static int runGprn(int argc, char** argv)
         capnp::MallocMessageBuilder copy;
         copy.setRoot(input.reader());
         auto params = copy.getRoot<gpr::schema::InputParameters>();
-        auto neb = params.getMethod().getNeb();
-        // Keep resolved output consistent with the run's final CLI state.
-        switch (parseNebMode(cli.nebmode)) {
-            case gpr::neb::NEBMode::Standard:
-                neb.setMode(gpr::schema::NebMode::STANDARD);
-                break;
-            case gpr::neb::NEBMode::AIE:
-                neb.setMode(gpr::schema::NebMode::AIE);
-                break;
-            case gpr::neb::NEBMode::OIE:
-                neb.setMode(gpr::schema::NebMode::OIE);
-                break;
-            case gpr::neb::NEBMode::GP_AIE:
-                neb.setMode(gpr::schema::NebMode::GP_AIE);
-                break;
-            case gpr::neb::NEBMode::GP_OIE:
-                neb.setMode(gpr::schema::NebMode::GP_OIE);
-                break;
-            case gpr::neb::NEBMode::GP_LOCAL:
-                throw std::invalid_argument(
-                    "--print-resolved-config does not support --nebmode "
-                    "gp_local");
-        }
-        neb.setNImages(cli.n_images);
-        neb.setConvergedForce(cli.converged_force);
-        neb.setMaxIterations(cli.max_iterations);
-        neb.setSpringConstant(cli.spring_constant);
-        neb.setSpringConstantMin(cli.spring_constant_min);
-        params.setSeed(cli.seed);
-        if (cli.reactant_file != nullptr) params.setReactant(cli.reactant_file);
-        if (cli.product_file != nullptr) params.setProduct(cli.product_file);
-        if (cli.output != nullptr) params.setOutput(cli.output);
-        if (cli.con_output != nullptr) params.setConOutput(cli.con_output);
-        if (cli.trace_con_output != nullptr)
-            params.getTrace().setTraceConPath(cli.trace_con_output);
-        auto trace = params.getTrace();
-        trace.setBandHistory(cli.trace_band_history);
-        trace.setGeometriesConV2(cli.trace_con_output != nullptr &&
-                                 std::string(cli.trace_con_output).size() > 0);
-        if (!cli.potential.empty()) params.setPotential(cli.potential.c_str());
-        if (cli.model_path != nullptr) params.setModel(cli.model_path);
-        if (!cli.device.empty()) params.setDevice(cli.device.c_str());
-        auto metatomic = params.getMetatomic();
-        metatomic.setRotations(cli.metatomic_rotations);
-        metatomic.setSo3Probe(cli.metatomic_so3_probe);
-        metatomic.setUncertaintyThreshold(cli.metatomic_uncertainty);
-        switch (cli.metatomic_so3_policy) {
-            case gpr::neb::MetatomicSO3Policy::Raw:
-                metatomic.setSo3Policy(gpr::schema::MetatomicSo3Policy::RAW);
-                break;
-            case gpr::neb::MetatomicSO3Policy::Always:
-                metatomic.setSo3Policy(gpr::schema::MetatomicSo3Policy::ALWAYS);
-                break;
-            case gpr::neb::MetatomicSO3Policy::Adaptive:
-                metatomic.setSo3Policy(
-                    gpr::schema::MetatomicSo3Policy::ADAPTIVE);
-                break;
-        }
-        auto linalg = params.getLinearAlgebra();
-        linalg.setThreads(cli.linalg_threads);
-        linalg.setTrainingProductLibrary(cli.training_product_library.c_str());
-        linalg.setMode(cli.linalg_mode ==
-                               gpr::linalg::DistributedFactorization::Library
-                           ? gpr::schema::LinalgMode::LIBRARY
-                           : gpr::schema::LinalgMode::REPRODUCIBLE);
+        applyCliArgsToConfigMessage(cli, params);
         const auto words = capnp::messageToFlatArray(copy);
         const auto bytes = words.asBytes();
         std::cout.write(reinterpret_cast<const char*>(bytes.begin()),

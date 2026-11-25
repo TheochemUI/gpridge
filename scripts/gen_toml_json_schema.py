@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) gpridge developers
 """Generate the machine-readable JSON Schema for gprn TOML configs.
 
 Single source of truth:
@@ -52,11 +54,21 @@ VALUE_OVERRIDES: dict[str, list[str]] = {
 }
 
 
+def _integral_schema(minimum: int | None = None) -> dict[str, Any]:
+    node: dict[str, Any] = {
+        "type": ["integer", "number"],
+        "multipleOf": 1,
+    }
+    if minimum is not None:
+        node["minimum"] = minimum
+    return node
+
+
 def _schema_for_leaf(key: config.Key, loader_text: str) -> dict[str, Any]:
     if key.path == "uncertainty.rff_features":
         return {
             "oneOf": [
-                {"type": "integer", "minimum": 1},
+                _integral_schema(minimum=1),
                 {"type": "string", "enum": ["auto"]},
             ]
         }
@@ -66,7 +78,11 @@ def _schema_for_leaf(key: config.Key, loader_text: str) -> dict[str, Any]:
         # Preserve declaration order while deduplicating.
         values = list(dict.fromkeys(values))
         return {"type": "string", "enum": values}
-    return {"type": TYPE_MAP.get(key.cpp_type, "string")}
+    mapped = TYPE_MAP.get(key.cpp_type, "string")
+    if mapped == "integer":
+        minimum = 0 if key.cpp_type.startswith("uint") else None
+        return _integral_schema(minimum=minimum)
+    return {"type": mapped}
 
 
 def _node() -> dict[str, Any]:

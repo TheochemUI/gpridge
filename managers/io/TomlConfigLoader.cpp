@@ -51,7 +51,7 @@ namespace {
 thread_local std::vector<std::string> g_key_context;
 
 constexpr std::size_t kMaxSuggestionDistance = 3;
-constexpr std::size_t kSuggestionCharsPerEdit = 4;
+constexpr std::size_t kSuggestionCharsPerEdit = 3;
 
 std::size_t suggestionDistanceLimit(std::size_t token_length)
 {
@@ -1043,9 +1043,18 @@ void populatePotentialStruct(const toml::table& table,
                     ? std::string(" Did you mean '") +
                           candidates.front().second + "'?"
                     : "";
-            throw std::invalid_argument(
-                "Unknown configuration key: " + path +
-                ". Valid keys: " + joinQuoted(candidates) + "." + suggestion);
+            const std::string valid =
+                " Valid keys: " + joinQuoted(candidates) + ".";
+            if (allowUnknownTomlKeys()) {
+                std::cerr
+                    << "warning: ignoring unknown configuration key: " << path
+                    << "." << valid
+                    << " Set GPR_TOML_ALLOW_UNKNOWN_KEYS=false (or unset it) "
+                       "to restore strict rejection.\n";
+                continue;
+            }
+            throw std::invalid_argument("Unknown configuration key: " + path +
+                                        "." + valid + suggestion);
         }
         if (field.getProto().getDiscriminantValue() !=
             capnp::schema::Field::NO_DISCRIMINANT) {

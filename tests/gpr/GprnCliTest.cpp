@@ -1099,6 +1099,334 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsThroughBinaryConfig)
               std::string(reader.getProduct().cStr()));
 }
 
+TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
+{
+    NebConfigFixture fixture;
+    const auto source_path =
+        fixture.write("baseline.toml",
+                      "[run]\n"
+                      "reactant = 'file-r.con'\n"
+                      "product = 'file-p.con'\n"
+                      "output = 'file-out.h5'\n"
+                      "con_output = 'file-band.con'\n"
+                      "seed = 11\n"
+                      "trace_band_history = true\n"
+                      "trace_con_output = 'file-trace.con'\n"
+                      "[band]\n"
+                      "mode = 'gp_oie'\n"
+                      "nimages = 9\n"
+                      "converged_force = 0.05\n"
+                      "convergence_force_norm = 'auto'\n"
+                      "max_iterations = 50\n"
+                      "max_inner_iter = 10\n"
+                      "spring_constant = 5.0\n"
+                      "spring_constant_min = 0.5\n"
+                      "geometric_spring = false\n"
+                      "climbing_image = true\n"
+                      "climbing_image_converged_only = false\n"
+                      "ci_activation_tol = 0.5\n"
+                      "ci_activation_factor = 3.0\n"
+                      "idpp = false\n"
+                      "sidpp = true\n"
+                      "sidpp_alpha = 0.5\n"
+                      "sidpp_geodesic = true\n"
+                      "geodesic_image_prior = false\n"
+                      "endpoint_assign = true\n"
+                      "endpoint_assign_kmax = 1.5\n"
+                      "midrun_realign = false\n"
+                      "reparam_period = 0\n"
+                      "reparam_tol = 0.0\n"
+                      "eon_inner_mode = false\n"
+                      "irc_saddle_hessian = 'measured'\n"
+                      "[band.lbfgs]\n"
+                      "max_move = 0.1\n"
+                      "memory = 20\n"
+                      "inverse_curvature = 0.01\n"
+                      "finite_difference = 0.01\n"
+                      "auto_scale = true\n"
+                      "angle_reset = true\n"
+                      "distance_reset = true\n"
+                      "sketch_history = 0\n"
+                      "sketch_seed = 0\n"
+                      "sketch_h0_rank = 0\n"
+                      "sketch_h0_eps = 1e-3\n"
+                      "[band.mmf]\n"
+                      "use_mmf = false\n"
+                      "rg_minmode_dimer = false\n"
+                      "trigger_force = 0.5\n"
+                      "trigger_factor = 2.0\n"
+                      "max_steps = 10\n"
+                      "angle_tol = 0.95\n"
+                      "max_phases = 2\n"
+                      "max_inner_iter = 20\n"
+                      "max_rot_iter = 10\n"
+                      "eval_image1 = false\n"
+                      "perturb = 0.01\n"
+                      "keep_improving = false\n"
+                      "imspe_soft_threshold = 0.0\n"
+                      "[acquisition]\n"
+                      "kind = 'tpe'\n"
+                      "three_phase_picker = true\n"
+                      "seed_full_chain = true\n"
+                      "oie_evals = 1\n"
+                      "per_image_min_train = 0\n"
+                      "per_image_knn = 0\n"
+                      "imspe_refit_skip_relative_tol = 0.0\n"
+                      "theta_shift_skip_tol = 0.0\n"
+                      "theta_shift_skip_auto = false\n"
+                      "[uncertainty]\n"
+                      "mode = 'map'\n"
+                      "variance_arm = 'psis_deterministic'\n"
+                      "rff_features = 0\n"
+                      "rff_force_tol_fraction = 0.0\n"
+                      "accept_tau = 0.02\n"
+                      "accept_tau_relative = 0.1\n"
+                      "inner_unc_relative = 0.5\n"
+                      "[gp]\n"
+                      "no_output_norm = false\n"
+                      "zbl_prior_mean = false\n"
+                      "profile_predict_mean = false\n"
+                      "profile_energy_split = false\n"
+                      "profile_gradient_split = false\n"
+                      "hyperparameter_mode = 'scg'\n"
+                      "hyperparameter_objective = 'nlml'\n"
+                      "ls_prior = true\n"
+                      "principled_nugget = true\n"
+                      "kappa_max = 1e7\n"
+                      "scalapack_block_size = 64\n"
+                      "scalapack_nprow = 0\n"
+                      "[gp.hssvd]\n"
+                      "use_solver = true\n"
+                      "use_objective_contractions = true\n"
+                      "dual_chop_tol = 1e-10\n"
+                      "dual_randomized_sketch = 0\n"
+                      "dual_lapack_rrr = true\n"
+                      "local_active_set_size = 0\n"
+                      "local_posterior_active_set_size = 0\n"
+                      "[trust]\n"
+                      "metric = 'emd'\n"
+                      "use_adaptive = false\n"
+                      "radius = 0.2\n"
+                      "adaptive_A = 1.0\n"
+                      "adaptive_floor = 0.1\n"
+                      "t_min = 0.05\n"
+                      "delta_explore = 0.05\n"
+                      "half_life = 4\n"
+                      "ratio_at_limit = 0.5\n"
+                      "[oracle]\n"
+                      "potential = 'morse'\n"
+                      "[oracle.metatomic]\n"
+                      "model = 'base-model.pt'\n"
+                      "device = 'cpu'\n"
+                      "rotations = 1\n"
+                      "so3_probe = false\n"
+                      "so3_policy = 'raw'\n"
+                      "uncertainty_threshold = 10.0\n"
+                      "[linalg]\n"
+                      "mode = 'reproducible'\n"
+                      "threads = 2\n"
+                      "training_product = 'scheme2:fp64'\n");
+
+    const auto strip_transient = [](const CliArgs& args) {
+        CliArgs clean = args;
+        clean.config_file = nullptr;
+        clean.config_is_toml = false;
+        clean.print_resolved_config = false;
+        clean.potential_config.clear();
+        return cliArgLines(clean);
+    };
+
+    const auto baseline = parseConfigArgs({"gprn", "--config", source_path});
+    const auto baseline_lines = strip_transient(baseline);
+
+    const std::vector<std::vector<std::string>> flag_cases = {
+        {"--reactant", "cli-r.con"},
+        {"--product", "cli-p.con"},
+        {"--output", "cli-out.h5"},
+        {"--write-con", "cli-band.con"},
+        {"--con-output", "cli-band-alias.con"},
+        {"--seed", "77"},
+        {"--trace-band-history", "false"},
+        {"--no-trace-band-history"},
+        {"--trace-con", "cli-trace.con"},
+        {"--nebmode", "aie"},
+        {"--nimages", "13"},
+        {"--converged-force", "0.031"},
+        {"--convergence-force-norm", "linf"},
+        {"--max-iterations", "144"},
+        {"--neb-max-inner-iter", "27"},
+        {"--spring-constant", "6.25"},
+        {"--spring-constant-min", "0.625"},
+        {"--geometric-spring", "true"},
+        {"--climbing-image", "false"},
+        {"--climbing-image-converged-only", "true"},
+        {"--ci-activation-tol", "0.42"},
+        {"--ci-activation-factor", "2.5"},
+        {"--idpp", "true"},
+        {"--sidpp", "false"},
+        {"--sidpp-alpha", "0.77"},
+        {"--sidpp-geodesic", "false"},
+        {"--gp-geodesic-image-prior", "true"},
+        {"--endpoint-assign", "false"},
+        {"--endpoint-assign-kmax", "1.75"},
+        {"--midrun-realign", "true"},
+        {"--neb-reparam-period", "4"},
+        {"--neb-reparam-tol", "0.08"},
+        {"--neb-eon-inner-mode", "true"},
+        {"--irc-saddle-hessian", "model"},
+        {"--neb-lbfgs-max-move", "0.18"},
+        {"--neb-lbfgs-memory", "12"},
+        {"--neb-lbfgs-inverse-curvature", "0.03"},
+        {"--neb-lbfgs-finite-difference", "0.004"},
+        {"--neb-lbfgs-auto-scale", "false"},
+        {"--neb-lbfgs-angle-reset", "false"},
+        {"--neb-lbfgs-distance-reset", "false"},
+        {"--neb-lbfgs-sketch-history", "5"},
+        {"--neb-lbfgs-sketch-seed", "99"},
+        {"--neb-lbfgs-sketch-h0-rank", "3"},
+        {"--neb-lbfgs-sketch-h0-eps", "0.002"},
+        {"--use-mmf", "true"},
+        {"--rg-minmode-dimer", "true"},
+        {"--mmf-trigger-force", "0.35"},
+        {"--mmf-trigger-factor", "1.8"},
+        {"--mmf-max-steps", "19"},
+        {"--mmf-angle-tol", "0.92"},
+        {"--mmf-max-phases", "4"},
+        {"--mmf-max-inner-iter", "15"},
+        {"--mmf-max-rot-iter", "9"},
+        {"--mmf-eval-image1", "true"},
+        {"--mmf-perturb", "0.025"},
+        {"--mmf-keep-improving", "true"},
+        {"--mmf-imspe-soft-threshold", "0.45"},
+        {"--acquisition", "ucb"},
+        {"--three-phase-picker", "false"},
+        {"--no-three-phase-picker"},
+        {"--seed-full-chain", "false"},
+        {"--no-seed-full-chain"},
+        {"--oie-evals", "3"},
+        {"--neb-per-image-min-train", "6"},
+        {"--neb-per-image-knn", "9"},
+        {"--imspe-refit-skip-relative-tol", "0.12"},
+        {"--theta-shift-skip-tol", "0.23"},
+        {"--theta-shift-skip-auto", "true"},
+        {"--uncertainty-mode", "laplace"},
+        {"--use-psis-laplace", "true"},
+        {"--use-psis-deterministic", "false"},
+        {"--use-delta-method", "true"},
+        {"--rff-features", "32"},
+        {"--rff-features", "auto"},
+        {"--rff-force-tol-fraction", "0.15"},
+        {"--variance-accept-tau", "0.07"},
+        {"--variance-accept-tau-relative", "0.22"},
+        {"--inner-unc-relative", "0.35"},
+        {"--gp-no-output-norm", "true"},
+        {"--gp-zbl-prior-mean", "true"},
+        {"--profile-predict-mean", "true"},
+        {"--profile-energy-split", "true"},
+        {"--profile-gradient-split", "true"},
+        {"--hyperparameter-mode", "map_lbfgs"},
+        {"--hyperparameter-objective", "loo"},
+        {"--gp-opt-tol", "0.0004"},
+        {"--ls-prior", "false"},
+        {"--principled-nugget", "false"},
+        {"--kappa-max", "250000.0"},
+        {"--gp-hssvd", "false"},
+        {"--gp-hssvd-objective-contractions", "false"},
+        {"--gp-hssvd-dual-chop-tol", "1e-7"},
+        {"--gp-hssvd-dual-randomized-sketch", "24"},
+        {"--gp-hssvd-dual-lapack-rrr", "false"},
+        {"--gp-hssvd-local-active-set-size", "32"},
+        {"--gp-hssvd-local-posterior-active-set-size", "48"},
+        {"--scalapack-block-size", "16"},
+        {"--scalapack-nprow", "2"},
+        {"--trust-metric", "rmsd"},
+        {"--use-adaptive-trust", "true"},
+        {"--trust-radius", "0.65"},
+        {"--trust-adaptive-A", "1.4"},
+        {"--trust-adaptive-floor", "0.05"},
+        {"--trust-t-min", "0.12"},
+        {"--trust-delta-explore", "0.09"},
+        {"--trust-half-life", "6"},
+        {"--trust-ratio-at-limit", "0.85"},
+        {"--potential", "lj"},
+        {"--model", "override-model.pt"},
+        {"--device", "cuda"},
+        {"--metatomic-rotations", "6"},
+        {"--metatomic-so3-probe", "true"},
+        {"--metatomic-so3-policy", "always"},
+        {"--metatomic-uncertainty", "123.5"},
+        {"--linalg-mode", "library"},
+        {"--linalg-threads", "1"},
+        {"--training-product-library", "scheme2:int8"},
+    };
+
+    const auto dump_path = fixture.write("resolved-table.bin", "");
+    std::deque<std::string> storage;
+    for (const auto& tokens: flag_cases) {
+        SCOPED_TRACE(tokens.front());
+        std::vector<std::string> parse_args = {"gprn", "--config", source_path};
+        parse_args.insert(parse_args.end(), tokens.begin(), tokens.end());
+        const auto direct = parseConfigArgs(parse_args);
+        const auto direct_lines = strip_transient(direct);
+        EXPECT_NE(direct_lines, baseline_lines);
+
+        std::vector<std::string> dump_args = parse_args;
+        dump_args.push_back("--print-resolved-config");
+        std::vector<char*> argv;
+        argv.reserve(dump_args.size() + 1);
+        for (auto& s: dump_args)
+            argv.push_back(s.data());
+        argv.push_back(nullptr);
+
+        testing::internal::CaptureStdout();
+        EXPECT_EQ(
+            gprn_main_for_test(static_cast<int>(dump_args.size()), argv.data()),
+            0);
+        const std::string binary = testing::internal::GetCapturedStdout();
+        {
+            std::ofstream output(dump_path, std::ios::binary | std::ios::trunc);
+            output.write(binary.data(),
+                         static_cast<std::streamsize>(binary.size()));
+            ASSERT_TRUE(output);
+        }
+
+        gpr::io::UnifiedConfigMessage resolved(dump_path);
+        CliArgs round_tripped;
+        applyConfigFileToCliArgs(resolved, round_tripped, storage);
+        EXPECT_EQ(strip_transient(round_tripped), direct_lines);
+    }
+
+    capnp::MallocMessageBuilder pot_builder;
+    pot_builder.initRoot<::PotentialConfig>().initMorse().setCutoff(6.5);
+    const auto pot_words = capnp::messageToFlatArray(pot_builder);
+    const auto pot_bytes = pot_words.asBytes();
+    const auto pot_path = fixture.write(
+        "override-potential.bin",
+        std::string(reinterpret_cast<const char*>(pot_bytes.begin()),
+                    pot_bytes.size()));
+    std::array<char*, 7> pot_argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--config"),
+        const_cast<char*>(source_path.c_str()),
+        const_cast<char*>("--potential-config"),
+        const_cast<char*>(pot_path.c_str()),
+        const_cast<char*>("--print-resolved-config"),
+        nullptr,
+    };
+    testing::internal::CaptureStdout();
+    EXPECT_EQ(gprn_main_for_test(6, pot_argv.data()), 0);
+    const std::string pot_binary = testing::internal::GetCapturedStdout();
+    {
+        std::ofstream output(dump_path, std::ios::binary | std::ios::trunc);
+        output.write(pot_binary.data(),
+                     static_cast<std::streamsize>(pot_binary.size()));
+        ASSERT_TRUE(output);
+    }
+    gpr::io::UnifiedConfigMessage pot_resolved(dump_path);
+    EXPECT_DOUBLE_EQ(
+        pot_resolved.reader().getPotentialConfig().getMorse().getCutoff(), 6.5);
+}
+
 TEST(GprnCliTest, PrintResolvedConfigReturnsFailureWhenStdoutFlushFails)
 {
     NebConfigFixture fixture;

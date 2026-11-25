@@ -25,13 +25,25 @@
           "type": "string"
         },
         "oie_evals": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "per_image_knn": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "per_image_min_train": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "seed_full_chain": {
           "type": "boolean"
@@ -127,28 +139,53 @@
               "type": "number"
             },
             "memory": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "sketch_h0_eps": {
               "type": "number"
             },
             "sketch_h0_rank": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "sketch_history": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "sketch_seed": {
-              "type": "integer"
+              "minimum": 0,
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             }
           },
           "type": "object"
         },
         "max_inner_iter": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "max_iterations": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "midrun_realign": {
           "type": "boolean"
@@ -160,7 +197,11 @@
               "type": "number"
             },
             "ci_stability_count": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "eval_image1": {
               "type": "boolean"
@@ -172,16 +213,32 @@
               "type": "boolean"
             },
             "max_inner_iter": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "max_phases": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "max_rot_iter": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "max_steps": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "perturb": {
               "type": "number"
@@ -212,10 +269,18 @@
           "type": "string"
         },
         "nimages": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "reparam_period": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "reparam_tol": {
           "type": "number"
@@ -254,13 +319,25 @@
               "type": "boolean"
             },
             "dual_randomized_sketch": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "local_active_set_size": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "local_posterior_active_set_size": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "use_objective_contractions": {
               "type": "boolean"
@@ -304,7 +381,11 @@
           "type": "boolean"
         },
         "max_iter": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "no_output_norm": {
           "type": "boolean"
@@ -325,10 +406,18 @@
           "type": "boolean"
         },
         "scalapack_block_size": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "scalapack_nprow": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "tol_func": {
           "type": "number"
@@ -353,7 +442,11 @@
           "type": "string"
         },
         "threads": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "training_product": {
           "type": "string"
@@ -374,7 +467,11 @@
               "type": "string"
             },
             "rotations": {
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             "so3_policy": {
               "enum": [
@@ -414,7 +511,11 @@
           "type": "number"
         },
         "max_iterations": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "output": {
           "type": "string"
@@ -426,7 +527,12 @@
           "type": "string"
         },
         "seed": {
-          "type": "integer"
+          "minimum": 0,
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "trace_band_history": {
           "type": "boolean"
@@ -453,7 +559,11 @@
           "type": "number"
         },
         "half_life": {
-          "type": "integer"
+          "multipleOf": 1,
+          "type": [
+            "integer",
+            "number"
+          ]
         },
         "metric": {
           "enum": [
@@ -513,7 +623,11 @@
           "oneOf": [
             {
               "minimum": 1,
-              "type": "integer"
+              "multipleOf": 1,
+              "type": [
+                "integer",
+                "number"
+              ]
             },
             {
               "enum": [
