@@ -2257,7 +2257,7 @@ static void fill_neb_config(gpr_neb_config_t* cfg, SEXP mode, SEXP max_outer,
     if (verbose != R_NilValue) cfg->verbose = require_int(verbose);
 }
 
-/* ---- Posterior-mean derivatives and harmonic prefactors (ABI 1.19) ---- */
+/* ---- Posterior-mean derivatives and harmonic prefactors (ABI 1.20) ---- */
 
 static int use_checked_flag(SEXP checked)
 {

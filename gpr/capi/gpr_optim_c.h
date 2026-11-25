@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 19
+#define GPR_C_ABI_MINOR 20
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -203,9 +203,9 @@ enum {
     GPR_ERR_UNSUPPORTED = -10,    /**< ABI 1.1: feature absent from this build,
                                        or a library or host it needs is missing */
     GPR_ERR_ABI = -11,            /**< ABI 1.1: header and library disagree */
-    GPR_ERR_OUT_OF_SUPPORT = -12, /**< ABI 1.19: a query's posterior energy
+    GPR_ERR_OUT_OF_SUPPORT = -12, /**< ABI 1.20: a query's posterior energy
                                        std exceeds the caller's threshold */
-    GPR_ERR_UNIT_MISMATCH = -13,  /**< ABI 1.19: inputs that must share a
+    GPR_ERR_UNIT_MISMATCH = -13,  /**< ABI 1.20: inputs that must share a
                                        unit were computed in different ones */
     GPR_ERR_INTERNAL = -99
 };
@@ -2000,11 +2000,11 @@ int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
 /** @} */
 
 /* ======================================================================
- * Section 6c: Posterior-Mean Derivatives (ABI 1.19)
+ * Section 6c: Posterior-Mean Derivatives (ABI 1.20)
  * ====================================================================== */
 
 /**
- * @defgroup gpr_capi_derivatives Posterior-mean derivatives (ABI 1.19)
+ * @defgroup gpr_capi_derivatives Posterior-mean derivatives (ABI 1.20)
  * @ingroup gpr_capi
  *
  * Batched derivatives and uncertainty of a trained GP model's posterior
@@ -2041,7 +2041,7 @@ int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
  * @{
  */
 
-/** @brief Energy unit tag (ABI 1.19). Labels only; nothing is converted. */
+/** @brief Energy unit tag (ABI 1.20). Labels only; nothing is converted. */
 typedef enum {
     GPR_ENERGY_UNIT_NATIVE = 0,
     GPR_ENERGY_UNIT_EV = 1,
@@ -2050,7 +2050,7 @@ typedef enum {
     GPR_ENERGY_UNIT_KJ_PER_MOL = 4
 } gpr_energy_unit_t;
 
-/** @brief Length unit tag (ABI 1.19). Labels only; nothing is converted. */
+/** @brief Length unit tag (ABI 1.20). Labels only; nothing is converted. */
 typedef enum {
     GPR_LENGTH_UNIT_NATIVE = 0,
     GPR_LENGTH_UNIT_ANGSTROM = 1,
@@ -2059,7 +2059,7 @@ typedef enum {
 } gpr_length_unit_t;
 
 /**
- * @brief Options of the derivative primitives (ABI 1.19).
+ * @brief Options of the derivative primitives (ABI 1.20).
  *
  * Set struct_size to sizeof(gpr_derivative_options_t); fields past
  * struct_size take their defaults. A NULL options pointer means the
@@ -2079,7 +2079,7 @@ typedef struct gpr_derivative_options {
 gpr_derivative_options_t gpr_derivative_options_defaults(void);
 
 /**
- * @brief Report of one derivative call (ABI 1.19).
+ * @brief Report of one derivative call (ABI 1.20).
  *
  * Set struct_size to sizeof(gpr_derivative_report_t); the library writes
  * only the first struct_size bytes, so an older caller's smaller struct
@@ -2247,7 +2247,7 @@ int gpr_model_condition_fixed_checked(
     gpr_derivative_report_t* report);
 
 /**
- * @brief Hessian-vector-product callback at a fixed point (ABI 1.19).
+ * @brief Hessian-vector-product callback at a fixed point (ABI 1.20).
  *
  * Writes H(positions) * vector (length n_coords) into hv_out. A callback
  * signals failure by writing a non-finite entry to hv_out.
@@ -2258,7 +2258,7 @@ typedef void (*gpr_hvp_fn)(int n_coords, const double* positions,
 
 /**
  * @brief Condition the posterior on a fixed point with an optional exact
- * Hessian or Hessian-vector-product callback (ABI 1.19).
+ * Hessian or Hessian-vector-product callback (ABI 1.20).
  *
  * When H_new (row-major n_coords x n_coords) or hvp is non-NULL, n_new must
  * be 1 and at most one of H_new and hvp may be given. The supplied Hessian or
@@ -2291,11 +2291,11 @@ int gpr_model_condition_fixed_hessian_checked(
 /** @} */
 
 /* ======================================================================
- * Section 6d: Harmonic Rate Prefactors (ABI 1.19)
+ * Section 6d: Harmonic Rate Prefactors (ABI 1.20)
  * ====================================================================== */
 
 /**
- * @defgroup gpr_capi_htst Harmonic rate prefactors (ABI 1.19)
+ * @defgroup gpr_capi_htst Harmonic rate prefactors (ABI 1.20)
  * @ingroup gpr_capi
  *
  * Harmonic transition-state theory in the Vineyard form
@@ -2339,20 +2339,20 @@ int gpr_model_condition_fixed_hessian_checked(
 /** @brief sqrt(eV / (Angstrom^2 amu)) in rad/s. */
 #define GPR_HTST_OMEGA_EV_ANGSTROM_AMU 9.82269385e13
 
-/** @brief Hessian a half is built from (ABI 1.19). */
+/** @brief Hessian a half is built from (ABI 1.20). */
 typedef enum {
     GPR_HTST_REFINED = 0,
     GPR_HTST_MEASURED = 1,
     GPR_HTST_SURROGATE = 2
 } gpr_htst_mode_t;
 
-/** @brief Stationary point of a half (ABI 1.19). */
+/** @brief Stationary point of a half (ABI 1.20). */
 typedef enum {
     GPR_HTST_MINIMUM = 0, /**< no negative mode expected */
     GPR_HTST_SADDLE = 1   /**< one negative mode expected */
 } gpr_htst_kind_t;
 
-/** @brief Outcome of a half (ABI 1.19). */
+/** @brief Outcome of a half (ABI 1.20). */
 typedef enum {
     GPR_HTST_OK = 0,
     GPR_HTST_NOT_CONVERGED = 1, /**< measurement budget spent first */
@@ -2362,7 +2362,7 @@ typedef enum {
                                   spectrum is not representable */
 } gpr_htst_status_t;
 
-/** @brief Where a half's Hessian came from (ABI 1.19). */
+/** @brief Where a half's Hessian came from (ABI 1.20). */
 typedef enum {
     GPR_HTST_SOURCE_REFINED = 0,
     GPR_HTST_SOURCE_MEASURED = 1,
@@ -2372,7 +2372,7 @@ typedef enum {
         4 /**< a caller-supplied Hessian on the model */
 } gpr_htst_source_t;
 
-/** @brief Which stationary point of a search (ABI 1.19). */
+/** @brief Which stationary point of a search (ABI 1.20). */
 typedef enum {
     GPR_HTST_REACTANT = 0,   /**< NEB R_initial, or the minimizer's result */
     GPR_HTST_TRANSITION = 1, /**< the band's climbing image */
@@ -2380,7 +2380,7 @@ typedef enum {
 } gpr_htst_point_t;
 
 /**
- * @brief Prefactor options (ABI 1.19).
+ * @brief Prefactor options (ABI 1.20).
  *
  * Set struct_size to sizeof(gpr_htst_options_t); fields past struct_size
  * take their defaults. NULL means gpr_htst_options_defaults().
@@ -2406,7 +2406,7 @@ typedef struct gpr_htst_options {
 gpr_htst_options_t gpr_htst_options_defaults(void);
 
 /**
- * @brief One half of the prefactor (ABI 1.19).
+ * @brief One half of the prefactor (ABI 1.20).
  *
  * Set struct_size to sizeof(gpr_htst_half_t); the library writes only the
  * first struct_size bytes. ln_sum is in ln of the frequency unit set by

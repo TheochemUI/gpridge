@@ -15,7 +15,7 @@ runs over its real modes. gpridge computes \(\ln\nu\) in two halves, one per
 stationary point: =ln_sum= is \(\sum_i \ln\nu_i\) over the real modes, and
 \(\ln\nu = \) =ln_sum= (minimum) \(-\) =ln_sum= (saddle).
 
-*Status:* implemented (C ABI 1.19) in C, C++, Fortran, Python, R, Julia and
+*Status:* implemented (C ABI 1.20) in C, C++, Fortran, Python, R, Julia and
 Rust.
 
 * Choose how a half gets its Hessian

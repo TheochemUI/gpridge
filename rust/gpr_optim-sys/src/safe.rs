@@ -2760,7 +2760,7 @@ pub fn oracle_leps(positions: &[f64; 2]) -> (f64, [f64; 2]) {
     (e, g)
 }
 
-// ----- Posterior-mean derivatives and harmonic prefactors (ABI 1.19) -----
+// ----- Posterior-mean derivatives and harmonic prefactors (ABI 1.20) -----
 
 pub fn derivative_options_defaults() -> raw::gpr_derivative_options_t {
     unsafe { raw::gpr_derivative_options_defaults() }

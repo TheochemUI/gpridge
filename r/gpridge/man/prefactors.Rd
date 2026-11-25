@@ -14,7 +14,7 @@
 \alias{htst_ln_prefactor}
 \alias{request_prefactor}
 \alias{search_prefactor}
-\title{Posterior-mean derivatives and harmonic rate prefactors (ABI 1.19)}
+\title{Posterior-mean derivatives and harmonic rate prefactors (ABI 1.20)}
 \description{
 Exact derivatives of a trained model's posterior mean, their posterior
 uncertainty, fixed-hyperparameter conditioning on new oracle rows, and
