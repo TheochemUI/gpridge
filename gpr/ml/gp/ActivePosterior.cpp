@@ -841,28 +841,6 @@ void subtractCholeskyCross(linalg::BackendContext& execution,
     }
 }
 
-/// True when every term of the mean Hessian is the kernel's own analytic
-/// contraction. A preparation that only exists by differencing
-/// meanHessianVector is not exact: curved-chart pullbacks and descriptor
-/// kernels take that path, and a sum that contains one of them does too.
-bool ownsExactMeanHessian(const KernelOperator& kernel,
-                          const Eigen::MatrixXd& training,
-                          const Eigen::VectorXd& weights)
-{
-    if (const auto* sum = dynamic_cast<const Sum*>(&kernel)) {
-        if (sum->summands().empty()) return false;
-        for (const auto& term: sum->summands()) {
-            if (!term || !ownsExactMeanHessian(*term, training, weights))
-                return false;
-        }
-        return true;
-    }
-    // Geodesic heat differentiates its pair expansion directly and does not
-    // override prepareMeanHessian, so an empty preparation is not a refusal.
-    if (dynamic_cast<const GeodesicHeat*>(&kernel) != nullptr) return true;
-    return static_cast<bool>(kernel.prepareMeanHessian(training, weights));
-}
-
 }  // namespace
 
 struct GaussianProcessRegression::ActivePosteriorState {
@@ -2951,17 +2929,13 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         return false;
 
     const Eigen::VectorXd position = R.row(0).transpose();
+    // The caller already holds the contraction. Rebuilding the dense matrix
+    // here would replace an exact action with a second assembly.
     auto finish = [&](const Eigen::VectorXd& hessian_vector) {
         if (hessian_vector.size() != direction.size() ||
             !hessian_vector.allFinite())
             return false;
-        Eigen::MatrixXd hessian;
-        Eigen::VectorXd contracted = hessian_vector;
-        if (calculateMeanHessian(R, hessian) &&
-            hessian.rows() == direction.size() &&
-            hessian.cols() == direction.size())
-            contracted = hessian * direction;
-        const double value = direction.dot(contracted);
+        const double value = direction.dot(hessian_vector);
         if (!std::isfinite(value)) return false;
         curvature = value;
         return true;
@@ -2975,14 +2949,30 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
     };
 
-    // An active posterior owns the mean. A residual or background without
-    // an analytic contraction cannot be replaced by a stencil here.
+    const auto mean_is_exact = [](const KernelOperator& kernel) {
+        return kernel.meanCurvature() == KernelOperator::MeanCurvature::Exact;
+    };
+    // Ownership is the kernel's meanCurvature, not whether
+    // prepareMeanHessian is non-empty. A pullback with a directional
+    // Jacobian is Exact, and ConditionedKernel reports its child, so
+    // conditioned geodesic heat is Exact too. Inverse-distance Sexpat has
+    // no assembled chart or heat operator and reports Exact itself.
+    const auto background_is_exact = [&] {
+        if (!sexpat_cov_func) return false;
+        if (const auto kernel = sexpat_cov_func->assembledOperator())
+            return mean_is_exact(*kernel);
+        const Sexpat inverse_distance(*sexpat_cov_func);
+        return mean_is_exact(inverse_distance);
+    };
+
+    // An active posterior owns the mean. A residual or background that is
+    // not Exact cannot be replaced by a stencil here.
     if (active_posterior_) {
         if (active_posterior_->mean_weights.size() == 0) return false;
         requireActivePosteriorBackground();
         const auto& state = *active_posterior_;
-        if (!state.background_hessian || !state.background_hessian_exact ||
-            (state.kernel && !state.residual_hessian_exact))
+        if (!state.background_hessian || !background_is_exact() ||
+            (state.kernel && !mean_is_exact(*state.kernel)))
             return false;
         Eigen::MatrixXd hessian;
         if (!state.background_hessian_matrix ||
@@ -3007,8 +2997,8 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
     }
 
     // Chart and geodesic means are not the inverse-distance Sexpat Hessian.
-    // The kernel's own preparation is empty on a curved chart; that refusal
-    // is the result, not a Jacobian stencil.
+    // Exactness is the assembled operator's meanCurvature. A query the
+    // operator refuses stays refused; it is not replaced by a stencil.
     if (sexpat_cov_func && (sexpat_cov_func->usesManifoldChart() ||
                             sexpat_cov_func->usesGeodesicHeatKernel())) {
         if (!is_decomposed_succesfully ||
@@ -3020,25 +3010,16 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         const Coord training = R_matrix.topRows(count).leftCols(R.cols());
         const Eigen::VectorXd weights = y_scale_ * unpermuteTrainingVector(a);
         const auto kernel = sexpat_cov_func->assembledOperator();
-        if (!kernel || !ownsExactMeanHessian(*kernel, training, weights))
-            return false;
-        auto prepare = kernel->prepareMeanHessian(training, weights);
-        if (!prepare && dynamic_cast<const GeodesicHeat*>(kernel.get())) {
-            prepare = [kernel, training, weights](const Eigen::VectorXd& query)
-                -> KernelOperator::HessianAction {
-                if (query.size() != training.cols() || !query.allFinite())
-                    return {};
-                return [kernel, training, weights, query](
-                           const Eigen::VectorXd& tangent,
-                           Eigen::VectorXd& action) {
-                    return kernel->meanHessianVector(training, weights, query,
-                                                     tangent, action);
-                };
-            };
-        }
-        const auto action = prepare ? prepare(position) : MeanHessianAction{};
+        if (!kernel || !mean_is_exact(*kernel)) return false;
         Eigen::VectorXd hessian_vector;
-        if (!action || !action(direction, hessian_vector)) return false;
+        bool applied = false;
+        try {
+            applied = kernel->meanHessianVector(training, weights, position,
+                                                direction, hessian_vector);
+        } catch (const geometry::UndefinedInternalCoordinate&) {
+            return false;
+        }
+        if (!applied) return false;
         add_prior(hessian_vector);
         return finish(hessian_vector);
     }

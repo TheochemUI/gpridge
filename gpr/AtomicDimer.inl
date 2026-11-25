@@ -23,10 +23,10 @@ inline double AtomicDimer::calculateCurvature(
     // cached value is the Ritz value of the mode just installed from the
     // model's Hessian action and still aligned with the orientation; it is
     // the curvature of that mode for every model, from the operator that
-    // selected it. After the orientation leaves the mode, a model with an
-    // exact Hessian contracts it. A model without one reports the Rayleigh
-    // quotient of its approximate Hessian action, and says so; the forward
-    // difference of the predicted gradient is not a stand-in.
+    // selected it. After the orientation leaves the mode, a kernel whose
+    // meanCurvature is Exact is contracted. A kernel that does not report
+    // Exact uses the posterior-mean Hessian action and says so once. The
+    // forward difference of the predicted gradient is not a stand-in.
     if (use_hssvd_analytic && std::isfinite(cached_hssvd_curvature))
         return cached_hssvd_curvature;
 
@@ -49,10 +49,14 @@ inline double AtomicDimer::calculateCurvature(
         analytic_curvature = direction.dot(hessian_vector);
         if (!std::isfinite(analytic_curvature))
             return std::numeric_limits<double>::quiet_NaN();
-        log_man << "Dimer curvature " << analytic_curvature
-                << " is the Rayleigh quotient of an approximate "
-                   "posterior-mean Hessian action at the current orientation; "
-                   "no exact Hessian contraction is available.\n";
+        // The relaxation phase asks for this curvature on every inner
+        // iteration. The note does not.
+        if (!inexact_curvature_logged_) {
+            inexact_curvature_logged_ = true;
+            log_man << "Dimer curvature is v^T H v of the posterior-mean "
+                       "Hessian action. The kernel does not report an exact "
+                       "mean curvature.\n";
+        }
         return analytic_curvature;
     }
 

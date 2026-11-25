@@ -1252,12 +1252,16 @@ public:
     /// mean gradient.
     [[nodiscard]] bool calculateMeanHessian(const Coord& R,
                                             Eigen::MatrixXd& hessian);
-    /// Directional curvature v^T H_mu(R) v of the posterior mean. True only
-    /// for an analytic contraction (inverse-distance or affine-chart kernel
-    /// Hessian, spectral block, exact active-posterior sum, geodesic-heat
-    /// pair expansion). A mean without one, and an exact operator that
-    /// refuses the query, returns false. The predicted-gradient stencil is
-    /// not a substitute.
+    /// Directional curvature v^T H_mu(R) v of the posterior mean. True when
+    /// the contraction is analytic. Exactness is
+    /// KernelOperator::meanCurvature. A pullback is Exact when its chart
+    /// provides a directional Jacobian, a conditioned kernel reports its
+    /// child (so conditioned geodesic heat is Exact), and a sum is Exact
+    /// only when every summand is. That classification also admits an
+    /// inverse-distance Sexpat mean, an exact active-posterior background
+    /// and residual, and a spectral block. A mean that is not Exact, and an
+    /// exact operator that refuses the query, returns false and leaves
+    /// curvature NaN. The predicted-gradient stencil is not a substitute.
     [[nodiscard]] bool calculateExactDirectionalCurvature(
         const Coord& R, const Eigen::VectorXd& direction, double& curvature);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
