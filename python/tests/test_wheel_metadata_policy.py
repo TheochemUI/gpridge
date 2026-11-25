@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import shlex
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 from test_wheel_metadata import (
     WHEEL_ENV,
     _locate_root,
@@ -55,30 +58,89 @@ def test_wheel_metadata_ci_uses_a_built_wheel_once():
     assert f"{WHEEL_ENV}: ${{{{ github.workspace }}}}/wheelhouse" in workflow
 
 
+def _project_path(argument):
+    return PurePosixPath(argument.removeprefix("{project}/").rstrip("/"))
+
+
+def _pytest_runs(command):
+    """(targets, ignored paths) of each pytest invocation in a shell command."""
+    tokens = shlex.split(command)
+    commands, current = [], []
+    for token in tokens:
+        if token in ("&&", "||", ";"):
+            commands.append(current)
+            current = []
+        else:
+            current.append(token)
+    commands.append(current)
+    runs = []
+    for words in commands:
+        if not words or words[0] != "pytest":
+            continue
+        targets = [_project_path(w) for w in words[1:] if not w.startswith("-")]
+        ignored = [
+            _project_path(w.removeprefix("--ignore="))
+            for w in words[1:]
+            if w.startswith("--ignore=")
+        ]
+        runs.append((targets, ignored))
+    return runs
+
+
+def _runs_collecting(runs, path):
+    return [
+        ignored
+        for targets, ignored in runs
+        if any(target == path or target in path.parents for target in targets)
+    ]
+
+
+def test_pytest_runs_parse_targets_and_ignores_per_command():
+    command = (
+        "export X=1 && pytest {project}/python/tests/a.py -q && "
+        "pytest {project}/python/tests -q --ignore={project}/python/tests/b.py"
+    )
+    assert _pytest_runs(command) == [
+        ([PurePosixPath("python/tests/a.py")], []),
+        ([PurePosixPath("python/tests")], [PurePosixPath("python/tests/b.py")]),
+    ]
+
+
 def test_existing_wheel_jobs_do_not_rebuild_the_wheel():
+    wheel_test = PurePosixPath(WHEEL_TEST)
     pixi = tomllib.loads((ROOT / "pixi.toml").read_text())
     coverage = pixi["feature"]["python"]["tasks"]["test-coverage"]["cmd"]
-    assert f"--ignore={WHEEL_TEST}" in coverage
-
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
     cibuildwheel = pyproject["tool"]["cibuildwheel"]["test-command"]
-    assert f"--ignore={{project}}/{WHEEL_TEST}" in cibuildwheel
+    for command in (coverage, cibuildwheel):
+        collecting = _runs_collecting(_pytest_runs(command), wheel_test)
+        assert collecting, f"no pytest run collects {WHEEL_TEST}: {command}"
+        for ignored in collecting:
+            assert wheel_test in ignored, command
 
 
 def test_wheel_build_prerequisites_are_test_dependencies():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    test_dependencies = pyproject["project"]["optional-dependencies"]["test"]
+    requirements = [
+        Requirement(text)
+        for text in pyproject["project"]["optional-dependencies"]["test"]
+    ]
+    installed_with_test = {
+        canonicalize_name(requirement.name)
+        for requirement in requirements
+        if requirement.marker is None or requirement.marker.evaluate({"extra": "test"})
+    }
     for dependency in ("build", "meson", "meson-python", "nanobind", "ninja"):
-        assert any(
-            requirement == dependency
-            or requirement.startswith((f"{dependency}=", f"{dependency}>"))
-            for requirement in test_dependencies
-        )
+        assert canonicalize_name(dependency) in installed_with_test
 
 
 def test_locate_root_rejects_a_missing_module_file():
-    with pytest.raises(RuntimeError, match="__file__ is None"):
+    with pytest.raises(RuntimeError) as raised:
         _locate_root(None)
+    assert str(raised.value) == (
+        "cannot locate the checkout root because __file__ is None for "
+        "test_wheel_metadata.py"
+    )
 
 
 def test_locate_root_follows_a_symlinked_module_file(tmp_path):
@@ -128,17 +190,26 @@ def test_select_wheel_accepts_one_wheel_or_a_directory_holding_one(tmp_path):
 def test_select_wheel_rejects_anything_else(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
-    with pytest.raises(ValueError, match="found 0"):
-        _select_wheel(str(empty))
     crowded = tmp_path / "crowded"
     crowded.mkdir()
     (crowded / "a-1-py3-none-any.whl").write_bytes(b"")
     (crowded / "b-1-py3-none-any.whl").write_bytes(b"")
-    with pytest.raises(ValueError, match="found 2"):
-        _select_wheel(str(crowded))
     not_a_wheel = tmp_path / "gpridge.tar.gz"
     not_a_wheel.write_bytes(b"")
-    with pytest.raises(ValueError, match="neither a wheel nor a directory"):
-        _select_wheel(str(not_a_wheel))
-    with pytest.raises(ValueError, match="neither a wheel nor a directory"):
-        _select_wheel(str(tmp_path / "missing"))
+    missing = tmp_path / "missing"
+    cases = {
+        empty: (
+            f"{WHEEL_ENV}={empty} must name a directory holding exactly one "
+            "wheel, found 0"
+        ),
+        crowded: (
+            f"{WHEEL_ENV}={crowded} must name a directory holding exactly one "
+            "wheel, found 2"
+        ),
+        not_a_wheel: f"{WHEEL_ENV}={not_a_wheel} is neither a wheel nor a directory",
+        missing: f"{WHEEL_ENV}={missing} is neither a wheel nor a directory",
+    }
+    for supplied, message in cases.items():
+        with pytest.raises(ValueError) as raised:
+            _select_wheel(str(supplied))
+        assert str(raised.value) == message
