@@ -56,7 +56,7 @@ Each environment adds one concern to the default one. Run a task with
 
 | Environment         | Purpose                                                                                                 |
 |---------------------+---------------------------------------------------------------------------------------------------------|
-| =default=           | C++ build and tests with meson: library dependencies, meson, CMake, ninja, gtest, Catch2, gcovr.        |
+| =default=           | C++ build and tests with meson: library dependencies, meson, CMake, ninja, gtest, Catch2, gcovr, and SymPy for the mean-Hessian derivation check. |
 | =python=            | Python bindings (nanobind, meson-python), pytest, GCC 14, Nim. Tasks =build=, =test=, =test-coverage=, =bench=. |
 | =docs=              | Documentation: Emacs, Doxygen, doxyrest, Sphinx, lychee, towncrier, Cog.                                |
 | =analysis=          | Python 3.10 with ASE, h5py and matplotlib, for plotting and analysing run output.                       |

@@ -3015,8 +3015,8 @@ if get_option('with_fuzzers')
     endif
 endif
 
-# The radial mean-Hessian reference values are regenerated from SymPy.
-# Registration is unconditional: configure fails when sympy is absent.
+# The default pixi environment provides SymPy. The derivation check is a
+# real test, and configure fails when that module is absent.
 python_with_sympy = import('python').find_installation(
     'python3',
     modules: ['sympy'],
