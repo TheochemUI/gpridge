@@ -751,24 +751,33 @@ public:
     /// succeed where the platform has neither an extended long double nor
     /// IEEE binary64 for the double-double fallback. Clears the factor cache.
     void assumeExtendedCertificationForTesting(bool available);
-    const Eigen::MatrixXd& trainingDesignForTesting() const
+    /// Significand digits of the working type the design-variance
+    /// accumulation runs in.
+    [[nodiscard]] static int designVarianceWorkingDigitsForTesting() noexcept;
+    /// Operations a term of the training-row latent variance passes through,
+    /// which trainingRowLatentErrorBound scales the unit roundoff by.
+    [[nodiscard]] static long long latentVarianceOperationDepthForTesting(
+        Eigen::Index rank) noexcept;
+    /// The design variance of the rows of A_E at sigma2, and the retained
+    /// training design it contracts against.
+    [[nodiscard]] Eigen::VectorXd rangeVarianceFromDesignForTesting(
+        const Eigen::MatrixXd& A_E, double sigma2) const;
+    [[nodiscard]] const Eigen::MatrixXd& trainingDesignForTesting() const
     {
         return A_train_;
     }
-    Eigen::MatrixXd energyDesignForTesting(const Eigen::MatrixXd& Xstar) const
+    /// The bordered factor's eps_K as hi + lo binary64 limbs, and the number
+    /// of rounded operations the directed margin on it counts.
+    void borderedEpsKForTesting(double& hi, double& lo, int& operations) const;
+    /// The exact stored kernel and its binary64 assembly error bound, the two
+    /// inputs eps_K is derived from.
+    [[nodiscard]] const Eigen::MatrixXd& borderedKernelForTesting() const
     {
-        Eigen::MatrixXd energy;
-        std::vector<Eigen::MatrixXd> gradient;
-        designAt(Xstar, energy, gradient);
-        return energy;
+        return bordered_kernel_;
     }
-    Eigen::MatrixXd affineEnergyDesignForTesting(
-        const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
-        Eigen::VectorXd& kself) const
+    [[nodiscard]] double borderedAssemblyErrorForTesting() const
     {
-        Eigen::MatrixXd energy;
-        designAtAffineEnergy(Ustar, residuals, energy, &kself);
-        return energy;
+        return bordered_assembly_error_;
     }
     // True when the training cross-covariance A_train is retained (serial
     // factorize). The distributed path leaves it empty, so posteriorVariance*
