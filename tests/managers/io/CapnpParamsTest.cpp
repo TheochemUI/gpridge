@@ -489,15 +489,15 @@ TEST(ParameterLoading, ExplicitCustomPriorRoundTripsAndZeroIsStillRejected)
     }
 }
 
-TEST(ParameterLoading, SchemaVersionFourRoundTripsAndRejectsNewerVersions)
+TEST(ParameterLoading, SchemaVersionFiveRoundTripsAndRejectsNewerVersions)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 4u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 5u);
     {
         std::ifstream doc("docs/orgmode/development/design/params_capnp.org");
         ASSERT_TRUE(doc.is_open());
         const std::string text((std::istreambuf_iterator<char>(doc)),
                                std::istreambuf_iterator<char>());
-        EXPECT_NE(text.find("=currentSchemaVersion=\nis 4."),
+        EXPECT_NE(text.find("=currentSchemaVersion=\nis 5."),
                   std::string::npos);
     }
 
@@ -566,7 +566,7 @@ TEST(ParameterLoading, SchemaVersionFourRoundTripsAndRejectsNewerVersions)
         std::filesystem::remove(path);
     }
 
-    // v5 message is rejected cleanly.
+    // A message newer than currentSchemaVersion is rejected cleanly.
     {
         capnp::MallocMessageBuilder message;
         auto written = message.initRoot<gpr::schema::InputParameters>();
@@ -586,7 +586,7 @@ TEST(ParameterLoading, SchemaVersionFourRoundTripsAndRejectsNewerVersions)
     }
 
     // Legacy -> unified conversion stamps CURRENT_SCHEMA_VERSION and writes
-    // an omitted legacy prior as explicit zeros, not the schema 4 default.
+    // an omitted legacy prior as explicit zeros, not the published default.
     {
         capnp::MallocMessageBuilder message;
         auto legacy = message.initRoot<::InputParameters>();
@@ -608,6 +608,73 @@ TEST(ParameterLoading, SchemaVersionFourRoundTripsAndRejectsNewerVersions)
         EXPECT_DOUBLE_EQ(unified.reader().getGpr().getPrior().getS2(), 0.0);
         std::filesystem::remove(path);
     }
+}
+
+TEST(ParameterLoading, DevelopSchemaVersionFourOmittedPriorStaysZero)
+{
+    // A version 4 message the way develop writes it: schemaVersion 4 and
+    // the gpr.prior pointer left null. The schema default would decode that
+    // pointer as (0, 20, 1); the loader must keep the old meaning of zeros.
+    const auto cfg = twoAtomsForCapnpInit();
+    capnp::MallocMessageBuilder message;
+    auto written = message.initRoot<gpr::schema::InputParameters>();
+    written.setSchemaVersion(4);
+    written.getGpr().setGpSigma2(1e-4);
+    EXPECT_FALSE(written.getGpr().hasPrior());
+    const auto bytes = capnp::messageToFlatArray(message);
+    const auto path = std::filesystem::temp_directory_path() /
+                      "develop-v4-omitted-prior.capnp.bin";
+    {
+        std::ofstream out(path, std::ios::binary);
+        const auto raw = bytes.asBytes();
+        out.write(reinterpret_cast<const char*>(raw.begin()),
+                  static_cast<std::streamsize>(raw.size()));
+    }
+
+    gpr::io::UnifiedConfigMessage unified(path.string());
+    EXPECT_EQ(unified.reader().getSchemaVersion(), 4u);
+    EXPECT_FALSE(unified.reader().getGpr().hasPrior());
+    EXPECT_DOUBLE_EQ(unified.reader().getGpr().getPrior().getNu(), 20.0);
+    EXPECT_DOUBLE_EQ(unified.reader().getGpr().getPrior().getS2(), 1.0);
+    gpr::InputParameters via;
+    gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
+    EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);
+    EXPECT_DOUBLE_EQ(via.prior_nu.value, 0.0);
+    EXPECT_DOUBLE_EQ(via.prior_s2.value, 0.0);
+    gpr::GaussianProcessRegression model;
+    EXPECT_THROW(model.initialize(via, cfg), std::invalid_argument);
+    std::filesystem::remove(path);
+}
+
+TEST(ParameterLoading, SchemaVersionFiveOmittedPriorUsesPublishedDefault)
+{
+    const auto cfg = twoAtomsForCapnpInit();
+    capnp::MallocMessageBuilder message;
+    auto written = message.initRoot<gpr::schema::InputParameters>();
+    written.setSchemaVersion(5);
+    written.getGpr().setGpSigma2(1e-4);
+    EXPECT_FALSE(written.getGpr().hasPrior());
+    const auto bytes = capnp::messageToFlatArray(message);
+    const auto path =
+        std::filesystem::temp_directory_path() / "v5-omitted-prior.capnp.bin";
+    {
+        std::ofstream out(path, std::ios::binary);
+        const auto raw = bytes.asBytes();
+        out.write(reinterpret_cast<const char*>(raw.begin()),
+                  static_cast<std::streamsize>(raw.size()));
+    }
+
+    gpr::io::UnifiedConfigMessage unified(path.string());
+    EXPECT_EQ(unified.reader().getSchemaVersion(), 5u);
+    EXPECT_GE(gpr::schema::CURRENT_SCHEMA_VERSION, 5u);
+    gpr::InputParameters via;
+    gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
+    EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);
+    EXPECT_DOUBLE_EQ(via.prior_nu.value, 20.0);
+    EXPECT_DOUBLE_EQ(via.prior_s2.value, 1.0);
+    gpr::GaussianProcessRegression model;
+    EXPECT_NO_THROW(model.initialize(via, cfg));
+    std::filesystem::remove(path);
 }
 
 } /* namespace tests */

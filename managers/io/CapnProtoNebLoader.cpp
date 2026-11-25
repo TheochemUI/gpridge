@@ -16,7 +16,11 @@ namespace gpr::io {
 namespace {
 
 // First schema whose omitted gpr.prior reads as the published defaults.
-constexpr uint16_t kPublishedPriorSchemaVersion = 4;
+// The number lives once, as currentSchemaVersion in schema/params.capnp.
+// Another open change also plans to claim version 5; editing that one
+// constant renumbers this alias.
+constexpr uint16_t kPublishedPriorSchemaVersion =
+    gpr::schema::CURRENT_SCHEMA_VERSION;
 
 gpr::neb::AcquisitionType mapAcquisition(gpr::schema::AcquisitionType a)
 {
@@ -410,9 +414,10 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     parameters.profile_gradient_split.value = gp.getProfileGradientSplit();
     parameters.log_training_geometry.value = gp.getLogTrainingGeometry();
     parameters.log_rank_block_cholesky.value = gp.getLogRankBlockCholesky();
-    // Schema 4 reads an omitted prior as the published defaults. A writer
-    // from an earlier schema that omitted it meant zeros, so that message
-    // keeps reading as zeros, which GP initialization rejects by name.
+    // currentSchemaVersion reads an omitted prior as the published defaults.
+    // A writer from an earlier schema, including a version 4 oraclePlugin
+    // message, that omitted it meant zeros, so that message keeps reading
+    // as zeros, which GP initialization rejects by name.
     if (params.getSchemaVersion() < kPublishedPriorSchemaVersion &&
         !gp.hasPrior()) {
         parameters.prior_mu.value = 0.0;

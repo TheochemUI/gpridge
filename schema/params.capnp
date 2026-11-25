@@ -48,14 +48,18 @@ $Cxx.namespace("gpr::schema");
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
 # threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
-# 4, InputParameters.oraclePlugin, and canonical dimer defaults publish
-# prior_nu=20 and prior_s2=1. A version 4 message that omits gpr.prior reads
-# as those defaults. A message of an earlier version, or a legacy gprd_params
-# message, that omits it keeps reading as zeros; nothing converts them, and GP
-# initialization rejects a non-positive nu or s2 by name.
+# 4, InputParameters.oraclePlugin. A version 4 message that omits gpr.prior
+# still reads as zeros, as does every earlier version and a legacy
+# gprd_params message. 5 publishes the canonical dimer defaults
+# prior_nu=20 and prior_s2=1: only a message whose schemaVersion is
+# currentSchemaVersion that omits gpr.prior reads as those defaults.
+# Another open change also plans to claim version 5; currentSchemaVersion
+# below is the one line to edit if that claim lands first. Nothing
+# converts an older omitted prior, and GP initialization rejects a
+# non-positive nu or s2 by name.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 4;
+const currentSchemaVersion :UInt16 = 5;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -259,7 +263,9 @@ struct GprModel {
   # Published Student-t prior (params.prior_mu/nu/s2; defaults mu=0, nu=20,
   # s2=1). Default lives on the struct pointer rather than on Prior.nu/s2 so
   # existing binary messages serialized with zero primitive defaults are not
-  # XOR-corrupted.
+  # XOR-corrupted. Readers apply this default only when schemaVersion is at
+  # least currentSchemaVersion. An absent pointer on an older message,
+  # including version 4, stays zeros.
   struct Prior {
     mu @0 :Float64;
     nu @1 :Float64;
