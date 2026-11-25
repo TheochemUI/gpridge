@@ -2757,9 +2757,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         << parameters_cf.transpose() << "\n";
             }
             // A dimer search asks to keep L-BFGS only when it lowers the
-            // MAP objective beyond a relative noise floor. Both values are
-            // the ones this fit already computed: scoring them again leaves
-            // the factor off the point L-BFGS restored. Only a rejection
+            // MAP objective by more than the absolute tolerance
+            // improvement_tol (1e-3 in objective units, not a ratio). Both
+            // values are the ones this fit already computed: scoring them again
+            // leaves the factor off the point L-BFGS restored. Only a rejection
             // restores a feasible SCG point and rebuilds the factor there.
             if (optimizer_state_->require_scg_fallback_improvement &&
                 !alternative.failedOptim && scg_point_feasible) {
