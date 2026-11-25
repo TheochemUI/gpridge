@@ -40,9 +40,7 @@ Eigen::VectorXd surrogateGradient(ActiveLearningSession& session,
 }
 
 /// Physical mean Hessian, assembled once at the query geometry.
-/// The Sexpat matrix is the long-double column contraction, so it matches
-/// prepareMeanHessian. A double GEMM differs at rounding and moves the
-/// GP-dimer escape.
+/// The Sexpat matrix is two long-double GEMMs plus the pair blocks.
 Eigen::MatrixXd surrogateHessian(ActiveLearningSession& session,
                                  const Eigen::VectorXd& x)
 {
