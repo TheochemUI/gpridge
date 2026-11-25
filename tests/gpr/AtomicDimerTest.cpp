@@ -4764,7 +4764,7 @@ public:
     }
 };
 
-class RefusedCurvatureSexpat : public gpr::Sexpat {
+class RefusedMeanCurvatureSexpat : public gpr::Sexpat {
 public:
     using Sexpat::Sexpat;
 
@@ -4847,7 +4847,7 @@ TEST_F(AtomicDimerTest, RefusedKernelCurvatureSkipsTranslation)
     for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
         appendHarmonicBondObservation(observed_data, z);
     setObservedDataAndFitGPR(observed_data);
-    gp->setMapMeanKernelForTesting(std::make_shared<RefusedCurvatureSexpat>(
+    gp->setMapMeanKernelForTesting(std::make_shared<RefusedMeanCurvatureSexpat>(
         gp->getSexpAtCovarianceFunction()));
     gp->setMapMeanKernelOverridesHssvdForTesting(true);
 
@@ -4872,6 +4872,207 @@ TEST_F(AtomicDimerTest, RefusedKernelCurvatureSkipsTranslation)
     EXPECT_TRUE(middle_point.R.isApprox(midpoint));
     if (R_new.rows() == midpoint.rows() && R_new.cols() == midpoint.cols())
         EXPECT_EQ((R_new - midpoint).norm(), 0.0);
+}
+
+namespace {
+
+// The inverse-distance Hessian, without the Exact classification. A kernel
+// that does not override meanCurvature reports Unknown.
+class UnclassifiedCurvatureSexpat final : public gpr::Sexpat {
+public:
+    using gpr::Sexpat::Sexpat;
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return MeanCurvature::Unknown;
+    }
+};
+
+// Refuses the mean curvature at every query, as a chart without a
+// directional Jacobian does.
+class RefusedCurvatureSexpat final : public gpr::Sexpat {
+public:
+    using gpr::Sexpat::Sexpat;
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return MeanCurvature::Refused;
+    }
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
+    {
+        return [](const Eigen::VectorXd&) -> HessianAction {
+            return
+                [](const Eigen::VectorXd&, Eigen::VectorXd&) { return false; };
+        };
+    }
+};
+
+std::size_t countOccurrences(const std::string& text, const std::string& word)
+{
+    std::size_t count = 0;
+    for (auto at = text.find(word); at != std::string::npos;
+         at = text.find(word, at + word.size()))
+        ++count;
+    return count;
+}
+
+}  // namespace
+
+void AtomicDimerTest::verifyInexactCurvatureNoteOncePerSearch()
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    const gpr::Coord reference = dimer.atoms_config.positions;
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(false);
+    gp->setDisableOutputNormalization(true);
+    gp->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+    setObservedDataAndFitGPR(observed_data);
+    gp->setMapMeanKernelForTesting(
+        std::make_shared<UnclassifiedCurvatureSexpat>(
+            gp->getSexpAtCovarianceFunction()));
+    gp->setMapMeanKernelOverridesHssvdForTesting(true);
+
+    gpr::Coord orient = gpr::Coord::Zero(1, reference.cols());
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient.normalize();
+    const Eigen::VectorXd direction = orient.row(0).transpose();
+    double exact = 0.0;
+    ASSERT_FALSE(
+        gp->calculateExactDirectionalCurvature(reference, direction, exact));
+    EXPECT_TRUE(std::isnan(exact));
+    const auto hessian = gp->prepareMeanHessian(reference);
+    ASSERT_TRUE(hessian);
+    Eigen::VectorXd action;
+    ASSERT_TRUE(hessian(direction, action));
+    const double expected = direction.dot(action);
+    ASSERT_TRUE(std::isfinite(expected));
+
+    gpr::Observation approx_obs;
+    approx_obs.R.resize(2, reference.cols());
+    approx_obs.R.row(0) = reference.row(0);
+    approx_obs.R.row(1) = reference.row(0) + 0.01 * orient.row(0);
+    approx_obs.G = gpr::Coord::Zero(2, reference.cols());
+    approx_obs.E = gpr::FieldMatrixd::Zero(1, 2);
+
+    // Every inner rotation of a search asks for the curvature again.
+    const std::string note =
+        "The kernel does not report an exact mean curvature.";
+    std::string within_search;
+    {
+        ClogCapture capture;
+        for (int call = 0; call < 3; ++call)
+            EXPECT_EQ(calculateCurvatureForTest(orient, approx_obs), expected);
+        within_search = capture.text();
+    }
+    EXPECT_EQ(countOccurrences(within_search, note), 1u);
+    EXPECT_TRUE(dimer.inexact_curvature_logged_);
+
+    // execute begins the next search, and clear ends this one.
+    gp->setMapMeanKernelForTesting(nullptr);
+    gp->setMapMeanKernelOverridesHssvdForTesting(false);
+    initializeRecoveryCommunicator();
+    initializeDimerForFirstStepTrustTest(dimer, 0.2);
+    dimer.setRejectHigherIndexSurrogateConvergence(false);
+    dimer.inexact_curvature_logged_ = true;
+    pot::PotentialWrapper potential([](long n, const double* R, const int*,
+                                       double* force, double* energy, double*,
+                                       const double*) {
+        const double displacement = R[5] - R[2] - 3.6;
+        *energy = -0.5 * displacement * displacement;
+        std::fill(force, force + 3 * n, 0.0);
+        force[2] = -displacement;
+        force[5] = displacement;
+    });
+    dimer.execute(potential);
+    EXPECT_TRUE(dimer.getConverged());
+    EXPECT_FALSE(dimer.inexact_curvature_logged_);
+    dimer.inexact_curvature_logged_ = true;
+    dimer.clear();
+    EXPECT_FALSE(dimer.inexact_curvature_logged_);
+}
+
+TEST_F(AtomicDimerTest, InexactCurvatureNoteIsLoggedOncePerSearch)
+{
+    verifyInexactCurvatureNoteOncePerSearch();
+}
+
+void AtomicDimerTest::verifyRefusedCurvatureSkipsTranslation()
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(false);
+    gp->setDisableOutputNormalization(true);
+    gp->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+    setObservedDataAndFitGPR(observed_data);
+    const auto refused = std::make_shared<RefusedCurvatureSexpat>(
+        gp->getSexpAtCovarianceFunction());
+    ASSERT_EQ(refused->meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Refused);
+    gp->setMapMeanKernelForTesting(refused);
+    gp->setMapMeanKernelOverridesHssvdForTesting(true);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.3);
+    const gpr::Coord midpoint = middle_point.R;
+    gpr::Coord orient(1, 6);
+    orient << 0.3, 0.0, -1.0, -0.3, 0.1, 1.0;
+    orient.normalize();
+    const Eigen::VectorXd direction = orient.row(0).transpose();
+    double exact = 0.0;
+    EXPECT_FALSE(
+        gp->calculateExactDirectionalCurvature(midpoint, direction, exact));
+    EXPECT_TRUE(std::isnan(exact));
+    const auto hessian = gp->prepareMeanHessian(midpoint);
+    ASSERT_TRUE(hessian);
+    Eigen::VectorXd action;
+    EXPECT_FALSE(hessian(direction, action));
+
+    // The planted image gradients are a forward difference of 50. A refusal
+    // is NaN, not that stencil.
+    gpr::Observation approx_obs;
+    approx_obs.R.resize(2, midpoint.cols());
+    approx_obs.R.row(0) = midpoint.row(0);
+    approx_obs.R.row(1) = midpoint.row(0) + 0.01 * orient.row(0);
+    approx_obs.G = gpr::Coord::Zero(2, midpoint.cols());
+    approx_obs.G.row(1) = 50.0 * 0.01 * orient.row(0);
+    approx_obs.E = gpr::FieldMatrixd::Zero(1, 2);
+    EXPECT_TRUE(std::isnan(calculateCurvatureForTest(orient, approx_obs)));
+
+    gpr::Coord R_latest_conv, R_previous, orient_latest_conv, orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0, num_es1 = 0;
+    double curvature = 0.0;
+    std::string relaxation_log;
+    {
+        ClogCapture capture;
+        curvature = performRotationAndTranslationWithGPR(
+            1e-12, middle_point, orient, R_latest_conv, R_previous,
+            orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+        relaxation_log = capture.text();
+    }
+    EXPECT_TRUE(std::isnan(curvature));
+    // No translation was taken from the NaN curvature.
+    EXPECT_EQ(R_new.size(), 0);
+    EXPECT_TRUE((middle_point.R.array() == midpoint.array()).all());
+    EXPECT_EQ(num_esmax, 1);
+    EXPECT_NE(
+        relaxation_log.find("Stopped relaxation phase: non-finite curvature"),
+        std::string::npos);
+}
+
+TEST_F(AtomicDimerTest, RefusedCurvatureIsNaNAndSkipsTranslation)
+{
+    verifyRefusedCurvatureSkipsTranslation();
 }
 
 TEST_F(AtomicDimerTest, HssvdVarianceReportsGradientUncertainty)
