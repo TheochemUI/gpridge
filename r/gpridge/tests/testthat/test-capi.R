@@ -1018,6 +1018,16 @@ test_that("harmonic halves match the analytic Lennard-Jones stretch", {
   expect_identical(cond_half$source, consts$GPR_HTST_SOURCE_CONDITIONED)
   expect_identical(cond_half$oracle_calls, 0L)
   expect_equal(cond_half$ln_sum, analytic, tolerance = 1e-12)
+
+  hvp_err <- tryCatch(
+    model_condition_fixed_hessian(fit$model, x0, p0$energy, p0$gradient, x0,
+                                  hvp = function(x, v) stop("boom in hvp")),
+    gpridge_error = function(e) e,
+    error = function(e) e
+  )
+  expect_s3_class(hvp_err, "gpridge_error")
+  expect_identical(hvp_err$status, consts$GPR_ERR_ORACLE)
+  expect_match(conditionMessage(hvp_err), "boom in hvp")
 })
 
 test_that("searches report their halves without extra oracle calls", {

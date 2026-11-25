@@ -1279,6 +1279,11 @@ static void copy_c_prefactors(gpr_neb_t handle, gpr::neb::GPNEBResult &out) {
     core.frequencies = Eigen::Map<const Eigen::VectorXd>(
         frequencies.data(), static_cast<Eigen::Index>(frequencies.size()));
     core.measured = measured;
+    if (core.status == gpr::htst::Status::Unavailable) {
+      const char *err = gpr_last_error();
+      if (err && *err)
+        core.message = err;
+    }
     out.harmonic_halves[static_cast<size_t>(point)] = std::move(core);
   }
 }
@@ -1599,7 +1604,7 @@ void store_band_halves(const htst::EvaluationRecord &record,
                        const gpr::neb::GPNEBResult &neb,
                        const std::optional<gpr::InputParameters> &params,
                        const std::optional<gpr::AtomsConfiguration> &atoms,
-                       const gpr::neb::NEBOracle &oracle,
+                       const htst::GradientOracle &gradient,
                        const htst::SearchRequest &request) {
   if (!request.enabled || !atoms)
     return;
@@ -1607,9 +1612,6 @@ void store_band_halves(const htst::EvaluationRecord &record,
   if (neb.path && neb.max_energy_image >= 0 &&
       neb.max_energy_image < neb.path->numImages())
     climbing = neb.path->image(neb.max_energy_image).positions;
-  const auto gradient = [oracle](const Eigen::VectorXd &x) {
-    return oracle(x).second;
-  };
   htst::lastSearchHalves() = htst::bandHalves(
       record, initial, final_state, climbing, neb.force_stop_positions,
       neb.force_stop_gradients, neb.force_stop_displacement,
@@ -2536,7 +2538,9 @@ NB_MODULE(_core, m) {
               "zeros to n_coords.")
       .def_ro("measured", &htst::Half::measured,
               "1 for each mode, in the order of frequencies, whose direction "
-              "the oracle measured; padded with zeros to n_coords.");
+              "the oracle measured; padded with zeros to n_coords.")
+      .def_ro("message", &htst::Half::message,
+              "Failure reason when status is UNAVAILABLE, or empty.");
 
   m.attr("HTST_OMEGA_EV_ANGSTROM_AMU") = htst::evAngstromAmuOmega();
 
@@ -4856,12 +4860,15 @@ NB_MODULE(_core, m) {
         htst::EvaluationRecord record;
         const gpr::neb::NEBOracle search_oracle =
             recording_oracle(cpp_oracle, record, request.enabled);
+        const htst::GradientOracle prefactor_gradient =
+            request.enabled ? python_gradient(py_oracle)
+                            : htst::GradientOracle{};
         {
           nb::gil_scoped_release release;
           gpr::neb::GPNEBResult result = gpr::neb::gpNEB(
               search_oracle, initial, final_state, n_images, config);
           store_band_halves(record, initial, final_state, result, search_params,
-                            search_atoms, cpp_oracle, request);
+                            search_atoms, prefactor_gradient, request);
           result.harmonic_halves = htst::lastSearchHalves();
           return result;
         }
@@ -5021,6 +5028,9 @@ NB_MODULE(_core, m) {
         htst::EvaluationRecord record;
         const gpr::neb::NEBOracle search_oracle =
             recording_oracle(cpp_oracle, record, request.enabled);
+        const htst::GradientOracle prefactor_gradient =
+            request.enabled ? python_gradient(py_oracle)
+                            : htst::GradientOracle{};
         // Session shared across the NEB + dimer phases.
         gpr::neb::ActiveLearningSession session;
         session.gp_setup = config.gp_setup;
@@ -5033,7 +5043,8 @@ NB_MODULE(_core, m) {
               gpr::neb::runOCINEBRefined(search_oracle, initial, final_state,
                                          n_images, config, oci_config, session);
           store_band_halves(record, initial, final_state, result.neb_result,
-                            search_params, search_atoms, cpp_oracle, request);
+                            search_params, search_atoms, prefactor_gradient,
+                            request);
           result.neb_result.harmonic_halves = htst::lastSearchHalves();
           return result;
         }
@@ -5208,16 +5219,17 @@ NB_MODULE(_core, m) {
         htst::EvaluationRecord record;
         const gpr::optim::OracleFn search_oracle =
             recording_oracle(cpp_oracle, record, request.enabled);
+        const htst::GradientOracle prefactor_gradient =
+            request.enabled ? python_gradient(py_oracle)
+                            : htst::GradientOracle{};
         {
           nb::gil_scoped_release release;
           gpr::optim::MinimizationResult result = gpr::optim::gp_minimize(
               search_oracle, x_init, atoms_config, config, policy_ptr);
           if (request.enabled) {
-            const auto gradient = [cpp_oracle](const Eigen::VectorXd &x) {
-              return cpp_oracle(x).second;
-            };
-            htst::lastSearchHalves()[GPR_HTST_REACTANT] = htst::minimumHalf(
-                record, result.x_final, atoms_config, gradient, request);
+            htst::lastSearchHalves()[GPR_HTST_REACTANT] =
+                htst::minimumHalf(record, result.x_final, atoms_config,
+                                  prefactor_gradient, request);
           }
           return result;
         }
@@ -5345,7 +5357,15 @@ NB_MODULE(_core, m) {
                         "need atoms_config)");
         if (rc != GPR_SUCCESS)
           raise_for_c_status(rc);
-        return half_from_c(half, frequencies, measured);
+        htst::Half out = half_from_c(half, frequencies, measured);
+        if (stored)
+          out.message = stored->message;
+        else if (out.status == htst::Status::Unavailable) {
+          const char *err = gpr_last_error();
+          if (err && *err)
+            out.message = err;
+        }
+        return out;
       },
       "point"_a, "The HTST half of this thread's last search at point.");
 

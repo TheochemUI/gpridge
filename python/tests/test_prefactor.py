@@ -811,3 +811,156 @@ def test_htst_half_rejects_wrong_dimension_and_validates_request_masses():
     res = gpr_optim.gp_minimize(oracle, x_min, cfg, min_cfg)
     assert math.isfinite(res.e_final)
     request_prefactor()
+
+
+def test_correlated_ln_sum_std_matches_hessian_trace_variance_and_blocks_early_stop(
+    eckart_model,
+):
+    gp, _, _ = eckart_model
+    x = triatomic(ECKART_OFFSET, np.array([0.02, 0.02, 0.02]))
+    surr = HtstOptions()
+    surr.mode = HtstMode.SURROGATE
+    half = htst_half(x, HtstKind.SADDLE, model=gp, options=surr)
+    assert half.status == HtstStatus.OK
+
+    proj_opts = DerivativeOptions()
+    proj_opts.project_rigid = True
+    h_proj, _, report = gp.mean_hessian_batch(x[None, :], proj_opts)
+    assert report.ok()
+    evals, evecs = np.linalg.eigh(0.5 * (h_proj[0] + h_proj[0].T))
+    w_sum = np.zeros((9, 9))
+    max_mode_std = 0.0
+    for idx, lam in enumerate(evals):
+        if lam <= 1e-8:
+            continue
+        v = evecs[:, idx]
+        w_i = (0.5 / lam) * np.outer(v, v)
+        var_i, r_i = gp.hessian_trace_variance(x[None, :], w_i[None, :, :])
+        assert r_i.ok()
+        max_mode_std = max(max_mode_std, math.sqrt(max(float(var_i[0]), 0.0)))
+        w_sum += w_i
+
+    total_var, r_tot = gp.hessian_trace_variance(x[None, :], w_sum[None, :, :])
+    assert r_tot.ok()
+    expected_std = math.sqrt(max(float(total_var[0]), 0.0))
+    assert half.ln_sum_std == pytest.approx(expected_std, rel=1e-9, abs=1e-12)
+    assert half.ln_sum_std > max_mode_std * 1.1
+
+    mid = HtstOptions()
+    mid.mode = HtstMode.SURROGATE
+    mid.tolerance = 0.5 * (max_mode_std + half.ln_sum_std)
+    mid_half = htst_half(x, HtstKind.SADDLE, model=gp, options=mid)
+    assert not mid_half.converged
+
+
+def test_soft_positive_mode_and_absolute_hz_units():
+    no_proj = HtstOptions()
+    no_proj.project_translation = False
+    no_proj.project_rotation = False
+    x1 = np.zeros(3)
+
+    soft = htst_half_from_hessian(
+        np.diag([1e-9, 1.0, 1.0]), x1, HtstKind.MINIMUM, options=no_proj
+    )
+    assert soft.status == HtstStatus.OK
+    assert soft.n_modes == 3
+    assert soft.n_negative == 0
+
+    zero_mode = htst_half_from_hessian(
+        np.diag([0.0, 1.0, 1.0]), x1, HtstKind.MINIMUM, options=no_proj
+    )
+    assert zero_mode.status == HtstStatus.WRONG_INDEX
+    assert zero_mode.n_modes == 2
+
+    k, m1, m2 = 3.0, 1.0, 4.0
+    mu = m1 * m2 / (m1 + m2)
+    h2 = np.zeros((6, 6))
+    h2[0, 0] = h2[3, 3] = k
+    h2[0, 3] = h2[3, 0] = -k
+    x2 = np.array([0.0, 0.0, 0.0, 1.5, 0.0, 0.0])
+    si = HtstOptions()
+    si.omega_scale = gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU
+    diatomic = htst_half_from_hessian(
+        h2, x2, HtstKind.MINIMUM, options=si, masses=np.array([m1, m2])
+    )
+    expected_hz = (
+        math.sqrt(k / mu) * gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU / TWO_PI
+    )
+    assert diatomic.status == HtstStatus.OK
+    assert diatomic.n_modes == 1
+    assert diatomic.frequencies[0] == pytest.approx(expected_hz, rel=1e-11)
+    assert math.exp(diatomic.ln_sum) == pytest.approx(expected_hz, rel=1e-11)
+
+
+def test_search_result_preserved_when_post_search_prefactor_raises():
+    # 1. gp_minimize preserves x_final when post-search MEASURED oracle raises.
+    base_min = Counted(muller_brown_internal, MB_OFFSET)
+    x_min = triatomic(MB_OFFSET, MB_MINIMUM)
+    cfg = atoms_config(3)
+    min_cfg = gpr_optim.MinimizationConfig()
+    min_cfg.verbose = False
+    min_cfg.max_iter = 20
+    min_cfg.max_oracle_calls = 3
+
+    calls = [0]
+
+    def failing_min_oracle(x):
+        calls[0] += 1
+        if calls[0] > 3:
+            raise RuntimeError("post-search min boom")
+        return base_min(x)
+
+    measured = HtstOptions()
+    measured.mode = HtstMode.MEASURED
+    request_prefactor(measured)
+    try:
+        min_res = gpr_optim.gp_minimize(failing_min_oracle, x_min, cfg, min_cfg)
+        assert min_res.oracle_calls <= 3
+        assert np.all(np.isfinite(min_res.x_final))
+        min_half = search_prefactor(HtstPoint.REACTANT)
+        assert min_half.status == HtstStatus.UNAVAILABLE
+        assert "post-search min boom" in min_half.message
+    finally:
+        request_prefactor()
+
+    # 2. gp_neb preserves its band result when post-search MEASURED oracle raises.
+    base_neb = Counted(muller_brown_internal, MB_OFFSET)
+    reactant = triatomic(MB_OFFSET, MB_MINIMUM)
+    product = triatomic(MB_OFFSET, MB_PRODUCT)
+    neb_cfg = gpr_optim.GPNEBConfig()
+    neb_cfg.mode = gpr_optim.NEBMode.Standard
+    neb_cfg.verbose = False
+    neb_cfg.max_outer_iter = 1
+    neb_cfg.conv_tol = 1e6
+
+    disabled = HtstOptions()
+    disabled.enabled = False
+    request_prefactor(disabled)
+    dry = gpr_optim._core.gp_neb(
+        base_neb, reactant, product, 3, neb_cfg, atoms_config=cfg
+    )
+    neb_budget = dry.oracle_calls
+
+    neb_calls = [0]
+
+    def failing_neb_oracle(x):
+        neb_calls[0] += 1
+        if neb_calls[0] > neb_budget:
+            raise RuntimeError("post-search neb boom")
+        return base_neb(x)
+
+    request_prefactor(measured)
+    try:
+        neb_res = gpr_optim._core.gp_neb(
+            failing_neb_oracle, reactant, product, 3, neb_cfg, atoms_config=cfg
+        )
+        assert neb_res.path is not None
+        assert neb_res.oracle_calls == neb_budget
+        neb_half = neb_res.prefactor(HtstPoint.REACTANT)
+        assert neb_half.status == HtstStatus.UNAVAILABLE
+        assert "post-search neb boom" in neb_half.message
+        pref_half = search_prefactor(HtstPoint.REACTANT)
+        assert pref_half.status == HtstStatus.UNAVAILABLE
+        assert "post-search neb boom" in pref_half.message
+    finally:
+        request_prefactor()
