@@ -144,8 +144,11 @@ About the result:
   model no features to fit. The minimizer then spends its oracle budget
   without converging. Use a potential of an atomic system.
 - =config%max_iter= bounds outer surrogate-relaxation cycles of up to 200
-  inner surrogate steps each. =config%max_oracle_calls= is never exceeded;
-  0 leaves the calls unbounded.
+  inner surrogate steps each. Call =gpr_minimize_request_max_inner_steps=
+  (C ABI 1.18) before =gpr_minimize= to change that cap for the next search
+  on the thread; the C entry point of the same name does the same.
+  =config%max_oracle_calls= is never exceeded; 0 leaves the calls
+  unbounded.
 - The first failed oracle evaluation ends =gpr_minimize= with
   =GPR_ERR_ORACLE=.
 
