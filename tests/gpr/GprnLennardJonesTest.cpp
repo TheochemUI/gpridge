@@ -361,6 +361,35 @@ TEST(GprnLennardJones, SecantCurvatureReachesTheBandAndChangesIt)
     EXPECT_NE(on.band_bytes, off.band_bytes) << on.output;
 }
 
+// The Ne pentamer with the MMF dimer driving the saddle search. Every true
+// force is one measurement, and each measurement after the first adds at most
+// one pair to the ledger: the dimer that took it counts the pair, and the band
+// session that receives the same row does not count it again. 56 oracle calls
+// can form at most 55 pairs; the run forms 54, none refused.
+TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const auto [reactant, product] = pentamerEndpoints();
+    const auto run = runGprn(
+        "pentamer-secant-mmf", conText(reactant, "20.180", "Ne"),
+        conText(product, "20.180", "Ne"),
+        "--max-iterations 60 --use-mmf true "
+        "--secant-hessian-method bofill --secant-hessian-consistency true "
+        "--secant-seed-curvature true --secant-consistency-tolerance 1e-6 "
+        "--secant-fd-step 0.001");
+    ASSERT_EQ(run.status, 0) << run.output;
+    ASSERT_TRUE(run.converged) << run.output;
+    const int accepted = secantCount(run.output, "Secant pairs accepted");
+    const int rejected = secantCount(run.output, "Secant pairs rejected");
+    ASSERT_GE(accepted, 0) << run.output;
+    ASSERT_GE(rejected, 0) << run.output;
+    EXPECT_LE(accepted + rejected, run.oracle_calls - 1)
+        << "a measurement adds at most one pair\n"
+        << run.output;
+    EXPECT_EQ(accepted, 54) << run.output;
+    EXPECT_EQ(rejected, 0) << run.output;
+}
+
 std::string readCon(const char* relative)
 {
     std::ifstream input(relative);

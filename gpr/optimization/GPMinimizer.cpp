@@ -209,8 +209,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     Eigen::Index seeded_row_count = 0;
     SecantHessian secant(config.secant.method);
     std::size_t checked_secant_pairs = 0;
-    std::size_t secant_observations = 0;
-    std::size_t prior_secant_observations = 0;
+    std::size_t prior_secant_pairs = 0;
 
     // Every attempted evaluation counts toward max_oracle_calls, finite or
     // not, and no evaluation is started once the budget is spent.
@@ -228,9 +227,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             const bool moved =
                 had_reference &&
                 !(secant.referencePosition().array() == x.array()).all();
-            const bool updated = secant.observe(x, measured.second);
-            secant.noteEnergy(measured.first);
-            ++secant_observations;
+            const bool updated =
+                secant.observe(x, measured.second, measured.first);
             if (moved && !updated) ++result.secant_update_failures;
             result.secant_pairs = static_cast<int>(secant.pairs());
         }
@@ -410,14 +408,14 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             result.total_iterations, result.oracle_calls, hyperparameter_refits,
             static_cast<int>(session.training_obs.R.rows()));
         // The GP is conditioned on the residual of the latest secant
-        // quadratic, which moves with every measured force.
+        // quadratic, which moves with every accepted pair.
         bool secant_prior_moved = false;
         if (config.secant.quadratic_prior_mean && secant.available() &&
-            prior_secant_observations != secant_observations) {
+            prior_secant_pairs != secant.pairs()) {
             session.gp.setSecantQuadraticPrior(
                 secant.referencePosition(), secant.referenceGradient(),
                 secant.hessian(), secant.referenceEnergy());
-            prior_secant_observations = secant_observations;
+            prior_secant_pairs = secant.pairs();
             secant_prior_moved = true;
         }
         if (!session.hyperparametersNeedRefit() && secant_prior_moved) {

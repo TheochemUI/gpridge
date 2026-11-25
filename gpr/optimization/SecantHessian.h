@@ -88,10 +88,8 @@ public:
         if (method_ == SecantHessianMethod::BFGS && pairs_ == 0) {
             const double ss = step.squaredNorm();
             const double ys = gradient_change.dot(step);
-            const double resolution =
-                std::sqrt(std::numeric_limits<double>::epsilon()) *
-                std::max(1.0, gradient_change.norm() * step.norm());
-            if (!(ys > resolution) || !std::isfinite(ys) || !std::isfinite(ss))
+            if (!bfgsCurvatureResolved(gradient_change, step, ys) ||
+                !std::isfinite(ss))
                 return false;
             candidate.diagonal().setConstant(ys / ss);
         }
@@ -129,6 +127,21 @@ public:
         appendMeasuredStep(step);
         ++pairs_;
         return true;
+    }
+
+    /// Observe a geometry together with its energy. The quadratic mean expands
+    /// about the reference geometry, so the energy is kept only when this
+    /// geometry becomes that reference: the first geometry, or an accepted
+    /// pair. A refused pair leaves both the reference and its energy alone,
+    /// and an accepted geometry whose energy is not finite leaves no
+    /// reference energy rather than the previous geometry's.
+    [[nodiscard]] bool observe(const Eigen::VectorXd& position,
+                               const Eigen::VectorXd& gradient, double energy)
+    {
+        const bool first = previous_position_.size() == 0;
+        const bool accepted = observe(position, gradient);
+        if (accepted || first) noteEnergy(energy);
+        return accepted;
     }
 
     /// Energy at the latest observed geometry. The quadratic mean expands
@@ -180,6 +193,12 @@ public:
     {
         return last_step_;
     }
+    /// Orthonormal basis of the span of every accepted step, one column per
+    /// independent direction. Each step is
+    /// reduced to a unit direction first, so neither its length nor the units
+    /// of the Hessian it fed decide membership, and a direction within the
+    /// square root of epsilon of the span adds nothing. It has at most one
+    /// column per dimension however many pairs were accepted.
     [[nodiscard]] const Eigen::MatrixXd& measuredSteps() const noexcept
     {
         return measured_steps_;
@@ -247,11 +266,38 @@ public:
     }
 
 private:
+    /// y.s > 0 only resolves positive curvature when it exceeds the rounding
+    /// of the products that formed it. Cauchy-Schwarz bounds y.s by |y||s|, so
+    /// the resolution is that product scaled by the square root of epsilon: it
+    /// carries the units of y and s and does not reject a small step whose
+    /// curvature is exact.
+    static bool bfgsCurvatureResolved(const Eigen::VectorXd& gradient_change,
+                                      const Eigen::VectorXd& step, double ys)
+    {
+        const double resolution =
+            std::sqrt(std::numeric_limits<double>::epsilon()) *
+            gradient_change.norm() * step.norm();
+        return std::isfinite(ys) && ys > resolution;
+    }
+
     void appendMeasuredStep(const Eigen::VectorXd& step)
     {
+        const double length = step.norm();
+        if (!(length > 0.0) || !std::isfinite(length)) return;
+        if (measured_steps_.rows() != step.size())
+            measured_steps_ = Eigen::MatrixXd(step.size(), 0);
+        Eigen::VectorXd direction = step / length;
+        // Two passes: one projection leaves a rounding residue that grows
+        // with the basis size.
+        for (int pass = 0; pass < 2; ++pass)
+            direction -=
+                measured_steps_ * (measured_steps_.transpose() * direction);
+        const double outside = direction.norm();
+        if (!(outside > std::sqrt(std::numeric_limits<double>::epsilon())))
+            return;
         const Eigen::Index column = measured_steps_.cols();
         measured_steps_.conservativeResize(step.size(), column + 1);
-        measured_steps_.col(column) = step;
+        measured_steps_.col(column) = direction / outside;
     }
     static bool updateBfgs(Eigen::MatrixXd& matrix, const Eigen::VectorXd& step,
                            const Eigen::VectorXd& gradient_change)
@@ -262,10 +308,7 @@ private:
         if (!(ys > 0.0) || !(sBs > 0.0) || !std::isfinite(ys) ||
             !std::isfinite(sBs))
             return false;
-        const double resolution =
-            std::sqrt(std::numeric_limits<double>::epsilon()) *
-            std::max(1.0, gradient_change.norm() * step.norm());
-        if (!(ys > resolution)) return false;
+        if (!bfgsCurvatureResolved(gradient_change, step, ys)) return false;
         const Eigen::MatrixXd candidate =
             matrix + gradient_change * gradient_change.transpose() / ys -
             action * action.transpose() / sBs;
