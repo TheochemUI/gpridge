@@ -2478,6 +2478,7 @@ public:
     /// the MAP objective is discarded and the SCG point is kept. A flat
     /// ridge otherwise moves the hyperparameters without a better fit.
     void setRequireScgFallbackImprovement(bool enabled) noexcept;
+    [[nodiscard]] bool requiresScgFallbackImprovement() const noexcept;
     [[nodiscard]] bool lastScgHitIterationBudgetForTesting() const noexcept
     {
         return last_scg_exhausted_iteration_budget_;

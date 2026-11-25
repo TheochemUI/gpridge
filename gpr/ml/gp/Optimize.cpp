@@ -4966,6 +4966,11 @@ void GaussianProcessRegression::setRequireScgFallbackImprovement(
     optimizer_state_->require_scg_fallback_improvement = enabled;
 }
 
+bool GaussianProcessRegression::requiresScgFallbackImprovement() const noexcept
+{
+    return optimizer_state_->require_scg_fallback_improvement;
+}
+
 std::size_t GaussianProcessRegression::nonfiniteMarginalLikelihoodRejections()
     const noexcept
 {

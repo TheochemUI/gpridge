@@ -8716,15 +8716,18 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
 {
     struct RequireImprovingFallback {
         gpr::GaussianProcessRegression* model = nullptr;
+        bool prior = false;
         explicit RequireImprovingFallback(gpr::GaussianProcessRegression* gp)
             : model(gp)
         {
-            if (model != nullptr) model->setRequireScgFallbackImprovement(true);
+            if (model == nullptr) return;
+            prior = model->requiresScgFallbackImprovement();
+            model->setRequireScgFallbackImprovement(true);
         }
         ~RequireImprovingFallback()
         {
             if (model != nullptr)
-                model->setRequireScgFallbackImprovement(false);
+                model->setRequireScgFallbackImprovement(prior);
         }
         RequireImprovingFallback(const RequireImprovingFallback&) = delete;
         RequireImprovingFallback& operator=(const RequireImprovingFallback&) =
