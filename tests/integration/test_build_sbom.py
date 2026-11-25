@@ -2291,6 +2291,29 @@ def test_a_repository_without_a_commit_is_dirty(tmp_path: Path) -> None:
     assert module.git_provenance(source, "v") == ("v", "true")
 
 
+def test_depfile_lists_the_git_head_and_its_branch_ref(tmp_path: Path) -> None:
+    module = _generator_module()
+    source = _committed_repo(tmp_path / "repo", {"meson.build": "project('t')\n"})
+    branch = subprocess.run(
+        ["git", "-C", str(source), "symbolic-ref", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    info = _write_info(tmp_path / "build", [])
+    depfile = tmp_path / "gpridge-sbom.d"
+    _generate(
+        tmp_path / "out",
+        info,
+        source_root=source,
+        environment={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+        extra=("--depfile", str(depfile)),
+    )
+    listed = depfile.read_text(encoding="utf-8").split()
+    for path in (source / ".git" / "HEAD", source / ".git" / branch):
+        assert module.depfile_escape(path.resolve()) in listed, path
+
+
 @pytest.mark.parametrize("name", ["bin", "lib", "tmp"])
 def test_a_user_named_like_a_system_directory_keeps_system_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
