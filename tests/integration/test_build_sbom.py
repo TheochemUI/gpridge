@@ -906,7 +906,7 @@ def test_disabled_sbom_does_not_search_other_installations(
         monkeypatch.setattr(
             module,
             "_core_build_info",
-            lambda: {"sbom_sha256": "", "source_date_epoch": "", "version": "0.7.0"},
+            lambda: {"sbom_sha256": "", "source_date_epoch": "", "version": "1.2.3"},
         )
         monkeypatch.setattr(module, "_runtime_components", lambda: [])
 
@@ -920,7 +920,7 @@ def test_disabled_sbom_does_not_search_other_installations(
     assert info["source"] == "sbom-disabled"
     assert info["sbom_sha256"] == ""
     assert info["dependencies"] == {}
-    assert info["version"] == "0.7.0"
+    assert info["version"] == "1.2.3"
 
 
 def _write_info(directory: Path, dependencies: list) -> Path:
@@ -1666,7 +1666,7 @@ def _subproject_fixture(tmp_path: Path) -> tuple[Path, dict]:
     bare.mkdir()
     (bare / "meson.build").write_text("project('bare', 'c', version: '2.0')\n")
     project = {
-        "version": "0.7.0",
+        "version": "1.2.3",
         "license": ["MIT"],
         "subproject_dir": "subprojects",
         "subprojects": [
@@ -1742,7 +1742,7 @@ def test_in_tree_versions_and_licenses_come_from_subproject_metadata(
     )
     assert components["core-math"]["version_source"] == "wrap-revision"
     assert components["core-math"]["license"] == "MIT"
-    assert components["gpr_canonical_tiles"]["version"] == "0.7.0"
+    assert components["gpr_canonical_tiles"]["version"] == "1.2.3"
     assert components["gpr_canonical_tiles"]["license"] == "MIT"
     for item in components.values():
         assert item["license"] != "NOASSERTION", item["name"]
@@ -3503,7 +3503,7 @@ def test_license_file_honours_spdx_identifier_headers(tmp_path: Path) -> None:
     metadata = module.SubprojectMetadata(
         directory.parent,
         {
-            "version": "0.7.0",
+            "version": "1.2.3",
             "subproject_dir": ".",
             "subprojects": [{"name": "ira", "version": "2.2.0"}],
         },
