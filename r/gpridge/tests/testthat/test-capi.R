@@ -885,6 +885,8 @@ test_that("Bayesian quadrature explicit box is stored and checked", {
   expect_identical(bq_call(bq, "n_observations"), 3L)
   rm(bq)
   invisible(gc())
+})
+
 lj_dimer_model <- function() {
   r_min <- 2^(1 / 6)
   positions <- t(vapply(0:6, function(i) {
