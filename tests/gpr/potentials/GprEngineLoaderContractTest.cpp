@@ -16,10 +16,10 @@
 /// {1, 0, 1} without the later optional symbols. A newer minor (for
 /// example "engine ABI stamp 1.12 (layout 1) cannot serve host stamp 1.11
 /// (layout 1)") or a different major or layout is refused. The plugin's
-/// own rgpot_engine_abi_compatible answers for a host that asks it: it
-/// serves a host whose required minor is at most the plugin's, since a
-/// minor bump only adds calls. This test still requires the loaded stamp
-/// to equal the header macros.
+/// own rgpot_engine_abi_compatible answers that same rule: equal major,
+/// equal layout revision, and a plugin minor no newer than the host's.
+/// An older plugin minor is accepted and a newer one is refused. This
+/// test still requires the loaded stamp to equal the header macros.
 ///
 /// Those contracts live in other repositories, so nothing here fails when
 /// they break. These pin them from this side: a change that drops a symbol,
@@ -236,6 +236,46 @@ TEST_F(GprEngineLoaderContract, ReportsTheAbiStampOfThePinnedHeader)
     EXPECT_EQ(stamp.layout_revision, RGPOT_ENGINE_ABI_LAYOUT_REVISION);
 }
 
+// rgpot_engine_abi_compatible is this plugin answering a host stamp.
+// The published rule, RgpotEngineAbiStamp::serves in the vendored
+// rgpot-core, is equal major, equal layout revision, and a plugin minor
+// no newer than the host. These four stamps pin both minor directions
+// and both mismatches. The loaded library is this plugin, so a higher
+// host minor means the plugin is the older one.
+TEST_F(GprEngineLoaderContract, ServesOlderPluginMinorAndRefusesNewerOrMismatch)
+{
+    using compat_fn = int (*)(const RgpotEngineAbiStamp*);
+    auto compat_sym = reinterpret_cast<compat_fn>(
+        dlsym(handle_, "rgpot_engine_abi_compatible"));
+    ASSERT_NE(compat_sym, nullptr);
+    static_assert(RGPOT_ENGINE_ABI_MINOR > 0,
+                  "one minor behind the plugin must not wrap");
+
+    const RgpotEngineAbiStamp older_plugin{
+        RGPOT_ENGINE_ABI_VERSION,
+        static_cast<unsigned short>(RGPOT_ENGINE_ABI_MINOR + 1),
+        RGPOT_ENGINE_ABI_LAYOUT_REVISION};
+    EXPECT_EQ(compat_sym(&older_plugin), 1);
+
+    const RgpotEngineAbiStamp newer_plugin{RGPOT_ENGINE_ABI_VERSION, 0,
+                                           RGPOT_ENGINE_ABI_LAYOUT_REVISION};
+    EXPECT_EQ(compat_sym(&newer_plugin), 0);
+    const RgpotEngineAbiStamp one_behind{
+        RGPOT_ENGINE_ABI_VERSION,
+        static_cast<unsigned short>(RGPOT_ENGINE_ABI_MINOR - 1),
+        RGPOT_ENGINE_ABI_LAYOUT_REVISION};
+    EXPECT_EQ(compat_sym(&one_behind), 0);
+
+    const RgpotEngineAbiStamp wrong_major{
+        static_cast<unsigned short>(RGPOT_ENGINE_ABI_VERSION + 1),
+        RGPOT_ENGINE_ABI_MINOR, RGPOT_ENGINE_ABI_LAYOUT_REVISION};
+    EXPECT_EQ(compat_sym(&wrong_major), 0);
+    const RgpotEngineAbiStamp wrong_layout{
+        RGPOT_ENGINE_ABI_VERSION, RGPOT_ENGINE_ABI_MINOR,
+        static_cast<unsigned short>(RGPOT_ENGINE_ABI_LAYOUT_REVISION + 1)};
+    EXPECT_EQ(compat_sym(&wrong_layout), 0);
+}
+
 TEST_F(GprEngineLoaderContract, ExportsGenericEngineAbiStampAndCompatibility)
 {
     using stamp_fn = RgpotEngineAbiStamp (*)();
@@ -254,14 +294,17 @@ TEST_F(GprEngineLoaderContract, ExportsGenericEngineAbiStampAndCompatibility)
 
     EXPECT_EQ(compat_sym(nullptr), 0);
     EXPECT_EQ(compat_sym(&stamp), 1);
-    const RgpotEngineAbiStamp older_host{RGPOT_ENGINE_ABI_VERSION, 0,
-                                         RGPOT_ENGINE_ABI_LAYOUT_REVISION};
-    EXPECT_EQ(compat_sym(&older_host), 1);
+    // Host minor above this plugin: the plugin is the older minor.
     const RgpotEngineAbiStamp newer_host{
         RGPOT_ENGINE_ABI_VERSION,
         static_cast<unsigned short>(RGPOT_ENGINE_ABI_MINOR + 1),
         RGPOT_ENGINE_ABI_LAYOUT_REVISION};
-    EXPECT_EQ(compat_sym(&newer_host), 0);
+    EXPECT_EQ(compat_sym(&newer_host), 1);
+    // Host minor below this plugin: the plugin is the newer minor.
+    // Minor 0 is the stamp of a library without rgpot_engine_abi_stamp.
+    const RgpotEngineAbiStamp older_host{RGPOT_ENGINE_ABI_VERSION, 0,
+                                         RGPOT_ENGINE_ABI_LAYOUT_REVISION};
+    EXPECT_EQ(compat_sym(&older_host), 0);
     const RgpotEngineAbiStamp wrong_major{
         static_cast<unsigned short>(RGPOT_ENGINE_ABI_VERSION + 1),
         RGPOT_ENGINE_ABI_MINOR, RGPOT_ENGINE_ABI_LAYOUT_REVISION};
