@@ -1252,6 +1252,14 @@ public:
     /// mean gradient.
     [[nodiscard]] bool calculateMeanHessian(const Coord& R,
                                             Eigen::MatrixXd& hessian);
+    /// Directional curvature v^T H_mu(R) v of the posterior mean. True only
+    /// for an analytic contraction (inverse-distance or affine-chart kernel
+    /// Hessian, spectral block, exact active-posterior sum, geodesic-heat
+    /// pair expansion). A mean without one, and an exact operator that
+    /// refuses the query, returns false. The predicted-gradient stencil is
+    /// not a substitute.
+    [[nodiscard]] bool calculateExactDirectionalCurvature(
+        const Coord& R, const Eigen::VectorXd& direction, double& curvature);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
