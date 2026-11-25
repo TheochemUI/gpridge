@@ -914,7 +914,7 @@ end
     hvp_err = try
         model_condition_fixed_hessian(
             model, x0, [p0.energy], p0.gradient, x0;
-            hvp=(x, v) -> error("boom in hvp"),
+            hvp=v -> error("boom in hvp"),
         )
         nothing
     catch e

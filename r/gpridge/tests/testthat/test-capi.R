@@ -1049,7 +1049,7 @@ test_that("harmonic halves match the analytic Lennard-Jones stretch", {
 
   hvp_err <- tryCatch(
     model_condition_fixed_hessian(fit$model, x0, p0$energy, p0$gradient, x0,
-                                  hvp = function(x, v) stop("boom in hvp")),
+                                  hvp = function(v) stop("boom in hvp")),
     gpridge_error = function(e) e,
     error = function(e) e
   )
