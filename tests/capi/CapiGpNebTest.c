@@ -10,11 +10,40 @@
  * atoms stay where they are, and the report says a GP ran.
  */
 
+#include <inttypes.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "gpr/capi/gpr_optim_c.h"
+
+/* tests/meson.build passes the backend's gp_neb_pins. A build that
+ * forgets them must not fall back to a looser count. */
+#ifndef GPR_TEST_GP_OIE_CALLS
+#error "GPR_TEST_GP_OIE_CALLS is set by tests/meson.build"
+#endif
+#ifndef GPR_TEST_OCINEB_CALLS
+#error "GPR_TEST_OCINEB_CALLS is set by tests/meson.build"
+#endif
+#ifndef GPR_TEST_GP_OIE_TRAJECTORY
+#error "GPR_TEST_GP_OIE_TRAJECTORY is set by tests/meson.build"
+#endif
+#ifndef GPR_TEST_GP_OIE_PATH
+#error "GPR_TEST_GP_OIE_PATH is set by tests/meson.build"
+#endif
+#ifndef GPR_TEST_GP_OIE_POTENTIAL_TRAJECTORY
+#error "GPR_TEST_GP_OIE_POTENTIAL_TRAJECTORY is set by tests/meson.build"
+#endif
+#ifndef GPR_TEST_GP_OIE_POTENTIAL_PATH
+#error "GPR_TEST_GP_OIE_POTENTIAL_PATH is set by tests/meson.build"
+#endif
+#ifndef GPR_TEST_OCINEB_TRAJECTORY
+#error "GPR_TEST_OCINEB_TRAJECTORY is set by tests/meson.build"
+#endif
+#ifndef GPR_TEST_OCINEB_PATH
+#error "GPR_TEST_OCINEB_PATH is set by tests/meson.build"
+#endif
 
 static int failures = 0;
 
@@ -34,6 +63,31 @@ static int failures = 0;
 #define N_COORDS (3 * N_ATOMS)
 #define N_IMAGES 5
 
+/* FNV-1a of the native IEEE-754 bytes. The same digest from two builds
+ * means those builds evaluated the same coordinates, energies and
+ * gradients, in the same order, to the same bits. */
+static const uint64_t kFnvOffset = 14695981039346656037ULL;
+static const uint64_t kFnvPrime = 1099511628211ULL;
+
+static uint64_t fnv1a(uint64_t hash, const void* bytes, size_t n)
+{
+    const unsigned char* p = (const unsigned char*)bytes;
+    size_t i;
+    for (i = 0; i < n; ++i) {
+        hash ^= (uint64_t)p[i];
+        hash *= kFnvPrime;
+    }
+    return hash;
+}
+
+static uint64_t note_evaluation(uint64_t hash, int n_coords, const double* x,
+                                const double* energy, const double* gradient)
+{
+    hash = fnv1a(hash, x, (size_t)n_coords * sizeof(double));
+    hash = fnv1a(hash, energy, sizeof(double));
+    return fnv1a(hash, gradient, (size_t)n_coords * sizeof(double));
+}
+
 /* Nearest-neighbour spacing of the layer: the LJ pair minimum. */
 static const double kSpacing = 1.122462048309373;
 
@@ -45,6 +99,7 @@ typedef struct {
     double layer[3 * N_FROZEN];
     int calls;
     int nonfinite; /* evaluations that returned a non-finite energy */
+    uint64_t trajectory; /* FNV-1a of this band's oracle evaluations */
 } adatom_state_t;
 
 static void layer_positions(double* x)
@@ -74,6 +129,7 @@ static void full_oracle(int n_coords, const double* x, double* e, double* g,
     (void)n_coords;
     ++state->calls;
     system_energy(x, e, g);
+    state->trajectory = note_evaluation(state->trajectory, n_coords, x, e, g);
     if (!isfinite(*e)) ++state->nonfinite;
 }
 
@@ -90,6 +146,9 @@ static void full_force(long n_atoms, const double* x, const int* atomic_nrs,
     system_energy(x, e, f);
     if (!isfinite(*e)) ++state->nonfinite;
     for (k = 0; k < 3 * n_atoms; ++k) f[k] = -f[k];
+    /* The library sees the force, which is the negated gradient. */
+    state->trajectory =
+        note_evaluation(state->trajectory, (int)(3 * n_atoms), x, e, f);
     if (variance) *variance = 0.0;
 }
 
@@ -176,6 +235,32 @@ static void report_of(gpr_neb_t result, gpr_neb_report_t* report)
     CHECK(gpr_neb_result_report(result, report) == GPR_SUCCESS);
 }
 
+/* Image coordinates and energies of the finished band, in image order. */
+static uint64_t path_digest(gpr_neb_t result)
+{
+    uint64_t hash = kFnvOffset;
+    int n = gpr_neb_result_n_images(result);
+    int i;
+    CHECK(n == N_IMAGES + 2);
+    for (i = 0; i < n; ++i) {
+        double x[N_COORDS];
+        double energy = 0.0;
+        CHECK(gpr_neb_result_image_positions(result, i, x, N_COORDS) ==
+              GPR_SUCCESS);
+        CHECK(gpr_neb_result_image_energy(result, i, &energy) == GPR_SUCCESS);
+        hash = fnv1a(hash, x, sizeof x);
+        hash = fnv1a(hash, &energy, sizeof energy);
+    }
+    return hash;
+}
+
+static void print_band_digest(const char* label, uint64_t trajectory,
+                              uint64_t path)
+{
+    printf("%s trajectory %016" PRIx64 "\n", label, trajectory);
+    printf("%s path %016" PRIx64 "\n", label, path);
+}
+
 int main(void)
 {
     adatom_state_t state;
@@ -190,6 +275,11 @@ int main(void)
     int plain_calls, gp_oie_calls, imax;
 
     CHECK(GPR_ABI_CHECK() == GPR_SUCCESS);
+    CHECK(strcmp(gpr_linalg_mode(), "reproducible") == 0);
+    /* Develop requires 32 GP-OIE calls and accepts any OCINEB count up
+     * to 56. A pin outside that contract would widen the test. */
+    CHECK(GPR_TEST_GP_OIE_CALLS == 32);
+    CHECK(GPR_TEST_OCINEB_CALLS <= 56);
 
     layer_positions(state.layer);
     g_layer_energy = 0.0;
@@ -241,6 +331,7 @@ int main(void)
     /* GP-OIE NEB over every atom with the layer frozen. */
     state.calls = 0;
     state.nonfinite = 0;
+    state.trajectory = kFnvOffset;
     gp = gpr_neb_search_gp(full_oracle, &state, atoms, NULL, initial,
                            final_state, N_COORDS, N_IMAGES, &gp_config);
     CHECK(gp != NULL);
@@ -258,7 +349,14 @@ int main(void)
         CHECK(state.nonfinite == 0);
         CHECK(state.calls < plain_calls);
         CHECK(state.calls == 32);
+        CHECK(state.calls == GPR_TEST_GP_OIE_CALLS);
         gp_oie_calls = state.calls;
+        {
+            const uint64_t path = path_digest(gp);
+            print_band_digest("GP-OIE NEB", state.trajectory, path);
+            CHECK(state.trajectory == GPR_TEST_GP_OIE_TRAJECTORY);
+            CHECK(path == GPR_TEST_GP_OIE_PATH);
+        }
         CHECK(fabs(report.barrier - plain_barrier) < 0.02);
         check_saddle(gp, initial, plain_saddle[2]);
         gpr_neb_result_destroy(gp);
@@ -271,6 +369,7 @@ int main(void)
         gpr_potential_t pot = gpr_potential_from_force(full_force, &state);
         CHECK(pot != NULL);
         state.calls = 0;
+        state.trajectory = kFnvOffset;
         gp = gpr_neb_search_gp_potential(pot, atoms, NULL, NULL, initial,
                                          final_state, N_COORDS, N_IMAGES,
                                          &gp_config);
@@ -285,6 +384,14 @@ int main(void)
             CHECK(state.nonfinite == 0);
             CHECK(state.calls < plain_calls);
             CHECK(state.calls == 32);
+            CHECK(state.calls == GPR_TEST_GP_OIE_CALLS);
+            {
+                const uint64_t path = path_digest(gp);
+                print_band_digest("GP-OIE NEB (potential)", state.trajectory,
+                                  path);
+                CHECK(state.trajectory == GPR_TEST_GP_OIE_POTENTIAL_TRAJECTORY);
+                CHECK(path == GPR_TEST_GP_OIE_POTENTIAL_PATH);
+            }
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);
@@ -298,6 +405,7 @@ int main(void)
         CHECK(oci.use_mmf == 1);
         CHECK(oci.dimer_max_rot_iter == 10);
         state.calls = 0;
+        state.trajectory = kFnvOffset;
         gp = gpr_ocineb_search(full_oracle, &state, atoms, NULL, initial,
                                final_state, N_COORDS, N_IMAGES, &gp_config,
                                &oci);
@@ -314,17 +422,18 @@ int main(void)
             CHECK(state.nonfinite == 0);
             CHECK(report.callback_calls >= report.oracle_calls);
             CHECK(state.calls < plain_calls);
-            /* clang 18 and GCC 13.3.0 both take 53 calls on this band
-             * and 32 on the GP-OIE band above. The compilers agree, so
-             * the floor is the measured count. Three calls is the slack. */
+            /* Equality to the backend pin. Develop's check was
+             * state.calls <= 56, and the pin is required to sit inside
+             * that ceiling, so this accepts a strict subset of the
+             * counts develop accepted. */
+            CHECK(state.calls == GPR_TEST_OCINEB_CALLS);
+            CHECK(gp_oie_calls == 32);
+            CHECK(gp_oie_calls == GPR_TEST_GP_OIE_CALLS);
             {
-                const int kMeasuredOciCalls = 53;
-                const int kCallSlack = 3;
-                /* A third BLAS converges this band in fewer calls; fewer
-                 * is not a defect, so the measured count bounds the cost
-                 * from above only. */
-                CHECK(state.calls <= kMeasuredOciCalls + kCallSlack);
-                CHECK(gp_oie_calls == 32);
+                const uint64_t path = path_digest(gp);
+                print_band_digest("OCINEB", state.trajectory, path);
+                CHECK(state.trajectory == GPR_TEST_OCINEB_TRAJECTORY);
+                CHECK(path == GPR_TEST_OCINEB_PATH);
             }
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
