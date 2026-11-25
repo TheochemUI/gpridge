@@ -1,5 +1,9 @@
 [build-system]
-requires = ["meson-python>=0.17", "meson>=1.8", "nanobind>=2.0"]
+requires = [
+    "meson-python>=0.17", "meson>=1.8", "nanobind>=2.0",
+    # The build SBOM checks license expressions against the SPDX list.
+    "license-expression>=30,<31",
+]
 build-backend = "mesonpy"
 
 [project]
@@ -70,6 +74,7 @@ test = [
     "readcon_db", "scipy>=1.10",
     "PyYAML>=6,<7", "h5py>=3.15.1,<4", "click>=8.1,<9", "polars>=1,<2",
     "jsonschema>=4,<5", "spdx-tools>=0.8,<0.9",
+    "license-expression>=30,<31",
     "featomic>=0.6.7", "pydseamslib>=2.11.1",
     "pycapnp>=2.1.0", "snakemake>=8.0",
     "build", "meson>=1.8.0", "meson-python", "nanobind", "ninja",
@@ -151,6 +156,7 @@ dev = [
     "meson>=1.8",
     "ninja",
     "nanobind>=2.0",
+    "license-expression>=30,<31",
     "h5py",
     "featomic>=0.6.7",
     "ase>=3.29.0",

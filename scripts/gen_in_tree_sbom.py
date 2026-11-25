@@ -18,6 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from license_expression import ExpressionError, get_spdx_licensing
+
 SPDX3_CONTEXT = "https://spdx.org/rdf/3.0.1/spdx-context.jsonld"
 TOOL_ID = "https://gpridge.org/tool/gpridge-sbom"
 UUID_NAMESPACE = uuid.UUID("d12c991e-e903-5f7d-9718-852ee3cc4955")
@@ -107,16 +109,63 @@ _LICENSE_FILE_NAMES = ("LICENSE", "LICENSE.txt", "LICENSE.md", "LICENCE", "COPYI
 _WRAP_SECTIONS = ("wrap-git", "wrap-file", "wrap-hg", "wrap-svn")
 
 
+class InvalidLicenseExpression(ValueError):
+    """A license that is not an SPDX expression over the SPDX license list."""
+
+
+_SPDX_LICENSING = get_spdx_licensing()
+# The library also resolves aliases ("GPL", deprecated "GPL-2.0+") and
+# scancode LicenseRef- keys. Only a current SPDX list identifier counts.
+_SPDX_IDENTIFIERS = frozenset(
+    symbol.key.lower()
+    for symbol in _SPDX_LICENSING.known_symbols.values()
+    if not symbol.key.startswith("LicenseRef-")
+)
+_SPDX_OPERATORS = frozenset({"and", "or", "with"})
+
+
+def checked_license(expression: str, origin: str) -> str:
+    """``expression`` as written, once the SPDX grammar and list accept it.
+
+    The license-expression parser checks the grammar. Each identifier, as
+    written, has to be a current SPDX license or exception identifier, so
+    an alias, a deprecated identifier, and a ``LicenseRef-`` that the
+    document does not define are rejected.
+    """
+    try:
+        parsed = _SPDX_LICENSING.parse(expression, validate=True, strict=True)
+    except ExpressionError as exc:
+        raise InvalidLicenseExpression(
+            f"{origin}: {expression!r} is not an SPDX license expression: {exc}"
+        ) from exc
+    if parsed is None:
+        raise InvalidLicenseExpression(f"{origin}: the license expression is empty")
+    unlisted = [
+        token
+        for token in re.findall(r"[^\s()]+", expression)
+        if token.lower() not in _SPDX_OPERATORS
+        and token.lower() not in _SPDX_IDENTIFIERS
+    ]
+    if unlisted:
+        raise InvalidLicenseExpression(
+            f"{origin}: {expression!r} is not an SPDX license expression: "
+            f"{', '.join(unlisted)} is not a current SPDX license list identifier"
+        )
+    return expression
+
+
 def dependency_license_source(dependency: dict[str, Any]) -> tuple[str, str]:
     """``(license, source)``: the dependency's own metadata, else the table.
 
     The source is ``dependency-metadata``, ``curated``, or empty with
-    ``NOASSERTION``.
+    ``NOASSERTION``. Metadata that is not an SPDX expression is an error.
     """
     for key in ("license", "license_expression", "licenseExpression"):
         value = dependency.get(key)
         if isinstance(value, str) and value.strip():
-            return value.strip(), "dependency-metadata"
+            return checked_license(
+                value.strip(), f"dependency {dependency.get('name')} {key}"
+            ), "dependency-metadata"
     name = dependency.get("name")
     if isinstance(name, str):
         known = _KNOWN_LICENSES.get(name.rsplit("::", 1)[-1].lower())
@@ -131,7 +180,15 @@ def dependency_license(dependency: dict[str, Any]) -> str:
 
 
 def known_license(license_text: str | None) -> bool:
-    return bool(license_text) and license_text != NOASSERTION
+    """False for no license or ``NOASSERTION``; True for a valid expression.
+
+    Anything else raises InvalidLicenseExpression, so no document carries
+    it.
+    """
+    if not license_text or license_text == NOASSERTION:
+        return False
+    checked_license(license_text, "license")
+    return True
 
 
 def license_fields(license_text: str, source: str) -> tuple[str, str]:
@@ -2548,7 +2605,16 @@ def main() -> None:
         components.extend(static_components(metadata, components))
         components.extend(subproject_components(metadata, components, target_records))
         components.sort(key=lambda item: item["name"].lower())
-    except InTreeArtifactMissing as exc:
+        if args.license != NOASSERTION:
+            checked_license(args.license, "--license")
+        for item in components:
+            if item["license"] != NOASSERTION:
+                checked_license(
+                    item["license"],
+                    f"component {item['name']} "
+                    f"({item.get('license_source') or 'no license source'})",
+                )
+    except (InTreeArtifactMissing, InvalidLicenseExpression) as exc:
         raise SystemExit(str(exc)) from exc
     source_digest_value, source_scope = source_digest(root)
     commit, dirty = git_provenance(root, args.version)

@@ -1916,6 +1916,24 @@ configure_file(
     configuration: {'MODE': sbom_mode},
 )
 if sbom_enabled
+    # The generator checks every license expression against the SPDX
+    # license list with the license-expression package.
+    _sbom_python = find_program('python3')
+    _sbom_licensing = run_command(
+        _sbom_python,
+        '-c',
+        'import license_expression',
+        check: false,
+    )
+    if _sbom_licensing.returncode() != 0
+        error(
+            '-Dsbom=@0@ needs the license-expression Python package in @1@: @2@'.format(
+                sbom_mode,
+                _sbom_python.full_path(),
+                _sbom_licensing.stderr().strip(),
+            ),
+        )
+    endif
     sbom_inputs = files(
         'scripts/gen_in_tree_sbom.py',
         'meson.build',
