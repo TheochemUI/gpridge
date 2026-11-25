@@ -92,6 +92,8 @@ public:
     void verifyAnalyticSpectrumWithAlignedStencil(bool active_residual,
                                                   bool curved_chart = false);
     void verifyAnalyticRefinementOmitsContourVariance(bool active_residual);
+    void verifyInexactCurvatureNoteOncePerSearch();
+    void verifyRefusedCurvatureSkipsTranslation();
     std::size_t performPureWithInitialApproxPredictDeltaForTest(
         const gpr::Coord& R, gpr::Coord& orient);
     std::size_t performPureWithApproxOrientPredictDeltaForTest(
