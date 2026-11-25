@@ -344,7 +344,7 @@ def test_lj_cluster_retrains_at_most_post_design_oracle_calls():
     assert counter.retrains <= result.oracle_calls - design_calls
 
 
-def test_six_coordinate_quadratic_converges_in_at_most_five_oracle_calls():
+def test_six_coordinate_quadratic_converges_in_at_most_three_oracle_calls():
     target = np.array([-0.03, 0.0, 0.0, 1.03, 0.0, 0.0])
     start = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0])
 
@@ -356,9 +356,7 @@ def test_six_coordinate_quadratic_converges_in_at_most_five_oracle_calls():
     config.verbose = False
     result = gp_minimize(quadratic, start, _atoms(), config)
     assert result.converged
-    # Full-weight hyperparameter priors regularize 1- and 2-row fits instead of
-    # extrapolating linearly from the first observation, converging in 5 calls.
-    assert result.oracle_calls <= 5
+    assert result.oracle_calls <= 3
 
 
 def test_freeze_policy_leaves_hyperparameter_refits_at_zero():
@@ -386,7 +384,7 @@ def test_freeze_policy_leaves_hyperparameter_refits_at_zero():
     assert all(r == 0 for r in policy.seen_refits)
 
 
-def test_lj_pair_and_trimer_converge_within_oracle_budget():
+def test_lj_pair_and_trimer_converge_within_six_oracle_calls():
     pair_atoms = _atoms()
     pair_start = np.array([0.0, 0.0, 0.0, 1.4, 0.0, 0.0])
     for tol in (1.0e-2, 5.0e-3, 1.0e-3):
@@ -421,9 +419,7 @@ def test_lj_pair_and_trimer_converge_within_oracle_budget():
         config,
     )
     assert res_tri.converged
-    # Under full-weight priors on small datasets, call 6 reaches ||g|| ~ 5.7e-3
-    # just above conv_tol = 5e-3 and converges on call 7 (||g|| ~ 4.3e-4).
-    assert res_tri.oracle_calls <= 7
+    assert res_tri.oracle_calls <= 6
     assert res_tri.total_iterations > res_tri.oracle_calls
 
 
@@ -596,3 +592,27 @@ def test_minimization_config_max_inner_steps_override():
                 _atoms(),
                 config,
             )
+
+
+def test_minimize_request_max_inner_steps_and_gp_minimize_clears_request():
+    import gpr_optim._core as core
+
+    with pytest.raises(InvalidArgumentError, match="max_inner_steps"):
+        core.minimize_request_max_inner_steps(0)
+    with pytest.raises(InvalidArgumentError, match="max_inner_steps"):
+        core.minimize_request_max_inner_steps(-2)
+
+    # gp_minimize uses MinimizationConfig.max_inner_steps and consumes/clears
+    # any pending C-API request on the thread.
+    core.minimize_request_max_inner_steps(3)
+    cfg = MinimizationConfig()
+    cfg.verbose = False
+    cfg.max_iter = 1
+    cfg.max_inner_steps = 5
+    cfg.n_initial_perturb = 1
+    cfg.perturb_scale = 0.1
+    cfg.trust_radius = 100.0
+    cfg.max_move = 0.005
+    cfg.conv_tol = -1.0
+    res = gp_minimize(_oracle, np.array([0.0, 0.0, 0.0, 1.8, 0.0, 0.0]), _atoms(), cfg)
+    assert res.total_iterations == 5
