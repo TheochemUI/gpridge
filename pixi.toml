@@ -59,9 +59,12 @@ mpmath = ">=1.3,<1.4"
 license-expression = ">=30,<31"
 
 [environments]
-# meson test runs test_build_sbom in the default environment. Its modules
-# live in their own feature because the docs environment's cffconvert needs
-# jsonschema < 4.
+# jsonschema, nanobind and spdx-tools live in their own feature because the
+# docs environment's cffconvert needs jsonschema < 4. pytest is not in that
+# feature. Meson configures in the default environment, and rgpot registers
+# ipi_driver_ase when this interpreter can import pytest. ASE is not
+# installed here, so that test exits 5. pytest stays in the environments
+# that run it: python, symbolic and petmad-assets.
 default = {features = ["sbom-test"]}
 analysis = {features = ["analysis"]}
 bench = {features = ["bench", "scalapack"], solve-group = "default"}
@@ -79,7 +82,6 @@ gpu-scalapack = {features = ["scalapack", "gpu-cuda"], solve-group = "gpu"}
 symbolic = {features = ["sympy_derivation"]}
 
 [feature.sbom-test.dependencies]
-pytest = ">=9.0.2,<10"
 jsonschema = ">=4,<5"
 nanobind = ">=2.10.2,<3"
 spdx-tools = ">=0.8,<0.9"
