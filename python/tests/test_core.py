@@ -295,6 +295,8 @@ class TestDefaultParameters:
         params = gpr_optim.default_parameters()
         assert params["laplace_skip_scg_threshold"] == 0.0
         assert params["use_training_geometry_handle"] is True
+        assert params["use_rigid_null_deflation"] is False
+        assert gpr_optim.default_gpr_parameters()["use_rigid_null_deflation"] is False
         assert params["profile_predict_mean"] is False
         assert params["profile_energy_split"] is False
         assert params["profile_gradient_split"] is False
