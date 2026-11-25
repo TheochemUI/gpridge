@@ -3490,6 +3490,13 @@ struct MeasuredBandProposalAssessment {
 [[nodiscard]] double gradientFidelityTrustRadius(const GPNEBConfig& config,
                                                  double radius,
                                                  double fidelity);
+
+/// Climb along the resolved negative mode of the climbing image's secant.
+/// Every other outcome clears the direction, so the climb follows the live
+/// path tangent.
+void installSecantClimbingDirection(NEBPath& path,
+                                    ActiveLearningSession* session,
+                                    const GPNEBConfig& config);
 }  // namespace detail
 
 /// Posterior factorizations of one GP-NEB or OCINEB search.
