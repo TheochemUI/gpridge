@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Dense>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <random>
+#include <unsupported/Eigen/AutoDiff>
+
+#include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/covariance_functions/KernelOperator.h"
+#include "../../../gpr/covariance_functions/Matern52.h"
+#include "../../../gpr/covariance_functions/RadialMeanHessian.h"
+#include "radial_mean_hessian_reference.h"
+
+namespace {
+
+namespace ref = radial_mean_hessian_reference;
+using gpr::radial::Profile;
+
+using Inner = Eigen::AutoDiffScalar<Eigen::VectorXd>;
+using Outer = Eigen::AutoDiffScalar<Eigen::Matrix<Inner, Eigen::Dynamic, 1>>;
+
+std::shared_ptr<const gpr::geometry::AffineCoordinateChart> affineChart(
+    const Eigen::VectorXd& anchor, const Eigen::MatrixXd& constraints)
+{
+    return std::make_shared<gpr::geometry::AffineCoordinateChart>(anchor,
+                                                                  constraints);
+}
+
+std::shared_ptr<const gpr::KernelOperator> makeKernel(
+    Profile profile,
+    std::shared_ptr<const gpr::geometry::CoordinateChart> chart,
+    double variance, double length)
+{
+    if (profile == Profile::SquaredExponential)
+        return std::make_shared<gpr::Pullback>(std::move(chart), variance,
+                                               length);
+    return std::make_shared<gpr::Matern52>(std::move(chart), variance, length);
+}
+
+struct Expansion {
+    Eigen::MatrixXd training;
+    Eigen::VectorXd weights;
+};
+
+Expansion referenceExpansion()
+{
+    Expansion e;
+    e.training = Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(
+        ref::kTraining.data());
+    e.weights.resize(12);
+    e.weights.head(3) =
+        Eigen::Map<const Eigen::Vector3d>(ref::kEnergyWeights.data());
+    const Eigen::Matrix3d gradient =
+        Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(
+            ref::kGradientWeights.data());
+    for (Eigen::Index d = 0; d < 3; ++d)
+        e.weights.segment(3 * (d + 1), 3) = gradient.col(d);
+    return e;
+}
+
+Expansion randomExpansion(Eigen::Index n, Eigen::Index dof, unsigned seed)
+{
+    std::mt19937_64 rng(seed);
+    std::uniform_real_distribution<double> uniform(-1.0, 1.0);
+    Expansion e;
+    e.training =
+        Eigen::MatrixXd::NullaryExpr(n, dof, [&] { return uniform(rng); });
+    e.weights = Eigen::VectorXd::NullaryExpr(n * (dof + 1),
+                                             [&] { return uniform(rng); });
+    return e;
+}
+
+Eigen::Matrix3d referenceMatrix(const std::array<double, 9>& values)
+{
+    return Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(
+        values.data());
+}
+
+/// Fitted mean on an affine chart, written once for every scalar type. The
+/// gradient-data term uses the kernel's first radial derivative only; the
+/// nested AutoDiff supplies everything above it.
+template <typename T>
+T fittedMean(Profile profile, double variance, double length,
+             const gpr::geometry::AffineCoordinateChart& chart,
+             const Expansion& e, const Eigen::Matrix<T, Eigen::Dynamic, 1>& x)
+{
+    const Eigen::Index n = e.training.rows(), dof = e.training.cols();
+    const Eigen::MatrixXd& basis = chart.tangentBasis();
+    const Eigen::Matrix<T, Eigen::Dynamic, 1> q =
+        basis.transpose().cast<T>() * (x - chart.anchor().cast<T>());
+    T total = T(0.0);
+    for (Eigen::Index j = 0; j < n; ++j) {
+        const Eigen::VectorXd zj =
+            basis.transpose() *
+            (e.training.row(j).transpose() - chart.anchor());
+        Eigen::VectorXd g(dof);
+        for (Eigen::Index d = 0; d < dof; ++d)
+            g(d) = e.weights((d + 1) * n + j);
+        const Eigen::VectorXd cj = basis.transpose() * g;
+        const Eigen::Matrix<T, Eigen::Dynamic, 1> d = q - zj.cast<T>();
+        const T r = sqrt(d.squaredNorm());
+        T k, f1;
+        if (profile == Profile::SquaredExponential) {
+            const double c = 1.0 / (length * length);
+            k = variance * exp(-0.5 * c * r * r);
+            f1 = -c * k;
+        } else {
+            const double a = std::sqrt(5.0) / length;
+            const T decay = variance * exp(-a * r);
+            k = (1.0 + a * r + a * a * r * r / 3.0) * decay;
+            f1 = -(a * a / 3.0) * (1.0 + a * r) * decay;
+        }
+        total += e.weights(j) * k - f1 * d.dot(cj.cast<T>());
+    }
+    return total;
+}
+
+Eigen::MatrixXd autodiffHessian(
+    Profile profile, double variance, double length,
+    const gpr::geometry::AffineCoordinateChart& chart, const Expansion& e,
+    const Eigen::VectorXd& x)
+{
+    const Eigen::Index dof = x.size();
+    Eigen::Matrix<Outer, Eigen::Dynamic, 1> seeded(dof);
+    for (Eigen::Index i = 0; i < dof; ++i) {
+        seeded(i) = Outer(Inner(x(i), dof, i), dof, i);
+        for (Eigen::Index j = 0; j < dof; ++j)
+            seeded(i).derivatives()(j).derivatives() =
+                Eigen::VectorXd::Zero(dof);
+    }
+    const Outer value =
+        fittedMean<Outer>(profile, variance, length, chart, e, seeded);
+    Eigen::MatrixXd hessian(dof, dof);
+    for (Eigen::Index i = 0; i < dof; ++i)
+        for (Eigen::Index j = 0; j < dof; ++j)
+            hessian(i, j) = value.derivatives()(i).derivatives()(j);
+    return hessian;
+}
+
+double relativeError(const Eigen::MatrixXd& actual,
+                     const Eigen::MatrixXd& expected)
+{
+    return (actual - expected).norm() / expected.norm();
+}
+
+class RadialMeanHessianTest : public ::testing::TestWithParam<Profile> { };
+
+}  // namespace
+
+TEST_P(RadialMeanHessianTest, MatchesSymPyReferenceAwayFromAndAtACentre)
+{
+    const Profile profile = GetParam();
+    const auto chart =
+        affineChart(Eigen::VectorXd::Zero(3), Eigen::MatrixXd(0, 3));
+    const auto kernel =
+        makeKernel(profile, chart, ref::kVariance, ref::kLength);
+    const Expansion e = referenceExpansion();
+    const auto dense = kernel->prepareMeanHessianMatrix(e.training, e.weights);
+    const auto prepare = kernel->prepareMeanHessian(e.training, e.weights);
+    ASSERT_TRUE(dense);
+    ASSERT_TRUE(prepare);
+    const bool se = profile == Profile::SquaredExponential;
+    const Eigen::Vector3d query =
+        Eigen::Map<const Eigen::Vector3d>(ref::kQuery.data());
+    const Eigen::Vector3d direction =
+        Eigen::Map<const Eigen::Vector3d>(ref::kDirection.data());
+    const std::pair<Eigen::Vector3d, Eigen::Matrix3d> cases[] = {
+        {query, referenceMatrix(se ? ref::k_se_query_hessian
+                                   : ref::k_m52_query_hessian)},
+        {e.training.row(0).transpose(),
+         referenceMatrix(se ? ref::k_se_centre_hessian
+                            : ref::k_m52_centre_hessian)}};
+    for (const auto& [position, expected]: cases) {
+        Eigen::MatrixXd hessian;
+        ASSERT_TRUE(dense(position, hessian));
+        EXPECT_LT(relativeError(hessian, expected), 1e-14);
+        const auto action = prepare(position);
+        ASSERT_TRUE(action);
+        Eigen::VectorXd product;
+        ASSERT_TRUE(action(direction, product));
+        EXPECT_LT((product - expected * direction).norm(),
+                  1e-14 * (expected * direction).norm());
+    }
+}
+
+TEST_P(RadialMeanHessianTest, MatchesNestedAutoDiffOnAConstrainedChart)
+{
+    const Profile profile = GetParam();
+    constexpr Eigen::Index dof = 6;
+    Eigen::MatrixXd constraints(1, dof);
+    constraints << 1.0, 1.0, 0.0, -1.0, 0.0, 0.5;
+    const Eigen::VectorXd anchor = Eigen::VectorXd::LinSpaced(dof, -0.2, 0.3);
+    const auto chart = affineChart(anchor, constraints);
+    constexpr double variance = 1.3, length = 0.9;
+    const auto kernel = makeKernel(profile, chart, variance, length);
+    const Expansion e = randomExpansion(7, dof, 11);
+    const auto dense = kernel->prepareMeanHessianMatrix(e.training, e.weights);
+    const auto fitted = kernel->prepareMeanHessianVector(e.training, e.weights);
+    ASSERT_TRUE(dense);
+    ASSERT_TRUE(fitted);
+    const Eigen::VectorXd x = Eigen::VectorXd::LinSpaced(dof, 0.35, -0.25);
+    const Eigen::VectorXd v = Eigen::VectorXd::LinSpaced(dof, -0.7, 0.4);
+    const Eigen::MatrixXd expected =
+        autodiffHessian(profile, variance, length, *chart, e, x);
+    Eigen::MatrixXd hessian;
+    ASSERT_TRUE(dense(x, hessian));
+    EXPECT_LT(relativeError(hessian, expected), 1e-13);
+    EXPECT_LT((hessian - hessian.transpose()).norm(), 1e-15 * hessian.norm());
+    Eigen::VectorXd product;
+    ASSERT_TRUE(fitted(x, v, product));
+    EXPECT_LT((product - expected * v).norm(), 1e-13 * (expected * v).norm());
+    EXPECT_LT((product - hessian * v).norm(), 1e-14 * product.norm());
+    // The chart's normal is a null direction of the pullback.
+    const Eigen::VectorXd normal = constraints.row(0).transpose().normalized();
+    EXPECT_LT((hessian * normal).norm(), 1e-14 * hessian.norm());
+}
+
+TEST_P(RadialMeanHessianTest, ActionMatchesGradientDifferenceAsACheck)
+{
+    const Profile profile = GetParam();
+    constexpr Eigen::Index dof = 4;
+    const auto chart =
+        affineChart(Eigen::VectorXd::Zero(dof), Eigen::MatrixXd(0, dof));
+    const auto kernel = makeKernel(profile, chart, 0.8, 1.2);
+    const Expansion e = randomExpansion(5, dof, 3);
+    const Eigen::VectorXd x = Eigen::VectorXd::LinSpaced(dof, 0.1, -0.3);
+    const Eigen::VectorXd v = Eigen::VectorXd::LinSpaced(dof, 0.5, -0.2);
+    const auto fitted = kernel->prepareMeanHessianVector(e.training, e.weights);
+    ASSERT_TRUE(fitted);
+    Eigen::VectorXd product;
+    ASSERT_TRUE(fitted(x, v, product));
+    const auto gradient = [&](const Eigen::VectorXd& at) {
+        const Eigen::MatrixXd row = at.transpose();
+        return Eigen::VectorXd(
+            kernel->applyJointCrossCovariance(row, e.training, e.weights)
+                .tail(dof));
+    };
+    constexpr double h = 1e-4;
+    const Eigen::VectorXd difference =
+        (8.0 * (gradient(x + h * v) - gradient(x - h * v)) -
+         (gradient(x + 2 * h * v) - gradient(x - 2 * h * v))) /
+        (12.0 * h);
+    EXPECT_LT((product - difference).norm(), 1e-9 * product.norm());
+}
+
+INSTANTIATE_TEST_SUITE_P(Profiles, RadialMeanHessianTest,
+                         ::testing::Values(Profile::SquaredExponential,
+                                           Profile::Matern52),
+                         [](const auto& info) {
+                             return info.param == Profile::SquaredExponential
+                                        ? std::string("SquaredExponential")
+                                        : std::string("Matern52");
+                         });
+
+TEST(RadialMeanHessian, PreparedPullbackMatchesTheUnpreparedJet)
+{
+    constexpr Eigen::Index dof = 5;
+    Eigen::MatrixXd constraints(1, dof);
+    constraints << 0.0, 1.0, -1.0, 0.0, 0.0;
+    const auto chart = affineChart(Eigen::VectorXd::Zero(dof), constraints);
+    const gpr::Pullback pullback(chart, 1.1, 0.7);
+    const Expansion e = randomExpansion(6, dof, 5);
+    const Eigen::VectorXd x = Eigen::VectorXd::LinSpaced(dof, -0.1, 0.2);
+    const Eigen::VectorXd v = Eigen::VectorXd::LinSpaced(dof, 0.3, -0.6);
+    Eigen::VectorXd unprepared, prepared;
+    ASSERT_TRUE(
+        pullback.meanHessianVector(e.training, e.weights, x, v, unprepared));
+    const auto fitted =
+        pullback.prepareMeanHessianVector(e.training, e.weights);
+    ASSERT_TRUE(fitted);
+    ASSERT_TRUE(fitted(x, v, prepared));
+    EXPECT_LT((prepared - unprepared).norm(), 1e-14 * unprepared.norm());
+}
+
+TEST(RadialMeanHessian, SumDenseHessianIsTheSumOfItsTerms)
+{
+    constexpr Eigen::Index dof = 4;
+    const auto chart =
+        affineChart(Eigen::VectorXd::Zero(dof), Eigen::MatrixXd(0, dof));
+    const auto se = makeKernel(Profile::SquaredExponential, chart, 1.0, 0.8);
+    const auto m52 = makeKernel(Profile::Matern52, chart, 0.6, 1.4);
+    const auto sum = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{se, m52});
+    const Expansion e = randomExpansion(5, dof, 9);
+    const Eigen::VectorXd x = Eigen::VectorXd::LinSpaced(dof, 0.2, -0.1);
+    Eigen::MatrixXd total, first, second;
+    ASSERT_TRUE(
+        gpr::makeKernelMeanHessianMatrix(sum, e.training, e.weights)(x, total));
+    ASSERT_TRUE(
+        gpr::makeKernelMeanHessianMatrix(se, e.training, e.weights)(x, first));
+    ASSERT_TRUE(gpr::makeKernelMeanHessianMatrix(m52, e.training, e.weights)(
+        x, second));
+    EXPECT_LT((total - first - second).norm(), 1e-15 * total.norm());
+}
+
+TEST(RadialMeanHessian, MaternOnACurvedChartRefusesInsteadOfDifferencing)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    Eigen::VectorXd anchor(9);
+    anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0;
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        3, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
+                                       PrimitiveInternal::bond(1, 2),
+                                       PrimitiveInternal::angle(0, 1, 2)});
+    const auto kernel = std::make_shared<gpr::Matern52>(
+        std::make_shared<InternalCoordinateChart>(internals, anchor), 1.0, 1.0);
+    Expansion e;
+    e.training = anchor.transpose();
+    e.weights = Eigen::VectorXd::LinSpaced(10, -0.5, 0.5);
+    EXPECT_FALSE(kernel->prepareMeanHessian(e.training, e.weights));
+    EXPECT_FALSE(kernel->prepareMeanHessianMatrix(e.training, e.weights));
+    Eigen::VectorXd action;
+    Eigen::VectorXd query = anchor;
+    query(4) += 0.05;
+    EXPECT_FALSE(kernel->meanHessianVector(
+        e.training, e.weights, query, Eigen::VectorXd::Unit(9, 0), action));
+    Eigen::MatrixXd hessian;
+    EXPECT_FALSE(gpr::makeKernelMeanHessianMatrix(kernel, e.training,
+                                                  e.weights)(query, hessian));
+}
