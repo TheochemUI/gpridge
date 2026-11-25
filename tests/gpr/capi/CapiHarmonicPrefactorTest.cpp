@@ -18,12 +18,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/optimization/HarmonicPrefactor.h"
+#include "gpr/optimization/StencilIndex.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "rgpot/Potential.hpp"
 
@@ -1562,6 +1564,270 @@ TEST(CapiHarmonicPrefactor, SearchPrefactorValidatesMassCountAndScopesRequest)
 
     gpr_atoms_destroy(atoms3);
     gpr_atoms_destroy(atoms);
+}
+
+TEST(CapiHarmonicPrefactor, CorrelatedUncertaintyMatchesHessianTraceVariance)
+{
+    const Triatomic eckart{eckartInternal, kEckartOffset};
+    Counted oracle;
+    oracle.triatomic = &eckart;
+    constexpr double kZero[3] = {0.0, 0.0, 0.0};
+    Model m;
+    ASSERT_NO_FATAL_FAILURE(
+        train(m, 3, oracle, triatomicGrid(kEckartOffset, kZero, 0.06)));
+
+    constexpr double q_off[3] = {0.02, 0.02, 0.02};
+    const auto x = triatomic(kEckartOffset, q_off);
+    double H_raw[81] = {};
+    ASSERT_EQ(gpr_model_mean_hessian_batch(m.model, nullptr, x.data(), 1, 9,
+                                           H_raw, nullptr, nullptr),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    const Eigen::Map<const Eigen::Matrix<double, 9, 9, Eigen::RowMajor>> H_mean(
+        H_raw);
+
+    gpr_htst_options_t surr_opts = withMode(GPR_HTST_SURROGATE);
+    gpr_htst_half_t surr = freshHalf();
+    ASSERT_EQ(
+        gpr_htst_half(m.model, nullptr, nullptr, &surr_opts, nullptr, 0,
+                      x.data(), 9, GPR_HTST_SADDLE, nullptr, nullptr, &surr),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(surr.status, GPR_HTST_OK);
+
+    // Rigid motions are projected in the vibrational complement; diagonalizing
+    // the projected surrogate Hessian gives the exact open positive modes.
+    const Eigen::MatrixXd basis = gpr::optim::vibrationalComplement(
+        Eigen::Map<const Eigen::VectorXd>(x.data(), 9),
+        Eigen::Vector3d::Ones());
+    const Eigen::MatrixXd H_proj =
+        basis.transpose() * (0.5 * (H_mean + H_mean.transpose())) * basis;
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(H_proj);
+    Eigen::MatrixXd W = Eigen::MatrixXd::Zero(9, 9);
+    double max_mode_std = 0.0;
+    for (Eigen::Index i = 0; i < basis.cols(); ++i) {
+        const double lam = es.eigenvalues()(i);
+        if (lam <= 1e-8) continue;
+        const Eigen::VectorXd v = basis * es.eigenvectors().col(i);
+        const Eigen::MatrixXd W_i = (0.5 / lam) * (v * v.transpose());
+        double var_i = 0.0;
+        ASSERT_EQ(
+            gpr_model_hessian_trace_variance(m.model, nullptr, x.data(), 1, 9,
+                                             W_i.data(), &var_i, nullptr),
+            GPR_SUCCESS)
+            << gpr_last_error();
+        max_mode_std = std::max(max_mode_std, std::sqrt(std::max(var_i, 0.0)));
+        W += W_i;
+    }
+    double total_var = 0.0;
+    ASSERT_EQ(gpr_model_hessian_trace_variance(m.model, nullptr, x.data(), 1, 9,
+                                               W.data(), &total_var, nullptr),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_NEAR(surr.ln_sum_std, std::sqrt(std::max(total_var, 0.0)), 1e-10);
+    EXPECT_GT(surr.ln_sum_std, max_mode_std * 1.1);
+
+    gpr_htst_options_t mid_opts = withMode(GPR_HTST_SURROGATE);
+    mid_opts.tolerance = 0.5 * (max_mode_std + surr.ln_sum_std);
+    gpr_htst_half_t mid = freshHalf();
+    ASSERT_EQ(
+        gpr_htst_half(m.model, nullptr, nullptr, &mid_opts, nullptr, 0,
+                      x.data(), 9, GPR_HTST_SADDLE, nullptr, nullptr, &mid),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(mid.converged, 0);
+}
+
+TEST(CapiHarmonicPrefactor, SoftPositiveModeAndAbsoluteHzUnits)
+{
+    gpr_htst_options_t no_proj = gpr_htst_options_defaults();
+    no_proj.project_translation = 0;
+    no_proj.project_rotation = 0;
+
+    const double x1[3] = {0.0, 0.0, 0.0};
+    double H_soft[9] = {1e-9, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+    gpr_htst_half_t soft = freshHalf();
+    ASSERT_EQ(gpr_htst_half_from_hessian(&no_proj, nullptr, 0, H_soft, x1, 3,
+                                         GPR_HTST_MINIMUM, nullptr, &soft),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(soft.status, GPR_HTST_OK);
+    EXPECT_EQ(soft.n_modes, 3);
+    EXPECT_EQ(soft.n_negative, 0);
+
+    double H_zero[9] = {0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+    gpr_htst_half_t zero_mode = freshHalf();
+    ASSERT_EQ(gpr_htst_half_from_hessian(&no_proj, nullptr, 0, H_zero, x1, 3,
+                                         GPR_HTST_MINIMUM, nullptr, &zero_mode),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(zero_mode.status, GPR_HTST_WRONG_INDEX);
+    EXPECT_EQ(zero_mode.n_modes, 2);
+
+    // Absolute SI Hz conversion for a diatomic harmonic stretch.
+    const double k = 3.0, m1 = 1.0, m2 = 4.0, mu = m1 * m2 / (m1 + m2);
+    const double x2[6] = {0.0, 0.0, 0.0, 1.5, 0.0, 0.0};
+    double H2[36] = {};
+    H2[0] = k;
+    H2[3] = -k;
+    H2[18] = -k;
+    H2[21] = k;
+    const double masses[2] = {m1, m2};
+    gpr_htst_options_t si = gpr_htst_options_defaults();
+    si.omega_scale = GPR_HTST_OMEGA_EV_ANGSTROM_AMU;
+    double freqs[6] = {};
+    gpr_htst_half_t diatomic = freshHalf();
+    ASSERT_EQ(gpr_htst_half_from_hessian(&si, masses, 2, H2, x2, 6,
+                                         GPR_HTST_MINIMUM, freqs, &diatomic),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    const double two_pi = 2.0 * std::acos(-1.0);
+    const double expected_hz =
+        std::sqrt(k / mu) * GPR_HTST_OMEGA_EV_ANGSTROM_AMU / two_pi;
+    EXPECT_EQ(diatomic.status, GPR_HTST_OK);
+    EXPECT_EQ(diatomic.n_modes, 1);
+    EXPECT_NEAR(freqs[0], expected_hz, 1e-11 * expected_hz);
+    EXPECT_NEAR(std::exp(diatomic.ln_sum), expected_hz, 1e-11 * expected_hz);
+}
+
+TEST(CapiHarmonicPrefactor, SearchResultPreservedWhenPostSearchPrefactorFails)
+{
+    struct BudgetOracle {
+        Counted base;
+        int fail_after = 0;
+    };
+    auto budget_oracle = [](int n, const double* x, double* e, double* g,
+                            void* data) {
+        auto* state = static_cast<BudgetOracle*>(data);
+        countedOracle(n, x, e, g, &state->base);
+        if (state->fail_after > 0 && state->base.calls > state->fail_after) {
+            *e = std::numeric_limits<double>::quiet_NaN();
+            for (int i = 0; i < n; ++i)
+                g[i] = std::numeric_limits<double>::quiet_NaN();
+        }
+    };
+
+    // 1. gpr_minimize preserves R_final even when post-search measured
+    //    prefactor fails.
+    BudgetOracle min_state;
+    min_state.base.lj_atoms = 7;
+    min_state.fail_after = 3;
+    gpr_atoms_t atoms7 = gpr_atoms_create_simple(7);
+    ASSERT_NE(atoms7, nullptr);
+    const auto start = pentagonalBipyramid();
+    const int d7 = static_cast<int>(start.size());
+    gpr_minimize_config_t min_cfg = gpr_minimize_config_defaults();
+    min_cfg.verbose = 0;
+    min_cfg.max_iter = 20;
+    min_cfg.max_oracle_calls = 3;
+    gpr_htst_options_t measured = withMode(GPR_HTST_MEASURED);
+    ASSERT_EQ(gpr_request_prefactor(&measured, nullptr, 0), GPR_SUCCESS);
+
+    std::vector<double> r_final(start.size(), -999.0),
+        g_final(start.size(), 0.0);
+    double e_final = 0.0;
+    int converged = 0, n_calls = 0;
+    ASSERT_EQ(gpr_minimize(budget_oracle, &min_state, start.data(), d7, atoms7,
+                           &min_cfg, r_final.data(), &e_final, g_final.data(),
+                           &converged, &n_calls),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_LE(n_calls, 3);
+    EXPECT_NE(r_final[0], -999.0);
+    EXPECT_TRUE(std::isfinite(e_final));
+
+    gpr_htst_half_t min_half = freshHalf();
+    ASSERT_EQ(
+        gpr_search_prefactor(GPR_HTST_REACTANT, &min_half, nullptr, nullptr, 0),
+        GPR_SUCCESS);
+    EXPECT_EQ(min_half.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_NE(std::string(gpr_last_error()).find("non-finite"),
+              std::string::npos)
+        << gpr_last_error();
+
+    // 2. gpr_neb_search_gp returns a valid handle even when post-search
+    //    measured prefactor fails.
+    const Triatomic mb{mullerBrownScaledInternal, kMbOffset};
+    constexpr double kMbOther[3] = {-0.050010822998206, 0.466694104871972, 0.0};
+    const auto reactant = triatomic(kMbOffset, kMbMinimum);
+    const auto product = triatomic(kMbOffset, kMbOther);
+    gpr_atoms_t atoms3 = gpr_atoms_create_simple(3);
+    ASSERT_NE(atoms3, nullptr);
+    gpr_neb_config_t neb_cfg = gpr_neb_config_defaults();
+    neb_cfg.verbose = 0;
+    neb_cfg.max_outer_iter = 1;
+    neb_cfg.conv_tol = 1e6;
+
+    gpr_htst_options_t disabled = gpr_htst_options_defaults();
+    disabled.enabled = 0;
+    ASSERT_EQ(gpr_request_prefactor(&disabled, nullptr, 0), GPR_SUCCESS);
+    BudgetOracle dry_state;
+    dry_state.base.triatomic = &mb;
+    gpr_neb_t dry_neb =
+        gpr_neb_search_gp(budget_oracle, &dry_state, atoms3, nullptr,
+                          reactant.data(), product.data(), 9, 3, &neb_cfg);
+    ASSERT_NE(dry_neb, nullptr) << gpr_last_error();
+    const int neb_budget = dry_state.base.calls;
+    gpr_neb_result_destroy(dry_neb);
+
+    ASSERT_EQ(gpr_request_prefactor(&measured, nullptr, 0), GPR_SUCCESS);
+    BudgetOracle neb_state;
+    neb_state.base.triatomic = &mb;
+    neb_state.fail_after = neb_budget;
+    gpr_neb_t neb =
+        gpr_neb_search_gp(budget_oracle, &neb_state, atoms3, nullptr,
+                          reactant.data(), product.data(), 9, 3, &neb_cfg);
+    ASSERT_NE(neb, nullptr) << gpr_last_error();
+    gpr_htst_half_t neb_half = freshHalf();
+    ASSERT_EQ(gpr_neb_result_prefactor(neb, GPR_HTST_REACTANT, &neb_half,
+                                       nullptr, nullptr, 0),
+              GPR_SUCCESS);
+    EXPECT_EQ(neb_half.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_NE(std::string(gpr_last_error()).find("non-finite"),
+              std::string::npos)
+        << gpr_last_error();
+
+    gpr_neb_result_destroy(neb);
+    ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
+    gpr_atoms_destroy(atoms3);
+    gpr_atoms_destroy(atoms7);
+}
+
+TEST(CapiHarmonicPrefactor, StencilHessianRejectsInvalidOrSwappedPositions)
+{
+    const double h = 1e-3;
+    Eigen::MatrixXd pos(2, 5);
+    pos.col(0) << 0.1, -0.2;
+    pos.col(1) << 0.1 + h, -0.2;
+    pos.col(2) << 0.1 - h, -0.2;
+    pos.col(3) << 0.1, -0.2 + h;
+    pos.col(4) << 0.1, -0.2 - h;
+    Eigen::MatrixXd grad(2, 5);
+    grad.col(0) << 0.0, 0.0;
+    grad.col(1) << 2.0 * h, 0.0;
+    grad.col(2) << -2.0 * h, 0.0;
+    grad.col(3) << 0.0, 3.0 * h;
+    grad.col(4) << 0.0, -3.0 * h;
+
+    const Eigen::MatrixXd ok = gpr::htst::stencilHessian(pos, grad, h);
+    ASSERT_EQ(ok.rows(), 2);
+    ASSERT_EQ(ok.cols(), 2);
+    EXPECT_NEAR(ok(0, 0), 2.0, 1e-12);
+    EXPECT_NEAR(ok(1, 1), 3.0, 1e-12);
+
+    Eigen::MatrixXd swapped = pos;
+    swapped.col(1) = pos.col(2);
+    swapped.col(2) = pos.col(1);
+    EXPECT_EQ(gpr::htst::stencilHessian(swapped, grad, h).size(), 0);
+
+    Eigen::MatrixXd bad_pos = pos;
+    bad_pos(0, 1) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(gpr::htst::stencilHessian(bad_pos, grad, h).size(), 0);
+    EXPECT_EQ(gpr::htst::stencilHessian(pos, grad, 0.0).size(), 0);
+    EXPECT_EQ(gpr::htst::stencilHessian(
+                  pos, grad, std::numeric_limits<double>::quiet_NaN())
+                  .size(),
+              0);
 }
 
 }  // namespace

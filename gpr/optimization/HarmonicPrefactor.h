@@ -10,6 +10,7 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "../ml/GaussianProcessRegression.h"
@@ -50,7 +51,8 @@ enum class Source {
 };
 
 struct Options {
-    /// One mass per atom (coordinates / 3), or empty for unit masses.
+    /// One mass per atom (coordinates / 3), or empty to use
+    /// atoms.atomic_masses when present and unit masses otherwise.
     Eigen::VectorXd masses;
     bool project_translation = true;
     bool project_rotation = true;
@@ -84,9 +86,9 @@ struct Half {
     int n_modes = 0;
     int n_negative = 0;
     double ln_sum = 0.0;
-    /// GP-variance estimate of the spread of ln_sum from the modes not yet
-    /// measured, modes taken as independent. Zero for a measured Hessian.
-    /// A probabilistic estimate, not a bound.
+    /// GP-variance estimate of the spread of ln_sum from the unmeasured
+    /// directions, including inter-mode covariance across positive modes.
+    /// Zero for a measured Hessian. A probabilistic estimate, not a bound.
     double ln_sum_std = 0.0;
     /// |nu| of the unstable saddle mode; zero for a minimum.
     double imaginary_frequency = 0.0;
@@ -98,6 +100,8 @@ struct Half {
     Eigen::VectorXd frequencies;
     /// 1 for a mode at least 99% inside the measured directions.
     std::vector<int> measured;
+    /// Reason when status is Status::Unavailable, or empty.
+    std::string message;
 };
 
 using GradientOracle =
