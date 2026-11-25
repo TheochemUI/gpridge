@@ -13,6 +13,7 @@
 #include "../auxiliary/AdditionalFunctionality.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../neb/Session.h"
+#include "TrustRegionSegment.h"
 #ifdef USE_RGMIN
 #include "RgminStep.h"
 #endif
@@ -21,6 +22,8 @@
 namespace gpr {
 namespace optim {
 namespace {
+
+using detail::maxAtomDisplacement;
 
 double energyVarianceAt(GaussianProcessRegression& gp, const Eigen::VectorXd& x)
 {
@@ -32,20 +35,6 @@ double energyVarianceAt(GaussianProcessRegression& gp, const Eigen::VectorXd& x)
         return std::numeric_limits<double>::quiet_NaN();
     }
     return std::abs(query.E(0, 0));
-}
-
-double maxAtomDisplacement(const Eigen::VectorXd& delta)
-{
-    const Eigen::Index d = delta.size();
-    const Eigen::Index n_atoms = d / 3;
-    double max_disp = 0.0;
-    for (Eigen::Index a = 0; a < n_atoms; ++a) {
-        max_disp = std::max(max_disp, delta.segment<3>(3 * a).norm());
-    }
-    if (3 * n_atoms < d) {
-        max_disp = std::max(max_disp, delta.tail(d - 3 * n_atoms).norm());
-    }
-    return max_disp;
 }
 
 void clipAtomMaxMove(Eigen::VectorXd& delta, double max_move)
@@ -65,38 +54,6 @@ double minTrainingAtomDistance(const Observation& obs, const Eigen::VectorXd& x)
         min_dist = std::min(min_dist, d_t);
     }
     return min_dist;
-}
-
-Eigen::VectorXd truncateToTrustBoundary(const Observation& obs,
-                                        const Eigen::VectorXd& x_from,
-                                        const Eigen::VectorXd& x_to,
-                                        double trust_radius)
-{
-    if (!(trust_radius > 0.0) || !std::isfinite(trust_radius) ||
-        obs.R.rows() == 0) {
-        return x_to;
-    }
-    const double d_to = minTrainingAtomDistance(obs, x_to);
-    if (d_to <= trust_radius) {
-        return x_to;
-    }
-    const double d_from = minTrainingAtomDistance(obs, x_from);
-    if (d_from >= trust_radius) {
-        return x_from;
-    }
-    double lo = 0.0;
-    double hi = 1.0;
-    const Eigen::VectorXd delta = x_to - x_from;
-    for (int iter = 0; iter < 60; ++iter) {
-        const double mid = 0.5 * (lo + hi);
-        const Eigen::VectorXd x_mid = x_from + mid * delta;
-        if (minTrainingAtomDistance(obs, x_mid) <= trust_radius) {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    return x_from + lo * delta;
 }
 
 class RecentAnchoredSizeCapPolicy final : public policy::TrainingPolicy {
@@ -531,16 +488,27 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 #endif
             ++result.total_iterations;
 
-            const double raw_min_dist =
-                minTrainingAtomDistance(session.training_obs, x_next);
-            const bool crossed_trust_boundary =
-                config.trust_radius > 0.0 &&
-                std::isfinite(config.trust_radius) &&
-                raw_min_dist >= config.trust_radius - trust_boundary_tol;
-            if (crossed_trust_boundary && raw_min_dist > config.trust_radius) {
-                x_next = truncateToTrustBoundary(session.training_obs, x_inner,
-                                                 x_next, config.trust_radius);
-                step = x_next - x_inner;
+            const bool trust_active =
+                config.trust_radius > 0.0 && std::isfinite(config.trust_radius);
+            bool crossed_trust_boundary = false;
+            if (trust_active) {
+                // The step is trusted only while every point of it lies in
+                // some training row's ball. The end point alone is not enough:
+                // a step can leave one ball, cross the gap and end inside
+                // another. The first uncovered point is where it exits.
+                const double covered = detail::trustCoveredFraction(
+                    session.training_obs.R, x_inner, x_next,
+                    config.trust_radius);
+                const double raw_min_dist =
+                    minTrainingAtomDistance(session.training_obs, x_next);
+                const bool leaves_union = covered < 1.0;
+                crossed_trust_boundary =
+                    leaves_union ||
+                    raw_min_dist >= config.trust_radius - trust_boundary_tol;
+                if (leaves_union) {
+                    x_next = x_inner + covered * (x_next - x_inner);
+                    step = x_next - x_inner;
+                }
             }
 
             if (crossed_trust_boundary) {
