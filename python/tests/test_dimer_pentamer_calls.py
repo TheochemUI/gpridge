@@ -8,19 +8,9 @@ The start geometry is the TestDimer mixture, 0.6 reactant + 0.4 product of
 ``examples/lj-pentamer``, with ASE Lennard-Jones (epsilon = 1, sigma = 1,
 rc = 30). ``GPDimer.run(fmax=0.05, steps=200)`` and seed 42.
 
-The three passing (norm, profile) pairs stop on the certified saddle with
-three calls of slack. ``gprd_zbl`` evaluates the published Student-t prior
+Each (norm, profile) pair stops on the certified saddle with three calls
+of slack. ``gprd_zbl`` evaluates the published Student-t prior
 (nu = 20, s2 = 1) that the dimer defaults install.
-
-Under Python wheel builds (``-Duse_openmp=true`` in ``pyproject.toml``),
-``forward_solve`` / ``back_solve`` route through
-``portable_tiles::solveLeftGeneral`` (dynamic-column triangular solve) rather
-than Eigen's fixed-column ``triangularView::solve(VectorXd)`` used by the
-default non-OpenMP C++ Meson build. Both solve to machine precision (~1e-15),
-but the ~1e-14 rounding difference on call 3 steers the
-``("max_force_on_atom", "extended")`` trajectory onto an index-2 saddle
-(E = -6.2108 eV); min-mode escape then leaves the force tolerance and stops
-with ``uncertified_force_stop`` after 268 calls (pre-existing on ``develop``).
 """
 
 from pathlib import Path
@@ -73,22 +63,7 @@ def _lj():
     [
         ("l2", "extended", 49),
         ("l2", "gprd_zbl", 67),
-        pytest.param(
-            "max_force_on_atom",
-            "extended",
-            52,
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "Under -Duse_openmp=true (pyproject.toml wheel default), "
-                    "portable_tiles::solveLeftGeneral uses dynamic-column "
-                    "triangular solve (~1e-14 rounding diff vs Eigen vector "
-                    "solve on call 3), steering max_force_on_atom+extended "
-                    "into an index-2 saddle and uncertified_force_stop after "
-                    "268 oracle calls (pre-existing on develop)."
-                ),
-            ),
-        ),
+        ("max_force_on_atom", "extended", 52),
         ("max_force_on_atom", "gprd_zbl", 56),
     ],
 )
