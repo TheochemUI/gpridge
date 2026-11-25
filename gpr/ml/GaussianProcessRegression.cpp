@@ -312,9 +312,11 @@ GaussianProcessRegression::setLikelihoodNoiseVariance(
     }
 
     updateModelWithFullData(*full_observation);
+    // buildRFFModel fits the residual of every prior mean, so no prior keeps
+    // the layered features from being rebuilt on the new noise.
     if (rebuild_layered_rff && !rff_replaces_exact_ &&
         is_decomposed_succesfully && rff_features_requested_ > 0 &&
-        full_observation->E.size() > 0 && !zblPriorMeanActive()) {
+        full_observation->E.size() > 0) {
         buildRFFModel(*full_observation, rff_features_requested_);
     }
     return LikelihoodNoiseVarianceUpdate::Rebuilt;
