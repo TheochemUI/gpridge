@@ -66,10 +66,41 @@ inline void recordSecantObservation(
         ++counts.pairs_rejected;
 }
 
-/// Lowest eigenvector of an accepted secant Hessian when its eigenvalue is a
-/// resolved negative curvature and the eigenvector lies in the span of the
-/// measured steps: the Hessian carries curvature outside that span only as an
-/// artefact of its update. Empty when the secant resolves no such mode.
+/// Why a secant did or did not supply a direction. A refusal is an ordinary
+/// outcome: the caller keeps what it has and says which refusal it met.
+enum class SecantSeedStatus {
+    Seeded,
+    NoAcceptedPair,
+    DimensionMismatch,
+    NoResolvedCurvature,
+    NoCurrentDirection
+};
+
+[[nodiscard]] inline const char* secantSeedStatusName(
+    SecantSeedStatus status) noexcept
+{
+    switch (status) {
+        case SecantSeedStatus::Seeded:
+            return "seeded";
+        case SecantSeedStatus::NoAcceptedPair:
+            return "no accepted pair";
+        case SecantSeedStatus::DimensionMismatch:
+            return "secant and model dimensions differ";
+        case SecantSeedStatus::NoResolvedCurvature:
+            return "no resolved curvature";
+        case SecantSeedStatus::NoCurrentDirection:
+            return "no usable current direction";
+    }
+    return "unknown";
+}
+
+/// Lowest eigenvector of the secant Hessian when its eigenvalue is a resolved
+/// negative curvature. The whole approximate Hessian is searched: SR1 and
+/// Bofill carry curvature along residual directions that no measured step
+/// spans, and that curvature is part of the estimate. The eigenvalue is
+/// resolved when it is below minus the square root of epsilon times the
+/// largest eigenvalue magnitude, so the criterion has no units. Empty when
+/// the secant has no accepted pair or resolves no negative mode.
 inline std::optional<Eigen::VectorXd> secantResolvedNegativeMode(
     const SecantHessian& secant)
 {
@@ -89,31 +120,49 @@ inline std::optional<Eigen::VectorXd> secantResolvedNegativeMode(
     if (!(norm > 0.0) || !std::isfinite(norm))
         throw std::runtime_error("secant curvature seed mode is degenerate");
     mode /= norm;
-    const Eigen::MatrixXd& basis = secant.measuredSteps();
-    if (basis.rows() != mode.size() || basis.cols() == 0) return std::nullopt;
-    const double outside = (mode - basis * (basis.transpose() * mode)).norm();
-    if (!(outside <= std::sqrt(std::numeric_limits<double>::epsilon())))
-        return std::nullopt;
     return mode;
 }
 
-/// Unit direction to seed a saddle search with: the resolved negative mode,
-/// sign-aligned with `align`, or else `align` itself, normalised, so the
-/// caller keeps its current direction. Empty means `align` is not a usable
-/// direction either, and the caller keeps what it has.
-inline Eigen::VectorXd secantLowestMode(const SecantHessian& secant,
-                                        const Eigen::VectorXd& align)
+/// A direction to seed a saddle search with, and the reason when it is not the
+/// secant's.
+struct SecantSeed {
+    SecantSeedStatus status = SecantSeedStatus::NoAcceptedPair;
+    /// The unit seed: the resolved negative mode sign-aligned with the current
+    /// direction when `status` is Seeded, otherwise the normalised current
+    /// direction, which is empty when it is unusable.
+    Eigen::VectorXd direction;
+};
+
+[[nodiscard]] inline SecantSeed secantSeedDirection(
+    const SecantHessian& secant, const Eigen::VectorXd& current_direction)
 {
-    Eigen::VectorXd current;
-    const double current_norm = align.norm();
-    if (align.size() > 0 && align.allFinite() && current_norm > 0.0 &&
-        std::isfinite(current_norm))
-        current = align / current_norm;
-    if (current.size() != secant.hessian().rows()) return current;
+    SecantSeed seed;
+    const double norm = current_direction.norm();
+    const bool usable = current_direction.size() > 0 &&
+                        current_direction.allFinite() && norm > 0.0 &&
+                        std::isfinite(norm);
+    if (usable) seed.direction = current_direction / norm;
+    if (!secant.available()) {
+        seed.status = SecantSeedStatus::NoAcceptedPair;
+        return seed;
+    }
+    if (!usable) {
+        seed.status = SecantSeedStatus::NoCurrentDirection;
+        return seed;
+    }
+    if (seed.direction.size() != secant.hessian().rows()) {
+        seed.status = SecantSeedStatus::DimensionMismatch;
+        return seed;
+    }
     std::optional<Eigen::VectorXd> mode = secantResolvedNegativeMode(secant);
-    if (!mode) return current;
-    if (mode->dot(current) < 0.0) *mode *= -1.0;
-    return *mode;
+    if (!mode) {
+        seed.status = SecantSeedStatus::NoResolvedCurvature;
+        return seed;
+    }
+    if (mode->dot(seed.direction) < 0.0) *mode *= -1.0;
+    seed.direction = std::move(*mode);
+    seed.status = SecantSeedStatus::Seeded;
+    return seed;
 }
 
 /// Inverse curvature 1 / (u^T H u) along the latest accepted step, when
@@ -132,10 +181,12 @@ inline std::optional<double> secantPositiveInverseScale(
 }
 
 /// Replace `model` on the range of `secant_hessian` with that Hessian's
-/// action and leave the orthogonal complement unchanged. Eigenvalues inside
-/// the symmetric eigensolver's resolution carry no direction to seed.
-inline void seedHessianOnSecantRange(Eigen::MatrixXd& model,
-                                     const Eigen::MatrixXd& secant_hessian)
+/// action and leave the orthogonal complement unchanged. An eigenvalue is in
+/// the range when its magnitude exceeds the square root of epsilon times the
+/// largest magnitude, so the criterion has no units. A secant with no such
+/// eigenvalue carries no curvature to seed, and `model` stays as it is.
+[[nodiscard]] inline SecantSeedStatus seedHessianOnSecantRange(
+    Eigen::MatrixXd& model, const Eigen::MatrixXd& secant_hessian)
 {
     if (model.rows() == 0 || model.rows() != model.cols() ||
         secant_hessian.rows() != model.rows() ||
@@ -151,8 +202,8 @@ inline void seedHessianOnSecantRange(Eigen::MatrixXd& model,
         !spectrum.eigenvectors().allFinite())
         throw std::runtime_error("secant curvature seed eigensolve failed");
     const double scale = spectrum.eigenvalues().cwiseAbs().maxCoeff();
-    const double tolerance = std::max(1.0, scale) *
-                             std::sqrt(std::numeric_limits<double>::epsilon());
+    const double tolerance =
+        scale * std::sqrt(std::numeric_limits<double>::epsilon());
     Eigen::MatrixXd span(model.rows(), 0);
     Eigen::VectorXd values(0);
     for (Eigen::Index k = 0; k < spectrum.eigenvalues().size(); ++k) {
@@ -163,15 +214,30 @@ inline void seedHessianOnSecantRange(Eigen::MatrixXd& model,
         span.col(column) = spectrum.eigenvectors().col(k);
         values(column) = spectrum.eigenvalues()(k);
     }
-    if (span.cols() == 0)
-        throw std::runtime_error(
-            "secant curvature seed has no resolved curvature");
+    if (span.cols() == 0) return SecantSeedStatus::NoResolvedCurvature;
     const Eigen::MatrixXd complement =
         Eigen::MatrixXd::Identity(model.rows(), model.cols()) -
         span * span.transpose();
     model = complement * model * complement +
             span * values.asDiagonal() * span.transpose();
     model = 0.5 * (model + model.transpose());
+    return SecantSeedStatus::Seeded;
+}
+
+/// Seed `model` from `secant`, whose Hessian is first weighted entry by entry
+/// by `weight` (the mass weighting the model lives in). Refuses, leaving
+/// `model` unchanged, when the secant has no accepted pair or was measured in
+/// another dimension.
+[[nodiscard]] inline SecantSeedStatus seedHessianFromSecant(
+    Eigen::MatrixXd& model, const SecantHessian& secant,
+    const Eigen::MatrixXd& weight)
+{
+    if (!secant.available()) return SecantSeedStatus::NoAcceptedPair;
+    if (secant.hessian().rows() != model.rows() ||
+        weight.rows() != model.rows() || weight.cols() != model.cols())
+        return SecantSeedStatus::DimensionMismatch;
+    return seedHessianOnSecantRange(model,
+                                    secant.hessian().cwiseProduct(weight));
 }
 
 /// One true-force geometry, kept so a quadratic mean can be refitted to the
