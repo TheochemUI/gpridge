@@ -207,7 +207,9 @@ def test_meson_sbom_target_excludes_stress_tests_and_allows_a_clean_build() -> N
     assert int(timeout.group(1)) >= 900
 
 
-def test_meson_sbom_target_emits_warning_and_visible_skip_when_modules_missing() -> None:
+def test_meson_sbom_target_emits_warning_and_visible_skip_when_modules_missing() -> (
+    None
+):
     tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
     section = tests_meson[tests_meson.index("_sbom_python_modules =") :]
     else_block = section[section.index("else") :]
@@ -728,7 +730,9 @@ def _schema_registry():
 
 @pytest.fixture(scope="module")
 def official_schemas() -> dict[str, dict]:
-    missing = [name for name in _SCHEMA_FILES.values() if not (_SCHEMA_DIR / name).is_file()]
+    missing = [
+        name for name in _SCHEMA_FILES.values() if not (_SCHEMA_DIR / name).is_file()
+    ]
     assert not missing, missing
     return {
         name: json.loads((_SCHEMA_DIR / filename).read_text(encoding="utf-8"))
@@ -1294,7 +1298,12 @@ _SPDX23_FIELDS = {
     ),
 }
 _SPDX_LICENSE_FIELDS = frozenset(
-    {"licenseConcluded", "licenseDeclared", "licenseInfoFromFiles", "licenseInfoInFiles"}
+    {
+        "licenseConcluded",
+        "licenseDeclared",
+        "licenseInfoFromFiles",
+        "licenseInfoInFiles",
+    }
 )
 
 
@@ -2758,9 +2767,7 @@ def test_manifest_crate_missing_from_the_lock_is_unknown_with_a_reason(
     assert component["version_reason"] == "anneal/Cargo.lock has no rgmin package"
 
 
-def _generate_manifest_case(
-    tmp_path: Path, dependencies: list, library: bytes
-) -> Path:
+def _generate_manifest_case(tmp_path: Path, dependencies: list, library: bytes) -> Path:
     source = _fake_source(tmp_path)
     build = tmp_path / "build"
     info = _write_info(build, dependencies)
@@ -2768,7 +2775,9 @@ def _generate_manifest_case(
     artifact.write_bytes(library)
     manifest = build / "sbom-in-tree-libraries.json"
     manifest.write_text(
-        json.dumps([{"name": "manifest-lib", "version": "1.2.3", "path": str(artifact)}])
+        json.dumps(
+            [{"name": "manifest-lib", "version": "1.2.3", "path": str(artifact)}]
+        )
     )
     output = tmp_path / "out"
     output.mkdir()
@@ -2843,9 +2852,10 @@ def test_a_manifest_component_keeps_the_link_edges_of_the_dependency_it_replaces
     assert "unresolved-link-names: -lmissing" in package["comment"]
     cdx = json.loads((output / "gpridge.cdx.json").read_text())
     (component,) = [item for item in cdx["components"] if item["type"] == "library"]
-    assert component["hashes"][0]["content"] == hashlib.sha256(
-        b"manifest-library"
-    ).hexdigest()
+    assert (
+        component["hashes"][0]["content"]
+        == hashlib.sha256(b"manifest-library").hexdigest()
+    )
     (libz,) = [item for item in cdx["components"] if item["type"] == "file"]
     assert libz["name"].endswith("/libz.so")
     assert {"ref": component["bom-ref"], "dependsOn": [libz["bom-ref"]]} in cdx[
@@ -2908,12 +2918,12 @@ def test_cbindgen_wrapper_keeps_the_anneal_header_out_of_the_checkout(
     fake = bindir / "cbindgen"
     fake.write_text(
         "#!/bin/sh\n"
-        "printf '%s\\n' \"$@\" > \"$CBINDGEN_ARGS\"\n"
+        'printf \'%s\\n\' "$@" > "$CBINDGEN_ARGS"\n'
         "out=\n"
         "next=0\n"
         'for arg in "$@"; do\n'
-        "    if [ \"$next\" = 1 ]; then out=$arg; break; fi\n"
-        "    if [ \"$arg\" = --output ]; then next=1; fi\n"
+        '    if [ "$next" = 1 ]; then out=$arg; break; fi\n'
+        '    if [ "$arg" = --output ]; then next=1; fi\n'
         "done\n"
         'mkdir -p "$(dirname "$out")"\n'
         "printf 'header\\n' > \"$out\"\n",
@@ -3614,9 +3624,7 @@ def test_license_file_honours_spdx_identifier_headers(tmp_path: Path) -> None:
         "project('ira', ['c', 'fortran'], version: '2.2.0')\n",
         encoding="utf-8",
     )
-    assert module._license_file_title(directory) == (
-        "Apache-2.0 AND GPL-3.0-or-later"
-    )
+    assert module._license_file_title(directory) == "Apache-2.0 AND GPL-3.0-or-later"
     (directory.parent / "ira.wrap").write_text(
         "[wrap-git]\ndirectory = ira\nrevision = abc\n",
         encoding="utf-8",

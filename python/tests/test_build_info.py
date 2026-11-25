@@ -66,7 +66,9 @@ def test_runtime_components_reads_registry_and_handles_fallbacks(
     monkeypatch.delattr(gpr_optim, "provenance", raising=False)
     assert build_info._runtime_components() is None
 
-    invalid_reg = types.SimpleNamespace(component_registry=lambda: {"components": "invalid"})
+    invalid_reg = types.SimpleNamespace(
+        component_registry=lambda: {"components": "invalid"}
+    )
     monkeypatch.setitem(sys.modules, "gpr_optim.provenance", invalid_reg)
     monkeypatch.setattr(gpr_optim, "provenance", invalid_reg, raising=False)
     assert build_info._runtime_components() == []
@@ -244,7 +246,9 @@ def test_read_build_info_disabled_verified_and_unverified_paths(
     (non_dict_dir / "gpridge.cdx.json").write_text("[]", encoding="utf-8")
     (non_dict_dir / "gpridge.spdx.json").write_text('{"spdxVersion":"SPDX-2.3"}')
     (non_dict_dir / "gpridge.spdx3.json").write_text('{"@graph":[]}')
-    monkeypatch.setattr(build_info, "sbom_directories", lambda *_a, **_k: [non_dict_dir])
+    monkeypatch.setattr(
+        build_info, "sbom_directories", lambda *_a, **_k: [non_dict_dir]
+    )
     non_dict_info = build_info.read_build_info()
     assert non_dict_info["dependencies"] == {}
     assert non_dict_info["version"] == ""
@@ -261,7 +265,9 @@ def test_select_documents_stale_override_and_mismatch_errors(
 ) -> None:
     stale = tmp_path / "stale"
     good = tmp_path / "good"
-    _write_sbom_set(stale, {"bomFormat": "CycloneDX", "components": [{"name": "stale"}]})
+    _write_sbom_set(
+        stale, {"bomFormat": "CycloneDX", "components": [{"name": "stale"}]}
+    )
     good_digest = _write_sbom_set(
         good, {"bomFormat": "CycloneDX", "components": [{"name": "good"}]}
     )
