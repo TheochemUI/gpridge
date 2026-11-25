@@ -118,6 +118,32 @@ GaussianProcessRegression::GaussianProcessRegression()
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
 
+void GaussianProcessRegression::setMapMeanKernelForTesting(
+    std::shared_ptr<const KernelOperator> kernel)
+{
+    optimizer_state_->mean_hessian.map_kernel = std::move(kernel);
+}
+
+bool GaussianProcessRegression::installActivePosteriorHessianActionsForTesting(
+    MeanHessianPreparation background, bool background_exact,
+    MeanHessianPreparation residual, bool residual_exact)
+{
+    if (!active_posterior_ || !background) return false;
+    auto& hook = optimizer_state_->mean_hessian;
+    hook.active_posterior_actions = true;
+    hook.background = std::move(background);
+    hook.background_exact = background_exact;
+    hook.residual = std::move(residual);
+    hook.residual_exact = residual_exact;
+    return true;
+}
+
+void GaussianProcessRegression::setHssvdHessianBlockApplyFailsForTesting(
+    bool fail) const noexcept
+{
+    optimizer_state_->mean_hessian.hssvd_block_apply_fails = fail;
+}
+
 GaussianProcessRegression::GaussianProcessRegression(
     std::shared_ptr<const linalg::MpiCommunicator> communication)
     : GaussianProcessRegression()

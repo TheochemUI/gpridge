@@ -1576,27 +1576,14 @@ public:
     /// Tests supply an exact operator the fitted covariance cannot express.
     /// A null pointer restores the Sexpat expansion.
     void setMapMeanKernelForTesting(
-        std::shared_ptr<const KernelOperator> kernel)
-    {
-        map_mean_kernel_for_testing_ = std::move(kernel);
-    }
+        std::shared_ptr<const KernelOperator> kernel);
     /// @brief Replace the active posterior's Hessian actions for one test.
     ///
     /// The fitted mean stays in place. A true exact flag makes a false
     /// action a refusal of that call only.
     bool installActivePosteriorHessianActionsForTesting(
         MeanHessianPreparation background, bool background_exact,
-        MeanHessianPreparation residual, bool residual_exact)
-    {
-        if (!active_posterior_ || !background) return false;
-        active_posterior_hessian_actions_for_testing_ = true;
-        active_posterior_background_hessian_for_testing_ =
-            std::move(background);
-        active_posterior_background_exact_for_testing_ = background_exact;
-        active_posterior_residual_hessian_for_testing_ = std::move(residual);
-        active_posterior_residual_exact_for_testing_ = residual_exact;
-        return true;
-    }
+        MeanHessianPreparation residual, bool residual_exact);
     void resetHssvdHessianVectorCallsForTesting() const noexcept
     {
         hssvd_hessian_vector_calls_for_testing_ = 0;
@@ -1605,10 +1592,7 @@ public:
     ///
     /// The vector product is unchanged. The dense assembly treats the
     /// failed apply as a final refusal and does not build action columns.
-    void setHssvdHessianBlockApplyFailsForTesting(bool fail) const noexcept
-    {
-        hssvd_hessian_block_apply_fails_for_testing_ = fail;
-    }
+    void setHssvdHessianBlockApplyFailsForTesting(bool fail) const noexcept;
     [[nodiscard]] std::size_t getHssvdHessianVectorCallsForTesting()
         const noexcept
     {
@@ -3967,12 +3951,6 @@ private:
     bool active_refit_setup_skipped_ = false;
     bool residual_model_refit_ = false;
     std::vector<bool> active_refit_lengths_;
-    std::shared_ptr<const KernelOperator> map_mean_kernel_for_testing_;
-    bool active_posterior_hessian_actions_for_testing_ = false;
-    MeanHessianPreparation active_posterior_background_hessian_for_testing_;
-    bool active_posterior_background_exact_for_testing_ = false;
-    MeanHessianPreparation active_posterior_residual_hessian_for_testing_;
-    bool active_posterior_residual_exact_for_testing_ = false;
     /// The MAP Sexpat mean as a kernel expansion over the full training set,
     /// or null when the fitted model is not that expansion.
     [[nodiscard]] std::shared_ptr<const KernelOperator> mapSexpatMeanKernel(
@@ -4505,7 +4483,6 @@ private:
     // quality; the d016 record and both CLI binaries use it.
     bool hssvd_dual_lapack_rrr_ = true;
     mutable std::size_t hssvd_hessian_vector_calls_for_testing_ = 0;
-    mutable bool hssvd_hessian_block_apply_fails_for_testing_ = false;
     Eigen::VectorXd hssvd_objective_alpha_;
     mutable EigenMatrix hssvd_objective_trace_basis_;
     mutable EigenMatrix hssvd_objective_trace_weighted_basis_;
