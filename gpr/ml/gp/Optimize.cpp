@@ -2711,7 +2711,22 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         // starts with L-BFGS and the stalled optimizer is not run again,
         // which removes the wasted half of the refit wall (measured 5.6 s
         // against 13.2 s per outer on 17_oxycope).
+        bool rejected_nonimproving_fallback = false;
         auto run_alternative = [&](double gradient_tolerance) {
+            rejected_nonimproving_fallback = false;
+            const Eigen::VectorXd scg_point = parameters_cf;
+            const auto map_value = [&](const Eigen::VectorXd& point) {
+                double value = 0.0;
+                Eigen::VectorXd gradient(point.size());
+                EnergyAndGradient result(value, gradient);
+                (objective.*callback)(point, opt_R_matrix, opt_R_indices,
+                                      opt_energy_and_gradient, result);
+                funcmin::applyMapPenalty(point, map_objective_config, value,
+                                         &gradient);
+                return std::isfinite(value)
+                           ? value
+                           : std::numeric_limits<double>::infinity();
+            };
             last_scg_fallback_used_ = true;
             funcmin::RgminOpt& alternative = optimizer_state_->scg_alternative;
             alternative.setPersistentSession(rgmin_warm_start_);
@@ -2729,8 +2744,32 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 log_man << "Failed rgmin MAP parameters: "
                         << parameters_cf.transpose() << "\n";
             }
+            // A dimer search asks to keep L-BFGS only when it lowers the
+            // MAP objective. The comparison is after L-BFGS, so a recovery
+            // that is kept runs the same way it does for every other
+            // caller. On a flat ridge the recovery walks theta while the
+            // value stays put, and that walk takes the long max-atom
+            // search off the certified saddle.
+            if (require_scg_fallback_improvement_ && !alternative.failedOptim) {
+                const Eigen::VectorXd lbfgs_point = parameters_cf;
+                const double lbfgs_value = map_value(lbfgs_point);
+                parameters_cf = scg_point;
+                const double scg_value = map_value(scg_point);
+                if (lbfgs_value < scg_value - 1.0e-3) {
+                    parameters_cf = lbfgs_point;
+                    (void)map_value(parameters_cf);
+                } else {
+                    rejected_nonimproving_fallback = true;
+                    last_scg_fallback_used_ = false;
+                }
+            }
             if (!alternative.failedOptim) record_fit_gradient();
             return retain_feasible_improvement(alternative.failedOptim);
+        };
+        const auto drop_rejected_stall = [&]() {
+            if (!rejected_nonimproving_fallback) return;
+            scg_stalled_ = false;
+            scg_stall_scope_ = {};
         };
         const auto scg_dim = static_cast<std::size_t>(parameters_cf.size());
         const ScgStallScope current_scg_scope{
@@ -2752,9 +2791,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 scg_stall_scope_ = {};
             }
             if (scg_stalled_) {
-                return run_alternative(
+                const bool failed = run_alternative(
                     std::min(scg_opt_settings.common.tolerance_func,
                              scg_opt_settings.common.tolerance_sol));
+                drop_rejected_stall();
+                return failed;
             }
         }
 #endif
@@ -2826,7 +2867,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     log_man << "SCG did not converge; retrying the MAP fit "
                                "with rgmin L-BFGS.\n";
                 }
-                return run_alternative(gradient_tolerance);
+                const bool failed = run_alternative(gradient_tolerance);
+                drop_rejected_stall();
+                return failed;
             }
         }
 #endif

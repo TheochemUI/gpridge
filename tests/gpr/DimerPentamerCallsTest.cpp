@@ -324,11 +324,11 @@ TEST_P(PentamerPinTest, CertifiedSaddleAtThePinnedCallCount)
 INSTANTIATE_TEST_SUITE_P(
     LjPentamer, PentamerPinTest,
     ::testing::Values(Pin{ConvergenceNormType::L2_NORM,
-                          gpr::GPModelProfile::EXTENDED, 50, "l2+extended"},
+                          gpr::GPModelProfile::EXTENDED, 49, "l2+extended"},
                       Pin{ConvergenceNormType::L2_NORM,
                           gpr::GPModelProfile::GPRD_ZBL, 67, "l2+gprd_zbl"},
                       Pin{ConvergenceNormType::MAX_FORCE_ON_ATOM,
-                          gpr::GPModelProfile::EXTENDED, 114,
+                          gpr::GPModelProfile::EXTENDED, 52,
                           "max_force_on_atom+extended"},
                       Pin{ConvergenceNormType::MAX_FORCE_ON_ATOM,
                           gpr::GPModelProfile::GPRD_ZBL, 56,

@@ -2474,6 +2474,13 @@ public:
     {
         return scg_stalled_;
     }
+    /// A dimer search sets this so an L-BFGS recovery that does not lower
+    /// the MAP objective is discarded and the SCG point is kept. A flat
+    /// ridge otherwise moves the hyperparameters without a better fit.
+    void setRequireScgFallbackImprovement(bool enabled) noexcept
+    {
+        require_scg_fallback_improvement_ = enabled;
+    }
     [[nodiscard]] bool lastScgHitIterationBudgetForTesting() const noexcept
     {
         return last_scg_exhausted_iteration_budget_;
@@ -4284,6 +4291,7 @@ private:
     /// released, because those change the objective without changing the
     /// parameter dimension.
     bool scg_stalled_ = false;
+    bool require_scg_fallback_improvement_ = false;
     ScgStallScope scg_stall_scope_;
     bool last_warm_start_infeasible_ = false;
 

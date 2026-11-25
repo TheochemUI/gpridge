@@ -8714,6 +8714,23 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
 void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
 {
+    struct RequireImprovingFallback {
+        gpr::GaussianProcessRegression* model = nullptr;
+        explicit RequireImprovingFallback(gpr::GaussianProcessRegression* gp)
+            : model(gp)
+        {
+            if (model != nullptr) model->setRequireScgFallbackImprovement(true);
+        }
+        ~RequireImprovingFallback()
+        {
+            if (model != nullptr)
+                model->setRequireScgFallbackImprovement(false);
+        }
+        RequireImprovingFallback(const RequireImprovingFallback&) = delete;
+        RequireImprovingFallback& operator=(const RequireImprovingFallback&) =
+            delete;
+    } require_improving_fallback(gpr_model);
+
     gpr::Observation middle_point;
 
     gpr::FieldMatrixd E_gp;
