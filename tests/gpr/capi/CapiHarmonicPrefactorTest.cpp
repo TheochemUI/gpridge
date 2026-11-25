@@ -2135,4 +2135,161 @@ TEST(CapiHarmonicPrefactor, LocalBandHalvesIgnorePositionsStoredInTheHandle)
     }
 }
 
+
+/// A trained model of the harmonic bowl on n_atoms atoms around x0.
+void trainBowl(Model& m, int n_atoms, const std::vector<double>& x0)
+{
+    const int d = 3 * n_atoms;
+    const int n_train = 5;
+    std::vector<double> R, E, G(static_cast<std::size_t>(n_train) * d);
+    for (int i = 0; i < n_train; ++i) {
+        std::vector<double> point = x0;
+        if (i > 0)
+            for (int k = 0; k < d; ++k)
+                point[k] += 0.05 * std::sin(1.0 + 0.7 * i * (k + 1));
+        double e = 0.0;
+        harmonicBowl(d, point.data(), &e,
+                     G.data() + static_cast<std::size_t>(i) * d, nullptr);
+        R.insert(R.end(), point.begin(), point.end());
+        E.push_back(e);
+    }
+    m.atoms = gpr_atoms_create_simple(n_atoms);
+    ASSERT_NE(m.atoms, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 30;
+    m.model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_EQ(gpr_model_init(m.model, &config, m.atoms), GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(
+        gpr_model_train(m.model, R.data(), E.data(), G.data(), n_train, d),
+        GPR_SUCCESS)
+        << gpr_last_error();
+}
+
+TEST(CapiHarmonicPrefactor, UnavailableHalfKeepsSourceAndBookkeeping)
+{
+    // 1. No oracle and no vibrational mode: the half is the surrogate's.
+    Model one;
+    ASSERT_NO_FATAL_FAILURE(trainBowl(one, 1, {0.3, 0.1, -0.2}));
+    gpr_htst_options_t surrogate = withMode(GPR_HTST_SURROGATE);
+    const double at[3] = {0.3, 0.1, -0.2};
+    gpr_htst_half_t empty = freshHalf();
+    ASSERT_EQ(gpr_htst_half(one.model, nullptr, nullptr, &surrogate, nullptr, 0,
+                            at, 3, GPR_HTST_MINIMUM, nullptr, nullptr, &empty),
+              GPR_SUCCESS);
+    EXPECT_EQ(empty.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_EQ(empty.source, GPR_HTST_SOURCE_SURROGATE);
+    EXPECT_EQ(empty.oracle_calls, 0);
+    EXPECT_EQ(empty.n_measured, 0);
+}
+
+/// A trained model of the Muller-Brown triatomic with the oracle's gradient.
+struct TriatomicModel {
+    gpr::InputParameters params = gpr::htst::searchParameters();
+    gpr::AtomsConfiguration cfg;
+    gpr::GaussianProcessRegression gp;
+    Triatomic surface{mullerBrownInternal, kMbOffset};
+    Counted oracle;
+    Eigen::VectorXd x;
+
+    TriatomicModel()
+    {
+        oracle.triatomic = &surface;
+        const auto minimum = triatomic(kMbOffset, kMbMinimum);
+        x = Eigen::Map<const Eigen::VectorXd>(minimum.data(), 9);
+        const auto grid = triatomicGrid(kMbOffset, kMbMinimum, 0.06);
+        gpr::Observation obs;
+        obs.R.resize(static_cast<Eigen::Index>(grid.size()), 9);
+        obs.E.resize(static_cast<Eigen::Index>(grid.size()), 1);
+        obs.G.resize(static_cast<Eigen::Index>(grid.size()), 9);
+        for (std::size_t r = 0; r < grid.size(); ++r) {
+            double e = 0.0;
+            std::vector<double> g(9);
+            countedOracle(9, grid[r].data(), &e, g.data(), &oracle);
+            obs.R.row(static_cast<Eigen::Index>(r)) =
+                Eigen::Map<const Eigen::RowVectorXd>(grid[r].data(), 9);
+            obs.E(static_cast<Eigen::Index>(r), 0) = e;
+            obs.G.row(static_cast<Eigen::Index>(r)) =
+                Eigen::Map<const Eigen::RowVectorXd>(g.data(), 9);
+        }
+        cfg.n_pt = 1;
+        cfg.pairtype.resize(1, 1);
+        cfg.pairtype.setZero();
+        cfg.atoms_mov.type.resize(1, 3);
+        cfg.atoms_mov.type.setZero();
+        cfg.is_frozen.resize(1, 3);
+        cfg.is_frozen.setConstant(MOVING_ATOM);
+        cfg.atomicNrs.resize(1, 3);
+        cfg.atomicNrs.setOnes();
+        cfg.id.resize(1, 3);
+        cfg.id << 0, 1, 2;
+        gp.initialize(params, cfg);
+        gp.setUseZBLPriorMean(false);
+        gp.setUseFFPriorMean(false);
+        gp.setHyperparameters(obs, cfg);
+        gp.optimize(obs);
+    }
+
+    Eigen::VectorXd gradient(const Eigen::VectorXd& at)
+    {
+        double e = 0.0;
+        Eigen::VectorXd g(9);
+        countedOracle(9, at.data(), &e, g.data(), &oracle);
+        return g;
+    }
+};
+
+TEST(CapiHarmonicPrefactor, FailedVarianceQueryKeepsTheCompletedRounds)
+{
+    // The oracle invalidates the factorisation on its fourth call, the end
+    // of the second measured direction. The next round's variance query is
+    // refused, and the half keeps the calls, the measured count and the
+    // flags of the rounds that finished.
+    TriatomicModel m;
+    int calls = 0;
+    const gpr::htst::GradientOracle oracle =
+        [&](const Eigen::VectorXd& at) -> Eigen::VectorXd {
+        if (++calls == 4) (void)m.gp.setLikelihoodNoiseVariance(0.5, nullptr);
+        return m.gradient(at);
+    };
+    gpr::htst::Options options;
+    options.tolerance = 1e-14;
+    const gpr::htst::Half half = gpr::htst::refined(
+        m.gp, oracle, m.x, gpr::htst::Kind::Minimum, options);
+    EXPECT_EQ(half.status, gpr::htst::Status::Unavailable);
+    EXPECT_FALSE(half.message.empty());
+    EXPECT_EQ(half.source, gpr::htst::Source::Refined);
+    EXPECT_EQ(half.oracle_calls, 4);
+    EXPECT_EQ(half.n_measured, 2);
+    EXPECT_EQ(half.measured.size(), 3u);
+}
+
+TEST(CapiHarmonicPrefactor, NonFiniteMeasuredActionIsUnavailableNotACrash)
+{
+    // The central difference of two finite gradients overflows to inf. The
+    // spectrum of the missing completed Hessian used to be taken anyway.
+    TriatomicModel m;
+    int calls = 0;
+    const Eigen::VectorXd centre = m.x;
+    const gpr::htst::GradientOracle oracle =
+        [&](const Eigen::VectorXd& at) -> Eigen::VectorXd {
+        ++calls;
+        Eigen::VectorXd g(9);
+        for (int i = 0; i < 9; ++i)
+            g(i) = at(i) >= centre(i) ? 1.7e308 : -1.7e308;
+        return g;
+    };
+    gpr::htst::Half half;
+    ASSERT_NO_THROW(half = gpr::htst::refined(m.gp, oracle, m.x,
+                                              gpr::htst::Kind::Minimum,
+                                              gpr::htst::Options{}));
+    EXPECT_EQ(half.status, gpr::htst::Status::Unavailable);
+    EXPECT_FALSE(half.message.empty());
+    EXPECT_EQ(half.source, gpr::htst::Source::Refined);
+    EXPECT_EQ(half.oracle_calls, 2);
+    EXPECT_EQ(calls, 2);
+    EXPECT_EQ(half.n_measured, 1);
+    EXPECT_EQ(half.measured.size(), 3u);
+}
+
 }  // namespace
