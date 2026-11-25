@@ -2341,6 +2341,39 @@ def components_from_manifest(
     return components
 
 
+def replace_component(
+    by_name: dict[str, dict[str, Any]], replacement: dict[str, Any]
+) -> None:
+    """Put ``replacement`` in ``by_name``, keeping the replaced link edges.
+
+    The replacement's own artifact identifies it. The libraries the
+    replaced Meson dependency links, its files after the first, and the
+    link names it could not resolve stay on the component.
+    """
+    key = replacement["name"].lower()
+    replaced = by_name.get(key)
+    by_name[key] = replacement
+    if replaced is None:
+        return
+    linked = [
+        entry
+        for entry in replaced["files"][1:]
+        if entry["relative"] not in {own["relative"] for own in replacement["files"]}
+    ]
+    if linked and not replacement["files"]:
+        raise InTreeArtifactMissing(
+            f"{replacement['name']} has no artifact of its own to carry the "
+            f"libraries {replaced['name']} links"
+        )
+    replacement["files"] = replacement["files"] + linked
+    unresolved = list(replacement.get("unresolved", []))
+    unresolved += [
+        name for name in replaced.get("unresolved", []) if name not in unresolved
+    ]
+    if unresolved:
+        replacement["unresolved"] = unresolved
+
+
 def _tree_sha256(root: Path) -> str:
     files = sorted(path for path in root.rglob("*") if path.is_file())
     if not files:
@@ -2613,11 +2646,11 @@ def main() -> None:
         for extra in components_from_manifest(
             manifest, root, build_root, metadata, hash_files=hash_files
         ):
-            by_name[extra["name"].lower()] = extra
+            replace_component(by_name, extra)
         for extra in python_components(
             python_manifest, root, build_root, hash_files=hash_files
         ):
-            by_name[extra["name"].lower()] = extra
+            replace_component(by_name, extra)
         components = [by_name[name] for name in sorted(by_name)]
         components.extend(static_components(metadata, components))
         components.extend(subproject_components(metadata, components, target_records))

@@ -2600,15 +2600,17 @@ def test_manifest_crate_missing_from_the_lock_is_unknown_with_a_reason(
     assert component["version_reason"] == "anneal/Cargo.lock has no rgmin package"
 
 
-def test_manifest_components_are_present_in_all_sbom_formats(tmp_path: Path) -> None:
+def _generate_manifest_case(
+    tmp_path: Path, dependencies: list, library: bytes
+) -> Path:
     source = _fake_source(tmp_path)
     build = tmp_path / "build"
-    info = _write_info(build, [])
-    library = build / "libmanifest.a"
-    library.write_bytes(b"manifest-library")
+    info = _write_info(build, dependencies)
+    artifact = build / "libmanifest.a"
+    artifact.write_bytes(library)
     manifest = build / "sbom-in-tree-libraries.json"
     manifest.write_text(
-        json.dumps([{"name": "manifest-lib", "version": "1.2.3", "path": str(library)}])
+        json.dumps([{"name": "manifest-lib", "version": "1.2.3", "path": str(artifact)}])
     )
     output = tmp_path / "out"
     output.mkdir()
@@ -2639,6 +2641,11 @@ def test_manifest_components_are_present_in_all_sbom_formats(tmp_path: Path) -> 
         ],
         check=True,
     )
+    return output
+
+
+def test_manifest_components_are_present_in_all_sbom_formats(tmp_path: Path) -> None:
+    output = _generate_manifest_case(tmp_path, [], b"manifest-library")
     cdx = json.loads((output / "gpridge.cdx.json").read_text())
     spdx = json.loads((output / "gpridge.spdx.json").read_text())
     spdx3 = json.loads((output / "gpridge.spdx3.json").read_text())
@@ -2647,6 +2654,59 @@ def test_manifest_components_are_present_in_all_sbom_formats(tmp_path: Path) -> 
     assert "manifest-lib" in {
         item["name"] for item in spdx3["@graph"] if "name" in item
     }
+
+
+def test_a_manifest_component_keeps_the_link_edges_of_the_dependency_it_replaces(
+    tmp_path: Path,
+) -> None:
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    for name in ("manifest", "z"):
+        (libdir / f"lib{name}.so").write_bytes(name.encode())
+    output = _generate_manifest_case(
+        tmp_path,
+        [
+            {
+                "name": "manifest-lib",
+                "version": "1.2.3",
+                "link_args": [f"-L{libdir}", "-lmanifest", "-lz", "-lmissing"],
+            }
+        ],
+        b"manifest-library",
+    )
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    assert _spdx2_edges(spdx) == {
+        ("DOCUMENT", "DESCRIBES", "fixture"),
+        ("fixture", "DEPENDS_ON", "manifest-lib"),
+        ("manifest-lib", "CONTAINS", "libmanifest.a"),
+        ("manifest-lib", "DEPENDS_ON", "libz.so"),
+    }
+    (package,) = [item for item in spdx["packages"] if item["name"] == "manifest-lib"]
+    assert "unresolved-link-names: -lmissing" in package["comment"]
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    (component,) = [item for item in cdx["components"] if item["type"] == "library"]
+    assert component["hashes"][0]["content"] == hashlib.sha256(
+        b"manifest-library"
+    ).hexdigest()
+    (libz,) = [item for item in cdx["components"] if item["type"] == "file"]
+    assert libz["name"].endswith("/libz.so")
+    assert {"ref": component["bom-ref"], "dependsOn": [libz["bom-ref"]]} in cdx[
+        "dependencies"
+    ]
+    spdx3 = json.loads((output / "gpridge.spdx3.json").read_text())
+    assert _spdx3_edges(spdx3) == {
+        ("fixture", "dependsOn", "manifest-lib"),
+        ("manifest-lib", "contains", "libmanifest.a"),
+        ("manifest-lib", "dependsOn", "libz.so"),
+    }
+
+
+def test_a_replacement_without_an_artifact_cannot_take_link_edges() -> None:
+    module = _generator_module()
+    linked = [{"relative": f"lib/lib{name}.so"} for name in ("own", "z")]
+    by_name = {"robin-map": {"name": "robin-map", "files": linked}}
+    with pytest.raises(module.InTreeArtifactMissing, match="libraries robin-map links"):
+        module.replace_component(by_name, {"name": "robin-map", "files": []})
 
 
 def test_write_if_changed_preserves_generated_mtime(tmp_path: Path) -> None:
