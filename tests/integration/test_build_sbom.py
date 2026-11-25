@@ -391,7 +391,7 @@ def official_schemas() -> dict[str, dict]:
     urls = {
         "cyclonedx": (
             "https://raw.githubusercontent.com/CycloneDX/specification/"
-            "master/schema/bom-1.5.schema.json"
+            "1.5/schema/bom-1.5.schema.json"
         ),
         "spdx2": (
             "https://raw.githubusercontent.com/spdx/spdx-spec/"
