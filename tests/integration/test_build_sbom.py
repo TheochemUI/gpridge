@@ -155,8 +155,23 @@ def test_wheel_install_finds_the_embedded_sbom(tmp_path: Path) -> None:
     code = """
 import hashlib
 import json
+import sys
+import sysconfig
 from pathlib import Path
+
+site_dir = Path(sys.argv[1]).resolve()
+for extra in (sysconfig.get_path("purelib"), sysconfig.get_path("platlib")):
+    if extra and extra not in sys.path:
+        sys.path.append(extra)
+sys.path.insert(0, str(site_dir))
+
+import gpr_optim
 from gpr_optim import _core, build_info
+
+assert Path(gpr_optim.__file__).resolve().is_relative_to(site_dir), gpr_optim.__file__
+assert Path(_core.__file__).resolve().is_relative_to(site_dir), _core.__file__
+assert Path(build_info.__file__).resolve().is_relative_to(site_dir), build_info.__file__
+
 sbom = Path(build_info.__file__).parent / "sbom"
 raw = (sbom / "gpridge.cdx.json").read_bytes()
 digest = hashlib.sha256(raw).hexdigest()
@@ -195,13 +210,8 @@ for component in document["components"]:
 assert len(info["dependencies"]) == len(document["components"])
 """
     subprocess.run(
-        [sys.executable, "-c", code],
+        [sys.executable, "-I", "-S", "-c", code, str(site)],
         check=True,
-        env={
-            **os.environ,
-            "PYTHONNOUSERSITE": "1",
-            "PYTHONPATH": str(site),
-        },
         cwd=tmp_path,
     )
 
