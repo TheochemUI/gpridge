@@ -19,6 +19,19 @@ struct GaussianProcessRegression::OptimizerState {
     /// fits so its session memory warm-starts the next.
     funcmin::RgminOpt scg_alternative;
 #endif
+    /// Test hooks for the mean Hessian. They live with the optimizer
+    /// state so the model object keeps the layout it had before these
+    /// hooks existed.
+    struct MeanHessianTesting {
+        std::shared_ptr<const KernelOperator> map_kernel;
+        bool active_posterior_actions = false;
+        GaussianProcessRegression::MeanHessianPreparation background;
+        bool background_exact = false;
+        GaussianProcessRegression::MeanHessianPreparation residual;
+        bool residual_exact = false;
+        mutable bool hssvd_block_apply_fails = false;
+    };
+    MeanHessianTesting mean_hessian;
 };
 
 }  // namespace gpr
