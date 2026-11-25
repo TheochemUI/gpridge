@@ -901,6 +901,7 @@ gpr_optim_sources = files(
     'gpr/ml/TrustRadius.cpp',
     'gpr/observation_models/LikGaussian.cpp',
     'gpr/optimization/GPMinimizer.cpp',
+    'gpr/optimization/HarmonicPrefactor.cpp',
     'gpr/optimization/LBFGS.cpp',
     'gpr/optimization/SketchedHessianH0.cpp',
     'gpr/prior/PriorGaussian.cpp',
