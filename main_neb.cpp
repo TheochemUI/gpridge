@@ -220,7 +220,7 @@ struct CliArgs {
     const char* product_file = nullptr;         // --product p.con
     const char* oracle_stencil_output = nullptr;
     double oracle_stencil_step = gpr::optim::defaultStencilStep();
-    // TOML supplies defaults; binary config overrides its NEB/MMF subset.
+    // The file supplies defaults; explicit flags override it.
     const char* config_file = nullptr;  // --config run.toml | params.bin
 #ifdef USE_CAPNP
     bool config_is_toml = false;
@@ -741,9 +741,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Reactant endpoint geometry (required)."},
     {"NEB core", "--product <p.con>", "Product endpoint geometry (required)."},
     {"NEB core", "--config <run.toml|params.bin>",
-     "TOML supplies defaults overridden by explicit CLI options. Binary Cap'n "
-     "Proto overrides NEB/MMF controls; run paths and GP selections stay on "
-     "the CLI. Requires use_capnp=true."},
+     "TOML or binary Cap'n Proto file whose values replace the flag "
+     "defaults; explicit CLI options override the file. Requires "
+     "use_capnp=true."},
     {"NEB core", "--nimages N",
      "Number of intermediate NEB images (excluding endpoints). "
      "Default 8 (builds 10 images: 8 interior + 2 endpoints)."},
@@ -1719,8 +1719,9 @@ std::string configEnumName(Enum value)
     return result;
 }
 
-// TOML values populate the CLI baseline. Argum handlers only overwrite fields
-// for options present on argv, so flag order does not change precedence.
+// Config file values, TOML or binary, populate the CLI baseline. Argum
+// handlers only overwrite fields for options present on argv, so flag order
+// does not change precedence.
 void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
                               CliArgs& a, std::deque<std::string>& strings)
 {
@@ -1920,6 +1921,7 @@ CliArgs parseCli(int argc, char** argv)
     // required because the compiled-in GprnCliTest calls parseCli()
     // more than once per process.
     static std::deque<std::string> str_storage;
+    bool config_loaded = false;
 
 #ifdef USE_CAPNP
     std::string config_path;
@@ -1943,6 +1945,7 @@ CliArgs parseCli(int argc, char** argv)
             try {
                 gpr::io::UnifiedConfigMessage message(config_path);
                 applyConfigFileToCliArgs(message, a, str_storage);
+                config_loaded = true;
             } catch (const std::exception& error) {
                 std::cerr << "--config " << config_path << ": " << error.what()
                           << "\n";
@@ -2197,21 +2200,13 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--three-phase-picker", a.use_three_phase_picker);
     flagFalse("--no-three-phase-picker", a.use_three_phase_picker);
     intOpt("--oie-evals", a.evals_per_iter);
-    // A TOML config can only be read in a capnp build, so without capnp no
-    // config is TOML and the overrides leave the other estimators alone.
-    const auto configIsToml = [&a] {
-#ifdef USE_CAPNP
-        return a.config_is_toml;
-#else
-        (void)a;
-        return false;
-#endif
-    };
+    // A config file selects one variance arm, so an explicit flag for another
+    // arm replaces it. Without a file the flags stay independent.
     parser.add(Option("--use-psis-laplace")
                    .argName("BOOL")
                    .handler([&](std::string_view v) {
                        a.use_psis_laplace = bopt("--use-psis-laplace", v);
-                       if (configIsToml() && a.use_psis_laplace) {
+                       if (config_loaded && a.use_psis_laplace) {
                            a.use_psis_deterministic = false;
                            a.use_delta_method = false;
                        }
@@ -2221,7 +2216,7 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view v) {
                        a.use_psis_deterministic =
                            bopt("--use-psis-deterministic", v);
-                       if (configIsToml() && a.use_psis_deterministic) {
+                       if (config_loaded && a.use_psis_deterministic) {
                            a.use_psis_laplace = false;
                            a.use_delta_method = false;
                        }
@@ -2230,7 +2225,7 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("BOOL")
                    .handler([&](std::string_view v) {
                        a.use_delta_method = bopt("--use-delta-method", v);
-                       if (configIsToml() && a.use_delta_method) {
+                       if (config_loaded && a.use_delta_method) {
                            a.use_psis_laplace = false;
                            a.use_psis_deterministic = false;
                        }
@@ -5273,19 +5268,12 @@ static int runGprn(int argc, char** argv)
     configureFrozenBandContacts(config, full_reactant_positions,
                                 full_atomic_numbers, moving_file_index);
 
-    // Binary config override: the NebParams
-    // block (driver knobs, L-BFGS, trust, reparam), the GP-conditioning
-    // blocks (HsSvd, length-scale prior), and the NebMmf block (applied
-    // below, after the OCINEB CLI wiring) are authoritative -- covered
-    // fields overwrite CLI flags. Run-setup paths (endpoints, potential,
-    // model, device, nimages) and the GP profile/uncertainty selections
-    // stay on the CLI. Guarded by USE_CAPNP; without the capnp build the
-    // flag reports that the build does not support config files.
-#ifdef USE_CAPNP
-    if (cli.config_file != nullptr && !cli.config_is_toml) {
-        gpr::io::loadNebConfigFromCapnp(cli.config_file, config);
-    }
-#else
+    // A config file, TOML or binary, reached this point through cli: parseCli
+    // copied it in before reading argv, so an explicit flag already replaced
+    // the file value and the resolved-config dump showed what is used here.
+    // Reading the file again would undo those flags. Without the capnp build
+    // the flag reports that the build does not support config files.
+#ifndef USE_CAPNP
     if (cli.config_file != nullptr) {
         std::cerr << "--config requires a build with use_capnp=true\n";
         std::exit(1);
@@ -5468,14 +5456,6 @@ static int runGprn(int argc, char** argv)
     if (cli.variance_accept_tau_relative >= 0.0)
         oci_config.dimer_variance_tau_rel = cli.variance_accept_tau_relative;
     oci_config.dimer_imspe_soft_threshold = cli.mmf_imspe_soft_threshold;
-
-#ifdef USE_CAPNP
-    // The binary config's NebMmf block is authoritative over the CLI wiring
-    // above, mirroring loadNebConfigFromCapnp's precedence for NEB knobs.
-    if (cli.config_file != nullptr && !cli.config_is_toml) {
-        gpr::io::loadOciMmfConfigFromCapnp(cli.config_file, oci_config);
-    }
-#endif
 
     // Same-surface wall retries are Bayesian continuations: controller state
     // is rebuilt while the session retains every oracle row. An adaptive

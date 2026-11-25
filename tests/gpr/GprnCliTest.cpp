@@ -916,7 +916,36 @@ struct NebConfigFixture {
         if (!output) throw std::runtime_error("could not write config fixture");
         return path;
     }
+
+    // The binary form of a TOML file, as --print-resolved-config writes it.
+    std::string writeBinary(const char* name,
+                            const std::string& toml_path) const
+    {
+        gpr::io::UnifiedConfigMessage source(toml_path);
+        capnp::MallocMessageBuilder copy;
+        copy.setRoot(source.reader());
+        const auto words = capnp::messageToFlatArray(copy);
+        const auto bytes = words.asBytes();
+        return write(name,
+                     std::string(reinterpret_cast<const char*>(bytes.begin()),
+                                 bytes.size()));
+    }
 };
+
+std::string runGprnCapturingStdout(std::vector<std::string> arguments,
+                                   int expected_status = 0)
+{
+    std::vector<char*> argv;
+    for (auto& argument: arguments)
+        argv.push_back(argument.data());
+    argv.push_back(nullptr);
+    testing::internal::CaptureStdout();
+    const int status =
+        gprn_main_for_test(static_cast<int>(arguments.size()), argv.data());
+    std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(status, expected_status);
+    return output;
+}
 
 }  // namespace
 
@@ -1134,6 +1163,73 @@ TEST(GprnCliTest, PrintResolvedConfigPreservesBinaryValuesWithoutCliOverrides)
     EXPECT_DOUBLE_EQ(neb.getSpringConstant(), 7.25);
 }
 
+TEST(GprnCliTest, ExplicitVarianceArmReplacesTheFileArmInEitherFormat)
+{
+    NebConfigFixture fixture;
+    const auto toml_path =
+        fixture.write("delta.toml",
+                      "[run]\nreactant = 'file-r.con'\nproduct = 'file-p.con'\n"
+                      "[uncertainty]\nvariance_arm = 'delta_method'\n");
+    const auto binary_path = fixture.writeBinary("delta.bin", toml_path);
+    for (const auto& config_path: {toml_path, binary_path}) {
+        SCOPED_TRACE(config_path);
+        const std::vector<std::string> arguments = {
+            "gprn", "--config", config_path, "--use-psis-deterministic",
+            "true"};
+        const auto cli = parseConfigArgs(arguments);
+        EXPECT_TRUE(cli.use_psis_deterministic);
+        EXPECT_FALSE(cli.use_delta_method);
+        EXPECT_FALSE(cli.use_psis_laplace);
+
+        auto dump_args = arguments;
+        dump_args.push_back("--print-resolved-config");
+        const auto resolved_path =
+            fixture.write("resolved.bin", runGprnCapturingStdout(dump_args));
+        gpr::io::UnifiedConfigMessage resolved(resolved_path);
+        EXPECT_EQ(resolved.reader().getUncertainty().getVarianceArm(),
+                  gpr::schema::VarianceArm::PSIS_DETERMINISTIC);
+    }
+}
+
+#ifdef USE_READCON
+TEST(GprnCliTest, RunUsesTheResolvedConfigForEitherFormat)
+{
+    NebConfigFixture fixture;
+    const auto output_path = (fixture.directory / "run.h5").string();
+    const auto toml_path = fixture.write(
+        "run.toml",
+        "[run]\n"
+        "reactant = 'examples/lj-pentamer/reactant.con'\n"
+        "product = 'examples/lj-pentamer/product.con'\n"
+        "[oracle]\npotential = 'lj'\n"
+        "[band]\nmode = 'standard'\nnimages = 3\nmax_iterations = 3\n"
+        "converged_force = 1e-12\n");
+    const auto binary_path = fixture.writeBinary("run.bin", toml_path);
+    for (const auto& config_path: {toml_path, binary_path}) {
+        SCOPED_TRACE(config_path);
+        const std::vector<std::string> arguments = {
+            "gprn", "--config", config_path, "--max-iterations",
+            "1",    "--output", output_path};
+
+        auto dump_args = arguments;
+        dump_args.push_back("--print-resolved-config");
+        const auto resolved_path =
+            fixture.write("resolved.bin", runGprnCapturingStdout(dump_args));
+        gpr::io::UnifiedConfigMessage resolved(resolved_path);
+        const auto dumped =
+            resolved.reader().getMethod().getNeb().getMaxIterations();
+        EXPECT_EQ(dumped, 1);
+
+        // A search stopped by the iteration limit is unconverged and exits 2.
+        const auto report = runGprnCapturingStdout(arguments, 2);
+        EXPECT_NE(report.find("Outer relaxation iterations: " +
+                              std::to_string(dumped) + " "),
+                  std::string::npos)
+            << report;
+    }
+}
+#endif
+
 TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
 {
     NebConfigFixture fixture;
@@ -1271,8 +1367,7 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
         return cliArgLines(clean);
     };
 
-    const auto baseline = parseConfigArgs({"gprn", "--config", source_path});
-    const auto baseline_lines = strip_transient(baseline);
+    const auto binary_path = fixture.writeBinary("baseline.bin", source_path);
 
     const std::vector<std::vector<std::string>> flag_cases = {
         {"--reactant", "cli-r.con"},
@@ -1397,38 +1492,35 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
 
     const auto dump_path = fixture.write("resolved-table.bin", "");
     std::deque<std::string> storage;
-    for (const auto& tokens: flag_cases) {
-        SCOPED_TRACE(tokens.front());
-        std::vector<std::string> parse_args = {"gprn", "--config", source_path};
-        parse_args.insert(parse_args.end(), tokens.begin(), tokens.end());
-        const auto direct = parseConfigArgs(parse_args);
-        const auto direct_lines = strip_transient(direct);
-        EXPECT_NE(direct_lines, baseline_lines);
+    for (const auto& config_path: {source_path, binary_path}) {
+        SCOPED_TRACE(config_path);
+        const auto baseline_lines =
+            strip_transient(parseConfigArgs({"gprn", "--config", config_path}));
+        for (const auto& tokens: flag_cases) {
+            SCOPED_TRACE(tokens.front());
+            std::vector<std::string> parse_args = {"gprn", "--config",
+                                                   config_path};
+            parse_args.insert(parse_args.end(), tokens.begin(), tokens.end());
+            const auto direct = parseConfigArgs(parse_args);
+            const auto direct_lines = strip_transient(direct);
+            EXPECT_NE(direct_lines, baseline_lines);
 
-        std::vector<std::string> dump_args = parse_args;
-        dump_args.push_back("--print-resolved-config");
-        std::vector<char*> argv;
-        argv.reserve(dump_args.size() + 1);
-        for (auto& s: dump_args)
-            argv.push_back(s.data());
-        argv.push_back(nullptr);
+            std::vector<std::string> dump_args = parse_args;
+            dump_args.push_back("--print-resolved-config");
+            const auto binary = runGprnCapturingStdout(dump_args);
+            {
+                std::ofstream output(dump_path,
+                                     std::ios::binary | std::ios::trunc);
+                output.write(binary.data(),
+                             static_cast<std::streamsize>(binary.size()));
+                ASSERT_TRUE(output);
+            }
 
-        testing::internal::CaptureStdout();
-        EXPECT_EQ(
-            gprn_main_for_test(static_cast<int>(dump_args.size()), argv.data()),
-            0);
-        const std::string binary = testing::internal::GetCapturedStdout();
-        {
-            std::ofstream output(dump_path, std::ios::binary | std::ios::trunc);
-            output.write(binary.data(),
-                         static_cast<std::streamsize>(binary.size()));
-            ASSERT_TRUE(output);
+            gpr::io::UnifiedConfigMessage resolved(dump_path);
+            CliArgs round_tripped;
+            applyConfigFileToCliArgs(resolved, round_tripped, storage);
+            EXPECT_EQ(strip_transient(round_tripped), direct_lines);
         }
-
-        gpr::io::UnifiedConfigMessage resolved(dump_path);
-        CliArgs round_tripped;
-        applyConfigFileToCliArgs(resolved, round_tripped, storage);
-        EXPECT_EQ(strip_transient(round_tripped), direct_lines);
     }
 
     capnp::MallocMessageBuilder pot_builder;

@@ -41,7 +41,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | --- | --- | --- | --- |
 | `--reactant <r.con>` | path | required | Reactant endpoint geometry (required). |
 | `--product <p.con>` | path | required | Product endpoint geometry (required). |
-| `--config <run.toml\|params.bin>` | path | unset | TOML supplies defaults overridden by explicit CLI options. Binary Cap'n Proto overrides NEB/MMF controls; run paths and GP selections stay on the CLI. Requires `use_capnp=true`. |
+| `--config <run.toml\|params.bin>` | path | unset | TOML or binary Cap'n Proto file whose values replace the flag defaults; explicit CLI options override the file. Requires `use_capnp=true`. |
 | `--nimages <N>` | int | `8` | Number of intermediate NEB images (excluding endpoints). Default 8 (builds 10 images: 8 interior + 2 endpoints). |
 | `--nebmode <mode>` | string | `gp_oie` | One of standard, oie, aie, gp_aie, gp_oie, gp_local. gp_local relaxes the band on a pair-additive spline baseline of the whole system plus a Cartesian GP residual over the atoms that carry the endpoint motion, and measures the worst image each round (`--gp-local-batch` sets how many). Unknown values exit with an error. |
 | `--climbing-image <bool>` | bool | `true` | Enable the climbing-image variant. |

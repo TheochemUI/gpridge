@@ -67,10 +67,10 @@ builddir/gprn --config run.toml --nimages 5
 ```
 
 This runs five intermediate images and takes the remaining values from the file.
-Add `--dump-cli-args` to print the command-line settings after the file is applied, without starting a search.
-The dump does not show the binary-file overrides described below, because they are applied when the run configuration is built.
+Add `--dump-cli-args` to print the command-line settings after the file and the explicit flags are applied, without starting a search.
 Add `--print-resolved-config` to print the resolved unified binary configuration to stdout.
 Only flags explicitly supplied on the command line override values from the input configuration.
+Both dumps and the run read the same resolved settings, so the values they print are the values a run uses.
 Redirect it to a file and re-read it verbatim:
 
 ```sh :needs-option use_capnp
@@ -104,29 +104,13 @@ In `hyperparameter_objective`, `local-loo` and `local_loo` select the local leav
 
 ## Binary files
 
-`--config params.bin` loads a `gpr::schema::InputParameters` message and, for the fields it covers, overwrites the command-line values.
-The code is `loadNebConfigFromCapnp` and `loadOciMmfConfigFromCapnp` in `managers/io/CapnProtoNebLoader.cpp`.
-`main_neb.cpp` calls them after it has mapped the flags onto `GPNEBConfig` and `OCINEBConfig`, so here the file wins over an explicit flag.
+`--config params.bin` loads a `gpr::schema::InputParameters` message, the format `--print-resolved-config` writes.
+`gprn` treats it exactly like a TOML file: before it reads the other flags it copies every field the TOML reader can set into the command-line settings, run setup included (the endpoint paths, `--nimages`, `--seed`, the potential and model selection, the uncertainty and hyperparameter selections and the `PotentialConfig` message).
+Explicit flags then override those values, and the run uses the result without reading the file again.
+A field the message does not set takes its schema default, as a key missing from a TOML file does.
 
-The binary reader applies these fields, with their schema defaults when the message does not set them:
-
-- `NebParams`: mode, acquisition, convergence force and force norm, maximum outer and inner iterations, spring constant and floor, geometric spring, climbing image and `climbing_image_converged_only`, the CI activation tolerance and factor, IDPP and SIDPP with their alpha and geodesic settings, the geodesic image prior, the three-phase picker, seed-full-chain, OIE evaluations, per-image minimum training rows and neighbours, the IMSPE refit-skip tolerance, the theta-shift skip tolerance and auto setting, the scale-free trust setting and tau, the reparameterization period and tolerance, and the eOn inner mode.
-- `NebLbfgs`: maximum move, memory, inverse curvature, finite-difference step, auto-scale, angle reset, distance reset, and the sketch history, seed, H0 rank and H0 epsilon.
-- `NebTrust`: metric, adaptive-trust switch, radius, adaptive A, adaptive floor, minimum, exploration delta, half-life and ratio at the limit.
-- `NebMmf`: use-mmf, rg-minmode-dimer, trigger force and factor, maximum steps, angle tolerance, maximum phases, maximum inner iterations, maximum rotation iterations, eval-image1, perturbation distance, keep-improving and the IMSPE soft threshold.
-- `HsSvd`: the solver switch, the principled nugget and the kappa maximum.
-- The length-scale prior switch of `Optimizer.LengthScalePriors`.
-
-Every other setting stays on the command line, among them:
-
-- the endpoint paths, `--nimages`, `--seed`, `--max-wall-seconds` and the output and report flags;
-- the potential and model selection (`--potential`, `--model`, `--device` and the `--metatomic-*` and `--nwchem-*` flags);
-- the model profile and the uncertainty and hyperparameter selections (`--gp-model-profile`, `--uncertainty-mode`, `--hyperparameter-mode`, `--hyperparameter-objective`, `--use-psis-laplace`, `--use-psis-deterministic`, `--use-delta-method`, `--rff-features`);
-- the HS-SVD dual-solver flags other than `--gp-hssvd`, `--principled-nugget` and `--kappa-max`, the ScaLAPACK flags and the profiling flags;
-- `--use-prune`, the variance-acceptance flags, `--rho-trust`, `--inner-unc-relative` and the trust-engine override flags.
-
-The one exception to "the potential stays on the command line" is the `PotentialConfig` message inside the binary file.
-`gprn` reads it when it parses the command line, and `--potential-config FILE` replaces it.
+The variance arm is one choice: when a file is given, an explicit `--use-psis-laplace true`, `--use-psis-deterministic true` or `--use-delta-method true` clears the other two arms that the file selected.
+`--potential-config FILE` replaces the file's `PotentialConfig`.
 
 ## Environment variables
 
@@ -148,6 +132,6 @@ The terminal variables `NO_COLOR`, `FORCE_COLOR` and `COLUMNS` are read by the c
 | --- | --- |
 | No file | Flag defaults, explicit flags |
 | `--config run.toml` | Schema defaults of the file fields, TOML values, explicit flags |
-| `--config params.bin` | Flag defaults, explicit flags, the binary fields listed above |
+| `--config params.bin` | Schema defaults of the file fields, binary values, explicit flags |
 
 The environment variables are separate from this order.
