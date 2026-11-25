@@ -1774,76 +1774,85 @@ TEST_F(GaussianProcessRegressionTest,
 
 // The local active set refits the configurations nearest the query, and its
 // Hessian has to differentiate the mean of that refit with the translation
-// weights cancelled as its predictor cancels them.
+// weights cancelled as its predictor cancels them, on the dense pair layout
+// and on the sparse rows of a pair cutoff.
 TEST_F(GaussianProcessRegressionTest,
        LocalActiveSetHessianCancelsTranslationWeightsLikeItsMean)
 {
-    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
-    cfg.positions = h2ZblPositions(0.36);
-    cfg.atoms_mov.positions = cfg.positions;
-    cfg.is_frozen.resize(1, 2);
-    cfg.is_frozen.setConstant(MOVING_ATOM);
-    cfg.id.resize(1, 2);
-    cfg.id << 0, 1;
-    cfg.type = cfg.atoms_mov.type;
-    const gpr::priors::ZBLPriorMean prior(cfg);
-    gpr::Observation training =
-        makeZblPriorObservation(prior, {0.30, 0.34, 0.38, 0.42, 0.46});
-    addUniformForceToH2Targets(training);
-    gpr::InputParameters params;
-    params.sigma2.value = 1e-12;
-    params.jitter_sigma2.value = 0.0;
-    initialize(params, cfg);
-    setUseZBLPriorMean(true);
-    setHssvdBackend(true);
-    setDisableOutputNormalization(true);
-    setHyperparameters(training, cfg);
-    getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1, 0.3);
-    getSexpAtCovarianceFunction().setMagnSigma2(1.0);
-    updateModelWithFullData(training);
-    ASSERT_TRUE(hasReusableHssvdPosterior());
-    constexpr int active = 3;
-    ASSERT_LT(active, training.R.rows());
-    setHssvdLocalActiveSetSize(active);
+    for (const double cutoff: {0.0, 2.0}) {
+        SCOPED_TRACE(cutoff);
+        gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+        cfg.positions = h2ZblPositions(0.36);
+        cfg.atoms_mov.positions = cfg.positions;
+        cfg.is_frozen.resize(1, 2);
+        cfg.is_frozen.setConstant(MOVING_ATOM);
+        cfg.id.resize(1, 2);
+        cfg.id << 0, 1;
+        cfg.type = cfg.atoms_mov.type;
+        cfg.pair_cutoff = cutoff;
+        cfg.pair_cutoff_width = cutoff > 0.0 ? 0.5 : 0.0;
+        const gpr::priors::ZBLPriorMean prior(cfg);
+        gpr::Observation training =
+            makeZblPriorObservation(prior, {0.30, 0.34, 0.38, 0.42, 0.46});
+        addUniformForceToH2Targets(training);
+        gpr::InputParameters params;
+        params.sigma2.value = 1e-12;
+        params.jitter_sigma2.value = 0.0;
+        initialize(params, cfg);
+        setUseZBLPriorMean(true);
+        setHssvdBackend(true);
+        setDisableOutputNormalization(true);
+        setHyperparameters(training, cfg);
+        getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1,
+                                                                      0.3);
+        getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        updateModelWithFullData(training);
+        ASSERT_TRUE(hasReusableHssvdPosterior());
+        constexpr int active = 3;
+        ASSERT_LT(active, training.R.rows());
+        setHssvdLocalActiveSetSize(active);
 
-    for (const double distance: {0.33, 0.40, 0.45}) {
-        SCOPED_TRACE(distance);
-        const gpr::Coord position = h2ZblPositions(distance);
-        Eigen::VectorXd direction(6);
-        direction << -0.3, 0.4, 0.2, 0.3, -0.4, -0.2;
-        direction.normalize();
+        for (const double distance: {0.33, 0.40, 0.45}) {
+            SCOPED_TRACE(distance);
+            const gpr::Coord position = h2ZblPositions(distance);
+            Eigen::VectorXd direction(6);
+            direction << -0.3, 0.4, 0.2, 0.3, -0.4, -0.2;
+            direction.normalize();
 
-        Eigen::Index local_count = 0;
-        SexpatCF::PreparedAlphaK local_mean;
-        ASSERT_TRUE(
-            prepareHssvdLocalMeanForTesting(position, local_count, local_mean));
-        ASSERT_EQ(local_count, active);
-        const auto mean_gradient = [&](const gpr::Coord& x) {
-            Eigen::VectorXd energy = Eigen::VectorXd::Zero(1);
-            Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                          Eigen::RowMajor>
-                gradient = Eigen::MatrixXd::Zero(1, 6);
-            getSexpAtCovarianceFunction().predictMeanAlphaKPrepared(
-                local_mean, x, energy, gradient);
-            const Eigen::VectorXd kernel = gradient.row(0).transpose();
-            const Eigen::VectorXd physical =
-                prior.evaluate(x.row(0)).gradient.transpose();
-            return Eigen::VectorXd(outputScale() * kernel + physical);
-        };
-        constexpr double step = 1e-6;
-        const gpr::Coord plus = position + step * direction.transpose();
-        const gpr::Coord minus = position - step * direction.transpose();
-        const Eigen::VectorXd reference =
-            (mean_gradient(plus) - mean_gradient(minus)) / (2.0 * step);
-        const double tolerance = 1e-6 * std::max(1.0, reference.norm());
+            Eigen::Index local_count = 0;
+            SexpatCF::PreparedAlphaK local_mean;
+            ASSERT_TRUE(prepareHssvdLocalMeanForTesting(position, local_count,
+                                                        local_mean));
+            ASSERT_EQ(local_count, active);
+            ASSERT_EQ(local_mean.cutoff_rows.empty(), cutoff == 0.0);
+            const auto mean_gradient = [&](const gpr::Coord& x) {
+                Eigen::VectorXd energy = Eigen::VectorXd::Zero(1);
+                Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                              Eigen::RowMajor>
+                    gradient = Eigen::MatrixXd::Zero(1, 6);
+                getSexpAtCovarianceFunction().predictMeanAlphaKPrepared(
+                    local_mean, x, energy, gradient);
+                const Eigen::VectorXd kernel = gradient.row(0).transpose();
+                const Eigen::VectorXd physical =
+                    prior.evaluate(x.row(0)).gradient.transpose();
+                return Eigen::VectorXd(outputScale() * kernel + physical);
+            };
+            constexpr double step = 1e-6;
+            const gpr::Coord plus = position + step * direction.transpose();
+            const gpr::Coord minus = position - step * direction.transpose();
+            const Eigen::VectorXd reference =
+                (mean_gradient(plus) - mean_gradient(minus)) / (2.0 * step);
+            const double tolerance = 1e-6 * std::max(1.0, reference.norm());
 
-        PreparedHssvdHessianVector prepared;
-        ASSERT_TRUE(prepareMeanHessianVectorHssvd(position, prepared));
-        ASSERT_EQ(hssvdLastLocalActiveSetConfigCountForTesting(), active)
-            << "the Hessian did not come from the local active set";
-        Eigen::VectorXd actual;
-        ASSERT_TRUE(applyMeanHessianVectorHssvd(prepared, direction, actual));
-        EXPECT_LE((actual - reference).norm(), tolerance);
+            PreparedHssvdHessianVector prepared;
+            ASSERT_TRUE(prepareMeanHessianVectorHssvd(position, prepared));
+            ASSERT_EQ(hssvdLastLocalActiveSetConfigCountForTesting(), active)
+                << "the Hessian did not come from the local active set";
+            Eigen::VectorXd actual;
+            ASSERT_TRUE(
+                applyMeanHessianVectorHssvd(prepared, direction, actual));
+            EXPECT_LE((actual - reference).norm(), tolerance);
+        }
     }
 }
 
