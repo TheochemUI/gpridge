@@ -1097,6 +1097,19 @@ def test_relationships_follow_the_resolved_link_edges(tmp_path: Path) -> None:
         if kind != "DESCRIBES"
     }
     cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    (libsz,) = [item for item in cdx["components"] if item["type"] == "file"]
+    (libsz_spdx,) = [
+        item for item in spdx["files"] if item["fileName"].endswith("/libsz.so")
+    ]
+    assert libsz == {
+        "bom-ref": f"file:{libsz_spdx['fileName']}",
+        "type": "file",
+        "name": libsz_spdx["fileName"],
+        "hashes": [
+            {"alg": "SHA-256", "content": hashlib.sha256(b"sz").hexdigest()},
+            {"alg": "SHA-1", "content": hashlib.sha1(b"sz").hexdigest()},
+        ],
+    }
     assert cdx["dependencies"] == [
         {
             "ref": cdx["metadata"]["component"]["bom-ref"],
@@ -1106,6 +1119,7 @@ def test_relationships_follow_the_resolved_link_edges(tmp_path: Path) -> None:
                 "pkg:generic/mpfr@4.2.1",
             ],
         },
+        {"ref": "pkg:generic/hdf5@1.14.3", "dependsOn": [libsz["bom-ref"]]},
         {"ref": "pkg:generic/mpfr@4.2.1", "dependsOn": ["pkg:generic/gmp@6.3.0"]},
     ]
 
