@@ -67,6 +67,7 @@ def test_auto_sbom_is_the_enabled_branch() -> None:
     assert "sbom_enabled = sbom_mode != 'disabled'" in build
 
 
+@pytest.mark.slow
 def test_enabled_sbom_configure_exposes_the_generator(sbom_build: Path) -> None:
     assert '"name": "gpridge-sbom"' in _target_names(sbom_build)
 
@@ -192,6 +193,12 @@ def _sbom_environment() -> dict[str, str]:
 
 @pytest.fixture(scope="session")
 def sbom_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Configure once and build ``gpridge.cdx.json``.
+
+    Every test that requests this fixture is marked slow. The default
+    pytest lane and the Meson target both pass ``-m not slow``, so this
+    setup stays out of that lane. A full pytest run still builds it.
+    """
     if shutil.which("meson") is None or shutil.which("ninja") is None:
         pytest.skip("meson and ninja are required")
     # Start from the pin. A wrap diff already applied to this checkout, or
@@ -306,6 +313,7 @@ def sbom_dir(tmp_path_factory: pytest.TempPathFactory, sbom_build: Path) -> Path
     return output
 
 
+@pytest.mark.slow
 def test_documents_are_byte_deterministic(
     sbom_dir: Path, sbom_build: Path, tmp_path: Path
 ) -> None:
@@ -326,6 +334,7 @@ def test_documents_are_byte_deterministic(
         assert (sbom_dir / name).read_bytes() == (other / name).read_bytes()
 
 
+@pytest.mark.slow
 def test_primary_digest_is_the_cyclonedx_hash(sbom_dir: Path) -> None:
     digest = hashlib.sha256((sbom_dir / "gpridge.cdx.json").read_bytes()).hexdigest()
     assert (sbom_dir / "gpridge.sbom.sha256").read_text().strip() == digest
@@ -334,6 +343,7 @@ def test_primary_digest_is_the_cyclonedx_hash(sbom_dir: Path) -> None:
     assert '"123456789"' in header
 
 
+@pytest.mark.slow
 def test_cyclonedx_identity_and_artifact_hashes(sbom_dir: Path) -> None:
     document = json.loads((sbom_dir / "gpridge.cdx.json").read_text())
     assert re.fullmatch(
@@ -368,6 +378,7 @@ def test_cyclonedx_identity_and_artifact_hashes(sbom_dir: Path) -> None:
         assert component["hashes"][0]["content"] != hashlib.sha256(identity).hexdigest()
 
 
+@pytest.mark.slow
 def test_build_has_only_available_static_component_metadata(
     sbom_build: Path,
 ) -> None:
@@ -391,6 +402,7 @@ def test_build_has_only_available_static_component_metadata(
         _assert_license_known_or_omitted(item)
 
 
+@pytest.mark.slow
 def test_documents_do_not_leak_host_paths_or_over_scrub_usernames(
     sbom_build: Path, tmp_path: Path
 ) -> None:
@@ -458,6 +470,7 @@ def test_documents_do_not_leak_host_paths_or_over_scrub_usernames(
     assert "-Wl,-rpath,/build/lib,-rpath,/source" in rendered
 
 
+@pytest.mark.slow
 def test_real_build_sbom_contains_neither_build_dir_nor_home(
     sbom_dir: Path, sbom_build: Path
 ) -> None:
@@ -524,6 +537,7 @@ def official_schemas() -> dict[str, dict]:
         ("gpridge.spdx3.json", "spdx3"),
     ],
 )
+@pytest.mark.slow
 def test_documents_validate_against_official_json_schemas(
     sbom_dir: Path,
     official_schemas: dict[str, dict],
@@ -1118,6 +1132,7 @@ def test_lib64_is_searched_for_a_bare_link_name(tmp_path: Path) -> None:
     assert resolved[0].read_bytes() == b"from-lib64"
 
 
+@pytest.mark.slow
 def test_root_digest_covers_the_tracked_tree(sbom_dir: Path) -> None:
     document = json.loads((sbom_dir / "gpridge.cdx.json").read_text())
     root_hash = document["metadata"]["component"]["hashes"][0]["content"]
@@ -1249,6 +1264,7 @@ def test_spdx3_created_by_names_an_agent_in_the_document(tmp_path: Path) -> None
     assert set(referenced) <= agents
 
 
+@pytest.mark.slow
 def test_spdx_documents_from_a_build_satisfy_the_file_and_agent_rules(
     sbom_dir: Path,
 ) -> None:
@@ -1518,6 +1534,7 @@ def test_source_distribution_does_not_install_the_digest_header(
     assert not list(share.glob("*.h"))
 
 
+@pytest.mark.slow
 def test_source_distribution_lists_the_build_components(
     sbom_build: Path, tmp_path: Path
 ) -> None:
@@ -1797,6 +1814,7 @@ def test_cbindgen_wrapper_keeps_the_anneal_header_out_of_the_checkout(
     assert "refusing" in refused.stderr
 
 
+@pytest.mark.slow
 def test_anneal_checkout_stays_clean(sbom_build: Path) -> None:
     anneal = ROOT / "subprojects" / "anneal"
     if not (anneal / ".git").is_dir():
@@ -1828,6 +1846,7 @@ def test_anneal_checkout_stays_clean(sbom_build: Path) -> None:
     assert not redirected.resolve().is_relative_to(anneal.resolve())
 
 
+@pytest.mark.slow
 def test_clean_parallel_build_hashes_in_tree_libraries(sbom_build: Path) -> None:
     # The session build is the one clean parallel build (ninja -j64).
     # An incremental rebuild must not rewrite the document. The anneal
@@ -2100,11 +2119,13 @@ def test_spdx3_carries_the_licenses_of_cyclonedx_and_spdx2(tmp_path: Path) -> No
     assert spdx3["gpr_optim"] == "MIT"
 
 
+@pytest.mark.slow
 def test_build_sbom_licenses_agree_across_formats(sbom_dir: Path) -> None:
     cyclonedx, spdx2, spdx3 = _license_inventories(sbom_dir)
     assert cyclonedx == spdx2 == spdx3
 
 
+@pytest.mark.slow
 def test_build_sbom_records_the_vendored_vesin_version(sbom_build: Path) -> None:
     marker = (
         ROOT
@@ -2123,6 +2144,7 @@ def test_build_sbom_records_the_vendored_vesin_version(sbom_build: Path) -> None
     assert _properties(by_name["vesin"])["gpridge:version-source"] == "vendored-source"
 
 
+@pytest.mark.slow
 def test_build_sbom_in_tree_components_carry_a_known_license(sbom_build: Path) -> None:
     document = json.loads((sbom_build / "gpridge.cdx.json").read_text())
     in_tree = [
@@ -2137,6 +2159,7 @@ def test_build_sbom_in_tree_components_carry_a_known_license(sbom_build: Path) -
         assert _properties(item)["gpridge:license-source"], item["name"]
 
 
+@pytest.mark.slow
 def test_build_sbom_lists_every_configured_subproject(sbom_build: Path) -> None:
     project = json.loads(
         (sbom_build / "meson-info" / "intro-projectinfo.json").read_text()
