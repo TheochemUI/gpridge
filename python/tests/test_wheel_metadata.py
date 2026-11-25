@@ -17,6 +17,8 @@ from email.parser import Parser
 from pathlib import Path, PurePosixPath
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 WHEEL_ENV = "GPRIDGE_TEST_WHEEL"
 
@@ -145,6 +147,18 @@ def _build_wheel(work, out):
     return _select_wheel(out)
 
 
+def _unconditional_requirements(texts):
+    """Name -> specifier of each requirement that applies without an extra."""
+    requirements = {}
+    for text in texts:
+        requirement = Requirement(text)
+        if requirement.marker is None or requirement.marker.evaluate({"extra": ""}):
+            requirements[canonicalize_name(requirement.name)] = str(
+                requirement.specifier
+            )
+    return requirements
+
+
 @pytest.fixture(scope="module")
 def wheel_path(tmp_path_factory):
     supplied = os.environ.get(WHEEL_ENV)
@@ -169,9 +183,16 @@ def test_wheel_metadata_is_a_single_meson_python_record(wheel_path):
             if PurePosixPath(name).name == "METADATA"
         ]
         assert len(names) == 1
-        assert PurePosixPath(names[0]).parts[-2].endswith(".dist-info")
         text = archive.read(names[0]).decode("utf-8")
     message = Parser().parsestr(text)
+    assert canonicalize_name(message["Name"]) == canonicalize_name(project["name"])
+    dist_name = message["Name"].replace("-", "_")
+    assert PurePosixPath(names[0]).parts == (
+        f"{dist_name}-{message['Version']}.dist-info",
+        "METADATA",
+    )
     assert message["Summary"] == project["description"]
     assert message["Requires-Python"] == project["requires-python"]
-    assert "numpy" in (message.get_all("Requires-Dist") or [])
+    assert _unconditional_requirements(
+        message.get_all("Requires-Dist") or []
+    ) == _unconditional_requirements(project["dependencies"])
