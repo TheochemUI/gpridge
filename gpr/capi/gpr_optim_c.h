@@ -1390,12 +1390,14 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
  * term refuses the matrix. An atomic-environment model skips that exact
  * assembly. Without an exact kernel Hessian, and when the model is neither
  * an atomic environment nor an active posterior, a prepared HS-SVD operator
- * applied to the identity is the matrix, and a failed apply is final.
- * Otherwise the matrix is the columns of the prepared mean-Hessian action.
- * That action uses the fourth-order gradient stencil only when the kernel
- * has no analytic contraction; an atomic-environment model always uses the
- * dispatched product. GPR_ERR_UNSUPPORTED reports a refusal or an
- * unavailable Hessian.
+ * applied to the identity is the matrix. A failed apply is final: it does
+ * not fall through to the action columns or to the fourth-order stencil,
+ * GPR_ERR_UNSUPPORTED is returned, and H_out is not written. When that
+ * operator is not prepared, the matrix is the columns of the prepared
+ * mean-Hessian action. That action uses the fourth-order gradient stencil
+ * only when the kernel has no analytic contraction; an atomic-environment
+ * model always uses the dispatched product. GPR_ERR_UNSUPPORTED reports a
+ * refusal or an unavailable Hessian.
  *
  * @param model    Trained model handle
  * @param R_query  Positions (n_coords)

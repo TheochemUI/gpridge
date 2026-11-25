@@ -1237,8 +1237,12 @@ public:
     /// @brief Dense Hessian of the physical posterior mean at one geometry.
     ///
     /// A kernel with an exact Hessian assembles it directly (BLAS-3 where the
-    /// kernel provides it) and its refusal is final; otherwise the matrix
-    /// is the columns of prepareMeanHessian(R).
+    /// kernel provides it) and its refusal is final. Without that operator,
+    /// and outside an atomic environment or an active posterior, a prepared
+    /// HS-SVD block applied to the identity is the matrix. A failed apply
+    /// returns false and leaves the matrix empty; the action columns and the
+    /// stencil are not substitutes. When that block is not prepared, the
+    /// matrix is the columns of prepareMeanHessian(R).
     [[nodiscard]] bool calculateMeanHessian(const Coord& R,
                                             Eigen::MatrixXd& hessian);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
@@ -1599,8 +1603,8 @@ public:
     }
     /// @brief Make the dense HS-SVD block apply fail for one test.
     ///
-    /// The vector product is unchanged, so a dense assembly can fall
-    /// through to action columns.
+    /// The vector product is unchanged. The dense assembly treats the
+    /// failed apply as a final refusal and does not build action columns.
     void setHssvdHessianBlockApplyFailsForTesting(bool fail) const noexcept
     {
         hssvd_hessian_block_apply_fails_for_testing_ = fail;

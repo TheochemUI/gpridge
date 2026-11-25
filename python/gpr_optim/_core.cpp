@@ -2761,7 +2761,8 @@ NB_MODULE(_core, m) {
           },
           "positions"_a,
           "Symmetric posterior-mean Hessian (n_coords x n_coords) at "
-          "positions.")
+          "positions. A prepared HS-SVD block that does not apply raises "
+          "UnsupportedError and returns no matrix.")
       .def(
           "predict_hessian_action",
           [](gpr::GaussianProcessRegression &gp,
