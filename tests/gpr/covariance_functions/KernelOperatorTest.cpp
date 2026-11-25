@@ -6,6 +6,7 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -619,6 +620,220 @@ TEST(KernelOperatorTest, DenseSexpatHessianMatchesActionAndAutoDiff)
         EXPECT_LT((hessian * translation).norm(), 1e-14 * scale);
     }
     EXPECT_FALSE(dense(point.head(6), hessian));
+}
+
+namespace {
+
+gpr::AtomsConfiguration movingAtoms(int atoms)
+{
+    gpr::AtomsConfiguration configuration;
+    configuration.atoms_mov.resize(static_cast<gpr::Index_t>(atoms));
+    configuration.atoms_mov.type.setZero();
+    configuration.atoms_froz_active.resize(0);
+    configuration.pairtype.resize(1, 1);
+    configuration.pairtype(0, 0) = 0;
+    configuration.n_pt = 1;
+    return configuration;
+}
+
+// Atoms sit on a helix so every pair distance is distinct and the
+// translation frame, when every atom moves, is a real projection.
+gpr::Coord helixRows(int rows, int atoms)
+{
+    gpr::Coord path(rows, 3 * atoms);
+    for (int row = 0; row < rows; ++row) {
+        for (int atom = 0; atom < atoms; ++atom) {
+            const double angle = 0.7 * atom + 0.15 * row;
+            path(row, 3 * atom) = 1.35 * atom;
+            path(row, 3 * atom + 1) = 0.45 * std::sin(angle);
+            path(row, 3 * atom + 2) = 0.38 * std::cos(angle) + 0.02 * row;
+        }
+    }
+    return path;
+}
+
+Eigen::VectorXd helixWeights(int rows, int atoms)
+{
+    return Eigen::VectorXd::LinSpaced(rows * (3 * atoms + 1), -0.65, 1.05);
+}
+
+Eigen::VectorXd helixQuery(const gpr::Coord& training)
+{
+    Eigen::VectorXd point = training.row(0).transpose();
+    point(1) += 0.04;
+    point(std::min<Eigen::Index>(4, point.size() - 1)) -= 0.03;
+    return point;
+}
+
+// The matrix returned by prepareMeanHessianMatrix, before
+// gpr_model_predict_hessian replaces it with (H + H^T) / 2.
+void expectRawDenseSexpatHessian(const char* name,
+                                 const gpr::AtomsConfiguration& configuration,
+                                 const gpr::Coord& training,
+                                 const Eigen::VectorXd& weights,
+                                 const Eigen::VectorXd& point, double variance,
+                                 double length, bool translation_frame,
+                                 bool compare_autodiff, bool compare_gradient)
+{
+    SCOPED_TRACE(name);
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(configuration);
+    primitive.setMagnSigma2(variance);
+    primitive.setLengthScale(length);
+    const gpr::Sexpat kernel(primitive);
+    const auto dense = kernel.prepareMeanHessianMatrix(training, weights);
+    const auto prepare = kernel.prepareMeanHessian(training, weights);
+    ASSERT_TRUE(dense);
+    ASSERT_TRUE(prepare);
+    Eigen::MatrixXd hessian;
+    ASSERT_TRUE(dense(point, hessian));
+    const auto action = prepare(point);
+    ASSERT_TRUE(action);
+    const Eigen::Index dof = point.size();
+    ASSERT_EQ(hessian.rows(), dof);
+    ASSERT_EQ(hessian.cols(), dof);
+    Eigen::MatrixXd columns(dof, dof);
+    for (Eigen::Index j = 0; j < dof; ++j) {
+        Eigen::VectorXd column;
+        ASSERT_TRUE(action(Eigen::VectorXd::Unit(dof, j), column));
+        columns.col(j) = column;
+    }
+    const double scale = hessian.cwiseAbs().maxCoeff();
+    ASSERT_GT(scale, 0.0);
+    // Roundoff after the long-double products are cast to double. The
+    // pair blocks are one symmetric 3x3 radial curvature, and the
+    // translation frame only rewrites columns by a residual that is
+    // already that small, so the raw matrix is symmetric on its own.
+    // The action columns are the same products reduced one direction at
+    // a time; on a larger molecule that reduction differs in the last
+    // bits, still far under this bar.
+    EXPECT_LT((hessian - hessian.transpose()).cwiseAbs().maxCoeff(),
+              1e-12 * scale);
+    EXPECT_LT((hessian - columns).cwiseAbs().maxCoeff(), 1e-12 * scale);
+    if (translation_frame) {
+        const int atoms = static_cast<int>(dof / 3);
+        for (int axis = 0; axis < 3; ++axis) {
+            Eigen::VectorXd translation = Eigen::VectorXd::Zero(dof);
+            for (int atom = 0; atom < atoms; ++atom)
+                translation(3 * atom + axis) = 1.0;
+            EXPECT_LT((hessian * translation).cwiseAbs().maxCoeff(),
+                      1e-12 * scale);
+        }
+    }
+    if (compare_autodiff) {
+        const Eigen::MatrixXd expected =
+            inverse_distance_mean_reference::autodiffHessian(
+                training, weights, variance, length, point);
+        EXPECT_LT((hessian - expected).norm(), 1e-12 * expected.norm());
+    }
+    if (compare_gradient) {
+        const Eigen::VectorXd direction =
+            Eigen::VectorXd::LinSpaced(dof, -0.35, 0.55);
+        // Copy the gradient out of the joint product. A block into the
+        // temporary would dangle once this returns.
+        const auto gradient_at =
+            [&](const Eigen::VectorXd& position) -> Eigen::VectorXd {
+            return kernel
+                .applyJointCrossCovariance(position.transpose(), training,
+                                           weights)
+                .tail(dof);
+        };
+        constexpr double step = 1e-5;
+        const Eigen::VectorXd fine = (gradient_at(point + step * direction) -
+                                      gradient_at(point - step * direction)) /
+                                     (2.0 * step);
+        const Eigen::VectorXd coarse =
+            (gradient_at(point + 2.0 * step * direction) -
+             gradient_at(point - 2.0 * step * direction)) /
+            (4.0 * step);
+        constexpr double kFiniteDifferenceSafety = 32.0;
+        const double richardson = (fine - coarse).norm() / 3.0;
+        const double floor =
+            std::pow(std::numeric_limits<double>::epsilon(), 2.0 / 3.0) *
+            std::max(1.0, fine.norm());
+        const double tolerance = kFiniteDifferenceSafety * (richardson + floor);
+        EXPECT_LT((hessian * direction - fine).norm(), tolerance);
+    }
+}
+
+}  // namespace
+
+TEST(KernelOperatorTest, RawSexpatDenseHessianIsSymmetricBeforeSymmetricPart)
+{
+    constexpr double variance = 1.3;
+    constexpr double length = 0.55;
+    const struct {
+        const char* name;
+        int atoms;
+        int rows;
+    } molecules[] = {
+        {"dimer rows", 2, 8}, {"triatomic rows", 3, 5}, {"four atoms", 4, 4},
+        {"five atoms", 5, 3}, {"six atoms", 6, 2},
+    };
+    for (const auto& molecule: molecules) {
+        const gpr::Coord training = helixRows(molecule.rows, molecule.atoms);
+        expectRawDenseSexpatHessian(
+            molecule.name, movingAtoms(molecule.atoms), training,
+            helixWeights(molecule.rows, molecule.atoms), helixQuery(training),
+            variance, length, true, true, true);
+    }
+
+    // Opposite Hermite weights on nearly repeated rows. The translation
+    // residual of the explicit sum is where a one-sided frame would show.
+    {
+        constexpr int atoms = 4;
+        constexpr int rows = 4;
+        gpr::Coord training = helixRows(rows, atoms);
+        training.bottomRows(2) = training.topRows(2);
+        training.bottomRows(2).array() += 1e-5;
+        Eigen::VectorXd weights = helixWeights(rows, atoms);
+        const Eigen::Index dof = 3 * atoms;
+        for (Eigen::Index channel = 0; channel <= dof; ++channel) {
+            for (int row = 0; row < 2; ++row) {
+                const Eigen::Index source = channel * rows + row;
+                weights(channel * rows + row + 2) = -1.0e4 * weights(source);
+            }
+        }
+        expectRawDenseSexpatHessian("cancelling rows", movingAtoms(atoms),
+                                    training, weights, helixQuery(training),
+                                    variance, length, true, false, false);
+    }
+
+    // A fixed atom turns the translation frame off. The raw blocks stay
+    // symmetric, and the gradient's finite difference is the reference.
+    {
+        constexpr int moving = 3;
+        constexpr int rows = 4;
+        gpr::AtomsConfiguration configuration = movingAtoms(moving);
+        configuration.atoms_froz_active.resize(1);
+        configuration.atoms_froz_active.type.setZero();
+        configuration.atoms_froz_active.positions(0, 0) = 0.25;
+        configuration.atoms_froz_active.positions(0, 1) = 2.4;
+        configuration.atoms_froz_active.positions(0, 2) = -0.35;
+        const gpr::Coord training = helixRows(rows, moving);
+        expectRawDenseSexpatHessian("frozen neighbour", configuration, training,
+                                    helixWeights(rows, moving),
+                                    helixQuery(training), variance, length,
+                                    false, false, true);
+    }
+
+    // One pair sits in the quintic switching shell.
+    {
+        constexpr int atoms = 3;
+        constexpr int rows = 4;
+        gpr::AtomsConfiguration configuration = movingAtoms(atoms);
+        configuration.pair_cutoff = 2.2;
+        configuration.pair_cutoff_width = 0.5;
+        gpr::Coord training(rows, 9);
+        for (int row = 0; row < rows; ++row) {
+            const double shift = 0.01 * row;
+            training.row(row) << 0.0, 0.0, shift, 1.05, 0.2, -0.1 + shift, 2.0,
+                -0.15, 0.25 + shift;
+        }
+        expectRawDenseSexpatHessian(
+            "cutoff shell", configuration, training, helixWeights(rows, atoms),
+            helixQuery(training), variance, length, true, false, true);
+    }
 }
 
 TEST(KernelOperatorTest, SumOfSexpatAndGeodesicHeatIsAdditive)
