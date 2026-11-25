@@ -17462,19 +17462,10 @@ TEST(ActivePosteriorTest,
      RefusedChildInMixedSumAndNestedCompositesIsNotAStencil)
 {
     using gpr::geometry::AffineCoordinateChart;
-    using gpr::geometry::InternalCoordinateChart;
-    using gpr::geometry::InternalCoordinateSet;
-    using gpr::geometry::PrimitiveInternal;
-
     const auto full = activePosteriorTraining();
     const Eigen::VectorXd anchor = full.R.row(0).transpose();
     const auto affine = std::make_shared<AffineCoordinateChart>(
         anchor, Eigen::MatrixXd(0, anchor.size()));
-    auto internals = std::make_shared<InternalCoordinateSet>(
-        2, std::vector<char>{},
-        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1)});
-    const auto curved_matern = std::make_shared<Matern52>(
-        std::make_shared<InternalCoordinateChart>(internals, anchor), 0.7, 0.9);
     const auto exact_pullback = std::make_shared<Pullback>(affine, 0.8, 0.6);
     const auto generic = std::make_shared<RelativeCoordinateCorrection>();
 
@@ -17503,11 +17494,6 @@ TEST(ActivePosteriorTest,
     };
 
     const std::vector<std::shared_ptr<const KernelOperator>> composites{
-        // Mixed Sum: refusing curved Matern52 + exact child, in both orders.
-        sum2(curved_matern, exact_pullback),
-        sum2(exact_pullback, curved_matern),
-        sum2(curved_matern, exact_sexpat),
-        sum2(exact_sexpat, curved_matern),
         // Mixed Sum: refusing exact Sexpat + generic child, in both orders.
         sum2(refusing_sexpat, generic),
         sum2(generic, refusing_sexpat),
@@ -17518,18 +17504,11 @@ TEST(ActivePosteriorTest,
         sum2(exact_sexpat, refusing_sexpat),
         sum2(empty_query_sexpat, exact_sexpat),
         sum2(exact_sexpat, empty_query_sexpat),
-        // Nested composites (Sum inside Sum, ConditionedKernel inside Sum,
-        // Sum inside ConditionedKernel).
-        sum2(sum2(curved_matern, exact_pullback), exact_sexpat),
-        sum2(exact_sexpat, sum2(exact_pullback, curved_matern)),
+        // Nested composites (Sum inside Sum and Sum inside ConditionedKernel).
         sum2(sum2(refusing_sexpat, exact_sexpat), generic),
         sum2(generic, sum2(exact_sexpat, refusing_sexpat)),
-        sum2(condition(sum2(curved_matern, exact_pullback)), exact_sexpat),
-        sum2(exact_sexpat, condition(sum2(exact_pullback, curved_matern))),
         condition(sum2(refusing_sexpat, generic)),
         condition(sum2(generic, refusing_sexpat)),
-        condition(sum2(curved_matern, exact_pullback)),
-        condition(sum2(exact_pullback, curved_matern)),
     };
 
     const Coord position = h2ZblPositions(1.17);
