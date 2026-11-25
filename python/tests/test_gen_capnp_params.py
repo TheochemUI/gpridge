@@ -122,5 +122,3 @@ def test_params_capnp_design_doc_matches_schema_version():
     meson_text = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
     assert "python/tests/test_gen_capnp_params.py::" not in meson_text
     assert "_gen_capnp_test +" not in meson_text
-
-

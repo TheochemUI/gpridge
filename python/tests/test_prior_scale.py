@@ -144,4 +144,3 @@ def test_populate_message_from_toml_defaults_prior_initializes_gp(
         params["prior_s2"] = float(loaded.gpr.prior.s2)
         gp = GaussianProcessRegression()
         gp.initialize(params, atoms_cfg)
-
