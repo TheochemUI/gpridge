@@ -612,8 +612,31 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             continue;
         }
 
-        if (find_exact_raw_observation(x_inner) != nullptr) {
-            break;
+        if (const RawOracleObservation* held =
+                find_exact_raw_observation(x_inner)) {
+            // A measured row that retention or the size cap removed is
+            // admitted again from its record. It is not a new oracle result,
+            // so the trajectory and the best observation do not change.
+            if (neb::detail::findPositionRow(session.training_obs, x_inner) >=
+                0) {
+                break;
+            }
+            const RawOracleObservation record = *held;
+            admit(record.x, record.energy, record.gradient, true);
+            retain_admitted();
+            if (neb::detail::findPositionRow(session.training_obs, x_inner) <
+                0) {
+                break;
+            }
+            if (record.energy <= best_observed_energy) {
+                x_curr = x_inner;
+            } else {
+#ifdef USE_RGMIN
+                gp_stepper.forget();
+#endif
+                x_curr = best_observed_x;
+            }
+            continue;
         }
         if (!budget_allows()) break;
         const double variance = policy == nullptr
