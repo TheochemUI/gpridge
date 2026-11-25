@@ -2017,6 +2017,70 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+// A noise update refactors the exact posterior and rebuilds the layered
+// random features on it. The features fit the residual of the active mean,
+// so the ZBL, Morse and secant means all keep their layered model.
+TEST_F(GaussianProcessRegressionTest,
+       NoiseUpdateRebuildsLayeredRFFUnderEveryPriorMean)
+{
+    using Update =
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate;
+    enum class Mean { ZBL, Morse, Secant };
+    for (const Mean mean: {Mean::ZBL, Mean::Morse, Mean::Secant}) {
+        SCOPED_TRACE(mean == Mean::ZBL     ? "ZBL prior"
+                     : mean == Mean::Morse ? "Morse prior"
+                                           : "secant quadratic");
+        const double bond = mean == Mean::ZBL ? 0.36 : 0.80;
+        gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+        cfg.atoms_mov.positions.resize(1, 6);
+        cfg.atoms_mov.positions.row(0) = h2ZblPositions(bond);
+        cfg.atoms_froz_active.positions.resize(0, 0);
+        cfg.atoms_froz_active.type.resize(0, 0);
+        gpr::Observation obs;
+        obs.R.resize(3, 6);
+        obs.E.resize(3, 1);
+        obs.G.resize(3, 6);
+        for (Eigen::Index row = 0; row < 3; ++row) {
+            const double r = bond + 0.06 * static_cast<double>(row - 1);
+            obs.R.row(row) = h2ZblPositions(r);
+            obs.E(row, 0) = 0.5 * (r - bond) * (r - bond);
+            obs.G.row(row) << -(r - bond), 0.0, 0.0, r - bond, 0.0, 0.0;
+        }
+        gpr::GaussianProcessRegression model;
+        gpr::InputParameters params;
+        params.report_level.value = 0;
+        model.initialize(params, cfg);
+        model.setDisableOutputNormalization(true);
+        model.setHssvdBackend(false);
+        model.setDescriptorPredictor(false);
+        if (mean == Mean::ZBL) model.setUseZBLPriorMean(true);
+        if (mean == Mean::Morse) model.setUseFFPriorMean(true);
+        if (mean == Mean::Secant)
+            model.setSecantQuadraticPrior(
+                h2ZblPositions(bond).transpose(), Eigen::VectorXd::Zero(6),
+                Eigen::MatrixXd::Identity(6, 6), 0.0);
+        ASSERT_TRUE(mean == Mean::Secant ? model.secantQuadraticPriorActive()
+                                         : model.physicalPriorMeanActive());
+        model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        model.getSexpAtCovarianceFunction().setLengthScale(2.0);
+        model.getConstantCovarianceFunction().setConstSigma2(0.0);
+        model.setJitterSigma2(1e-4);
+        ASSERT_EQ(model.setLikelihoodNoiseVariance(1e-6), Update::Updated);
+        // 3 x (1 + 6) = 21 design rows stay below 2 * 16, so the exact solve
+        // runs and the features only layer the mean.
+        model.setRFFFeaturesRequested(16);
+        model.updateModelWithFullData(obs);
+        ASSERT_TRUE(model.isDecomposedSuccessfully());
+        model.buildRFFModel(obs, 16);
+        ASSERT_EQ(model.getRFFFeatures(), 16);
+
+        ASSERT_EQ(model.setLikelihoodNoiseVariance(2e-6, obs),
+                  Update::Rebuilt);
+        EXPECT_EQ(model.getRFFFeatures(), 16);
+        EXPECT_TRUE(model.isRFFBuilt());
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest,
        FactoredBlockDerivativesMatchTheWalkedGeometry)
 {
