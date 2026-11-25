@@ -1223,12 +1223,16 @@ public:
                                              Eigen::VectorXd& hessian_vector);
     using MeanHessianAction =
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
-    /// Linear action at one geometry for a rotation or contour solve. The
-    /// operator is consumed while this fitted model remains unchanged.
-    /// An exact kernel that returns no action at the query has refused.
+    /// @brief Linear action of the physical posterior mean at one geometry.
+    ///
+    /// The operator is consumed while this fitted model remains unchanged.
+    /// An exact kernel that returns no action, or an action that returns
+    /// false, has refused. In a mean with one exact term and one generic
+    /// term, refusal of the exact term is final.
     [[nodiscard]] MeanHessianAction prepareMeanHessian(const Coord& R);
-    /// Dense Hessian of the physical posterior mean at one geometry. A
-    /// kernel with an exact Hessian assembles it directly (BLAS-3 where the
+    /// @brief Dense Hessian of the physical posterior mean at one geometry.
+    ///
+    /// A kernel with an exact Hessian assembles it directly (BLAS-3 where the
     /// kernel provides it) and its refusal is final; otherwise the matrix
     /// is the columns of prepareMeanHessian(R).
     [[nodiscard]] bool calculateMeanHessian(const Coord& R,
@@ -1558,6 +1562,15 @@ public:
     [[nodiscard]] int getHssvdLocalPosteriorActiveSetSize() const noexcept
     {
         return hssvd_local_posterior_active_set_size_;
+    }
+    /// @brief Install the kernel used as the MAP mean expansion.
+    ///
+    /// Tests supply an exact operator the fitted covariance cannot express.
+    /// A null pointer restores the Sexpat expansion.
+    void setMapMeanKernelForTesting(
+        std::shared_ptr<const KernelOperator> kernel)
+    {
+        map_mean_kernel_for_testing_ = std::move(kernel);
     }
     void resetHssvdHessianVectorCallsForTesting() const noexcept
     {
@@ -3921,6 +3934,7 @@ private:
     bool active_refit_setup_skipped_ = false;
     bool residual_model_refit_ = false;
     std::vector<bool> active_refit_lengths_;
+    std::shared_ptr<const KernelOperator> map_mean_kernel_for_testing_;
     /// The MAP Sexpat mean as a kernel expansion over the full training set,
     /// or null when the fitted model is not that expansion.
     [[nodiscard]] std::shared_ptr<const KernelOperator> mapSexpatMeanKernel(
