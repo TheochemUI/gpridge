@@ -95,7 +95,7 @@ struct Half {
     /// Covariance between modes is not included.
     /// Zero for a measured Hessian. A probabilistic estimate, not a bound.
     double ln_sum_std = 0.0;
-    /// |nu| of the unstable saddle mode; zero for a minimum.
+    /// abs(nu) of the unstable saddle mode; zero for a minimum.
     double imaginary_frequency = 0.0;
     /// Options::omega_scale of ln_sum and the frequencies.
     double omega_scale = 1.0;
@@ -103,7 +103,7 @@ struct Half {
     int n_measured = 0;
     bool converged = false;
     /// Vibrational frequencies, ascending by eigenvalue; an unstable mode
-    /// is negative (-|nu|). Projected rigid modes are left out.
+    /// is negative (-abs(nu)). Projected rigid modes are left out.
     Eigen::VectorXd frequencies;
     /// 1 for a mode at least 99% inside the measured directions.
     std::vector<int> measured;

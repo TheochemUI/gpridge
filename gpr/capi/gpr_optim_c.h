@@ -2433,7 +2433,7 @@ typedef struct gpr_htst_half {
     int converged;
     double ln_sum;
     double ln_sum_std;
-    double imaginary_frequency; /**< |nu| of the unstable saddle mode */
+    double imaginary_frequency; /**< abs(nu) of the unstable saddle mode */
     double omega_scale; /**< gpr_htst_options_t::omega_scale of ln_sum and
                              the frequencies */
 } gpr_htst_half_t;
@@ -2445,7 +2445,7 @@ typedef struct gpr_htst_half {
  * n_masses = n_coords / 3 values or is NULL with n_masses 0.
  * frequencies_out, when non-NULL, receives n_coords values: the
  * vibrational frequencies ascending by eigenvalue (an unstable mode as
- * -|nu|), then zeros for the projected modes.
+ * -abs(nu)), then zeros for the projected modes.
  */
 int gpr_htst_half_from_hessian(const gpr_htst_options_t* options,
                                const double* masses, int n_masses,
