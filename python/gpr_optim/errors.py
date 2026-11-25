@@ -52,6 +52,7 @@ __all__ = [
     "OracleError",
     "UnsupportedError",
     "ABIError",
+    "OutOfSupportError",
     "InternalError",
     "EngineError",
     "status_name",
@@ -150,6 +151,14 @@ class ABIError(GPRidgeError, RuntimeError):
     status_name = "GPR_ERR_ABI"
 
 
+class OutOfSupportError(GPRidgeError, ValueError):
+    """``GPR_ERR_OUT_OF_SUPPORT``: a query's posterior energy standard
+    deviation exceeds the caller's ``max_energy_std``."""
+
+    status = -12
+    status_name = "GPR_ERR_OUT_OF_SUPPORT"
+
+
 class InternalError(GPRidgeError, RuntimeError):
     """``GPR_ERR_INTERNAL``: any other failure inside the library."""
 
@@ -185,6 +194,7 @@ _BY_STATUS = {
         OracleError,
         UnsupportedError,
         ABIError,
+        OutOfSupportError,
         InternalError,
     )
 }

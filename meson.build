@@ -3063,6 +3063,7 @@ if get_option('do_install')
         'gpr/optimization': [
             'CoordinateResolution.h',
             'GPMinimizer.h',
+            'HarmonicPrefactor.h',
             'LBFGS.h',
             'RgminStep.h',
             'SketchedHessianH0.h',
