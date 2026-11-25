@@ -558,7 +558,7 @@ bq_set_basis <- function(bq, basis) {
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 17L,
+    GPR_C_ABI_MINOR = 18L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -970,6 +970,11 @@ dimer_search_potential <- function(pot, atoms, positions, orientation,
   .Call("gpridge_dimer_search_potential", pot, atoms,
         as.numeric(positions), as.numeric(orientation),
         .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
+}
+#' @export
+minimize_request_max_inner_steps <- function(max_inner_steps) {
+  .Call("gpridge_minimize_request_max_inner_steps", as.integer(max_inner_steps), PACKAGE = "gpridge")
+  invisible(NULL)
 }
 #' @export
 minimize <- function(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL,

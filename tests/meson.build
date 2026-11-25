@@ -1121,6 +1121,10 @@ test_array = [  #
     ['test_capi_search', files('gpr/capi/CapiSearchTest.cpp')],
     ['test_capi_audit', files('gpr/capi/CapiAuditTest.cpp')],
     ['test_capi_neb_request', files('gpr/capi/CapiNebRequestTest.cpp')],
+    [
+        'test_capi_minimize_request',
+        files('gpr/capi/CapiMinimizeRequestTest.cpp'),
+    ],
     ['test_capi_cpp_wrapper', files('gpr/capi/CapiCppWrapperTest.cpp')],
     [
         'test_cache_free_fit_cost',
@@ -1144,6 +1148,10 @@ test_array = [  #
     ['test_rg_lbfgs_engine', files('gpr/neb/RgLbfgsEngineTest.cpp')],
     ['test_rg_dimer_rotation', files('gpr/dimer/RgDimerRotationTest.cpp')],
     ['test_rgmin_step', files('gpr/optimization/RgminStepTest.cpp')],
+    [
+        'test_trust_region_segment',
+        files('gpr/optimization/TrustRegionSegmentTest.cpp'),
+    ],
     ['test_rg_fire_engine', files('gpr/neb/RgFireEngineTest.cpp')],
     ['test_rgsaddle_client', files('gpr/neb/RgsaddleClientTest.cpp')],
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
