@@ -349,6 +349,19 @@ def check_r(spec: dict) -> dict:
     }
 
 
+def julia_struct_fields(text: str) -> dict[str, list[str]]:
+    """Field names of every top-level Julia struct, in declaration order."""
+    structs: dict[str, list[str]] = {}
+    for m in re.finditer(r"struct\s+(\w+)\s*\n(.*?)^end\b", text, re.DOTALL | re.MULTILINE):
+        fields = []
+        for line in m.group(2).splitlines():
+            line = line.split("#", 1)[0].strip()
+            if "::" in line:
+                fields.append(line.split("::", 1)[0].strip())
+        structs[m.group(1)] = fields
+    return structs
+
+
 def check_julia(spec: dict) -> dict:
     jl_c = (ROOT / "julia" / "GPRidge.jl" / "src" / "capi.jl").read_text(encoding="utf-8")
     jl_t = (ROOT / "julia" / "GPRidge.jl" / "src" / "types.jl").read_text(encoding="utf-8")
@@ -379,16 +392,7 @@ def check_julia(spec: dict) -> dict:
                 missing_enums.append(k)
                 errors.append(f"julia: missing/mismatched enum value {k} (expected {val}, got {jl_consts.get(k)})")
 
-    jl_structs: dict[str, list[str]] = {}
-    for m in re.finditer(r"struct\s+(\w+)\s*\n(.*?)^end\s*$",
-                         jl_t, re.DOTALL | re.MULTILINE):
-        sname, body = m.group(1), m.group(2)
-        fields = []
-        for line in body.splitlines():
-            line = line.split("#", 1)[0].strip()
-            if "::" in line:
-                fields.append(line.split("::", 1)[0].strip())
-        jl_structs[sname] = fields
+    jl_structs = julia_struct_fields(jl_t)
 
     struct_map = {
         "gpr_atoms_config_t": "AtomsConfig",

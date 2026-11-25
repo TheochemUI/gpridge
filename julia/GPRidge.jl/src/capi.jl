@@ -429,10 +429,19 @@ function model_create(type::Integer=GPR_MODEL_GP)
     return Model(ptr)
 end
 
-function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=nothing)
+# true and false select HSSVD and CHOLESKY. Any other integer reaches the C API
+# unchanged as a gpr_hssvd_backend_t, so the library refuses values outside it.
+hssvd_selection(enabled::Bool) =
+    enabled ? GPR_HSSVD_BACKEND_HSSVD : GPR_HSSVD_BACKEND_CHOLESKY
+hssvd_selection(selection::Integer) = Cint(selection)
+
+function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=nothing,
+                    use_hssvd_backend=nothing)
     cfg = ccall((:gpr_model_config_defaults, lib[]), ModelConfig, ())
     max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
     report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
+    use_hssvd_backend === nothing ||
+        (cfg = with(cfg; use_hssvd_backend=hssvd_selection(use_hssvd_backend)))
     pref = Ref(cfg)
     status = GC.@preserve pref begin
         ccall((:gpr_model_init, lib[]), Cint,
@@ -1298,10 +1307,9 @@ function model_jitter(model::Model)
     return out[]
 end
 
-function model_set_hssvd_backend(model::Model, enabled::Bool)
-    choice = enabled ? GPR_HSSVD_BACKEND_HSSVD : GPR_HSSVD_BACKEND_CHOLESKY
+function model_set_hssvd_backend(model::Model, selection::Integer)
     check(ccall((:gpr_model_set_hssvd_backend, lib[]), Cint,
-                (Ptr{Cvoid}, Cint), handle(model), choice))
+                (Ptr{Cvoid}, Cint), handle(model), hssvd_selection(selection)))
     return model
 end
 
