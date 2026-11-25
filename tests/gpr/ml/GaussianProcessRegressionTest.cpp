@@ -17350,6 +17350,63 @@ TEST(ActivePosteriorTest, EmptyExactHessianAtAQueryIsNotReplacedByAStencil)
     EXPECT_EQ(dense.size(), 0);
 }
 
+TEST(ActivePosteriorTest, MapExactActionReturningFalseIsNotAStencil)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setHssvdBackend(false);
+    const auto full = activePosteriorTraining();
+    model.updateModelWithFullData(full);
+    model.setMapMeanKernelForTesting(std::make_shared<RefusingHessianSexpat>(
+        model.getSexpAtCovarianceFunction()));
+    const Coord position = h2ZblPositions(1.17);
+    Eigen::VectorXd direction(6), action;
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    // prepareMeanHessian and calculateMeanHessian own the refusal. The
+    // dispatched product is the descriptor form and does not rebuild a
+    // Sexpat preparation on the way there.
+    const auto hessian = model.prepareMeanHessian(position);
+    ASSERT_TRUE(hessian);
+    EXPECT_FALSE(hessian(direction, action));
+    Eigen::MatrixXd dense;
+    EXPECT_FALSE(model.calculateMeanHessian(position, dense));
+    EXPECT_EQ(dense.size(), 0);
+}
+
+TEST(ActivePosteriorTest, RefusedExactTermInAMixedPosteriorIsNotAStencil)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setHssvdBackend(false);
+    const auto full = activePosteriorTraining();
+    // The background is Sexpat plus geodesic heat. The sum has no exact
+    // Hessian, because the heat term does not prepare one. The residual is
+    // an exact operator that returns false.
+    model.getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(full.R,
+                                                                     0.15);
+    ASSERT_TRUE(model.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<RefusingHessianSexpat>(
+                  model.getSexpAtCovarianceFunction())));
+    const Coord position = h2ZblPositions(1.17);
+    Eigen::VectorXd direction(6), action;
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    const auto hessian = model.prepareMeanHessian(position);
+    ASSERT_TRUE(hessian);
+    EXPECT_FALSE(hessian(direction, action));
+    EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                            action));
+    Eigen::MatrixXd dense;
+    EXPECT_FALSE(model.calculateMeanHessian(position, dense));
+    EXPECT_EQ(dense.size(), 0);
+}
+
 TEST(ActivePosteriorTest, DenseMeanHessianMatchesThePreparedActionColumns)
 {
     const auto columns_of = [](GaussianProcessRegression& model,
