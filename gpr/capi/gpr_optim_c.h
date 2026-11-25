@@ -2537,7 +2537,8 @@ int gpr_request_prefactor(const gpr_htst_options_t* options,
  * status GPR_HTST_UNAVAILABLE is still returned: the search opted in and
  * that point could not form a Hessian. frequencies_out and measured_out
  * are as in gpr_htst_half and may be NULL; otherwise n_coords must be the
- * search's moving coordinates.
+ * search's moving coordinates. A negative n_coords is GPR_ERR_INVALID_ARG
+ * whether or not the buffers are NULL.
  */
 int gpr_search_prefactor(int point, gpr_htst_half_t* half,
                          double* frequencies_out, int* measured_out,

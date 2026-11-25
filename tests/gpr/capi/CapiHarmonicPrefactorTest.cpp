@@ -1381,6 +1381,36 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
     EXPECT_EQ(halves[GPR_HTST_TRANSITION].kind, GPR_HTST_SADDLE);
     EXPECT_EQ(halves[GPR_HTST_PRODUCT].kind, GPR_HTST_MINIMUM);
     EXPECT_EQ(halves[GPR_HTST_REACTANT].source, GPR_HTST_SOURCE_SURROGATE);
+    for (const int n_coords: {-1, std::numeric_limits<int>::min()}) {
+        gpr_htst_half_t rejected = freshHalf();
+        std::vector<double> frequencies(9);
+        std::vector<int> measured(9);
+        EXPECT_EQ(gpr_neb_result_prefactor(neb, GPR_HTST_REACTANT, &rejected,
+                                           nullptr, nullptr, n_coords),
+                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_neb_result_prefactor(neb, GPR_HTST_REACTANT, &rejected,
+                                           frequencies.data(), measured.data(),
+                                           n_coords),
+                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_neb_result_prefactor_checked(
+                      neb, GPR_HTST_REACTANT, &rejected, frequencies.data(),
+                      frequencies.size(), measured.data(), measured.size(),
+                      n_coords),
+                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_neb_result_prefactor_checked(neb, GPR_HTST_REACTANT,
+                                                   &rejected, nullptr, 0,
+                                                   nullptr, 0, n_coords),
+                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_search_prefactor(GPR_HTST_REACTANT, &rejected,
+                                       frequencies.data(), measured.data(),
+                                       n_coords),
+                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_search_prefactor_checked(
+                      GPR_HTST_REACTANT, &rejected, frequencies.data(),
+                      frequencies.size(), measured.data(), measured.size(),
+                      n_coords),
+                  GPR_ERR_INVALID_ARG);
+    }
     const int default_calls = oracle.calls;
     gpr_neb_result_destroy(neb);
 
@@ -2035,6 +2065,26 @@ TEST(CapiHarmonicPrefactor, FrozenAndPeriodicGeometrySkipTheRightMotions)
 TEST(CapiHarmonicPrefactor, SearchPrefactorsAreOptIn)
 {
     EXPECT_FALSE(gpr::htst::SearchRequest{}.enabled);
+}
+
+TEST(CapiHarmonicPrefactor, NegativeCoordinateCountIsInvalidBeforeAnyRead)
+{
+    for (const int n_coords: {-1, std::numeric_limits<int>::min()}) {
+        gpr_htst_half_t half = freshHalf();
+        EXPECT_EQ(gpr_search_prefactor(GPR_HTST_REACTANT, &half, nullptr,
+                                       nullptr, n_coords),
+                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_search_prefactor_checked(GPR_HTST_REACTANT, &half,
+                                               nullptr, 0, nullptr, 0,
+                                               n_coords),
+                  GPR_ERR_INVALID_ARG);
+        double frequency = 0.0;
+        int measured = 0;
+        EXPECT_EQ(gpr_search_prefactor_checked(GPR_HTST_REACTANT, &half,
+                                               &frequency, 1, &measured, 1,
+                                               n_coords),
+                  GPR_ERR_INVALID_ARG);
+    }
 }
 
 TEST(CapiHarmonicPrefactor, SearchPrefactorValidatesMassCountAndScopesRequest)
