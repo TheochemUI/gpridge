@@ -981,9 +981,67 @@ def test_relationships_follow_the_resolved_link_edges(tmp_path: Path) -> None:
     ]
 
 
+def test_spdx_packages_state_files_analyzed_and_a_verification_code(
+    tmp_path: Path,
+) -> None:
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    blobs = {"libmpfr.so": b"mpfr", "libgmp.so": b"gmp"}
+    for name, blob in blobs.items():
+        (libdir / name).write_bytes(blob)
+    output = _generate_case(
+        tmp_path,
+        [
+            {
+                "name": "mpfr",
+                "version": "4.2.1",
+                "link_args": [f"-L{libdir}", "-lmpfr", "-lgmp"],
+            },
+            {"name": "eigen", "version": "3.4.0", "link_args": []},
+        ],
+    )
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    packages = {item["name"]: item for item in spdx["packages"]}
+    assert {name: item["filesAnalyzed"] for name, item in packages.items()} == {
+        "gpr_optim": False,
+        "mpfr": True,
+        "eigen": False,
+    }
+    expected = hashlib.sha1(
+        hashlib.sha1(blobs["libmpfr.so"]).hexdigest().encode()
+    ).hexdigest()
+    assert packages["mpfr"]["packageVerificationCode"] == {
+        "packageVerificationCodeValue": expected
+    }
+    assert "packageVerificationCode" not in packages["eigen"]
+    assert "packageVerificationCode" not in packages["gpr_optim"]
+    for item in spdx["files"]:
+        blob = blobs[Path(item["fileName"]).name]
+        assert {
+            (checksum["algorithm"], checksum["checksumValue"])
+            for checksum in item["checksums"]
+        } == {
+            ("SHA1", hashlib.sha1(blob).hexdigest()),
+            ("SHA256", hashlib.sha256(blob).hexdigest()),
+        }
+    contains = {
+        item["spdxElementId"]
+        for item in spdx["relationships"]
+        if item["relationshipType"] == "CONTAINS"
+    }
+    assert contains == {
+        item["SPDXID"] for item in spdx["packages"] if item["filesAnalyzed"]
+    }
+
+
 def test_crates_and_vendored_code_hang_off_their_owning_component() -> None:
     module = _generator_module()
-    artifact = {"path": "/build/libanneal.a", "relative": "build/libanneal.a", "sha256": "0" * 64}
+    artifact = {
+        "path": "/build/libanneal.a",
+        "relative": "build/libanneal.a",
+        "sha256": "0" * 64,
+        "sha1": "0" * 40,
+    }
 
     def component(name: str, **extra) -> dict:
         return {
