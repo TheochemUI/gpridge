@@ -929,7 +929,8 @@ TEST(TomlConfigLoader, CopiesStablePosteriorVarianceIntoGpnebConfig)
             writeTempToml("[uncertainty]\nstable_posterior_variance = true\n");
         ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
         std::remove(path.c_str());
-        const auto root = message.getRoot<gpr::schema::InputParameters>();
+        const auto root =
+            message.getRoot<gpr::schema::InputParameters>().asReader();
         EXPECT_TRUE(root.getUncertainty().getStablePosteriorVariance());
         gpr::neb::GPNEBConfig neb;
         gpr::io::applyNebConfigFromCapnp(root, neb);
