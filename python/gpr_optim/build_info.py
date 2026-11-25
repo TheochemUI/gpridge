@@ -3,10 +3,11 @@
 
 """Build identity: library version, SBOM digest, and dependency versions.
 
-The component registry belongs to the config-provenance work. This module
-reads it through ``gpr_optim.component_registry``, which is the only lookup.
-Until that accessor is importable, the dependency list is the installed
-CycloneDX SBOM and ``source`` is ``gpridge-internal-fallback``.
+The build inventory is the installed CycloneDX SBOM whose SHA-256 the
+library embeds. The native runtime component registry
+(``gpr_optim.provenance.component_registry``) describes what the running
+process loaded; it is reported next to the build inventory, never in place
+of it.
 
 ``read_build_info`` is the function. The module stays importable as
 ``gpr_optim.build_info``; the package does not rebind that name.
@@ -171,23 +172,35 @@ def _select_documents(
     return None, embedded_digest
 
 
+def _runtime_components() -> list[dict[str, Any]] | None:
+    """The native runtime component registry, or None without the extension."""
+    try:
+        from gpr_optim.provenance import component_registry
+    except ImportError:
+        return None
+    record = component_registry()
+    components = record.get("components") if isinstance(record, dict) else None
+    if not isinstance(components, list):
+        return []
+    return [dict(item) for item in components if isinstance(item, dict)]
+
+
 def read_build_info() -> dict[str, Any]:
-    """Version, SBOM digest, and the dependency list.
+    """Version, SBOM digest, the build inventory, and the runtime components.
 
-    ``source`` is ``config-provenance`` when ``component_registry`` answered.
-    Otherwise it is ``gpridge-internal-fallback`` and the dependency list is
-    the CycloneDX components. ``gpr_optim._core.build_info`` supplies the
-    digest compiled from ``gpr_sbom_digest.h`` when that function exists. The
-    registry answer replaces the dependency list; the SBOM is not parsed into
-    a second inventory.
+    ``dependencies`` are the CycloneDX components keyed by package URL and
+    ``source`` is ``build-sbom``. ``digest_verified`` is true when
+    ``gpr_optim._core.build_info`` supplied the digest compiled from
+    ``gpr_sbom_digest.h`` and the installed CycloneDX bytes match it.
+
+    ``runtime_components`` is ``gpr_optim.provenance.component_registry()``'s
+    component list, or None when the extension is not importable.
     """
-    from gpr_optim.component_registry import dependencies_from_record, find_accessor
-
     embedded = _core_build_info() or {}
-    digest = embedded.get("sbom_sha256", "")
-    recorded_epoch = embedded.get("source_date_epoch", "")
+    runtime = _runtime_components()
+    embedded_digest = embedded.get("sbom_sha256", "")
+    documents, digest = _select_documents(embedded_digest)
     version = embedded.get("version", "")
-    documents, digest = _select_documents(digest)
     dependencies: dict[str, Any] = {}
     if documents is not None:
         cyclonedx = json.loads(documents["gpridge.cdx.json"])
@@ -196,15 +209,12 @@ def read_build_info() -> dict[str, Any]:
             if not version and isinstance(component, dict):
                 version = str(component.get("version") or "")
             dependencies = _dependencies_from_cyclonedx(cyclonedx)
-    source = "gpridge-internal-fallback"
-    accessor = find_accessor()
-    if accessor is not None:
-        dependencies = dependencies_from_record(accessor())
-        source = "config-provenance"
     return {
         "version": version,
         "sbom_sha256": digest,
-        "source_date_epoch": recorded_epoch,
+        "source_date_epoch": embedded.get("source_date_epoch", ""),
         "dependencies": dependencies,
-        "source": source,
+        "source": "build-sbom",
+        "digest_verified": bool(embedded_digest) and digest == embedded_digest,
+        "runtime_components": runtime,
     }
