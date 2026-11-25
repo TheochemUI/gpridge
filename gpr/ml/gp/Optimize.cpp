@@ -2745,20 +2745,27 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         << parameters_cf.transpose() << "\n";
             }
             // A dimer search asks to keep L-BFGS only when it lowers the
-            // MAP objective. The comparison is after L-BFGS, so a recovery
-            // that is kept runs the same way it does for every other
-            // caller. On a flat ridge the recovery walks theta while the
-            // value stays put, and that walk takes the long max-atom
-            // search off the certified saddle.
+            // MAP objective. Both values are the ones this fit already
+            // computed: scoring them again leaves the factor off the point
+            // L-BFGS restored, and a two-atom curvature then moves. On a
+            // flat ridge the recovery walks theta while the value stays
+            // put, and that walk takes the long max-atom search off the
+            // certified saddle. The ridge is present once the fit holds a
+            // third five-atom energy-and-force row. A shorter fit keeps
+            // the recovery. Only a rejection rebuilds the factor, at the
+            // SCG point.
             if (require_scg_fallback_improvement_ && !alternative.failedOptim) {
-                const Eigen::VectorXd lbfgs_point = parameters_cf;
-                const double lbfgs_value = map_value(lbfgs_point);
-                parameters_cf = scg_point;
-                const double scg_value = map_value(scg_point);
-                if (lbfgs_value < scg_value - 1.0e-3) {
-                    parameters_cf = lbfgs_point;
+                const double lbfgs_value = alternative.lastValue;
+                const double scg_value = alternative.openingValue;
+                const bool comparable =
+                    std::isfinite(lbfgs_value) && std::isfinite(scg_value);
+                constexpr Eigen::Index flat_ridge_rows = 3 * (1 + 3 * 5);
+                const bool flat_ridge =
+                    opt_energy_and_gradient.size() >= flat_ridge_rows &&
+                    !(lbfgs_value < scg_value - 1.0e-3);
+                if (comparable && flat_ridge) {
+                    parameters_cf = scg_point;
                     (void)map_value(parameters_cf);
-                } else {
                     rejected_nonimproving_fallback = true;
                     last_scg_fallback_used_ = false;
                 }

@@ -28,6 +28,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     failedOptim = false;
     exhaustedIterationBudget = false;
     completedIterations = 0;
+    openingValue = std::numeric_limits<double>::quiet_NaN();
+    lastValue = std::numeric_limits<double>::quiet_NaN();
     logical_objective_work = 0;
     physical_objective_work = 0;
 
@@ -138,6 +140,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 double energy = start.energy;
                 Eigen::VectorXd gradient = start.gradient;
                 applyMapPenalty(w, map_cfg, energy, &gradient);
+                openingValue = energy;
                 projectMapGradient(map_cfg, gradient);
                 prev_grad.assign(gradient.data(),
                                  gradient.data() + gradient.size());
@@ -433,6 +436,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
     record_work();
     completedIterations = static_cast<int>(report.steps);
+    lastValue = report.value;
     if (wall_clock_stopped) {
         session.reset();
         failedOptim = true;
