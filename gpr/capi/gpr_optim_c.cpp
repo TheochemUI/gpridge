@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -39,12 +40,14 @@
 #include "../linalg/TrainingProduct.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../ml/PhaseTimers.h"
+#include "../ml/PosteriorDerivatives.h"
 #include "../ml/StudentTProcessRegression.h"
 #include "../neb/GPNEB.h"
 #include "../neb/LazyPotentialOracle.h"
 #include "../neb/OCINEBController.h"
 #include "../neb/PeriodicBand.h"
 #include "../optimization/GPMinimizer.h"
+#include "../optimization/HarmonicPrefactor.h"
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/AotiPackageIsa.h"
 #include "../potentials/PotentialWrapper.h"
@@ -223,6 +226,8 @@ struct gpr_model_s {
     bool initialized = false;
     bool trained = false;
     int n_coords = 0;
+    /// Serializes the Section 6b derivative calls on this model.
+    std::mutex derivative_mutex;
 };
 
 struct gpr_bq_s {
@@ -281,9 +286,19 @@ struct BandLayout {
     }
 };
 
+// One computed prefactor half with its per-mode arrays (n_coords each).
+struct StoredHalf {
+    bool present = false;
+    gpr_htst_half_t half{};
+    std::vector<double> frequencies;
+    std::vector<int> measured;
+};
+using StoredHalves = std::array<StoredHalf, 3>;
+
 struct gpr_neb_s {
     gpr::neb::GPNEBResult result;
     BandLayout layout;
+    StoredHalves prefactor;
     bool gp_used = false;
     long callback_calls = 0;
     bool dimer_ran = false;
@@ -712,6 +727,8 @@ const char* gpr_status_name(int status)
             return "GPR_ERR_UNSUPPORTED";
         case GPR_ERR_ABI:
             return "GPR_ERR_ABI";
+        case GPR_ERR_OUT_OF_SUPPORT:
+            return "GPR_ERR_OUT_OF_SUPPORT";
         case GPR_ERR_INTERNAL:
             return "GPR_ERR_INTERNAL";
         default:
@@ -947,7 +964,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     const gpr::neb::GPNEBConfig native;
     gpr_neb_config_t c;
     c.mode = GPR_NEB_GP_OIE;
-    c.conv_tol = 0.05;    /* eV/A; standard NEB tolerance */
+    c.conv_tol = 0.05; /* eV/A; standard NEB tolerance */
     c.max_outer_iter = 200;
     c.max_inner_iter = 100;
     c.inner_step_size = 0.01;
@@ -1802,6 +1819,34 @@ static long long extent_product(int rows, int cols)
 {
     return (rows > 0 && cols > 0) ? static_cast<long long>(rows) * cols : -1;
 }
+
+// Product of positive counts. A non-positive factor is an empty call (-1,
+// which check_extent leaves to the unchecked entry). A product that does not
+// fit in signed long long is rejected here: encoding it as -1 would skip the
+// extent check and the unchecked entry would overflow a signed multiply.
+static int checked_count(const char* function, long long& out,
+                         std::initializer_list<long long> factors)
+{
+    long long acc = 1;
+    for (long long factor: factors) {
+        if (factor <= 0) {
+            out = -1;
+            return GPR_SUCCESS;
+        }
+        if (acc > std::numeric_limits<long long>::max() / factor)
+            return fail(GPR_ERR_INVALID_ARG,
+                        (std::string(function) + ": extent overflows").c_str());
+        acc *= factor;
+    }
+    out = acc;
+    return GPR_SUCCESS;
+}
+
+#define GPR_CHECKED_COUNT(out, ...)                                            \
+    do {                                                                       \
+        const int count_status_ = checked_count(__func__, out, {__VA_ARGS__}); \
+        if (count_status_ != GPR_SUCCESS) return count_status_;                \
+    } while (0)
 
 #define GPR_CHECK_EXTENT_IN(fn, name, buffer, have, need)                      \
     do {                                                                       \
@@ -3013,6 +3058,938 @@ int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
 }
 
 // ======================================================================
+// Section 6b: Posterior-Mean Derivatives
+// ======================================================================
+
+namespace {
+
+using RowMatrix =
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+namespace posterior = gpr::posterior;
+
+int read_derivative_options(const char* function,
+                            const gpr_derivative_options_t* options,
+                            posterior::DerivativeOptions& out)
+{
+    gpr_derivative_options_t local = gpr_derivative_options_defaults();
+    if (options) {
+        if (options->struct_size < sizeof(std::size_t))
+            return fail(
+                GPR_ERR_INVALID_ARG,
+                (std::string(function) + ": options.struct_size must be "
+                                         "sizeof(gpr_derivative_options_t)")
+                    .c_str());
+        std::memcpy(&local, options,
+                    std::min(options->struct_size, sizeof(local)));
+    }
+    if (local.energy_unit < GPR_ENERGY_UNIT_NATIVE ||
+        local.energy_unit > GPR_ENERGY_UNIT_KJ_PER_MOL ||
+        local.length_unit < GPR_LENGTH_UNIT_NATIVE ||
+        local.length_unit > GPR_LENGTH_UNIT_NANOMETER)
+        return fail(GPR_ERR_INVALID_ARG,
+                    (std::string(function) + ": unknown unit tag").c_str());
+    if (!std::isfinite(local.max_energy_std) ||
+        !std::isfinite(local.variance_step) ||
+        (local.project_rigid != 0 && local.project_rigid != 1))
+        return fail_in(function, GPR_ERR_INVALID_ARG);
+    out = posterior::DerivativeOptions{};
+    out.energy_unit = static_cast<posterior::EnergyUnit>(local.energy_unit);
+    out.length_unit = static_cast<posterior::LengthUnit>(local.length_unit);
+    out.project_rigid = local.project_rigid == 1;
+    out.max_energy_std = local.max_energy_std;
+    out.variance_step = local.variance_step;
+    return GPR_SUCCESS;
+}
+
+int check_derivative_report(const char* function,
+                            const gpr_derivative_report_t* report)
+{
+    if (report && report->struct_size < sizeof(std::size_t))
+        return fail(GPR_ERR_INVALID_ARG,
+                    (std::string(function) + ": report.struct_size must be "
+                                             "sizeof(gpr_derivative_report_t)")
+                        .c_str());
+    return GPR_SUCCESS;
+}
+
+void write_derivative_report(const posterior::DerivativeReport& core,
+                             gpr_derivative_report_t* report)
+{
+    if (!report) return;
+    gpr_derivative_report_t local{};
+    local.struct_size = report->struct_size;
+    local.energy_unit = static_cast<int>(core.energy_unit);
+    local.length_unit = static_cast<int>(core.length_unit);
+    local.n_points = core.n_points;
+    local.projected = core.projected ? 1 : 0;
+    local.max_energy_std = core.max_energy_std;
+    local.max_energy_std_point = core.max_energy_std_point;
+    local.max_translation_residual = core.max_translation_residual;
+    local.max_rotation_residual = core.max_rotation_residual;
+    local.factor_appended = core.factor_appended;
+    std::memcpy(report, &local, std::min(report->struct_size, sizeof(local)));
+}
+
+// Maps a core status; the report is written for success and support refusal.
+int finish_derivative(const char* function,
+                      const posterior::DerivativeReport& core,
+                      gpr_derivative_report_t* report)
+{
+    switch (core.status) {
+        case posterior::DerivativeStatus::Ok:
+            write_derivative_report(core, report);
+            return GPR_SUCCESS;
+        case posterior::DerivativeStatus::OutOfSupport:
+            write_derivative_report(core, report);
+            return fail(GPR_ERR_OUT_OF_SUPPORT,
+                        (std::string(function) + ": " + core.message).c_str());
+        case posterior::DerivativeStatus::NotTrained:
+            return fail(GPR_ERR_NOT_TRAINED,
+                        (std::string(function) + ": " + core.message).c_str());
+        case posterior::DerivativeStatus::Unsupported:
+            return fail(GPR_ERR_UNSUPPORTED,
+                        (std::string(function) + ": " + core.message).c_str());
+        case posterior::DerivativeStatus::InvalidArgument:
+        default:
+            return fail(GPR_ERR_INVALID_ARG,
+                        (std::string(function) + ": " + core.message).c_str());
+    }
+}
+
+int derivative_entry(const char* function, gpr_model_t model,
+                     const gpr_derivative_options_t* options,
+                     const gpr_derivative_report_t* report, const double* R,
+                     int n_points, int n_coords,
+                     posterior::DerivativeOptions& parsed)
+{
+    if (const int live = guard_model(function, model)) return live;
+    if (!model->trained || model->model == nullptr)
+        return fail_in(function, GPR_ERR_NOT_TRAINED);
+    if (!R || n_points <= 0 || n_coords <= 0)
+        return fail_in(function, GPR_ERR_INVALID_ARG);
+    if (n_coords != model->n_coords)
+        return fail(GPR_ERR_INVALID_ARG, (std::string(function) +
+                                          ": n_coords mismatch with training")
+                                             .c_str());
+    if (const int bad = check_derivative_report(function, report)) return bad;
+    return read_derivative_options(function, options, parsed);
+}
+
+Eigen::MatrixXd point_rows(const double* R, int rows, int cols)
+{
+    return Eigen::Map<const RowMatrix>(R, rows, cols);
+}
+
+// Blocks of `count` row vectors per point.
+std::vector<Eigen::MatrixXd> vector_blocks(const double* V, int n_points,
+                                           int count, int n_coords)
+{
+    std::vector<Eigen::MatrixXd> blocks(static_cast<std::size_t>(n_points));
+    const std::size_t stride = static_cast<std::size_t>(count) * n_coords;
+    for (int b = 0; b < n_points; ++b)
+        blocks[static_cast<std::size_t>(b)] =
+            Eigen::Map<const RowMatrix>(V + b * stride, count, n_coords);
+    return blocks;
+}
+
+void store_blocks(const std::vector<Eigen::MatrixXd>& blocks, double* out)
+{
+    std::size_t offset = 0;
+    for (const auto& block: blocks) {
+        Eigen::Map<RowMatrix>(out + offset, block.rows(), block.cols()) = block;
+        offset += static_cast<std::size_t>(block.size());
+    }
+}
+
+}  // namespace
+
+gpr_derivative_options_t gpr_derivative_options_defaults(void)
+{
+    gpr_derivative_options_t options{};
+    options.struct_size = sizeof(options);
+    options.energy_unit = GPR_ENERGY_UNIT_NATIVE;
+    options.length_unit = GPR_LENGTH_UNIT_NATIVE;
+    options.project_rigid = 0;
+    options.max_energy_std = 0.0;
+    options.variance_step = 0.0;
+    return options;
+}
+
+int gpr_model_mean_hessian_batch(gpr_model_t model,
+                                 const gpr_derivative_options_t* options,
+                                 const double* R, int n_points, int n_coords,
+                                 double* H_out, double* residuals_out,
+                                 gpr_derivative_report_t* report)
+{
+    GPR_TRY
+    posterior::DerivativeOptions parsed;
+    if (const int bad = derivative_entry(__func__, model, options, report, R,
+                                         n_points, n_coords, parsed))
+        return bad;
+    if (!H_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    std::lock_guard<std::mutex> lock(model->derivative_mutex);
+    std::vector<Eigen::MatrixXd> hessians;
+    Eigen::MatrixXd residuals;
+    const auto core = posterior::meanHessians(
+        *model->model, point_rows(R, n_points, n_coords), parsed, hessians,
+        residuals_out ? &residuals : nullptr);
+    if (core.ok()) {
+        store_blocks(hessians, H_out);
+        if (residuals_out)
+            Eigen::Map<RowMatrix>(residuals_out, n_points, 6) = residuals;
+    }
+    return finish_derivative(__func__, core, report);
+    GPR_CATCH
+}
+
+int gpr_model_mean_hessian_batch_checked(
+    gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
+    size_t R_len, int n_points, int n_coords, double* H_out, size_t H_len,
+    double* residuals_out, size_t residuals_len,
+    gpr_derivative_report_t* report)
+{
+    long long grid = 0, h_need = 0, residuals = 0;
+    GPR_CHECKED_COUNT(grid, n_points, n_coords);
+    GPR_CHECKED_COUNT(h_need, n_points, n_coords, n_coords);
+    GPR_CHECKED_COUNT(residuals, n_points, 6);
+    GPR_CHECK_EXTENT("R", R, R_len, grid);
+    GPR_CHECK_EXTENT("H_out", H_out, H_len, h_need);
+    GPR_CHECK_EXTENT("residuals_out", residuals_out, residuals_len, residuals);
+    return gpr_model_mean_hessian_batch(model, options, R, n_points, n_coords,
+                                        H_out, residuals_out, report);
+}
+
+int gpr_model_mean_hessian_action_batch(gpr_model_t model,
+                                        const gpr_derivative_options_t* options,
+                                        const double* R, int n_points,
+                                        int n_coords, const double* V,
+                                        int n_vectors, double* Hv_out,
+                                        gpr_derivative_report_t* report)
+{
+    GPR_TRY
+    posterior::DerivativeOptions parsed;
+    if (const int bad = derivative_entry(__func__, model, options, report, R,
+                                         n_points, n_coords, parsed))
+        return bad;
+    if (!V || !Hv_out || n_vectors <= 0) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    std::lock_guard<std::mutex> lock(model->derivative_mutex);
+    std::vector<Eigen::MatrixXd> actions;
+    const auto core = posterior::meanHessianActions(
+        *model->model, point_rows(R, n_points, n_coords),
+        vector_blocks(V, n_points, n_vectors, n_coords), parsed, actions);
+    if (core.ok()) store_blocks(actions, Hv_out);
+    return finish_derivative(__func__, core, report);
+    GPR_CATCH
+}
+
+int gpr_model_mean_hessian_action_batch_checked(
+    gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
+    size_t R_len, int n_points, int n_coords, const double* V, size_t V_len,
+    int n_vectors, double* Hv_out, size_t Hv_len,
+    gpr_derivative_report_t* report)
+{
+    long long grid = 0, vectors = 0;
+    GPR_CHECKED_COUNT(grid, n_points, n_coords);
+    GPR_CHECKED_COUNT(vectors, n_points, n_coords, n_vectors);
+    GPR_CHECK_EXTENT("R", R, R_len, grid);
+    GPR_CHECK_EXTENT("V", V, V_len, vectors);
+    GPR_CHECK_EXTENT("Hv_out", Hv_out, Hv_len, vectors);
+    return gpr_model_mean_hessian_action_batch(
+        model, options, R, n_points, n_coords, V, n_vectors, Hv_out, report);
+}
+
+int gpr_model_hessian_bilinear_covariance(
+    gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
+    int n_points, int n_coords, const double* V, int n_left, const double* W,
+    int n_right, double* cov_out, gpr_derivative_report_t* report)
+{
+    GPR_TRY
+    posterior::DerivativeOptions parsed;
+    if (const int bad = derivative_entry(__func__, model, options, report, R,
+                                         n_points, n_coords, parsed))
+        return bad;
+    if (!V || !W || !cov_out || n_left <= 0 || n_right <= 0)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    std::lock_guard<std::mutex> lock(model->derivative_mutex);
+    std::vector<Eigen::MatrixXd> covariance;
+    const auto core = posterior::hessianBilinearCovariance(
+        *model->model, point_rows(R, n_points, n_coords),
+        vector_blocks(V, n_points, n_left, n_coords),
+        vector_blocks(W, n_points, n_right, n_coords), parsed, covariance);
+    if (core.ok()) store_blocks(covariance, cov_out);
+    return finish_derivative(__func__, core, report);
+    GPR_CATCH
+}
+
+int gpr_model_hessian_bilinear_covariance_checked(
+    gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
+    size_t R_len, int n_points, int n_coords, const double* V, size_t V_len,
+    int n_left, const double* W, size_t W_len, int n_right, double* cov_out,
+    size_t cov_len, gpr_derivative_report_t* report)
+{
+    long long grid = 0, v_need = 0, w_need = 0, cov_need = 0;
+    GPR_CHECKED_COUNT(grid, n_points, n_coords);
+    GPR_CHECKED_COUNT(v_need, n_points, n_coords, n_left);
+    GPR_CHECKED_COUNT(w_need, n_points, n_coords, n_right);
+    GPR_CHECKED_COUNT(cov_need, n_left, n_right, n_left, n_right, n_points);
+    GPR_CHECK_EXTENT("R", R, R_len, grid);
+    GPR_CHECK_EXTENT("V", V, V_len, v_need);
+    GPR_CHECK_EXTENT("W", W, W_len, w_need);
+    GPR_CHECK_EXTENT("cov_out", cov_out, cov_len, cov_need);
+    return gpr_model_hessian_bilinear_covariance(model, options, R, n_points,
+                                                 n_coords, V, n_left, W,
+                                                 n_right, cov_out, report);
+}
+
+int gpr_model_hessian_trace_variance(gpr_model_t model,
+                                     const gpr_derivative_options_t* options,
+                                     const double* R, int n_points,
+                                     int n_coords, const double* A,
+                                     double* var_out,
+                                     gpr_derivative_report_t* report)
+{
+    GPR_TRY
+    posterior::DerivativeOptions parsed;
+    if (const int bad = derivative_entry(__func__, model, options, report, R,
+                                         n_points, n_coords, parsed))
+        return bad;
+    if (!A || !var_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    std::lock_guard<std::mutex> lock(model->derivative_mutex);
+    Eigen::VectorXd variances;
+    const auto core = posterior::hessianTraceVariance(
+        *model->model, point_rows(R, n_points, n_coords),
+        vector_blocks(A, n_points, n_coords, n_coords), parsed, variances);
+    if (core.ok()) Eigen::Map<Eigen::VectorXd>(var_out, n_points) = variances;
+    return finish_derivative(__func__, core, report);
+    GPR_CATCH
+}
+
+int gpr_model_hessian_trace_variance_checked(
+    gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
+    size_t R_len, int n_points, int n_coords, const double* A, size_t A_len,
+    double* var_out, size_t var_len, gpr_derivative_report_t* report)
+{
+    long long grid = 0, a_need = 0, var_need = 0;
+    GPR_CHECKED_COUNT(grid, n_points, n_coords);
+    GPR_CHECKED_COUNT(a_need, n_points, n_coords, n_coords);
+    GPR_CHECKED_COUNT(var_need, n_points);
+    GPR_CHECK_EXTENT("R", R, R_len, grid);
+    GPR_CHECK_EXTENT("A", A, A_len, a_need);
+    GPR_CHECK_EXTENT("var_out", var_out, var_len, var_need);
+    return gpr_model_hessian_trace_variance(model, options, R, n_points,
+                                            n_coords, A, var_out, report);
+}
+
+int gpr_model_posterior_variance_batch(gpr_model_t model,
+                                       const gpr_derivative_options_t* options,
+                                       const double* R, int n_points,
+                                       int n_coords, double* var_E_out,
+                                       double* var_G_out,
+                                       gpr_derivative_report_t* report)
+{
+    GPR_TRY
+    posterior::DerivativeOptions parsed;
+    if (const int bad = derivative_entry(__func__, model, options, report, R,
+                                         n_points, n_coords, parsed))
+        return bad;
+    if (!var_E_out || !var_G_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    std::lock_guard<std::mutex> lock(model->derivative_mutex);
+    Eigen::VectorXd energy;
+    Eigen::MatrixXd gradient;
+    const auto core = posterior::posteriorVariances(
+        *model->model, point_rows(R, n_points, n_coords), parsed, energy,
+        gradient);
+    if (core.ok()) {
+        Eigen::Map<Eigen::VectorXd>(var_E_out, n_points) = energy;
+        Eigen::Map<RowMatrix>(var_G_out, n_points, n_coords) = gradient;
+    }
+    return finish_derivative(__func__, core, report);
+    GPR_CATCH
+}
+
+int gpr_model_posterior_variance_batch_checked(
+    gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
+    size_t R_len, int n_points, int n_coords, double* var_E_out,
+    size_t var_E_len, double* var_G_out, size_t var_G_len,
+    gpr_derivative_report_t* report)
+{
+    const long long grid = extent_product(n_points, n_coords);
+    GPR_CHECK_EXTENT("R", R, R_len, grid);
+    GPR_CHECK_EXTENT("var_E_out", var_E_out, var_E_len,
+                     n_points > 0 ? n_points : -1);
+    GPR_CHECK_EXTENT("var_G_out", var_G_out, var_G_len, grid);
+    return gpr_model_posterior_variance_batch(
+        model, options, R, n_points, n_coords, var_E_out, var_G_out, report);
+}
+
+int gpr_model_condition_fixed(gpr_model_t model,
+                              const gpr_derivative_options_t* options,
+                              const double* R_new, const double* E_new,
+                              const double* G_new, int n_new,
+                              const double* R_query, int n_query, int n_coords,
+                              double* E_out, double* G_out, double* var_E_out,
+                              double* var_G_out,
+                              gpr_derivative_report_t* report)
+{
+    GPR_TRY
+    posterior::DerivativeOptions parsed;
+    if (const int bad = derivative_entry(__func__, model, options, report,
+                                         R_query, n_query, n_coords, parsed))
+        return bad;
+    if (!R_new || !E_new || !G_new || n_new <= 0 || !E_out || !G_out ||
+        !var_E_out || !var_G_out)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    std::lock_guard<std::mutex> lock(model->derivative_mutex);
+    gpr::Observation added;
+    added.R = Eigen::Map<const gpr::FieldMatrixd>(R_new, n_new, n_coords);
+    added.E.resize(n_new, 1);
+    for (int i = 0; i < n_new; ++i)
+        added.E(i, 0) = E_new[i];
+    added.G = Eigen::Map<const gpr::FieldMatrixd>(G_new, n_new, n_coords);
+    Eigen::VectorXd energy, energy_variance;
+    Eigen::MatrixXd gradient, gradient_variance;
+    const auto core = posterior::conditionFixed(
+        *model->model, model->training_data, added,
+        point_rows(R_query, n_query, n_coords), parsed, energy, gradient,
+        energy_variance, gradient_variance);
+    if (core.ok()) {
+        Eigen::Map<Eigen::VectorXd>(E_out, n_query) = energy;
+        Eigen::Map<RowMatrix>(G_out, n_query, n_coords) = gradient;
+        Eigen::Map<Eigen::VectorXd>(var_E_out, n_query) = energy_variance;
+        Eigen::Map<RowMatrix>(var_G_out, n_query, n_coords) = gradient_variance;
+    }
+    return finish_derivative(__func__, core, report);
+    GPR_CATCH
+}
+
+int gpr_model_condition_fixed_checked(
+    gpr_model_t model, const gpr_derivative_options_t* options,
+    const double* R_new, size_t R_new_len, const double* E_new,
+    size_t E_new_len, const double* G_new, size_t G_new_len, int n_new,
+    const double* R_query, size_t R_query_len, int n_query, int n_coords,
+    double* E_out, size_t E_len, double* G_out, size_t G_len, double* var_E_out,
+    size_t var_E_len, double* var_G_out, size_t var_G_len,
+    gpr_derivative_report_t* report)
+{
+    const long long added = extent_product(n_new, n_coords);
+    const long long grid = extent_product(n_query, n_coords);
+    const long long rows = n_query > 0 ? n_query : -1;
+    GPR_CHECK_EXTENT("R_new", R_new, R_new_len, added);
+    GPR_CHECK_EXTENT("E_new", E_new, E_new_len, n_new > 0 ? n_new : -1);
+    GPR_CHECK_EXTENT("G_new", G_new, G_new_len, added);
+    GPR_CHECK_EXTENT("R_query", R_query, R_query_len, grid);
+    GPR_CHECK_EXTENT("E_out", E_out, E_len, rows);
+    GPR_CHECK_EXTENT("G_out", G_out, G_len, grid);
+    GPR_CHECK_EXTENT("var_E_out", var_E_out, var_E_len, rows);
+    GPR_CHECK_EXTENT("var_G_out", var_G_out, var_G_len, grid);
+    return gpr_model_condition_fixed(model, options, R_new, E_new, G_new, n_new,
+                                     R_query, n_query, n_coords, E_out, G_out,
+                                     var_E_out, var_G_out, report);
+}
+
+int gpr_model_condition_fixed_hessian(
+    gpr_model_t model, const gpr_derivative_options_t* options,
+    const double* R_new, const double* E_new, const double* G_new, int n_new,
+    const double* H_new, gpr_hvp_fn hvp, void* user_data, const double* R_query,
+    int n_query, int n_coords, double* E_out, double* G_out, double* var_E_out,
+    double* var_G_out, gpr_derivative_report_t* report)
+{
+    GPR_TRY
+    posterior::DerivativeOptions parsed;
+    if (const int bad = derivative_entry(__func__, model, options, report,
+                                         R_query, n_query, n_coords, parsed))
+        return bad;
+    if (!R_new || !E_new || !G_new || n_new <= 0 || !E_out || !G_out ||
+        !var_E_out || !var_G_out)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (H_new && hvp)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_model_condition_fixed_hessian: specify at most one of "
+                    "H_new and hvp");
+    if ((H_new || hvp) && n_new != 1)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_model_condition_fixed_hessian: fixed-point Hessian "
+                    "requires n_new == 1");
+    std::lock_guard<std::mutex> lock(model->derivative_mutex);
+    gpr::Observation added;
+    added.R = Eigen::Map<const gpr::FieldMatrixd>(R_new, n_new, n_coords);
+    added.E.resize(n_new, 1);
+    for (int i = 0; i < n_new; ++i)
+        added.E(i, 0) = E_new[i];
+    added.G = Eigen::Map<const gpr::FieldMatrixd>(G_new, n_new, n_coords);
+    Eigen::MatrixXd fixed_hessian;
+    posterior::HessianAction hvp_action;
+    if (H_new)
+        fixed_hessian = Eigen::Map<const RowMatrix>(H_new, n_coords, n_coords);
+    if (hvp) {
+        hvp_action = [hvp, user_data, R_new, n_coords](
+                         const Eigen::VectorXd& direction,
+                         Eigen::VectorXd& hv) -> bool {
+            if (direction.size() != n_coords) return false;
+            hv.resize(n_coords);
+            hv.setConstant(std::numeric_limits<double>::quiet_NaN());
+            hvp(n_coords, R_new, direction.data(), hv.data(), user_data);
+            return hv.allFinite();
+        };
+    }
+    Eigen::VectorXd energy, energy_variance;
+    Eigen::MatrixXd gradient, gradient_variance;
+    const auto core = posterior::conditionFixed(
+        *model->model, model->training_data, added,
+        H_new ? &fixed_hessian : nullptr, hvp ? &hvp_action : nullptr,
+        point_rows(R_query, n_query, n_coords), parsed, energy, gradient,
+        energy_variance, gradient_variance);
+    if (core.ok()) {
+        Eigen::Map<Eigen::VectorXd>(E_out, n_query) = energy;
+        Eigen::Map<RowMatrix>(G_out, n_query, n_coords) = gradient;
+        Eigen::Map<Eigen::VectorXd>(var_E_out, n_query) = energy_variance;
+        Eigen::Map<RowMatrix>(var_G_out, n_query, n_coords) = gradient_variance;
+    }
+    return finish_derivative(__func__, core, report);
+    GPR_CATCH
+}
+
+int gpr_model_condition_fixed_hessian_checked(
+    gpr_model_t model, const gpr_derivative_options_t* options,
+    const double* R_new, size_t R_new_len, const double* E_new,
+    size_t E_new_len, const double* G_new, size_t G_new_len, int n_new,
+    const double* H_new, size_t H_new_len, gpr_hvp_fn hvp, void* user_data,
+    const double* R_query, size_t R_query_len, int n_query, int n_coords,
+    double* E_out, size_t E_len, double* G_out, size_t G_len, double* var_E_out,
+    size_t var_E_len, double* var_G_out, size_t var_G_len,
+    gpr_derivative_report_t* report)
+{
+    const long long added = extent_product(n_new, n_coords);
+    const long long grid = extent_product(n_query, n_coords);
+    const long long rows = n_query > 0 ? n_query : -1;
+    GPR_CHECK_EXTENT("R_new", R_new, R_new_len, added);
+    GPR_CHECK_EXTENT("E_new", E_new, E_new_len, n_new > 0 ? n_new : -1);
+    GPR_CHECK_EXTENT("G_new", G_new, G_new_len, added);
+    GPR_CHECK_EXTENT("H_new", H_new, H_new_len,
+                     extent_product(n_coords, n_coords));
+    GPR_CHECK_EXTENT("R_query", R_query, R_query_len, grid);
+    GPR_CHECK_EXTENT("E_out", E_out, E_len, rows);
+    GPR_CHECK_EXTENT("G_out", G_out, G_len, grid);
+    GPR_CHECK_EXTENT("var_E_out", var_E_out, var_E_len, rows);
+    GPR_CHECK_EXTENT("var_G_out", var_G_out, var_G_len, grid);
+    return gpr_model_condition_fixed_hessian(
+        model, options, R_new, E_new, G_new, n_new, H_new, hvp, user_data,
+        R_query, n_query, n_coords, E_out, G_out, var_E_out, var_G_out, report);
+}
+
+// ======================================================================
+// Section 6c: Harmonic Rate Prefactors
+// ======================================================================
+
+namespace {
+
+namespace htst = gpr::htst;
+
+int read_htst_options(const char* function, const gpr_htst_options_t* options,
+                      gpr_htst_options_t& out)
+{
+    gpr_htst_options_t local = gpr_htst_options_defaults();
+    if (options) {
+        if (options->struct_size < sizeof(std::size_t))
+            return fail(GPR_ERR_INVALID_ARG, (std::string(function) +
+                                              ": options.struct_size must be "
+                                              "sizeof(gpr_htst_options_t)")
+                                                 .c_str());
+        std::memcpy(&local, options,
+                    std::min(options->struct_size, sizeof(local)));
+    }
+    const auto flag = [](int value) { return value == 0 || value == 1; };
+    if (!flag(local.enabled) || !flag(local.project_translation) ||
+        !flag(local.project_rotation) || local.mode < GPR_HTST_REFINED ||
+        local.mode > GPR_HTST_SURROGATE || local.max_measured < 0 ||
+        !(local.omega_scale > 0.0) || !std::isfinite(local.omega_scale) ||
+        !(local.tolerance > 0.0) || !std::isfinite(local.tolerance) ||
+        !(local.fd_step > 0.0) || !std::isfinite(local.fd_step) ||
+        !std::isfinite(local.variance_step))
+        return fail(GPR_ERR_INVALID_ARG,
+                    (std::string(function) + ": invalid HTST option").c_str());
+    local.struct_size = sizeof(local);
+    out = local;
+    return GPR_SUCCESS;
+}
+
+int check_masses(const char* function, const double* masses, int n_masses,
+                 int n_coords)
+{
+    if (!masses && n_masses == 0) return GPR_SUCCESS;
+    if (!masses || n_masses <= 0 || 3LL * n_masses != n_coords ||
+        !all_finite(masses, n_masses) ||
+        *std::min_element(masses, masses + n_masses) <= 0.0)
+        return fail(GPR_ERR_INVALID_ARG,
+                    (std::string(function) +
+                     ": masses must be NULL or n_coords / 3 positive values")
+                        .c_str());
+    return GPR_SUCCESS;
+}
+
+htst::Options core_htst_options(const gpr_htst_options_t& options,
+                                const double* masses, int n_masses)
+{
+    htst::Options out;
+    if (masses && n_masses > 0)
+        out.masses = Eigen::Map<const Eigen::VectorXd>(masses, n_masses);
+    out.project_translation = options.project_translation != 0;
+    out.project_rotation = options.project_rotation != 0;
+    out.omega_scale = options.omega_scale;
+    out.tolerance = options.tolerance;
+    out.max_measured = options.max_measured;
+    out.fd_step = options.fd_step;
+    out.variance_step =
+        options.variance_step > 0.0 ? options.variance_step : 0.0;
+    return out;
+}
+
+StoredHalf stored_half(const htst::Half& h, int n_coords)
+{
+    StoredHalf out;
+    out.present = true;
+    gpr_htst_half_t& half = out.half;
+    half.struct_size = sizeof(half);
+    half.status = static_cast<int>(h.status);
+    half.kind = static_cast<int>(h.kind);
+    half.source = static_cast<int>(h.source);
+    half.n_coords = n_coords;
+    half.n_projected = h.n_projected;
+    half.n_modes = h.n_modes;
+    half.n_negative = h.n_negative;
+    half.oracle_calls = h.oracle_calls;
+    half.n_measured = h.n_measured;
+    half.converged = h.converged ? 1 : 0;
+    half.ln_sum = h.ln_sum;
+    half.ln_sum_std = h.ln_sum_std;
+    half.imaginary_frequency = h.imaginary_frequency;
+    out.frequencies.assign(static_cast<std::size_t>(n_coords), 0.0);
+    out.measured.assign(static_cast<std::size_t>(n_coords), 0);
+    for (Eigen::Index i = 0; i < h.frequencies.size() && i < n_coords; ++i)
+        out.frequencies[static_cast<std::size_t>(i)] = h.frequencies(i);
+    for (std::size_t i = 0;
+         i < h.measured.size() && i < static_cast<std::size_t>(n_coords); ++i)
+        out.measured[i] = h.measured[i];
+    return out;
+}
+
+int check_half_out(const char* function, const gpr_htst_half_t* half)
+{
+    if (!half || half->struct_size < sizeof(std::size_t))
+        return fail(
+            GPR_ERR_INVALID_ARG,
+            (std::string(function) + ": half must be set with struct_size = "
+                                     "sizeof(gpr_htst_half_t)")
+                .c_str());
+    return GPR_SUCCESS;
+}
+
+void write_half(const StoredHalf& stored, gpr_htst_half_t* half,
+                double* frequencies_out, int* measured_out)
+{
+    gpr_htst_half_t local = stored.half;
+    local.struct_size = half->struct_size;
+    std::memcpy(half, &local, std::min(half->struct_size, sizeof(local)));
+    if (frequencies_out)
+        std::copy(stored.frequencies.begin(), stored.frequencies.end(),
+                  frequencies_out);
+    if (measured_out)
+        std::copy(stored.measured.begin(), stored.measured.end(), measured_out);
+}
+
+int read_stored_half(const char* function, const StoredHalves& halves,
+                     int point, gpr_htst_half_t* half, double* frequencies_out,
+                     int* measured_out, int n_coords)
+{
+    if (const int bad = check_half_out(function, half)) return bad;
+    if (point < GPR_HTST_REACTANT || point > GPR_HTST_PRODUCT)
+        return fail_in(function, GPR_ERR_INVALID_ARG);
+    const StoredHalf& stored = halves[static_cast<std::size_t>(point)];
+    if (!stored.present)
+        return fail(GPR_ERR_UNSUPPORTED,
+                    (std::string(function) +
+                     ": no prefactor half was computed for this point")
+                        .c_str());
+    if ((frequencies_out || measured_out) && n_coords != stored.half.n_coords)
+        return fail(GPR_ERR_INVALID_ARG,
+                    (std::string(function) +
+                     ": n_coords must be the search's moving coordinates")
+                        .c_str());
+    write_half(stored, half, frequencies_out, measured_out);
+    return GPR_SUCCESS;
+}
+
+htst::GradientOracle c_gradient_oracle(gpr_oracle_fn oracle, void* user_data,
+                                       int n_coords, const OracleFlag& failed)
+{
+    return [oracle, user_data, n_coords,
+            failed](const Eigen::VectorXd& x) -> Eigen::VectorXd {
+        double e = 0.0;
+        Eigen::VectorXd g(n_coords);
+        oracle(n_coords, x.data(), &e, g.data(), user_data);
+        if (!std::isfinite(e) || !g.allFinite())
+            throw_oracle_failure(failed, "non-finite energy or gradient");
+        return g;
+    };
+}
+
+StoredHalves stored_halves(const htst::SearchHalves& halves)
+{
+    StoredHalves out;
+    for (std::size_t k = 0; k < halves.size(); ++k)
+        if (halves[k]) out[k] = stored_half(*halves[k], halves[k]->n_coords);
+    return out;
+}
+
+}  // namespace
+
+gpr_htst_options_t gpr_htst_options_defaults(void)
+{
+    gpr_htst_options_t options{};
+    options.struct_size = sizeof(options);
+    options.enabled = 1;
+    options.mode = GPR_HTST_REFINED;
+    options.project_translation = 1;
+    options.project_rotation = 1;
+    options.max_measured = 0;
+    options.omega_scale = 1.0;
+    options.tolerance = 1e-3;
+    options.fd_step = 1e-3;
+    options.variance_step = 0.0;
+    return options;
+}
+
+int gpr_htst_half_from_hessian(const gpr_htst_options_t* options,
+                               const double* masses, int n_masses,
+                               const double* H, const double* x, int n_coords,
+                               int kind, double* frequencies_out,
+                               gpr_htst_half_t* half)
+{
+    GPR_TRY
+    gpr_htst_options_t parsed;
+    if (const int bad = read_htst_options(__func__, options, parsed))
+        return bad;
+    if (const int bad = check_half_out(__func__, half)) return bad;
+    if (!H || !x || n_coords <= 0 ||
+        (kind != GPR_HTST_MINIMUM && kind != GPR_HTST_SADDLE))
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (const int bad = check_masses(__func__, masses, n_masses, n_coords))
+        return bad;
+    const Eigen::MatrixXd hessian =
+        Eigen::Map<const RowMatrix>(H, n_coords, n_coords);
+    const Eigen::VectorXd point =
+        Eigen::Map<const Eigen::VectorXd>(x, n_coords);
+    const htst::Half core =
+        htst::fromHessian(hessian, point, static_cast<htst::Kind>(kind),
+                          core_htst_options(parsed, masses, n_masses));
+    write_half(stored_half(core, n_coords), half, frequencies_out, nullptr);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_htst_half_from_hessian_checked(
+    const gpr_htst_options_t* options, const double* masses, size_t masses_len,
+    int n_masses, const double* H, size_t H_len, const double* x, size_t x_len,
+    int n_coords, int kind, double* frequencies_out, size_t frequencies_len,
+    gpr_htst_half_t* half)
+{
+    const long long extent = n_coords > 0 ? n_coords : -1;
+    GPR_CHECK_EXTENT("masses", masses, masses_len,
+                     n_masses > 0 ? n_masses : -1);
+    GPR_CHECK_EXTENT("H", H, H_len, extent_product(n_coords, n_coords));
+    GPR_CHECK_EXTENT("x", x, x_len, extent);
+    GPR_CHECK_EXTENT("frequencies_out", frequencies_out, frequencies_len,
+                     extent);
+    return gpr_htst_half_from_hessian(options, masses, n_masses, H, x, n_coords,
+                                      kind, frequencies_out, half);
+}
+
+int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
+                  const gpr_htst_options_t* options, const double* masses,
+                  int n_masses, const double* x, int n_coords, int kind,
+                  double* frequencies_out, int* measured_out,
+                  gpr_htst_half_t* half)
+{
+    GPR_TRY
+    gpr_htst_options_t parsed;
+    if (const int bad = read_htst_options(__func__, options, parsed))
+        return bad;
+    if (const int bad = check_half_out(__func__, half)) return bad;
+    if (!x || n_coords <= 0 ||
+        (kind != GPR_HTST_MINIMUM && kind != GPR_HTST_SADDLE))
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (!all_finite(x, n_coords))
+        return fail(GPR_ERR_INVALID_ARG, "gpr_htst_half: x must be finite");
+    if (const int bad = check_masses(__func__, masses, n_masses, n_coords))
+        return bad;
+    const bool needs_model = parsed.mode != GPR_HTST_MEASURED;
+    // A mode that uses the model reports a dead or untrained model before
+    // the oracle requirement. MEASURED has no model, so a missing oracle
+    // there is still "needs an oracle".
+    if (needs_model) {
+        if (const int live = guard_model(__func__, model)) return live;
+        if (!model->trained || model->model == nullptr)
+            return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+        if (n_coords != model->n_coords)
+            return fail(GPR_ERR_INVALID_ARG,
+                        "gpr_htst_half: n_coords mismatch with training");
+    }
+    const Eigen::VectorXd point =
+        Eigen::Map<const Eigen::VectorXd>(x, n_coords);
+    bool has_conditioned_hessian = false;
+    if (needs_model && parsed.mode == GPR_HTST_REFINED && !oracle) {
+        std::lock_guard<std::mutex> lock(model->derivative_mutex);
+        Eigen::MatrixXd fixed_hessian;
+        has_conditioned_hessian =
+            model->model->findConditionedHessian(point, fixed_hessian);
+    }
+    const bool needs_oracle =
+        parsed.mode != GPR_HTST_SURROGATE && !has_conditioned_hessian;
+    if (needs_oracle && !oracle)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_htst_half: this mode needs an oracle");
+    const htst::Options core_options =
+        core_htst_options(parsed, masses, n_masses);
+    const auto core_kind = static_cast<htst::Kind>(kind);
+    auto failed = make_oracle_flag();
+    const htst::GradientOracle gradient =
+        oracle ? c_gradient_oracle(oracle, user_data, n_coords, failed)
+               : htst::GradientOracle{};
+    const htst::Half core = run_search(failed, [&] {
+        if (parsed.mode == GPR_HTST_MEASURED)
+            return htst::measured(gradient, point, core_kind, core_options);
+        std::lock_guard<std::mutex> lock(model->derivative_mutex);
+        if (parsed.mode == GPR_HTST_SURROGATE)
+            return htst::surrogate(*model->model, point, core_kind,
+                                   core_options);
+        return htst::refined(*model->model, gradient, point, core_kind,
+                             core_options);
+    });
+    write_half(stored_half(core, n_coords), half, frequencies_out,
+               measured_out);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_htst_half_checked(gpr_model_t model, gpr_oracle_fn oracle,
+                          void* user_data, const gpr_htst_options_t* options,
+                          const double* masses, size_t masses_len, int n_masses,
+                          const double* x, size_t x_len, int n_coords, int kind,
+                          double* frequencies_out, size_t frequencies_len,
+                          int* measured_out, size_t measured_len,
+                          gpr_htst_half_t* half)
+{
+    const long long extent = n_coords > 0 ? n_coords : -1;
+    GPR_CHECK_EXTENT("masses", masses, masses_len,
+                     n_masses > 0 ? n_masses : -1);
+    GPR_CHECK_EXTENT("x", x, x_len, extent);
+    GPR_CHECK_EXTENT("frequencies_out", frequencies_out, frequencies_len,
+                     extent);
+    GPR_CHECK_EXTENT("measured_out", measured_out, measured_len, extent);
+    return gpr_htst_half(model, oracle, user_data, options, masses, n_masses, x,
+                         n_coords, kind, frequencies_out, measured_out, half);
+}
+
+int gpr_htst_ln_prefactor(const gpr_htst_half_t* minimum,
+                          const gpr_htst_half_t* saddle, double* ln_nu,
+                          double* ln_nu_std)
+{
+    GPR_TRY
+    const auto usable = [](const gpr_htst_half_t* half, int kind) {
+        return half &&
+               half->struct_size >=
+                   offsetof(gpr_htst_half_t, ln_sum_std) + sizeof(double) &&
+               half->kind == kind &&
+               (half->status == GPR_HTST_OK ||
+                half->status == GPR_HTST_NOT_CONVERGED);
+    };
+    if (!ln_nu || !usable(minimum, GPR_HTST_MINIMUM) ||
+        !usable(saddle, GPR_HTST_SADDLE))
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_htst_ln_prefactor needs a usable minimum half and a "
+                    "usable saddle half");
+    *ln_nu = minimum->ln_sum - saddle->ln_sum;
+    if (ln_nu_std)
+        *ln_nu_std = std::hypot(minimum->ln_sum_std, saddle->ln_sum_std);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_request_prefactor(const gpr_htst_options_t* options,
+                          const double* masses, int n_masses)
+{
+    GPR_TRY
+    gpr_htst_options_t parsed = gpr_htst_options_defaults();
+    parsed.mode = GPR_HTST_SURROGATE;
+    if (options) {
+        if (const int bad = read_htst_options(__func__, options, parsed))
+            return bad;
+    }
+    if ((masses == nullptr) != (n_masses == 0) || n_masses < 0 ||
+        (masses && (!all_finite(masses, n_masses) ||
+                    *std::min_element(masses, masses + n_masses) <= 0.0)))
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_request_prefactor: masses must be NULL with 0, or "
+                    "n_masses positive values");
+    htst::SearchRequest request;
+    request.enabled = parsed.enabled != 0;
+    request.mode = static_cast<htst::Mode>(parsed.mode);
+    request.options = core_htst_options(parsed, masses, n_masses);
+    htst::searchRequest() = std::move(request);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_search_prefactor(int point, gpr_htst_half_t* half,
+                         double* frequencies_out, int* measured_out,
+                         int n_coords)
+{
+    GPR_TRY
+    return read_stored_half(__func__, stored_halves(htst::lastSearchHalves()),
+                            point, half, frequencies_out, measured_out,
+                            n_coords);
+    GPR_CATCH
+}
+
+int gpr_search_prefactor_checked(int point, gpr_htst_half_t* half,
+                                 double* frequencies_out,
+                                 size_t frequencies_len, int* measured_out,
+                                 size_t measured_len, int n_coords)
+{
+    const long long extent = n_coords > 0 ? n_coords : -1;
+    GPR_CHECK_EXTENT("frequencies_out", frequencies_out, frequencies_len,
+                     extent);
+    GPR_CHECK_EXTENT("measured_out", measured_out, measured_len, extent);
+    return gpr_search_prefactor(point, half, frequencies_out, measured_out,
+                                n_coords);
+}
+
+int gpr_neb_result_prefactor(gpr_neb_t result, int point, gpr_htst_half_t* half,
+                             double* frequencies_out, int* measured_out,
+                             int n_coords)
+{
+    GPR_TRY
+    if (const int live = guard_neb(__func__, result)) return live;
+    return read_stored_half(__func__, result->prefactor, point, half,
+                            frequencies_out, measured_out, n_coords);
+    GPR_CATCH
+}
+
+int gpr_neb_result_prefactor_checked(gpr_neb_t result, int point,
+                                     gpr_htst_half_t* half,
+                                     double* frequencies_out,
+                                     size_t frequencies_len, int* measured_out,
+                                     size_t measured_len, int n_coords)
+{
+    const long long extent = n_coords > 0 ? n_coords : -1;
+    GPR_CHECK_EXTENT("frequencies_out", frequencies_out, frequencies_len,
+                     extent);
+    GPR_CHECK_EXTENT("measured_out", measured_out, measured_len, extent);
+    return gpr_neb_result_prefactor(result, point, half, frequencies_out,
+                                    measured_out, n_coords);
+}
+
+// ======================================================================
 // Section 7: Hyperparameter Access
 // ======================================================================
 
@@ -3394,6 +4371,9 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
                     "dimer_sep must be finite and positive; start from "
                     "gpr_dimer_config_defaults()");
     }
+    // A dimer does not compute harmonic halves. Drop a previous search's
+    // thread-local halves once this search is actually going to run.
+    htst::lastSearchHalves() = {};
 
     // Unflagged gprd, then the fields the caller set. Method names,
     // sigma2, the SCG tolerances and the priors are not on the C struct
@@ -3842,6 +4822,7 @@ static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
                                   int n_images, const gpr_neb_config_t* config,
                                   const std::shared_ptr<long>& calls)
 {
+    htst::lastSearchHalves() = {};
     gpr::neb::GPNEBConfig neb_cfg;
     apply_c_neb_config(config, neb_cfg);
     // gpNEB applies its configured factorization process-wide; carry the
@@ -4007,6 +4988,7 @@ static gpr_neb_t run_configured_local_band(
     int n_coords, int n_images, gpr::neb::GPNEBConfig neb_cfg,
     const std::shared_ptr<long>& calls)
 {
+    htst::lastSearchHalves() = {};
     neb_cfg.linalg_mode = gpr::linalg::distributedFactorization();
     if (box) neb_cfg.cell = gpr::geometry::micLattice(box);
 
@@ -4567,6 +5549,26 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
     const Eigen::VectorXd initial = layout.pack(full_initial);
     const Eigen::VectorXd final_state = layout.pack(full_final);
 
+    const htst::SearchRequest request = htst::takeSearchRequest();
+    htst::lastSearchHalves() = {};
+    htst::validateSearchRequest(request, gp_atoms, initial.size());
+    auto record = std::make_shared<htst::EvaluationRecord>();
+    const gpr::neb::NEBOracle evaluate = band_oracle;
+    if (request.enabled) {
+        const Eigen::Index band_size = initial.size();
+        band_oracle = [evaluate, layout, band_size,
+                       record](const Eigen::VectorXd& positions)
+            -> std::pair<double, Eigen::VectorXd> {
+            auto evaluated = evaluate(positions);
+            if (positions.size() == band_size)
+                record->add(positions, evaluated.first, evaluated.second);
+            else
+                record->add(layout.pack(positions), evaluated.first,
+                            layout.pack(evaluated.second));
+            return evaluated;
+        };
+    }
+
     auto result = std::make_unique<gpr_neb_s>();
     result->gp_used = true;
     if (oci) {
@@ -4586,6 +5588,22 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
     }
     result->layout = std::move(layout);
     result->callback_calls = *calls;
+    if (request.enabled) {
+        const auto gradient = [evaluate](const Eigen::VectorXd& x) {
+            return evaluate(x).second;
+        };
+        const auto& neb = result->result;
+        Eigen::VectorXd climbing;
+        if (neb.path && neb.max_energy_image >= 0 &&
+            neb.max_energy_image < neb.path->numImages())
+            climbing = neb.path->image(neb.max_energy_image).positions;
+        const htst::SearchHalves halves = htst::bandHalves(
+            *record, initial, final_state, climbing, neb.force_stop_positions,
+            neb.force_stop_gradients, neb.force_stop_displacement, gp_params,
+            gp_atoms, gradient, request);
+        result->prefactor = stored_halves(halves);
+        htst::lastSearchHalves() = halves;
+    }
     return publish_handle(live_handles().neb, std::move(result));
 }
 
@@ -4924,10 +5942,31 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
     Eigen::VectorXd x_init =
         Eigen::Map<const Eigen::VectorXd>(R_init, n_coords);
 
+    const htst::SearchRequest request = htst::takeSearchRequest();
+    htst::lastSearchHalves() = {};
+    htst::validateSearchRequest(request, atoms->config, n_coords);
+    htst::EvaluationRecord record;
+    gpr::optim::OracleFn search_oracle = cpp_oracle;
+    if (request.enabled)
+        search_oracle = [&record, cpp_oracle](const Eigen::VectorXd& pos) {
+            auto evaluated = cpp_oracle(pos);
+            record.add(pos, evaluated.first, evaluated.second);
+            return evaluated;
+        };
+
     auto result = run_search(failed, [&] {
-        return gpr::optim::gp_minimize(cpp_oracle, x_init, atoms->config,
+        return gpr::optim::gp_minimize(search_oracle, x_init, atoms->config,
                                        min_cfg);
     });
+    if (request.enabled) {
+        const auto gradient = [cpp_oracle](const Eigen::VectorXd& x) {
+            return cpp_oracle(x).second;
+        };
+        htst::lastSearchHalves()[GPR_HTST_REACTANT] = run_search(failed, [&] {
+            return htst::minimumHalf(record, result.x_final, atoms->config,
+                                     gradient, request);
+        });
+    }
 
     std::memcpy(R_final, result.x_final.data(), n_coords * sizeof(double));
     *E_final = result.e_final;

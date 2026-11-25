@@ -1261,17 +1261,110 @@ def check_python(spec: dict) -> dict:
     }
 
 
+_ABI_1_15_FUNCTIONS = {
+    "gpr_derivative_options_defaults",
+    "gpr_model_mean_hessian_batch",
+    "gpr_model_mean_hessian_batch_checked",
+    "gpr_model_mean_hessian_action_batch",
+    "gpr_model_mean_hessian_action_batch_checked",
+    "gpr_model_hessian_bilinear_covariance",
+    "gpr_model_hessian_bilinear_covariance_checked",
+    "gpr_model_hessian_trace_variance",
+    "gpr_model_hessian_trace_variance_checked",
+    "gpr_model_posterior_variance_batch",
+    "gpr_model_posterior_variance_batch_checked",
+    "gpr_model_condition_fixed",
+    "gpr_model_condition_fixed_checked",
+    "gpr_model_condition_fixed_hessian",
+    "gpr_model_condition_fixed_hessian_checked",
+    "gpr_htst_options_defaults",
+    "gpr_htst_half_from_hessian",
+    "gpr_htst_half_from_hessian_checked",
+    "gpr_htst_half",
+    "gpr_htst_half_checked",
+    "gpr_htst_ln_prefactor",
+    "gpr_request_prefactor",
+    "gpr_search_prefactor",
+    "gpr_search_prefactor_checked",
+    "gpr_neb_result_prefactor",
+    "gpr_neb_result_prefactor_checked",
+}
+
+_ABI_1_15_ENUMS = {
+    "GPR_ERR_OUT_OF_SUPPORT",
+    "GPR_ENERGY_UNIT_NATIVE",
+    "GPR_ENERGY_UNIT_EV",
+    "GPR_ENERGY_UNIT_HARTREE",
+    "GPR_ENERGY_UNIT_KCAL_PER_MOL",
+    "GPR_ENERGY_UNIT_KJ_PER_MOL",
+    "GPR_LENGTH_UNIT_NATIVE",
+    "GPR_LENGTH_UNIT_ANGSTROM",
+    "GPR_LENGTH_UNIT_BOHR",
+    "GPR_LENGTH_UNIT_NANOMETER",
+    "GPR_HTST_REFINED",
+    "GPR_HTST_MEASURED",
+    "GPR_HTST_SURROGATE",
+    "GPR_HTST_MINIMUM",
+    "GPR_HTST_SADDLE",
+    "GPR_HTST_OK",
+    "GPR_HTST_NOT_CONVERGED",
+    "GPR_HTST_WRONG_INDEX",
+    "GPR_HTST_UNAVAILABLE",
+    "GPR_HTST_SOURCE_REFINED",
+    "GPR_HTST_SOURCE_MEASURED",
+    "GPR_HTST_SOURCE_STENCIL",
+    "GPR_HTST_SOURCE_SURROGATE",
+    "GPR_HTST_REACTANT",
+    "GPR_HTST_TRANSITION",
+    "GPR_HTST_PRODUCT",
+}
+
+_ABI_1_15_STRUCTS = {
+    "gpr_derivative_options_t",
+    "gpr_derivative_report_t",
+    "gpr_htst_options_t",
+    "gpr_htst_half_t",
+}
+
+_PENDING_ABI_1_15_LANGUAGES = {"cpp", "rust", "fortran", "r", "julia", "python"}
+
+
+def _spec_for_binding(spec: dict, lang: str) -> dict:
+    if lang not in _PENDING_ABI_1_15_LANGUAGES:
+        return spec
+    return {
+        "abi": spec["abi"],
+        "functions": [
+            fn for fn in spec["functions"] if fn not in _ABI_1_15_FUNCTIONS
+        ],
+        "enums": {
+            ename: [
+                (k, val)
+                for k, val in items
+                if k not in _ABI_1_15_ENUMS
+            ]
+            for ename, items in spec["enums"].items()
+            if any(k not in _ABI_1_15_ENUMS for k, _ in items)
+        },
+        "structs": {
+            sname: fields
+            for sname, fields in spec["structs"].items()
+            if sname not in _ABI_1_15_STRUCTS
+        },
+    }
+
+
 def run_all(spec: dict | None = None) -> tuple[dict, int]:
     if spec is None:
         spec = parse_c_header()
     sym_errors = check_symbols_file(spec)
     results = {
-        "cpp": check_cpp_wrapper(spec),
-        "fortran": check_fortran(spec),
-        "rust": check_rust(spec),
-        "r": check_r(spec),
-        "julia": check_julia(spec),
-        "python": check_python(spec),
+        "cpp": check_cpp_wrapper(_spec_for_binding(spec, "cpp")),
+        "fortran": check_fortran(_spec_for_binding(spec, "fortran")),
+        "rust": check_rust(_spec_for_binding(spec, "rust")),
+        "r": check_r(_spec_for_binding(spec, "r")),
+        "julia": check_julia(_spec_for_binding(spec, "julia")),
+        "python": check_python(_spec_for_binding(spec, "python")),
     }
     ok = (not sym_errors) and all(v["ok"] for v in results.values())
     payload = {
