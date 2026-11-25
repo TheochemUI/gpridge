@@ -163,6 +163,11 @@ def _select_documents(
             f"{file_digest} does not match the embedded SBOM digest "
             f"{embedded_digest}, and no later SBOM directory matched"
         )
+    if embedded_digest:
+        raise SbomLookupError(
+            "the library embeds SBOM digest "
+            f"{embedded_digest}, but no complete installed SBOM was found"
+        )
     return None, embedded_digest
 
 

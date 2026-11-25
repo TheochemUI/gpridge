@@ -87,6 +87,7 @@ Paper = "https://arxiv.org/abs/2611.20591"
 testpaths = ["python/tests", "tests/integration"]
 markers = [
     "laplace_inner: Inner-Laplace (non-Gaussian observation likelihood) tests; opt-in, skipped by default",
+    "slow: expensive stress tests excluded from the regular Meson test target",
 ]
 
 [tool.meson-python.args]

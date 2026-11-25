@@ -51,8 +51,7 @@ def main() -> None:
         str(out / "gpridge.sbom.sha256"),
         "--header",
         str(out / "gpr_sbom_digest.h"),
-        "--in-tree-manifest",
-        str(build / "sbom-in-tree-libraries.json"),
+        "--source-distribution",
     ]
     subprocess.run(command, check=True)
     package = dist / "python" / "gpr_optim" / "sbom"
