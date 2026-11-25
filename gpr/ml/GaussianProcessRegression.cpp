@@ -1462,7 +1462,8 @@ void GaussianProcessRegression::setHyperparameters(
         // leaves nu as it was stored. Only a classic profile evaluates that
         // density, so a non-positive nu is rejected there rather than
         // replaced. An extended model keeps its unused prior untouched.
-        if (usesClassicJointEnergyForcePrior(model_profile_)) {
+        if (usesClassicJointEnergyForcePrior(model_profile_) &&
+            (!sexpat_cov_func || !sexpat_cov_func->useLogNormalMagnPrior())) {
             requirePositiveFinitePriorParameter("Student-t prior", "nu",
                                                 prior_parameters.getNu());
         }

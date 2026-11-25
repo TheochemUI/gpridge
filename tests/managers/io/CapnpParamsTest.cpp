@@ -492,6 +492,14 @@ TEST(ParameterLoading, ExplicitCustomPriorRoundTripsAndZeroIsStillRejected)
 TEST(ParameterLoading, SchemaVersionFourRoundTripsAndRejectsNewerVersions)
 {
     EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 4u);
+    {
+        std::ifstream doc("docs/orgmode/development/design/params_capnp.org");
+        ASSERT_TRUE(doc.is_open());
+        const std::string text((std::istreambuf_iterator<char>(doc)),
+                               std::istreambuf_iterator<char>());
+        EXPECT_NE(text.find("=currentSchemaVersion=\nis 4."),
+                  std::string::npos);
+    }
 
     const auto cfg = twoAtomsForCapnpInit();
 

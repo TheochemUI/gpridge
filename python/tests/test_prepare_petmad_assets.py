@@ -73,6 +73,7 @@ def test_write_capnp_params_missing_prior_defaults_and_initializes(tmp_path):
     for name, toml_text in [
         ("partial_prior.toml", "[gpr]\ngpSigma2 = 1e-4\n\n[gpr.prior]\nmu = 0.0\n"),
         ("omitted_prior.toml", "[gpr]\ngpSigma2 = 1e-4\n"),
+        ("omitted_gpr.toml", "[optimizer]\nmaxIter = 10\n"),
     ]:
         toml_path = tmp_path / name
         out_path = tmp_path / (name + ".bin")
@@ -98,7 +99,7 @@ def test_write_capnp_params_missing_prior_defaults_and_initializes(tmp_path):
     assert gpr_optim is not None
     atoms = ase.Atoms("H2", positions=[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
     atoms_cfg = make_atoms_configuration(atoms)
-    for name in ("partial_prior.toml", "omitted_prior.toml"):
+    for name in ("partial_prior.toml", "omitted_prior.toml", "omitted_gpr.toml"):
         with (tmp_path / (name + ".bin")).open("rb") as handle:
             loaded = schema.InputParameters.read(handle)
         params = default_parameters()
