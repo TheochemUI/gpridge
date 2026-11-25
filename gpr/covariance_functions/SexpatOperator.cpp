@@ -377,7 +377,53 @@ bool applySexpatMeanHessian(const SexpatMeanHessian& hessian, Eigen::Index dof,
     return action.allFinite();
 }
 
+bool assembleSexpatMeanHessian(const SexpatMeanHessian& hessian,
+                               Eigen::Index dof, Eigen::MatrixXd& result)
+{
+    const Eigen::MatrixXd u = hessian.u.cast<double>();
+    const Eigen::MatrixXd v = hessian.v.cast<double>();
+    const Eigen::VectorXd kernel = hessian.kernel.cast<double>();
+    const Eigen::VectorXd scalar = hessian.weighted_scalar.cast<double>();
+    const Eigen::MatrixXd left =
+        scalar.asDiagonal() * u + kernel.asDiagonal() * v;
+    result.noalias() = u.transpose() * left;
+    result.noalias() += v.transpose() * (kernel.asDiagonal() * u);
+    for (std::size_t p = 0; p < hessian.pairs.size(); ++p) {
+        const auto& pair = hessian.pairs[p];
+        const Eigen::Matrix3d block = hessian.local[p].cast<double>();
+        const Eigen::Index a = 3 * pair.first, b = 3 * pair.second;
+        result.block<3, 3>(a, a) += block;
+        if (pair.second < dof / 3) {
+            result.block<3, 3>(a, b) -= block;
+            result.block<3, 3>(b, a) -= block;
+            result.block<3, 3>(b, b) += block;
+        }
+    }
+    // The action applies H to velocities relative to the first atom; the
+    // dense columns are H (I - E_0) for the same exact translation nullspace.
+    if (hessian.translation_invariant) {
+        Eigen::MatrixXd translation = Eigen::MatrixXd::Zero(dof, 3);
+        for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
+            translation += result.middleCols(3 * atom, 3);
+        result.leftCols(3) -= translation;
+    }
+    return result.allFinite();
+}
+
 }  // namespace
+
+KernelOperator::MeanHessianMatrixFunction Sexpat::prepareMeanHessianMatrix(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    auto basis = prepareSexpatMeanBasis(*primitive_, training, weights);
+    if (!basis) return {};
+    return [basis = std::move(basis)](const Eigen::VectorXd& position,
+                                      Eigen::MatrixXd& hessian) {
+        const auto prepared = prepareSexpatMeanHessian(*basis, position);
+        return prepared &&
+               assembleSexpatMeanHessian(*prepared, basis->dof, hessian);
+    };
+}
 
 KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
