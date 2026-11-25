@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import configparser
 import hashlib
 import json
 import os
@@ -34,6 +35,11 @@ SYSTEM_LIBRARY_DIRECTORIES: tuple[str, ...] = (
 )
 
 _LIBRARY_NAME = re.compile(r"^lib(.+?)\.(?:so(?:\..*)?|a|dylib)$")
+NOASSERTION = "NOASSERTION"
+UNKNOWN_VERSIONS = frozenset({"", "unknown", "undefined"})
+# Licenses of components that ship no license metadata of their own: system
+# libraries found through pkg-config or the linker, and code vendored without
+# a manifest. Subproject metadata always takes precedence over this table.
 _KNOWN_LICENSES = {
     "eigen3": "MPL-2.0",
     "eigen": "MPL-2.0",
@@ -49,24 +55,44 @@ _KNOWN_LICENSES = {
     "gtest_main": "BSD-3-Clause",
     "benchmark": "Apache-2.0",
     "vesin": "BSD-3-Clause",
-    "ira": "GPL-3.0-or-later AND Apache-2.0",
     "tomlplusplus": "MIT",
-    "rgsaddle-headers": "MIT",
-    "gpulite": "MIT",
     "eindir-core": "MIT",
     "rgsaddle": "MIT",
     "dlpk": "Apache-2.0",
 }
+# Crates compiled into an in-tree Cargo archive. They are not Meson
+# subprojects, so their parent component activates them.
 _STATIC_COMPONENT_METADATA = (
-    ("ira", "ira", ("ira",)),
-    ("tomlplusplus", "tomlplusplus", ("tomlplusplus",)),
-    ("rgsaddle-headers", "rgsaddle-headers", ("rgsaddle-headers", "rgpot")),
-    ("gpulite", "gpulite", ("gpulite", "linkcell")),
-    ("Eigen3", "eigen", ("eigen", "eigen3")),
     ("eindir-core", "eindir-core", ("anneal-core",)),
     ("rgsaddle", "rgsaddle", ("anneal-core",)),
     ("dlpk", "dlpk", ("anneal-core",)),
 )
+# Code a subproject vendors as a single generated source. The version is the
+# marker line in that file, relative to the owning subproject directory.
+_VENDORED_VERSION_MARKERS = {
+    "vesin": (
+        "third_party/vesin/vesin-single-build.cpp",
+        re.compile(r"^//\s*vesin version:\s*(\S+)\s*$", re.M),
+    ),
+}
+# Pre-SPDX license names that Meson project() calls still carry.
+_LEGACY_LICENSE_NAMES = {
+    "MPL2": "MPL-2.0",
+    "Apache2": "Apache-2.0",
+    "BSD3": "BSD-3-Clause",
+    "Boost": "BSL-1.0",
+}
+# First-line titles of license texts that name exactly one SPDX license.
+_LICENSE_FILE_TITLES = (
+    (re.compile(r"^MIT License\b"), "MIT"),
+    (re.compile(r"^Apache License,? Version 2\.0\b"), "Apache-2.0"),
+    (re.compile(r"^Mozilla Public License,? Version 2\.0\b", re.I), "MPL-2.0"),
+    (re.compile(r"^BSD 3-Clause License\b"), "BSD-3-Clause"),
+    (re.compile(r"^BSD 2-Clause License\b"), "BSD-2-Clause"),
+    (re.compile(r"^Boost Software License - Version 1\.0\b"), "BSL-1.0"),
+)
+_LICENSE_FILE_NAMES = ("LICENSE", "LICENSE.txt", "LICENSE.md", "LICENCE", "COPYING")
+_WRAP_SECTIONS = ("wrap-git", "wrap-file", "wrap-hg", "wrap-svn")
 
 
 def dependency_license(dependency: dict[str, Any]) -> str:
@@ -80,7 +106,316 @@ def dependency_license(dependency: dict[str, Any]) -> str:
         known = _KNOWN_LICENSES.get(name.rsplit("::", 1)[-1].lower())
         if known is not None:
             return known
-    return "NOASSERTION"
+    return NOASSERTION
+
+
+def known_license(license_text: str | None) -> bool:
+    return bool(license_text) and license_text != NOASSERTION
+
+
+_MESON_TOKEN = re.compile(
+    r"""
+    (?P<string>'''.*?'''|'(?:\\.|[^'\\\n])*')
+  | (?P<comment>\#[^\n]*)
+  | (?P<ident>[A-Za-z_][A-Za-z0-9_]*)
+  | (?P<punct>[()\[\]{},:])
+  | (?P<space>\s+)
+  | (?P<other>.)
+    """,
+    re.S | re.X,
+)
+
+
+def _meson_tokens(text: str) -> list[tuple[str, str]]:
+    return [
+        (match.lastgroup or "other", match.group())
+        for match in _MESON_TOKEN.finditer(text)
+        if match.lastgroup not in {"comment", "space"}
+    ]
+
+
+def _meson_string(token: str) -> str:
+    if token.startswith("'''"):
+        return token[3:-3]
+    return re.sub(r"\\(.)", r"\1", token[1:-1])
+
+
+def _meson_literal(tokens: list[tuple[str, str]]) -> str | list[str] | None:
+    if len(tokens) == 1 and tokens[0][0] == "string":
+        return _meson_string(tokens[0][1])
+    if (
+        len(tokens) >= 2
+        and tokens[0] == ("punct", "[")
+        and tokens[-1] == ("punct", "]")
+    ):
+        inner = [item for item in tokens[1:-1] if item != ("punct", ",")]
+        if all(kind == "string" for kind, _value in inner):
+            return [_meson_string(value) for _kind, value in inner]
+    return None
+
+
+def meson_project_keywords(text: str) -> dict[str, str | list[str]]:
+    """Literal keyword arguments of the first ``project()`` call.
+
+    A value that is not a string or a list of strings (an f-string, a
+    function call) is left out rather than guessed.
+    """
+    tokens = _meson_tokens(text)
+    start = next(
+        (
+            index
+            for index in range(len(tokens) - 1)
+            if tokens[index] == ("ident", "project")
+            and tokens[index + 1] == ("punct", "(")
+        ),
+        None,
+    )
+    if start is None:
+        return {}
+    keywords: dict[str, str | list[str]] = {}
+    depth = 0
+    index = start + 1
+    while index < len(tokens):
+        kind, value = tokens[index]
+        if kind == "punct" and value in "([{":
+            depth += 1
+        elif kind == "punct" and value in ")]}":
+            depth -= 1
+            if depth == 0:
+                break
+        elif (
+            depth == 1
+            and kind == "ident"
+            and index + 1 < len(tokens)
+            and tokens[index + 1] == ("punct", ":")
+        ):
+            index += 2
+            nested = 0
+            collected: list[tuple[str, str]] = []
+            while index < len(tokens):
+                item_kind, item = tokens[index]
+                if item_kind == "punct" and item in "([{":
+                    nested += 1
+                elif item_kind == "punct" and item in ")]}":
+                    if nested == 0:
+                        break
+                    nested -= 1
+                elif item_kind == "punct" and item == "," and nested == 0:
+                    break
+                collected.append((item_kind, item))
+                index += 1
+            literal = _meson_literal(collected)
+            if literal is not None:
+                keywords[value] = literal
+            continue
+        index += 1
+    return keywords
+
+
+def _normalise_license(value: str | list[str] | None) -> str | None:
+    if value is None:
+        return None
+    items = [value] if isinstance(value, str) else list(value)
+    names = [
+        _LEGACY_LICENSE_NAMES.get(item.strip(), item.strip())
+        for item in items
+        if item.strip()
+    ]
+    if not names:
+        return None
+    if len(names) == 1:
+        return names[0]
+    return " AND ".join(f"({name})" if " " in name else name for name in names)
+
+
+def wrap_metadata(subprojects: Path, name: str) -> dict[str, str]:
+    """The ``[wrap-*]`` section of ``subprojects/<name>.wrap``, if any."""
+    wrap = subprojects / f"{name}.wrap"
+    if not wrap.is_file():
+        return {}
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read_string(wrap.read_text(encoding="utf-8"))
+    for section in _WRAP_SECTIONS:
+        if parser.has_section(section):
+            return {"wrap-type": section, **dict(parser[section])}
+    return {}
+
+
+def _license_file_title(directory: Path) -> str | None:
+    for name in _LICENSE_FILE_NAMES:
+        path = directory / name
+        if not path.is_file():
+            continue
+        lines = [
+            " ".join(line.split())
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+            if line.strip()
+        ][:2]
+        title = " ".join(lines)
+        for pattern, license_id in _LICENSE_FILE_TITLES:
+            if pattern.match(title):
+                return license_id
+    return None
+
+
+def _toml(path: Path) -> dict[str, Any]:
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+
+
+def _cargo_manifests(directory: Path) -> list[Path]:
+    root = directory / "Cargo.toml"
+    manifests = [root] if root.is_file() else []
+    members = _toml(root).get("workspace", {}).get("members", [])
+    for member in members if isinstance(members, list) else []:
+        if isinstance(member, str):
+            manifests.extend(sorted(directory.glob(f"{member}/Cargo.toml")))
+    return manifests
+
+
+def cargo_license(directory: Path, crate: str | None) -> str | None:
+    """The ``license`` of ``crate`` (or of the root package) in a Cargo tree."""
+    manifests = _cargo_manifests(directory)
+    workspace = _toml(directory / "Cargo.toml").get("workspace", {})
+    workspace_license = workspace.get("package", {}).get("license")
+    for manifest in manifests:
+        package = _toml(manifest).get("package")
+        if not isinstance(package, dict):
+            continue
+        if crate is not None and package.get("name") != crate:
+            continue
+        declared = package.get("license")
+        if isinstance(declared, dict) and declared.get("workspace") is True:
+            declared = workspace_license
+        if isinstance(declared, str) and declared.strip():
+            return declared.strip()
+        if crate is None:
+            break
+    if crate is None and isinstance(workspace_license, str) and workspace_license:
+        return workspace_license
+    return None
+
+
+def cargo_lock_version(directory: Path, crate: str) -> str | None:
+    for item in _toml(directory / "Cargo.lock").get("package", []):
+        if item.get("name") == crate and isinstance(item.get("version"), str):
+            return item["version"]
+    return None
+
+
+class SubprojectMetadata:
+    """Versions and licenses read from the subprojects this build configured."""
+
+    def __init__(self, source_root: Path, project: dict[str, Any]) -> None:
+        self.source_root = source_root
+        self.subprojects = source_root / str(
+            project.get("subproject_dir") or "subprojects"
+        )
+        self.project = project
+        self.configured: dict[str, dict[str, Any]] = {}
+        for item in project.get("subprojects") or []:
+            if isinstance(item, dict) and isinstance(item.get("name"), str):
+                self.configured[item["name"]] = item
+
+    def directory(self, subproject: str) -> Path:
+        wrap = wrap_metadata(self.subprojects, subproject)
+        return self.subprojects / wrap.get("directory", subproject)
+
+    def version(self, subproject: str) -> tuple[str, str]:
+        """``(version, source)`` for a subproject; source names the metadata."""
+        if not subproject:
+            return str(self.project.get("version", "")), "meson-project"
+        configured = str(self.configured.get(subproject, {}).get("version", ""))
+        if configured.strip().lower() not in UNKNOWN_VERSIONS:
+            return configured, "meson-project"
+        wrap = wrap_metadata(self.subprojects, subproject)
+        revision = wrap.get("revision", "").strip()
+        if revision and revision.lower() != "head":
+            return revision, "wrap-revision"
+        return "unknown", ""
+
+    def license(self, subproject: str, crate: str | None = None) -> tuple[str, str]:
+        """``(license, source)``; ``NOASSERTION`` when no metadata declares one."""
+        if not subproject:
+            declared = _normalise_license(self.project.get("license"))
+            return (declared, "meson-project") if declared else (NOASSERTION, "")
+        directory = self.directory(subproject)
+        if crate is not None:
+            declared = cargo_license(directory, crate)
+            if declared:
+                return declared, "cargo-manifest"
+        meson_build = directory / "meson.build"
+        if meson_build.is_file():
+            keywords = meson_project_keywords(meson_build.read_text(encoding="utf-8"))
+            declared = _normalise_license(keywords.get("license"))
+            if declared:
+                return declared, "meson-project"
+        declared = cargo_license(directory, None)
+        if declared:
+            return declared, "cargo-manifest"
+        declared = _license_file_title(directory)
+        if declared:
+            return declared, "license-file"
+        return NOASSERTION, ""
+
+    def library_version(
+        self, name: str, subproject: str, crate: str | None
+    ) -> tuple[str, str, str]:
+        """``(version, source, reason)`` for one in-tree library."""
+        directory = self.directory(subproject) if subproject else self.source_root
+        if crate is not None:
+            version = cargo_lock_version(directory, crate)
+            if version:
+                return version, "cargo-lock", ""
+            return (
+                "unknown",
+                "",
+                f"{directory.name}/Cargo.lock has no {crate} package",
+            )
+        marker = _VENDORED_VERSION_MARKERS.get(name)
+        if marker is not None and subproject:
+            relative, pattern = marker
+            path = directory / relative
+            text = path.read_text(encoding="utf-8") if path.is_file() else ""
+            match = pattern.search(text)
+            if match:
+                return match.group(1), "vendored-source", ""
+            return (
+                "unknown",
+                "",
+                f"{subproject}/{relative} has no {name} version marker",
+            )
+        version, source = self.version(subproject)
+        if version == "unknown":
+            return (
+                version,
+                "",
+                f"subproject {subproject} declares no version or wrap revision",
+            )
+        return version, source, ""
+
+    def library_license(
+        self, name: str, subproject: str, crate: str | None
+    ) -> tuple[str, str]:
+        if name in _VENDORED_VERSION_MARKERS:
+            curated = dependency_license({"name": name})
+            return curated, "curated" if known_license(curated) else ""
+        return self.license(subproject, crate)
+
+    def library_targets(self, targets: list[dict[str, Any]]) -> dict[str, bool]:
+        """Whether each subproject builds at least one library target."""
+        found: dict[str, bool] = {}
+        for record in targets:
+            if not isinstance(record, dict):
+                continue
+            owner = record.get("subproject")
+            if isinstance(owner, str) and owner:
+                found[owner] = found.get(owner, False) or str(
+                    record.get("type", "")
+                ).endswith("library")
+        return found
 
 
 def canonical(value: Any) -> bytes:
@@ -598,6 +933,13 @@ def _safe_id(value: str) -> str:
     return cleaned or "component"
 
 
+def purl(name: str, version: str) -> str:
+    """Package URL; an unknown version is left out rather than spelled out."""
+    if version.strip().lower() in UNKNOWN_VERSIONS:
+        return f"pkg:generic/{name}"
+    return f"pkg:generic/{name}@{version}"
+
+
 def collect_components(
     dependencies: list[dict[str, Any]],
     source_root: Path,
@@ -605,8 +947,9 @@ def collect_components(
     system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
     targets: dict[str, list[Path]] | None = None,
 ) -> list[dict[str, Any]]:
+    """Meson's resolved dependencies, one component per name."""
     components: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
+    seen: set[str] = set()
     ordered_deps = sorted(
         (item for item in dependencies if isinstance(item, dict)),
         key=lambda item: str(item.get("name", "")),
@@ -616,12 +959,11 @@ def collect_components(
         version = dependency.get("version")
         if not isinstance(name, str) or not name:
             continue
-        if not isinstance(version, str) or not version or version.lower() == "unknown":
+        if not isinstance(version, str) or version.strip().lower() in UNKNOWN_VERSIONS:
             continue
-        key = (name.lower(), version)
-        if key in seen:
+        if name.lower() in seen:
             continue
-        seen.add(key)
+        seen.add(name.lower())
         in_tree = dependency_is_in_tree(dependency, build_root)
         if in_tree:
             libraries = in_tree_libraries(dependency, build_root, targets)
@@ -644,7 +986,7 @@ def collect_components(
         component: dict[str, Any] = {
             "name": name,
             "version": version,
-            "purl": f"pkg:generic/{name}@{version}",
+            "purl": purl(name, version),
             "license": dependency_license(dependency),
             "files": files,
             "header_only": not files and not _has_library_link(dependency),
@@ -693,103 +1035,86 @@ def collect_source_components(
     return components
 
 
-def _meson_project_metadata(path: Path) -> tuple[str, str] | None:
-    if not path.is_file():
-        return None
-    text = path.read_text(encoding="utf-8")
-    version = re.search(r"\bversion\s*:\s*['\"]([^'\"]+)['\"]", text)
-    license_match = re.search(r"\blicense\s*:\s*['\"]([^'\"]+)['\"]", text)
-    if version is None:
-        return None
-    return version.group(1), license_match.group(1) if license_match else ""
-
-
-def _cargo_package_metadata(root: Path, package: str) -> tuple[str, str] | None:
-    version = ""
-    for lock in (root / package / "Cargo.lock", root / "anneal" / "Cargo.lock"):
-        try:
-            data = tomllib.loads(lock.read_text(encoding="utf-8"))
-        except (OSError, tomllib.TOMLDecodeError):
-            continue
-        for item in data.get("package", []):
-            if item.get("name") == package and isinstance(item.get("version"), str):
-                version = item["version"]
-                break
-        if version:
-            break
-    if not version:
-        return None
-    license_text = ""
-    for manifest in (
-        root / package / "Cargo.toml",
-        root / "anneal" / "Cargo.toml",
-    ):
-        try:
-            data = tomllib.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, tomllib.TOMLDecodeError):
-            continue
-        metadata = data.get("package", {})
-        if metadata.get("name") == package:
-            declared = metadata.get("license")
-            if isinstance(declared, str):
-                license_text = declared
-            break
-    return version, license_text
-
-
-def _static_component_metadata(
-    source_root: Path, directory: str, package: str
-) -> tuple[str, str] | None:
-    subprojects = source_root / "subprojects"
-    for meson_file in (
-        subprojects / directory / "meson.build",
-        subprojects / "packagefiles" / directory / "meson.build",
-    ):
-        metadata = _meson_project_metadata(meson_file)
-        if metadata is not None:
-            return metadata
-    return _cargo_package_metadata(subprojects, package)
-
-
 def static_components(
-    source_root: Path,
+    metadata: SubprojectMetadata,
     existing: list[dict[str, Any]],
-    dependencies: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Inventory vendored components from their checked-out build metadata."""
-    if not (source_root / "subprojects").is_dir():
-        return []
+    """Crates compiled into an in-tree Cargo archive that the build produced."""
     names = {str(item["name"]).lower() for item in existing}
-    active = set(names)
-    active.update(
-        str(item.get("name", "")).lower()
-        for item in dependencies or []
-        if isinstance(item, dict)
-    )
-    header_only = {"eigen3", "gpulite", "rgsaddle-headers", "tomlplusplus"}
+    parents = {
+        str(item["name"]).lower(): str(item.get("subproject") or "")
+        for item in existing
+        if item.get("subproject")
+    }
     components: list[dict[str, Any]] = []
-    for name, metadata_name, parents in _STATIC_COMPONENT_METADATA:
+    for name, crate, owners in _STATIC_COMPONENT_METADATA:
         if name.lower() in names:
             continue
-        if not active.intersection(parents):
+        owner = next((parents[item] for item in owners if item in parents), None)
+        if owner is None:
             continue
-        metadata = _static_component_metadata(source_root, metadata_name, metadata_name)
-        if metadata is None:
+        directory = metadata.directory(owner)
+        version = cargo_lock_version(directory, crate)
+        if version is None:
             continue
-        version, declared_license = metadata
-        components.append(
-            {
-                "name": name,
-                "version": version,
-                "purl": f"pkg:generic/{name}@{version}",
-                "license": dependency_license(
-                    {"name": name, "license": declared_license}
-                ),
-                "files": [],
-                "header_only": name.lower() in header_only,
-                "origin": "in-tree",
-            }
-        )
+        declared = cargo_license(directory, crate)
+        license_text = declared or dependency_license({"name": name})
+        component = {
+            "name": name,
+            "version": version,
+            "purl": purl(name, version),
+            "license": license_text,
+            "license_source": "cargo-manifest" if declared else "curated",
+            "version_source": "cargo-lock",
+            "files": [],
+            "header_only": False,
+            "origin": "in-tree",
+            "subproject": owner,
+        }
+        if not known_license(license_text):
+            component.pop("license_source")
+        components.append(component)
+    return components
+
+
+def subproject_components(
+    metadata: SubprojectMetadata,
+    existing: list[dict[str, Any]],
+    targets: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Every configured Meson subproject no other component already covers.
+
+    The list is ``intro-projectinfo.json``'s ``subprojects``: each wrap,
+    fallback, and in-tree subproject this build ran.
+    """
+    covered = {str(item.get("subproject") or "") for item in existing}
+    names = {str(item["name"]).lower() for item in existing}
+    libraries = metadata.library_targets(targets)
+    components: list[dict[str, Any]] = []
+    for subproject in sorted(metadata.configured):
+        if subproject in covered or subproject.lower() in names:
+            continue
+        version, version_source = metadata.version(subproject)
+        license_text, license_source = metadata.license(subproject)
+        component: dict[str, Any] = {
+            "name": subproject,
+            "version": version,
+            "purl": purl(subproject, version),
+            "license": license_text,
+            "files": [],
+            "header_only": not libraries.get(subproject, False),
+            "origin": "in-tree",
+            "subproject": subproject,
+        }
+        if version_source:
+            component["version_source"] = version_source
+        else:
+            component["version_reason"] = (
+                f"subproject {subproject} declares no version or wrap revision"
+            )
+        if license_source:
+            component["license_source"] = license_source
+        components.append(component)
     return components
 
 
@@ -812,6 +1137,18 @@ def _cyclonedx_component(item: dict[str, Any]) -> dict[str, Any]:
     if item.get("origin"):
         properties.append(
             {"name": "gpridge:artifact-origin", "value": str(item["origin"])}
+        )
+    if item.get("subproject"):
+        properties.append(
+            {"name": "gpridge:meson-subproject", "value": str(item["subproject"])}
+        )
+    if item.get("version_source"):
+        properties.append(
+            {"name": "gpridge:version-source", "value": str(item["version_source"])}
+        )
+    if item.get("license_source"):
+        properties.append(
+            {"name": "gpridge:license-source", "value": str(item["license_source"])}
         )
     if item.get("version_reason"):
         properties.append(
@@ -1046,9 +1383,7 @@ def spdx3_document(
             "software_packageUrl": item["purl"],
         }
         if item.get("version_reason"):
-            package["description"] = (
-                f"Version unknown: {item['version_reason']}"
-            )
+            package["description"] = f"Version unknown: {item['version_reason']}"
         if item.get("sha256"):
             package["verifiedUsing"] = [
                 {
@@ -1111,28 +1446,42 @@ def components_from_manifest(
     entries: list[dict[str, Any]],
     source_root: Path,
     build_root: Path,
+    metadata: SubprojectMetadata,
 ) -> list[dict[str, Any]]:
-    """In-tree libraries named by the build, each hashed from its own file."""
+    """In-tree libraries named by the build, each hashed from its own file.
+
+    Each entry names its library, its Meson subproject (empty for this
+    project), and its Cargo crate when Cargo builds it. Version and license
+    come from that subproject's metadata.
+    """
     components: list[dict[str, Any]] = []
     for entry in sorted(entries, key=lambda item: str(item.get("name", ""))):
         name = entry.get("name")
-        version = entry.get("version")
-        version_reason = entry.get("version_reason")
         raw_path = entry.get("path")
         if not isinstance(name, str) or not name:
             continue
-        if not isinstance(version, str) or not version:
-            raise InTreeArtifactMissing(
-                f"in-tree SBOM artifact for {name} has no version. "
-                "Refusing to hash a system library or to omit the hash."
-            )
-        if version.lower() == "unknown" and (
-            not isinstance(version_reason, str) or not version_reason.strip()
-        ):
-            raise InTreeArtifactMissing(
-                f"in-tree SBOM artifact for {name} has an unknown version "
-                "without a reason."
-            )
+        subproject = str(entry.get("subproject") or "")
+        crate = str(entry.get("crate") or "") or None
+        version, version_source, version_reason = metadata.library_version(
+            name, subproject, crate
+        )
+        license_text, license_source = metadata.library_license(name, subproject, crate)
+        component: dict[str, Any] = {
+            "name": name,
+            "version": version,
+            "purl": purl(name, version),
+            "license": license_text,
+            "files": [],
+            "header_only": False,
+            "origin": "in-tree",
+            "subproject": subproject,
+        }
+        if version_source:
+            component["version_source"] = version_source
+        if version_reason:
+            component["version_reason"] = version_reason
+        if license_source:
+            component["license_source"] = license_source
         if not isinstance(raw_path, str) or not raw_path:
             raise InTreeArtifactMissing(
                 f"in-tree SBOM artifact for {name} is missing: no path. "
@@ -1146,25 +1495,15 @@ def components_from_manifest(
             )
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         scrubbed = scrub(str(path.resolve()), source_root, build_root)
-        component = {
-            "name": name,
-            "version": version,
-            "purl": f"pkg:generic/{name}@{version}",
-            "license": dependency_license({"name": name}),
-            "files": [
-                {
-                    "path": str(scrubbed),
-                    "relative": relative_filename(str(scrubbed)),
-                    "sha256": digest,
-                }
-            ],
-            "header_only": False,
-            "artifact": str(scrubbed),
-            "sha256": digest,
-            "origin": "in-tree",
-        }
-        if version.lower() == "unknown":
-            component["version_reason"] = version_reason.strip()
+        component["files"] = [
+            {
+                "path": str(scrubbed),
+                "relative": relative_filename(str(scrubbed)),
+                "sha256": digest,
+            }
+        ]
+        component["artifact"] = str(scrubbed)
+        component["sha256"] = digest
         components.append(component)
     return components
 
@@ -1233,7 +1572,8 @@ def main() -> None:
     root = args.source_root.resolve()
     build_root = args.meson_info.resolve().parent
     dependencies = read_json(args.meson_info, "intro-dependencies.json", [])
-    targets = target_outputs(read_json(args.meson_info, "intro-targets.json", []))
+    target_records = read_json(args.meson_info, "intro-targets.json", [])
+    targets = target_outputs(target_records)
     manifest = (
         json.loads(args.in_tree_manifest.read_text(encoding="utf-8"))
         if args.in_tree_manifest is not None
@@ -1250,9 +1590,9 @@ def main() -> None:
         ),
         key=canonical,
     )
-    compilers = scrub(
-        read_json(args.meson_info, "intro-compilers.json", {}), root, build_root
-    )
+    raw_compilers = read_json(args.meson_info, "intro-compilers.json", {})
+    compilers = scrub(raw_compilers, root, build_root)
+    metadata = SubprojectMetadata(root, project)
     try:
         components = (
             collect_source_components(dependencies)
@@ -1261,10 +1601,11 @@ def main() -> None:
         )
         if manifest and not args.source_distribution:
             by_name = {item["name"].lower(): item for item in components}
-            for extra in components_from_manifest(manifest, root, build_root):
+            for extra in components_from_manifest(manifest, root, build_root, metadata):
                 by_name[extra["name"].lower()] = extra
             components = [by_name[name] for name in sorted(by_name)]
-        components.extend(static_components(root, components, dependencies))
+        components.extend(static_components(metadata, components))
+        components.extend(subproject_components(metadata, components, target_records))
         components.sort(key=lambda item: item["name"].lower())
     except InTreeArtifactMissing as exc:
         raise SystemExit(str(exc)) from exc
@@ -1349,6 +1690,7 @@ def main() -> None:
                     )
                 ]
             ),
+            *([args.in_tree_manifest] if args.in_tree_manifest is not None else []),
             *(
                 Path(entry["path"])
                 for entry in manifest

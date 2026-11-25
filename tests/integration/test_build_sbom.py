@@ -59,13 +59,6 @@ def test_all_sbom_modes_configure(tmp_path: Path, mode: str) -> None:
         assert '"name": "gpridge-sbom"' in targets
 
 
-def test_vesin_version_comes_from_dependency_metadata() -> None:
-    build = (ROOT / "meson.build").read_text(encoding="utf-8")
-    assert "_vesin_dep.version()" in build
-    assert "rgpot.wrap has no vesin_version" not in build
-    assert "version_reason" in build
-
-
 def test_develop_sources_and_abi_are_preserved() -> None:
     build = (ROOT / "meson.build").read_text(encoding="utf-8")
     for source in (
@@ -86,7 +79,9 @@ def test_python_modules_and_sboms_are_installed() -> None:
     assert "'gpr_optim/build_info.py'" in python_meson
     assert "'gpr_optim/component_registry.py'" in python_meson
     assert "'python-package-sbom'" in python_meson
-    assert "python_sbom_dir = py.get_install_dir() / 'gpr_optim' / 'sbom'" in python_meson
+    assert (
+        "python_sbom_dir = py.get_install_dir() / 'gpr_optim' / 'sbom'" in python_meson
+    )
     assert "install_python_sbom.py" not in python_meson
 
 
@@ -171,6 +166,8 @@ def _generate(
     *,
     source_root: Path = ROOT,
     environment: dict[str, str] | None = None,
+    manifest: Path | None = None,
+    extra: tuple[str, ...] = (),
 ) -> None:
     output.mkdir(parents=True, exist_ok=True)
     subprocess.run(
@@ -197,6 +194,8 @@ def _generate(
             str(output / "gpridge.sbom.sha256"),
             "--header",
             str(output / "gpr_sbom_digest.h"),
+            *(["--in-tree-manifest", str(manifest)] if manifest is not None else []),
+            *extra,
         ],
         check=True,
         env=environment,
@@ -210,6 +209,7 @@ def sbom_dir(tmp_path_factory: pytest.TempPathFactory, sbom_build: Path) -> Path
         output,
         sbom_build / "meson-info",
         environment={**os.environ, "SOURCE_DATE_EPOCH": "123456789"},
+        manifest=sbom_build / "sbom-in-tree-libraries.json",
     )
     return output
 
@@ -222,6 +222,7 @@ def test_documents_are_byte_deterministic(
         other,
         sbom_build / "meson-info",
         environment={**os.environ, "SOURCE_DATE_EPOCH": "123456789"},
+        manifest=sbom_build / "sbom-in-tree-libraries.json",
     )
     for name in (
         "gpridge.cdx.json",
@@ -251,8 +252,7 @@ def test_cyclonedx_identity_and_artifact_hashes(sbom_dir: Path) -> None:
     for component in document["components"]:
         if component["version"].lower() == "unknown":
             assert any(
-                item["name"] == "gpridge:version-unknown-reason"
-                and item["value"]
+                item["name"] == "gpridge:version-unknown-reason" and item["value"]
                 for item in component.get("properties") or []
             )
         assert component["licenses"][0]["expression"]
@@ -636,44 +636,229 @@ def test_unknown_license_is_not_fabricated_as_mit() -> None:
     module = _generator_module()
     assert module.dependency_license({"name": "unmapped"}) == "NOASSERTION"
     assert (
-        module.dependency_license({"name": "eIgEn3", "version": "3.4.0"})
-        == "MPL-2.0"
+        module.dependency_license({"name": "eIgEn3", "version": "3.4.0"}) == "MPL-2.0"
     )
 
 
-def test_static_component_metadata_is_read_from_vendored_projects(
-    tmp_path: Path,
-) -> None:
+def test_cargo_child_crates_follow_their_parent_archive(tmp_path: Path) -> None:
     module = _generator_module()
     source = _fake_source(tmp_path)
-    ira = source / "subprojects" / "ira"
-    ira.mkdir(parents=True)
-    (ira / "meson.build").write_text(
-        "project('ira', 'c', version: '2.2.0', "
-        "license: 'GPL-3.0-or-later AND Apache-2.0')\n"
-    )
     anneal = source / "subprojects" / "anneal"
-    anneal.mkdir()
+    anneal.mkdir(parents=True)
     (anneal / "Cargo.lock").write_text(
         'version = 3\n\n[[package]]\nname = "rgsaddle"\nversion = "0.3.2"\n'
     )
-    (anneal / "Cargo.toml").write_text(
-        '[package]\nname = "rgsaddle"\nversion = "0.3.2"\nlicense = "MIT"\n'
-    )
-    dependencies = [{"name": "ira"}, {"name": "anneal-core"}]
+    metadata = module.SubprojectMetadata(source, {"version": "1", "subprojects": []})
+    parent = [{"name": "anneal-core", "subproject": "anneal"}]
     components = {
-        item["name"]: item
-        for item in module.static_components(source, [], dependencies)
+        item["name"]: item for item in module.static_components(metadata, parent)
     }
-    assert components["ira"]["version"] == "2.2.0"
-    assert components["ira"]["license"] == "GPL-3.0-or-later AND Apache-2.0"
-    assert components["ira"]["header_only"] is False
+    assert set(components) == {"rgsaddle"}
     assert components["rgsaddle"]["version"] == "0.3.2"
     assert components["rgsaddle"]["license"] == "MIT"
-    assert components["rgsaddle"]["header_only"] is False
-    assert module.static_components(
-        source, [{"name": "IRA", "version": "2.2.0"}], dependencies
-    )[0]["name"] != "ira"
+    assert components["rgsaddle"]["license_source"] == "curated"
+    assert components["rgsaddle"]["subproject"] == "anneal"
+    assert module.static_components(metadata, []) == []
+
+
+def _subproject_fixture(tmp_path: Path) -> tuple[Path, dict]:
+    """A source tree with subprojects that declare metadata in each format."""
+    source = _fake_source(tmp_path)
+    subprojects = source / "subprojects"
+    subprojects.mkdir()
+    # Wrap directory with a version suffix and a pre-SPDX Meson license.
+    (subprojects / "eigen.wrap").write_text(
+        "[wrap-file]\ndirectory = eigen-3.4.0\nsource_url = https://example\n"
+    )
+    eigen = subprojects / "eigen-3.4.0"
+    eigen.mkdir()
+    (eigen / "meson.build").write_text(
+        "project(\n  'eigen',\n  'cpp',\n  # version: '0.0.1'\n"
+        "  meson_version : '>=0.56',\n  license : 'MPL2',\n"
+        "  version : '3.4.0',\n)\n"
+    )
+    # Meson project version comes from introspection; the license from the
+    # Cargo workspace because project() declares none.
+    rgpot = subprojects / "rgpot"
+    (rgpot / "third_party" / "vesin").mkdir(parents=True)
+    (rgpot / "meson.build").write_text(
+        "project('rgpot', 'cpp', version: f'@0@'.format(x))\n"
+    )
+    (rgpot / "Cargo.toml").write_text(
+        '[workspace]\nmembers = ["core"]\n[workspace.package]\nlicense = "MIT"\n'
+    )
+    (rgpot / "third_party" / "vesin" / "vesin-single-build.cpp").write_text(
+        "// automatically generated\n// vesin version: 0.6.0\n"
+    )
+    # A crate whose manifest license differs from the curated table.
+    (subprojects / "anneal.wrap").write_text(
+        "[wrap-git]\nurl = https://example/anneal.git\nrevision = abc123\n"
+    )
+    anneal = subprojects / "anneal"
+    anneal.mkdir()
+    (anneal / "Cargo.toml").write_text(
+        '[package]\nname = "anneal-core"\nversion = "0.12.0"\n'
+        'license = "Apache-2.0 OR MIT"\n'
+    )
+    (anneal / "Cargo.lock").write_text(
+        'version = 3\n[[package]]\nname = "anneal-core"\nversion = "0.12.0"\n'
+    )
+    (anneal / "meson.build").write_text(
+        "project('anneal', 'c', version: '0.5.0', license: 'MIT')\n"
+    )
+    # Git wrap without a project version: the wrap revision is the version.
+    (subprojects / "core-math.wrap").write_text(
+        "[wrap-git]\nurl = https://example/core-math.git\n"
+        "revision = 660067dfd3e751c8f07acc31c899ff410aa7206e\n"
+        "patch_directory = core-math\n"
+    )
+    core_math = subprojects / "core-math"
+    core_math.mkdir()
+    (core_math / "meson.build").write_text(
+        "project('gpr_core_math', 'c', license: 'MIT')\n"
+    )
+    # Only a license file.
+    gpulite = subprojects / "gpulite"
+    gpulite.mkdir()
+    (gpulite / "meson.build").write_text(
+        "project('gpulite', 'cpp', version: '1.1.1')\n"
+    )
+    (gpulite / "LICENSE").write_text("MIT License\n\nPermission is hereby granted\n")
+    # Nothing declares a license.
+    bare = subprojects / "bare"
+    bare.mkdir()
+    (bare / "meson.build").write_text("project('bare', 'c', version: '2.0')\n")
+    project = {
+        "version": "0.7.0",
+        "license": ["MIT"],
+        "subproject_dir": "subprojects",
+        "subprojects": [
+            {"name": "eigen", "version": "3.4.0", "descriptive_name": "eigen"},
+            {"name": "rgpot", "version": "3.7.0", "descriptive_name": "rgpot"},
+            {"name": "anneal", "version": "0.5.0", "descriptive_name": "anneal-core"},
+            {"name": "core-math", "version": "undefined", "descriptive_name": "x"},
+            {"name": "gpulite", "version": "1.1.1", "descriptive_name": "gpulite"},
+            {"name": "bare", "version": "2.0", "descriptive_name": "bare"},
+        ],
+    }
+    return source, project
+
+
+def test_meson_project_keywords_read_only_the_project_call() -> None:
+    module = _generator_module()
+    keywords = module.meson_project_keywords(
+        "# project('decoy', version: '9')\n"
+        "project(\n  'eigen', 'cpp',\n  meson_version : '>=0.56',\n"
+        "  license : ['MIT', 'Apache-2.0'],\n  version : '3.4.0',\n"
+        "  default_options : ['cpp_std=c++14'],\n)\n"
+        "x = dependency('y', version: '>=1')\n"
+    )
+    assert keywords["version"] == "3.4.0"
+    assert keywords["meson_version"] == ">=0.56"
+    assert keywords["license"] == ["MIT", "Apache-2.0"]
+    assert "version" not in module.meson_project_keywords(
+        "project('rgpot', 'cpp', version: f'@0@'.format(v))\n"
+    )
+
+
+def test_in_tree_versions_and_licenses_come_from_subproject_metadata(
+    tmp_path: Path,
+) -> None:
+    module = _generator_module()
+    source, project = _subproject_fixture(tmp_path)
+    build = tmp_path / "build"
+    build.mkdir()
+    entries = []
+    for name, subproject, crate in (
+        ("vesin", "rgpot", ""),
+        ("rgpot", "rgpot", ""),
+        ("anneal-core", "anneal", "anneal-core"),
+        ("core-math", "core-math", ""),
+        ("gpr_canonical_tiles", "", ""),
+    ):
+        library = build / f"lib{name}.a"
+        library.write_bytes(name.encode())
+        entries.append(
+            {
+                "name": name,
+                "subproject": subproject,
+                "crate": crate,
+                "path": str(library),
+            }
+        )
+    metadata = module.SubprojectMetadata(source, project)
+    components = {
+        item["name"]: item
+        for item in module.components_from_manifest(entries, source, build, metadata)
+    }
+    assert components["vesin"]["version"] == "0.6.0"
+    assert components["vesin"]["version_source"] == "vendored-source"
+    assert components["vesin"]["license"] == "BSD-3-Clause"
+    assert components["rgpot"]["version"] == "3.7.0"
+    assert components["rgpot"]["license"] == "MIT"
+    assert components["rgpot"]["license_source"] == "cargo-manifest"
+    assert components["anneal-core"]["version"] == "0.12.0"
+    assert components["anneal-core"]["version_source"] == "cargo-lock"
+    assert components["anneal-core"]["license"] == "Apache-2.0 OR MIT"
+    assert components["core-math"]["version"] == (
+        "660067dfd3e751c8f07acc31c899ff410aa7206e"
+    )
+    assert components["core-math"]["version_source"] == "wrap-revision"
+    assert components["core-math"]["license"] == "MIT"
+    assert components["gpr_canonical_tiles"]["version"] == "0.7.0"
+    assert components["gpr_canonical_tiles"]["license"] == "MIT"
+    for item in components.values():
+        assert item["license"] != "NOASSERTION", item["name"]
+
+
+def test_vendored_version_without_a_marker_is_unknown_with_a_reason(
+    tmp_path: Path,
+) -> None:
+    module = _generator_module()
+    source, project = _subproject_fixture(tmp_path)
+    marker = source / "subprojects/rgpot/third_party/vesin/vesin-single-build.cpp"
+    marker.write_text("// automatically generated\n")
+    library = tmp_path / "libvesin.a"
+    library.write_bytes(b"vesin")
+    metadata = module.SubprojectMetadata(source, project)
+    (component,) = module.components_from_manifest(
+        [{"name": "vesin", "subproject": "rgpot", "crate": "", "path": str(library)}],
+        source,
+        tmp_path,
+        metadata,
+    )
+    assert component["version"] == "unknown"
+    assert "version marker" in component["version_reason"]
+    assert component["purl"] == "pkg:generic/vesin"
+    rendered = module._cyclonedx_component(component)
+    assert {
+        "name": "gpridge:version-unknown-reason",
+        "value": component["version_reason"],
+    } in rendered["properties"]
+
+
+def test_every_configured_subproject_is_a_component(tmp_path: Path) -> None:
+    module = _generator_module()
+    source, project = _subproject_fixture(tmp_path)
+    metadata = module.SubprojectMetadata(source, project)
+    existing = [{"name": "rgpot", "subproject": "rgpot"}]
+    targets = [
+        {"subproject": "bare", "type": "static library"},
+        {"subproject": "gpulite", "type": "executable"},
+    ]
+    components = {
+        item["name"]: item
+        for item in module.subproject_components(metadata, existing, targets)
+    }
+    assert set(components) == {"eigen", "anneal", "core-math", "gpulite", "bare"}
+    assert components["eigen"]["version"] == "3.4.0"
+    assert components["eigen"]["license"] == "MPL-2.0"
+    assert components["eigen"]["header_only"] is True
+    assert components["gpulite"]["license"] == "MIT"
+    assert components["gpulite"]["license_source"] == "license-file"
+    assert components["bare"]["license"] == "NOASSERTION"
+    assert components["bare"]["header_only"] is False
+    assert components["core-math"]["version_source"] == "wrap-revision"
 
 
 def test_lib64_is_searched_for_a_bare_link_name(tmp_path: Path) -> None:
@@ -1111,56 +1296,41 @@ def test_system_library_records_its_origin(tmp_path: Path) -> None:
 
 def test_manifest_missing_file_names_the_dependency(tmp_path: Path) -> None:
     module = _generator_module()
+    source = _fake_source(tmp_path)
     missing = tmp_path / "build" / "libminimage.a"
+    metadata = module.SubprojectMetadata(source, {"version": "1"})
     with pytest.raises(module.InTreeArtifactMissing, match="minimage"):
         module.components_from_manifest(
-            [{"name": "minimage", "version": "0.2.0", "path": str(missing)}],
-            _fake_source(tmp_path),
+            [{"name": "minimage", "subproject": "", "path": str(missing)}],
+            source,
             tmp_path / "build",
+            metadata,
         )
 
 
-def test_manifest_records_an_unknown_version_with_its_reason(tmp_path: Path) -> None:
+def test_manifest_crate_missing_from_the_lock_is_unknown_with_a_reason(
+    tmp_path: Path,
+) -> None:
     module = _generator_module()
-    source = _fake_source(tmp_path)
-    build = tmp_path / "build"
-    build.mkdir()
-    library = build / "libvesin.a"
-    library.write_bytes(b"vesin")
-    reason = "vesin_dep.version() did not report a version"
-    components = module.components_from_manifest(
+    source, project = _subproject_fixture(tmp_path)
+    library = tmp_path / "librgmin.a"
+    library.write_bytes(b"rgmin")
+    metadata = module.SubprojectMetadata(source, project)
+    (component,) = module.components_from_manifest(
         [
             {
-                "name": "vesin",
-                "version": "unknown",
-                "version_reason": reason,
+                "name": "rgmin",
+                "subproject": "anneal",
+                "crate": "rgmin",
                 "path": str(library),
             }
         ],
         source,
-        build,
+        tmp_path,
+        metadata,
     )
-    assert components[0]["version"] == "unknown"
-    assert components[0]["version_reason"] == reason
-    rendered = module._cyclonedx_component(components[0])
-    assert {
-        "name": "gpridge:version-unknown-reason",
-        "value": reason,
-    } in rendered["properties"]
-
-
-def test_manifest_rejects_an_unexplained_unknown_version(tmp_path: Path) -> None:
-    module = _generator_module()
-    build = tmp_path / "build"
-    build.mkdir()
-    library = build / "libvesin.a"
-    library.write_bytes(b"vesin")
-    with pytest.raises(module.InTreeArtifactMissing, match="without a reason"):
-        module.components_from_manifest(
-            [{"name": "vesin", "version": "unknown", "path": str(library)}],
-            _fake_source(tmp_path),
-            build,
-        )
+    assert component["version"] == "unknown"
+    assert component["version_reason"] == "anneal/Cargo.lock has no rgmin package"
 
 
 def test_manifest_components_are_present_in_all_sbom_formats(tmp_path: Path) -> None:
@@ -1171,9 +1341,7 @@ def test_manifest_components_are_present_in_all_sbom_formats(tmp_path: Path) -> 
     library.write_bytes(b"manifest-library")
     manifest = build / "sbom-in-tree-libraries.json"
     manifest.write_text(
-        json.dumps(
-            [{"name": "manifest-lib", "version": "1.2.3", "path": str(library)}]
-        )
+        json.dumps([{"name": "manifest-lib", "version": "1.2.3", "path": str(library)}])
     )
     output = tmp_path / "out"
     output.mkdir()
@@ -1299,3 +1467,72 @@ def test_clean_parallel_builds_hash_in_tree_libraries(tmp_path: Path) -> None:
             if item["name"] == "gpridge:artifact-origin"
         )
         assert origin == "in-tree"
+
+
+def _properties(component: dict) -> dict[str, str]:
+    return {item["name"]: item["value"] for item in component.get("properties") or []}
+
+
+def test_build_sbom_records_the_vendored_vesin_version(sbom_build: Path) -> None:
+    marker = (
+        ROOT
+        / "subprojects"
+        / "rgpot"
+        / "third_party"
+        / "vesin"
+        / "vesin-single-build.cpp"
+    ).read_text(encoding="utf-8")
+    vendored = re.search(r"^//\s*vesin version:\s*(\S+)", marker, re.M)
+    assert vendored is not None
+    document = json.loads((sbom_build / "gpridge.cdx.json").read_text())
+    by_name = {item["name"]: item for item in document["components"]}
+    assert by_name["vesin"]["version"] == vendored.group(1)
+    assert by_name["vesin"]["version"] != by_name["rgpot"]["version"]
+    assert _properties(by_name["vesin"])["gpridge:version-source"] == "vendored-source"
+
+
+def test_build_sbom_in_tree_components_carry_a_known_license(sbom_build: Path) -> None:
+    document = json.loads((sbom_build / "gpridge.cdx.json").read_text())
+    in_tree = [
+        item
+        for item in document["components"]
+        if _properties(item).get("gpridge:artifact-origin") == "in-tree"
+    ]
+    manifest = json.loads((sbom_build / "sbom-in-tree-libraries.json").read_text())
+    assert {entry["name"] for entry in manifest} <= {item["name"] for item in in_tree}
+    for item in in_tree:
+        assert item["licenses"][0]["expression"] != "NOASSERTION", item["name"]
+        assert _properties(item)["gpridge:license-source"], item["name"]
+
+
+def test_build_sbom_lists_every_configured_subproject(sbom_build: Path) -> None:
+    project = json.loads(
+        (sbom_build / "meson-info" / "intro-projectinfo.json").read_text()
+    )
+    configured = {item["name"] for item in project["subprojects"]}
+    assert configured
+    document = json.loads((sbom_build / "gpridge.cdx.json").read_text())
+    listed = {
+        _properties(item).get("gpridge:meson-subproject")
+        for item in document["components"]
+    }
+    assert configured <= listed, configured - listed
+
+
+def test_depfile_lists_the_in_tree_manifest(tmp_path: Path) -> None:
+    source = _fake_source(tmp_path)
+    info = _write_info(tmp_path / "build", [])
+    manifest = tmp_path / "build" / "sbom-in-tree-libraries.json"
+    manifest.write_text("[]\n")
+    output = tmp_path / "out"
+    depfile = tmp_path / "gpridge-sbom.d"
+    _generate(
+        output,
+        info,
+        source_root=source,
+        environment={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+        manifest=manifest,
+        extra=("--depfile", str(depfile)),
+    )
+    module = _generator_module()
+    assert module.depfile_escape(manifest.resolve()) in depfile.read_text().split()
