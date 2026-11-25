@@ -17275,6 +17275,25 @@ public:
     }
 };
 
+// The preparation exists, so the kernel is exact, but the query yields no
+// action. That is a refusal, not a request for the stencil.
+class EmptyQueryHessianSexpat : public Sexpat {
+public:
+    using Sexpat::Sexpat;
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
+    {
+        return [](const Eigen::VectorXd&) -> HessianAction { return {}; };
+    }
+
+    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
+    {
+        return [](const Eigen::VectorXd&, Eigen::MatrixXd&) { return false; };
+    }
+};
+
 }  // namespace
 
 TEST(ActivePosteriorTest, RefusedExactHessianIsNotReplacedByAStencil)
@@ -17290,6 +17309,33 @@ TEST(ActivePosteriorTest, RefusedExactHessianIsNotReplacedByAStencil)
     model.updateModelWithFullData(old);
     ASSERT_TRUE(model.conditionActivePosterior(
         full, std::make_shared<RefusingHessianSexpat>(
+                  model.getSexpAtCovarianceFunction())));
+    const Coord position = h2ZblPositions(1.17);
+    Eigen::VectorXd direction(6), action;
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    const auto hessian = model.prepareMeanHessian(position);
+    ASSERT_TRUE(hessian);
+    EXPECT_FALSE(hessian(direction, action));
+    EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                            action));
+    Eigen::MatrixXd dense;
+    EXPECT_FALSE(model.calculateMeanHessian(position, dense));
+    EXPECT_EQ(dense.size(), 0);
+}
+
+TEST(ActivePosteriorTest, EmptyExactHessianAtAQueryIsNotReplacedByAStencil)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setHssvdBackend(false);
+    const auto full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<EmptyQueryHessianSexpat>(
                   model.getSexpAtCovarianceFunction())));
     const Coord position = h2ZblPositions(1.17);
     Eigen::VectorXd direction(6), action;

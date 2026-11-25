@@ -373,6 +373,13 @@ KernelOperator::MeanHessianFunction Sum::prepareMeanHessianVector(
 KernelOperator::MeanHessianPreparation Sum::prepareMeanHessian(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
+    // Exact only when every summand prepares its own Hessian. A generic
+    // wrapper would mark the sum exact and turn "no analytic contraction"
+    // into a final refusal.
+    if (training.cols() <= 0 || !training.allFinite() ||
+        weights.size() != training.rows() * (training.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid fitted kernel Hessian");
     std::vector<MeanHessianPreparation> terms;
     terms.reserve(summands_.size());
     for (const auto& kernel: summands_) {
