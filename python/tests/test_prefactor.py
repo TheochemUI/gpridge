@@ -813,7 +813,7 @@ def test_htst_half_rejects_wrong_dimension_and_validates_request_masses():
     request_prefactor()
 
 
-def test_correlated_ln_sum_std_matches_hessian_trace_variance_and_blocks_early_stop(
+def test_diagonal_ln_sum_std_matches_mode_variances_and_blocks_early_stop(
     eckart_model,
 ):
     gp, _, _ = eckart_model
@@ -830,6 +830,7 @@ def test_correlated_ln_sum_std_matches_hessian_trace_variance_and_blocks_early_s
     evals, evecs = np.linalg.eigh(0.5 * (h_proj[0] + h_proj[0].T))
     w_sum = np.zeros((9, 9))
     max_mode_std = 0.0
+    diagonal_total_var = 0.0
     for idx, lam in enumerate(evals):
         if lam <= 1e-8:
             continue
@@ -837,12 +838,14 @@ def test_correlated_ln_sum_std_matches_hessian_trace_variance_and_blocks_early_s
         w_i = (0.5 / lam) * np.outer(v, v)
         var_i, r_i = gp.hessian_trace_variance(x[None, :], w_i[None, :, :])
         assert r_i.ok()
+        diagonal_total_var += float(var_i[0])
         max_mode_std = max(max_mode_std, math.sqrt(max(float(var_i[0]), 0.0)))
         w_sum += w_i
 
     total_var, r_tot = gp.hessian_trace_variance(x[None, :], w_sum[None, :, :])
     assert r_tot.ok()
-    expected_std = math.sqrt(max(float(total_var[0]), 0.0))
+    assert float(total_var[0]) != diagonal_total_var
+    expected_std = math.sqrt(max(diagonal_total_var, 0.0))
     assert half.ln_sum_std == pytest.approx(expected_std, rel=1e-9, abs=1e-12)
     assert half.ln_sum_std > max_mode_std * 1.1
 
