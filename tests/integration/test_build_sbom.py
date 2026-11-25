@@ -119,6 +119,16 @@ def test_meson_sbom_target_excludes_stress_tests_and_allows_a_clean_build() -> N
     assert int(timeout.group(1)) >= 900
 
 
+def test_meson_sbom_target_emits_warning_and_visible_skip_when_modules_missing() -> None:
+    tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
+    section = tests_meson[tests_meson.index("_sbom_python_modules =") :]
+    else_block = section[section.index("else") :]
+    assert "warning(" in else_block
+    assert "'test_build_sbom'" in else_block
+    assert "sys.exit(77)" in else_block
+    assert "Python 3 was not found" in else_block
+
+
 @pytest.mark.slow
 def test_wheel_install_finds_the_embedded_sbom(tmp_path: Path) -> None:
     wheel_dir = tmp_path / "wheel"
