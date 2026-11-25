@@ -1364,7 +1364,6 @@ TEST(GprnCliTest, CanonicalArgvIsThePublicationBand)
 
 TEST(GprnCliTest, RejectsRigidNullDeflationWithDefaultPrincipledNugget)
 {
-    NebConfigFixture fixture;
     // Enabling --gp-rigid-null-deflation without disabling --principled-nugget
     // must fail loudly rather than silently turning deflation off.
     EXPECT_THROW(
@@ -1378,7 +1377,12 @@ TEST(GprnCliTest, RejectsRigidNullDeflationWithDefaultPrincipledNugget)
          "--gp-rigid-null-deflation", "true", "--principled-nugget", "false"});
     EXPECT_TRUE(ok_cli.use_rigid_null_deflation);
     EXPECT_FALSE(ok_cli.principled_nugget);
+}
 
+#ifdef USE_CAPNP
+TEST(GprnCliTest, TomlRigidNullDeflationRejectsCliPrincipledNugget)
+{
+    NebConfigFixture fixture;
     // Valid TOML overridden on the CLI back to principled-nugget=true fails.
     const auto toml_path = fixture.write(
         "deflated.toml",
@@ -1420,3 +1424,4 @@ TEST(GprnCliTest, TomlAndCliRigidNullDeflationOverridePrecedence)
                                   "--gp-rigid-null-deflation", "true"}),
                  std::invalid_argument);
 }
+#endif
