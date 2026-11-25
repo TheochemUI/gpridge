@@ -733,6 +733,7 @@ def check_python(spec: dict) -> dict:
         "gpr_neb_result_destroy": ("core_cls", "_core", "GPNEBResult.path", (), "", ()),
         "gpr_neb_result_report": ("core_cls", "_core", "GPNEBResult.reverse_barrier_energy", (), "float", ()),
         "gpr_minimize_config_defaults": ("core_cls", "_core", "MinimizationConfig.__init__", (), "None", ()),
+        "gpr_minimize_request_max_inner_steps": ("core_fn", "_core", "minimize_request_max_inner_steps", ("max_inner_steps",), "None", ()),
         "gpr_minimize": ("core_fn", "_core", "gp_minimize", ("oracle", "x_init", "atoms_config", "config"), "MinimizationResult", ()),
         "gpr_potential_lj": ("core_fn", "_core", "potential_lj", ("positions", "n_atoms", "epsilon", "sigma"), "tuple[float, NDArray[np.float64]]", ("InvalidArgumentError",)),
         "gpr_potential_muller_brown": ("core_fn", "_core", "potential_muller_brown", ("xy",), "tuple[float, NDArray[np.float64]]", ("InvalidArgumentError",)),

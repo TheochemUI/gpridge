@@ -2781,6 +2781,14 @@ static SEXP gpridge_ocineb_search(SEXP fn, SEXP atoms, SEXP reactant,
     return neb_result(path, n_coords);
 }
 
+static SEXP gpridge_minimize_request_max_inner_steps(SEXP max_inner_steps)
+{
+    int status =
+        gpr_minimize_request_max_inner_steps(require_int(max_inner_steps));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
 static SEXP gpridge_minimize(SEXP fn, SEXP x_init, SEXP atoms, SEXP conv_tol,
                              SEXP max_iter, SEXP max_oracle_calls, SEXP verbose)
 {
@@ -3458,6 +3466,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_dimer_search_raw", (DL_FUNC)&gpridge_dimer_search_raw, 6},
     {"gpridge_dimer_search_potential", (DL_FUNC)&gpridge_dimer_search_potential,
      6},
+    {"gpridge_minimize_request_max_inner_steps",
+     (DL_FUNC)&gpridge_minimize_request_max_inner_steps, 1},
     {"gpridge_minimize", (DL_FUNC)&gpridge_minimize, 7},
     {NULL, NULL, 0}};
 

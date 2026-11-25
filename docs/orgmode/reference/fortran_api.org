@@ -225,7 +225,7 @@ integer(c_int) :: use_ff_prior_mean = 0
 
 ** ~MinimizeConfig~
 
-Minimizer configuration (gpr_minimize_config_t). The initializers are gpr_minimize_config_defaults(), which MinimizeConfig() returns.
+Minimizer configuration (gpr_minimize_config_t). The initializers are gpr_minimize_config_defaults(), which MinimizeConfig() returns. max_iter bounds outer surrogate-relaxation cycles (up to 200 inner surrogate steps by default; override via gpr_minimize_request_max_inner_steps).
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -1960,7 +1960,7 @@ subroutine gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle,
 
 ** ~gpr_minimize~
 
-GP-accelerated minimization from R_init. R_final, E_final and G_final are an oracle evaluation; converged is true when its gradient norm is below conv_tol. The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
+GP-accelerated minimization from R_init. R_final, E_final and G_final are always an exact oracle evaluation at R_final (never a surrogate prediction or an averaged near-coincident row); converged is true when its gradient norm is below conv_tol. config%max_iter bounds outer surrogate-relaxation cycles (up to 200 inner steps each by default, or the cap set by gpr_minimize_request_max_inner_steps). The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, G_final, user_data)
@@ -1976,6 +1976,17 @@ subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converg
   character(len=*), intent(inout), optional :: errmsg
   real(c_double), intent(inout), optional :: G_final(:)
   type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_minimize_request_max_inner_steps~
+
+Set the inner surrogate L-BFGS step cap (default 200, must be >= 1) for the next gpr_minimize call on this thread. The request is consumed by that call, including when validation rejects it.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_minimize_request_max_inner_steps(max_inner_steps, stat, errmsg)
+  integer, intent(in) :: max_inner_steps
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
 #+end_src
 
 ** ~gpr_dimer_search_potential~
@@ -2294,7 +2305,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 18 |
+| ~GPR_C_ABI_MINOR~ | 19 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
