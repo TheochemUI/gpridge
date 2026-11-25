@@ -234,6 +234,13 @@ struct ActiveLearningSession {
     /// Changing the method starts a new ordered measurement history.
     void setSecantHessianConfig(const optim::SecantHessianConfig& config)
     {
+        // A BFGS seed carries only positive curvature and could replace the
+        // negative mode required by the session's subsequent saddle search.
+        if (config.seed_curvature &&
+            config.method == optim::SecantHessianMethod::BFGS)
+            throw std::invalid_argument(
+                "saddle secant curvature seed does not support the BFGS "
+                "method");
         secant_config_ = config;
         global_secant_ = optim::SecantHessian(config.method);
         image_secants_.clear();
@@ -3337,18 +3344,15 @@ private:
         secant_force_samples_.push_back(std::move(sample));
     }
 
-    // The installed quadratic is the true-force secant when no physical
-    // prior is active, and the residual quadratic when one is. The GP
-    // Hessian action already contains the physical prior.
+    // The posterior action excludes only the quadratic installed on the GP.
+    // That installed model is residualized when a physical prior is active,
+    // and is still the authoritative trained model without one.
     [[nodiscard]] Eigen::VectorXd secantQuadraticHessianAction(
         const Eigen::VectorXd& direction) const
     {
-        if (gp.physicalPriorMeanActive()) {
-            if (!gp.secantQuadraticPriorActive())
-                return Eigen::VectorXd::Zero(direction.size());
-            return gp.secantQuadraticHessian() * direction;
-        }
-        return global_secant_.hessian() * direction;
+        if (!gp.secantQuadraticPriorActive())
+            return Eigen::VectorXd::Zero(direction.size());
+        return gp.secantQuadraticHessian() * direction;
     }
 
     optim::SecantHessianConfig secant_config_;

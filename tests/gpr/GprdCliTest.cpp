@@ -1770,8 +1770,30 @@ TEST(GprdCliTest, SecantFlagsAreAcceptedOnTheCommandLine)
         const_cast<char*>("lj"),
         nullptr,
     };
-    EXPECT_EQ(
-        gprd_main_for_test(static_cast<int>(argv.size()) - 1, argv.data()), 1);
+    const CliArgs parsed =
+        parseCli(static_cast<int>(argv.size()) - 1, argv.data());
+    EXPECT_EQ(parsed.secant_hessian_method, "bofill");
+    EXPECT_TRUE(parsed.secant_hessian_consistency);
+    EXPECT_TRUE(parsed.secant_quadratic_mean);
+    EXPECT_TRUE(parsed.secant_seed_curvature);
+    EXPECT_DOUBLE_EQ(parsed.secant_consistency_tolerance, 1e-6);
+    EXPECT_DOUBLE_EQ(parsed.secant_fd_step, 0.001);
+
+    std::array<char*, 2> invalid = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--not-a-gprd-option"),
+    };
+    EXPECT_THROW(parseCli(invalid.size(), invalid.data()),
+                 std::invalid_argument);
+}
+
+TEST(GprdCliTest, BfgsCurvatureSeedIsRefusedForSaddleSearches)
+{
+    atmd::AtomicDimer dimer;
+    gpr::optim::SecantHessianConfig config;
+    config.method = gpr::optim::SecantHessianMethod::BFGS;
+    config.seed_curvature = true;
+    EXPECT_THROW(dimer.setSecantHessianConfig(config), std::invalid_argument);
 }
 
 TEST(GprdCliTest, SecantCurvatureChangesTheQuadraticSearchAndCountsIt)

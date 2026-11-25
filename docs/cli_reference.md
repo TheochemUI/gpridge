@@ -204,7 +204,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the band relaxation, the climbing image and a climbing-image dimer. The summary always prints the secant counters. |
 | `--secant-hessian-consistency <bool>` | bool | `false` | Compare the band GP's Hessian action with the true-force secant and buy one force probe on mismatch. |
 | `--secant-quadratic-mean <bool>` | bool | `false` | Use the secant quadratic as the band GP mean, added to a ZBL or Morse prior when that prior is on. |
-| `--secant-seed-curvature <bool>` | bool | `false` | Seed the inner-relaxation scale, the climbing direction and dimer or P-RFO curvature from true-force secants. |
+| `--secant-seed-curvature <bool>` | bool | `false` | Seed the inner-relaxation scale, the climbing direction and dimer or P-RFO curvature from true-force secants. Saddle seeds reject `bfgs`, which retains only positive curvature and can erase the negative mode. |
 | `--secant-consistency-tolerance <fraction>` | float | `0.25` | Relative directional mismatch threshold. |
 | `--secant-fd-step <angstrom>` | float | `1.0e-3` | One-sided true-force HVP displacement. |
 | `--no-seed-full-chain` | flag | off | Force `--seed-full-chain` off without taking a value. |
