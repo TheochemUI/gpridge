@@ -50,10 +50,10 @@ def test_core_build_info_reads_extension_and_handles_invalid_modules(
     monkeypatch.setattr(gpr_optim, "_core", non_dict, raising=False)
     assert build_info._core_build_info() is None
 
-    with_none = types.SimpleNamespace(build_info=lambda: {"version": "0.7.0", 7: None})
+    with_none = types.SimpleNamespace(build_info=lambda: {"version": "1.2.3", 7: None})
     monkeypatch.setitem(sys.modules, "gpr_optim._core", with_none)
     monkeypatch.setattr(gpr_optim, "_core", with_none, raising=False)
-    assert build_info._core_build_info() == {"version": "0.7.0", "7": ""}
+    assert build_info._core_build_info() == {"version": "1.2.3", "7": ""}
 
 
 def test_runtime_components_reads_registry_and_handles_fallbacks(
@@ -184,11 +184,11 @@ def test_read_build_info_disabled_verified_and_unverified_paths(
     monkeypatch.setattr(
         build_info,
         "_core_build_info",
-        lambda: {"version": "0.7.0", "sbom_sha256": "", "source_date_epoch": "99"},
+        lambda: {"version": "1.2.3", "sbom_sha256": "", "source_date_epoch": "99"},
     )
     disabled = build_info.read_build_info()
     assert disabled == {
-        "version": "0.7.0",
+        "version": "1.2.3",
         "sbom_sha256": "",
         "source_date_epoch": "99",
         "dependencies": {},
