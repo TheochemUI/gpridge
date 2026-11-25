@@ -57,10 +57,11 @@ patchelf = ">=0.17.2,<1"
 mpmath = ">=1.3,<1.4"
 
 [environments]
-# SymPy is not a workspace dependency. The default environment is Python
-# 3.14. The ScaLAPACK feature is Python 3.11 or 3.12 and carries SymPy
-# itself, because mean_hessian_sympy cannot be added to that solve. The
-# symbolic feature stays on 3.11 or 3.12.
+# SymPy is a workspace dependency (`sympy = ">=1.13,<1.15"`). The default
+# environment adds mean_hessian_sympy to keep Python 3.14. The ScaLAPACK
+# feature is Python 3.11 or 3.12 and carries its own SymPy constraint,
+# because mean_hessian_sympy cannot be added to that solve. The symbolic
+# feature stays on 3.11 or 3.12.
 default = {features = ["mean_hessian_sympy"]}
 analysis = {features = ["analysis"]}
 bench = {features = ["bench", "scalapack"], solve-group = "default"}
