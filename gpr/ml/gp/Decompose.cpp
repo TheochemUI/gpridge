@@ -1869,20 +1869,18 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
             complement_weight;
         for (Eigen::Index query_channel = 0;
              query_channel < training_channels.size(); ++query_channel) {
-            const Eigen::Index train_channel =
-                training_channels(query_channel);
+            const Eigen::Index train_channel = training_channels(query_channel);
             if (train_channel < 0 || train_channel >= psi.rows()) continue;
             const double inverse_diagonal =
                 complement_weight +
                 (psi.row(train_channel).array().square().transpose() *
                  inverse_correction)
                     .sum();
-            if (!(inverse_diagonal > 0.0) ||
-                !std::isfinite(inverse_diagonal))
+            if (!(inverse_diagonal > 0.0) || !std::isfinite(inverse_diagonal))
                 continue;
-            double latent =
-                statistical_sigma2 -
-                statistical_sigma2 * statistical_sigma2 * inverse_diagonal;
+            double latent = statistical_sigma2 - statistical_sigma2 *
+                                                     statistical_sigma2 *
+                                                     inverse_diagonal;
             if (!std::isfinite(latent)) continue;
             latent = std::clamp(latent, 0.0, statistical_sigma2);
             VarEG_R(query_channel) =
@@ -2168,38 +2166,62 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 }
             }
             const double total_sigma2 = totalPosteriorNoiseVariance();
-            Eigen::VectorXd VarEG_R;
             if (linalg::stablePosteriorVarianceEnabled()) {
-                VarEG_R = stablePosteriorVarianceByChannelBlock(
+                Eigen::VectorXd VarEG_R = stablePosteriorVarianceByChannelBlock(
                     hssvd_basis_, Kstar, prior_diag, N_im, total_sigma2);
-            } else {
-                Eigen::VectorXd projected = rangeSelfQuadraticByChannelBlock(
-                    hssvd_basis_, Kstar, N_im, total_sigma2);
-                if (projected.size() == Kstar.cols() &&
-                    projected.allFinite()) {
-                    VarEG_R = prior_diag - projected;
-                    clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
-                }
-            }
-            if (VarEG_R.size() == Kstar.cols() && VarEG_R.allFinite()) {
-                applyHssvdTrainingRowLatentVariance(
-                    image1.R, VarEG_R, total_sigma2, &observation_noise,
-                    &replaced);
-                hssvd_basis_.floorCertifiedSchurDiagonal(
-                    Kstar, prior_diag, total_sigma2, VarEG_R, &replaced);
+                if (VarEG_R.size() == Kstar.cols() && VarEG_R.allFinite()) {
+                    applyHssvdTrainingRowLatentVariance(
+                        image1.R, VarEG_R, total_sigma2, &observation_noise);
 
-                // LOO calibration factor rescales the REPORTED variance only
-                // (see hssvd_variance_calibration_factor_); the threshold
-                // that gates against it must stay in the model's own units.
-                scaleTrainingVarianceToPhysical(VarEG_R);
-                image1.E.resize(1, N_im);
-                image1.E =
-                    Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
-                image1.G.resize(N_im, D);
-                image1.G = Eigen::Map<const Eigen::Matrix<
-                    double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor>>(
-                    VarEG_R.data() + N_im, N_im, D);
-                return;
+                    const double s2 = y_scale_ * y_scale_;
+                    // LOO calibration factor rescales the REPORTED variance
+                    // only (see hssvd_variance_calibration_factor_); the
+                    // threshold that gates against it must stay in the model's
+                    // own units.
+                    Eigen::VectorXd reported = VarEG_R;
+                    reported *= s2 * hssvd_variance_calibration_factor_;
+                    image1.E.resize(1, N_im);
+                    image1.E = Eigen::Map<const Eigen::RowVectorXd>(
+                        reported.data(), N_im);
+                    image1.G.resize(N_im, D);
+                    image1.G = Eigen::Map<
+                        const Eigen::Matrix<double, Eigen::Dynamic,
+                                            Eigen::Dynamic, Eigen::ColMajor>>(
+                        reported.data() + N_im, N_im, D);
+                    return;
+                }
+            } else {
+                const Eigen::VectorXd projected =
+                    rangeSelfQuadraticByChannelBlock(hssvd_basis_, Kstar, N_im,
+                                                     total_sigma2);
+                if (projected.size() == Kstar.cols() && projected.allFinite()) {
+                    Eigen::VectorXd VarEG_R = prior_diag - projected;
+                    clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
+                    if (!VarEG_R.allFinite()) {
+                        for (Eigen::Index i = 0; i < VarEG_R.size(); ++i)
+                            if (!std::isfinite(VarEG_R(i)))
+                                VarEG_R(i) =
+                                    std::numeric_limits<double>::infinity();
+                    }
+                    applyHssvdTrainingRowLatentVariance(
+                        image1.R, VarEG_R, total_sigma2, &observation_noise);
+
+                    const double s2 = y_scale_ * y_scale_;
+                    // LOO calibration factor rescales the REPORTED variance
+                    // only (see hssvd_variance_calibration_factor_); the
+                    // threshold that gates against it must stay in the model's
+                    // own units.
+                    VarEG_R *= s2 * hssvd_variance_calibration_factor_;
+                    image1.E.resize(1, N_im);
+                    image1.E = Eigen::Map<const Eigen::RowVectorXd>(
+                        VarEG_R.data(), N_im);
+                    image1.G.resize(N_im, D);
+                    image1.G = Eigen::Map<
+                        const Eigen::Matrix<double, Eigen::Dynamic,
+                                            Eigen::Dynamic, Eigen::ColMajor>>(
+                        VarEG_R.data() + N_im, N_im, D);
+                    return;
+                }
             }
         }
     }

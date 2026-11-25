@@ -271,8 +271,10 @@ public:
         const Eigen::MatrixXd solved =
             whitenPredictionCrossCovariance(cross_covariance);
         Eigen::MatrixXd posterior = query_prior - solved.transpose() * solved;
-        posterior.diagonal() =
-            linalg::borderedCholeskyDiagonal(query_prior.diagonal(), solved);
+        if (linalg::stablePosteriorVarianceEnabled()) {
+            posterior.diagonal() = linalg::borderedCholeskyDiagonal(
+                query_prior.diagonal(), solved);
+        }
         return 0.5 * (posterior + posterior.transpose()).eval();
     }
 

@@ -32,6 +32,7 @@
 
 #include "../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/dimer/Dimer.h"
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/optimization/ConsistentForceModel.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
 #include "gpr/optimization/RestrictedPartitionedRfo.h"
@@ -8292,19 +8293,24 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
         std::max(0.0, weights.dot(covariance * weights) *
                           model->reportedVarianceCalibrationFactor()));
     ASSERT_GT(expected, 0.0);
-    // At a nearly singular posterior, converting independently rounded
-    // covariance blocks to a PSD correlation matrix resolves its null
-    // eigenspace to O(sqrt(eps)). The direct nonnegative action remains the
-    // accurate quantity; this comparison only verifies that both describe
-    // the same joint posterior within that eigenspace backward error.
-    const double covariance_roundoff =
-        std::sqrt(std::numeric_limits<double>::epsilon());
     for (const auto convention:
          {gpr::GaussianProcessRegression::VarianceConvention::Latent,
           gpr::GaussianProcessRegression::VarianceConvention::Predictive}) {
         model->setVarianceConvention(convention);
-        EXPECT_NEAR(dimer.directionalCurvatureUncertainty(reference, direction),
-                    expected, covariance_roundoff * std::max(1.0, expected));
+        const double measured =
+            dimer.directionalCurvatureUncertainty(reference, direction);
+        if (gpr::linalg::stablePosteriorVarianceEnabled()) {
+            // The stable route compares two equivalent nonnegative reductions;
+            // at nearly singular posteriors, rebuilding PSD correlations from
+            // independently rounded covariance blocks resolves null modes only
+            // to O(sqrt(eps)).
+            const double covariance_roundoff =
+                std::sqrt(std::numeric_limits<double>::epsilon());
+            EXPECT_NEAR(measured, expected,
+                        covariance_roundoff * std::max(1.0, expected));
+        } else {
+            EXPECT_NEAR(measured, expected, 2e-11 * std::max(1.0, expected));
+        }
     }
 }
 
