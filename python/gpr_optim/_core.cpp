@@ -4391,8 +4391,10 @@ NB_MODULE(_core, m) {
       },
       "mode"_a,
       "Select the distributed factorization, process-wide: 'reproducible'\n"
-      "(tile-ordered kernels, the same bits at every rank and thread count;\n"
-      "the default) or 'library' (ScaLAPACK/SLATE with threaded BLAS).\n"
+      "(tile-ordered kernels, the same bits at every rank and thread count,\n"
+      "and Eigen's own HS-SVD kernel eigensolver; the default) or 'library'\n"
+      "(ScaLAPACK/SLATE with threaded BLAS, and the linked LAPACK, ScaLAPACK\n"
+      "or cuSOLVER eigensolver).\n"
       "gp_neb and run_ocineb take theirs from GPNEBConfig.linalg_mode.\n"
       "Raises ValueError for any other name.");
   m.def(

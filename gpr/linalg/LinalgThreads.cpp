@@ -17,6 +17,13 @@
 #include <sched.h>
 #endif
 
+// Packet width and fused multiply-adds would make every Eigen reduction
+// round by instruction set. meson.build passes EIGEN_DONT_VECTORIZE to each
+// library translation unit (eigen_policy_args).
+#ifdef EIGEN_VECTORIZE
+#error "the library builds Eigen with EIGEN_DONT_VECTORIZE"
+#endif
+
 #ifdef GPR_HAVE_OPENBLAS
 extern "C" int openblas_get_num_threads();
 extern "C" void openblas_set_num_threads(int);

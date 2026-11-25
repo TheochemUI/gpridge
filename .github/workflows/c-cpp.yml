@@ -119,10 +119,12 @@ jobs:
                              -Db_coverage=true \
                              --buildtype=debug
 
+      # Eigen is scalar for reproducible bits (meson.build), and at -O0 the
+      # slowest Eigen-heavy tests run about ten times their optimized limits.
       - name: Build and test
         run: |
           meson compile -C covdir
-          HDF5_DISABLE_VERSION_CHECK=1 meson test -C covdir -t 4
+          HDF5_DISABLE_VERSION_CHECK=1 meson test -C covdir -t 20
 
       - name: Generate coverage report
         run: |

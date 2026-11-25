@@ -20,6 +20,19 @@ REFERENCE = {300.0: 9.71242073746, 150.0: 93922.5727066}
 _READY = False
 
 
+def _flush_fortran_unit(unit):
+    """Flush one Fortran unit. No-op when libgfortran is not loaded."""
+
+    number = ctypes.c_int(int(unit))
+    for name in ("libgfortran.so.5", "libgfortran.so"):
+        try:
+            library = ctypes.CDLL(name)
+        except OSError:
+            continue
+        library._gfortran_flush_i4(ctypes.byref(number))
+        return
+
+
 def load(library):
     global _READY
     lib = ctypes.CDLL(str(library))
@@ -37,6 +50,10 @@ def load(library):
     os.dup2(null, 1)
     os.dup2(null, 2)
     lib.cbe_init()
+    # POTLIB writes its banner into the Fortran unit buffer, which is flushed
+    # at process exit. Flush unit 6 while standard output still points at
+    # /dev/null, or the banner appears after this function returns.
+    _flush_fortran_unit(6)
     os.dup2(saved, 1)
     os.dup2(saved2, 2)
     os.close(saved)

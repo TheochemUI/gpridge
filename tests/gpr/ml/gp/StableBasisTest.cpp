@@ -12,6 +12,7 @@
 #include <limits>
 #include <random>
 
+#include "InRangeCancellationBound.h"
 #include "gpr/ml/gp/StableBasis.h"
 
 int main()
@@ -117,9 +118,10 @@ int main()
                     phi_err, sl_err);
         eps_ok = (phi_err < 1e-6) && (sl_err < 1e-6);
     }
-    // An in-range query cancels. One product rounding, amplified by the
-    // complement weight, leaves a negative diagonal within one ulp of zero.
-    // Preserve that floating-point result rather than snapping it to zero.
+    // An in-range query cancels. The computed diagonal is negative by the
+    // rounding of the squared norm of the basis column, which
+    // inRangeDiagonalFloor bounds from the summation error. Preserve that
+    // floating-point result rather than snapping it to zero.
     bool cancel_ok = false;
     {
         Eigen::MatrixXd training(16, 1);
@@ -141,11 +143,15 @@ int main()
                              posterior);
         const double ulp =
             std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
-        cancel_ok = ran && posterior(0, 0) < 0.0 && posterior(0, 0) >= -ulp;
-        std::printf("[cancel] posterior=%.3e ulp=%.3e rank=%ld rows=%ld\n",
-                    ran ? posterior(0, 0) : -1.0, ulp,
-                    static_cast<long>(psi.cols()),
-                    static_cast<long>(psi.rows()));
+        cancel_ok =
+            ran && posterior(0, 0) < 0.0 &&
+            posterior(0, 0) >= -gpr::tests::inRangeDiagonalFloor(basis, noise);
+        std::printf(
+            "[cancel] posterior=%.3e ulp=%.3e floor=%.3e rank=%ld "
+            "rows=%ld\n",
+            ran ? posterior(0, 0) : -1.0, ulp,
+            gpr::tests::inRangeDiagonalFloor(basis, noise),
+            static_cast<long>(psi.cols()), static_cast<long>(psi.rows()));
     }
     const bool ok = (condPsi < condK / 1e3) && (max_err_target < 1e-6) &&
                     (train_rmse < 1e-8) && eps_ok && cancel_ok;

@@ -587,19 +587,15 @@ def run_temperature_curve(
             }
         )
         log(f"  T {t} saddle kappa {kap} mu1 {mu:.3e} cert {above_cert}")
-    returned = {
+    return {
         "Tc": t_c,
         "omega": omega,
         "c2": c2,
         "switch": meta,
         "points": points,
+        "final_u": state["u"],
+        "final_beta": float(state["beta"]),
     }
-    try:
-        returned["final_u"] = state["u"]
-        returned["final_beta"] = float(state["beta"])
-    except UnboundLocalError:
-        pass
-    return returned
 
 
 def prepare_saddle(pes, x0, mass, expect_rank, log=print):

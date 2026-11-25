@@ -15,9 +15,20 @@ paper panel.
 
 * What repeats
 
-Repeatability here means the same build, the same inputs, the same
-flags and the same number of threads and MPI ranks. It does not mean
-two builds, two machines or two rank counts agree.
+Repeatability here means the same inputs, the same flags and the same
+number of threads and MPI ranks. Builds that differ only in
+=simd_baseline= or =use_highway= repeat each other bit for bit: Eigen
+runs unvectorized, nothing contracts into a fused multiply-add, and the
+Highway kernels round as the scalar loops do. The one vectorized Eigen
+kernel, the double matrix-product kernel of =gpr/linalg/ScalarGebpKernel.h=,
+holds only independent entries in one vector and adds each in the order
+of the scalar kernel, so it returns the scalar bits. Other differences between
+builds, two machines or two rank counts can still change the result.
+=test_capi_gp_neb= prints a digest of every oracle evaluation of its GP
+bands, and the correctness workflow builds it at =x86-64-v2=,
+=x86-64-v3= and =native=, and with Highway, then compares those digests
+with a build at the compiler default
+(=scripts/check_gp_neb_invariance.py=).
 
 | Output                                 | Repeats | Compare with                                  |
 |----------------------------------------+---------+-----------------------------------------------|
@@ -51,7 +62,7 @@ record: PATH= names the file. =gprd= has no =--irc-certificate= flag.
 | =--use-psis-deterministic BOOL=    | true          | Uses a fixed axial grid instead of random samples in the PSIS uncertainty arm (only when =--use-psis-laplace true=). |
 | =--gp-observation-archive MODE=    | =auto=        | Does not change the search. It moves the IRC record (see above).                         |
 | =-Ddeterministic_reductions=       | true          | Meson option. Combines MPI reductions in rank order.                                    |
-| =-Dsimd_baseline=                  | =x86-64-v3=   | Meson option. Packet width and FMA use can change floating-point reductions.            |
+| =-Dsimd_baseline=                  | =auto=        | Meson option. Does not change results: Eigen runs unvectorized and nothing contracts into FMA. |
 
 =gprn= and =gprd= set =OPENBLAS_NUM_THREADS=, =MKL_NUM_THREADS=,
 =OMP_NUM_THREADS= and =RAYON_NUM_THREADS= to 1 at start-up when the

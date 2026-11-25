@@ -100,14 +100,16 @@ Design polynomialDesign(const std::vector<double>& abscissae)
 TEST(BayesianQuadratureBounds, DefaultTrainingMatchesTheV1EndpointIntegral)
 {
     // Captured from the v1 library through gpr_bq_train_checked before this
-    // overload existed. Five planes include both endpoints.
+    // overload existed. Five planes include both endpoints. The library now
+    // builds Eigen unvectorized, so the variance, which cancels, is 34 ulps
+    // from that capture. The mean and the length scale are unchanged.
     const auto design = polynomialDesign({0.0, 0.25, 0.5, 0.75, 1.0});
     auto model = oneDimensional();
     model.train(design.points, design.values, Eigen::VectorXd::Zero(5));
     const auto integral = model.integrate(Eigen::VectorXd::Constant(1, 0.0),
                                           Eigen::VectorXd::Constant(1, 1.0));
     expectBits(integral.mean, 0x3fce8cecc566fac5ULL);
-    expectBits(integral.variance, 0x3f39acb64b7a6220ULL);
+    expectBits(integral.variance, 0x3f39acb64b7a6242ULL);
     expectBits(model.lengthscales()[0], 0x3fc63bc75c67aa86ULL);
 
     auto bounded = oneDimensional();
@@ -133,8 +135,11 @@ TEST(BayesianQuadratureBounds,
     auto inferred = oneDimensional();
     inferred.train(design.points, design.values, noise);
     const auto inferred_integral = inferred.integrate(lower, upper);
-    expectBits(inferred_integral.mean, 0x3fd071666c9ecc42ULL);
-    expectBits(inferred_integral.variance, 0x3f1891beef0b803bULL);
+    // Unvectorized Eigen with the scalar GEBP summation moves the mean by one
+    // ulp and the cancelling variance by 297 ulps; the length scale is
+    // unchanged.
+    expectBits(inferred_integral.mean, 0x3fd071666c9ecc41ULL);
+    expectBits(inferred_integral.variance, 0x3f1891beef0b7f12ULL);
     expectBits(inferred.lengthscales()[0], 0x3fcce4263b5d12feULL);
 
     auto bounded = oneDimensional();

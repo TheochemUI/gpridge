@@ -70,8 +70,6 @@ def farthest_point_indices(rows, max_size):
             if best < 0 or distance > best_distance:
                 best = i
                 best_distance = distance
-        if best < 0:
-            break
         chosen[best] = True
         kept.append(best)
         for i in range(1, n):

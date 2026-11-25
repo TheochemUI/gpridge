@@ -101,11 +101,12 @@ def _pool_eval(frames):
 
 
 class GFN2Pool:
-    """``GFN2.raw`` spread over forked worker processes, one thread each.
+    """``GFN2.raw`` spread over worker processes, one thread each.
 
     Frames are independent single points, so the result is the serial
-    result in the same order. Used for reference and probe batches; the
-    timed searches call ``GFN2.raw`` in one process.
+    result in the same order. Workers are spawned, not forked: a forked
+    tblite runtime waits on the parent's OpenMP lock. Used for reference
+    and probe batches; the timed searches call ``GFN2.raw`` in one process.
     """
 
     def __init__(self, symbols, uhf=0, accuracy=1.0, workers=None):
@@ -116,7 +117,7 @@ class GFN2Pool:
         self.accuracy = float(accuracy)
         self.workers = int(workers or len(os.sched_getaffinity(0)))
         self.calls = 0
-        ctx = mp.get_context("fork")
+        ctx = mp.get_context("spawn")
         self._pool = ctx.Pool(
             self.workers,
             initializer=_pool_init,

@@ -26,8 +26,6 @@ def posterior_mean(beta, theta_query, hessians):
     hessians = np.asarray(hessians, dtype=np.float64)
     m_nodes = hessians.shape[0] - 1
     theta, _, weights = cc_grid(m_nodes, beta)
-    if theta.shape[0] != hessians.shape[0]:
-        raise ValueError("Hessian samples are not a Clenshaw-Curtis grid")
     flat = hessians.reshape(hessians.shape[0], -1)
     integ = project_force(flat, theta, weights, m_nodes + 1)
     series = integ.copy()
