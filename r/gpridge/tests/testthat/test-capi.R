@@ -540,6 +540,7 @@ test_that("potential construction frees both handles on an R unwind", {
     .Call(
       "gpridge_test_force_potential_unwind",
       function(pos, z) list(energy = 0, forces = -pos),
+      TRUE,
       PACKAGE = "gpridge"
     ),
     "forced potential wrapper unwind"
@@ -552,6 +553,32 @@ test_that("potential construction frees both handles on an R unwind", {
   expect_identical(
     .Call("gpridge_test_potential_unwind_counts", PACKAGE = "gpridge"),
     c(1L, 1L)
+  )
+})
+
+test_that("an R unwind before the external pointers exist skips non-externalptr handles", {
+  .Call("gpridge_test_potential_unwind_reset", PACKAGE = "gpridge")
+  expect_error(
+    .Call(
+      "gpridge_test_force_potential_unwind",
+      function(pos, z) list(energy = 0, forces = -pos),
+      FALSE,
+      PACKAGE = "gpridge"
+    ),
+    "forced potential wrapper unwind"
+  )
+  expect_identical(
+    .Call("gpridge_test_potential_unwind_counts", PACKAGE = "gpridge"),
+    c(0L, 0L)
+  )
+  expect_error(
+    .Call(
+      "gpridge_test_force_potential_unwind",
+      function(pos, z) list(energy = 0, forces = -pos),
+      NA,
+      PACKAGE = "gpridge"
+    ),
+    "after_external_pointers must be TRUE or FALSE"
   )
 })
 
