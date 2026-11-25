@@ -489,12 +489,14 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 # call order (coordinates, energy, and the gradient or, for the potential
 # callback, the force). A path digest covers the finished band's image
 # coordinates and energies. They are measured per backend because the
-# factor order already moves the OCINEB count. A backend with no digest
-# yet does not register the C test.
+# factor order already moves the OCINEB count. A backend with no pin or
+# digest fails configure and compilation instead of dropping the test.
 gp_neb_pins = {
     'eigen': {
         'gp_oie': 32,
         'ocineb': 55,
+        'fortran_gp_oie': 13,
+        'fortran_ocineb': 27,
         'gp_oie_trajectory': '0x798f75080f7de1d3',
         'gp_oie_path': '0x27cd5f34f1089622',
         'gp_oie_potential_trajectory': '0x5e9c764cb43b9ad3',
@@ -502,10 +504,46 @@ gp_neb_pins = {
         'ocineb_trajectory': '0xc42122e173ef5df1',
         'ocineb_path': '0xe3489f96a3626b00',
     },
-    'cholmod': {'gp_oie': 32, 'ocineb': 53},
-    'scalapack': {'gp_oie': 32, 'ocineb': 46},
+    'cholmod': {
+        'gp_oie': 32,
+        'ocineb': 53,
+        'fortran_gp_oie': 33,
+        'fortran_ocineb': 16,
+        'gp_oie_trajectory': '0x962261023d193a11',
+        'gp_oie_path': '0x6a2f6068a02b8148',
+        'gp_oie_potential_trajectory': '0xf252faee85933a11',
+        'gp_oie_potential_path': '0x6a2f6068a02b8148',
+        'ocineb_trajectory': '0x9b67e106e7d122a0',
+        'ocineb_path': '0x7f6e58f32ffbcb37',
+    },
+    'scalapack': {
+        'gp_oie': 32,
+        'ocineb': 46,
+        'fortran_gp_oie': 13,
+        'fortran_ocineb': 27,
+        'gp_oie_trajectory': '0xb56e41d9fd963d21',
+        'gp_oie_path': '0xedeee4c715a37192',
+        'gp_oie_potential_trajectory': '0xcc331dcfb4a62021',
+        'gp_oie_potential_path': '0xedeee4c715a37192',
+        'ocineb_trajectory': '0xe2211c212ff29255',
+        'ocineb_path': '0x21e271b0f1d7b6b0',
+    },
 }
-gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])
+if linalg_backend not in gp_neb_pins
+    error(
+        'gp_neb_pins in tests/meson.build has no pins for linalg_backend='
+        + linalg_backend,
+    )
+endif
+gp_neb_pin = gp_neb_pins[linalg_backend]
+foreach _count_key : ['gp_oie', 'ocineb', 'fortran_gp_oie', 'fortran_ocineb']
+    if _count_key not in gp_neb_pin
+        error(
+            'gp_neb_pins in tests/meson.build is missing @0@ for linalg_backend=@1@'
+            .format(_count_key, linalg_backend),
+        )
+    endif
+endforeach
 # Both GP-NEB executables compile CapiGpNebTest.c. The vectorized one
 # links an Eigen consumer beside it, so it needs the same pins: without
 # them the translation unit does not compile.
@@ -513,7 +551,6 @@ gp_neb_c_args = [
     '-DGPR_TEST_GP_OIE_CALLS=@0@'.format(gp_neb_pin['gp_oie']),
     '-DGPR_TEST_OCINEB_CALLS=@0@'.format(gp_neb_pin['ocineb']),
 ]
-gp_neb_has_digests = true
 foreach _digest : [
     ['gp_oie_trajectory', 'GPR_TEST_GP_OIE_TRAJECTORY'],
     ['gp_oie_path', 'GPR_TEST_GP_OIE_PATH'],
@@ -522,18 +559,25 @@ foreach _digest : [
     ['ocineb_trajectory', 'GPR_TEST_OCINEB_TRAJECTORY'],
     ['ocineb_path', 'GPR_TEST_OCINEB_PATH'],
 ]
-    if _digest[0] in gp_neb_pin
-        gp_neb_c_args += [
-            '-D@0@=@1@ULL'.format(_digest[1], gp_neb_pin[_digest[0]]),
-        ]
-    else
-        gp_neb_has_digests = false
+    if _digest[0] not in gp_neb_pin
+        error(
+            'gp_neb_pins in tests/meson.build is missing @0@ for linalg_backend=@1@'
+            .format(_digest[0], linalg_backend),
+        )
     endif
+    gp_neb_c_args += [
+        '-D@0@=@1@ULL'.format(_digest[1], gp_neb_pin[_digest[0]]),
+    ]
 endforeach
 
-# The rest of the C surface.
+# The rest of the C surface, and the GP-accelerated NEB entry points.
 foreach _capi_c : [
     ['test_capi_surface', 'capi/CapiSurfaceTest.c', []],
+    [
+        'test_capi_gp_neb',
+        'capi/CapiGpNebTest.c',
+        gp_neb_c_args,
+    ],
     ['test_capi_neb_sidpp', 'capi/CapiNebSidppTest.c', []],
     ['test_capi_neb_abi_1_14_caller', 'capi/CapiNebAbi114CallerTest.c', []],
 ]
@@ -551,67 +595,48 @@ foreach _capi_c : [
         build_rpath: env_libdir,
     )
     test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
+    if _capi_c[0] == 'test_capi_gp_neb'
+        capi_gp_neb_exe = _capi_c_exe
+    endif
 endforeach
 
-if gp_neb_has_digests
-    capi_gp_neb_exe = executable(
-        'test_capi_gp_neb',
-        files('capi/CapiGpNebTest.c'),
-        dependencies: gpr_optim_dep.partial_dependency(
+# eigen_dep is required on this target. gpr_optim_dep.partial_dependency
+# does not re-export the include path of a CMake Eigen3::Eigen dependency
+# (the pixi Eigen), so VectorizedEigenInterposition.cpp cannot find
+# <Eigen/Dense> unless eigen_dep is named here. The wrap subproject happens
+# to leak that path; the CMake package does not.
+vectorized_capi_gp_neb_exe = executable(
+    'test_capi_gp_neb_vectorized_eigen',
+    files(
+        'capi/CapiGpNebTest.c',
+        'capi/VectorizedEigenInterposition.cpp',
+    ),
+    dependencies: [
+        eigen_dep,
+        gpr_optim_dep.partial_dependency(
             includes: true,
             links: true,
             link_args: true,
         ),
-        c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'] + gp_neb_c_args,
-        override_options: ['c_std=c99'],
-        link_language: 'cpp',
-        build_rpath: env_libdir,
-    )
-    test('test_capi_gp_neb', capi_gp_neb_exe, env: test_env, timeout: 600)
-
-    # eigen_dep is required on this target. gpr_optim_dep.partial_dependency
-    # does not re-export the include path of a CMake Eigen3::Eigen dependency
-    # (the pixi Eigen), so VectorizedEigenInterposition.cpp cannot find
-    # <Eigen/Dense> unless eigen_dep is named here. The wrap subproject happens
-    # to leak that path; the CMake package does not.
-    vectorized_capi_gp_neb_exe = executable(
-        'test_capi_gp_neb_vectorized_eigen',
-        files(
-            'capi/CapiGpNebTest.c',
-            'capi/VectorizedEigenInterposition.cpp',
-        ),
-        dependencies: [
-            eigen_dep,
-            gpr_optim_dep.partial_dependency(
-                includes: true,
-                links: true,
-                link_args: true,
-            ),
-        ],
-        c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'] + gp_neb_c_args,
-        override_options: ['c_std=c99'],
-        link_language: 'cpp',
-        build_rpath: env_libdir,
-        export_dynamic: true,
-    )
-    test(
-        'test_gp_neb_eigen_interposition',
-        find_program('python3'),
-        args: [
-            meson.project_source_root() / 'scripts' /
-            'check_gp_neb_eigen_interposition.py',
-            capi_gp_neb_exe,
-            vectorized_capi_gp_neb_exe,
-        ],
-        env: test_env,
-        timeout: 600,
-    )
-else
-    message(
-        'Skipping test_capi_gp_neb for @0@: trajectory digests are not pinned'
-        .format(linalg_backend)
-    )
-endif
+    ],
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'] + gp_neb_c_args,
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+    export_dynamic: true,
+)
+test(
+    'test_gp_neb_eigen_interposition',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' /
+        'check_gp_neb_eigen_interposition.py',
+        capi_gp_neb_exe,
+        vectorized_capi_gp_neb_exe,
+    ],
+    env: test_env,
+    timeout: 600,
+)
 
 # The Fortran bind(C) types against the C structs, as the C compiler lays
 # them out, and the configuration constructors against the library.
@@ -634,14 +659,14 @@ fortran_layout_test = executable(
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
 # The Fortran fixture retains develop's relaxation order. Its reproducible
-# Eigen bands take exactly 13 GP-OIE and 27 OCINEB calls.
+# bands take the backend's fortran_gp_oie and fortran_ocineb counts.
 gp_neb_call_contract = configure_file(
     input: 'fortran/GpNebCallContract.f90.in',
     output: 'gp_neb_call_contract.f90',
     configuration: {
         'BACKEND_NAME': linalg_backend,
-        'GP_OIE_CALLS': 13,
-        'OCINEB_CALLS': 27,
+        'GP_OIE_CALLS': gp_neb_pin['fortran_gp_oie'],
+        'OCINEB_CALLS': gp_neb_pin['fortran_ocineb'],
     },
 )
 
@@ -3378,6 +3403,15 @@ if python_for_checks.found()
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'sync_binding_abi.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_gp_neb_pins',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'tests' / 'integration' / 'test_gp_neb_pins.py',
+            meson.project_build_root(),
         ],
         workdir: meson.project_source_root(),
     )
