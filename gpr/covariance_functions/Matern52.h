@@ -53,7 +53,7 @@ public:
 
     [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
     {
-        return chart().providesDirectionalJacobian() ? MeanCurvature::Exact
+        return chart().providesDirectionalJacobian() ? MeanCurvature::Unknown
                                                      : MeanCurvature::Refused;
     }
 
