@@ -522,9 +522,14 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                     config.secant.finite_difference_step *
                         consistency.direction;
                 const double variance = energyVarianceAt(session.gp, probe);
+                const double probe_distance =
+                    minTrainingAtomDistance(session.training_obs, probe);
+                const bool probe_within_trust =
+                    config.trust_radius > 0.0 &&
+                    std::isfinite(config.trust_radius) &&
+                    probe_distance < config.trust_radius;
                 if (allow_call(policy::OracleRole::TrustExit, probe, variance,
-                               config.secant.finite_difference_step, false,
-                               false)) {
+                               probe_distance, probe_within_trust, false)) {
                     auto [probe_energy, probe_gradient] = measure(probe);
                     if (!std::isfinite(probe_energy) ||
                         probe_gradient.size() != d ||
@@ -536,10 +541,23 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                     retain_admitted();
                     result.energy_trajectory.push_back(probe_energy);
                     ++result.finite_difference_hvp_calls;
-                    if (probe_energy < best_observed_energy) {
+#ifdef USE_RGMIN
+                    gp_stepper.forget();
+#endif
+                    if (probe_energy <= best_observed_energy) {
                         best_observed_energy = probe_energy;
                         best_observed_x = probe;
                         best_observed_g = probe_gradient;
+                        x_curr = probe;
+                    } else {
+                        x_curr = best_observed_x;
+                    }
+                    if (probe_gradient.norm() < config.conv_tol) {
+                        result.converged = true;
+                        result.x_final = probe;
+                        result.e_final = probe_energy;
+                        result.g_final = probe_gradient;
+                        break;
                     }
                     continue;
                 }
