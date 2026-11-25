@@ -860,6 +860,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     Eigen::VectorXd mean_weights;
     KernelOperator::MeanFunction background_mean;
     KernelOperator::MeanHessianPreparation background_hessian;
+    bool background_hessian_exact = false;
     double background_mean_offset = 0.0;
     KernelOperator::MeanFunction residual_mean;
     KernelOperator::CrossCovarianceFunction residual_cross;
@@ -884,6 +885,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
         return kernel && kernel->meanCurvature() ==
                              KernelOperator::MeanCurvature::Refused;
     }
+    bool residual_hessian_exact = false;
     LaplacePosteriorStamp background;
     double output_mean;
     double output_scale;
@@ -2426,6 +2428,7 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
                      : KernelOperator::MeanFunction{};
     state.residual_hessian = {};
     state.residual_hessian_analytic = false;
+    state.residual_hessian_exact = false;
     if (state.kernel) {
         const auto& training = state.observations.R;
         const auto& weights = state.posterior.weights();
@@ -2447,12 +2450,14 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
             !implemented && training.rows() > 0 && training.cols() > 0 &&
             weights.size() == training.rows() * (training.cols() + 1);
         state.residual_hessian_analytic = implemented;
+        state.residual_hessian_exact = prepared_hessian;
         state.residual_hessian =
             makeKernelMeanHessian(state.kernel, training, weights);
     }
     state.mean_weights.resize(0);
     state.background_mean = {};
     state.background_hessian = {};
+    state.background_hessian_exact = false;
     if (!sexpat_cov_func ||
         (use_hssvd_backend_ &&
          (!hssvd_dual_kernel_ || hssvd_local_active_set_size_ > 0)))
@@ -2497,10 +2502,15 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         makeKernelMean(background, state.mean_positions, state.mean_weights);
     // An assembled operator refers to this copy of the primitive, and a
     // composition without a preparation evaluates it at each query.
+    auto background_hessian = background->prepareMeanHessian(
+        state.mean_positions, state.mean_weights);
+    state.background_hessian_exact = static_cast<bool>(background_hessian);
+    if (!background_hessian)
+        background_hessian = makeKernelMeanHessian(
+            background, state.mean_positions, state.mean_weights);
     state.background_hessian =
         [owner = primitive,
-         hessian = makeKernelMeanHessian(background, state.mean_positions,
-                                         state.mean_weights)](
+         hessian = std::move(background_hessian)](
             const Eigen::VectorXd& position) { return hessian(position); };
     const double constant =
         const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
@@ -2559,6 +2569,10 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
         };
     MeanHessianAction prepared;
     bool add_physical_prior = false;
+    // An operator the kernel prepares itself owns the answer, including a
+    // refusal. The generic directional wrapper refuses for kernels without
+    // an analytic contraction, which the dispatched stencil then serves.
+    bool exact = false;
     if (active_posterior_ && active_posterior_->mean_weights.size() > 0 &&
         active_posterior_->background_hessian) {
         requireActivePosteriorBackground();
@@ -2611,6 +2625,8 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                 return true;
             };
             add_physical_prior = true;
+            exact = state.background_hessian_exact &&
+                    (!state.kernel || state.residual_hessian_exact);
         }
     } else if (!active_posterior_ && sexpat_cov_func &&
                is_decomposed_succesfully && !rff_replaces_exact_ &&
@@ -2634,8 +2650,11 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
             auto kernel = primitive->assembledOperator();
             if (!kernel)
                 kernel = std::make_shared<Sexpat>(std::move(primitive));
-            auto action = makeKernelMeanHessian(kernel, positions,
-                                                weights)(R.row(0).transpose());
+            auto prepare = kernel->prepareMeanHessian(positions, weights);
+            exact = static_cast<bool>(prepare);
+            if (!prepare)
+                prepare = makeKernelMeanHessian(kernel, positions, weights);
+            auto action = prepare(R.row(0).transpose());
             if (action)
                 prepared = [owner = primitive, action = std::move(action)](
                                const Eigen::VectorXd& direction,
@@ -2669,6 +2688,12 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                 return applyMeanHessianVectorHssvd(*hessian, direction, action);
             };
     }
+    if (prepared && exact)
+        return [dof = R.cols(), prepared = std::move(prepared)](
+                   const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+            return direction.size() == dof && direction.allFinite() &&
+                   prepared(direction, action);
+        };
     return [this, R, prepared = std::move(prepared)](
                const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
         if (direction.size() != R.cols() || !direction.allFinite())
