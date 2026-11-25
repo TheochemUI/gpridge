@@ -243,6 +243,7 @@ struct KokkosMolecularPosterior::Impl {
     std::shared_ptr<const KokkosFactor> factor;
     bool predicted = false;
     bool predicted_variance = false;
+    bool predicted_stable_variance = false;
 
     Impl(const AtomsConfiguration& configuration, double far)
         : conf(configuration),
@@ -826,7 +827,8 @@ Eigen::VectorXd KokkosMolecularPosterior::gradient(
 void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
                                        const Eigen::VectorXd& channels,
                                        Eigen::VectorXd* mean,
-                                       Eigen::VectorXd* variance)
+                                       Eigen::VectorXd* variance,
+                                       bool stable_variance)
 {
     if (!valid())
         throw std::logic_error(
@@ -834,9 +836,11 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
     auto& s = *impl_;
     const bool changed = s.describe(s.query, rows, channels);
     // A mean of these rows is kept without its variance; the variance is
-    // computed the first time it is asked for.
+    // computed the first time it is asked for. A variance from one mode is
+    // not reused for the other.
     const bool want_variance = variance != nullptr;
-    if (changed || !s.predicted || (want_variance && !s.predicted_variance)) {
+    if (changed || !s.predicted || (want_variance && !s.predicted_variance) ||
+        (want_variance && stable_variance != s.predicted_stable_variance)) {
         s.cross = V::matrix("gpr resident cross covariance", s.posterior.rows(),
                             rows.rows());
         s.prior = V::vector("gpr resident query diagonal", rows.rows());
@@ -846,9 +850,11 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
         kokkos_joint::assemble_diagonal(s.exec, s.query.rows(s.topology()),
                                         s.pair_index, s.hyper, 0.0, {},
                                         s.prior);
-        s.posterior.predict(s.cross, s.prior, want_variance);
+        s.posterior.predict(s.cross, s.prior, want_variance,
+                            want_variance && stable_variance);
         s.predicted = true;
         s.predicted_variance = want_variance;
+        s.predicted_stable_variance = want_variance && stable_variance;
     }
     if (mean) {
         detail::to_eigen(s.posterior.mean(), *mean);
