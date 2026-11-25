@@ -427,12 +427,6 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
             "RFF feature selection does not apply to the Student-t process";
         return reject(std::move(report));
     }
-    if (ffPriorMeanActive()) {
-        report.detail =
-            "RFF feature selection does not support the Morse force-field "
-            "prior; the random-feature model residualizes the ZBL prior only";
-        return reject(std::move(report));
-    }
     if (sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel()) {
         report.detail =

@@ -1953,6 +1953,70 @@ TEST_F(GaussianProcessRegressionTest, RFFReplacementHonoursTheMorsePriorMean)
         << expected.gradient;
 }
 
+// Automatic feature selection residualizes whichever mean prediction adds
+// back. Targets equal to that mean leave nothing for either the features or
+// the exact validation copy to fit, so the Morse prior and the secant
+// quadratic are accepted alike.
+TEST_F(GaussianProcessRegressionTest,
+       RFFSelectionAcceptsTheMorseAndSecantMeansAlike)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(0.80);
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+    const gpr::priors::MorsePriorMean morse(cfg);
+    ASSERT_TRUE(morse.active());
+    const Eigen::VectorXd reference = h2ZblPositions(0.80).transpose();
+    const Eigen::VectorXd slope =
+        (Eigen::VectorXd(6) << 0.3, -0.1, 0.2, -0.3, 0.1, -0.2).finished();
+    const Eigen::MatrixXd curvature = Eigen::MatrixXd::Identity(6, 6);
+    const std::vector<double> distances = {0.70, 0.74, 0.78,
+                                           0.82, 0.86, 0.90};
+    for (const bool use_morse: {true, false}) {
+        SCOPED_TRACE(use_morse ? "Morse prior" : "secant quadratic");
+        gpr::Observation obs;
+        obs.R.resize(6, 6);
+        obs.E.resize(6, 1);
+        obs.G.resize(6, 6);
+        for (Eigen::Index row = 0; row < 6; ++row) {
+            const Eigen::VectorXd x =
+                h2ZblPositions(distances[static_cast<std::size_t>(row)])
+                    .transpose();
+            obs.R.row(row) = x.transpose();
+            if (use_morse) {
+                const auto evaluation = morse.evaluate(obs.R.row(row));
+                obs.E(row, 0) = evaluation.energy;
+                obs.G.row(row) = evaluation.gradient;
+            } else {
+                const Eigen::VectorXd d = x - reference;
+                obs.E(row, 0) = 0.7 + slope.dot(d) + 0.5 * d.dot(curvature * d);
+                obs.G.row(row) = (slope + curvature * d).transpose();
+            }
+        }
+        gpr::GaussianProcessRegression model;
+        gpr::InputParameters params;
+        params.report_level.value = 0;
+        model.initialize(params, cfg);
+        model.setDisableOutputNormalization(true);
+        model.setHssvdBackend(false);
+        model.setDescriptorPredictor(false);
+        if (use_morse) model.setUseFFPriorMean(true);
+        else model.setSecantQuadraticPrior(reference, slope, curvature, 0.7);
+        model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        model.getSexpAtCovarianceFunction().setLengthScale(2.0);
+        model.getConstantCovarianceFunction().setConstSigma2(0.0);
+        ASSERT_EQ(model.setLikelihoodNoiseVariance(1e-6),
+                  gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Updated);
+        model.setJitterSigma2(1e-4);
+        model.enableRFFFeatureSelection(0.0);
+        gpr::RFFFeatureSelection selection;
+        ASSERT_NO_THROW(selection = model.selectRFFFeatures(obs));
+        EXPECT_TRUE(selection.accepted) << selection.detail;
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest,
        FactoredBlockDerivativesMatchTheWalkedGeometry)
 {
