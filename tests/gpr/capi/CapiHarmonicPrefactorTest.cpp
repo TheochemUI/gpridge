@@ -2054,4 +2054,85 @@ TEST(CapiHarmonicPrefactor, StencilHessianRejectsInvalidOrSwappedPositions)
               0);
 }
 
+// ------------------------------------------------- review follow-ups
+
+struct LocalBandHalves {
+    int status[3] = {};
+    int n_modes[3] = {};
+    double ln_sum[3] = {};
+    double ln_sum_std[3] = {};
+};
+
+/// A one-image local band on four atoms, the last frozen, from a handle
+/// that carries `handle_positions` (NULL for none). No box.
+LocalBandHalves localBandWithFrozenAtom(const double* handle_positions)
+{
+    const double reactant[12] = {0.20, 0.00, 0.00, 0.00, 0.10, 0.00,
+                                 0.00, 0.00, 0.05, 1.50, 1.50, 1.50};
+    const double product[12] = {-0.15, 0.00, 0.00,  0.00, -0.10, 0.00,
+                                0.00,  0.00, -0.04, 1.50, 1.50,  1.50};
+    const int frozen[4] = {0, 0, 0, 1};
+    const int numbers[4] = {1, 1, 1, 1};
+    gpr_atoms_config_t description = gpr_atoms_config_defaults();
+    description.n_atoms_total = 4;
+    description.is_frozen = frozen;
+    description.atomic_nrs = numbers;
+    description.positions = handle_positions;
+    gpr_atoms_t atoms = gpr_atoms_create(&description);
+    LocalBandHalves out;
+    EXPECT_NE(atoms, nullptr) << gpr_last_error();
+    if (atoms == nullptr) return out;
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.verbose = 0;
+    config.max_outer_iter = 1;
+    config.conv_tol = 1.0;
+    gpr_local_band_config_t local = gpr_local_band_config_defaults();
+    local.initial_sweep = 0;
+    local.inner_max = 1;
+    local.refit_iters = 0;
+    local.window = 4;
+    local.phase = 0;
+    EXPECT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
+    gpr_neb_t path =
+        gpr_neb_search_local(harmonicBowl, nullptr, atoms, nullptr, reactant,
+                             product, 12, 1, &config, &local);
+    EXPECT_NE(path, nullptr) << gpr_last_error();
+    if (path != nullptr) {
+        for (int point = 0; point < 3; ++point) {
+            gpr_htst_half_t half = freshHalf();
+            EXPECT_EQ(gpr_neb_result_prefactor(path, point, &half, nullptr,
+                                               nullptr, 0),
+                      GPR_SUCCESS)
+                << gpr_last_error();
+            out.status[point] = half.status;
+            out.n_modes[point] = half.n_modes;
+            out.ln_sum[point] = half.ln_sum;
+            out.ln_sum_std[point] = half.ln_sum_std;
+        }
+        gpr_neb_result_destroy(path);
+    }
+    gpr_atoms_destroy(atoms);
+    gpr_htst_options_t off = gpr_htst_options_defaults();
+    off.enabled = 0;
+    EXPECT_EQ(gpr_request_prefactor(&off, nullptr, 0), GPR_SUCCESS);
+    return out;
+}
+
+TEST(CapiHarmonicPrefactor, LocalBandHalvesIgnorePositionsStoredInTheHandle)
+{
+    // The band's R_initial places the frozen atom. A handle that carries
+    // other reference positions, reused with box == NULL, must give the
+    // halves of a handle without any.
+    const double stale[12] = {5.0, 5.0, 5.0, 6.0, 6.0, 6.0,
+                              7.0, 7.0, 7.0, 3.0, 3.0, 3.0};
+    const LocalBandHalves fresh = localBandWithFrozenAtom(nullptr);
+    const LocalBandHalves reused = localBandWithFrozenAtom(stale);
+    for (int point = 0; point < 3; ++point) {
+        EXPECT_EQ(reused.status[point], fresh.status[point]) << point;
+        EXPECT_EQ(reused.n_modes[point], fresh.n_modes[point]) << point;
+        EXPECT_EQ(reused.ln_sum[point], fresh.ln_sum[point]) << point;
+        EXPECT_EQ(reused.ln_sum_std[point], fresh.ln_sum_std[point]) << point;
+    }
+}
+
 }  // namespace
