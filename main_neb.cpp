@@ -1010,7 +1010,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "predictive (classic get_variance.m, nugget included). Default latent."},
     {"GP model", "--stable-posterior-variance",
      "Use cancellation-free posterior variances and the local spectral floor. "
-     "Default off."},
+     "TOML key uncertainty.stable_posterior_variance. Default false."},
     {"GP model", "--uncertainty-mode <mode>",
      "One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, "
      "bma. Default map when unset. Unknown non-null values exit with an "
@@ -1813,6 +1813,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.use_delta_method = neb_cfg.use_delta_method;
     a.rff_features = neb_cfg.rff_features;
     a.rff_force_tol_fraction = neb_cfg.rff_force_tol_fraction;
+    a.stable_posterior_variance = neb_cfg.stable_posterior_variance;
     a.use_hssvd_solver = neb_cfg.use_hssvd_solver;
     a.use_hssvd_objective_contractions =
         neb_cfg.use_hssvd_objective_contractions;
@@ -3954,6 +3955,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.output_scale_floor = cli.output_scale_floor;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
+    config.stable_posterior_variance = cli.stable_posterior_variance;
     config.learn_likelihood_noise = cli.gp_learn_noise;
     config.robust_nu = cli.gp_robust_nu;
     config.fit_step_stop = cli.gp_fit_step_stop;

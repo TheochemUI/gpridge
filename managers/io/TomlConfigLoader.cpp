@@ -597,11 +597,12 @@ void populateUncertainty(const toml::table& root,
 {
     const auto* table = tableAt(root, "uncertainty");
     if (!table) return;
-    rejectUnknownKeys(*table,
-                      {"mode", "variance_arm", "rff_features",
-                       "rff_force_tol_fraction", "accept_tau",
-                       "accept_tau_relative", "inner_unc_relative"},
-                      "uncertainty");
+    rejectUnknownKeys(
+        *table,
+        {"mode", "variance_arm", "rff_features", "rff_force_tol_fraction",
+         "accept_tau", "accept_tau_relative", "inner_unc_relative",
+         "stable_posterior_variance"},
+        "uncertainty");
     auto options = params.getUncertainty();
     setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
         options.setMode(parseUncertaintyModeToml(value));
@@ -646,6 +647,9 @@ void populateUncertainty(const toml::table& root,
     setIfPresent<double>(*table, "inner_unc_relative", [&](const auto& value) {
         options.setInnerUncRelative(value);
     });
+    setIfPresent<bool>(
+        *table, "stable_posterior_variance",
+        [&](const auto& value) { options.setStablePosteriorVariance(value); });
 }
 
 void populateAcquisition(const toml::table& root,

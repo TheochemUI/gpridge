@@ -47,10 +47,11 @@ $Cxx.namespace("gpr::schema");
 # schema/params.capnp.ordinals.
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
-# threads and trainingProductLibrary; 3, InputParameters.potentialConfig.
+# threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
+# 6, Uncertainty.stablePosteriorVariance.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 3;
+const currentSchemaVersion :UInt16 = 6;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -372,6 +373,9 @@ struct Uncertainty {
   # Relative per-image variance halt during inner relaxation
   # (--inner-unc-relative; 0 = off, the validated default).
   innerUncRelative @5 :Float64 = 0.0;      # --inner-unc-relative
+  # Schema version 6: cancellation-free posterior variance reductions for
+  # the whole process.
+  stablePosteriorVariance @7 :Bool = false; # --stable-posterior-variance
 }
 
 # ---------------------------------------------------------------------
