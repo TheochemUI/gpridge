@@ -32,6 +32,9 @@ struct Direction {
 
 constexpr int kMaxDerivativeOrder = 4;
 
+/// The optimizer settings hold the report level in a std::uint8_t.
+constexpr int kMaxReportLevel = std::numeric_limits<std::uint8_t>::max();
+
 template <int Depth>
 struct Nested {
     using type = Dual<typename Nested<Depth - 1>::type>;
@@ -359,7 +362,15 @@ Eigen::VectorXd freeEnergyNoiseFromWeights(const Eigen::VectorXd& weights,
     const double floor = min_relative_weight * largest;
     Eigen::VectorXd noise(weights.size());
     for (Eigen::Index i = 0; i < weights.size(); ++i) {
-        noise[i] = reference_variance * largest / std::max(weights[i], floor);
+        // The ratio lies in [1, 1 / min_relative_weight]; reference * largest
+        // would overflow for large weights before the division.
+        const double ratio = largest / std::max(weights[i], floor);
+        noise[i] = reference_variance * ratio;
+        if (!std::isfinite(noise[i])) {
+            throw std::domain_error(
+                "noise variance from weights overflows; lower the reference "
+                "variance or raise the minimum relative weight");
+        }
     }
     return noise;
 }
@@ -382,7 +393,8 @@ FreeEnergySurrogate::FreeEnergySurrogate(
     }
     if (config_.max_iter < 0 || !(config_.tol_func > 0.0) ||
         !(config_.tol_sol > 0.0) || !std::isfinite(config_.tol_func) ||
-        !std::isfinite(config_.tol_sol) || config_.report_level < 0) {
+        !std::isfinite(config_.tol_sol) || config_.report_level < 0 ||
+        config_.report_level > kMaxReportLevel) {
         throw std::invalid_argument(
             "optimizer iterations, tolerances or report level are invalid");
     }
