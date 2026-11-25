@@ -328,6 +328,40 @@ TEST_P(CapiModelState, ReinitializationInvalidatesWeightsAndReplacesJitter)
     EXPECT_DOUBLE_EQ(value, config.jitter_sigma2);
 }
 
+TEST_P(CapiModelState, HssvdBackendSwitchReconditionsTrainedPosterior)
+{
+    int enabled = -1;
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, 1);
+    ASSERT_NO_FATAL_FAILURE(train());
+    ASSERT_NO_FATAL_FAILURE(checkAlpha());
+
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, 0), GPR_SUCCESS);
+    native->switchHssvdBackend(false, &observations);
+    ASSERT_FALSE(native->getHssvdBackend());
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, 0);
+    ASSERT_NO_FATAL_FAILURE(checkAlpha());
+
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, 7), GPR_SUCCESS);
+    native->switchHssvdBackend(true, &observations);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, 1);
+    checkAlpha();
+}
+
+TEST_P(CapiModelState, HssvdBackendConfigSelectsSolverAtInit)
+{
+    config.use_hssvd_backend = 0;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    native->setHssvdBackend(false);
+    int enabled = -1;
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, 0);
+    ASSERT_NO_FATAL_FAILURE(train());
+    checkAlpha();
+}
+
 INSTANTIATE_TEST_SUITE_P(GaussianAndStudentT, CapiModelState,
                          ::testing::Values(GPR_MODEL_GP, GPR_MODEL_TP));
 
@@ -342,6 +376,27 @@ TEST(CapiModelStateValidation, InvalidHandlesAndUninitializedJitterDoNotWrite)
     EXPECT_EQ(gpr_model_get_jitter(model, nullptr), GPR_ERR_INVALID_ARG);
     EXPECT_DOUBLE_EQ(value, 12345);
     gpr_model_destroy(model);
+}
+
+TEST(CapiModelStateValidation, HssvdBackendRefusesInvalidHandlesWithoutWriting)
+{
+    int value = 12345;
+    EXPECT_EQ(gpr_model_get_hssvd_backend(nullptr, &value),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_model_set_hssvd_backend(nullptr, 0), GPR_ERR_NULL_HANDLE);
+    auto model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(gpr_model_get_hssvd_backend(model, &value), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_hssvd_backend(model, 0), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(value, 12345);
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    EXPECT_EQ(config.use_hssvd_backend, 1);
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_get_hssvd_backend(model, nullptr), GPR_ERR_INVALID_ARG);
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
 }
 
 }  // namespace

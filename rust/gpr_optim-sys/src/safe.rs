@@ -1833,6 +1833,16 @@ impl Model {
         check(unsafe { raw::gpr_model_set_sigma2(self.ptr, value) })
     }
 
+    pub fn hssvd_backend(&self) -> Result<bool> {
+        let mut out = 0i32;
+        check(unsafe { raw::gpr_model_get_hssvd_backend(self.ptr, &mut out) })?;
+        Ok(out != 0)
+    }
+
+    pub fn set_hssvd_backend(&mut self, enabled: bool) -> Result<()> {
+        check(unsafe { raw::gpr_model_set_hssvd_backend(self.ptr, i32::from(enabled)) })
+    }
+
     pub fn set_rff_features(&mut self, n_features: i32, force_tol_fraction: f64) -> Result<()> {
         check(unsafe { raw::gpr_model_set_rff_features(self.ptr, n_features, force_tol_fraction) })
     }

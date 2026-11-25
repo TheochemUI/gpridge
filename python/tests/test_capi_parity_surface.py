@@ -273,6 +273,10 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
 
     gp_core.set_sigma2(1e-4, obs)
     assert gp_core.get_sigma2() == pytest.approx(1e-4)
+    assert gp_core.get_hssvd_backend() is True
+    gp_core.set_hssvd_backend(False)
+    assert gp_core.get_hssvd_backend() is False
+    gp_core.set_hssvd_backend(True)
     with pytest.raises(InvalidArgumentError):
         gp_core.set_sigma2(-1.0)
     with pytest.raises(InvalidArgumentError):

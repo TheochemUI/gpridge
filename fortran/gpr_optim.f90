@@ -423,6 +423,20 @@ module gpr_optim
       real(c_double), value :: val
     end function
 
+    integer(c_int) function c_gpr_model_set_hssvd_backend(model, enabled) &
+        bind(C, name='gpr_model_set_hssvd_backend')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int), value :: enabled
+    end function
+
+    integer(c_int) function c_gpr_model_get_hssvd_backend(model, out) &
+        bind(C, name='gpr_model_get_hssvd_backend')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int) :: out
+    end function
+
     integer(c_int) function c_gpr_model_n_observations(model) &
         bind(C, name='gpr_model_n_observations')
       import :: c_ptr, c_int
@@ -817,6 +831,7 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
+    integer(c_int) :: use_hssvd_backend = 1  ! ABI 1.21
   end type
 
   !> Result of a prior-free negative log marginal-likelihood fit (ABI 1.13).
@@ -1964,6 +1979,8 @@ module gpr_optim
     procedure :: set_magn_sigma2 => gpmodel_set_magn_sigma2
     procedure :: get_sigma2 => gpmodel_get_sigma2
     procedure :: set_sigma2 => gpmodel_set_sigma2
+    procedure :: get_hssvd_backend => gpmodel_get_hssvd_backend
+    procedure :: set_hssvd_backend => gpmodel_set_hssvd_backend
     procedure :: get_jitter => gpmodel_get_jitter
     procedure :: get_alpha => gpmodel_get_alpha
     procedure :: n_observations => gpmodel_n_observations
@@ -2722,6 +2739,32 @@ contains
     integer(c_int) :: rc
 
     rc = c_gpr_model_set_sigma2(self%handle, val)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Select the HS-SVD stable-basis solver (.true.) or the Cholesky factor.
+  !> A trained model is conditioned again at its current hyperparameters.
+  subroutine gpmodel_set_hssvd_backend(self, enabled, ierr)
+    class(GPModel), intent(inout) :: self
+    logical, intent(in) :: enabled
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_set_hssvd_backend(self%handle, &
+                                       merge(1_c_int, 0_c_int, enabled))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Whether the model conditions on the HS-SVD stable basis.
+  ! INTENT(INOUT) preserves the caller value when C rejects the handle.
+  subroutine gpmodel_get_hssvd_backend(self, enabled, ierr)
+    class(GPModel), intent(in) :: self
+    logical, intent(inout) :: enabled
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, c_enabled
+
+    rc = c_gpr_model_get_hssvd_backend(self%handle, c_enabled)
+    if (rc == GPR_SUCCESS) enabled = c_enabled /= 0
     if (present(ierr)) ierr = int(rc)
   end subroutine
 

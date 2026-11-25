@@ -756,6 +756,7 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.tp_hyperprior_b = 1e-20;
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
+    c.use_hssvd_backend = 1;
     return c;
 }
 
@@ -1297,6 +1298,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     replacement->initialize(params, atoms_config);
     replacement->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     replacement->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+    replacement->setHssvdBackend(config->use_hssvd_backend != 0);
     model->model = std::move(replacement);
     model->atoms_config = std::move(atoms_config);
     model->training_data = gpr::Observation();
@@ -3120,6 +3122,27 @@ int gpr_model_set_sigma2(gpr_model_t model, double value)
     GPR_CATCH
 }
 
+int gpr_model_set_hssvd_backend(gpr_model_t model, int enabled)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    model->model->switchHssvdBackend(
+        enabled != 0, model->trained ? &model->training_data : nullptr);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_get_hssvd_backend(gpr_model_t model, int* out)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *out = model->model->getHssvdBackend() ? 1 : 0;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_set_rff_features(gpr_model_t model, int n_features,
                                double force_tol_fraction)
 {
@@ -4530,6 +4553,8 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
             neb_cfg.use_zbl_prior_mean || model->use_zbl_prior_mean != 0;
         neb_cfg.use_ff_prior_mean =
             neb_cfg.use_ff_prior_mean || model->use_ff_prior_mean != 0;
+        neb_cfg.use_hssvd_solver =
+            neb_cfg.use_hssvd_solver && model->use_hssvd_backend != 0;
     }
 
     // The kernel's atoms, the frozen ones at their R_initial positions.

@@ -689,6 +689,8 @@ def check_python(spec: dict) -> dict:
         "gpr_model_set_magn_sigma2": ("core_cls", "_core", "GaussianProcessRegression.set_magn_sigma2", ("magn_sigma2",), "None", ()),
         "gpr_model_get_sigma2": ("core_cls", "_core", "GaussianProcessRegression.get_sigma2", (), "float", ()),
         "gpr_model_set_sigma2": ("core_cls", "_core", "GaussianProcessRegression.set_sigma2", ("sigma2", "observations"), "None", ("InvalidArgumentError",)),
+        "gpr_model_get_hssvd_backend": ("core_cls", "_core", "GaussianProcessRegression.get_hssvd_backend", (), "bool", ()),
+        "gpr_model_set_hssvd_backend": ("core_cls", "_core", "GaussianProcessRegression.set_hssvd_backend", ("enabled",), "None", ()),
         "gpr_model_set_rff_features": ("core_cls", "_core", "GaussianProcessRegression.set_rff_features_requested", ("n_features",), "None", ()),
         "gpr_model_predict_energy_variance_interval": ("core_cls", "_core", "GaussianProcessRegression.predict_energy_variance_interval", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError", "CholeskyError")),
         "gpr_model_predict_energy_variance_interval_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_energy_variance_interval", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError", "CholeskyError")),
@@ -1085,6 +1087,7 @@ def check_python(spec: dict) -> dict:
             "tp_hyperprior_b": "get_hyperprior_b",
             "use_zbl_prior_mean": "set_use_zbl_prior_mean",
             "use_ff_prior_mean": "set_use_ff_prior_mean",
+            "use_hssvd_backend": "set_hssvd_backend",
         },
         "gpr_dimer_config_t": {
             "dimer_sep": "canonical_dimer_parameters",

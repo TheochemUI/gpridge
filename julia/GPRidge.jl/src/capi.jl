@@ -424,10 +424,13 @@ function model_create(type::Integer=GPR_MODEL_GP)
     return Model(ptr)
 end
 
-function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=nothing)
+function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=nothing,
+                    use_hssvd_backend=nothing)
     cfg = ccall((:gpr_model_config_defaults, lib[]), ModelConfig, ())
     max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
     report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
+    use_hssvd_backend === nothing ||
+        (cfg = with(cfg; use_hssvd_backend=Cint(use_hssvd_backend ? 1 : 0)))
     pref = Ref(cfg)
     status = GC.@preserve pref begin
         ccall((:gpr_model_init, lib[]), Cint,
@@ -1130,6 +1133,18 @@ end
 function model_set_sigma2(model::Model, value::Real)
     check(ccall((:gpr_model_set_sigma2, lib[]), Cint,
                 (Ptr{Cvoid}, Cdouble), handle(model), Cdouble(value)))
+    return model
+end
+
+function model_hssvd_backend(model::Model)
+    out = Ref{Cint}(0)
+    check(ccall((:gpr_model_get_hssvd_backend, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
+    return out[] != 0
+end
+
+function model_set_hssvd_backend(model::Model, enabled::Bool)
+    check(ccall((:gpr_model_set_hssvd_backend, lib[]), Cint,
+                (Ptr{Cvoid}, Cint), handle(model), Cint(enabled ? 1 : 0)))
     return model
 end
 

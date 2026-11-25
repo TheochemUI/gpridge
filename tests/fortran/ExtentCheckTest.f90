@@ -33,7 +33,7 @@ program extent_check_test
   real(c_double) :: append_gradient(n_coords), append_energy
   real(c_double), allocatable :: ls(:)
   integer :: ierr, i, n_ls, restarts
-  logical :: supported
+  logical :: supported, hssvd
 
   do i = 0, n_obs - 1
     R(i * n_coords + 1:(i + 1) * n_coords) = &
@@ -51,6 +51,9 @@ program extent_check_test
   model = GPModel(GPR_MODEL_GP)
   call model%init(config, atoms, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'init failed'
+  hssvd = .false.
+  call model%get_hssvd_backend(hssvd, ierr)
+  if (ierr /= GPR_SUCCESS .or. .not. hssvd) error stop 'hssvd backend not on by default'
 
   ! train and update: every array is measured
   call model%train(R(1:n_obs * n_coords - 1), E, G, n_obs, n_coords, ierr)
@@ -218,6 +221,16 @@ program extent_check_test
   call model%fit_restarts(restarts, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'fit_restarts failed'
   if (restarts /= 0) error stop 'normal evidence fit unexpectedly restarted'
+  ! The evidence fit keeps the Cholesky factor its bordered update extends.
+  hssvd = .true.
+  call model%get_hssvd_backend(hssvd, ierr)
+  if (ierr /= GPR_SUCCESS .or. hssvd) error stop 'evidence fit kept hssvd'
+  call model%set_hssvd_backend(.true., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'set_hssvd_backend on failed'
+  call model%get_hssvd_backend(hssvd, ierr)
+  if (ierr /= GPR_SUCCESS .or. .not. hssvd) error stop 'hssvd backend still off'
+  call model%set_hssvd_backend(.false., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'set_hssvd_backend off failed'
 
   call gpr_lj_energy(query(1:n_coords), 2, 1.0d0, 1.0d0, append_energy, &
       append_gradient, ierr)
@@ -268,6 +281,10 @@ program extent_check_test
   call model%fit_restarts(restarts, ierr)
   if (ierr == GPR_SUCCESS) error stop 'released model reported restarts'
   if (restarts /= -1) error stop 'a refused fit_restarts wrote'
+  hssvd = .true.
+  call model%get_hssvd_backend(hssvd, ierr)
+  if (ierr == GPR_SUCCESS) error stop 'released model reported its solver'
+  if (.not. hssvd) error stop 'a refused get_hssvd_backend wrote'
 
   do i = 0, n_restart_obs - 1
     restart_R(i * n_coords + 1:(i + 1) * n_coords) = &

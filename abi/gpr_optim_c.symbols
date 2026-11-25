@@ -68,6 +68,7 @@ gpr_model_fit_iterations
 gpr_model_fit_restarts
 gpr_model_fit_stop_reason
 gpr_model_get_alpha
+gpr_model_get_hssvd_backend
 gpr_model_get_jitter
 gpr_model_get_lengthscales
 gpr_model_get_magn_sigma2
@@ -93,6 +94,7 @@ gpr_model_predict_variance_checked
 gpr_model_prediction_factors
 gpr_model_prediction_supported
 gpr_model_prediction_supported_checked
+gpr_model_set_hssvd_backend
 gpr_model_set_lengthscales
 gpr_model_set_magn_sigma2
 gpr_model_set_rff_features

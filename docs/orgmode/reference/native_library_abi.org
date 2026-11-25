@@ -174,6 +174,11 @@ library's. =abi/gpr_optim_c.symbols= lists every exported function, and
 library. [[file:../howto/native_packages.org][Native packages and downstream bindings]] shows a
 consumer that calls =GPR_ABI_CHECK()=.
 
+ABI 1.21 appends =use_hssvd_backend= to =gpr_model_config_t=, which grows from
+112 to 120 bytes on LP64. =gpr_model_config_defaults= returns the larger struct
+and =gpr_model_init= reads the new field, so a caller that keeps a
+=gpr_model_config_t= compiled against an older header has to be rebuilt.
+
 * Related pages
 
 - [[file:../getting-started/installation.org][Install GPRidge]]: the routes and prerequisites.

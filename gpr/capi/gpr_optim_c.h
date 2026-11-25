@@ -477,6 +477,11 @@ typedef struct {
     double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
     int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
     int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
+    int use_hssvd_backend;  /**< ABI 1.21: 1 conditions on the HS-SVD stable
+                                 basis, 0 on the Cholesky factor. The GP
+                                 NEB searches also turn the band's stable
+                                 basis off for 0, unless their LOO objective
+                                 needs it. Default: 1 */
 } gpr_model_config_t;
 
 /** @brief Library defaults of every gpr_model_config_t field. */
@@ -1961,6 +1966,26 @@ int gpr_model_get_sigma2(gpr_model_t model, double* out);
 /** @brief Set a positive finite physical output-noise variance and refresh a
  *  trained model's noise-dependent posterior state. */
 int gpr_model_set_sigma2(gpr_model_t model, double value);
+
+/**
+ * @brief Select the posterior solver (ABI 1.21): nonzero `enabled` conditions
+ * on the HS-SVD stable basis, 0 on the Cholesky factor.
+ *
+ * gpr_model_init sets it from gpr_model_config_t::use_hssvd_backend. On a
+ * trained model a change conditions the posterior again on the training
+ * data at the current hyperparameters, as gpr_model_set_sigma2 does; the
+ * next train or update fits with the selected solver. GPR_ERR_NULL_HANDLE
+ * for a NULL model and GPR_ERR_INVALID_ARG for an uninitialised one.
+ */
+int gpr_model_set_hssvd_backend(gpr_model_t model, int enabled);
+
+/**
+ * @brief Whether the model conditions on the HS-SVD stable basis (ABI 1.21):
+ * writes 1 or 0 to `*out`. GPR_ERR_NULL_HANDLE for a NULL model and
+ * GPR_ERR_INVALID_ARG for an uninitialised model or a NULL `out`, which
+ * leave `*out` unwritten.
+ */
+int gpr_model_get_hssvd_backend(gpr_model_t model, int* out);
 
 /** @brief Report of the held-out random-feature selection (ABI 1.9). */
 typedef struct gpr_rff_selection {

@@ -1494,6 +1494,11 @@ public:
     {
         return use_hssvd_backend_;
     }
+    /// setHssvdBackend for a model that may already be conditioned. A change
+    /// drops the posterior of the previous solver; when @p full_observation
+    /// is non-null the posterior is conditioned on it again at the current
+    /// hyperparameters, as setLikelihoodNoiseVariance does.
+    void switchHssvdBackend(bool enabled, const Observation* full_observation);
     [[nodiscard]] bool hasReusableHssvdPosterior() const noexcept
     {
         return !active_posterior_ && hasMaterializedHssvdBackground();
@@ -4906,6 +4911,8 @@ private:
         return training_variance * outputVarianceScaleSquared();
     }
     void invalidateLikelihoodNoiseDependentState();
+    void reconditionOnFullData(const Observation& full_observation,
+                               bool rebuild_layered_rff);
     // Latch: the no-output-norm constant prior mean is computed on the first
     // data-bearing setHyperparameters and never overwritten. Incremental
     // target-dependent caches (HS-SVD rank-block appends) assume the output

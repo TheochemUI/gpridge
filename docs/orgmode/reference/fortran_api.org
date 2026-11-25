@@ -104,6 +104,7 @@ real(c_double) :: tp_hyperprior_a = 1.0d-20
 real(c_double) :: tp_hyperprior_b = 1.0d-20
 integer(c_int) :: use_zbl_prior_mean = 0
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: use_hssvd_backend = 1
 #+end_src
 
 ** ~MarginalLikelihoodReport~
@@ -588,6 +589,8 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%set_magn_sigma2~ | ~gpmodel_set_magn_sigma2~ |
 | ~%get_sigma2~ | ~gpmodel_get_sigma2~ |
 | ~%set_sigma2~ | ~gpmodel_set_sigma2~ |
+| ~%get_hssvd_backend~ | ~gpmodel_get_hssvd_backend~ |
+| ~%set_hssvd_backend~ | ~gpmodel_set_hssvd_backend~ |
 | ~%get_jitter~ | ~gpmodel_get_jitter~ |
 | ~%get_alpha~ | ~gpmodel_get_alpha~ |
 | ~%n_observations~ | ~gpmodel_n_observations~ |
@@ -956,6 +959,28 @@ Set noise variance
 subroutine gpmodel_set_sigma2(self, val, ierr)
   class(GPModel), intent(inout) :: self
   real(c_double), intent(in) :: val
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%get_hssvd_backend~
+
+Whether the model conditions on the HS-SVD stable basis. INTENT(INOUT) preserves the caller value when C rejects the handle.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_get_hssvd_backend(self, enabled, ierr)
+  class(GPModel), intent(in) :: self
+  logical, intent(inout) :: enabled
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%set_hssvd_backend~
+
+Select the HS-SVD stable-basis solver (.true.) or the Cholesky factor. A trained model is conditioned again at its current hyperparameters.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_hssvd_backend(self, enabled, ierr)
+  class(GPModel), intent(inout) :: self
+  logical, intent(in) :: enabled
   integer, intent(out), optional :: ierr
 #+end_src
 

@@ -4,7 +4,13 @@
 \alias{model_init}
 \title{Initialize a model}
 \usage{
-model_init(model, atoms, max_iter = NULL, report_level = NULL)
+model_init(
+  model,
+  atoms,
+  max_iter = NULL,
+  report_level = NULL,
+  use_hssvd_backend = NULL
+)
 }
 \arguments{
 \item{model}{A `gpr_model` handle.}
@@ -14,6 +20,9 @@ model_init(model, atoms, max_iter = NULL, report_level = NULL)
 \item{max_iter}{Optimizer iteration budget, or `NULL` for the library default.}
 
 \item{report_level}{`0` silent, `1` summary, `2` verbose, or `NULL`.}
+
+\item{use_hssvd_backend}{`TRUE` for the HS-SVD stable-basis solver, `FALSE`
+for the Cholesky factor, or `NULL` for the library default.}
 }
 \value{
 `model`, invisibly.

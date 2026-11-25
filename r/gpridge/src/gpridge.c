@@ -767,14 +767,24 @@ static SEXP gpridge_atoms_simple_config(SEXP n_atoms)
 static SEXP gpridge_model_config_defaults(void)
 {
     gpr_model_config_t c = gpr_model_config_defaults();
-    const char* names[16] = {
-        "sigma2",           "jitter_sigma2",   "magn_sigma2",
-        "const_sigma2",     "prior_mu",        "prior_nu",
-        "prior_s2",         "optim_alg",       "max_iter",
-        "tol_func",         "tol_sol",         "report_level",
-        "tp_hyperprior_a",  "tp_hyperprior_b", "use_zbl_prior_mean",
-        "use_ff_prior_mean"};
-    SEXP elts[16], out;
+    const char* names[17] = {"sigma2",
+                             "jitter_sigma2",
+                             "magn_sigma2",
+                             "const_sigma2",
+                             "prior_mu",
+                             "prior_nu",
+                             "prior_s2",
+                             "optim_alg",
+                             "max_iter",
+                             "tol_func",
+                             "tol_sol",
+                             "report_level",
+                             "tp_hyperprior_a",
+                             "tp_hyperprior_b",
+                             "use_zbl_prior_mean",
+                             "use_ff_prior_mean",
+                             "use_hssvd_backend"};
+    SEXP elts[17], out;
     PROTECT(elts[0] = scalar_real(c.sigma2));
     PROTECT(elts[1] = scalar_real(c.jitter_sigma2));
     PROTECT(elts[2] = scalar_real(c.magn_sigma2));
@@ -791,8 +801,9 @@ static SEXP gpridge_model_config_defaults(void)
     PROTECT(elts[13] = scalar_real(c.tp_hyperprior_b));
     PROTECT(elts[14] = scalar_int(c.use_zbl_prior_mean));
     PROTECT(elts[15] = scalar_int(c.use_ff_prior_mean));
-    PROTECT(out = named_list(names, elts, 16));
-    UNPROTECT(17);
+    PROTECT(elts[16] = scalar_int(c.use_hssvd_backend));
+    PROTECT(out = named_list(names, elts, 17));
+    UNPROTECT(18);
     return out;
 }
 
@@ -1194,12 +1205,14 @@ static SEXP gpridge_model_create(SEXP type)
 }
 
 static SEXP gpridge_model_init(SEXP model, SEXP atoms, SEXP max_iter,
-                               SEXP report_level)
+                               SEXP report_level, SEXP use_hssvd_backend)
 {
     gpr_model_config_t cfg = gpr_model_config_defaults();
     int status;
     if (max_iter != R_NilValue) cfg.max_iter = require_int(max_iter);
     if (report_level != R_NilValue) cfg.report_level = require_int(report_level);
+    if (use_hssvd_backend != R_NilValue)
+        cfg.use_hssvd_backend = Rf_asLogical(use_hssvd_backend) == TRUE;
     status = gpr_model_init(as_model(model), &cfg, as_atoms(atoms));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
@@ -1908,6 +1921,22 @@ static SEXP gpridge_model_sigma2(SEXP model)
 static SEXP gpridge_model_set_sigma2(SEXP model, SEXP value)
 {
     int status = gpr_model_set_sigma2(as_model(model), require_double(value));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_model_hssvd_backend(SEXP model)
+{
+    int value = 0;
+    int status = gpr_model_get_hssvd_backend(as_model(model), &value);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return Rf_ScalarLogical(value != 0);
+}
+
+static SEXP gpridge_model_set_hssvd_backend(SEXP model, SEXP enabled)
+{
+    int status = gpr_model_set_hssvd_backend(as_model(model),
+                                             Rf_asLogical(enabled) == TRUE);
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
 }
@@ -3351,7 +3380,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_atoms_n_pairtypes", (DL_FUNC)&gpridge_atoms_n_pairtypes, 1},
     {"gpridge_model_create", (DL_FUNC)&gpridge_model_create, 1},
     {"gpridge_model_type", (DL_FUNC)&gpridge_model_type, 1},
-    {"gpridge_model_init", (DL_FUNC)&gpridge_model_init, 4},
+    {"gpridge_model_init", (DL_FUNC)&gpridge_model_init, 5},
     {"gpridge_model_train", (DL_FUNC)&gpridge_model_train, 5},
     {"gpridge_model_train_marginal_likelihood",
      (DL_FUNC)&gpridge_model_train_marginal_likelihood, 4},
@@ -3394,6 +3423,9 @@ static const R_CallMethodDef CallEntries[] = {
      2},
     {"gpridge_model_sigma2", (DL_FUNC)&gpridge_model_sigma2, 1},
     {"gpridge_model_set_sigma2", (DL_FUNC)&gpridge_model_set_sigma2, 2},
+    {"gpridge_model_hssvd_backend", (DL_FUNC)&gpridge_model_hssvd_backend, 1},
+    {"gpridge_model_set_hssvd_backend",
+     (DL_FUNC)&gpridge_model_set_hssvd_backend, 2},
     {"gpridge_model_jitter", (DL_FUNC)&gpridge_model_jitter, 1},
     {"gpridge_model_alpha", (DL_FUNC)&gpridge_model_alpha, 2},
     {"gpridge_model_tp_prefactor", (DL_FUNC)&gpridge_model_tp_prefactor, 1},

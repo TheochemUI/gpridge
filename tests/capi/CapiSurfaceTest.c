@@ -504,6 +504,26 @@ static void test_model_hessian(void)
             CHECK(gpr_model_get_noise_floor_report(untrained, &noise) ==
                   GPR_ERR_NOT_TRAINED);
         }
+        {
+            int enabled = -1;
+            double energy = 0.0;
+            double gradient[N_COORDS];
+            CHECK(gpr_model_config_defaults().use_hssvd_backend == 1);
+            CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+            CHECK(enabled == 1);
+            CHECK(gpr_model_set_hssvd_backend(model, 0) == GPR_SUCCESS);
+            CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+            CHECK(enabled == 0);
+            CHECK(gpr_model_predict(model, queries, &energy, gradient,
+                                    N_COORDS) == GPR_SUCCESS);
+            CHECK(isfinite(energy));
+            CHECK(gpr_model_set_hssvd_backend(model, 1) == GPR_SUCCESS);
+            CHECK(gpr_model_get_hssvd_backend(model, NULL) ==
+                  GPR_ERR_INVALID_ARG);
+            CHECK(gpr_model_get_hssvd_backend(NULL, &enabled) ==
+                  GPR_ERR_NULL_HANDLE);
+            CHECK(gpr_model_set_hssvd_backend(NULL, 1) == GPR_ERR_NULL_HANDLE);
+        }
         CHECK(gpr_model_predict_energy_variance_interval(untrained, queries, 2,
                                                          N_COORDS, lo, hi) ==
               GPR_ERR_NOT_TRAINED);

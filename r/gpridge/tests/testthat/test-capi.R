@@ -278,6 +278,12 @@ test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize wor
 
   model_set_sigma2(model, 1e-4)
   expect_lt(abs(model_sigma2(model) - 1e-4), 1e-12)
+  expect_true(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, FALSE)
+  expect_false(model_hssvd_backend(model))
+  expect_true(is.finite(model_predict(model, q0)$energy))
+  model_set_hssvd_backend(model, TRUE)
+  expect_true(model_hssvd_backend(model))
   expect_gt(model_jitter(model), 0)
   expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
 

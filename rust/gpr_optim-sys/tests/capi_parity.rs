@@ -186,6 +186,12 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
 
     model.set_sigma2(1e-4).expect("set_sigma2");
     assert!((model.sigma2().expect("sigma2") - 1e-4).abs() < 1e-12);
+    assert!(model.hssvd_backend().expect("hssvd_backend"));
+    model.set_hssvd_backend(false).expect("set_hssvd_backend");
+    assert!(!model.hssvd_backend().expect("hssvd_backend"));
+    assert!(model.predict(&q0).expect("cholesky predict").0.is_finite());
+    model.set_hssvd_backend(true).expect("set_hssvd_backend");
+    assert!(model.hssvd_backend().expect("hssvd_backend"));
 
     let (ml, lengthscales) = model
         .train_marginal_likelihood(&r, &e, &g, n_obs as i32, n_coords as i32)

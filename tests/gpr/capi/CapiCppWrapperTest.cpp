@@ -196,6 +196,18 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     EXPECT_DOUBLE_EQ(model.sigma2(), 1e-4);
     EXPECT_GT(model.jitter(), 0.0);
     EXPECT_EQ(static_cast<int>(model.alpha(cap).size()), cap);
+
+    EXPECT_TRUE(model.hssvd_backend());
+    const std::vector<double> hssvd_alpha = model.alpha(cap);
+    model.set_hssvd_backend(false);
+    EXPECT_FALSE(model.hssvd_backend());
+    const std::vector<double> cholesky_alpha = model.alpha(cap);
+    for (int i = 0; i < cap; ++i)
+        EXPECT_NEAR(cholesky_alpha[i], hssvd_alpha[i],
+                    1e-6 * (1.0 + std::abs(hssvd_alpha[i])))
+            << i;
+    model.set_hssvd_backend(true);
+    EXPECT_TRUE(model.hssvd_backend());
 }
 
 TEST(CapiCppWrapper, PotentialWithUncertaintyAndUncertifiedDimerStop)

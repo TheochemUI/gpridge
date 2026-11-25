@@ -265,13 +265,31 @@ GaussianProcessRegression::setLikelihoodNoiseVariance(
         return LikelihoodNoiseVarianceUpdate::Updated;
     }
 
-    updateModelWithFullData(*full_observation);
+    reconditionOnFullData(*full_observation, rebuild_layered_rff);
+    return LikelihoodNoiseVarianceUpdate::Rebuilt;
+}
+
+void GaussianProcessRegression::reconditionOnFullData(
+    const Observation& full_observation, bool rebuild_layered_rff)
+{
+    updateModelWithFullData(full_observation);
     if (rebuild_layered_rff && !rff_replaces_exact_ &&
         is_decomposed_succesfully && rff_features_requested_ > 0 &&
-        full_observation->E.size() > 0 && !zblPriorMeanActive()) {
-        buildRFFModel(*full_observation, rff_features_requested_);
+        full_observation.E.size() > 0 && !zblPriorMeanActive()) {
+        buildRFFModel(full_observation, rff_features_requested_);
     }
-    return LikelihoodNoiseVarianceUpdate::Rebuilt;
+}
+
+void GaussianProcessRegression::switchHssvdBackend(
+    bool enabled, const Observation* full_observation)
+{
+    if (use_hssvd_backend_ == enabled) return;
+    const bool rebuild_layered_rff =
+        rff_features_ > 0 && !rff_replaces_exact_ && rff_model_.isBuilt();
+    use_hssvd_backend_ = enabled;
+    invalidateLikelihoodNoiseDependentState();
+    if (full_observation != nullptr)
+        reconditionOnFullData(*full_observation, rebuild_layered_rff);
 }
 
 bool GaussianProcessRegression::applyLikelihoodNoiseVarianceFloor(

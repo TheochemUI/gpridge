@@ -1369,6 +1369,18 @@ public:
         check(gpr_model_set_sigma2(handle_, value));
     }
 
+    [[nodiscard]] bool hssvd_backend() const
+    {
+        int out = 0;
+        check(gpr_model_get_hssvd_backend(handle_, &out));
+        return out != 0;
+    }
+
+    void set_hssvd_backend(bool enabled)
+    {
+        check(gpr_model_set_hssvd_backend(handle_, enabled ? 1 : 0));
+    }
+
     void set_rff_features(int n_features, double force_tol_fraction = 0.0)
     {
         check(gpr_model_set_rff_features(handle_, n_features,

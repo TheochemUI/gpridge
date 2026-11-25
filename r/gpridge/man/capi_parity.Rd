@@ -39,6 +39,8 @@
 \alias{model_set_magn_sigma2}
 \alias{model_set_rff_features}
 \alias{model_set_sigma2}
+\alias{model_hssvd_backend}
+\alias{model_set_hssvd_backend}
 \alias{model_sigma2}
 \alias{model_tp_prefactor}
 \alias{model_train_marginal_likelihood}
@@ -137,6 +139,8 @@ model_set_lengthscales(model, values)
 model_set_magn_sigma2(model, value)
 model_sigma2(model)
 model_set_sigma2(model, value)
+model_hssvd_backend(model)
+model_set_hssvd_backend(model, enabled)
 model_jitter(model)
 model_alpha(model, capacity)
 model_tp_prefactor(model)

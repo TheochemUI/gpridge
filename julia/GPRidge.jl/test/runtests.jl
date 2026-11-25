@@ -514,6 +514,12 @@ end
 
     model_set_sigma2(model, 1e-4)
     @test isapprox(model_sigma2(model), 1e-4; atol=1e-12)
+    @test model_hssvd_backend(model)
+    model_set_hssvd_backend(model, false)
+    @test !model_hssvd_backend(model)
+    @test isfinite(model_predict(model, q0).energy)
+    model_set_hssvd_backend(model, true)
+    @test model_hssvd_backend(model)
     @test model_jitter(model) > 0.0
     @test length(model_alpha(model, n_obs * (1 + n_coords))) == n_obs * (1 + n_coords)
 
