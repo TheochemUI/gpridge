@@ -2760,13 +2760,21 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
             ffPriorMeanActive()    ? ff_prior_mean_->hessianPairs(R.row(0))
             : zblPriorMeanActive() ? zbl_prior_mean_->hessianPairs(R.row(0))
                                    : std::vector<priors::PriorHessianPair>{};
-        if (!prior_pairs.empty())
-            step = [mean = std::move(step), prior_pairs](
+        const Eigen::MatrixXd secant_hessian = secantQuadraticPriorActive()
+                                                   ? secantQuadraticHessian()
+                                                   : Eigen::MatrixXd();
+        if (!prior_pairs.empty() || secant_hessian.size() > 0)
+            step = [mean = std::move(step), prior_pairs, secant_hessian](
                        const Eigen::VectorXd& direction,
                        Eigen::VectorXd& action, bool& exact_refusal) {
                 if (!mean(direction, action, exact_refusal)) return false;
-                action +=
-                    priors::applyPriorHessianPairs(prior_pairs, direction);
+                if (!prior_pairs.empty())
+                    action +=
+                        priors::applyPriorHessianPairs(prior_pairs, direction);
+                if (secant_hessian.size() > 0) {
+                    if (secant_hessian.cols() != direction.size()) return false;
+                    action += secant_hessian * direction;
+                }
                 return action.allFinite();
             };
     }
@@ -2867,6 +2875,14 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
             else if (zblPriorMeanActive())
                 priors::addPriorHessianPairs(
                     zbl_prior_mean_->hessianPairs(R.row(0)), hessian);
+            if (secantQuadraticPriorActive()) {
+                const Eigen::MatrixXd& secant = secantQuadraticHessian();
+                if (secant.rows() != dof || secant.cols() != dof) {
+                    hessian.resize(0, 0);
+                    return false;
+                }
+                hessian += secant;
+            }
             if (hessian.allFinite()) return true;
         }
         hessian.resize(0, 0);
@@ -3019,6 +3035,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                     else if (zblPriorMeanActive())
                         hessian_vector += priors::applyPriorHessianPairs(
                             zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+                    if (secantQuadraticPriorActive())
+                        hessian_vector += secantQuadraticHessian() * direction;
                     if (!hessian_vector.allFinite()) {
                         hessian_vector.resize(0);
                         return false;
