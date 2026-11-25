@@ -3317,6 +3317,11 @@ protected:
     /// posterior alpha in the caller's index space.
     [[nodiscard]] Eigen::VectorXd unpermuteTrainingVector(
         const Eigen::VectorXd& input) const;
+    /// First and second derivatives of the learned likelihood noise variance
+    /// along @p direction: the rigid-block covariance derivatives of the
+    /// rigid-null deflated objective, whose rigid block is noise alone.
+    [[nodiscard]] std::pair<double, double> rigidNoiseDerivatives(
+        const Eigen::VectorXd& direction) const;
 
     /**
      * @brief Evaluate the energy function (un-normalized negative log marginal
