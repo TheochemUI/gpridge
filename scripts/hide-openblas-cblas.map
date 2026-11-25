@@ -6,4 +6,10 @@
     openblas_*;
     sgemm_batch*;
     dgemm_batch*;
+    _ZN5Eigen*;
+    _ZNK5Eigen*;
+    _ZGVN5Eigen*;
+    _ZTVN5Eigen*;
+    _ZTIN5Eigen*;
+    _ZTSN5Eigen*;
 };

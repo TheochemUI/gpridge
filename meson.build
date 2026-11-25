@@ -1926,6 +1926,24 @@ libgpr_canonical_tiles = shared_library(
 )
 gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
 
+# Eigen emits externally visible template functions from clients by default.
+# Make the instantiations in this DSO local, so references made inside it bind
+# to them and a vectorized client cannot interpose those functions and change
+# the library's canonical arithmetic. The map hides only the Eigen namespace:
+# -Wl,-Bsymbolic-functions would bind every function of the DSO, including
+# the readcon-db symbols that gprn's own copy has to interpose. A link takes
+# one anonymous version script, and the one that hides the static OpenBLAS
+# CBLAS entries (openblas_static_dep) carries the same Eigen patterns.
+gpr_optim_link_args = []
+gpr_optim_link_depends = openblas_uma_link_depends
+if openblas_archive == ''
+    gpr_optim_eigen_map = meson.project_source_root() / 'scripts' / 'hide-eigen-instantiations.map'
+    if cpp_compiler.has_link_argument('-Wl,--version-script=' + gpr_optim_eigen_map)
+        gpr_optim_link_args += ['-Wl,--version-script=' + gpr_optim_eigen_map]
+        gpr_optim_link_depends += files('scripts/hide-eigen-instantiations.map')
+    endif
+endif
+
 libgpr_optim = library(
     'gpr_optim',
     gpr_optim_sources,
@@ -1935,7 +1953,8 @@ libgpr_optim = library(
     link_with: gpr_optim_link_with,
     link_whole: [core_math_project.get_variable('core_math_lib')] + gpr_optim_link_whole,
     link_language: 'cpp',
-    link_depends: openblas_uma_link_depends,
+    link_args: gpr_optim_link_args,
+    link_depends: gpr_optim_link_depends,
     build_rpath: env_libdir,
     install_rpath: env_libdir,
     install: get_option('do_install'),
