@@ -348,7 +348,7 @@ integer(c_long) :: n_certificate_calls = 0
 
 ** ~DerivativeOptions~
 
-Options of the derivative primitives (gpr_derivative_options_t, ABI 1.15). The wrappers set struct_size.
+Options of the derivative primitives (gpr_derivative_options_t, ABI 1.19). The wrappers set struct_size.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -363,7 +363,7 @@ real(c_double) :: variance_step = 0.0d0
 
 ** ~DerivativeReport~
 
-Report of one derivative call (gpr_derivative_report_t, ABI 1.15). Written on success and on GPR_ERR_OUT_OF_SUPPORT.
+Report of one derivative call (gpr_derivative_report_t, ABI 1.19). Written on success and on GPR_ERR_OUT_OF_SUPPORT.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -382,7 +382,7 @@ integer(c_int) :: factor_appended = -1
 
 ** ~HTSTOptions~
 
-Prefactor options (gpr_htst_options_t, ABI 1.15); start from gpr_htst_options_defaults().
+Prefactor options (gpr_htst_options_t, ABI 1.19); start from gpr_htst_options_defaults().
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -401,7 +401,7 @@ real(c_double) :: variance_step = 0.0d0
 
 ** ~HTSTHalf~
 
-One half of the prefactor (gpr_htst_half_t, ABI 1.15).
+One half of the prefactor (gpr_htst_half_t, ABI 1.19).
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -2539,7 +2539,7 @@ subroutine gpr_htst_ln_prefactor(minimum, saddle, ln_nu, ln_nu_std, stat, errmsg
 
 ** ~gpr_request_prefactor~
 
-Prefactor settings of the searches started on this thread; absent options restore the defaults.
+Opt this thread's later searches into prefactor halves. Absent options set enabled and the surrogate. Searches stay off until this call.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_request_prefactor(options, masses, stat, errmsg)
@@ -2618,7 +2618,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | ~GPR_NEB_FORCE_TOLERANCE~ | 1 |
 | ~GPR_NEB_MODEL_NOISE_FLOOR~ | 2 |
 
-** Unit tags of the derivative primitives (gpr_energy_unit_t, gpr_length_unit_t, ABI 1.15). Labels only; nothing is converted
+** Unit tags of the derivative primitives (gpr_energy_unit_t, gpr_length_unit_t, ABI 1.19). Labels only; nothing is converted
 
 | Name | Value |
 |------+-------|
@@ -2632,7 +2632,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | ~GPR_LENGTH_UNIT_BOHR~ | 2 |
 | ~GPR_LENGTH_UNIT_NANOMETER~ | 3 |
 
-** Harmonic prefactors (gpr_htst_*_t, ABI 1.15)
+** Harmonic prefactors (gpr_htst_*_t, ABI 1.19)
 
 | Name | Value |
 |------+-------|

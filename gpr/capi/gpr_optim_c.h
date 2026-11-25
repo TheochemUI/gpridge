@@ -203,7 +203,7 @@ enum {
     GPR_ERR_UNSUPPORTED = -10,    /**< ABI 1.1: feature absent from this build,
                                        or a library or host it needs is missing */
     GPR_ERR_ABI = -11,            /**< ABI 1.1: header and library disagree */
-    GPR_ERR_OUT_OF_SUPPORT = -12, /**< ABI 1.15: a query's posterior energy
+    GPR_ERR_OUT_OF_SUPPORT = -12, /**< ABI 1.19: a query's posterior energy
                                        std exceeds the caller's threshold */
     GPR_ERR_INTERNAL = -99
 };
@@ -1932,11 +1932,11 @@ int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
 /** @} */
 
 /* ======================================================================
- * Section 6b: Posterior-Mean Derivatives (ABI 1.15)
+ * Section 6b: Posterior-Mean Derivatives (ABI 1.19)
  * ====================================================================== */
 
 /**
- * @defgroup gpr_capi_derivatives Posterior-mean derivatives (ABI 1.15)
+ * @defgroup gpr_capi_derivatives Posterior-mean derivatives (ABI 1.19)
  * @ingroup gpr_capi
  *
  * Batched derivatives and uncertainty of a trained GP model's posterior
@@ -1973,7 +1973,7 @@ int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
  * @{
  */
 
-/** @brief Energy unit tag (ABI 1.15). Labels only; nothing is converted. */
+/** @brief Energy unit tag (ABI 1.19). Labels only; nothing is converted. */
 typedef enum {
     GPR_ENERGY_UNIT_NATIVE = 0,
     GPR_ENERGY_UNIT_EV = 1,
@@ -1982,7 +1982,7 @@ typedef enum {
     GPR_ENERGY_UNIT_KJ_PER_MOL = 4
 } gpr_energy_unit_t;
 
-/** @brief Length unit tag (ABI 1.15). Labels only; nothing is converted. */
+/** @brief Length unit tag (ABI 1.19). Labels only; nothing is converted. */
 typedef enum {
     GPR_LENGTH_UNIT_NATIVE = 0,
     GPR_LENGTH_UNIT_ANGSTROM = 1,
@@ -1991,7 +1991,7 @@ typedef enum {
 } gpr_length_unit_t;
 
 /**
- * @brief Options of the derivative primitives (ABI 1.15).
+ * @brief Options of the derivative primitives (ABI 1.19).
  *
  * Set struct_size to sizeof(gpr_derivative_options_t); fields past
  * struct_size take their defaults. A NULL options pointer means the
@@ -2011,7 +2011,7 @@ typedef struct gpr_derivative_options {
 gpr_derivative_options_t gpr_derivative_options_defaults(void);
 
 /**
- * @brief Report of one derivative call (ABI 1.15).
+ * @brief Report of one derivative call (ABI 1.19).
  *
  * Set struct_size to sizeof(gpr_derivative_report_t); the library writes
  * only the first struct_size bytes, so an older caller's smaller struct
@@ -2175,7 +2175,7 @@ int gpr_model_condition_fixed_checked(
     gpr_derivative_report_t* report);
 
 /**
- * @brief Hessian-vector-product callback at a fixed point (ABI 1.15).
+ * @brief Hessian-vector-product callback at a fixed point (ABI 1.19).
  *
  * Writes H(positions) * vector (length n_coords) into hv_out. A callback
  * signals failure by writing a non-finite entry to hv_out.
@@ -2186,7 +2186,7 @@ typedef void (*gpr_hvp_fn)(int n_coords, const double* positions,
 
 /**
  * @brief Condition the posterior on a fixed point with an optional exact
- * Hessian or Hessian-vector-product callback (ABI 1.15).
+ * Hessian or Hessian-vector-product callback (ABI 1.19).
  *
  * When H_new (row-major n_coords x n_coords) or hvp is non-NULL, n_new must
  * be 1 and at most one of H_new and hvp may be given. The supplied Hessian or
@@ -2219,11 +2219,11 @@ int gpr_model_condition_fixed_hessian_checked(
 /** @} */
 
 /* ======================================================================
- * Section 6c: Harmonic Rate Prefactors (ABI 1.15)
+ * Section 6c: Harmonic Rate Prefactors (ABI 1.19)
  * ====================================================================== */
 
 /**
- * @defgroup gpr_capi_htst Harmonic rate prefactors (ABI 1.15)
+ * @defgroup gpr_capi_htst Harmonic rate prefactors (ABI 1.19)
  * @ingroup gpr_capi
  *
  * Harmonic transition-state theory in the Vineyard form
@@ -2261,20 +2261,20 @@ int gpr_model_condition_fixed_hessian_checked(
 /** @brief sqrt(eV / (Angstrom^2 amu)) in rad/s. */
 #define GPR_HTST_OMEGA_EV_ANGSTROM_AMU 9.82269385e13
 
-/** @brief Hessian a half is built from (ABI 1.15). */
+/** @brief Hessian a half is built from (ABI 1.19). */
 typedef enum {
     GPR_HTST_REFINED = 0,
     GPR_HTST_MEASURED = 1,
     GPR_HTST_SURROGATE = 2
 } gpr_htst_mode_t;
 
-/** @brief Stationary point of a half (ABI 1.15). */
+/** @brief Stationary point of a half (ABI 1.19). */
 typedef enum {
     GPR_HTST_MINIMUM = 0, /**< no negative mode expected */
     GPR_HTST_SADDLE = 1   /**< one negative mode expected */
 } gpr_htst_kind_t;
 
-/** @brief Outcome of a half (ABI 1.15). */
+/** @brief Outcome of a half (ABI 1.19). */
 typedef enum {
     GPR_HTST_OK = 0,
     GPR_HTST_NOT_CONVERGED = 1, /**< measurement budget spent first */
@@ -2283,7 +2283,7 @@ typedef enum {
     GPR_HTST_UNAVAILABLE = 3 /**< no Hessian could be formed */
 } gpr_htst_status_t;
 
-/** @brief Where a half's Hessian came from (ABI 1.15). */
+/** @brief Where a half's Hessian came from (ABI 1.19). */
 typedef enum {
     GPR_HTST_SOURCE_REFINED = 0,
     GPR_HTST_SOURCE_MEASURED = 1,
@@ -2293,7 +2293,7 @@ typedef enum {
         4 /**< a caller-supplied Hessian on the model */
 } gpr_htst_source_t;
 
-/** @brief Which stationary point of a search (ABI 1.15). */
+/** @brief Which stationary point of a search (ABI 1.19). */
 typedef enum {
     GPR_HTST_REACTANT = 0,   /**< NEB R_initial, or the minimizer's result */
     GPR_HTST_TRANSITION = 1, /**< the band's climbing image */
@@ -2301,16 +2301,19 @@ typedef enum {
 } gpr_htst_point_t;
 
 /**
- * @brief Prefactor options (ABI 1.15).
+ * @brief Prefactor options (ABI 1.19).
  *
  * Set struct_size to sizeof(gpr_htst_options_t); fields past struct_size
  * take their defaults. NULL means gpr_htst_options_defaults().
  */
 typedef struct gpr_htst_options {
     size_t struct_size;
-    int enabled;             /**< searches compute halves (default 1) */
-    int mode;                /**< gpr_htst_mode_t (default REFINED; the
-                                  searches' default is SURROGATE) */
+    int enabled;             /**< 1 opts a search in. Struct default 1;
+                                  searches stay off until
+                                  gpr_request_prefactor. */
+    int mode;                /**< gpr_htst_mode_t. Struct default REFINED.
+                                  gpr_request_prefactor(NULL) selects
+                                  SURROGATE. */
     int project_translation; /**< default 1 */
     int project_rotation;    /**< default 1 */
     int max_measured;        /**< refined directions at most; 0: all */
@@ -2324,14 +2327,15 @@ typedef struct gpr_htst_options {
 gpr_htst_options_t gpr_htst_options_defaults(void);
 
 /**
- * @brief One half of the prefactor (ABI 1.15).
+ * @brief One half of the prefactor (ABI 1.19).
  *
  * Set struct_size to sizeof(gpr_htst_half_t); the library writes only the
  * first struct_size bytes. ln_sum is in ln of the frequency unit set by
  * omega_scale. ln_sum_std is the GP-variance estimate of the spread of
- * ln_sum from the unmeasured directions, including inter-mode covariance
- * across positive modes: an estimate, never a certificate, and 0 for a
- * measured Hessian. oracle_calls counts this half's own oracle calls.
+ * ln_sum from the unmeasured positive modes: the root-sum-square of their
+ * independent diagonal curvature variances. Covariance between modes is
+ * not included. An estimate, never a certificate, and 0 for a measured
+ * Hessian. oracle_calls counts this half's own oracle calls.
  */
 typedef struct gpr_htst_half {
     size_t struct_size;
@@ -2400,28 +2404,37 @@ int gpr_htst_half_checked(gpr_model_t model, gpr_oracle_fn oracle,
  * @brief ln nu = minimum->ln_sum - saddle->ln_sum and its spread
  * sqrt(std_min^2 + std_saddle^2). GPR_ERR_INVALID_ARG unless the halves
  * are a GPR_HTST_MINIMUM and a GPR_HTST_SADDLE with status OK or
- * NOT_CONVERGED.
+ * NOT_CONVERGED, and the minimum has exactly one more real (positive)
+ * mode than the saddle (n_modes).
  */
 int gpr_htst_ln_prefactor(const gpr_htst_half_t* minimum,
                           const gpr_htst_half_t* saddle, double* ln_nu,
                           double* ln_nu_std);
 
 /**
- * @brief Prefactor settings of the searches started on this thread.
+ * @brief Opt this thread's later searches into prefactor halves.
  *
- * Every GP NEB search (gpr_neb_search_gp, gpr_neb_search_gp_potential,
- * gpr_ocineb_search and gpr_neb_search in a GP mode) and gpr_minimize
- * computes its halves by default: the NEB its reactant, climbing image and
- * product, the minimizer its result. A half reuses the search's own oracle
- * evaluations through a GP fitted on the ones nearest the point, so the
- * default (SURROGATE, enabled) adds no oracle call. A climbing image whose
- * index stencil the search measured (gpr_neb_request_index_certificate)
- * uses that measured Hessian instead. REFINED or MEASURED spend oracle
- * calls after the search; those calls reach the caller's callback and are
- * counted in the half, not in the search's reports. The option settings
- * persist on the thread until the next call (NULL restores the defaults);
- * explicit masses are copied and consumed by the next search so per-system
- * mass arrays do not leak into later searches.
+ * Searches do not compute halves until this call. It covers every
+ * gpr_neb_search* entry, including local and periodic bands, and
+ * gpr_minimize. NULL options opt in with enabled = 1 and
+ * GPR_HTST_SURROGATE: the half reuses the search's own evaluations
+ * through a GP fitted on the ones nearest the point, and that mode adds
+ * no oracle call. The NEB stores the reactant, the climbing image and the
+ * product; the minimizer stores its result. A climbing image whose index
+ * stencil the search measured (gpr_neb_request_index_certificate) uses
+ * that measured Hessian instead. REFINED or MEASURED spend oracle calls
+ * after the search; those calls reach the caller's callback and are
+ * counted in the half, not in the search's reports. Pass enabled = 0 to
+ * turn the request off. The settings persist on the thread until the next
+ * call. Explicit masses are copied and consumed by the next search.
+ *
+ * A half that cannot be formed is still stored, with status
+ * GPR_HTST_UNAVAILABLE and a message. gpr_search_prefactor and
+ * gpr_neb_result_prefactor return GPR_SUCCESS for that half. They return
+ * GPR_ERR_UNSUPPORTED only when the search did not opt in or has no half
+ * at that point. A request whose coordinates are not a whole number of
+ * atoms fails the search with GPR_ERR_INVALID_ARG. Nothing is dropped and
+ * nothing is replaced by another mode.
  */
 int gpr_request_prefactor(const gpr_htst_options_t* options,
                           const double* masses, int n_masses);
@@ -2429,11 +2442,12 @@ int gpr_request_prefactor(const gpr_htst_options_t* options,
 /**
  * @brief A half of the last search on this thread.
  *
- * GPR_ERR_UNSUPPORTED when that search did not compute this point (a
- * minimizer has only GPR_HTST_REACTANT) or prefactors were disabled (a
- * search with enabled == 0 or a plain non-GP band clears the stored
- * halves). frequencies_out and measured_out are as in gpr_htst_half and
- * may be NULL; otherwise n_coords must be the search's moving coordinates.
+ * GPR_ERR_UNSUPPORTED when that search did not opt in or has no half at
+ * this point (a minimizer has only GPR_HTST_REACTANT). A stored half with
+ * status GPR_HTST_UNAVAILABLE is still returned: the search opted in and
+ * that point could not form a Hessian. frequencies_out and measured_out
+ * are as in gpr_htst_half and may be NULL; otherwise n_coords must be the
+ * search's moving coordinates.
  */
 int gpr_search_prefactor(int point, gpr_htst_half_t* half,
                          double* frequencies_out, int* measured_out,

@@ -2739,7 +2739,7 @@ pub fn oracle_leps(positions: &[f64; 2]) -> (f64, [f64; 2]) {
     (e, g)
 }
 
-// ----- Posterior-mean derivatives and harmonic prefactors (ABI 1.15) -----
+// ----- Posterior-mean derivatives and harmonic prefactors (ABI 1.19) -----
 
 pub fn derivative_options_defaults() -> raw::gpr_derivative_options_t {
     unsafe { raw::gpr_derivative_options_defaults() }
@@ -3617,8 +3617,8 @@ pub fn htst_ln_prefactor(
     Ok((ln_nu, ln_nu_std))
 }
 
-/// Prefactor settings of the searches started on this thread; `None`
-/// restores the defaults (enabled, SURROGATE).
+/// Opt the searches started on this thread into prefactor halves.
+/// Searches stay off until this call. `None` sets enabled and SURROGATE.
 pub fn request_prefactor(
     options: Option<&raw::gpr_htst_options_t>,
     masses: Option<&[f64]>,

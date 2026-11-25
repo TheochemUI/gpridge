@@ -844,7 +844,12 @@ def test_diagonal_ln_sum_std_matches_mode_variances_and_blocks_early_stop(
 
     total_var, r_tot = gp.hessian_trace_variance(x[None, :], w_sum[None, :, :])
     assert r_tot.ok()
-    assert float(total_var[0]) != diagonal_total_var
+    # The diagonal sum defines ln_sum_std. The full trace must differ from
+    # it by more than 1e-8 of the larger magnitude, the same gap the C test
+    # requires. A bare != would also pass a one-ulp difference.
+    full_trace = float(total_var[0])
+    variance_scale = max(abs(full_trace), abs(diagonal_total_var))
+    assert abs(full_trace - diagonal_total_var) > 1e-8 * variance_scale
     expected_std = math.sqrt(max(diagonal_total_var, 0.0))
     assert half.ln_sum_std == pytest.approx(expected_std, rel=1e-9, abs=1e-12)
     assert half.ln_sum_std > max_mode_std * 1.1

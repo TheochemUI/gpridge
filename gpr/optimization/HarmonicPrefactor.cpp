@@ -131,7 +131,8 @@ Half unavailableHalf(Kind kind, Source source, Eigen::Index n_coords,
 }
 
 /// ln_sum, frequencies and index of a spectrum. `ln_sum_std` is the
-/// correlated GP-variance spread across positive unmeasured directions.
+/// root-sum-square of the independent diagonal GP variances of the
+/// unmeasured positive modes. Covariance between modes is not included.
 Half summarize(const Spectrum& s, const Eigen::VectorXd& x, Kind kind,
                const Options& options, double ln_sum_std)
 {

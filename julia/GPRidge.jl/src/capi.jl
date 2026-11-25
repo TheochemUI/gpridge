@@ -121,7 +121,7 @@ const GPR_NEB_NOT_CONVERGED = Cint(0)
 const GPR_NEB_FORCE_TOLERANCE = Cint(1)
 const GPR_NEB_MODEL_NOISE_FLOOR = Cint(2)
 
-# Unit tags of the derivative primitives (ABI 1.15); labels only
+# Unit tags of the derivative primitives (ABI 1.19); labels only
 const GPR_ENERGY_UNIT_NATIVE = Cint(0)
 const GPR_ENERGY_UNIT_EV = Cint(1)
 const GPR_ENERGY_UNIT_HARTREE = Cint(2)
@@ -132,7 +132,7 @@ const GPR_LENGTH_UNIT_ANGSTROM = Cint(1)
 const GPR_LENGTH_UNIT_BOHR = Cint(2)
 const GPR_LENGTH_UNIT_NANOMETER = Cint(3)
 
-# Harmonic prefactors (gpr_htst_*_t, ABI 1.15)
+# Harmonic prefactors (gpr_htst_*_t, ABI 1.19)
 const GPR_HTST_REFINED = Cint(0)
 const GPR_HTST_MEASURED = Cint(1)
 const GPR_HTST_SURROGATE = Cint(2)
@@ -2029,7 +2029,7 @@ function dimer_search_potential(pot::Potential, atoms::Atoms, positions, orienta
 end
 
 # ---------------------------------------------------------------------------
-# Posterior-mean derivatives and harmonic prefactors (ABI 1.15)
+# Posterior-mean derivatives and harmonic prefactors (ABI 1.19)
 #
 # Points, vectors and gradients are matrices with one row per point. Hessians
 # are raw and in the model's native units; `project_rigid` projects rigid
@@ -2453,8 +2453,9 @@ function htst_ln_prefactor(minimum::HtstHalf, saddle::HtstHalf)
 end
 
 """
-Prefactor settings of the searches that follow on this thread; `nothing`
-restores the defaults (enabled, SURROGATE: no extra oracle call).
+Opt the searches that follow on this thread into prefactor halves.
+Searches stay off until this call. `nothing` sets enabled and SURROGATE,
+which adds no oracle call.
 """
 function request_prefactor(options::Union{Nothing,HtstOptions}=nothing; masses=nothing)
     m = _masses(masses)

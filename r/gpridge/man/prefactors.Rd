@@ -14,7 +14,7 @@
 \alias{htst_ln_prefactor}
 \alias{request_prefactor}
 \alias{search_prefactor}
-\title{Posterior-mean derivatives and harmonic rate prefactors (ABI 1.15)}
+\title{Posterior-mean derivatives and harmonic rate prefactors (ABI 1.19)}
 \description{
 Exact derivatives of a trained model's posterior mean, their posterior
 uncertainty, fixed-hyperparameter conditioning on new oracle rows, and
@@ -32,10 +32,12 @@ are probabilistic estimates, never certificates.
 A half is a list with the fields of \code{gpr_htst_half_t} plus
 \code{frequencies} and, for oracle halves, \code{measured} flags;
 \code{htst_ln_prefactor} combines a minimum and a saddle half into
-\eqn{\ln\nu}. Every GP NEB search and \code{minimize} compute their halves
-by default (\code{neb_search} results carry them as \code{prefactor});
-\code{request_prefactor} changes that for the searches that follow on the
-thread and \code{search_prefactor} reads the last search's halves.
+\eqn{\ln\nu}. Searches do not compute halves until
+\code{request_prefactor} opts this thread in with \code{enabled = 1}.
+\code{NULL} options do so and select the surrogate. \code{neb_search}
+results then carry the halves as \code{prefactor}, including local and
+periodic bands, and \code{search_prefactor} reads the last search. A half
+that cannot be formed has status \code{GPR_HTST_UNAVAILABLE}.
 }
 \usage{
 derivative_options_defaults()

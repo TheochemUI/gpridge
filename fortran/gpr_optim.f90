@@ -52,7 +52,7 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_NEB_MODEL_NOISE_FLOOR = 2
 
   ! Unit tags of the derivative primitives (gpr_energy_unit_t,
-  ! gpr_length_unit_t, ABI 1.15). Labels only; nothing is converted.
+  ! gpr_length_unit_t, ABI 1.19). Labels only; nothing is converted.
   integer(c_int), parameter, public :: GPR_ENERGY_UNIT_NATIVE       = 0
   integer(c_int), parameter, public :: GPR_ENERGY_UNIT_EV           = 1
   integer(c_int), parameter, public :: GPR_ENERGY_UNIT_HARTREE      = 2
@@ -63,7 +63,7 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_LENGTH_UNIT_BOHR      = 2
   integer(c_int), parameter, public :: GPR_LENGTH_UNIT_NANOMETER = 3
 
-  ! Harmonic prefactors (gpr_htst_*_t, ABI 1.15)
+  ! Harmonic prefactors (gpr_htst_*_t, ABI 1.19)
   integer(c_int), parameter, public :: GPR_HTST_REFINED   = 0
   integer(c_int), parameter, public :: GPR_HTST_MEASURED  = 1
   integer(c_int), parameter, public :: GPR_HTST_SURROGATE = 2
@@ -1072,7 +1072,7 @@ module gpr_optim
   end type
 
   !> Options of the derivative primitives (gpr_derivative_options_t,
-  !> ABI 1.15). The wrappers set struct_size.
+  !> ABI 1.19). The wrappers set struct_size.
   type, public, bind(C) :: DerivativeOptions
     integer(c_size_t) :: struct_size = 0
     integer(c_int) :: energy_unit = GPR_ENERGY_UNIT_NATIVE
@@ -1085,7 +1085,7 @@ module gpr_optim
     real(c_double) :: variance_step = 0.0d0
   end type
 
-  !> Report of one derivative call (gpr_derivative_report_t, ABI 1.15).
+  !> Report of one derivative call (gpr_derivative_report_t, ABI 1.19).
   !> Written on success and on GPR_ERR_OUT_OF_SUPPORT.
   type, public, bind(C) :: DerivativeReport
     integer(c_size_t) :: struct_size = 0
@@ -1102,7 +1102,7 @@ module gpr_optim
     integer(c_int) :: factor_appended = -1
   end type
 
-  !> Prefactor options (gpr_htst_options_t, ABI 1.15); start from
+  !> Prefactor options (gpr_htst_options_t, ABI 1.19); start from
   !> gpr_htst_options_defaults().
   type, public, bind(C) :: HTSTOptions
     integer(c_size_t) :: struct_size = 0
@@ -1117,7 +1117,7 @@ module gpr_optim
     real(c_double) :: variance_step = 0.0d0
   end type
 
-  !> One half of the prefactor (gpr_htst_half_t, ABI 1.15).
+  !> One half of the prefactor (gpr_htst_half_t, ABI 1.19).
   type, public, bind(C) :: HTSTHalf
     integer(c_size_t) :: struct_size = 0
     integer(c_int) :: status = GPR_HTST_UNAVAILABLE
@@ -1338,7 +1338,7 @@ module gpr_optim
       type(c_ptr), value :: energy_noise_rms, force_noise_rms, box, user_data
     end subroutine
 
-    !> gpr_hvp_fn: Hessian-vector-product callback at a fixed point (ABI 1.15).
+    !> gpr_hvp_fn: Hessian-vector-product callback at a fixed point (ABI 1.19).
     !> Writes H(positions) * vector into hv_out; non-finite entries signal failure.
     subroutine gpr_hvp_interface(n_coords, positions, vector, hv_out, &
         user_data) bind(C)
@@ -2035,7 +2035,7 @@ module gpr_optim
   end interface
 
   ! =====================================================================
-  ! C API bindings: posterior-mean derivatives and prefactors (ABI 1.15)
+  ! C API bindings: posterior-mean derivatives and prefactors (ABI 1.19)
   ! =====================================================================
 
   interface
@@ -2514,7 +2514,7 @@ module gpr_optim
   public :: gpr_ocineb_config_defaults, gpr_local_band_config_defaults
   public :: gpr_periodic_band_config_defaults
 
-  ! Posterior-mean derivatives and harmonic prefactors (ABI 1.15)
+  ! Posterior-mean derivatives and harmonic prefactors (ABI 1.19)
   public :: gpr_derivative_options_defaults
   public :: gpr_htst_options_defaults, gpr_htst_half_from_hessian
   public :: gpr_htst_half, gpr_htst_ln_prefactor
@@ -4595,7 +4595,7 @@ contains
   end subroutine
 
   ! =====================================================================
-  ! Posterior-mean derivatives and harmonic prefactors (ABI 1.15)
+  ! Posterior-mean derivatives and harmonic prefactors (ABI 1.19)
   ! =====================================================================
 
   !> gpr_derivative_options_defaults() with struct_size set.
@@ -4973,8 +4973,8 @@ contains
     if (present(ln_nu_std)) ln_nu_std = spread
   end subroutine
 
-  !> Prefactor settings of the searches started on this thread; absent
-  !> options restore the defaults.
+  !> Opt this thread's later searches into prefactor halves. Absent
+  !> options set enabled and the surrogate. Searches stay off until this call.
   subroutine gpr_request_prefactor(options, masses, stat, errmsg)
     type(HTSTOptions), intent(in), optional, target :: options
     real(c_double), intent(in), contiguous, optional, target :: masses(:)

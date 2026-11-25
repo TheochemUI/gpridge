@@ -2502,7 +2502,8 @@ NB_MODULE(_core, m) {
           "struct_size",
           [](const HtstOptions &) { return sizeof(gpr_htst_options_t); })
       .def_rw("enabled", &HtstOptions::enabled,
-              "Searches compute halves (request_prefactor).")
+              "1 opts searches in through request_prefactor. Searches stay off "
+              "until that call.")
       .def_rw("mode", &HtstOptions::mode)
       .def_rw("project_translation", &HtstOptions::project_translation)
       .def_rw("project_rotation", &HtstOptions::project_rotation)
@@ -2531,7 +2532,9 @@ NB_MODULE(_core, m) {
       .def_ro("n_measured", &htst::Half::n_measured)
       .def_ro("converged", &htst::Half::converged)
       .def_ro("ln_sum", &htst::Half::ln_sum)
-      .def_ro("ln_sum_std", &htst::Half::ln_sum_std)
+      .def_ro("ln_sum_std", &htst::Half::ln_sum_std,
+              "Root-sum-square of the independent diagonal GP variances of "
+              "the unmeasured positive modes.")
       .def_ro("imaginary_frequency", &htst::Half::imaginary_frequency)
       .def_ro("frequencies", &htst::Half::frequencies,
               "Signed mode frequencies (negative: imaginary), padded with "
@@ -5331,10 +5334,10 @@ NB_MODULE(_core, m) {
           raise_for_c_status(rc);
       },
       "options"_a = nb::none(), "masses"_a = nb::none(),
-      "Set how this thread's later searches (gp_neb, run_ocineb, "
-      "gp_minimize and the neb_search_* drivers) compute prefactor halves. "
-      "None restores the default: enabled, SURROGATE, no extra oracle "
-      "calls.");
+      "Opt this thread's later searches (gp_neb, run_ocineb, gp_minimize "
+      "and the neb_search_* drivers, including local and periodic bands) "
+      "into prefactor halves. Searches stay off until this call. None "
+      "sets enabled = 1 and SURROGATE, which adds no oracle call.");
 
   m.def(
       "search_prefactor",

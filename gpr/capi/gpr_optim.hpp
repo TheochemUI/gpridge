@@ -2145,8 +2145,8 @@ inline void htst_half_unchecked(const Model* model, gpr_oracle_fn oracle,
     return {ln_nu, ln_nu_std};
 }
 
-/// Prefactor settings of the searches started on this thread; nullptr
-/// restores the defaults.
+/// Opt the searches started on this thread into prefactor halves.
+/// Searches stay off until this call. nullptr sets enabled and SURROGATE.
 inline void request_prefactor(const HtstOptions* options = nullptr,
                               const std::vector<double>* masses = nullptr)
 {

@@ -15,7 +15,7 @@ runs over its real modes. gpridge computes \(\ln\nu\) in two halves, one per
 stationary point: =ln_sum= is \(\sum_i \ln\nu_i\) over the real modes, and
 \(\ln\nu = \) =ln_sum= (minimum) \(-\) =ln_sum= (saddle).
 
-*Status:* implemented (C ABI 1.15) in C, C++, Fortran, Python, R, Julia and
+*Status:* implemented (C ABI 1.19) in C, C++, Fortran, Python, R, Julia and
 Rust.
 
 * Choose how a half gets its Hessian
@@ -42,23 +42,30 @@ not be formed is =GPR_HTST_UNAVAILABLE=. Nothing falls back silently.
 
 * Read the halves of a search
 
-Every NEB search and =gpr_minimize= computes halves for its stationary
-points. The reactant and product of a band are minima and its climbing
-image is the saddle; the minimizer's result is the reactant. The default is
-the surrogate, built from the search's own evaluations, so a search costs
-exactly as many oracle calls as before. At each stationary point the
-default surrogate half fits a local GP on up to 40 nearest search
-evaluations, diagonalizes the \(d \times d\) posterior-mean Hessian
-(\(O(d^3)\)), and evaluates the curvature-variance stencil along each
-vibrational mode; pass =options.enabled = 0= to =gpr_request_prefactor=
-(or =request_prefactor=) to skip that post-search work on large-\(d\)
-runs where prefactors are not needed. =gpr_request_prefactor= also selects
-another mode for the thread's later searches. A NEB search that ran the
-index certificate (=gpr_neb_request_index_certificate=) uses its measured
-stencil Hessian for the saddle half, at no extra call
-(=GPR_HTST_SOURCE_STENCIL=).
+Prefactors of a search are opt-in. =gpr_neb_search*=, including the local
+and periodic bands, and =gpr_minimize= leave the stored halves empty until
+=gpr_request_prefactor= (or =request_prefactor=) opts this thread in. Set
+=options.enabled = 1= on that call. =NULL= does so and selects the
+surrogate. Without the call, =gpr_search_prefactor= returns
+=GPR_ERR_UNSUPPORTED=.
 
-The program minimizes a Lennard-Jones trimer twice: once with the default
+The reactant and product of a band are minima and its climbing image is
+the saddle; the minimizer's result is the reactant. The surrogate is built
+from the search's own evaluations, so an opted-in surrogate search costs
+exactly as many oracle calls as before. At each stationary point it fits a
+local GP on up to 40 nearest search evaluations, diagonalizes the
+\(d \times d\) posterior-mean Hessian (\(O(d^3)\)), and evaluates the
+curvature-variance stencil along each vibrational mode. =ln_sum_std= is
+the root-sum-square of the independent diagonal variances of the
+unmeasured positive modes. A later call selects the refined or measured
+mode, or turns the request off with =enabled = 0=. A NEB search that ran
+the index certificate (=gpr_neb_request_index_certificate=) uses its
+measured stencil Hessian for the saddle half, at no extra call
+(=GPR_HTST_SOURCE_STENCIL=). A half that cannot be formed is stored with
+status =GPR_HTST_UNAVAILABLE= and a message. The search does not drop the
+request or substitute another mode.
+
+The program minimizes a Lennard-Jones trimer twice: once with the surrogate
 request and once with the refined one. It then measures the full Hessian at
 the same point for reference. The extra oracle calls of the refined half
 reach the callback but not the search's own count.
@@ -167,10 +174,11 @@ assert abs(ln_nu - math.log(1.0 / (2.0 * math.pi))) < 1e-12
 print(f"ln nu = {ln_nu:.6f}, saddle |nu| = {saddle.imaginary_frequency:.6f}")
 #+end_src
 
-After a Python search, =search_prefactor(HtstPoint.REACTANT)= returns the
-half. =gp_neb= and =run_ocineb= compute halves when they are given an
-=atoms_config=. Without one they have no surrogate to fit, and
-=search_prefactor= raises =UnsupportedError= saying so.
+After a Python search that called =request_prefactor=,
+=search_prefactor(HtstPoint.REACTANT)= returns the half. =gp_neb= and
+=run_ocineb= store halves only after that call, and they need an
+=atoms_config= to fit the surrogate. Without one, or without the request,
+=search_prefactor= raises =UnsupportedError=.
 
 * Supply an exact Hessian or HVP callback when conditioning at a fixed point
 

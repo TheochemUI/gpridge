@@ -3912,6 +3912,10 @@ int gpr_htst_ln_prefactor(const gpr_htst_half_t* minimum,
         return fail(GPR_ERR_INVALID_ARG,
                     "gpr_htst_ln_prefactor needs a usable minimum half and a "
                     "usable saddle half");
+    if (minimum->n_modes != saddle->n_modes + 1)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_htst_ln_prefactor needs the minimum half to have "
+                    "exactly one more real mode than the saddle half");
     *ln_nu = minimum->ln_sum - saddle->ln_sum;
     if (ln_nu_std)
         *ln_nu_std = std::hypot(minimum->ln_sum_std, saddle->ln_sum_std);
@@ -5032,9 +5036,39 @@ static const char* resolve_local_configs(const gpr_neb_config_t* config,
     return nullptr;
 }
 
+// Atoms of an opted-in local or periodic band, in the coordinates the band
+// minimizes. A missing atoms handle is one moving atom per three coordinates.
+static gpr::AtomsConfiguration local_prefactor_atoms(const gpr_atoms_s* atoms,
+                                                     const double* R_initial,
+                                                     int n_coords,
+                                                     const double* box)
+{
+    if (n_coords <= 0 || n_coords % 3 != 0)
+        throw std::invalid_argument(
+            "prefactor requests need coordinates for a whole number of atoms");
+    gpr::AtomsConfiguration cfg;
+    if (atoms) {
+        cfg = search_atoms_config(*atoms, R_initial);
+    } else {
+        gpr_atoms_config_t simple = gpr_atoms_simple(n_coords / 3);
+        gpr_atoms_s made{make_atoms_config(&simple),
+                         n_coords / 3,
+                         n_coords / 3,
+                         1,
+                         0.0,
+                         false};
+        cfg = search_atoms_config(made, R_initial);
+    }
+    if (box) gpr::geometry::copyMicLattice(cfg.cell, box);
+    return cfg;
+}
+
 // Shared body of the local-band entry points. full_oracle takes the
 // coordinate length the caller passed. neb_cfg is complete, including
-// the local knobs and the certificate request.
+// the local knobs and the certificate request. An opted-in prefactor
+// request records the band and stores halves the same way as the other
+// band paths. A half that cannot be formed is stored with status
+// Unavailable; the request is not dropped.
 static gpr_neb_t run_configured_local_band(
     gpr::neb::NEBOracle full_oracle, const gpr_atoms_s* atoms,
     const double* box, const double* R_initial, const double* R_final,
@@ -5108,12 +5142,57 @@ static gpr_neb_t run_configured_local_band(
         };
     }
 
+    const htst::SearchRequest request = htst::takeSearchRequest();
+    htst::lastSearchHalves() = {};
+    gpr::AtomsConfiguration prefactor_atoms;
+    if (request.enabled) {
+        if (initial.size() <= 0 || initial.size() % 3 != 0)
+            throw std::invalid_argument(
+                "prefactor requests need coordinates for a whole number of "
+                "atoms");
+        prefactor_atoms =
+            local_prefactor_atoms(atoms, R_initial, n_coords, box);
+        htst::validateSearchRequest(request, prefactor_atoms, initial.size());
+    }
+    auto record = std::make_shared<htst::EvaluationRecord>();
+    const gpr::neb::NEBOracle evaluate = band_oracle;
+    if (request.enabled) {
+        const Eigen::Index band_size = initial.size();
+        band_oracle = [evaluate, layout, band_size,
+                       record](const Eigen::VectorXd& positions)
+            -> std::pair<double, Eigen::VectorXd> {
+            auto evaluated = evaluate(positions);
+            if (positions.size() == band_size)
+                record->add(positions, evaluated.first, evaluated.second);
+            else
+                record->add(layout.pack(positions), evaluated.first,
+                            layout.pack(evaluated.second));
+            return evaluated;
+        };
+    }
+
     auto result = std::make_unique<gpr_neb_s>();
     result->gp_used = true;
     result->result = gpr::neb::gpNEB(std::move(band_oracle), initial,
                                      final_state, n_images, neb_cfg);
     result->layout = std::move(layout);
     result->callback_calls = *calls;
+    if (request.enabled) {
+        const auto gradient = [evaluate](const Eigen::VectorXd& x) {
+            return evaluate(x).second;
+        };
+        const auto& neb = result->result;
+        Eigen::VectorXd climbing;
+        if (neb.path && neb.max_energy_image >= 0 &&
+            neb.max_energy_image < neb.path->numImages())
+            climbing = neb.path->image(neb.max_energy_image).positions;
+        const htst::SearchHalves halves = htst::bandHalves(
+            *record, initial, final_state, climbing, neb.force_stop_positions,
+            neb.force_stop_gradients, neb.force_stop_displacement,
+            htst::searchParameters(), prefactor_atoms, gradient, request);
+        result->prefactor = stored_halves(halves);
+        htst::lastSearchHalves() = halves;
+    }
     return publish_handle(live_handles().neb, std::move(result));
 }
 
