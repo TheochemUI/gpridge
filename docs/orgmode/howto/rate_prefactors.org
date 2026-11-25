@@ -102,12 +102,14 @@ int main(void)
     config.max_iter = 60;
     config.conv_tol = 1e-4;
 
+    /* Search prefactors are opt-in. NULL requests the cheap surrogate mode. */
+    gpr_request_prefactor(NULL, NULL, 0);
     if (gpr_minimize(oracle, &c, x0, 9, atoms, &config, x, &e, g, &converged,
                      &calls) != GPR_SUCCESS ||
         gpr_search_prefactor(GPR_HTST_REACTANT, &surrogate, NULL, NULL, 0) !=
             GPR_SUCCESS)
         return 1;
-    printf("default:  %d search calls, %d callback calls, surrogate ln_sum "
+    printf("surrogate: %d search calls, %d callback calls, surrogate ln_sum "
            "%.4f\n",
            calls, c.calls, surrogate.ln_sum);
 
