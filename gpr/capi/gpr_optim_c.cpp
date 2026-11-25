@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "gpr_optim_c.h"
+#include "gpr_sbom_digest.h"
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -11,7 +12,6 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -56,6 +56,14 @@
 
 static thread_local std::string g_last_error;
 static thread_local int g_last_status = 0;
+
+// The version entry point reads this volatile pointer, so the generated
+// digest survives section GC and LTO without adding a C ABI symbol.
+#if defined(__GNUC__) || defined(__clang__)
+[[gnu::used]]
+#endif
+static const char gpr_sbom_marker[] = "GPR_SBOM_SHA256=" GPR_SBOM_SHA256;
+static const char* volatile gpr_sbom_marker_reference = gpr_sbom_marker;
 
 // Consumed by the next NEB search on this thread.
 struct NebRequest {
@@ -254,10 +262,6 @@ struct BandLayout {
     Eigen::VectorXd pack(const Eigen::VectorXd& full) const
     {
         if (!packed()) return full;
-        if (full.size() != full_template.size()) {
-            throw std::invalid_argument(
-                "GP NEB layout pack expects a full-size coordinate vector");
-        }
         Eigen::VectorXd out(3 * static_cast<Eigen::Index>(moving_index.size()));
         for (std::size_t k = 0; k < moving_index.size(); ++k)
             out.segment<3>(3 * static_cast<Eigen::Index>(k)) =
@@ -268,11 +272,6 @@ struct BandLayout {
     Eigen::VectorXd unpack(const Eigen::VectorXd& moving) const
     {
         if (!packed()) return moving;
-        if (moving.size() !=
-            3 * static_cast<Eigen::Index>(moving_index.size())) {
-            throw std::invalid_argument(
-                "GP NEB layout unpack expects moving-atom coordinates only");
-        }
         Eigen::VectorXd out = full_template;
         for (std::size_t k = 0; k < moving_index.size(); ++k)
             out.segment<3>(3 * moving_index[k]) =
@@ -627,6 +626,7 @@ extern "C" {
 
 const char* gpr_version(void)
 {
+    (void)gpr_sbom_marker_reference;
     return GPR_OPTIM_VERSION;
 }
 
@@ -4994,65 +4994,25 @@ int gpr_potential_leps(const double* r, double* E_out, double* G_out)
 
 // Oracle adapters
 
-// A callback reports failure with a non-finite energy. A null argument is
-// that failure, not a process abort.
-static void oracle_failed(double* energy)
-{
-    if (energy) *energy = std::numeric_limits<double>::quiet_NaN();
-}
-
-static bool oracle_coords_mismatch(int n_coords, int expected,
-                                   const char* oracle_name, double* energy)
-{
-    if (n_coords == expected) return false;
-    const std::string message = std::string(oracle_name) + ": expected " +
-                                std::to_string(expected) +
-                                " coordinates, got " + std::to_string(n_coords);
-    (void)fail(GPR_ERR_INVALID_ARG, message.c_str());
-    oracle_failed(energy);
-    return true;
-}
-
-void gpr_oracle_lj(int n_coords, const double* positions, double* energy,
+void gpr_oracle_lj(int /*n_coords*/, const double* positions, double* energy,
                    double* gradient, void* user_data)
 {
-    auto* params = static_cast<gpr_lj_params_t*>(user_data);
-    if (!params || params->n_atoms <= 0 || !positions || !energy || !gradient) {
-        oracle_failed(energy);
-        return;
-    }
-    if (oracle_coords_mismatch(n_coords, 3 * params->n_atoms, "gpr_oracle_lj",
-                               energy))
-        return;
-    if (gpr_potential_lj(positions, params->n_atoms, params->epsilon,
-                         params->sigma, energy, gradient) != GPR_SUCCESS)
-        oracle_failed(energy);
+    auto* p = static_cast<gpr_lj_params_t*>(user_data);
+    gpr_potential_lj(positions, p->n_atoms, p->epsilon, p->sigma, energy,
+                     gradient);
 }
 
-void gpr_oracle_muller_brown(int n_coords, const double* positions,
+void gpr_oracle_muller_brown(int /*n_coords*/, const double* positions,
                              double* energy, double* gradient,
                              void* /*user_data*/)
 {
-    if (!positions || !energy || !gradient) {
-        oracle_failed(energy);
-        return;
-    }
-    if (oracle_coords_mismatch(n_coords, 2, "gpr_oracle_muller_brown", energy))
-        return;
-    if (gpr_potential_muller_brown(positions, energy, gradient) != GPR_SUCCESS)
-        oracle_failed(energy);
+    gpr_potential_muller_brown(positions, energy, gradient);
 }
 
-void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
+void gpr_oracle_leps(int /*n_coords*/, const double* positions, double* energy,
                      double* gradient, void* /*user_data*/)
 {
-    if (!positions || !energy || !gradient) {
-        oracle_failed(energy);
-        return;
-    }
-    if (oracle_coords_mismatch(n_coords, 2, "gpr_oracle_leps", energy)) return;
-    if (gpr_potential_leps(positions, energy, gradient) != GPR_SUCCESS)
-        oracle_failed(energy);
+    gpr_potential_leps(positions, energy, gradient);
 }
 
 // ======================================================================
