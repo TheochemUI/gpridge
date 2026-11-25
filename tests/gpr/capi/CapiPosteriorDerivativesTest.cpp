@@ -2,7 +2,7 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 //
-// Posterior-mean derivative primitives of the C API (Section 6b) on three
+// Posterior-mean derivative primitives of the C API (Section 6c) on three
 // trained models: Muller-Brown and a symmetric Eckart barrier written in
 // the three interatomic distances of a triatomic (9 coordinates; the model
 // kernel sees distances only), and the six-atom H + CH4 bead geometries of
