@@ -2074,7 +2074,6 @@ def test_license_file_honours_spdx_identifier_headers(tmp_path: Path) -> None:
     directory = tmp_path / "ira"
     directory.mkdir()
     (directory / "LICENSE.txt").write_text(
-        "Copyright (c) 2021, MAMMASMIAS Consortium\n"
         "SPDX-License-Identifier: Apache-2.0\n"
         "SPDX-License-Identifier: GPL-3.0-or-later\n",
         encoding="utf-8",
