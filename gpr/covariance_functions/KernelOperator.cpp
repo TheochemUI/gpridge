@@ -415,10 +415,21 @@ KernelOperator::MeanHessianPreparation Sum::prepareMeanHessian(
 KernelOperator::MeanHessianMatrixFunction Sum::prepareMeanHessianMatrix(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
+    // Exact only when every summand prepares its own dense Hessian. A
+    // generic wrapper would mark the sum exact.
+    if (training.cols() <= 0 || !training.allFinite() ||
+        weights.size() != training.rows() * (training.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid fitted kernel Hessian");
     std::vector<MeanHessianMatrixFunction> terms;
     terms.reserve(summands_.size());
-    for (const auto& kernel: summands_)
-        terms.push_back(makeKernelMeanHessianMatrix(kernel, training, weights));
+    for (const auto& kernel: summands_) {
+        if (!kernel)
+            throw std::invalid_argument("invalid fitted kernel Hessian");
+        auto dense = kernel->prepareMeanHessianMatrix(training, weights);
+        if (!dense) return {};
+        terms.push_back(std::move(dense));
+    }
     return [terms = std::move(terms), dof = training.cols()](
                const Eigen::VectorXd& position, Eigen::MatrixXd& hessian) {
         if (position.size() != dof || !position.allFinite()) return false;

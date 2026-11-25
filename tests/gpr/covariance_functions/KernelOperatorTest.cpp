@@ -597,7 +597,9 @@ TEST(KernelOperatorTest, DenseSexpatHessianMatchesActionAndAutoDiff)
         columns.col(j) = column;
     }
     const double scale = hessian.norm();
-    EXPECT_LT((hessian - columns).norm(), 1e-13 * scale);
+    // The dense matrix is the long-double column contraction. A double
+    // GEMM differs at rounding and moves the GP-dimer escape.
+    EXPECT_EQ((hessian - columns).norm(), 0.0);
     const Eigen::MatrixXd expected =
         inverse_distance_mean_reference::autodiffHessian(training, weights, 1.3,
                                                          0.5, point);
@@ -1898,6 +1900,39 @@ TEST(SparseSpeciesEnvironmentKernelTest,
         EXPECT_LT((numerical - analytical).cwiseAbs().maxCoeff(), 1e-5 * scale)
             << "species " << species;
     }
+}
+
+TEST(ConditionedKernelTest, ExactOnlyWhenTheChildPreparesItsHessian)
+{
+    const gpr::Coord training = queryPositions();
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.7, 1.1);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(10, 1e-4);
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(makeTriatomicConfiguration());
+    primitive.setMagnSigma2(1.3);
+    primitive.setLengthScale(0.5);
+    const auto sexpat = std::make_shared<gpr::Sexpat>(primitive);
+    const gpr::ConditionedKernel exact(sexpat, training.topRows(1), noise);
+    EXPECT_TRUE(exact.prepareMeanHessian(training, weights));
+    EXPECT_TRUE(exact.prepareMeanHessianMatrix(training, weights));
+
+    const auto environment = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+        affineEnvironments,
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.7);
+    EXPECT_FALSE(environment->prepareMeanHessian(training, weights));
+    const gpr::ConditionedKernel inexact(environment, training.topRows(1),
+                                         noise);
+    EXPECT_FALSE(inexact.prepareMeanHessian(training, weights));
+    EXPECT_FALSE(inexact.prepareMeanHessianMatrix(training, weights));
+
+    const auto mixed = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{sexpat,
+                                                                environment});
+    EXPECT_FALSE(mixed->prepareMeanHessian(training, weights));
+    EXPECT_FALSE(mixed->prepareMeanHessianMatrix(training, weights));
+    const gpr::ConditionedKernel mixed_conditioned(mixed, training.topRows(1),
+                                                   noise);
+    EXPECT_FALSE(mixed_conditioned.prepareMeanHessian(training, weights));
 }
 
 TEST(ConditionedKernelTest, MeanProductComposesWithTheFullKernelPrior)

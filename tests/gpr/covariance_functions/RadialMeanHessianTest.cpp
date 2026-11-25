@@ -332,6 +332,9 @@ TEST(RadialMeanHessian, SumIsExactOnlyWhenEverySummandPreparesOne)
             makeKernel(Profile::SquaredExponential, affine, 1.0, 0.8), curved});
     EXPECT_FALSE(
         mixed->prepareMeanHessian(curved_rows.training, curved_rows.weights));
+    EXPECT_FALSE(mixed->prepareMeanHessianMatrix(curved_rows.training,
+                                                 curved_rows.weights));
+    EXPECT_TRUE(exact->prepareMeanHessianMatrix(e.training, e.weights));
     EXPECT_TRUE(gpr::makeKernelMeanHessian(mixed, curved_rows.training,
                                            curved_rows.weights));
 }
