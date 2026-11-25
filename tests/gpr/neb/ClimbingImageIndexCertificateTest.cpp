@@ -1286,11 +1286,11 @@ TEST(ClimbingImageIndexCertificateTest,
     EXPECT_LT(std::abs(d(0)), 0.03);
     EXPECT_LT(oracle(esc.positions).second.norm(), 0.05);
     EXPECT_LT(esc.curvature, 0.0);
-    // Dense saddle-polish Hessian. It keeps develop's measured escape.
-    // The closed-form prepared-action columns differ at rounding and this
-    // fixture then takes 26 oracle calls over 10 phases.
-    EXPECT_EQ(esc.phases, 11);
-    EXPECT_EQ(esc.oracle_calls, 28);
+    // Long-double Sexpat contraction, shared with the prepared-action
+    // columns. A double matrix product differs at rounding and this
+    // escape then takes 28 oracle calls over 11 phases.
+    EXPECT_EQ(esc.phases, 10);
+    EXPECT_EQ(esc.oracle_calls, 26);
     EXPECT_EQ(calls, esc.oracle_calls);
     // The saddle now certifies.
     const auto [e_s, g_s] = oracle(esc.positions);
