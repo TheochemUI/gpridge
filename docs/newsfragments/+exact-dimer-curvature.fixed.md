@@ -1,1 +1,11 @@
-With the dimer's analytic-curvature option on, the curvature of a mode just installed from the posterior-mean spectrum is still that mode's Ritz value, for every model. Once rotation moves the orientation off the installed mode, the curvature was the forward difference of the predicted gradient; it is now the directional curvature of the posterior mean, v^T H v, for every model with an exact Hessian. A model without one (a curved internal-coordinate chart, a descriptor kernel, or a sum or conditioned kernel that contains one) reports the Rayleigh quotient of its approximate Hessian action and logs that the value is approximate. Exactness is a kernel capability, `KernelOperator::exactMeanHessian`: a sum is exact only when every summand is, a conditioned kernel when the kernel it wraps is, and the additive pair kernel now prepares its closed-form Hessian. `GaussianProcessRegression::calculateExactDirectionalCurvature` takes its Hessian from the same sources and in the same order as `calculateMeanHessian`, and refuses a mean, including an active posterior, whose kernel is not exact.
+With the dimer's analytic-curvature option on, a mode just installed from
+the posterior-mean spectrum still reports that mode's Ritz value. After
+the orientation leaves the mode, `AtomicDimer::calculateCurvature` takes
+`v^T H_mu v` from
+`GaussianProcessRegression::calculateExactDirectionalCurvature` when
+`KernelOperator::meanCurvature()` is `Exact`. A `Pullback` whose chart
+provides `CoordinateChart::directionalJacobian` is Exact, and so is a
+`ConditionedKernel` of `GeodesicHeat`. A mean that is not Exact uses the
+posterior-mean Hessian action and logs that once. The forward difference
+of the image gradients is no longer that curvature. No C symbol or struct
+changes, so the C ABI stays 1.19.

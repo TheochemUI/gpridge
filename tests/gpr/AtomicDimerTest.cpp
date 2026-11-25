@@ -31,6 +31,8 @@
 #include <vector>
 
 #include "../../gpr/prior/ZBLPriorMean.h"
+#include "gpr/covariance_functions/ConditionedKernel.h"
+#include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/dimer/Dimer.h"
 #include "gpr/optimization/ConsistentForceModel.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
@@ -4525,9 +4527,12 @@ TEST_F(AtomicDimerTest, NonHssvdAnalyticCurvatureIsNotAForwardDifference)
     double reported = std::numeric_limits<double>::quiet_NaN();
     ASSERT_TRUE(
         gp->calculateExactDirectionalCurvature(reference, direction, reported));
-    // The directional curvature takes the Hessian calculateMeanHessian
-    // takes, the kernel's dense matrix here, so it is the same contraction.
-    EXPECT_EQ(reported, exact_curvature);
+    // The directional value is that kernel's dense matrix, contracted
+    // once. calculateMeanHessian may assemble the same inverse-distance
+    // mean through its descriptor block. The quadratic forms agree. The
+    // directional call does not rebuild the matrix to force a copy.
+    EXPECT_NEAR(reported, exact_curvature,
+                1e-9 * std::max(1.0, std::abs(exact_curvature)));
 
     // The two image gradients are a forward difference of 50 along the
     // orientation. That is the value calculateCurvature used to return for
@@ -4553,27 +4558,98 @@ TEST_F(AtomicDimerTest, NonHssvdAnalyticCurvatureIsNotAForwardDifference)
     EXPECT_EQ(curvature, reported);
     EXPECT_GT(std::abs(curvature - forward_difference_curvature), 1.0);
 
-    // A bond chart is not affine, so the pullback has no exact Cartesian
-    // Hessian and the exact API refuses. The dimer curvature is then the
-    // Rayleigh quotient of the model's approximate Hessian action, not the
-    // planted forward difference.
+    // The bond chart provides a directional Jacobian, so the pullback's
+    // mean curvature is Exact. The dimer curvature is that contraction, not
+    // the planted forward difference.
     gp->setInternalCoordinateChart(makeHarmonicBondChart(), 1.0);
     ASSERT_TRUE(gp->getSexpAtCovarianceFunction().usesManifoldChart());
     ASSERT_FALSE(gp->hasReusableHssvdPosterior());
-    double refused = 0.0;
-    EXPECT_FALSE(
-        gp->calculateExactDirectionalCurvature(reference, direction, refused));
-    EXPECT_TRUE(std::isnan(refused));
-    const auto approximate_hessian = gp->prepareMeanHessian(reference);
-    ASSERT_TRUE(approximate_hessian);
-    Eigen::VectorXd approximate_action;
-    ASSERT_TRUE(approximate_hessian(direction, approximate_action));
-    const double approximate = calculateCurvatureForTest(orient, approx_obs);
-    EXPECT_EQ(approximate, direction.dot(approximate_action));
-    EXPECT_GT(std::abs(approximate - forward_difference_curvature), 1.0);
+    const auto chart = gp->getSexpAtCovarianceFunction().assembledOperator();
+    ASSERT_TRUE(chart);
+    ASSERT_EQ(chart->meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Exact);
+    double chart_curvature = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(gp->calculateExactDirectionalCurvature(reference, direction,
+                                                       chart_curvature));
+    EXPECT_TRUE(std::isfinite(chart_curvature));
+    const double on_chart = calculateCurvatureForTest(orient, approx_obs);
+    EXPECT_EQ(on_chart, chart_curvature);
+    EXPECT_GT(std::abs(on_chart - forward_difference_curvature), 1.0);
 }
 
-TEST_F(AtomicDimerTest, SurrogateRelaxationContinuesWithoutExactHessian)
+TEST_F(AtomicDimerTest, ExactCurvatureFollowsMeanCurvature)
+{
+    // The assembled geodesic operator is a sum, and a conditioned geodesic
+    // heat kernel reports its child's curvature. Both are Exact. Probing
+    // prepareMeanHessian refuses them: geodesic heat does not prepare one,
+    // and the sum's preparation is empty unless every summand prepares one.
+    initializeDimerForFirstStepTrustTest(dimer);
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(false);
+    gp->setDisableOutputNormalization(true);
+    gp->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
+        observed_data.R, 0.4);
+    setObservedDataAndFitGPR(observed_data);
+    ASSERT_TRUE(gp->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    ASSERT_FALSE(gp->hasReusableHssvdPosterior());
+
+    const auto assembled =
+        gp->getSexpAtCovarianceFunction().assembledOperator();
+    ASSERT_TRUE(assembled);
+    ASSERT_EQ(dynamic_cast<const gpr::GeodesicHeat*>(assembled.get()), nullptr);
+    ASSERT_EQ(assembled->meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Exact);
+
+    const gpr::Coord reference = dimer.atoms_config.positions;
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(reference.cols());
+    direction(2) = -1.0;
+    direction(5) = 1.0;
+    direction.normalize();
+
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(gp->calculateExactDirectionalCurvature(reference, direction,
+                                                       curvature));
+    ASSERT_TRUE(std::isfinite(curvature));
+    const auto prepared = gp->prepareMeanHessian(reference);
+    ASSERT_TRUE(prepared);
+    Eigen::VectorXd action;
+    ASSERT_TRUE(prepared(direction, action));
+    EXPECT_EQ(curvature, direction.dot(action));
+
+    const auto* sum = dynamic_cast<const gpr::Sum*>(assembled.get());
+    ASSERT_NE(sum, nullptr);
+    std::shared_ptr<const gpr::KernelOperator> heat;
+    for (const auto& term: sum->summands()) {
+        if (dynamic_cast<const gpr::GeodesicHeat*>(term.get()) != nullptr)
+            heat = term;
+    }
+    ASSERT_TRUE(heat);
+    ASSERT_EQ(heat->meanCurvature(), gpr::KernelOperator::MeanCurvature::Exact);
+    const auto conditioned = std::make_shared<gpr::ConditionedKernel>(
+        heat, observed_data.R.topRows(1),
+        Eigen::VectorXd::Constant(reference.cols() + 1, 1.0e-4));
+    ASSERT_EQ(conditioned->meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Exact);
+
+    gpr::Observation added;
+    added.R = reference;
+    added.R(0, 5) += 0.04;
+    added.E = gpr::FieldMatrixd::Zero(1, 1);
+    added.G = gpr::Coord::Zero(1, reference.cols());
+    gpr::Observation extended = observed_data;
+    extended.append(added);
+    ASSERT_TRUE(gp->conditionActivePosterior(extended, conditioned));
+    double conditioned_curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(gp->calculateExactDirectionalCurvature(reference, direction,
+                                                       conditioned_curvature));
+    ASSERT_TRUE(std::isfinite(conditioned_curvature));
+}
+
+TEST_F(AtomicDimerTest, SurrogateRelaxationContinuesWithExactChartCurvature)
 {
     initializeDimerForFirstStepTrustTest(dimer);
     dimer.setUseHssvdAnalyticCurvature(true);
@@ -4596,13 +4672,13 @@ TEST_F(AtomicDimerTest, SurrogateRelaxationContinuesWithoutExactHessian)
     gpr::Coord orient(1, 6);
     orient << 0.3, 0.0, -1.0, -0.3, 0.1, 1.0;
     orient.normalize();
-    double exact = 0.0;
-    ASSERT_FALSE(gp->calculateExactDirectionalCurvature(
+    double exact = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(gp->calculateExactDirectionalCurvature(
         midpoint, orient.row(0).transpose(), exact));
+    ASSERT_TRUE(std::isfinite(exact));
 
-    // The surrogate rotation installs the mode of the curved chart's
-    // approximate Hessian. Its finite Ritz value is the curvature the
-    // translation uses; the phase must not stop on a NaN.
+    // The bond chart's pullback is Exact. Its finite contraction is the
+    // curvature the translation uses; the phase must not stop on a NaN.
     gpr::Coord R_latest_conv, R_previous, orient_latest_conv, orient_previous;
     gpr::Coord R_new;
     gpr::Index_t num_esmax = 0, num_es1 = 0;
@@ -8606,16 +8682,17 @@ void AtomicDimerTest::verifyAnalyticSpectrumWithAlignedStencil(
     ASSERT_GE(spectrum.mode_index, 0);
     EXPECT_TRUE(spectrum.R.isApprox(midpoint.R));
     EXPECT_LT(curvature, 0.0);
-    // The curvature of the mode just installed is its Ritz value, whether
-    // or not the model has an exact Hessian to contract.
+    // The curvature of the mode just installed is its Ritz value. A bond
+    // chart provides a directional Jacobian, so its pullback is Exact, the
+    // same classification as the inverse-distance mean.
     EXPECT_EQ(curvature, spectrum.curvatures(spectrum.mode_index));
     EXPECT_NEAR(
         std::abs(orient.row(0).dot(spectrum.modes.col(spectrum.mode_index))),
         1.0, 1.0e-10);
-    double exact = 0.0;
-    EXPECT_EQ(model->calculateExactDirectionalCurvature(
-                  midpoint.R, orient.row(0).transpose(), exact),
-              !curved_chart);
+    double exact = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(model->calculateExactDirectionalCurvature(
+        midpoint.R, orient.row(0).transpose(), exact));
+    EXPECT_TRUE(std::isfinite(exact));
 }
 
 TEST_F(AtomicDimerTest, AnalyticCholeskySpectrumSurvivesAlignedStencil)

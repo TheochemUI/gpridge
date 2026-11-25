@@ -1905,6 +1905,9 @@ private:
 
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
+    /// The inexact-curvature note is one line per search, not one line per
+    /// inner rotation.
+    bool inexact_curvature_logged_ = false;
     /// Resolve the full GP spectrum and check the lowest transverse mode
     /// with measured forces at each terminal candidate, regardless of its
     /// predicted curvature sign. A negative measured
