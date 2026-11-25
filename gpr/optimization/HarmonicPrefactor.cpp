@@ -130,6 +130,18 @@ Half unavailableHalf(Kind kind, Source source, Eigen::Index n_coords,
     return half;
 }
 
+/// Turn the half of the last completed round into Unavailable while keeping
+/// what that round measured.
+void markUnavailable(Half& half, int calls, Eigen::Index measured_directions,
+                     std::string message)
+{
+    half.status = Status::Unavailable;
+    half.converged = false;
+    half.oracle_calls = calls;
+    half.n_measured = static_cast<int>(measured_directions);
+    half.message = std::move(message);
+}
+
 /// ln_sum, frequencies and index of a spectrum. `ln_sum_std` is the
 /// root-sum-square, over the positive modes with a component outside the
 /// measured directions, of sqrt(var_i) / (2 lambda_i): the standard
@@ -342,6 +354,10 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
                 gp, x.transpose(), {block}, variance_options, variance);
             if (!status.ok()) {
                 half = summarize(s, x, kind, options, 0.0);
+                half.measured = inside;
+                half.n_measured = static_cast<int>(S.cols());
+                half.oracle_calls = calls;
+                half.source = oracle ? Source::Refined : Source::Surrogate;
                 half.status = Status::Unavailable;
                 half.message = status.message;
                 break;
@@ -367,7 +383,7 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
         half.measured = inside;
         half.n_measured = static_cast<int>(S.cols());
         half.oracle_calls = calls;
-        half.source = Source::Refined;
+        half.source = oracle ? Source::Refined : Source::Surrogate;
         if (half.status == Status::Unavailable) break;
 
         double widest = 0.0;
@@ -397,6 +413,12 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
         for (int pass = 0; pass < 2 && S.cols() > 0; ++pass)
             direction -= S * (S.transpose() * direction);
         direction.normalize();
+        if (!direction.allFinite() ||
+            std::abs(direction.squaredNorm() - 1.0) > 1e-8) {
+            markUnavailable(half, calls, S.cols(),
+                            "no independent direction is left to measure");
+            break;
+        }
         const Eigen::VectorXd action =
             centralAction(oracle, x, direction, options.fd_step);
         calls += 2;
@@ -405,8 +427,16 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
         S.col(S.cols() - 1) = direction;
         W.col(W.cols() - 1) = action;
 
-        // Exact on span(S), the surrogate on its complement.
+        // Exact on span(S), the surrogate on its complement. An empty
+        // result means the measured actions were not finite or S lost
+        // orthonormality; the spectrum of a 0 x 0 matrix is not a half.
         corrected = optim::completeMeasuredHessian(surrogate_hessian, S, W);
+        if (corrected.rows() != dof || corrected.cols() != dof) {
+            markUnavailable(half, calls, S.cols(),
+                            "measured Hessian actions are not finite or the "
+                            "measured directions lost orthonormality");
+            break;
+        }
         previous = half.ln_sum;
     }
     if (half.status == Status::Ok && !half.converged && oracle)
