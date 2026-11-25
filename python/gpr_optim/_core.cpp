@@ -4567,6 +4567,11 @@ NB_MODULE(_core, m) {
          const gpr::AtomsConfiguration &atoms_config,
          const gpr::optim::MinimizationConfig &config,
          nb::object policy) -> gpr::optim::MinimizationResult {
+        try {
+          gpr::optim::requireMinimizationLayout();
+        } catch (const std::exception &e) {
+          raise_gpridge("ABIError", e.what());
+        }
         // minimize_request_max_inner_steps belongs to a C-API search and must
         // not reach a later C search on this thread.
         const gpr::capi::detail::MinimizeRequestScope request_scope;
