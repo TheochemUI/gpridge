@@ -9,9 +9,13 @@ Each test fails on the code before the fix it covers.
 
 from __future__ import annotations
 
+import ctypes
 import io
+import json
+import os
 import subprocess
 import sys
+import sysconfig
 import warnings
 from pathlib import Path
 from typing import ClassVar
@@ -204,18 +208,131 @@ def test_the_probe_nanobind_matches_the_one_linked_into_core():
     _nanobind_linked_into_core()
 
 
+# Slot ids and values from CPython's moduleobject.h; they are ABI-stable.
+PY_MOD_EXEC = 2
+PY_MOD_GIL = 4
+PY_MOD_GIL_USED = 0
+PY_MOD_GIL_NOT_USED = 1
+
+
+def _module_def_slots(module):
+    """Name and slots of the PyModuleDef the interpreter loaded ``module`` from."""
+
+    class ModuleDefSlot(ctypes.Structure):
+        _fields_ = (("slot", ctypes.c_int), ("value", ctypes.c_void_p))
+
+    get_def = ctypes.pythonapi.PyModule_GetDef
+    get_def.argtypes = [ctypes.py_object]
+    get_def.restype = ctypes.c_void_p
+    address = get_def(module)
+    assert address, f"{module.__name__} has no PyModuleDef"
+    pointer = ctypes.sizeof(ctypes.c_void_p)
+    # PyModuleDef_Base is PyObject_HEAD (sizeof(PyObject), which differs on
+    # free-threaded builds) plus m_init, m_index and m_copy. PyModuleDef then
+    # holds m_name, m_doc, m_size, m_methods and m_slots.
+    fields = address + object.__basicsize__ + 3 * pointer
+    name = ctypes.c_char_p.from_address(fields).value.decode()
+    slots_address = ctypes.c_void_p.from_address(fields + 4 * pointer).value
+    slots = []
+    if slots_address:
+        entry = ModuleDefSlot.from_address(slots_address)
+        while entry.slot != 0:
+            slots.append((entry.slot, entry.value or 0))
+            slots_address += ctypes.sizeof(ModuleDefSlot)
+            entry = ModuleDefSlot.from_address(slots_address)
+    return name, slots
+
+
 def test_core_build_does_not_request_nanobind_free_threaded_mode():
-    """_core's compiled build flags must retain the GIL."""
-    meson = (ROOT / "python/meson.build").read_text()
-    assert "'-DNB_FREE_THREADED'" not in meson
+    """_core was compiled without NB_FREE_THREADED."""
     assert core._nanobind_free_threaded is False
 
 
-def test_free_threaded_python_keeps_the_gil_after_importing_core():
-    """The real interpreter state must stay GIL-enabled after the import."""
-    is_gil_enabled = getattr(sys, "_is_gil_enabled", None)
-    if is_gil_enabled is not None:
-        assert is_gil_enabled() is True
+def test_the_module_def_reader_sees_a_known_gil_declaration():
+    """Control: stdlib math declares Py_MOD_GIL_NOT_USED from CPython 3.13."""
+    import math
+
+    name, slots = _module_def_slots(math)
+    assert name == "math"
+    expected = PY_MOD_GIL_NOT_USED if sys.version_info >= (3, 13) else None
+    assert dict(slots).get(PY_MOD_GIL) == expected
+
+
+def test_core_module_def_does_not_declare_the_gil_unused():
+    """The slots CPython reads at import must not opt _core out of the GIL."""
+    name, slots = _module_def_slots(core)
+    assert name == "_core"
+    slot_ids = [slot for slot, _ in slots]
+    assert slot_ids.count(PY_MOD_EXEC) == 1
+    assert dict(slots).get(PY_MOD_GIL, PY_MOD_GIL_USED) == PY_MOD_GIL_USED
+
+
+_GIL_PROBE = """
+import json, re, sys, sysconfig, warnings
+probe = getattr(sys, "_is_gil_enabled", None)
+before = probe() if probe else None
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    import gpr_optim._core
+after = probe() if probe else None
+enabled_for = []
+for warning in caught:
+    found = re.fullmatch(
+        r"The global interpreter lock \\(GIL\\) has been enabled to load "
+        r"module '([^']+)', .*",
+        str(warning.message),
+        flags=re.DOTALL,
+    )
+    if issubclass(warning.category, RuntimeWarning) and found:
+        enabled_for.append(found.group(1))
+print(json.dumps({
+    "free_threaded": bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+    "has_probe": probe is not None,
+    "gil_before": before,
+    "gil_after": after,
+    "enabled_for": enabled_for,
+}))
+"""
+
+
+def _expected_gil_state(free_threaded, version_info):
+    """GIL state around ``import gpr_optim._core`` for one kind of interpreter."""
+    has_probe = version_info >= (3, 13)
+    if free_threaded:
+        # The interpreter starts without the GIL and must turn it on for the
+        # first module that does not declare Py_MOD_GIL_NOT_USED.
+        return {
+            "free_threaded": True,
+            "has_probe": True,
+            "gil_before": False,
+            "gil_after": True,
+            "enabled_for": ["gpr_optim._core"],
+        }
+    return {
+        "free_threaded": False,
+        "has_probe": has_probe,
+        "gil_before": True if has_probe else None,
+        "gil_after": True if has_probe else None,
+        "enabled_for": [],
+    }
+
+
+def test_importing_core_leaves_the_gil_enabled():
+    """A fresh interpreter has the GIL after importing _core, on every build."""
+    env = os.environ.copy()
+    env.pop("PYTHON_GIL", None)
+    done = subprocess.run(
+        [sys.executable, "-c", _GIL_PROBE],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=300,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    observed = json.loads(done.stdout.splitlines()[-1])
+    free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+    assert observed == _expected_gil_state(free_threaded, sys.version_info)
 
 
 # ---------------------------------------------------------------------------

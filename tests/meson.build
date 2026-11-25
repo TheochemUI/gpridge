@@ -580,6 +580,7 @@ foreach _capi_c : [
     ],
     ['test_capi_neb_sidpp', 'capi/CapiNebSidppTest.c', []],
     ['test_capi_neb_abi_1_14_caller', 'capi/CapiNebAbi114CallerTest.c', []],
+    ['test_capi_hssvd_diagnostic', 'capi/CapiHssvdDiagnosticTest.c', []],
 ]
     _capi_c_exe = executable(
         _capi_c[0],
@@ -949,6 +950,17 @@ test(
         meson.project_source_root() / 'abi' / 'gpr_optim_c.symbols',
         libgpr_optim,
         find_program('nm').full_path(),
+    ],
+)
+
+# New virtuals inserted before covarianceBlock reinterpret every later vtable
+# slot for callers compiled against the public 1.17 header.
+test(
+    'test_kernel_operator_vtable_layout',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_kernel_operator_vtable.py',
+        meson.project_source_root() / 'gpr' / 'covariance_functions' / 'KernelOperator.h',
     ],
 )
 
@@ -2733,6 +2745,30 @@ foreach slow_test : [
         env: test_env,
         timeout: 600,
     )
+    # The index escape certifies at two BLAS threads as well as one, so
+    # the same binary runs again with that pool.
+    if slow_test.get(0) == 'test_ci_index_certificate'
+        ci_two_threads = environment(test_thread_env)
+        ci_two_threads.set('OPENBLAS_NUM_THREADS', '2')
+        ci_two_threads.set('OMP_NUM_THREADS', '2')
+        ci_two_threads.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            ci_two_threads.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        if compiler_runtime_dir != ''
+            ci_two_threads.prepend(
+                'LD_LIBRARY_PATH',
+                compiler_runtime_dir,
+            )
+        endif
+        test(
+            'test_ci_index_certificate_2threads',
+            slow_executable,
+            workdir: meson.project_source_root(),
+            env: ci_two_threads,
+            timeout: 600,
+        )
+    endif
     if slow_test.get(0) == 'test_gpr' and linalg_backend in [
         'scalapack',
         'slate',
@@ -3275,6 +3311,18 @@ if python_for_checks.found()
                 'pytest',
                 '-q',
                 meson.project_source_root() / 'scripts' / 'test_check_install_closure.py',
+            ],
+            workdir: meson.project_source_root(),
+        )
+        test(
+            'test_check_bindings_parity_julia_structs',
+            python_for_checks,
+            args: [
+                '-m',
+                'pytest',
+                '-q',
+                '--import-mode=importlib',
+                meson.project_source_root() / 'scripts' / 'test_check_bindings_parity.py',
             ],
             workdir: meson.project_source_root(),
         )

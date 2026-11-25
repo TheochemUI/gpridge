@@ -582,7 +582,10 @@ std::shared_ptr<const KernelOperator> SexpatCF::assembledOperator() const
         base = std::make_shared<Pullback>(manifold_chart_, magnSigma2,
                                           chart_length_scale_(0, 0));
     } else {
-        base = std::make_shared<Sexpat>(*this);
+        auto primitive = std::make_shared<SexpatCF>(*this);
+        primitive->clearDistanceCache();
+        base = std::make_shared<Sexpat>(
+            std::shared_ptr<const SexpatCF>(std::move(primitive)));
     }
     if (!usesGeodesicHeatKernel()) return base;
     return std::make_shared<Sum>(

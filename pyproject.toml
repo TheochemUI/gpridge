@@ -113,7 +113,7 @@ dist = ['--include-subprojects']
 build = "cp311-* cp312-* cp313-*"
 skip = "*-musllinux_* *-win* pp* *_i686"
 test-command = "python -m gpr_optim.wheel_smoke && pytest {project}/python/tests/test_wheel.py -q --tb=short && pytest {project}/python/tests -q --tb=line --ignore={project}/python/tests/test_adapters.py --ignore={project}/python/tests/test_wheel_metadata.py"
-test-requires = ["pytest", "hypothesis", "numpy", "scipy", "sympy", "ase", "click", "readcon-chemfiles>=0.23.2,<0.24", "readcon_db", "tblite>=0.8,<0.9"]
+test-requires = ["pytest", "hypothesis", "numpy", "scipy", "sympy", "ase", "click", "readcon-chemfiles>=0.23.2,<0.24", "readcon_db", "tblite>=0.8,<0.9", "PyYAML>=6,<7"]
 
 [tool.cibuildwheel.config-settings]
 setup-args = "-Dsimd_baseline="

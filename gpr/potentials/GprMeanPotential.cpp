@@ -5,6 +5,7 @@
 #include "GprMeanPotential.h"
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -88,11 +89,20 @@ void GprMeanPotential::hessianVectorImpl(const rgpot::ForceInput& in,
     for (Eigen::Index i = 0; i < n; ++i)
         positions(0, i) = in.pos[i];
     const Eigen::Map<const Eigen::VectorXd> vector(direction, n);
+    // The prepared operator owns an exact refusal. The dispatched product
+    // would replace that refusal with a finite-difference stencil. Energy
+    // and gradient acquire the global model first; the action does the
+    // same, so a parked or stale factor is not the answer.
+    std::optional<gpr::neb::ActiveLearningSession::ModelLease> lease;
+    auto& posterior = [this, &lease]() -> gpr::GaussianProcessRegression& {
+        if (session_ == nullptr)
+            return const_cast<GprMeanPotential*>(this)->model();
+        lease.emplace(session_->acquireGlobalModel());
+        return lease->gp();
+    }();
+    const auto apply = posterior.prepareMeanHessian(positions);
     Eigen::VectorXd result;
-    if (!const_cast<GprMeanPotential*>(this)
-             ->model()
-             .calculateMeanHessianVectorDispatched(positions, vector, result) ||
-        result.size() != n)
+    if (!apply || !apply(vector, result) || result.size() != n)
         throw std::runtime_error("GP Hessian action is unavailable");
     std::copy_n(result.data(), n, action);
 }
