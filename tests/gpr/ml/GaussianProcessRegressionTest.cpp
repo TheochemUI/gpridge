@@ -1459,11 +1459,11 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
-// A prepared HS-SVD block that does not apply is not the end of the dense
-// assembly. The columns of the prepared action still answer. At 6a7f3e5e
-// the failed apply returned immediately and this matrix was empty.
+// A prepared HS-SVD block that does not apply is a final refusal of the
+// dense matrix. The action columns would still answer, and at d241d76d
+// the failed apply used them and returned that matrix. It must not.
 TEST_F(GaussianProcessRegressionTest,
-       FailedHssvdBlockApplyFallsThroughToActionColumns)
+       FailedHssvdBlockApplyRefusesTheDenseMatrix)
 {
     gpr::AtomsConfiguration cfg = makeH2ZblConfig();
     cfg.positions = h2ZblPositions(0.36);
@@ -1507,12 +1507,17 @@ TEST_F(GaussianProcessRegressionTest,
     }
     ASSERT_GT(columns.norm(), 0.0);
     setHssvdHessianBlockApplyFailsForTesting(true);
-    resetHssvdHessianVectorCallsForTesting();
     Eigen::MatrixXd dense;
-    ASSERT_TRUE(calculateMeanHessian(position, dense));
-    EXPECT_GT(getHssvdHessianVectorCallsForTesting(), 0u);
-    EXPECT_LT((dense - columns).norm(), 1e-10 * columns.norm());
+    EXPECT_FALSE(calculateMeanHessian(position, dense));
+    EXPECT_EQ(dense.rows(), 0);
+    EXPECT_EQ(dense.cols(), 0);
+    Eigen::VectorXd still;
+    EXPECT_TRUE(calculateMeanHessianVectorDispatched(
+        position, Eigen::VectorXd::Unit(position.cols(), 0), still));
+    EXPECT_EQ(still.size(), position.cols());
     setHssvdHessianBlockApplyFailsForTesting(false);
+    ASSERT_TRUE(calculateMeanHessian(position, dense));
+    EXPECT_LT((dense - columns).norm(), 1e-10 * columns.norm());
 }
 
 TEST_F(GaussianProcessRegressionTest, RFFReplacementHonoursTheZBLPriorMean)

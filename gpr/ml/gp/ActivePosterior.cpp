@@ -2825,9 +2825,10 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
                 hessian.rows() == dof && hessian.cols() == dof &&
                 hessian.allFinite())
                 return true;
-            // A failed block apply is not a refusal. The columns of the
-            // prepared action, including its stencil, still answer.
+            // A prepared block that does not apply has refused. The action
+            // columns, and the stencil behind them, are not a substitute.
             hessian.resize(0, 0);
+            return false;
         }
     }
     if (columns(prepareMeanHessian(R), hessian) && hessian.allFinite())
