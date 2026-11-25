@@ -25,6 +25,7 @@
 \alias{model_fit_iterations}
 \alias{model_fit_restarts}
 \alias{model_fit_stop_reason}
+\alias{model_hssvd_backend}
 \alias{model_jitter}
 \alias{model_n_lengthscales}
 \alias{model_noise_floor_report}
@@ -36,6 +37,7 @@
 \alias{model_prediction_factors}
 \alias{model_prediction_supported}
 \alias{model_rff_selection}
+\alias{model_set_hssvd_backend}
 \alias{model_set_lengthscales}
 \alias{model_set_magn_sigma2}
 \alias{model_set_rff_features}
@@ -80,8 +82,8 @@
 \description{
 Wrappers exposing the full C API (ABI 1.19) of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
-potential handles with uncertainty, runtime configuration, minimizer,
-GP-accelerated NEB, and enum constants.
+potential handles with uncertainty, runtime configuration, the HS-SVD
+posterior solver, minimizer, GP-accelerated NEB, and enum constants.
 }
 \usage{
 gpr_constants()
@@ -139,6 +141,8 @@ model_set_magn_sigma2(model, value)
 model_sigma2(model)
 model_set_sigma2(model, value)
 model_jitter(model)
+model_set_hssvd_backend(model, enabled)
+model_hssvd_backend(model)
 model_alpha(model, capacity)
 model_tp_prefactor(model)
 potential_from_force(force)
