@@ -381,7 +381,7 @@ def check_julia(spec: dict) -> dict:
                 errors.append(f"julia: missing/mismatched enum value {k} (expected {val}, got {jl_consts.get(k)})")
 
     jl_structs: dict[str, list[str]] = {}
-    for m in re.finditer(r"struct\s+(\w+)\s*\n(.*?)end", jl_t, re.DOTALL):
+    for m in re.finditer(r"struct\s+(\w+)\s*\n(.*?)^end\b", jl_t, re.DOTALL | re.MULTILINE):
         sname, body = m.group(1), m.group(2)
         fields = []
         for line in body.splitlines():
@@ -411,6 +411,10 @@ def check_julia(spec: dict) -> dict:
         "gpr_bq_uncertainty_t": "BQUncertainty",
         "gpr_bq_loo_report_t": "BQLooReport",
         "gpr_bq_fit_report_t": "BQFitReport",
+        "gpr_derivative_options_t": "DerivativeOptions",
+        "gpr_derivative_report_t": "DerivativeReport",
+        "gpr_htst_options_t": "HtstOptions",
+        "gpr_htst_half_t": "HtstHalf",
     }
     matched_fields = 0
     total_fields = sum(len(v) for v in spec["structs"].values())
@@ -1330,7 +1334,7 @@ _ABI_1_15_STRUCTS = {
     "gpr_htst_half_t",
 }
 
-_PENDING_ABI_1_15_LANGUAGES = {"julia", "python"}
+_PENDING_ABI_1_15_LANGUAGES = {"python"}
 
 
 def _spec_for_binding(spec: dict, lang: str) -> dict:
