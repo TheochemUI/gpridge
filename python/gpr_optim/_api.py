@@ -41,10 +41,15 @@ def default_parameters():
 
     The dimer keys (separation, rotation and translation methods,
     tolerances, phase limits) carry the values ``gprd`` runs with, from
-    :func:`gpr_optim._core.canonical_dimer_parameters`. ``prior_nu`` and
-    ``prior_s2`` are the published Student-t, 20 and 1, in the literal and
-    again in that update. Zero is not a sentinel: the densities divide by
-    both, and the same ``prior_s2`` is the Gaussian length-prior scale.
+    :func:`gpr_optim._core.canonical_dimer_parameters`. ``prior_mu``,
+    ``prior_nu``, and ``prior_s2`` default to the published Student-t values
+    (0, 20, and 1), both in the literal dict and in that update. Zero is not
+    a sentinel: the densities divide by ``prior_nu`` and ``prior_s2``.
+    ``initialize()`` copies this initial triple onto the Student-t magnitude,
+    Gaussian length-scale, and log-normal priors; during data-bearing
+    hyperparameter fitting, ``setHyperparameters()`` overwrites Student-t
+    ``s2`` with ``target_variance`` and Gaussian ``s2`` with
+    ``seed_length_scale_**2`` so the scales do not remain shared.
     The remaining keys are neutral placeholders that a search fills in
     (coordinates, cell, GP hyperparameters). Modify the returned dict and
     pass it to :func:`run_dimer`.

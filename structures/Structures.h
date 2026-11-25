@@ -637,8 +637,12 @@ struct InputParameters {
     KeyValuePair<std::string> cutlass_plugin_path = {"cutlass_plugin_path", ""};
 
     // Zero is not a sentinel. PriorSqrtt and PriorT divide by nu and s2,
-    // and initialize rejects a non-positive value. prior_s2 is also the
-    // scale of the Gaussian length prior.
+    // and initialize rejects a non-positive value. initialize() copies this
+    // (prior_mu, prior_nu, prior_s2) triple onto the Student-t magnitude,
+    // Gaussian length-scale, and log-normal priors as their initial
+    // parameters; data-bearing setHyperparameters() then overwrites
+    // Student-t s2 with target_variance and Gaussian s2 with
+    // seed_length_scale_^2 rather than keeping a single shared scale.
     KeyValuePair<double> prior_mu = {"prior_mu", 0.};
     KeyValuePair<double> prior_nu = {"prior_nu", 20.};
     KeyValuePair<double> prior_s2 = {"prior_s2", 1.};
