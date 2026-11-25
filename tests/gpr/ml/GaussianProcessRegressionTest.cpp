@@ -17628,11 +17628,52 @@ TEST(ActivePosteriorTest, HssvdMapDoesNotBuildUnusedExactSexpatHessianAction)
         Eigen::VectorXd consumed;
         ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
             position, direction, consumed));
-        EXPECT_EQ(model.getHssvdHessianVectorCallsForTesting(), 0u);
-        EXPECT_EQ(model.getDispatchedMapMeanHessianActionsForTesting(), 1u);
+        EXPECT_EQ(model.getHssvdHessianVectorCallsForTesting(),
+                  spectral ? 1u : 0u);
+        EXPECT_EQ(model.getDispatchedMapMeanHessianActionsForTesting(),
+                  spectral ? 0u : 1u);
         EXPECT_LT((consumed - expected_hssvd).norm(),
                   1e-12 * expected_hssvd.norm());
     }
+}
+
+TEST(ActivePosteriorTest,
+     HssvdPrecedesExactMapRefusalForPreparedAndDenseHessians)
+{
+    const auto full = activePosteriorTraining();
+    Coord position = h2ZblPositions(1.17);
+    position(0, 4) = 0.05;
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setHssvdBackend(true);
+    model.setUseZBLPriorMean(true);
+    model.updateModelWithFullData(full);
+    model.setMapMeanKernelForTesting(std::make_shared<RefusingHessianSexpat>(
+        model.getSexpAtCovarianceFunction()));
+
+    Eigen::VectorXd expected;
+    ASSERT_TRUE(
+        model.calculateMeanHessianVectorHssvd(position, direction, expected));
+    const auto prepared = model.prepareMeanHessian(position);
+    ASSERT_TRUE(prepared);
+    Eigen::VectorXd action;
+    ASSERT_TRUE(prepared(direction, action));
+    EXPECT_LT((action - expected).norm(), 1e-12 * expected.norm());
+
+    Eigen::MatrixXd expected_dense(direction.size(), direction.size());
+    for (Eigen::Index column = 0; column < direction.size(); ++column) {
+        Eigen::VectorXd expected_column;
+        ASSERT_TRUE(model.calculateMeanHessianVectorHssvd(
+            position, Eigen::VectorXd::Unit(direction.size(), column),
+            expected_column));
+        expected_dense.col(column) = expected_column;
+    }
+    Eigen::MatrixXd dense;
+    ASSERT_TRUE(model.calculateMeanHessian(position, dense));
+    EXPECT_LT((dense - expected_dense).norm(), 1e-12 * expected_dense.norm());
 }
 
 // The exact-refusal flag is one call's answer. A later direction whose

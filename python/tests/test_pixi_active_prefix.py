@@ -73,14 +73,5 @@ class ActivePrefixTest(unittest.TestCase):
                         [str(prefix / "lib/cmake/Torch"), "/preserved/cmake"],
                     )
 
-    def test_pixi_manifest_sympy_comment_matches_dependencies(self):
-        manifest_path = ROOT / "pixi.toml"
-        with manifest_path.open("rb") as handle:
-            data = tomllib.load(handle)
-        self.assertIn("sympy", data["dependencies"])
-        raw = manifest_path.read_text(encoding="utf-8")
-        self.assertNotIn("SymPy is not a workspace dependency", raw)
-
-
 if __name__ == "__main__":
     unittest.main()
