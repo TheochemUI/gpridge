@@ -2687,6 +2687,26 @@ public:
     [[nodiscard]] bool hssvdLocalPosteriorCovarianceForTesting(
         const EigenMatrix& positions, const EigenMatrix& prior,
         EigenMatrix& K_post);
+    [[nodiscard]] bool applyHssvdTrainingRowLatentVarianceForTesting(
+        const EigenMatrix& positions, Eigen::VectorXd& variance,
+        double total_sigma2) const
+    {
+        return applyHssvdTrainingRowLatentVariance(positions, variance,
+                                                   total_sigma2);
+    }
+    void applyHssvdTrainingRowLatentCovarianceForTesting(
+        const EigenMatrix& positions, EigenMatrix& covariance,
+        double total_sigma2) const
+    {
+        applyHssvdTrainingRowLatentCovariance(positions, covariance,
+                                              total_sigma2);
+    }
+    void setHssvdRetainedSpectrumForTesting(Eigen::MatrixXd psi,
+                                            Eigen::VectorXd singular_values)
+    {
+        hssvd_basis_.setRetainedSpectrumForTesting(std::move(psi),
+                                                   std::move(singular_values));
+    }
     [[nodiscard]] double reportedVarianceCalibrationFactor() const noexcept
     {
         return hssvd_variance_calibration_factor_;

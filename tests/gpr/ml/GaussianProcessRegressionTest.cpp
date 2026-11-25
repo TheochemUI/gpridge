@@ -20473,6 +20473,49 @@ TEST_F(HssvdVarianceCancellationTest,
     gpr::StableBasisND::resetSchurFloorTotals();
 }
 
+// The covariance form of the training-row identity must agree with the
+// diagonal form on the stable path. A retained row of unit norm cannot
+// produce a negative latent variance, so the basis here is replaced by one
+// whose rows are 1e3 long: sigma2 (1 - sigma2 q) is then negative by orders of
+// magnitude more than rounding. The diagonal form refuses it; the covariance
+// form used to subtract in binary64, floor the result to 0 through the
+// certificate and return a variance of 0 without a word.
+TEST_F(HssvdVarianceCancellationTest,
+       StableTrainingRowLatentCovarianceRefusesWhatTheDiagonalFormRefuses)
+{
+    const CancellationVariance built =
+        this->predict(1.0e-4, 0.0, 0.0, 0.05, 1.0e-3, 1.0, false, true);
+    ASSERT_TRUE(built.built);
+    const gpr::EigenMatrix positions = this->x1.topRows(2);
+    const Eigen::Index channels = positions.rows() * (positions.cols() + 1);
+    const Eigen::Index rows = this->hssvdBasisForTesting().numObs();
+    ASSERT_GT(rows, 0);
+    this->setHssvdRetainedSpectrumForTesting(
+        1.0e3 * Eigen::MatrixXd::Identity(rows, rows),
+        Eigen::VectorXd::Ones(rows));
+    const double sigma2 = 1.0e-4;
+
+    {
+        const StablePosteriorVarianceScope stable(true);
+        Eigen::VectorXd variance = Eigen::VectorXd::Zero(channels);
+        EXPECT_FALSE(this->applyHssvdTrainingRowLatentVarianceForTesting(
+            positions, variance, sigma2));
+        gpr::EigenMatrix covariance =
+            gpr::EigenMatrix::Zero(channels, channels);
+        EXPECT_THROW(this->applyHssvdTrainingRowLatentCovarianceForTesting(
+                         positions, covariance, sigma2),
+                     gpr::linalg::StableVarianceError);
+    }
+    {
+        const StablePosteriorVarianceScope off(false);
+        gpr::EigenMatrix covariance =
+            gpr::EigenMatrix::Zero(channels, channels);
+        EXPECT_NO_THROW(this->applyHssvdTrainingRowLatentCovarianceForTesting(
+            positions, covariance, sigma2))
+            << "the default path keeps its certified floor";
+    }
+}
+
 TEST_F(HssvdVarianceCancellationTest,
        BorderedCertificateEnvelopeRequiresMpmathPythonEnv)
 {
