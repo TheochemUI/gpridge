@@ -534,7 +534,26 @@ test_that("potential construction keeps its callback on ordinary return", {
   expect_identical(result$forces, c(0, 0, 0, -2.7, 0, 0))
 })
 
+# The unwind hooks exist only when configure saw GPRIDGE_TEST_CPPFLAGS with
+# -DGPRIDGE_TESTING. A build that asked for them must have them.
+skip_unless_unwind_hooks <- function() {
+  hooks <- c(
+    "gpridge_test_potential_unwind_reset",
+    "gpridge_test_potential_unwind_counts",
+    "gpridge_test_force_potential_unwind"
+  )
+  available <- vapply(hooks, is.loaded, logical(1),
+                      PACKAGE = "gpridge", type = "Call")
+  if (grepl("-DGPRIDGE_TESTING", Sys.getenv("GPRIDGE_TEST_CPPFLAGS"),
+            fixed = TRUE)) {
+    expect_true(all(available),
+                label = "unwind hooks in a GPRIDGE_TESTING build")
+  }
+  skip_if_not(all(available), "gpridge was built without GPRIDGE_TESTING")
+}
+
 test_that("potential construction frees both handles on an R unwind", {
+  skip_unless_unwind_hooks()
   .Call("gpridge_test_potential_unwind_reset", PACKAGE = "gpridge")
   expect_error(
     .Call(
@@ -557,6 +576,7 @@ test_that("potential construction frees both handles on an R unwind", {
 })
 
 test_that("an R unwind before the external pointers exist skips non-externalptr handles", {
+  skip_unless_unwind_hooks()
   .Call("gpridge_test_potential_unwind_reset", PACKAGE = "gpridge")
   expect_error(
     .Call(
