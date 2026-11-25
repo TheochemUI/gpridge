@@ -62,7 +62,10 @@ struct RigidDeflationState {
     double rigid_quad_term = 0.0;         // sum_i ||R_i^T g_i||^2 / sigma_i^2
     double rigid_alpha_sq_norm = 0.0;     // sum_i ||R_i^T g_i||^2 / sigma_i^4
     double rigid_inv_trace = 0.0;         // sum_i r_i / sigma_i^2
-    Eigen::VectorXd a_rigid;              // U * Sigma_R^{-1} * U^T * y
+    double rigid_inv_sq_trace = 0.0;      // sum_i r_i / sigma_i^4
+    double rigid_alpha_weighted_sq_norm = 0.0;  // sum_i ||R_i^T g_i||^2 /
+                                                // sigma_i^6
+    Eigen::VectorXd a_rigid;                    // U * Sigma_R^{-1} * U^T * y
 
     void reset() noexcept;
 
@@ -104,6 +107,21 @@ struct RigidDeflationState {
 
     // Lift full inverse: T * inv_r * T^T + U * Sigma_R^{-1} * U^T.
     [[nodiscard]] EigenMatrix liftInverse(const EigenMatrix& inv_r) const;
+
+    // Rigid-block part of the NLML curvature bilinear form
+    //   -1/2 tr(A D_a A D_b) + 1/2 tr(A E_ab)
+    //   + (D_a alpha)^T A (D_b alpha) - 1/2 alpha^T E_ab alpha
+    // with A = Sigma_R^{-1}, alpha = a_rigid, and the noise-only derivatives
+    // D_a = first_a * I, D_b = first_b * I, E_ab = second_ab * I on U.
+    // Closed form, so U Sigma_R^{-1} U^T never meets a full-space vector.
+    [[nodiscard]] double rigidCurvature(double first_a, double first_b,
+                                        double second_ab) const noexcept
+    {
+        return -0.5 * first_a * first_b * rigid_inv_sq_trace +
+               0.5 * second_ab * rigid_inv_trace +
+               first_a * first_b * rigid_alpha_weighted_sq_norm -
+               0.5 * second_ab * rigid_alpha_sq_norm;
+    }
 
     // Full N-element diagonal of C^{-1} given L_r (factor_order = true).
     [[nodiscard]] Eigen::VectorXd fullInverseDiagonalFromFactor(

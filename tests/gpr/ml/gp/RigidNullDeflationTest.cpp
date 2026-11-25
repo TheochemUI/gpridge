@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -199,6 +202,16 @@ public:
     bool hasValidHssvdBasis() const noexcept
     {
         return hasReusableHssvdPosterior();
+    }
+
+    const gpr::detail::RigidDeflationState& deflationState() const noexcept
+    {
+        return rigid_deflation_;
+    }
+
+    Eigen::VectorXd targetsInFactorLayout() const
+    {
+        return permuteTrainingVector(energy_and_gradient);
     }
 };
 
@@ -1177,6 +1190,361 @@ TEST(RigidNullDeflationTest,
         expectRelativeClose(hvp_def(i), hvp_ref(i), 1e-10,
                             "evaluateNlmlHessianVector");
     }
+}
+
+// A free diatomic is linear (five rigid modes) with no bending modes, so its
+// deflated kernel stays positive definite. A generic rotation keeps it off the
+// Cartesian axes, so its kernel rigid coupling is rounding-sized rather than
+// exactly zero.
+Eigen::RowVectorXd rotatedDimer(double bond, double angle)
+{
+    const Eigen::Matrix3d Q =
+        Eigen::AngleAxisd(angle, Eigen::Vector3d(1.0, 2.0, 3.0).normalized())
+            .toRotationMatrix();
+    Eigen::RowVectorXd out(6);
+    out.head<3>() = Eigen::RowVector3d(0.1, -0.2, 0.3);
+    out.tail<3>() =
+        out.head<3>() + (Q * Eigen::Vector3d(bond, 0.0, 0.0)).transpose();
+    return out;
+}
+
+gpr::AtomsConfiguration freeDimerConfig()
+{
+    gpr::AtomsConfiguration cfg = freeFourAtomConfig();
+    const gpr::Index_t n_atoms = 2;
+    cfg.positions = rotatedDimer(1.1, 0.7);
+    cfg.is_frozen.resize(1, n_atoms);
+    cfg.is_frozen.setConstant(0);
+    cfg.id.resize(1, n_atoms);
+    cfg.id << 0, 1;
+    cfg.atomicNrs.resize(1, n_atoms);
+    cfg.atomicNrs.setConstant(1);
+    cfg.type.resize(1, n_atoms);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(n_atoms);
+    cfg.atoms_mov.type.resize(1, n_atoms);
+    cfg.atoms_mov.type.setZero();
+    cfg.atoms_mov.positions = cfg.positions;
+    return cfg;
+}
+
+gpr::Observation dimerTrainingSet()
+{
+    gpr::Observation obs;
+    const double bonds[] = {0.95, 1.1, 1.3};
+    const double angles[] = {0.7, 0.75, 0.62};
+    obs.R.resize(3, 6);
+    obs.E.resize(1, 3);
+    obs.G.resize(3, 6);
+    for (int i = 0; i < 3; ++i) {
+        obs.R.row(i) = rotatedDimer(bonds[i], angles[i]);
+        const auto [e, g] = smoothPairPotential(obs.R.row(i));
+        obs.E(0, i) = e;
+        obs.G.row(i) = g;
+    }
+    return obs;
+}
+
+// Fixed-hyperparameter dense model at a sub-floor noise variance with no
+// jitter, so the rounding-level rigid coupling of the invariant kernel lands
+// in the "deflated_projected" regime.
+void configureSubFloorDenseModel(TestGP& gp, const gpr::Observation& obs,
+                                 gpr::AtomsConfiguration& cfg, double sigma2,
+                                 bool learn_noise)
+{
+    gpr::InputParameters params;
+    params.gp_sigma2.value = sigma2;
+    params.sigma2.value = sigma2;
+    params.jitter_sigma2.value = 0.0;
+    params.magnSigma2.value = 1.25;
+    params.constSigma2.value = 0.8;
+    params.report_level.value = 0;
+    params.use_rigid_null_deflation.value = true;
+    gp.initialize(params, cfg);
+    gp.setHssvdBackend(false);
+    gp.setDisableOutputNormalization(true);
+    gp.setUseZBLPriorMean(false);
+    gp.setHyperparameters(obs, cfg, false, false, false);
+    gpr::GPRSetup setup;
+    setup.sigma2 = sigma2;
+    setup.jitter_sigma2 = 0.0;
+    gp.setParameters(setup);
+    gp.getLikGaussian().setSigma2(sigma2);
+    gp.getLikGaussian().setOptimizeSigma2(learn_noise);
+    gp.getConstantCovarianceFunction().setConstSigma2(0.8);
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, cfg.n_pt);
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.1);
+    gp.getSexpAtCovarianceFunction().setMagnSigma2(1.25);
+    gp.getSexpAtCovarianceFunction().setConfInfo(cfg);
+    gp.updateModelWithFullData(const_cast<gpr::Observation&>(obs));
+}
+
+// Dense factor-order T (N x N_r) and U (N x r) built directly from the
+// per-geometry R_i and B_i, with the rigid noise variances Sigma_R.
+struct ExplicitRigidProjector {
+    gpr::EigenMatrix T;
+    gpr::EigenMatrix U;
+    Eigen::VectorXd rigid_variance;
+};
+
+ExplicitRigidProjector explicitRigidProjector(
+    const gpr::detail::RigidDeflationState& state)
+{
+    EXPECT_TRUE(state.factor_order);
+    Eigen::Index total_rigid = 0;
+    for (const auto& blk: state.blocks)
+        total_rigid += blk.rigid_modes;
+    ExplicitRigidProjector out;
+    out.T = gpr::EigenMatrix::Zero(state.full_rows, state.deflated_rows);
+    out.U = gpr::EigenMatrix::Zero(state.full_rows, total_rigid);
+    out.rigid_variance.resize(total_rigid);
+    Eigen::Index col = 0;
+    for (const auto& blk: state.blocks) {
+        out.T(blk.full_row_offset, blk.deflated_row_offset) = 1.0;
+        out.T.block(blk.full_row_offset + 1, blk.deflated_row_offset + 1,
+                    blk.full_grad_dim, blk.deflated_grad_dim) = blk.B;
+        out.U.block(blk.full_row_offset + 1, col, blk.full_grad_dim,
+                    blk.rigid_modes) = blk.R;
+        out.rigid_variance.segment(col, blk.rigid_modes)
+            .setConstant(blk.grad_noise_variance);
+        col += blk.rigid_modes;
+    }
+    return out;
+}
+
+// The deflated objective is the NLML of C_P = T C_r T^T + U Sigma_R U^T,
+// block diagonal in [T, U]. Its curvature along a direction is the deflated
+// contraction of T^T dC T and T^T d2C T against C_r plus the rigid block,
+// whose only derivative is the learned noise. The rigid block is summed here
+// directly from each geometry's R_i, Sigma_i and gradient targets.
+struct DeflatedCurvatureReference {
+    TestGP* gp = nullptr;
+    ExplicitRigidProjector P;
+    gpr::EigenMatrix inverse_r;  // C_r^{-1}
+    Eigen::VectorXd alpha_r;     // C_r^{-1} T^T y
+    gpr::EigenMatrix inverse;    // C_P^{-1} in the full factor space
+    Eigen::VectorXd alpha;       // C_P^{-1} y in the full factor space
+    double rigid_inv = 0.0;      // sum_i r_i / s_i
+    double rigid_inv_sq = 0.0;   // sum_i r_i / s_i^2
+    double rigid_q2 = 0.0;       // sum_i ||R_i^T g_i||^2 / s_i^2
+    double rigid_q3 = 0.0;       // sum_i ||R_i^T g_i||^2 / s_i^3
+    Eigen::VectorXd uDdim;
+    Eigen::Index covariance_parameters = 0;
+    double condition = 0.0;  // kappa_2(C_r)
+    Eigen::Index deflated_rows = 0;
+
+    struct Probe {
+        double value = 0.0;
+        double scale = 0.0;
+    };
+
+    static Probe combine(double t_adad, double t_ae, double quad, double a_e_a,
+                         double prior)
+    {
+        Probe out;
+        out.value = 0.5 * (-t_adad + t_ae + 2.0 * quad - a_e_a) - prior;
+        out.scale = 0.5 * (std::abs(t_adad) + std::abs(t_ae) +
+                           2.0 * std::abs(quad) + std::abs(a_e_a)) +
+                    std::abs(prior);
+        return out;
+    }
+
+    void derivatives(const Eigen::VectorXd& dir, gpr::EigenMatrix& first,
+                     gpr::EigenMatrix& second) const
+    {
+        gp->assembleDirectionalCovarianceDerivatives(
+            gp->getRMatrix(), gp->getRIndices(), uDdim, dir, first, second);
+        first = gp->symmetricMatrixInTrainingFactorLayout(first);
+        second = gp->symmetricMatrixInTrainingFactorLayout(second);
+    }
+
+    double prior(const Eigen::VectorXd& dir) const
+    {
+        return gp->getSexpAtCovarianceFunction()
+            .calculateDirectionalLogPriorCurvature(dir);
+    }
+
+    Probe curvature(const Eigen::VectorXd& dir) const
+    {
+        gpr::EigenMatrix first, second;
+        derivatives(dir, first, second);
+        const gpr::EigenMatrix D = P.T.transpose() * first * P.T;
+        const gpr::EigenMatrix E = P.T.transpose() * second * P.T;
+        const gpr::EigenMatrix AD = inverse_r * D;
+        const Eigen::VectorXd Da = D * alpha_r;
+        const double noise = gp->likelihoodNoiseVariance();
+        const double v =
+            dir.size() > covariance_parameters ? dir(dir.size() - 1) : 0.0;
+        const double c1 = noise * v;
+        const double c2 = noise * v * v;
+        return combine(
+            AD.cwiseProduct(AD.transpose()).sum() + c1 * c1 * rigid_inv_sq,
+            inverse_r.cwiseProduct(E).sum() + c2 * rigid_inv,
+            Da.dot(inverse_r * Da) + c1 * c1 * rigid_q3,
+            alpha_r.dot(E * alpha_r) + c2 * rigid_q2, prior(dir));
+    }
+
+    // What the lifted full-space contraction returns: dC unprojected against
+    // C_P^{-1} = T C_r^{-1} T^T + U Sigma_R^{-1} U^T.
+    double liftedCurvature(const Eigen::VectorXd& dir) const
+    {
+        gpr::EigenMatrix first, second;
+        derivatives(dir, first, second);
+        const gpr::EigenMatrix AD = inverse * first;
+        const Eigen::VectorXd Da = first * alpha;
+        return combine(AD.cwiseProduct(AD.transpose()).sum(),
+                       inverse.cwiseProduct(second).sum(), Da.dot(inverse * Da),
+                       alpha.dot(second * alpha), prior(dir))
+            .value;
+    }
+
+    double tolerance(const Probe& probe) const
+    {
+        return static_cast<double>(deflated_rows) *
+               std::numeric_limits<double>::epsilon() * condition * probe.scale;
+    }
+
+    // Polarised bilinear form H(a, b) and its conditioning tolerance.
+    std::pair<double, double> bilinear(const Eigen::VectorXd& a,
+                                       const Eigen::VectorXd& b) const
+    {
+        const Probe ab = curvature(a + b);
+        const Probe aa = curvature(a);
+        const Probe bb = curvature(b);
+        return {0.5 * (ab.value - aa.value - bb.value),
+                0.5 * (tolerance(ab) + tolerance(aa) + tolerance(bb))};
+    }
+};
+
+DeflatedCurvatureReference deflatedCurvatureReference(
+    TestGP& gp, Eigen::Index covariance_parameters)
+{
+    DeflatedCurvatureReference ref;
+    ref.gp = &gp;
+    ref.covariance_parameters = covariance_parameters;
+    const auto& state = gp.deflationState();
+    ref.P = explicitRigidProjector(state);
+    ref.deflated_rows = state.deflated_rows;
+    const gpr::EigenMatrix L = gp.getL().triangularView<Eigen::Lower>();
+    EXPECT_EQ(L.rows(), state.deflated_rows);
+    const Eigen::JacobiSVD<gpr::EigenMatrix> svd(L);
+    const double l_cond =
+        svd.singularValues().maxCoeff() / svd.singularValues().minCoeff();
+    ref.condition = l_cond * l_cond;
+    const gpr::EigenMatrix L_inv = L.triangularView<Eigen::Lower>().solve(
+        gpr::EigenMatrix::Identity(L.rows(), L.cols()));
+    ref.inverse_r = L_inv.transpose() * L_inv;
+    const Eigen::VectorXd y = gp.targetsInFactorLayout();
+    ref.alpha_r = ref.inverse_r * (ref.P.T.transpose() * y);
+    for (const auto& blk: state.blocks) {
+        const double s = blk.grad_noise_variance;
+        const double r = static_cast<double>(blk.rigid_modes);
+        const double q = (blk.R.transpose() *
+                          y.segment(blk.full_row_offset + 1, blk.full_grad_dim))
+                             .squaredNorm();
+        ref.rigid_inv += r / s;
+        ref.rigid_inv_sq += r / (s * s);
+        ref.rigid_q2 += q / (s * s);
+        ref.rigid_q3 += q / (s * s * s);
+    }
+    const Eigen::VectorXd inv_var = ref.P.rigid_variance.cwiseInverse();
+    ref.inverse = ref.P.T * ref.inverse_r * ref.P.T.transpose() +
+                  ref.P.U * inv_var.asDiagonal() * ref.P.U.transpose();
+    ref.alpha = ref.inverse * y;
+    gp.extractUniqueIndices(gp.getRIndices(), ref.uDdim);
+    return ref;
+}
+
+void expectDeflatedProjectedCurvatureHasNoRigidModes(
+    const gpr::AtomsConfiguration& cfg_in, const gpr::Observation& obs,
+    Eigen::Index modes_per_geometry)
+{
+    auto cfg = cfg_in;
+    TestGP gp;
+    configureSubFloorDenseModel(gp, obs, cfg, /*sigma2=*/1e-28,
+                                /*learn_noise=*/true);
+    ASSERT_TRUE(gp.isDecomposedSuccessfully());
+    const auto& diag = gp.rigidDeflationDiagnostic();
+    ASSERT_TRUE(diag.applied);
+    ASSERT_EQ(diag.reason, "deflated_projected")
+        << "relative Schur coupling " << diag.kernel_relative_schur_null_error
+        << " relative null norm " << diag.kernel_relative_null_norm;
+    ASSERT_TRUE(gp.hasActiveDenseDeflationState());
+    for (const auto& blk: gp.deflationState().blocks) {
+        ASSERT_EQ(blk.rigid_modes, modes_per_geometry);
+    }
+    EXPECT_EQ(diag.rigid_modes, obs.R.rows() * modes_per_geometry);
+
+    const gpr::EigenMatrix x = gp.getRMatrix();
+    const Eigen::VectorXd x_ind = gp.getRIndices();
+    const Eigen::VectorXd y = gp.getTargets();
+    // magn_sigma2, one length scale, learned noise.
+    constexpr int p = 3;
+    const auto ref = deflatedCurvatureReference(gp, /*covariance=*/2);
+    ASSERT_TRUE(std::isfinite(ref.condition));
+
+    Eigen::VectorXd dir(p);
+    dir << 0.4, -0.7, 0.55;
+    const auto probe = ref.curvature(dir);
+    const double leaked = ref.liftedCurvature(dir);
+    // The lifted contraction carries a rigid-mode contribution far above the
+    // conditioning tolerance, so the assertions below are not vacuous.
+    ASSERT_GT(std::abs(leaked - probe.value), 1e3 * ref.tolerance(probe));
+
+    double curvature = 0.0;
+    ASSERT_TRUE(gp.evaluateDirectionalCurvature(x_ind, x, y, dir, curvature));
+    EXPECT_LE(std::abs(curvature - probe.value), ref.tolerance(probe))
+        << "directional curvature rigid-mode residual; reference="
+        << probe.value << " lifted=" << leaked;
+
+    Eigen::MatrixXd H;
+    ASSERT_TRUE(gp.assembleExactHessian(x_ind, x, y, p, H));
+    ASSERT_EQ(H.rows(), p);
+    ASSERT_EQ(H.cols(), p);
+    for (int i = 0; i < p; ++i) {
+        for (int j = i; j < p; ++j) {
+            const Eigen::VectorXd ei = Eigen::VectorXd::Unit(p, i);
+            const Eigen::VectorXd ej = Eigen::VectorXd::Unit(p, j);
+            double expected = 0.0;
+            double tol = 0.0;
+            if (i == j) {
+                const auto diag_probe = ref.curvature(ei);
+                expected = diag_probe.value;
+                tol = ref.tolerance(diag_probe);
+            } else {
+                std::tie(expected, tol) = ref.bilinear(ei, ej);
+            }
+            EXPECT_LE(std::abs(H(i, j) - expected), tol)
+                << "Hessian rigid-mode residual at (" << i << "," << j
+                << ") H=" << H(i, j) << " reference=" << expected;
+        }
+    }
+
+    Eigen::VectorXd hvp;
+    ASSERT_TRUE(gp.evaluateNlmlHessianVector(x_ind, x, y, dir, hvp));
+    ASSERT_EQ(hvp.size(), p);
+    for (int i = 0; i < p; ++i) {
+        const auto [expected, tol] =
+            ref.bilinear(dir, Eigen::VectorXd::Unit(p, i));
+        EXPECT_LE(std::abs(hvp(i) - expected), tol)
+            << "HVP rigid-mode residual at " << i << " hvp=" << hvp(i)
+            << " reference=" << expected;
+    }
+}
+
+TEST(RigidNullDeflationTest,
+     DeflatedProjectedHessianAndHvpCarryNoRigidModesNonlinear)
+{
+    expectDeflatedProjectedCurvatureHasNoRigidModes(
+        freeFourAtomConfig(), makeThreeGeometryTrainingSet(),
+        /*modes_per_geometry=*/6);
+}
+
+TEST(RigidNullDeflationTest,
+     DeflatedProjectedHessianAndHvpCarryNoRigidModesLinear)
+{
+    expectDeflatedProjectedCurvatureHasNoRigidModes(
+        freeDimerConfig(), dimerTrainingSet(), /*modes_per_geometry=*/5);
 }
 
 TEST(RigidNullDeflationTest, PeriodicMicModeCountsFor1D2DAnd3D)

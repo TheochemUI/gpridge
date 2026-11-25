@@ -71,6 +71,8 @@ void RigidDeflationState::reset() noexcept
     rigid_quad_term = 0.0;
     rigid_alpha_sq_norm = 0.0;
     rigid_inv_trace = 0.0;
+    rigid_inv_sq_trace = 0.0;
+    rigid_alpha_weighted_sq_norm = 0.0;
     a_rigid.resize(0);
 }
 
@@ -335,6 +337,8 @@ void RigidDeflationState::updateTargetStats(const Eigen::VectorXd& y_layout)
     rigid_quad_term = 0.0;
     rigid_alpha_sq_norm = 0.0;
     rigid_inv_trace = 0.0;
+    rigid_inv_sq_trace = 0.0;
+    rigid_alpha_weighted_sq_norm = 0.0;
     a_rigid = Eigen::VectorXd::Zero(full_rows);
 
     constexpr double kLog2Pi = 1.83787706640934548356;  // std::log(2 * pi)
@@ -347,6 +351,7 @@ void RigidDeflationState::updateTargetStats(const Eigen::VectorXd& y_layout)
         rigid_nlml_logdet_term += 0.5 * r_d * (kLog2Pi + std::log(s2));
         rigid_logdet_only += r_d * std::log(s2);
         rigid_inv_trace += r_d * inv_s2;
+        rigid_inv_sq_trace += r_d * inv_s2 * inv_s2;
 
         Eigen::VectorXd g_i(blk.full_grad_dim);
         for (Eigen::Index c = 0; c < blk.full_grad_dim; ++c) {
@@ -356,6 +361,7 @@ void RigidDeflationState::updateTargetStats(const Eigen::VectorXd& y_layout)
         const double sq_norm = proj.squaredNorm();
         rigid_quad_term += sq_norm * inv_s2;
         rigid_alpha_sq_norm += sq_norm * inv_s2 * inv_s2;
+        rigid_alpha_weighted_sq_norm += sq_norm * inv_s2 * inv_s2 * inv_s2;
         const Eigen::VectorXd alpha_rig = inv_s2 * (blk.R * proj);
         for (Eigen::Index c = 0; c < blk.full_grad_dim; ++c) {
             a_rigid(fullGradIndex(*this, i, c)) = alpha_rig(c);
