@@ -974,45 +974,71 @@ def published_build_options(
     return sorted(published, key=canonical), sorted(withheld)
 
 
-def _git(root: Path, args: list[str], *, binary: bool = False) -> str | bytes | None:
+class GitInspectionError(RuntimeError):
+    """Git could not report the state of a source root that is a work tree."""
+
+
+def _git(root: Path, args: list[str], *, binary: bool = False) -> str | bytes:
     try:
         completed = subprocess.run(
             ["git", "-C", str(root), *args],
-            check=True,
             capture_output=True,
+            check=False,
             text=not binary,
         )
-    except (FileNotFoundError, subprocess.CalledProcessError, OSError):
-        return None
+    except OSError as exc:
+        raise GitInspectionError(f"git {' '.join(args)} in {root}: {exc}") from exc
+    if completed.returncode != 0:
+        stderr = completed.stderr
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", "replace")
+        raise GitInspectionError(
+            f"git {' '.join(args)} in {root} exited {completed.returncode}: "
+            f"{stderr.strip()}"
+        )
     return completed.stdout
 
 
 def _own_git_root(root: Path) -> bool:
-    """True when ``root`` is a git work tree, not a directory inside another one."""
+    """True when ``root`` is a git work tree, not a directory inside another one.
+
+    A root without its own ``.git`` is a plain source tree. One with ``.git``
+    that git cannot inspect, or whose top level is elsewhere, is an error.
+    """
+    if not (root / ".git").exists():
+        return False
     toplevel = _git(root, ["rev-parse", "--show-toplevel"])
-    if not isinstance(toplevel, str):
-        return False
-    try:
-        return Path(toplevel.strip()).resolve() == root.resolve()
-    except OSError:
-        return False
+    assert isinstance(toplevel, str)
+    if Path(toplevel.strip()).resolve() != root.resolve():
+        raise GitInspectionError(
+            f"{root} has a .git entry but git reports the work tree {toplevel.strip()}"
+        )
+    return True
 
 
 def git_provenance(root: Path, fallback: str) -> tuple[str, str]:
     """Return ``(commit, dirty)`` for this source root.
 
-    ``dirty`` is ``"true"`` when a tracked file differs from HEAD. A directory
-    nested in some other repository does not inherit that repository's HEAD.
+    ``dirty`` is ``"true"`` when a tracked file differs from HEAD or when
+    the repository has no commit yet. A directory nested in some
+    other repository does not inherit that repository's HEAD. A git failure
+    raises ``GitInspectionError``; it is never read as a clean tree.
     """
     if not _own_git_root(root):
         return fallback, "false"
-    commit = _git(root, ["rev-parse", "HEAD"])
-    if not isinstance(commit, str) or not commit.strip():
-        return fallback, "false"
+    head = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", "HEAD"],
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    if head.returncode != 0 or not head.stdout.strip():
+        _git(root, ["status", "--porcelain"])
+        return fallback, "true"
+    commit = head.stdout.strip()
     status = _git(root, ["status", "--porcelain", "--untracked-files=no"])
-    if not isinstance(status, str):
-        return commit.strip(), "false"
-    return commit.strip(), "true" if status.strip() else "false"
+    assert isinstance(status, str)
+    return commit, "true" if status.strip() else "false"
 
 
 def _tracked_entries(root: Path) -> list[tuple[str, str, str]]:
@@ -1020,16 +1046,17 @@ def _tracked_entries(root: Path) -> list[tuple[str, str, str]]:
     if not _own_git_root(root):
         return []
     listed = _git(root, ["ls-files", "-s", "-z"], binary=True)
-    if not isinstance(listed, bytes):
-        return []
+    assert isinstance(listed, bytes)
     entries: list[tuple[str, str, str]] = []
     for item in listed.split(b"\0"):
-        if not item or b"\t" not in item:
+        if not item:
             continue
-        meta, path = item.split(b"\t", 1)
+        meta, separator, path = item.partition(b"\t")
         parts = meta.split()
-        if len(parts) < 3:
-            continue
+        if not separator or len(parts) < 3:
+            raise GitInspectionError(
+                f"git ls-files -s in {root}: unreadable row {item!r}"
+            )
         try:
             rel = path.decode()
         except UnicodeDecodeError:
