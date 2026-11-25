@@ -1939,7 +1939,9 @@ if get_option('with_python')
         check: true,
     ).stdout().strip().split('\n')
     if nb_resolved.length() != 7
-        error('nanobind resolution did not return version, includes, source, header hash, cmake dir, and source dir')
+        error(
+            'nanobind resolution did not return version, includes, source, header hash, cmake dir, and source dir',
+        )
     endif
     nb_version = nb_resolved[0]
     nb_include = nb_resolved[1]
