@@ -213,36 +213,41 @@ gpr::optim::SecantHessian secantMeasuredOn(
     return secant;
 }
 
-Eigen::VectorXd lowestEigenvector(const Eigen::MatrixXd& matrix)
-{
-    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(matrix);
-    return spectrum.eigenvectors().col(0);
-}
-
 // One step along x of a saddle whose negative mode is not along x. SR1 and
-// Bofill start from zero, so the estimate is carried by the gradient change,
-// which leaves the span of the step.
+// Bofill start from zero, so their full-space update leaves the measured
+// span, but only the projected curvature along x is observed.
 const Eigen::Matrix2d kSkewSaddle =
     (Eigen::Matrix2d() << -1.0, 2.0, 2.0, 1.0).finished();
 
-TEST(SecantCurvatureTest, SeedIsTheLowestModeOfTheWholeHessianNotOfTheSteps)
+TEST(SecantCurvatureTest, SeedIsTheLowestRitzModeOnTheMeasuredSteps)
 {
     for (const auto method: {gpr::optim::SecantHessianMethod::SR1,
                              gpr::optim::SecantHessianMethod::Bofill}) {
         SCOPED_TRACE(static_cast<int>(method));
         const gpr::optim::SecantHessian secant =
             secantMeasuredOn(method, kSkewSaddle, {Eigen::Vector2d(1.0, 0.0)});
-        Eigen::VectorXd expected = lowestEigenvector(secant.hessian());
-        ASSERT_LT(std::abs(expected(1)), 1.0)
-            << "the lowest mode must leave the measured step";
-        ASSERT_GT(std::abs(expected(1)), 1.0e-3);
         const Eigen::Vector2d align(0.3, 0.9);
-        if (expected.dot(align) < 0.0) expected *= -1.0;
         const gpr::optim::SecantSeed seed =
             gpr::optim::secantSeedDirection(secant, align);
         EXPECT_EQ(seed.status, gpr::optim::SecantSeedStatus::Seeded);
-        EXPECT_NEAR((seed.direction - expected).norm(), 0.0, 1.0e-12);
+        EXPECT_TRUE(
+            seed.direction.isApprox(Eigen::Vector2d(1.0, 0.0), 1.0e-12));
     }
+}
+
+TEST(SecantCurvatureTest, ConvexBowlBofillArtefactDoesNotSeedANegativeMode)
+{
+    const Eigen::Matrix2d convex =
+        (Eigen::Matrix2d() << 2.0, 1.0, 1.0, 2.0).finished();
+    const gpr::optim::SecantHessian secant =
+        secantMeasuredOn(gpr::optim::SecantHessianMethod::Bofill, convex,
+                         {Eigen::Vector2d(1.0, 0.0)});
+    ASSERT_LT(secant.hessian().determinant(), 0.0)
+        << "the full-space Bofill update has the known one-step artefact";
+    const auto seed =
+        gpr::optim::secantSeedDirection(secant, Eigen::Vector2d(0.0, 1.0));
+    EXPECT_EQ(seed.status, gpr::optim::SecantSeedStatus::NoResolvedCurvature);
+    EXPECT_TRUE(seed.direction.isApprox(Eigen::Vector2d(0.0, 1.0), 1.0e-15));
 }
 
 TEST(SecantCurvatureTest, SeedFollowsTheCurrentSignOnly)
@@ -925,6 +930,36 @@ TEST(GPMinimizerTest, BfgsSecantSeedsMinimizerCurvature)
 
     EXPECT_GE(result.secant_pairs, 1);
     EXPECT_EQ(result.secant_curvature_seed_steps, 1);
+}
+
+TEST(GPMinimizerTest, QuadraticPriorMeanIsResidualizedAndRestored)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 2;
+    config.max_oracle_calls = 8;
+    config.gp_train_iter = 5;
+    config.n_initial_perturb = 1;
+    config.verbose = false;
+    config.secant.method = gpr::optim::SecantHessianMethod::BFGS;
+    config.secant.quadratic_prior_mean = true;
+    config.secant.consistency_check = true;
+    config.secant.consistency_relative_tolerance = 1.0e-8;
+
+    const auto result = gpr::optim::gp_minimize(harmonic_oracle, x_init,
+                                                pairConfiguration(), config);
+
+    EXPECT_GE(result.secant_pairs, 1);
+    EXPECT_EQ(result.secant_update_failures, 0);
+    EXPECT_TRUE(std::isfinite(result.e_final));
+    EXPECT_TRUE(result.g_final.allFinite());
+    ASSERT_FALSE(result.energy_trajectory.empty());
+    EXPECT_TRUE(std::isfinite(result.last_secant_relative_error));
+    EXPECT_LE(result.last_secant_relative_error,
+              config.secant.consistency_relative_tolerance);
+    EXPECT_EQ(result.finite_difference_hvp_calls, 0)
+        << "the restored quadratic action must not be counted twice";
 }
 
 TEST(GPMinimizerTest, CurvatureSeedValidatesEveryMethodBeforeTheOracle)

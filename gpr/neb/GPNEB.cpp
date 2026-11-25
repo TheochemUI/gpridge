@@ -21194,6 +21194,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const GPNEBConfig& config, ActiveLearningSession* session)
 {
     GPNEBConfig cfg = config;
+    if (n_images > 1 && cfg.secant_hessian.quadratic_prior_mean) {
+        // Band observations and MMF leases cross image histories. A single
+        // quadratic extrapolated through those displacements is not a local
+        // curvature model, so keep the independently safe consistency and
+        // seed features but gate the quadratic for the whole band driver.
+        cfg.secant_hessian.quadratic_prior_mean = false;
+        std::cout << "[secant-quadratic] mean disabled across band images; "
+                     "consistency and curvature seeds remain enabled\n";
+    }
     if (session != nullptr) session->setSecantHessianConfig(cfg.secant_hessian);
     if (cfg.wall_clock_limit) {
         auto unguarded_oracle = std::move(oracle);

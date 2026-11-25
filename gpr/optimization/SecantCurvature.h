@@ -94,19 +94,23 @@ enum class SecantSeedStatus {
     return "unknown";
 }
 
-/// Lowest eigenvector of the secant Hessian when its eigenvalue is a resolved
-/// negative curvature. The whole approximate Hessian is searched: SR1 and
-/// Bofill carry curvature along residual directions that no measured step
-/// spans, and that curvature is part of the estimate. The eigenvalue is
-/// resolved when it is below minus the square root of epsilon times the
-/// largest eigenvalue magnitude, so the criterion has no units. Empty when
-/// the secant has no accepted pair or resolves no negative mode.
+/// Lowest Ritz vector of the secant Hessian on the measured-step span when
+/// its Ritz value is a resolved negative curvature. Curvature outside that
+/// span is not measured; in particular, a one-step Bofill update from zero
+/// can create a spurious negative eigenvalue on a convex surface. Empty when
+/// the secant has no accepted pair or the projection resolves no negative
+/// mode.
 inline std::optional<Eigen::VectorXd> secantResolvedNegativeMode(
     const SecantHessian& secant)
 {
     if (!secant.available()) return std::nullopt;
+    const Eigen::MatrixXd& basis = secant.measuredSteps();
+    if (basis.rows() != secant.hessian().rows() || basis.cols() == 0)
+        return std::nullopt;
+    const Eigen::MatrixXd projected =
+        basis.transpose() * secant.hessian() * basis;
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
-        secant.hessian());
+        0.5 * (projected + projected.transpose()));
     if (spectrum.info() != Eigen::Success ||
         !spectrum.eigenvalues().allFinite() ||
         !spectrum.eigenvectors().allFinite())
@@ -115,7 +119,7 @@ inline std::optional<Eigen::VectorXd> secantResolvedNegativeMode(
     const double tolerance =
         scale * std::sqrt(std::numeric_limits<double>::epsilon());
     if (!(spectrum.eigenvalues()(0) < -tolerance)) return std::nullopt;
-    Eigen::VectorXd mode = spectrum.eigenvectors().col(0);
+    Eigen::VectorXd mode = basis * spectrum.eigenvectors().col(0);
     const double norm = mode.norm();
     if (!(norm > 0.0) || !std::isfinite(norm))
         throw std::runtime_error("secant curvature seed mode is degenerate");

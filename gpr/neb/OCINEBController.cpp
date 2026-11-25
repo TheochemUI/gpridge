@@ -2838,7 +2838,9 @@ void OCINEBController::runBurstUnderSessionModelLease(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
-    dimer.setSecantHessianConfig(neb_config.secant_hessian);
+    auto dimer_secant = neb_config.secant_hessian;
+    dimer_secant.quadratic_prior_mean = false;
+    dimer.setSecantHessianConfig(dimer_secant);
     const gpr::optim::SecantCurvatureCounts replayed_secants =
         dimer.secantLedger();
     dimer.execute(potential);
@@ -2952,7 +2954,9 @@ void OCINEBController::runBurstOnTruePotential(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
-    dimer.setSecantHessianConfig(neb_config.secant_hessian);
+    auto dimer_secant = neb_config.secant_hessian;
+    dimer_secant.quadratic_prior_mean = false;
+    dimer.setSecantHessianConfig(dimer_secant);
     dimer.execute(potential);
     session.addSecantCounts(dimer.secantCounts());
     result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
@@ -3313,19 +3317,19 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool lease_session_gp =
         has_gp && !trap_detected && !reject_latched_here;
     Eigen::VectorXd curvature_seed = initialMode;
-    if (neb_config.secant_hessian.seed_curvature) {
-        const auto* secant = session.imageSecantHessian(ci_image_idx);
-        if (secant != nullptr) {
-            const optim::SecantSeed seed =
-                optim::secantSeedDirection(*secant, initialMode);
-            if (seed.direction.size() > 0) curvature_seed = seed.direction;
-        }
-    }
     // A dimer whose oracle failed past its consecutive-failure bound (or at
     // its start) ends the climbing-image refinement, not the band: the
     // burst is reported failed, the climbing image keeps its measured
     // state, and convergence rests on the band's own certificates.
     try {
+        if (neb_config.secant_hessian.seed_curvature) {
+            const auto* secant = session.imageSecantHessian(ci_image_idx);
+            if (secant != nullptr) {
+                const optim::SecantSeed seed =
+                    optim::secantSeedDirection(*secant, initialMode);
+                if (seed.direction.size() > 0) curvature_seed = seed.direction;
+            }
+        }
         if (lease_session_gp) {
             runBurstUnderSessionModelLease(ci_image_idx, oracle, neb_config,
                                            session, curvature_seed,
@@ -5004,7 +5008,9 @@ IndexEscapeResult runIndexEscapeGpDimer(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
-    dimer.setSecantHessianConfig(neb_config.secant_hessian);
+    auto dimer_secant = neb_config.secant_hessian;
+    dimer_secant.quadratic_prior_mean = false;
+    dimer.setSecantHessianConfig(dimer_secant);
     const gpr::optim::SecantCurvatureCounts replayed_secants =
         dimer.secantLedger();
     dimer.execute(potential);
