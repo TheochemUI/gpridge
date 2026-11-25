@@ -13,6 +13,7 @@ import stat
 import subprocess
 import tomllib
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -557,6 +558,20 @@ class SubprojectMetadata:
 
 def canonical(value: Any) -> bytes:
     return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def content_addressed(
+    build: Callable[[str], dict[str, Any]], inputs_digest: str
+) -> bytes:
+    """A document whose namespace digest is derived from what it records.
+
+    ``build`` renders the document for a namespace digest. The digest is
+    SHA-256 over the CycloneDX digest (every build input) and the document
+    rendered with an empty namespace, so a different ``created`` time or any
+    other change yields a different namespace and identical inputs the same.
+    """
+    provisional = canonical({"cyclonedx-sha256": inputs_digest, "document": build("")})
+    return canonical(build(hashlib.sha256(provisional).hexdigest()))
 
 
 def read_json(directory: Path, name: str, default: Any) -> Any:
@@ -2210,29 +2225,31 @@ def main() -> None:
     cdx = canonical(cdx_document)
     digest = hashlib.sha256(cdx).hexdigest()
     epoch, created = source_epoch()
-    spdx = canonical(
-        spdx2_document(
+    spdx = content_addressed(
+        lambda namespace: spdx2_document(
             args.name,
             args.version,
             args.license,
             components,
             created,
-            digest,
+            namespace,
             source_digest_value,
             source_scope,
-        )
+        ),
+        digest,
     )
-    spdx3 = canonical(
-        spdx3_document(
+    spdx3 = content_addressed(
+        lambda namespace: spdx3_document(
             args.name,
             args.version,
             args.license,
             components,
             created,
-            digest,
+            namespace,
             source_digest_value,
             source_scope,
-        )
+        ),
+        digest,
     )
     for path, data in ((args.cdx, cdx), (args.spdx, spdx), (args.spdx3, spdx3)):
         write_if_changed(path, data)
