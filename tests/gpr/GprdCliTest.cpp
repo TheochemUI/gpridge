@@ -792,6 +792,47 @@ TEST(GprdCliTest, SafeDefaultsMatchTheBandDriver)
     EXPECT_FALSE(cli.gp_ls_seed_chemical_floor);
 }
 
+#ifdef USE_CAPNP
+TEST(GprdCliTest, TomlOracleTableSelectsThePotentialAndFlagsWin)
+{
+    const auto directory =
+        std::filesystem::temp_directory_path() /
+        ("gprd-oracle-" + std::to_string(std::random_device{}()));
+    std::filesystem::create_directory(directory);
+    const auto config = (directory / "dimer.toml").string();
+    std::ofstream(config)
+        << "[oracle]\npotential = \"orca\"\n\n[oracle.plugin]\n"
+           "plugin_name = \"orca\"\nlibrary_path = \"liborca_engine.so\"\n"
+           "params_path = \"orca.params\"\n\n"
+           "[oracle.parameters.morse]\nde = 0.7\n";
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--config"),
+        const_cast<char*>(config.c_str()),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    EXPECT_EQ(cli.potential, "orca");
+    EXPECT_TRUE(cli.potential_set);
+    EXPECT_EQ(cli.potential_library, "liborca_engine.so");
+    EXPECT_EQ(cli.potential_params, "orca.params");
+    EXPECT_EQ(cli.plugin_name, "orca");
+    EXPECT_FALSE(cli.potential_parameters.empty());
+
+    std::array<char*, 9> flags = {
+        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--config"),
+        const_cast<char*>(config.c_str()), const_cast<char*>("--potential"),
+        const_cast<char*>("lj"), const_cast<char*>("--potential-params"),
+        const_cast<char*>("other.params"),
+    };
+    const auto overridden = parseCli(flags.size(), flags.data());
+    EXPECT_EQ(overridden.potential, "lj");
+    EXPECT_EQ(overridden.potential_params, "other.params");
+    EXPECT_EQ(overridden.potential_library, "liborca_engine.so");
+    std::filesystem::remove_all(directory);
+}
+#endif
+
 TEST(GprdCliTest, BooleanOptionsShareOneStrictVocabulary)
 {
     for (const char* value: {"true", "1", "yes", "on"}) {

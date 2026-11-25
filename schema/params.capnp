@@ -47,10 +47,11 @@ $Cxx.namespace("gpr::schema");
 # schema/params.capnp.ordinals.
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
-# threads and trainingProductLibrary; 3, InputParameters.potentialConfig.
+# threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
+# 4, InputParameters.oraclePlugin.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 3;
+const currentSchemaVersion :UInt16 = 4;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -610,6 +611,18 @@ enum GpInitializationField {
   solutionTolerance @5;
 }
 
+# An rgpot engine plugin named by its library and the parameters message
+# handed to rgpot_engine_create, so a backend needs no entry in the engine
+# table. The field names follow the plugin arm of the rgconf
+# PotentialConfig. paramsPath and opaquePayload are alternatives; the payload
+# wins when both are set.
+struct OraclePlugin {
+  pluginName @0 :Text;      # label for reports; not used to find the library
+  libraryPath @1 :Text;     # engine library, a path or a name for the search
+  paramsPath @2 :Text;      # file whose bytes are passed to the engine
+  opaquePayload @3 :Data;   # the same bytes carried in the message
+}
+
 # Metatomic oracle controls; model and device are shared top-level fields.
 struct MetatomicConfig {
   rotations @0 :Int32 = 0;
@@ -657,6 +670,10 @@ struct InputParameters {
 
   # Oracle constructor settings use the canonical rgpot configuration.
   potentialConfig @25 :Rgpot.PotentialConfig;
+
+  # Engine plugin for the oracle. Set, it selects the engine path whatever
+  # the potential name.
+  oraclePlugin @26 :OraclePlugin;
 
   # --- Method selection: a run is either a dimer search or a NEB. ---
   method :union {
