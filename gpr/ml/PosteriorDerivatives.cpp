@@ -1,0 +1,635 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+#include "PosteriorDerivatives.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <utility>
+
+#include "../optimization/PhysicalCurvatureBasis.h"
+#include "../optimization/StencilIndex.h"
+
+namespace gpr::posterior {
+namespace {
+
+DerivativeReport refuse(DerivativeStatus status, std::string message)
+{
+    DerivativeReport report;
+    report.status = status;
+    report.message = std::move(message);
+    return report;
+}
+
+bool knownUnits(const DerivativeOptions& options)
+{
+    const int energy = static_cast<int>(options.energy_unit);
+    const int length = static_cast<int>(options.length_unit);
+    return energy >= 0 && energy <= 4 && length >= 0 && length <= 3;
+}
+
+double varianceStep(const DerivativeOptions& options)
+{
+    return options.variance_step > 0.0 ? options.variance_step
+                                       : defaultVarianceStep();
+}
+
+/// Shape, training and support checks every primitive shares. On success
+/// the report carries the units and the largest posterior energy std.
+DerivativeReport admit(GaussianProcessRegression& gp,
+                       const Eigen::MatrixXd& points,
+                       const DerivativeOptions& options)
+{
+    if (!knownUnits(options))
+        return refuse(DerivativeStatus::InvalidArgument, "unknown unit tag");
+    if (!std::isfinite(options.max_energy_std) ||
+        !std::isfinite(options.variance_step))
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "non-finite option value");
+    if (!gp.isDecomposedSuccessfully() || gp.fittedObservations().R.rows() == 0)
+        return refuse(DerivativeStatus::NotTrained, "model not trained");
+    const Eigen::Index dof = gp.fittedObservations().R.cols();
+    if (points.rows() == 0 || points.cols() != dof || !points.allFinite())
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "points must be finite rows of the training dimension");
+    if (options.project_rigid && dof % 3 != 0)
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "rigid projection needs 3N coordinates");
+    DerivativeReport report;
+    report.energy_unit = options.energy_unit;
+    report.length_unit = options.length_unit;
+    report.n_points = static_cast<int>(points.rows());
+    report.projected = options.project_rigid;
+    for (Eigen::Index b = 0; b < points.rows(); ++b) {
+        Observation query;
+        query.R = points.row(b);
+        gp.calculateVarianceDispatched(query);
+        if (query.E.size() < 1 || !std::isfinite(query.E(0, 0)))
+            return refuse(DerivativeStatus::Unsupported,
+                          "posterior energy variance is not finite");
+        const double std_dev = std::sqrt(std::max(query.E(0, 0), 0.0));
+        if (report.max_energy_std_point < 0 ||
+            std_dev > report.max_energy_std) {
+            report.max_energy_std = std_dev;
+            report.max_energy_std_point = static_cast<int>(b);
+        }
+    }
+    if (options.max_energy_std > 0.0 &&
+        report.max_energy_std > options.max_energy_std) {
+        report.status = DerivativeStatus::OutOfSupport;
+        report.message = "posterior energy standard deviation " +
+                         std::to_string(report.max_energy_std) + " at point " +
+                         std::to_string(report.max_energy_std_point) +
+                         " exceeds max_energy_std " +
+                         std::to_string(options.max_energy_std);
+    }
+    return report;
+}
+
+/// Hessian action at one point. Columns of `directions` in, columns out.
+bool applyAt(GaussianProcessRegression::MeanHessianAction& action,
+             const Eigen::MatrixXd& directions, Eigen::MatrixXd& out)
+{
+    out.resize(directions.rows(), directions.cols());
+    Eigen::VectorXd product;
+    for (Eigen::Index j = 0; j < directions.cols(); ++j) {
+        if (!action(directions.col(j), product) ||
+            product.size() != directions.rows() || !product.allFinite())
+            return false;
+        out.col(j) = product;
+    }
+    return true;
+}
+
+GaussianProcessRegression::MeanHessianAction prepare(
+    GaussianProcessRegression& gp, const Eigen::MatrixXd& points,
+    Eigen::Index b)
+{
+    Coord R = points.row(b);
+    return gp.prepareAnalyticMeanHessian(R);
+}
+
+constexpr Eigen::Index kMaxStencilJointDim = 32768;
+
+/// Covariance of the stencil functionals sum_c L(r, c) dG_c along each
+/// right vector. Rows of `left` are the v_i. Positions are x +/- h w_j.
+Eigen::MatrixXd stencilCovariance(GaussianProcessRegression& gp,
+                                  const Eigen::VectorXd& x,
+                                  const Eigen::MatrixXd& left,
+                                  const Eigen::MatrixXd& right, double step)
+{
+    const Eigen::Index dof = x.size();
+    const Eigen::Index kl = left.rows();
+    const Eigen::Index kr = right.rows();
+    const Eigen::Index n = 2 * kr;
+    if (n > kMaxStencilJointDim / (dof + 1))
+        throw std::length_error(
+            "Hessian stencil covariance dimension exceeds memory guard");
+    EigenMatrix positions(n, dof);
+    Eigen::VectorXd norms(kr);
+    Eigen::VectorXd signs = Eigen::VectorXd::Ones(kr);
+    for (Eigen::Index j = 0; j < kr; ++j) {
+        const Eigen::Matrix<long double, 1, Eigen::Dynamic> row =
+            right.row(j).cast<long double>();
+        const long double norm = row.norm();
+        norms(j) = static_cast<double>(norm);
+        Eigen::RowVectorXd unit = Eigen::RowVectorXd::Zero(dof);
+        if (norm > 0.0L) {
+            Eigen::Index pivot = 0;
+            row.cwiseAbs().maxCoeff(&pivot);
+            if (row(pivot) < 0.0L) signs(j) = -1.0;
+            unit = (static_cast<long double>(signs(j)) * (row / norm))
+                       .cast<double>();
+        }
+        positions.row(2 * j) = x.transpose() + step * unit;
+        positions.row(2 * j + 1) = x.transpose() - step * unit;
+    }
+    EigenMatrix joint;
+    gp.calculateObservationPosteriorCovariance(positions, joint);
+    if (joint.rows() != n * (dof + 1) || joint.cols() != n * (dof + 1))
+        throw std::runtime_error("posterior covariance has the wrong shape");
+    // Channel order: every energy, then gradient column c of every point.
+    Eigen::MatrixXd weights = Eigen::MatrixXd::Zero(kl * kr, n * (dof + 1));
+    for (Eigen::Index i = 0; i < kl; ++i)
+        for (Eigen::Index j = 0; j < kr; ++j) {
+            const double scale = signs(j) * norms(j) / (2.0 * step);
+            for (Eigen::Index c = 0; c < dof; ++c) {
+                const Eigen::Index base = n + c * n;
+                weights(i * kr + j, base + 2 * j) += scale * left(i, c);
+                weights(i * kr + j, base + 2 * j + 1) -= scale * left(i, c);
+            }
+        }
+    const Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic> w =
+        weights.cast<long double>();
+    const Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic> product =
+        w * joint.cast<long double>() * w.transpose();
+    Eigen::MatrixXd covariance = product.cast<double>();
+    return 0.5 * (covariance + covariance.transpose());
+}
+
+}  // namespace
+
+Eigen::MatrixXd rigidGenerators(const Eigen::VectorXd& positions)
+{
+    const Eigen::Index dof = positions.size();
+    if (dof == 0 || dof % 3 != 0) return Eigen::MatrixXd::Zero(dof, 6);
+    const Eigen::Index atoms = dof / 3;
+    Eigen::MatrixXd generators = optim::massWeightedRigidMotions(
+        positions, Eigen::VectorXd::Ones(atoms));
+    generators.rightCols<3>() = -generators.rightCols<3>();
+    const double tiny = 64.0 * std::numeric_limits<double>::epsilon() *
+                        std::max(generators.rightCols<3>().norm(), 1.0) *
+                        std::sqrt(static_cast<double>(atoms));
+    for (Eigen::Index k = 0; k < 6; ++k) {
+        const double norm = generators.col(k).norm();
+        if (norm > tiny)
+            generators.col(k) /= norm;
+        else
+            generators.col(k).setZero();
+    }
+    return generators;
+}
+
+Eigen::MatrixXd rigidProjector(const Eigen::VectorXd& positions,
+                               const AtomsConfiguration& config)
+{
+    const Eigen::Index dof = positions.size();
+    if (dof == 0 || dof % 3 != 0) return Eigen::MatrixXd::Identity(dof, dof);
+    Coord coord(1, dof);
+    coord.row(0) = positions.transpose();
+    const Eigen::MatrixXd basis =
+        optim::physicalCurvatureBasis(coord, config, /*exclude_rotations=*/true,
+                                      optim::RigidMotionMetric::Cartesian);
+    if (basis.cols() == 0) return Eigen::MatrixXd::Zero(dof, dof);
+    if (basis.cols() == dof) return Eigen::MatrixXd::Identity(dof, dof);
+    return basis * basis.transpose();
+}
+
+Eigen::MatrixXd rigidProjector(const Eigen::VectorXd& positions)
+{
+    return rigidProjector(positions, AtomsConfiguration{});
+}
+
+DerivativeReport meanHessians(GaussianProcessRegression& gp,
+                              const Eigen::MatrixXd& points,
+                              const DerivativeOptions& options,
+                              std::vector<Eigen::MatrixXd>& hessians,
+                              Eigen::MatrixXd* residuals)
+{
+    DerivativeReport report = admit(gp, points, options);
+    if (!report.ok()) return report;
+    if (residuals != nullptr && points.cols() % 3 != 0)
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "rigid residuals need 3N coordinates");
+    const Eigen::Index dof = points.cols();
+    std::vector<Eigen::MatrixXd> out(static_cast<std::size_t>(points.rows()));
+    Eigen::MatrixXd residual_rows;
+    if (residuals != nullptr) residual_rows.resize(points.rows(), 6);
+    const Eigen::MatrixXd identity = Eigen::MatrixXd::Identity(dof, dof);
+    for (Eigen::Index b = 0; b < points.rows(); ++b) {
+        auto action = prepare(gp, points, b);
+        Eigen::MatrixXd columns;
+        if (!action || !applyAt(action, identity, columns))
+            return refuse(DerivativeStatus::Unsupported,
+                          "no analytic mean Hessian for this model");
+        Eigen::MatrixXd hessian = 0.5 * (columns + columns.transpose());
+        if (residuals != nullptr) {
+            const Eigen::MatrixXd generators =
+                rigidGenerators(points.row(b).transpose());
+            for (Eigen::Index k = 0; k < 6; ++k) {
+                const double value = generators.col(k).squaredNorm() > 0.0
+                                         ? (hessian * generators.col(k)).norm()
+                                         : -1.0;
+                residual_rows(b, k) = value;
+                double& peak = k < 3 ? report.max_translation_residual
+                                     : report.max_rotation_residual;
+                peak = std::max(peak, value);
+            }
+        }
+        if (options.project_rigid) {
+            const Eigen::MatrixXd P =
+                rigidProjector(points.row(b).transpose(), gp.getAtomsConfig());
+            hessian = P * hessian * P;
+            hessian = 0.5 * (hessian + hessian.transpose()).eval();
+        }
+        out[static_cast<std::size_t>(b)] = std::move(hessian);
+    }
+    hessians = std::move(out);
+    if (residuals != nullptr) *residuals = std::move(residual_rows);
+    return report;
+}
+
+DerivativeReport meanHessianActions(
+    GaussianProcessRegression& gp, const Eigen::MatrixXd& points,
+    const std::vector<Eigen::MatrixXd>& directions,
+    const DerivativeOptions& options, std::vector<Eigen::MatrixXd>& actions)
+{
+    if (directions.size() != static_cast<std::size_t>(points.rows()))
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "one direction block per point");
+    for (const auto& block: directions)
+        if (block.rows() == 0 || block.cols() != points.cols() ||
+            !block.allFinite())
+            return refuse(DerivativeStatus::InvalidArgument,
+                          "direction blocks must be finite k x d");
+    DerivativeReport report = admit(gp, points, options);
+    if (!report.ok()) return report;
+    std::vector<Eigen::MatrixXd> out(directions.size());
+    for (Eigen::Index b = 0; b < points.rows(); ++b) {
+        auto action = prepare(gp, points, b);
+        Eigen::MatrixXd vectors =
+            directions[static_cast<std::size_t>(b)].transpose();
+        Eigen::MatrixXd P;
+        if (options.project_rigid) {
+            P = rigidProjector(points.row(b).transpose(), gp.getAtomsConfig());
+            vectors = (P * vectors).eval();
+        }
+        Eigen::MatrixXd products;
+        if (!action || !applyAt(action, vectors, products))
+            return refuse(DerivativeStatus::Unsupported,
+                          "no analytic mean Hessian for this model");
+        if (options.project_rigid) products = (P * products).eval();
+        out[static_cast<std::size_t>(b)] = products.transpose();
+    }
+    actions = std::move(out);
+    return report;
+}
+
+DerivativeReport hessianBilinearCovariance(
+    GaussianProcessRegression& gp, const Eigen::MatrixXd& points,
+    const std::vector<Eigen::MatrixXd>& left,
+    const std::vector<Eigen::MatrixXd>& right, const DerivativeOptions& options,
+    std::vector<Eigen::MatrixXd>& covariance)
+{
+    const std::size_t count = static_cast<std::size_t>(points.rows());
+    if (left.size() != count || right.size() != count)
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "one left and one right block per point");
+    for (std::size_t b = 0; b < count; ++b)
+        if (left[b].rows() == 0 || right[b].rows() == 0 ||
+            left[b].cols() != points.cols() ||
+            right[b].cols() != points.cols() || !left[b].allFinite() ||
+            !right[b].allFinite())
+            return refuse(DerivativeStatus::InvalidArgument,
+                          "vector blocks must be finite k x d");
+    DerivativeReport report = admit(gp, points, options);
+    if (!report.ok()) return report;
+    const double step = varianceStep(options);
+    std::vector<Eigen::MatrixXd> out(count);
+    for (std::size_t b = 0; b < count; ++b) {
+        const Eigen::VectorXd x = points.row(static_cast<Eigen::Index>(b));
+        Eigen::MatrixXd v = left[b];
+        Eigen::MatrixXd w = right[b];
+        if (options.project_rigid) {
+            const Eigen::MatrixXd P = rigidProjector(x, gp.getAtomsConfig());
+            v = (v * P).eval();
+            w = (w * P).eval();
+        }
+        try {
+            out[b] = stencilCovariance(gp, x, v, w, step);
+        } catch (const std::length_error& e) {
+            return refuse(DerivativeStatus::Unsupported, e.what());
+        }
+    }
+    covariance = std::move(out);
+    return report;
+}
+
+DerivativeReport hessianTraceVariance(
+    GaussianProcessRegression& gp, const Eigen::MatrixXd& points,
+    const std::vector<Eigen::MatrixXd>& weights,
+    const DerivativeOptions& options, Eigen::VectorXd& variances)
+{
+    const std::size_t count = static_cast<std::size_t>(points.rows());
+    if (weights.size() != count)
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "one weight matrix per point");
+    for (const auto& A: weights)
+        if (A.rows() != points.cols() || A.cols() != points.cols() ||
+            !A.allFinite() ||
+            (A - A.transpose()).cwiseAbs().maxCoeff() >
+                64.0 * std::numeric_limits<double>::epsilon() *
+                    std::max(1.0, A.cwiseAbs().maxCoeff()))
+            return refuse(DerivativeStatus::InvalidArgument,
+                          "weight matrices must be finite, symmetric d x d");
+    DerivativeReport report = admit(gp, points, options);
+    if (!report.ok()) return report;
+    const double step = varianceStep(options);
+    Eigen::VectorXd out(points.rows());
+    for (std::size_t b = 0; b < count; ++b) {
+        const Eigen::VectorXd x = points.row(static_cast<Eigen::Index>(b));
+        Eigen::MatrixXd A = 0.5 * (weights[b] + weights[b].transpose());
+        if (options.project_rigid) {
+            const Eigen::MatrixXd P = rigidProjector(x, gp.getAtomsConfig());
+            A = (P * A * P).eval();
+        }
+        using LongMatrix =
+            Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+        const LongMatrix Al = A.cast<long double>();
+        const Eigen::SelfAdjointEigenSolver<LongMatrix> spectrum(Al);
+        if (spectrum.info() != Eigen::Success)
+            return refuse(DerivativeStatus::InvalidArgument,
+                          "weight matrix has no eigendecomposition");
+        const long double cut =
+            64.0L *
+            static_cast<long double>(std::numeric_limits<double>::epsilon()) *
+            spectrum.eigenvalues().cwiseAbs().maxCoeff();
+        std::vector<Eigen::Index> kept;
+        for (Eigen::Index k = 0; k < A.rows(); ++k)
+            if (std::abs(spectrum.eigenvalues()(k)) > cut) kept.push_back(k);
+        if (kept.empty()) {
+            out(static_cast<Eigen::Index>(b)) = 0.0;
+            continue;
+        }
+        const Eigen::Index r = static_cast<Eigen::Index>(kept.size());
+        Eigen::MatrixXd modes(r, A.rows());
+        Eigen::Matrix<long double, Eigen::Dynamic, 1> lambda(r);
+        for (Eigen::Index k = 0; k < r; ++k) {
+            const Eigen::Index idx = kept[static_cast<std::size_t>(k)];
+            Eigen::Matrix<long double, Eigen::Dynamic, 1> mode =
+                spectrum.eigenvectors().col(idx);
+            Eigen::Index pivot = 0;
+            mode.cwiseAbs().maxCoeff(&pivot);
+            if (mode(pivot) < 0.0L) mode = -mode;
+            modes.row(k) = mode.transpose().cast<double>();
+            lambda(k) = spectrum.eigenvalues()(idx);
+        }
+        Eigen::MatrixXd pairs;
+        try {
+            pairs = stencilCovariance(gp, x, modes, modes, step);
+        } catch (const std::length_error& e) {
+            return refuse(DerivativeStatus::Unsupported, e.what());
+        }
+        // tr(A H) = sum_k lambda_k u_k^T H u_k: the diagonal pairs k * r + k.
+        long double total = 0.0L;
+        for (Eigen::Index k = 0; k < r; ++k)
+            for (Eigen::Index l = 0; l < r; ++l)
+                total += lambda(k) * lambda(l) *
+                         static_cast<long double>(pairs(k * r + k, l * r + l));
+        out(static_cast<Eigen::Index>(b)) =
+            std::max(0.0, static_cast<double>(total));
+    }
+    variances = std::move(out);
+    return report;
+}
+
+DerivativeReport posteriorVariances(GaussianProcessRegression& gp,
+                                    const Eigen::MatrixXd& points,
+                                    const DerivativeOptions& options,
+                                    Eigen::VectorXd& energy_variance,
+                                    Eigen::MatrixXd& gradient_variance)
+{
+    DerivativeReport report = admit(gp, points, options);
+    if (!report.ok()) return report;
+    Eigen::VectorXd e(points.rows());
+    Eigen::MatrixXd g(points.rows(), points.cols());
+    for (Eigen::Index b = 0; b < points.rows(); ++b) {
+        Observation query;
+        query.R = points.row(b);
+        gp.calculateVarianceDispatched(query);
+        if (query.E.size() < 1 || query.G.size() != points.cols() ||
+            !query.G.allFinite() || !std::isfinite(query.E(0, 0)))
+            return refuse(DerivativeStatus::Unsupported,
+                          "posterior variance is not finite");
+        e(b) = query.E(0, 0);
+        g.row(b) = query.G.row(0);
+    }
+    energy_variance = std::move(e);
+    gradient_variance = std::move(g);
+    return report;
+}
+
+void setConditionedHessian(GaussianProcessRegression& gp,
+                           const Eigen::VectorXd& point,
+                           const Eigen::MatrixXd& hessian)
+{
+    gp.setConditionedHessian(point, hessian);
+}
+
+void clearConditionedHessians(GaussianProcessRegression& gp) noexcept
+{
+    gp.clearConditionedHessians();
+}
+
+bool findConditionedHessian(const GaussianProcessRegression& gp,
+                            const Eigen::VectorXd& point,
+                            Eigen::MatrixXd& hessian_out)
+{
+    return gp.findConditionedHessian(point, hessian_out);
+}
+
+DerivativeReport conditionFixed(
+    GaussianProcessRegression& gp, Observation& training,
+    const Observation& added, const Eigen::MatrixXd* fixed_hessian,
+    const HessianAction* hvp, const Eigen::MatrixXd& queries,
+    const DerivativeOptions& options, Eigen::VectorXd& energy,
+    Eigen::MatrixXd& gradient, Eigen::VectorXd& energy_variance,
+    Eigen::MatrixXd& gradient_variance)
+{
+    if (!gp.isDecomposedSuccessfully() || training.R.rows() == 0)
+        return refuse(DerivativeStatus::NotTrained, "model not trained");
+    const Eigen::Index dof = training.R.cols();
+    if (added.R.rows() == 0 || added.R.cols() != dof ||
+        added.G.rows() != added.R.rows() || added.G.cols() != dof ||
+        added.E.size() != added.R.rows() || !added.R.allFinite() ||
+        !added.G.allFinite() || !added.E.allFinite())
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "added rows need finite positions, energies and "
+                      "gradients of the training dimension");
+    if (queries.rows() == 0 || queries.cols() != dof || !queries.allFinite())
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "queries must be finite rows of the training dimension");
+    if (!knownUnits(options))
+        return refuse(DerivativeStatus::InvalidArgument, "unknown unit tag");
+    if (!std::isfinite(options.max_energy_std) ||
+        !std::isfinite(options.variance_step))
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "non-finite option value");
+
+    const bool has_hvp = hvp != nullptr && static_cast<bool>(*hvp);
+    if (hvp != nullptr && !has_hvp)
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "fixed-point HVP callback is empty");
+    if (fixed_hessian != nullptr && has_hvp)
+        return refuse(DerivativeStatus::InvalidArgument,
+                      "specify at most one of fixed_hessian and hvp");
+
+    Eigen::MatrixXd validated_hessian;
+    const bool has_fixed_curvature = (fixed_hessian != nullptr) || has_hvp;
+    if (has_fixed_curvature) {
+        if (added.R.rows() != 1)
+            return refuse(DerivativeStatus::InvalidArgument,
+                          "fixed-point Hessian requires a single added point "
+                          "(n_new == 1)");
+        if (fixed_hessian != nullptr) {
+            if (fixed_hessian->rows() != dof || fixed_hessian->cols() != dof)
+                return refuse(DerivativeStatus::InvalidArgument,
+                              "fixed-point Hessian must have shape d x d");
+            if (!fixed_hessian->allFinite())
+                return refuse(DerivativeStatus::InvalidArgument,
+                              "fixed-point Hessian must be finite");
+            validated_hessian = *fixed_hessian;
+        } else {
+            validated_hessian.resize(dof, dof);
+            Eigen::VectorXd col;
+            for (Eigen::Index j = 0; j < dof; ++j) {
+                col.resize(0);
+                if (!(*hvp)(Eigen::VectorXd::Unit(dof, j), col) ||
+                    col.size() != dof || !col.allFinite())
+                    return refuse(DerivativeStatus::InvalidArgument,
+                                  "fixed-point HVP callback returned a "
+                                  "non-finite or mis-sized vector");
+                validated_hessian.col(j) = col;
+            }
+        }
+        const double scale =
+            std::max(1.0, validated_hessian.cwiseAbs().maxCoeff());
+        if ((validated_hessian - validated_hessian.transpose())
+                .cwiseAbs()
+                .maxCoeff() > 1e-10 * scale)
+            return refuse(
+                DerivativeStatus::InvalidArgument,
+                "fixed-point Hessian or HVP operator is not symmetric");
+        validated_hessian =
+            0.5 * (validated_hessian + validated_hessian.transpose()).eval();
+    }
+
+    Observation combined = training;
+    combined.append(added);
+    const bool appended = gp.appendFixedHyperparameters(combined);
+    if (!appended) {
+        gp.updateModelWithFullData(combined);
+        if (!gp.isDecomposedSuccessfully()) {
+            gp.updateModelWithFullData(training);
+            return refuse(DerivativeStatus::Unsupported,
+                          "posterior cannot be refactored with the added rows");
+        }
+    }
+    Eigen::VectorXd e(queries.rows());
+    Eigen::MatrixXd g(queries.rows(), dof);
+    Eigen::VectorXd ve;
+    Eigen::MatrixXd vg;
+    for (Eigen::Index b = 0; b < queries.rows(); ++b) {
+        Observation query;
+        query.R = queries.row(b);
+        gp.calculatePotentialDispatched(query);
+        if (query.E.size() < 1 || query.G.size() != dof) {
+            gp.updateModelWithFullData(training);
+            return refuse(DerivativeStatus::Unsupported,
+                          "posterior mean is unavailable");
+        }
+        e(b) = query.E(0, 0);
+        g.row(b) = query.G.row(0);
+    }
+    DerivativeOptions unchecked = options;
+    unchecked.max_energy_std = 0.0;
+    unchecked.project_rigid = false;
+    DerivativeReport report =
+        posteriorVariances(gp, queries, unchecked, ve, vg);
+    if (!report.ok()) {
+        gp.updateModelWithFullData(training);
+        return report;
+    }
+    training = std::move(combined);
+    if (has_fixed_curvature)
+        gp.setConditionedHessian(added.R.row(0).transpose(), validated_hessian);
+    report.projected = false;
+    report.factor_appended = appended ? 1 : 0;
+    if (options.max_energy_std > 0.0 &&
+        report.max_energy_std > options.max_energy_std) {
+        report.status = DerivativeStatus::OutOfSupport;
+        report.message =
+            "a query is outside the conditioned posterior's "
+            "support; the rows were appended";
+        return report;
+    }
+    energy = std::move(e);
+    gradient = std::move(g);
+    energy_variance = std::move(ve);
+    gradient_variance = std::move(vg);
+    return report;
+}
+
+DerivativeReport conditionFixed(GaussianProcessRegression& gp,
+                                Observation& training, const Observation& added,
+                                const Eigen::MatrixXd& queries,
+                                const DerivativeOptions& options,
+                                Eigen::VectorXd& energy,
+                                Eigen::MatrixXd& gradient,
+                                Eigen::VectorXd& energy_variance,
+                                Eigen::MatrixXd& gradient_variance)
+{
+    return conditionFixed(
+        gp, training, added, static_cast<const Eigen::MatrixXd*>(nullptr),
+        static_cast<const HessianAction*>(nullptr), queries, options, energy,
+        gradient, energy_variance, gradient_variance);
+}
+
+DerivativeReport conditionFixed(
+    GaussianProcessRegression& gp, Observation& training,
+    const Observation& added, const Eigen::MatrixXd& fixed_hessian,
+    const Eigen::MatrixXd& queries, const DerivativeOptions& options,
+    Eigen::VectorXd& energy, Eigen::MatrixXd& gradient,
+    Eigen::VectorXd& energy_variance, Eigen::MatrixXd& gradient_variance)
+{
+    return conditionFixed(gp, training, added, &fixed_hessian,
+                          static_cast<const HessianAction*>(nullptr), queries,
+                          options, energy, gradient, energy_variance,
+                          gradient_variance);
+}
+
+DerivativeReport conditionFixed(
+    GaussianProcessRegression& gp, Observation& training,
+    const Observation& added, const HessianAction& hvp,
+    const Eigen::MatrixXd& queries, const DerivativeOptions& options,
+    Eigen::VectorXd& energy, Eigen::MatrixXd& gradient,
+    Eigen::VectorXd& energy_variance, Eigen::MatrixXd& gradient_variance)
+{
+    return conditionFixed(
+        gp, training, added, static_cast<const Eigen::MatrixXd*>(nullptr), &hvp,
+        queries, options, energy, gradient, energy_variance, gradient_variance);
+}
+
+}  // namespace gpr::posterior
