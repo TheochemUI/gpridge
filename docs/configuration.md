@@ -100,6 +100,7 @@ The binary reader applies these fields, with their schema defaults when the mess
 - `NebTrust`: metric, adaptive-trust switch, radius, adaptive A, adaptive floor, minimum, exploration delta, half-life and ratio at the limit.
 - `NebMmf`: use-mmf, rg-minmode-dimer, trigger force and factor, maximum steps, angle tolerance, maximum phases, maximum inner iterations, maximum rotation iterations, eval-image1, perturbation distance, keep-improving and the IMSPE soft threshold.
 - `HsSvd`: the solver switch, the principled nugget and the kappa maximum.
+- `GprModel`: `[gp] use_rigid_null_deflation` (`--gp-rigid-null-deflation`, default `false`). When enabled on eligible free systems, projects out rigid-motion nullspace modes before factorization; this eliminates ~4e-11 null-mode rounding drift (shifting free 2-atom LJ marginal-likelihood iterations from 28 to 33, and 38 to 49 on `max_iter=15` restarts) and makes sub-floor `sigma2=1e-28, jitter=0` free 2-atom LJ training certify.
 - The length-scale prior switch of `Optimizer.LengthScalePriors`.
 
 Every other setting stays on the command line, among them:

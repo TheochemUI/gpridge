@@ -108,6 +108,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-no-output-norm [<BOOL>]` | bool | `false` | Disable output (energy/force target) normalization. |
 | `--gp-output-scale-floor [<BOOL>]` | bool | `false` | Floor the output standardization scale at the energy the gradient data imply. |
 | `--gp-zbl-prior-mean [<BOOL>]` | bool | `false` | Use the switched ZBL residual prior mean. |
+| `--gp-rigid-null-deflation [<BOOL>]` | bool | `false` | Deflate rigid-motion nullspace modes from free-system training kernels. |
 | `--gp-ff-prior-mean [<BOOL>]` | bool | `false` | Teng Morse force-field prior. |
 | `--gp-pair-cutoff <ANGSTROM>` | float | `0.0` | Sexpat cutoff radius; zero keeps unbounded pairs. |
 | `--gp-pair-cutoff-width <ANGSTROM>` | float | `0.0` | C2 shell width; zero selects min(1 A, cutoff / 5). |

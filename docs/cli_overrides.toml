@@ -355,6 +355,7 @@ flags = [
   "--gp-no-output-norm",
   "--gp-output-scale-floor",
   "--gp-zbl-prior-mean",
+  "--gp-rigid-null-deflation",
   "--gp-ff-prior-mean",
   "--gp-pair-cutoff",
   "--gp-pair-cutoff-width",
