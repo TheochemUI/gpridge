@@ -2332,10 +2332,12 @@ gpr_htst_options_t gpr_htst_options_defaults(void);
  * Set struct_size to sizeof(gpr_htst_half_t); the library writes only the
  * first struct_size bytes. ln_sum is in ln of the frequency unit set by
  * omega_scale. ln_sum_std is the GP-variance estimate of the spread of
- * ln_sum from the unmeasured positive modes: the root-sum-square of their
- * independent diagonal curvature variances. Covariance between modes is
- * not included. An estimate, never a certificate, and 0 for a measured
- * Hessian. oracle_calls counts this half's own oracle calls.
+ * ln_sum: the root-sum-square, over the positive modes with a component
+ * outside the oracle-measured directions, of sqrt(var_i) / (2 lambda_i),
+ * the standard deviation of ln nu_i from the mode's diagonal curvature
+ * variance var_i. Covariance between modes is not included. An estimate,
+ * never a certificate, and 0 for a measured Hessian. oracle_calls counts
+ * this half's own oracle calls.
  */
 typedef struct gpr_htst_half {
     size_t struct_size;
@@ -2433,8 +2435,10 @@ int gpr_htst_ln_prefactor(const gpr_htst_half_t* minimum,
  * gpr_neb_result_prefactor return GPR_SUCCESS for that half. They return
  * GPR_ERR_UNSUPPORTED only when the search did not opt in or has no half
  * at that point. A request whose coordinates are not a whole number of
- * atoms fails the search with GPR_ERR_INVALID_ARG. Nothing is dropped and
- * nothing is replaced by another mode.
+ * atoms fails the search with GPR_ERR_INVALID_ARG, except a classic
+ * gpr_neb_search* on such coordinates (a two-dimensional surface): it runs
+ * without halves and the reads return GPR_ERR_UNSUPPORTED. Nothing else is
+ * dropped and nothing is replaced by another mode.
  */
 int gpr_request_prefactor(const gpr_htst_options_t* options,
                           const double* masses, int n_masses);

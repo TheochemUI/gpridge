@@ -56,10 +56,12 @@ exactly as many oracle calls as before. At each stationary point it fits a
 local GP on up to 40 nearest search evaluations, diagonalizes the
 \(d \times d\) posterior-mean Hessian (\(O(d^3)\)), and evaluates the
 curvature-variance stencil along each vibrational mode. =ln_sum_std= is
-the root-sum-square of the independent diagonal variances of the
-unmeasured positive modes. A later call selects the refined or measured
-mode, or turns the request off with =enabled = 0=. A NEB search that ran
-the index certificate (=gpr_neb_request_index_certificate=) uses its
+the root-sum-square, over the positive modes with a component outside the
+measured directions, of \(\sqrt{v_i} / (2\lambda_i)\): the standard
+deviation of \(\ln\nu_i\) from the mode's diagonal curvature variance
+\(v_i\). Covariance between modes is not included. A later call selects the
+refined or measured mode, or turns the request off with =enabled = 0=. A
+NEB search that ran the index certificate (=gpr_neb_request_index_certificate=) uses its
 measured stencil Hessian for the saddle half, at no extra call
 (=GPR_HTST_SOURCE_STENCIL=). A half that cannot be formed is stored with
 status =GPR_HTST_UNAVAILABLE= and a message. The search does not drop the

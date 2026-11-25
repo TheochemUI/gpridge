@@ -86,9 +86,11 @@ struct Half {
     int n_modes = 0;
     int n_negative = 0;
     double ln_sum = 0.0;
-    /// GP-variance estimate of the spread of ln_sum from the unmeasured
-    /// positive modes: the root-sum-square of their independent diagonal
-    /// curvature variances. Covariance between modes is not included.
+    /// GP-variance estimate of the spread of ln_sum: the root-sum-square,
+    /// over the positive modes with a component outside the measured
+    /// directions, of sqrt(var_i) / (2 lambda_i), the standard deviation of
+    /// ln nu_i from the mode's diagonal curvature variance var_i.
+    /// Covariance between modes is not included.
     /// Zero for a measured Hessian. A probabilistic estimate, not a bound.
     double ln_sum_std = 0.0;
     /// |nu| of the unstable saddle mode; zero for a minimum.
