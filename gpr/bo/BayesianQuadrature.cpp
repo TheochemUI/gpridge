@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "gpr/bo/BayesianQuadratureMoments.h"
+#include "gpr/bo/SplitMix64.h"
 #include "gpr/bo/StationaryKernel.h"
 #include "gpr/linalg/Backend.h"
 #include "gpr/ml/LaplaceINLA.h"
@@ -284,29 +285,6 @@ double oneDimensionalCrossDouble(Kernel kernel, double signal, double a,
     return primitive(d - a) - primitive(c - a) - primitive(d - b) +
            primitive(c - b);
 }
-
-class SplitMix64 {
-public:
-    explicit SplitMix64(std::uint64_t seed) : state_(seed) { }
-
-    std::uint64_t next()
-    {
-        std::uint64_t value = (state_ += 0x9e3779b97f4a7c15ULL);
-        value = (value ^ (value >> 30U)) * 0xbf58476d1ce4e5b9ULL;
-        value = (value ^ (value >> 27U)) * 0x94d049bb133111ebULL;
-        return value ^ (value >> 31U);
-    }
-
-    double uniformOpen()
-    {
-        constexpr double inverse =
-            1.0 / static_cast<double>(std::uint64_t{1} << 53U);
-        return (static_cast<double>(next() >> 11U) + 0.5) * inverse;
-    }
-
-private:
-    std::uint64_t state_;
-};
 
 testing::HyperparameterTrialFault& trial_fault_hook()
 {
@@ -2143,17 +2121,8 @@ public:
         SplitMix64 generator(seed);
         Eigen::MatrixXd samples(draws, uppers.rows());
         Eigen::VectorXd normal(uppers.rows());
-        const double two_pi = 2.0 * std::acos(-1.0);
         for (int draw = 0; draw < draws; ++draw) {
-            for (Eigen::Index index = 0; index < normal.size(); index += 2) {
-                const double radius =
-                    std::sqrt(-2.0 * std::log(generator.uniformOpen()));
-                const double angle = two_pi * generator.uniformOpen();
-                normal[index] = radius * std::cos(angle);
-                if (index + 1 < normal.size()) {
-                    normal[index + 1] = radius * std::sin(angle);
-                }
-            }
+            fillStandardNormal(generator, normal);
             samples.row(draw) = (cumulative.mean + factor * normal).transpose();
         }
         return samples;
