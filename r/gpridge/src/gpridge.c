@@ -472,7 +472,7 @@ static SEXP wrap_potential(gpr_potential_t p, callback_context_t* cb,
 {
     potential_wrap_context_t context = {p, cb, fn_keep};
     return R_UnwindProtect(wrap_potential_impl, &context,
-                           wrap_potential_cleanup, &context, R_NilValue);
+                           wrap_potential_cleanup, &context, NULL);
 }
 
 static void require_real(SEXP x, int n, const char* what)
