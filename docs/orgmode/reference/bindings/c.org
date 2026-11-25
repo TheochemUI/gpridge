@@ -517,8 +517,8 @@ status.
 | =GPR_ERR_ORACLE=        | -9    | The oracle failed past the bound the search tolerates     |
 | =GPR_ERR_UNSUPPORTED=   | -10   | A feature, library, provider or CPU extension is missing  |
 | =GPR_ERR_ABI=           | -11   | Header and library ABI versions disagree                  |
-| =GPR_ERR_OUT_OF_SUPPORT= | -12  | A query's posterior energy std exceeds the caller's =max_energy_std= (ABI 1.19) |
-| =GPR_ERR_UNIT_MISMATCH= | -13   | Inputs that must share a unit were computed in different ones: =gpr_htst_ln_prefactor= halves with different =omega_scale= (ABI 1.19) |
+| =GPR_ERR_OUT_OF_SUPPORT= | -12  | A query's posterior energy std exceeds the caller's =max_energy_std= (ABI 1.20) |
+| =GPR_ERR_UNIT_MISMATCH= | -13   | Inputs that must share a unit were computed in different ones: =gpr_htst_ln_prefactor= halves with different =omega_scale= (ABI 1.20) |
 | =GPR_ERR_INTERNAL=      | -99   | Any other failure; the message names it                   |
 
 =GPR_ERR_NULL_HANDLE= is a direct return, never an exception mapping.
@@ -983,7 +983,7 @@ configuration than the C struct carries.
 
 ** Posterior derivatives and harmonic prefactors
 
-ABI 1.19 adds batched derivatives of a trained model's posterior and the
+ABI 1.20 adds batched derivatives of a trained model's posterior and the
 harmonic (Vineyard) rate prefactor built on them. The
 [[file:../../howto/rate_prefactors.org][rate prefactor how-to]] shows both in use.
 
@@ -1159,7 +1159,7 @@ repository:
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 19. The R package and the Rust crate check the
+The Julia package pins minor 20. The R package and the Rust crate check the
 library against the header version they were built with.
 
 Contract fix in ABI 1.17 (without a minor bump): every =*_destroy= function

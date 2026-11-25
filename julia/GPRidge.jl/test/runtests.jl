@@ -504,7 +504,7 @@ end
     @test !isempty(version())
 end
 
-@testset "C API parity (ABI 1.13 to 1.18): HVP, support, RFF, uncertainty, certificate, minimize" begin
+@testset "C API parity (ABI 1.13 to 1.20): HVP, support, RFF, uncertainty, certificate, minimize" begin
     maj, min = abi_version()
     @test maj == GPR_C_ABI_MAJOR
     @test min >= GPR_C_ABI_MINOR

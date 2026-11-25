@@ -580,7 +580,7 @@ bq_set_basis <- function(bq, basis) {
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 19L,
+    GPR_C_ABI_MINOR = 20L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -1047,7 +1047,7 @@ minimize <- function(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL,
         .opt_int(verbose), PACKAGE = "gpridge")
 }
 
-# Posterior-mean derivatives and harmonic prefactors (ABI 1.19). Points are
+# Posterior-mean derivatives and harmonic prefactors (ABI 1.20). Points are
 # matrices with one point per row; see ?prefactors.
 
 .points <- function(x) {
