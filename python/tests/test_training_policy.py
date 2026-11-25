@@ -357,3 +357,118 @@ def test_six_coordinate_quadratic_converges_in_at_most_three_oracle_calls():
     result = gp_minimize(quadratic, start, _atoms(), config)
     assert result.converged
     assert result.oracle_calls <= 3
+
+
+def test_freeze_policy_leaves_hyperparameter_refits_at_zero():
+    class NeverRetrainPolicy(DefaultPolicy):
+        def __init__(self):
+            super().__init__()
+            self.retrain_queries = 0
+            self.seen_refits = []
+
+        def should_retrain_hyperparameters(self, state):
+            self.retrain_queries += 1
+            self.seen_refits.append(state.hyperparameter_refits)
+            return False
+
+        def should_call_oracle(self, state):
+            self.seen_refits.append(state.hyperparameter_refits)
+            return super().should_call_oracle(state)
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.max_oracle_calls = 6
+    policy = NeverRetrainPolicy()
+    gp_minimize(_oracle, _start(), _atoms(), config, policy)
+    assert policy.retrain_queries >= 2
+    assert all(r == 0 for r in policy.seen_refits)
+
+
+def test_lj_pair_and_trimer_converge_within_six_oracle_calls():
+    pair_atoms = _atoms()
+    pair_start = np.array([0.0, 0.0, 0.0, 1.4, 0.0, 0.0])
+    for tol in (1.0e-2, 5.0e-3, 1.0e-3):
+        config = MinimizationConfig()
+        config.conv_tol = tol
+        config.verbose = False
+        res = gp_minimize(_oracle, pair_start, pair_atoms, config)
+        assert res.converged
+        assert res.oracle_calls <= 6
+        assert res.total_iterations > res.oracle_calls
+
+    trimer_cfg = gpr_optim.AtomsConfiguration()
+    trimer_cfg.positions = np.zeros((1, 9))
+    trimer_cfg.is_frozen = np.zeros((1, 3), dtype=np.uint8)
+    trimer_cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
+    trimer_cfg.atomic_nrs = np.array([[18, 18, 18]], dtype=np.int32)
+    initialize_atoms_config(
+        trimer_cfg,
+        np.array([0, 0, 0], dtype=np.uint32),
+        trimer_cfg.positions.copy(),
+        -1.0,
+        1,
+    )
+    trimer_start = np.array([0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.6, 1.05, 0.0])
+    config = MinimizationConfig()
+    config.conv_tol = 5.0e-3
+    config.verbose = False
+    res_tri = gp_minimize(
+        lambda positions: potential_lj(positions, 3),
+        trimer_start,
+        trimer_cfg,
+        config,
+    )
+    assert res_tri.converged
+    assert res_tri.oracle_calls <= 6
+    assert res_tri.total_iterations > res_tri.oracle_calls
+
+
+def test_trust_exit_truncates_to_boundary_and_reject_rolls_back():
+    class RejectExitPolicy(DefaultPolicy):
+        def __init__(self):
+            super().__init__()
+            self.exit_distances = []
+
+        def should_call_oracle(self, state):
+            if state.role == "trust_exit":
+                self.exit_distances.append(state.distance_to_training)
+                return False
+            return True
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.trust_radius = 0.015
+    config.max_move = 0.2
+    config.max_iter = 5
+    policy = RejectExitPolicy()
+    start = np.array([0.0, 0.0, 0.0, 1.4, 0.0, 0.0])
+    result = gp_minimize(_oracle, start, _atoms(), config, policy)
+    assert len(policy.exit_distances) == 1
+    assert policy.exit_distances[0] == pytest.approx(config.trust_radius, abs=1e-6)
+    assert result.oracle_calls == 1
+    assert np.allclose(result.x_final, start)
+
+
+def test_invalid_initial_oracle_and_max_training_points_retention():
+    calls = [0]
+
+    def nan_first_oracle(positions):
+        calls[0] += 1
+        if calls[0] == 1:
+            return float("nan"), np.full_like(positions, np.nan, dtype=np.float64)
+        return _oracle(positions)
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.n_initial_perturb = 2
+    config.perturb_scale = 0.05
+    config.max_training_points = 3
+    res = gp_minimize(
+        nan_first_oracle,
+        np.array([0.0, 0.0, 0.0, 1.4, 0.0, 0.0]),
+        _atoms(),
+        config,
+    )
+    assert res.converged
+    assert np.isfinite(res.e_final)
+    assert all(np.isfinite(e) for e in res.energy_trajectory)
