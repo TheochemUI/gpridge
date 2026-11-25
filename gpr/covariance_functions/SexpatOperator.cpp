@@ -273,7 +273,10 @@ std::shared_ptr<const SexpatMeanHessian> prepareSexpatMeanHessian(
                                         primitive.farFieldRadius())
                          .front();
     const auto& query = hessian->pairs;
-    const auto& lengths = primitive.getLengthScaleRef();
+    // The energy and gradient kernel contracts with the atomistic pair
+    // length. getLengthScaleRef() is the chart length once a manifold
+    // chart is fitted, and that scale is not this kernel.
+    const auto& lengths = primitive.getAtomisticLengthScaleRef();
     std::vector<long double> gradient_coeff(query.size(), 0.0L);
     hessian->u = LongMatrix::Zero(n, dof);
     hessian->v = LongMatrix::Zero(n, dof);
