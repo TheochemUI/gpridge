@@ -1943,6 +1943,31 @@ def source_tree_statement(digest: str, scope: str) -> str:
     )
 
 
+PROVENANCE_PREFIX = "gpridge build provenance: "
+_SOURCE_TREE_PROPERTIES = frozenset(
+    {SOURCE_TREE_PROPERTY, "gpridge:source-digest-scope"}
+)
+
+
+def provenance_statement(properties: list[dict[str, str]]) -> str:
+    """The CycloneDX metadata properties as one SPDX annotation statement.
+
+    SPDX 2.3 and 3.0.1 have no field for the build commit, options,
+    compilers or inventory, so they carry the same name-value pairs as
+    JSON after ``PROVENANCE_PREFIX``. The source-tree digest and its scope
+    are left out: ``source_tree_statement`` already annotates them.
+    """
+    return PROVENANCE_PREFIX + json.dumps(
+        {
+            item["name"]: item["value"]
+            for item in properties
+            if item["name"] not in _SOURCE_TREE_PROPERTIES
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
 def spdx2_document(
     name: str,
     version: str,
@@ -1954,6 +1979,7 @@ def spdx2_document(
     source_scope: str,
     *,
     copyright_text: str,
+    provenance: str,
 ) -> dict[str, Any]:
     """SPDX 2.3 JSON.
 
@@ -1980,7 +2006,13 @@ def spdx2_document(
                     "annotationType": "OTHER",
                     "annotator": "Tool: gpridge-sbom",
                     "comment": source_tree_statement(source_digest_value, source_scope),
-                }
+                },
+                {
+                    "annotationDate": created,
+                    "annotationType": "OTHER",
+                    "annotator": "Tool: gpridge-sbom",
+                    "comment": provenance,
+                },
             ],
         }
     ]
@@ -2104,6 +2136,8 @@ def spdx3_document(
     namespace_digest: str,
     source_digest_value: str,
     source_scope: str,
+    *,
+    provenance: str,
 ) -> dict[str, Any]:
     """SPDX 3.0.1 JSON-LD.
 
@@ -2180,6 +2214,14 @@ def spdx3_document(
             "annotationType": "other",
             "subject": root_id,
             "statement": source_tree_statement(source_digest_value, source_scope),
+        },
+        {
+            "type": "Annotation",
+            "spdxId": f"{namespace}#build-provenance",
+            "creationInfo": creation,
+            "annotationType": "other",
+            "subject": root_id,
+            "statement": provenance,
         },
     ]
     top_level, edges = dependency_graph(components)
@@ -2719,6 +2761,7 @@ def main() -> None:
             source_digest_value,
             source_scope,
             copyright_text=license_file_copyright(root),
+            provenance=provenance_statement(properties),
         ),
         digest,
     )
@@ -2732,6 +2775,7 @@ def main() -> None:
             namespace,
             source_digest_value,
             source_scope,
+            provenance=provenance_statement(properties),
         ),
         digest,
     )

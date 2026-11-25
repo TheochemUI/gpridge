@@ -216,6 +216,13 @@ published, and a =NAME=value= argument with such a name keeps only
 =NAME=<redacted>=. =gpridge:build-options-withheld= lists the names of the
 other options, subproject options included, without their values.
 
+SPDX 2.3 and 3.0.1 have no fields for this build provenance (git commit and
+dirty state, compilers, options, inventory kind, library search directories).
+The root package carries a second annotation whose statement is
+=gpridge build provenance: = followed by a JSON object of the same
+CycloneDX property names and values, without the source-tree digest and its
+scope, which the first annotation states.
+
 The integration test validates the generated CycloneDX 1.5, SPDX 2.3, and SPDX
 3.0.1 documents against the official JSON schemas stored beside the test. It
 also checks artifact hashes and verifies that a second run is byte-identical.
