@@ -37,6 +37,7 @@
 #include "../../../gpr/ml/gp/Helpers.h"
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
+#include "../../../gpr/prior/PriorMeanHessian.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
 #include "gp/BorderedCertificateEnvelope.h"
 #include "gp/MpmathSpectrumFloor.h"
@@ -1386,6 +1387,53 @@ TEST_F(GaussianProcessRegressionTest,
                 std::abs(expected.energy) * 1.0e-12);
     EXPECT_TRUE(query.G.isApprox(expected.gradient,
                                  expected.gradient.norm() * 1.0e-12));
+}
+
+TEST_F(GaussianProcessRegressionTest, SecantQuadraticLayersOnTheZblPrior)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setUseZBLPriorMean(true);
+
+    const Eigen::VectorXd reference = h2ZblPositions(0.30).transpose();
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(reference.size());
+    gradient(3) = 0.4;
+    Eigen::MatrixXd hessian =
+        Eigen::MatrixXd::Zero(reference.size(), reference.size());
+    hessian(3, 3) = 2.5;
+    hessian(4, 4) = 1.25;
+    hessian(3, 4) = hessian(4, 3) = -0.3;
+    const double reference_energy = 0.15;
+    this->setSecantQuadraticPrior(reference, gradient, hessian,
+                                  reference_energy);
+
+    const Eigen::VectorXd query = h2ZblPositions(0.32).transpose();
+    double energy = 0.0;
+    Eigen::VectorXd predicted;
+    this->evaluatePriorMeanTargets(query, energy, predicted);
+    const auto zbl = prior.evaluate(query.transpose());
+    ASSERT_GT(std::abs(zbl.energy), 1.0e-6);
+    const Eigen::VectorXd displacement = query - reference;
+    const Eigen::MatrixXd stored = this->secantQuadraticHessian();
+    const Eigen::VectorXd quadratic_gradient = gradient + stored * displacement;
+    const double quadratic_energy =
+        reference_energy + gradient.dot(displacement) +
+        0.5 * displacement.dot(stored * displacement);
+    EXPECT_NEAR(energy, zbl.energy + quadratic_energy, 1.0e-12);
+    EXPECT_TRUE(predicted.isApprox(
+        zbl.gradient.transpose() + quadratic_gradient, 1.0e-12));
+
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(query.size());
+    direction(3) = 0.2;
+    direction(4) = -0.1;
+    Eigen::VectorXd action;
+    this->addLayeredPriorHessianAction(query, direction, action);
+    const Eigen::VectorXd zbl_action = gpr::priors::applyPriorHessianPairs(
+        prior.hessianPairs(query.transpose()), direction);
+    ASSERT_GT(zbl_action.norm(), 1.0e-8);
+    EXPECT_TRUE(action.isApprox(zbl_action + stored * direction, 1.0e-12));
 }
 
 TEST_F(GaussianProcessRegressionTest,

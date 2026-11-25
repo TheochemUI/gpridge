@@ -360,3 +360,42 @@ TEST(GprnLennardJones, SecantCurvatureReachesTheBandAndChangesIt)
     ASSERT_FALSE(off.band_bytes.empty()) << off.output;
     EXPECT_NE(on.band_bytes, off.band_bytes) << on.output;
 }
+
+std::string readCon(const char* relative)
+{
+    std::ifstream input(relative);
+    if (!input) input.open(std::string("../../") + relative);
+    std::ostringstream text;
+    text << input.rdbuf();
+    return text.str();
+}
+
+// Production Baker searches turn the ZBL prior on. The quadratic mean has
+// to survive the first refit on that combination.
+TEST(GprnLennardJones, ZblAndSecantQuadraticReachRefitOnBakerHcn)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const std::string reactant =
+        readCon("bench_data/baker/endpoints/01_hcn/reactant.con");
+    const std::string product =
+        readCon("bench_data/baker/endpoints/01_hcn/product.con");
+    ASSERT_FALSE(reactant.empty());
+    ASSERT_FALSE(product.empty());
+    const std::string common =
+        "--max-iterations 1 --neb-max-inner-iter 1 "
+        "--gp-observation-archive off --linalg-threads 1 --kernel-threads 1 "
+        "--use-mmf false --gp-zbl-prior-mean true";
+    const auto run = runGprn(
+        "baker-zbl-secant", reactant, product,
+        common +
+            " --secant-hessian-method bofill --secant-quadratic-mean true");
+    ASSERT_EQ(run.output.find("secant quadratic mean cannot be combined"),
+              std::string::npos)
+        << run.output;
+    ASSERT_NE(run.output.find("Secant quadratic-mean uses:"), std::string::npos)
+        << run.output;
+    EXPECT_GT(secantCount(run.output, "Secant pairs accepted"), 0)
+        << run.output;
+    EXPECT_GT(secantCount(run.output, "Secant quadratic-mean uses"), 0)
+        << run.output;
+}

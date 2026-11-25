@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <utility>
 #include <vector>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
@@ -110,6 +111,71 @@ TEST(SecantHessianTest, MatchesQuadraticOnSpannedSubspaceBeforeFullRank)
             EXPECT_LT(residual.norm(), 1.0e-10);
         }
     }
+}
+
+TEST(SecantHessianTest, ResidualQuadraticMatchesOnTheSpannedSteps)
+{
+    Eigen::Matrix3d prior_hessian;
+    prior_hessian << 2.0, 0.3, 0.0, 0.3, 1.5, -0.2, 0.0, -0.2, 4.0;
+    Eigen::Matrix3d residual_hessian;
+    residual_hessian << 1.2, -0.4, 0.1, -0.4, 0.8, 0.25, 0.1, 0.25, 1.7;
+    const Eigen::Vector3d linear(0.4, -0.2, 0.7);
+    const double constant = 1.3;
+    const auto prior = [&](const Eigen::VectorXd& position, double& energy,
+                           Eigen::VectorXd& gradient) {
+        energy = 0.5 * position.dot(prior_hessian * position) +
+                 linear.dot(position) + constant;
+        gradient = prior_hessian * position + linear;
+    };
+    const Eigen::Matrix3d total = prior_hessian + residual_hessian;
+    std::vector<gpr::optim::SecantForceSample> samples;
+    for (const Eigen::Vector3d& point:
+         {Eigen::Vector3d(0.0, 0.0, 0.0), Eigen::Vector3d(0.2, 0.1, 0.0),
+          Eigen::Vector3d(0.05, -0.15, 0.2)}) {
+        gpr::optim::SecantForceSample sample;
+        sample.position = point;
+        sample.energy =
+            0.5 * point.dot(total * point) + linear.dot(point) + constant;
+        sample.gradient = total * point + linear;
+        samples.push_back(std::move(sample));
+    }
+    const gpr::optim::SecantHessian residual =
+        gpr::optim::secantFittedToResidual(gpr::optim::SecantHessianMethod::SR1,
+                                           samples, prior);
+    ASSERT_TRUE(residual.available());
+    ASSERT_TRUE(residual.hasReferenceEnergy());
+    double prior_at_origin = 0.0;
+    Eigen::VectorXd prior_gradient_at_origin;
+    prior(samples.front().position, prior_at_origin, prior_gradient_at_origin);
+    EXPECT_NEAR(prior_at_origin, constant, 1.0e-15);
+    EXPECT_GT(prior_gradient_at_origin.norm(), 0.1);
+    for (std::size_t step = 1; step < samples.size(); ++step) {
+        const Eigen::VectorXd direction =
+            samples[step].position - samples[step - 1].position;
+        const Eigen::VectorXd miss =
+            (residual.hessian() - residual_hessian) * direction;
+        EXPECT_LT(miss.norm(), 1.0e-10);
+    }
+    const Eigen::VectorXd query =
+        samples.back().position +
+        0.3 * (samples[1].position - samples.front().position);
+    const double true_energy =
+        0.5 * query.dot(total * query) + linear.dot(query) + constant;
+    const Eigen::VectorXd true_gradient = total * query + linear;
+    double prior_energy = 0.0;
+    Eigen::VectorXd prior_gradient;
+    prior(query, prior_energy, prior_gradient);
+    const double composite_energy =
+        prior_energy + residual.meanEnergy(query, residual.referenceEnergy());
+    const Eigen::VectorXd composite_gradient =
+        prior_gradient + residual.meanGradient(query);
+    EXPECT_NEAR(composite_energy, true_energy, 1.0e-10);
+    EXPECT_LT((composite_gradient - true_gradient).norm(), 1.0e-10);
+    const Eigen::VectorXd direction =
+        samples.back().position - samples[1].position;
+    const Eigen::VectorXd action =
+        prior_hessian * direction + residual.hessian() * direction;
+    EXPECT_LT((action - total * direction).norm(), 1.0e-10);
 }
 
 TEST(SecantCurvatureTest, CountsAnAcceptedPairAndAColinearRejection)

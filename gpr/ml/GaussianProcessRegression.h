@@ -1912,13 +1912,29 @@ public:
         use_ff_prior_mean_ = use;
         configureFFPriorMean(atoms_config);
     }
-    /// Quadratic mean carried by an accepted true-force secant. It replaces
-    /// another physical prior; stacking the two is refused.
+    /// Quadratic mean carried by an accepted true-force secant. When a ZBL or
+    /// Morse prior is already active the quadratic is the residual of that
+    /// prior, and the two add: m(x) = m_prior(x) + q(x).
     void setSecantQuadraticPrior(const Eigen::VectorXd& position,
                                  const Eigen::VectorXd& gradient,
                                  const Eigen::MatrixXd& hessian,
                                  double reference_energy);
     void clearSecantQuadraticPrior() noexcept;
+    /// True when the ZBL or Morse prior mean is the one evaluation uses.
+    [[nodiscard]] bool physicalPriorMeanActive() const noexcept
+    {
+        return priorMeanActive();
+    }
+    /// Exact energy and Cartesian gradient of that prior. False when neither
+    /// prior is active.
+    bool samplePhysicalPriorMean(const Eigen::VectorXd& position,
+                                 double& energy,
+                                 Eigen::VectorXd& gradient) const;
+    [[nodiscard]] const Eigen::MatrixXd& secantQuadraticHessian() const;
+    /// H_prior(x) v + H_q v, with either term absent when that mean is off.
+    void addLayeredPriorHessianAction(const Eigen::VectorXd& position,
+                                      const Eigen::VectorXd& direction,
+                                      Eigen::VectorXd& action) const;
     [[nodiscard]] int secantQuadraticPriorUses() const noexcept
     {
         return secant_quadratic_prior_uses_;
@@ -4617,6 +4633,7 @@ private:
                                    Eigen::Index energy_count,
                                    Eigen::VectorXd& targets) const;
     void addSecantQuadraticPrior(Observation& observation) const;
+    void addPhysicalPriorToObservation(Observation& observation) const;
     void configureZBLPriorMean(const AtomsConfiguration& conf_info);
     void configureFFPriorMean(const AtomsConfiguration& conf_info);
     [[nodiscard]] bool zblPriorMeanActive() const noexcept
