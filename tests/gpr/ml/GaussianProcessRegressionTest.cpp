@@ -20423,6 +20423,57 @@ TEST_F(HssvdVarianceCancellationTest,
 }
 
 TEST_F(HssvdVarianceCancellationTest,
+       StableLocalPosteriorCovarianceKeepsTheRefusalMarker)
+{
+    const CancellationVariance trained =
+        this->predict(1.0e-4, 0.0, 1.0e-3, 0.05, 1.0e-3, 1.0);
+    ASSERT_TRUE(trained.built);
+    this->setHssvdLocalPosteriorActiveSetSize(2);
+
+    gpr::EigenMatrix query(1, this->R_matrix.cols() - 1);
+    query = this->R_matrix.row(0).head(this->R_matrix.cols() - 1);
+    query(0, 0) += 0.05;
+    // A zero prior under a nonzero cross covariance has a negative Schur
+    // complement on every channel the training data explains.
+    const Eigen::Index channels = query.rows() * (query.cols() + 1);
+    const gpr::EigenMatrix zero_prior =
+        gpr::EigenMatrix::Zero(channels, channels);
+    const double inf = std::numeric_limits<double>::infinity();
+    const auto floor_events = [] {
+        const auto totals = gpr::StableBasisND::schurFloorTotals();
+        return totals.floored + totals.proven_negative + totals.uncertified +
+               totals.raised;
+    };
+
+    {
+        const StablePosteriorVarianceScope stable(true);
+        gpr::StableBasisND::resetSchurFloorTotals();
+        gpr::EigenMatrix K_post;
+        ASSERT_TRUE(this->hssvdLocalPosteriorCovarianceForTesting(
+            query, zero_prior, K_post));
+        ASSERT_EQ(K_post.rows(), channels);
+        ASSERT_EQ(K_post.cols(), channels);
+        const Eigen::ArrayXd diagonal = K_post.diagonal().array();
+        EXPECT_TRUE(diagonal.isNaN().any());
+        EXPECT_FALSE((diagonal == inf).any());
+        EXPECT_EQ(floor_events(), 0);
+    }
+    {
+        const StablePosteriorVarianceScope legacy(false);
+        gpr::StableBasisND::resetSchurFloorTotals();
+        gpr::EigenMatrix K_post;
+        ASSERT_TRUE(this->hssvdLocalPosteriorCovarianceForTesting(
+            query, zero_prior, K_post));
+        ASSERT_EQ(K_post.rows(), channels);
+        const Eigen::ArrayXd diagonal = K_post.diagonal().array();
+        EXPECT_FALSE(diagonal.isNaN().any());
+        EXPECT_TRUE((diagonal >= 0.0).all());
+        EXPECT_GT(floor_events(), 0);
+    }
+    gpr::StableBasisND::resetSchurFloorTotals();
+}
+
+TEST_F(HssvdVarianceCancellationTest,
        BorderedCertificateEnvelopeRequiresMpmathPythonEnv)
 {
     struct EnvRestore {

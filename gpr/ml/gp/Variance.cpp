@@ -1721,8 +1721,11 @@ bool GaussianProcessRegression::
         return false;
     }
     // The same certified floor as the global posterior, on the local basis
-    // whose cross covariance and Schur complement these are.
-    {
+    // whose cross covariance and Schur complement these are. The stable
+    // posterior never floors: a diagonal that is not finite and nonnegative
+    // is refused by the caller, and the floor would turn it into +inf or a
+    // positive value before that check and count it in the process totals.
+    if (!linalg::stablePosteriorVarianceEnabled()) {
         Eigen::VectorXd schur_diagonal = K_post.diagonal();
         local_model.basis.floorCertifiedSchurDiagonal(
             cross_covariance, prior.diagonal(), totalPosteriorNoiseVariance(),
@@ -1737,6 +1740,17 @@ bool GaussianProcessRegression::
     hssvd_last_local_posterior_condition_for_testing_ =
         local_model.condition_number;
     return true;
+}
+
+bool GaussianProcessRegression::hssvdLocalPosteriorCovarianceForTesting(
+    const EigenMatrix& positions, const EigenMatrix& prior, EigenMatrix& K_post)
+{
+    EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, query_rows, query_indices);
+    return calculateObservationPosteriorCovarianceHssvdLocal(
+        positions, query_rows, query_indices, prior, K_post);
 }
 
 void GaussianProcessRegression::calculatePotentialLocal(
