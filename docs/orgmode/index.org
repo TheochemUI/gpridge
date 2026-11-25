@@ -147,6 +147,7 @@ Recipes for one task each.
    howto/irc_certificate
    howto/python_usage
    howto/tprocess
+   howto/free_energy_surrogate
    howto/gpu
 
 .. toctree::
