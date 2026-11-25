@@ -211,6 +211,8 @@ scikit-learn = ">=1.9.1,<2"
 
 [feature.python.pypi-dependencies]
 jsonschema = ">=4,<5"
+# test_build_sbom.py validates the SPDX 2.3 document with spdx-tools.
+spdx-tools = ">=0.8,<0.9"
 pycapnp = "==2.1.0"
 pydseamslib = ">=2.11.1"
 # featomic has no conda-forge build and snakemake needs python < 3.14 there,

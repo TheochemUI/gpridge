@@ -42,3 +42,13 @@ def test_every_configuring_environment_locks_license_expression() -> None:
             for entry in packages
         ]
         assert any(item.startswith("license-expression-30.") for item in filenames)
+
+
+def test_pixi_python_environment_locks_spdx_tools() -> None:
+    manifest = tomllib.loads((ROOT / "pixi.toml").read_text(encoding="utf-8"))
+    requirement = manifest["feature"]["python"]["pypi-dependencies"]["spdx-tools"]
+    assert requirement == ">=0.8,<0.9"
+    lock = yaml.safe_load((ROOT / "pixi.lock").read_text(encoding="utf-8"))
+    packages = lock["environments"]["python"]["packages"]["linux-build"]
+    filenames = [entry.get("pypi", "").rsplit("/", 1)[-1] for entry in packages]
+    assert any(name.startswith("spdx_tools-0.8.") for name in filenames)
