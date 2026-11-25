@@ -560,22 +560,8 @@ void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
     const Eigen::Index dof = total_weights / ntrain - 1;
     if (dof <= 0) return;
 
-    hssvd_dual_force_jacobian_weights_ = Eigen::MatrixXd::Zero(ntrain, dfeat);
-    for (Eigen::Index i = 0; i < ntrain; ++i) {
-        const Eigen::MatrixXd& Ji =
-            hssvd_train_jtil_[static_cast<std::size_t>(i)];
-        if (Ji.rows() != dfeat || Ji.cols() != dof) {
-            hssvd_dual_force_jacobian_weights_.resize(0, 0);
-            return;
-        }
-        Eigen::RowVectorXd gi = Eigen::RowVectorXd::Zero(dfeat);
-        for (Eigen::Index c = 0; c < dof; ++c) {
-            const double wG =
-                hssvd_dual_predict_weights_(ntrain + c * ntrain + i);
-            gi.noalias() += wG * Ji.col(c).transpose();
-        }
-        hssvd_dual_force_jacobian_weights_.row(i) = gi;
-    }
+    for (const auto& Ji: hssvd_train_jtil_)
+        if (Ji.rows() != dfeat || Ji.cols() != dof) return;
 
     if (sexpat_cov_func != nullptr &&
         full_cartesian_training_dimension_ == dof &&
@@ -588,6 +574,39 @@ void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
                 hssvd_dual_predict_weights_, prepared)) {
             hssvd_dual_alpha_k_prepared_ = std::move(prepared);
         }
+    }
+
+    // Each inverse-distance feature row is +du/dx_a on atom a and -du/dx_a
+    // on a moving partner b, so its weight is (w_a - w_b) . du/dx_a / l_k.
+    // The predictor contracts that difference with a compensated sum; a
+    // plain J^T w here cancels the translation part of large weights only
+    // to rounding, and the Hessian would no longer differentiate the mean.
+    const auto& alpha_k = hssvd_dual_alpha_k_prepared_;
+    const Eigen::Index pair_count =
+        static_cast<Eigen::Index>(alpha_k.pairs.size());
+    if (alpha_k.valid && alpha_k.cutoff_rows.empty() && pair_count == dfeat &&
+        alpha_k.num_train == ntrain &&
+        static_cast<Eigen::Index>(alpha_k.c_p_train.size()) == ntrain * dfeat) {
+        hssvd_dual_force_jacobian_weights_.resize(ntrain, dfeat);
+        for (Eigen::Index i = 0; i < ntrain; ++i)
+            for (Eigen::Index k = 0; k < dfeat; ++k)
+                hssvd_dual_force_jacobian_weights_(i, k) =
+                    alpha_k.c_p_train[static_cast<std::size_t>(i * dfeat + k)] /
+                    hssvd_l_feat_(k);
+        return;
+    }
+
+    hssvd_dual_force_jacobian_weights_ = Eigen::MatrixXd::Zero(ntrain, dfeat);
+    for (Eigen::Index i = 0; i < ntrain; ++i) {
+        const Eigen::MatrixXd& Ji =
+            hssvd_train_jtil_[static_cast<std::size_t>(i)];
+        Eigen::RowVectorXd gi = Eigen::RowVectorXd::Zero(dfeat);
+        for (Eigen::Index c = 0; c < dof; ++c) {
+            const double wG =
+                hssvd_dual_predict_weights_(ntrain + c * ntrain + i);
+            gi.noalias() += wG * Ji.col(c).transpose();
+        }
+        hssvd_dual_force_jacobian_weights_.row(i) = gi;
     }
 }
 

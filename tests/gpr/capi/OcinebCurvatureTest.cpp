@@ -126,9 +126,9 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
     constexpr int kCalls = 55;
     constexpr double kCurvature = -0x1.15ce1d19c2b8ep+3;
 #else
-    // -8.6117117387587054
+    // -8.6822868222085283
     constexpr int kCalls = 55;
-    constexpr double kCurvature = -0x1.1393247f1188bp+3;
+    constexpr double kCurvature = -0x1.15d54b2c7c13ap+3;
 #endif
     EXPECT_EQ(state.calls, kCalls);
     EXPECT_EQ(curvature, kCurvature);
