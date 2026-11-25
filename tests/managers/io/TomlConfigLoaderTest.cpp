@@ -947,20 +947,31 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToFiveAndBackwardCompatibleWithV3)
 
 TEST(TomlConfigLoader, RejectsRigidNullDeflationWithPrincipledNugget)
 {
-    // Default principled_nugget in TOML is true, so enabling
-    // use_rigid_null_deflation alone must be rejected instead of silently
-    // disabling deflation.
+    // TOML parsing preserves use_rigid_null_deflation and principled_nugget so
+    // CLI overrides can still disable --principled-nugget before validation;
+    // materializing an un-overridden conflicting config must fail loudly.
     for (const std::string bad_text:
          {"[gp]\nuse_rigid_null_deflation = true\n",
           "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = "
           "true\n"}) {
         const auto bad_path = writeTempToml(bad_text);
         capnp::MallocMessageBuilder bad_message;
-        EXPECT_THROW(
-            gpr::io::loadInputParametersFromToml(bad_path, bad_message),
-            std::invalid_argument)
+        ASSERT_NO_THROW(
+            gpr::io::loadInputParametersFromToml(bad_path, bad_message))
             << bad_text;
         std::remove(bad_path.c_str());
+        const auto reader =
+            bad_message.getRoot<gpr::schema::InputParameters>().asReader();
+        EXPECT_TRUE(reader.getGpr().getUseRigidNullDeflation());
+        EXPECT_TRUE(reader.getHsSvd().getPrincipledNugget());
+        gpr::neb::GPNEBConfig bad_neb;
+        EXPECT_THROW(gpr::io::applyNebConfigFromCapnp(reader, bad_neb),
+                     std::invalid_argument)
+            << bad_text;
+        ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(
+            reader, bad_neb, /*validate_rigid_deflation=*/false));
+        EXPECT_TRUE(bad_neb.use_rigid_null_deflation);
+        EXPECT_TRUE(bad_neb.principled_nugget);
     }
 
     const auto ok_path = writeTempToml(
