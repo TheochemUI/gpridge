@@ -62,6 +62,7 @@ check accepts a library with the same major and an equal or higher minor.
 | GP model                         | =model_create("gp")= or ="tp"=, =model_init=, =model_train= | =model_create(GPR_MODEL_GP)= or =GPR_MODEL_TP=, =model_init=, =model_train= | =gpr_model_create=, =gpr_model_init=, =gpr_model_train= |
 | Prediction                       | =model_predict=, =model_predict_variance= | same names          | =gpr_model_predict=, =gpr_model_predict_variance= |
 | Model state                      | =model_n_observations=, =model_lengthscales=, =model_magn_sigma2= | same names | =gpr_model_n_observations=, =gpr_model_get_lengthscales=, =gpr_model_get_magn_sigma2= |
+| Posterior solver (ABI 1.21)      | =model_init(..., use_hssvd_backend = FALSE)=, =model_hssvd_backend=, =model_set_hssvd_backend(model, FALSE)= | =model_init(...; use_hssvd_backend=false)=, =model_hssvd_backend=, =model_set_hssvd_backend(model, false)= | =gpr_model_config_t= =use_hssvd_backend=, =gpr_model_get_hssvd_backend=, =gpr_model_set_hssvd_backend= |
 | Test potentials                  | =muller_brown(xy)=, =lennard_jones(x, n_atoms, epsilon, sigma)= | =muller_brown(xy)=, =lennard_jones(x; n_atoms, epsilon, sigma)= | =gpr_potential_muller_brown=, =gpr_potential_lj= |
 | Nudged elastic band              | =neb_search=              | =neb_search=                | =gpr_neb_search=                       |
 | Local band                       | =neb_search_local=        | =neb_search_local=          | =gpr_neb_search_local=                 |
@@ -73,6 +74,12 @@ R passes =n_images= and the other numbers as positional or named arguments
 =n_images= and every option as a keyword (=neb_search(oracle, reactant,
 product; n_images, ...)=). An option left at =NULL= in R or =nothing= in Julia
 keeps the library default from the matching =*_config_defaults= call.
+
+The solver flag is =TRUE= or =FALSE= in R and =true= or =false= in Julia;
+the whole numbers 1 and 0 mean the same. Both packages pass any other whole
+number to the C API, which refuses it with =GPR_ERR_INVALID_ARG= and leaves
+the model as it was, so 2 or -1 raises a =gpridge_error= or a
+=GPRidgeError=. R also refuses =NA=, a fraction or a string before the call.
 
 The packages also wrap =gpr_minimize=, the GP-accelerated bands and their
 potential variants, =gpr_ocineb_search=, model setters and updaters, runtime
