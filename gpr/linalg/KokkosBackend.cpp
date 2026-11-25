@@ -17,8 +17,8 @@
 #include <utility>
 
 #include "CovarianceEquilibration.h"
-#include "KokkosDeviceOps.h"
 #include "ExactSchur.h"
+#include "KokkosDeviceOps.h"
 #include "KokkosFactor.h"
 #include "TeamFactor.h"
 
