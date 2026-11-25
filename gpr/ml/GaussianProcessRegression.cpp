@@ -428,6 +428,8 @@ Eigen::VectorXd GaussianProcessRegression::packInlaHyperparameters() const
 
 void GaussianProcessRegression::setRigidNullDeflation(bool enabled)
 {
+    detail::validateRigidNullDeflationConfiguration(enabled,
+                                                    principled_nugget_);
     if (enabled == use_rigid_null_deflation_) return;
     use_rigid_null_deflation_ = enabled;
     invalidateTrainingFactorCache();
@@ -436,6 +438,13 @@ void GaussianProcessRegression::setRigidNullDeflation(bool enabled)
     rigid_deflation_diag_ = RigidDeflationDiagnostic{};
     active_posterior_.reset();
     ++laplace_model_revision_;
+}
+
+void GaussianProcessRegression::setPrincipledNugget(bool use)
+{
+    detail::validateRigidNullDeflationConfiguration(use_rigid_null_deflation_,
+                                                    use);
+    principled_nugget_ = use;
 }
 
 void GaussianProcessRegression::appendLikelihoodNoiseGradient(
@@ -846,6 +855,8 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     laplace_skip_scg_threshold_ = parameters.laplace_skip_scg_threshold.value;
     use_training_geometry_handle_ =
         parameters.use_training_geometry_handle.value;
+    detail::validateRigidNullDeflationConfiguration(
+        parameters.use_rigid_null_deflation.value, principled_nugget_);
     use_rigid_null_deflation_ = parameters.use_rigid_null_deflation.value;
     rigid_deflation_.reset();
     rigid_deflation_diag_ = RigidDeflationDiagnostic{};

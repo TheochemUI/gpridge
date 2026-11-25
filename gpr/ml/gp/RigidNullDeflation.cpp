@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 #include "gpr/ml/gp/Helpers.h"
 
@@ -756,6 +757,29 @@ bool verifyCrossBlockRigidNullspace(const EigenMatrix& cross_kernel,
         diag.reason = "deflated_projected";
     }
     return true;
+}
+
+void validateRigidNullDeflationConfiguration(bool use_rigid_null_deflation,
+                                             bool principled_nugget,
+                                             bool scalapack_backend)
+{
+    if (!use_rigid_null_deflation) return;
+    if (scalapack_backend) {
+        throw std::invalid_argument(
+            "use_rigid_null_deflation is not supported with the ScaLAPACK "
+            "distributed backend; set use_rigid_null_deflation = false or "
+            "build without ScaLAPACK");
+    }
+    if (principled_nugget) {
+        throw std::invalid_argument(
+            "use_rigid_null_deflation cannot be combined with "
+            "principled_nugget: the Marchildon-Zingg diagonal nugget "
+            "eta * diag(K) is orientation-dependent and couples rigid-motion "
+            "modes to internal coordinates (B^T diag(K) R != 0). Disable "
+            "principled_nugget (principled_nugget = false / "
+            "--principled-nugget false) when enabling "
+            "use_rigid_null_deflation");
+    }
 }
 
 }  // namespace detail

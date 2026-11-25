@@ -77,6 +77,16 @@ a =max_iter=15= restart), and sub-floor noise training (e.g. =sigma2=1e-28=,
 undeflated frame fails. Keeping the knob opt-in (=false= by default) preserves
 the baseline optimization trajectories.
 
+Rigid-null deflation cannot be combined with =principled_nugget=true= (the CLI
+and TOML default): Marchildon-Zingg's diagonal nugget =eta * diag(K)= is
+orientation-dependent, so =B^T diag(K) R != 0= and the rigid and internal
+subspaces no longer decouple. Enabling =use_rigid_null_deflation= while
+=principled_nugget= is enabled is rejected with an error; pass
+=--principled-nugget false= (or =[gp] principled_nugget = false=) explicitly.
+The ScaLAPACK distributed backend does not implement rigid-null deflation and
+likewise rejects =use_rigid_null_deflation=true= with an error rather than
+falling back silently.
+
 * Settings of the paper's molecular runs
 
 The argument list of the paper's band runs is in

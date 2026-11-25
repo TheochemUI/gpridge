@@ -1037,4 +1037,53 @@ TEST(RigidNullDeflationTest,
     }
 }
 
+TEST(RigidNullDeflationTest, RejectsPrincipledNuggetCombination)
+{
+    const gpr::AtomsConfiguration cfg = freeFourAtomConfig();
+    gpr::InputParameters params;
+    params.use_rigid_null_deflation.value = true;
+
+    // Setting principled_nugget first, then rigid-null deflation must throw.
+    TestGP gp_a;
+    gp_a.setPrincipledNugget(true);
+    EXPECT_THROW(gp_a.setRigidNullDeflation(true), std::invalid_argument);
+    EXPECT_FALSE(gp_a.rigidNullDeflationEnabled());
+    EXPECT_THROW(gp_a.initialize(params, cfg), std::invalid_argument);
+
+    // Setting rigid-null deflation first, then principled_nugget must throw.
+    TestGP gp_b;
+    gp_b.setRigidNullDeflation(true);
+    EXPECT_THROW(gp_b.setPrincipledNugget(true), std::invalid_argument);
+    EXPECT_FALSE(gp_b.getPrincipledNugget());
+
+    gpr::GPRSetup setup;
+    setup.principled_nugget = true;
+    EXPECT_THROW(gp_b.setParameters(setup), std::invalid_argument);
+
+    // Direct validation covers both principled_nugget and ScaLAPACK rejection.
+    EXPECT_NO_THROW(gpr::detail::validateRigidNullDeflationConfiguration(
+        /*use_rigid_null_deflation=*/false, /*principled_nugget=*/true,
+        /*scalapack_backend=*/true));
+    EXPECT_NO_THROW(gpr::detail::validateRigidNullDeflationConfiguration(
+        /*use_rigid_null_deflation=*/true, /*principled_nugget=*/false,
+        /*scalapack_backend=*/false));
+    try {
+        gpr::detail::validateRigidNullDeflationConfiguration(
+            /*use_rigid_null_deflation=*/true, /*principled_nugget=*/true,
+            /*scalapack_backend=*/false);
+        FAIL() << "expected invalid_argument for principled_nugget";
+    } catch (const std::invalid_argument& ex) {
+        EXPECT_NE(std::string(ex.what()).find("principled_nugget"),
+                  std::string::npos);
+    }
+    try {
+        gpr::detail::validateRigidNullDeflationConfiguration(
+            /*use_rigid_null_deflation=*/true, /*principled_nugget=*/false,
+            /*scalapack_backend=*/true);
+        FAIL() << "expected invalid_argument for ScaLAPACK";
+    } catch (const std::invalid_argument& ex) {
+        EXPECT_NE(std::string(ex.what()).find("ScaLAPACK"), std::string::npos);
+    }
+}
+
 }  // namespace

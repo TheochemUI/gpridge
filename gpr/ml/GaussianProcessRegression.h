@@ -1849,10 +1849,7 @@ public:
     {
         use_pair_local_directional_tiles_ = enabled;
     }
-    void setPrincipledNugget(bool use) noexcept
-    {
-        principled_nugget_ = use;
-    }
+    void setPrincipledNugget(bool use);
     [[nodiscard]] bool getPrincipledNugget() const noexcept
     {
         return principled_nugget_;

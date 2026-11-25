@@ -492,6 +492,10 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                         (1.0 - posterior_shrinkage_tol))
             : 0.0;
 
+    if (use_rigid_null_deflation_) {
+        detail::validateRigidNullDeflationConfiguration(true,
+                                                        principled_nugget_);
+    }
     const bool can_attempt_hssvd_deflation =
         use_rigid_null_deflation_ && supportsRigidNullDeflation() &&
         !principled_nugget_ && !sexpat_cov_func->usesManifoldChart() &&
@@ -2408,6 +2412,10 @@ void GaussianProcessRegression::extendTrainingInverseDiagonal(
 bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
+    if (use_rigid_null_deflation_) {
+        detail::validateRigidNullDeflationConfiguration(
+            true, principled_nugget_, /*scalapack_backend=*/true);
+    }
     auto& st = backend().distributed();
     const detail::ObservationChannelLayout channels(x_ind);
     const bool rectangular = channels.valid() &&

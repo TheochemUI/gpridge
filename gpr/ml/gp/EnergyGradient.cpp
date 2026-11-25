@@ -683,6 +683,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
     bool distributed_covariance = false;
     bool covariance_valid = true;
+    if (use_rigid_null_deflation_) {
+        detail::validateRigidNullDeflationConfiguration(true,
+                                                        principled_nugget_);
+    }
 #ifdef GPR_LINALG_SCALAPACK
     std::vector<double> covariance_owned;
     int covariance_descriptor[9];
