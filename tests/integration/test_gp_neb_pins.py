@@ -159,6 +159,20 @@ class GpNebPinsTest(unittest.TestCase):
         )
 
 
+class DeterminismPageTest(unittest.TestCase):
+    def test_page_documents_the_pin_and_interposition_checks(self):
+        text = (ROOT / "docs" / "orgmode" / "howto" / "determinism.org").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("=test_gp_neb_eigen_interposition=", text)
+        self.assertIn("trajectory and path digests", text)
+        self.assertIn("=test_gp_neb_pins=", text)
+        self.assertIn("cholmod counts differ from the scalapack counts", text)
+        self.assertIn("A missing build root", text)
+        self.assertIn("=libgpr_canonical_tiles=", text)
+        self.assertIn("=scripts/hide-eigen-instantiations.map=", text)
+
+
 class BuildRootDiscoveryTest(unittest.TestCase):
     def setUp(self):
         self._saved = {

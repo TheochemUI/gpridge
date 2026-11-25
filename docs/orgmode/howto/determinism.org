@@ -32,6 +32,18 @@ tests in builds at =x86-64-v2=, =x86-64-v3=, =native=, with Highway and
 at the compiler default. The count is one number and the digest is one
 bit pattern, so a build that rounds differently takes another count or
 another digest and fails.
+=test_gp_neb_eigen_interposition= runs that C test again beside a
+vectorized Eigen consumer. The OCINEB call counts have to match, and so
+do the trajectory and path digests of the GP-OIE, potential and OCINEB
+bands. =test_gp_neb_pins= checks that every backend pins its counts and
+digests, that the cholmod counts differ from the scalapack counts, and
+that the configured build registers these tests. A missing build root
+fails that test. Eigen instantiations are local in both =libgpr_optim=
+and =libgpr_canonical_tiles= through
+=scripts/hide-eigen-instantiations.map=, so a vectorized client cannot
+interpose them. When the static OpenBLAS archive is linked into
+=libgpr_optim=, that library uses =scripts/hide-openblas-cblas.map=,
+which carries the same Eigen patterns.
 
 | Output                                 | Repeats | Compare with                                  |
 |----------------------------------------+---------+-----------------------------------------------|
