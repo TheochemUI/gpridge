@@ -46,6 +46,19 @@ template <typename Derived>
     return result;
 }
 
+/// Add the same pair blocks to a dense Cartesian Hessian.
+inline void addPriorHessianPairs(const std::vector<PriorHessianPair>& pairs,
+                                 Eigen::MatrixXd& hessian)
+{
+    for (const auto& pair: pairs) {
+        hessian.block<3, 3>(pair.first, pair.first) += pair.block;
+        if (pair.second < 0) continue;
+        hessian.block<3, 3>(pair.first, pair.second) -= pair.block;
+        hessian.block<3, 3>(pair.second, pair.first) -= pair.block;
+        hessian.block<3, 3>(pair.second, pair.second) += pair.block;
+    }
+}
+
 }  // namespace priors
 }  // namespace gpr
 

@@ -39,21 +39,12 @@ Eigen::VectorXd surrogateGradient(ActiveLearningSession& session,
     return probe.G.row(0).transpose();
 }
 
-/// Physical mean Hessian with geometry prepared once for every column.
+/// Physical mean Hessian, assembled once at the query geometry.
 Eigen::MatrixXd surrogateHessian(ActiveLearningSession& session,
                                  const Eigen::VectorXd& x)
 {
-    const Eigen::Index n = x.size();
-    const auto apply = session.gp.prepareMeanHessian(x.transpose());
-    if (!apply) return {};
-    Eigen::MatrixXd H(n, n);
-    Eigen::VectorXd column;
-    for (Eigen::Index j = 0; j < n; ++j) {
-        if (!apply(Eigen::VectorXd::Unit(n, j), column) || column.size() != n ||
-            !column.allFinite())
-            return {};
-        H.col(j) = column;
-    }
+    Eigen::MatrixXd H;
+    if (!session.gp.calculateMeanHessian(x.transpose(), H)) return {};
     return 0.5 * (H + H.transpose());
 }
 

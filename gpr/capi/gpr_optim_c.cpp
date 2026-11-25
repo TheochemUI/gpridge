@@ -1621,26 +1621,10 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
-    auto action = model->model->prepareMeanHessian(query.R);
-    if (!action) {
+    Eigen::MatrixXd hessian;
+    if (!model->model->calculateMeanHessian(query.R, hessian)) {
         return fail(GPR_ERR_UNSUPPORTED,
-                    "mean Hessian operator unavailable for this model");
-    }
-
-    Eigen::MatrixXd hessian(n_coords, n_coords);
-    Eigen::VectorXd direction = Eigen::VectorXd::Zero(n_coords);
-    Eigen::VectorXd column;
-    for (int j = 0; j < n_coords; ++j) {
-        direction.setZero();
-        direction(j) = 1.0;
-        if (!action(direction, column)) {
-            return fail(GPR_ERR_UNSUPPORTED,
-                        "mean Hessian action unavailable for this model");
-        }
-        if (column.size() != n_coords) {
-            return fail(GPR_ERR_INTERNAL, "mean Hessian action failed");
-        }
-        hessian.col(j) = column;
+                    "mean Hessian unavailable for this model");
     }
     const Eigen::MatrixXd symmetric = 0.5 * (hessian + hessian.transpose());
     for (int i = 0; i < n_coords; ++i) {
