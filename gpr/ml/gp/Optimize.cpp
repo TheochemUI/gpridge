@@ -660,14 +660,24 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // A failed stationarity check can still leave a feasible improvement
         // of the same MAP objective. Preserve it without reporting convergence.
         if (failedOptimizer) {
+            // A rejected L-BFGS recovery already put the feasible SCG point
+            // in optimized_parameters. Keeping fallback_parameters here would
+            // discard that restore while the stop reason still names it.
+            const bool restored_scg_point =
+                optimizer_state_->last_fallback_rejected;
             if (report_level >= 1) {
                 log_man << "Hyperparameter optimizer did not converge; "
-                        << (last_failed_fit_improved_
-                                ? "retaining its feasible MAP improvement.\n"
-                                : "retaining the input hyperparameters.\n");
+                        << (restored_scg_point
+                                ? "restoring the earlier SCG point.\n"
+                                : (last_failed_fit_improved_
+                                       ? "retaining its feasible MAP "
+                                         "improvement.\n"
+                                       : "retaining the input "
+                                         "hyperparameters.\n"));
             }
-            setParameters(last_failed_fit_improved_ ? optimized_parameters
-                                                    : fallback_parameters);
+            setParameters(last_failed_fit_improved_ || restored_scg_point
+                              ? optimized_parameters
+                              : fallback_parameters);
             // The estimator is fixed by the configuration, not by the outcome
             // of the previous attempt: a subset fit that stalls keeps its
             // objective unless the subset carries no evaluable likelihood.
@@ -687,13 +697,12 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                 }
                 continue;
             }
-            // A non-finite marginal at the input theta is recorded. The
-            // retain above keeps the input theta, which is the failed-fit
-            // contract the noise floor and a short search then continue
-            // from; the count and the stop reason are what make that retain
-            // visible. An illegal prior does not arrive here as a NaN:
-            // the density throws before it divides by nu or s2.
-            if (!last_failed_fit_improved_ &&
+            // A non-finite marginal at the input theta is recorded when the
+            // retain above kept that input. A restored SCG point and a
+            // feasible MAP improvement are different points and keep their
+            // own stop reason. An illegal prior does not arrive here as a
+            // NaN: the density throws before it divides by nu or s2.
+            if (!restored_scg_point && !last_failed_fit_improved_ &&
                 optimizer_state_->last_input_marginal_likelihood_nonfinite) {
                 ++optimizer_state_->nonfinite_marginal_likelihood_rejections;
                 last_fit_stop_reason_ = "non-finite marginal likelihood";
