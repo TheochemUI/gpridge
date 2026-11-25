@@ -12,10 +12,19 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include "../../../gpr/linalg/BackendContext.h"
 #include "../../../gpr/linalg/ExactSchur.h"
+#include "../../../gpr/ml/ConditionalPosterior.h"
+#ifdef GPR_LINALG_KOKKOS
+#include <memory>
+
+#include "../../../gpr/linalg/KokkosBackend.h"
+#include "../../../gpr/linalg/linop/CovarianceSolver.h"
+#endif
 #include "../ml/gp/MpmathPosteriorVariance.h"
 
 namespace {
@@ -64,6 +73,31 @@ struct IllConditionedSchur {
     Eigen::VectorXd exact;
 };
 
+// Columns b of size 3e2, whose prior is the nearest binary64 above
+// |L^-1 b|^2 at 80 digits: the exact Schur complement is positive and at most
+// one ulp of the prior.
+void fillColumns(IllConditionedSchur& result, SplitMix& random,
+                 Eigen::Index columns)
+{
+    const Eigen::Index order = result.factor.rows();
+    result.cross.resize(order, columns);
+    result.prior.resize(columns);
+    for (Eigen::Index c = 0; c < columns; ++c)
+        for (Eigen::Index i = 0; i < order; ++i)
+            result.cross(i, c) = 3.0e2 * random.uniform();
+    const Eigen::VectorXd negative_norm = mpmathCholeskyPosteriorVariance(
+        result.factor, result.cross, Eigen::VectorXd::Zero(columns));
+    result.prior = -negative_norm;
+    const Eigen::VectorXd base = mpmathCholeskyPosteriorVariance(
+        result.factor, result.cross, result.prior);
+    for (Eigen::Index c = 0; c < columns; ++c)
+        if (base(c) < 0.0)
+            result.prior(c) = std::nextafter(
+                result.prior(c), std::numeric_limits<double>::infinity());
+    result.exact = mpmathCholeskyPosteriorVariance(result.factor, result.cross,
+                                                   result.prior);
+}
+
 // A lower factor whose Gram matrix has condition number about 8.8e5, and
 // columns b whose exact Schur complement prior - |L^-1 b|^2 is one ulp of a
 // prior near 1e9.
@@ -79,38 +113,11 @@ IllConditionedSchur makeCase(Eigen::Index order, Eigen::Index columns,
         for (Eigen::Index j = 0; j < i; ++j)
             result.factor(i, j) = 0.3 * result.factor(j, j) * random.uniform();
     }
-    result.cross.resize(order, columns);
-    result.prior.resize(columns);
-    for (Eigen::Index c = 0; c < columns; ++c)
-        for (Eigen::Index i = 0; i < order; ++i)
-            result.cross(i, c) = 3.0e2 * random.uniform();
-    // The nearest binary64 prior to |L^-1 b|^2, then the next one up when
-    // that rounds below the exact value: the exact Schur complement is
-    // positive and at most one ulp of the prior.
-    const Eigen::VectorXd negative_norm = mpmathCholeskyPosteriorVariance(
-        result.factor, result.cross, Eigen::VectorXd::Zero(columns));
-    result.prior = -negative_norm;
-    const Eigen::VectorXd base = mpmathCholeskyPosteriorVariance(
-        result.factor, result.cross, result.prior);
-    for (Eigen::Index c = 0; c < columns; ++c)
-        if (base(c) < 0.0)
-            result.prior(c) = std::nextafter(
-                result.prior(c), std::numeric_limits<double>::infinity());
-    result.exact = mpmathCholeskyPosteriorVariance(result.factor, result.cross,
-                                                   result.prior);
+    fillColumns(result, random, columns);
     return result;
 }
 
 constexpr double kEps = std::numeric_limits<double>::epsilon();
-
-// Order 16, factor condition 650: K = L L^T has condition number near 9.3e5,
-// and the columns have priors near 5e9 with an exact Schur complement of
-// about one ulp. Some columns solve to a rounded result below -4 eps prior.
-const IllConditionedSchur& illConditionedCase()
-{
-    static const IllConditionedSchur data = makeCase(16, 6000, 650.0, 5);
-    return data;
-}
 
 double conditionOfGram(const Eigen::MatrixXd& factor)
 {
@@ -120,22 +127,95 @@ double conditionOfGram(const Eigen::MatrixXd& factor)
            svd.singularValues()(svd.singularValues().size() - 1);
 }
 
-// The rounded Schur diagonal the fixed-ulp check saw: prior - |L^-1 b|^2
-// summed exactly over the solve the backend returns.
-Eigen::VectorXd roundedSchurDiagonal(const IllConditionedSchur& data)
+// prior - |w|^2 summed exactly over the whitened columns a backend returned:
+// the value the fixed-ulp check saw.
+Eigen::VectorXd roundedSchurDiagonal(const Eigen::MatrixXd& whitened,
+                                     const Eigen::VectorXd& prior)
 {
-    gpr::linalg::BackendContext backend;
-    const Eigen::MatrixXd whitened =
-        backend.forward_solve_mat(data.factor, data.cross);
-    Eigen::VectorXd raw(data.cross.cols());
+    Eigen::VectorXd raw(whitened.cols());
     for (Eigen::Index c = 0; c < raw.size(); ++c) {
         gpr::linalg::ExactSum sum;
-        sum.add(data.prior(c));
+        sum.add(prior(c));
         for (Eigen::Index r = 0; r < whitened.rows(); ++r)
             sum.addProduct(-whitened(r, c), whitened(r, c));
         raw(c) = sum.value();
     }
     return raw;
+}
+
+Eigen::VectorXd roundedSchurDiagonal(const IllConditionedSchur& data,
+                                     gpr::linalg::BackendContext& backend)
+{
+    return roundedSchurDiagonal(
+        backend.forward_solve_mat(data.factor, data.cross), data.prior);
+}
+
+Eigen::VectorXd roundedSchurDiagonal(const IllConditionedSchur& data)
+{
+    gpr::linalg::BackendContext backend;
+    return roundedSchurDiagonal(data, backend);
+}
+
+std::vector<Eigen::Index> columnsPastFourUlps(const Eigen::VectorXd& raw,
+                                              const Eigen::VectorXd& prior)
+{
+    std::vector<Eigen::Index> columns;
+    for (Eigen::Index c = 0; c < raw.size(); ++c)
+        if (raw(c) < -4.0 * kEps * prior(c)) columns.push_back(c);
+    return columns;
+}
+
+// Order 16, factor condition 650: K = L L^T has condition number near 9.3e5,
+// and the columns have priors near 5e9 with an exact Schur complement of
+// about one ulp. Some columns solve to a rounded result below -4 eps prior.
+// The rounding of a substitution depends on the backend's summation order
+// (and, distributed, on the block size), so the seed is the first whose
+// columns reach it on the backend given.
+IllConditionedSchur findIllConditionedCase(gpr::linalg::BackendContext& backend)
+{
+    for (std::uint64_t seed = 5; seed < 45; ++seed) {
+        IllConditionedSchur candidate = makeCase(16, 6000, 650.0, seed);
+        if (!columnsPastFourUlps(roundedSchurDiagonal(candidate, backend),
+                                 candidate.prior)
+                 .empty())
+            return candidate;
+    }
+    throw std::runtime_error(
+        "no seed reaches a rounded Schur complement past four ulps");
+}
+
+// Order 16, factor condition 650: K = L L^T has condition number near 9.3e5,
+// and the columns have priors near 5e9 with an exact Schur complement of
+// about one ulp. Some columns solve to a rounded result below -4 eps prior.
+const IllConditionedSchur& illConditionedCase()
+{
+    static const IllConditionedSchur data = [] {
+        gpr::linalg::BackendContext backend;
+        return findIllConditionedCase(backend);
+    }();
+    return data;
+}
+
+// The columns of the case whose rounded Schur complement the backend solve
+// drives past four ulps, and a few that it does not.
+IllConditionedSchur subsetOfCase(const IllConditionedSchur& all,
+                                 const std::vector<Eigen::Index>& hits,
+                                 Eigen::Index extra)
+{
+    std::vector<Eigen::Index> columns = hits;
+    for (Eigen::Index c = 0; c < extra; ++c)
+        columns.push_back(c);
+    IllConditionedSchur subset;
+    subset.factor = all.factor;
+    subset.cross.resize(all.cross.rows(), columns.size());
+    subset.prior.resize(columns.size());
+    subset.exact.resize(columns.size());
+    for (std::size_t i = 0; i < columns.size(); ++i) {
+        subset.cross.col(i) = all.cross.col(columns[i]);
+        subset.prior(i) = all.prior(columns[i]);
+        subset.exact(i) = all.exact(columns[i]);
+    }
+    return subset;
 }
 
 TEST(CholeskySchurTolerance, IllConditionedSolveRoundoffIsNotANegativeVariance)
@@ -282,6 +362,130 @@ TEST(CholeskySchurTolerance, TheInverseNormEstimateIsAClosedLowerBound)
     EXPECT_GE(estimate, exact / 3.0);
 }
 
+TEST(CholeskySchurTolerance, ABoundOfOneOrMoreCertifiesNoDigit)
+{
+    // With a + b below one the closed form can still reach one: here
+    // b is 0.5 and the bound is 2, so the factor has no certified digit.
+    const double delta = 1.29e-7;
+    Eigen::MatrixXd factor = Eigen::MatrixXd::Identity(3, 3);
+    factor(2, 2) = delta;
+    const double nu = factor.norm() / delta;
+    const double u = 0.5 * kEps;
+    const double gamma_m = 3.0 * u / (1.0 - 3.0 * u);
+    const double gamma_m1 = 4.0 * u / (1.0 - 4.0 * u);
+    const double a = gamma_m * 3.0 * nu;
+    const double b = gamma_m1 * 9.0 * nu * nu;
+    ASSERT_LT(a + b, 1.0);
+    ASSERT_GE((a * (2.0 + a) + b) / ((1.0 - a - b) * (1.0 - a - b)), 1.0);
+    EXPECT_TRUE(std::isinf(gpr::linalg::choleskySchurRelativeError(
+        3, factor.norm(), 1.0 / delta)));
+    EXPECT_TRUE(
+        std::isinf(gpr::linalg::denseCholeskySchurRelativeError(factor)));
+
+    // A negative Schur complement of this factor is not clamped.
+    const StableScope stable(true);
+    gpr::linalg::BackendContext backend;
+    Eigen::MatrixXd cross(3, 1);
+    cross << 1.0, 2.0, 3.0 * delta;
+    Eigen::MatrixXd whitened = cross;
+    factor.triangularView<Eigen::Lower>().solveInPlace(whitened);
+    Eigen::VectorXd prior(1);
+    prior << whitened.squaredNorm() * (1.0 - 1.0e-9);
+    EXPECT_THROW(backend.bordered_cholesky_diagonal(factor, cross, prior),
+                 StableVarianceError);
+}
+
+TEST(CholeskySchurTolerance, AnAllowanceOfOneOrMoreClampsNothing)
+{
+    for (const double allowance: {1.0, 2.0, 1.0e6}) {
+        double variance = -1.0e-3;
+        EXPECT_FALSE(gpr::linalg::acceptStablePosteriorVariance(variance, 1.0,
+                                                                allowance))
+            << allowance;
+        EXPECT_EQ(variance, -1.0e-3);
+    }
+    double variance = -1.0e-3;
+    EXPECT_TRUE(gpr::linalg::acceptStablePosteriorVariance(variance, 1.0, 0.5));
+    EXPECT_EQ(variance, 0.0);
+    // A value that needs no clamp does not depend on the allowance.
+    variance = 0.25;
+    EXPECT_TRUE(gpr::linalg::acceptStablePosteriorVariance(variance, 1.0, 2.0));
+    EXPECT_EQ(variance, 0.25);
+}
+
+// The Gram matrix of the ill-conditioned factor, conditioned through the
+// active-kernel posterior, whose lower factor is the one the Cholesky of that
+// matrix returns.
+struct ConditionalCase {
+    IllConditionedSchur data;
+    std::unique_ptr<gpr::ConditionalPosterior> posterior;
+    Eigen::MatrixXd cross;
+};
+
+ConditionalCase conditionalCase()
+{
+    const Eigen::Index order = 16;
+    SplitMix random(1);
+    Eigen::MatrixXd factor = Eigen::MatrixXd::Zero(order, order);
+    for (Eigen::Index i = 0; i < order; ++i) {
+        factor(i, i) = std::pow(650.0, -static_cast<double>(i) / (order - 1));
+        for (Eigen::Index j = 0; j < i; ++j)
+            factor(i, j) = 0.3 * factor(j, j) * random.uniform();
+    }
+    const Eigen::MatrixXd gram = factor * factor.transpose();
+    ConditionalCase result;
+    result.data.factor = Eigen::LLT<Eigen::MatrixXd>(gram).matrixL();
+    fillColumns(result.data, random, 6000);
+    result.posterior = std::make_unique<gpr::ConditionalPosterior>(
+        gram, Eigen::VectorXd::Zero(order), Eigen::VectorXd::Zero(order));
+    if (!result.posterior->condition(Eigen::MatrixXd::Zero(order, order)))
+        throw std::runtime_error("the Gram matrix did not factor");
+    result.cross = result.data.cross.transpose();
+    return result;
+}
+
+TEST(CholeskySchurTolerance, TheConditionalPosteriorUsesTheFactorAllowance)
+{
+    const ConditionalCase c = conditionalCase();
+    const Eigen::VectorXd raw = roundedSchurDiagonal(
+        c.posterior->whitenPredictionCrossCovariance(c.cross), c.data.prior);
+    ASSERT_FALSE(columnsPastFourUlps(raw, c.data.prior).empty())
+        << "the case no longer reaches the rounded solve error it exists for";
+    const double relative = c.posterior->schurRelativeError();
+    EXPECT_GT(relative, 4.0 * kEps);
+    EXPECT_LT(relative, 1.0);
+
+    const StableScope stable(true);
+    Eigen::VectorXd variance;
+    ASSERT_NO_THROW(variance =
+                        c.posterior->predictVariance(c.data.prior, c.cross));
+    for (Eigen::Index i = 0; i < variance.size(); ++i) {
+        EXPECT_GE(variance(i), 0.0);
+        EXPECT_LE(std::abs(variance(i) - c.data.exact(i)),
+                  relative * c.data.prior(i));
+    }
+    const Eigen::VectorXd negative = c.data.prior * (1.0 - 1.0e-3);
+    EXPECT_THROW(c.posterior->predictVariance(negative, c.cross),
+                 StableVarianceError);
+}
+
+TEST(CholeskySchurTolerance, TheConditionalPosteriorIsUnchangedWithStableOff)
+{
+    const ConditionalCase c = conditionalCase();
+    ASSERT_FALSE(gpr::linalg::stablePosteriorVarianceEnabled());
+    const Eigen::MatrixXd solved =
+        c.posterior->whitenPredictionCrossCovariance(c.cross);
+    const Eigen::VectorXd negative = c.data.prior * (1.0 - 1.0e-3);
+    Eigen::VectorXd variance;
+    ASSERT_NO_THROW(variance = c.posterior->predictVariance(negative, c.cross));
+    const Eigen::VectorXd old_formula =
+        negative - solved.colwise().squaredNorm().transpose();
+    ASSERT_EQ(variance.size(), old_formula.size());
+    for (Eigen::Index i = 0; i < variance.size(); ++i)
+        EXPECT_EQ(variance(i), old_formula(i)) << i;
+    EXPECT_LT(variance.minCoeff(), 0.0);
+}
+
 TEST(CholeskySchurTolerance, TheDefaultPathIsUnchangedWithStableVarianceOff)
 {
     const IllConditionedSchur& data = illConditionedCase();
@@ -297,5 +501,96 @@ TEST(CholeskySchurTolerance, TheDefaultPathIsUnchangedWithStableVarianceOff)
     for (Eigen::Index c = 0; c < plain.size(); ++c)
         EXPECT_NEAR(diagonal(c), plain(c), 8.0 * kEps * data.prior(c));
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+// The full joint covariance reads the same distributed solve as the diagonal,
+// and must give the same allowance for the same factor.
+TEST(CholeskySchurTolerance, TheJointDistributedCovarianceUsesTheSameAllowance)
+{
+    // The block size sets the order of the substitution, so it is fixed
+    // before the case is measured and before the joint form runs.
+    gpr::linalg::BackendContext backend;
+    auto& state = backend.distributed();
+    state.configure(4, 0);
+    state.initialize();
+    const IllConditionedSchur all = findIllConditionedCase(backend);
+    const std::vector<Eigen::Index> hits =
+        columnsPastFourUlps(roundedSchurDiagonal(all, backend), all.prior);
+    ASSERT_FALSE(hits.empty());
+    const IllConditionedSchur data = subsetOfCase(all, hits, 8);
+    ASSERT_FALSE(
+        columnsPastFourUlps(roundedSchurDiagonal(data, backend), data.prior)
+            .empty())
+        << "the case no longer reaches the rounded solve error it exists for";
+
+    const StableScope stable(true);
+    const int rows = static_cast<int>(data.cross.rows());
+    const int columns = static_cast<int>(data.cross.cols());
+    const auto joint = [&](const Eigen::VectorXd& prior,
+                           Eigen::VectorXd& diag) {
+        int descriptor[9];
+        std::vector<double> buffer =
+            state.scatter(data.cross, rows, columns, descriptor);
+        return backend.forward_solve_mat_bilinear_distributed(
+            data.factor, std::move(buffer), descriptor, rows, columns, &prior,
+            &diag);
+    };
+    Eigen::VectorXd diagonal;
+    ASSERT_NO_THROW(joint(data.prior, diagonal));
+    ASSERT_EQ(diagonal.size(), data.exact.size());
+    const double relative =
+        gpr::linalg::denseCholeskySchurRelativeError(data.factor);
+    for (Eigen::Index c = 0; c < diagonal.size(); ++c) {
+        EXPECT_GE(diagonal(c), 0.0);
+        EXPECT_LE(std::abs(diagonal(c) - data.exact(c)),
+                  relative * data.prior(c));
+    }
+
+    // A Schur complement negative by far more than the bound still raises on
+    // every rank.
+    const Eigen::VectorXd negative = data.prior * (1.0 - 1.0e-3);
+    Eigen::VectorXd rejected;
+    EXPECT_THROW(joint(negative, rejected), StableVarianceError);
+}
+#endif
+
+#ifdef GPR_LINALG_KOKKOS
+// A resident factor has no host copy, so its allowance comes from the
+// device: ||L||_F reduced there and ||L^-1||_1 from its own solves.
+TEST(CholeskySchurTolerance, AResidentFactorGetsTheHostAllowance)
+{
+    const IllConditionedSchur& data = illConditionedCase();
+    const auto resident =
+        std::make_shared<const gpr::linalg::KokkosFactor>(data.factor);
+    const double host =
+        gpr::linalg::denseCholeskySchurRelativeError(data.factor);
+    const double device = resident->schurRelativeError();
+    EXPECT_GT(device, 4.0 * kEps);
+    EXPECT_NEAR(device, host, 1.0e-6 * host);
+
+    const Eigen::VectorXd raw =
+        roundedSchurDiagonal(resident->forward(data.cross), data.prior);
+    ASSERT_FALSE(columnsPastFourUlps(raw, data.prior).empty())
+        << "the case no longer reaches the rounded solve error it exists for";
+
+    const StableScope stable(true);
+    gpr::linalg::BackendContext backend;
+    const gpr::EigenMatrix no_host_factor;
+    const gpr::linalg::linop::DenseCholeskySolver solver(
+        backend, no_host_factor, nullptr, resident);
+    Eigen::VectorXd diagonal;
+    ASSERT_NO_THROW(
+        diagonal = solver.posteriorVarianceDiagonal(data.cross, data.prior));
+    for (Eigen::Index c = 0; c < diagonal.size(); ++c) {
+        EXPECT_GE(diagonal(c), 0.0);
+        EXPECT_LE(std::abs(diagonal(c) - data.exact(c)),
+                  device * data.prior(c));
+    }
+    EXPECT_THROW(
+        solver.posteriorVarianceDiagonal(data.cross.leftCols(200),
+                                         data.prior.head(200) * (1.0 - 1.0e-3)),
+        StableVarianceError);
+}
+#endif
 
 }  // namespace

@@ -474,7 +474,9 @@ double LocalCartesianGP::energyVariance(const Eigen::VectorXd& x) const
     for (Eigen::Index row = 0; row < v.size(); ++row)
         pivot.addProduct(-v(row), v(row));
     double variance = pivot.value();
-    linalg::requireStablePosteriorVariance(variance, sf2_);
+    linalg::requireStablePosteriorVariance(
+        variance, sf2_,
+        variance < 0.0 ? linalg::denseCholeskySchurRelativeError(L_) : 0.0);
     return variance;
 }
 

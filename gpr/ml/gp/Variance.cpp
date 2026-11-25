@@ -1006,11 +1006,6 @@ void GaussianProcessRegression::
     cross.noalias() -= action.transpose() * right_cross;
     variance_subset_queries_ += 2;
 
-    if (linalg::stablePosteriorVarianceEnabled()) {
-        Eigen::VectorXd column = diagonal.col(0);
-        linalg::requireStablePosteriorVariance(column, prior);
-        diagonal.col(0) = column;
-    }
     diagonal *= variance_scale2;
     cross *= variance_scale2;
 }
@@ -1325,6 +1320,7 @@ void GaussianProcessRegression::
     }
 
     bool used_global_hssvd = false;
+    bool schur_checked = false;
     if (canUseHssvdVariance()) {
         const bool used_local =
             allow_hssvd_local && !diagonal_only &&
@@ -1398,7 +1394,9 @@ void GaussianProcessRegression::
                    positions, query_rows, query_indices, prior, K_post,
                    diagonal_only)) {
         // Conditioned on the nearest configurations only.
+        schur_checked = true;
     } else {
+        schur_checked = true;
 #ifdef GPR_LINALG_SCALAPACK
         const EigenMatrix training_rows =
             hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
@@ -1436,11 +1434,16 @@ void GaussianProcessRegression::
 
     if (!diagonal_only) K_post = 0.5 * (K_post + K_post.transpose()).eval();
     if (linalg::stablePosteriorVarianceEnabled()) {
-        for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
-            const Eigen::Index column = diagonal_only ? 0 : i;
-            linalg::requireStablePosteriorVariance(K_post(i, column),
-                                                   prior(i, column));
-        }
+        // A Cholesky-backed diagonal was checked against its factor's
+        // allowance and clamped where it was formed. The remaining paths
+        // (stable basis, the prior alone) have no solve behind them and keep
+        // the compensated-sum allowance.
+        if (!schur_checked)
+            for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
+                const Eigen::Index column = diagonal_only ? 0 : i;
+                linalg::requireStablePosteriorVariance(K_post(i, column),
+                                                       prior(i, column));
+            }
         if (used_global_hssvd && !diagonal_only &&
             !stabilizePosteriorCovariance(K_post))
             throw linalg::StableVarianceError(

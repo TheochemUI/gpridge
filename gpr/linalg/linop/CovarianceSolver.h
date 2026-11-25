@@ -136,10 +136,9 @@ public:
      * @brief Relative forward error of a Schur complement that this factor's
      *        triangular solve produced (choleskySchurRelativeError).
      *
-     * Reads the host factor, or the cached distributed factor when the host
-     * factor is empty. A device-resident factor has no host copy, so it
-     * reports the rounding of the compensated sum alone. Collective when the
-     * factor is distributed.
+     * Reads the resident device factor when one is attached, else the host
+     * factor, else the cached distributed factor when the host factor is
+     * empty. Collective when the factor is distributed.
      */
     [[nodiscard]] double schurRelativeError() const;
 

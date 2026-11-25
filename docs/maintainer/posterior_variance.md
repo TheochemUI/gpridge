@@ -43,6 +43,45 @@ posterior variance. A joint action over \(q\) query channels has the usual
 local \(\gamma_q\sigma_a^2\) bound; \(q\), not the number of training
 observations, is the modest dimension factor.
 
+### Negative pivots and the allowance
+
+A pivot that is mathematically zero or tiny can round below zero. A negative
+pivot is accepted, and clamped to 0, only down to \(-\epsilon_{\rm rel}k_{**}\);
+anything below it, and any NaN or infinity, raises
+`gpr::linalg::StableVarianceError`.
+
+A value that follows a rounded Cholesky factor and triangular solve carries
+the conditioning of the factor, so \(\epsilon_{\rm rel}\) is not a fixed
+number of ulps. With \(m\) the order, \(u=\varepsilon/2\),
+\(\gamma_k=ku/(1-ku)\) and
+\(\nu=\lVert L\rVert_F\,\lVert L^{-1}\rVert_1\), the substitution
+contributes \(a=\gamma_m m\nu\) and the factorization
+\(b=\gamma_{m+1}m^2\nu^2\), and
+
+\[
+\epsilon_{\rm rel}=\frac{a(2+a)+b}{(1-a-b)^2}+\varepsilon,
+\]
+
+which is taken as infinite, so that no negative value is accepted, when
+\(a+b\ge1\) or when the bound itself is \(1\) or more: an error as large as
+the signal certifies no digit. `acceptStablePosteriorVariance` likewise
+refuses to clamp a negative value for any allowance of \(1\) or more.
+\(\lVert L^{-1}\rVert_1\) is estimated by Hager's method, and only when an
+entry is negative. One helper, `gpr::linalg::requireStableSchurDiagonal`,
+applies it. The dense, StdPar, cuSOLVER, Kokkos (resident or host) and
+ScaLAPACK backends, the distributed joint covariance and the resident device
+posterior all go through it. Sums with no solve behind them (an `ExactSum`
+of a closed-form identity) keep the compensated-sum allowance of four
+\(\varepsilon\).
+
+### Process scope
+
+The switch is process-global (`configureStablePosteriorVariance`, an atomic
+flag read by every model in the process), not a property of one model. Two
+models in one process therefore share the setting, and a test that changes it
+must restore it. The per-model value is the one cached with each variance
+solve, so a change invalidates cached results rather than reusing them.
+
 ## Stable-basis path
 
 For a training design \(A=USV^\mathsf{T}\) and query design \(B\),

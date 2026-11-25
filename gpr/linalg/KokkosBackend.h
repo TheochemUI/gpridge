@@ -139,6 +139,12 @@ public:
     [[nodiscard]] KokkosTransferStats transferStats() const;
     void resetTransferStats();
     double halfLogDeterminant() const;
+    /// ||L||_F over the lower triangle, reduced on the device.
+    double lowerFrobeniusNorm() const;
+    /// choleskySchurRelativeError of this factor: ||L||_F on the device and
+    /// ||L^-1||_1 estimated through forward and backward solves, so no host
+    /// copy of the factor is read. Zero when the order is zero.
+    double schurRelativeError() const;
 
 private:
     friend class KokkosMolecularPosterior;

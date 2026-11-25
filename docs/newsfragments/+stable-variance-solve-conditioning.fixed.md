@@ -9,6 +9,5 @@ substitution and `gamma_{m+1} m^2 nu^2` for the factorization, with `nu =
 only when a negative value appears. It applies to the dense, StdPar, Kokkos,
 cuSOLVER and ScaLAPACK backends and to the posterior, functional, Laplace and
 conditional-posterior callers that hold the factor. A Schur complement that is
-negative by more than the bound, or whose factor has no certified digit, still
-raises. A device-resident Kokkos factor keeps the compensated-sum allowance
-because its norm cannot be read on the host.
+negative by more than the bound, or whose factor has no certified digit
+(a bound of one or more), still raises.

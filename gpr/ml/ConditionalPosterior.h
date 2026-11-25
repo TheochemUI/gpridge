@@ -273,12 +273,19 @@ public:
         Eigen::MatrixXd posterior = query_prior - solved.transpose() * solved;
         if (linalg::stablePosteriorVarianceEnabled()) {
             posterior.diagonal() = linalg::borderedCholeskyDiagonalWith(
-                query_prior.diagonal(), solved, [&] {
-                    return linalg::denseCholeskySchurRelativeError(
-                        lower_.toLower());
-                });
+                query_prior.diagonal(), solved,
+                [&] { return schurRelativeError(); });
         }
         return 0.5 * (posterior + posterior.transpose()).eval();
+    }
+
+    /// Relative forward error of a Schur complement formed from this
+    /// posterior's lower factor (linalg::choleskySchurRelativeError). Needs
+    /// the replicated factor; the dense copy is made on the call.
+    [[nodiscard]] double schurRelativeError() const
+    {
+        requireLocalFactor();
+        return linalg::denseCholeskySchurRelativeError(lower_.toLower());
     }
 
     /// Diagonal of the same conditional covariance without a query Gram matrix.
@@ -300,9 +307,10 @@ public:
                 .cwiseProduct(noise_variance_);
         const Eigen::MatrixXd solved =
             whitenPredictionCrossCovariance(cross_covariance);
-        return linalg::borderedCholeskyDiagonalWith(query_prior, solved, [&] {
-            return linalg::denseCholeskySchurRelativeError(lower_.toLower());
-        });
+        if (!linalg::stablePosteriorVarianceEnabled())
+            return query_prior - solved.colwise().squaredNorm().transpose();
+        return linalg::borderedCholeskyDiagonalWith(
+            query_prior, solved, [&] { return schurRelativeError(); });
     }
 
     /// Columns are L^-1 C(B,X), so their inner products give the covariance

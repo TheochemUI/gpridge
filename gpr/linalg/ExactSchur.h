@@ -78,7 +78,10 @@ public:
 /// @param variance Variance to check; a roundoff negative becomes 0.
 /// @param signal_variance Variance of the diagonal that entered the sum.
 /// @param relative_allowance Forward error of the reduction relative to
-///        signal_variance. Infinite or NaN rejects every negative value.
+///        signal_variance. A negative value is accepted only when this is
+///        finite and below 1: an error of the size of the signal certifies no
+///        digit, so clamping to 0 would be a guess. Infinity, NaN and 1 or
+///        more reject every negative value.
 /// @return False when the value is rejected.
 [[nodiscard]] inline bool acceptStablePosteriorVariance(
     double& variance, double signal_variance,
@@ -87,7 +90,8 @@ public:
     if (!std::isfinite(variance)) return false;
     if (variance >= 0.0) return true;
     if (!(signal_variance > 0.0) || !std::isfinite(signal_variance) ||
-        !std::isfinite(relative_allowance) || !(relative_allowance >= 0.0))
+        !std::isfinite(relative_allowance) || !(relative_allowance >= 0.0) ||
+        !(relative_allowance < 1.0))
         return false;
     const double allowance = relative_allowance * signal_variance;
     if (variance >= -allowance) {
@@ -156,6 +160,31 @@ inline void requireStablePosteriorVariance(Eigen::VectorXd& variance,
 }
 
 /**
+ * @brief requireStablePosteriorVariance over a Schur diagonal whose
+ *        allowance is the forward error of a solve.
+ *
+ * @p relative_error is called once, and only when an entry is negative,
+ * because it may cost triangular solves or a collective. It must return the
+ * same value on every rank that reaches this call. Each entry is then
+ * accepted down to -relative_error * signal; NaN, infinity and anything more
+ * negative raise StableVarianceError. This is the one check for diagonals
+ * that come from a rounded Cholesky solve, whatever holds the factor.
+ */
+template <typename RelativeError>
+void requireStableSchurDiagonal(Eigen::VectorXd& variance,
+                                const Eigen::VectorXd& signal,
+                                RelativeError&& relative_error)
+{
+    if (variance.size() != signal.size())
+        throw StableVarianceError(
+            "stable posterior variance and signal sizes disagree");
+    double error = 0.0;
+    if ((variance.array() < 0.0).any()) error = relative_error();
+    for (Eigen::Index i = 0; i < variance.size(); ++i)
+        requireStablePosteriorVariance(variance(i), signal(i), error);
+}
+
+/**
  * @brief Estimate of ||L^-1||_1 for a lower triangular L (Hager, with
  *        Higham's alternating-sign probe).
  *
@@ -219,8 +248,9 @@ template <typename Solve, typename SolveTranspose>
  * A valid Schur complement has ||w||^2 <= prior, so the computed one
  * prior - ||w^||^2 is off by at most
  * (a (2 + a) + b_f) / (1 - a - b_f)^2 of the prior, plus one rounding of
- * the result, eps. The value is infinite when a + b_f >= 1: the solve then
- * has no certified digit and no negative result can be called roundoff.
+ * the result, eps. The value is infinite when a + b_f >= 1 or when the
+ * bound itself is 1 or more: an error as large as the signal leaves no
+ * certified digit, and no negative result can be called roundoff.
  */
 [[nodiscard]] inline double choleskySchurRelativeError(
     Eigen::Index order, double factor_frobenius_norm,
@@ -241,7 +271,8 @@ template <typename Solve, typename SolveTranspose>
     const double total = a + b;
     if (!std::isfinite(total) || !(total < 1.0)) return infinity;
     const double rest = 1.0 - total;
-    return (a * (2.0 + a) + b) / (rest * rest) + eps;
+    const double bound = (a * (2.0 + a) + b) / (rest * rest) + eps;
+    return std::isfinite(bound) && bound < 1.0 ? bound : infinity;
 }
 
 /// @brief choleskySchurRelativeError of a dense lower Cholesky factor.

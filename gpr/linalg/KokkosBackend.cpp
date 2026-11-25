@@ -453,6 +453,44 @@ double KokkosFactor::halfLogDeterminant() const
     return result;
 }
 
+double KokkosFactor::lowerFrobeniusNorm() const
+{
+    auto& state = *workspace_.impl_;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.rejectFinalized();
+    if (order_ <= 0) return 0.0;
+    const auto factor = state.factor;
+    const int n = order_;
+    double squares = 0.0;
+    Kokkos::parallel_reduce(
+        "gpr resident factor frobenius norm",
+        Kokkos::RangePolicy<detail::exec_space>(0, n),
+        KOKKOS_LAMBDA(const int row, double& sum) {
+            double partial = 0.0;
+            for (int column = 0; column <= row; ++column)
+                partial += factor(row, column) * factor(row, column);
+            sum += partial;
+        },
+        squares);
+    state.stats.result_download_bytes += sizeof(double);
+    return std::sqrt(squares);
+}
+
+double KokkosFactor::schurRelativeError() const
+{
+    if (order_ <= 0) return std::numeric_limits<double>::epsilon();
+    const double frobenius = lowerFrobeniusNorm();
+    const auto solve = [this](bool transpose) {
+        return [this, transpose](const Eigen::VectorXd& v) -> Eigen::VectorXd {
+            const EigenMatrix rhs = v;
+            return (transpose ? backward(rhs) : forward(rhs)).col(0);
+        };
+    };
+    const double inverse_norm1 =
+        estimateLowerInverseNorm1(order_, solve(false), solve(true));
+    return choleskySchurRelativeError(order_, frobenius, inverse_norm1);
+}
+
 EigenMatrix KokkosFactor::forward(const EigenMatrix& rhs) const
 {
     auto& state = *workspace_.impl_;

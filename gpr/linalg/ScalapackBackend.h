@@ -1116,11 +1116,8 @@ inline void requireCachedFactorSchurDiagonal(Eigen::VectorXd& diagonal,
                                              const Eigen::VectorXd& prior,
                                              int m, DistributedState& st)
 {
-    double error = 0.0;
-    if ((diagonal.array() < 0.0).any())
-        error = cachedFactorSchurRelativeError(m, st);
-    for (Eigen::Index i = 0; i < diagonal.size(); ++i)
-        requireStablePosteriorVariance(diagonal(i), prior(i), error);
+    requireStableSchurDiagonal(
+        diagonal, prior, [&] { return cachedFactorSchurRelativeError(m, st); });
 }
 
 inline Eigen::VectorXd bordered_cholesky_diagonal(
@@ -1209,7 +1206,8 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
         *posterior_diagonal = columnSchurComplementsExact(b_buf, local_desc_b,
                                                           m, ncols, *prior, st);
         if (stablePosteriorVarianceEnabled())
-            requireStablePosteriorVariance(*posterior_diagonal, *prior);
+            requireCachedFactorSchurDiagonal(*posterior_diagonal, *prior, m,
+                                             st);
     }
 
 #ifdef GPR_LINALG_SLATE
