@@ -289,7 +289,12 @@ namespace detail {
 /// `model` unchanged, when the secant has no accepted pair or was measured in
 /// another dimension.
 ///
-/// `support` picks the part of the weighted Hessian that is taken.
+/// `support` picks the part of the weighted Hessian that is taken. A
+/// MeasuredSteps seed projects onto the measured steps in the weighted
+/// coordinates: `weight` is the outer product w w^T of the coordinate scale w
+/// (M^{-1/2} for a mass weighting), so a Cartesian step s becomes s / w. The
+/// two agree only when w is constant. In that mode the diagonal of `weight`
+/// must be positive and finite, otherwise std::invalid_argument is thrown.
 [[nodiscard]] inline SecantSeedStatus seedHessianFromSecant(
     Eigen::MatrixXd& model, const SecantHessian& secant,
     const Eigen::MatrixXd& weight,
@@ -302,8 +307,14 @@ namespace detail {
     const Eigen::MatrixXd weighted = secant.hessian().cwiseProduct(weight);
     if (support == SecantSeedSupport::WholeHessian)
         return seedHessianOnSecantRange(model, weighted);
-    return seedHessianOnMeasuredStepRange(model, weighted,
-                                          secant.measuredSteps());
+    const Eigen::VectorXd diagonal = weight.diagonal();
+    if (!(diagonal.array() > 0.0).all() || !diagonal.allFinite())
+        throw std::invalid_argument(
+            "measured-step secant seed requires a positive coordinate weight");
+    const Eigen::MatrixXd steps =
+        (secant.measuredSteps().array().colwise() / diagonal.array().sqrt())
+            .matrix();
+    return seedHessianOnMeasuredStepRange(model, weighted, steps);
 }
 
 /// One true-force geometry, kept so a quadratic mean can be refitted to the
