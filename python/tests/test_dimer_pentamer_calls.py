@@ -17,14 +17,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
-ase = pytest.importorskip("ase")
-
-from ase import Atoms  # noqa: E402
-from ase.calculators.lj import LennardJones  # noqa: E402
-
-from gpr_optim.dimer import GPDimer  # noqa: E402
-from gpr_optim.gp import GaussianProcess  # noqa: E402
+from ase import Atoms
+from ase.calculators.lj import LennardJones
+from gpr_optim.dimer import GPDimer
+from gpr_optim.gp import GaussianProcess
 
 _ROOT = Path(__file__).resolve().parents[2]
 _FMAX = 0.05
