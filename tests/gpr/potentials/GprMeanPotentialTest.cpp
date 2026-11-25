@@ -259,3 +259,117 @@ TEST(GprMeanPotentialTest, SessionEpochFollowsFactorEpoch)
     session.setRefitTrainingRevisions(2);
     EXPECT_EQ(session.refitTrainingRevisions(), 2u);
 }
+
+// An appended row leaves the fitted factor where it was. Energy and
+// gradient acquire the global model and condition on every retained row.
+// The Hessian action has to do the same: the factor still sitting on
+// session.gp is the posterior of the rows that were fit, not of the row
+// that arrived afterwards.
+TEST(GprMeanPotentialTest, ParkedGlobalModelHessianUsesTheAcquiredPosterior)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params.gp_sigma2.value = 1e-5;
+        params.jitter_sigma2.value = 1e-4;
+        params.sigma2.value = 1e-7;
+        params.magnSigma2.value = 0.0;
+        params.constSigma2.value = 0.0;
+        params.prior_mu.value = 0;
+        params.prior_nu.value = 20;
+        params.prior_s2.value = 1;
+        params.optimization_alg.value = "SCG_opt";
+        params.max_iter.value = 1;
+        params.tolerance_func.value = 1e-3;
+        params.tolerance_sol.value = 1e-3;
+        params.lambda_limit.value = 1e16;
+        params.lambda.value = 100.0;
+        params.check_derivative.value = "false";
+        params.report_level.value = 0;
+        const gpr::Index_t n_atoms = 2;
+        atoms.positions.resize(1, 3 * n_atoms);
+        atoms.positions << 0.0, 0.0, 0.0, 1.1, 0.0, 0.0;
+        atoms.is_frozen.resize(1, n_atoms);
+        atoms.is_frozen.setConstant(MOVING_ATOM);
+        atoms.id.resize(1, n_atoms);
+        atoms.id << 0, 1;
+        atoms.atomicNrs.resize(1, n_atoms);
+        atoms.atomicNrs.setConstant(1);
+        atoms.type.resize(1, n_atoms);
+        atoms.type.setZero();
+        atoms.atoms_mov.resize(n_atoms);
+        atoms.atoms_mov.type.resize(1, n_atoms);
+        atoms.atoms_mov.type.setZero();
+        atoms.atoms_mov.positions = atoms.positions;
+        atoms.pairtype.resize(1, 1);
+        atoms.pairtype(0, 0) = 0;
+        atoms.n_pt = 1;
+    };
+    session.initialise();
+    session.gp.setHssvdBackend(false);
+    session.gp.setDisableOutputNormalization(true);
+    for (int i = 0; i < 4; ++i) {
+        const double bond = 0.70 + 0.15 * i;
+        Eigen::VectorXd position(6);
+        position << 0.0, 0.0, 0.0, bond, 0.0, 0.0;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(3) = bond - 1.10;
+        session.appendObservation(position, 0.5 * gradient(3) * gradient(3),
+                                  gradient);
+    }
+    ASSERT_TRUE(session.refitGP(true));
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+    ASSERT_TRUE(session.gp.activateMaterializedPosterior());
+
+    Eigen::VectorXd extra(6);
+    extra << 0.05, -0.02, 0.01, 1.65, 0.04, -0.03;
+    Eigen::VectorXd extra_gradient(6);
+    extra_gradient << 0.2, -0.4, 0.1, -1.5, 0.3, 0.6;
+    session.appendObservation(extra, 1.7, extra_gradient);
+    ASSERT_TRUE(session.hyperparametersNeedRefit());
+    ASSERT_TRUE(session.gp.activateMaterializedPosterior());
+
+    const Eigen::RowVectorXd query = session.training_obs.R.row(0);
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.1, 0.3, -0.4, 0.5, -0.2;
+    const auto stale_apply = session.gp.prepareMeanHessian(query);
+    ASSERT_TRUE(stale_apply);
+    Eigen::VectorXd stale;
+    ASSERT_TRUE(stale_apply(direction, stale));
+
+    gpr::GaussianProcessRegression reference;
+    reference.initialize(session.input_parameters, session.atoms_config);
+    reference.setHssvdBackend(false);
+    reference.setDisableOutputNormalization(true);
+    reference.setHyperparameters(session.training_obs, session.atoms_config,
+                                 true, true, true);
+    reference.restoreLengthScaleFitState(session.gp.lengthScaleFitState());
+    reference.synchronizeOutputTransformFrom(session.gp);
+    reference.setParameters(session.gp.packInlaHyperparameters());
+    reference.getConstantCovarianceFunction().setConstSigma2(
+        session.gp.getConstantCovarianceFunction().getConstSigma2());
+    (void)reference.setLikelihoodNoiseVariance(
+        session.gp.outputScale() * session.gp.outputScale() *
+        session.gp.likelihoodNoiseVariance());
+    reference.updateModelWithFullData(session.training_obs);
+    ASSERT_TRUE(reference.activateMaterializedPosterior());
+    const auto expected_apply = reference.prepareMeanHessian(query);
+    ASSERT_TRUE(expected_apply);
+    Eigen::VectorXd expected;
+    ASSERT_TRUE(expected_apply(direction, expected));
+    ASSERT_GT((expected - stale).norm(), 1e-4);
+
+    pot::GprMeanPotential surface(session);
+    const std::vector<int> atomic_numbers{1, 1};
+    const std::array<double, 9> box{};
+    std::array<double, 6> action{};
+    const rgpot::ForceInput input{.nAtoms = 2,
+                                  .pos = query.data(),
+                                  .atmnrs = atomic_numbers.data(),
+                                  .box = box.data()};
+    surface.hessianVectorImpl(input, direction.data(), action.data());
+    const Eigen::Map<const Eigen::VectorXd> got(action.data(), 6);
+    const double scale = std::max(1.0, expected.norm());
+    EXPECT_LT((got - expected).norm() / scale, 1e-8);
+    EXPECT_GT((got - stale).norm(), 1e-4);
+}
