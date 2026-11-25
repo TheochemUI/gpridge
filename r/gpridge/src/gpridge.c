@@ -467,6 +467,17 @@ static callback_context_t* potential_callback_context(SEXP pot)
 #ifdef GPRIDGE_TESTING
 static int gpridge_test_potential_finalizations;
 static int gpridge_test_callback_finalizations;
+
+typedef enum {
+    GPRIDGE_TEST_UNWIND_NONE,
+    GPRIDGE_TEST_UNWIND_BEFORE_EXTERNAL_POINTERS,
+    GPRIDGE_TEST_UNWIND_AFTER_EXTERNAL_POINTERS
+} gpridge_test_unwind_t;
+
+static int owns_external_pointer(SEXP ext)
+{
+    return TYPEOF(ext) == EXTPTRSXP && R_ExternalPtrAddr(ext) != NULL;
+}
 #endif
 
 typedef struct {
@@ -476,7 +487,7 @@ typedef struct {
     SEXP callback_ext;
     SEXP ext;
 #ifdef GPRIDGE_TESTING
-    Rboolean force_error_after_external_pointers;
+    gpridge_test_unwind_t forced_unwind;
 #endif
 } potential_wrap_context_t;
 
@@ -485,10 +496,10 @@ static void wrap_potential_cleanup(void* data, Rboolean jump)
     potential_wrap_context_t* context = (potential_wrap_context_t*)data;
     if (jump) {
 #ifdef GPRIDGE_TESTING
-        if (context->force_error_after_external_pointers) {
-            if (R_ExternalPtrAddr(context->ext) != NULL)
+        if (context->forced_unwind != GPRIDGE_TEST_UNWIND_NONE) {
+            if (owns_external_pointer(context->ext))
                 ++gpridge_test_potential_finalizations;
-            if (R_ExternalPtrAddr(context->callback_ext) != NULL)
+            if (owns_external_pointer(context->callback_ext))
                 ++gpridge_test_callback_finalizations;
         }
 #endif
@@ -505,6 +516,10 @@ static SEXP wrap_potential_impl(void* data)
 {
     potential_wrap_context_t* context = (potential_wrap_context_t*)data;
     SEXP callback_ext, ext, klass;
+#ifdef GPRIDGE_TESTING
+    if (context->forced_unwind == GPRIDGE_TEST_UNWIND_BEFORE_EXTERNAL_POINTERS)
+        Rf_error("forced potential wrapper unwind");
+#endif
     PROTECT(callback_ext = R_MakeExternalPtr(
                 context->cb, Rf_install("gpr_callback"), context->fn_keep));
     context->callback_ext = callback_ext;
@@ -516,7 +531,7 @@ static SEXP wrap_potential_impl(void* data)
     context->p = NULL;
     R_RegisterCFinalizerEx(ext, potential_finalizer, TRUE);
 #ifdef GPRIDGE_TESTING
-    if (context->force_error_after_external_pointers)
+    if (context->forced_unwind == GPRIDGE_TEST_UNWIND_AFTER_EXTERNAL_POINTERS)
         Rf_error("forced potential wrapper unwind");
 #endif
     PROTECT(klass = Rf_mkString("gpr_potential"));
@@ -541,7 +556,7 @@ static SEXP wrap_potential(gpr_potential_t p, callback_context_t* cb,
                                         R_NilValue
 #ifdef GPRIDGE_TESTING
                                         ,
-                                        FALSE
+                                        GPRIDGE_TEST_UNWIND_NONE
 #endif
     };
     return wrap_potential_context(&context);
@@ -565,14 +580,25 @@ static SEXP gpridge_test_potential_unwind_counts(void)
     return counts;
 }
 
-/* Compiled only for the R package's test build. It injects an R error after
- * both external pointers own their resources, exercising the unwind cleanup. */
-static SEXP gpridge_test_force_potential_unwind(SEXP fn)
+/* Compiled only for the R package's test build. It injects an R error before
+ * the external pointers exist, so the cleanup sees R_NilValue handles, or
+ * after both own their resources, exercising the unwind cleanup. */
+static SEXP gpridge_test_force_potential_unwind(SEXP fn,
+                                                SEXP after_external_pointers)
 {
     gpr_potential_t pot;
-    callback_context_t* cb = R_Calloc(1, callback_context_t);
-    potential_wrap_context_t context = {NULL,       cb,         fn,
-                                        R_NilValue, R_NilValue, TRUE};
+    callback_context_t* cb;
+    potential_wrap_context_t context = {
+        NULL, NULL, fn, R_NilValue, R_NilValue, GPRIDGE_TEST_UNWIND_NONE};
+    if (TYPEOF(after_external_pointers) != LGLSXP ||
+        Rf_length(after_external_pointers) != 1 ||
+        LOGICAL(after_external_pointers)[0] == NA_LOGICAL)
+        Rf_error("after_external_pointers must be TRUE or FALSE");
+    context.forced_unwind = LOGICAL(after_external_pointers)[0]
+                                ? GPRIDGE_TEST_UNWIND_AFTER_EXTERNAL_POINTERS
+                                : GPRIDGE_TEST_UNWIND_BEFORE_EXTERNAL_POINTERS;
+    cb = R_Calloc(1, callback_context_t);
+    context.cb = cb;
     cb_reset(cb, fn);
     pot = gpr_potential_from_force(force_cb, cb);
     if (!pot) {
@@ -3583,7 +3609,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_test_potential_unwind_counts",
      (DL_FUNC)&gpridge_test_potential_unwind_counts, 0},
     {"gpridge_test_force_potential_unwind",
-     (DL_FUNC)&gpridge_test_force_potential_unwind, 1},
+     (DL_FUNC)&gpridge_test_force_potential_unwind, 2},
 #endif
     {"gpridge_muller_brown", (DL_FUNC)&gpridge_muller_brown, 1},
     {"gpridge_leps", (DL_FUNC)&gpridge_leps, 1},
