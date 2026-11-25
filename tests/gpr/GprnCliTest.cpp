@@ -1393,15 +1393,16 @@ TEST(GprnCliTest, TomlAndCliRigidNullDeflationOverridePrecedence)
 {
     NebConfigFixture fixture;
 
-    // Direction 1: TOML turns rigid-null deflation on (leaving principled_nugget
-    // at its default true or explicitly true), and CLI turns
+    // Direction 1: TOML turns rigid-null deflation on (leaving
+    // principled_nugget at its default true or explicitly true), and CLI turns
     // --principled-nugget false -> ACCEPTED after CLI overrides are merged.
     const auto toml_deflation_on = fixture.write(
         "deflation_on.toml",
         "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
         "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = true\n");
-    const auto accepted = parseConfigArgs(
-        {"gprn", "--config", toml_deflation_on, "--principled-nugget", "false"});
+    const auto accepted =
+        parseConfigArgs({"gprn", "--config", toml_deflation_on,
+                         "--principled-nugget", "false"});
     EXPECT_TRUE(accepted.use_rigid_null_deflation);
     EXPECT_FALSE(accepted.principled_nugget);
 
@@ -1411,10 +1412,10 @@ TEST(GprnCliTest, TomlAndCliRigidNullDeflationOverridePrecedence)
 
     // Direction 2: TOML turns principled_nugget on, and CLI turns
     // --gp-rigid-null-deflation true -> REJECTED.
-    const auto toml_nugget_on = fixture.write(
-        "nugget_on.toml",
-        "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
-        "[gp]\nprincipled_nugget = true\n");
+    const auto toml_nugget_on =
+        fixture.write("nugget_on.toml",
+                      "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
+                      "[gp]\nprincipled_nugget = true\n");
     EXPECT_THROW(parseConfigArgs({"gprn", "--config", toml_nugget_on,
                                   "--gp-rigid-null-deflation", "true"}),
                  std::invalid_argument);

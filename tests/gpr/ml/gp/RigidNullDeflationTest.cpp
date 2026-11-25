@@ -1091,7 +1091,8 @@ TEST(RigidNullDeflationTest,
 {
     auto cfg = freeFourAtomConfig();
     gpr::Observation obs = makeThreeGeometryTrainingSet();
-    // Perturb gradients with non-conservative rigid-motion noise so a_rigid != 0.
+    // Perturb gradients with non-conservative rigid-motion noise so a_rigid !=
+    // 0.
     for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
         for (Eigen::Index a = 0; a < 4; ++a) {
             obs.G(i, 3 * a + 0) += 0.15 * (1.0 + 0.3 * static_cast<double>(i));
@@ -1201,8 +1202,7 @@ TEST(RigidNullDeflationTest, PeriodicMicModeCountsFor1D2DAnd3D)
         gpr::EigenMatrix R, B;
         ASSERT_TRUE(gpr::detail::buildRigidMotionBasisForGeometry(
             obs.R.row(0), cfg.cell, R, B));
-        EXPECT_EQ(R.cols(), c.expected_modes_per_geom)
-            << "dims=" << c.dims;
+        EXPECT_EQ(R.cols(), c.expected_modes_per_geom) << "dims=" << c.dims;
         EXPECT_EQ(B.cols(), 12 - c.expected_modes_per_geom)
             << "dims=" << c.dims;
 
@@ -1227,8 +1227,7 @@ TEST(RigidNullDeflationTest, PeriodicMicModeCountsFor1D2DAnd3D)
         gp_ref.calculatePotential(mean_ref);
         gp_def.calculatePotential(mean_def);
         for (Eigen::Index i = 0; i < mean_ref.E.size(); ++i) {
-            const std::string label =
-                "periodic dims=" + std::to_string(c.dims);
+            const std::string label = "periodic dims=" + std::to_string(c.dims);
             expectRelativeClose(mean_def.E(0, i), mean_ref.E(0, i), 1e-10,
                                 label.c_str());
         }
