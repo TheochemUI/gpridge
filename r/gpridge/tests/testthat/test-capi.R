@@ -444,6 +444,17 @@ test_that("callback failures propagate GPR_ERR_ORACLE", {
   expect_match(conditionMessage(err_pot), "boom in pot")
 })
 
+test_that("potential construction keeps its callback on ordinary return", {
+  pot <- potential_from_force(function(pos, z) {
+    list(energy = sum(pos * pos) / 2, forces = -pos)
+  })
+  result <- potential_force(
+    pot, c(0, 0, 0, 2.7, 0, 0), c(29L, 29L)
+  )
+  expect_identical(result$energy, 2.7^2 / 2)
+  expect_identical(result$forces, c(0, 0, 0, -2.7, 0, 0))
+})
+
 test_that("a callback error stays GPR_ERR_ORACLE over a later C status", {
   consts <- gpr_constants()
   atoms <- atoms_simple(2L)
