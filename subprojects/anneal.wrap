@@ -4,7 +4,8 @@ url = https://github.com/HaoZeke/anneal.git
 # The box ensemble is callable from C over rgmin-shaped callbacks.
 # The pin stays unmodified. A diff_files or patch_directory copy of a
 # tracked file fails the crate's clean-checkout check. The parent build
-# seals the static archive in its own build tree.
+# seals the static archive in its own build tree, and redirects the pin's
+# in-tree C header to the build root.
 revision = 071a501b62988256b8960722010c15ae96886f08
 
 [provide]

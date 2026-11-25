@@ -94,6 +94,15 @@ meson.override_find_program(
     'cargo',
     find_program('scripts/cargo_with_cache.sh'),
 )
+# The anneal pin's default header target writes include/anneal-core.h into
+# the wrap checkout. The parent compiles the build-tree header. This
+# wrapper keeps that one output out of the checkout; other cbindgen
+# invocations are unchanged. It has to be installed before the subproject
+# searches for cbindgen.
+meson.override_find_program(
+    'cbindgen',
+    find_program('scripts/cbindgen_outside_source.py'),
+)
 
 if get_option('with_fuzzers')
     if not get_option('with_tests')
