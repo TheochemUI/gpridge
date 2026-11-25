@@ -133,7 +133,10 @@ enum class Mode { Refined = 0, Measured = 1, Surrogate = 2 };
 /// The halves the searches started on this thread compute. The default,
 /// enabled surrogate halves, adds no oracle call.
 struct SearchRequest {
-    bool enabled = true;
+    /// Prefactor post-processing is opt-in: it can add roughly 2x geometric
+    /// mean wall time (and up to 12x for individual systems) without changing
+    /// the NEB's oracle calls or convergence.
+    bool enabled = false;
     Mode mode = Mode::Surrogate;
     Options options;
 };
