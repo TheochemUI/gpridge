@@ -3227,6 +3227,41 @@ double StableBasisND::logDetNoisy(double sigma2) const
     return ld;
 }
 
+Eigen::VectorXd StableBasisND::posteriorMeanWeights(
+    const Eigen::VectorXd& alpha) const
+{
+    // alpha = (K + sigma2 I)^-1 y splits into the retained part
+    // Psi (S^2 + sigma2)^-1 Psi^T y and a complement w_c (y - Psi Psi^T y)
+    // along the discarded directions, w_c = 1/(dropped_s2_max + sigma2).
+    // The mean of a query is k*^T alpha, so it reads the query's cross
+    // covariance along those directions with weight w_c.
+    //
+    // posteriorVarianceDiagonal and posteriorCovariance read the same
+    // directions in one of two ways. A resolved complement (dropped_s2_max
+    // > 0) enters the variance with the same w_c, so mean and variance agree.
+    // A null complement (below the eigensolver's backward error) is the null
+    // space of the retained model: the variance leaves the query's residual
+    // along it in the unresolved prior tail. The mean must then not read it
+    // either, because w_c = 1/sigma2 would multiply a residual the variance
+    // treats as having no signal. Restricting alpha to the retained basis
+    // gives the retained-coefficient mean of posteriorMeanReducedCoeffs.
+    // A full basis has no complement and is returned unchanged so the
+    // projector's rounding does not enter the weights.
+    if (!linalg::stablePosteriorVarianceEnabled() || dropped_s2_max_ > 0.0 ||
+        Psi_.cols() == Psi_.rows() || alpha.size() != Psi_.rows())
+        return alpha;
+    Eigen::VectorXd coefficients = Psi_.transpose() * alpha;
+    coefficients += Psi_.transpose() * (alpha - Psi_ * coefficients);
+    return Psi_ * coefficients;
+}
+
+Eigen::VectorXd StableBasisND::posteriorMean(const Eigen::MatrixXd& cross,
+                                             const Eigen::VectorXd& alpha) const
+{
+    if (cross.rows() != Psi_.rows() || alpha.size() != Psi_.rows()) return {};
+    return cross.transpose() * posteriorMeanWeights(alpha);
+}
+
 Eigen::VectorXd StableBasisND::posteriorMeanEnergy(
     const Eigen::MatrixXd& Xstar, const Eigen::VectorXd& alpha) const
 {
@@ -3235,7 +3270,8 @@ Eigen::VectorXd StableBasisND::posteriorMeanEnergy(
     Eigen::MatrixXd A_E;
     std::vector<Eigen::MatrixXd> A_g;
     designAt(Xstar, A_E, A_g);
-    const Eigen::VectorXd v = A_train_.transpose() * alpha;  // N
+    const Eigen::VectorXd v =
+        A_train_.transpose() * posteriorMeanWeights(alpha);  // N
     return A_E * v;
 }
 
@@ -3245,7 +3281,8 @@ Eigen::MatrixXd StableBasisND::posteriorMeanGradient(
     Eigen::MatrixXd A_E;
     std::vector<Eigen::MatrixXd> A_g;
     designAt(Xstar, A_E, A_g);
-    const Eigen::VectorXd v = A_train_.transpose() * alpha;  // N
+    const Eigen::VectorXd v =
+        A_train_.transpose() * posteriorMeanWeights(alpha);  // N
     Eigen::MatrixXd G(Xstar.rows(), dim_);
     for (int j = 0; j < dim_; ++j)
         G.col(j) = A_g[j] * v;
