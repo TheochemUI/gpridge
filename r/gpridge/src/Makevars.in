@@ -1,4 +1,0 @@
-# GPRIDGE_TEST_CPPFLAGS enables internal test hooks and is intentionally empty
-# for package builds outside the test suite.
-PKG_CPPFLAGS = @GPR_CPPFLAGS@ $(GPRIDGE_TEST_CPPFLAGS)
-PKG_LIBS = @GPR_LIBS@
