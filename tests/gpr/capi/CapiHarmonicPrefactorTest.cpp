@@ -1288,6 +1288,51 @@ TEST(CapiHarmonicPrefactor, TwoDimensionalSearchSkipsRequestedHalves)
     gpr_neb_result_destroy(neb);
 }
 
+TEST(CapiHarmonicPrefactor, NonAtomicMinimizerRequestIsRefusedAtEntry)
+{
+    // Unlike the classic NEB, gpr_minimize has no surface-only path: an
+    // opted-in request on coordinates that are not whole atoms is an
+    // argument error before any oracle call, with or without masses.
+    constexpr double kStart[2] = {-0.5, 1.4};
+    gpr_atoms_t atoms = gpr_atoms_create_simple(1);
+    ASSERT_NE(atoms, nullptr);
+    gpr_minimize_config_t min_cfg = gpr_minimize_config_defaults();
+    min_cfg.verbose = 0;
+    min_cfg.max_iter = 50;
+    min_cfg.max_oracle_calls = 20;
+    double x_out[2] = {}, g_out[2] = {};
+    double e_out = 0.0;
+    int converged = 0, n_calls = 0;
+    const auto minimize = [&](int& calls) {
+        return gpr_minimize(mullerBrown2D, &calls, kStart, 2, atoms, &min_cfg,
+                            x_out, &e_out, g_out, &converged, &n_calls);
+    };
+    const double one_mass[1] = {1.0};
+    for (const bool with_masses: {false, true}) {
+        ASSERT_EQ(
+            gpr_request_prefactor(nullptr, with_masses ? one_mass : nullptr,
+                                  with_masses ? 1 : 0),
+            GPR_SUCCESS);
+        int calls = 0;
+        EXPECT_EQ(minimize(calls), GPR_ERR_INVALID_ARG) << with_masses;
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(calls, 0) << with_masses;
+        EXPECT_NE(std::string(gpr_last_error()).find("whole number of atoms"),
+                  std::string::npos)
+            << gpr_last_error();
+        gpr_htst_half_t half = freshHalf();
+        EXPECT_EQ(
+            gpr_search_prefactor(GPR_HTST_REACTANT, &half, nullptr, nullptr, 0),
+            GPR_ERR_UNSUPPORTED);
+    }
+
+    // The refused request is dropped, so the next unrequested run proceeds.
+    int calls = 0;
+    EXPECT_EQ(minimize(calls), GPR_SUCCESS) << gpr_last_error();
+    EXPECT_GT(calls, 0);
+    gpr_atoms_destroy(atoms);
+}
+
 TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
 {
     const Triatomic mb{mullerBrownScaledInternal, kMbOffset};
