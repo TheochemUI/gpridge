@@ -1526,6 +1526,41 @@ def _properties(component: dict) -> dict[str, str]:
     return {item["name"]: item["value"] for item in component.get("properties") or []}
 
 
+def test_unknown_version_dependency_is_kept_with_a_reason(tmp_path: Path) -> None:
+    output = _generate_case(
+        tmp_path,
+        [
+            {"name": "dl", "type": "builtin", "version": "unknown", "link_args": []},
+            {
+                "name": "threads",
+                "type": "system",
+                "version": "unknown",
+                "link_args": ["-pthread"],
+            },
+        ],
+    )
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    by_name = {item["name"]: item for item in cdx["components"]}
+    assert set(by_name) == {"dl", "threads"}
+    for name, kind in (("dl", "builtin"), ("threads", "system")):
+        component = by_name[name]
+        assert component["version"] == "unknown"
+        assert component["purl"] == f"pkg:generic/{name}"
+        reason = _properties(component)["gpridge:version-unknown-reason"]
+        assert reason == f"Meson reports no version for the {kind} dependency {name}"
+        assert "gpridge:header-only" not in _properties(component)
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    comments = {item["name"]: item.get("comment", "") for item in spdx["packages"]}
+    assert "version-unknown-reason" in comments["dl"]
+    spdx3 = json.loads((output / "gpridge.spdx3.json").read_text())
+    described = {
+        item["name"]: item.get("description", "")
+        for item in spdx3["@graph"]
+        if item.get("type") == "software_Package"
+    }
+    assert described["threads"].startswith("Version unknown:")
+
+
 def test_build_sbom_records_the_vendored_vesin_version(sbom_build: Path) -> None:
     marker = (
         ROOT
