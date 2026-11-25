@@ -41,6 +41,13 @@ public:
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
     using MeanHessianPreparation =
         std::function<HessianAction(const Eigen::VectorXd&)>;
+    /// Outcome of a dense mean Hessian. Refused is final: an exact term,
+    /// or a chart that cannot supply curvature, declined the query.
+    /// Unavailable means no term refused but a generic term has no
+    /// analytic contraction, so the caller's action path owns the answer.
+    enum class MeanHessianStatus { Computed, Refused, Unavailable };
+    using MeanHessianMatrixFunction = std::function<MeanHessianStatus(
+        const Eigen::VectorXd&, Eigen::MatrixXd&)>;
 
     /// Own the fitted mean coefficients and construct a scoped linear
     /// Hessian operator at each requested geometry. No query is retained by
@@ -164,9 +171,32 @@ makeAnalyticKernelMeanHessian(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
 
+/// @brief Hessian action that reports whether an exact child refused.
+using RefusalAwareHessianAction = std::function<bool(
+    const Eigen::VectorXd&, Eigen::VectorXd&, bool& exact_refusal)>;
+/// @brief Query preparation that reports whether an exact child refused.
+using RefusalAwareHessianPreparation = std::function<RefusalAwareHessianAction(
+    const Eigen::VectorXd&, bool& exact_refusal)>;
+
+/// @brief Prepare a fitted kernel Hessian action that propagates exact-child
+/// refusals through composite operators.
+[[nodiscard]] RefusalAwareHessianPreparation makeRefusalAwareKernelMeanHessian(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights,
+    bool* all_exact = nullptr, bool* has_exact_or_refusal = nullptr);
+
 [[nodiscard]] KernelOperator::MeanHessianPreparation makeKernelMeanHessian(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
+/// @brief Dense mean Hessian of a kernel from the columns of its
+/// refusal-aware action. A failed column is Refused when an exact child
+/// refused it and Unavailable when only a generic child missed; the matrix
+/// is left empty in both cases.
+[[nodiscard]] KernelOperator::MeanHessianMatrixFunction
+makeKernelMeanHessianMatrix(std::shared_ptr<const KernelOperator> kernel,
+                            const Eigen::MatrixXd& training,
+                            const Eigen::VectorXd& weights);
 
 /// K = sum_i K_i on the same [E; G] layout.
 ///
