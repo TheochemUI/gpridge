@@ -41,7 +41,7 @@ struct MinimizationConfig {
     int max_iter = 500;
     int max_oracle_calls = 0;  // 0 = unlimited; never exceeded
     int gp_train_iter = 300;
-    int n_initial_perturb = 4;
+    int n_initial_perturb = 0;
     double perturb_scale = 0.1;
     double max_move = 0.1;        // max displacement per step
     int max_training_points = 0;  // 0 = keep all

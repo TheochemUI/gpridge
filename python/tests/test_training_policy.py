@@ -306,3 +306,54 @@ def test_training_policy_howto_doc_examples_execute():
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "4 run, 0 skipped" in result.stdout, result.stdout
+
+
+def test_lj_cluster_retrains_at_most_post_design_oracle_calls():
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.zeros((1, 9))
+    cfg.is_frozen = np.zeros((1, 3), dtype=np.uint8)
+    cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[18, 18, 18]], dtype=np.int32)
+    initialize_atoms_config(
+        cfg, np.array([0, 0, 0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
+    )
+
+    class CountingPolicy(DefaultPolicy):
+        def __init__(self):
+            super().__init__()
+            self.retrains = 0
+
+        def should_retrain_hyperparameters(self, state):
+            answer = super().should_retrain_hyperparameters(state)
+            self.retrains += int(answer)
+            return answer
+
+    config = MinimizationConfig()
+    config.verbose = False
+    counter = CountingPolicy()
+    start = np.array([0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.6, 1.05, 0.0])
+    result = gp_minimize(
+        lambda positions: potential_lj(positions, 3),
+        start,
+        cfg,
+        config,
+        counter,
+    )
+    design_calls = 1 + config.n_initial_perturb
+    assert result.converged
+    assert counter.retrains <= result.oracle_calls - design_calls
+
+
+def test_six_coordinate_quadratic_converges_in_at_most_three_oracle_calls():
+    target = np.array([-0.03, 0.0, 0.0, 1.03, 0.0, 0.0])
+    start = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+
+    def quadratic(positions):
+        diff = np.asarray(positions, dtype=np.float64) - target
+        return 0.5 * float(np.dot(diff, diff)), diff
+
+    config = MinimizationConfig()
+    config.verbose = False
+    result = gp_minimize(quadratic, start, _atoms(), config)
+    assert result.converged
+    assert result.oracle_calls <= 3

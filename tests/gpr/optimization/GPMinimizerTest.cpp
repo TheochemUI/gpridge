@@ -8,6 +8,7 @@
 #include <functional>
 #include <vector>
 
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/optimization/GPMinimizer.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 
@@ -228,6 +229,100 @@ TEST(GPMinimizerTest, OracleBudgetBoundsEveryCall)
 
     EXPECT_LE(calls, config.max_oracle_calls);
     EXPECT_EQ(result.oracle_calls, calls);
+}
+
+TEST(GPMinimizerTest, SixCoordinateQuadraticConvergesWithinThreeOracleCalls)
+{
+    Eigen::VectorXd target(6);
+    target << -0.03, 0.0, 0.0, 1.03, 0.0, 0.0;
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    const auto quadratic =
+        [&target](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        const Eigen::VectorXd d = x - target;
+        return {0.5 * d.squaredNorm(), d};
+    };
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+
+    const auto result =
+        gpr::optim::gp_minimize(quadratic, x_init, pairConfiguration(), config);
+
+    expectOracleResult(result, quadratic, config.conv_tol);
+    EXPECT_TRUE(result.converged);
+    EXPECT_LE(result.oracle_calls, 3);
+}
+
+TEST(GPMinimizerTest, LjClusterRetrainsAtMostPostDesignOracleCalls)
+{
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 3);
+    atoms_config.atoms_mov.type.setConstant(0);
+    atoms_config.pairtype.resize(1, 1);
+    atoms_config.pairtype(0, 0) = 0;
+    atoms_config.n_pt = 1;
+
+    Eigen::VectorXd x_init(9);
+    x_init << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.6, 1.05, 0.0;
+
+    struct CountingPolicy : gpr::policy::DefaultTrainingPolicy {
+        mutable int retrains = 0;
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState& state) const override
+        {
+            const bool answer =
+                DefaultTrainingPolicy::should_retrain_hyperparameters(state);
+            if (answer) ++retrains;
+            return answer;
+        }
+    } counter;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+
+    const auto result =
+        gpr::optim::gp_minimize(ljPair, x_init, atoms_config, config, &counter);
+
+    const int design_calls = 1 + config.n_initial_perturb;
+    expectOracleResult(result, ljPair, config.conv_tol);
+    EXPECT_TRUE(result.converged);
+    EXPECT_LE(counter.retrains, result.oracle_calls - design_calls);
+}
+
+TEST(GPMinimizerTest, MaxTrainingPointsAndFpsHistoryAreHonoured)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+    struct InspectingPolicy : gpr::policy::DefaultTrainingPolicy {
+        mutable int max_seen_training_size = 0;
+        mutable int seen_fps_history = -1;
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState& state) const override
+        {
+            max_seen_training_size =
+                std::max(max_seen_training_size, state.training_size);
+            if (state.gp != nullptr) {
+                seen_fps_history = state.gp->getOptimizationSubsetHistory();
+            }
+            return DefaultTrainingPolicy::should_retrain_hyperparameters(state);
+        }
+    } inspector;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 3;
+    config.max_training_points = 2;
+    config.fps_history = 2;
+
+    const auto result = gpr::optim::gp_minimize(
+        ljPair, x_init, pairConfiguration(), config, &inspector);
+
+    expectOracleResult(result, ljPair, config.conv_tol);
+    EXPECT_GT(inspector.max_seen_training_size, 0);
+    EXPECT_LE(inspector.max_seen_training_size, config.max_training_points);
+    EXPECT_EQ(inspector.seen_fps_history, config.fps_history);
 }
 
 }  // namespace
