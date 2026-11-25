@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <utility>
 
 #include "../optimization/PhysicalCurvatureBasis.h"
@@ -113,6 +114,20 @@ GaussianProcessRegression::MeanHessianAction prepare(
 
 constexpr Eigen::Index kMaxStencilJointDim = 32768;
 
+/// A long double result as a double, or a range_error when the double
+/// overflows, is NaN, or flushes a nonzero value below the normal range.
+double representable(long double value, const char* what)
+{
+    const double out = static_cast<double>(value);
+    if (!std::isfinite(out))
+        throw std::range_error(std::string(what) +
+                               " is not finite in double precision");
+    if (value != 0.0L && std::abs(out) < std::numeric_limits<double>::min())
+        throw std::range_error(std::string(what) +
+                               " underflows the normal double range");
+    return out;
+}
+
 /// Covariance of the stencil functionals sum_c L(r, c) dG_c along each
 /// right vector. Rows of `left` are the v_i. Positions are x +/- h w_j.
 Eigen::MatrixXd stencilCovariance(GaussianProcessRegression& gp,
@@ -151,21 +166,31 @@ Eigen::MatrixXd stencilCovariance(GaussianProcessRegression& gp,
     if (joint.rows() != n * (dof + 1) || joint.cols() != n * (dof + 1))
         throw std::runtime_error("posterior covariance has the wrong shape");
     // Channel order: every energy, then gradient column c of every point.
-    Eigen::MatrixXd weights = Eigen::MatrixXd::Zero(kl * kr, n * (dof + 1));
+    // Formed in long double: |v| |w| can leave the double range even when
+    // the covariance itself does not.
+    Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic> w =
+        Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>::Zero(
+            kl * kr, n * (dof + 1));
     for (Eigen::Index i = 0; i < kl; ++i)
         for (Eigen::Index j = 0; j < kr; ++j) {
-            const double scale = signs(j) * norms(j) / (2.0 * step);
+            const long double scale = static_cast<long double>(signs(j)) *
+                                      static_cast<long double>(norms(j)) /
+                                      (2.0L * step);
             for (Eigen::Index c = 0; c < dof; ++c) {
                 const Eigen::Index base = n + c * n;
-                weights(i * kr + j, base + 2 * j) += scale * left(i, c);
-                weights(i * kr + j, base + 2 * j + 1) -= scale * left(i, c);
+                const long double term =
+                    scale * static_cast<long double>(left(i, c));
+                w(i * kr + j, base + 2 * j) += term;
+                w(i * kr + j, base + 2 * j + 1) -= term;
             }
         }
-    const Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic> w =
-        weights.cast<long double>();
     const Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic> product =
         w * joint.cast<long double>() * w.transpose();
-    Eigen::MatrixXd covariance = product.cast<double>();
+    Eigen::MatrixXd covariance(product.rows(), product.cols());
+    for (Eigen::Index i = 0; i < product.rows(); ++i)
+        for (Eigen::Index j = 0; j < product.cols(); ++j)
+            covariance(i, j) =
+                representable(product(i, j), "Hessian stencil covariance");
     return 0.5 * (covariance + covariance.transpose());
 }
 
@@ -360,6 +385,8 @@ DerivativeReport hessianBilinearCovariance(
             out[b] = stencilCovariance(gp, x, v, w, step);
         } catch (const std::length_error& e) {
             return refuse(DerivativeStatus::Unsupported, e.what());
+        } catch (const std::range_error& e) {
+            return refuse(DerivativeStatus::Unsupported, e.what());
         }
     }
     covariance = std::move(out);
@@ -398,6 +425,8 @@ DerivativeReport hessianBilinearVariances(
                     gp, x, vectors.row(k), vectors.row(k), step);
                 out[b](k) = std::max(0.0, covariance(0, 0));
             } catch (const std::length_error& e) {
+                return refuse(DerivativeStatus::Unsupported, e.what());
+            } catch (const std::range_error& e) {
                 return refuse(DerivativeStatus::Unsupported, e.what());
             }
         }
@@ -470,6 +499,8 @@ DerivativeReport hessianTraceVariance(
             pairs = stencilCovariance(gp, x, modes, modes, step);
         } catch (const std::length_error& e) {
             return refuse(DerivativeStatus::Unsupported, e.what());
+        } catch (const std::range_error& e) {
+            return refuse(DerivativeStatus::Unsupported, e.what());
         }
         // tr(A H) = sum_k lambda_k u_k^T H u_k: the diagonal pairs k * r + k.
         long double total = 0.0L;
@@ -477,8 +508,12 @@ DerivativeReport hessianTraceVariance(
             for (Eigen::Index l = 0; l < r; ++l)
                 total += lambda(k) * lambda(l) *
                          static_cast<long double>(pairs(k * r + k, l * r + l));
-        out(static_cast<Eigen::Index>(b)) =
-            std::max(0.0, static_cast<double>(total));
+        try {
+            out(static_cast<Eigen::Index>(b)) =
+                std::max(0.0, representable(total, "Hessian trace variance"));
+        } catch (const std::range_error& e) {
+            return refuse(DerivativeStatus::Unsupported, e.what());
+        }
     }
     variances = std::move(out);
     return report;
