@@ -1174,7 +1174,7 @@ def test_lib64_is_searched_for_a_bare_link_name(tmp_path: Path) -> None:
 @pytest.mark.slow
 def test_root_digest_covers_the_tracked_tree(sbom_dir: Path) -> None:
     document = json.loads((sbom_dir / "gpridge.cdx.json").read_text())
-    root_hash = document["metadata"]["component"]["hashes"][0]["content"]
+    root_hash = _component_properties(document)["gpridge:source-tree-sha256"]
     meson_only = hashlib.sha256((ROOT / "meson.build").read_bytes()).hexdigest()
     assert root_hash != meson_only
     props = _component_properties(document)
@@ -1244,7 +1244,7 @@ def test_git_dirty_follows_tracked_edits_and_changes_the_digest(tmp_path: Path) 
         )
         document = json.loads((output / "gpridge.cdx.json").read_text())
         props = _component_properties(document)
-        props["hash"] = document["metadata"]["component"]["hashes"][0]["content"]
+        props["hash"] = props["gpridge:source-tree-sha256"]
         return props
 
     clean = generate("clean")
@@ -1256,6 +1256,44 @@ def test_git_dirty_follows_tracked_edits_and_changes_the_digest(tmp_path: Path) 
     assert dirty["gpridge:git-dirty"] == "true"
     assert dirty["gpridge:git-commit"] == commit
     assert dirty["hash"] != clean["hash"]
+
+
+def test_source_tree_digest_is_an_annotation_not_a_package_checksum(
+    tmp_path: Path,
+) -> None:
+    module = _generator_module()
+    output = _generate_case(tmp_path, [])
+    digest, scope = module.source_digest(tmp_path / "source")
+    assert scope == "meson-build"
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    root = cdx["metadata"]["component"]
+    assert "hashes" not in root
+    assert _component_properties(cdx)["gpridge:source-tree-sha256"] == digest
+    statement = module.source_tree_statement(digest, scope)
+    assert digest in statement and "not the checksum" in statement
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    (package,) = [item for item in spdx["packages"] if item["name"] == "gpr_optim"]
+    assert "checksums" not in package
+    (annotation,) = package["annotations"]
+    assert annotation["annotationType"] == "OTHER"
+    assert annotation["annotator"] == "Tool: gpridge-sbom"
+    assert annotation["comment"] == statement
+    graph = json.loads((output / "gpridge.spdx3.json").read_text())["@graph"]
+    (root3,) = [
+        item
+        for item in graph
+        if item.get("type") == "software_Package" and item["name"] == "gpr_optim"
+    ]
+    assert "verifiedUsing" not in root3
+    (note,) = [item for item in graph if item.get("type") == "Annotation"]
+    assert note["subject"] == root3["spdxId"]
+    assert note["annotationType"] == "other"
+    assert note["statement"] == statement
+    rendered = "".join(
+        (output / name).read_text()
+        for name in ("gpridge.spdx.json", "gpridge.spdx3.json")
+    )
+    assert rendered.count(digest) == 2
 
 
 def _tracked_tree(directory: Path, entries: dict[str, tuple[str, bytes]]) -> Path:

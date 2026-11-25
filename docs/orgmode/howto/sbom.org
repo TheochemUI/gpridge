@@ -58,8 +58,13 @@ built with =-Dsbom=disabled= embeds an empty digest: =source= is then
 =sbom-disabled=, the inventory is empty, and no directory is searched, so
 another installation's SBOM is never reported for this build.
 
-The root component hash is SHA-256 over the tracked source tree (=git ls-files=,
-sorted by path) when that tree's git toplevel is the source root. Each path
+The source-tree digest is SHA-256 over the tracked source tree (=git ls-files=,
+sorted by path) when that tree's git toplevel is the source root. It is this
+generator's own encoding, not the checksum of any file or archive, so no
+format records it as a package hash: CycloneDX carries it in the root
+property =gpridge:source-tree-sha256=, SPDX 2.3 in an =OTHER= annotation on
+the root package, and SPDX 3.0.1 in an =Annotation= whose subject is the root
+package. Both annotations begin =gpridge:source-tree-sha256=<hex>=. Each path
 contributes its work-tree kind (=100644=, =100755=, =120000= symlink, =160000=
 submodule, or =absent=), the path, and its content (a symlink's target, a
 submodule's commit), each field prefixed by its length. Otherwise
