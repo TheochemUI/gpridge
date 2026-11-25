@@ -1223,6 +1223,8 @@ public:
                                              Eigen::VectorXd& hessian_vector);
     using MeanHessianAction =
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
+    using MeanHessianPreparation =
+        std::function<MeanHessianAction(const Eigen::VectorXd&)>;
     /// @brief Linear action of the physical posterior mean at one geometry.
     ///
     /// The operator is consumed while this fitted model remains unchanged.
@@ -1571,6 +1573,23 @@ public:
         std::shared_ptr<const KernelOperator> kernel)
     {
         map_mean_kernel_for_testing_ = std::move(kernel);
+    }
+    /// @brief Replace the active posterior's Hessian actions for one test.
+    ///
+    /// The fitted mean stays in place. A true exact flag makes a false
+    /// action a refusal of that call only.
+    bool installActivePosteriorHessianActionsForTesting(
+        MeanHessianPreparation background, bool background_exact,
+        MeanHessianPreparation residual, bool residual_exact)
+    {
+        if (!active_posterior_ || !background) return false;
+        active_posterior_hessian_actions_for_testing_ = true;
+        active_posterior_background_hessian_for_testing_ =
+            std::move(background);
+        active_posterior_background_exact_for_testing_ = background_exact;
+        active_posterior_residual_hessian_for_testing_ = std::move(residual);
+        active_posterior_residual_exact_for_testing_ = residual_exact;
+        return true;
     }
     void resetHssvdHessianVectorCallsForTesting() const noexcept
     {
@@ -3935,6 +3954,11 @@ private:
     bool residual_model_refit_ = false;
     std::vector<bool> active_refit_lengths_;
     std::shared_ptr<const KernelOperator> map_mean_kernel_for_testing_;
+    bool active_posterior_hessian_actions_for_testing_ = false;
+    MeanHessianPreparation active_posterior_background_hessian_for_testing_;
+    bool active_posterior_background_exact_for_testing_ = false;
+    MeanHessianPreparation active_posterior_residual_hessian_for_testing_;
+    bool active_posterior_residual_exact_for_testing_ = false;
     /// The MAP Sexpat mean as a kernel expansion over the full training set,
     /// or null when the fitted model is not that expansion.
     [[nodiscard]] std::shared_ptr<const KernelOperator> mapSexpatMeanKernel(

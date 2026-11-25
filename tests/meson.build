@@ -2544,6 +2544,30 @@ foreach slow_test : [
         env: test_env,
         timeout: 600,
     )
+    # The index escape certifies at two BLAS threads as well as one, so
+    # the same binary runs again with that pool.
+    if slow_test.get(0) == 'test_ci_index_certificate'
+        ci_two_threads = environment(test_thread_env)
+        ci_two_threads.set('OPENBLAS_NUM_THREADS', '2')
+        ci_two_threads.set('OMP_NUM_THREADS', '2')
+        ci_two_threads.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            ci_two_threads.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        if compiler_runtime_dir != ''
+            ci_two_threads.prepend(
+                'LD_LIBRARY_PATH',
+                compiler_runtime_dir,
+            )
+        endif
+        test(
+            'test_ci_index_certificate_2threads',
+            slow_executable,
+            workdir: meson.project_source_root(),
+            env: ci_two_threads,
+            timeout: 600,
+        )
+    endif
     if slow_test.get(0) == 'test_gpr' and linalg_backend in [
         'scalapack',
         'slate',
@@ -3015,22 +3039,24 @@ if get_option('with_fuzzers')
     endif
 endif
 
-# The default pixi environment provides SymPy. The derivation check is a
-# real test, and configure fails when that module is absent.
-python_with_sympy = import('python').find_installation(
-    'python3',
-    modules: ['sympy'],
-    required: true,
-)
-test(
-    'test_radial_mean_hessian_derivation',
-    python_with_sympy,
-    args: [
-        meson.project_source_root() / 'scripts' / 'derive_radial_mean_hessian.py',
-        '--check',
-    ],
-    timeout: 300,
-)
+# SymPy proves the radial mean-Hessian identities. The check belongs to
+# the test suite: -Dwith_tests=false does not import the module.
+if get_option('with_tests')
+    python_with_sympy = import('python').find_installation(
+        'python3',
+        modules: ['sympy'],
+        required: true,
+    )
+    test(
+        'test_radial_mean_hessian_derivation',
+        python_with_sympy,
+        args: [
+            meson.project_source_root() / 'scripts' / 'derive_radial_mean_hessian.py',
+            '--check',
+        ],
+        timeout: 300,
+    )
+endif
 
 # The public forwarding headers under include/gpr_optim are never compiled by
 # this build, so a header missing from meson.build's install list only shows up
