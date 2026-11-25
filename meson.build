@@ -859,6 +859,7 @@ gpr_optim_sources = files(
     'gpr/ml/gp/BMA.cpp',
     'gpr/ml/gp/CovarianceAssembly.cpp',
     'gpr/ml/gp/Decompose.cpp',
+    'gpr/ml/gp/RigidNullDeflation.cpp',
     'gpr/ml/gp/EnergyGradient.cpp',
     'gpr/ml/gp/DevicePosterior.cpp',
     'gpr/ml/gp/KrylovObjective.cpp',
@@ -3030,6 +3031,7 @@ if get_option('do_install')
         ],
         'gpr/ml/gp': [
             'PairLocalKernel.h',
+            'RigidNullDeflation.h',
             'StableBasis.h',
         ],
         'gpr/ml/laplace': [

@@ -251,6 +251,7 @@ struct GprModel {
   logRankBlockCholesky @12 :Bool = false; # Deprecated compatibility field; ignored with a warning.
   useZblPriorMean @13 :Bool = false;    # --gp-zbl-prior-mean
   disableOutputNormalization @14 :Bool = false;  # --gp-no-output-norm
+  useRigidNullDeflation @15 :Bool = false;  # --gp-rigid-null-deflation
 
   # Student-t hyperprior on the magnitude (params.prior_mu/nu/s2;
   # gprn defaults mu=0, nu=20, s2=1).
