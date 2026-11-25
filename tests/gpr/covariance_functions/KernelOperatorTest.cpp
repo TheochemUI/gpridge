@@ -597,8 +597,9 @@ TEST(KernelOperatorTest, DenseSexpatHessianMatchesActionAndAutoDiff)
         columns.col(j) = column;
     }
     const double scale = hessian.norm();
-    // The dense matrix is the long-double column contraction. A double
-    // GEMM differs at rounding and moves the GP-dimer escape.
+    // Two long-double GEMMs plus the pair blocks. On this contraction they
+    // cast to the same doubles as the prepared-action columns. A double
+    // product does not.
     EXPECT_EQ((hessian - columns).norm(), 0.0);
     const Eigen::MatrixXd expected =
         inverse_distance_mean_reference::autodiffHessian(training, weights, 1.3,

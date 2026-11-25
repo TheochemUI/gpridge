@@ -380,18 +380,35 @@ bool applySexpatMeanHessian(const SexpatMeanHessian& hessian, Eigen::Index dof,
 bool assembleSexpatMeanHessian(const SexpatMeanHessian& hessian,
                                Eigen::Index dof, Eigen::MatrixXd& result)
 {
-    // Same long-double matvec as the prepared-action columns. A double GEMM
-    // differs at rounding, and that difference changes the GP-dimer escape.
+    // Two long-double products over the training rows, the 3x3 pair
+    // blocks, then the action's translation frame. Formed once, not as
+    // one Hessian action per column. A double product differs at rounding
+    // and moves the GP-dimer escape.
     if (dof <= 0) return false;
-    result.resize(dof, dof);
-    Eigen::VectorXd column;
-    for (Eigen::Index j = 0; j < dof; ++j) {
-        if (!applySexpatMeanHessian(hessian, dof, Eigen::VectorXd::Unit(dof, j),
-                                    column) ||
-            column.size() != dof)
-            return false;
-        result.col(j) = column;
+    const LongMatrix left = hessian.weighted_scalar.asDiagonal() * hessian.u +
+                            hessian.kernel.asDiagonal() * hessian.v;
+    LongMatrix dense = hessian.u.transpose() * left;
+    dense.noalias() +=
+        hessian.v.transpose() * (hessian.kernel.asDiagonal() * hessian.u);
+    for (std::size_t p = 0; p < hessian.pairs.size(); ++p) {
+        const auto& pair = hessian.pairs[p];
+        const LongMatrix3& block = hessian.local[p];
+        const Eigen::Index first = 3 * pair.first;
+        const Eigen::Index second = 3 * pair.second;
+        dense.block<3, 3>(first, first) += block;
+        if (pair.second < dof / 3) {
+            dense.block<3, 3>(first, second) -= block;
+            dense.block<3, 3>(second, first) -= block;
+            dense.block<3, 3>(second, second) += block;
+        }
     }
+    if (hessian.translation_invariant) {
+        LongMatrix translation = LongMatrix::Zero(dof, 3);
+        for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
+            translation += dense.middleCols(3 * atom, 3);
+        dense.leftCols(3) -= translation;
+    }
+    result = dense.cast<double>();
     return result.allFinite();
 }
 

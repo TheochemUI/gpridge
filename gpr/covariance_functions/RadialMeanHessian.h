@@ -14,14 +14,17 @@
 
 namespace gpr::radial {
 
-/// Radial energy kernels with an energy+gradient posterior-mean Hessian.
+/// @brief Radial kernels with an energy and gradient mean Hessian.
+///
 /// Squared exponential is sf2 exp(-r^2 / (2 l^2)); Matern 5/2 is
 /// sf2 (1 + s + s^2/3) exp(-s) with s = sqrt(5) r / l.
 enum class Profile { SquaredExponential, Matern52 };
 
-/// Factors of k(r) at separation d, r = |d|: f1 = k'/r, f2 = f1'/r, and the
-/// contraction f3 (c . d) with f3 = f2'/r. Matern 5/2 has f3 ~ 1/r, but
-/// |c . d| / r <= |c| and the term multiplies d d^T, so it vanishes at r = 0
+/// @brief Jet of a radial kernel and the factors of its mean Hessian.
+///
+/// At separation d, r = |d|: f1 = k'/r, f2 = f1'/r, and the contraction
+/// f3 (c . d) with f3 = f2'/r. Matern 5/2 has f3 ~ 1/r, but |c . d| / r
+/// <= |c| and the term multiplies d d^T, so it vanishes at r = 0
 /// (scripts/derive_radial_mean_hessian.py).
 struct Jet {
     double value;
@@ -47,8 +50,10 @@ struct Jet {
             r > 0.0 ? -a2 * a2 * a / 3.0 * decay * (cd / r) : 0.0};
 }
 
-/// Posterior mean m(q) = sum_j w_j k(|q - z_j|) + c_j . grad_{z_j} k in chart
-/// coordinates. Its Hessian is rank structured,
+/// @brief Rank-structured Hessian of a radial posterior mean.
+///
+/// m(q) = sum_j w_j k(|q - z_j|) + c_j . grad_{z_j} k in chart
+/// coordinates. Its Hessian is
 ///     H = sum_j a_j I + B_j d_j d_j^T + C_j (c_j d_j^T + d_j c_j^T),
 /// with d_j = q - z_j, a = w f1 - f2 (c.d), B = w f2 - f3 (c.d), C = -f2.
 /// A query costs O(n r); each product O(n r); the dense Hessian O(n r^2).
@@ -132,13 +137,14 @@ private:
     Eigen::MatrixXd contractions_;
 };
 
-/// Fitted energy+gradient expansion of a radial kernel on an affine chart
-/// z = N^T (x - x0), whose Jacobian N^T is constant: the Cartesian Hessian is
-/// N H_z N^T with no chart-curvature term.
+/// @brief Affine-chart expansion of a radial energy and gradient mean.
+///
+/// z = N^T (x - x0), whose Jacobian N^T is constant: the Cartesian
+/// Hessian is N H_z N^T with no chart-curvature term.
 class AffineChartMeanHessian
     : public std::enable_shared_from_this<AffineChartMeanHessian> {
 public:
-    /// Null when the chart is not affine or the coefficients do not match.
+    /// @brief Build the expansion, or null when the chart is not affine.
     [[nodiscard]] static std::shared_ptr<const AffineChartMeanHessian> make(
         Profile profile, double variance, double length,
         const geometry::CoordinateChart& chart, const Eigen::MatrixXd& training,

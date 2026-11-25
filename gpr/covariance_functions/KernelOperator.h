@@ -53,9 +53,10 @@ public:
         return {};
     }
 
-    /// Dense Hessian of the fitted mean, assembled at each query geometry
-    /// without one Hessian action per column. An empty function requests
-    /// the columns of the prepared Hessian action.
+    /// @brief Dense Hessian of the fitted mean at one query.
+    ///
+    /// Assembled without one Hessian action per column. An empty function
+    /// requests the columns of the prepared Hessian action.
     [[nodiscard]] virtual MeanHessianMatrixFunction prepareMeanHessianMatrix(
         const Eigen::MatrixXd&, const Eigen::VectorXd&) const
     {
@@ -179,7 +180,7 @@ makeAnalyticKernelMeanHessian(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
 
-/// The kernel's dense mean Hessian, or the columns of its Hessian action.
+/// @brief Dense mean Hessian of a kernel, or the columns of its action.
 [[nodiscard]] KernelOperator::MeanHessianMatrixFunction
 makeKernelMeanHessianMatrix(std::shared_ptr<const KernelOperator> kernel,
                             const Eigen::MatrixXd& training,
@@ -264,8 +265,9 @@ public:
     [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
         const Eigen::MatrixXd& positions) const override;
 
-    /// Affine charts prepare the training chart coordinates once; other
-    /// charts return empty and take meanHessianVector.
+    /// @brief Affine-chart mean Hessian, prepared once on the training chart.
+    ///
+    /// Other charts return empty and take meanHessianVector.
     [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
@@ -424,8 +426,10 @@ public:
         return MeanCurvature::Exact;
     }
 
-    /// Dense form of the prepared operator: two GEMMs over the training
-    /// rows plus the 3x3 pair blocks, then the action's translation frame.
+    /// @brief Dense Sexpat mean Hessian from two GEMMs and the pair blocks.
+    ///
+    /// The products run over the training rows in long double, the 3x3 pair
+    /// blocks are added, then the action's translation frame is applied.
     [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;

@@ -327,14 +327,18 @@ isolated and periodic cases (=docs/orgmode/explanation/line_integral_instanton.o
 
 ** Posterior-mean Hessian in the C API
 
-On develop, default. =gpr_model_predict_hessian=,
-=gpr_model_predict_hessian_action= (ABI 1.8) and
-=gpr_model_predict_hessian_action_checked= (ABI 1.12) call the same
-mean-Hessian operator. A random-feature mean uses the exact cosine-feature
-Hessian-vector product. =MeanHessianVectorIsExactAndMakesNoPredictions=
-checks that product against a Richardson difference and a frozen
-potential-call count. A mean with no analytic contraction still uses a
-fourth-order central difference of the posterior gradient.
+On develop, default. =gpr_model_predict_hessian= assembles the dense
+posterior-mean Hessian. For an inverse-distance squared-exponential model
+that matrix is two long-double products over the training rows plus the
+3x3 pair blocks. =gpr_model_predict_hessian_action= (ABI 1.8) and
+=gpr_model_predict_hessian_action_checked= (ABI 1.12) apply the prepared
+operator to one vector. A kernel that prepares an exact Hessian and then
+refuses it returns =GPR_ERR_UNSUPPORTED= rather than a finite-difference
+stencil. A random-feature mean uses the exact cosine-feature Hessian-vector
+product. =MeanHessianVectorIsExactAndMakesNoPredictions= checks that product
+against a Richardson difference and a frozen potential-call count. A mean
+with no analytic contraction still uses a fourth-order central difference
+of the posterior gradient.
 
 The ledger describes a branch with HVP variance, curvature mean and variance
 and a surface-functional variance (ABI 1.3 and 1.4, ledger 2026-11-12 and
