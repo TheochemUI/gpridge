@@ -3203,7 +3203,13 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
-    _sbom_modules = ['pytest', 'jsonschema', 'nanobind', 'spdx_tools']
+    _sbom_modules = [
+        'pytest',
+        'jsonschema',
+        'nanobind',
+        'spdx_tools',
+        'license_expression',
+    ]
     _sbom_python_modules = run_command(
         python_for_checks,
         '-c',
