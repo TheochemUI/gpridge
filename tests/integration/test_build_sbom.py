@@ -200,10 +200,16 @@ def test_cyclonedx_identity_and_artifact_hashes(sbom_dir: Path) -> None:
         assert component["version"].lower() != "unknown"
         assert component.get("licenses") is None
         artifact = next(
-            item["value"]
-            for item in component["properties"]
-            if item["name"] == "gpridge:artifact-path"
+            (
+                item["value"]
+                for item in component.get("properties") or []
+                if item["name"] == "gpridge:artifact-path"
+            ),
+            None,
         )
+        if artifact is None:
+            assert not component.get("hashes")
+            continue
         if artifact.startswith(("/usr/", "/lib/")):
             assert (
                 hashlib.sha256(Path(artifact).read_bytes()).hexdigest()
@@ -322,21 +328,27 @@ def _write_minimal_documents(directory: Path) -> str:
     return hashlib.sha256((directory / "gpridge.cdx.json").read_bytes()).hexdigest()
 
 
+def _load_build_info():
+    sys.path.insert(0, str(ROOT / "python"))
+    sys.modules.pop("gpr_optim", None)
+    sys.modules.pop("gpr_optim.build_info", None)
+    sys.modules.pop("gpr_optim.component_registry", None)
+    return importlib.import_module("gpr_optim.build_info")
+
+
 def test_build_info_rejects_a_mismatched_embedded_digest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_minimal_documents(tmp_path)
-    sys.path.insert(0, str(ROOT / "python"))
     try:
-        sys.modules.pop("gpr_optim", None)
-        sys.modules.pop("gpr_optim.build_info", None)
-        module = importlib.import_module("gpr_optim.build_info")
-        monkeypatch.setenv("GPRIDGE_SBOM_DIR", str(tmp_path))
+        module = _load_build_info()
+        monkeypatch.delenv("GPRIDGE_SBOM_DIR", raising=False)
+        monkeypatch.setattr(module, "sbom_directories", lambda *_a, **_k: [tmp_path])
         monkeypatch.setattr(
             module, "_core_build_info", lambda: {"sbom_sha256": "0" * 64}
         )
-        with pytest.raises(ValueError, match="does not match"):
-            module.build_info()
+        with pytest.raises(module.SbomLookupError, match="does not match"):
+            module.read_build_info()
     finally:
         sys.path.pop(0)
 
@@ -346,14 +358,444 @@ def test_python_fallback_reads_the_primary_digest(
 ) -> None:
     digest = _write_minimal_documents(tmp_path)
     monkeypatch.setenv("GPRIDGE_SBOM_DIR", str(tmp_path))
-    sys.path.insert(0, str(ROOT / "python"))
     try:
-        sys.modules.pop("gpr_optim", None)
-        sys.modules.pop("gpr_optim.build_info", None)
-        from gpr_optim.build_info import build_info
-
-        info = build_info()
+        module = _load_build_info()
+        info = module.read_build_info()
     finally:
         sys.path.pop(0)
     assert info["source"] == "gpridge-internal-fallback"
     assert info["sbom_sha256"] == digest
+
+
+def _write_info(directory: Path, dependencies: list) -> Path:
+    info = directory / "meson-info"
+    info.mkdir(parents=True, exist_ok=True)
+    (info / "intro-dependencies.json").write_text(json.dumps(dependencies))
+    (info / "intro-projectinfo.json").write_text(json.dumps({"version": "1"}))
+    (info / "intro-compilers.json").write_text(json.dumps({}))
+    (info / "intro-buildoptions.json").write_text(json.dumps([]))
+    return info
+
+
+def _fake_source(directory: Path) -> Path:
+    source = directory / "source"
+    source.mkdir()
+    (source / "meson.build").write_text("project('fixture')\n")
+    return source
+
+
+def _component_properties(document: dict) -> dict[str, str]:
+    return {
+        item["name"]: item["value"]
+        for item in document["metadata"]["component"]["properties"]
+    }
+
+
+def _generate_case(tmp_path: Path, dependencies: list) -> Path:
+    source = _fake_source(tmp_path)
+    info = _write_info(tmp_path / "build", dependencies)
+    output = tmp_path / "out"
+    _generate(
+        output,
+        info,
+        source_root=source,
+        environment={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+    )
+    return output
+
+
+def _library_hashes(document_dir: Path) -> dict[str, str]:
+    spdx = json.loads((document_dir / "gpridge.spdx.json").read_text())
+    found: dict[str, str] = {}
+    for item in spdx["files"]:
+        assert not str(item["fileName"]).startswith("/")
+        assert "://" not in item["fileName"]
+        found[Path(item["fileName"]).name] = item["checksums"][0]["checksumValue"]
+    return found
+
+
+def test_mpfr_uses_libmpfr_and_records_libgmp(tmp_path: Path) -> None:
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    gmp = b"gmp-contents"
+    mpfr = b"mpfr-contents"
+    (libdir / "libgmp.so").write_bytes(gmp)
+    (libdir / "libmpfr.so").write_bytes(mpfr)
+    output = _generate_case(
+        tmp_path,
+        [
+            {
+                "name": "mpfr",
+                "version": "4.2.1",
+                "link_args": [f"-L{libdir}", "-lmpfr", "-lgmp"],
+            }
+        ],
+    )
+    document = json.loads((output / "gpridge.cdx.json").read_text())
+    component = document["components"][0]
+    assert component["name"] == "mpfr"
+    assert component["hashes"][0]["content"] == hashlib.sha256(mpfr).hexdigest()
+    files = _library_hashes(output)
+    assert files["libmpfr.so"] == hashlib.sha256(mpfr).hexdigest()
+    assert files["libgmp.so"] == hashlib.sha256(gmp).hexdigest()
+
+
+def test_hdf5_uses_libhdf5_and_records_sz_and_aec(tmp_path: Path) -> None:
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    blobs = {
+        "libaec.so": b"aec-contents",
+        "libhdf5.so": b"hdf5-contents",
+        "libsz.so": b"sz-contents",
+    }
+    for name, blob in blobs.items():
+        (libdir / name).write_bytes(blob)
+    output = _generate_case(
+        tmp_path,
+        [
+            {
+                "name": "hdf5",
+                "version": "1.10.10",
+                "link_args": [f"-L{libdir}", "-lhdf5", "-lsz", "-laec"],
+            }
+        ],
+    )
+    document = json.loads((output / "gpridge.cdx.json").read_text())
+    component = document["components"][0]
+    assert (
+        component["hashes"][0]["content"]
+        == hashlib.sha256(blobs["libhdf5.so"]).hexdigest()
+    )
+    files = _library_hashes(output)
+    assert set(files) == {"libhdf5.so", "libsz.so", "libaec.so"}
+    for name, blob in blobs.items():
+        assert files[name] == hashlib.sha256(blob).hexdigest()
+
+
+def test_gtest_main_is_not_hashed_as_libgtest(tmp_path: Path) -> None:
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    gtest = b"gtest-archive"
+    main = b"gtest-main-archive"
+    (libdir / "libgtest.a").write_bytes(gtest)
+    (libdir / "libgtest_main.a").write_bytes(main)
+    output = _generate_case(
+        tmp_path,
+        [
+            {
+                "name": "gtest",
+                "version": "1.14.0",
+                "link_args": [f"-L{libdir}", "-lgtest"],
+            },
+            {
+                "name": "gtest_main",
+                "version": "1.14.0",
+                "link_args": [f"-L{libdir}", "-lgtest_main", "-lgtest"],
+            },
+        ],
+    )
+    document = json.loads((output / "gpridge.cdx.json").read_text())
+    by_name = {item["name"]: item for item in document["components"]}
+    assert by_name["gtest"]["hashes"][0]["content"] == hashlib.sha256(gtest).hexdigest()
+    assert (
+        by_name["gtest_main"]["hashes"][0]["content"]
+        == hashlib.sha256(main).hexdigest()
+    )
+    files = _library_hashes(output)
+    assert files["libgtest.a"] == hashlib.sha256(gtest).hexdigest()
+    assert files["libgtest_main.a"] == hashlib.sha256(main).hexdigest()
+
+
+def test_header_only_dependency_is_recorded_without_a_hash(tmp_path: Path) -> None:
+    output = _generate_case(
+        tmp_path,
+        [
+            {
+                "name": "eigen",
+                "version": "3.4.0",
+                "compile_args": ["-I/usr/include/eigen3"],
+                "link_args": [],
+                "include_directories": ["/usr/include/eigen3"],
+            }
+        ],
+    )
+    document = json.loads((output / "gpridge.cdx.json").read_text())
+    assert len(document["components"]) == 1
+    component = document["components"][0]
+    assert component["name"] == "eigen"
+    assert "hashes" not in component
+    header_only = next(
+        item["value"]
+        for item in component["properties"]
+        if item["name"] == "gpridge:header-only"
+    )
+    assert header_only == "true"
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    assert spdx["files"] == []
+
+
+def test_lib64_is_searched_for_a_bare_link_name(tmp_path: Path) -> None:
+    import importlib.util
+
+    libdir = tmp_path / "lib64"
+    libdir.mkdir()
+    (libdir / "libfoo.so").write_bytes(b"from-lib64")
+    spec = importlib.util.spec_from_file_location("gen_in_tree_sbom", GENERATOR)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert "/usr/lib64" in module.SYSTEM_LIBRARY_DIRECTORIES
+    assert "/lib64" in module.SYSTEM_LIBRARY_DIRECTORIES
+    resolved = module.resolve_libraries(
+        {"name": "foo", "version": "1.2.3", "link_args": ["-lfoo"]},
+        system_dirs=(str(libdir),),
+    )
+    assert [path.name for path in resolved] == ["libfoo.so"]
+    assert resolved[0].read_bytes() == b"from-lib64"
+
+
+def test_root_digest_covers_the_tracked_tree(sbom_dir: Path) -> None:
+    document = json.loads((sbom_dir / "gpridge.cdx.json").read_text())
+    root_hash = document["metadata"]["component"]["hashes"][0]["content"]
+    meson_only = hashlib.sha256((ROOT / "meson.build").read_bytes()).hexdigest()
+    assert root_hash != meson_only
+    props = _component_properties(document)
+    assert props["gpridge:source-digest-scope"] == "tracked-tree"
+
+
+def test_git_commit_ignores_a_parent_repository(tmp_path: Path) -> None:
+    source = ROOT / f".sbom-probe-{tmp_path.name}"
+    source.mkdir()
+    try:
+        (source / "meson.build").write_text("project('probe')\n")
+        info = _write_info(tmp_path / "build", [])
+        output = tmp_path / "out"
+        _generate(
+            output,
+            info,
+            source_root=source,
+            environment={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+        )
+        document = json.loads((output / "gpridge.cdx.json").read_text())
+        props = _component_properties(document)
+        parent = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        assert props["gpridge:git-commit"] != parent
+        assert props["gpridge:git-commit"] == project_version()
+        assert props["gpridge:git-dirty"] == "false"
+        assert props["gpridge:source-digest-scope"] == "meson-build"
+    finally:
+        shutil.rmtree(source)
+
+
+def test_git_dirty_follows_tracked_edits_and_changes_the_digest(tmp_path: Path) -> None:
+    source = tmp_path / "repo"
+    source.mkdir()
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Rohit Goswami",
+        "GIT_AUTHOR_EMAIL": "rgoswami@ieee.org",
+        "GIT_COMMITTER_NAME": "Rohit Goswami",
+        "GIT_COMMITTER_EMAIL": "rgoswami@ieee.org",
+    }
+    subprocess.run(["git", "init"], cwd=source, check=True, env=env)
+    (source / "meson.build").write_text("project('t')\n")
+    (source / "src.cpp").write_text("int x;\n")
+    subprocess.run(["git", "add", "."], cwd=source, check=True, env=env)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=source, check=True, env=env)
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=source,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    def generate(tag: str) -> dict[str, str]:
+        info = _write_info(tmp_path / f"build-{tag}", [])
+        output = tmp_path / tag
+        _generate(
+            output,
+            info,
+            source_root=source,
+            environment={**os.environ, "SOURCE_DATE_EPOCH": "0"},
+        )
+        document = json.loads((output / "gpridge.cdx.json").read_text())
+        props = _component_properties(document)
+        props["hash"] = document["metadata"]["component"]["hashes"][0]["content"]
+        return props
+
+    clean = generate("clean")
+    assert clean["gpridge:git-dirty"] == "false"
+    assert clean["gpridge:git-commit"] == commit
+    assert clean["gpridge:source-digest-scope"] == "tracked-tree"
+    (source / "src.cpp").write_text("int y;\n")
+    dirty = generate("dirty")
+    assert dirty["gpridge:git-dirty"] == "true"
+    assert dirty["gpridge:git-commit"] == commit
+    assert dirty["hash"] != clean["hash"]
+
+
+def test_home_root_does_not_rewrite_absolute_paths(tmp_path: Path) -> None:
+    source = _fake_source(tmp_path)
+    info = tmp_path / "build" / "meson-info"
+    info.mkdir(parents=True)
+    marker = "/opt/sbom/libfoo.so"
+    (info / "intro-buildoptions.json").write_text(
+        json.dumps([{"name": "prefix", "value": marker}])
+    )
+    for name, value in (
+        ("intro-dependencies.json", []),
+        ("intro-projectinfo.json", {"version": "1"}),
+        ("intro-compilers.json", {}),
+    ):
+        (info / name).write_text(json.dumps(value))
+    output = tmp_path / "out"
+    _generate(
+        output,
+        info,
+        source_root=source,
+        environment={**os.environ, "SOURCE_DATE_EPOCH": "0", "HOME": "/"},
+    )
+    rendered = (output / "gpridge.cdx.json").read_text()
+    assert marker in rendered
+    assert "/home/<user>opt" not in rendered
+
+
+def test_spdx3_created_by_names_an_agent_in_the_document(tmp_path: Path) -> None:
+    output = _generate_case(tmp_path, [])
+    document = json.loads((output / "gpridge.spdx3.json").read_text())
+    graph = document["@graph"]
+    agents = {
+        element["spdxId"]
+        for element in graph
+        if element.get("type") in {"Agent", "Person", "Organization", "SoftwareAgent"}
+    }
+    assert agents
+    referenced = []
+    for element in graph:
+        info = element.get("creationInfo")
+        if isinstance(info, dict):
+            referenced.extend(info.get("createdBy") or [])
+    assert referenced
+    assert set(referenced) <= agents
+
+
+def test_spdx_documents_from_a_build_satisfy_the_file_and_agent_rules(
+    sbom_dir: Path,
+) -> None:
+    spdx = json.loads((sbom_dir / "gpridge.spdx.json").read_text())
+    for item in spdx.get("files") or []:
+        name = item["fileName"]
+        assert not name.startswith("/")
+        assert not name.startswith("\\")
+        assert "://" not in name
+    spdx3 = json.loads((sbom_dir / "gpridge.spdx3.json").read_text())
+    graph = spdx3["@graph"]
+    agents = {
+        element["spdxId"]
+        for element in graph
+        if element.get("type") in {"Agent", "Person", "Organization", "SoftwareAgent"}
+    }
+    for element in graph:
+        info = element.get("creationInfo")
+        if isinstance(info, dict):
+            for ref in info.get("createdBy") or []:
+                assert ref in agents
+
+
+def test_prefix_share_directory_is_searched(tmp_path: Path) -> None:
+    try:
+        module = _load_build_info()
+        origin = (
+            tmp_path
+            / "prefix"
+            / "lib"
+            / "python3"
+            / "dist-packages"
+            / "gpr_optim"
+            / "build_info.py"
+        )
+        directories = module.sbom_directories(origin)
+    finally:
+        sys.path.pop(0)
+    assert tmp_path / "prefix" / "share" / "gpridge" / "sbom" in directories
+    assert Path(sys.prefix) / "share" / "gpridge" / "sbom" in directories
+
+
+def test_stale_sbom_dir_falls_back_to_a_later_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale = tmp_path / "stale"
+    good = tmp_path / "good"
+    stale.mkdir()
+    good.mkdir()
+    good_digest = _write_minimal_documents(good)
+    _write_minimal_documents(stale)
+    (stale / "gpridge.cdx.json").write_text(
+        '{"bomFormat":"CycloneDX","metadata":{"component":{"version":"0"}},'
+        '"components":[{"name":"stale"}]}'
+    )
+    try:
+        module = _load_build_info()
+        monkeypatch.setenv("GPRIDGE_SBOM_DIR", str(stale))
+        monkeypatch.setattr(module, "sbom_directories", lambda *_a, **_k: [stale, good])
+        monkeypatch.setattr(
+            module,
+            "_core_build_info",
+            lambda: {"sbom_sha256": good_digest, "source_date_epoch": "1"},
+        )
+        info = module.read_build_info()
+    finally:
+        sys.path.pop(0)
+    assert info["sbom_sha256"] == good_digest
+
+
+def test_stale_sbom_dir_without_a_fallback_names_the_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale = tmp_path / "stale"
+    stale.mkdir()
+    _write_minimal_documents(stale)
+    try:
+        module = _load_build_info()
+        monkeypatch.setenv("GPRIDGE_SBOM_DIR", str(stale))
+        monkeypatch.setattr(module, "sbom_directories", lambda *_a, **_k: [stale])
+        monkeypatch.setattr(
+            module, "_core_build_info", lambda: {"sbom_sha256": "0" * 64}
+        )
+        with pytest.raises(module.SbomLookupError, match="GPRIDGE_SBOM_DIR") as caught:
+            module.read_build_info()
+    finally:
+        sys.path.pop(0)
+    assert not isinstance(caught.value, ValueError)
+
+
+def test_importing_build_info_returns_the_module() -> None:
+    import types
+
+    sys.path.insert(0, str(ROOT / "python"))
+    try:
+        sys.modules.pop("gpr_optim", None)
+        sys.modules.pop("gpr_optim.build_info", None)
+        import gpr_optim
+        import gpr_optim.build_info
+
+        assert isinstance(gpr_optim.build_info, types.ModuleType)
+        assert callable(gpr_optim.build_info.read_build_info)
+    finally:
+        sys.path.pop(0)
+
+
+def test_extension_exports_build_info_from_the_digest_header() -> None:
+    text = (ROOT / "python" / "gpr_optim" / "_core.cpp").read_text(encoding="utf-8")
+    assert '#include "gpr_sbom_digest.h"' in text
+    assert '"build_info"' in text
+    assert "GPR_SBOM_SHA256" in text
+    assert "GPR_SOURCE_DATE_EPOCH" in text
+    stub = (ROOT / "python" / "gpr_optim" / "_core.pyi").read_text(encoding="utf-8")
+    assert "def build_info(" in stub

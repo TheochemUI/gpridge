@@ -3203,6 +3203,18 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    test(
+        'test_build_sbom',
+        python_for_checks,
+        args: [
+            '-m', 'pytest',
+            meson.project_source_root() / 'tests' / 'integration' / 'test_build_sbom.py',
+            '-q',
+            '--tb=line',
+        ],
+        workdir: meson.project_source_root(),
+        timeout: 1800,
+    )
 endif
 
 if featomic_dep.found()
