@@ -254,6 +254,18 @@ class GPLocalBand:
         for name, value in self.options.items():
             if not hasattr(cfg, name):
                 raise AttributeError(f"GPNEBConfig has no field {name}")
+            if name == "vibrational_stencil" and isinstance(value, str):
+                from gpr_optim._core import VibrationalStencil
+
+                key = value.lower()
+                if key == "full":
+                    value = VibrationalStencil.Full
+                elif key == "vibrational":
+                    value = VibrationalStencil.Vibrational
+                else:
+                    raise ValueError(
+                        "vibrational_stencil must be full or vibrational"
+                    )
             setattr(cfg, name, value)
         return cfg
 

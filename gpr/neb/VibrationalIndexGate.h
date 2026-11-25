@@ -276,16 +276,19 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
 
 /// Float64 central differences of `force` at `positions`. `force` maps a
 /// Cartesian geometry to its Cartesian gradient. Two evaluations per
-/// stencil direction (gpr::optim::vibrationalStencilDirections), and one
-/// at the center when `center_gradient` is not supplied: the removed rigid
-/// columns are rebuilt about it. Frozen atoms, when flagged, are not
-/// displaced, and every moving coordinate is.
+/// stencil direction, and one at the center when the directions are not
+/// the coordinate axes and `center_gradient` is not supplied: the removed
+/// rigid columns are rebuilt about it. `stencil` Full displaces every
+/// coordinate. Vibrational uses gpr::optim::vibrationalStencilDirections:
+/// frozen atoms, when flagged, are not displaced.
 template <typename Force>
 VibrationalIndexMeasurement measureVibrationalIndex(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
     double step, double move, const Force& force,
     const Eigen::VectorXd* center_gradient = nullptr,
-    const Eigen::VectorXi* frozen = nullptr)
+    const Eigen::VectorXi* frozen = nullptr,
+    gpr::optim::VibrationalStencil stencil =
+        gpr::optim::VibrationalStencil::Full)
 {
     VibrationalIndexMeasurement out;
     const Eigen::Index dof = positions.size();
@@ -299,8 +302,9 @@ VibrationalIndexMeasurement measureVibrationalIndex(
         out.reason = "frozen flags do not match the atoms";
         return out;
     }
-    const Eigen::MatrixXd directions = gpr::optim::vibrationalStencilDirections(
-        positions, masses, /*periodic=*/false, /*anchored=*/false, frozen);
+    const Eigen::MatrixXd directions = gpr::optim::stencilDirectionsForMode(
+        stencil, positions, masses, /*periodic=*/false, /*anchored=*/false,
+        frozen);
     if (directions.cols() == 0) {
         out.reason = "no vibrational coordinates";
         return out;
@@ -384,9 +388,13 @@ inline constexpr double indexGateNoiseFloor() noexcept { return 1e-12; }
 /// energy variance is compared with `variance_threshold`
 /// (indexGateVarianceThreshold of the fitted noise). A resolved index-1
 /// surrogate accepts.
-/// The true stencil, two force evaluations per Cartesian coordinate,
-/// runs only when that variance is above the threshold or the surrogate
-/// reports three or more negative modes. A resolved surrogate with fewer
+/// The true stencil runs only when that variance is above the threshold
+/// or the surrogate reports three or more negative modes. Full, the
+/// default, is two force evaluations per Cartesian coordinate and a
+/// resolution that includes the rigid columns. Vibrational displaces only
+/// the complement; its resolution is the measured block and can call a
+/// borderline mode resolved where full leaves it unresolved. A resolved
+/// surrogate with fewer
 /// negatives than that does not spend true calls and does not refuse:
 /// the mean Hessian on the hollow adatom reports two negatives, or none,
 /// at a true index-1 saddle.
@@ -395,14 +403,18 @@ inline constexpr double indexGateNoiseFloor() noexcept { return 1e-12; }
     const gpr::AtomsConfiguration* atoms, gpr::GaussianProcessRegression* gp,
     double variance, double variance_threshold, double move,
     double stencil_step, const NEBOracle* oracle,
-    const NEBBatchOracle* batch = nullptr, Eigen::Index batch_chunk = 0);
+    const NEBBatchOracle* batch = nullptr, Eigen::Index batch_chunk = 0,
+    gpr::optim::VibrationalStencil stencil =
+        gpr::optim::VibrationalStencil::Full);
 
 /// Directions of a true-oracle Hessian stencil of a band geometry in the
 /// frame of `atoms` (masses, frozen atoms, cell), the same frame
 /// decideVibrationalIndex and certifyForceStoppedNeb measure in. Null
-/// `atoms` is a free molecule with unit masses.
+/// `atoms` is a free molecule with unit masses. Full is every coordinate.
 [[nodiscard]] Eigen::MatrixXd oracleStencilDirections(
-    const Eigen::VectorXd& positions, const gpr::AtomsConfiguration* atoms);
+    const Eigen::VectorXd& positions, const gpr::AtomsConfiguration* atoms,
+    gpr::optim::VibrationalStencil stencil =
+        gpr::optim::VibrationalStencil::Full);
 
 /// Apply `decision` to a force-converged result. A refusal with outer
 /// iterations still below `outer_budget` steps the climbing image and

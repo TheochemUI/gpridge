@@ -27,15 +27,16 @@ struct Frame {
     bool usable = false;
 };
 
-/// The frame's stencil directions: the vibrational complement of a free
-/// geometry, every coordinate of an anchored one, the moving coordinates
-/// when the row also holds frozen atoms.
+/// The frame's stencil directions. Full is every coordinate. Vibrational
+/// is the complement of a free geometry, every coordinate of an anchored
+/// one, and the moving coordinates when the row also holds frozen atoms.
 Eigen::MatrixXd stencilDirections(const Frame& frame,
-                                  const Eigen::VectorXd& positions)
+                                  const Eigen::VectorXd& positions,
+                                  gpr::optim::VibrationalStencil mode)
 {
-    return gpr::optim::vibrationalStencilDirections(
-        positions, frame.masses, frame.periodic, frame.anchored,
-        frame.frozen_ptr);
+    return gpr::optim::stencilDirectionsForMode(mode, positions, frame.masses,
+                                                frame.periodic, frame.anchored,
+                                                frame.frozen_ptr);
 }
 
 Frame frameFor(const Eigen::VectorXd& positions,
@@ -128,12 +129,13 @@ VibrationalIndexDecision fromMeasurement(const VibrationalIndexMeasurement& meas
 }  // namespace
 
 Eigen::MatrixXd oracleStencilDirections(const Eigen::VectorXd& positions,
-                                        const gpr::AtomsConfiguration* atoms)
+                                        const gpr::AtomsConfiguration* atoms,
+                                        gpr::optim::VibrationalStencil stencil)
 {
     const Frame frame = frameFor(positions, atoms);
     if (!frame.usable)
         throw std::invalid_argument("invalid geometry for an oracle stencil");
-    return stencilDirections(frame, positions);
+    return stencilDirections(frame, positions, stencil);
 }
 
 VibrationalIndexDecision decideVibrationalIndex(
@@ -141,7 +143,7 @@ VibrationalIndexDecision decideVibrationalIndex(
     const gpr::AtomsConfiguration* atoms, gpr::GaussianProcessRegression* gp,
     double variance, double variance_threshold, double move,
     double stencil_step, const NEBOracle* oracle, const NEBBatchOracle* batch,
-    Eigen::Index batch_chunk)
+    Eigen::Index batch_chunk, gpr::optim::VibrationalStencil stencil)
 {
     VibrationalIndexDecision decision;
     const Frame frame = frameFor(positions, atoms);
@@ -212,14 +214,16 @@ VibrationalIndexDecision decideVibrationalIndex(
     }
     // A free molecule whose coordinates are pure rigid motion has no
     // vibrational index. Leave the caller's convergence claim unchanged
-    // and spend no true evaluations.
-    if (!frame.anchored && frame.frozen_ptr == nullptr &&
+    // and spend no true evaluations. Full still measures every coordinate.
+    if (stencil == gpr::optim::VibrationalStencil::Vibrational &&
+        !frame.anchored && frame.frozen_ptr == nullptr &&
         gpr::optim::vibrationalComplement(positions, frame.masses).cols() ==
             0) {
         decision.checked = false;
         return decision;
     }
-    const Eigen::MatrixXd directions = stencilDirections(frame, positions);
+    const Eigen::MatrixXd directions =
+        stencilDirections(frame, positions, stencil);
     CartesianOracleStencil stencil;
     if (gradient_ptr != nullptr) {
         const CartesianOracleCenter center{positions, 0.0, gradient};
@@ -312,7 +316,8 @@ struct StencilRecord {
 
 std::map<std::string, StencilRecord> stencil_cache;
 
-std::string geometryKey(const Eigen::VectorXd& center)
+std::string geometryKey(const Eigen::VectorXd& center,
+                        gpr::optim::VibrationalStencil mode)
 {
     std::ostringstream out;
     out.setf(std::ios::fixed);
@@ -321,6 +326,7 @@ std::string geometryKey(const Eigen::VectorXd& center)
         if (i) out << ',';
         out << center(i);
     }
+    out << (mode == gpr::optim::VibrationalStencil::Vibrational ? "|v" : "|f");
     return out.str();
 }
 
@@ -484,6 +490,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
         return;
     const double step =
         gpr::optim::stencilStepOrDefault(config.ci_stencil_step);
+    const gpr::optim::VibrationalStencil stencil_mode =
+        config.vibrational_stencil;
     const Frame frame = frameFor(climbing.positions, atoms);
     if (!frame.usable) return;
     gpr::optim::ForceStopStencilQuery query;
@@ -491,7 +499,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     query.requested = config.force_stop_certificate;
     query.following_stage_owns_certificate = config.saddle_stage_follows;
     query.columns_already_measured =
-        stencil_cache.find(geometryKey(climbing.positions)) !=
+        stencil_cache.find(geometryKey(climbing.positions, stencil_mode)) !=
         stencil_cache.end();
     const gpr::optim::ForceStopStencilPlan plan =
         gpr::optim::planForceStopStencil(query);
@@ -517,7 +525,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     const auto measure_once = [&]() {
         gpr::optim::ForceStopMeasurement measured;
         const Eigen::VectorXd center = climbing.positions;
-        const std::string key = geometryKey(center);
+        const std::string key = geometryKey(center, stencil_mode);
         const auto cached = stencil_cache.find(key);
         if (cached != stencil_cache.end()) {
             latest = cached->second.index;
@@ -533,7 +541,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
         const bool reuse = climbing.gradient.size() == center.size() &&
                            climbing.gradient.allFinite() &&
                            std::isfinite(climbing.energy);
-        const Eigen::MatrixXd directions = stencilDirections(frame, center);
+        const Eigen::MatrixXd directions =
+            stencilDirections(frame, center, stencil_mode);
         if (reuse) {
             const CartesianOracleCenter held{center, climbing.energy,
                                              climbing.gradient};
@@ -575,7 +584,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     gpr::optim::ForceStopCertificateResult outcome;
     if (config.saddle_stage_follows) {
         const auto cached =
-            stencil_cache.find(geometryKey(climbing.positions));
+            stencil_cache.find(geometryKey(climbing.positions, stencil_mode));
         gpr::optim::ForceStopMeasurement prior;
         if (cached != stencil_cache.end()) {
             prior = cached->second.measurement;

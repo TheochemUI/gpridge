@@ -2,11 +2,13 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-// A true-oracle Hessian check of a free molecule displaces only along its
-// vibrations: 2 (3N-6) calls, 2 (3N-5) for a linear molecule. Frozen atoms
-// anchor the rest, so only the moving coordinates are displaced. The
-// verdict and the vibrational curvatures are those of the stencil along
-// every Cartesian coordinate.
+// The default true-oracle Hessian stencil displaces every Cartesian
+// coordinate: 2 * 3N calls when the center gradient is already known, and
+// the resolution is that of the full stencil. The vibrational stencil is
+// opt-in. It displaces 2 (3N-6) directions, 2 (3N-5) for a linear
+// molecule, and only the moving coordinates when an atom is frozen. Its
+// resolution is the measured block and can call a borderline mode resolved
+// where the full stencil leaves it unresolved.
 #include <gtest/gtest.h>
 
 #include <array>
@@ -19,6 +21,7 @@
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/NEBPath.h"
 #include "../../../gpr/neb/VibrationalIndexGate.h"
+#include "../../../gpr/optimization/VibrationalStencil.h"
 
 namespace {
 
@@ -154,13 +157,14 @@ std::unique_ptr<Counted> counting(const PairSurface& surface)
 
 gpr::neb::VibrationalIndexDecision decide(const PairSurface& surface,
                                           const gpr::AtomsConfiguration& atoms,
-                                          Counted& counted)
+                                          Counted& counted,
+                                          gpr::optim::VibrationalStencil mode)
 {
     const Eigen::VectorXd& x = surface.reference;
     return gpr::neb::decideVibrationalIndex(
         x, surface.gradient(x), &atoms, nullptr,
         std::numeric_limits<double>::quiet_NaN(), 1.0e-6, kMove, kStep,
-        &counted.oracle);
+        &counted.oracle, nullptr, 0, mode);
 }
 
 void expectSameSpectrum(const Eigen::VectorXd& got, const Eigen::VectorXd& want)
@@ -179,11 +183,12 @@ TEST(VibrationalStencilCount, FreeMoleculeDisplacesOnlyItsVibrations)
     const Eigen::VectorXd m = masses();
     const gpr::AtomsConfiguration atoms = frameOf(m);
     const auto counted = counting(surface);
-    const auto decision = decide(surface, atoms, *counted);
+    const auto decision = decide(surface, atoms, *counted,
+                                 gpr::optim::VibrationalStencil::Vibrational);
     ASSERT_TRUE(decision.checked);
     EXPECT_STREQ(decision.source, "true");
     // Six vibrations of four free atoms, each displaced both ways. The
-    // center gradient was supplied. Every Cartesian coordinate cost 24.
+    // center gradient was supplied. The full stencil costs 24.
     EXPECT_EQ(decision.true_calls, 2 * (3 * 4 - 6));
     EXPECT_EQ(counted->calls, 2 * (3 * 4 - 6));
 
@@ -205,7 +210,8 @@ TEST(VibrationalStencilCount, FrozenAtomDisplacesOnlyTheMovingAtoms)
     atoms.is_frozen.setConstant(MOVING_ATOM);
     atoms.is_frozen(0, 3) = FROZEN_ATOM;
     const auto counted = counting(surface);
-    const auto decision = decide(surface, atoms, *counted);
+    const auto decision = decide(surface, atoms, *counted,
+                                 gpr::optim::VibrationalStencil::Vibrational);
     ASSERT_TRUE(decision.checked);
     // The frozen atom anchors every rigid motion and never moves: each
     // coordinate of the three moving atoms is displaced both ways.
@@ -227,7 +233,8 @@ TEST(VibrationalStencilCount, LinearMoleculeDisplacesOnlyItsVibrations)
     const Eigen::VectorXd m = masses();
     const gpr::AtomsConfiguration atoms = frameOf(m);
     const auto counted = counting(surface);
-    const auto decision = decide(surface, atoms, *counted);
+    const auto decision = decide(surface, atoms, *counted,
+                                 gpr::optim::VibrationalStencil::Vibrational);
     ASSERT_TRUE(decision.checked);
     // A linear molecule has two rotations: 3N-5 vibrations.
     EXPECT_EQ(decision.true_calls, 2 * (3 * 4 - 5));
@@ -247,7 +254,8 @@ TEST(VibrationalStencilCount, PeriodicCellKeepsTheRotations)
     gpr::AtomsConfiguration atoms = frameOf(m);
     atoms.cell[0] = atoms.cell[4] = atoms.cell[8] = 12.0;
     const auto counted = counting(surface);
-    const auto decision = decide(surface, atoms, *counted);
+    const auto decision = decide(surface, atoms, *counted,
+                                 gpr::optim::VibrationalStencil::Vibrational);
     ASSERT_TRUE(decision.checked);
     // Rotations are not symmetries of a periodic cell, so they are measured;
     // only the three translations are rebuilt.
@@ -286,6 +294,7 @@ TEST(VibrationalStencilCount, BandForceStopCertificateDisplacesOnlyVibrations)
 
     gpr::neb::GPNEBConfig config;
     config.force_stop_certificate = true;
+    config.vibrational_stencil = gpr::optim::VibrationalStencil::Vibrational;
     config.saddle_stage_follows = false;
     config.conv_tol = 0.05;
     config.ci_stencil_step = kStep;
@@ -298,31 +307,83 @@ TEST(VibrationalStencilCount, BandForceStopCertificateDisplacesOnlyVibrations)
     EXPECT_EQ(counted->calls, 2 * (3 * 4 - 6));
 }
 
-TEST(VibrationalStencilCount, LoneAtomCertificateDisplacesEveryCoordinate)
+void expectFullMatchesCartesian(const PairSurface& surface,
+                                const gpr::AtomsConfiguration& atoms,
+                                const Eigen::VectorXi* frozen = nullptr)
 {
-    // One atom moves only in an external field: its three coordinates are
-    // its frame, and the band certificate displaces each of them.
+    const auto counted = counting(surface);
+    const auto decision =
+        decide(surface, atoms, *counted, gpr::optim::VibrationalStencil::Full);
+    ASSERT_TRUE(decision.checked);
+    EXPECT_STREQ(decision.source, "true");
+    EXPECT_EQ(decision.true_calls, 2 * surface.reference.size());
+    EXPECT_EQ(counted->calls, 2 * surface.reference.size());
+
+    const auto full = cartesianReference(surface, masses(), frozen);
+    ASSERT_TRUE(full.measured) << full.reason;
+    EXPECT_EQ(decision.negative, full.negative);
+    EXPECT_EQ(decision.unresolved, full.unresolved);
+    EXPECT_DOUBLE_EQ(decision.resolution, full.resolution);
+    expectSameSpectrum(decision.curvatures, full.curvatures);
+}
+
+TEST(VibrationalStencilCount, DefaultFullMatchesTheCartesianStencil)
+{
+    // Omitting the stencil selects full: the same calls, classification
+    // and resolution as the stencil along every coordinate.
+    const Eigen::VectorXd m = masses();
+    {
+        const PairSurface surface = tetrahedron();
+        const gpr::AtomsConfiguration atoms = frameOf(m);
+        const auto counted = counting(surface);
+        const auto decision = gpr::neb::decideVibrationalIndex(
+            surface.reference, surface.gradient(surface.reference), &atoms,
+            nullptr, std::numeric_limits<double>::quiet_NaN(), 1.0e-6, kMove,
+            kStep, &counted->oracle);
+        const auto full = cartesianReference(surface, m);
+        ASSERT_TRUE(decision.checked);
+        ASSERT_TRUE(full.measured) << full.reason;
+        EXPECT_EQ(decision.true_calls, 24);
+        EXPECT_EQ(counted->calls, 24);
+        EXPECT_EQ(decision.negative, full.negative);
+        EXPECT_EQ(decision.unresolved, full.unresolved);
+        EXPECT_DOUBLE_EQ(decision.resolution, full.resolution);
+    }
+    expectFullMatchesCartesian(tetrahedron(), frameOf(m));
+    {
+        gpr::AtomsConfiguration atoms = frameOf(m);
+        atoms.is_frozen.resize(1, 4);
+        atoms.is_frozen.setConstant(MOVING_ATOM);
+        atoms.is_frozen(0, 3) = FROZEN_ATOM;
+        Eigen::VectorXi frozen = Eigen::VectorXi::Zero(4);
+        frozen(3) = 1;
+        expectFullMatchesCartesian(tetrahedron(), atoms, &frozen);
+    }
+    expectFullMatchesCartesian(chain(), frameOf(m));
+    gpr::AtomsConfiguration periodic = frameOf(m);
+    periodic.cell[0] = periodic.cell[4] = periodic.cell[8] = 12.0;
+    expectFullMatchesCartesian(tetrahedron(), periodic);
+}
+
+TEST(VibrationalStencilCount, BandForceStopDefaultMatchesTheCartesianStencil)
+{
     gpr::neb::resetForceStopStencilCache();
-    const Eigen::Vector3d minimum(0.1, -0.2, 0.3);
-    int calls = 0;
-    gpr::neb::NEBOracle bowl = [&](const Eigen::VectorXd& x) {
-        ++calls;
-        const Eigen::VectorXd d = x - minimum;
-        return std::pair<double, Eigen::VectorXd>{0.5 * d.squaredNorm(), d};
-    };
-    const Eigen::VectorXd centre = minimum;
-    Eigen::VectorXd shift = Eigen::VectorXd::Zero(3);
-    shift(0) = 0.3;
+    const PairSurface surface = tetrahedron();
+    const Eigen::VectorXd m = masses();
+    const gpr::AtomsConfiguration atoms = frameOf(m);
+    const Eigen::VectorXd& saddle = surface.reference;
+    Eigen::VectorXd shift = Eigen::VectorXd::Zero(saddle.size());
+    shift(3) = 0.3;
 
     gpr::neb::GPNEBResult result;
     result.converged = true;
     result.max_energy_image = 1;
     result.path =
-        std::make_unique<gpr::neb::NEBPath>(centre - shift, centre + shift, 1);
+        std::make_unique<gpr::neb::NEBPath>(saddle - shift, saddle + shift, 1);
     auto& climbing = result.path->image(1);
-    climbing.positions = centre;
-    climbing.energy = 0.0;
-    climbing.gradient = Eigen::VectorXd::Zero(3);
+    climbing.positions = saddle;
+    climbing.energy = surface.energy(saddle);
+    climbing.gradient = surface.gradient(saddle);
     climbing.evaluated = true;
 
     gpr::neb::GPNEBConfig config;
@@ -330,8 +391,55 @@ TEST(VibrationalStencilCount, LoneAtomCertificateDisplacesEveryCoordinate)
     config.saddle_stage_follows = false;
     config.conv_tol = 0.05;
     config.ci_stencil_step = kStep;
-    gpr::neb::certifyForceStoppedNeb(result, bowl, config, nullptr);
-    EXPECT_EQ(result.force_stop_certificate_calls, 2 * 3);
-    EXPECT_EQ(calls, 2 * 3);
-    EXPECT_FALSE(result.force_stop_certified);
+    const auto counted = counting(surface);
+    gpr::neb::certifyForceStoppedNeb(result, counted->oracle, config, &atoms);
+    const auto full = cartesianReference(surface, m);
+    ASSERT_TRUE(full.measured) << full.reason;
+    EXPECT_EQ(result.index_negative, full.negative);
+    EXPECT_EQ(result.index_unresolved, full.unresolved);
+    EXPECT_DOUBLE_EQ(result.index_resolution, full.resolution);
+    EXPECT_EQ(result.force_stop_certificate_calls, 2 * saddle.size());
+    EXPECT_EQ(counted->calls, 2 * saddle.size());
+}
+
+TEST(VibrationalStencilCount, LoneAtomCertificateDisplacesEveryCoordinate)
+{
+    // One atom moves only in an external field: its three coordinates are
+    // its frame, and both stencils displace each of them.
+    for (const auto mode: {gpr::optim::VibrationalStencil::Full,
+                           gpr::optim::VibrationalStencil::Vibrational}) {
+        gpr::neb::resetForceStopStencilCache();
+        const Eigen::Vector3d minimum(0.1, -0.2, 0.3);
+        int calls = 0;
+        gpr::neb::NEBOracle bowl = [&](const Eigen::VectorXd& x) {
+            ++calls;
+            const Eigen::VectorXd d = x - minimum;
+            return std::pair<double, Eigen::VectorXd>{0.5 * d.squaredNorm(), d};
+        };
+        const Eigen::VectorXd centre = minimum;
+        Eigen::VectorXd shift = Eigen::VectorXd::Zero(3);
+        shift(0) = 0.3;
+
+        gpr::neb::GPNEBResult result;
+        result.converged = true;
+        result.max_energy_image = 1;
+        result.path = std::make_unique<gpr::neb::NEBPath>(centre - shift,
+                                                          centre + shift, 1);
+        auto& climbing = result.path->image(1);
+        climbing.positions = centre;
+        climbing.energy = 0.0;
+        climbing.gradient = Eigen::VectorXd::Zero(3);
+        climbing.evaluated = true;
+
+        gpr::neb::GPNEBConfig config;
+        config.force_stop_certificate = true;
+        config.vibrational_stencil = mode;
+        config.saddle_stage_follows = false;
+        config.conv_tol = 0.05;
+        config.ci_stencil_step = kStep;
+        gpr::neb::certifyForceStoppedNeb(result, bowl, config, nullptr);
+        EXPECT_EQ(result.force_stop_certificate_calls, 2 * 3);
+        EXPECT_EQ(calls, 2 * 3);
+        EXPECT_FALSE(result.force_stop_certified);
+    }
 }

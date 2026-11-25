@@ -475,6 +475,7 @@ struct CliArgs {
     // --irc-saddle-hessian. measured builds the Cartesian stencil.
     // model uses the fitted mean Hessian when that stencil was not stored.
     std::string irc_saddle_hessian = "measured";
+    std::string vibrational_stencil = "full";
     bool gp_reactive_types = true;            // --gp-reactive-types
     int saddle_polish_max_steps = 8;          // --saddle-polish-max-steps
     double first_attempt_wall_seconds = 0.0;  // --first-attempt-wall-seconds
@@ -874,6 +875,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "and leave a higher-order point along its extra negative mode. With "
      "false the search returns at the force stop and the index is a separate "
      "validation. Default false; --oracle-stencil implies true."},
+    {"Trust / certificates", "--vibrational-stencil <full|vibrational>",
+     "Coordinates a true-oracle Hessian stencil displaces. full (default) "
+     "measures every Cartesian coordinate, and the resolution includes the "
+     "rigid columns. vibrational displaces only the vibrational directions "
+     "and can call a borderline mode resolved where full calls it unresolved. "
+     "TOML: [band] vibrational_stencil."},
     {"Trust / certificates", "--band-midpoint-certificate <bool>",
      "Additional path-resolution certificate: relax segment midpoints and "
      "measure suspected ridges above the climbing image. Default false."},
@@ -1783,6 +1790,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.metatomic_so3_policy = meta_cfg.so3_policy;
     a.metatomic_uncertainty = meta_cfg.uncertainty_threshold;
     a.irc_saddle_hessian = driver_cfg.irc_saddle_hessian;
+    a.vibrational_stencil = driver_cfg.vibrational_stencil;
 
     // ---- NEB driver knobs (GPNEBConfig) ----------------------------------
     a.nebmode = configEnumName(neb_cfg.mode);
@@ -2084,6 +2092,18 @@ CliArgs parseCli(int argc, char** argv)
                                "model, got " +
                                text);
                        a.irc_saddle_hessian = text;
+                   }));
+    parser.add(Option("--vibrational-stencil")
+                   .argName("full|vibrational")
+                   .handler([&](std::string_view value) {
+                       gpr::optim::VibrationalStencil mode;
+                       if (!gpr::optim::parseVibrationalStencil(value, mode))
+                           throw std::invalid_argument(
+                               "--vibrational-stencil requires full or "
+                               "vibrational, got " +
+                               std::string(value));
+                       a.vibrational_stencil =
+                           gpr::optim::vibrationalStencilName(mode);
                    }));
     boolOpt("--gp-reactive-types", a.gp_reactive_types);
     boolOpt("--climbing-image-converged-only", a.climbing_image_converged_only);
@@ -2714,6 +2734,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("band_leak_bound", bstr(a.band_leak_bound));
     add("irc_certificate", bstr(a.irc_certificate));
     add("irc_saddle_hessian", a.irc_saddle_hessian);
+    add("vibrational_stencil", a.vibrational_stencil);
     add("first_attempt_wall_seconds", dstr(a.first_attempt_wall_seconds));
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
@@ -3806,6 +3827,14 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     // Asking for the stencil file is asking for the certificate.
     config.force_stop_certificate =
         cli.force_stop_certificate || cli.oracle_stencil_output != nullptr;
+    {
+        gpr::optim::VibrationalStencil mode =
+            gpr::optim::VibrationalStencil::Full;
+        if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil, mode))
+            throw std::invalid_argument(
+                "--vibrational-stencil requires full or vibrational");
+        config.vibrational_stencil = mode;
+    }
     config.band_midpoint_certificate = cli.band_midpoint_certificate;
     config.hold_refined_spacing = cli.hold_refined_spacing;
     config.band_leak_bound = cli.band_leak_bound;
@@ -5334,7 +5363,7 @@ static int runGprn(int argc, char** argv)
                 cli.lbfgs_max_move > 0.0 ? cli.lbfgs_max_move
                                          : cli.oracle_stencil_step,
                 cli.oracle_stencil_step, &oracle, &config.batch_oracle,
-                config.oracle_batch_chunk);
+                config.oracle_batch_chunk, config.vibrational_stencil);
             gpr::neb::applyVibrationalIndexDecision(
                 oci.neb_result, decision, /*outer_budget=*/0);
             oracle_call_ledger.recordCertificate(decision.true_calls);
@@ -5445,7 +5474,8 @@ static int runGprn(int argc, char** argv)
             saddle_positions, cli.oracle_stencil_step,
             gpr::neb::oracleStencilDirections(
                 saddle_positions,
-                session_owner ? &session_owner->atoms_config : nullptr),
+                session_owner ? &session_owner->atoms_config : nullptr,
+                config.vibrational_stencil),
             oracle, &config.batch_oracle, config.oracle_batch_chunk);
         const int validation_calls =
             gpr::neb::reduceOracleProviderCalls(
@@ -5964,7 +5994,7 @@ static int runGprn(int argc, char** argv)
                         gpr::optim::ircStencilDirections(
                             saddle,
                             gpr::optim::massesFromAtomicNumbers(numbers),
-                            held_directions));
+                            held_directions, config.vibrational_stencil));
                 bool stencil_held = saddle_points.cols() > 0;
                 for (Eigen::Index j = 0;
                      j < saddle_points.cols() && stencil_held; ++j)
@@ -6006,7 +6036,8 @@ static int runGprn(int argc, char** argv)
                         return oracle(position);
                     },
                     &endpoint_cache, gpr::optim::defaultStencilStep(), irc_stop,
-                    &known_rows, model_hessian_ptr, held_directions);
+                    &known_rows, model_hessian_ptr, held_directions,
+                    config.vibrational_stencil);
                 std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                           << "\n";
                 if (endpoint_report.unresolved && wall_clock_limit &&

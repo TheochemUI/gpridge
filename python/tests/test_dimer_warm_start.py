@@ -2,11 +2,11 @@
 
 The GP that GPNEB filled carries the climbing-image data, so a dimer that
 starts at the climbing image finds the saddle with its first oracle call.
-A force stop includes an index certificate: one displacement either side
-of the midpoint along each vibrational direction is measured and counts as
-an oracle call. The pair is a linear molecule with 3N - 5 = 1 vibration,
-the bond stretch. The search itself costs one call and the certificate
-2 * (3N - 5) more.
+The default force-stop certificate is Cartesian: one displacement either
+side of the midpoint along each coordinate, so the search costs one call
+and the certificate 2 * 3 * n_atoms more. ``vibrational_stencil="vibrational"``
+measures only the bond stretch of this linear pair, 2 * (3N - 5), and can
+call a borderline mode resolved where the full stencil leaves it unresolved.
 """
 
 import numpy as np
@@ -52,10 +52,9 @@ def _pair(distance):
     )
 
 
-def test_warm_dimer_stops_on_its_first_call_and_spends_the_rest_on_the_certificate():
-    from gpr_optim import GaussianProcess, GPDimer, GPNEB
+def _warm_band(fmax):
+    from gpr_optim import GaussianProcess, GPNEB
 
-    fmax = 0.05
     gp = GaussianProcess(uncertainty="map")
     band = GPNEB(
         [_pair(1.0)] + [_pair(1.0) for _ in range(5)] + [_pair(2.0)],
@@ -66,6 +65,14 @@ def test_warm_dimer_stops_on_its_first_call_and_spends_the_rest_on_the_certifica
     )
     band.interpolate("linear")
     assert band.run(fmax=fmax, steps=100)
+    return gp, band
+
+
+def test_warm_dimer_stops_on_its_first_call_and_spends_the_rest_on_the_certificate():
+    from gpr_optim import GPDimer
+
+    fmax = 0.05
+    gp, band = _warm_band(fmax)
     observations = gp.n_observations
 
     oracle = RecordingDoubleWell()
@@ -76,9 +83,38 @@ def test_warm_dimer_stops_on_its_first_call_and_spends_the_rest_on_the_certifica
     assert dimer.run(fmax=fmax, steps=100)
     assert dimer.termination_reason == "force_converged"
 
-    n_vibrations = 3 * len(oracle.positions[0]) - 5
+    n_coordinates = 3 * len(oracle.positions[0])
     assert dimer.oracle_calls == len(oracle.positions)
     assert oracle.fmax[0] < fmax
+    assert dimer.oracle_calls == 1 + 2 * n_coordinates
+    assert gp.n_observations - observations == dimer.oracle_calls
+
+    centre = oracle.positions[0].ravel()
+    for geometry in oracle.positions[1:]:
+        changed = np.flatnonzero(geometry.ravel() != centre)
+        assert changed.size == 1
+
+
+def test_warm_dimer_vibrational_stencil_counts_the_bond_stretch():
+    from gpr_optim import GPDimer
+
+    fmax = 0.05
+    gp, band = _warm_band(fmax)
+    observations = gp.n_observations
+
+    oracle = RecordingDoubleWell()
+    dimer = GPDimer(
+        band.images[band.max_energy_image],
+        oracle=oracle,
+        gp=gp,
+        verbose=False,
+        vibrational_stencil="vibrational",
+    )
+    assert dimer.run(fmax=fmax, steps=100)
+    assert dimer.termination_reason == "force_converged"
+
+    n_vibrations = 3 * len(oracle.positions[0]) - 5
+    assert dimer.oracle_calls == len(oracle.positions)
     assert dimer.oracle_calls == 1 + 2 * n_vibrations
     assert gp.n_observations - observations == dimer.oracle_calls
 

@@ -6324,9 +6324,8 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
     const auto measure = [&]() {
         gpr::optim::ForceStopMeasurement measured;
         const Eigen::VectorXd center = getFinalCoordOfMidPoint();
-        const Eigen::MatrixXd directions =
-            gpr::optim::vibrationalStencilDirections(center, masses, periodic,
-                                                     anchored);
+        const Eigen::MatrixXd directions = gpr::optim::stencilDirectionsForMode(
+            vibrational_stencil_, center, masses, periodic, anchored);
         const Eigen::Index count = directions.cols();
         // The removed rigid columns are rebuilt about the center gradient.
         // The midpoint already holds it unless it was never evaluated.

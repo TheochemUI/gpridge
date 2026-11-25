@@ -734,7 +734,7 @@ TEST(EndpointConnectivity, EachGeometryIsOneOracleCall)
 }
 
 // Rows the search already holds — the saddle's central-difference
-// stencil along its vibrational directions and the deposited endpoints —
+// stencil along every Cartesian coordinate and the deposited endpoints —
 // are not evaluated again. The
 // mode and both ends stay the bits of a walk that measured them. A
 // row one ulp off a stencil point is not that point: its gradient is
@@ -821,10 +821,10 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
         EXPECT_EQ(guarded.mode(i), plain.mode(i)) << i;
 }
 
-// The measured stencil is 2 (3N - 6) force evaluations. A model Hessian of
-// that same matrix is not measured again when the true force agrees the
-// mode is imaginary. A model Hessian the true force rejects is discarded
-// and the stencil is measured, so the mode is the measured one.
+// The measured stencil is two force evaluations per Cartesian coordinate. A
+// model Hessian of that same matrix is not measured again when the true force
+// agrees the mode is imaginary. A model Hessian the true force rejects is
+// discarded and the stencil is measured, so the mode is the measured one.
 TEST(EndpointConnectivity, ModelHessianSkipsTheConfirmedStencil)
 {
     DoubleWell surface;
@@ -834,7 +834,7 @@ TEST(EndpointConnectivity, ModelHessianSkipsTheConfirmedStencil)
     const Eigen::VectorXd reactant = surface.geometry(0.0);
     const Eigen::VectorXd product = surface.geometry(2.0);
     // The symmetrized central-difference matrix the walk measures along
-    // the saddle's vibrational directions.
+    // every Cartesian coordinate of the saddle.
     const Eigen::MatrixXd directions =
         gpr::optim::ircStencilDirections(saddle, surface.masses, nullptr);
     Eigen::MatrixXd hessian;

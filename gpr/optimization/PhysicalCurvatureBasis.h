@@ -12,6 +12,7 @@
 #include "../../structures/Structures.h"
 #include "../auxiliary/MinImage.h"
 #include "../dimer/Dimer.h"
+#include "VibrationalStencil.h"
 
 namespace gpr::optim {
 
@@ -116,7 +117,7 @@ inline Eigen::MatrixXd physicalCurvatureBasis(
         exclude_rotations && !gpr::geometry::cellIsMicLattice(config.cell));
 }
 
-/// Displacement directions of every true-oracle Hessian stencil: the
+/// Displacement directions of the vibrational stencil: the
 /// orthonormal Cartesian basis B of ker(R^T M), 3N-6 columns (3N-5 for a
 /// linear molecule, 3N-3 in a periodic cell, where rotations are not
 /// symmetries). An anchored geometry keeps every coordinate, and so does a
@@ -146,6 +147,19 @@ inline Eigen::MatrixXd vibrationalStencilDirections(
         return Eigen::MatrixXd::Identity(dimension, dimension);
     return detail::rigidMotionComplement(positions.transpose(), masses,
                                          !periodic);
+}
+
+/// Full measures every Cartesian coordinate. Vibrational uses
+/// vibrationalStencilDirections. A lone atom is the identity in both.
+inline Eigen::MatrixXd stencilDirectionsForMode(
+    VibrationalStencil mode, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& masses, bool periodic, bool anchored,
+    const Eigen::VectorXi* frozen = nullptr)
+{
+    if (mode == VibrationalStencil::Vibrational)
+        return vibrationalStencilDirections(positions, masses, periodic,
+                                            anchored, frozen);
+    return Eigen::MatrixXd::Identity(positions.size(), positions.size());
 }
 
 /// True when every direction is a distinct coordinate axis: the stencil of

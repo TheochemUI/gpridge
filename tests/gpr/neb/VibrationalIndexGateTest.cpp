@@ -56,13 +56,15 @@ struct ModelSurface {
     }
 };
 
-gpr::neb::VibrationalIndexMeasurement measureAt(const ModelSurface& surface,
-                                                const Eigen::VectorXd& position,
-                                                double move)
+gpr::neb::VibrationalIndexMeasurement measureAt(
+    const ModelSurface& surface, const Eigen::VectorXd& position, double move,
+    gpr::optim::VibrationalStencil mode =
+        gpr::optim::VibrationalStencil::Vibrational)
 {
     return gpr::neb::measureVibrationalIndex(
         position, surface.masses, 1.0e-3, move,
-        [&](const Eigen::VectorXd& point) { return surface.gradient(point); });
+        [&](const Eigen::VectorXd& point) { return surface.gradient(point); },
+        nullptr, nullptr, mode);
 }
 
 Eigen::VectorXd relaxForce(const ModelSurface& surface, Eigen::VectorXd position,
@@ -84,8 +86,10 @@ Eigen::VectorXd relaxForce(const ModelSurface& surface, Eigen::VectorXd position
     return position;
 }
 
-// The three vibrations of the triatomic, displaced both ways, and the
-// center gradient the rigid columns are rebuilt about.
+// The opt-in vibrational stencil: the three vibrations of the triatomic,
+// displaced both ways, and the center gradient the rigid columns are
+// rebuilt about. The default full stencil displaces every coordinate and
+// does not add that center call.
 constexpr int kStencilCalls = 2 * 3 + 1;
 
 }  // namespace
@@ -151,7 +155,29 @@ TEST(VibrationalIndexGate, EmptyMovingSetUsesTheTrueStencil)
     EXPECT_TRUE(decision.accept);
     EXPECT_STREQ(decision.source, "true");
     EXPECT_EQ(decision.negative, 1);
-    EXPECT_GT(decision.true_calls, 0);
+    EXPECT_EQ(decision.true_calls, 2 * ModelSurface::dof);
+}
+
+TEST(VibrationalIndexGate, DefaultFullDisplacesEveryCoordinate)
+{
+    ModelSurface surface;
+    const auto refused = measureAt(surface, surface.reference, 0.25,
+                                   gpr::optim::VibrationalStencil::Full);
+    ASSERT_TRUE(refused.measured) << refused.reason;
+    EXPECT_FALSE(refused.pass);
+    EXPECT_EQ(refused.negative, 2);
+    EXPECT_EQ(refused.unresolved, 0);
+    EXPECT_EQ(refused.force_calls, 2 * ModelSurface::dof);
+
+    Eigen::VectorXd q = Eigen::VectorXd::Zero(3);
+    q(1) = std::sqrt(0.1);
+    const auto accepted = measureAt(surface, surface.position(q), 0.05,
+                                    gpr::optim::VibrationalStencil::Full);
+    ASSERT_TRUE(accepted.measured) << accepted.reason;
+    EXPECT_TRUE(accepted.pass);
+    EXPECT_EQ(accepted.negative, 1);
+    EXPECT_EQ(accepted.unresolved, 0);
+    EXPECT_EQ(accepted.force_calls, 2 * ModelSurface::dof);
 }
 
 TEST(VibrationalIndexGate, IndexOneSaddlePassesUnchanged)
