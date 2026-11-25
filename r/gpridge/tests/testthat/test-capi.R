@@ -1033,6 +1033,7 @@ test_that("harmonic halves match the analytic Lennard-Jones stretch", {
 test_that("searches report their halves without extra oracle calls", {
   consts <- gpr_constants()
   request_prefactor()
+  on.exit(request_prefactor(list(enabled = 0L)), add = TRUE)
   out <- neb_search(
     function(x) list(energy = sum(x * x) / 2, gradient = x),
     c(0, 0, 0, 0.4, 0, 0),
@@ -1058,6 +1059,9 @@ test_that("searches report their halves without extra oracle calls", {
     max_outer_iter = 5L, verbose = 0L
   )
   expect_null(mb$prefactor$transition)
+  err <- tryCatch(search_prefactor(consts$GPR_HTST_TRANSITION),
+                  gpridge_error = function(e) e)
+  expect_identical(err$status, consts$GPR_ERR_UNSUPPORTED)
 
   minimize(function(x) lennard_jones(x, 2L), c(0, 0, 0, 1.2, 0, 0),
            atoms_simple(2L), conv_tol = 1e-3, verbose = 0L)
@@ -1074,5 +1078,4 @@ test_that("searches report their halves without extra oracle calls", {
   err <- tryCatch(search_prefactor(consts$GPR_HTST_REACTANT),
                   gpridge_error = function(e) e)
   expect_identical(err$status, consts$GPR_ERR_UNSUPPORTED)
-  request_prefactor()
 })

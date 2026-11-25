@@ -4841,10 +4841,10 @@ static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
         Eigen::Map<const Eigen::VectorXd>(R_initial, n_coords);
     Eigen::VectorXd final_state =
         Eigen::Map<const Eigen::VectorXd>(R_final, n_coords);
-    const htst::SearchRequest request = htst::takeSearchRequest();
-    if (request.enabled && atoms == nullptr)
-        throw std::invalid_argument(
-            "prefactor requests need coordinates for a whole number of atoms");
+    htst::SearchRequest request = htst::takeSearchRequest();
+    // Without atoms (a 2D surface) no surrogate can be fitted; the search
+    // runs and stores no halves.
+    if (atoms == nullptr) request.enabled = false;
     if (request.enabled) htst::validateSearchRequest(request, *atoms, n_coords);
     htst::EvaluationRecord record;
     const auto evaluate = cpp_oracle;
