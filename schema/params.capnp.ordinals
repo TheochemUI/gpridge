@@ -297,3 +297,4 @@ OraclePlugin.libraryPath @1 Text
 OraclePlugin.opaquePayload @3 Data
 OraclePlugin.paramsPath @2 Text
 OraclePlugin.pluginName @0 Text
+Uncertainty.stablePosteriorVariance @7 Bool

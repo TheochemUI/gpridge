@@ -102,8 +102,9 @@ fields.
 |       1 | The schema before =schemaVersion=                                      |
 |       2 | =LinearAlgebra.mode=, =threads= and =trainingProductLibrary=           |
 |       3 | =InputParameters.potentialConfig=: the oracle's settings as an rgpot =PotentialConfig= |
-|       4 | =InputParameters.oraclePlugin=: an rgpot engine plugin for the oracle. A version 4 message that omits =gpr.prior= still reads as zeros, as does every older message and a legacy =gprd_params= message |
-|       5 | =NebParams.vibrationalStencil= and =DimerParams.vibrationalStencil= (=full= or =vibrational=), =GprModel.useRigidNullDeflation= (opt-in rigid-motion nullspace deflation), and canonical dimer defaults =prior.nu = 20= and =prior.s2 = 1=. Only a version 5 message that omits =gpr.prior= reads as those values. GP initialization rejects a non-positive nu or s2 |
+|       4 | =InputParameters.oraclePlugin=. A version 4 message that omits =gpr.prior= still reads as zeros, as does every older message and a legacy =gprd_params= message |
+|       5 | =NebParams.vibrationalStencil= and =DimerParams.vibrationalStencil=: =full= or =vibrational=. =GprModel.useRigidNullDeflation= opts into rigid-motion nullspace deflation. Canonical dimer defaults publish =prior.nu = 20= and =prior.s2 = 1=. A message whose schema version is at least 5 that omits =gpr.prior= reads as those values. GP initialization rejects a non-positive nu or s2 |
+|       6 | =Uncertainty.stablePosteriorVariance=: the process-wide =--stable-posterior-variance= switch |
 
 * Evolution rules
 

@@ -6,7 +6,9 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "../../../structures/Structures.h"
@@ -16,6 +18,7 @@
 #include "managers/io/FileManager.h"
 #include "managers/io/UnifiedConfigMessage.h"
 #include "schema/gprd_params.capnp.h"
+#include "schema/params.capnp.h"
 
 namespace gpr {
 namespace tests {
@@ -298,6 +301,53 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     EXPECT_EQ(unified.reader().getSchemaVersion(), 1);
 }
 
+// Versions 3 and 4 stay as released. Develop publishes version 5 for the
+// vibrational stencil. stablePosteriorVariance is version 6.
+TEST(ParameterLoading, SchemaVersionBumpsByOneFromOraclePlugin)
+{
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6);
+
+    const auto read = [](const char* path) {
+        std::ifstream in(path);
+        if (!in) throw std::runtime_error(std::string("missing ") + path);
+        return std::string(std::istreambuf_iterator<char>(in),
+                           std::istreambuf_iterator<char>());
+    };
+    const std::string schema = read("schema/params.capnp");
+    const std::string reference =
+        read("docs/orgmode/reference/bindings/capnp.org");
+    EXPECT_NE(schema.find("3, InputParameters.potentialConfig"),
+              std::string::npos);
+    EXPECT_NE(schema.find("4, InputParameters.oraclePlugin"),
+              std::string::npos);
+    EXPECT_NE(schema.find("5, NebParams.vibrationalStencil"),
+              std::string::npos);
+    EXPECT_NE(schema.find("6, Uncertainty.stablePosteriorVariance"),
+              std::string::npos);
+    EXPECT_EQ(schema.find("5, Uncertainty.stablePosteriorVariance"),
+              std::string::npos);
+    EXPECT_EQ(schema.find("7, Uncertainty.stablePosteriorVariance"),
+              std::string::npos);
+    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 5;"),
+              std::string::npos);
+    EXPECT_NE(schema.find("const currentSchemaVersion :UInt16 = 6;"),
+              std::string::npos);
+    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 7;"),
+              std::string::npos);
+    EXPECT_NE(reference.find("|       3 | =InputParameters.potentialConfig="),
+              std::string::npos);
+    EXPECT_NE(reference.find("|       4 | =InputParameters.oraclePlugin="),
+              std::string::npos);
+    EXPECT_NE(reference.find("|       5 | =NebParams.vibrationalStencil="),
+              std::string::npos);
+    EXPECT_NE(
+        reference.find("|       6 | =Uncertainty.stablePosteriorVariance="),
+        std::string::npos);
+    EXPECT_EQ(reference.find("|       7 |"), std::string::npos);
+    EXPECT_EQ(
+        reference.find("|       5 | =Uncertainty.stablePosteriorVariance="),
+        std::string::npos);
+}
 namespace {
 
 gpr::AtomsConfiguration twoAtomsForCapnpInit()
@@ -491,13 +541,13 @@ TEST(ParameterLoading, ExplicitCustomPriorRoundTripsAndZeroIsStillRejected)
 
 TEST(ParameterLoading, SchemaVersionFiveRoundTripsAndRejectsNewerVersions)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 5u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6u);
     {
         std::ifstream doc("docs/orgmode/development/design/params_capnp.org");
         ASSERT_TRUE(doc.is_open());
         const std::string text((std::istreambuf_iterator<char>(doc)),
                                std::istreambuf_iterator<char>());
-        EXPECT_NE(text.find("=currentSchemaVersion=\nis 5."),
+        EXPECT_NE(text.find("=currentSchemaVersion=\nis 6."),
                   std::string::npos);
     }
 
@@ -666,7 +716,7 @@ TEST(ParameterLoading, SchemaVersionFiveOmittedPriorUsesPublishedDefault)
 
     gpr::io::UnifiedConfigMessage unified(path.string());
     EXPECT_EQ(unified.reader().getSchemaVersion(), 5u);
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 5u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6u);
     gpr::InputParameters via;
     gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
     EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);
