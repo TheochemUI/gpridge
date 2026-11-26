@@ -59,6 +59,9 @@ public:
     bool prepareHssvdLocalMeanForTesting(
         const gpr::Coord& position, Eigen::Index& config_count,
         gpr::SexpatCF::PreparedAlphaK& local_mean) const;
+    // Replaces a fitted dual basis with the primal affine basis the dual
+    // factorize skipped, then checks mixture modes refuse that product.
+    void verifyPrimalHssvdRefusesMixtureCurvature();
 };
 
 } /* namespace tests */

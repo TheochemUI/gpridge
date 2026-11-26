@@ -19,25 +19,45 @@ inline double AtomicDimer::calculateCurvature(
     const gpr::Coord& orient, const gpr::Observation& approx_obs,
     const bool use_hssvd_analytic, const double cached_hssvd_curvature)
 {
+    // Minimum-mode curvature is v^T H_mu v (doi:10.1063/1.480097). The
+    // cached value is the Ritz value of the mode just installed from the
+    // model's Hessian action and still aligned with the orientation; it is
+    // the curvature of that mode for every model, from the operator that
+    // selected it. After the orientation leaves the mode, a kernel whose
+    // meanCurvature is Exact is contracted. A kernel that does not report
+    // Exact uses the posterior-mean Hessian action and says so once. The
+    // forward difference of the predicted gradient is not a stand-in.
     if (use_hssvd_analytic && std::isfinite(cached_hssvd_curvature))
         return cached_hssvd_curvature;
 
-    if (use_hssvd_analytic && gpr_model != nullptr &&
-        gpr_model->hasReusableHssvdPosterior() && orient.rows() == 1 &&
-        approx_obs.R.rows() >= 1 && approx_obs.R.cols() == orient.cols() &&
-        orient.allFinite() && approx_obs.R.row(0).allFinite()) {
-        Eigen::VectorXd direction = orient.row(0).transpose();
+    if (use_hssvd_analytic) {
+        double analytic_curvature = std::numeric_limits<double>::quiet_NaN();
+        if (gpr_model == nullptr || orient.rows() != 1 ||
+            approx_obs.R.rows() < 1 || approx_obs.R.cols() != orient.cols() ||
+            !orient.allFinite() || !approx_obs.R.row(0).allFinite())
+            return analytic_curvature;
+        const gpr::Coord midpoint = approx_obs.R.topRows(1);
+        const Eigen::VectorXd direction = orient.row(0).transpose();
+        if (gpr_model->calculateExactDirectionalCurvature(midpoint, direction,
+                                                          analytic_curvature))
+            return analytic_curvature;
+        const auto hessian = gpr_model->prepareMeanHessian(midpoint);
         Eigen::VectorXd hessian_vector;
-        // Exact GP-mean directional curvature d^T H_mu(x) d from the
-        // analytic HS-SVD Hessian-vector product; the dimer method uses this
-        // scalar as its minimum-mode curvature (doi:10.1063/1.480097).
-        if (gpr_model->calculateMeanHessianVectorHssvd(
-                approx_obs.R.topRows(1), direction, hessian_vector) &&
-            hessian_vector.size() == direction.size() &&
-            hessian_vector.allFinite()) {
-            const double analytic_curvature = direction.dot(hessian_vector);
-            if (std::isfinite(analytic_curvature)) return analytic_curvature;
+        if (!hessian || !hessian(direction, hessian_vector) ||
+            hessian_vector.size() != direction.size())
+            return std::numeric_limits<double>::quiet_NaN();
+        analytic_curvature = direction.dot(hessian_vector);
+        if (!std::isfinite(analytic_curvature))
+            return std::numeric_limits<double>::quiet_NaN();
+        // The relaxation phase asks for this curvature on every inner
+        // iteration. The note does not.
+        if (!inexact_curvature_logged_) {
+            inexact_curvature_logged_ = true;
+            log_man << "Dimer curvature is v^T H v of the posterior-mean "
+                       "Hessian action. The kernel does not report an exact "
+                       "mean curvature.\n";
         }
+        return analytic_curvature;
     }
 
     if (approx_obs.G.rows() < 2 || approx_obs.G.cols() != orient.cols() ||

@@ -1854,6 +1854,141 @@ TEST_F(GaussianProcessRegressionTest,
             EXPECT_LE((actual - reference).norm(), tolerance);
         }
     }
+
+void GaussianProcessRegressionTest::verifyPrimalHssvdRefusesMixtureCurvature()
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.positions = h2ZblPositions(0.36);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    cfg.type = cfg.atoms_mov.type;
+    gpr::Observation training;
+    training.R.resize(3, 6);
+    training.E.resize(3, 1);
+    training.G = gpr::Coord::Zero(3, 6);
+    for (Eigen::Index row = 0; row < 3; ++row) {
+        const double distance = 0.30 + 0.06 * static_cast<double>(row);
+        training.R.row(row) = h2ZblPositions(distance);
+        const double delta = distance - 0.35;
+        training.E(row, 0) = 2.5 * delta * delta;
+        training.G(row, 0) = -5.0 * delta;
+        training.G(row, 3) = 5.0 * delta;
+    }
+    gpr::InputParameters params;
+    params.sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-10;
+    initialize(params, cfg);
+    setHssvdBackend(true);
+    setDisableOutputNormalization(true);
+    setHyperparameters(training, cfg);
+    getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1, 0.3);
+    getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    updateModelWithFullData(training);
+    ASSERT_TRUE(hasReusableHssvdPosterior());
+    ASSERT_TRUE(hssvdDualKernelActiveForTesting());
+    ASSERT_GT(hssvd_train_qtil_.rows(), 1);
+    ASSERT_EQ(static_cast<Eigen::Index>(hssvd_train_jtil_.size()),
+              hssvd_train_qtil_.rows());
+
+    const Eigen::MatrixXd feature_basis =
+        StableBasisND::affineSpanBasis(hssvd_train_qtil_);
+    ASSERT_GT(feature_basis.cols(), 0);
+    Eigen::MatrixXd span_coordinates;
+    Eigen::MatrixXd span_residuals;
+    StableBasisND::projectToAffineSpan(hssvd_train_qtil_, feature_basis,
+                                       span_coordinates, span_residuals);
+    const Eigen::Index ntrain = hssvd_train_qtil_.rows();
+    std::vector<Eigen::MatrixXd> jac_tangent(static_cast<std::size_t>(ntrain));
+    std::vector<Eigen::MatrixXd> jac_normal(static_cast<std::size_t>(ntrain));
+    for (Eigen::Index i = 0; i < ntrain; ++i) {
+        const Eigen::MatrixXd& jacobian =
+            hssvd_train_jtil_[static_cast<std::size_t>(i)];
+        ASSERT_EQ(jacobian.rows(), feature_basis.rows());
+        jac_tangent[static_cast<std::size_t>(i)] =
+            feature_basis.transpose() * jacobian;
+        jac_normal[static_cast<std::size_t>(i)] =
+            jacobian - feature_basis * jac_tangent[static_cast<std::size_t>(i)];
+    }
+    const Eigen::VectorXd eps =
+        Eigen::VectorXd::Constant(feature_basis.cols(), 1.0);
+    const int affine_rank = static_cast<int>(feature_basis.cols());
+    constexpr int degree_cap = 80;
+    constexpr double kernel_tol = 1.0e-6;
+    const int requested = StableBasisND::autoMaxDegree(
+        eps, /*alpha=*/1.0, affine_rank, kernel_tol, degree_cap);
+    const Eigen::Index nobs = energy_and_gradient.size();
+    const Eigen::Index dfeat = hssvd_train_qtil_.cols();
+    const Eigen::Index augmented = dfeat + 1;
+    const Eigen::Index matrix_limit =
+        nobs > 0 ? std::numeric_limits<int>::max() / nobs
+                 : std::numeric_limits<int>::max();
+    const Eigen::Index mode_entry_limit =
+        augmented > 0 ? matrix_limit / augmented : 0;
+    const Eigen::Index mode_limit =
+        std::max<Eigen::Index>(1, std::min(mode_entry_limit, nobs));
+    const int max_degree = StableBasisND::capMaxDegreeByModeCount(
+        affine_rank, requested, mode_limit);
+    ASSERT_GT(max_degree, 0);
+    ASSERT_FALSE(StableBasisND::gradedModeCountExceedsLimit(
+        affine_rank, max_degree, mode_entry_limit));
+    const double sigma2 = totalPosteriorNoiseVariance();
+    const double sv_abs =
+        (sigma2 > 0.0 && kernel_tol > 0.0 && kernel_tol < 1.0)
+            ? std::sqrt(sigma2 * kernel_tol / (1.0 - kernel_tol))
+            : 0.0;
+    const double sv_rtol = std::sqrt(std::numeric_limits<double>::epsilon());
+    hssvd_basis_.setChopNoiseVariance(sigma2);
+    hssvd_basis_.factorizeGPCartesianAffine(
+        span_coordinates, eps, /*alpha=*/1.0,
+        getSexpAtCovarianceFunction().getMagnSigma2(), max_degree, jac_tangent,
+        jac_normal, /*component_major=*/true, sv_rtol, /*sketch_size=*/0,
+        /*n_power_iter=*/2, /*mode_prune_rtol=*/1e-13, sv_abs);
+    ASSERT_GT(hssvd_basis_.rank(), 0);
+    ASSERT_EQ(hssvd_basis_.numObs(), energy_and_gradient.size());
+    hssvd_feature_basis_ = feature_basis;
+    hssvd_p_ =
+        hssvd_basis_.noisyPosteriorWeights(energy_and_gradient, sigma2).reduced;
+    ASSERT_GT(hssvd_p_.size(), 0);
+    hssvd_dual_kernel_ = false;
+    hssvd_dual_predict_weights_.resize(0);
+    hssvd_basis_valid_ = true;
+
+    const gpr::Coord position = h2ZblPositions(0.40);
+    Eigen::VectorXd direction(6);
+    direction << -0.3, 0.4, 0.2, 0.3, -0.4, -0.2;
+    direction.normalize();
+    setUncertaintyMode(UncertaintyMode::MAP);
+    Eigen::VectorXd map_vector;
+    ASSERT_TRUE(
+        calculateMeanHessianVectorHssvd(position, direction, map_vector));
+    ASSERT_TRUE(map_vector.allFinite());
+    double map_curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(
+        calculateExactDirectionalCurvature(position, direction, map_curvature));
+    ASSERT_TRUE(std::isfinite(map_curvature));
+
+    const UncertaintyMode mixtures[] = {
+        UncertaintyMode::LAPLACE, UncertaintyMode::SVGD, UncertaintyMode::BMA};
+    for (const UncertaintyMode mode: mixtures) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        setUncertaintyMode(mode);
+        Eigen::VectorXd hessian_vector =
+            Eigen::VectorXd::Ones(direction.size());
+        EXPECT_FALSE(calculateMeanHessianVectorHssvd(position, direction,
+                                                     hessian_vector));
+        double curvature = 0.0;
+        EXPECT_FALSE(
+            calculateExactDirectionalCurvature(position, direction, curvature));
+        EXPECT_TRUE(std::isnan(curvature));
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest, PrimalHssvdRefusesMixtureCurvature)
+{
+    verifyPrimalHssvdRefusesMixtureCurvature();
 }
 
 // A prepared HS-SVD block that does not apply is a final refusal of the
@@ -17997,6 +18132,38 @@ public:
     }
 };
 
+// Counts applications of the residual Hessian action. The preparation
+// itself is not an application.
+class CountingSexpat : public Sexpat {
+public:
+    CountingSexpat(const SexpatCF& primitive, std::size_t* calls)
+        : Sexpat(primitive), calls_(calls)
+    {
+    }
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override
+    {
+        auto base = Sexpat::prepareMeanHessian(training, weights);
+        std::size_t* calls = calls_;
+        return [base = std::move(base),
+                calls](const Eigen::VectorXd& position) -> HessianAction {
+            auto action = base ? base(position) : HessianAction{};
+            if (!action) return {};
+            return
+                [action = std::move(action), calls](
+                    const Eigen::VectorXd& direction, Eigen::VectorXd& result) {
+                    if (calls != nullptr) ++(*calls);
+                    return action(direction, result);
+                };
+        };
+    }
+
+private:
+    std::size_t* calls_;
+};
+
 // The preparation exists, so the kernel is exact, but the query yields no
 // action. That is a refusal, not a request for the stencil.
 class EmptyQueryHessianSexpat : public Sexpat {
@@ -18064,6 +18231,53 @@ TEST(ActivePosteriorTest, EmptyExactHessianAtAQueryIsNotReplacedByAStencil)
     Eigen::MatrixXd dense;
     EXPECT_FALSE(model.calculateMeanHessian(position, dense));
     EXPECT_EQ(dense.size(), 0);
+}
+
+TEST(ActivePosteriorTest, ExactCurvatureContractsTheResidualOnce)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const auto full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    std::size_t calls = 0;
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<CountingSexpat>(
+                  model.getSexpAtCovarianceFunction(), &calls)));
+    const Coord position = h2ZblPositions(1.17);
+    const Eigen::Index dof = position.cols();
+    ASSERT_GT(dof, 1);
+    Eigen::VectorXd first(dof);
+    first << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    first.normalize();
+    calls = 0;
+    double first_curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(model.calculateExactDirectionalCurvature(position, first,
+                                                         first_curvature));
+    ASSERT_TRUE(std::isfinite(first_curvature));
+    Eigen::VectorXd second(dof);
+    second << -0.5, 0.1, 0.4, 0.2, -0.6, 0.3;
+    second.normalize();
+    double second_curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(model.calculateExactDirectionalCurvature(position, second,
+                                                         second_curvature));
+    // One rotation holds one direction. Each query contracts the residual
+    // once, rather than once for every Cartesian axis.
+    EXPECT_EQ(calls, 2u);
+    EXPECT_LT(calls, static_cast<std::size_t>(2 * dof));
+
+    const auto hessian = model.prepareMeanHessian(position);
+    ASSERT_TRUE(hessian);
+    Eigen::VectorXd action;
+    ASSERT_TRUE(hessian(first, action));
+    EXPECT_NEAR(first_curvature, first.dot(action),
+                1e-10 * std::max(1.0, std::abs(first_curvature)));
+    ASSERT_TRUE(hessian(second, action));
+    EXPECT_NEAR(second_curvature, second.dot(action),
+                1e-10 * std::max(1.0, std::abs(second_curvature)));
 }
 
 TEST(ActivePosteriorTest, MapExactActionReturningFalseIsNotAStencil)
@@ -18311,6 +18525,161 @@ TEST(ActivePosteriorTest,
     Eigen::MatrixXd dense;
     ASSERT_TRUE(model.calculateMeanHessian(position, dense));
     EXPECT_LT((dense - expected_dense).norm(), 1e-12 * expected_dense.norm());
+}
+
+namespace {
+
+// The inverse-distance Hessian, counting each directional application.
+class CountingHessianSexpat final : public Sexpat {
+public:
+    CountingHessianSexpat(const SexpatCF& primitive,
+                          std::shared_ptr<std::size_t> applications)
+        : Sexpat(primitive), applications_(std::move(applications))
+    {
+    }
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override
+    {
+        auto prepare = Sexpat::prepareMeanHessian(training, weights);
+        if (!prepare) return {};
+        return [prepare = std::move(prepare), applications = applications_](
+                   const Eigen::VectorXd& position) -> HessianAction {
+            auto action = prepare(position);
+            if (!action) return {};
+            return
+                [action = std::move(action), applications](
+                    const Eigen::VectorXd& direction, Eigen::VectorXd& result) {
+                    ++*applications;
+                    return action(direction, result);
+                };
+        };
+    }
+
+private:
+    std::shared_ptr<std::size_t> applications_;
+};
+
+}  // namespace
+
+TEST(ActivePosteriorTest, ExactDirectionalCurvatureContractsTheResidualOnce)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setHssvdBackend(false);
+    const auto full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    auto applications = std::make_shared<std::size_t>(0);
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<CountingHessianSexpat>(
+                  model.getSexpAtCovarianceFunction(), applications)));
+    const Coord position = h2ZblPositions(1.17);
+    Eigen::VectorXd direction(6), action;
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    const auto hessian = model.prepareMeanHessian(position);
+    ASSERT_TRUE(hessian);
+    ASSERT_TRUE(hessian(direction, action));
+    const double expected = direction.dot(action);
+
+    *applications = 0;
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(model.calculateExactDirectionalCurvature(position, direction,
+                                                         curvature));
+    // One rotation contracts one direction, not one column per coordinate.
+    EXPECT_EQ(*applications, 1u);
+    EXPECT_NEAR(curvature, expected, 1e-12 * std::max(1.0, std::abs(expected)));
+}
+
+TEST(ActivePosteriorTest, ExactDirectionalCurvatureOfHssvdIsOneContraction)
+{
+    const auto full = activePosteriorTraining();
+    Coord position = h2ZblPositions(1.17);
+    position(0, 4) = 0.05;
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    for (const bool spectral: {true, false}) {
+        SCOPED_TRACE(spectral);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(spectral);
+        model.updateModelWithFullData(full);
+        EXPECT_EQ(model.hssvdDualKernelActiveForTesting(), spectral);
+
+        Eigen::VectorXd expected;
+        ASSERT_TRUE(model.calculateMeanHessianVectorHssvd(position, direction,
+                                                          expected));
+        auto applications = std::make_shared<std::size_t>(0);
+        model.setMapMeanKernelForTesting(
+            std::make_shared<CountingHessianSexpat>(
+                model.getSexpAtCovarianceFunction(), applications));
+
+        // The dual spectral contraction owns the mean, as it does for
+        // calculateMeanHessian. The MAP kernel is not assembled beside it.
+        model.resetHssvdHessianVectorCallsForTesting();
+        double curvature = std::numeric_limits<double>::quiet_NaN();
+        ASSERT_TRUE(model.calculateExactDirectionalCurvature(
+            position, direction, curvature));
+        EXPECT_EQ(model.getHssvdHessianVectorCallsForTesting(), 1u);
+        EXPECT_EQ(*applications, 0u);
+        EXPECT_EQ(curvature, direction.dot(expected));
+
+        // A MAP kernel that overrides HS-SVD is contracted once along the
+        // direction.
+        model.setMapMeanKernelOverridesHssvdForTesting(true);
+        model.resetHssvdHessianVectorCallsForTesting();
+        double overridden = std::numeric_limits<double>::quiet_NaN();
+        ASSERT_TRUE(model.calculateExactDirectionalCurvature(
+            position, direction, overridden));
+        EXPECT_EQ(model.getHssvdHessianVectorCallsForTesting(), 0u);
+        EXPECT_EQ(*applications, 1u);
+        Eigen::VectorXd kernel_action;
+        const auto prepared = model.prepareMeanHessian(position);
+        ASSERT_TRUE(prepared);
+        ASSERT_TRUE(prepared(direction, kernel_action));
+        EXPECT_NEAR(overridden, direction.dot(kernel_action),
+                    1e-12 * std::max(1.0, std::abs(overridden)));
+    }
+}
+
+TEST(ActivePosteriorTest, ExactDirectionalCurvatureRefusesMixtureMeans)
+{
+    const auto full = activePosteriorTraining();
+    Coord position = h2ZblPositions(1.17);
+    position(0, 4) = 0.05;
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    for (const bool spectral: {true, false}) {
+        for (const auto mode: {UncertaintyMode::LAPLACE, UncertaintyMode::SVGD,
+                               UncertaintyMode::BMA}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "spectral=" << spectral
+                         << " mode=" << static_cast<int>(mode));
+            GaussianProcessRegression model;
+            configureActivePosteriorModel(model);
+            model.setHssvdBackend(spectral);
+            model.updateModelWithFullData(full);
+            double map_curvature = std::numeric_limits<double>::quiet_NaN();
+            ASSERT_TRUE(model.calculateExactDirectionalCurvature(
+                position, direction, map_curvature));
+            ASSERT_TRUE(std::isfinite(map_curvature));
+
+            // The spectral weights are the MAP mean. A mixture's curvature
+            // is not that mean's, so it is refused.
+            model.setUncertaintyMode(mode);
+            double curvature = 0.0;
+            EXPECT_FALSE(model.calculateExactDirectionalCurvature(
+                position, direction, curvature));
+            EXPECT_TRUE(std::isnan(curvature));
+            Eigen::VectorXd hessian_vector;
+            EXPECT_FALSE(model.calculateMeanHessianVectorHssvd(
+                position, direction, hessian_vector));
+        }
+    }
 }
 
 // A MAP kernel whose generic child has no analytic contraction and does not
