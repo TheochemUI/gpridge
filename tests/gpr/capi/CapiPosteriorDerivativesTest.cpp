@@ -419,7 +419,7 @@ TEST_P(CapiPosteriorDerivatives, HessianMatchesCentralDifferenceOfMeanGradient)
     for (int b = 0; b < n; ++b) {
         const Eigen::MatrixXd hb = block(H, b, d);
         // Error of each step; O(h^2) truncation shrinks it fourfold per
-        // halving until roundoff (eps |g| / h) takes over.
+        // halving until roundoff (eps * norm(g) / h) takes over.
         double previous = std::numeric_limits<double>::infinity();
         for (const double h: {4e-3, 2e-3, 1e-3}) {
             Eigen::MatrixXd fd(d, d);
@@ -578,9 +578,9 @@ TEST_P(CapiPosteriorDerivatives,
 
 TEST_P(CapiPosteriorDerivatives, UnrepresentableCurvatureVarianceIsRefused)
 {
-    // The variance of v^T H v scales as |v|^4 and that of tr(A dH) as |A|^2.
-    // Scales of 1e200 or 1e-200 push either past DBL_MAX or below the normal
-    // range: a refusal, never inf, NaN or a flushed zero.
+    // The variance of v^T H v scales as norm(v)^4 and that of tr(A dH) as
+    // norm(A)^2. Scales of 1e200 or 1e-200 push either past DBL_MAX or below
+    // the normal range: a refusal, never inf, NaN or a flushed zero.
     const auto U = randomVectors(n * d, 29U);
     std::vector<double> reference(static_cast<std::size_t>(n));
     gpr_derivative_report_t report = freshReport();

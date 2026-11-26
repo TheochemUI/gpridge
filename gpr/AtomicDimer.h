@@ -2663,7 +2663,7 @@ private:
     /// position is a fixed point of the outer map: the surrogate already
     /// reproduces that row to its noise and cannot move the dimer, so the
     /// search stops instead of spinning to the outer cap (Birkholz 03_hcn:
-    /// 300 outers with 11 rows at |F| = 0.028).
+    /// 300 outers with 11 rows at norm(F) = 0.028).
     Eigen::VectorXd last_nonterminal_certificate_r_;
     bool certificate_fixed_point_ = false;
 
