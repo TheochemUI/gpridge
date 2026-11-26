@@ -149,8 +149,10 @@ inline Eigen::MatrixXd vibrationalStencilDirections(
                                          !periodic);
 }
 
-/// Full measures every Cartesian coordinate. Vibrational uses
-/// vibrationalStencilDirections. A lone atom is the identity in both.
+/// Full measures every Cartesian coordinate: all 3 coordinates for N=1,
+/// and all 3N when atoms are frozen, so measureVibrationalIndex(frozen,
+/// Full) probes all 3N. Vibrational uses vibrationalStencilDirections.
+/// A lone atom is the identity in both.
 inline Eigen::MatrixXd stencilDirectionsForMode(
     VibrationalStencil mode, const Eigen::VectorXd& positions,
     const Eigen::VectorXd& masses, bool periodic, bool anchored,
