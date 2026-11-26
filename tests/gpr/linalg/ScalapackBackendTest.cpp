@@ -582,6 +582,68 @@ TEST(ScalapackBackendTest, CholeskyPD)
     }
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+// The cached-factor Schur error used to sum its residual with MPI_Allreduce.
+// A one-rank group and the world group must return the same bits, and every
+// world rank must see those bits. Meson runs this binary at np 1 and np 4.
+TEST(ScalapackBackendTest, CachedFactorSchurErrorMatchesOneRank)
+{
+    using namespace gpr::linalg;
+    DistributedState::instance().initialize();
+    const DistributedFactorization previous = distributedFactorization();
+    const int dense_threads = configuredLinalgThreads();
+    const int tile_threads = tileThreadCount().load();
+    struct Restore {
+        DistributedFactorization mode;
+        int dense;
+        int tiles;
+        ~Restore()
+        {
+            configureDistributedFactorization(mode);
+            configureLinalgThreads(dense);
+            configureTileThreads(tiles);
+        }
+    } restore{previous, dense_threads, tile_threads};
+    configureDistributedFactorization(DistributedFactorization::Reproducible);
+    configureLinalgThreads(1);
+    configureTileThreads(1);
+
+    constexpr int n = 17;
+    gpr::EigenMatrix covariance(n, n);
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j)
+            covariance(i, j) =
+                std::exp(-0.13 * std::abs(i - j)) + (i == j ? 0.1 : 0.0);
+    }
+    const auto relative_error = [&](MPI_Comm comm, bool* factored) {
+        BackendContext context(std::make_shared<MpiCommunicator>(comm));
+        auto& state = context.distributed();
+        state.set_factorization(DistributedFactorization::Reproducible);
+        state.configure(4, 0);
+        state.initialize();
+        gpr::EigenMatrix factor;
+        *factored = context.cholesky(covariance, factor);
+        if (!*factored) return std::numeric_limits<double>::quiet_NaN();
+        return context.cached_factor_schur_relative_error(n);
+    };
+    bool serial_ok = false;
+    bool world_ok = false;
+    const double serial = relative_error(MPI_COMM_SELF, &serial_ok);
+    const double distributed = relative_error(MPI_COMM_WORLD, &world_ok);
+    ASSERT_TRUE(serial_ok);
+    ASSERT_TRUE(world_ok);
+    EXPECT_EQ(std::memcmp(&serial, &distributed, sizeof(double)), 0);
+
+    int ranks = 0;
+    MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+    std::vector<double> gathered(static_cast<std::size_t>(ranks));
+    MPI_Allgather(&distributed, 1, MPI_DOUBLE, gathered.data(), 1, MPI_DOUBLE,
+                  MPI_COMM_WORLD);
+    for (const double value: gathered)
+        EXPECT_EQ(std::memcmp(&serial, &value, sizeof(double)), 0);
+}
+#endif
+
 #ifdef GPR_LINALG_SLATE
 TEST(ScalapackBackendTest, RankLocalSlateValidationFailsCollectively)
 {
