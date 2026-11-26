@@ -2,28 +2,30 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-// The GP factor, the triangular solve and the hyperparameter-gradient
-// contraction must be the same bits under every OpenBLAS kernel. The
+// The GP factor, the triangular solve, the hyperparameter-gradient
+// contraction and the HS-SVD dual-kernel eigenpairs must be the same bits
+// under every OpenBLAS kernel. The
 // kernel is chosen when the library initializes, so each coretype is a
 // fresh process.
 
-#include <Eigen/Dense>
+#include <sys/wait.h>
+#include <unistd.h>
 
+#include <Eigen/Dense>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
-#include <unistd.h>
-#include <sys/wait.h>
 
 #include "backend/Macros.h"
-#include "gpr/linalg/EigenBackend.h"
-
-#include <fstream>
-#include <iterator>
+#include "gpr/linalg/Backend.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TeamEigen.h"
+#include "gpr/ml/gp/StableBasis.h"
 
 namespace {
 
@@ -63,18 +65,29 @@ std::uint64_t digest()
     const Eigen::MatrixXd inverse = gpr::linalg::cholesky_inverse(factor);
 
     // The NLML gradient term 1/2 (alpha alpha^T - K^{-1}) : dK.
-    // The stable-basis eigenpairs stay on the linked LAPACK driver.
-    // Replacing that driver moves the observation-identity check, so this
-    // digest is the factor, the solve and the gradient contraction.
     const double contraction =
         0.5 * ((solved * solved.transpose() - inverse).cwiseProduct(derivative))
                   .sum();
+
+    // The HS-SVD dual kernel. GP-NEB follows these eigenvectors, so a
+    // coretype that moves them moves the oracle count.
+    const Eigen::MatrixXd kernel = covariance.selfadjointView<Eigen::Lower>();
+    Eigen::VectorXd evals;
+    Eigen::MatrixXd evecs;
+    if (!gpr::linalg::covarianceDsyevr(kernel, evals, evecs)) return 0;
+    gpr::StableBasisND dual;
+    if (!dual.factorizeKernelLapackRrr(kernel, /*sv_rtol=*/1.0e-13)) return 0;
 
     std::uint64_t h = 1469598103934665603ULL;
     h = mix(h, factor.data(), factor.size());
     h = mix(h, solved.data(), solved.size());
     h = mix(h, inverse.data(), inverse.size());
     h = mix(h, &contraction, 1);
+    h = mix(h, evals.data(), evals.size());
+    h = mix(h, evecs.data(), evecs.size());
+    h = mix(h, dual.singularValues().data(), dual.singularValues().size());
+    h = mix(h, dual.leftSingularVectors().data(),
+            dual.leftSingularVectors().size());
     return h;
 }
 

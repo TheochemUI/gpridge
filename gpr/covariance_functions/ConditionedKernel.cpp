@@ -231,14 +231,23 @@ KernelOperator::MeanHessianFunction ConditionedKernel::prepareMeanHessianVector(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
     const auto [positions, combined] = meanExpansion(training, weights);
-    return makeKernelMeanHessianVector(state_->kernel, positions, combined);
+    return makeAnalyticKernelMeanHessianVector(state_->kernel, positions,
+                                               combined);
 }
 
 KernelOperator::MeanHessianPreparation ConditionedKernel::prepareMeanHessian(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
+    // Exact only when the child prepares its own Hessian. The generic
+    // wrapper is not an analytic contraction.
     const auto [positions, combined] = meanExpansion(training, weights);
-    return makeKernelMeanHessian(state_->kernel, positions, combined);
+    return state_->kernel->prepareMeanHessian(positions, combined);
+}
+
+const std::shared_ptr<const KernelOperator>& ConditionedKernel::childKernel()
+    const noexcept
+{
+    return state_->kernel;
 }
 
 std::pair<Coord, Eigen::VectorXd> ConditionedKernel::meanExpansion(
@@ -274,6 +283,10 @@ bool ConditionedKernel::meanHessianVector(const Coord& training,
                                           const Eigen::VectorXd& direction,
                                           Eigen::VectorXd& action) const
 {
+    if (auto prepare = prepareMeanHessian(training, weights)) {
+        const auto apply = prepare(position);
+        return apply && apply(direction, action);
+    }
     const auto& state = *state_;
     const Eigen::VectorXd anchor_weights =
         state.solve(state.kernel->applyJointCrossCovariance(state.anchors,
@@ -286,6 +299,11 @@ bool ConditionedKernel::meanHessianVector(const Coord& training,
         return false;
     action -= correction;
     return action.allFinite();
+}
+
+KernelOperator::MeanCurvature ConditionedKernel::meanCurvature() const noexcept
+{
+    return state_->kernel->meanCurvature();
 }
 
 bool conditionKernelMatrix(

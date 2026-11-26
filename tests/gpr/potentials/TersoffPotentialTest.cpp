@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -72,7 +73,7 @@ TEST(TersoffPotential, ForcesMatchEnergyDifference)
 {
     const TersoffParameters parameters = munetohTersoffParameters();
     TersoffAtoms atoms = dimer(1.6);
-    const std::vector<double> forces = tersoffForces(parameters, atoms, 1e-5);
+    const std::vector<double> forces = tersoffForces(parameters, atoms);
     const double step = 1e-4;
     atoms.positions[3] += step;
     const double ahead = tersoffEnergy(parameters, atoms);
@@ -83,4 +84,72 @@ TEST(TersoffPotential, ForcesMatchEnergyDifference)
     EXPECT_NEAR(forces[0], -forces[3], 1e-8);
     EXPECT_NEAR(forces[1], 0.0, 1e-8);
     EXPECT_NEAR(forces[4], 0.0, 1e-8);
+}
+
+namespace {
+
+// Six atoms inside both Si-Si and Si-O cutoffs, with angles away from the
+// clamp, so every bond, angle and cutoff-switching term contributes.
+TersoffAtoms cluster()
+{
+    TersoffAtoms atoms;
+    atoms.elements = {TersoffElement::Silicon, TersoffElement::Oxygen,
+                      TersoffElement::Silicon, TersoffElement::Oxygen,
+                      TersoffElement::Silicon, TersoffElement::Oxygen};
+    atoms.positions = {0.00, 0.00, 0.00, 1.62, 0.11, -0.05, 2.71, 1.34,  0.20,
+                       0.35, 1.58, 0.12, 1.48, 2.51, 0.93,  2.05, -0.21, 1.37};
+    return atoms;
+}
+
+// Central difference of the energy at step h, the independent check.
+double energyDifference(const TersoffParameters& parameters, TersoffAtoms atoms,
+                        std::size_t coordinate, double h)
+{
+    atoms.positions[coordinate] += h;
+    const double ahead = tersoffEnergy(parameters, atoms);
+    atoms.positions[coordinate] -= 2.0 * h;
+    const double behind = tersoffEnergy(parameters, atoms);
+    return -(ahead - behind) / (2.0 * h);
+}
+
+}  // namespace
+
+TEST(TersoffPotential, ClusterForcesMatchRichardsonEnergyDifference)
+{
+    const TersoffParameters parameters = munetohTersoffParameters();
+    const TersoffAtoms atoms = cluster();
+    const std::vector<double> forces = tersoffForces(parameters, atoms);
+    double scale = 0.0;
+    for (double f: forces)
+        scale = std::max(scale, std::abs(f));
+    ASSERT_GT(scale, 1.0);
+    for (std::size_t c = 0; c < forces.size(); ++c) {
+        const double h = 1e-3;
+        const double coarse = energyDifference(parameters, atoms, c, h);
+        const double fine = energyDifference(parameters, atoms, c, 0.5 * h);
+        // Richardson removes the h^2 term; h^4 and roundoff stay below 1e-8.
+        const double extrapolated = (4.0 * fine - coarse) / 3.0;
+        EXPECT_NEAR(forces[c], extrapolated, 1e-8 * scale)
+            << "coordinate " << c;
+    }
+}
+
+TEST(TersoffPotential, ExactForcesConserveMomentum)
+{
+    // A translation leaves the energy unchanged, so the exact forces sum to
+    // zero up to the rounding of the force accumulation. Central differences
+    // of the energy at the former 1e-5 step carry eps |E| / h ~ 1e-9
+    // independent errors per coordinate and fail this bound.
+    const TersoffParameters parameters = munetohTersoffParameters();
+    const TersoffAtoms atoms = cluster();
+    const std::vector<double> forces = tersoffForces(parameters, atoms);
+    double scale = 0.0;
+    for (double f: forces)
+        scale = std::max(scale, std::abs(f));
+    for (int c = 0; c < 3; ++c) {
+        double total = 0.0;
+        for (std::size_t a = 0; a < atoms.elements.size(); ++a)
+            total += forces[3 * a + static_cast<std::size_t>(c)];
+        EXPECT_LE(std::abs(total), 1e-13 * scale) << "component " << c;
+    }
 }

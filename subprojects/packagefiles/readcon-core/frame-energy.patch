@@ -3,9 +3,9 @@ index 3867e5f..25c805d 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
 @@ -45,6 +45,8 @@ All notable changes to this project will be documented in this file. See [conven
- 
+
  ### Bugfixes
- 
+
 +- A packed multi-frame write keeps each frame's own metadata. The header
 +  cache used to reuse the first frame's energy when the atom skeleton matched.
  - CON-bin payload values are little-endian. A failed populate hint leaves

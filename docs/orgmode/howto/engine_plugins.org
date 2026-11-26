@@ -102,6 +102,36 @@ The directory in =--engine-dir= must contain =liblammps_engine.so=. The
 =pair_style=, =pair_coeff=, =type=, =mass=, =boundary=, =newton_pair=, =extra=
 and =suffix=, and rejects any other key.
 
+* Load a plugin that has no table entry
+
+Any rgpot engine library loads from configuration alone. The run names the
+library and a file holding the parameters message the engine is created from.
+The driver passes the bytes of that file to =rgpot_engine_create= unread, so it
+needs no table entry, no factory code and no schema arm for the backend. In a
+TOML =--config= the =[oracle.plugin]= table does this, for =gprn= and =gprd=
+alike:
+
+#+begin_src toml
+[oracle]
+potential = "orca"
+
+[oracle.plugin]
+plugin_name = "orca"
+library_path = "/path/to/liborca_engine.so"
+params_path = "orca.params"
+#+end_src
+
+=--potential-library= and =--potential-params FILE= are the command-line
+equivalents and win over the file. With parameters given the engine path is the
+default for any potential name; =--oracle-path direct= is still honoured. A
+bare =library_path= is searched like a table name. A named engine such as
+=uma= keeps its table library when only the parameters are given. The start-up
+line reports the params arm as =plugin:<plugin_name>=. The message is whatever
+the engine reads: =capnp encode= of its own parameters struct, for example.
+The keys follow the =plugin= arm of the rgconf =PotentialConfig=
+(=pluginName=, =libraryPath=, =paramsPath=, =opaquePayload=), and a binary
+configuration carries them in =InputParameters.oraclePlugin=.
+
 * Read what a run used
 
 Each run prints a =[startup] oracle= line before the search. A run on the

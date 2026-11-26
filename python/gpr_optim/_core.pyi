@@ -19,25 +19,35 @@ from numpy.typing import NDArray
 # ---------- Enums ----------------------------------------------------
 
 class DistanceMetricType(Enum):
+    """Distance metric for early stopping checks."""
     MAX_1D_LOG = 0
     RMSD = 1
     EMD = 2
 
 class FrozenAndMovingAtoms(IntEnum):
+    """Atom mobility flags for is_frozen arrays."""
     MOVING_ATOM = 0
     FROZEN_ATOM = 1
 
 class DebugLevels(IntEnum):
+    """Verbosity levels for debug output.
+
+    DEBUG_L0: silent, DEBUG_L2: per outer loop, DEBUG_L3: per inner loop.
+    """
     DEBUG_L0 = 0
     DEBUG_L1 = 1
     DEBUG_L2 = 2
     DEBUG_L3 = 3
 
 class OptimizationAlgorithms(IntEnum):
+    """Hyperparameter optimization algorithms."""
     SCG_opt = 0
     INLA_opt = 1
 
 class UncertaintyMode(IntEnum):
+    """Posterior estimator that GaussianProcessRegression dispatches
+    calculate_potential / calculate_variance through.
+    """
     MAP = 0
     LAPLACE = 2
     LAPLACE_SLICE = 5
@@ -46,25 +56,30 @@ class UncertaintyMode(IntEnum):
     SVGD = 4
 
 class HyperparameterOptimizationMode(IntEnum):
+    """Hyperparameter optimiser the GP runs to fit theta."""
     SCG = 0
     INLA = 1
     MAP_LBFGS = 2
 
 class HyperparameterObjectiveMode(IntEnum):
+    """Hyperparameter objective used to score theta."""
     NLML = 0
     LOO = 1
     LOCAL_LOO = 2
 
 class GPModelProfile(IntEnum):
+    """Coherent GP model family (prior, objective, solver contract)."""
     CHEMGP = 0
     GPRD_ZBL = 1
     EXTENDED = 2
 
 class LinalgMode(IntEnum):
+    """Distributed factorization (gprn --linalg-mode)."""
     REPRODUCIBLE = 0
     LIBRARY = 1
 
 class NEBMode(IntEnum):
+    """NEB execution branch in gpr::neb::gpNEB."""
     Standard = 0
     AIE = 1
     OIE = 2
@@ -72,12 +87,20 @@ class NEBMode(IntEnum):
     GP_OIE = 4
     GP_LOCAL = 5
 
+class VibrationalStencil(IntEnum):
+    """Coordinates a true-oracle Hessian stencil displaces."""
+
+    Full = 0
+    Vibrational = 1
+
 class ConvergenceNorm(IntEnum):
+    """Norm of the band force that the convergence test reads."""
     L2 = 0
     LINF = 1
     MAX_FORCE_ON_ATOM = 2
 
 class AcquisitionType(IntEnum):
+    """OIE worst-image acquisition strategy."""
     MaxForce = 1
     MaxVariance = 0
     UCB = 2
@@ -87,6 +110,273 @@ class AcquisitionType(IntEnum):
     PriorityCascade = 6
     TPE = 7
     PSBAX = 8
+
+class BQMeasure(IntEnum):
+    """Integration measure. A uniform box is the Lebesgue integral divided by the
+    volume.
+    """
+    LebesgueBox: int
+    UniformBox: int
+    Gaussian: int
+
+class BQBasis(IntEnum):
+    """Bayes-Sard basis. GPR_BQ_BASIS_FOLLOW_CONFIG, the state of a new handle
+    and of gpr_bq_set_basis(bq, -1), keeps the historical switch
+    `use_prior_mean`: the constant basis when it is set, no basis otherwise.
+    """
+    FollowConfig = -1
+    None_: int
+    Constant: int
+    Affine: int
+
+class BQKernel(IntEnum):
+    """Kernel family for scalar GP Bayesian quadrature (ABI 1.17)."""
+    SE = 0
+    Matern32Product = 1
+    Matern52Product = 2
+    Matern32Isotropic = 3
+    Matern52Isotropic = 4
+
+class BQHyperMode(IntEnum):
+    """Hyperparameter treatment for Bayesian quadrature (ABI 1.17)."""
+    Fixed = 0
+    ML = 1
+    MAP = 2
+    TPMarginal = 3
+    Marginalized = 4
+
+class BQConfig:
+    """Scalar GP and Bayesian quadrature configuration (ABI 1.17)."""
+    dimension: int
+    kernel: BQKernel
+    ard: int
+    hyper_mode: BQHyperMode
+    magn_sigma2: float
+    lengthscale: float
+    extra_sigma2: float
+    optimize_extra_sigma2: int
+    jitter_sigma2: float
+    kappa_max: float
+    use_prior_mean: int
+    ls_prior_mu: float
+    ls_prior_s2: float
+    ls_prior_nu: float
+    tp_hyperprior_a: float
+    tp_hyperprior_b: float
+    quad_nodes: int
+    gl_max_panels: int
+    max_iter: int
+    tol_func: float
+    tol_sol: float
+    report_level: int
+    interpolate_candidate_noise: int
+    def __init__(self) -> None: ...
+
+class BQIntegralReport:
+    """Posterior decomposition for a Bayesian quadrature integral."""
+    mean: float
+    variance: float
+    std_dev: float
+    prior_integral_variance: float
+    explained_variance: float
+    mean_shift_variance: float
+    aleatoric_variance: float
+    epistemic_variance: float
+    hyperparameter_variance: float
+    loo_calibration_scale: float
+    tp_variance_scale: float
+    condition_number: float
+    effective_nugget: float
+    quadrature_models: int
+
+class BQUncertainty:
+    """Integral uncertainty split by source. `variance` is the historical report,
+    including the leave-one-out factor.
+    """
+    mean: float
+    variance: float
+    gp_variance: float
+    observation_noise_variance: float
+    hyperparameter_variance: float
+    numerical_abs_tolerance: float
+    loo_predictive_scale: float
+    variance_model: float
+    measure_mass: float
+    quadrature_models: int
+
+class BayesianQuadrature:
+    """Bayesian quadrature handle (`gpr_bq_t`)."""
+    def __init__(self, config: BQConfig = ...) -> None: ...
+    def reset(self, config: BQConfig) -> None:
+        """Replace the configuration and drop every observation and any stored
+        integration box.
+        """
+        ...
+    dimension: int
+    n_observations: int
+    n_lengthscales: int
+    lengthscales: list[float]
+    magn_sigma2: float
+    extra_sigma2: float
+    def train(self, x: NDArray[np.float64], y: NDArray[np.float64],
+              noise_var: NDArray[np.float64]) -> None:
+        """Train on n_obs points and infer the integration box from the training
+        extrema.
+        """
+        ...
+    def train_bounded(self, x: NDArray[np.float64], y: NDArray[np.float64],
+                      noise_var: NDArray[np.float64], lower: NDArray[np.float64],
+                      upper: NDArray[np.float64]) -> None:
+        """Train and store an explicit integration box. Each lower[d] is finite
+        and strictly below upper[d], and every training coordinate lies in the
+        closed interval.
+        """
+        ...
+    def append(self, x: NDArray[np.float64], y: NDArray[np.float64],
+               noise_var: NDArray[np.float64], refit: bool = False) -> None:
+        """Append n_new observations to a trained model."""
+        ...
+    def fit_hyperparameters(self, mode: BQHyperMode) -> dict[str, Any]:
+        """Re-infer the hyperparameters of a trained model with the given
+        treatment, which then becomes the configured treatment, and return the
+        fit report plus fitted length scales.
+        """
+        ...
+    def predict(self, x: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Posterior mean and variance at n_queries points."""
+        ...
+    def kernel_mean(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
+                    x: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Kernel mean z_i = integral over the box [lower, upper] of k(x, X_i)
+        dx at each row of x.
+        """
+        ...
+    def kernel_double_integral(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> float:
+        """Kernel double integral of k over the box (output unit squared times
+        volume squared).
+        """
+        ...
+    def integrate(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> tuple[float, float]:
+        """Integral mean and variance over a box. Equivalent to
+        gpr_bq_integrate_report_checked keeping only mean and variance.
+        """
+        ...
+    def integrate_measure(self, kind: BQMeasure, lower: NDArray[np.float64], upper: NDArray[np.float64], mean: NDArray[np.float64], covariance: NDArray[np.float64]) -> tuple[float, float, float]:
+        """Integrate against a Lebesgue box, the uniform probability on that box,
+        or a Gaussian.
+        """
+        ...
+    def integrate_uncertainty(self, kind: BQMeasure, lower: NDArray[np.float64], upper: NDArray[np.float64], mean: NDArray[np.float64], covariance: NDArray[np.float64]) -> BQUncertainty:
+        """As gpr_bq_integrate_measure_checked, with the uncertainty split by
+        source.
+        """
+        ...
+    def set_basis(self, basis: BQBasis) -> None:
+        """Select the Bayes-Sard mean model with a gpr_bq_basis_t value;
+        GPR_BQ_BASIS_FOLLOW_CONFIG (-1) follows the configuration
+        (`use_prior_mean`: constant when set, none otherwise).
+        """
+        ...
+    @property
+    def basis(self) -> BQBasis:
+        """Active basis selection (GPR_BQ_BASIS_FOLLOW_CONFIG until a basis is
+        set).
+        """
+        ...
+    def integrate_report(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> BQIntegralReport:
+        """Integral over a box with the full decomposition of the variance."""
+        ...
+    def integrate_cumulative(self, lower: NDArray[np.float64], upper_limits: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Joint posterior of the integrals over [lower, upper_limits[j]] for
+        n_limits nested upper limits.
+        """
+        ...
+    def sample_cumulative(self, lower: NDArray[np.float64], upper_limits: NDArray[np.float64],
+                          n_draws: int, seed: int = 0) -> NDArray[np.float64]:
+        """Draw n_draws joint samples of the cumulative integrals, deterministic
+        in `seed`.
+        """
+        ...
+    def candidate_variance_reduction(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
+                                     candidates: NDArray[np.float64], noise_var: NDArray[np.float64] | None = None) -> NDArray[np.float64]:
+        """Variance reduction of the integral from one extra observation at each
+        candidate.
+        """
+        ...
+    def select_batch_candidates(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
+                                candidates: NDArray[np.float64], noise_var: NDArray[np.float64] | None,
+                                batch_size: int) -> tuple[list[int], list[float]]:
+        """Greedily choose batch_size candidates, each conditioned on the ones
+        chosen before it.
+        """
+        ...
+    def calibrate_loo(self, nominal_probability: float) -> dict[str, Any]:
+        """Closed-form leave-one-out calibration summary at the given central
+        probability in (0, 1). It makes no oracle call and does not change the
+        model.
+        """
+        ...
+    def calibrate_loo_scores(self, nominal_probability: float) -> tuple[float, list[float]]:
+        """As gpr_bq_calibrate_loo_checked, and also write every standardized
+        leave-one-out score.
+        """
+        ...
+
+class FESConfig:
+    struct_size: int
+    kernel: BQKernel
+    ard: int
+    def __init__(self) -> None: ...
+
+class FESRateConfig:
+    struct_size: int
+    posterior_samples: int
+    seed: int
+    beta: float
+    credible_mass: float
+    saddle_tolerance: float
+    def __init__(self) -> None: ...
+
+class FESRateReport:
+    struct_size: int
+    barrier_mean: float
+    barrier_std: float
+    barrier_lower: float
+    barrier_upper: float
+    prefactor_mean: float
+    prefactor_std: float
+    rate_mean: float
+    rate_std: float
+    rate_lower: float
+    rate_upper: float
+    samples_requested: int
+    samples_accepted: int
+    saddle_gradient_norm: float
+
+def fes_noise_from_weights(weights: NDArray[np.float64], reference_variance: float,
+                           min_relative_weight: float) -> NDArray[np.float64]: ...
+
+class FreeEnergySurrogate:
+    def __init__(self, dimension: int, config: FESConfig = ..., *,
+                 sigma2: float | None = None, jitter_sigma2: float | None = None,
+                 magn_sigma2: float | None = None, max_iter: int | None = None,
+                 tol_func: float | None = None, tol_sol: float | None = None,
+                 report_level: int | None = None,
+                 grad_noise_var: NDArray[np.float64] | None = None) -> None: ...
+    @property
+    def dimension(self) -> int: ...
+    @property
+    def n_observations(self) -> int: ...
+    def train(self, s: NDArray[np.float64], F: NDArray[np.float64],
+              F_noise_var: NDArray[np.float64] | None = None,
+              grad_F: NDArray[np.float64] | None = None,
+              grad_noise_var: NDArray[np.float64] | None = None,
+              grad_present: NDArray[np.uint8] | None = None) -> None: ...
+    def predict(self, s: NDArray[np.float64], with_gradient: bool = False,
+                with_variance: bool = False) -> tuple[NDArray[np.float64], NDArray[np.float64] | None, NDArray[np.float64] | None]: ...
+    def rate_path(self, path: NDArray[np.float64], reactant_index: int,
+                  product_index: int, diffusion: NDArray[np.float64],
+                  config: FESRateConfig) -> FESRateReport: ...
 
 class BandEngineKind(IntEnum):
     """Inner-band stepper.
@@ -128,33 +418,79 @@ class NEBPath:
     ) -> None: ...
     # overload: from explicit image_positions matrix
     # def __init__(self, image_positions: NDArray[np.float64], spring_constant: float = 0.1) -> None: ...
-    def num_images(self) -> int: ...
-    def num_intermediate(self) -> int: ...
+    def num_images(self) -> int:
+        """Number of images on the path."""
+        ...
+    def num_intermediate(self) -> int:
+        """Number of intermediate images."""
+        ...
     def image(self, i: int) -> Image:
         """Image ``i`` of the chain, with the reactant as 0.
 
         Raises ``IndexError`` unless ``0 <= i < num_images()``."""
         ...
-    def initialize_idpp(self, n_atoms: int, collective: bool = False) -> None: ...
-    def initialize_sidpp(self, n_atoms: int, alpha: float = 0.33) -> None: ...
-    def initialize_sidpp_geodesic(self, n_atoms: int, alpha: float = 0.33) -> None: ...
-    def compute_neb_forces(self) -> None: ...
-    def enable_climbing_image(self) -> None: ...
-    def highest_energy_image_index(self) -> int: ...
-    def highest_energy_image_index_preferring(self, preferred: int) -> int: ...
-    def neb_force(self, i: int) -> NDArray[np.float64]: ...
-    def tangent_at(self, i: int) -> NDArray[np.float64]: ...
-    def intermediate_positions(self) -> NDArray[np.float64]: ...
+    def initialize_idpp(self, n_atoms: int, collective: bool = False) -> None:
+        """Step: replace intermediates with per-image (or collective) IDPP."""
+        ...
+    def initialize_sidpp(self, n_atoms: int, alpha: float = 0.33) -> None:
+        """Step: Sequential IDPP path growth (SIDPP)."""
+        ...
+    def initialize_sidpp_geodesic(self, n_atoms: int, alpha: float = 0.33) -> None:
+        """Step: Geodesic-SIDPP (inverse-distance target interpolation)."""
+        ...
+    def compute_neb_forces(self) -> None:
+        """Step: recompute spring + tangent + climbing forces from current image
+        energies/gradients.
+        """
+        ...
+    def enable_climbing_image(self) -> None:
+        """Step: mark the highest-energy intermediate as climbing image."""
+        ...
+    def highest_energy_image_index(self) -> int:
+        """Highest finite interior energy, or -1 when none exists."""
+        ...
+    def highest_energy_image_index_preferring(self, preferred: int) -> int:
+        """Highest interior energy image, keeping preferred if still a local max."""
+        ...
+    def neb_force(self, i: int) -> NDArray[np.float64]:
+        """NEB force vector for image i (after compute_neb_forces)."""
+        ...
+    def tangent_at(self, i: int) -> NDArray[np.float64]:
+        """Improved (energy-weighted) unit tangent at image i."""
+        ...
+    def intermediate_positions(self) -> NDArray[np.float64]:
+        """Matrix (n_intermediate, n_coords) of interior image positions."""
+        ...
     def set_from_observation(
         self, obs: "Observation", start_image: int = 1
-    ) -> None: ...
-    def set_spring_bounds(self, k_max: float, k_min: float) -> None: ...
-    def set_geometric_spring(self, on: bool) -> None: ...
-    def geometric_spring(self) -> bool: ...
-    def max_spacing_deviation(self) -> float: ...
-    def reparametrize_by_arc_length(self) -> float: ...
-    def reparametrize_by_arc_length_keeping_image(self, anchor_index: int) -> float: ...
-    def positions_matrix(self) -> NDArray[np.float64]: ...
+    ) -> None:
+        """Step: load energies/gradients from an Observation into images."""
+        ...
+    def set_spring_bounds(self, k_max: float, k_min: float) -> None:
+        """Energy-weighted spring bounds (k_max at saddle, k_min in basins)."""
+        ...
+    def set_geometric_spring(self, on: bool) -> None:
+        """Toggle geometric (cubic-potential) spring force."""
+        ...
+    def geometric_spring(self) -> bool:
+        """Whether geometric spring mode is on."""
+        ...
+    def max_spacing_deviation(self) -> float:
+        """Max relative spacing deviation from uniform arc length."""
+        ...
+    def reparametrize_by_arc_length(self) -> float:
+        """Step: redistribute interiors uniformly along arc length; returns
+        pre-reparam max_spacing_deviation. Invalidates energies/grads.
+        """
+        ...
+    def reparametrize_by_arc_length_keeping_image(self, anchor_index: int) -> float:
+        """Step: reparam subchains while preserving one anchor image."""
+        ...
+    def positions_matrix(self) -> NDArray[np.float64]:
+        """All image positions as matrix (n_images, 3*n_atoms), endpoints
+        included.
+        """
+        ...
 
 def neb_linear_path(
     initial: NDArray[np.float64],
@@ -236,7 +572,9 @@ class Observation:
     G: NDArray[np.float64]
 
     def __init__(self) -> None: ...
-    def clear(self) -> None: ...
+    def clear(self) -> None:
+        """Reset all fields to empty."""
+        ...
 
 class AtomsConfiguration:
     """Atomic configuration: positions, frozen flags, IDs, atomic numbers."""
@@ -251,28 +589,54 @@ class AtomsConfiguration:
     nn_auto: bool
 
     def __init__(self) -> None: ...
-    def clear(self) -> None: ...
-    def count_moving_atoms(self) -> int: ...
-    def n_pairtypes(self) -> int: ...
+    def clear(self) -> None:
+        """Reset all fields."""
+        ...
+    def count_moving_atoms(self) -> int:
+        """Return the number of non-frozen atoms."""
+        ...
+    def n_pairtypes(self) -> int:
+        """Return the number of active pair types."""
+        ...
 
 # ---------- Priors ---------------------------------------------------
 
 class PriorBase:
+    """Base class for GP prior distributions.
+
+    Parameters: mu (location), s2 (scale^2), nu (degrees of freedom).
+    """
     def __init__(self) -> None: ...
-    def calculate_log_prior(self, x: NDArray[np.float64]) -> float: ...
+    def calculate_log_prior(self, x: NDArray[np.float64]) -> float:
+        """Evaluate log p(x) under this prior."""
+        ...
     def calculate_log_prior_gradient(
         self, x: NDArray[np.float64]
-    ) -> NDArray[np.float64]: ...
+    ) -> NDArray[np.float64]:
+        """Evaluate d/dx log p(x) under this prior."""
+        ...
     mu: float
     s2: float
     nu: float
 
-class PriorGaussian(PriorBase): ...
-class PriorLogNormal(PriorBase): ...
-class PriorT(PriorBase): ...
-class PriorSqrtt(PriorBase): ...
-class PriorUnif(PriorBase): ...
-class PriorLogUnif(PriorBase): ...
+class PriorGaussian(PriorBase):
+    """Gaussian prior: log p(x) = -0.5 * sum_j [log(2*pi*s2) + (x_j-mu)^2/s2]"""
+    ...
+class PriorLogNormal(PriorBase):
+    """Log-normal prior on exp(x)."""
+    ...
+class PriorT(PriorBase):
+    """Student's t prior with nu degrees of freedom."""
+    ...
+class PriorSqrtt(PriorBase):
+    """Prior on sqrt(exp(x)) with Student's t distribution."""
+    ...
+class PriorUnif(PriorBase):
+    """Uniform (uninformative) prior: log p(x) = 0."""
+    ...
+class PriorLogUnif(PriorBase):
+    """Log-uniform prior on exp(x)."""
+    ...
 
 # ---------- Potential plumbing --------------------------------------
 
@@ -318,13 +682,19 @@ class PotentialWrapper:
         positions: NDArray[np.float64],
         atomic_numbers: NDArray[np.int32],
         box: NDArray[np.float64],
-    ) -> tuple[float, NDArray[np.float64]]: ...
+    ) -> tuple[float, NDArray[np.float64]]:
+        """Evaluate energy and forces. Returns (energy, forces[N,3])."""
+        ...
     def force_with_uncertainty(
         self,
         positions: NDArray[np.float64],
         atomic_numbers: NDArray[np.int32],
         box: NDArray[np.float64],
-    ) -> tuple[float, NDArray[np.float64], float, float]: ...
+    ) -> tuple[float, NDArray[np.float64], float, float]:
+        """Evaluate energy, forces, and both noise channels. Returns (energy,
+        forces[N,3], energy_noise_rms, force_noise_rms).
+        """
+        ...
 
 class NoiseFloorReport:
     """Condition-floored noise and certificate gap of a trained model."""
@@ -352,8 +722,14 @@ class RgpotGPSurface:
         positions: NDArray[np.float64],
         atomic_numbers: NDArray[np.int32],
         box: NDArray[np.float64],
-    ) -> dict[str, Any]: ...
-    def surface_epoch(self) -> int: ...
+    ) -> dict[str, Any]:
+        """Evaluate the rgpot surface and return energy, forces and variance."""
+        ...
+    def surface_epoch(self) -> int:
+        """surfaceEpoch() is the model's factor epoch so a host cache key cannot
+        reuse a stale PES.
+        """
+        ...
 
 class RFFFeatureSelection:
     """Stored report from automatic random-feature selection."""
@@ -389,21 +765,29 @@ class RFFFeatureSelection:
 # ---------- Core models ---------------------------------------------
 
 class ARDSearchResult:
+    """Result of ARD grid search."""
     best_lengthscales: list[float]
     best_noise: float
     best_likelihood: float
     best_prefactor: float
     total_evaluations: int
-    def valid(self) -> bool: ...
+    def valid(self) -> bool:
+        """Whether the search actually found a usable point."""
+        ...
 
 def pair_distance_matrix(
     left: NDArray[np.float64],
     right: NDArray[np.float64],
     atoms_config: AtomsConfiguration,
     lengthscales: NDArray[np.float64],
-) -> NDArray[np.float64]: ...
+) -> NDArray[np.float64]:
+    """Return the production inverse-pair-distance matrix between coordinate
+    rows. Initialize atoms_config with initialize_atoms_config first.
+    """
+    ...
 
 class ARDGridSearch:
+    """Grid search over ARD lengthscales + noise."""
     def __init__(
         self,
         n_ls_per_dim: int = 10,
@@ -419,14 +803,18 @@ class ARDGridSearch:
         targets: NDArray[np.float64],
         kernel_builder: Callable[[Sequence[float], float], NDArray[np.float64]],
         n_pairtypes: int,
-    ) -> ARDSearchResult: ...
+    ) -> ARDSearchResult:
+        """Search for optimal (lengthscales, noise) using GP likelihood."""
+        ...
 
 class BMAPrediction:
+    """Prediction result from Bayesian model averaging."""
     mean: NDArray[np.float64]
     variance: NDArray[np.float64]
     n_models: int
 
 class BayesianModelAveraging:
+    """Bayesian model averaging over hyperparameter grid."""
     def __init__(self) -> None: ...
     def set_grid(
         self,
@@ -436,7 +824,9 @@ class BayesianModelAveraging:
         log_noise_min: float,
         log_noise_max: float,
         n_noise: int,
-    ) -> None: ...
+    ) -> None:
+        """Configure the hyperparameter grid."""
+        ...
     def fit(
         self,
         targets: NDArray[np.float64],
@@ -447,7 +837,9 @@ class BayesianModelAveraging:
         use_tp: bool = False,
         tp_a: float = 1e-20,
         tp_b: float = 1e-20,
-    ) -> None: ...
+    ) -> None:
+        """Evaluate likelihoods on the grid and compute posterior weights."""
+        ...
     def predict(
         self,
         targets: NDArray[np.float64],
@@ -455,9 +847,144 @@ class BayesianModelAveraging:
             [float, float],
             tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]],
         ],
-    ) -> BMAPrediction: ...
-    def total_models(self) -> int: ...
-    def weights(self) -> list[float]: ...
+    ) -> BMAPrediction:
+        """BMA-averaged prediction at test points."""
+        ...
+    def total_models(self) -> int:
+        """Number of models with a stored posterior weight."""
+        ...
+    def weights(self) -> list[float]:
+        """Access posterior weights (for testing parallel correctness)."""
+        ...
+
+# ---------- Posterior derivatives and harmonic prefactors ----------
+
+class EnergyUnit(IntEnum):
+    """Energy unit tag of a model's training data (no conversion)."""
+
+    NATIVE = 0
+    EV = 1
+    HARTREE = 2
+    KCAL_PER_MOL = 3
+    KJ_PER_MOL = 4
+
+class LengthUnit(IntEnum):
+    """Length unit tag of a model's training data (no conversion)."""
+
+    NATIVE = 0
+    ANGSTROM = 1
+    BOHR = 2
+    NANOMETER = 3
+
+class DerivativeStatus(Enum):
+    """Outcome of a posterior-derivative call."""
+    OK = 0
+    INVALID_ARGUMENT = 1
+    NOT_TRAINED = 2
+    UNSUPPORTED = 3
+    OUT_OF_SUPPORT = 4
+
+class DerivativeOptions:
+    """Options of the batched posterior-derivative primitives."""
+
+    struct_size: int
+    energy_unit: EnergyUnit
+    length_unit: LengthUnit
+    project_rigid: bool
+    max_energy_std: float
+    variance_step: float
+    def __init__(self) -> None: ...
+
+class DerivativeReport:
+    """Report of a posterior-derivative call. Variances are probabilistic
+    estimates, never certificates."""
+
+    struct_size: int
+    status: DerivativeStatus
+    message: str
+    energy_unit: EnergyUnit
+    length_unit: LengthUnit
+    n_points: int
+    projected: bool
+    max_energy_std: float
+    max_energy_std_point: int
+    max_translation_residual: float
+    max_rotation_residual: float
+    factor_appended: int
+    def ok(self) -> bool:
+        """True when the call succeeded."""
+        ...
+
+class HtstMode(IntEnum):
+    """How an HTST half obtains its Hessian."""
+    REFINED = 0
+    MEASURED = 1
+    SURROGATE = 2
+
+class HtstKind(IntEnum):
+    """Stationary point of a half (ABI 1.20)."""
+    MINIMUM = 0
+    SADDLE = 1
+
+class HtstStatus(IntEnum):
+    """Outcome of a half (ABI 1.20)."""
+    OK = 0
+    NOT_CONVERGED = 1
+    WRONG_INDEX = 2
+    UNAVAILABLE = 3
+
+class HtstSource(IntEnum):
+    """Where a half's Hessian came from (ABI 1.20)."""
+    REFINED = 0
+    MEASURED = 1
+    STENCIL = 2
+    SURROGATE = 3
+    CONDITIONED = 4
+
+class HtstPoint(IntEnum):
+    """Which stationary point of a search a half belongs to."""
+    REACTANT = 0
+    TRANSITION = 1
+    PRODUCT = 2
+
+class HtstOptions:
+    """Harmonic prefactor options (gpr_htst_options_t)."""
+
+    struct_size: int
+    enabled: bool
+    mode: HtstMode
+    project_translation: bool
+    project_rotation: bool
+    max_measured: int
+    omega_scale: float
+    tolerance: float
+    fd_step: float
+    variance_step: float
+    def __init__(self) -> None: ...
+
+class HtstHalf:
+    """One side of ln nu = ln_sum(minimum) - ln_sum(saddle)."""
+
+    struct_size: int
+    status: HtstStatus
+    kind: HtstKind
+    source: HtstSource
+    n_coords: int
+    n_projected: int
+    n_modes: int
+    n_negative: int
+    oracle_calls: int
+    n_measured: int
+    converged: bool
+    ln_sum: float
+    ln_sum_std: float
+    imaginary_frequency: float
+    omega_scale: float
+    frequencies: NDArray[np.float64]
+    measured: list[int]
+    message: str
+
+HTST_OMEGA_EV_ANGSTROM_AMU: float
 
 class GaussianProcessRegression:
     """Low-level GP regression class. Most users want gpr_optim.GaussianProcess
@@ -466,7 +993,9 @@ class GaussianProcessRegression:
     def __init__(self) -> None: ...
     def initialize(
         self, parameters: dict[str, Any], atoms_config: AtomsConfiguration
-    ) -> None: ...
+    ) -> None:
+        """Initialize the GP model with parameters and atomic configuration."""
+        ...
     def set_hyperparameters(
         self,
         observations: Observation,
@@ -474,34 +1003,64 @@ class GaussianProcessRegression:
         update_sexpat: bool = True,
         update_const: bool = True,
         update_prior: bool = True,
-    ) -> None: ...
-    def optimize(self, observations: Observation) -> None: ...
+    ) -> None:
+        """Set hyperparameters from observations and atomic configuration."""
+        ...
+    def optimize(self, observations: Observation) -> None:
+        """Optimize hyperparameters. Releases the GIL during computation."""
+        ...
     def train_marginal_likelihood(
         self, observations: Observation
-    ) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Fit by prior-free Gaussian marginal likelihood and return the fit
+        report plus fitted length scales.
+        """
+        ...
     def append_fixed(
         self, observations: Observation, new_observations: Observation
-    ) -> Observation: ...
+    ) -> Observation:
+        """Append new rows at fixed hyperparameters via a Cholesky block update
+        and return the combined observation set.
+        """
+        ...
     def calibrate_forces(
         self, held_out: Observation, nominal_probability: float
-    ) -> dict[str, Any]: ...
-    def calibrate_loo(self, nominal_probability: float) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Evaluate held-out force residual calibration."""
+        ...
+    def calibrate_loo(self, nominal_probability: float) -> dict[str, Any]:
+        """Evaluate closed-form leave-one-out calibration on fitted channels."""
+        ...
     def update(
         self,
         observations: Observation,
         new_observations: Observation,
         atoms_config: AtomsConfiguration,
-    ) -> Observation: ...
-    def calculate_potential(self, observation: Observation) -> None: ...
-    def calculate_variance(self, observation: Observation) -> None: ...
+    ) -> Observation:
+        """Append new observations to a copy of observations and retrain."""
+        ...
+    def calculate_potential(self, observation: Observation) -> None:
+        """Predict energy and gradient in physical units for the given
+        observation (in-place).
+        """
+        ...
+    def calculate_variance(self, observation: Observation) -> None:
+        """Predict variance in physical units for the given observation
+        (in-place).
+        """
+        ...
     def _predict_mean_observation(self, observation: Observation) -> None: ...
     def _predict_variance_observation(self, observation: Observation) -> None: ...
     def predict(
         self, positions: NDArray[np.float64]
-    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Predict energy and gradient arrays for row-major coordinates."""
+        ...
     def predict_variance(
         self, positions: NDArray[np.float64]
-    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Predict energy and gradient variance arrays for row-major coordinates."""
+        ...
     def predict_full(
         self, positions: NDArray[np.float64]
     ) -> tuple[
@@ -509,7 +1068,9 @@ class GaussianProcessRegression:
         NDArray[np.float64],
         NDArray[np.float64],
         NDArray[np.float64],
-    ]: ...
+    ]:
+        """Predict energy, gradient, and their variances in one call."""
+        ...
     def predict_batch(
         self,
         positions: NDArray[np.float64],
@@ -519,75 +1080,225 @@ class GaussianProcessRegression:
         NDArray[np.float64],
         NDArray[np.float64] | None,
         NDArray[np.float64] | None,
-    ]: ...
-    def set_uncertainty_mode(self, mode: UncertaintyMode) -> None: ...
-    def set_use_alpha_k_predict_mean(self, enabled: bool) -> None: ...
-    def get_use_alpha_k_predict_mean(self) -> bool: ...
-    def set_use_alpha_k_laplace_mean(self, enabled: bool) -> None: ...
-    def get_use_alpha_k_laplace_mean(self) -> bool: ...
-    def set_laplace_skip_scg_threshold(self, threshold: float) -> None: ...
-    def get_laplace_skip_scg_threshold(self) -> float: ...
-    def set_objective_stationarity_skip_auto(self, enabled: bool) -> None: ...
-    def get_objective_stationarity_skip_auto(self) -> bool: ...
-    def set_use_training_geometry_handle(self, enabled: bool) -> None: ...
-    def get_use_training_geometry_handle(self) -> bool: ...
-    def set_profile_predict_mean(self, enabled: bool) -> None: ...
-    def get_profile_predict_mean(self) -> bool: ...
-    def set_profile_energy_split(self, enabled: bool) -> None: ...
-    def get_profile_energy_split(self) -> bool: ...
-    def set_profile_gradient_split(self, enabled: bool) -> None: ...
-    def get_profile_gradient_split(self) -> bool: ...
-    def set_log_training_geometry(self, enabled: bool) -> None: ...
-    def get_log_training_geometry(self) -> bool: ...
-    def set_log_rank_block_cholesky(self, enabled: bool) -> None: ...
-    def get_log_rank_block_cholesky(self) -> bool: ...
-    def set_scalapack_block_size(self, block_size: int) -> None: ...
-    def get_scalapack_block_size(self) -> int: ...
-    def set_scalapack_nprow(self, nprow: int) -> None: ...
-    def get_scalapack_nprow(self) -> int: ...
-    def set_cutlass_plugin_path(self, path: str) -> None: ...
-    def get_cutlass_plugin_path(self) -> str: ...
-    def set_use_psis_laplace(self, enabled: bool) -> None: ...
-    def set_use_psis_deterministic_grid(self, enabled: bool) -> None: ...
-    def set_use_delta_method(self, enabled: bool) -> None: ...
-    def set_delta_uh_min_diag(self, v: float) -> None: ...
-    def set_delta_max_ratio(self, v: float) -> None: ...
-    def set_hssvd_backend(self, enabled: bool) -> None: ...
-    def get_hssvd_backend(self) -> bool: ...
-    def set_disable_output_normalization(self, enabled: bool) -> None: ...
-    def set_rff_features_requested(self, n_features: int) -> None: ...
-    def enable_rff_feature_selection(self, force_tol_fraction: float = 0.0) -> None: ...
-    def rff_feature_selection_auto(self) -> bool: ...
-    def rff_feature_selection(self) -> RFFFeatureSelection: ...
+    ]:
+        """Batch predict energies, gradients, and optional variances for
+        positions shaped (n_queries, n_coords).
+        """
+        ...
+    def set_uncertainty_mode(self, mode: UncertaintyMode) -> None:
+        """Select MAP / BMA / LAPLACE / LAPLACE_SLICE / EB / SVGD as the
+        posterior estimator.
+        """
+        ...
+    def set_use_alpha_k_predict_mean(self, enabled: bool) -> None:
+        """Enable the alpha-K contraction for MAP mean prediction."""
+        ...
+    def get_use_alpha_k_predict_mean(self) -> bool:
+        """Return whether the alpha-K MAP mean contraction is enabled."""
+        ...
+    def set_use_alpha_k_laplace_mean(self, enabled: bool) -> None:
+        """Enable the alpha-K contraction for Laplace-mixture mean prediction."""
+        ...
+    def get_use_alpha_k_laplace_mean(self) -> bool:
+        """Return whether the alpha-K Laplace-mixture mean contraction is
+        enabled.
+        """
+        ...
+    def set_laplace_skip_scg_threshold(self, threshold: float) -> None:
+        """Set the Laplace shift threshold that skips hyperparameter SCG."""
+        ...
+    def get_laplace_skip_scg_threshold(self) -> float:
+        """Return the Laplace shift threshold for skipping SCG."""
+        ...
+    def set_objective_stationarity_skip_auto(self, enabled: bool) -> None:
+        """Use the optimizer step tolerance as the stationarity-skip threshold."""
+        ...
+    def get_objective_stationarity_skip_auto(self) -> bool:
+        """Return whether the automatic stationarity-skip threshold is enabled."""
+        ...
+    def set_use_training_geometry_handle(self, enabled: bool) -> None:
+        """Route hyperparameter objective calls through the cached training
+        geometry handle.
+        """
+        ...
+    def get_use_training_geometry_handle(self) -> bool:
+        """Return whether cached training geometry is enabled."""
+        ...
+    def set_profile_predict_mean(self, enabled: bool) -> None:
+        """Enable predict-mean timing accumulation."""
+        ...
+    def get_profile_predict_mean(self) -> bool:
+        """Return whether predict-mean timing is enabled."""
+        ...
+    def set_profile_energy_split(self, enabled: bool) -> None:
+        """Enable energy timing split output."""
+        ...
+    def get_profile_energy_split(self) -> bool:
+        """Return whether energy timing splits are enabled."""
+        ...
+    def set_profile_gradient_split(self, enabled: bool) -> None:
+        """Enable gradient timing split output."""
+        ...
+    def get_profile_gradient_split(self) -> bool:
+        """Return whether gradient timing splits are enabled."""
+        ...
+    def set_log_training_geometry(self, enabled: bool) -> None:
+        """Enable training geometry diagnostic logging."""
+        ...
+    def get_log_training_geometry(self) -> bool:
+        """Return whether training geometry diagnostic logging is enabled."""
+        ...
+    def set_log_rank_block_cholesky(self, enabled: bool) -> None:
+        """Deprecated compatibility setter. True emits a warning and is ignored."""
+        ...
+    def get_log_rank_block_cholesky(self) -> bool:
+        """Deprecated compatibility getter; always returns false."""
+        ...
+    def set_scalapack_block_size(self, block_size: int) -> None:
+        """Set the requested ScaLAPACK block size."""
+        ...
+    def get_scalapack_block_size(self) -> int:
+        """Return the requested ScaLAPACK block size."""
+        ...
+    def set_scalapack_nprow(self, nprow: int) -> None:
+        """Set the requested ScaLAPACK process-grid row count."""
+        ...
+    def get_scalapack_nprow(self) -> int:
+        """Return the requested ScaLAPACK process-grid row count."""
+        ...
+    def set_cutlass_plugin_path(self, path: str) -> None:
+        """Set the CUTLASS GEMM plugin path."""
+        ...
+    def get_cutlass_plugin_path(self) -> str:
+        """Return the CUTLASS GEMM plugin path."""
+        ...
+    def set_use_psis_laplace(self, enabled: bool) -> None:
+        """Enable PSIS-Laplace importance-weighted variance mixture inside the
+        LAPLACE_SLICE arm.
+        """
+        ...
+    def set_use_psis_deterministic_grid(self, enabled: bool) -> None:
+        """Use the deterministic axial-grid sampler for PSIS-Laplace
+        (np-reproducible).
+        """
+        ...
+    def set_use_delta_method(self, enabled: bool) -> None:
+        """Enable the analytical INLA-Delta variance estimator (replaces per-call
+        slice / sampling burst).
+        """
+        ...
+    def set_delta_uh_min_diag(self, v: float) -> None:
+        """Conditioning gate on the DELTA correction: skip the alpha-K Hessian
+        Laplace term when min(diag(U_H)) < v. Default 1e-6; <= 0 disables.
+        """
+        ...
+    def set_delta_max_ratio(self, v: float) -> None:
+        """Magnitude cap on the DELTA correction: per-query delta_var clipped to
+        v * magnSigma2. Default 100.0; <= 0 disables.
+        """
+        ...
+    def set_hssvd_backend(self, enabled: bool) -> None:
+        """Enable the HS-SVD stable-basis solver backend."""
+        ...
+    def get_hssvd_backend(self) -> bool:
+        """Return whether the HS-SVD stable-basis backend is enabled."""
+        ...
+    def set_rigid_null_deflation(self, enabled: bool) -> None:
+        """Enable or disable rigid-motion nullspace deflation on training
+        factorizations.
+        """
+        ...
+    def rigid_null_deflation_enabled(self) -> bool:
+        """Return whether rigid-motion nullspace deflation is enabled."""
+        ...
+    def set_disable_output_normalization(self, enabled: bool) -> None:
+        """Disable output target normalization for stable-basis runs."""
+        ...
+    def set_rff_features_requested(self, n_features: int) -> None:
+        """Set the Random Fourier Feature count for the RFF-routed mean predict
+        path (0 disables; layered ON TOP of LAPLACE_SLICE).
+        """
+        ...
+    def enable_rff_feature_selection(self, force_tol_fraction: float = 0.0) -> None:
+        """Select the feature count by held-out validation. A fraction of 0
+        derives the force tolerance from the gradient noise.
+        """
+        ...
+    def rff_feature_selection_auto(self) -> bool:
+        """True when automatic feature selection is enabled."""
+        ...
+    def rff_feature_selection(self) -> RFFFeatureSelection:
+        """The stored automatic-selection report."""
+        ...
     def set_hyperparameter_optimization_mode(
         self, mode: HyperparameterOptimizationMode
-    ) -> None: ...
+    ) -> None:
+        """Select SCG (default) or INLA hyperparameter optimiser."""
+        ...
     def set_sigma2(
         self, sigma2: float, observations: Observation | None = None
-    ) -> None: ...
-    def get_sigma2(self) -> float: ...
-    def n_lengthscales(self) -> int: ...
-    def fit_iterations(self) -> int: ...
-    def fit_restarts(self) -> int: ...
-    def fit_stop_reason(self) -> str: ...
+    ) -> None:
+        """Set a positive finite likelihood noise variance and refresh the
+        posterior when observations are provided.
+        """
+        ...
+    def get_sigma2(self) -> float:
+        """Fitted physical output-noise variance (sigma2)."""
+        ...
+    def n_lengthscales(self) -> int:
+        """Number of kernel lengthscale parameters."""
+        ...
+    def fit_iterations(self) -> int:
+        """Optimizer iterations the last fit ran: with rgmin the SCG steps plus
+        the L-BFGS fallback steps, with the builtin SCG the SCG steps. After a
+        restarted marginal-likelihood fit the count covers both passes.
+        """
+        ...
+    def fit_restarts(self) -> int:
+        """Restarts the last fit needed: 1 after a restarted marginal-likelihood
+        fit, otherwise 0.
+        """
+        ...
+    def fit_stop_reason(self) -> str:
+        """Why the last fit stopped (tolerances, gradient, budget, numerical,
+        library, or unset).
+        """
+        ...
     def predict_hessian(
         self, positions: NDArray[np.float64]
-    ) -> NDArray[np.float64]: ...
+    ) -> NDArray[np.float64]:
+        """Symmetric posterior-mean Hessian (n_coords x n_coords) at positions. A
+        prepared HS-SVD block that does not apply raises UnsupportedError and
+        returns no matrix.
+        """
+        ...
     def predict_hessian_action(
         self,
         positions: NDArray[np.float64],
         direction: NDArray[np.float64],
-    ) -> NDArray[np.float64]: ...
+    ) -> NDArray[np.float64]:
+        """One action of the posterior-mean Hessian: H(positions) @ direction."""
+        ...
     def predict_energy_variance_interval(
         self, positions: NDArray[np.float64]
-    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
-    def noise_floor_report(self) -> NoiseFloorReport: ...
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Certified energy-variance enclosure (lower, upper) at each row of
+        positions.
+        """
+        ...
+    def noise_floor_report(self) -> NoiseFloorReport:
+        """Condition-floored noise, certificate gap and interval noise of the
+        trained model.
+        """
+        ...
     def prediction_supported(
         self,
         positions: NDArray[np.float64],
         atoms_config: AtomsConfiguration,
         observations: Observation,
-    ) -> bool: ...
+    ) -> bool:
+        """Whether the trained prediction kernel supports the query geometry."""
+        ...
     def prediction_factors(
         self, positions: NDArray[np.float64]
     ) -> tuple[
@@ -596,7 +1307,11 @@ class GaussianProcessRegression:
         float,
         NDArray[np.float64],
         NDArray[np.float64],
-    ]: ...
+    ]:
+        """Return (energy, scale, mean, kstar, weights) for one energy
+        prediction.
+        """
+        ...
     def get_jitter(self) -> float:
         """Configured numerical diagonal jitter variance."""
         ...
@@ -623,11 +1338,15 @@ class GaussianProcessRegression:
     def get_noise_sigma2(self) -> float:
         """Fitted likelihood noise variance."""
         ...
-    def set_noise_sigma2(self, sigma2: float) -> None: ...
+    def set_noise_sigma2(self, sigma2: float) -> None:
+        """Set sigma2 value."""
+        ...
     def set_optimize_noise(self, enabled: bool) -> None:
         """Let the optimizer move the likelihood noise variance (NLML only)."""
         ...
-    def get_hyperparameter_objective_mode(self) -> HyperparameterObjectiveMode: ...
+    def get_hyperparameter_objective_mode(self) -> HyperparameterObjectiveMode:
+        """The objective the hyperparameters are fitted on."""
+        ...
     def set_hyperparameter_objective_mode(
         self, mode: HyperparameterObjectiveMode
     ) -> None:
@@ -636,7 +1355,9 @@ class GaussianProcessRegression:
     def set_model_profile(self, profile: GPModelProfile) -> None:
         """Apply a kernel/prior profile (chemgp, gprd_zbl, extended)."""
         ...
-    def get_use_ff_prior_mean(self) -> bool: ...
+    def get_use_ff_prior_mean(self) -> bool:
+        """Whether the Teng/Bao first-level Morse force-field prior mean is enabled."""
+        ...
     def set_use_ff_prior_mean(self, use: bool) -> None:
         """Subtract the Teng Morse force-field prior mean from the targets."""
         ...
@@ -655,15 +1376,82 @@ class GaussianProcessRegression:
         """
         ...
     @property
-    def failed_optimizer(self) -> bool: ...
-    def get_num_potential_calls(self) -> int: ...
+    def failed_optimizer(self) -> bool:
+        """True if the hyperparameter optimizer failed to converge."""
+        ...
+    def get_num_potential_calls(self) -> int:
+        """Return the number of potential evaluations during optimization."""
+        ...
+    def mean_hessian_batch(
+        self,
+        points: NDArray[np.float64],
+        options: DerivativeOptions = ...,
+        residuals: bool = False,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64] | None, DerivativeReport]:
+        """Exact posterior-mean Hessians (B, d, d) at the rows of points."""
+        ...
+    def mean_hessian_action_batch(
+        self,
+        points: NDArray[np.float64],
+        vectors: NDArray[np.float64],
+        options: DerivativeOptions = ...,
+    ) -> tuple[NDArray[np.float64], DerivativeReport]:
+        """Posterior-mean Hessian actions for vectors of shape (B, k, d)."""
+        ...
+    def hessian_bilinear_covariance(
+        self,
+        points: NDArray[np.float64],
+        left: NDArray[np.float64],
+        right: NDArray[np.float64],
+        options: DerivativeOptions = ...,
+    ) -> tuple[NDArray[np.float64], DerivativeReport]:
+        """Posterior covariance of v_i^T H w_j per point (an estimate)."""
+        ...
+    def hessian_trace_variance(
+        self,
+        points: NDArray[np.float64],
+        weights: NDArray[np.float64],
+        options: DerivativeOptions = ...,
+    ) -> tuple[NDArray[np.float64], DerivativeReport]:
+        """Posterior variance of tr(A dH) per point (an estimate)."""
+        ...
+    def posterior_variance_batch(
+        self, points: NDArray[np.float64], options: DerivativeOptions = ...
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], DerivativeReport]:
+        """Posterior energy and gradient variance at the rows of points."""
+        ...
+    def condition_fixed(
+        self,
+        training: Observation,
+        added: Observation,
+        queries: NDArray[np.float64],
+        options: DerivativeOptions = ...,
+        hessian: NDArray[np.float64] | None = None,
+        hvp: Callable[[NDArray[np.float64]], NDArray[np.float64]] | None = None,
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        DerivativeReport,
+    ]:
+        """Condition on added at fixed hyperparameters, predict at queries."""
+        ...
 
 class StudentTProcessRegression(GaussianProcessRegression):
     """Student-t process variant with heavier-tailed observation noise."""
-    def set_hyperprior_parameters(self, a: float, b: float) -> None: ...
-    def get_hyperprior_a(self) -> float: ...
-    def get_hyperprior_b(self) -> float: ...
-    def get_tp_prefactor(self) -> float: ...
+    def set_hyperprior_parameters(self, a: float, b: float) -> None:
+        """Set inverse-gamma hyperprior shape (a) and scale (b)."""
+        ...
+    def get_hyperprior_a(self) -> float:
+        """Get inverse-gamma shape parameter."""
+        ...
+    def get_hyperprior_b(self) -> float:
+        """Get inverse-gamma scale parameter."""
+        ...
+    def get_tp_prefactor(self) -> float:
+        """Get the TP prefactor (signal variance estimate from hyperprior)."""
+        ...
 
 class GPNEBConfig:
     """Configuration for the low-level GP-NEB driver."""
@@ -677,6 +1465,7 @@ class GPNEBConfig:
     band_midpoint_certificate: bool
     ci_index_certificate: bool
     force_stop_certificate: bool
+    vibrational_stencil: VibrationalStencil
     band_leak_bound: bool
     first_attempt_wall_seconds: float
     max_inner_iter: int
@@ -760,6 +1549,7 @@ class GPNEBConfig:
     scalefree_tau: float
     use_ls_prior: bool
     principled_nugget: bool
+    use_rigid_null_deflation: bool
     kappa_max: float
     convergence_force_norm: ConvergenceNorm | None
     spring_constant_min: float
@@ -849,6 +1639,14 @@ class GPNEBResult:
         """``"force_tolerance"``, ``"model_noise_floor"`` or ``"not_converged"``."""
         ...
     @property
+    def hssvd_factorizations(self) -> int:
+        """Stable-basis factorizations performed by the band GP."""
+        ...
+    @property
+    def cholesky_factorizations(self) -> int:
+        """Dense Cholesky factorizations of that GP's training covariance."""
+        ...
+    @property
     def oracle_calls(self) -> int:
         """All oracle evaluations. They cover the endpoints, the initial design, the
         outer iterations and the validation, which includes the index
@@ -889,43 +1687,85 @@ class GPNEBResult:
         ``oracle_calls`` and not in ``oracle_calls_to_convergence``."""
         ...
     @property
-    def index_checked(self) -> bool: ...
+    def index_checked(self) -> bool:
+        """The vibrational-index gate ran on this result."""
+        ...
     @property
-    def index_refused(self) -> bool: ...
+    def index_refused(self) -> bool:
+        """A force-quiet point failed the index-1 gate and no budget remains."""
+        ...
     @property
-    def index_continue(self) -> bool: ...
+    def index_continue(self) -> bool:
+        """The gate stepped the climbing image; the caller resumes the search."""
+        ...
     @property
-    def index_unresolved(self) -> int: ...
+    def index_unresolved(self) -> int:
+        """The `index_unresolved` member of `GPNEBResult`."""
+        ...
     @property
-    def index_resolution(self) -> float: ...
+    def index_resolution(self) -> float:
+        """The `index_resolution` member of `GPNEBResult`."""
+        ...
     @property
-    def index_gate_true_calls(self) -> int: ...
+    def index_gate_true_calls(self) -> int:
+        """True-surface force evaluations spent by the gate."""
+        ...
     @property
-    def fixed_theta_refreshes(self) -> int: ...
+    def fixed_theta_refreshes(self) -> int:
+        """The `fixed_theta_refreshes` member of `GPNEBResult`."""
+        ...
     @property
-    def returned_true_force(self) -> float: ...
+    def returned_true_force(self) -> float:
+        """Oracle force, in the stopping norm, at the geometry in
+        `max_energy_image`.
+        """
+        ...
     @property
-    def force_stop_hand_off(self) -> bool: ...
+    def force_stop_hand_off(self) -> bool:
+        """The climbing image and any measured stencil are the saddle stage's
+        starting point.
+        """
+        ...
     @property
-    def force_stop_deferred(self) -> bool: ...
+    def force_stop_deferred(self) -> bool:
+        """The saddle owns the index. This stage did not measure a stencil."""
+        ...
     @property
-    def force_stop_inconclusive(self) -> bool: ...
+    def force_stop_inconclusive(self) -> bool:
+        """The stencil was measured and did not resolve an index."""
+        ...
     @property
-    def force_stop_displacement(self) -> float: ...
+    def force_stop_displacement(self) -> float:
+        """The `force_stop_displacement` member of `GPNEBResult`."""
+        ...
     @property
-    def force_stop_center_reused(self) -> bool: ...
+    def force_stop_center_reused(self) -> bool:
+        """The `force_stop_center_reused` member of `GPNEBResult`."""
+        ...
     @property
-    def force_stop_wall_s(self) -> float: ...
+    def force_stop_wall_s(self) -> float:
+        """The `force_stop_wall_s` member of `GPNEBResult`."""
+        ...
     @property
-    def force_stop_negative_upper(self) -> float: ...
+    def force_stop_negative_upper(self) -> float:
+        """A bound that fixed the index (certifyAdaptiveStencilIndex)."""
+        ...
     @property
-    def force_stop_positive_lower(self) -> float: ...
+    def force_stop_positive_lower(self) -> float:
+        """A bound that fixed the index (certifyAdaptiveStencilIndex)."""
+        ...
     @property
-    def force_stop_negative_pair_upper(self) -> float: ...
+    def force_stop_negative_pair_upper(self) -> float:
+        """A bound that fixed the index (certifyAdaptiveStencilIndex)."""
+        ...
     @property
-    def force_stop_refinement_recorded(self) -> bool: ...
+    def force_stop_refinement_recorded(self) -> bool:
+        """The `force_stop_refinement_recorded` member of `GPNEBResult`."""
+        ...
     @property
-    def force_stop_refinement_higher_order(self) -> bool: ...
+    def force_stop_refinement_higher_order(self) -> bool:
+        """The `force_stop_refinement_higher_order` member of `GPNEBResult`."""
+        ...
     @property
     def outer_iterations(self) -> int:
         """Outer iterations completed."""
@@ -939,11 +1779,19 @@ class GPNEBResult:
         """Highest image energy minus the reactant energy, in eV."""
         ...
     @property
-    def reverse_barrier_energy(self) -> float: ...
+    def reverse_barrier_energy(self) -> float:
+        """Reverse barrier: E_saddle - E_product (image[N-1])."""
+        ...
     @property
-    def ci_barrier_energy(self) -> float: ...
+    def ci_barrier_energy(self) -> float:
+        """The band's own saddle, retained when dimer refinement later overwrites
+        barrier_energy / reverse_barrier_energy with the refined saddle's.
+        """
+        ...
     @property
-    def ci_reverse_barrier_energy(self) -> float: ...
+    def ci_reverse_barrier_energy(self) -> float:
+        """The band's own reverse barrier, retained when dimer refinement overwrites reverse_barrier_energy."""
+        ...
     @property
     def max_force_history(self) -> list[float]:
         """Largest band force after each outer iteration, in eV/Angstrom."""
@@ -959,6 +1807,12 @@ class GPNEBResult:
         """Flat positions of image ``i`` in Angstrom; the reactant is 0.
 
         Raises ``IndexError`` unless ``0 <= i < len(image_energies())``."""
+        ...
+    def prefactor(self, point: HtstPoint) -> HtstHalf:
+        """The HTST half this search computed at ``point``.
+
+        Raises ``UnsupportedError`` when this search did not compute that
+        point. A later search does not replace it."""
         ...
 
 class OCINEBResult:
@@ -989,41 +1843,79 @@ class OCINEBResult:
         """Barrier energy of the run in eV."""
         ...
     @property
-    def ci_index_evaluated(self) -> bool: ...
+    def ci_index_evaluated(self) -> bool:
+        """Climbing-image index certificate (see certifyClimbingImageIndex)."""
+        ...
     @property
-    def refinements(self) -> int: ...
+    def refinements(self) -> int:
+        """Number of band refinements (image doublings) folded into this result."""
+        ...
     @property
-    def band_certificate_evaluated(self) -> bool: ...
+    def band_certificate_evaluated(self) -> bool:
+        """Band discretization certificate on the returned band (leak and
+        chord-perpendicular residual at the climbing-image neighbours).
+        """
+        ...
     @property
-    def band_certificate_holds(self) -> bool: ...
+    def band_certificate_holds(self) -> bool:
+        """Whether the band discretization certificate holds."""
+        ...
     @property
-    def band_certificate_leak(self) -> float: ...
+    def band_certificate_leak(self) -> float:
+        """Leak of the band discretization certificate at the climbing-image neighbours."""
+        ...
     @property
-    def band_certificate_residual(self) -> float: ...
+    def band_certificate_residual(self) -> float:
+        """Chord-perpendicular residual of the band discretization certificate at the climbing-image neighbours."""
+        ...
     @property
-    def band_midpoint_evaluated(self) -> bool: ...
+    def band_midpoint_evaluated(self) -> bool:
+        """Whether certifyBandMidpoints evaluated the returned band."""
+        ...
     @property
-    def band_midpoint_holds(self) -> bool: ...
+    def band_midpoint_holds(self) -> bool:
+        """Whether each segment midpoint energy upper bound is at most the climbing-image energy."""
+        ...
     @property
-    def band_midpoint_excess(self) -> float: ...
+    def band_midpoint_excess(self) -> float:
+        """Mean E_mid - E_ci (eV) on the segment with the highest energy upper bound."""
+        ...
     @property
-    def band_midpoint_segment(self) -> int: ...
+    def band_midpoint_segment(self) -> int:
+        """Index of the segment with the highest energy upper bound, or -1 when none."""
+        ...
     @property
-    def ci_index_certified(self) -> bool: ...
+    def ci_index_certified(self) -> bool:
+        """Climbing-image index certificate (see certifyClimbingImageIndex)."""
+        ...
     @property
-    def ci_index_attempts(self) -> int: ...
+    def ci_index_attempts(self) -> int:
+        """Climbing-image index certificate (see certifyClimbingImageIndex)."""
+        ...
     @property
-    def ci_index_oracle_calls(self) -> int: ...
+    def ci_index_oracle_calls(self) -> int:
+        """Climbing-image index certificate (see certifyClimbingImageIndex)."""
+        ...
     @property
-    def ci_index_curvature1(self) -> float: ...
+    def ci_index_curvature1(self) -> float:
+        """Climbing-image index certificate (see certifyClimbingImageIndex)."""
+        ...
     @property
-    def ci_index_curvature2(self) -> float: ...
+    def ci_index_curvature2(self) -> float:
+        """Climbing-image index certificate (see certifyClimbingImageIndex)."""
+        ...
     @property
-    def ci_index_verified(self) -> bool: ...
+    def ci_index_verified(self) -> bool:
+        """Climbing-image index certificate (see certifyClimbingImageIndex)."""
+        ...
     @property
-    def ci_index_residual1(self) -> float: ...
+    def ci_index_residual1(self) -> float:
+        """Climbing-image index certificate (see certifyClimbingImageIndex)."""
+        ...
     @property
-    def ci_index_residual2(self) -> float: ...
+    def ci_index_residual2(self) -> float:
+        """Climbing-image index certificate (see certifyClimbingImageIndex)."""
+        ...
 
 class PeriodicBandDefaults:
     """Defaults of the periodic local band, shared with the C API."""
@@ -1042,12 +1934,21 @@ def periodic_band_defaults() -> PeriodicBandDefaults:
     """The periodic local band defaults."""
     ...
 
+class HssvdBackend(IntEnum):
+    """Posterior solver on a model config. Default keeps library HS-SVD."""
+
+    Default = 0
+    Hssvd = 1
+    Cholesky = 2
+
 class PeriodicBandInitial(IntEnum):
+    """Initial path construction for periodic local bands."""
     Linear = 0
     Idpp = 1
     Sidpp = 2
 
 class LocalBandConfig:
+    """Local-band configuration mirroring gpr_local_band_config_t."""
     fraction: float
     radius: float
     window: int
@@ -1078,9 +1979,11 @@ class LocalBandConfig:
     sweep: int
     force_stop_certificate: int
     certificate_step: float
+    vibrational_stencil: int
     def __init__(self) -> None: ...
 
 class PeriodicBandConfig:
+    """Periodic local-band configuration mirroring gpr_periodic_band_config_t."""
     fmax: float
     spring_constant: float
     max_move: float
@@ -1112,6 +2015,16 @@ def neb_request_sidpp(enable: bool) -> None:
     they discard a pending SIDPP request."""
     ...
 
+def neb_request_vibrational_stencil(mode: int) -> None:
+    """Stencil of the next non-local NEB search on this thread.
+
+    ``0`` measures every coordinate. ``1`` measures the vibrational directions
+    and can resolve a borderline mode that ``0`` leaves unresolved. A local or
+    periodic band takes ``LocalBandConfig.vibrational_stencil`` instead.
+    ``gp_neb`` and ``run_ocineb`` take ``GPNEBConfig.vibrational_stencil`` and
+    discard a pending request."""
+    ...
+
 def neb_search_potential(
     potential: PotentialWrapper,
     atomic_numbers: NDArray[np.int32],
@@ -1120,7 +2033,9 @@ def neb_search_potential(
     final_state: NDArray[np.float64],
     n_images: int,
     config: GPNEBConfig = ...,
-) -> GPNEBResult: ...
+) -> GPNEBResult:
+    """Run gpr_neb_search_potential through a PotentialWrapper."""
+    ...
 def neb_search_gp_potential(
     potential: PotentialWrapper,
     atoms_config: AtomsConfiguration,
@@ -1130,7 +2045,9 @@ def neb_search_gp_potential(
     config: GPNEBConfig = ...,
     box: NDArray[np.float64] | None = None,
     gp_params: dict[str, Any] | None = None,
-) -> GPNEBResult: ...
+) -> GPNEBResult:
+    """Run gpr_neb_search_gp_potential through a PotentialWrapper."""
+    ...
 def neb_search_local(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],
@@ -1140,7 +2057,11 @@ def neb_search_local(
     box: NDArray[np.float64] | None = None,
     config: GPNEBConfig | None = None,
     local_config: LocalBandConfig | None = None,
-) -> GPNEBResult: ...
+) -> GPNEBResult:
+    """Run gpr_neb_search_local with optional atoms_config, box, config, and
+    LocalBandConfig.
+    """
+    ...
 def neb_search_local_potential(
     potential: PotentialWrapper,
     initial: NDArray[np.float64],
@@ -1151,7 +2072,9 @@ def neb_search_local_potential(
     atoms_config: AtomsConfiguration | None = None,
     config: GPNEBConfig | None = None,
     local_config: LocalBandConfig | None = None,
-) -> GPNEBResult: ...
+) -> GPNEBResult:
+    """Run gpr_neb_search_local_potential through a PotentialWrapper."""
+    ...
 def neb_search_periodic(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],
@@ -1161,7 +2084,11 @@ def neb_search_periodic(
     box: NDArray[np.float64] | None = None,
     periodic_config: PeriodicBandConfig | None = None,
     local_config: LocalBandConfig | None = None,
-) -> GPNEBResult: ...
+) -> GPNEBResult:
+    """Run gpr_neb_search_periodic with optional atoms_config, box,
+    PeriodicBandConfig, and LocalBandConfig.
+    """
+    ...
 def neb_search_periodic_potential(
     potential: PotentialWrapper,
     initial: NDArray[np.float64],
@@ -1172,7 +2099,9 @@ def neb_search_periodic_potential(
     atoms_config: AtomsConfiguration | None = None,
     periodic_config: PeriodicBandConfig | None = None,
     local_config: LocalBandConfig | None = None,
-) -> GPNEBResult: ...
+) -> GPNEBResult:
+    """Run gpr_neb_search_periodic_potential through a PotentialWrapper."""
+    ...
 def gp_neb(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],
@@ -1219,7 +2148,9 @@ class AtomicDimer:
         middle_point: Observation,
         initial_orientation: NDArray[np.float64],
         atoms_config: AtomsConfiguration,
-    ) -> None: ...
+    ) -> None:
+        """Set up the dimer with a parameter dict and initial data."""
+        ...
     def execute(self, potential: PotentialWrapper) -> None:
         """Run the dimer search. Releases the GIL while it runs.
 
@@ -1287,6 +2218,14 @@ class AtomicDimer:
     def get_force_stop_certificate_calls(self) -> int:
         """True potential evaluations the force-stop index stencil spent."""
         ...
+    def set_vibrational_stencil(self, mode: VibrationalStencil | str) -> None:
+        """Choose the force-stop stencil.
+
+        ``"full"`` measures every coordinate. ``"vibrational"`` measures only
+        the vibrational directions and can resolve a borderline mode that
+        ``"full"`` leaves unresolved. A lone atom is measured in every
+        coordinate either way."""
+        ...
     def get_termination_reason(self) -> str:
         """Why the search stopped, as one of ``"force_converged"``,
         ``"measured_non_descent"``, ``"degenerate_probe"``,
@@ -1304,26 +2243,54 @@ class AtomicDimer:
         measured_rows: Observation,
         potential: PotentialWrapper,
         cartesian_hessian: NDArray[np.float64] | None = None,
-    ) -> bool: ...
+    ) -> bool:
+        """From a converged midpoint whose weak modes the complete stencil cannot
+        certify positive (gprd --weak-mode-continuations): move `length` along
+        the unit Cartesian `direction`, signed so the curvature rises, measure
+        the point, and keep the refinement rows. The next execute() starts
+        there. Releases the GIL.
+        """
+        ...
     def refine_saddle_from_measured_hessian(
         self,
         cartesian_hessian: NDArray[np.float64],
         potential: PotentialWrapper,
-    ) -> bool: ...
+    ) -> bool:
+        """From a converged midpoint with a soft second negative mode:
+        partitioned rational-function steps on the oracle from the measured
+        Hessian (eV/A^2) until the model has index one and the force is inside
+        the tolerance. Releases the GIL.
+        """
+        ...
     def restart_from_higher_order_point(
         self,
         cartesian_hessian: NDArray[np.float64],
         kick: NDArray[np.float64],
         measured_rows: Observation,
         potential: PotentialWrapper,
-    ) -> bool: ...
+    ) -> bool:
+        """From a converged higher-order saddle: keep the measured rows along its
+        weak negative mode, refit, and restart the order-one search one
+        stencil separation along `kick`. Releases the GIL.
+        """
+        ...
     def get_gpr_model(self) -> GaussianProcessRegression | None:
         """The surrogate the search used, or ``None``."""
         ...
-    def set_profile_dimer_times(self, enabled: bool) -> None: ...
-    def get_profile_dimer_times(self) -> bool: ...
-    def get_active_set_change_count(self) -> int: ...
-    def get_active_frozen_count(self) -> int: ...
+    def set_profile_dimer_times(self, enabled: bool) -> None:
+        """Enable dimer phase timing output."""
+        ...
+    def get_profile_dimer_times(self) -> bool:
+        """Return whether dimer phase timing output is enabled."""
+        ...
+    def get_active_set_change_count(self) -> int:
+        """Number of times activateFrozenAtoms grew the active frozen set (the
+        bloat / stale-history stressor; CuH2-step demonstrator).
+        """
+        ...
+    def get_active_frozen_count(self) -> int:
+        """Current number of active frozen atoms."""
+        ...
     atoms_config: AtomsConfiguration
 
 # ---------- Runtime configuration and build introspection -----------
@@ -1385,12 +2352,48 @@ def check_abi() -> None:
     does not match the header that gpr_optim was built against."""
     ...
 
+class SecantHessianMethod(IntEnum):
+    """True-gradient secant update. ``BFGS`` keeps positive curvature and is
+    the only method a minimization Newton seed accepts. ``SR1`` and
+    ``Bofill`` keep indefinite curvature."""
+
+    BFGS = 0
+    SR1 = 1
+    Bofill = 2
+
+class SecantSeedStatus(IntEnum):
+    """Why a secant Newton step was or was not used."""
+
+    Seeded = 0
+    NoAcceptedPair = 1
+    DimensionMismatch = 2
+    NoResolvedCurvature = 3
+    NoCurrentDirection = 4
+    NotPositiveDefinite = 5
+
+class SecantHessianConfig:
+    """True-force secant curvature for ``gp_minimize``. Every switch is off
+    by default. ``quadratic_prior_mean`` installs the accepted secant as the
+    GP prior mean and requires a finite oracle energy at the reference
+    geometry."""
+
+    method: SecantHessianMethod
+    consistency_check: bool
+    quadratic_prior_mean: bool
+    seed_curvature: bool
+    consistency_relative_tolerance: float
+    finite_difference_step: float
+    def __init__(self) -> None: ...
+
 class MinimizationConfig:
-    """Configuration for GP-accelerated geometry minimization."""
+    """Configuration for GP-accelerated geometry minimization. ``max_iter``
+    bounds outer surrogate-relaxation cycles of up to ``max_inner_steps``
+    inner surrogate steps each (default 200, must be >= 1)."""
 
     trust_radius: float
     conv_tol: float
     max_iter: int
+    max_inner_steps: int
     max_oracle_calls: int
     gp_train_iter: int
     n_initial_perturb: int
@@ -1399,30 +2402,91 @@ class MinimizationConfig:
     max_training_points: int
     fps_history: int
     jitter_sigma2: float
+    use_hssvd_solver: bool
     verbose: bool
     seed: int
+    secant: SecantHessianConfig
     def __init__(self) -> None: ...
 
 class MinimizationResult:
-    """Result of gp_minimize."""
+    """Result of gp_minimize. ``x_final``, ``e_final``, and ``g_final`` are
+    an exact oracle evaluation at ``x_final``; ``total_iterations`` counts
+    inner surrogate steps taken across outer cycles."""
 
     @property
-    def x_final(self) -> NDArray[np.float64]: ...
+    def x_final(self) -> NDArray[np.float64]:
+        """x_final, e_final and g_final are exact oracle values from an
+        evaluation at x_final (never surrogate predictions or merged/averaged
+        session rows).
+        """
+        ...
     @property
-    def e_final(self) -> float: ...
+    def e_final(self) -> float:
+        """x_final, e_final and g_final are exact oracle values from an
+        evaluation at x_final (never surrogate predictions or merged/averaged
+        session rows).
+        """
+        ...
     @property
-    def g_final(self) -> NDArray[np.float64]: ...
+    def g_final(self) -> NDArray[np.float64]:
+        """x_final, e_final and g_final are exact oracle values from an
+        evaluation at x_final (never surrogate predictions or merged/averaged
+        session rows).
+        """
+        ...
     @property
-    def converged(self) -> bool: ...
+    def converged(self) -> bool:
+        """When converged, they are an oracle evaluation whose gradient norm is
+        below conv_tol; otherwise they are the lowest-energy finite oracle
+        evaluation of the run.
+        """
+        ...
     @property
-    def oracle_calls(self) -> int: ...
+    def oracle_calls(self) -> int:
+        """The `oracle_calls` member of `MinimizationResult`."""
+        ...
     @property
-    def total_iterations(self) -> int: ...
+    def total_iterations(self) -> int:
+        """Inner surrogate steps taken across outer cycles."""
+        ...
     @property
-    def energy_trajectory(self) -> list[float]: ...
+    def secant_pairs(self) -> int:
+        """Accepted true-force secant pairs."""
+        ...
+    @property
+    def secant_update_failures(self) -> int:
+        """Moved geometries whose secant update was refused."""
+        ...
+    @property
+    def finite_difference_hvp_calls(self) -> int:
+        """Forward force probes bought after a secant consistency mismatch."""
+        ...
+    @property
+    def secant_curvature_seed_steps(self) -> int:
+        """Inner steps that applied a secant Newton factor."""
+        ...
+    @property
+    def secant_curvature_seed_refusals(self) -> int:
+        """Inner steps whose secant Newton factor was refused."""
+        ...
+    @property
+    def last_secant_seed_status(self) -> SecantSeedStatus:
+        """Status of the latest secant Newton seed."""
+        ...
+    @property
+    def last_secant_relative_error(self) -> float:
+        """Relative mismatch of the latest secant consistency comparison."""
+        ...
+    @property
+    def energy_trajectory(self) -> list[float]:
+        """The `energy_trajectory` member of `MinimizationResult`."""
+        ...
 
 class PolicyState:
-    """Read-only search state passed to a training policy."""
+    """Read-only search state passed to a training policy. ``iteration`` is
+    the inner surrogate step count for ``gp_minimize`` (shared across oracle
+    and hyperparameter-retraining hooks) and the outer iteration index for NEB
+    and dimer searches."""
 
     kind: str
     role: str
@@ -1441,9 +2505,13 @@ class PolicyState:
     within_trust: bool
     surrogate_proposes_stop: bool
     @property
-    def positions(self) -> NDArray[np.float64]: ...
+    def positions(self) -> NDArray[np.float64]:
+        """Copy of the candidate coordinates, or an empty vector."""
+        ...
     @property
-    def hyperparameters(self) -> NDArray[np.float64]: ...
+    def hyperparameters(self) -> NDArray[np.float64]:
+        """Copy of the packed hyperparameters, or an empty vector."""
+        ...
 
 class PolicyCandidate:
     """One measured row offered to ``select_training_points``."""
@@ -1452,6 +2520,13 @@ class PolicyCandidate:
     energy: float
     gradient: NDArray[np.float64]
     posterior_variance: float
+
+def minimize_request_max_inner_steps(max_inner_steps: int) -> None:
+    """Set the inner surrogate L-BFGS step cap for the next C API
+    ``gpr_minimize`` call on this thread (must be >= 1). ``gp_minimize``
+    reads ``MinimizationConfig.max_inner_steps`` directly and discards any
+    request pending when it starts."""
+    ...
 
 def gp_minimize(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
@@ -1478,6 +2553,10 @@ def train_phase_read_leaves() -> dict[str, float]:
 
 def set_library_serial(enabled: bool) -> None:
     """Select Eigen serial factor/solves (True) or OpenMP panel kernels (False)."""
+    ...
+
+def build_info() -> dict[str, str]:
+    """Digest and SOURCE_DATE_EPOCH compiled from gpr_sbom_digest.h."""
     ...
 
 def version_components() -> tuple[int, int, int]:
@@ -1552,3 +2631,47 @@ def initialize_atoms_config(
     Populates atoms_mov, atoms_froz_inactive, pairtype, etc. after the
     caller has set positions / is_frozen / id / atomic_nrs.
     """
+
+def htst_half_from_hessian(
+    hessian: NDArray[np.float64],
+    x: NDArray[np.float64],
+    kind: HtstKind,
+    options: HtstOptions = ...,
+    masses: NDArray[np.float64] | None = None,
+) -> HtstHalf:
+    """HTST half of a caller-supplied Hessian (source MEASURED)."""
+    ...
+
+def htst_half(
+    x: NDArray[np.float64],
+    kind: HtstKind,
+    model: GaussianProcessRegression | None = None,
+    oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]]
+    | None = None,
+    options: HtstOptions = ...,
+    masses: NDArray[np.float64] | None = None,
+) -> HtstHalf:
+    """HTST half at x: REFINED, MEASURED or SURROGATE per options.mode.
+
+    MEASURED central-differences the oracle. A supplied model applies its
+    geometry projection and mass rules, as in REFINED and SURROGATE.
+    """
+    ...
+
+def htst_ln_prefactor(minimum: HtstHalf, saddle: HtstHalf) -> tuple[float, float]:
+    """(ln nu, std) = ln_sum(minimum) - ln_sum(saddle)."""
+    ...
+
+def request_prefactor(
+    options: HtstOptions | None = None,
+    masses: NDArray[np.float64] | None = None,
+) -> None:
+    """Opt this thread's later searches into prefactor halves.
+
+    Searches stay off until this call. None sets enabled = 1 and SURROGATE.
+    """
+    ...
+
+def search_prefactor(point: HtstPoint) -> HtstHalf:
+    """The HTST half of this thread's last search at point."""
+    ...
