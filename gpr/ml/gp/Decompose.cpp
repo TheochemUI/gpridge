@@ -1199,13 +1199,6 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
                                                    hessian_vector);
     }
 
-    // The primal product below is the MAP mean. A mixture mean is not that
-    // product, and the call does not substitute one.
-    if (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
-        uncertainty_mode_ == UncertaintyMode::SVGD ||
-        uncertainty_mode_ == UncertaintyMode::BMA)
-        return false;
-
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || hssvd_p_.size() == 0 ||
         hssvd_mean_feat_.size() == 0 || R.rows() != 1 ||
         direction.size() != R.cols())
