@@ -323,7 +323,7 @@ struct WorkingPrecision<DoubleDouble> {
         return DoubleDouble(modelUnitRoundoff());
     }
 
-    // One model gap (2 u |x|) upward. That covers a faithful Dekker
+    // One model gap (2 u abs(x)) upward. That covers a faithful Dekker
     // result, which sits at most one model unit roundoff below the truth,
     // and leaves a second unit for the step itself.
     static DoubleDouble nextUp(DoubleDouble value)
@@ -515,7 +515,7 @@ inline double mulDown(double a, double b)
 }
 
 // Quotient rounded up. The divisor is nonzero. The fma remainder a - q b is
-// exact when |a| >= kUnderflowGuard; below it the remainder can underflow to
+// exact when abs(a) >= kUnderflowGuard; below it the remainder can underflow to
 // zero and hide a quotient that rounded down, so a small dividend is scaled
 // with its divisor by 2^200 first, which is exact and keeps the quotient.
 inline double divUp(double a, double b)
@@ -572,7 +572,7 @@ Work directedUpperBound(Work value, long long expression_ops)
 
 namespace scaled {
 
-// Exponent e with 2^(e-1) <= |leading limb| < 2^e, for a finite nonzero
+// Exponent e with 2^(e-1) <= abs(leading limb) < 2^e, for a finite nonzero
 // value.
 inline int leadingExponent(long double value)
 {
@@ -640,8 +640,8 @@ struct ScaledNorm {
 // X.norm() at exponent 0 with the depth entries + 2, as before. No square or
 // partial sum then leaves the normal range, and a low-limb correction term of
 // a double-double square that underflows errs by at most 2^-1075 <= 2^-175
-// |x|^2, inside the u^2 |x|^2 that the faithful product model already allows
-// for that term.
+// abs(x)^2, inside the u^2 abs(x)^2 that the faithful product model already
+// allows for that term.
 //
 // Otherwise X is scaled by 2^-e, e the leading exponent of its largest entry,
 // in the manner of LAPACK dnrm2: the largest scaled entry lies in [1/2, 1).
@@ -826,7 +826,7 @@ struct FormedFactor {
 // eigenvalues, in descending order, formed in the working type as
 // (d_i v_ij) sqrt(lambda_j): three rounded operations per entry. While every
 // result stays above formedEntryRelativeFloor each is within u of the exact
-// one, so Bh_ij = B*_ij (1 + theta_ij) with |theta_ij| <= t = gamma_3 and
+// one, so Bh_ij = B*_ij (1 + theta_ij) with abs(theta_ij) <= t = gamma_3 and
 //   ||Bh Bh^T - B* B*^T||_F <= t (2 - t)/(1 - t)^2 ||Bh||_F^2
 //                           <= bb ||Bh||_F^2,  bb = 2 t/(1 - t)^2,
 // the bound before, bit for bit, when no entry is near underflow.
@@ -835,8 +835,9 @@ struct FormedFactor {
 // formedEntryAbsoluteError) for a product and by eta / sqrt(lambda_j) for the
 // root. With p = fl(d v) and s = fl(sqrt(lambda)) that gives
 //   Bh = B' + E,  B' = B* (1 + theta),
-//   |E_ij| <= 2 eta |s_j| [p small] + 2 (|p_ij| + eta) eta / s_j [lambda_j
-//             small] + eta [Bh_ij small] = h_ij,
+//   abs(E_ij) <= 2 eta abs(s_j) [p small] +
+//                2 (abs(p_ij) + eta) eta / s_j [lambda_j small] +
+//                eta [Bh_ij small] = h_ij,
 // "small" meaning below twice the floor, so any exact result under the floor
 // is caught. With H = sum h_ij >= ||E||_F, ||B'||_F <= ||Bh||_F + H and
 //   Bh Bh^T - B' B'^T = E B'^T + B' E^T + E E^T,

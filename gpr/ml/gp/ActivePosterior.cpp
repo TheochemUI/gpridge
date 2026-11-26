@@ -2580,12 +2580,27 @@ void GaussianProcessRegression::resolveResidualHessianProbe(
 GaussianProcessRegression::MeanHessianAction
 GaussianProcessRegression::prepareMeanHessian(const Coord& R)
 {
+    return prepareMeanHessianAction(R, false);
+}
+
+GaussianProcessRegression::MeanHessianAction
+GaussianProcessRegression::prepareAnalyticMeanHessian(const Coord& R)
+{
+    return prepareMeanHessianAction(R, true);
+}
+
+GaussianProcessRegression::MeanHessianAction
+GaussianProcessRegression::prepareMeanHessianAction(const Coord& R,
+                                                    bool analytic_only)
+{
     if (R.rows() != 1 || R.cols() == 0 || !R.allFinite()) return {};
-    if (atomic_environment_model_)
+    if (atomic_environment_model_) {
+        if (analytic_only) return {};
         return [this, R](const Eigen::VectorXd& direction,
                          Eigen::VectorXd& action) {
             return calculateMeanHessianVectorDispatched(R, direction, action);
         };
+    }
     bool add_physical_prior = false;
     // An operator the kernel prepares itself owns the answer, including a
     // refusal. An empty action at the query is that refusal, as is an
@@ -2736,7 +2751,7 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
     }
     if (!step) {
         Eigen::VectorXd weights;
-        auto kernel = mapSexpatMeanKernel(R.cols(), weights);
+        auto kernel = mapSexpatMeanKernel(R.cols(), weights, analytic_only);
         if (kernel) {
             const auto& positions = full_fit_observations_.R;
             auto prepare = makeRefusalAwareKernelMeanHessian(kernel, positions,
@@ -2778,7 +2793,9 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                 return action.allFinite();
             };
     }
-    if (step && exact)
+    // An analytic-only action never reaches the stencil of the mean gradient.
+    if (analytic_only && !step) return {};
+    if (step && (exact || analytic_only))
         return [dof = R.cols(), step = std::move(step)](
                    const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
             bool exact_refusal = false;
@@ -2811,21 +2828,25 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
 
 std::shared_ptr<const KernelOperator>
 GaussianProcessRegression::mapSexpatMeanKernel(Eigen::Index dof,
-                                               Eigen::VectorXd& weights)
+                                               Eigen::VectorXd& weights,
+                                               bool cholesky_under_hssvd)
 {
+    const bool cholesky_weights =
+        use_hssvd_backend_ && cholesky_under_hssvd && !hssvd_basis_valid_;
     if (active_posterior_ || !sexpat_cov_func || !is_decomposed_succesfully ||
         rff_replaces_exact_ ||
         (uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
          rff_features_ > 0 && rff_model_.isBuilt()) ||
         uncertainty_mode_ != UncertaintyMode::MAP ||
-        (use_hssvd_backend_ &&
+        (use_hssvd_backend_ && !cholesky_weights &&
          (!hssvd_dual_kernel_ || hssvd_local_active_set_size_ != 0)))
         return nullptr;
     const auto& positions = full_fit_observations_.R;
 #ifdef GPR_LINALG_KOKKOS
     materializeDeviceAlpha();
 #endif
-    weights = y_scale_ * ((use_hssvd_backend_ || descriptor_predictor_ready_)
+    const bool basis_weights = use_hssvd_backend_ && !cholesky_weights;
+    weights = y_scale_ * ((basis_weights || descriptor_predictor_ready_)
                               ? hssvd_dual_predict_weights_
                               : unpermuteTrainingVector(a));
     if (positions.rows() == 0 || positions.cols() != dof ||
