@@ -157,6 +157,8 @@ EXCLUDED = {
     "UPSTREAM.md": "drafts of reports to toml++, vesin, rgpot and GCC; the examples "
     "exercise those projects, and nothing in the note has been filed",
     "CONTRIBUTING.md": "generated from CONTRIBUTING.org, which is a source",
+    "julia/GPRidge.jl/README.md": "package note on where the library is found; "
+    "the snippet is not a worked example",
 }
 SENTINEL = "__GPR_DOC_BLOCK_DONE__"
 
