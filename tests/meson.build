@@ -3233,6 +3233,14 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
+        'test_check_copyright',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'tools' / 'test_check_copyright.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_check_openblas_hidden',
         python_for_checks,
         args: [
