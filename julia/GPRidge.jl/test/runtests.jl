@@ -353,6 +353,62 @@ end
     @test length(variance.gradient) == n_coords
 end
 
+@testset "use_hssvd_backend reaches the C API as a gpr_hssvd_backend_t" begin
+    n_obs = 5
+    positions = zeros(n_obs, 6)
+    energies = zeros(n_obs)
+    gradients = zeros(n_obs, 6)
+    for i in 1:n_obs
+        x = [0.0, 0.0, 0.0, 1.0 + 0.12 * (i - 1), 0.04 * (i - 1), 0.0]
+        pot = lennard_jones(x; n_atoms=2)
+        positions[i, :] = x
+        energies[i] = pot.energy
+        gradients[i, :] = pot.gradient
+    end
+    atoms = atoms_simple(2)
+    model = model_create(GPR_MODEL_GP)
+    model_init(model, atoms; max_iter=25, use_hssvd_backend=GPR_HSSVD_BACKEND_CHOLESKY)
+    @test !model_hssvd_backend(model)
+    model_train(model, positions, energies, gradients)
+    @test !model_hssvd_backend(model)
+    @test isfinite(model_predict(model, [0.0, 0.0, 0.0, 1.2, 0.02, 0.0]).energy)
+
+    for invalid in (-1, 3, 7)
+        err = try
+            model_init(model, atoms; use_hssvd_backend=invalid)
+            nothing
+        catch caught
+            caught
+        end
+        @test err isa GPRidgeError
+        @test err.status_name == "GPR_ERR_INVALID_ARG"
+        @test occursin("use_hssvd_backend", err.message)
+        @test model_n_observations(model) == n_obs
+        err = try
+            model_set_hssvd_backend(model, invalid)
+            nothing
+        catch caught
+            caught
+        end
+        @test err isa GPRidgeError
+        @test err.status_name == "GPR_ERR_INVALID_ARG"
+        @test !model_hssvd_backend(model)
+    end
+    @test_throws InexactError model_set_hssvd_backend(model, Int64(2)^40)
+    @test !model_hssvd_backend(model)
+
+    model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_HSSVD)
+    @test model_hssvd_backend(model)
+    model_set_hssvd_backend(model, 2)
+    @test !model_hssvd_backend(model)
+    model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_DEFAULT)
+    @test model_hssvd_backend(model)
+    model_init(model, atoms; use_hssvd_backend=false)
+    @test !model_hssvd_backend(model)
+    model_init(model, atoms; use_hssvd_backend=GPR_HSSVD_BACKEND_DEFAULT)
+    @test model_hssvd_backend(model)
+end
+
 @testset "Muller-Brown" begin
     oracle = function (x)
         pot = muller_brown(x)
@@ -448,7 +504,7 @@ end
     @test !isempty(version())
 end
 
-@testset "C API parity (ABI 1.13 to 1.18): HVP, support, RFF, uncertainty, certificate, minimize" begin
+@testset "C API parity (ABI 1.13 to 1.20): HVP, support, RFF, uncertainty, certificate, minimize" begin
     maj, min = abi_version()
     @test maj == GPR_C_ABI_MAJOR
     @test min >= GPR_C_ABI_MINOR
@@ -777,4 +833,224 @@ end
         @test occursin(version(), out_b)
         @test endswith(out_b, "\n1")
     end
+end
+
+function lj_dimer_model()
+    r_min = 2.0^(1 / 6)
+    positions = zeros(7, 6)
+    energies = zeros(7)
+    gradients = zeros(7, 6)
+    for i in 1:7
+        x = [0.0, 0.0, 0.0, r_min + 0.03 * (i - 4), 0.01 * (i - 1), 0.0]
+        pot = lennard_jones(x; n_atoms=2)
+        positions[i, :] = x
+        energies[i] = pot.energy
+        gradients[i, :] = pot.gradient
+    end
+    model = model_create(GPR_MODEL_GP)
+    model_init(model, atoms_simple(2); max_iter=25, report_level=0)
+    model_train(model, positions, energies, gradients)
+    return model, r_min
+end
+
+@testset "posterior-mean derivatives" begin
+    model, r_min = lj_dimer_model()
+    x0 = [0.0, 0.0, 0.0, r_min, 0.0, 0.0]
+    out = model_mean_hessian_batch(model, x0; residuals=true)
+    h = out.hessians[1]
+    @test size(h) == (6, 6)
+    @test maximum(abs.(h - h')) <= 1e-12 * maximum(abs.(h))
+    @test size(out.residuals) == (1, 6)
+    @test maximum(out.residuals[1, 1:3]) < 1e-9 * maximum(abs.(h))
+    @test out.report.energy_unit == GPR_ENERGY_UNIT_NATIVE
+    @test out.report.projected == 0
+
+    v = [0.1, -0.2, 0.3, 0.7, -0.4, 0.2]
+    for checked in (true, false)
+        hv = vec(model_mean_hessian_action_batch(model, x0, v; checked))
+        @test maximum(abs.(hv - h * v)) <= 1e-12 * maximum(abs.(h * v)) + 1e-12
+    end
+
+    e3 = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    cov = model_hessian_bilinear_covariance(model, x0, e3, e3)
+    a = zeros(6, 6)
+    a[4, 4] = 1.0
+    trace = model_hessian_trace_variance(model, x0, a)
+    @test isapprox(cov[1][1, 1], trace[1]; rtol=1e-10)
+
+    var = model_posterior_variance_batch(model, x0)
+    @test length(var.energy_variance) == 1
+    @test all(var.gradient_variance .>= 0)
+
+    strict = GPRidge.with(derivative_options_defaults(); max_energy_std=1e-12)
+    err = try
+        model_mean_hessian_batch(model, [0.0, 0.0, 0.0, 3.0, 0.0, 0.0]; options=strict)
+        nothing
+    catch e
+        e
+    end
+    @test err isa GPRidgeError
+    @test err.status == GPR_ERR_OUT_OF_SUPPORT
+    @test err.status_name == "GPR_ERR_OUT_OF_SUPPORT"
+
+    x1 = [0.0, 0.0, 0.0, r_min + 0.12, 0.0, 0.0]
+    p1 = lennard_jones(x1; n_atoms=2)
+    cond = model_condition_fixed(model, x1, [p1.energy], p1.gradient, x0)
+    @test model_n_observations(model) == 8
+    @test cond.report.factor_appended in (0, 1)
+end
+
+@testset "ln prefactor refuses halves of different omega_scale" begin
+    native = GPRidge.with(htst_options_defaults(); project_translation=Cint(0),
+                          project_rotation=Cint(0))
+    scaled = GPRidge.with(native; omega_scale=9.82269385e13)
+    x = [0.2, -0.1, 0.4]
+    h_min = [1.0 0.0 0.0; 0.0 3.0 0.0; 0.0 0.0 5.0]
+    h_sad = [-2.0 0.0 0.0; 0.0 3.0 0.0; 0.0 0.0 5.0]
+    minimum = htst_half_from_hessian(h_min, x, GPR_HTST_MINIMUM; options=scaled).half
+    saddle = htst_half_from_hessian(h_sad, x, GPR_HTST_SADDLE; options=native).half
+    @test minimum.omega_scale == 9.82269385e13
+    @test saddle.omega_scale == 1.0
+    err = try
+        htst_ln_prefactor(minimum, saddle)
+        nothing
+    catch e
+        e
+    end
+    @test err isa GPRidgeError && err.status == GPR_ERR_UNIT_MISMATCH
+    scaled_saddle = htst_half_from_hessian(h_sad, x, GPR_HTST_SADDLE; options=scaled).half
+    @test isapprox(htst_ln_prefactor(minimum, scaled_saddle).ln_nu,
+                   log(9.82269385e13 / (2pi)); atol=1e-12)
+end
+
+@testset "harmonic prefactor halves" begin
+    model, r_min = lj_dimer_model()
+    x0 = [0.0, 0.0, 0.0, r_min, 0.0, 0.0]
+    calls = Ref(0)
+    oracle = x -> begin
+        calls[] += 1
+        pot = lennard_jones(x; n_atoms=2)
+        (pot.energy, pot.gradient)
+    end
+    k = 72 / r_min^2
+    analytic = log(sqrt(2k) / (2pi))
+
+    h = model_mean_hessian_batch(model, x0).hessians[1]
+    from_h = htst_half_from_hessian(h, x0, GPR_HTST_MINIMUM)
+    @test from_h.half.n_modes == 1
+    @test from_h.half.n_projected == 5
+
+    opts = GPRidge.with(htst_options_defaults(); mode=GPR_HTST_MEASURED)
+    measured = htst_half(x0, GPR_HTST_MINIMUM; oracle, options=opts)
+    @test measured.half.oracle_calls == 12
+    @test calls[] == 12
+    # Central differences with h = 1e-3 on the LJ well: O(h^2) truncation.
+    @test abs(measured.half.ln_sum - analytic) < 1e-4
+    @test measured.measured[1]
+
+    refined = htst_half(x0, GPR_HTST_MINIMUM; model, oracle, checked=false)
+    @test refined.half.source == GPR_HTST_SOURCE_REFINED
+    @test abs(refined.half.ln_sum - analytic) < 1e-3
+
+    err = try
+        htst_ln_prefactor(measured.half, refined.half)
+        nothing
+    catch e
+        e
+    end
+    @test err isa GPRidgeError && err.status == GPR_ERR_INVALID_ARG
+
+    err = try
+        htst_half(x0, GPR_HTST_MINIMUM; oracle=x -> error("boom"), options=opts)
+        nothing
+    catch e
+        e
+    end
+    @test err isa GPRidgeError && err.status == GPR_ERR_ORACLE
+
+    # Condition with exact Hessian or HVP callback (and fail-before on asymmetry).
+    p0 = lennard_jones(x0; n_atoms=2)
+    h_exact = zeros(6, 6)
+    h_exact[1, 1] = k
+    h_exact[1, 4] = -k
+    h_exact[4, 1] = -k
+    h_exact[4, 4] = k
+    h_asym = copy(h_exact)
+    h_asym[1, 2] = 1.0
+    n_before = model_n_observations(model)
+    err = try
+        model_condition_fixed(model, x0, [p0.energy], p0.gradient, x0; hessian=h_asym)
+        nothing
+    catch e
+        e
+    end
+    @test err isa GPRidgeError && err.status == GPR_ERR_INVALID_ARG
+    @test model_n_observations(model) == n_before
+
+    model_condition_fixed_hessian(model, x0, [p0.energy], p0.gradient, x0; hessian=h_exact)
+    @test model_n_observations(model) == n_before + 1
+    cond_half = htst_half(x0, GPR_HTST_MINIMUM; model)
+    @test cond_half.half.source == GPR_HTST_SOURCE_CONDITIONED
+    @test cond_half.half.oracle_calls == 0
+    @test isapprox(cond_half.half.ln_sum, analytic; atol=1e-12)
+
+    hvp_err = try
+        model_condition_fixed_hessian(
+            model, x0, [p0.energy], p0.gradient, x0;
+            hvp=v -> error("boom in hvp"),
+        )
+        nothing
+    catch e
+        e
+    end
+    @test hvp_err isa GPRidgeError && hvp_err.status == GPR_ERR_ORACLE
+    @test occursin("boom in hvp", hvp_err.message)
+end
+
+@testset "search prefactors" begin
+    request_prefactor()
+    out = neb_search(
+        x -> (sum(x .* x) / 2, x),
+        [0.0, 0.0, 0.0, 0.4, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.6, 0.0, 0.0];
+        n_images=2, max_outer_iter=3, conv_tol=1.0,
+    )
+    for point in (:reactant, :transition, :product)
+        half = getfield(out.prefactor, point)
+        @test half !== nothing
+        @test half.half.source == GPR_HTST_SOURCE_SURROGATE
+        @test half.half.oracle_calls == 0
+        @test length(half.frequencies) == 6
+    end
+    @test out.prefactor.transition.half.kind == GPR_HTST_SADDLE
+    again = search_prefactor(GPR_HTST_TRANSITION; n_coords=6)
+    @test again.half.ln_sum == out.prefactor.transition.half.ln_sum
+
+    lj = x -> begin
+        pot = lennard_jones(x; n_atoms=2)
+        (pot.energy, pot.gradient)
+    end
+    minimize(lj, [0.0, 0.0, 0.0, 1.2, 0.0, 0.0], atoms_simple(2); conv_tol=1e-3, verbose=0)
+    half = search_prefactor(GPR_HTST_REACTANT; checked=false)
+    @test half.half.kind == GPR_HTST_MINIMUM
+    @test half.half.oracle_calls == 0
+    @test half.frequencies === nothing
+    err = try
+        search_prefactor(GPR_HTST_TRANSITION)
+        nothing
+    catch e
+        e
+    end
+    @test err isa GPRidgeError && err.status == GPR_ERR_UNSUPPORTED
+
+    request_prefactor(GPRidge.with(htst_options_defaults(); enabled=0))
+    minimize(lj, [0.0, 0.0, 0.0, 1.2, 0.0, 0.0], atoms_simple(2); conv_tol=1e-3, verbose=0)
+    err = try
+        search_prefactor(GPR_HTST_REACTANT)
+        nothing
+    catch e
+        e
+    end
+    @test err isa GPRidgeError && err.status == GPR_ERR_UNSUPPORTED
+    request_prefactor()
 end
