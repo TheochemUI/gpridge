@@ -15,6 +15,7 @@
 #include <cstdio>
 
 #include "../numerics/PortableMath.h"
+#include "../prior/PriorMeanHessian.h"
 #include "AtomicInducingPosterior.h"
 #include "HyperparameterDomain.h"
 #include "PhaseTimers.h"
@@ -43,6 +44,7 @@
 #include "gpr/linalg/MpiContext.h"
 #include "gpr/linalg/ProbeExecutor.h"
 #include "gpr/prior/CovalentBondPrior.h"
+#include "gpr/prior/PriorScale.h"
 #include "laplace/ScopedKernelState.h"
 #include "laplace/SliceSampler.h"
 #include "laplace/SteinVariational.h"
@@ -118,6 +120,89 @@ GaussianProcessRegression::GaussianProcessRegression()
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
 
+void GaussianProcessRegression::setMapMeanKernelForTesting(
+    std::shared_ptr<const KernelOperator> kernel)
+{
+    optimizer_state_->mean_hessian.map_kernel = std::move(kernel);
+}
+
+void GaussianProcessRegression::setMapMeanKernelOverridesHssvdForTesting(
+    bool override) noexcept
+{
+    optimizer_state_->mean_hessian.map_kernel_overrides_hssvd = override;
+}
+
+bool GaussianProcessRegression::installActivePosteriorHessianActionsForTesting(
+    MeanHessianPreparation background, bool background_exact,
+    MeanHessianPreparation residual, bool residual_exact)
+{
+    if (!active_posterior_ || !background) return false;
+    auto& hook = optimizer_state_->mean_hessian;
+    hook.active_posterior_actions = true;
+    hook.background = std::move(background);
+    hook.background_exact = background_exact;
+    hook.residual = std::move(residual);
+    hook.residual_exact = residual_exact;
+    return true;
+}
+
+void GaussianProcessRegression::setHssvdHessianBlockApplyFailsForTesting(
+    bool fail) const noexcept
+{
+    optimizer_state_->mean_hessian.hssvd_block_apply_fails = fail;
+}
+
+void GaussianProcessRegression::resetDispatchedMapMeanHessianActionsForTesting()
+    const noexcept
+{
+    optimizer_state_->mean_hessian.dispatched_map_hessian_actions = 0;
+}
+
+std::size_t
+GaussianProcessRegression::getDispatchedMapMeanHessianActionsForTesting()
+    const noexcept
+{
+    return optimizer_state_->mean_hessian.dispatched_map_hessian_actions;
+}
+
+void GaussianProcessRegression::setConditionedHessian(
+    const Eigen::VectorXd& point, const Eigen::MatrixXd& hessian)
+{
+    if (!optimizer_state_) return;
+    auto& entries = optimizer_state_->conditioned_hessians;
+    for (auto& entry: entries) {
+        if (entry.point.size() == point.size() &&
+            (entry.point - point).lpNorm<Eigen::Infinity>() <=
+                1e-12 * std::max(1.0, point.lpNorm<Eigen::Infinity>())) {
+            entry.point = point;
+            entry.hessian = hessian;
+            return;
+        }
+    }
+    entries.push_back({point, hessian});
+}
+
+void GaussianProcessRegression::clearConditionedHessians() noexcept
+{
+    if (optimizer_state_) optimizer_state_->conditioned_hessians.clear();
+}
+
+bool GaussianProcessRegression::findConditionedHessian(
+    const Eigen::VectorXd& point, Eigen::MatrixXd& hessian_out) const
+{
+    if (!optimizer_state_) return false;
+    const auto& entries = optimizer_state_->conditioned_hessians;
+    for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
+        if (it->point.size() == point.size() &&
+            (it->point - point).lpNorm<Eigen::Infinity>() <=
+                1e-12 * std::max(1.0, point.lpNorm<Eigen::Infinity>())) {
+            hessian_out = it->hessian;
+            return true;
+        }
+    }
+    return false;
+}
+
 GaussianProcessRegression::GaussianProcessRegression(
     std::shared_ptr<const linalg::MpiCommunicator> communication)
     : GaussianProcessRegression()
@@ -192,6 +277,8 @@ void GaussianProcessRegression::setHyperparameterOptimizationMode(
 
 void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 {
+    // A caller-supplied physical Hessian is not a likelihood-noise cache.
+    // gpr_htst_half keeps using it after set_sigma2.
     full_cartesian_training_dimension_ = -1;
     if (atomic_environment_posterior_)
         atomic_environment_posterior_->invalidate();
@@ -266,9 +353,11 @@ GaussianProcessRegression::setLikelihoodNoiseVariance(
     }
 
     updateModelWithFullData(*full_observation);
+    // buildRFFModel fits the residual of every prior mean, so no prior keeps
+    // the layered features from being rebuilt on the new noise.
     if (rebuild_layered_rff && !rff_replaces_exact_ &&
         is_decomposed_succesfully && rff_features_requested_ > 0 &&
-        full_observation->E.size() > 0 && !zblPriorMeanActive()) {
+        full_observation->E.size() > 0) {
         buildRFFModel(*full_observation, rff_features_requested_);
     }
     return LikelihoodNoiseVarianceUpdate::Rebuilt;
@@ -426,16 +515,43 @@ Eigen::VectorXd GaussianProcessRegression::packInlaHyperparameters() const
     return packed;
 }
 
+void GaussianProcessRegression::setRigidNullDeflation(bool enabled)
+{
+    detail::validateRigidNullDeflationConfiguration(enabled,
+                                                    principled_nugget_);
+    if (enabled == use_rigid_null_deflation_) return;
+    use_rigid_null_deflation_ = enabled;
+    invalidateTrainingFactorCache();
+    clearHssvdBasisState();
+    hssvd_basis_ = StableBasisND{};
+    rigid_deflation_diag_ = RigidDeflationDiagnostic{};
+    active_posterior_.reset();
+    ++laplace_model_revision_;
+}
+
+void GaussianProcessRegression::setPrincipledNugget(bool use)
+{
+    detail::validateRigidNullDeflationConfiguration(use_rigid_null_deflation_,
+                                                    use);
+    principled_nugget_ = use;
+}
+
 void GaussianProcessRegression::appendLikelihoodNoiseGradient(
     const Eigen::VectorXd& alpha, const EigenMatrix& invC,
     const EigenMatrix& L_factor, const bool use_solve_based_trace,
-    FieldMatrixd& gdata, FieldMatrixd& gprior) const
+    FieldMatrixd& gdata, FieldMatrixd& gprior,
+    const detail::RigidDeflationState* deflation_override) const
 {
-#ifndef GPR_LINALG_SCALAPACK
-    (void)L_factor;
-#endif
     if (!theta_includes_likelihood_noise_ || alpha.size() == 0) return;
 
+    const detail::RigidDeflationState& active_deflation =
+        deflation_override != nullptr ? *deflation_override : rigid_deflation_;
+
+    // A dense factor takes the rank-local Eigen trace below, so this
+    // flag only selects the collective cache trace.
+#if !defined(GPR_LINALG_SCALAPACK)
+    (void)use_solve_based_trace;
+#endif
     const double noise = likelihoodNoiseVariance();
     if (!(noise > 0.0)) return;
 
@@ -460,24 +576,43 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
                hutch_trace_W_->cols() > 0) {
         trace_inv = (hutch_trace_W_->array() * hutch_trace_Z_->array()).sum() /
                     static_cast<double>(hutch_trace_W_->cols());
-    } else if (use_solve_based_trace) {
-#ifdef GPR_LINALG_SCALAPACK
-        // Inverse from the factor and an exact sum of its diagonal: the
-        // same formula at every rank count, at a third of the cost of
-        // substitutions on the n columns of the identity.
+    } else if (active_deflation.isActiveForFullOrder(alpha.size()) &&
+               L_factor.rows() == active_deflation.deflated_rows &&
+               L_factor.cols() == active_deflation.deflated_rows &&
+               L_factor.size() != 0) {
+        trace_inv = linalg::dense_factor_inverse_trace(L_factor) +
+                    active_deflation.rigid_inv_trace;
+    } else if (L_factor.rows() == alpha.size() &&
+               L_factor.cols() == alpha.size() && L_factor.size() != 0) {
+        // A dense factor is rank-local. Eigen's triangular solve does
+        // not scatter it into DistributedState::cache_L. The ScaLAPACK
+        // and SLATE solves do, and they are collective across ranks that
+        // may be holding different SVGD particles.
+        trace_inv = linalg::dense_factor_inverse_trace(L_factor);
+#if defined(GPR_LINALG_SCALAPACK)
+    } else if (use_solve_based_trace && L_factor.size() == 0) {
+        // The distributed factor lives in the process cache. Every rank
+        // enters this collective together; a dense rank-local factor
+        // must not.
         trace_inv =
             backend().trace_inverse(L_factor, static_cast<int>(alpha.size()));
-#else
-        trace_inv = invC.trace();
 #endif
+#ifndef GPR_LINALG_CHOLMOD
+    } else if (invC.rows() == invC.cols() && invC.rows() == alpha.size()) {
+        trace_inv = invC.trace();
+#else
     } else {
-        if (invC.rows() == invC.cols() && invC.rows() == alpha.size()) {
-            trace_inv = invC.trace();
-        }
+        (void)invC;
+        (void)use_solve_based_trace;
+#endif
     }
     if (!std::isfinite(trace_inv)) return;
 
-    appendScalarColumn(gdata, 0.5 * noise * (trace_inv - alpha.squaredNorm()));
+    const double alpha_sq =
+        active_deflation.isActiveForFullOrder(alpha.size())
+            ? (alpha.squaredNorm() + active_deflation.rigid_alpha_sq_norm)
+            : alpha.squaredNorm();
+    appendScalarColumn(gdata, 0.5 * noise * (trace_inv - alpha_sq));
     appendScalarColumn(gprior, 0.0);
 }
 
@@ -680,10 +815,224 @@ void GaussianProcessRegression::configureFFPriorMean(
     }
 }
 
+void GaussianProcessRegression::setSecantQuadraticPrior(
+    const Eigen::VectorXd& position, const Eigen::VectorXd& gradient,
+    const Eigen::MatrixXd& hessian, double reference_energy)
+{
+    if (position.size() == 0 || gradient.size() != position.size() ||
+        hessian.rows() != position.size() ||
+        hessian.cols() != position.size() || !position.allFinite() ||
+        !gradient.allFinite() || !hessian.allFinite() ||
+        !std::isfinite(reference_energy))
+        throw std::invalid_argument(
+            "secant quadratic mean requires a finite matching Hessian");
+    secant_reference_position_ = position;
+    secant_reference_gradient_ = gradient;
+    secant_hessian_ = 0.5 * (hessian + hessian.transpose());
+    secant_reference_energy_ = reference_energy;
+    secant_quadratic_prior_active_ = true;
+}
+
+void GaussianProcessRegression::clearSecantQuadraticPrior() noexcept
+{
+    secant_quadratic_prior_active_ = false;
+    secant_reference_position_.resize(0);
+    secant_reference_gradient_.resize(0);
+    secant_hessian_.resize(0, 0);
+    secant_reference_energy_ = 0.0;
+}
+
+GaussianProcessRegression::SecantQuadraticPriorState
+GaussianProcessRegression::retainSecantQuadraticPrior() const
+{
+    return {secant_quadratic_prior_active_, secant_reference_position_,
+            secant_reference_gradient_, secant_hessian_,
+            secant_reference_energy_};
+}
+
+void GaussianProcessRegression::restoreSecantQuadraticPrior(
+    const SecantQuadraticPriorState& state)
+{
+    if (!state.active) {
+        clearSecantQuadraticPrior();
+        return;
+    }
+    setSecantQuadraticPrior(state.position, state.gradient, state.hessian,
+                            state.energy);
+}
+
+bool GaussianProcessRegression::samplePhysicalPriorMean(
+    const Eigen::VectorXd& position, double& energy,
+    Eigen::VectorXd& gradient) const
+{
+    if (position.size() == 0 || !position.allFinite())
+        throw std::invalid_argument(
+            "secant quadratic mean requires a finite geometry");
+    const auto accept = [&](double prior_energy,
+                            const Eigen::RowVectorXd& prior_gradient,
+                            const char* name) {
+        if (prior_gradient.size() != position.size() ||
+            !std::isfinite(prior_energy) || !prior_gradient.allFinite())
+            throw std::runtime_error(std::string(name) +
+                                     " prior mean has no finite gradient for "
+                                     "the secant");
+        energy = prior_energy;
+        gradient = prior_gradient.transpose();
+    };
+    if (ffPriorMeanActive()) {
+        const auto evaluation = ff_prior_mean_->evaluate(position.transpose());
+        accept(evaluation.energy, evaluation.gradient, "Morse");
+        return true;
+    }
+    if (zblPriorMeanActive()) {
+        const auto evaluation = zbl_prior_mean_->evaluate(position.transpose());
+        accept(evaluation.energy, evaluation.gradient, "ZBL");
+        return true;
+    }
+    return false;
+}
+
+const Eigen::MatrixXd& GaussianProcessRegression::secantQuadraticHessian() const
+{
+    if (!secant_quadratic_prior_active_)
+        throw std::logic_error("secant quadratic mean is not active");
+    return secant_hessian_;
+}
+
+void GaussianProcessRegression::addLayeredPriorHessianAction(
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& action) const
+{
+    if (direction.size() != position.size() || !position.allFinite() ||
+        !direction.allFinite())
+        throw std::invalid_argument(
+            "secant quadratic mean requires a finite Hessian direction");
+    action = Eigen::VectorXd::Zero(position.size());
+    if (ffPriorMeanActive())
+        action = gpr::priors::applyPriorHessianPairs(
+            ff_prior_mean_->hessianPairs(position.transpose()), direction);
+    else if (zblPriorMeanActive())
+        action = gpr::priors::applyPriorHessianPairs(
+            zbl_prior_mean_->hessianPairs(position.transpose()), direction);
+    if (!secant_quadratic_prior_active_) return;
+    if (secant_reference_position_.size() != position.size())
+        throw std::logic_error(
+            "secant quadratic mean requires a matching query");
+    action += secant_hessian_ * direction;
+}
+
+void GaussianProcessRegression::applySecantQuadraticPrior(
+    const Coord& positions, Eigen::Index energy_count,
+    Eigen::VectorXd& targets) const
+{
+    if (!secant_quadratic_prior_active_) return;
+    if (positions.rows() != energy_count ||
+        positions.cols() != secant_reference_position_.size() ||
+        targets.size() < energy_count + positions.rows() * positions.cols())
+        throw std::logic_error(
+            "secant quadratic mean cannot be applied to these targets");
+    for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+        const Eigen::VectorXd displacement =
+            positions.row(row).transpose() - secant_reference_position_;
+        const Eigen::VectorXd gradient =
+            secant_reference_gradient_ + secant_hessian_ * displacement;
+        const double energy =
+            secant_reference_energy_ +
+            secant_reference_gradient_.dot(displacement) +
+            0.5 * displacement.dot(secant_hessian_ * displacement);
+        if (!std::isfinite(energy) || !gradient.allFinite())
+            throw std::runtime_error(
+                "secant quadratic mean produced a non-finite target");
+        targets(row) -= energy;
+        for (Eigen::Index component = 0; component < positions.cols();
+             ++component) {
+            const Eigen::Index target_index =
+                energy_count + row + component * positions.rows();
+            targets(target_index) -= gradient(component);
+        }
+    }
+    ++secant_quadratic_prior_uses_;
+}
+
+void GaussianProcessRegression::addSecantQuadraticPrior(
+    Observation& observation) const
+{
+    if (!secant_quadratic_prior_active_) return;
+    const bool write_energy_column =
+        observation.E.rows() == observation.R.rows() &&
+        observation.E.cols() >= 1;
+    const bool write_energy_row = observation.E.rows() == 1 &&
+                                  observation.E.cols() == observation.R.rows();
+    const bool write_gradient = observation.G.rows() == observation.R.rows() &&
+                                observation.G.cols() == observation.R.cols();
+    if (observation.R.cols() != secant_reference_position_.size() ||
+        (observation.E.size() > 0 && !write_energy_column &&
+         !write_energy_row) ||
+        (observation.G.size() > 0 && !write_gradient))
+        throw std::logic_error(
+            "secant quadratic mean cannot be added to this observation");
+    const bool write_energy = write_energy_column || write_energy_row;
+    if (!write_energy && !write_gradient) return;
+    for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+        const Eigen::VectorXd displacement =
+            observation.R.row(row).transpose() - secant_reference_position_;
+        const Eigen::VectorXd gradient =
+            secant_reference_gradient_ + secant_hessian_ * displacement;
+        const double energy =
+            secant_reference_energy_ +
+            secant_reference_gradient_.dot(displacement) +
+            0.5 * displacement.dot(secant_hessian_ * displacement);
+        if (!std::isfinite(energy) || !gradient.allFinite())
+            throw std::runtime_error(
+                "secant quadratic mean produced a non-finite prediction");
+        if (write_energy_column)
+            observation.E(row, 0) += energy;
+        else if (write_energy_row)
+            observation.E(0, row) += energy;
+        if (write_gradient) observation.G.row(row) += gradient.transpose();
+    }
+    ++secant_quadratic_prior_uses_;
+}
+
+void GaussianProcessRegression::addPhysicalPriorToObservation(
+    Observation& observation) const
+{
+    if (!ffPriorMeanActive() && !zblPriorMeanActive()) return;
+    const bool write_energy_column =
+        observation.E.rows() == observation.R.rows() &&
+        observation.E.cols() >= 1;
+    const bool write_energy_row = observation.E.rows() == 1 &&
+                                  observation.E.cols() == observation.R.rows();
+    const bool write_gradient = observation.G.rows() == observation.R.rows() &&
+                                observation.G.cols() == observation.R.cols();
+    if ((observation.E.size() > 0 && !write_energy_column &&
+         !write_energy_row) ||
+        (observation.G.size() > 0 && !write_gradient))
+        throw std::logic_error(
+            "physical prior mean cannot be added to this observation");
+    const bool write_energy = write_energy_column || write_energy_row;
+    if (!write_energy && !write_gradient) return;
+    for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        if (!samplePhysicalPriorMean(observation.R.row(row).transpose(), energy,
+                                     gradient))
+            throw std::logic_error(
+                "physical prior mean disappeared during composition");
+        if (write_energy_column)
+            observation.E(row, 0) += energy;
+        else if (write_energy_row)
+            observation.E(0, row) += energy;
+        if (write_gradient) observation.G.row(row) += gradient.transpose();
+    }
+}
+
 void GaussianProcessRegression::subtractPriorMeanFromTargets(
     const Coord& positions, Eigen::Index energy_count,
     Eigen::VectorXd& targets) const
 {
+    if (secant_quadratic_prior_active_)
+        applySecantQuadraticPrior(positions, energy_count, targets);
     if (ffPriorMeanActive()) {
         ff_prior_mean_->subtractFromTargets(positions, energy_count, targets);
         return;
@@ -695,6 +1044,11 @@ void GaussianProcessRegression::subtractPriorMeanFromTargets(
 void GaussianProcessRegression::addPriorMeanToObservation(
     Observation& observation) const
 {
+    if (secant_quadratic_prior_active_) {
+        addSecantQuadraticPrior(observation);
+        addPhysicalPriorToObservation(observation);
+        return;
+    }
     if (ffPriorMeanActive()) {
         ff_prior_mean_->addToObservation(observation);
         return;
@@ -709,6 +1063,35 @@ void GaussianProcessRegression::evaluatePriorMeanTargets(
 {
     energy = 0.0;
     gradient = Eigen::VectorXd::Zero(positions.size());
+    if (secant_quadratic_prior_active_) {
+        if (positions.size() != secant_reference_position_.size() ||
+            !positions.allFinite())
+            throw std::logic_error(
+                "secant quadratic mean requires a matching query");
+        const Eigen::VectorXd displacement =
+            positions - secant_reference_position_;
+        gradient = secant_reference_gradient_ + secant_hessian_ * displacement;
+        energy = secant_reference_energy_ +
+                 secant_reference_gradient_.dot(displacement) +
+                 0.5 * displacement.dot(secant_hessian_ * displacement);
+        if (!std::isfinite(energy) || !gradient.allFinite())
+            throw std::runtime_error(
+                "secant quadratic mean produced a non-finite target");
+        ++secant_quadratic_prior_uses_;
+        if (ffPriorMeanActive()) {
+            const auto evaluation =
+                ff_prior_mean_->evaluate(positions.transpose());
+            energy += evaluation.energy;
+            gradient += evaluation.gradient.transpose();
+            return;
+        }
+        if (!zblPriorMeanActive()) return;
+        const auto evaluation =
+            zbl_prior_mean_->evaluate(positions.transpose());
+        energy += evaluation.energy;
+        gradient += evaluation.gradient.transpose();
+        return;
+    }
     if (ffPriorMeanActive()) {
         const auto evaluation = ff_prior_mean_->evaluate(positions.transpose());
         energy = evaluation.energy;
@@ -741,11 +1124,22 @@ void GaussianProcessRegression::residualEnergyStatistics(
     double sum = 0.0;
     double sumsq = 0.0;
     maximum = -std::numeric_limits<double>::infinity();
-    const bool subtract_ff = ffPriorMeanActive() && observation.R.rows() == n;
+    const bool rows_match = observation.R.rows() == n;
+    const bool subtract_secant =
+        secant_quadratic_prior_active_ && rows_match &&
+        observation.R.cols() == secant_reference_position_.size();
+    const bool subtract_ff = ffPriorMeanActive() && rows_match;
     const bool subtract_zbl =
-        !subtract_ff && zblPriorMeanActive() && observation.R.rows() == n;
+        !subtract_ff && zblPriorMeanActive() && rows_match;
     for (Eigen::Index i = 0; i < n; ++i) {
         double energy = observation.E(i);
+        if (subtract_secant) {
+            const Eigen::VectorXd displacement =
+                observation.R.row(i).transpose() - secant_reference_position_;
+            energy -= secant_reference_energy_ +
+                      secant_reference_gradient_.dot(displacement) +
+                      0.5 * displacement.dot(secant_hessian_ * displacement);
+        }
         if (subtract_ff)
             energy -= ff_prior_mean_->energy(observation.R.row(i));
         else if (subtract_zbl)
@@ -774,6 +1168,7 @@ EigenMatrix GaussianProcessRegression::symmetricMatrixInTrainingFactorLayout(
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
+    clearConditionedHessians();
     if (atomic_environment_model_) invalidateLikelihoodNoiseDependentState();
     atomic_environment_cutoff_ = std::isfinite(parameters.actdist_fro.value) &&
                                          parameters.actdist_fro.value > 0.0
@@ -797,6 +1192,15 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     configureFFPriorMean(this->atoms_config);
     fps_options.history = parameters.fps_history.value;
     fps_options.metric = parameters.fps_metric.value;
+    // Classic joint [E, F] profiles evaluate PriorSqrtt, which divides by nu,
+    // and both profiles read s2 for prior scales.
+    if (usesClassicJointEnergyForcePrior(model_profile_) &&
+        (!sexpat_cov_func || !sexpat_cov_func->useLogNormalMagnPrior())) {
+        requirePositiveFinitePriorParameter("prior", "nu",
+                                            parameters.prior_nu.value);
+    }
+    requirePositiveFinitePriorParameter("prior", "s2",
+                                        parameters.prior_s2.value);
     PriorBase prior_parameters;
 
     use_precision_ = parameters.use_precision.value;
@@ -809,6 +1213,11 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     laplace_skip_scg_threshold_ = parameters.laplace_skip_scg_threshold.value;
     use_training_geometry_handle_ =
         parameters.use_training_geometry_handle.value;
+    detail::validateRigidNullDeflationConfiguration(
+        parameters.use_rigid_null_deflation.value, principled_nugget_);
+    use_rigid_null_deflation_ = parameters.use_rigid_null_deflation.value;
+    rigid_deflation_.reset();
+    rigid_deflation_diag_ = RigidDeflationDiagnostic{};
     profile_predict_mean_ = parameters.profile_predict_mean.value;
     profile_energy_split_ = parameters.profile_energy_split.value;
     profile_gradient_split_ = parameters.profile_gradient_split.value;
@@ -895,6 +1304,11 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
 
 void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
 {
+    if (usesClassicJointEnergyForcePrior(profile) && initialized_ &&
+        sexpat_cov_func && !sexpat_cov_func->useLogNormalMagnPrior()) {
+        requirePositiveFinitePriorParameter(
+            "prior", "nu", sexpat_cov_func->getPriorParametersSqrtt().getNu());
+    }
     if (atomic_environment_model_ && model_profile_ != profile)
         invalidateLikelihoodNoiseDependentState();
     model_profile_ = profile;
@@ -1047,6 +1461,14 @@ void GaussianProcessRegression::setHyperparameters(
     const bool needs_output_statistics = true;
     const bool needs_prior_scale_update =
         sexpat_cov_func != nullptr && !fixed_chart;
+
+    // Every later use of the kernel assumes it is allocated. Reject a
+    // missing one before the first dereference, including the classic
+    // nu check below.
+    if (sexpat_cov_func == nullptr) {
+        throw std::invalid_argument(
+            "Sexpat covariance function is not allocated");
+    }
 
 #ifndef NDEBUG
     gpr::assertMsg(const_cov_fun != nullptr,
@@ -1383,6 +1805,21 @@ void GaussianProcessRegression::setHyperparameters(
                              use_ls_prior ? ls_prior_s2_log : 0.0);
     }
 
+    // nu is the configured degrees of freedom of the classic Student-t
+    // prior, not a data-seeded hyperparameter. The magnitude density
+    // divides by it whenever that prior is active, including when this
+    // call does not rescale s2. Only a classic profile evaluates that
+    // density, so a non-positive nu is rejected there rather than
+    // replaced. An extended model, and a classic model on the log-normal
+    // magnitude prior, keeps its unused prior untouched. The covariance
+    // function was rejected above when missing, before this dereference.
+    if (usesClassicJointEnergyForcePrior(model_profile_) &&
+        !sexpat_cov_func->useLogNormalMagnPrior()) {
+        requirePositiveFinitePriorParameter(
+            "Student-t prior", "nu",
+            sexpat_cov_func->getPriorParametersSqrtt().getNu());
+    }
+
     if (update_sqrt_prior && std::isfinite(target_variance) &&
         target_variance > 0.0) {
         prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
@@ -1509,6 +1946,8 @@ bool GaussianProcessRegression::recallCachedVarianceSolve(Observation& query)
         if (cached.epoch != factor_epoch_ ||
             cached.active != static_cast<bool>(active_posterior_) ||
             cached.hssvd != use_hssvd_backend_ ||
+            cached.stable_variance !=
+                linalg::stablePosteriorVarianceEnabled() ||
             cached.rff != rff_replaces_exact_ ||
             cached.convention != variance_convention_ ||
             cached.mode != uncertainty_mode_ ||
@@ -1546,6 +1985,7 @@ void GaussianProcessRegression::storeCachedVarianceSolve(
     cached.mode = uncertainty_mode_;
     cached.active = static_cast<bool>(active_posterior_);
     cached.hssvd = use_hssvd_backend_;
+    cached.stable_variance = linalg::stablePosteriorVarianceEnabled();
     cached.rff = rff_replaces_exact_;
     cached.precision = use_precision_;
     cached.subset_footprint = variance_subset_footprint_;

@@ -1,8 +1,8 @@
 diff --git a/scripts/export_uma_aoti.py b/scripts/export_uma_aoti.py
-index ae04afbc..16ee5851 100755
+index 7543f6c3..5e1a55b0 100755
 --- a/scripts/export_uma_aoti.py
 +++ b/scripts/export_uma_aoti.py
-@@ -1000,7 +1000,17 @@ def aoti_package(exported, path: Path, metadata=None):
+@@ -1178,7 +1178,17 @@ def aoti_package(exported, path: Path, metadata=None):
              }
          }
      _honor_omp_threads()
@@ -20,10 +20,10 @@ index ae04afbc..16ee5851 100755
 +        torch.use_deterministic_algorithms(previous, warn_only=warn_only)
      clear_pt2_execstack(path)
      return path
- 
+
 diff --git a/tests/test_export_aoti_deterministic.py b/tests/test_export_aoti_deterministic.py
 new file mode 100644
-index 00000000..e92d7d76
+index 00000000..80dd8948
 --- /dev/null
 +++ b/tests/test_export_aoti_deterministic.py
 @@ -0,0 +1,97 @@

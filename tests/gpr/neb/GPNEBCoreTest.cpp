@@ -603,6 +603,128 @@ TEST(GPNEBTest, MinDistanceStepLimitPreventsContactCollapse)
     EXPECT_NEAR((benign - (positions + step)).norm(), 0.0, 1e-12);
 }
 
+TEST(GPNEBTest, FailedGeodesicRetractionReportsCartesianFallback)
+{
+    Eigen::VectorXd seed(6);
+    seed << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.enabled = true;
+    options.n_atoms = 2;
+    options.internal_coordinates =
+        std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            2, std::vector<char>{},
+            std::vector<gpr::geometry::PrimitiveInternal>{});
+    gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(seed.size());
+    step(1) = 0.05;
+
+    Eigen::VectorXd trial;
+    testing::internal::CaptureStderr();
+    EXPECT_NO_THROW(trial = objective.stepPositions(seed, step));
+    const std::string log = testing::internal::GetCapturedStderr();
+
+    // Release builds drop Eigen's size check inside isApprox. An empty
+    // trial (the call threw, or the fallback returned nothing) must fail
+    // the assertion instead of reading off the end of the vector.
+    ASSERT_EQ(trial.size(), seed.size());
+    EXPECT_TRUE(trial.isApprox(seed + step, 0.0));
+    EXPECT_EQ(objective.geodesicRetractionFallbacks(), 1u);
+    EXPECT_NE(log.find("geodesic retraction fallback"), std::string::npos);
+}
+
+TEST(GPNEBTest, EmptyPrimitiveFallbackKeepsTheDistanceCap)
+{
+    // Two atoms 1.0 apart, ratio limit 0.5, one atom stepped 0.9 inward.
+    // The cap is 0.5 * (1 - 0.5) * 1.0 = 0.25, so the atom stops at 0.75.
+    // An empty primitive set fails the retraction. The Cartesian fallback
+    // has to apply that same per-image cap; dropping it lets the contact
+    // floor stop the raw step at separation 0.5.
+    Eigen::VectorXd seed(6), step(6);
+    seed << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    step << 0.0, 0.0, 0.0, -0.9, 0.0, 0.0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.enabled = true;
+    options.n_atoms = 2;
+    options.min_distance_ratio_limit = 0.5;
+    options.internal_coordinates =
+        std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            2, std::vector<char>{},
+            std::vector<gpr::geometry::PrimitiveInternal>{});
+    gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+
+    testing::internal::CaptureStderr();
+    const Eigen::VectorXd out = objective.stepPositions(seed, step);
+    testing::internal::GetCapturedStderr();
+
+    ASSERT_EQ(out.size(), seed.size());
+    EXPECT_NEAR(out(0), 0.0, 1e-12);
+    EXPECT_NEAR(out(3), 0.75, 1e-12);
+    EXPECT_NEAR((out.tail<3>() - out.head<3>()).norm(), 0.75, 1e-12);
+}
+
+TEST(GPNEBTest, FallbackKeepsDistanceCapWhenTrustScalingThrows)
+{
+    // Three collinear atoms, internal trust 0.1, ratio limit 0.5, the end
+    // atom stepped 0.9 inward. The cap is 0.5 * (1 - 0.5) * 1.0 = 0.25, so
+    // that atom stops at 1.75 (separation 0.75). The trust makes the step
+    // constrained, and the collinear angle makes linearizedChange throw
+    // from inside the fallback. The distance cap still applies, and the
+    // exception does not leave stepPositions.
+    Eigen::VectorXd seed(9);
+    seed << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    const auto make_options = []() {
+        gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+        options.enabled = true;
+        options.n_atoms = 3;
+        options.min_distance_ratio_limit = 0.5;
+        options.internal_trust_per_primitive =
+            Eigen::VectorXd::Constant(1, 0.1);
+        options.internal_coordinates =
+            std::make_shared<gpr::geometry::InternalCoordinateSet>(
+                3, std::vector<char>{},
+                std::vector<gpr::geometry::PrimitiveInternal>{
+                    gpr::geometry::PrimitiveInternal::angle(0, 1, 2)});
+        return options;
+    };
+
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(seed.size());
+    step(6) = -0.9;
+    {
+        gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+        gpr::neb::detail::NEBBandObjective objective(path, {}, make_options());
+        testing::internal::CaptureStderr();
+        Eigen::VectorXd out;
+        EXPECT_NO_THROW(out = objective.stepPositions(seed, step));
+        testing::internal::GetCapturedStderr();
+        ASSERT_EQ(out.size(), seed.size());
+        EXPECT_EQ(objective.geodesicRetractionFallbacks(), 1u);
+        EXPECT_NEAR(out(6), 1.75, 1e-12);
+        EXPECT_NEAR((out.segment<3>(6) - out.segment<3>(3)).norm(), 0.75,
+                    1e-12);
+    }
+
+    // A non-finite step throws std::invalid_argument from the same trust
+    // evaluation. The distance cap still runs. The contact floor then
+    // refuses the non-finite proposal, so the image stays at the seed,
+    // which is outside the cap.
+    step(1) = std::numeric_limits<double>::quiet_NaN();
+    {
+        gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+        gpr::neb::detail::NEBBandObjective objective(path, {}, make_options());
+        testing::internal::CaptureStderr();
+        Eigen::VectorXd out;
+        EXPECT_NO_THROW(out = objective.stepPositions(seed, step));
+        testing::internal::GetCapturedStderr();
+        ASSERT_EQ(out.size(), seed.size());
+        EXPECT_EQ(objective.geodesicRetractionFallbacks(), 1u);
+        EXPECT_TRUE(out.allFinite());
+        EXPECT_NEAR(out(6), seed(6), 1e-12);
+        EXPECT_GE((out.segment<3>(6) - out.segment<3>(3)).norm(), 0.75 - 1e-12);
+    }
+}
+
 TEST(GPNEBTest, RepeatedCompressionRetainsTheEndpointDistanceFloor)
 {
     Eigen::VectorXd seed(6), step(6);

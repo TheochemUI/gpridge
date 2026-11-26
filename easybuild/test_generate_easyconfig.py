@@ -121,6 +121,37 @@ class NativeRecipeTest(unittest.TestCase):
         self.assertIn("--no-run", recipe["local_rust_prebuild"])
         self.assertIn("--locked", recipe["local_rust_prebuild"])
 
+    def test_rust_prebuild_locks_each_cargo_test_once(self):
+        import json
+        import os
+        import tempfile
+        from unittest import mock
+
+        recipe = self.recipe("eigen")
+        tests = [
+            {"cmd": ["/bin/cargo", "test", "--locked", "--manifest-path", "a"]},
+            {"cmd": ["/bin/cargo", "test", "--manifest-path", "b"]},
+            {"cmd": ["/bin/test_gpr"]},
+        ]
+        previous = os.getcwd()
+        with tempfile.TemporaryDirectory() as directory:
+            os.mkdir(os.path.join(directory, "meson-info"))
+            with open(
+                os.path.join(directory, "meson-info", "intro-tests.json"), "w"
+            ) as stream:
+                json.dump(tests, stream)
+            os.chdir(directory)
+            try:
+                with mock.patch("subprocess.run") as run:
+                    exec(recipe["local_rust_prebuild"], {})
+            finally:
+                os.chdir(previous)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            self.assertEqual(command.count("--locked"), 1)
+            self.assertEqual(command[1:3], ["test", "--no-run"])
+
     def test_distributed_recipe_selects_mpi(self):
         recipe = self.recipe("scalapack")
         self.assertIn("-Dlinalg_backend=scalapack", recipe["configopts"])
@@ -131,6 +162,61 @@ class NativeRecipeTest(unittest.TestCase):
     def test_archive_basename_cannot_inject_code(self):
         with self.assertRaisesRegex(ValueError, "basename"):
             GEN.render_recipe("v1.2.3", "source'; exit.tar.gz", "a" * 64, "eigen")
+
+
+
+class UmaRecipeTest(unittest.TestCase):
+    def values(self, **kwargs):
+        text = GEN.render_recipe("v1.2.3", "release.tar.gz", "a" * 64, **kwargs)
+        scope = {"SYSTEM": {"name": "system", "version": "system"}}
+        exec(compile(text, "generated.eb", "exec"), scope)
+        return scope
+
+    def test_uma_adds_libtorch_capnproto_and_the_options(self):
+        plain = self.values(backend="eigen")
+        uma = self.values(backend="eigen", uma="cpu")
+        self.assertEqual(uma["versionsuffix"], plain["versionsuffix"] + "-uma")
+        self.assertIn(("libtorch", "2.8.0", "-cpu", uma["SYSTEM"]), uma["dependencies"])
+        self.assertIn(("CapnProto", "1.4.0"), uma["dependencies"])
+        self.assertIn("-Duse_rgpot_uma=true", uma["configopts"])
+        self.assertIn("-Duse_capnp=true", uma["configopts"])
+        self.assertNotIn("-Duse_rgpot_uma", plain["configopts"])
+
+    def test_device_oracle_names_its_libtorch_variant(self):
+        uma = self.values(backend="kokkos", cuda="13.3.0", uma="cu128")
+        self.assertTrue(uma["versionsuffix"].endswith("-uma-cu128"))
+        self.assertIn(("libtorch", "2.8.0", "-cu128", uma["SYSTEM"]), uma["dependencies"])
+        with self.assertRaises(ValueError):
+            GEN.render_recipe("v1.2.3", "release.tar.gz", "a" * 64, "eigen", uma="gpu")
+
+    def test_stack_pytorch_module_supplies_torch(self):
+        uma = self.values(backend="kokkos", cuda="13.3.0", uma="pytorch")
+        self.assertTrue(uma["versionsuffix"].endswith("-CUDA-13.3.0-uma"))
+        self.assertIn(("PyTorch", "2.10.0", "-CUDA-13.3.0"), uma["dependencies"])
+        self.assertFalse(any(d[0] == "libtorch" for d in uma["dependencies"]))
+        for phase in ("preconfigopts", "prebuildopts", "pretestopts", "preinstallopts"):
+            self.assertIn("RGPOT_TORCH_ROOT", uma[phase])
+        self.assertNotIn("%", uma["local_uma_torch"])
+        host = self.values(backend="eigen", uma="pytorch")
+        self.assertIn(("PyTorch", "2.10.0", ""), host["dependencies"])
+
+    def test_dependency_recipes_render_and_evaluate(self):
+        import uma_dependencies as deps
+
+        torch = {"SYSTEM": "SYSTEM"}
+        exec(compile(deps.libtorch_recipe("cpu"), "libtorch.eb", "exec"), torch)
+        self.assertEqual(torch["easyblock"], "Tarball")
+        self.assertEqual(torch["versionsuffix"], "-cpu")
+        self.assertEqual(torch["modextravars"], {"RGPOT_TORCH_ROOT": "%(installdir)s"})
+        self.assertIn("%2Bcpu.zip", torch["sources"][0]["download_filename"])
+        with self.assertRaises(ValueError):
+            deps.libtorch_recipe("cu118")  # no checksum on record
+        device = {"SYSTEM": "SYSTEM"}
+        exec(compile(deps.libtorch_recipe("cu128"), "libtorch.eb", "exec"), device)
+        self.assertEqual(device["versionsuffix"], "-cu128")
+        capnp = {"SHLIB_EXT": "so"}
+        exec(compile(deps.capnproto_recipe(), "capnp.eb", "exec"), capnp)
+        self.assertEqual(capnp["toolchain"], {"name": "GCCcore", "version": "15.2.0"})
 
 
 if __name__ == "__main__":

@@ -152,9 +152,17 @@ struct GPRSetup {
  *
  * EXACT uses the closed-form analytic curvature derived from the squared
  * exponential covariance + Cholesky factor. FINITE_DIFFERENCE uses a
- * sigma-perturbation probe.
+ * sigma-perturbation probe. NLML_HESSIAN_VECTOR (opt-in) takes the curvature
+ * of SCG, of the length-scale tie screen and of the stationarity check from
+ * the exact Hessian-vector product of the Gaussian negative log marginal
+ * likelihood. Where that product does not exist or fails, each takes the
+ * FINITE_DIFFERENCE path, with a log line.
  */
-enum class ScgCurvatureMode { EXACT = 0, FINITE_DIFFERENCE = 1 };
+enum class ScgCurvatureMode {
+    EXACT = 0,
+    FINITE_DIFFERENCE = 1,
+    NLML_HESSIAN_VECTOR = 2
+};
 
 /// Selector for the uncertainty-quantification path consumed by
 /// AcquisitionStrategy / AtomicDimer / GPNEB. MAP is the default
@@ -616,6 +624,8 @@ struct InputParameters {
         "laplace_skip_scg_threshold", 0.0};
     KeyValuePair<bool> use_training_geometry_handle = {
         "use_training_geometry_handle", true};
+    KeyValuePair<bool> use_rigid_null_deflation = {"use_rigid_null_deflation",
+                                                   false};
     KeyValuePair<bool> profile_predict_mean = {"profile_predict_mean", false};
     KeyValuePair<bool> profile_energy_split = {"profile_energy_split", false};
     KeyValuePair<bool> profile_gradient_split = {"profile_gradient_split",
@@ -628,9 +638,16 @@ struct InputParameters {
     KeyValuePair<int> scalapack_nprow = {"scalapack_nprow", 0};
     KeyValuePair<std::string> cutlass_plugin_path = {"cutlass_plugin_path", ""};
 
+    // Zero is not a sentinel. PriorSqrtt and PriorT divide by nu and s2,
+    // and initialize rejects a non-positive value. initialize() copies this
+    // (prior_mu, prior_nu, prior_s2) triple onto the Student-t magnitude,
+    // Gaussian length-scale, and log-normal priors as their initial
+    // parameters; data-bearing setHyperparameters() then overwrites
+    // Student-t s2 with target_variance and Gaussian s2 with
+    // seed_length_scale_^2 rather than keeping a single shared scale.
     KeyValuePair<double> prior_mu = {"prior_mu", 0.};
-    KeyValuePair<double> prior_nu = {"prior_nu", 0.};
-    KeyValuePair<double> prior_s2 = {"prior_s2", 0.};
+    KeyValuePair<double> prior_nu = {"prior_nu", 20.};
+    KeyValuePair<double> prior_s2 = {"prior_s2", 1.};
 
     KeyValuePair<DistanceMetricType> es_dist_metric = {"es_dist_metric",
                                                        DistanceMetricType::EMD};
@@ -782,6 +799,8 @@ struct InputParameters {
         log_man << nprune_vals.key << " : " << nprune_vals.value << "\n";
         log_man << prune_threshold.key << " : " << prune_threshold.value
                 << "\n";
+        log_man << use_rigid_null_deflation.key << " : "
+                << use_rigid_null_deflation.value << "\n";
     }
 };
 

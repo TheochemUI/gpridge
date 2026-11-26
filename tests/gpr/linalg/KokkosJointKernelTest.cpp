@@ -450,6 +450,9 @@ void test_pair_topology_matches_all_pairs(const Exec& exec)
     }
     std::vector<int> offsets, adjacency;
     for (int a = 0; a < moving; ++a) {
+        // By pair type, then by pair: the order of the sums over all pairs.
+        std::stable_sort(of_atom[a].begin(), of_atom[a].end(),
+                         [&](int l, int r) { return type[l] < type[r]; });
         offsets.push_back(static_cast<int>(adjacency.size()));
         adjacency.insert(adjacency.end(), of_atom[a].begin(), of_atom[a].end());
     }
@@ -541,13 +544,16 @@ void test_pair_topology_matches_all_pairs(const Exec& exec)
         different += d0[e] != d1[e];
     EXPECT_EQ(different, 0)
         << "pair topology changed an assembled covariance entry";
-    // The contraction is a reduction, whose partition an execution space
-    // may choose per call; its terms are the same.
-    double worst = 0.0;
+    // The indexed contraction sums the weighted coefficients of each entry
+    // into tables before it meets the per-type sums, so its rounding differs
+    // from the reduction over all pairs. Compare against the size of the
+    // largest derivative.
+    double worst = 0.0, scale = 0.0;
     for (std::size_t r = 0; r < g0.size(); ++r)
-        worst = std::max(worst, std::abs(g0[r] - g1[r]) /
-                                    std::max(std::abs(g0[r]), 1e-300));
-    report("pair topology gradient contraction", worst, 1e-12);
+        scale = std::max(scale, std::abs(g0[r]));
+    for (std::size_t r = 0; r < g0.size(); ++r)
+        worst = std::max(worst, std::abs(g0[r] - g1[r]) / scale);
+    report("pair topology gradient contraction", worst, 1e-11);
 }
 
 // An environment model gives every pair its own type and ties the length
@@ -639,6 +645,48 @@ void test_many_pair_types_contract_in_passes(const Exec& exec)
     };
     const std::vector<double> many = contract(own, pairs);
     const std::vector<double> tied = contract(one, 1);
+    // The same 36 types contracted as two groups of one length each: the
+    // even and the odd types. Each group holds the sum of its types.
+    {
+        Rows rows{q,
+                  {},
+                  upload_vector<int>(exec, "channel", channel),
+                  upload_vector<int>(exec, "geometry", geometry),
+                  upload_vector<int>(exec, "first", first),
+                  upload_vector<int>(exec, "second", second),
+                  spatial};
+        const auto dtype = upload_vector<int>(exec, "type", own);
+        rows.atom_offsets = upload_vector<int>(exec, "offsets", offsets);
+        rows.atom_pairs = upload_vector<int>(exec, "adjacency", adjacency);
+        rows.shared_pair = upload_vector<int>(exec, "shared", shared);
+        rows.pair_types = dtype;
+        const auto index =
+            kj::build_pair_type_index(exec, V::const_ivector(dtype), pairs);
+        const Hyper hyper{
+            upload_vector<double>(exec, "s", std::vector<double>(pairs, length)),
+            0.9, 0.2};
+        std::vector<int> group(pairs);
+        for (int g = 0; g < pairs; ++g)
+            group[g] = g % 2;
+        V::vector out("out", 4);
+        kj::contract_kernel_derivatives(
+            exec, rows, index, hyper, eta, weights, out,
+            V::const_ivector(upload_vector<int>(exec, "group", group)),
+            V::const_ivector(
+                upload_vector<int>(exec, "group type", std::vector<int>{0, 1})));
+        exec.fence();
+        const auto h =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, out);
+        double even = 0.0, odd = 0.0, size = 0.0;
+        for (int g = 0; g < pairs; ++g) {
+            (g % 2 ? odd : even) += many[2 + g];
+            size += std::abs(many[2 + g]);
+        }
+        EXPECT_NEAR(h(0), many[0], 1e-12 * (1.0 + std::abs(many[0])));
+        EXPECT_NEAR(h(1), many[1], 1e-12 * (1.0 + std::abs(many[1])));
+        EXPECT_NEAR(h(2), even, 1e-11 * (1.0 + size));
+        EXPECT_NEAR(h(3), odd, 1e-11 * (1.0 + size));
+    }
     double sum = 0.0, scale = 0.0;
     for (int g = 0; g < pairs; ++g) {
         EXPECT_NE(many[2 + g], 0.0) << "pair type " << g << " was not reduced";

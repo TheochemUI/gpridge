@@ -204,6 +204,15 @@ cli = "`--irc-saddle-hessian`"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
+key = "band.vibrational_stencil"
+type = "string: `full`, `vibrational`"
+default = "`full`"
+doc = "Coordinates a true-oracle Hessian stencil displaces. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. TOML: [band] vibrational_stencil."
+capnp = "NebParams.vibrationalStencil"
+cli = "`--vibrational-stencil`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
 key = "band.lbfgs.angle_reset"
 type = "bool"
 default = "`true`"
@@ -753,6 +762,15 @@ cli = "`--gp-opt-tol`"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
+key = "gp.use_rigid_null_deflation"
+type = "bool"
+default = "`false`"
+doc = "Deflate per-geometry rigid-motion nullspace modes from the free-system kernel before factorization. Incompatible with `--principled-nugget` true (pass `--principled-nugget` false) and rejected on ScaLAPACK builds."
+capnp = "GprModel.useRigidNullDeflation"
+cli = "`--gp-rigid-null-deflation`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
 key = "gp.zbl_prior_mean"
 type = "bool"
 default = "`false`"
@@ -840,6 +858,33 @@ default = "`1.0`"
 doc = "Per-atom energy-uncertainty threshold in eV. A value above 0 requests the model's own per-atom `energy_uncertainty` output, which is silently disabled when the model lacks it; the reported mean feeds the oracle noise RMS used by model-noise-floor certification."
 capnp = "MetatomicConfig.uncertaintyThreshold"
 cli = "`--metatomic-uncertainty`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.plugin.library_path"
+type = "string"
+default = "required in [oracle.plugin]"
+doc = "Engine library to load: a path, or a bare name searched like the engine table's names. Same as --potential-library."
+capnp = "OraclePlugin.libraryPath"
+cli = "`--potential-library`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.plugin.params_path"
+type = "string"
+default = "unset"
+doc = "File whose bytes are handed unread to rgpot_engine_create. Set, the engine path is taken for any potential name and no engine table entry is needed. Same as --potential-params."
+capnp = "OraclePlugin.paramsPath"
+cli = "`--potential-params`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.plugin.plugin_name"
+type = "string"
+default = "unset"
+doc = "Label of the engine plugin in the startup report and the tracking run. It does not locate the library."
+capnp = "OraclePlugin.pluginName"
+cli = "none"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
@@ -1092,6 +1137,15 @@ default = "`0`"
 doc = "Fraction of the 0.0514221 eV/A force tolerance allowed as random-feature force error. 0 derives it from the gradient noise so the error cannot move a converged decision."
 capnp = "Uncertainty.rffForceTolFraction"
 cli = "`--rff-force-tol-fraction`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "uncertainty.stable_posterior_variance"
+type = "bool"
+default = "`false`"
+doc = "Use cancellation-free posterior variances and the local spectral floor. TOML key uncertainty.stable_posterior_variance."
+capnp = "Uncertainty.stablePosteriorVariance"
+cli = "`--stable-posterior-variance`"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]

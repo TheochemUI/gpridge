@@ -33,6 +33,7 @@ struct GprnRun {
     std::string output;
     double barrier = NAN;
     bool converged = false;
+    bool certified = false;
     int oracle_calls = -1;
     // Coordinates of the last moving atom in every image of the written band.
     std::vector<std::array<double, 3>> moving_atom;
@@ -100,6 +101,9 @@ GprnRun runGprn(const std::string& name, const std::string& reactant,
     if (std::regex_search(run.output, match,
                           std::regex(R"(\nConverged: (\w+))")))
         run.converged = match[1] == "yes";
+    if (std::regex_search(run.output, match,
+                          std::regex(R"(\nCertified: (\w+))")))
+        run.certified = match[1] == "yes";
     if (std::regex_search(
             run.output, match,
             std::regex(R"(\nOracle calls \(to convergence\): (\d+))")))
@@ -202,6 +206,21 @@ std::pair<std::vector<Atom>, std::vector<Atom>> pentamerEndpoints()
 constexpr double kPentamerBarrier = 0.623237;
 
 }  // namespace
+
+TEST(GprnLennardJones, DocumentationPentamerCertifiesReferenceTrajectory)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const auto [reactant, product] = pentamerEndpoints();
+    const auto run =
+        runGprn("pentamer-documentation", conText(reactant, "20.180", "Ne"),
+                conText(product, "20.180", "Ne"),
+                "--gp-model-profile gprd_zbl --gp-observation-archive off");
+    ASSERT_EQ(run.status, 0) << run.output;
+    EXPECT_TRUE(run.converged) << run.output;
+    EXPECT_EQ(run.oracle_calls, 17) << run.output;
+    EXPECT_DOUBLE_EQ(run.barrier, kPentamerBarrier) << run.output;
+    EXPECT_TRUE(run.certified) << run.output;
+}
 
 // A band carrying only the adatom (the surface is fixed) keeps its spacing
 // under the springs: the standard band climbs to the hop saddle with its
@@ -361,4 +380,179 @@ TEST(GprnLennardJones, ZeroMaxIterationsExitsZeroAndNonzeroUnconvergedExitsTwo)
                   "setup only (max-iterations 0): band built, not relaxed"),
               std::string::npos)
         << unconverged.output;
+}
+
+int secantCount(const std::string& output, const std::string& label)
+{
+    std::smatch match;
+    const std::regex line(label + ": (\\d+)");
+    return std::regex_search(output, match, line) ? std::stoi(match[1].str())
+                                                  : -1;
+}
+
+// Two free Lennard-Jones atoms. The options are on and use_mmf stays off,
+// so the counters have to come from the band driver itself.
+TEST(GprnLennardJones, SecantCurvatureReachesBandWithoutCrossImageMean)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const std::string reactant =
+        conText({{0.0, 0.0, 0.0, false}, {0.80, 0.0, 0.0, false}}, "1.0", "H");
+    const std::string product =
+        conText({{0.0, 0.0, 0.0, false}, {2.40, 0.0, 0.0, false}}, "1.0", "H");
+    const std::string common =
+        "--max-iterations 1 --neb-max-inner-iter 3 "
+        "--gp-observation-archive off --linalg-threads 1 --kernel-threads 1 "
+        "--use-mmf false";
+    const auto off = runGprn("dimer-secant-off", reactant, product, common);
+    const auto on = runGprn(
+        "dimer-secant-on", reactant, product,
+        common +
+            " --secant-hessian-method bofill --secant-hessian-consistency true"
+            " --secant-quadratic-mean true --secant-seed-curvature true"
+            " --secant-consistency-tolerance 1e-6 --secant-fd-step 0.001");
+    ASSERT_NE(off.output.find("Secant pairs accepted:"), std::string::npos)
+        << off.output;
+    ASSERT_NE(on.output.find("Secant pairs accepted:"), std::string::npos)
+        << on.output;
+    EXPECT_EQ(secantCount(off.output, "Secant pairs accepted"), 0)
+        << off.output;
+    EXPECT_EQ(secantCount(off.output, "Secant pairs rejected"), 0);
+    EXPECT_EQ(secantCount(off.output, "Secant HVP calls"), 0);
+    EXPECT_EQ(secantCount(off.output, "Secant Hessian-consistency rejections"),
+              0);
+    EXPECT_EQ(secantCount(off.output, "Secant quadratic-mean uses"), 0);
+    EXPECT_GT(secantCount(on.output, "Secant pairs accepted"), 0) << on.output;
+    EXPECT_GT(secantCount(on.output, "Secant HVP calls"), 0) << on.output;
+    EXPECT_GT(secantCount(on.output, "Secant Hessian-consistency rejections"),
+              0)
+        << on.output;
+    EXPECT_EQ(secantCount(on.output, "Secant quadratic-mean uses"), 0)
+        << on.output;
+    EXPECT_NE(on.output.find("[secant-quadratic] mean disabled across band"),
+              std::string::npos)
+        << on.output;
+    EXPECT_GE(secantCount(on.output, "Secant pairs rejected"), 0);
+    ASSERT_FALSE(off.band_bytes.empty()) << off.output;
+    ASSERT_FALSE(on.band_bytes.empty()) << on.output;
+}
+
+// The Ne pentamer with the MMF dimer driving the saddle search. Every true
+// force is one measurement, and each measurement after the first adds at most
+// one pair to the ledger: the dimer that took it counts the pair, and the band
+// session that receives the same row does not count it again. N oracle calls
+// form at most N - 1 pairs. The configured outer budget is an upper bound,
+// while the consistency and HVP budgets can only decrease down the pipeline.
+// Under the Annealed MAP-prior default this deterministic run spends two
+// endpoint calls, nine outer-band calls, and 45 dimer calls over two bursts.
+// The burst dimer keeps the climbing image's own mode, so the second burst
+// reaches the saddle in 37 calls. Two calls initialize independent
+// force-history streams; the remaining 54 measurements each close one
+// accepted secant.
+TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const auto [reactant, product] = pentamerEndpoints();
+    const auto run = runGprn(
+        "pentamer-secant-mmf", conText(reactant, "20.180", "Ne"),
+        conText(product, "20.180", "Ne"),
+        "--max-iterations 60 --use-mmf true "
+        "--secant-hessian-method bofill --secant-hessian-consistency true "
+        "--secant-seed-curvature true --secant-consistency-tolerance 1e-6 "
+        "--secant-fd-step 0.001");
+    ASSERT_EQ(run.status, 0) << run.output;
+    ASSERT_TRUE(run.converged) << run.output;
+    const int accepted = secantCount(run.output, "Secant pairs accepted");
+    const int rejected = secantCount(run.output, "Secant pairs rejected");
+    ASSERT_GE(accepted, 0) << run.output;
+    ASSERT_GE(rejected, 0) << run.output;
+    EXPECT_LE(accepted + rejected, run.oracle_calls - 1)
+        << "a measurement adds at most one pair\n"
+        << run.output;
+    EXPECT_GT(accepted, 0) << run.output;
+    EXPECT_LE(run.oracle_calls, 70) << run.output;
+    EXPECT_EQ(run.oracle_calls, 56) << run.output;
+    EXPECT_EQ(accepted, 54) << run.output;
+    const int rejections =
+        secantCount(run.output, "Secant Hessian-consistency rejections");
+    const int hvp = secantCount(run.output, "Secant HVP calls");
+    EXPECT_GE(rejections, 0) << run.output;
+    EXPECT_GE(hvp, 0) << run.output;
+    EXPECT_LE(rejections, accepted + rejected) << run.output;
+    EXPECT_LE(hvp, rejections) << run.output;
+}
+
+// The quadratic mean, the curvature seed and the minimum-mode follower run
+// together past the outer iteration at which an image's local set used to
+// receive a row over an archived neighbour. A shared band quadratic is gated
+// because its image-to-image secants are not a local curvature model; the
+// consistency and seed curvature remain enabled and must reach the Berry
+// saddle.
+TEST(GprnLennardJones, NePentamerSecantQuadraticMeanSeedsUnderMmf)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const auto [reactant, product] = pentamerEndpoints();
+    const auto run = runGprn(
+        "pentamer-secant-quadratic-mmf", conText(reactant, "20.180", "Ne"),
+        conText(product, "20.180", "Ne"),
+        "--max-iterations 30 --use-mmf true "
+        "--secant-hessian-method bofill --secant-hessian-consistency true "
+        "--secant-seed-curvature true --secant-consistency-tolerance 1e-6 "
+        "--secant-fd-step 0.001 --secant-quadratic-mean true");
+    EXPECT_EQ(run.output.find("duplicate channel for a geometry"),
+              std::string::npos)
+        << run.output;
+    EXPECT_EQ(run.output.find("gprn: error"), std::string::npos) << run.output;
+    EXPECT_NE(run.output.find("\nConverged: "), std::string::npos)
+        << run.output;
+    EXPECT_NE(run.output.find("[secant-quadratic] mean disabled across band"),
+              std::string::npos)
+        << run.output;
+    EXPECT_TRUE(run.converged) << run.output;
+    EXPECT_NEAR(run.barrier, kPentamerBarrier, 1e-3) << run.output;
+    EXPECT_LE(run.oracle_calls, 70) << run.output;
+    EXPECT_EQ(secantCount(run.output, "Secant quadratic-mean uses"), 0)
+        << "the cross-image quadratic must not reach a band or MMF model\n"
+        << run.output;
+}
+
+std::string readCon(const char* relative)
+{
+    std::ifstream input(relative);
+    if (!input) input.open(std::string("../../") + relative);
+    std::ostringstream text;
+    text << input.rdbuf();
+    return text.str();
+}
+
+// Production Baker searches turn the ZBL prior on. A requested cross-image
+// quadratic mean must remain gated after the first refit on that combination.
+TEST(GprnLennardJones, ZblAndSecantQuadraticReachRefitOnBakerHcn)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const std::string reactant =
+        readCon("bench_data/baker/endpoints/01_hcn/reactant.con");
+    const std::string product =
+        readCon("bench_data/baker/endpoints/01_hcn/product.con");
+    ASSERT_FALSE(reactant.empty());
+    ASSERT_FALSE(product.empty());
+    const std::string common =
+        "--max-iterations 1 --neb-max-inner-iter 1 "
+        "--gp-observation-archive off --linalg-threads 1 --kernel-threads 1 "
+        "--use-mmf false --gp-zbl-prior-mean true";
+    const auto run = runGprn(
+        "baker-zbl-secant", reactant, product,
+        common +
+            " --secant-hessian-method bofill --secant-quadratic-mean true");
+    ASSERT_EQ(run.output.find("secant quadratic mean cannot be combined"),
+              std::string::npos)
+        << run.output;
+    ASSERT_NE(run.output.find("Secant quadratic-mean uses:"), std::string::npos)
+        << run.output;
+    EXPECT_EQ(secantCount(run.output, "Secant pairs accepted"), 0)
+        << run.output;
+    EXPECT_EQ(secantCount(run.output, "Secant quadratic-mean uses"), 0)
+        << run.output;
+    EXPECT_NE(run.output.find("[secant-quadratic] mean disabled across band"),
+              std::string::npos)
+        << run.output;
 }
