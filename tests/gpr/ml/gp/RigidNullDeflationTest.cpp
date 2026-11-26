@@ -1687,6 +1687,155 @@ TEST(RigidNullDeflationTest,
                                                    /*modes_per_geometry=*/5);
 }
 
+gpr::AtomsConfiguration freeOneAtomConfig()
+{
+    gpr::AtomsConfiguration cfg = freeFourAtomConfig();
+    const gpr::Index_t n_atoms = 1;
+    cfg.positions.resize(1, 3);
+    cfg.positions << 0.20, -0.40, 0.70;
+    cfg.is_frozen.resize(1, n_atoms);
+    cfg.is_frozen.setConstant(0);
+    cfg.id.resize(1, n_atoms);
+    cfg.id << 0;
+    cfg.atomicNrs.resize(1, n_atoms);
+    cfg.atomicNrs.setConstant(1);
+    cfg.type.resize(1, n_atoms);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(n_atoms);
+    cfg.atoms_mov.type.resize(1, n_atoms);
+    cfg.atoms_mov.type.setZero();
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+    cfg.atoms_froz_inactive.positions.resize(0, 0);
+    cfg.atoms_froz_inactive.type.resize(0, 0);
+    std::fill_n(cfg.cell, 9, 0.0);
+    return cfg;
+}
+
+gpr::Observation makeOneAtomTrainingSet()
+{
+    gpr::Observation obs;
+    obs.R.resize(3, 3);
+    obs.E.resize(1, 3);
+    obs.G.resize(3, 3);
+    obs.R.row(0) << 0.20, -0.40, 0.70;
+    obs.R.row(1) << 0.55, 0.10, -0.25;
+    obs.R.row(2) << -0.60, 0.80, 0.15;
+    // No pair exists, so the Cartesian gradient is identically zero. The
+    // energies are not, which keeps the energy posterior observable.
+    obs.E << 0.40, -0.20, 0.70;
+    obs.G.setZero();
+    return obs;
+}
+
+gpr::Observation makeOneAtomQueries()
+{
+    gpr::Observation queries;
+    queries.R.resize(2, 3);
+    queries.R.row(0) << 0.0, 0.0, 0.0;
+    queries.R.row(1) << 1.10, -0.50, 0.30;
+    return queries;
+}
+
+// One free atom has D = 3. The rotation generator is dx = 0, so the block at
+// the G_rot norm check is dropped and r_i = 3 fills the whole coordinate
+// space. The complement B is empty. The energy-only factor plus the
+// closed-form rigid noise must reproduce the undeflated predictions.
+TEST(RigidNullDeflationTest, SingleAtomDropsRotationAndEmptyComplement)
+{
+    const auto cfg_basis = freeOneAtomConfig();
+    gpr::EigenMatrix R, B;
+    ASSERT_TRUE(gpr::detail::buildRigidMotionBasisForGeometry(
+        cfg_basis.positions.row(0), cfg_basis.cell, R, B));
+    ASSERT_EQ(R.rows(), 3);
+    ASSERT_EQ(R.cols(), 3);
+    ASSERT_EQ(B.rows(), 3);
+    ASSERT_EQ(B.cols(), 0);
+    const gpr::EigenMatrix gram = R.transpose() * R;
+    for (Eigen::Index i = 0; i < 3; ++i) {
+        for (Eigen::Index j = 0; j < 3; ++j) {
+            EXPECT_NEAR(gram(i, j), i == j ? 1.0 : 0.0, 1e-12);
+        }
+        EXPECT_NEAR(std::abs(R(i, i)), 1.0, 1e-12);
+        EXPECT_NEAR(R.col(i).cwiseAbs().sum(), 1.0, 1e-12);
+    }
+
+    const auto obs = makeOneAtomTrainingSet();
+    auto cfg_ref = freeOneAtomConfig();
+    auto cfg_def = freeOneAtomConfig();
+
+    TestGP gp_ref;
+    configureFixedModel(gp_ref, obs, cfg_ref, /*hssvd=*/false,
+                        /*enable_deflation=*/false);
+    ASSERT_TRUE(gp_ref.isDecomposedSuccessfully());
+    EXPECT_FALSE(gp_ref.rigidDeflationDiagnostic().applied);
+    EXPECT_EQ(gp_ref.rigidDeflationDiagnostic().reason, "disabled_by_config");
+    EXPECT_EQ(gp_ref.getL().rows(), 12);
+    EXPECT_EQ(gp_ref.getL().cols(), 12);
+
+    TestGP gp_def;
+    configureFixedModel(gp_def, obs, cfg_def, /*hssvd=*/false,
+                        /*enable_deflation=*/true);
+    ASSERT_TRUE(gp_def.isDecomposedSuccessfully());
+    const auto& diag = gp_def.rigidDeflationDiagnostic();
+    EXPECT_TRUE(diag.requested);
+    EXPECT_TRUE(diag.applied);
+    EXPECT_EQ(diag.reason, "deflated_exact");
+    EXPECT_EQ(diag.full_rows, 12);
+    EXPECT_EQ(diag.deflated_rows, 3);
+    EXPECT_EQ(diag.rigid_modes, 9);
+    EXPECT_EQ(diag.geometries, 3);
+    EXPECT_EQ(gp_def.getL().rows(), 3);
+    EXPECT_EQ(gp_def.getL().cols(), 3);
+    ASSERT_EQ(gp_def.deflationState().blocks.size(), 3u);
+    for (const auto& blk: gp_def.deflationState().blocks) {
+        EXPECT_EQ(blk.full_grad_dim, 3);
+        EXPECT_EQ(blk.rigid_modes, 3);
+        EXPECT_EQ(blk.deflated_grad_dim, 0);
+        EXPECT_EQ(blk.R.rows(), 3);
+        EXPECT_EQ(blk.R.cols(), 3);
+        EXPECT_EQ(blk.B.rows(), 3);
+        EXPECT_EQ(blk.B.cols(), 0);
+    }
+
+    gpr::Observation mean_ref = makeOneAtomQueries();
+    gpr::Observation mean_def = makeOneAtomQueries();
+    gp_ref.calculatePotential(mean_ref);
+    gp_def.calculatePotential(mean_def);
+    ASSERT_EQ(mean_def.E.size(), mean_ref.E.size());
+    ASSERT_EQ(mean_def.G.rows(), mean_ref.G.rows());
+    ASSERT_EQ(mean_def.G.cols(), mean_ref.G.cols());
+    for (Eigen::Index i = 0; i < mean_ref.E.size(); ++i) {
+        expectRelativeClose(mean_def.E(0, i), mean_ref.E(0, i), 1e-10,
+                            "single-atom mean E");
+    }
+    for (Eigen::Index r = 0; r < mean_ref.G.rows(); ++r) {
+        for (Eigen::Index c = 0; c < mean_ref.G.cols(); ++c) {
+            expectRelativeClose(mean_def.G(r, c), mean_ref.G(r, c), 1e-10,
+                                "single-atom mean G");
+        }
+    }
+
+    gpr::Observation var_ref = makeOneAtomQueries();
+    gpr::Observation var_def = makeOneAtomQueries();
+    gp_ref.calculateVariance(var_ref);
+    gp_def.calculateVariance(var_def);
+    ASSERT_EQ(var_def.E.size(), var_ref.E.size());
+    ASSERT_EQ(var_def.G.rows(), var_ref.G.rows());
+    ASSERT_EQ(var_def.G.cols(), var_ref.G.cols());
+    for (Eigen::Index i = 0; i < var_ref.E.size(); ++i) {
+        expectRelativeClose(var_def.E(0, i), var_ref.E(0, i), 1e-10,
+                            "single-atom var E");
+    }
+    for (Eigen::Index r = 0; r < var_ref.G.rows(); ++r) {
+        for (Eigen::Index c = 0; c < var_ref.G.cols(); ++c) {
+            expectRelativeClose(var_def.G(r, c), var_ref.G(r, c), 1e-10,
+                                "single-atom var G");
+        }
+    }
+}
+
 TEST(RigidNullDeflationTest, PeriodicMicModeCountsFor1D2DAnd3D)
 {
     struct PeriodicCase {
