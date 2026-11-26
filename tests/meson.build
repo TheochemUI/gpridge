@@ -1323,6 +1323,10 @@ test_array = [  #
         files('gpr/linalg/CholeskySchurToleranceTest.cpp'),
     ],
     [
+        'test_stable_variance_review',
+        files('gpr/linalg/StableVarianceReviewTest.cpp'),
+    ],
+    [
         'test_environment_kernel_work',
         files('gpr/covariance_functions/EnvironmentKernelWorkTest.cpp'),
     ],
