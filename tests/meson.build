@@ -33,6 +33,7 @@ if mpmath_python.found()
     test_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
 endif
 test_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
+test_env.set('GPR_TEST_SOURCE_ROOT', meson.project_source_root())
 rgmin_abi_floor_pytest_probe = run_command(
     find_program('python3'), '-c', 'import pytest', check: false,
 )
@@ -381,6 +382,15 @@ fortran_extent_test = executable(
     build_rpath: env_libdir,
 )
 test('test_fortran_extent_checks', fortran_extent_test, env: test_env)
+
+fortran_prefactor_test = executable(
+    'test_fortran_prefactor',
+    files('../fortran/gpr_optim.f90', 'fortran/PrefactorTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_prefactor', fortran_prefactor_test, env: test_env)
 
 fortran_search_test = executable(
     'test_fortran_search',
@@ -1126,6 +1136,14 @@ test_array = [  #
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_hssvd_neb', files('gpr/capi/CapiHssvdNebTest.cpp')],
     ['test_ocineb_curvature', files('gpr/capi/OcinebCurvatureTest.cpp')],
+    [
+        'test_capi_posterior_derivatives',
+        files('gpr/capi/CapiPosteriorDerivativesTest.cpp'),
+    ],
+    [
+        'test_capi_harmonic_prefactor',
+        files('gpr/capi/CapiHarmonicPrefactorTest.cpp'),
+    ],
     [
         'test_capi_fuzz_regression',
         files('gpr/capi/CapiFuzzRegressionTest.cpp'),
@@ -2188,6 +2206,7 @@ foreach test : test_array
             'test_team_kernel_threads',
             'test_rff_feature_selection',
             'test_hssvd_cholesky_agreement',
+            'test_capi_harmonic_prefactor',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [
