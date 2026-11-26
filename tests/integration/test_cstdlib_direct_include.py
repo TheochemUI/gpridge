@@ -44,9 +44,14 @@ GENERATED_DIRS = ("gpr/derivatives/generated",)
 # every first-party file that includes the fragment carries the direct
 # include in its place.
 NAMESPACE_FRAGMENTS = ("gpr/linalg/SchemeIProduct.inl",)
+# Device translation unit. It declares __device__ malloc/free and compiles
+# SchemeIProduct.inl as device code, so those names are not host <cstdlib>
+# uses and the file cannot include a host header. Host includers of the
+# fragment still have to include <cstdlib> themselves. This file only.
+SCHEME_I_DEVICE_TU = "scripts/scheme_i_product.cu"
 C_SUFFIXES = {".c"}
-CXX_SOURCE_SUFFIXES = {".cpp", ".cc", ".cxx"}
-HEADER_SUFFIXES = {".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp", ".tpp"}
+CXX_SOURCE_SUFFIXES = {".cpp", ".cc", ".cxx", ".cu"}
+HEADER_SUFFIXES = {".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp", ".tpp", ".cuh"}
 
 # abs is left out: <cmath> declares the floating-point std::abs overloads,
 # so a use of abs does not say which header it needs.
@@ -140,6 +145,22 @@ def strip_comments_and_literals(text: str) -> str:
     return _LEXEME.sub(_blank, text)
 
 
+def _closes_decltype_type(before: str) -> bool:
+    """True when `before` ends at the ')' of a decltype(...) type."""
+    if not before.endswith(")"):
+        return False
+    depth = 0
+    for index in range(len(before) - 1, -1, -1):
+        char = before[index]
+        if char == ")":
+            depth += 1
+        elif char == "(":
+            depth -= 1
+            if depth == 0:
+                return before[:index].rstrip().endswith("decltype")
+    return False
+
+
 def _is_member_or_declaration(stripped: str, start: int) -> bool:
     line_start = stripped.rfind("\n", 0, start) + 1
     if DEFINE.match(stripped, line_start):
@@ -151,16 +172,91 @@ def _is_member_or_declaration(stripped: str, start: int) -> bool:
         return False
     if before.endswith((".", "->", "::")):
         return True
+    # `decltype(release) free(p, n)` declares a callable. A ')' that only
+    # closes an if/while condition does not: `if (p) free(p)` is still a
+    # call. Calls on a decltype-declared name are dropped by the shadow list.
+    if _closes_decltype_type(before):
+        return True
     word = TRAILING_WORD.search(before)
     if word is None:
         return False
     return word.group(1) not in CALL_PREFIX_KEYWORDS
 
 
+def _matching_paren(text: str, open_at: int) -> int | None:
+    depth = 0
+    for index in range(open_at, len(text)):
+        char = text[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def _scope_end(text: str, pos: int) -> int:
+    """Index of the '}' that closes the brace scope containing `pos`."""
+    depth = 0
+    for char in text[:pos]:
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth = max(0, depth - 1)
+    if depth == 0:
+        return len(text)
+    target = depth - 1
+    current = depth
+    for index in range(pos, len(text)):
+        char = text[index]
+        if char == "{":
+            current += 1
+        elif char == "}":
+            current -= 1
+            if current == target:
+                return index
+    return len(text)
+
+
+_DECLTYPE_DECLARATOR = re.compile(
+    r"\s*(?:[&*]+\s*)*(?:const\s+)?(" + "|".join(FUNCTIONS) + r")\b"
+)
+
+
+def _decltype_shadows(stripped: str) -> list[tuple[str, int, int]]:
+    """(name, decl_pos, scope_end) for cstdlib names declared via decltype.
+
+    `decltype(release) free;` introduces a callable named free. A later
+    `free(...)` in that brace scope is a call to the callable, not to
+    std::free. A declaration outside any brace covers the rest of the file.
+    """
+    shadows: list[tuple[str, int, int]] = []
+    for match in re.finditer(r"\bdecltype\s*\(", stripped):
+        close = _matching_paren(stripped, match.end() - 1)
+        if close is None:
+            continue
+        declarator = _DECLTYPE_DECLARATOR.match(stripped, close + 1)
+        if declarator is None:
+            continue
+        name_at = declarator.start(1)
+        shadows.append((declarator.group(1), name_at, _scope_end(stripped, name_at)))
+    return shadows
+
+
+def _shadowed_by_decltype(
+    shadows: list[tuple[str, int, int]], name: str, pos: int
+) -> bool:
+    return any(
+        declared == name and start <= pos < end for declared, start, end in shadows
+    )
+
+
 def cstdlib_uses(text: str) -> list[tuple[int, str]]:
     """(line, name) for each <cstdlib> function, type or macro used."""
     stripped = strip_comments_and_literals(text)
     found: list[tuple[int, str]] = []
+    shadows = _decltype_shadows(stripped)
 
     def line_of(pos: int) -> int:
         return stripped.count("\n", 0, pos) + 1
@@ -168,8 +264,11 @@ def cstdlib_uses(text: str) -> list[tuple[int, str]]:
     for match in QUALIFIED.finditer(stripped):
         found.append((line_of(match.start(1)), match.group(1)))
     for match in BARE_CALL.finditer(stripped):
-        if not _is_member_or_declaration(stripped, match.start(1)):
-            found.append((line_of(match.start(1)), match.group(1)))
+        name_at = match.start(1)
+        if _shadowed_by_decltype(shadows, match.group(1), name_at):
+            continue
+        if not _is_member_or_declaration(stripped, name_at):
+            found.append((line_of(name_at), match.group(1)))
     for match in MACRO.finditer(stripped):
         found.append((line_of(match.start(1)), match.group(1)))
     return sorted(set(found))
@@ -214,22 +313,38 @@ def fragment_includers(fragment: str) -> list[Path]:
     return [path for path in first_party_sources() if directive.search(_read(path))]
 
 
+def _scheme_i_device_runtime_declaration(text: str, line: int, name: str) -> bool:
+    """The __device__ malloc/free prototypes at the top of scheme_i_product.cu."""
+    if name not in {"malloc", "free"}:
+        return False
+    source = text.splitlines()[line - 1]
+    return "__device__" in source and re.search(rf"\b{name}\s*\(", source) is not None
+
+
 def missing_direct_includes() -> dict[str, list[tuple[int, str]]]:
     missing: dict[str, list[tuple[int, str]]] = {}
     fragments = {ROOT / name for name in NAMESPACE_FRAGMENTS}
     for path in first_party_sources():
         text = _read(path)
         uses = cstdlib_uses(text)
+        relative = path.relative_to(ROOT).as_posix()
+        if relative == SCHEME_I_DEVICE_TU:
+            uses = [
+                (line, name)
+                for line, name in uses
+                if not _scheme_i_device_runtime_declaration(text, line, name)
+            ]
         if not uses:
             continue
         if path in fragments:
-            relative = path.relative_to(ROOT).as_posix()
             for includer in fragment_includers(relative):
+                includer_name = includer.relative_to(ROOT).as_posix()
+                if includer_name == SCHEME_I_DEVICE_TU:
+                    continue
                 if not has_direct_include(includer, _read(includer)):
-                    name = includer.relative_to(ROOT).as_posix()
-                    missing[f"{name} (via {relative})"] = uses
+                    missing[f"{includer_name} (via {relative})"] = uses
         elif not has_direct_include(path, text):
-            missing[path.relative_to(ROOT).as_posix()] = uses
+            missing[relative] = uses
     return missing
 
 
@@ -247,6 +362,8 @@ def test_scan_covers_known_first_party_users() -> None:
     assert "managers/io/FileManager.inl" in sources
     assert "gpr/capi/gpr_optim_c.cpp" in sources
     assert "examples/capi_neb_muller_brown.c" in sources
+    assert "gpr/linalg/schemeii/CudaEngine.cu" in sources
+    assert "scripts/scheme_i_product.cu" in sources
     vendored = ("subprojects/", "thirdparty/")
     assert not any(name.startswith(vendored) for name in sources)
     assert not any(name.startswith(GENERATED_DIRS) for name in sources)
@@ -350,3 +467,40 @@ def test_cstdlib_include_is_sorted_with_standard_headers(relative: str) -> None:
     headers = _first_standard_header_group(text)
     assert "cstdlib" in headers
     assert headers == sorted(headers)
+
+
+def test_decltype_declared_callable_is_not_a_cstdlib_call() -> None:
+    """A callable introduced by decltype is not std::free.
+
+    `decltype(release) free;` then `free(p, n)` or `if (p) free(p)` names
+    that callable. The `)` before `free(` closes the `if` condition; it does
+    not make the call `std::free`. An unqualified call in a scope that did
+    not declare the name is still <cstdlib>, as is `std::atoi`.
+    """
+    text = (
+        "struct Frames {\n"
+        "    decltype(release) free;\n"
+        "    ~Frames() {\n"
+        "        free(p, n);\n"
+        "        if (p) free(p);\n"
+        "    }\n"
+        "};\n"
+        "void release_block(void* p) { free(p); }\n"
+    )
+    assert cstdlib_uses(text) == [(8, "free")]
+    assert cstdlib_uses("decltype(release) free(p, n);") == []
+    assert cstdlib_uses("int n = std::atoi(text);") == [(1, "atoi")]
+
+
+def test_scheme_i_device_malloc_is_exempt() -> None:
+    """Device malloc in scripts/scheme_i_product.cu is not a host cstdlib use."""
+    relative = SCHEME_I_DEVICE_TU
+    text = _read(ROOT / relative)
+    assert (2, "malloc") in cstdlib_uses(text)
+    assert any(
+        path.relative_to(ROOT).as_posix() == relative
+        for path in fragment_includers("gpr/linalg/SchemeIProduct.inl")
+    )
+    missing = missing_direct_includes()
+    assert relative not in missing
+    assert all(not key.startswith(relative) for key in missing)
