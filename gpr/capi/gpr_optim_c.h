@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 22
+#define GPR_C_ABI_MINOR 23
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -376,7 +376,7 @@ typedef enum {
  */
 typedef struct gpr_model_s* gpr_model_t;
 typedef struct gpr_bq_s* gpr_bq_t;
-typedef struct gpr_fes_s* gpr_fes_t; /**< ABI 1.22 */
+typedef struct gpr_fes_s* gpr_fes_t; /**< ABI 1.23 */
 typedef struct gpr_atoms_s* gpr_atoms_t;
 typedef struct gpr_neb_s* gpr_neb_t;
 typedef struct gpr_potential_s* gpr_potential_t;
@@ -810,6 +810,11 @@ typedef struct {
     int es_half_life;      /**< Adaptive threshold half-life in observations.
                               Default: 50 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
+    int vibrational_stencil; /**< 0 = full Cartesian stencil, 1 = vibrational
+                                  directions. Default: 0. Any other value is
+                                  rejected. Appended in ABI 1.21; callers
+                                  built against an older header must recompile
+                                  before passing this struct. */
 } gpr_dimer_config_t;
 
 /**
@@ -1034,6 +1039,15 @@ typedef struct {
     int force_stop_certificate; /**< 1: certify the stopped band. Default: 0 */
     double certificate_step;    /**< Stencil step. 0 selects the library step.
                                      Default: 0 */
+    int vibrational_stencil;    /**< 0 = full Cartesian stencil, 1 = vibrational
+                                     directions. Default: 0. Any other value is
+                                     rejected. Appended in ABI 1.21; callers
+                                     built against an older header must recompile
+                                     before passing this struct. The tail padding
+                                     of gpr_neb_config_t is not this field: that
+                                     struct stays 280 bytes, and the non-local
+                                     search takes the choice from
+                                     gpr_neb_request_vibrational_stencil. */
 } gpr_local_band_config_t;
 
 /** @brief Library defaults of every gpr_local_band_config_t field (ABI 1.6). */
@@ -1099,6 +1113,17 @@ int gpr_neb_request_index_certificate(int enable, double step);
  * still consume the request.
  */
 int gpr_neb_request_sidpp(int enable);
+
+/**
+ * @brief Choose the true-oracle Hessian stencil for the next non-local NEB
+ * search on this thread (ABI 1.21). mode 0 is full, every Cartesian
+ * coordinate, and mode 1 is vibrational. Any other value is
+ * GPR_ERR_INVALID_ARG. The request is consumed by that search. A local or
+ * periodic band takes the choice from gpr_local_band_config_t instead, and
+ * still consumes the request. gpr_neb_config_t is unchanged: its tail
+ * padding stays unread, so a caller built against ABI 1.14 keeps working.
+ */
+int gpr_neb_request_vibrational_stencil(int mode);
 
 /**
  * @brief Minimizer configuration.
@@ -2585,11 +2610,11 @@ int gpr_neb_result_prefactor_checked(gpr_neb_t result, int point,
 /** @} */
 
 /* ======================================================================
- * Section 6e: Free-energy surrogate on collective variables (ABI 1.22)
+ * Section 6e: Free-energy surrogate on collective variables (ABI 1.23)
  * ====================================================================== */
 
 /**
- * @defgroup gpr_capi_fes Free-energy surrogate (ABI 1.22)
+ * @defgroup gpr_capi_fes Free-energy surrogate (ABI 1.23)
  * @ingroup gpr_capi
  *
  * A gpr_fes_t holds a Gaussian process over a free energy F(s) on a
@@ -2628,7 +2653,7 @@ int gpr_neb_result_prefactor_checked(gpr_neb_t result, int point,
  * @{
  */
 
-/** @brief Free-energy surrogate configuration (ABI 1.22). */
+/** @brief Free-energy surrogate configuration (ABI 1.23). */
 typedef struct {
     size_t struct_size;
     /** Kernel family; only GPR_BQ_KERNEL_SE is supported. */
@@ -2781,7 +2806,7 @@ int gpr_fes_predict_batch_checked(gpr_fes_t fes, const double* s_query,
                                   size_t var_F_len, int n_queries,
                                   int dimension);
 
-/** @brief Posterior-sampled Kramers rate configuration (ABI 1.22). */
+/** @brief Posterior-sampled Kramers rate configuration (ABI 1.23). */
 typedef struct {
     size_t struct_size;
     /** Joint posterior draws; at least 2. Default 2048. */
@@ -2800,7 +2825,7 @@ typedef struct {
     double saddle_tolerance;
 } gpr_fes_rate_config_t;
 
-/** @brief Summary of the accepted posterior rate draws (ABI 1.22). */
+/** @brief Summary of the accepted posterior rate draws (ABI 1.23). */
 typedef struct {
     size_t struct_size;
     double barrier_mean;

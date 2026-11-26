@@ -105,7 +105,7 @@ program layout_test
   call compare('gpr_model_config_t', 1_c_int, c_sizeof(model), &
       offset_of(c_loc(model), c_loc(model%use_hssvd_backend)))
   call compare('gpr_dimer_config_t', 2_c_int, c_sizeof(dimer), &
-      offset_of(c_loc(dimer), c_loc(dimer%use_ff_prior_mean)))
+      offset_of(c_loc(dimer), c_loc(dimer%vibrational_stencil)))
   call compare('gpr_neb_config_t', 3_c_int, c_sizeof(neb), &
       offset_of(c_loc(neb), c_loc(neb%use_ff_prior_mean)))
   call compare('gpr_minimize_config_t', 4_c_int, c_sizeof(minimize), &
@@ -117,7 +117,7 @@ program layout_test
   call compare('gpr_ocineb_config_t', 7_c_int, c_sizeof(oci), &
       offset_of(c_loc(oci), c_loc(oci%max_burst_displacement)))
   call compare('gpr_local_band_config_t', 8_c_int, c_sizeof(local), &
-      offset_of(c_loc(local), c_loc(local%certificate_step)))
+      offset_of(c_loc(local), c_loc(local%vibrational_stencil)))
   call compare('gpr_periodic_band_config_t', 9_c_int, c_sizeof(periodic), &
       offset_of(c_loc(periodic), c_loc(periodic%convergence_norm)))
   call compare('gpr_rff_selection_t', 10_c_int, c_sizeof(rff_sel), &

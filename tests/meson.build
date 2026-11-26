@@ -1048,6 +1048,10 @@ test_array = [  #
         files('gpr/neb/VibrationalIndexPathTest.cpp'),
     ],
     [
+        'test_vibrational_stencil_count',
+        files('gpr/neb/VibrationalStencilCountTest.cpp'),
+    ],
+    [
         'test_stencil_index',
         files(
             'gpr/optimization/StencilIndexTest.cpp',

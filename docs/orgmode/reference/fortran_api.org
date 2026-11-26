@@ -83,7 +83,7 @@ integer(c_int) :: quadrature_models
 
 ** ~FESConfig~
 
-gpr_fes_config_t (ABI 1.22). fes_config_defaults() fills it.
+gpr_fes_config_t (ABI 1.23). fes_config_defaults() fills it.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -95,7 +95,7 @@ integer(c_int) :: ard = 0
 
 ** ~FESRateConfig~
 
-gpr_fes_rate_config_t (ABI 1.22). fes_rate_config_defaults() fills it; beta must then be set.
+gpr_fes_rate_config_t (ABI 1.23). fes_rate_config_defaults() fills it; beta must then be set.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -110,7 +110,7 @@ real(c_double) :: saddle_tolerance = 0.0_c_double
 
 ** ~FESRateReport~
 
-gpr_fes_rate_report_t (ABI 1.22).
+gpr_fes_rate_report_t (ABI 1.23).
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -345,6 +345,7 @@ real(c_double) :: es_t_min = 0.15d0
 real(c_double) :: es_delta_explore = 0.35d0
 integer(c_int) :: es_half_life = 50
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: vibrational_stencil = 0
 #+end_src
 
 ** ~DimerReport~
@@ -511,6 +512,7 @@ integer(c_int) :: cycles = 2
 integer(c_int) :: sweep = 0
 integer(c_int) :: force_stop_certificate = 0
 real(c_double) :: certificate_step = 0.0d0
+integer(c_int) :: vibrational_stencil = 0
 #+end_src
 
 ** ~PeriodicBandConfig~
@@ -2619,6 +2621,17 @@ subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
 
+** ~gpr_neb_request_vibrational_stencil~
+
+Stencil of the next non-local NEB search on this thread. mode 0 measures every coordinate; mode 1 measures the vibrational directions. A local or periodic band takes LocalBandConfig instead.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_neb_request_vibrational_stencil(mode, stat, errmsg)
+  integer, intent(in) :: mode
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
 ** ~gpr_neb_search_gp~
 
 GP-accelerated NEB (gpr_neb_search_gp): R_initial and R_final hold every atom of atoms (3*n_atoms values); frozen atoms stay put and the oracle sees full-length arrays. config%mode must be GPR_NEB_GP_OIE or GPR_NEB_GP_AIE. model defaults to the gprn NEB GP settings.
@@ -2905,7 +2918,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 22 |
+| ~GPR_C_ABI_MINOR~ | 23 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

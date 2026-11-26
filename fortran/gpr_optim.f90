@@ -30,7 +30,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 22
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 23
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -221,14 +221,14 @@ module gpr_optim
     integer(c_int) :: quadrature_models
   end type
 
-  !> gpr_fes_config_t (ABI 1.22). fes_config_defaults() fills it.
+  !> gpr_fes_config_t (ABI 1.23). fes_config_defaults() fills it.
   type, public, bind(C) :: FESConfig
     integer(c_size_t) :: struct_size = 0
     integer(c_int) :: kernel = 0
     integer(c_int) :: ard = 0
   end type
 
-  !> gpr_fes_rate_config_t (ABI 1.22). fes_rate_config_defaults() fills it;
+  !> gpr_fes_rate_config_t (ABI 1.23). fes_rate_config_defaults() fills it;
   !> beta must then be set.
   type, public, bind(C) :: FESRateConfig
     integer(c_size_t) :: struct_size = 0
@@ -239,7 +239,7 @@ module gpr_optim
     real(c_double) :: saddle_tolerance = 0.0_c_double
   end type
 
-  !> gpr_fes_rate_report_t (ABI 1.22).
+  !> gpr_fes_rate_report_t (ABI 1.23).
   type, public, bind(C) :: FESRateReport
     integer(c_size_t) :: struct_size = 0
     real(c_double) :: barrier_mean = 0.0_c_double
@@ -1159,6 +1159,7 @@ module gpr_optim
     real(c_double) :: es_delta_explore = 0.35d0
     integer(c_int) :: es_half_life = 50
     integer(c_int) :: use_ff_prior_mean = 0
+    integer(c_int) :: vibrational_stencil = 0
   end type
 
   !> Outcome of a dimer search (gpr_dimer_report_t). Two fields are
@@ -1317,6 +1318,7 @@ module gpr_optim
     integer(c_int) :: sweep = 0
     integer(c_int) :: force_stop_certificate = 0
     real(c_double) :: certificate_step = 0.0d0
+    integer(c_int) :: vibrational_stencil = 0
   end type
 
   !> Initial path of a periodic band (gpr_periodic_band_initial_t).
@@ -1625,6 +1627,12 @@ module gpr_optim
         bind(C, name='gpr_neb_request_sidpp')
       import :: c_int
       integer(c_int), value :: enable
+    end function
+
+    integer(c_int) function c_gpr_neb_request_vibrational_stencil(mode) &
+        bind(C, name='gpr_neb_request_vibrational_stencil')
+      import :: c_int
+      integer(c_int), value :: mode
     end function
 
     type(c_ptr) function c_gpr_neb_search_local(oracle, user_data, atoms, &
@@ -2626,7 +2634,7 @@ module gpr_optim
   end type
 
   ! =====================================================================
-  ! Free-energy surrogate handle (ABI 1.22)
+  ! Free-energy surrogate handle (ABI 1.23)
   ! =====================================================================
 
   !> Gaussian process over a free energy F(s) on collective variables.
@@ -2705,6 +2713,7 @@ module gpr_optim
   public :: gpr_neb_search_local, gpr_neb_search_local_potential
   public :: gpr_neb_search_periodic, gpr_neb_search_periodic_potential
   public :: gpr_neb_request_index_certificate, gpr_neb_request_sidpp
+  public :: gpr_neb_request_vibrational_stencil
   public :: gpr_neb_search_gp, gpr_neb_search_gp_potential, gpr_ocineb_search
   public :: gpr_atoms_config_defaults, gpr_atoms_simple
   public :: gpr_dimer_config_defaults, gpr_model_config_defaults
@@ -4342,6 +4351,17 @@ contains
     call report_status(c_gpr_neb_request_sidpp(flag), stat, errmsg)
   end subroutine
 
+  !> Stencil of the next non-local NEB search on this thread.
+  !> mode 0 measures every coordinate; mode 1 measures the vibrational
+  !> directions. A local or periodic band takes LocalBandConfig instead.
+  subroutine gpr_neb_request_vibrational_stencil(mode, stat, errmsg)
+    integer, intent(in) :: mode
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status(c_gpr_neb_request_vibrational_stencil(int(mode, c_int)), &
+        stat, errmsg)
+  end subroutine
+
   function gpr_local_band_config_defaults() result(config)
     type(LocalBandConfig) :: config
     config = c_gpr_local_band_config_defaults()
@@ -5293,7 +5313,7 @@ contains
   end subroutine
 
   ! ===================================================================
-  ! Free-energy surrogate (ABI 1.22)
+  ! Free-energy surrogate (ABI 1.23)
   ! ===================================================================
 
   !> gpr_fes_config_init() of the loaded library.

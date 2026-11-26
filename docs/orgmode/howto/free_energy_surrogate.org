@@ -9,7 +9,7 @@ its own variance. It predicts \(F\), \(\nabla F\) and the latent variance of
 an overdamped Kramers-Langer rate. This guide follows one surface through
 that lifecycle and states the layout and units the arrays need.
 
-*Status:* implemented (ABI 1.22). The squared-exponential kernel is the only
+*Status:* implemented (ABI 1.23). The squared-exponential kernel is the only
 one supported; another kernel returns =GPR_ERR_UNSUPPORTED=. The reference
 is [[file:../reference/bindings/c.org][C API]].
 
