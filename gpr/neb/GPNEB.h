@@ -996,6 +996,12 @@ struct GPNEBConfig {
     bool lbfgs_auto_scale = true;
     bool lbfgs_angle_reset = true;
     bool lbfgs_distance_reset = true;
+    /// Residual (eV/A) above which a 1/kappa step undershoots the
+    /// Newton step and the curvature cap keeps the configured band
+    /// trust. A step of length 1/kappa changes the force by 1 eV/A,
+    /// so the default stays within a factor of two of the Newton step.
+    static constexpr double kDefaultLbfgsNewtonAgreement = 2.0;
+    double lbfgs_newton_agreement = kDefaultLbfgsNewtonAgreement;
 
     /// Parse --neb-band-engine. Empty selects the production default
     /// (RgLbfgs when USE_RGMIN, else InternalLbfgs). Unknown names
@@ -3013,6 +3019,8 @@ struct GlobalLBFGSOptions {
     // L-BFGS quadratic-model trust region; large enough that two
     // gradient calls do not cancel to round-off.
     double sketch_h0_eps = 1e-3;
+    /// See GPNEBConfig::lbfgs_newton_agreement.
+    double newton_agreement = GPNEBConfig::kDefaultLbfgsNewtonAgreement;
 };
 
 /// One-shot stderr warning when max_move exceeds the 0.2 A L-BFGS
@@ -3179,16 +3187,21 @@ ProposalAcquisitionTarget holdOieUnsupportedImages(
     NEBBandObjective& objective, const Eigen::VectorXd& accepted_positions,
     const std::vector<char>& blocked_images);
 
+/// Band diagnostic stream. A search sets it from its verbose flag;
+/// otherwise the lines stay on std::cout.
+std::ostream& bandLog();
+
 /// Trust cap for one L-BFGS band step.
 ///
 /// The configured cap is kept while the residual is still falling, and
 /// for any cap above the 0.2 A band trust. A step that saturates a cap
 /// inside that trust and does not reduce the residual has stopped on a
 /// curvature limit cycle: when that residual is already inside
-/// kappa * cap and at most 2 eV/A, the next cap is 1/kappa. That length
-/// changes the force by 1 eV/A, so it stays within a factor of two of
-/// the Newton step only up to 2 eV/A. A larger residual keeps the
-/// configured cap: 1/kappa would undershoot the Newton step and stall
+/// kappa * cap and at most lbfgs_newton_agreement (default 2 eV/A), the
+/// next cap is 1/kappa. That length changes the force by 1 eV/A, so it
+/// stays within a factor of two of the Newton step only up to that
+/// residual. A larger residual keeps the configured cap: 1/kappa would
+/// undershoot the Newton step and stall
 /// a descent the trust still finishes. A descent that is still
 /// improving, or that never saturates the cap, is unchanged.
 struct CurvatureStepCap {
@@ -3203,8 +3216,9 @@ struct CurvatureStepCap {
         limit = 0.0;
     }
 
-    [[nodiscard]] double resolve(double max_move, double kappa,
-                                 double force_motion)
+    [[nodiscard]] double resolve(
+        double max_move, double kappa, double force_motion,
+        double newton_agreement = GPNEBConfig::kDefaultLbfgsNewtonAgreement)
     {
         double used = max_move;
         if (limit > 0.0 && std::isfinite(limit) && limit < used) used = limit;
@@ -3220,18 +3234,18 @@ struct CurvatureStepCap {
             return used;
         }
         // F/kappa is the Newton step and 1/kappa changes the force by
-        // 1 eV/A, so the ratio of the two lengths is F. Above 2 eV/A the
-        // stored 1/kappa cap is more than twice shorter than that Newton
-        // step. The extended LJ pentamer hits this at F = 11 eV/A
-        // (kappa 164 /A^2): the 0.1 A trust reaches the reference
-        // barrier and 0.006 A does not. The narrow climb (F about 1.8)
-        // and the Muller-Brown handoff (F about 1.2) stay under it.
-        constexpr double kNewtonAgreement = 2.0;
-        if (force_motion > kNewtonAgreement) return used;
+        // 1 eV/A, so the ratio of the two lengths is F. Above
+        // newton_agreement the stored 1/kappa cap is shorter than that
+        // Newton step by more than the agreement factor. The extended LJ
+        // pentamer hits this at F = 11 eV/A (kappa 164 eV/A^2): the 0.1 A
+        // trust reaches the reference barrier and 0.006 A does not. The
+        // narrow climb (F about 1.8) and the Muller-Brown handoff
+        // (F about 1.2) stay under the default 2 eV/A.
+        if (force_motion > newton_agreement) return used;
         constexpr double kFloor = 1.0e-4;
         const double shrunk = std::max(1.0 / kappa, kFloor);
         if (shrunk < used) {
-            std::cout << "[band] curvature-cap " << used << " -> " << shrunk
+            bandLog() << "[band] curvature-cap " << used << " -> " << shrunk
                       << " kappa=" << kappa << " force=" << force_motion
                       << std::endl;
             limit = shrunk;
@@ -3305,10 +3319,13 @@ public:
     // in the step direction. CurvatureStepCap turns this into the trust
     // cap after a saturated step inside the 0.2 A band trust that did
     // not reduce the residual, once that residual is inside kappa * cap.
-    // The next cap is 1/kappa, so the step leaves the limit cycle
-    // (a static cap of 0.1 against kappa ~ 1.8e3 eV/Ang^2 plateaus the
-    // band force near kappa * cap). A residual that is still falling
-    // keeps the configured cap.
+    // The next cap is 1/kappa when the residual is at most
+    // lbfgs_newton_agreement. A static cap of 0.1 A against
+    // kappa ~ 1.8e3 eV/A^2 plateaus the band force near kappa * cap
+    // (about 180 eV/A). That residual is above the default agreement
+    // bound, so 1/kappa would undershoot the Newton step and the
+    // configured cap is kept. A residual that is still falling keeps
+    // the configured cap.
     // Returns 0 when no positive curvature pair has been recorded yet.
     [[nodiscard]] double lastCurvatureScale() const
     {

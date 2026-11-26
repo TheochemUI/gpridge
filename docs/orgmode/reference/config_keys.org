@@ -66,6 +66,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~sketch_seed~ | integer | ~--neb-lbfgs-sketch-seed~ | ~1~ | RNG seed for the sketched Hessian. |
 | ~sketch_h0_rank~ | integer | ~--neb-lbfgs-sketch-h0-rank~ | ~0~ | Sketched H0 rank; 0 uses a scalar H0. |
 | ~sketch_h0_eps~ | float | ~--neb-lbfgs-sketch-h0-eps~ | ~1e-3~ | Sketched H0 regularization. |
+| ~newton_agreement~ | float | ~--neb-lbfgs-newton-agreement~ | ~2.0~ | Force residual above which a 1/kappa step undershoots the Newton step and the configured band trust is kept. |
 
 * ~[band.mmf]~
 
