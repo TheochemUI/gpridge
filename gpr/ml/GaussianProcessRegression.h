@@ -1202,6 +1202,9 @@ public:
         Eigen::VectorXd force_residual_dots;
         Eigen::VectorXd length_scales;
         std::vector<priors::PriorHessianPair> prior_hessian_pairs;
+        /// Hessian of the secant quadratic mean installed when this was
+        /// prepared. Empty when that mean is off.
+        Eigen::MatrixXd secant_quadratic_hessian;
         double energy_kernel_weight_sum = 0.0;
         double force_kernel_residual_dot_sum = 0.0;
         double y_scale = 1.0;
@@ -1935,6 +1938,49 @@ public:
     {
         use_ff_prior_mean_ = use;
         configureFFPriorMean(atoms_config);
+    }
+    /// Quadratic mean carried by an accepted true-force secant. When a ZBL or
+    /// Morse prior is already active the quadratic is the residual of that
+    /// prior, and the two add: m(x) = m_prior(x) + q(x).
+    void setSecantQuadraticPrior(const Eigen::VectorXd& position,
+                                 const Eigen::VectorXd& gradient,
+                                 const Eigen::MatrixXd& hessian,
+                                 double reference_energy);
+    void clearSecantQuadraticPrior() noexcept;
+    struct SecantQuadraticPriorState {
+        bool active = false;
+        Eigen::VectorXd position;
+        Eigen::VectorXd gradient;
+        Eigen::MatrixXd hessian;
+        double energy = 0.0;
+    };
+    [[nodiscard]] SecantQuadraticPriorState retainSecantQuadraticPrior() const;
+    /// Reinstall a retained quadratic. The use counter is a running tally of
+    /// what this model evaluated, not part of the quadratic, so it keeps
+    /// every use made while another quadratic was installed.
+    void restoreSecantQuadraticPrior(const SecantQuadraticPriorState& state);
+    /// True when the ZBL or Morse prior mean is the one evaluation uses.
+    [[nodiscard]] bool physicalPriorMeanActive() const noexcept
+    {
+        return priorMeanActive();
+    }
+    /// Exact energy and Cartesian gradient of that prior. False when neither
+    /// prior is active.
+    bool samplePhysicalPriorMean(const Eigen::VectorXd& position,
+                                 double& energy,
+                                 Eigen::VectorXd& gradient) const;
+    [[nodiscard]] const Eigen::MatrixXd& secantQuadraticHessian() const;
+    /// H_prior(x) v + H_q v, with either term absent when that mean is off.
+    void addLayeredPriorHessianAction(const Eigen::VectorXd& position,
+                                      const Eigen::VectorXd& direction,
+                                      Eigen::VectorXd& action) const;
+    [[nodiscard]] int secantQuadraticPriorUses() const noexcept
+    {
+        return secant_quadratic_prior_uses_;
+    }
+    [[nodiscard]] bool secantQuadraticPriorActive() const noexcept
+    {
+        return secant_quadratic_prior_active_;
     }
     [[nodiscard]] bool getUseFFPriorMean() const noexcept
     {
@@ -4403,9 +4449,13 @@ private:
         /// Output standardization changes the targets the objective sees
         /// without changing the parameter dimension.
         bool disable_output_normalization = false;
-        /// A ZBL prior mean subtracts a configuration-dependent energy
-        /// before the same parameter vector is fitted.
+        /// A ZBL or Morse prior mean, or the secant quadratic, subtracts a
+        /// configuration-dependent energy before the same parameter vector
+        /// is fitted. Morse wins over ZBL at evaluation, so only the prior
+        /// evaluation uses is recorded.
         bool zbl_prior_mean = false;
+        bool ff_prior_mean = false;
+        bool secant_quadratic_prior = false;
         /// Tied length scales share a coordinate until evidence releases
         /// them. The release set is the objective; the dimension is not.
         bool length_scale_ties = false;
@@ -4688,6 +4738,17 @@ private:
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
     bool use_ff_prior_mean_ = false;
     std::unique_ptr<priors::MorsePriorMean> ff_prior_mean_;
+    bool secant_quadratic_prior_active_ = false;
+    Eigen::VectorXd secant_reference_position_;
+    Eigen::VectorXd secant_reference_gradient_;
+    Eigen::MatrixXd secant_hessian_;
+    double secant_reference_energy_ = 0.0;
+    mutable int secant_quadratic_prior_uses_ = 0;
+    void applySecantQuadraticPrior(const Coord& positions,
+                                   Eigen::Index energy_count,
+                                   Eigen::VectorXd& targets) const;
+    void addSecantQuadraticPrior(Observation& observation) const;
+    void addPhysicalPriorToObservation(Observation& observation) const;
     void configureZBLPriorMean(const AtomsConfiguration& conf_info);
     void configureFFPriorMean(const AtomsConfiguration& conf_info);
     [[nodiscard]] bool zblPriorMeanActive() const noexcept
@@ -4771,6 +4832,13 @@ private:
     void predictPotentialHssvd(Observation& image1);
     void predictPotentialHssvdDual(Observation& image1);
     void refreshHssvdDualForceJacobianWeights();
+    /// Per-training sum_c w_ic Jtil_ic in standardized descriptor
+    /// coordinates, contracted pairwise from `alpha_k` when it was prepared
+    /// for the same training rows and weights.
+    [[nodiscard]] Eigen::MatrixXd descriptorForceJacobianWeights(
+        const SexpatCF::PreparedAlphaK& alpha_k,
+        const std::vector<Eigen::MatrixXd>& train_jtil,
+        const Eigen::VectorXd& predict_weights) const;
     /// Cross covariance of query configurations against every joint training
     /// row in the dual (descriptor) kernel. With energy_only the query side
     /// carries one column per configuration instead of (dof + 1).

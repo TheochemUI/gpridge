@@ -1299,6 +1299,8 @@ bool GaussianProcessRegression::finishMixtureMeanHessian(
     else if (zblPriorMeanActive())
         hessian_vector += priors::applyPriorHessianPairs(
             zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+    if (secantQuadraticPriorActive())
+        hessian_vector += secantQuadraticHessian() * direction;
     return hessian_vector.size() == direction.size() &&
            hessian_vector.allFinite();
 }

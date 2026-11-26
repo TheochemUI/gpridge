@@ -383,6 +383,12 @@ struct CliArgs {
     bool seed_full_chain = false;           // --seed-full-chain
     int evals_per_iter = 1;                 // --oie-evals
     unsigned int seed = 42;                 // --seed
+    std::string secant_hessian_method = "bofill";
+    bool secant_hessian_consistency = false;
+    bool secant_quadratic_mean = false;
+    bool secant_seed_curvature = false;
+    double secant_consistency_tolerance = 0.25;
+    double secant_fd_step = 1.0e-3;
     const char* output = "gpr_neb_out.h5";  // --output
     const char* con_output = nullptr;       // --write-con neb.con (multi-
                                             // frame readcon spec-v3 path
@@ -1058,6 +1064,29 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--seed-full-chain <bool>",
      "Seed GP training data from the full initial chain rather than "
      "only the endpoints. Default false."},
+    {"GP model", "--secant-hessian-method <bfgs|sr1|bofill>",
+     "True-gradient secant update for the band relaxation, the climbing "
+     "image and a climbing-image dimer. Default bofill. The summary always "
+     "prints the secant counters."},
+    {"GP model", "--secant-hessian-consistency <bool>",
+     "Compare the band GP's Hessian action with the true-force secant and "
+     "buy one force probe on mismatch. Default false."},
+    {"GP model", "--secant-quadratic-mean <bool>",
+     "Use the secant quadratic as the band GP mean, added to a ZBL or Morse "
+     "prior when that prior is on. With more than one intermediate image, "
+     "gpNEB turns this mean off and prints \"[secant-quadratic] mean disabled "
+     "across band images; consistency and curvature seeds remain enabled\"; "
+     "consistency checks and curvature seeds stay as requested. One "
+     "intermediate image keeps the requested mean. Default false."},
+    {"GP model", "--secant-seed-curvature <bool>",
+     "Seed the inner-relaxation scale, the climbing direction and dimer or "
+     "P-RFO curvature from true-force secants. Saddle seeds reject bfgs, "
+     "which retains only positive curvature and can erase the negative mode. "
+     "Default false."},
+    {"GP model", "--secant-consistency-tolerance <fraction>",
+     "Relative directional mismatch threshold. Default 0.25."},
+    {"GP model", "--secant-fd-step <angstrom>",
+     "One-sided true-force HVP displacement. Default 0.001."},
     {"GP model", "--no-seed-full-chain",
      "Force --seed-full-chain off without taking a value."},
     {"GP model", "--gp-model-profile <profile>",
@@ -2305,6 +2334,12 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--trust-metric", a.trust_metric);
     boolOpt("--seed-full-chain", a.seed_full_chain);
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
+    strOpt("--secant-hessian-method", a.secant_hessian_method);
+    boolOpt("--secant-hessian-consistency", a.secant_hessian_consistency);
+    boolOpt("--secant-quadratic-mean", a.secant_quadratic_mean);
+    boolOpt("--secant-seed-curvature", a.secant_seed_curvature);
+    doubleOpt("--secant-consistency-tolerance", a.secant_consistency_tolerance);
+    doubleOpt("--secant-fd-step", a.secant_fd_step);
     strOpt("--gp-model-profile", a.model_profile);
     boolOpt("--gp-nonperiodic", a.gp_nonperiodic);
     boolOpt("--gp-seed-con-forces", a.gp_seed_con_forces);
@@ -2698,6 +2733,12 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("acquisition", std::string(magic_enum::enum_name(a.acquisition)));
     add("use_three_phase_picker", bstr(a.use_three_phase_picker));
     add("seed_full_chain", bstr(a.seed_full_chain));
+    add("secant_hessian_method", a.secant_hessian_method);
+    add("secant_hessian_consistency", bstr(a.secant_hessian_consistency));
+    add("secant_quadratic_mean", bstr(a.secant_quadratic_mean));
+    add("secant_seed_curvature", bstr(a.secant_seed_curvature));
+    add("secant_consistency_tolerance", dstr(a.secant_consistency_tolerance));
+    add("secant_fd_step", dstr(a.secant_fd_step));
     add("evals_per_iter", std::to_string(a.evals_per_iter));
     add("seed", std::to_string(a.seed));
     add("linalg_threads", std::to_string(a.linalg_threads));
@@ -3915,6 +3956,28 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_three_phase_picker = cli.use_three_phase_picker;
     config.imspe_refit_skip_relative_tol = cli.imspe_refit_skip_relative_tol;
     config.seed_full_chain = cli.seed_full_chain;
+    if (cli.secant_hessian_method == "bfgs")
+        config.secant_hessian.method = gpr::optim::SecantHessianMethod::BFGS;
+    else if (cli.secant_hessian_method == "sr1")
+        config.secant_hessian.method = gpr::optim::SecantHessianMethod::SR1;
+    else if (cli.secant_hessian_method == "bofill")
+        config.secant_hessian.method = gpr::optim::SecantHessianMethod::Bofill;
+    else
+        throw std::invalid_argument(
+            "--secant-hessian-method requires bfgs, sr1, or bofill");
+    if (!std::isfinite(cli.secant_consistency_tolerance) ||
+        cli.secant_consistency_tolerance < 0.0)
+        throw std::invalid_argument(
+            "--secant-consistency-tolerance must be finite and nonnegative");
+    if (!std::isfinite(cli.secant_fd_step) || !(cli.secant_fd_step > 0.0))
+        throw std::invalid_argument(
+            "--secant-fd-step must be finite and positive");
+    config.secant_hessian.consistency_check = cli.secant_hessian_consistency;
+    config.secant_hessian.quadratic_prior_mean = cli.secant_quadratic_mean;
+    config.secant_hessian.seed_curvature = cli.secant_seed_curvature;
+    config.secant_hessian.consistency_relative_tolerance =
+        cli.secant_consistency_tolerance;
+    config.secant_hessian.finite_difference_step = cli.secant_fd_step;
     config.evals_per_iter = cli.evals_per_iter;
     config.record_band_trace = cli.trace_band_history;
     config.record_band_trace_geometry =
@@ -5656,6 +5719,9 @@ static int runGprn(int argc, char** argv)
                   << ", dimer=" << oracle_summary.dimer
                   << ", certificate=" << oracle_summary.certificate
                   << ", transition=" << oracle_summary.transition << ")\n";
+        gpr::optim::writeSecantCurvatureCounts(
+            std::cout, session_owner ? session_owner->secantCounts()
+                                     : gpr::optim::SecantCurvatureCounts{});
         // Both stages, both directions. Dimer refinement moves the saddle
         // and overwrites the band's pair, so the band's own is reported
         // from the copy taken before that. Each stage's forward minus
