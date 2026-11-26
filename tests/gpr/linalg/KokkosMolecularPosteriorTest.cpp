@@ -152,6 +152,31 @@ TEST(KokkosMolecularPosterior, FitsAndPredictsFromCompactDeviceDescriptors)
     EXPECT_EQ(model.stats().factorizations, factor_count);
 }
 
+TEST(KokkosMolecularPosterior, StableVarianceIsCheckedAgainstTheFactorAllowance)
+{
+    KokkosMolecularPosterior model(configuration());
+    const auto data = observations();
+    const Eigen::VectorXd y = Eigen::VectorXd::LinSpaced(14, -.2, .3);
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(14, .02, .04);
+    model.condition(data.rows, data.channels, y, noise,
+                    Eigen::VectorXd::Constant(1, .9), 1.7, .3, 1e-7, 1e-8);
+    ASSERT_TRUE(model.valid());
+
+    Eigen::VectorXd plain, stable, again;
+    model.predict(data.rows, data.channels, nullptr, &plain, false);
+    EXPECT_NO_THROW(
+        model.predict(data.rows, data.channels, nullptr, &stable, true));
+    EXPECT_TRUE(stable.allFinite());
+    EXPECT_GE(stable.minCoeff(), 0.0);
+    EXPECT_LT((stable - plain).cwiseAbs().maxCoeff(), 1e-10);
+    const double relative = model.factorHandle()->schurRelativeError();
+    EXPECT_GT(relative, 0.0);
+    EXPECT_LT(relative, 1e-6);
+    EXPECT_NO_THROW(
+        model.predict(data.rows, data.channels, nullptr, &again, true));
+    EXPECT_EQ(again.size(), stable.size());
+}
+
 TEST(KokkosMolecularPosterior,
      RefitsWithoutRebuildingDescriptorsAndKeepsModelsIndependent)
 {

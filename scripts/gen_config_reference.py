@@ -48,12 +48,18 @@ ROOT_BUILDERS = {"params": "InputParameters", "neb": "NebParams"}
 # cannot follow: key path -> (struct, field).
 SCHEMA_FIELD_OVERRIDES = {
     "run.use_prune": ("Pruning", "usePrune"),
+    "oracle.plugin.plugin_name": ("OraclePlugin", "pluginName"),
+    "oracle.plugin.library_path": ("OraclePlugin", "libraryPath"),
+    "oracle.plugin.params_path": ("OraclePlugin", "paramsPath"),
 }
 
 # Keys whose schema comment names no flag, or names one that the TOML key does
 # not mirror. None means that no gprn flag sets the field. A tuple lists
 # several flags.
 FLAG_OVERRIDES = {
+    "oracle.plugin.plugin_name": None,
+    "oracle.plugin.library_path": "--potential-library",
+    "oracle.plugin.params_path": "--potential-params",
     "band.max_inner_iter": "--neb-max-inner-iter",
     "band.convergence_force_norm": "--convergence-force-norm",
     "band.mmf.ci_stability_count": None,

@@ -96,6 +96,82 @@ extern "C" fn flat_morse_plateau_force(
 }
 
 #[test]
+fn use_hssvd_backend_reaches_the_c_api_as_a_gpr_hssvd_backend_t() {
+    let default = gpr::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_DEFAULT as i32;
+    let hssvd = gpr::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_HSSVD as i32;
+    let cholesky = gpr::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_CHOLESKY as i32;
+    let selection = |model: &safe::Model| {
+        let mut out = -1i32;
+        let status = unsafe { gpr::gpr_model_get_hssvd_backend(model.as_ptr(), &mut out) };
+        assert_eq!(status, gpr::GPR_SUCCESS as i32);
+        out
+    };
+
+    let atoms = safe::Atoms::simple(2).expect("atoms");
+    let mut model = safe::Model::create(gpr::gpr_model_type_t_GPR_MODEL_GP).expect("model");
+    let mut cfg = safe::model_config_defaults();
+    assert_eq!(cfg.use_hssvd_backend, hssvd);
+    cfg.max_iter = 25;
+    cfg.use_hssvd_backend = cholesky;
+    model
+        .init(&cfg, &atoms)
+        .expect("init with the Cholesky solver");
+    assert_eq!(selection(&model), cholesky);
+    assert!(!model.hssvd_backend().expect("hssvd_backend"));
+
+    let n_obs = 5;
+    let n_coords = 6;
+    let mut r = vec![0.0f64; n_obs * n_coords];
+    let mut e = vec![0.0f64; n_obs];
+    let mut g = vec![0.0f64; n_obs * n_coords];
+    for i in 0..n_obs {
+        let x = [
+            0.0,
+            0.0,
+            0.0,
+            1.0 + 0.12 * (i as f64),
+            0.04 * (i as f64),
+            0.0,
+        ];
+        let (ei, gi) = safe::potential_lj(&x, 2, 1.0, 1.0).expect("lj");
+        r[i * n_coords..(i + 1) * n_coords].copy_from_slice(&x);
+        e[i] = ei;
+        g[i * n_coords..(i + 1) * n_coords].copy_from_slice(&gi);
+    }
+    model
+        .train(&r, &e, &g, n_obs as i32, n_coords as i32)
+        .expect("train");
+    assert_eq!(selection(&model), cholesky);
+    let q0 = [0.0, 0.0, 0.0, 1.2, 0.02, 0.0];
+    assert!(model.predict(&q0).expect("cholesky predict").0.is_finite());
+
+    for invalid in [-1, 3, 7] {
+        let mut bad = cfg;
+        bad.use_hssvd_backend = invalid;
+        let err = model
+            .init(&bad, &atoms)
+            .expect_err("init refuses the value");
+        assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG as i32, "{invalid}");
+        assert!(err.message.contains("use_hssvd_backend"), "{}", err.message);
+        assert_eq!(model.n_observations(), n_obs as i32);
+        let status = unsafe { gpr::gpr_model_set_hssvd_backend(model.as_ptr(), invalid) };
+        assert_eq!(status, gpr::GPR_ERR_INVALID_ARG as i32, "{invalid}");
+        assert_eq!(selection(&model), cholesky);
+    }
+
+    cfg.use_hssvd_backend = default;
+    model
+        .init(&cfg, &atoms)
+        .expect("init with the library default");
+    assert_eq!(selection(&model), default);
+    assert!(model.hssvd_backend().expect("hssvd_backend"));
+    model.set_hssvd_backend(false).expect("set_hssvd_backend");
+    assert_eq!(selection(&model), cholesky);
+    model.set_hssvd_backend(true).expect("set_hssvd_backend");
+    assert_eq!(selection(&model), hssvd);
+}
+
+#[test]
 fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     safe::abi_check().expect("abi_check");
     let (maj, min) = safe::abi_version();
@@ -112,6 +188,10 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     cfg.max_iter = 25;
     cfg.report_level = 0;
     model.init(&cfg, &atoms).expect("init");
+    assert!(model.hssvd_backend().expect("default HS-SVD backend"));
+    model.set_hssvd_backend(false).expect("disable HS-SVD backend");
+    assert!(!model.hssvd_backend().expect("disabled HS-SVD backend"));
+    model.set_hssvd_backend(true).expect("enable HS-SVD backend");
 
     let q0 = [0.0, 0.0, 0.0, 1.2, 0.02, 0.0];
     assert!(!model.prediction_supported(&q0).expect("untrained support"));
@@ -183,6 +263,16 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     model.set_rff_features(0, 0.0).expect("set_rff");
     let rff = model.rff_selection().expect("rff_selection");
     assert_eq!(rff.automatic, 0);
+
+    assert!(!model.rigid_null_deflation().expect("rigid_null_deflation"));
+    model
+        .set_rigid_null_deflation(true)
+        .expect("set_rigid_null_deflation(true)");
+    assert!(model.rigid_null_deflation().expect("rigid_null_deflation"));
+    model
+        .set_rigid_null_deflation(false)
+        .expect("set_rigid_null_deflation(false)");
+    assert!(!model.rigid_null_deflation().expect("rigid_null_deflation"));
 
     model.set_sigma2(1e-4).expect("set_sigma2");
     assert!((model.sigma2().expect("sigma2") - 1e-4).abs() < 1e-12);

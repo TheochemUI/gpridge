@@ -64,6 +64,12 @@ gpr::neb::CartesianOracleCenter measuredCenter()
     return {center(), energy, gradient};
 }
 
+// Every coordinate, as an anchored geometry measures.
+Eigen::MatrixXd axes()
+{
+    return Eigen::MatrixXd::Identity(dimension, dimension);
+}
+
 int originalColumn(const Eigen::VectorXd& point)
 {
     const Eigen::VectorXd x = center();
@@ -114,13 +120,13 @@ TEST_F(OracleStencilSeed, ScalarReusePreservesEveryCartesianMeasurement)
         EXPECT_EQ(pot::oracleBatchOwner(column, probes, layout), layout.rank);
         return analytic(point);
     };
-    const auto fresh =
-        gpr::neb::evaluateCartesianOracleStencil(center(), step, oracle);
+    const auto fresh = gpr::neb::evaluateCartesianOracleStencil(center(), step,
+                                                                axes(), oracle);
     EXPECT_EQ(globalCalls(local_calls), probes);
     EXPECT_FALSE(fresh.center_reused);
     local_calls = 0;
     const auto seeded = gpr::neb::evaluateCartesianOracleStencil(
-        center(), step, oracle, measuredCenter());
+        center(), step, axes(), oracle, measuredCenter());
     EXPECT_EQ(globalCalls(local_calls), probes - 1);
     EXPECT_TRUE(seeded.center_reused);
     EXPECT_TRUE(seeded.complete());
@@ -156,7 +162,7 @@ TEST_F(OracleStencilSeed, BatchReusePreservesOriginalOwnersAndGroups)
                 return values;
             };
         const auto seeded = gpr::neb::evaluateCartesianOracleStencil(
-            center(), step, oracle, measuredCenter(), &batch, chunk);
+            center(), step, axes(), oracle, measuredCenter(), &batch, chunk);
         std::vector<std::vector<Eigen::Index>> expected;
         for (const auto& group: pot::ownedOracleGroups(probes, layout)) {
             std::vector<Eigen::Index> pending;
@@ -168,8 +174,8 @@ TEST_F(OracleStencilSeed, BatchReusePreservesOriginalOwnersAndGroups)
         EXPECT_EQ(globalCalls(physical_rows), probes - 1);
         EXPECT_EQ(globalCalls(scalar_calls), 0);
         EXPECT_TRUE(seeded.complete());
-        const auto fresh =
-            gpr::neb::evaluateCartesianOracleStencil(center(), step, analytic);
+        const auto fresh = gpr::neb::evaluateCartesianOracleStencil(
+            center(), step, axes(), analytic);
         expectSameRows(fresh, seeded);
     }
 }
@@ -191,7 +197,7 @@ TEST_F(OracleStencilSeed, InvalidOrPartialRootMeasurementsUseFreshStencil)
             return analytic(point);
         };
         const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
-            center(), step, oracle, seed);
+            center(), step, axes(), oracle, seed);
         EXPECT_FALSE(stencil.center_reused);
         EXPECT_TRUE(stencil.complete());
         EXPECT_EQ(globalCalls(calls), probes);
@@ -210,7 +216,7 @@ TEST_F(OracleStencilSeed, RootMeasurementAloneSuppliesUniformReuseDecision)
         return analytic(point);
     };
     const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
-        center(), step, oracle, seed);
+        center(), step, axes(), oracle, seed);
     EXPECT_TRUE(stencil.center_reused);
     EXPECT_TRUE(stencil.complete());
     EXPECT_EQ(globalCalls(calls), probes - 1);
@@ -231,7 +237,7 @@ TEST_F(OracleStencilSeed, ValidPeerMeasurementsCannotOverrideInvalidRoot)
         return analytic(point);
     };
     const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
-        center(), step, oracle, seed);
+        center(), step, axes(), oracle, seed);
     EXPECT_FALSE(stencil.center_reused);
     EXPECT_TRUE(stencil.complete());
     EXPECT_EQ(globalCalls(calls), probes);
@@ -239,11 +245,11 @@ TEST_F(OracleStencilSeed, ValidPeerMeasurementsCannotOverrideInvalidRoot)
 
 TEST_F(OracleStencilSeed, SerializationMarksOnlyReusedCenters)
 {
-    const auto fresh =
-        gpr::neb::evaluateCartesianOracleStencil(center(), step, analytic);
+    const auto fresh = gpr::neb::evaluateCartesianOracleStencil(
+        center(), step, axes(), analytic);
     const auto seed = measuredCenter();
     const auto seeded = gpr::neb::evaluateCartesianOracleStencil(
-        center(), step, analytic, seed);
+        center(), step, axes(), analytic, seed);
     if (pot::OracleBatchLayout::world().rank != 0) return;
     const std::string path = "/tmp/gpr-oracle-stencil-" +
                              std::to_string(getpid()) + ".json";
@@ -322,8 +328,8 @@ TEST_F(OracleStencilSeed, UnresolvedStencilIsNotCertified)
     refinement.gradients = Eigen::MatrixXd::Zero(1, 6);
     refinement.first_order = false;
     refinement.higher_order = false;
-    const auto stencil =
-        gpr::neb::evaluateCartesianOracleStencil(center(), step, analytic);
+    const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+        center(), step, axes(), analytic);
     if (pot::OracleBatchLayout::world().rank != 0) return;
     const std::filesystem::path path =
         std::filesystem::temp_directory_path() /
@@ -345,8 +351,8 @@ TEST_F(OracleStencilSeed, UnresolvedStencilIsNotCertified)
 TEST_F(OracleStencilSeed, MissingParentDirectoryIsCreated)
 {
     if (pot::OracleBatchLayout::world().rank != 0) return;
-    const auto stencil =
-        gpr::neb::evaluateCartesianOracleStencil(center(), step, analytic);
+    const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+        center(), step, axes(), analytic);
     const std::filesystem::path directory =
         std::filesystem::temp_directory_path() /
         ("gpr-stencil-parent-" + std::to_string(getpid()));
@@ -375,6 +381,52 @@ TEST_F(OracleStencilSeed, MissingParentDirectoryIsCreated)
     std::filesystem::remove_all(directory);
 }
 
+// A stencil along fewer directions than coordinates displaces along each
+// of them and records them, so a reader can rebuild every row.
+TEST_F(OracleStencilSeed, DirectionalStencilRecordsItsDirections)
+{
+    Eigen::MatrixXd seed(dimension, 3);
+    seed << 1, 0, 2, 0, 1, 0, 1, 1, 0, 0, 2, 1, 1, 0, 0, 0, 1, 1;
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(seed);
+    const Eigen::MatrixXd directions =
+        qr.householderQ() * Eigen::MatrixXd::Identity(dimension, 3);
+    int calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& point) {
+        ++calls;
+        return analytic(point);
+    };
+    const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+        center(), step, directions, oracle, measuredCenter());
+    EXPECT_TRUE(stencil.complete());
+    EXPECT_EQ(globalCalls(calls), 6);
+    ASSERT_EQ(stencil.positions.cols(), 7);
+    const Eigen::MatrixXd points =
+        gpr::optim::centralDifferencePoints(center(), step, directions);
+    EXPECT_EQ(std::memcmp(stencil.positions.rightCols(6).data(), points.data(),
+                          points.size() * sizeof(double)),
+              0);
+    // The analytic surface is quadratic, so every action is exact and the
+    // rebuilt columns of the measured directions are H d.
+    const Eigen::MatrixXd actions =
+        gpr::neb::stencilDirectionalActions(stencil);
+    const Eigen::VectorXd stiffness =
+        Eigen::VectorXd::LinSpaced(dimension, 1.0, dimension);
+    EXPECT_LT((actions - stiffness.asDiagonal() * directions).norm(), 1e-9);
+    if (pot::OracleBatchLayout::world().rank != 0) return;
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() /
+        ("gpr-directional-stencil-" + std::to_string(getpid()) + ".json");
+    gpr::neb::writeCartesianOracleStencil(path.string(), stencil, {1, 1},
+                                          {30, 0, 0, 0, 30, 0, 0, 0, 30}, 6);
+    std::ifstream stream(path);
+    const std::string text{std::istreambuf_iterator<char>(stream),
+                           std::istreambuf_iterator<char>()};
+    EXPECT_NE(text.find("\"schema_version\":3"), std::string::npos);
+    EXPECT_NE(text.find("\"directions\":[["), std::string::npos);
+    EXPECT_NE(text.find("\"oracle_calls\":6"), std::string::npos);
+    std::filesystem::remove(path);
+}
+
 TEST_F(OracleStencilSeed, FailedDisplacementRemainsIncompleteWithRetainedCenter)
 {
     int calls = 0;
@@ -385,7 +437,7 @@ TEST_F(OracleStencilSeed, FailedDisplacementRemainsIncompleteWithRetainedCenter)
         return analytic(point);
     };
     const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
-        center(), step, oracle, measuredCenter());
+        center(), step, axes(), oracle, measuredCenter());
     EXPECT_TRUE(stencil.center_reused);
     EXPECT_FALSE(stencil.complete());
     EXPECT_TRUE(stencil.observations.valid[0]);
@@ -400,7 +452,7 @@ TEST_F(OracleStencilSeed, RawCenterSignedZerosSurviveOwnerUnion)
     seed.gradient(0) = -0.0;
     seed.gradient(1) = 0.0;
     const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
-        center(), step, analytic, seed);
+        center(), step, axes(), analytic, seed);
     EXPECT_TRUE(stencil.center_reused);
     EXPECT_TRUE(std::signbit(stencil.observations.energy[0]));
     EXPECT_TRUE(std::signbit(stencil.observations.gradient(0, 0)));

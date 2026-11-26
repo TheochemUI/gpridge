@@ -53,6 +53,27 @@ public:
                               std::size_t dim);
     static bool scgStallLatched(const gpr::GaussianProcessRegression& model,
                                 std::size_t dim);
+    // The dual alpha-K the predictor contracts, and the alpha-K of the
+    // local active set refit at a query, are private posterior state.
+    const gpr::SexpatCF::PreparedAlphaK& hssvdDualAlphaKForTesting() const;
+    bool prepareHssvdLocalMeanForTesting(
+        const gpr::Coord& position, Eigen::Index& config_count,
+        gpr::SexpatCF::PreparedAlphaK& local_mean) const;
+    // Replaces a fitted dual basis with the primal affine basis the dual
+    // factorize skipped, then checks mixture modes refuse that product.
+    void verifyPrimalHssvdRefusesMixtureCurvature();
+    // The background posterior moments the active posterior reads directly,
+    // without a checked public entry in front of them.
+    static void backgroundPosteriorCovariance(
+        gpr::GaussianProcessRegression& model,
+        const gpr::EigenMatrix& positions, gpr::EigenMatrix& covariance);
+    static void backgroundMarginalAndCrossCovariance(
+        gpr::GaussianProcessRegression& model, const gpr::EigenMatrix& left,
+        const gpr::EigenMatrix& right, gpr::EigenMatrix& diagonal,
+        gpr::EigenMatrix& cross);
+    static double backgroundFunctionalVariance(
+        gpr::GaussianProcessRegression& model,
+        const gpr::EigenMatrix& positions, const Eigen::VectorXd& weights);
 };
 
 } /* namespace tests */

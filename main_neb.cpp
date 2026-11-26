@@ -386,6 +386,12 @@ struct CliArgs {
     bool seed_full_chain = false;           // --seed-full-chain
     int evals_per_iter = 1;                 // --oie-evals
     unsigned int seed = 42;                 // --seed
+    std::string secant_hessian_method = "bofill";
+    bool secant_hessian_consistency = false;
+    bool secant_quadratic_mean = false;
+    bool secant_seed_curvature = false;
+    double secant_consistency_tolerance = 0.25;
+    double secant_fd_step = 1.0e-3;
     const char* output = "gpr_neb_out.h5";  // --output
     const char* con_output = nullptr;       // --write-con neb.con (multi-
                                             // frame readcon spec-v3 path
@@ -403,6 +409,11 @@ struct CliArgs {
     // table and the compiled-in backend elsewhere.
     std::string oracle_path = "auto";
     std::string potential_library;   // --potential-library PATH (engine path)
+    // --potential-params FILE or [oracle.plugin]: the engine's parameters
+    // message; set, any engine library loads without a table entry.
+    std::string potential_params;
+    std::vector<unsigned char> potential_payload;  // [oracle.plugin] payload
+    std::string plugin_name;                       // [oracle.plugin] name
     std::string engine_dir;          // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
@@ -473,6 +484,7 @@ struct CliArgs {
     // --irc-saddle-hessian. measured builds the Cartesian stencil.
     // model uses the fitted mean Hessian when that stencil was not stored.
     std::string irc_saddle_hessian = "measured";
+    std::string vibrational_stencil = "full";
     bool gp_reactive_types = true;            // --gp-reactive-types
     int saddle_polish_max_steps = 8;          // --saddle-polish-max-steps
     double first_attempt_wall_seconds = 0.0;  // --first-attempt-wall-seconds
@@ -490,6 +502,7 @@ struct CliArgs {
     // it uses with gprd.
     const char* uncertainty_mode = nullptr;      // --uncertainty-mode
     std::string variance_convention = "latent";  // --gp-variance-convention
+    bool stable_posterior_variance = false;      // --stable-posterior-variance
     const char* hyperparameter_mode = nullptr;   // --hyperparameter-mode
     const char* rgsaddle_library = nullptr;      // --rgsaddle-library
     const char* index_test = nullptr;            // --index-test dimer|lanczos
@@ -527,7 +540,8 @@ struct CliArgs {
     bool disable_output_norm = false;    // --gp-no-output-norm
     bool output_scale_floor = false;     // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;     // --gp-zbl-prior-mean
-    bool use_ff_prior_mean = false;      // --gp-ff-prior-mean
+    bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
+    bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
     bool gp_learn_noise = false;         // --gp-learn-noise (NLML only)
     double gp_robust_nu = 0.0;           // --gp-robust-nu (0 = Gaussian)
     bool gp_fit_step_stop = true;        // --gp-fit-step-stop
@@ -873,6 +887,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "and leave a higher-order point along its extra negative mode. With "
      "false the search returns at the force stop and the index is a separate "
      "validation. Default false; --oracle-stencil implies true."},
+    {"Trust / certificates", "--vibrational-stencil <full|vibrational>",
+     "Coordinates a true-oracle Hessian stencil displaces. full (default) "
+     "measures every Cartesian coordinate, and the resolution includes the "
+     "rigid columns. vibrational displaces only the vibrational directions "
+     "and can call a borderline mode resolved where full calls it unresolved. "
+     "TOML: [band] vibrational_stencil."},
     {"Trust / certificates", "--band-midpoint-certificate <bool>",
      "Additional path-resolution certificate: relax segment midpoints and "
      "measure suspected ridges above the climbing image. Default false."},
@@ -1011,6 +1031,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Reported posterior variance: latent (nugget-free, every backend agrees) "
      "or "
      "predictive (classic get_variance.m, nugget included). Default latent."},
+    {"GP model", "--stable-posterior-variance",
+     "Use cancellation-free posterior variances and the local spectral floor. "
+     "TOML key uncertainty.stable_posterior_variance. Default false."},
     {"GP model", "--uncertainty-mode <mode>",
      "One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, "
      "bma. Default map when unset. Unknown non-null values exit with an "
@@ -1046,6 +1069,29 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--seed-full-chain <bool>",
      "Seed GP training data from the full initial chain rather than "
      "only the endpoints. Default false."},
+    {"GP model", "--secant-hessian-method <bfgs|sr1|bofill>",
+     "True-gradient secant update for the band relaxation, the climbing "
+     "image and a climbing-image dimer. Default bofill. The summary always "
+     "prints the secant counters."},
+    {"GP model", "--secant-hessian-consistency <bool>",
+     "Compare the band GP's Hessian action with the true-force secant and "
+     "buy one force probe on mismatch. Default false."},
+    {"GP model", "--secant-quadratic-mean <bool>",
+     "Use the secant quadratic as the band GP mean, added to a ZBL or Morse "
+     "prior when that prior is on. With more than one intermediate image, "
+     "gpNEB turns this mean off and prints \"[secant-quadratic] mean disabled "
+     "across band images; consistency and curvature seeds remain enabled\"; "
+     "consistency checks and curvature seeds stay as requested. One "
+     "intermediate image keeps the requested mean. Default false."},
+    {"GP model", "--secant-seed-curvature <bool>",
+     "Seed the inner-relaxation scale, the climbing direction and dimer or "
+     "P-RFO curvature from true-force secants. Saddle seeds reject bfgs, "
+     "which retains only positive curvature and can erase the negative mode. "
+     "Default false."},
+    {"GP model", "--secant-consistency-tolerance <fraction>",
+     "Relative directional mismatch threshold. Default 0.25."},
+    {"GP model", "--secant-fd-step <angstrom>",
+     "One-sided true-force HVP displacement. Default 0.001."},
     {"GP model", "--no-seed-full-chain",
      "Force --seed-full-chain off without taking a value."},
     {"GP model", "--gp-model-profile <profile>",
@@ -1073,6 +1119,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-no-output-norm <bool>",
      "Disable output (energy/force target) normalization. Default "
      "false."},
+    {"GP model", "--gp-rigid-null-deflation <bool>",
+     "Deflate per-geometry rigid-motion nullspace modes from the free-system "
+     "kernel before factorization. Incompatible with --principled-nugget true "
+     "(pass --principled-nugget false) and rejected on ScaLAPACK builds. "
+     "Default false."},
     {"GP model", "--gp-virtual-obs <bool>",
      "Enable conditioning-only virtual observations at internal-trust "
      "clip points. Default false."},
@@ -1461,6 +1512,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--potential-library PATH",
      "Engine library to load instead of the potential name's default "
      "(engine path)."},
+    {"Oracle / potential", "--potential-params FILE",
+     "Parameters message handed unread to the engine library, which then "
+     "needs no table entry: any rgpot engine plugin loads from "
+     "--potential-library and this file. Selects the engine path. TOML: "
+     "[oracle.plugin] library_path and params_path."},
     {"Oracle / potential", "--engine-dir DIR",
      "Directory holding the engine libraries (engine path); else "
      "$RGPOT_ENGINE_PATH, the install prefix's lib next to the executable, "
@@ -1735,7 +1791,8 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     }
 
     gpr::neb::GPNEBConfig neb_cfg;
-    gpr::io::applyNebConfigFromCapnp(params, neb_cfg);
+    gpr::io::applyNebConfigFromCapnp(params, neb_cfg,
+                                     /*validate_rigid_deflation=*/false);
     gpr::neb::OCINEBConfig oci_cfg;
     gpr::io::applyOciConfigFromCapnp(params, oci_cfg);
     gpr::io::MetatomicConfigFields meta_cfg;
@@ -1765,6 +1822,14 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     }
 
     a.potential = driver_cfg.potential;
+    {
+        auto oracle = gpr::io::readOracleSelection(params);
+        if (!oracle.library_path.empty())
+            a.potential_library = oracle.library_path;
+        a.potential_params = oracle.params_path;
+        a.potential_payload = std::move(oracle.opaque_payload);
+        a.plugin_name = oracle.plugin_name;
+    }
     a.device = meta_cfg.device;
     a.n_images = driver_cfg.n_images;
     a.seed = driver_cfg.seed;
@@ -1779,6 +1844,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.metatomic_so3_policy = meta_cfg.so3_policy;
     a.metatomic_uncertainty = meta_cfg.uncertainty_threshold;
     a.irc_saddle_hessian = driver_cfg.irc_saddle_hessian;
+    a.vibrational_stencil = driver_cfg.vibrational_stencil;
 
     // ---- NEB driver knobs (GPNEBConfig) ----------------------------------
     a.nebmode = configEnumName(neb_cfg.mode);
@@ -1823,6 +1889,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.use_delta_method = neb_cfg.use_delta_method;
     a.rff_features = neb_cfg.rff_features;
     a.rff_force_tol_fraction = neb_cfg.rff_force_tol_fraction;
+    a.stable_posterior_variance = neb_cfg.stable_posterior_variance;
     a.use_hssvd_solver = neb_cfg.use_hssvd_solver;
     a.use_hssvd_objective_contractions =
         neb_cfg.use_hssvd_objective_contractions;
@@ -1840,6 +1907,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.profile_energy_split = params.getGpr().getProfileEnergySplit();
     a.profile_gradient_split = params.getGpr().getProfileGradientSplit();
     a.use_zbl_prior_mean = neb_cfg.use_zbl_prior_mean;
+    a.use_rigid_null_deflation = neb_cfg.use_rigid_null_deflation;
     a.scalapack_block_size = neb_cfg.scalapack_block_size;
     a.scalapack_nprow = neb_cfg.scalapack_nprow;
     a.linalg_mode = neb_cfg.linalg_mode;
@@ -2078,6 +2146,18 @@ CliArgs parseCli(int argc, char** argv)
                                text);
                        a.irc_saddle_hessian = text;
                    }));
+    parser.add(Option("--vibrational-stencil")
+                   .argName("full|vibrational")
+                   .handler([&](std::string_view value) {
+                       gpr::optim::VibrationalStencil mode;
+                       if (!gpr::optim::parseVibrationalStencil(value, mode))
+                           throw std::invalid_argument(
+                               "--vibrational-stencil requires full or "
+                               "vibrational, got " +
+                               std::string(value));
+                       a.vibrational_stencil =
+                           gpr::optim::vibrationalStencilName(mode);
+                   }));
     boolOpt("--gp-reactive-types", a.gp_reactive_types);
     boolOpt("--climbing-image-converged-only", a.climbing_image_converged_only);
     boolOpt("--kernel-support-freezes-band", a.kernel_support_freezes_band);
@@ -2288,6 +2368,9 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     strOpt("--gp-variance-convention", a.variance_convention);
+    parser.add(Option("--stable-posterior-variance").handler([&a]() {
+        a.stable_posterior_variance = true;
+    }));
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
     cstrOpt("--index-test", a.index_test);
@@ -2297,6 +2380,12 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--trust-metric", a.trust_metric);
     boolOpt("--seed-full-chain", a.seed_full_chain);
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
+    strOpt("--secant-hessian-method", a.secant_hessian_method);
+    boolOpt("--secant-hessian-consistency", a.secant_hessian_consistency);
+    boolOpt("--secant-quadratic-mean", a.secant_quadratic_mean);
+    boolOpt("--secant-seed-curvature", a.secant_seed_curvature);
+    doubleOpt("--secant-consistency-tolerance", a.secant_consistency_tolerance);
+    doubleOpt("--secant-fd-step", a.secant_fd_step);
     strOpt("--gp-model-profile", a.model_profile);
     boolOpt("--gp-nonperiodic", a.gp_nonperiodic);
     boolOpt("--gp-seed-con-forces", a.gp_seed_con_forces);
@@ -2323,6 +2412,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-pair-cutoff", a.gp_pair_cutoff);
     doubleOpt("--gp-pair-cutoff-width", a.gp_pair_cutoff_width);
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
+    boolOpt("--gp-rigid-null-deflation", a.use_rigid_null_deflation);
     boolOpt("--gp-ff-prior-mean", a.use_ff_prior_mean);
     boolOpt("--gp-learn-noise", a.gp_learn_noise);
     doubleOpt("--gp-robust-nu", a.gp_robust_nu);
@@ -2557,6 +2647,8 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << "--max-wall-seconds must be finite and nonnegative\n";
         std::exit(1);
     }
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        a.use_rigid_null_deflation, a.principled_nugget);
     if (!a.dump_cli_args && !a.print_resolved_config &&
         (!a.reactant_file || !a.product_file)) {
         std::cerr
@@ -2691,6 +2783,12 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("acquisition", std::string(magic_enum::enum_name(a.acquisition)));
     add("use_three_phase_picker", bstr(a.use_three_phase_picker));
     add("seed_full_chain", bstr(a.seed_full_chain));
+    add("secant_hessian_method", a.secant_hessian_method);
+    add("secant_hessian_consistency", bstr(a.secant_hessian_consistency));
+    add("secant_quadratic_mean", bstr(a.secant_quadratic_mean));
+    add("secant_seed_curvature", bstr(a.secant_seed_curvature));
+    add("secant_consistency_tolerance", dstr(a.secant_consistency_tolerance));
+    add("secant_fd_step", dstr(a.secant_fd_step));
     add("evals_per_iter", std::to_string(a.evals_per_iter));
     add("seed", std::to_string(a.seed));
     add("linalg_threads", std::to_string(a.linalg_threads));
@@ -2707,6 +2805,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("trace_con_output", cstr(a.trace_con_output));
     add("oracle_path", a.oracle_path);
     add("potential_library", a.potential_library);
+    add("potential_params", a.potential_params);
     add("engine_dir", a.engine_dir);
     add("device", a.device);
     add("task_name", a.task_name);
@@ -2734,10 +2833,12 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("band_leak_bound", bstr(a.band_leak_bound));
     add("irc_certificate", bstr(a.irc_certificate));
     add("irc_saddle_hessian", a.irc_saddle_hessian);
+    add("vibrational_stencil", a.vibrational_stencil);
     add("first_attempt_wall_seconds", dstr(a.first_attempt_wall_seconds));
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
     add("variance_convention", a.variance_convention);
+    add("stable_posterior_variance", bstr(a.stable_posterior_variance));
     add("hyperparameter_mode", cstr(a.hyperparameter_mode));
     add("rgsaddle_library", cstr(a.rgsaddle_library));
     add("index_test", cstr(a.index_test));
@@ -2767,6 +2868,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("disable_output_norm", bstr(a.disable_output_norm));
     add("output_scale_floor", bstr(a.output_scale_floor));
     add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
+    add("use_rigid_null_deflation", bstr(a.use_rigid_null_deflation));
     add("use_ff_prior_mean", bstr(a.use_ff_prior_mean));
     add("gp_learn_noise", bstr(a.gp_learn_noise));
     add("gp_robust_nu", dstr(a.gp_robust_nu));
@@ -3136,15 +3238,17 @@ makeGpSetup(
     bool reactive_types = false, bool gp_nonperiodic = false,
     std::function<void(gpr::InputParameters&)> configure_parameters = {},
     double frozen_activation_distance = 0.0, int nn_frozen = 0,
-    bool nn_auto = true, bool evict_frozen = false)
+    bool nn_auto = true, bool evict_frozen = false,
+    bool use_rigid_null_deflation = false)
 {
     return [reactant_path, environment_types_path, use_prune,
             scalapack_block_size, scalapack_nprow, profile_predict_mean,
             profile_energy_split, profile_gradient_split, gp_opt_tol,
             gp_report_level, product_path, reactive_types, gp_nonperiodic,
             configure_parameters = std::move(configure_parameters),
-            frozen_activation_distance, nn_frozen, nn_auto, evict_frozen](
-               gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
+            frozen_activation_distance, nn_frozen, nn_auto, evict_frozen,
+            use_rigid_null_deflation](gpr::InputParameters& params,
+                                      gpr::AtomsConfiguration& atoms) {
         ::gpr::readcon_abi::requireCompatibleLibrary();
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -3252,6 +3356,7 @@ makeGpSetup(
         params.profile_predict_mean.value = profile_predict_mean;
         params.profile_energy_split.value = profile_energy_split;
         params.profile_gradient_split.value = profile_gradient_split;
+        params.use_rigid_null_deflation.value = use_rigid_null_deflation;
         if (configure_parameters) configure_parameters(params);
     };
 }
@@ -3827,6 +3932,14 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     // Asking for the stencil file is asking for the certificate.
     config.force_stop_certificate =
         cli.force_stop_certificate || cli.oracle_stencil_output != nullptr;
+    {
+        gpr::optim::VibrationalStencil mode =
+            gpr::optim::VibrationalStencil::Full;
+        if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil, mode))
+            throw std::invalid_argument(
+                "--vibrational-stencil requires full or vibrational");
+        config.vibrational_stencil = mode;
+    }
     config.band_midpoint_certificate = cli.band_midpoint_certificate;
     config.hold_refined_spacing = cli.hold_refined_spacing;
     config.band_leak_bound = cli.band_leak_bound;
@@ -3898,6 +4011,28 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_three_phase_picker = cli.use_three_phase_picker;
     config.imspe_refit_skip_relative_tol = cli.imspe_refit_skip_relative_tol;
     config.seed_full_chain = cli.seed_full_chain;
+    if (cli.secant_hessian_method == "bfgs")
+        config.secant_hessian.method = gpr::optim::SecantHessianMethod::BFGS;
+    else if (cli.secant_hessian_method == "sr1")
+        config.secant_hessian.method = gpr::optim::SecantHessianMethod::SR1;
+    else if (cli.secant_hessian_method == "bofill")
+        config.secant_hessian.method = gpr::optim::SecantHessianMethod::Bofill;
+    else
+        throw std::invalid_argument(
+            "--secant-hessian-method requires bfgs, sr1, or bofill");
+    if (!std::isfinite(cli.secant_consistency_tolerance) ||
+        cli.secant_consistency_tolerance < 0.0)
+        throw std::invalid_argument(
+            "--secant-consistency-tolerance must be finite and nonnegative");
+    if (!std::isfinite(cli.secant_fd_step) || !(cli.secant_fd_step > 0.0))
+        throw std::invalid_argument(
+            "--secant-fd-step must be finite and positive");
+    config.secant_hessian.consistency_check = cli.secant_hessian_consistency;
+    config.secant_hessian.quadratic_prior_mean = cli.secant_quadratic_mean;
+    config.secant_hessian.seed_curvature = cli.secant_seed_curvature;
+    config.secant_hessian.consistency_relative_tolerance =
+        cli.secant_consistency_tolerance;
+    config.secant_hessian.finite_difference_step = cli.secant_fd_step;
     config.evals_per_iter = cli.evals_per_iter;
     config.record_band_trace = cli.trace_band_history;
     config.record_band_trace_geometry =
@@ -3985,7 +4120,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.disable_output_normalization = cli.disable_output_norm;
     config.output_scale_floor = cli.output_scale_floor;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
+    config.use_rigid_null_deflation = cli.use_rigid_null_deflation;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
+    config.stable_posterior_variance = cli.stable_posterior_variance;
     config.learn_likelihood_noise = cli.gp_learn_noise;
     config.robust_nu = cli.gp_robust_nu;
     config.fit_step_stop = cli.gp_fit_step_stop;
@@ -4576,6 +4713,8 @@ static int runGprn(int argc, char** argv)
     pot::resetOracleEvaluations();
 
     auto cli = parseCli(argc, argv);
+    gpr::linalg::configureStablePosteriorVariance(
+        cli.stable_posterior_variance);
     gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     gpr::linalg::configureTileThreads(cli.linalg_threads);
@@ -4843,15 +4982,18 @@ static int runGprn(int argc, char** argv)
 
     auto native_request = gpr::cli::potentialRequest(cli);
     bool potential_available = pot::rgpotBackendAvailable(cli.potential);
+    const bool oracle_plugin =
+        !cli.potential_params.empty() || !cli.potential_payload.empty();
     const pot::OraclePathChoice oracle_choice =
-        pot::selectOraclePath(cli.oracle_path, cli.potential);
+        pot::selectOraclePath(cli.oracle_path, cli.potential, oracle_plugin);
     if (log_rank == 0) {
         std::cout << pot::formatOraclePath(oracle_choice, cli.potential)
                   << "\n";
     }
     pot::recordOraclePath(oracle_choice);
     if (oracle_choice.engine) {
-        potential_available = pot::engineRegistryKnows(cli.potential);
+        potential_available =
+            oracle_plugin || pot::engineRegistryKnows(cli.potential);
     }
     if (!potential_available) {
         std::cerr << "Potential unavailable: " << cli.potential << "\n"
@@ -4902,6 +5044,9 @@ static int runGprn(int argc, char** argv)
     engine_request.spin = native_request.spin;
     engine_request.library = cli.potential_library;
     engine_request.engine_dir = cli.engine_dir;
+    engine_request.params_path = cli.potential_params;
+    engine_request.params_payload = cli.potential_payload;
+    engine_request.plugin_name = cli.plugin_name;
     engine_request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
     engine_request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
     engine_request.cp2k_max_scf = cli.cp2k_max_scf;
@@ -5297,7 +5442,8 @@ static int runGprn(int argc, char** argv)
             cli.profile_gradient_split, cli.gp_opt_tol, cli.gp_report_level,
             cli.product_file, cli.gp_reactive_types, cli.gp_nonperiodic,
             std::move(configure_parameters), cli.gp_frozen_activation_distance,
-            cli.nn_frozen, cli.nn_auto, cli.evict_frozen);
+            cli.nn_frozen, cli.nn_auto, cli.evict_frozen,
+            cli.use_rigid_null_deflation);
     }
 
     // Per-image atom-id tracking (readcon spec-v3 column 5). Every
@@ -5712,7 +5858,7 @@ static int runGprn(int argc, char** argv)
                 cli.lbfgs_max_move > 0.0 ? cli.lbfgs_max_move
                                          : cli.oracle_stencil_step,
                 cli.oracle_stencil_step, &oracle, &config.batch_oracle,
-                config.oracle_batch_chunk);
+                config.oracle_batch_chunk, config.vibrational_stencil);
             gpr::neb::applyVibrationalIndexDecision(
                 oci.neb_result, decision, /*outer_budget=*/0);
             oracle_call_ledger.recordCertificate(decision.true_calls);
@@ -5749,6 +5895,7 @@ static int runGprn(int argc, char** argv)
     if (stencil_path != nullptr && force_stop_stencil) {
         gpr::neb::CartesianOracleStencil stencil;
         stencil.positions = result.force_stop_positions;
+        stencil.directions = result.force_stop_directions;
         stencil.displacement = result.force_stop_displacement;
         stencil.wall_seconds = result.force_stop_wall_s;
         stencil.center_reused = result.force_stop_center_reused;
@@ -5816,10 +5963,15 @@ static int runGprn(int argc, char** argv)
         const int calls_before =
             gpr::neb::reduceOracleProviderCalls(
                 static_cast<int>(pot::oracleEvaluations()));
+        const Eigen::VectorXd& saddle_positions =
+            result.path->image(result.max_energy_image).positions;
         const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
-            result.path->image(result.max_energy_image).positions,
-            cli.oracle_stencil_step, oracle, &config.batch_oracle,
-            config.oracle_batch_chunk);
+            saddle_positions, cli.oracle_stencil_step,
+            gpr::neb::oracleStencilDirections(
+                saddle_positions,
+                session_owner ? &session_owner->atoms_config : nullptr,
+                config.vibrational_stencil),
+            oracle, &config.batch_oracle, config.oracle_batch_chunk);
         const int validation_calls =
             gpr::neb::reduceOracleProviderCalls(
                 static_cast<int>(pot::oracleEvaluations())) -
@@ -5987,6 +6139,9 @@ static int runGprn(int argc, char** argv)
                   << ", dimer=" << oracle_summary.dimer
                   << ", certificate=" << oracle_summary.certificate
                   << ", transition=" << oracle_summary.transition << ")\n";
+        gpr::optim::writeSecantCurvatureCounts(
+            std::cout, session_owner ? session_owner->secantCounts()
+                                     : gpr::optim::SecantCurvatureCounts{});
         // Both stages, both directions. Dimer refinement moves the saddle
         // and overwrites the band's pair, so the band's own is reported
         // from the copy taken before that. Each stage's forward minus
@@ -6327,17 +6482,23 @@ static int runGprn(int argc, char** argv)
                     }
                     return false;
                 };
-                bool axis_stencil_held = true;
-                for (Eigen::Index j = 0; j < saddle.size() && axis_stencil_held;
-                     ++j) {
-                    Eigen::VectorXd plus = saddle;
-                    Eigen::VectorXd minus = saddle;
-                    plus(j) += hessian_step;
-                    minus(j) -= hessian_step;
-                    axis_stencil_held = row_held(plus) && row_held(minus);
-                }
+                const Eigen::MatrixXd* held_directions =
+                    result.force_stop_directions.rows() == saddle.size()
+                        ? &result.force_stop_directions
+                        : nullptr;
+                const Eigen::MatrixXd saddle_points =
+                    gpr::optim::centralDifferencePoints(
+                        saddle, hessian_step,
+                        gpr::optim::ircStencilDirections(
+                            saddle,
+                            gpr::optim::massesFromAtomicNumbers(numbers),
+                            held_directions, config.vibrational_stencil));
+                bool stencil_held = saddle_points.cols() > 0;
+                for (Eigen::Index j = 0;
+                     j < saddle_points.cols() && stencil_held; ++j)
+                    stencil_held = row_held(saddle_points.col(j));
                 const bool model_saddle = cli.irc_saddle_hessian == "model";
-                if (model_saddle && !axis_stencil_held && session_owner &&
+                if (model_saddle && !stencil_held && session_owner &&
                     !(wall_clock_limit && wall_clock_limit->reached())) {
                     try {
                         auto apply = session_owner->gp.prepareMeanHessian(
@@ -6372,8 +6533,9 @@ static int runGprn(int argc, char** argv)
                     [&](const Eigen::VectorXd& position) {
                         return oracle(position);
                     },
-                    &endpoint_cache, gpr::optim::defaultStencilStep(),
-                    irc_stop, &known_rows, model_hessian_ptr);
+                    &endpoint_cache, gpr::optim::defaultStencilStep(), irc_stop,
+                    &known_rows, model_hessian_ptr, held_directions,
+                    config.vibrational_stencil);
                 std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                           << "\n";
                 if (endpoint_report.unresolved && wall_clock_limit &&

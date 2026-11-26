@@ -1,23 +1,4 @@
-py = import('python').find_installation(pure: false)
-
-# One nanobind: the package this interpreter imports. wrap_mode=forcefallback
-# would otherwise compile _core against the vendored 2.10.2 headers while the
-# GIL probe preprocesses a different import. A missing import is an error.
-nb_resolved = run_command(
-    py,
-    files('resolve_nanobind.py'),
-    check: true,
-).stdout().strip().split('\n')
-if nb_resolved.length() != 7
-    error('nanobind resolution did not return version, includes, source, header hash, cmake dir, and source dir')
-endif
-nb_version = nb_resolved[0]
-nb_include = nb_resolved[1]
-nb_robin = nb_resolved[2]
-nb_source = nb_resolved[3]
-nb_header_sha = nb_resolved[4]
-nb_cmake = nb_resolved[5]
-nb_srcdir = nb_resolved[6]
+# py and nb_* are resolved in the top-level meson.build before SBOM generation.
 nb_combined = custom_target(
     'nanobind_combined_cpp',
     output: 'nb_combined.cpp',
@@ -68,8 +49,9 @@ nanobind_dep = declare_dependency(
 gpr_py_core = py.extension_module(
     '_core',
     'gpr_optim/_core.cpp',
+    gpr_sbom_digest_h,
     dependencies: [nanobind_dep, gpr_optim_dep, gpr_optim_deps],
-    cpp_args: gpr_optim_args,
+    cpp_args: gpr_optim_args + ['-I' + meson.project_build_root()],
     install: true,
     subdir: 'gpr_optim',
     # libgpr_canonical_tiles sits next to _core in a wheel (meson.build).
@@ -91,8 +73,10 @@ py.install_sources(
     'gpr_optim/baker_board.py',
     'gpr_optim/ase_active_gp.py',
     'gpr_optim/ase_bridge.py',
+    'gpr_optim/build_info.py',
     'gpr_optim/engine.py',
     'gpr_optim/errors.py',
+    'gpr_optim/fes.py',
     'gpr_optim/_observers.py',
     'gpr_optim/_version.py',
     'gpr_optim/wheel_smoke.py',
@@ -104,6 +88,42 @@ py.install_sources(
     'gpr_optim/surrogate.py',
     subdir: 'gpr_optim',
 )
+
+if sbom_enabled
+    python_sbom_dir = py.get_install_dir() / 'gpr_optim' / 'sbom'
+    custom_target(
+        'python-package-sbom',
+        input: [
+            gpr_sbom_gen[0],
+            gpr_sbom_gen[1],
+            gpr_sbom_gen[2],
+            gpr_sbom_gen[3],
+        ],
+        output: [
+            'gpridge.cdx.json',
+            'gpridge.spdx.json',
+            'gpridge.spdx3.json',
+            'gpridge.sbom.sha256',
+        ],
+        command: [
+            find_program('python3'),
+            '-c',
+            'import shutil, sys; [shutil.copyfile(src, dst) for src, dst in zip(sys.argv[1:5], sys.argv[5:9])]',
+            '@INPUT@',
+            '@OUTPUT@',
+        ],
+        depends: gpr_sbom_gen,
+        build_by_default: true,
+        install: true,
+        install_dir: [
+            python_sbom_dir,
+            python_sbom_dir,
+            python_sbom_dir,
+            python_sbom_dir,
+        ],
+        install_tag: 'runtime',
+    )
+endif
 
 # New class-based API submodules: gp, neb, dimer.
 py.install_sources(

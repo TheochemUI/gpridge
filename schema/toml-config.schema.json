@@ -331,6 +331,13 @@
         },
         "spring_constant_min": {
           "type": "number"
+        },
+        "vibrational_stencil": {
+          "enum": [
+            "full",
+            "vibrational"
+          ],
+          "type": "string"
         }
       },
       "type": "object"
@@ -469,6 +476,9 @@
         "tol_sol": {
           "type": "number"
         },
+        "use_rigid_null_deflation": {
+          "type": "boolean"
+        },
         "zbl_prior_mean": {
           "type": "boolean"
         }
@@ -537,6 +547,21 @@
         "parameters": {
           "additionalProperties": true,
           "description": "Dynamic rgpot PotentialConfig arm in snake_case; unknown fields are rejected by the Cap'n Proto schema at load time.",
+          "type": "object"
+        },
+        "plugin": {
+          "additionalProperties": false,
+          "properties": {
+            "library_path": {
+              "type": "string"
+            },
+            "params_path": {
+              "type": "string"
+            },
+            "plugin_name": {
+              "type": "string"
+            }
+          },
           "type": "object"
         },
         "potential": {
@@ -691,6 +716,9 @@
           "exclusiveMaximum": 1,
           "minimum": 0,
           "type": "number"
+        },
+        "stable_posterior_variance": {
+          "type": "boolean"
         },
         "variance_arm": {
           "enum": [

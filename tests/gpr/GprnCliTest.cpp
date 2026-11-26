@@ -3,6 +3,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -373,6 +374,21 @@ TEST(GprnCliTest, BooleanOptionsRejectUnknownValues)
         EXPECT_NE(std::string(error.what()).find("--gp-nonperiodic"),
                   std::string::npos);
     }
+}
+
+TEST(GprnCliTest, StablePosteriorVarianceAcceptsBareFlag)
+{
+    std::array<char*, 6> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--stable-posterior-variance"),
+    };
+    EXPECT_FALSE(parseCli(5, argv.data()).stable_posterior_variance);
+    EXPECT_TRUE(parseCli(static_cast<int>(argv.size()), argv.data())
+                    .stable_posterior_variance);
 }
 
 TEST(GprnCliTest, UnknownModelProfileNamesTheFlag)
@@ -1911,3 +1927,67 @@ TEST(GprnCliTest, CanonicalArgvIsThePublicationBand)
     EXPECT_FALSE(config.use_hssvd_solver);
     EXPECT_EQ(config.adaptive_prune_max_observations, 128);
 }
+
+TEST(GprnCliTest, RejectsRigidNullDeflationWithDefaultPrincipledNugget)
+{
+    // Enabling --gp-rigid-null-deflation without disabling --principled-nugget
+    // must fail loudly rather than silently turning deflation off.
+    EXPECT_THROW(
+        parseConfigArgs({"gprn", "--reactant", "r.con", "--product", "p.con",
+                         "--gp-rigid-null-deflation", "true"}),
+        std::invalid_argument);
+
+    // Explicit --principled-nugget false allows rigid-null deflation.
+    const auto ok_cli = parseConfigArgs(
+        {"gprn", "--reactant", "r.con", "--product", "p.con",
+         "--gp-rigid-null-deflation", "true", "--principled-nugget", "false"});
+    EXPECT_TRUE(ok_cli.use_rigid_null_deflation);
+    EXPECT_FALSE(ok_cli.principled_nugget);
+}
+
+#ifdef USE_CAPNP
+TEST(GprnCliTest, TomlRigidNullDeflationRejectsCliPrincipledNugget)
+{
+    NebConfigFixture fixture;
+    // Valid TOML overridden on the CLI back to principled-nugget=true fails.
+    const auto toml_path = fixture.write(
+        "deflated.toml",
+        "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
+        "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = false\n");
+    EXPECT_THROW(parseConfigArgs({"gprn", "--config", toml_path,
+                                  "--principled-nugget", "true"}),
+                 std::invalid_argument);
+}
+
+TEST(GprnCliTest, TomlAndCliRigidNullDeflationOverridePrecedence)
+{
+    NebConfigFixture fixture;
+
+    // Direction 1: TOML turns rigid-null deflation on (leaving
+    // principled_nugget at its default true or explicitly true), and CLI turns
+    // --principled-nugget false -> ACCEPTED after CLI overrides are merged.
+    const auto toml_deflation_on = fixture.write(
+        "deflation_on.toml",
+        "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
+        "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = true\n");
+    const auto accepted =
+        parseConfigArgs({"gprn", "--config", toml_deflation_on,
+                         "--principled-nugget", "false"});
+    EXPECT_TRUE(accepted.use_rigid_null_deflation);
+    EXPECT_FALSE(accepted.principled_nugget);
+
+    // Without the CLI override, the merged configuration is still rejected.
+    EXPECT_THROW(parseConfigArgs({"gprn", "--config", toml_deflation_on}),
+                 std::invalid_argument);
+
+    // Direction 2: TOML turns principled_nugget on, and CLI turns
+    // --gp-rigid-null-deflation true -> REJECTED.
+    const auto toml_nugget_on =
+        fixture.write("nugget_on.toml",
+                      "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
+                      "[gp]\nprincipled_nugget = true\n");
+    EXPECT_THROW(parseConfigArgs({"gprn", "--config", toml_nugget_on,
+                                  "--gp-rigid-null-deflation", "true"}),
+                 std::invalid_argument);
+}
+#endif

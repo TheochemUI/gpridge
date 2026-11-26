@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <regex>
 #include <sstream>
@@ -792,6 +793,51 @@ TEST(GprdCliTest, SafeDefaultsMatchTheBandDriver)
     EXPECT_FALSE(cli.gp_ls_seed_chemical_floor);
 }
 
+#ifdef USE_CAPNP
+TEST(GprdCliTest, TomlOracleTableSelectsThePotentialAndFlagsWin)
+{
+    const auto directory =
+        std::filesystem::temp_directory_path() /
+        ("gprd-oracle-" + std::to_string(std::random_device{}()));
+    std::filesystem::create_directory(directory);
+    const auto config = (directory / "dimer.toml").string();
+    std::ofstream(config)
+        << "[oracle]\npotential = \"orca\"\n\n[oracle.plugin]\n"
+           "plugin_name = \"orca\"\nlibrary_path = \"liborca_engine.so\"\n"
+           "params_path = \"orca.params\"\n\n"
+           "[oracle.parameters.morse]\nde = 0.7\n";
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"),         const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),      const_cast<char*>("--config"),
+        const_cast<char*>(config.c_str()),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    EXPECT_EQ(cli.potential, "orca");
+    EXPECT_TRUE(cli.potential_set);
+    EXPECT_EQ(cli.potential_library, "liborca_engine.so");
+    EXPECT_EQ(cli.potential_params, "orca.params");
+    EXPECT_EQ(cli.plugin_name, "orca");
+    EXPECT_FALSE(cli.potential_parameters.empty());
+
+    std::array<char*, 9> flags = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--config"),
+        const_cast<char*>(config.c_str()),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("lj"),
+        const_cast<char*>("--potential-params"),
+        const_cast<char*>("other.params"),
+    };
+    const auto overridden = parseCli(flags.size(), flags.data());
+    EXPECT_EQ(overridden.potential, "lj");
+    EXPECT_EQ(overridden.potential_params, "other.params");
+    EXPECT_EQ(overridden.potential_library, "liborca_engine.so");
+    std::filesystem::remove_all(directory);
+}
+#endif
+
 TEST(GprdCliTest, BooleanOptionsShareOneStrictVocabulary)
 {
     for (const char* value: {"true", "1", "yes", "on"}) {
@@ -1566,4 +1612,228 @@ TEST(GprdCliTest, AcceptedStencilIsPublishedOnlyByItsMeasurement)
     EXPECT_EQ(printedOracleCalls(run.text, "dimer total") +
                   printedOracleCalls(run.text, "certificate"),
               run.actual);
+}
+
+namespace {
+
+long printedSecantCount(const std::string& text, const std::string& label)
+{
+    std::smatch match;
+    const std::regex line(label + ": (\\d+)");
+    return std::regex_search(text, match, line) ? std::stol(match[1].str())
+                                                : -1;
+}
+
+std::string midpointBlock(const std::string& text)
+{
+    const auto begin = text.find("Final midpoint coordinates");
+    const auto end = text.find("End of final midpoint coordinates");
+    if (begin == std::string::npos || end == std::string::npos) return {};
+    return text.substr(begin, end - begin);
+}
+
+EscapeSurfaceRun runQuadraticDimer(
+    const std::function<void(CliArgs&)>& configure, const char* trace)
+{
+    pot::resetOracleEvaluations();
+    const Eigen::VectorXd curvature =
+        (Eigen::VectorXd(9) << 2.0, 3.0, 4.0, -1.5, 5.0, 6.0, 7.0, 8.0, 9.0)
+            .finished();
+    pot::PotentialWrapper potential([&](long, const double* R, const int*,
+                                        double* F, double* U, double*,
+                                        const double*) {
+        double energy = 0.0;
+        for (int i = 0; i < 9; ++i) {
+            energy += 0.5 * curvature(i) * R[i] * R[i];
+            F[i] = -curvature(i) * R[i];
+        }
+        if (U) *U = energy;
+    });
+
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.2;
+    params.method_rot.value = "LBFGS_alg";
+    params.method_trans.value = "LBFGS_alg";
+    params.param_trans.value[0] = 0.1;
+    params.param_trans.value[1] = 0.1;
+    params.T_dimer.value = 1e-8;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
+    params.initrot_nogp.value = 0;
+    params.num_iter_initrot.value = 1;
+    params.num_iter_rot_gp.value = 1;
+    params.divisor_T_dimer_gp.value = 10;
+    params.disp_max.value = 0.05;
+    params.ratio_at_limit.value = 0.666666666666667;
+    params.num_bigiter.value = 3;
+    params.num_iter.value = 2;
+    params.islarge_num_iter.value = 2;
+    params.eval_image1.value = 0;
+    params.load_file.value = "none";
+    params.save_file.value = "none";
+    params.debug_level.value = 0;
+    params.report_level.value = 0;
+    params.gp_sigma2.value = 0.1;
+    params.jitter_sigma2.value = 1e-4;
+    params.sigma2.value = 0.1;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 8;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.i_dist.value = 0;
+    params.i_run.value = 0;
+    params.dist_sp.value[0] = 0.02;
+    params.actdist_fro.value = -1;
+    params.es_threshold.value = 1.2;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    params.rot_opt.value = "lbfgs";
+    params.use_prune.value = false;
+    params.cell_dimensions.value[0] = 20.0;
+    params.cell_dimensions.value[4] = 20.0;
+    params.cell_dimensions.value[8] = 20.0;
+    params.rotation_removal_projection_threshold.value =
+        std::numeric_limits<double>::infinity();
+
+    gpr::AtomsConfiguration atoms;
+    constexpr gpr::Index_t n_atoms = 3;
+    atoms.positions.resize(1, 9);
+    atoms.positions << 0.2, 0.0, 0.1, 1.1, 0.05, 0.0, 0.55, 0.9, 0.02;
+    atoms.is_frozen.resize(1, n_atoms);
+    atoms.is_frozen.setConstant(MOVING_ATOM);
+    atoms.id.resize(1, n_atoms);
+    atoms.id << 0, 1, 2;
+    atoms.atomicNrs.resize(1, n_atoms);
+    atoms.atomicNrs.setConstant(1);
+    atoms.type.resize(1, n_atoms);
+    atoms.type.setZero();
+    atoms.atomic_masses = Eigen::Vector3d::Ones();
+    atoms.atoms_mov.resize(n_atoms);
+    atoms.atoms_mov.type.resize(1, n_atoms);
+    atoms.atoms_mov.type.setZero();
+    for (gpr::Index_t i = 0; i < n_atoms; ++i)
+        gpr::coord::set(atoms.atoms_mov.positions, 0, i,
+                        gpr::coord::at(atoms.positions, i));
+    atoms.pairtype.resize(1, 1);
+    atoms.pairtype(0, 0) = 0;
+    atoms.n_pt = 1;
+
+    gpr::Observation init_obs;
+    init_obs.clear();
+    gpr::Observation init_mid;
+    init_mid.R = atoms.positions;
+    gpr::Coord orient = gpr::Coord::Zero(1, 9);
+    orient(0, 0) = 1.0;
+
+    atmd::AtomicDimer dimer;
+    dimer.setHdf5TracePath(trace);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms);
+
+    CliArgs cli;
+    cli.oracle_stencil_step = 1e-3;
+    cli.dimer_index_recovery = false;
+    cli.weak_mode_continuations = 0;
+    cli.force_stop_certificate = false;
+    configure(cli);
+    std::array<double, 9> cell = {20, 0, 0, 0, 20, 0, 0, 0, 20};
+    EscapeSurfaceRun run;
+    std::stringstream captured;
+    std::streambuf* previous = std::cout.rdbuf(captured.rdbuf());
+    executeDimerSearch(dimer, potential, cli, cell, run.stencil_ok);
+    std::cout.rdbuf(previous);
+    run.text = captured.str();
+    run.provider = pot::oracleEvaluations();
+    return run;
+}
+
+}  // namespace
+
+TEST(GprdCliTest, SecantFlagsAreAcceptedOnTheCommandLine)
+{
+    std::array<char*, 16> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--secant-hessian-method"),
+        const_cast<char*>("bofill"),
+        const_cast<char*>("--secant-hessian-consistency"),
+        const_cast<char*>("true"),
+        const_cast<char*>("--secant-quadratic-mean"),
+        const_cast<char*>("true"),
+        const_cast<char*>("--secant-seed-curvature"),
+        const_cast<char*>("true"),
+        const_cast<char*>("--secant-consistency-tolerance"),
+        const_cast<char*>("1e-6"),
+        const_cast<char*>("--secant-fd-step"),
+        const_cast<char*>("0.001"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("lj"),
+        nullptr,
+    };
+    const CliArgs parsed =
+        parseCli(static_cast<int>(argv.size()) - 1, argv.data());
+    EXPECT_EQ(parsed.secant_hessian_method, "bofill");
+    EXPECT_TRUE(parsed.secant_hessian_consistency);
+    EXPECT_TRUE(parsed.secant_quadratic_mean);
+    EXPECT_TRUE(parsed.secant_seed_curvature);
+    EXPECT_DOUBLE_EQ(parsed.secant_consistency_tolerance, 1e-6);
+    EXPECT_DOUBLE_EQ(parsed.secant_fd_step, 0.001);
+
+    std::array<char*, 2> invalid = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--not-a-gprd-option"),
+    };
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_EXIT((void)parseCli(invalid.size(), invalid.data()),
+                ::testing::ExitedWithCode(1), "unrecognized option");
+}
+
+TEST(GprdCliTest, BfgsCurvatureSeedIsRefusedForSaddleSearches)
+{
+    atmd::AtomicDimer dimer;
+    gpr::optim::SecantHessianConfig config;
+    config.method = gpr::optim::SecantHessianMethod::BFGS;
+    config.seed_curvature = true;
+    EXPECT_THROW(dimer.setSecantHessianConfig(config), std::invalid_argument);
+}
+
+TEST(GprdCliTest, SecantCurvatureChangesTheQuadraticSearchAndCountsIt)
+{
+    const auto off =
+        runQuadraticDimer([](CliArgs&) {}, "gpr_optim_secant_off_test_out.h5");
+    const auto on = runQuadraticDimer(
+        [](CliArgs& cli) {
+            cli.secant_hessian_method = "bofill";
+            cli.secant_hessian_consistency = true;
+            cli.secant_quadratic_mean = true;
+            cli.secant_seed_curvature = true;
+            cli.secant_consistency_tolerance = 1e-6;
+            cli.secant_fd_step = 1e-3;
+        },
+        "gpr_optim_secant_on_test_out.h5");
+    ASSERT_NE(off.text.find("Secant pairs accepted: 0"), std::string::npos)
+        << off.text;
+    EXPECT_EQ(printedSecantCount(off.text, "Secant pairs rejected"), 0);
+    EXPECT_EQ(printedSecantCount(off.text, "Secant HVP calls"), 0);
+    EXPECT_EQ(
+        printedSecantCount(off.text, "Secant Hessian-consistency rejections"),
+        0);
+    EXPECT_EQ(printedSecantCount(off.text, "Secant quadratic-mean uses"), 0);
+    ASSERT_FALSE(midpointBlock(off.text).empty()) << off.text;
+    ASSERT_GT(printedSecantCount(on.text, "Secant pairs accepted"), 0)
+        << on.text;
+    EXPECT_EQ(printedSecantCount(on.text, "Secant pairs rejected"), 0)
+        << on.text;
+    EXPECT_GT(printedSecantCount(on.text, "Secant HVP calls"), 0) << on.text;
+    EXPECT_GT(
+        printedSecantCount(on.text, "Secant Hessian-consistency rejections"), 0)
+        << on.text;
+    EXPECT_GT(printedSecantCount(on.text, "Secant quadratic-mean uses"), 0)
+        << on.text;
+    EXPECT_NE(midpointBlock(on.text), midpointBlock(off.text)) << on.text;
 }

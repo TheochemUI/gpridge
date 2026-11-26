@@ -112,6 +112,8 @@ A field the message does not set takes its schema default, as a key missing from
 The variance arm is one choice: when a file is given, an explicit `--use-psis-laplace true`, `--use-psis-deterministic true` or `--use-delta-method true` clears the other two arms that the file selected.
 `--potential-config FILE` replaces the file's `PotentialConfig`.
 
+`[gp] use_rigid_null_deflation` (`--gp-rigid-null-deflation`, default `false`) is copied with the other GP fields. When enabled on eligible free systems, it projects out rigid-motion nullspace modes before factorization; this eliminates ~4e-11 null-mode rounding drift (shifting free 2-atom LJ marginal-likelihood iterations from 28 to 33, and 38 to 49 on `max_iter=15` restarts) and makes sub-floor `sigma2=1e-28, jitter=0` free 2-atom LJ training certify. Because Marchildon-Zingg's `principled_nugget` adds a coordinate-dependent `eta * diag(K)` that couples rigid and internal subspaces, combining `use_rigid_null_deflation = true` with `principled_nugget = true` (the CLI/TOML default) is rejected; pass `principled_nugget = false` / `--principled-nugget false`. ScaLAPACK builds also reject `use_rigid_null_deflation = true`.
+
 ## Environment variables
 
 The precedence above covers the NEB, acquisition, trust and GP model options.

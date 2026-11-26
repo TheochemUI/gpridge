@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -20,9 +21,12 @@
 #include <vector>
 
 #include "../ml/gp/BorderedCertificateEnvelope.h"
+#include "../ml/gp/MpmathPosteriorVariance.h"
 #include "../ml/gp/MpmathSpectrumFloor.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpr_optim_testing.h"
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 
@@ -163,6 +167,22 @@ TEST(CapiLifecycle, VersionCallable)
 
 namespace {
 
+class StablePosteriorVarianceScope {
+public:
+    explicit StablePosteriorVarianceScope(bool enabled)
+        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
+    {
+        gpr::linalg::configureStablePosteriorVariance(enabled);
+    }
+    ~StablePosteriorVarianceScope()
+    {
+        gpr::linalg::configureStablePosteriorVariance(previous_);
+    }
+
+private:
+    bool previous_;
+};
+
 class CapiModelState : public ::testing::TestWithParam<gpr_model_type_t> {
 protected:
     void SetUp() override
@@ -279,6 +299,72 @@ TEST_P(CapiModelState, JitterMatchesInitializationAndTraining)
     EXPECT_DOUBLE_EQ(jitter, config.jitter_sigma2);
 }
 
+TEST_P(CapiModelState, HssvdBackendDefaultsAndCholeskyOptInTrains)
+{
+    int enabled = -1;
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_HSSVD);
+
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_DEFAULT),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_DEFAULT);
+    ASSERT_NO_FATAL_FAILURE(train());
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_DEFAULT);
+
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_CHOLESKY),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+    for (const int invalid: {-1, 3, 7}) {
+        SCOPED_TRACE(invalid);
+        EXPECT_EQ(gpr_model_set_hssvd_backend(model, invalid),
+                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+        EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+    }
+
+    config.use_hssvd_backend = GPR_HSSVD_BACKEND_HSSVD;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_HSSVD);
+}
+
+TEST(CapiModelStateValidation, ZeroInitKeepsTheHssvdDefault)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(atoms, nullptr);
+    ASSERT_NE(model, nullptr);
+
+    gpr_model_config_t zero{};
+    zero.prior_s2 = 1.0;
+    EXPECT_EQ(zero.use_hssvd_backend, GPR_HSSVD_BACKEND_DEFAULT);
+    ASSERT_EQ(gpr_model_init(model, &zero, atoms), GPR_SUCCESS);
+    int enabled = 0;
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_DEFAULT);
+
+    zero.use_hssvd_backend = GPR_HSSVD_BACKEND_CHOLESKY;
+    ASSERT_EQ(gpr_model_init(model, &zero, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+
+    for (const int invalid: {-1, 3, 7}) {
+        SCOPED_TRACE(invalid);
+        zero.use_hssvd_backend = invalid;
+        EXPECT_EQ(gpr_model_init(model, &zero, atoms), GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+        EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+    }
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 TEST_P(CapiModelState, AlphaMatchesNativePosteriorAndChecksCapacity)
 {
     double untouched = 12345;
@@ -342,6 +428,84 @@ TEST(CapiModelStateValidation, InvalidHandlesAndUninitializedJitterDoNotWrite)
     EXPECT_EQ(gpr_model_get_jitter(model, nullptr), GPR_ERR_INVALID_ARG);
     EXPECT_DOUBLE_EQ(value, 12345);
     gpr_model_destroy(model);
+}
+
+TEST(CapiModelStateValidation, HssvdBackendRejectsInvalidAndUninitializedModels)
+{
+    int enabled = 12345;
+    EXPECT_EQ(gpr_model_set_hssvd_backend(nullptr, 0), GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_model_get_hssvd_backend(nullptr, &enabled),
+              GPR_ERR_NULL_HANDLE);
+    auto model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(gpr_model_set_hssvd_backend(model, 0), GPR_ERR_INVALID_ARG);
+    EXPECT_STREQ(gpr_last_error(),
+                 "model not initialized; call gpr_model_init first");
+    EXPECT_EQ(gpr_model_get_hssvd_backend(model, &enabled),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_STREQ(gpr_last_error(),
+                 "model not initialized; call gpr_model_init first");
+    EXPECT_EQ(gpr_model_get_hssvd_backend(model, nullptr), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(enabled, 12345);
+    gpr_model_destroy(model);
+}
+
+void countingZeroOracle(int n_coords, const double*, double* energy,
+                        double* gradient, void* user_data)
+{
+    ++*static_cast<int*>(user_data);
+    *energy = 0.0;
+    std::fill(gradient, gradient + n_coords, 0.0);
+}
+
+void countingZeroForce(long n_atoms, const double*, const int*, double* forces,
+                       double* energy, double*, const double*, void* user_data)
+{
+    ++*static_cast<int*>(user_data);
+    *energy = 0.0;
+    std::fill(forces, forces + 3 * n_atoms, 0.0);
+}
+
+TEST(CapiModelStateValidation, GpNebSearchesRefuseHssvdBackendOutsideTheEnum)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    int potential_calls = 0;
+    gpr_potential_t potential =
+        gpr_potential_from_force(countingZeroForce, &potential_calls);
+    ASSERT_NE(potential, nullptr);
+    const double initial[6] = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
+    const double final_state[6] = {0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_GP_OIE;
+    const gpr_ocineb_config_t oci = gpr_ocineb_config_defaults();
+    gpr_model_config_t model = gpr_model_config_defaults();
+    const auto expectRefused = [](gpr_neb_t result) {
+        EXPECT_EQ(result, nullptr);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        EXPECT_NE(std::string(gpr_last_error()).find("use_hssvd_backend"),
+                  std::string::npos)
+            << gpr_last_error();
+        gpr_neb_result_destroy(result);
+    };
+    for (const int invalid: {-1, 3, 7}) {
+        SCOPED_TRACE(invalid);
+        model.use_hssvd_backend = invalid;
+        int oracle_calls = 0;
+        expectRefused(gpr_neb_search_gp(countingZeroOracle, &oracle_calls,
+                                        atoms, &model, initial, final_state, 6,
+                                        3, &config));
+        expectRefused(gpr_ocineb_search(countingZeroOracle, &oracle_calls,
+                                        atoms, &model, initial, final_state, 6,
+                                        3, &config, &oci));
+        expectRefused(gpr_neb_search_gp_potential(potential, atoms, nullptr,
+                                                  &model, initial, final_state,
+                                                  6, 3, &config));
+        EXPECT_EQ(oracle_calls, 0);
+    }
+    EXPECT_EQ(potential_calls, 0);
+    gpr_potential_destroy(potential);
+    gpr_atoms_destroy(atoms);
 }
 
 }  // namespace
@@ -722,6 +886,48 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
         calibration.calibrated_coverage,
         static_cast<double>(calibrated_covered) / stochastic_components);
 
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
+TEST(CapiEvidenceCalibrationApi, CholeskyBackendAppendsAfterPlainTraining)
+{
+    // gpr_model_train on the default HS-SVD backend keeps no Cholesky factor
+    // to extend; selecting the Cholesky backend before training lets later
+    // rows join at the fitted hyperparameters.
+    constexpr int n_coords = 6;
+    constexpr int n_train = 5;
+    const double distances[n_train + 1] = {0.95, 1.05, 1.2, 1.4, 1.7, 1.3};
+    double positions[(n_train + 1) * n_coords] = {};
+    double energies[n_train + 1] = {};
+    double gradients[(n_train + 1) * n_coords] = {};
+    for (int row = 0; row < n_train + 1; ++row) {
+        positions[row * n_coords + 3] = distances[row];
+        gpr_potential_lj(positions + row * n_coords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * n_coords);
+    }
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(atoms, nullptr);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_CHOLESKY),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_train(model, positions, energies, gradients, n_train,
+                              n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    const int fit_iterations = gpr_model_fit_iterations(model);
+    ASSERT_EQ(
+        gpr_model_append_fixed_checked(
+            model, positions + n_train * n_coords, n_coords, energies + n_train,
+            1, gradients + n_train * n_coords, n_coords, 1, n_coords),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(gpr_model_n_observations(model), n_train + 1);
+    EXPECT_EQ(gpr_model_fit_iterations(model), fit_iterations);
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
 }
@@ -1661,4 +1867,143 @@ TEST(CapiIntervalFloor, SupraGapNoiseCertifies)
         EXPECT_LE(lo[q], hi[q]);
         EXPECT_GE(hi[q], point);
     }
+}
+
+// The C API variance of a sub-floor model on its dense Cholesky posterior,
+// at and next to the training geometries where the variance cancels the
+// prior. Every energy and gradient channel of every query must be
+// nonnegative and match an 80-digit reference. With a serial host factor
+// the reference is prior - ||W||^2 of the panel W = L^{-1} k the handle
+// reduces, clamped to zero inside the four-ulp allowance, so the bound is
+// the final rounding and calibration scale, 4 eps of the variance; a
+// rounded sum of squares subtracted from the prior is off by eps of the
+// prior. A distributed or device factor solves in another order; there the
+// reference is the Schur complement of the gathered factor and the bound is
+// the forward-solve rounding (n + 2) eps (prior + ||L^{-1} k||^2).
+TEST(CapiIntervalFloor, StablePosteriorVarianceMatchesMpmathAtEveryQuery)
+{
+    LjSubFloor trained = trainLjSubFloor();
+    ASSERT_EQ(gpr::capi::testing::setHssvdBackend(trained.model,
+                                                  GPR_HSSVD_BACKEND_CHOLESKY),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    gpr::GaussianProcessRegression* native =
+        gpr::capi::testing::nativeModel(trained.model);
+    ASSERT_NE(native, nullptr);
+    ASSERT_FALSE(native->getHssvdBackend());
+    // The oracle is the latent posterior; the predictive convention would
+    // add the likelihood noise to every reported channel.
+    native->setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    // Condition every query on the full training factor, the panel the
+    // reference reduces, rather than on a nearest-configuration subset.
+    native->setVarianceSubsetConfigurations(0);
+    native->setVarianceSubsetFootprint(false);
+
+    constexpr int n_coords = LjSubFloor::n_coords;
+    constexpr int channels = n_coords + 1;
+    std::vector<std::array<double, n_coords>> queries;
+    for (int i = 0; i < LjSubFloor::n_obs; ++i) {
+        std::array<double, n_coords> at{};
+        std::copy_n(trained.R + i * n_coords, n_coords, at.begin());
+        queries.push_back(at);
+        auto near = at;
+        near[3] += 1.0e-9;
+        queries.push_back(near);
+        near = at;
+        near[4] -= 1.0e-6;
+        queries.push_back(near);
+    }
+    for (int q = 0; q < 2; ++q) {
+        std::array<double, n_coords> query{};
+        std::copy_n(trained.queries + q * n_coords, n_coords, query.begin());
+        queries.push_back(query);
+    }
+
+    gpr::EigenMatrix positions(static_cast<Eigen::Index>(queries.size()),
+                               n_coords);
+    for (std::size_t q = 0; q < queries.size(); ++q)
+        for (int c = 0; c < n_coords; ++c)
+            positions(static_cast<Eigen::Index>(q), c) = queries[q][c];
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double scale = native->outputScale() * native->outputScale() *
+                         native->reportedVarianceCalibrationFactor();
+    Eigen::VectorXd expected, allowance;
+#if !defined(GPR_LINALG_SCALAPACK) && !defined(GPR_LINALG_KOKKOS)
+    // The handle predicts one geometry per call, so each query's panel is
+    // whitened on its own, as the handle does.
+    const Eigen::Index n_rows = positions.rows() * channels;
+    expected.resize(n_rows);
+    for (Eigen::Index q = 0; q < positions.rows(); ++q) {
+        gpr::EigenMatrix whitened;
+        Eigen::VectorXd prior;
+        ASSERT_TRUE(native->denseVariancePanelForTesting(positions.row(q),
+                                                         whitened, prior));
+        ASSERT_EQ(prior.size(), channels);
+        const Eigen::VectorXd reference = mpmathCholeskyPosteriorVariance(
+            gpr::EigenMatrix::Identity(whitened.rows(), whitened.rows()),
+            whitened, prior);
+        for (int c = 0; c < channels; ++c) {
+            double value = reference(c);
+            ASSERT_TRUE(
+                gpr::linalg::acceptStablePosteriorVariance(value, prior(c)))
+                << "query " << q << " channel " << c << " reference "
+                << reference(c);
+            expected(c * positions.rows() + q) = scale * value;
+        }
+    }
+    allowance = 4.0 * eps * expected.cwiseAbs();
+#else
+    gpr::EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, query_rows, query_indices);
+#ifdef GPR_LINALG_SCALAPACK
+    const gpr::EigenMatrix factor = native->wholeRankCachedCholeskyFactor();
+#else
+    const gpr::EigenMatrix factor = native->getL();
+#endif
+    const gpr::EigenMatrix cross = native->trainingCrossCovarianceInFactorRows(
+        query_rows, query_indices, /*serial_per_rank=*/true);
+    gpr::EigenMatrix prior_matrix;
+    native->evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                     query_indices, prior_matrix,
+                                     /*serial_per_rank=*/true);
+    const Eigen::VectorXd prior = prior_matrix.diagonal();
+    ASSERT_EQ(factor.rows(), cross.rows());
+    expected = scale * mpmathCholeskyPosteriorVariance(factor, cross, prior);
+    const Eigen::VectorXd explained = factor.triangularView<Eigen::Lower>()
+                                          .solve(cross)
+                                          .colwise()
+                                          .squaredNorm()
+                                          .transpose();
+    const double n = static_cast<double>(factor.rows());
+    allowance = scale * (n + 2.0) * eps * (prior + explained);
+#endif
+    const Eigen::Index n_query = positions.rows();
+
+    const StablePosteriorVarianceScope gate(true);
+    int checked = 0;
+    for (Eigen::Index q = 0; q < n_query; ++q) {
+        double energy = -1.0;
+        double gradient[n_coords];
+        std::fill_n(gradient, n_coords, -1.0);
+        ASSERT_EQ(
+            gpr_model_predict_variance(
+                trained.model, queries[static_cast<std::size_t>(q)].data(),
+                &energy, gradient, n_coords),
+            GPR_SUCCESS)
+            << gpr_last_error();
+        for (int c = 0; c < channels; ++c) {
+            // Query rows are channel-major: channel c of query q.
+            const Eigen::Index row = c * n_query + q;
+            const double actual = c == 0 ? energy : gradient[c - 1];
+            EXPECT_GE(actual, 0.0) << "query " << q << " channel " << c;
+            EXPECT_LE(std::abs(actual - expected(row)), allowance(row))
+                << "query " << q << " channel " << c << " actual " << actual
+                << " reference " << expected(row);
+            ++checked;
+        }
+    }
+    EXPECT_EQ(checked, static_cast<int>(n_query) * channels);
 }

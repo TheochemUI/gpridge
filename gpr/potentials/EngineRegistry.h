@@ -44,6 +44,17 @@ struct EngineRequest {
     /// Directory of the running executable, for the default search; empty
     /// takes it from /proc/self/exe.
     std::string executable_dir;
+    /// --potential-params or [oracle.plugin] params_path: a file whose bytes
+    /// are the engine's parameters message, handed to rgpot_engine_create
+    /// unread. Set, or with params_payload set, the request is a plugin
+    /// request: the library is taken as given and the name table is not
+    /// consulted, so any engine plugin loads without an entry here.
+    std::string params_path;
+    /// The parameters message itself ([oracle.plugin] opaquePayload). Wins
+    /// over params_path.
+    std::vector<unsigned char> params_payload;
+    /// [oracle.plugin] pluginName, for the startup report only.
+    std::string plugin_name;
 };
 
 /// A name resolved to an engine library and the capnp params message it takes.
@@ -67,6 +78,10 @@ struct OraclePathChoice {
 /// rgpot_engine_* table (UMA, CPMD, CP2K, LAMMPS).
 bool engineIsGeneric(const std::string& potential);
 
+/// True when the request carries its engine's parameters message (a params
+/// path or payload), which makes it a plugin request.
+bool engineRequestIsPlugin(const EngineRequest& request);
+
 /// Pick the route. @p requested is "engine" or "direct" as given on the
 /// command line, or empty/"auto" for the default: the engine for a potential
 /// with a generic engine, the compiled-in backend for the rest, and for all
@@ -74,6 +89,11 @@ bool engineIsGeneric(const std::string& potential);
 /// honoured; a missing engine library is then an error, never a fall back.
 OraclePathChoice selectOraclePath(const std::string& requested,
                                   const std::string& potential);
+
+/// As above; @p plugin (engineRequestIsPlugin) makes the engine the default
+/// for any name, since the request names the library and its parameters.
+OraclePathChoice selectOraclePath(const std::string& requested,
+                                  const std::string& potential, bool plugin);
 
 /// One startup line (gpr/StartupReport.h): "[startup] oracle path=engine
 /// potential=uma reason=\"...\"".
@@ -97,7 +117,10 @@ bool engineRegistryKnows(const std::string& potential);
 /// Resolve a potential name to a library and a config message. The library
 /// is --potential-library when given, else the table's name under
 /// --engine-dir, else under $RGPOT_ENGINE_PATH, else the bare name for the
-/// loader's own search (rpath, LD_LIBRARY_PATH).
+/// loader's own search (rpath, LD_LIBRARY_PATH). A plugin request takes its
+/// config message from params_payload or params_path and needs no table
+/// entry; its library is --potential-library, or the table's name when the
+/// potential has one, and a bare library name is searched the same way.
 bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
                    std::string& err);
 

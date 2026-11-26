@@ -544,10 +544,13 @@ the same class. These groups cover everything it exports:
 | GP model         | =GaussianProcessRegression=, =StudentTProcessRegression=, =GPModelProfile=, =UncertaintyMode=, =HyperparameterOptimizationMode=, =HyperparameterObjectiveMode=, =OptimizationAlgorithms=, =LinalgMode= |
 | Priors           | =PriorBase=, =PriorGaussian=, =PriorLogNormal=, =PriorLogUnif=, =PriorSqrtt=, =PriorT=, =PriorUnif= |
 | Band             | =NEBPath=, =Image=, =GPNEBConfig=, =GPNEBResult=, =OCINEBConfig=, =OCINEBResult=, =PeriodicBandDefaults=, =NEBMode=, =ConvergenceNorm=, =BandEngineKind=, =AcquisitionType= |
-| Other enumerations | =DistanceMetricType=, =DebugLevels=                                  |
+| Other enumerations | =DistanceMetricType=, =DebugLevels=, =_core.HssvdBackend=            |
 | Band functions   | =gp_neb=, =run_ocineb=, =neb_linear_path=, =neb_idpp_path=, =neb_idpp_collective_path=, =neb_sidpp_path=, =neb_sidpp_geodesic_path=, =periodic_band_defaults= |
 | Dimer functions  | =canonical_dimer_parameters=, =initialize_atoms_config=                |
 | Runtime          | The functions in the next section                                      |
+
+=_core.HssvdBackend= is not one of those re-exports. No public function or
+model config takes it.
 
 =gp_neb(oracle, initial, final_state, n_images, config=, gp_params=,
 atoms_config=)= takes flat coordinates of the reactant and the product and the
@@ -708,6 +711,8 @@ exception that the same failure raised before the hierarchy existed, so an
 | =OracleError=          | -9       | =GPR_ERR_ORACLE=       | =RuntimeError=        | no; a failing Python oracle gives =InternalError= |
 | =UnsupportedError=     | -10      | =GPR_ERR_UNSUPPORTED=  | =NotImplementedError= | no; the C API reports it |
 | =ABIError=             | -11      | =GPR_ERR_ABI=          | =RuntimeError=        | yes: =check_abi()= on mismatched stamps |
+| =OutOfSupportError=    | -12      | =GPR_ERR_OUT_OF_SUPPORT= | =ValueError=        | yes: a derivative query past =max_energy_std= |
+| =UnitMismatchError=    | -13      | =GPR_ERR_UNIT_MISMATCH= | =ValueError=         | yes: =htst_ln_prefactor= on halves with different =omega_scale= |
 | =InternalError=        | -99      | =GPR_ERR_INTERNAL=     | =RuntimeError=        | yes: any other =std::exception=, including a failed oracle |
 | =EngineError=          | 0        | =RGPOT_ENGINE_ERROR=   | =RuntimeError=        | yes: a failed =libgpr_engine= call in =gpr_optim.engine=; =code= holds the return value |
 
@@ -764,6 +769,8 @@ table = [
     ("OracleError", -9, "GPR_ERR_ORACLE", RuntimeError),
     ("UnsupportedError", -10, "GPR_ERR_UNSUPPORTED", NotImplementedError),
     ("ABIError", -11, "GPR_ERR_ABI", RuntimeError),
+    ("OutOfSupportError", -12, "GPR_ERR_OUT_OF_SUPPORT", ValueError),
+    ("UnitMismatchError", -13, "GPR_ERR_UNIT_MISMATCH", ValueError),
     ("InternalError", -99, "GPR_ERR_INTERNAL", RuntimeError),
 ]
 for name, status, status_name, builtin in table:
