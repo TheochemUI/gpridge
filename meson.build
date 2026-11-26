@@ -88,6 +88,12 @@ endif
 meson.add_dist_script('scripts/pack_cargo_home.py')
 meson.add_dist_script('scripts/dist_sbom.py')
 
+# git archive of a wrap-git pin omits diff_files and patch_directory.
+# Those overlays add options such as linkcell:use_openmp. The unpacked
+# sdist already contains the subproject, so meson does not apply the wrap
+# again. This puts the overlays back before the tarball is packed.
+meson.add_dist_script('scripts/apply_wrap_overlays.py')
+
 # Every Cargo invocation stamps archive members from SOURCE_DATE_EPOCH.
 # The same wrapper points a wheel sdist at subprojects/cargo-home. Meson
 # refuses to override a program it has already found, so find_program('cargo')
@@ -1182,10 +1188,13 @@ if get_option('use_hdf5')
     # and system CMake configs, which can resolve to the distribution's
     # HDF5 while the compile includes come from the environment --
     # H5check_version then aborts at runtime on the version mismatch.
+    # The floor is HDF5 1.12.0, the first release with H5Fis_accessible
+    # (managers/io/H5Dump.cpp). The $CONDA_PREFIX library is not versioned.
     hdf5_dep = dependency(
         'hdf5',
         language: 'c',
         method: 'pkg-config',
+        version: '>=1.12',
         required: false,
     )
     if env_libdir != ''
@@ -1217,7 +1226,12 @@ if get_option('use_hdf5')
         endif
     endif
     if not hdf5_dep.found()
-        hdf5_dep = dependency('hdf5', language: 'c', required: true)
+        hdf5_dep = dependency(
+            'hdf5',
+            language: 'c',
+            version: '>=1.12',
+            required: true,
+        )
     endif
     gpr_optim_deps += hdf5_dep
     gpr_optim_sources += files('managers/io/H5Dump.cpp')

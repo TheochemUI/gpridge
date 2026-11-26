@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <initializer_list>
@@ -3930,6 +3931,8 @@ int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
         if (n_coords != model->n_coords)
             return fail(GPR_ERR_INVALID_ARG,
                         "gpr_htst_half: n_coords mismatch with training");
+    } else if (model != nullptr) {
+        if (const int live = guard_model(__func__, model)) return live;
     }
     const Eigen::VectorXd point =
         Eigen::Map<const Eigen::VectorXd>(x, n_coords);
@@ -3953,8 +3956,18 @@ int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
         oracle ? c_gradient_oracle(oracle, user_data, n_coords, failed)
                : htst::GradientOracle{};
     const htst::Half core = run_search(failed, [&] {
-        if (parsed.mode == GPR_HTST_MEASURED)
-            return htst::measured(gradient, point, core_kind, core_options);
+        if (parsed.mode == GPR_HTST_MEASURED) {
+            htst::Options measured_options = core_options;
+            if (model != nullptr && model->initialized) {
+                std::lock_guard<std::mutex> lock(model->derivative_mutex);
+                const gpr::AtomsConfiguration& atoms =
+                    model->model != nullptr ? model->model->getAtomsConfig()
+                                            : model->atoms_config;
+                measured_options =
+                    htst::geometryOptions(core_options, atoms, point.size());
+            }
+            return htst::measured(gradient, point, core_kind, measured_options);
+        }
         std::unique_lock<std::mutex> lock(model->derivative_mutex);
         if (parsed.mode == GPR_HTST_SURROGATE)
             return htst::surrogate(*model->model, point, core_kind,
