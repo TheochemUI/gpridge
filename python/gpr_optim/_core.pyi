@@ -1933,7 +1933,11 @@ def htst_half(
     options: HtstOptions = ...,
     masses: NDArray[np.float64] | None = None,
 ) -> HtstHalf:
-    """HTST half at x: REFINED, MEASURED or SURROGATE per options.mode."""
+    """HTST half at x: REFINED, MEASURED or SURROGATE per options.mode.
+
+    MEASURED central-differences the oracle. A supplied model applies its
+    geometry projection and mass rules, as in REFINED and SURROGATE.
+    """
     ...
 
 def htst_ln_prefactor(minimum: HtstHalf, saddle: HtstHalf) -> tuple[float, float]:
