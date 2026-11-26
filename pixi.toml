@@ -57,14 +57,21 @@ patchelf = ">=0.17.2,<1"
 mpmath = ">=1.3,<1.4"
 # The build SBOM checks license expressions against the SPDX list.
 license-expression = ">=30,<31"
+# test_dimer_pentamer_calls evaluates the Lennard-Jones oracle with ASE.
+ase = ">=3.27.0,<4"
+
+[pypi-dependencies]
+# test_gen_capnp_params and test_write_capnp_params_from_toml run under
+# meson when use_capnp is on, and import the compiled schema through it.
+pycapnp = "==2.1.0"
 
 [environments]
 # jsonschema, nanobind and spdx-tools live in their own feature because the
 # docs environment's cffconvert needs jsonschema < 4. pytest is not in that
 # feature. Meson configures in the default environment, and rgpot registers
-# ipi_driver_ase when this interpreter can import pytest. ASE is not
-# installed here, so that test exits 5. pytest stays in the environments
-# that run it: python, symbolic and petmad-assets.
+# ipi_driver_ase when this interpreter can import pytest. pytest stays in the
+# environments that run it: python, symbolic and petmad-assets. ASE is in
+# the default dependencies for test_dimer_pentamer_calls.
 default = {features = ["sbom-test"]}
 analysis = {features = ["analysis"]}
 bench = {features = ["bench", "scalapack"], solve-group = "default"}
@@ -258,6 +265,7 @@ jcim-figures-test = { cmd = "python paper/jcim/test_figures.py", depends-on = ["
 [feature.petmad_assets.dependencies]
 python = ">=3.11,<3.13"
 pytest = ">=9.0.2,<10"
+scipy = ">=1.15.0,<1.17.0"
 
 [feature.petmad_assets.pypi-dependencies]
 pycapnp = "==2.1.0"
