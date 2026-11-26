@@ -120,11 +120,12 @@ def populate_message_from_toml(config: dict, schema_module):
         params.gpr.noiseSigma2 = gpr_cfg.get("noiseSigma2", 0.0)
         params.gpr.useAlphaKPredictMean = gpr_cfg.get("useAlphaKPredictMean", True)
         params.gpr.useAlphaKLaplaceMean = gpr_cfg.get("useAlphaKLaplaceMean", True)
-        if "prior" in gpr_cfg:
-            prior = gpr_cfg["prior"]
-            params.gpr.prior.mu = prior.get("mu", 0.0)
-            params.gpr.prior.nu = prior.get("nu", 0.0)
-            params.gpr.prior.s2 = prior.get("s2", 0.0)
+    # Always written: a gprd_params message that omits gpr.prior is read
+    # as zeros, which GP initialization rejects.
+    prior = config.get("gpr", {}).get("prior", {})
+    params.gpr.prior.mu = prior.get("mu", 0.0)
+    params.gpr.prior.nu = prior.get("nu", 20.0)
+    params.gpr.prior.s2 = prior.get("s2", 1.0)
 
     if "early_stopping" in config:
         early = config["early_stopping"]

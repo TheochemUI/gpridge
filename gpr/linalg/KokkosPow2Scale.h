@@ -46,7 +46,7 @@ struct Layout {
     static constexpr Bits sign_mask = Bits(1) << (total_bits - 1);
 };
 
-/// Exact ilogb with the std::ilogb contract: the unbiased exponent of |x|,
+/// Exact ilogb with the std::ilogb contract: the unbiased exponent of abs(x),
 /// subnormals included; FP_ILOGB0 for zero, INT_MAX for infinity and
 /// FP_ILOGBNAN for NaN. Integer-only, so it does not depend on the device's
 /// subnormal handling.
@@ -84,7 +84,7 @@ KOKKOS_INLINE_FUNCTION T portable_scalbn(T x, int n)
     const Bits frac = mag & L::frac_mask;
     if (biased == L::all_ones || mag == 0) return x;
 
-    // |x| = m * 2^e with m in [2^frac_bits, 2^(frac_bits+1)).
+    // abs(x) = m * 2^e with m in [2^frac_bits, 2^(frac_bits+1)).
     Bits m;
     long long e;
     if (biased == 0) {

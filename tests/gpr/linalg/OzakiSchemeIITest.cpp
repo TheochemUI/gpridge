@@ -13,6 +13,7 @@
 
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/OzakiSchemeII.h"
+#include "../../support/ExactBinary128.h"
 
 namespace {
 
@@ -36,7 +37,7 @@ double shippedProduct(const double* left, const double* right, int length)
 double absError(double value, __float128 reference)
 {
     const __float128 error = static_cast<__float128>(value) - reference;
-    return static_cast<double>(error < 0 ? -error : error);
+    return static_cast<double>(gpr_test::exactAbs(error));
 }
 
 void alternatingPi(int length, double* left, double* right)

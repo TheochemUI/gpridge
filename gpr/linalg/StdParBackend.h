@@ -38,6 +38,9 @@
 #include <numeric>
 
 #include "CovarianceEquilibration.h"
+#include "ExactSchur.h"
+#include "ExactSum.h"
+#include "LocalExecutor.h"
 
 namespace gpr {
 namespace linalg {
@@ -114,6 +117,13 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     return X.colwise().squaredNorm().transpose();
 }
 
+inline Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
+                                                  const EigenMatrix& B,
+                                                  const Eigen::VectorXd& prior)
+{
+    return borderedCholeskyDiagonal(prior, forward_solve_mat(L, B), L);
+}
+
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
     const int n = static_cast<int>(L.rows());
@@ -131,11 +141,28 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 
 inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 {
-    // Frobenius inner product: sum_{ij} A_ij * B_ij
-    // Both matrices are ColMajor, so we can treat them as flat vectors.
-    const auto n = A.size();
-    return std::transform_reduce(std::execution::par_unseq, A.data(),
-                                 A.data() + n, B.data(), 0.0);
+    const auto n = static_cast<std::size_t>(A.size());
+    if (n == 0) return 0.0;
+    constexpr std::size_t kChunk = 256;
+    const std::size_t n_chunks = (n + kChunk - 1) / kChunk;
+    std::vector<ExactSum> chunks(n_chunks);
+    const double* a_ptr = A.data();
+    const double* b_ptr = B.data();
+    LocalExecutor{}.forEach(
+        n_chunks,
+        [&](std::size_t c) {
+            const std::size_t begin = c * kChunk;
+            const std::size_t end = std::min(n, begin + kChunk);
+            ExactSum acc;
+            for (std::size_t i = begin; i < end; ++i)
+                acc.addProduct(a_ptr[i], b_ptr[i]);
+            chunks[c] = acc;
+        },
+        LocalExecutor::Grain::Coarse);
+    ExactSum total;
+    for (std::size_t c = 0; c < n_chunks; ++c)
+        total.merge(chunks[c]);
+    return total.value();
 }
 
 inline double log_det_cholesky(const EigenMatrix& L)

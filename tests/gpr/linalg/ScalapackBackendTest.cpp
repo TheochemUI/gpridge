@@ -582,28 +582,68 @@ TEST(ScalapackBackendTest, CholeskyPD)
     }
 }
 
-TEST(ScalapackBackendTest, BackendNameMatchesCompileBackend)
+#ifdef GPR_LINALG_SCALAPACK
+// The cached-factor Schur error used to sum its residual with MPI_Allreduce.
+// A one-rank group and the world group must return the same bits, and every
+// world rank must see those bits. Meson runs this binary at np 1 and np 4.
+TEST(ScalapackBackendTest, CachedFactorSchurErrorMatchesOneRank)
 {
-#ifdef GPR_LINALG_SLATE
-    EXPECT_STREQ(gpr_backend_name(), "slate");
-    EXPECT_EQ(gpr_backend_requires_mpi(), 1);
-#elif defined(GPR_LINALG_SCALAPACK)
-    EXPECT_STREQ(gpr_backend_name(), "scalapack");
-    EXPECT_EQ(gpr_backend_requires_mpi(), 1);
-#elif defined(GPR_LINALG_KOKKOS)
-    EXPECT_STREQ(gpr_backend_name(), "kokkos");
-    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
-#elif defined(GPR_LINALG_CUSOLVER)
-    EXPECT_STREQ(gpr_backend_name(), "cusolver");
-    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
-#elif defined(GPR_LINALG_STDPAR)
-    EXPECT_STREQ(gpr_backend_name(), "stdpar");
-    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
-#else
-    EXPECT_STREQ(gpr_backend_name(), "eigen");
-    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
-#endif
+    using namespace gpr::linalg;
+    DistributedState::instance().initialize();
+    const DistributedFactorization previous = distributedFactorization();
+    const int dense_threads = configuredLinalgThreads();
+    const int tile_threads = tileThreadCount().load();
+    struct Restore {
+        DistributedFactorization mode;
+        int dense;
+        int tiles;
+        ~Restore()
+        {
+            configureDistributedFactorization(mode);
+            configureLinalgThreads(dense);
+            configureTileThreads(tiles);
+        }
+    } restore{previous, dense_threads, tile_threads};
+    configureDistributedFactorization(DistributedFactorization::Reproducible);
+    configureLinalgThreads(1);
+    configureTileThreads(1);
+
+    // A smooth exponential kernel rounds to the same Schur bound under
+    // MPI_SUM. The residual of this Hilbert factor does not: the double
+    // reduction follows the rank tree, and exact_sum_bcast does not.
+    constexpr int n = 8;
+    gpr::EigenMatrix covariance(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            covariance(i, j) = 1.0 / (1.0 + i + j);
+    const auto relative_error = [&](MPI_Comm comm, bool* factored) {
+        BackendContext context(std::make_shared<MpiCommunicator>(comm));
+        auto& state = context.distributed();
+        state.set_factorization(DistributedFactorization::Reproducible);
+        state.configure(4, 0);
+        state.initialize();
+        gpr::EigenMatrix factor;
+        *factored = context.cholesky(covariance, factor);
+        if (!*factored) return std::numeric_limits<double>::quiet_NaN();
+        return context.cached_factor_schur_relative_error(n);
+    };
+    bool serial_ok = false;
+    bool world_ok = false;
+    const double serial = relative_error(MPI_COMM_SELF, &serial_ok);
+    const double distributed = relative_error(MPI_COMM_WORLD, &world_ok);
+    ASSERT_TRUE(serial_ok);
+    ASSERT_TRUE(world_ok);
+    EXPECT_EQ(std::memcmp(&serial, &distributed, sizeof(double)), 0);
+
+    int ranks = 0;
+    MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+    std::vector<double> gathered(static_cast<std::size_t>(ranks));
+    MPI_Allgather(&distributed, 1, MPI_DOUBLE, gathered.data(), 1, MPI_DOUBLE,
+                  MPI_COMM_WORLD);
+    for (const double value: gathered)
+        EXPECT_EQ(std::memcmp(&serial, &value, sizeof(double)), 0);
 }
+#endif
 
 #ifdef GPR_LINALG_SLATE
 TEST(ScalapackBackendTest, RankLocalSlateValidationFailsCollectively)
@@ -1581,6 +1621,41 @@ TEST(ScalapackBackendTest,
             EXPECT_EQ((actual - actual.transpose()).squaredNorm(), 0.0);
         }
     }
+}
+
+TEST(ScalapackBackendTest, EmptyTrainingPosteriorDiagonalIsThePrior)
+{
+    gpr::linalg::BackendContext workspace;
+    auto& state = workspace.distributed();
+    state.configure(4, 0);
+    state.initialize();
+    const gpr::EigenMatrix no_factor;
+    const int queries = 3;
+    Eigen::VectorXd prior(queries);
+    prior << 2.5, 0.75, 1.0e-3;
+    int descriptor[9]{};
+
+    // With no observation the posterior is the prior. The diagonal must be
+    // written, not left as the caller's default-constructed vector.
+    Eigen::VectorXd diagonal;
+    const gpr::EigenMatrix gram =
+        workspace.forward_solve_mat_bilinear_distributed(
+            no_factor, {}, descriptor, 0, queries, &prior, &diagonal);
+    EXPECT_EQ(gram.rows(), queries);
+    EXPECT_EQ(gram.cols(), queries);
+    EXPECT_EQ(gram.squaredNorm(), 0.0);
+    ASSERT_EQ(diagonal.size(), queries);
+    EXPECT_EQ((diagonal - prior).squaredNorm(), 0.0);
+
+    // The diagonal-only stable entry point returns the prior as well.
+    const bool previous = gpr::linalg::stablePosteriorVarianceEnabled();
+    gpr::linalg::configureStablePosteriorVariance(true);
+    const Eigen::VectorXd only =
+        workspace.bordered_cholesky_diagonal_distributed(
+            no_factor, {}, descriptor, 0, queries, prior);
+    gpr::linalg::configureStablePosteriorVariance(previous);
+    ASSERT_EQ(only.size(), queries);
+    EXPECT_EQ((only - prior).squaredNorm(), 0.0);
 }
 
 TEST(ScalapackBackendTest, NarrowSolveMatchesDenseAcrossFactorReplacements)

@@ -41,8 +41,16 @@ caller may destroy the atoms handle after it. =gpr_model_train= and
 =R=, =E= and =G= afterwards. A function that fills an output buffer writes
 only the extent that its documentation names. The =_checked= forms take the
 length of each buffer and return =GPR_ERR_INVALID_ARG= for a short one before
-they write anything. Each destroy call accepts =NULL=. Calling
-=gpr_model_init= again reconfigures the model and leaves it untrained.
+they write anything. Each destroy call accepts =NULL= and clears
+=gpr_last_status()= and =gpr_last_error()= to =GPR_SUCCESS= on both =NULL=
+and live handles while preserving any pending =GPR_ERR_ORACLE= during
+cleanup; destroying a handle that is already retired sets
+=GPR_ERR_INVALID_ARG=. Count/flag/rank accessors clear status on =NULL=,
+preserve any existing error state on live handles, and set
+=GPR_ERR_NULL_HANDLE= on retired handles. This status-clearing contract is a
+behavioral fix in ABI 1.17 without a minor bump (no symbols or struct layouts
+changed). Calling =gpr_model_init= again reconfigures the model and leaves it
+untrained.
 
 * The program
 
