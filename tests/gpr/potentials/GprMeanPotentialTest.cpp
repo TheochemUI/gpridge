@@ -205,7 +205,9 @@ TEST(GprMeanPotentialTest,
     ASSERT_GT(stencil.norm(), 0.0);
 
     pot::GprMeanPotential surface(model);
-    const std::vector<int> atomic_numbers{29, 1};
+    // cuH2Config stores the two moving atoms as hydrogen. The surface
+    // rejects any other species before the Hessian action runs.
+    const std::vector<int> atomic_numbers{1, 1};
     const std::array<double, 9> box{};
     std::array<double, 6> action{};
     const rgpot::ForceInput input{.nAtoms = 2,
