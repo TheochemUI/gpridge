@@ -29,8 +29,10 @@ The cutoff list is on the pinned linkcell `f345776`, main after PR #38.
 A fully open cell calls `pairs_open` (`lc_pairs_open`). A periodicity mask calls
 `pairs_within_pbc` (`lc_pairs_within_pbc`). The open stencil depends on
 the cutoff and bin edge alone and its rows are clipped to each frame, so
-band images that occupy different bins reuse it. Nothing in that crate is
-patched from this tree.
+band images that occupy different bins reuse it. The wrap patches the
+OpenMP link: linkcell's own runtime discovery when `use_openmp` is on, and
+no OpenMP reference when it is off. The fused k-nearest region is the only
+code that changes. Rayon stays.
 
 `lc_knearest` still takes a full cell, and a k-nearest row can be a
 periodic image of the source atom. `mindist_interatomic` keeps the

@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "gpr/bo/BayesianQuadratureMoments.h"
+#include "gpr/bo/SplitMix64.h"
 #include "gpr/bo/StationaryKernel.h"
 #include "gpr/linalg/Backend.h"
 #include "gpr/ml/LaplaceINLA.h"
@@ -284,29 +285,6 @@ double oneDimensionalCrossDouble(Kernel kernel, double signal, double a,
     return primitive(d - a) - primitive(c - a) - primitive(d - b) +
            primitive(c - b);
 }
-
-class SplitMix64 {
-public:
-    explicit SplitMix64(std::uint64_t seed) : state_(seed) { }
-
-    std::uint64_t next()
-    {
-        std::uint64_t value = (state_ += 0x9e3779b97f4a7c15ULL);
-        value = (value ^ (value >> 30U)) * 0xbf58476d1ce4e5b9ULL;
-        value = (value ^ (value >> 27U)) * 0x94d049bb133111ebULL;
-        return value ^ (value >> 31U);
-    }
-
-    double uniformOpen()
-    {
-        constexpr double inverse =
-            1.0 / static_cast<double>(std::uint64_t{1} << 53U);
-        return (static_cast<double>(next() >> 11U) + 0.5) * inverse;
-    }
-
-private:
-    std::uint64_t state_;
-};
 
 testing::HyperparameterTrialFault& trial_fault_hook()
 {
@@ -2143,17 +2121,8 @@ public:
         SplitMix64 generator(seed);
         Eigen::MatrixXd samples(draws, uppers.rows());
         Eigen::VectorXd normal(uppers.rows());
-        const double two_pi = 2.0 * std::acos(-1.0);
         for (int draw = 0; draw < draws; ++draw) {
-            for (Eigen::Index index = 0; index < normal.size(); index += 2) {
-                const double radius =
-                    std::sqrt(-2.0 * std::log(generator.uniformOpen()));
-                const double angle = two_pi * generator.uniformOpen();
-                normal[index] = radius * std::cos(angle);
-                if (index + 1 < normal.size()) {
-                    normal[index + 1] = radius * std::sin(angle);
-                }
-            }
+            fillStandardNormal(generator, normal);
             samples.row(draw) = (cumulative.mean + factor * normal).transpose();
         }
         return samples;
@@ -2746,21 +2715,27 @@ void BayesianQuadratureModel::setLengthscales(
     const Eigen::VectorXd saved_fixed = impl_->fixed_lengthscales_;
     const double saved_lengthscale = impl_->config_.lengthscale;
     const double saved_signal = impl_->config_.magn_sigma2;
-    const HyperMode saved_mode = impl_->config_.hyper_mode;
     impl_->current_lengthscales_ = values;
     impl_->fixed_lengthscales_ = impl_->expandedLengthscales(values);
     impl_->config_.lengthscale = values[0];
     if (!trained()) return;
     impl_->config_.magn_sigma2 = impl_->signal_variance_;
     try {
-        fitHyperparameters(HyperMode::Fixed);
+        const auto posteriors = impl_->buildPosteriors(
+            impl_->points_, impl_->values_, impl_->noise_, HyperMode::Fixed);
+        impl_->posteriors_ = posteriors;
+        impl_->updateCurrentParameters();
     } catch (...) {
         impl_->current_lengthscales_ = saved_current;
         impl_->fixed_lengthscales_ = saved_fixed;
         impl_->config_.lengthscale = saved_lengthscale;
         impl_->config_.magn_sigma2 = saved_signal;
-        impl_->config_.hyper_mode = saved_mode;
         throw;
+    }
+    impl_->config_.magn_sigma2 = saved_signal;
+    if (impl_->config_.hyper_mode != HyperMode::Fixed) {
+        impl_->fixed_lengthscales_ = saved_fixed;
+        impl_->config_.lengthscale = saved_lengthscale;
     }
 }
 
@@ -2805,20 +2780,29 @@ void BayesianQuadratureModel::setSignalVariance(double value)
     const double saved_variance = impl_->signal_variance_;
     const double saved_config = impl_->config_.magn_sigma2;
     const Eigen::VectorXd saved_fixed = impl_->fixed_lengthscales_;
-    const HyperMode saved_mode = impl_->config_.hyper_mode;
+    const double saved_lengthscale = impl_->config_.lengthscale;
     impl_->signal_variance_ = value;
     impl_->config_.magn_sigma2 = value;
     if (!trained()) return;
     impl_->fixed_lengthscales_ =
         impl_->expandedLengthscales(impl_->current_lengthscales_);
+    impl_->config_.lengthscale = impl_->current_lengthscales_[0];
     try {
-        fitHyperparameters(HyperMode::Fixed);
+        const auto posteriors = impl_->buildPosteriors(
+            impl_->points_, impl_->values_, impl_->noise_, HyperMode::Fixed);
+        impl_->posteriors_ = posteriors;
+        impl_->updateCurrentParameters();
     } catch (...) {
         impl_->signal_variance_ = saved_variance;
         impl_->config_.magn_sigma2 = saved_config;
         impl_->fixed_lengthscales_ = saved_fixed;
-        impl_->config_.hyper_mode = saved_mode;
+        impl_->config_.lengthscale = saved_lengthscale;
         throw;
+    }
+    impl_->fixed_lengthscales_ = saved_fixed;
+    impl_->config_.lengthscale = saved_lengthscale;
+    if (impl_->config_.hyper_mode != HyperMode::Fixed) {
+        impl_->config_.magn_sigma2 = saved_config;
     }
 }
 

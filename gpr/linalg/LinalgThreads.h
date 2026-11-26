@@ -77,8 +77,11 @@ void configureTileThreads(int threads);
 /// When set, the dense factor and the triangular solves use Eigen's
 /// library kernels (LAPACK when BLAS is linked) instead of the OpenMP
 /// panel kernels. One thread is the serial baseline the scaling notes
-/// compare with the panel path. The panel path at one thread is timed
-/// separately. Clearing the flag restores the panel kernels.
+/// compare with the panel path. Clearing the flag restores the panel
+/// kernels for a team of more than one. A single configured thread stays
+/// on Eigen's factor and triangular solve: the panel kernels are a
+/// different rounding even with one worker, and the oracle counts were
+/// measured on Eigen.
 void configureLibrarySerialKernels(bool enabled) noexcept;
 
 [[nodiscard]] bool librarySerialKernels() noexcept;
@@ -91,6 +94,18 @@ void configureLibrarySerialKernels(bool enabled) noexcept;
 void configureUnconstrainedLibraryReductions(bool enabled) noexcept;
 
 [[nodiscard]] bool unconstrainedLibraryReductions() noexcept;
+
+/// Panel factorization and substitution. False when the library serial
+/// flag is set, when OpenMP is off, and when the configured team is one
+/// thread. The one-thread case is Eigen's own kernels.
+[[nodiscard]] inline bool teamPanelKernels() noexcept
+{
+#if defined(USE_OPENMP)
+    return !librarySerialKernels() && configuredLinalgThreads() > 1;
+#else
+    return false;
+#endif
+}
 
 }  // namespace linalg
 }  // namespace gpr

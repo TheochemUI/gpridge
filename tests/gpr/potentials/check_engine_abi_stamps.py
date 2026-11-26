@@ -3,12 +3,15 @@
 
 The expected stamp is the triple defined by the pinned rgpot header passed
 on the command line. This tree's copy of that header, when given, must
-define the same three macros. Plugins must match that triple exactly.
+define the same three macros and the same declarations: every macro, struct,
+enum and entry point, not only the version numbers. Plugins must match that
+triple exactly.
 """
 
 from __future__ import annotations
 
 import ctypes
+import difflib
 import re
 import subprocess
 import sys
@@ -60,6 +63,57 @@ def exports_engine_abi(library: Path, nm: str) -> bool:
     )
 
 
+def _strip_comments(text: str) -> str:
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def _compact(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
+def declaration_surface(path: Path) -> list[str]:
+    """Macros, records, enums and entry points, independent of layout."""
+    text = _strip_comments(path.read_text())
+    parts: list[str] = []
+    for match in re.finditer(r"(?m)^[ \t]*#define[ \t]+(\w+)[ \t]+(.+)$", text):
+        parts.append(f"#define {match.group(1)} {_compact(match.group(2))}")
+    for match in re.finditer(
+        r"typedef struct\s*\{(.*?)\}\s*(\w+)\s*;", text, re.S
+    ):
+        parts.append(f"struct {match.group(2)} {_compact(match.group(1))}")
+    for match in re.finditer(r"typedef enum\s*\{(.*?)\}\s*(\w+)\s*;", text, re.S):
+        parts.append(f"enum {match.group(2)} {_compact(match.group(1))}")
+    for match in re.finditer(
+        r"typedef\s+int\s*\(\s*\*\s*rgpot_engine_coord_transform\s*\)\s*\(.*?\);",
+        text,
+        re.S,
+    ):
+        parts.append(_compact(match.group(0)))
+    for match in re.finditer(r"RGPOT_ENGINE_API\b.*?;", text, re.S):
+        parts.append(_compact(match.group(0)))
+    return sorted(parts)
+
+
+def declaration_mismatch(pinned: Path, host: Path) -> str:
+    left = declaration_surface(pinned)
+    right = declaration_surface(host)
+    if left == right:
+        return ""
+    diff = "\n".join(
+        difflib.unified_diff(
+            left,
+            right,
+            fromfile=str(pinned),
+            tofile=str(host),
+            lineterm="",
+        )
+    )
+    return (
+        f"{host}: engine ABI declarations differ from {pinned}\n{diff}"
+    )
+
+
 def stamp_macros(path: Path) -> tuple[int, int, int]:
     try:
         text = path.read_text()
@@ -106,6 +160,10 @@ def main() -> int:
                 f"is {expected}",
                 file=sys.stderr,
             )
+            return 1
+        mismatch = declaration_mismatch(Path(argv[2]), Path(argv[3]))
+        if mismatch:
+            print(mismatch, file=sys.stderr)
             return 1
     build_root = Path(argv[0])
     candidates = sorted(

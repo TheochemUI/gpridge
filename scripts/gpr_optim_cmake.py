@@ -57,6 +57,7 @@ def render_config(
     abi_minor: str,
     sanitize: str,
     cxx_runtime: str,
+    eigen_include: str = "",
 ) -> str:
     # The file lives in libdir/cmake/gpr_optim, so ../.. is libdir.
     if PurePosixPath(libdir).is_absolute():
@@ -71,6 +72,9 @@ def render_config(
     else:
         tail = "/".join(_relative_parts("includedir", includedir))
         include_expr = f'"${{_GPR_OPTIM_PREFIX}}/{tail}"'
+    include_dirs = "${gpr_optim_INCLUDE_DIR}"
+    if eigen_include:
+        include_dirs += ";${gpr_optim_INCLUDE_DIR}/" + eigen_include
     sanitize_block = ""
     if sanitize not in ("", "none"):
         sanitize_block = f"""
@@ -110,12 +114,12 @@ if(NOT TARGET gpr_optim::gpr_optim)
   add_library(gpr_optim::gpr_optim ${{_GPR_OPTIM_KIND}} IMPORTED)
   set_target_properties(gpr_optim::gpr_optim PROPERTIES
     IMPORTED_LOCATION "${{gpr_optim_LIBRARY}}"
-    INTERFACE_INCLUDE_DIRECTORIES "${{gpr_optim_INCLUDE_DIR}}"
+    INTERFACE_INCLUDE_DIRECTORIES "{include_dirs}"
     INTERFACE_LINK_LIBRARIES "{cxx_runtime}"
   )
 {sanitize_block}endif()
 
-set(gpr_optim_INCLUDE_DIRS "${{gpr_optim_INCLUDE_DIR}}")
+set(gpr_optim_INCLUDE_DIRS "{include_dirs}")
 set(gpr_optim_LIBRARIES gpr_optim::gpr_optim)
 set(gpr_optim_FOUND TRUE)
 """
@@ -236,6 +240,11 @@ def main() -> int:
     parser.add_argument("--abi-minor", default=abi_minor)
     parser.add_argument("--sanitize", default="none")
     parser.add_argument("--cxx-runtime", default="stdc++")
+    parser.add_argument(
+        "--eigen-include",
+        default="",
+        help="subdirectory of includedir that holds a bundled Eigen, empty for a system Eigen",
+    )
     parser.add_argument("--config", help="path of gpr_optimConfig.cmake")
     parser.add_argument("--version-file", help="path of gpr_optimConfigVersion.cmake")
     parser.add_argument("--check-layouts", action="store_true")
@@ -266,6 +275,7 @@ def main() -> int:
             args.abi_minor,
             args.sanitize,
             args.cxx_runtime,
+            args.eigen_include,
         )
     )
     Path(args.version_file).write_text(render_version(args.version))

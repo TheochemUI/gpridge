@@ -47,15 +47,32 @@ libhwy = ">=1.3.0,<2"
 benchmark = ">=1.9.5,<2"
 openblas = ">=0.3.32,<0.4"
 gcovr = ">=8.3,<9"
-mpmath = ">=1.3,<1.4"
 sympy = ">=1.13,<1.15"
 # test_strip_openblas_needed rewrites a DT_NEEDED entry with patchelf.
 patchelf = ">=0.17.2,<1"
-# test_stable_basis_nd. Stay below 1.4 so a solve that also has sympy 1.14
-# (mpmath<1.4) is not moved onto a sympy release candidate.
+# test_stable_basis_nd's enclosure. The default environment is what the
+# C++ workflows configure with, and it already has Catch2. Stay below 1.4
+# so a solve that also has sympy 1.14 (mpmath<1.4) is not moved onto a
+# sympy release candidate.
 mpmath = ">=1.3,<1.4"
+# The build SBOM checks license expressions against the SPDX list.
+license-expression = ">=30,<31"
+# test_dimer_pentamer_calls evaluates the Lennard-Jones oracle with ASE.
+ase = ">=3.27.0,<4"
+
+[pypi-dependencies]
+# test_gen_capnp_params and test_write_capnp_params_from_toml run under
+# meson when use_capnp is on, and import the compiled schema through it.
+pycapnp = "==2.1.0"
 
 [environments]
+# jsonschema, nanobind and spdx-tools live in their own feature because the
+# docs environment's cffconvert needs jsonschema < 4. pytest is not in that
+# feature. Meson configures in the default environment, and rgpot registers
+# ipi_driver_ase when this interpreter can import pytest. pytest stays in the
+# environments that run it: python, symbolic and petmad-assets. ASE is in
+# the default dependencies for test_dimer_pentamer_calls.
+default = {features = ["sbom-test"]}
 analysis = {features = ["analysis"]}
 bench = {features = ["bench", "scalapack"], solve-group = "default"}
 cutlass = {features = ["cutlass"], solve-group = "default"}
@@ -71,8 +88,13 @@ scalapack-cutlass = {features = ["scalapack", "cutlass"], solve-group = "default
 gpu-scalapack = {features = ["scalapack", "gpu-cuda"], solve-group = "gpu"}
 symbolic = {features = ["sympy_derivation"]}
 
+[feature.sbom-test.dependencies]
+jsonschema = ">=4,<5"
+nanobind = ">=2.10.2,<3"
+spdx-tools = ">=0.8,<0.9"
+
 [feature.analysis.dependencies]
-python = ">=3.10,<3.11"
+python = ">=3.11,<3.12"
 ase = ">=3.27.0,<4"
 h5py = ">=3.15.1,<4"
 ipython = ">=8.37.0,<9"
@@ -185,6 +207,9 @@ depends-on = ["mkrst", "doxybuild", "sphinxbld", "install-doxyhtml"]
 [feature.python.dependencies]
 nanobind = ">=2.10.2,<3"
 meson-python = ">=0.19.0,<0.20"
+python-build = ">=1.2,<2"
+meson = ">=1.10,<2"
+ninja = ">=1.13,<2"
 gcc_linux-64 = ">=14"
 gxx_linux-64 = ">=14"
 gfortran_linux-64 = ">=14"
@@ -203,10 +228,12 @@ polars = ">=1,<2"
 pyyaml = ">=6,<7"
 h5py = ">=3.15.1,<4"
 click = ">=8.1,<9"
-cffconvert = ">=2.0,<3"
 scikit-learn = ">=1.9.1,<2"
 
 [feature.python.pypi-dependencies]
+jsonschema = ">=4,<5"
+# test_build_sbom.py validates the SPDX 2.3 document with spdx-tools.
+spdx-tools = ">=0.8,<0.9"
 pycapnp = "==2.1.0"
 pydseamslib = ">=2.11.1"
 # featomic has no conda-forge build and snakemake needs python < 3.14 there,
@@ -238,6 +265,7 @@ jcim-figures-test = { cmd = "python paper/jcim/test_figures.py", depends-on = ["
 [feature.petmad_assets.dependencies]
 python = ">=3.11,<3.13"
 pytest = ">=9.0.2,<10"
+scipy = ">=1.15.0,<1.17.0"
 
 [feature.petmad_assets.pypi-dependencies]
 pycapnp = "==2.1.0"
@@ -252,7 +280,7 @@ prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 install-cbindgen = { cmd = "bash scripts/install_cbindgen_pixi.sh" }
 build = { cmd = "pip install --no-build-isolation -e .", depends-on = ["install-cbindgen"] }
 test = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ -v", depends-on = ["build"] }
-test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
+test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --ignore=python/tests/test_wheel_metadata.py --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 # Needs a meson build tree with gprn, gprd and libgpr_optim in ./builddir
 # (or GPRIDGE_BUILD_DIR): every code block of the org pages runs as written.
@@ -319,6 +347,7 @@ derive-feasible-start = { cmd = "pytest --noconftest python/tests/test_sympy_fea
 derive-kernel-approximations = { cmd = "pytest --noconftest python/tests/test_sympy_kernel_approximations.py -v" }
 derive-kff-contraction = { cmd = "pytest --noconftest python/tests/test_sympy_kff_contraction.py -v" }
 derive-climbing-image-trap-escape = { cmd = "pytest --noconftest python/tests/test_sympy_climbing_image_trap_escape.py -v" }
+derive-nlml-hvp = { cmd = "pytest --noconftest python/tests/test_sympy_nlml_hvp.py -v" }
 derive-joint-force-readiness = { cmd = "python scripts/derive_joint_force_readiness.py" }
 derive-manifold-energy-force-gp = { cmd = "python scripts/derive_sella_internal_coordinate_prior.py" }
 derive-soft-geodesic-energy-force-gp = { cmd = "python scripts/derive_soft_geodesic_energy_force_gp.py" }

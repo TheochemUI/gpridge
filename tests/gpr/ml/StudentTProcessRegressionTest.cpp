@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <vector>
 
 #include "../../../gpr/ml/StudentTProcessRegression.h"
 
@@ -363,6 +365,79 @@ void configureChainModel(Model& model, const AtomsConfiguration& conf_info)
     model.getLikGaussian().setSigma2(1e-8);
 }
 
+AtomsConfiguration makeTwoAtomPairConfig()
+{
+    AtomsConfiguration cfg;
+    cfg.n_pt = 1;
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype.setZero();
+    cfg.atoms_mov.type.resize(1, 2);
+    cfg.atoms_mov.type.setZero();
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.atomicNrs.resize(1, 2);
+    cfg.atomicNrs.setOnes();
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    return cfg;
+}
+
+InputParameters makeDefaultTpParams()
+{
+    InputParameters params;
+    params.gp_sigma2.value = 1e-4;
+    params.sigma2.value = 1e-4;
+    params.jitter_sigma2.value = 1e-4;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0.0;
+    params.prior_nu.value = 20.0;
+    params.prior_s2.value = 1.0;
+    params.max_iter.value = 400;
+    params.tolerance_func.value = 1e-3;
+    params.tolerance_sol.value = 1e-3;
+    params.report_level.value = 0;
+    params.optimization_alg.value = "SCG_opt";
+    return params;
+}
+
+Observation makeLjDimersObservation()
+{
+    constexpr int n_obs = 5;
+    constexpr int n_coords = 6;
+    Observation obs;
+    obs.R = FieldMatrixd::Zero(n_obs, n_coords);
+    obs.E = FieldMatrixd::Zero(n_obs, 1);
+    obs.G = FieldMatrixd::Zero(n_obs, n_coords);
+    for (int row = 0; row < n_obs; ++row) {
+        const double dx = 1.0 + 0.12 * row;
+        const double dy = 0.04 * row;
+        obs.R(row, 3) = dx;
+        obs.R(row, 4) = dy;
+        const double r2 = dx * dx + dy * dy;
+        const double inv6 = 1.0 / (r2 * r2 * r2);
+        const double inv12 = inv6 * inv6;
+        obs.E(row, 0) = 4.0 * (inv12 - inv6);
+        const double dE_dr_over_r = 4.0 * (-12.0 * inv12 + 6.0 * inv6) / r2;
+        obs.G(row, 0) = -dE_dr_over_r * dx;
+        obs.G(row, 1) = -dE_dr_over_r * dy;
+        obs.G(row, 3) = dE_dr_over_r * dx;
+        obs.G(row, 4) = dE_dr_over_r * dy;
+    }
+    return obs;
+}
+
+Observation makeLjQueryObservation()
+{
+    Observation q;
+    q.R = FieldMatrixd::Zero(1, 6);
+    q.R(0, 3) = 1.07;
+    q.R(0, 4) = 0.03;
+    q.E = FieldMatrixd::Zero(1, 1);
+    q.G = FieldMatrixd::Zero(1, 6);
+    return q;
+}
+
 }  // namespace
 
 TEST_F(StudentTProcessRegressionTest,
@@ -464,6 +539,155 @@ TEST_F(StudentTProcessRegressionTest,
     EXPECT_FALSE(this->assembleExactHessian(chain_ind, chain_x, chain_y, 2, H));
     EXPECT_FALSE(this->assembleExactHessianLocalDense(chain_ind, chain_x,
                                                       chain_y, 2, H));
+}
+
+TEST_F(StudentTProcessRegressionTest,
+       ReinitializePreservesSubtypeHyperpriorsStateAndPredictions)
+{
+    const AtomsConfiguration cfg = makeTwoAtomPairConfig();
+    const Observation obs = makeLjDimersObservation();
+    InputParameters params = makeDefaultTpParams();
+
+    StudentTProcessRegression tp;
+    tp.setHyperpriorParameters(3.5, 2.5);
+    tp.initialize(params, cfg);
+    tp.setHyperparameters(obs, cfg);
+    tp.optimize(obs);
+
+    const double prefactor_before = tp.getTPPrefactor();
+    const Eigen::VectorXd alpha_before = tp.getAlpha();
+    Observation mean_before = makeLjQueryObservation();
+    Observation var_before = makeLjQueryObservation();
+    tp.calculatePotential(mean_before);
+    tp.calculateVariance(var_before);
+
+    params.magnSigma2.value = tp.getSexpAtCovarianceFunction().getMagnSigma2();
+    params.sigma2.value = tp.likelihoodNoiseVariance();
+    params.gp_sigma2.value = tp.getSigma2();
+    params.max_iter.value = 25;
+    params.tolerance_func.value = 1e-4;
+    tp.initialize(params, cfg);
+
+    GaussianProcessRegression* base_ptr = &tp;
+    EXPECT_NE(dynamic_cast<StudentTProcessRegression*>(base_ptr), nullptr);
+    EXPECT_FALSE(base_ptr->exactNlmlHessianVectorAvailable());
+    EXPECT_DOUBLE_EQ(tp.getHyperpriorA(), 3.5);
+    EXPECT_DOUBLE_EQ(tp.getHyperpriorB(), 2.5);
+    EXPECT_DOUBLE_EQ(tp.getTPPrefactor(), prefactor_before);
+    EXPECT_EQ(tp.getAlpha(), alpha_before);
+
+    Observation mean_after = makeLjQueryObservation();
+    Observation var_after = makeLjQueryObservation();
+    tp.calculatePotential(mean_after);
+    tp.calculateVariance(var_after);
+    EXPECT_EQ(mean_after.E, mean_before.E);
+    EXPECT_EQ(mean_after.G, mean_before.G);
+    EXPECT_EQ(var_after.E, var_before.E);
+    EXPECT_EQ(var_after.G, var_before.G);
+
+    params.jitter_sigma2.value = 8.0e-4;
+    tp.initialize(params, cfg);
+    EXPECT_DOUBLE_EQ(tp.getJitterSigma2(), 8.0e-4);
+    EXPECT_DOUBLE_EQ(tp.getTPPrefactor(), prefactor_before);
+    EXPECT_EQ(tp.getAlpha(), alpha_before);
+}
+
+TEST_F(StudentTProcessRegressionTest,
+       ReinitRestoresHyperpriorsAndMarginalLikelihoodEffect)
+{
+    configureModel();
+    const InputParameters fixture_params = makeDefaultTpParams();
+
+    this->setHyperpriorParameters(3.5, 2.5);
+    this->initialize(fixture_params, conf_info);
+    configureModel();
+    const double energy_ref = this->evaluateEnergy(x, x_ind, y);
+    const double prefactor_ref = this->getTPPrefactor();
+    ASSERT_TRUE(std::isfinite(energy_ref));
+
+    this->setHyperpriorParameters(1e-20, 1e-20);
+    this->initialize(fixture_params, conf_info);
+    configureModel();
+    const double energy_flat = this->evaluateEnergy(x, x_ind, y);
+    const double prefactor_flat = this->getTPPrefactor();
+    ASSERT_TRUE(std::isfinite(energy_flat));
+    EXPECT_NE(energy_flat, energy_ref);
+    EXPECT_NE(prefactor_flat, prefactor_ref);
+
+    this->setHyperpriorParameters(3.5, 2.5);
+    this->initialize(fixture_params, conf_info);
+    configureModel();
+    const double energy_restored = this->evaluateEnergy(x, x_ind, y);
+    const double prefactor_restored = this->getTPPrefactor();
+    EXPECT_DOUBLE_EQ(this->getHyperpriorA(), 3.5);
+    EXPECT_DOUBLE_EQ(this->getHyperpriorB(), 2.5);
+    EXPECT_DOUBLE_EQ(energy_restored, energy_ref);
+    EXPECT_DOUBLE_EQ(prefactor_restored, prefactor_ref);
+}
+
+TEST_F(StudentTProcessRegressionTest,
+       PolymorphicReconstructionRestoresTpSubtypeHyperpriorsAndPredictions)
+{
+    const AtomsConfiguration cfg = makeTwoAtomPairConfig();
+    const Observation obs = makeLjDimersObservation();
+    const InputParameters params = makeDefaultTpParams();
+
+    auto fit_model = [&](GaussianProcessRegression& m) {
+        m.initialize(params, cfg);
+        m.setHyperparameters(obs, cfg);
+        m.optimize(obs);
+    };
+
+    StudentTProcessRegression fresh;
+    fresh.setHyperpriorParameters(3.5, 2.5);
+    fit_model(fresh);
+    Observation fresh_mean = makeLjQueryObservation();
+    Observation fresh_var = makeLjQueryObservation();
+    fresh.calculatePotential(fresh_mean);
+    fresh.calculateVariance(fresh_var);
+
+    StudentTProcessRegression flat;
+    flat.setHyperpriorParameters(1e-20, 1e-20);
+    fit_model(flat);
+    Observation flat_var = makeLjQueryObservation();
+    flat.calculateVariance(flat_var);
+    EXPECT_NE(fresh.getTPPrefactor(), flat.getTPPrefactor());
+    EXPECT_NE(fresh_var.E(0, 0), flat_var.E(0, 0));
+
+    // Train with flat hyperpriors first, then reconstruct and restore
+    // (3.5, 2.5).
+    std::unique_ptr<GaussianProcessRegression> model =
+        std::make_unique<StudentTProcessRegression>();
+    dynamic_cast<StudentTProcessRegression&>(*model).setHyperpriorParameters(
+        1e-20, 1e-20);
+    fit_model(*model);
+
+    model = std::make_unique<StudentTProcessRegression>();
+    auto* rebuilt_tp = dynamic_cast<StudentTProcessRegression*>(model.get());
+    ASSERT_NE(rebuilt_tp, nullptr);
+    EXPECT_FALSE(model->exactNlmlHessianVectorAvailable());
+    rebuilt_tp->setHyperpriorParameters(3.5, 2.5);
+    fit_model(*model);
+
+    EXPECT_DOUBLE_EQ(rebuilt_tp->getHyperpriorA(), 3.5);
+    EXPECT_DOUBLE_EQ(rebuilt_tp->getHyperpriorB(), 2.5);
+    EXPECT_EQ(rebuilt_tp->getTPPrefactor(), fresh.getTPPrefactor());
+    EXPECT_EQ(model->getAlpha(), fresh.getAlpha());
+    EXPECT_EQ(model->getSexpAtCovarianceFunction().getLengthScaleRef(),
+              fresh.getSexpAtCovarianceFunction().getLengthScaleRef());
+    EXPECT_EQ(model->getSexpAtCovarianceFunction().getMagnSigma2(),
+              fresh.getSexpAtCovarianceFunction().getMagnSigma2());
+    EXPECT_EQ(model->lastFitIterations(), fresh.lastFitIterations());
+
+    Observation rebuilt_mean = makeLjQueryObservation();
+    Observation rebuilt_var = makeLjQueryObservation();
+    model->calculatePotential(rebuilt_mean);
+    model->calculateVariance(rebuilt_var);
+    EXPECT_EQ(rebuilt_mean.E, fresh_mean.E);
+    EXPECT_EQ(rebuilt_mean.G, fresh_mean.G);
+    EXPECT_EQ(rebuilt_var.E, fresh_var.E);
+    EXPECT_EQ(rebuilt_var.G, fresh_var.G);
+    EXPECT_NE(rebuilt_var.E(0, 0), flat_var.E(0, 0));
 }
 
 }  // namespace tests

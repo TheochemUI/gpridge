@@ -61,7 +61,8 @@ public:
                              const std::vector<int>& group_slot,
                              double data_term_scale = 1.0);
     void predict(const EigenMatrix& rows, const Eigen::VectorXd& channels,
-                 Eigen::VectorXd* mean, Eigen::VectorXd* variance);
+                 Eigen::VectorXd* mean, Eigen::VectorXd* variance,
+                 bool stable_variance = false);
     void setTargets(const Eigen::VectorXd& targets);
     bool valid() const noexcept;
     Eigen::Index order() const noexcept;

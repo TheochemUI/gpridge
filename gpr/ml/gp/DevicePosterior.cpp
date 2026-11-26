@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../linalg/ExactSchur.h"
 #include "../../linalg/KokkosMolecularPosterior.h"
 #include "../../linalg/TeamFactor.h"
 
@@ -225,8 +226,10 @@ bool GaussianProcessRegression::predictDevicePosterior(Observation& image,
     aux::AuxiliaryFunctionality auxiliary;
     auxiliary.assembleMatrixOfRepetitiveCoordinates(image.R, rows, indices);
     const auto before = device_posterior_->stats();
-    device_posterior_->predict(rows, indices, variance ? nullptr : &result,
-                               variance ? &result : nullptr);
+    device_posterior_->predict(
+        rows, indices, variance ? nullptr : &result,
+        variance ? &result : nullptr,
+        variance && linalg::stablePosteriorVarianceEnabled());
     ++DeviceResidency::predictions;
     accountDeviceTransfers(before, device_posterior_->stats());
     if (variance) {

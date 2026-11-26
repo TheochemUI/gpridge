@@ -4,15 +4,18 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/ml/gp/NlmlHessianVector.h"
@@ -666,4 +669,350 @@ TEST(NlmlHessianVector, FailedProductTakesTheFiniteDifferencePathEverywhere)
         << shift << " against " << finite_shift;
     EXPECT_EQ(requested.lastStationarityModel(), 5);
     EXPECT_GT(requested.nlmlHessianVectorFallbacks(), fallbacks);
+}
+
+namespace {
+
+// A diatomic on a bond-length chart. The chart kernel has a magnitude and
+// one length scale; a theta one entry longer ends in the log of the learned
+// noise variance.
+struct ChartFixture {
+    gpr::GaussianProcessRegression model;
+    gpr::Observation observation;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    Eigen::VectorXd theta;
+};
+
+constexpr double kChartNoiseVariance = 0.05;
+
+gpr::AtomsConfiguration chartConfiguration()
+{
+    gpr::AtomsConfiguration cfg;
+    cfg.positions.resize(1, 6);
+    cfg.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    cfg.type.resize(1, 2);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(2);
+    cfg.atoms_mov.type.resize(1, 2);
+    cfg.atoms_mov.type.setZero();
+    for (gpr::Index_t atom = 0; atom < 2; ++atom) {
+        gpr::coord::set(cfg.atoms_mov.positions, 0, atom,
+                        gpr::coord::at(cfg.positions, atom));
+    }
+    cfg.atomicNrs.resize(1, 2);
+    cfg.atomicNrs.setConstant(1);
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+
+std::shared_ptr<const gpr::geometry::InternalCoordinateChart> bondChart()
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    Eigen::VectorXd anchor(6);
+    anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1)});
+    return std::make_shared<InternalCoordinateChart>(internals, anchor);
+}
+
+void buildChartFixture(ChartFixture& fixed, bool learn_noise,
+                       const std::string& curvature_mode = "exact")
+{
+    const gpr::AtomsConfiguration cfg = chartConfiguration();
+    gpr::InputParameters parameters;
+    parameters.curvature_mode.value = curvature_mode;
+    parameters.report_level.value = 0;
+    fixed.model.initialize(parameters, cfg);
+    fixed.model.setHssvdBackend(false);
+    fixed.model.setUseZBLPriorMean(false);
+    fixed.model.setDisableOutputNormalization(true);
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = 0.0;
+    fixed.model.setParameters(setup);
+    fixed.model.setInternalCoordinateChart(bondChart(), 0.4);
+    fixed.model.getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+    fixed.model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    fixed.model.getLikGaussian().setSigma2(kChartNoiseVariance);
+    fixed.model.getLikGaussian().setOptimizeSigma2(learn_noise);
+
+    const std::vector<double> distances = {0.82, 0.93, 1.04, 1.17, 1.31};
+    gpr::Observation& observation = fixed.observation;
+    const Eigen::Index n = static_cast<Eigen::Index>(distances.size());
+    observation.R.resize(n, 6);
+    observation.E.resize(n, 1);
+    observation.G = Eigen::MatrixXd::Zero(n, 6);
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const double d = distances[static_cast<std::size_t>(row)] - 1.0;
+        observation.R.row(row) << 0.0, 0.0, 0.0, 1.0 + d, 0.0, 0.0;
+        const double wobble = 0.03 * ((row % 2 == 0) ? 1.0 : -1.0);
+        observation.E(row, 0) = 2.0 * d * d + 3.0 * d * d * d + wobble;
+        const double slope = 4.0 * d + 9.0 * d * d - 2.0 * wobble;
+        observation.G(row, 0) = -slope;
+        observation.G(row, 3) = slope;
+    }
+    aux::AuxiliaryFunctionality aux;
+    aux.assembleMatrixOfRepetitiveCoordinates(observation.R, fixed.x,
+                                              fixed.x_ind);
+    aux.assembleVectorFromEnergyAndGradient(observation, fixed.y);
+
+    const Eigen::VectorXd base =
+        fixed.model.getSexpAtCovarianceFunction().combineParameters();
+    fixed.theta.resize(base.size() + (learn_noise ? 1 : 0));
+    fixed.theta.head(base.size()) = base;
+    if (learn_noise) fixed.theta(base.size()) = std::log(kChartNoiseVariance);
+}
+
+double chartEnergyAt(ChartFixture& fixed, const Eigen::VectorXd& theta)
+{
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient evaluated(energy, gradient);
+    fixed.model.evaluateEnergyAndGradient(theta, fixed.x, fixed.x_ind, fixed.y,
+                                          evaluated);
+    return energy;
+}
+
+Eigen::VectorXd chartGradientAt(ChartFixture& fixed,
+                                const Eigen::VectorXd& theta)
+{
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient evaluated(energy, gradient);
+    fixed.model.evaluateEnergyAndGradient(theta, fixed.x, fixed.x_ind, fixed.y,
+                                          evaluated);
+    return gradient;
+}
+
+// d/deps grad(theta + eps v), central differences at steps h and h / 2
+// combined by Richardson extrapolation (error O(h^4)).
+Eigen::VectorXd richardsonHessianVector(ChartFixture& fixed,
+                                        const Eigen::VectorXd& direction)
+{
+    const auto central = [&](double h) {
+        return Eigen::VectorXd(
+            (chartGradientAt(fixed, fixed.theta + h * direction) -
+             chartGradientAt(fixed, fixed.theta - h * direction)) /
+            (2.0 * h));
+    };
+    const double h = 0.02;
+    return (4.0 * central(0.5 * h) - central(h)) / 3.0;
+}
+
+// d^T H d from the objective's value alone: second central differences at
+// h and h / 2 combined by Richardson extrapolation.
+double richardsonCurvatureFromEnergy(ChartFixture& fixed,
+                                     const Eigen::VectorXd& direction)
+{
+    const double centre = chartEnergyAt(fixed, fixed.theta);
+    const auto second = [&](double h) {
+        return (chartEnergyAt(fixed, fixed.theta + h * direction) -
+                2.0 * centre +
+                chartEnergyAt(fixed, fixed.theta - h * direction)) /
+               (h * h);
+    };
+    const double h = 0.08;
+    return (4.0 * second(0.5 * h) - second(h)) / 3.0;
+}
+
+Eigen::VectorXd noiseDirection()
+{
+    Eigen::VectorXd direction(3);
+    direction << 0.3, -0.4, 0.7;
+    return direction;
+}
+
+}  // namespace
+
+TEST(NlmlHessianVector, ChartProductMatchesRichardsonGradientDifferences)
+{
+    for (const bool learn_noise: {false, true}) {
+        SCOPED_TRACE(learn_noise ? "learned noise" : "fixed noise");
+        ChartFixture fixed;
+        buildChartFixture(fixed, learn_noise);
+        ASSERT_TRUE(
+            fixed.model.getSexpAtCovarianceFunction().usesManifoldChart());
+        const Eigen::Index p = fixed.theta.size();
+        ASSERT_EQ(p, learn_noise ? 3 : 2);
+
+        Eigen::MatrixXd hessian(p, p);
+        for (Eigen::Index j = 0; j < p; ++j) {
+            const Eigen::VectorXd axis = Eigen::VectorXd::Unit(p, j);
+            const Eigen::VectorXd reference =
+                richardsonHessianVector(fixed, axis);
+            ASSERT_TRUE(chartGradientAt(fixed, fixed.theta).allFinite());
+            Eigen::VectorXd product;
+            ASSERT_TRUE(fixed.model.evaluateNlmlHessianVector(
+                fixed.x_ind, fixed.x, fixed.y, axis, product));
+            ASSERT_EQ(product.size(), p);
+            EXPECT_LE(maxAbs(product - reference),
+                      1.0e-6 * std::max(1.0, maxAbs(reference)))
+                << "column " << j;
+            hessian.col(j) = product;
+        }
+        EXPECT_LE((hessian - hessian.transpose()).cwiseAbs().maxCoeff(),
+                  1.0e-8 * std::max(1.0, hessian.cwiseAbs().maxCoeff()));
+
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(p);
+        direction(0) = 0.3;
+        direction(1) = -0.4;
+        if (learn_noise) direction(2) = 0.7;
+        Eigen::VectorXd product;
+        ASSERT_TRUE(fixed.model.evaluateNlmlHessianVector(
+            fixed.x_ind, fixed.x, fixed.y, direction, product));
+        EXPECT_LE(maxAbs(product - hessian * direction),
+                  1.0e-9 * std::max(1.0, maxAbs(product)));
+    }
+}
+
+TEST(NlmlHessianVector, FixedNoiseChartRefusesANoiseHessianVectorComponent)
+{
+    ChartFixture fixed;
+    buildChartFixture(fixed, /*learn_noise=*/false);
+    ASSERT_TRUE(chartGradientAt(fixed, fixed.theta).allFinite());
+    ASSERT_EQ(fixed.theta.size(), 2);
+
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(fixed.theta.size() + 1);
+    direction.head(fixed.theta.size()) << 0.3, -0.4;
+    direction(fixed.theta.size()) = 0.7;
+    Eigen::VectorXd product;
+    EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
+        fixed.x_ind, fixed.x, fixed.y, direction, product));
+}
+
+TEST(NlmlHessianVector, ChartProductKeepsTheFactorAndRefusesWhatItCannotDo)
+{
+    ChartFixture fixed;
+    buildChartFixture(fixed, /*learn_noise=*/true);
+    ASSERT_TRUE(chartGradientAt(fixed, fixed.theta).allFinite());
+    ASSERT_TRUE(fixed.model.hasTrainingCholeskyFactor(fixed.y.size()));
+    ASSERT_TRUE(fixed.model.exactNlmlHessianVectorAvailable());
+
+    const Eigen::MatrixXd factor = fixed.model.getL();
+    Eigen::VectorXd product;
+    ASSERT_TRUE(fixed.model.evaluateNlmlHessianVector(
+        fixed.x_ind, fixed.x, fixed.y, noiseDirection(), product));
+    Eigen::VectorXd again;
+    ASSERT_TRUE(fixed.model.evaluateNlmlHessianVector(
+        fixed.x_ind, fixed.x, fixed.y, noiseDirection(), again));
+    EXPECT_EQ(0.0, maxAbs(product - again));
+    ASSERT_EQ(factor.rows(), fixed.model.getL().rows());
+    ASSERT_EQ(factor.cols(), fixed.model.getL().cols());
+    if (factor.size() > 0) {
+        EXPECT_EQ(0, std::memcmp(factor.data(), fixed.model.getL().data(),
+                                 static_cast<std::size_t>(factor.size()) *
+                                     sizeof(double)));
+    }
+
+    // Longer than a noise-bearing theta, a direction has no parameter to
+    // act on.
+    Eigen::VectorXd too_long = Eigen::VectorXd::Ones(4);
+    Eigen::VectorXd refused;
+    EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
+        fixed.x_ind, fixed.x, fixed.y, too_long, refused));
+
+    fixed.model.setNlmlHessianVectorFailureForTesting(true);
+    EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
+        fixed.x_ind, fixed.x, fixed.y, noiseDirection(), refused));
+    fixed.model.setNlmlHessianVectorFailureForTesting(false);
+
+    fixed.model.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::LOO);
+    EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
+        fixed.x_ind, fixed.x, fixed.y, noiseDirection(), refused));
+}
+
+TEST(NlmlHessianVector, ChartCurvatureIncludesTheLearnedNoiseDirection)
+{
+    ChartFixture fixed;
+    buildChartFixture(fixed, /*learn_noise=*/true);
+    const Eigen::VectorXd direction = noiseDirection();
+    const double from_energy = richardsonCurvatureFromEnergy(fixed, direction);
+    const Eigen::VectorXd gradient_difference =
+        richardsonHessianVector(fixed, direction);
+    ASSERT_TRUE(chartGradientAt(fixed, fixed.theta).allFinite());
+    ASSERT_TRUE(std::isfinite(from_energy));
+    const double from_gradient = direction.dot(gradient_difference);
+
+    Eigen::VectorXd product;
+    ASSERT_TRUE(fixed.model.evaluateNlmlHessianVector(
+        fixed.x_ind, fixed.x, fixed.y, direction, product));
+    const double from_product = direction.dot(product);
+
+    double curvature = 0.0;
+    ASSERT_TRUE(fixed.model.evaluateDirectionalCurvature(
+        fixed.x_ind, fixed.x, fixed.y, direction, curvature));
+
+    const double scale = std::max(1.0, std::abs(from_gradient));
+    EXPECT_NEAR(from_energy, from_gradient, 1.0e-5 * scale);
+    EXPECT_NEAR(from_product, from_gradient, 1.0e-6 * scale);
+    EXPECT_NEAR(curvature, from_product, 1.0e-9 * scale);
+    EXPECT_NEAR(curvature, from_energy, 1.0e-5 * scale);
+
+    // The noise component alone carries curvature; a chart oracle that read
+    // only the first two entries of the direction reports none of it.
+    const Eigen::VectorXd noise_only = Eigen::VectorXd::Unit(3, 2);
+    const double noise_from_energy =
+        richardsonCurvatureFromEnergy(fixed, noise_only);
+    ASSERT_TRUE(chartGradientAt(fixed, fixed.theta).allFinite());
+    double noise_curvature = 0.0;
+    ASSERT_TRUE(fixed.model.evaluateDirectionalCurvature(
+        fixed.x_ind, fixed.x, fixed.y, noise_only, noise_curvature));
+    Eigen::VectorXd noise_product;
+    ASSERT_TRUE(fixed.model.evaluateNlmlHessianVector(
+        fixed.x_ind, fixed.x, fixed.y, noise_only, noise_product));
+    EXPECT_GT(std::abs(noise_product(2)), 1.0e-3);
+    EXPECT_NEAR(noise_curvature, noise_from_energy,
+                1.0e-5 * std::max(1.0, std::abs(noise_from_energy)));
+    EXPECT_NEAR(noise_curvature, noise_product(2),
+                1.0e-9 * std::max(1.0, std::abs(noise_product(2))));
+
+    // Every direction, not only the aligned ones, is d^T H d.
+    std::mt19937 rng(7);
+    std::normal_distribution<double> draw(0.0, 1.0);
+    for (int trial = 0; trial < 5; ++trial) {
+        Eigen::VectorXd random(3);
+        for (Eigen::Index i = 0; i < 3; ++i)
+            random(i) = draw(rng);
+        double c = 0.0;
+        ASSERT_TRUE(fixed.model.evaluateDirectionalCurvature(
+            fixed.x_ind, fixed.x, fixed.y, random, c));
+        Eigen::VectorXd hv;
+        ASSERT_TRUE(fixed.model.evaluateNlmlHessianVector(fixed.x_ind, fixed.x,
+                                                          fixed.y, random, hv));
+        EXPECT_NEAR(c, random.dot(hv),
+                    1.0e-9 * std::max(1.0, std::abs(random.dot(hv))))
+            << "trial " << trial;
+    }
+}
+
+TEST(NlmlHessianVector, ChartStationarityCheckTakesTheProductWithLearnedNoise)
+{
+    ChartFixture product;
+    buildChartFixture(product, /*learn_noise=*/true, "nlml_hessian_vector");
+    product.model.setParameters(product.theta);
+    product.model.setObjectiveStationaritySkipThreshold(
+        std::numeric_limits<double>::max());
+    ASSERT_TRUE(
+        product.model.getSexpAtCovarianceFunction().usesManifoldChart());
+    ASSERT_EQ(product.model.packInlaHyperparameters().size(), 3);
+    double shift = 0.0;
+    bool refreshed = false;
+    ASSERT_NO_THROW(
+        refreshed = product.model.refreshFullDataPosteriorIfObjectiveStationary(
+            product.observation, &shift));
+    static_cast<void>(refreshed);
+    EXPECT_EQ(product.model.nlmlHessianVectorFallbacks(), 0);
+    EXPECT_EQ(product.model.lastStationarityModel(), 6);
+    EXPECT_TRUE(std::isfinite(shift));
 }

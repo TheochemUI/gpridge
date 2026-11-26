@@ -516,6 +516,398 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
     EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
 }
 
+namespace {
+
+void configureSecantSession(gpr::neb::ActiveLearningSession& session,
+                            gpr::optim::SecantHessianMethod method,
+                            bool quadratic_prior_mean)
+{
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    gpr::optim::SecantHessianConfig config;
+    config.method = method;
+    config.consistency_check = true;
+    config.quadratic_prior_mean = quadratic_prior_mean;
+    session.setSecantHessianConfig(config);
+}
+
+Eigen::VectorXd secantProbePosition(double displacement)
+{
+    Eigen::VectorXd position = makeTwoAtomGPConfig().positions.row(0);
+    position(5) += displacement;
+    return position;
+}
+
+Eigen::VectorXd secantProbeGradient(double slope)
+{
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+    gradient(5) = slope;
+    return gradient;
+}
+
+int pairsCounted(const gpr::optim::SecantCurvatureCounts& counts)
+{
+    return counts.pairs_accepted + counts.pairs_rejected;
+}
+
+}  // namespace
+
+TEST(GPNEBTest, SecantCountsOnePairPerMeasurementWhateverTheImage)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    for (int row = 0; row < 3; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    EXPECT_EQ(pairsCounted(session.secantCounts()), 2)
+        << "the image stream and the session stream saw one measurement each";
+    const auto* image = session.imageSecantHessian(1);
+    ASSERT_NE(image, nullptr);
+    EXPECT_EQ(image->pairs(), session.globalSecantHessian().pairs())
+        << "the image stream still follows every measurement";
+}
+
+// Reconfigure rebuilds the secants from the measurement log. The per-image
+// warm-start seeds have to come back with that log; replaying only the global
+// stream leaves the climbing image with an empty Hessian.
+TEST(GPNEBTest, ReconfigureReplaysPerImageSecantSeeds)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    for (int image = 0; image < 2; ++image) {
+        for (int row = 0; row < 3; ++row) {
+            const double x = 0.1 * (row + 1);
+            const double slope = image == 0 ? x : -2.0 * x;
+            session.appendObservation(image, secantProbePosition(x),
+                                      0.5 * slope * x,
+                                      secantProbeGradient(slope));
+        }
+    }
+    // A row the dimer already counted must stay out of the session ledger
+    // when the measurement log is replayed.
+    const int accepted_before_replayed = session.secantCounts().pairs_accepted;
+    session.appendObservation(0, secantProbePosition(0.4), 0.08,
+                              secantProbeGradient(0.4),
+                              gpr::neb::ObservationRetention::AlreadyRecorded,
+                              gpr::optim::SecantAccounting::AlreadyCounted);
+    EXPECT_EQ(session.secantCounts().pairs_accepted, accepted_before_replayed);
+
+    const auto* image0 = session.imageSecantHessian(0);
+    const auto* image1 = session.imageSecantHessian(1);
+    ASSERT_NE(image0, nullptr);
+    ASSERT_NE(image1, nullptr);
+    ASSERT_TRUE(image0->available());
+    ASSERT_TRUE(image1->available());
+    const Eigen::MatrixXd hessian0 = image0->hessian();
+    const Eigen::MatrixXd hessian1 = image1->hessian();
+    ASSERT_FALSE(hessian0.isApprox(hessian1, 1.0e-8));
+    const auto pairs0 = image0->pairs();
+    const auto pairs1 = image1->pairs();
+    const auto global_pairs = session.globalSecantHessian().pairs();
+    const int accepted = session.secantCounts().pairs_accepted;
+
+    gpr::optim::SecantHessianConfig again;
+    again.method = gpr::optim::SecantHessianMethod::Bofill;
+    again.consistency_check = true;
+    session.setSecantHessianConfig(again);
+
+    const auto* replay0 = session.imageSecantHessian(0);
+    const auto* replay1 = session.imageSecantHessian(1);
+    ASSERT_NE(replay0, nullptr);
+    ASSERT_NE(replay1, nullptr);
+    EXPECT_EQ(replay0->pairs(), pairs0);
+    EXPECT_EQ(replay1->pairs(), pairs1);
+    EXPECT_TRUE(replay0->hessian().isApprox(hessian0, 0.0));
+    EXPECT_TRUE(replay1->hessian().isApprox(hessian1, 0.0));
+    EXPECT_EQ(session.globalSecantHessian().pairs(), global_pairs);
+    EXPECT_EQ(session.secantCounts().pairs_accepted, accepted);
+}
+
+// Measurements taken while the secant features are off stay in the log.
+// Re-enable rebuilds the per-image seeds from them. Dropping those rows
+// would restore only the earlier log and lose the image that measured them.
+TEST(GPNEBTest, DisabledSecantKeepsMeasurementsUntilReenabled)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    for (int row = 0; row < 3; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    gpr::optim::SecantHessianConfig off;
+    session.setSecantHessianConfig(off);
+    EXPECT_EQ(session.globalSecantHessian().pairs(), 0u);
+    for (int row = 3; row < 5; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    EXPECT_EQ(session.globalSecantHessian().pairs(), 0u);
+
+    gpr::optim::SecantHessianConfig on;
+    on.method = gpr::optim::SecantHessianMethod::Bofill;
+    on.consistency_check = true;
+    session.setSecantHessianConfig(on);
+    EXPECT_EQ(pairsCounted(session.secantCounts()), 4);
+    EXPECT_EQ(session.globalSecantHessian().pairs(), 4u);
+    const auto* image = session.imageSecantHessian(1);
+    ASSERT_NE(image, nullptr);
+    EXPECT_EQ(image->pairs(), 4u);
+}
+
+// A pruned training row leaves the reconfigure log with that geometry.
+// A true-force stream that never becomes a training row stays bounded.
+TEST(GPNEBTest, SecantReplayFollowsPrunedTrainingRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    for (int row = 0; row < 6; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(0, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    ASSERT_EQ(session.training_obs.R.rows(), 6);
+    ASSERT_TRUE(session.rollbackTrainingObservations(2));
+    ASSERT_EQ(session.training_obs.R.rows(), 2);
+
+    gpr::optim::SecantHessianConfig again;
+    again.method = gpr::optim::SecantHessianMethod::Bofill;
+    again.consistency_check = true;
+    session.setSecantHessianConfig(again);
+    EXPECT_EQ(session.globalSecantHessian().pairs(), 1u);
+    const auto* kept = session.imageSecantHessian(0);
+    ASSERT_NE(kept, nullptr);
+    EXPECT_EQ(kept->pairs(), 1u);
+
+    for (int row = 0; row < 300; ++row) {
+        const double x = 20.0 + 0.1 * row;
+        session.noteTrueForceSecant(1, secantProbePosition(x), 0.5 * x * x,
+                                    secantProbeGradient(x));
+    }
+    session.setSecantHessianConfig(again);
+    EXPECT_LT(session.globalSecantHessian().pairs(), 300u);
+}
+
+// More than kMaxSecantReplaySamples training rows. Reconfigure must
+// seed every retained row: the cap evicts only non-training notes, and
+// the training_obs fallback is the other way those rows enter.
+TEST(GPNEBTest, ReconfigureSeedsEveryTrainingRowPastTheReplayCap)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    constexpr int kRows = 257;
+    for (int row = 0; row < kRows; ++row) {
+        const double x = 0.05 * static_cast<double>(row + 1);
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    ASSERT_EQ(session.training_obs.R.rows(), kRows);
+    const auto seeded = session.globalSecantHessian().pairs();
+    ASSERT_EQ(seeded, static_cast<std::size_t>(kRows - 1));
+
+    gpr::optim::SecantHessianConfig again;
+    again.method = gpr::optim::SecantHessianMethod::Bofill;
+    again.consistency_check = true;
+    session.setSecantHessianConfig(again);
+
+    EXPECT_EQ(session.globalSecantHessian().pairs(), seeded);
+    const auto* image = session.imageSecantHessian(1);
+    ASSERT_NE(image, nullptr);
+    EXPECT_EQ(image->pairs(), seeded);
+}
+
+// Admitted training rows stay in the replay log. Dedup rejects and
+// repeated draws are not training rows, and non-training notes stay
+// inside the 256 cap, so the log is at most the admitted rows plus 256.
+TEST(GPNEBTest, SecantReplayStaysWithinAdmittedRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        params.sigma2.value = 1.0;
+        params.magnSigma2.value = 1.0;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    session.initialise();
+    auto& covariance = session.gp.getSexpAtCovarianceFunction();
+    covariance.setMagnSigma2(1.0);
+    covariance.setLengthScale(2.0);
+    session.setResolutionDedup(true);
+    gpr::optim::SecantHessianConfig config;
+    config.method = gpr::optim::SecantHessianMethod::Bofill;
+    config.consistency_check = true;
+    session.setSecantHessianConfig(config);
+    const double floor_d = session.observationResolutionFloor();
+    ASSERT_GT(floor_d, 0.0);
+    const double step = 20.0 * floor_d;
+    const double nudge = 0.2 * floor_d;
+
+    constexpr int kRows = 257;
+    std::vector<Eigen::VectorXd> admitted;
+    std::vector<Eigen::VectorXd> rejected;
+    admitted.reserve(static_cast<std::size_t>(kRows));
+    rejected.reserve(static_cast<std::size_t>(kRows));
+    for (int row = 0; row < kRows; ++row) {
+        const double x = step * static_cast<double>(row + 1);
+        const Eigen::VectorXd position = secantProbePosition(x);
+        admitted.push_back(position);
+        if (row % 2 == 0) {
+            session.appendObservation(position, 0.5 * x * x,
+                                      secantProbeGradient(x));
+            session.appendObservation(position, 0.25 * x * x,
+                                      secantProbeGradient(0.5 * x));
+        } else {
+            session.appendObservation(1, position, 0.5 * x * x,
+                                      secantProbeGradient(x));
+            session.appendObservation(1, position, 0.25 * x * x,
+                                      secantProbeGradient(0.5 * x));
+        }
+        const Eigen::VectorXd near = secantProbePosition(x + nudge);
+        rejected.push_back(near);
+        session.appendObservation(near, 0.1, secantProbeGradient(0.05));
+        const double note = 4000.0 + 0.25 * static_cast<double>(row);
+        session.noteTrueForceSecant(0, secantProbePosition(note),
+                                    0.5 * note * note,
+                                    secantProbeGradient(note));
+    }
+
+    ASSERT_EQ(session.training_obs.R.rows(), kRows);
+    ASSERT_EQ(session.resolutionDedupRejected(), kRows);
+    const auto rows = static_cast<std::size_t>(session.training_obs.R.rows());
+    EXPECT_LE(session.secantReplaySize(), rows + 256);
+    EXPECT_EQ(session.secantReplayTrainingRows(), rows);
+    for (const Eigen::VectorXd& position: admitted)
+        EXPECT_TRUE(session.secantReplayHoldsTrainingRow(position));
+    for (const Eigen::VectorXd& position: rejected)
+        EXPECT_FALSE(session.secantReplayHoldsTrainingRow(position));
+}
+
+TEST(GPNEBTest, SecantCountsOnePairPerMeasurementAcrossImages)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    for (int row = 0; row < 4; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(row % 2, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    EXPECT_EQ(pairsCounted(session.secantCounts()), 3);
+}
+
+// Along its measured steps the climbing image's secant is convex, so it has no
+// mode to climb. The climb must follow the live tangent rather than freeze the
+// tangent of the call that found nothing.
+TEST(GPNEBTest, UnresolvedClimbingSecantLeavesTheLiveTangent)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    gpr::neb::GPNEBConfig config;
+    config.secant_hessian.method = gpr::optim::SecantHessianMethod::Bofill;
+    config.secant_hessian.seed_curvature = true;
+    session.setSecantHessianConfig(config.secant_hessian);
+    for (int row = 0; row < 3; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    const auto* image = session.imageSecantHessian(1);
+    ASSERT_NE(image, nullptr);
+    ASSERT_TRUE(image->available());
+
+    gpr::neb::NEBPath path(secantProbePosition(-1.0), secantProbePosition(1.0),
+                           3, 1.0);
+    path.image(1).is_climbing = true;
+    ASSERT_NE(gpr::optim::secantSeedDirection(*image, path.tangentAt(1)).status,
+              gpr::optim::SecantSeedStatus::Seeded);
+    path.setClimbingCurvatureDirection(Eigen::VectorXd::Unit(6, 0));
+    gpr::neb::detail::installSecantClimbingDirection(path, &session, config);
+    EXPECT_EQ(path.climbingCurvatureDirection().size(), 0)
+        << path.climbingCurvatureDirection().transpose();
+}
+
+TEST(GPNEBTest, RefusedSecantPairNeverSetsTheReferenceEnergyOfAnySecant)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::BFGS,
+                           true);
+    session.appendObservation(1, secantProbePosition(0.0), 0.0,
+                              secantProbeGradient(0.0));
+    session.appendObservation(1, secantProbePosition(1.0), 0.5,
+                              secantProbeGradient(1.0));
+    // The gradient falls along the step, so BFGS refuses the pair.
+    session.appendObservation(1, secantProbePosition(2.0), 99.0,
+                              secantProbeGradient(0.5));
+    ASSERT_EQ(session.secantCounts().pairs_rejected, 1);
+    const auto& global = session.globalSecantHessian();
+    ASSERT_TRUE(global.hasReferenceEnergy());
+    EXPECT_DOUBLE_EQ(global.referenceEnergy(), 0.5);
+    EXPECT_DOUBLE_EQ(global.referencePosition()(5), 3.5 + 1.0);
+    const auto* image = session.imageSecantHessian(1);
+    ASSERT_NE(image, nullptr);
+    EXPECT_DOUBLE_EQ(image->referenceEnergy(), 0.5);
+    session.conditionGPOnTrainingData();
+    const auto prior = session.gp.retainSecantQuadraticPrior();
+    ASSERT_TRUE(prior.active);
+    EXPECT_DOUBLE_EQ(prior.energy, 0.5)
+        << "the quadratic mean expands about the accepted point";
+}
+
+TEST(GPNEBTest, AConsistencyProbeTheOracleDidNotDeliverIsNotCounted)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    auto config = gpr::optim::SecantHessianConfig();
+    config.consistency_check = true;
+    config.consistency_relative_tolerance = 0.0;
+    session.setSecantHessianConfig(config);
+    for (int row = 0; row < 3; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    session.conditionGPOnTrainingData();
+
+    int offered = 0;
+    EXPECT_FALSE(
+        session.purchaseSecantConsistencyProbe([&](const Eigen::VectorXd&) {
+            ++offered;
+            return false;
+        }));
+    EXPECT_EQ(offered, 1);
+    EXPECT_EQ(session.secantCounts().consistency_rejections, 1);
+    EXPECT_EQ(session.secantCounts().hvp_calls, 0)
+        << "a probe the oracle did not deliver is not an HVP call";
+
+    const double x = 0.3;
+    session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                              secantProbeGradient(x));
+    session.conditionGPOnTrainingData();
+    EXPECT_TRUE(
+        session.purchaseSecantConsistencyProbe([&](const Eigen::VectorXd&) {
+            ++offered;
+            return true;
+        }));
+    EXPECT_EQ(offered, 2);
+    EXPECT_EQ(session.secantCounts().hvp_calls, 1);
+}
+
 TEST(GPNEBTest, PruningRefreshesAppendedRowsOnTheGlobalFactor)
 {
     for (const bool nugget: {false, true}) {
@@ -2371,9 +2763,12 @@ TEST(GPNEBTest, MeasuredClimbingStepKeepsNoRadiusAfterMarginalProgress)
         gpr::neb::NEBPath path(positionAtDistance(1.0), positionAtDistance(1.0),
                                1, 0.0);
         path.image(1).positions = positionAtDistance(0.5);
-        const auto sampled = surface(path.image(1).positions);
-        const double energy = sampled.first;
-        const Eigen::VectorXd gradient = sampled.second;
+        // A plain vector, not a structured binding: the oracle lambda
+        // below is compiled into an OpenMP region, and Clang 18 rejects
+        // a capture of a binding.
+        const auto measured = surface(path.image(1).positions);
+        const double energy = measured.first;
+        const Eigen::VectorXd gradient = measured.second;
         path.image(1).energy = energy;
         path.image(1).gradient = gradient;
         path.image(1).evaluated = true;
@@ -5097,6 +5492,129 @@ TEST(GPNEBTest, ImageNeighborhoodRecoversPrunedRowFromArchive)
     EXPECT_EQ(model.archivedKeys().size(), 1u);
 
     session.setObservationArchive(nullptr);
+}
+
+// Image 1 of a three-image session whose local set is two selected rows
+// (global rows 0 and 1) followed by one archived row, the geometry of an
+// acquisition the global set no longer holds.
+struct ArchivedNeighbourFixture {
+    gpr::neb::ActiveLearningSession session;
+    std::unique_ptr<gpr::neb::ObservationArchive> archive;
+    std::vector<Eigen::VectorXd> positions;
+
+    explicit ArchivedNeighbourFixture(const std::string& name)
+    {
+        session.gp_setup = [](gpr::InputParameters& params,
+                              gpr::AtomsConfiguration& atoms_config) {
+            params = makeTwoAtomGPParams();
+            atoms_config = makeTwoAtomGPConfig();
+        };
+        session.initialise();
+        const std::string archive_dir = ::testing::TempDir() + "/" + name;
+        std::filesystem::remove_all(archive_dir);
+        std::vector<int> z;
+        const auto& nrs = session.atoms_config.atomicNrs;
+        for (Eigen::Index c = 0; c < nrs.size(); ++c) {
+            z.push_back(static_cast<int>(nrs(0, c)));
+        }
+        std::array<double, 9> box{};
+        box[0] = box[4] = box[8] = 25.0;
+        archive =
+            std::make_unique<gpr::neb::ObservationArchive>(archive_dir, z, box);
+        session.setObservationArchive(archive.get());
+        for (int i = 0; i < 3; ++i)
+            positions.push_back(acquire(i));
+
+        gpr::Observation reduced;
+        reduced.R.resize(2, session.training_obs.R.cols());
+        reduced.E.resize(2, 1);
+        reduced.G.resize(2, session.training_obs.G.cols());
+        for (int k = 0; k < 2; ++k) {
+            const int src = k == 0 ? 0 : 2;
+            reduced.R.row(k) = session.training_obs.R.row(src);
+            reduced.E(k, 0) = session.training_obs.E(src, 0);
+            reduced.G.row(k) = session.training_obs.G.row(src);
+        }
+        session.training_obs = reduced;
+        session.initializePerImage(3);
+        session.setImageNeighborhood(1, {0, 1}, &positions[1]);
+    }
+
+    ~ArchivedNeighbourFixture()
+    {
+        session.setObservationArchive(nullptr);
+    }
+
+    Eigen::VectorXd acquire(int i)
+    {
+        Eigen::VectorXd position = makeTwoAtomGPConfig().positions.row(0);
+        position(2) += 0.05 * static_cast<double>(i + 1);
+        position(5) -= 0.04 * static_cast<double>(i + 1);
+        session.appendObservation(position, -1.0 - 0.25 * i, 0.1 * position);
+        return position;
+    }
+};
+
+// An image's local set is its selected rows in selection order followed by
+// the archived rows. A row the image is oracled at afterwards joins the
+// selected rows, so the archived rows stay behind them, and a repeated draw
+// at a selected row refreshes that row and no other.
+TEST(GPNEBTest, ImageRowsBindToSelectedIndicesWhenArchivedRowsRideBehind)
+{
+    ArchivedNeighbourFixture fixture("gpneb-archive-binding");
+    auto& session = fixture.session;
+    const auto& positions = fixture.positions;
+    const auto& model = session.image_models[1];
+    ASSERT_EQ(model.archivedKeys().size(), 1u);
+    ASSERT_EQ(model.observations().R.rows(), 3);
+
+    const Eigen::VectorXd fresh = fixture.acquire(3);
+    ASSERT_TRUE(session.attachImageObservation(1, 2));
+    ASSERT_EQ(model.selectedIndices(), (std::vector<int>{0, 1, 2}));
+    ASSERT_EQ(model.observations().R.rows(), 4);
+    const auto& local = model.observations();
+    for (std::size_t k = 0; k < model.selectedIndices().size(); ++k) {
+        const int global = model.selectedIndices()[k];
+        EXPECT_TRUE(local.R.row(static_cast<Eigen::Index>(k))
+                        .isApprox(session.training_obs.R.row(global), 0.0))
+            << "local row " << k << " is not global row " << global;
+    }
+    EXPECT_TRUE(local.R.row(3).transpose().isApprox(positions[1], 1.0e-12))
+        << "the archived row moved off the end of the local set";
+
+    session.appendObservation(1, positions[0], -9.0, 0.3 * positions[0]);
+    ASSERT_EQ(local.R.rows(), 4);
+    for (Eigen::Index a = 0; a < local.R.rows(); ++a) {
+        for (Eigen::Index b = a + 1; b < local.R.rows(); ++b) {
+            EXPECT_FALSE(
+                (local.R.row(a).array() == local.R.row(b).array()).all())
+                << "local rows " << a << " and " << b << " are one geometry";
+        }
+    }
+    EXPECT_TRUE(local.R.row(0).transpose().isApprox(positions[0], 1.0e-12));
+    EXPECT_NEAR(local.E(0, 0), session.training_obs.E(0, 0), 1.0e-12);
+    EXPECT_TRUE(local.R.row(2).transpose().isApprox(fresh, 1.0e-12));
+}
+
+// Removing a selected global row removes that row from the image's local
+// set, wherever archived rows sit, and leaves the archived rows in place.
+TEST(GPNEBTest, RemovingASelectedRowKeepsTheArchivedRowsOfTheImage)
+{
+    ArchivedNeighbourFixture fixture("gpneb-archive-removal");
+    auto& session = fixture.session;
+    const auto& positions = fixture.positions;
+    const auto& model = session.image_models[1];
+    ASSERT_EQ(model.selectedIndices(), (std::vector<int>{0, 1}));
+    ASSERT_EQ(model.observations().R.rows(), 3);
+
+    session.compactAfterRowRemoval(0);
+    ASSERT_EQ(model.selectedIndices(), (std::vector<int>{0}));
+    const auto& local = model.observations();
+    ASSERT_EQ(local.R.rows(), 2);
+    EXPECT_TRUE(local.R.row(0).transpose().isApprox(positions[2], 1.0e-12))
+        << "the surviving selected row is not the one the index names";
+    EXPECT_TRUE(local.R.row(1).transpose().isApprox(positions[1], 1.0e-12))
+        << "the archived row was lost or moved";
 }
 
 // Rows already in the archive are completed oracle evaluations. Joining

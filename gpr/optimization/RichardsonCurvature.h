@@ -81,8 +81,9 @@ inline bool curvatureResolvedByStencil(double measured,
 }
 
 /// One central difference resolves the sign of the curvature only against
-/// an explicit third-derivative bound. If `|φ'''| ≤ third` on `[-step, step]`,
-/// `|(φ(step) - φ(-step)) / (2 step) - φ'(0)| ≤ third * step² / 6`
+/// an explicit third-derivative bound. If abs(phi''') <= third on
+/// [-step, step], abs((phi(step) - phi(-step)) / (2 * step) - phi'(0))
+/// <= third * step * step / 6
 /// (`centralCurvature_error`). The even residual
 /// `(φ(step) + φ(-step)) / 2 - φ(0)` is `φ''(0) step² / 2` and does not
 /// bound that error: `φ(t) = t - 100 t³` at `step = 0.2` has even residual 0
