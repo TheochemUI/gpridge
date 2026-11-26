@@ -13,6 +13,124 @@ covers error handling, oracle failures and compiler requirements;
 
 * Derived types
 
+** ~BQConfig~
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) :: dimension
+integer(c_int) :: kernel
+integer(c_int) :: ard
+integer(c_int) :: hyper_mode
+real(c_double) :: magn_sigma2
+real(c_double) :: lengthscale
+real(c_double) :: extra_sigma2
+integer(c_int) :: optimize_extra_sigma2
+real(c_double) :: jitter_sigma2
+real(c_double) :: kappa_max
+integer(c_int) :: use_prior_mean
+real(c_double) :: ls_prior_mu
+real(c_double) :: ls_prior_s2
+real(c_double) :: ls_prior_nu
+real(c_double) :: tp_hyperprior_a
+real(c_double) :: tp_hyperprior_b
+integer(c_int) :: quad_nodes
+integer(c_int) :: gl_max_panels
+integer(c_int) :: max_iter
+real(c_double) :: tol_func
+real(c_double) :: tol_sol
+integer(c_int) :: report_level
+integer(c_int) :: interpolate_candidate_noise
+#+end_src
+
+** ~BQIntegralReport~
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+real(c_double) :: mean
+real(c_double) :: variance
+real(c_double) :: std_dev
+real(c_double) :: prior_integral_variance
+real(c_double) :: explained_variance
+real(c_double) :: mean_shift_variance
+real(c_double) :: aleatoric_variance
+real(c_double) :: epistemic_variance
+real(c_double) :: hyperparameter_variance
+real(c_double) :: loo_calibration_scale
+real(c_double) :: tp_variance_scale
+real(c_double) :: condition_number
+real(c_double) :: effective_nugget
+integer(c_int) :: quadrature_models
+#+end_src
+
+** ~BQUncertainty~
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+real(c_double) :: mean
+real(c_double) :: variance
+real(c_double) :: gp_variance
+real(c_double) :: observation_noise_variance
+real(c_double) :: hyperparameter_variance
+real(c_double) :: numerical_abs_tolerance
+real(c_double) :: loo_predictive_scale
+real(c_double) :: variance_model
+real(c_double) :: measure_mass
+integer(c_int) :: quadrature_models
+#+end_src
+
+** ~FESConfig~
+
+gpr_fes_config_t (ABI 1.23). fes_config_defaults() fills it.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: kernel = 0
+integer(c_int) :: ard = 0
+#+end_src
+
+** ~FESRateConfig~
+
+gpr_fes_rate_config_t (ABI 1.23). fes_rate_config_defaults() fills it; beta must then be set.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: posterior_samples = 0
+integer(c_int64_t) :: seed = 0
+real(c_double) :: beta = 0.0_c_double
+real(c_double) :: credible_mass = 0.0_c_double
+real(c_double) :: saddle_tolerance = 0.0_c_double
+#+end_src
+
+** ~FESRateReport~
+
+gpr_fes_rate_report_t (ABI 1.23).
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+real(c_double) :: barrier_mean = 0.0_c_double
+real(c_double) :: barrier_std = 0.0_c_double
+real(c_double) :: barrier_lower = 0.0_c_double
+real(c_double) :: barrier_upper = 0.0_c_double
+real(c_double) :: prefactor_mean = 0.0_c_double
+real(c_double) :: prefactor_std = 0.0_c_double
+real(c_double) :: rate_mean = 0.0_c_double
+real(c_double) :: rate_std = 0.0_c_double
+real(c_double) :: rate_lower = 0.0_c_double
+real(c_double) :: rate_upper = 0.0_c_double
+integer(c_int) :: samples_requested = 0
+integer(c_int) :: samples_accepted = 0
+real(c_double) :: saddle_gradient_norm = 0.0_c_double
+#+end_src
+
 ** ~ModelConfig~
 
 GP/TP model configuration (gpr_model_config_t). The initializers are gpr_model_config_defaults(), which ModelConfig() returns.
@@ -36,6 +154,7 @@ real(c_double) :: tp_hyperprior_a = 1.0d-20
 real(c_double) :: tp_hyperprior_b = 1.0d-20
 integer(c_int) :: use_zbl_prior_mean = 0
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: use_hssvd_backend = 1
 #+end_src
 
 ** ~MarginalLikelihoodReport~
@@ -70,6 +189,32 @@ real(c_double) :: calibration_scale
 real(c_double) :: mean_standardized_residual
 real(c_double) :: rms_standardized_residual
 real(c_double) :: mean_log_predictive_density
+#+end_src
+
+** ~BQLooReport~
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+type(CalibrationReport) :: summary
+integer(c_size_t) :: z_score_count
+#+end_src
+
+** ~BQFitReport~
+
+Result of a Bayesian quadrature hyperparameter fit (ABI 1.17): the MarginalLikelihoodReport fields plus the number of failed trial points.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+real(c_double) :: objective
+real(c_double) :: log_determinant
+real(c_double) :: quadratic
+real(c_double) :: signal_variance
+real(c_double) :: noise_variance
+integer(c_int) :: n_lengthscales
+integer(c_int) :: optimizer_iterations
+integer(c_int) :: failed_trials
 #+end_src
 
 ** ~NEBConfig~
@@ -130,7 +275,7 @@ integer(c_int) :: use_ff_prior_mean = 0
 
 ** ~MinimizeConfig~
 
-Minimizer configuration (gpr_minimize_config_t). The initializers are gpr_minimize_config_defaults(), which MinimizeConfig() returns.
+Minimizer configuration (gpr_minimize_config_t). The initializers are gpr_minimize_config_defaults(), which MinimizeConfig() returns. max_iter bounds outer surrogate-relaxation cycles (up to 200 inner surrogate steps by default; override via gpr_minimize_request_max_inner_steps).
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -200,6 +345,7 @@ real(c_double) :: es_t_min = 0.15d0
 real(c_double) :: es_delta_explore = 0.35d0
 integer(c_int) :: es_half_life = 50
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: vibrational_stencil = 0
 #+end_src
 
 ** ~DimerReport~
@@ -252,6 +398,83 @@ integer(c_int) :: index = 0
 integer(c_long) :: n_certificate_calls = 0
 #+end_src
 
+** ~DerivativeOptions~
+
+Options of the derivative primitives (gpr_derivative_options_t, ABI 1.20). The wrappers set struct_size.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: energy_unit = GPR_ENERGY_UNIT_NATIVE
+integer(c_int) :: length_unit = GPR_LENGTH_UNIT_NATIVE
+integer(c_int) :: project_rigid = 0
+real(c_double) :: max_energy_std = 0.0d0
+real(c_double) :: variance_step = 0.0d0
+#+end_src
+
+** ~DerivativeReport~
+
+Report of one derivative call (gpr_derivative_report_t, ABI 1.20). Written on success and on GPR_ERR_OUT_OF_SUPPORT.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: energy_unit = 0
+integer(c_int) :: length_unit = 0
+integer(c_int) :: n_points = 0
+integer(c_int) :: projected = 0
+real(c_double) :: max_energy_std = 0.0d0
+integer(c_int) :: max_energy_std_point = -1
+real(c_double) :: max_translation_residual = -1.0d0
+real(c_double) :: max_rotation_residual = -1.0d0
+integer(c_int) :: factor_appended = -1
+#+end_src
+
+** ~HTSTOptions~
+
+Prefactor options (gpr_htst_options_t, ABI 1.20); start from gpr_htst_options_defaults().
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: enabled = 1
+integer(c_int) :: mode = GPR_HTST_REFINED
+integer(c_int) :: project_translation = 1
+integer(c_int) :: project_rotation = 1
+integer(c_int) :: max_measured = 0
+real(c_double) :: omega_scale = 1.0d0
+real(c_double) :: tolerance = 1.0d-3
+real(c_double) :: fd_step = 1.0d-3
+real(c_double) :: variance_step = 0.0d0
+#+end_src
+
+** ~HTSTHalf~
+
+One half of the prefactor (gpr_htst_half_t, ABI 1.20).
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: status = GPR_HTST_UNAVAILABLE
+integer(c_int) :: kind = GPR_HTST_MINIMUM
+integer(c_int) :: source = GPR_HTST_SOURCE_REFINED
+integer(c_int) :: n_coords = 0
+integer(c_int) :: n_projected = 0
+integer(c_int) :: n_modes = 0
+integer(c_int) :: n_negative = 0
+integer(c_int) :: oracle_calls = 0
+integer(c_int) :: n_measured = 0
+integer(c_int) :: converged = 0
+real(c_double) :: ln_sum = 0.0d0
+real(c_double) :: ln_sum_std = 0.0d0
+real(c_double) :: imaginary_frequency = 0.0d0
+real(c_double) :: omega_scale = 0.0d0
+#+end_src
+
 ** ~LocalBandConfig~
 
 Local-band knobs (gpr_local_band_config_t). The initializers are gpr_local_band_config_defaults(), which LocalBandConfig() returns.
@@ -289,6 +512,7 @@ integer(c_int) :: cycles = 2
 integer(c_int) :: sweep = 0
 integer(c_int) :: force_stop_certificate = 0
 real(c_double) :: certificate_step = 0.0d0
+integer(c_int) :: vibrational_stencil = 0
 #+end_src
 
 ** ~PeriodicBandConfig~
@@ -484,8 +708,17 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%fit_stop_reason~ | ~gpmodel_fit_stop_reason~ |
 | ~%set_rff_features~ | ~gpmodel_set_rff_features~ |
 | ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
+| ~%set_rigid_null_deflation~ | ~gpmodel_set_rigid_null_deflation~ |
+| ~%get_rigid_null_deflation~ | ~gpmodel_get_rigid_null_deflation~ |
 | ~%predict_energy_variance_interval~ | ~gpmodel_predict_energy_variance_interval~ |
 | ~%noise_floor_report~ | ~gpmodel_noise_floor_report~ |
+| ~%mean_hessian_batch~ | ~gpmodel_mean_hessian_batch~ |
+| ~%mean_hessian_action_batch~ | ~gpmodel_mean_hessian_action_batch~ |
+| ~%hessian_bilinear_covariance~ | ~gpmodel_hessian_bilinear_covariance~ |
+| ~%hessian_trace_variance~ | ~gpmodel_hessian_trace_variance~ |
+| ~%posterior_variance_batch~ | ~gpmodel_posterior_variance_batch~ |
+| ~%condition_fixed~ | ~gpmodel_condition_fixed~ |
+| ~%condition_fixed_hessian~ | ~gpmodel_condition_fixed_hessian~ |
 | ~%model_type~ | ~gpmodel_model_type~ |
 | ~%n_lengthscales~ | ~gpmodel_n_lengthscales~ |
 | ~%get_lengthscales~ | ~gpmodel_get_lengthscales~ |
@@ -495,6 +728,8 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%get_sigma2~ | ~gpmodel_get_sigma2~ |
 | ~%set_sigma2~ | ~gpmodel_set_sigma2~ |
 | ~%get_jitter~ | ~gpmodel_get_jitter~ |
+| ~%set_hssvd_backend~ | ~gpmodel_set_hssvd_backend~ |
+| ~%get_hssvd_backend~ | ~gpmodel_get_hssvd_backend~ |
 | ~%get_alpha~ | ~gpmodel_get_alpha~ |
 | ~%n_observations~ | ~gpmodel_n_observations~ |
 | ~%tp_prefactor~ | ~gpmodel_tp_prefactor~ |
@@ -702,7 +937,7 @@ subroutine gpmodel_prediction_factors(self, R_query, n_coords, energy, scale, me
 
 *** ~%fit_iterations~
 
-Optimizer iterations the last train ran, or -1 if missing.
+Optimizer iterations the last train ran, or -1 if missing. With rgmin the count is the SCG steps plus the L-BFGS fallback steps; with the builtin SCG it is the SCG steps only.
 
 #+begin_src fortran :eval no :why declaration-listing
 function gpmodel_fit_iterations(self) result(iters)
@@ -754,6 +989,28 @@ subroutine gpmodel_get_rff_selection(self, selection, ierr)
   integer, intent(out), optional :: ierr
 #+end_src
 
+*** ~%set_rigid_null_deflation~
+
+Enable or disable rigid-motion nullspace deflation on training factorizations.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_rigid_null_deflation(self, enabled, ierr)
+  class(GPModel), intent(inout) :: self
+  logical, intent(in) :: enabled
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%get_rigid_null_deflation~
+
+Query whether rigid-motion nullspace deflation is enabled.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpmodel_get_rigid_null_deflation(self, ierr) result(enabled)
+  class(GPModel), intent(in) :: self
+  integer, intent(out), optional :: ierr
+  logical :: enabled
+#+end_src
+
 *** ~%predict_energy_variance_interval~
 
 Certified energy-variance intervals for n_queries contiguous points (ABI 1.14).
@@ -775,6 +1032,120 @@ Condition-floored noise and certificate gap of the trained model (ABI 1.14).
 subroutine gpmodel_noise_floor_report(self, report, ierr)
   class(GPModel), intent(in) :: self
   type(NoiseFloorReport), intent(out) :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%mean_hessian_batch~
+
+Posterior-mean Hessians at n_points contiguous points: H_out holds n_points row-major n_coords x n_coords blocks. residuals (6 per point) receives the rigid-generator norms //H g_k// of the raw Hessian.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_mean_hessian_batch(self, R, n_points, n_coords, H_out, options, residuals, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:)
+  integer, intent(in) :: n_points, n_coords
+  real(c_double), contiguous :: H_out(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  real(c_double), intent(inout), contiguous, optional, target :: residuals(:)
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%mean_hessian_action_batch~
+
+Posterior-mean Hessian actions: V holds n_vectors vectors per point (point-major); Hv_out the same layout.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_mean_hessian_action_batch(self, R, n_points, n_coords, V, n_vectors, Hv_out, options, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:), V(:)
+  integer, intent(in) :: n_points, n_coords, n_vectors
+  real(c_double), contiguous :: Hv_out(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%hessian_bilinear_covariance~
+
+Posterior covariance of v_i^T H w_j, one (n_left*n_right)^2 block per point. A probabilistic estimate, not a bound.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_hessian_bilinear_covariance(self, R, n_points, n_coords, V, n_left, W, n_right, cov_out, options, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:), V(:), W(:)
+  integer, intent(in) :: n_points, n_coords, n_left, n_right
+  real(c_double), contiguous :: cov_out(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%hessian_trace_variance~
+
+Posterior variance of tr(A dH) for one symmetric A per point.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_hessian_trace_variance(self, R, n_points, n_coords, A, var_out, options, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:), A(:)
+  integer, intent(in) :: n_points, n_coords
+  real(c_double), contiguous :: var_out(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%posterior_variance_batch~
+
+Posterior variance of the energy and of each gradient component.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_posterior_variance_batch(self, R, n_points, n_coords, var_E, var_G, options, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:)
+  integer, intent(in) :: n_points, n_coords
+  real(c_double), contiguous :: var_E(:), var_G(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%condition_fixed~
+
+Condition on n_new oracle rows at fixed hyperparameters, then predict energy, gradient and their variances at n_query points. When H_new or hvp is supplied, the fixed-point Hessian is validated and used in subsequent Vineyard prefactor calculations at R_new.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_condition_fixed(self, R_new, E_new, G_new, n_new, R_query, n_query, n_coords, E_out, G_out, var_E, var_G, options, report, ierr, H_new, hvp, user_data)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R_new(:), E_new(:), G_new(:)
+  real(c_double), intent(in), contiguous :: R_query(:)
+  integer, intent(in) :: n_new, n_query, n_coords
+  real(c_double), contiguous :: E_out(:), G_out(:), var_E(:), var_G(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+  real(c_double), intent(in), contiguous, optional, target :: H_new(:)
+  procedure(gpr_hvp_interface), optional :: hvp
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+*** ~%condition_fixed_hessian~
+
+Condition on a fixed point with an optional exact Hessian H_new or Hessian-vector-product callback hvp, then predict at n_query points.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_condition_fixed_hessian(self, R_new, E_new, G_new, n_new, R_query, n_query, n_coords, E_out, G_out, var_E, var_G, H_new, hvp, user_data, options, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R_new(:), E_new(:), G_new(:)
+  real(c_double), intent(in), contiguous :: R_query(:)
+  integer, intent(in) :: n_new, n_query, n_coords
+  real(c_double), contiguous :: E_out(:), G_out(:), var_E(:), var_G(:)
+  real(c_double), intent(in), contiguous, optional, target :: H_new(:)
+  procedure(gpr_hvp_interface), optional :: hvp
+  type(c_ptr), intent(in), optional :: user_data
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
   integer, intent(out), optional :: ierr
 #+end_src
 
@@ -876,6 +1247,28 @@ subroutine gpmodel_get_jitter(self, val, ierr)
   integer, intent(out), optional :: ierr
 #+end_src
 
+*** ~%set_hssvd_backend~
+
+Select the HS-SVD stable-basis backend for the next training call.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_hssvd_backend(self, enabled, ierr)
+  class(GPModel), intent(inout) :: self
+  logical, intent(in) :: enabled
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%get_hssvd_backend~
+
+Return whether the HS-SVD stable-basis backend is selected.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_get_hssvd_backend(self, enabled, ierr)
+  class(GPModel), intent(in) :: self
+  logical, intent(out) :: enabled
+  integer, intent(out), optional :: ierr
+#+end_src
+
 *** ~%get_alpha~
 
 Posterior mean weights. size(alpha) is the buffer capacity passed to C. A short or empty buffer returns GPR_ERR_INVALID_ARG and is not written. Capacity beyond the weight vector is left unchanged.
@@ -940,6 +1333,7 @@ NEB result (wraps opaque C handle with path data).
 | ~%energies~ | ~neb_energies~ |
 | ~%max_energy_image~ | ~neb_max_energy_image~ |
 | ~%report~ | ~neb_report~ |
+| ~%prefactor~ | ~neb_prefactor~ |
 | ~%is_valid~ | ~neb_is_valid~ |
 | ~%release~ | ~neb_release~ |
 
@@ -1047,6 +1441,22 @@ subroutine neb_report(self, report, stat, errmsg)
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
 
+*** ~%prefactor~
+
+A half of this GP NEB result, as gpr_search_prefactor.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine neb_prefactor(self, point, half, frequencies, measured, n_coords, stat, errmsg)
+  class(NEBResult), intent(in) :: self
+  integer, intent(in) :: point
+  type(HTSTHalf), intent(inout) :: half
+  real(c_double), intent(inout), contiguous, optional, target :: frequencies(:)
+  integer(c_int), intent(inout), contiguous, optional, target :: measured(:)
+  integer, intent(in), optional :: n_coords
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
 *** ~%is_valid~
 
 #+begin_src fortran :eval no :why declaration-listing
@@ -1130,6 +1540,105 @@ subroutine pot_release(self)
   class(PotentialHandle), intent(inout) :: self
 #+end_src
 
+** ~FESSurrogate~
+
+Gaussian process over a free energy F(s) on collective variables. Point arrays are s(dimension, n): one column per point.
+
+| Binding | Implementation |
+|---------+----------------|
+| ~%dimension~ | ~fes_dimension~ |
+| ~%n_observations~ | ~fes_n_observations~ |
+| ~%train~ | ~fes_train~ |
+| ~%predict~ | ~fes_predict~ |
+| ~%rate_path~ | ~fes_rate_path~ |
+| ~%is_valid~ | ~fes_is_valid~ |
+| ~%get_handle~ | ~fes_get_handle~ |
+| ~%release~ | ~fes_release~ |
+
+*** ~%dimension~
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_dimension(self) result(n)
+  class(FESSurrogate), intent(in) :: self
+  integer :: n
+#+end_src
+
+*** ~%n_observations~
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_n_observations(self) result(n)
+  class(FESSurrogate), intent(in) :: self
+  integer :: n
+#+end_src
+
+*** ~%train~
+
+Train on F at the columns of s. grad_F and grad_noise_var must have the shape of s (dimension x n). grad_present (n) is with them, or all three are absent. Any other shape is rejected.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine fes_train(self, s, F, F_noise_var, grad_F, grad_noise_var, grad_present, stat, errmsg)
+  class(FESSurrogate), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: s(:,:), F(:)
+  real(c_double), intent(in), optional :: F_noise_var(:)
+  real(c_double), intent(in), optional :: grad_F(:,:), grad_noise_var(:,:)
+  logical, intent(in), optional :: grad_present(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+*** ~%predict~
+
+Posterior mean F(n) at the n columns of s, with the mean gradient grad_F(dimension, n) and the latent variance var_F(n) when present. Outputs of any other shape are rejected unwritten.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine fes_predict(self, s, F, grad_F, var_F, stat, errmsg)
+  class(FESSurrogate), intent(in) :: self
+  real(c_double), intent(in), contiguous :: s(:,:)
+  real(c_double), intent(inout) :: F(:)
+  real(c_double), intent(inout), optional :: grad_F(:,:), var_F(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+*** ~%rate_path~
+
+Posterior-sampled Kramers rate along the columns of path. The indices are 1-based; diffusion(dimension) is the diagonal of the diffusion tensor.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine fes_rate_path(self, path, reactant, product, diffusion, config, report, stat, errmsg)
+  class(FESSurrogate), intent(in) :: self
+  real(c_double), intent(in), contiguous :: path(:,:)
+  integer, intent(in) :: reactant, product
+  real(c_double), intent(in), contiguous :: diffusion(:)
+  type(FESRateConfig), intent(in) :: config
+  type(FESRateReport), intent(inout) :: report
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+*** ~%is_valid~
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_is_valid(self) result(valid)
+  class(FESSurrogate), intent(in) :: self
+  logical :: valid
+#+end_src
+
+*** ~%get_handle~
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_get_handle(self) result(h)
+  class(FESSurrogate), intent(in) :: self
+  type(c_ptr) :: h
+#+end_src
+
+*** ~%release~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine fes_release(self)
+  class(FESSurrogate), intent(inout) :: self
+#+end_src
+
 * Callback interfaces
 
 Abstract interfaces for the procedures a search calls back.
@@ -1176,7 +1685,415 @@ subroutine gpr_force_with_uncertainty_interface(n_atoms, positions, &
 end subroutine
 #+end_src
 
+** ~gpr_hvp_interface~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_hvp_interface(n_coords, positions, vector, hv_out, &
+    user_data) bind(C)
+  integer(c_int), value :: n_coords
+  real(c_double), intent(in) :: positions(n_coords), vector(n_coords)
+  real(c_double), intent(out) :: hv_out(n_coords)
+  type(c_ptr), value :: user_data
+end subroutine
+#+end_src
+
 * Module procedures
+
+** ~c_gpr_bq_config_defaults~
+
+#+begin_src fortran :eval no :why declaration-listing
+function c_gpr_bq_config_defaults()
+#+end_src
+
+** ~c_gpr_bq_create~
+
+#+begin_src fortran :eval no :why declaration-listing
+type(c_ptr) function c_gpr_bq_create(config)
+  type(BQConfig), intent(in) :: config
+#+end_src
+
+** ~c_gpr_bq_destroy~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine c_gpr_bq_destroy(bq)
+  type(c_ptr), value :: bq
+#+end_src
+
+** ~c_gpr_bq_reset~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_reset(bq, config)
+  type(c_ptr), value :: bq
+  type(BQConfig), intent(in) :: config
+#+end_src
+
+** ~c_gpr_bq_dimension~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_dimension(bq)
+  type(c_ptr), value :: bq
+#+end_src
+
+** ~c_gpr_bq_n_observations~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_n_observations(bq)
+  type(c_ptr), value :: bq
+#+end_src
+
+** ~c_gpr_bq_n_lengthscales~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_n_lengthscales(bq)
+  type(c_ptr), value :: bq
+#+end_src
+
+** ~c_gpr_bq_train_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_train_checked(bq, X, X_len, y, y_len, noise, noise_len, n, d)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: X(*), y(*), noise(*)
+  integer(c_size_t), value :: X_len, y_len, noise_len
+  integer(c_int), value :: n, d
+#+end_src
+
+** ~c_gpr_bq_train_bounded_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_train_bounded_checked(bq, X, X_len, y, y_len, noise, noise_len, lower, lower_len, upper, upper_len, n, d)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: X(*), y(*), noise(*), lower(*), upper(*)
+  integer(c_size_t), value :: X_len, y_len, noise_len, lower_len, upper_len
+  integer(c_int), value :: n, d
+#+end_src
+
+** ~c_gpr_bq_append_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_append_checked(bq, X, X_len, y, y_len, noise, noise_len, n, d, refit)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: X(*), y(*), noise(*)
+  integer(c_size_t), value :: X_len, y_len, noise_len
+  integer(c_int), value :: n, d, refit
+#+end_src
+
+** ~c_gpr_bq_fit_hyperparameters_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_fit_hyperparameters_checked(bq, mode, report, ls, nls)
+  type(c_ptr), value :: bq
+  integer(c_int), value :: mode
+  type(*) :: report
+  real(c_double) :: ls(*)
+  integer(c_size_t), value :: nls
+#+end_src
+
+** ~c_gpr_bq_get_lengthscales_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_get_lengthscales_checked(bq, out, n)
+  type(c_ptr), value :: bq
+  real(c_double) :: out(*)
+  integer(c_size_t), value :: n
+#+end_src
+
+** ~c_gpr_bq_set_lengthscales_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_set_lengthscales_checked(bq, values, n)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: values(*)
+  integer(c_size_t), value :: n
+#+end_src
+
+** ~c_gpr_bq_get_magn_sigma2~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_get_magn_sigma2(bq, out)
+  type(c_ptr), value :: bq
+  real(c_double) :: out
+#+end_src
+
+** ~c_gpr_bq_set_magn_sigma2~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_set_magn_sigma2(bq, value)
+  type(c_ptr), value :: bq
+  real(c_double), value :: value
+#+end_src
+
+** ~c_gpr_bq_get_extra_sigma2~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_get_extra_sigma2(bq, out)
+  type(c_ptr), value :: bq
+  real(c_double) :: out
+#+end_src
+
+** ~c_gpr_bq_set_extra_sigma2~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_set_extra_sigma2(bq, value)
+  type(c_ptr), value :: bq
+  real(c_double), value :: value
+#+end_src
+
+** ~c_gpr_bq_predict_batch_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_predict_batch_checked(bq, X, X_len, mean, mean_len, var, var_len, n, d)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: X(*)
+  real(c_double) :: mean(*), var(*)
+  integer(c_size_t), value :: X_len, mean_len, var_len
+  integer(c_int), value :: n, d
+#+end_src
+
+** ~c_gpr_bq_kernel_mean_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_kernel_mean_checked(bq, lower, nl, upper, nu, X, nx, n, d, z, nz)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: lower(*), upper(*), X(*)
+  real(c_double) :: z(*)
+  integer(c_size_t), value :: nl, nu, nx, nz
+  integer(c_int), value :: n, d
+#+end_src
+
+** ~c_gpr_bq_kernel_double_integral_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_kernel_double_integral_checked(bq, lower, nl, upper, nu, d, omega)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: lower(*), upper(*)
+  integer(c_size_t), value :: nl, nu
+  integer(c_int), value :: d
+  real(c_double) :: omega
+#+end_src
+
+** ~c_gpr_bq_integrate_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_integrate_checked(bq, lower, nl, upper, nu, d, mean, var)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: lower(*), upper(*)
+  integer(c_size_t), value :: nl, nu
+  integer(c_int), value :: d
+  real(c_double) :: mean, var
+#+end_src
+
+** ~c_gpr_bq_integrate_report_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_integrate_report_checked(bq, lower, nl, upper, nu, d, report)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: lower(*), upper(*)
+  integer(c_size_t), value :: nl, nu
+  integer(c_int), value :: d
+  type(*) :: report
+#+end_src
+
+** ~c_gpr_bq_integrate_measure_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_integrate_measure_checked(bq, kind, lower, nl, upper, nu, mean, nm, cov, nc, d, mout, vout, mass)
+  type(c_ptr), value :: bq
+  integer(c_int), value :: kind, d
+  real(c_double), intent(in) :: lower(*), upper(*), mean(*), cov(*)
+  integer(c_size_t), value :: nl, nu, nm, nc
+  real(c_double) :: mout, vout, mass
+#+end_src
+
+** ~c_gpr_bq_integrate_uncertainty_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_integrate_uncertainty_checked(bq, kind, lower, nl, upper, nu, mean, nm, cov, nc, d, report)
+  type(c_ptr), value :: bq
+  integer(c_int), value :: kind, d
+  real(c_double), intent(in) :: lower(*), upper(*), mean(*), cov(*)
+  integer(c_size_t), value :: nl, nu, nm, nc
+  type(*) :: report
+#+end_src
+
+** ~c_gpr_bq_set_basis~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_set_basis(bq, basis)
+  type(c_ptr), value :: bq
+  integer(c_int), value :: basis
+#+end_src
+
+** ~c_gpr_bq_get_basis~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_get_basis(bq, basis)
+  type(c_ptr), value :: bq
+  integer(c_int) :: basis
+#+end_src
+
+** ~c_gpr_bq_integrate_cumulative_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_integrate_cumulative_checked(bq, lower, nl, upper, nu, nlim, d, mean, nm, cov, nc)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: lower(*), upper(*)
+  real(c_double) :: mean(*), cov(*)
+  integer(c_size_t), value :: nl, nu, nm, nc
+  integer(c_int), value :: nlim, d
+#+end_src
+
+** ~c_gpr_bq_sample_cumulative_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_sample_cumulative_checked(bq, lower, nl, upper, nu, nlim, d, ndraw, seed, draws, n)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: lower(*), upper(*)
+  integer(c_size_t), value :: nl, nu, n
+  integer(c_int), value :: nlim, d, ndraw
+  integer(c_int64_t), value :: seed
+  real(c_double) :: draws(*)
+#+end_src
+
+** ~c_gpr_bq_candidate_variance_reduction_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_candidate_variance_reduction_checked(bq, lower, nl, upper, nu, X, nx, noise, nn, ncan, d, delta, nd)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: lower(*), upper(*), X(*), noise(*)
+  real(c_double) :: delta(*)
+  integer(c_size_t), value :: nl, nu, nx, nn, nd
+  integer(c_int), value :: ncan, d
+#+end_src
+
+** ~c_gpr_bq_select_batch_candidates_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_select_batch_candidates_checked(bq, lower, nl, upper, nu, X, nx, noise, nn, ncan, d, batch, selected, ns, reduction, nr)
+  type(c_ptr), value :: bq
+  real(c_double), intent(in) :: lower(*), upper(*), X(*), noise(*)
+  integer(c_int) :: selected(*)
+  real(c_double) :: reduction(*)
+  integer(c_size_t), value :: nl, nu, nx, nn, ns, nr
+  integer(c_int), value :: ncan, d, batch
+#+end_src
+
+** ~c_gpr_bq_calibrate_loo_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_calibrate_loo_checked(bq, probability, report)
+  type(c_ptr), value :: bq
+  real(c_double), value :: probability
+  type(*) :: report
+#+end_src
+
+** ~c_gpr_bq_calibrate_loo_scores_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_bq_calibrate_loo_scores_checked(bq, probability, report, scores, n)
+  type(c_ptr), value :: bq
+  real(c_double), value :: probability
+  type(*) :: report
+  real(c_double) :: scores(*)
+  integer(c_size_t), value :: n
+#+end_src
+
+** ~c_gpr_fes_config_init~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_config_init(out, out_size)
+  type(FESConfig), intent(inout) :: out
+  integer(c_size_t), value :: out_size
+#+end_src
+
+** ~c_gpr_fes_rate_config_init~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_rate_config_init(out, out_size)
+  type(FESRateConfig), intent(inout) :: out
+  integer(c_size_t), value :: out_size
+#+end_src
+
+** ~c_gpr_fes_create~
+
+#+begin_src fortran :eval no :why declaration-listing
+type(c_ptr) function c_gpr_fes_create(dimension, model_config, fes_config, grad_noise_var, grad_noise_var_len)
+  integer(c_int), value :: dimension
+  type(ModelConfig), intent(in) :: model_config
+  type(FESConfig), intent(in) :: fes_config
+  type(c_ptr), value :: grad_noise_var
+  integer(c_size_t), value :: grad_noise_var_len
+#+end_src
+
+** ~c_gpr_fes_destroy~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine c_gpr_fes_destroy(fes)
+  type(c_ptr), value :: fes
+#+end_src
+
+** ~c_gpr_fes_dimension~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_dimension(fes)
+  type(c_ptr), value :: fes
+#+end_src
+
+** ~c_gpr_fes_n_observations~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_n_observations(fes)
+  type(c_ptr), value :: fes
+#+end_src
+
+** ~c_gpr_fes_noise_from_weights_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_noise_from_weights_checked(weights, weights_len, reference_variance, min_relative_weight, noise, noise_len, n_obs)
+  real(c_double), intent(in) :: weights(*)
+  integer(c_size_t), value :: weights_len
+  real(c_double), value :: reference_variance, min_relative_weight
+  real(c_double) :: noise(*)
+  integer(c_size_t), value :: noise_len
+  integer(c_int), value :: n_obs
+#+end_src
+
+** ~c_gpr_fes_train_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_train_checked(fes, s, s_len, F, F_len, F_noise, F_noise_len, grad, grad_len, grad_noise, grad_noise_len, present, present_len, n_obs, dimension)
+  type(c_ptr), value :: fes
+  real(c_double), intent(in) :: s(*), F(*)
+  integer(c_size_t), value :: s_len, F_len
+  type(c_ptr), value :: F_noise, grad, grad_noise, present
+  integer(c_size_t), value :: F_noise_len, grad_len, grad_noise_len
+  integer(c_size_t), value :: present_len
+  integer(c_int), value :: n_obs, dimension
+#+end_src
+
+** ~c_gpr_fes_predict_batch_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_predict_batch_checked(fes, s, s_len, F, F_len, grad, grad_len, var, var_len, n_queries, dimension)
+  type(c_ptr), value :: fes
+  real(c_double), intent(in) :: s(*)
+  real(c_double) :: F(*)
+  type(c_ptr), value :: grad, var
+  integer(c_size_t), value :: s_len, F_len, grad_len, var_len
+  integer(c_int), value :: n_queries, dimension
+#+end_src
+
+** ~c_gpr_fes_rate_path_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_rate_path_checked(fes, path, path_len, n_path, dimension, reactant_index, product_index, diffusion, diffusion_len, config, report)
+  type(c_ptr), value :: fes
+  real(c_double), intent(in) :: path(*), diffusion(*)
+  integer(c_size_t), value :: path_len, diffusion_len
+  integer(c_int), value :: n_path, dimension, reactant_index, product_index
+  type(FESRateConfig), intent(in) :: config
+  type(FESRateReport), intent(inout) :: report
+#+end_src
 
 ** ~gpr_lj_energy~
 
@@ -1340,7 +2257,7 @@ function gpr_last_status() result(status)
 
 ** ~gpr_backend_name~
 
-"slate", "scalapack", "kokkos", "cusolver", "stdpar" or "eigen".
+"slate", "scalapack", "kokkos", "cusolver", "cholmod", "stdpar" or "eigen".
 
 #+begin_src fortran :eval no :why declaration-listing
 function gpr_backend_name() result(name)
@@ -1542,7 +2459,7 @@ subroutine gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle,
 
 ** ~gpr_minimize~
 
-GP-accelerated minimization from R_init. R_final, E_final and G_final are an oracle evaluation; converged is true when its gradient norm is below conv_tol. The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
+GP-accelerated minimization from R_init. R_final, E_final and G_final are always an exact oracle evaluation at R_final (never a surrogate prediction or an averaged near-coincident row); converged is true when its gradient norm is below conv_tol. config%max_iter bounds outer surrogate-relaxation cycles (up to 200 inner steps each by default, or the cap set by gpr_minimize_request_max_inner_steps). The first failed oracle evaluation ends the run with GPR_ERR_ORACLE.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, G_final, user_data)
@@ -1558,6 +2475,17 @@ subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converg
   character(len=*), intent(inout), optional :: errmsg
   real(c_double), intent(inout), optional :: G_final(:)
   type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_minimize_request_max_inner_steps~
+
+Set the inner surrogate L-BFGS step cap (default 200, must be >= 1) for the next gpr_minimize call on this thread. The request is consumed by that call, including when validation rejects it.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_minimize_request_max_inner_steps(max_inner_steps, stat, errmsg)
+  integer, intent(in) :: max_inner_steps
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
 #+end_src
 
 ** ~gpr_dimer_search_potential~
@@ -1696,7 +2624,7 @@ subroutine gpr_neb_search_periodic_potential(force, atomic_nrs, R_initial, R_fin
 
 ** ~gpr_neb_request_index_certificate~
 
-Ask the next band search on this thread for the index certificate. step 0 keeps the library stencil step.
+Ask the next band search on this thread for the index certificate. step 0 keeps the library stencil step. On the periodic band searches a nonzero step takes precedence over LocalBandConfig%certificate_step.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_neb_request_index_certificate(enable, step, stat, errmsg)
@@ -1708,11 +2636,22 @@ subroutine gpr_neb_request_index_certificate(enable, step, stat, errmsg)
 
 ** ~gpr_neb_request_sidpp~
 
-Select SIDPP (true) or classic IDPP (false) for the next NEB search on this thread. SIDPP is the library default.
+Select SIDPP (true) or classic IDPP (false) for the next NEB search on this thread. SIDPP is the library default. The periodic band searches take PeriodicBandConfig%initial alone, so the request has no effect on them; they still consume it.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
   logical, intent(in) :: enable
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_neb_request_vibrational_stencil~
+
+Stencil of the next non-local NEB search on this thread. mode 0 measures every coordinate; mode 1 measures the vibrational directions. A local or periodic band takes LocalBandConfig instead.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_neb_request_vibrational_stencil(mode, stat, errmsg)
+  integer, intent(in) :: mode
   integer, intent(out), optional :: stat
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
@@ -1851,6 +2790,131 @@ function gpr_periodic_band_config_defaults() result(config)
   type(PeriodicBandConfig) :: config
 #+end_src
 
+** ~fes_config_defaults~
+
+gpr_fes_config_init() of the loaded library.
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_config_defaults() result(config)
+  type(FESConfig) :: config
+#+end_src
+
+** ~fes_rate_config_defaults~
+
+gpr_fes_rate_config_init() of the loaded library.
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_rate_config_defaults() result(config)
+  type(FESRateConfig) :: config
+#+end_src
+
+** ~fes_noise_from_weights~
+
+Noise variances from relative sample weights; an approximation that ignores correlation between samples (see the C reference). noise_var has one entry per weight.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine fes_noise_from_weights(weights, reference_variance, min_relative_weight, noise_var, stat, errmsg)
+  real(c_double), intent(in), contiguous :: weights(:)
+  real(c_double), intent(in) :: reference_variance, min_relative_weight
+  real(c_double), intent(inout) :: noise_var(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_derivative_options_defaults~
+
+gpr_derivative_options_defaults() with struct_size set.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_derivative_options_defaults() result(options)
+  type(DerivativeOptions) :: options
+#+end_src
+
+** ~gpr_htst_options_defaults~
+
+gpr_htst_options_defaults() with struct_size set.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_htst_options_defaults() result(options)
+  type(HTSTOptions) :: options
+#+end_src
+
+** ~gpr_htst_half_from_hessian~
+
+The half of a caller's row-major Hessian H at x. masses holds one value per moving atom; absent means unit masses.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_htst_half_from_hessian(H, x, kind, half, options, masses, frequencies, stat, errmsg)
+  real(c_double), intent(in), contiguous :: H(:), x(:)
+  integer, intent(in) :: kind
+  type(HTSTHalf), intent(inout) :: half
+  type(HTSTOptions), intent(in), optional :: options
+  real(c_double), intent(in), contiguous, optional, target :: masses(:)
+  real(c_double), intent(inout), contiguous, optional, target :: frequencies(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_htst_half~
+
+The half at x from a trained model and an oracle; the options' mode says which of the two it needs. measured receives one flag per frequency: 1 for an oracle-measured mode.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_htst_half(x, kind, half, model, oracle, options, masses, frequencies, measured, stat, errmsg, user_data)
+  real(c_double), intent(in), contiguous :: x(:)
+  integer, intent(in) :: kind
+  type(HTSTHalf), intent(inout) :: half
+  class(GPModel), intent(in), optional :: model
+  procedure(gpr_oracle_interface), optional :: oracle
+  type(HTSTOptions), intent(in), optional :: options
+  real(c_double), intent(in), contiguous, optional, target :: masses(:)
+  real(c_double), intent(inout), contiguous, optional, target :: frequencies(:)
+  integer(c_int), intent(inout), contiguous, optional, target :: measured(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_htst_ln_prefactor~
+
+ln nu = minimum%ln_sum - saddle%ln_sum and its GP-variance spread.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_htst_ln_prefactor(minimum, saddle, ln_nu, ln_nu_std, stat, errmsg)
+  type(HTSTHalf), intent(in) :: minimum, saddle
+  real(c_double), intent(out) :: ln_nu
+  real(c_double), intent(out), optional :: ln_nu_std
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_request_prefactor~
+
+Opt this thread's later searches into prefactor halves. Absent options set enabled and the surrogate. Searches stay off until this call.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_request_prefactor(options, masses, stat, errmsg)
+  type(HTSTOptions), intent(in), optional, target :: options
+  real(c_double), intent(in), contiguous, optional, target :: masses(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_search_prefactor~
+
+A half (GPR_HTST_REACTANT, TRANSITION or PRODUCT) of the last search on this thread. n_coords is required with frequencies or measured.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, stat, errmsg)
+  integer, intent(in) :: point
+  type(HTSTHalf), intent(inout) :: half
+  real(c_double), intent(inout), contiguous, optional, target :: frequencies(:)
+  integer(c_int), intent(inout), contiguous, optional, target :: measured(:)
+  integer, intent(in), optional :: n_coords
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
 * Named constants
 
 ** Error codes
@@ -1869,6 +2933,8 @@ function gpr_periodic_band_config_defaults() result(config)
 | ~GPR_ERR_ORACLE~ | -9 |
 | ~GPR_ERR_UNSUPPORTED~ | -10 |
 | ~GPR_ERR_ABI~ | -11 |
+| ~GPR_ERR_OUT_OF_SUPPORT~ | -12 |
+| ~GPR_ERR_UNIT_MISMATCH~ | -13 |
 | ~GPR_ERR_INTERNAL~ | -99 |
 
 ** C ABI version this module was written against (gpr_optim_c.h)
@@ -1876,7 +2942,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 16 |
+| ~GPR_C_ABI_MINOR~ | 23 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
@@ -1904,6 +2970,42 @@ function gpr_periodic_band_config_defaults() result(config)
 | ~GPR_NEB_FORCE_TOLERANCE~ | 1 |
 | ~GPR_NEB_MODEL_NOISE_FLOOR~ | 2 |
 
+** Unit tags of the derivative primitives (gpr_energy_unit_t, gpr_length_unit_t, ABI 1.20). Labels only; nothing is converted
+
+| Name | Value |
+|------+-------|
+| ~GPR_ENERGY_UNIT_NATIVE~ | 0 |
+| ~GPR_ENERGY_UNIT_EV~ | 1 |
+| ~GPR_ENERGY_UNIT_HARTREE~ | 2 |
+| ~GPR_ENERGY_UNIT_KCAL_PER_MOL~ | 3 |
+| ~GPR_ENERGY_UNIT_KJ_PER_MOL~ | 4 |
+| ~GPR_LENGTH_UNIT_NATIVE~ | 0 |
+| ~GPR_LENGTH_UNIT_ANGSTROM~ | 1 |
+| ~GPR_LENGTH_UNIT_BOHR~ | 2 |
+| ~GPR_LENGTH_UNIT_NANOMETER~ | 3 |
+
+** Harmonic prefactors (gpr_htst_*_t, ABI 1.20)
+
+| Name | Value |
+|------+-------|
+| ~GPR_HTST_REFINED~ | 0 |
+| ~GPR_HTST_MEASURED~ | 1 |
+| ~GPR_HTST_SURROGATE~ | 2 |
+| ~GPR_HTST_MINIMUM~ | 0 |
+| ~GPR_HTST_SADDLE~ | 1 |
+| ~GPR_HTST_OK~ | 0 |
+| ~GPR_HTST_NOT_CONVERGED~ | 1 |
+| ~GPR_HTST_WRONG_INDEX~ | 2 |
+| ~GPR_HTST_UNAVAILABLE~ | 3 |
+| ~GPR_HTST_SOURCE_REFINED~ | 0 |
+| ~GPR_HTST_SOURCE_MEASURED~ | 1 |
+| ~GPR_HTST_SOURCE_STENCIL~ | 2 |
+| ~GPR_HTST_SOURCE_SURROGATE~ | 3 |
+| ~GPR_HTST_SOURCE_CONDITIONED~ | 4 |
+| ~GPR_HTST_REACTANT~ | 0 |
+| ~GPR_HTST_TRANSITION~ | 1 |
+| ~GPR_HTST_PRODUCT~ | 2 |
+
 ** Model type enumerators
 
 | Name | Value |
@@ -1917,6 +3019,14 @@ function gpr_periodic_band_config_defaults() result(config)
 |------+-------|
 | ~GPR_OPT_SCG~ | 0 |
 | ~GPR_OPT_FACTORIZED~ | 2 |
+
+** Posterior solver on ModelConfig%use_hssvd_backend. Zero keeps HS-SVD
+
+| Name | Value |
+|------+-------|
+| ~GPR_HSSVD_BACKEND_DEFAULT~ | 0 |
+| ~GPR_HSSVD_BACKEND_HSSVD~ | 1 |
+| ~GPR_HSSVD_BACKEND_CHOLESKY~ | 2 |
 
 ** NEB modes (gpr_neb_mode_t)
 
@@ -1978,6 +3088,28 @@ function gpr_periodic_band_config_defaults() result(config)
 | ~GPR_DIST_MAX_1D_LOG~ | 0 |
 | ~GPR_DIST_RMSD~ | 1 |
 | ~GPR_DIST_EMD~ | 2 |
+
+** Scalar GP / Bayesian quadrature (ABI 1.17)
+
+| Name | Value |
+|------+-------|
+| ~GPR_BQ_KERNEL_SE~ | 0 |
+| ~GPR_BQ_KERNEL_MATERN32_PRODUCT~ | 1 |
+| ~GPR_BQ_KERNEL_MATERN52_PRODUCT~ | 2 |
+| ~GPR_BQ_KERNEL_MATERN32_ISOTROPIC~ | 3 |
+| ~GPR_BQ_KERNEL_MATERN52_ISOTROPIC~ | 4 |
+| ~GPR_BQ_HYPER_FIXED~ | 0 |
+| ~GPR_BQ_HYPER_ML~ | 1 |
+| ~GPR_BQ_HYPER_MAP~ | 2 |
+| ~GPR_BQ_HYPER_TP_MARGINAL~ | 3 |
+| ~GPR_BQ_HYPER_MARGINALIZED~ | 4 |
+| ~GPR_BQ_MEASURE_LEBESGUE_BOX~ | 0 |
+| ~GPR_BQ_MEASURE_UNIFORM_BOX~ | 1 |
+| ~GPR_BQ_MEASURE_GAUSSIAN~ | 2 |
+| ~GPR_BQ_BASIS_FOLLOW_CONFIG~ | -1 |
+| ~GPR_BQ_BASIS_NONE~ | 0 |
+| ~GPR_BQ_BASIS_CONSTANT~ | 1 |
+| ~GPR_BQ_BASIS_AFFINE~ | 2 |
 
 ** Initial path of a periodic band (gpr_periodic_band_initial_t)
 

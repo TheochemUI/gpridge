@@ -4,10 +4,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <utility>
 
 #include "gpr/auxiliary/InverseDistanceDescriptor.h"
+#include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/covariance_functions/SexpatCF.h"
 
 namespace {
@@ -154,6 +158,61 @@ TEST(FarFieldDescriptor, DistantFrozenFeaturesRemainLinearAcrossTheRadius)
     conf.pair_cutoff = 5.0;
     EXPECT_THROW(gpr::InverseDistanceDescriptor::compute(moved, conf, a, 4.0),
                  std::invalid_argument);
+}
+
+// Descriptor row k is the radial feature featurePairs names: its gradient on
+// the first atom, the negative on a moving second atom, and a zero row when
+// a cutoff leaves the pair out.
+TEST(FarFieldDescriptor, FeaturePairsNameTheJacobianRows)
+{
+    for (const auto& [cutoff, radius]:
+         {std::pair{0.0, 0.0}, std::pair{2.0, 0.0}, std::pair{0.0, 4.0}}) {
+        SCOPED_TRACE(cutoff);
+        SCOPED_TRACE(radius);
+        auto conf = configuration();
+        conf.pair_cutoff = cutoff;
+        conf.pair_cutoff_width = cutoff > 0.0 ? 0.5 : 0.0;
+        const gpr::Coord x = conf.atoms_mov.positions;
+        const Eigen::Index moving = conf.atoms_mov.type.size();
+        Eigen::VectorXd phi;
+        gpr::EigenMatrix jacobian;
+        gpr::InverseDistanceDescriptor::computeWithJacobian(x, conf, phi,
+                                                            jacobian, radius);
+        const auto pairs =
+            gpr::InverseDistanceDescriptor::featurePairs(conf, radius);
+        ASSERT_EQ(static_cast<Eigen::Index>(pairs.size()), jacobian.rows());
+        ASSERT_EQ(
+            static_cast<int>(pairs.size()),
+            gpr::InverseDistanceDescriptor::featureDimension(conf, radius));
+
+        std::map<std::pair<Eigen::Index, Eigen::Index>,
+                 const gpr::CutoffPairFeature*>
+            present;
+        const auto rows = gpr::radialPairFeatures(x, conf, radius);
+        for (const auto& feature: rows.front())
+            present[{feature.first, feature.second}] = &feature;
+        std::size_t absent = 0;
+        for (std::size_t k = 0; k < pairs.size(); ++k) {
+            Eigen::VectorXd expected = Eigen::VectorXd::Zero(3 * moving);
+            const auto found = present.find(pairs[k]);
+            if (found == present.end()) {
+                ++absent;
+            } else {
+                const auto& feature = *found->second;
+                expected.segment<3>(3 * feature.first) = feature.gradient;
+                if (feature.second < moving)
+                    expected.segment<3>(3 * feature.second) = -feature.gradient;
+                present.erase(found);
+            }
+            EXPECT_LE((jacobian.row(static_cast<Eigen::Index>(k)).transpose() -
+                       expected)
+                          .norm(),
+                      1e-14 * std::max(1.0, expected.norm()))
+                << k;
+        }
+        EXPECT_TRUE(present.empty()) << "a present feature has no row";
+        EXPECT_EQ(absent > 0, cutoff > 0.0);
+    }
 }
 
 }  // namespace

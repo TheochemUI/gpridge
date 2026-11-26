@@ -116,7 +116,7 @@ techniques that are on =develop=. A dash means there is no switch.
 | Local band (=gp_local=) and pair cutoff        | on develop, opt-in                             | =--nebmode gp_local=, =--gp-pair-cutoff=                     |
 | Growing and freezing string (=gp_string=)      | on develop, opt-in                             | =--nebmode gp_string=                                        |
 | =sparse-derivative-gp=                         | branch only                                    | none                                                         |
-| HS-SVD stable basis                            | on develop, default in =gprn= and =gprd=       | =--gp-hssvd=                                                 |
+| HS-SVD stable basis                            | on develop, default in =gprn= and =gprd=       | =--gp-hssvd=, =gpr_model_set_hssvd_backend=                  |
 | Condition-floored noise in the stable basis    | on develop, default                            | none                                                         |
 | Principled nugget                              | on develop, default in =gprn=                  | =--principled-nugget=, =--kappa-max=                         |
 | Stable posterior variance (bordered pivots)    | branch only (PR 275 is open)                   | =--stable-posterior-variance= on the branch                  |

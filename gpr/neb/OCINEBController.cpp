@@ -32,9 +32,23 @@
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/neb/oie/AcquisitionPolicy.h"
+#include "gpr/optimization/SecantCurvature.h"
 
 namespace gpr {
 namespace neb {
+
+namespace {
+double& helpedModeCurvatureSlot()
+{
+    static double value = std::numeric_limits<double>::quiet_NaN();
+    return value;
+}
+}  // namespace
+
+double testingHelpedModeCurvature()
+{
+    return helpedModeCurvatureSlot();
+}
 
 namespace detail {
 
@@ -93,8 +107,10 @@ void appendAcceptedMmfRecoveryObservation(ActiveLearningSession& session,
         !std::isfinite(accepted.energy)) {
         return;
     }
-    session.appendCurrentChainObservation(image_idx, accepted.positions,
-                                          accepted.energy, accepted.gradient);
+    session.appendCurrentChainObservation(
+        image_idx, accepted.positions, accepted.energy, accepted.gradient,
+        ObservationRetention::RecordAcquisition,
+        optim::SecantAccounting::AlreadyCounted);
 }
 
 MmfRecoveryAcceptanceDecision classifyMmfRecovery(
@@ -2731,6 +2747,15 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     // the exact model lease MMF would consume.
 }
 
+void detail::configureBurstDimerSecant(atmd::AtomicDimer& dimer,
+                                       const optim::SecantHessianConfig& band)
+{
+    auto dimer_secant = band;
+    dimer_secant.quadratic_prior_mean = false;
+    dimer.setSecantHessianConfig(dimer_secant);
+    dimer.setSecantOrientationSeed(false);
+}
+
 std::vector<StagedDimerObservation> detail::stageDimerObservationUpdates(
     const gpr::Observation& initial, const gpr::Coord& positions,
     const gpr::FieldMatrixd& energies, const gpr::Coord& gradients,
@@ -2822,7 +2847,17 @@ void OCINEBController::runBurstUnderSessionModelLease(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
+    detail::configureBurstDimerSecant(dimer, neb_config.secant_hessian);
+    const gpr::optim::SecantCurvatureCounts replayed_secants =
+        dimer.secantLedger();
     dimer.execute(potential);
+    gpr::optim::SecantCurvatureCounts fresh_secants = dimer.secantLedger();
+    fresh_secants.pairs_accepted -= replayed_secants.pairs_accepted;
+    fresh_secants.pairs_rejected -= replayed_secants.pairs_rejected;
+    fresh_secants.hvp_calls -= replayed_secants.hvp_calls;
+    fresh_secants.consistency_rejections -=
+        replayed_secants.consistency_rejections;
+    session.addSecantCounts(fresh_secants);
 
     result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
     mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
@@ -2926,7 +2961,9 @@ void OCINEBController::runBurstOnTruePotential(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
+    detail::configureBurstDimerSecant(dimer, neb_config.secant_hessian);
     dimer.execute(potential);
+    session.addSecantCounts(dimer.secantCounts());
     result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
     mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
 
@@ -3284,19 +3321,33 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         &session.atoms_config);
     const bool lease_session_gp =
         has_gp && !trap_detected && !reject_latched_here;
+    Eigen::VectorXd curvature_seed = initialMode;
     // A dimer whose oracle failed past its consecutive-failure bound (or at
     // its start) ends the climbing-image refinement, not the band: the
     // burst is reported failed, the climbing image keeps its measured
     // state, and convergence rests on the band's own certificates.
     try {
+        if (neb_config.secant_hessian.seed_curvature) {
+            const auto* secant = session.imageSecantHessian(ci_image_idx);
+            const optim::SecantSeed seed =
+                secant != nullptr
+                    ? optim::secantSeedDirection(*secant, initialMode)
+                    : optim::SecantSeed{};
+            if (seed.status == optim::SecantSeedStatus::Seeded)
+                curvature_seed = seed.direction;
+            else
+                std::cout << "[secant-seed] climbing-image burst keeps its "
+                             "mode: "
+                          << optim::secantSeedStatusName(seed.status) << "\n";
+        }
         if (lease_session_gp) {
             runBurstUnderSessionModelLease(ci_image_idx, oracle, neb_config,
-                                           session, initialMode, middle_point,
-                                           dimer, per_image_ready, result,
-                                           staged_dimer_observations);
+                                           session, curvature_seed,
+                                           middle_point, dimer, per_image_ready,
+                                           result, staged_dimer_observations);
         } else {
             runBurstOnTruePotential(oracle, neb_config, session, trap_detected,
-                                    initialMode, middle_point, dimer,
+                                    curvature_seed, middle_point, dimer,
                                     pre_neb_force, has_gp, result,
                                     staged_dimer_observations);
         }
@@ -3472,6 +3523,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // not on a force gate the band recompute never clears.
         result.min_mode_angle_certified = dimerAngleCertified;
         result.final_mode_curvature = dimer.getLatestModeCurvature();
+        helpedModeCurvatureSlot() = result.final_mode_curvature;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
                       << "converged to saddle (force " << pre_force << " -> "
@@ -3989,7 +4041,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             }
             session.appendObservation(ci_image_idx, staged.positions,
                                       staged.energy, staged.gradient,
-                                      ObservationRetention::AlreadyRecorded);
+                                      ObservationRetention::AlreadyRecorded,
+                                      optim::SecantAccounting::AlreadyCounted);
         }
     } else if (detail::shouldHarvestAcceptedRecoveryObservation(
                    result.trusted_recovery_advanced)) {
@@ -4006,7 +4059,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             }
             session.appendObservation(ci_image_idx, staged.positions,
                                       staged.energy, staged.gradient,
-                                      ObservationRetention::AlreadyRecorded);
+                                      ObservationRetention::AlreadyRecorded,
+                                      optim::SecantAccounting::AlreadyCounted);
         }
     }
     if (session.trainingRevision() != training_revision_before) {
@@ -4969,7 +5023,17 @@ IndexEscapeResult runIndexEscapeGpDimer(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
+    detail::configureBurstDimerSecant(dimer, neb_config.secant_hessian);
+    const gpr::optim::SecantCurvatureCounts replayed_secants =
+        dimer.secantLedger();
     dimer.execute(potential);
+    gpr::optim::SecantCurvatureCounts fresh_secants = dimer.secantLedger();
+    fresh_secants.pairs_accepted -= replayed_secants.pairs_accepted;
+    fresh_secants.pairs_rejected -= replayed_secants.pairs_rejected;
+    fresh_secants.hvp_calls -= replayed_secants.hvp_calls;
+    fresh_secants.consistency_rejections -=
+        replayed_secants.consistency_rejections;
+    session.addSecantCounts(fresh_secants);
 
     out.oracle_calls = static_cast<int>(dimer.getTotalForceCalls());
     out.phases = static_cast<int>(dimer.getPhaseHistory().size());
@@ -4985,7 +5049,8 @@ IndexEscapeResult runIndexEscapeGpDimer(
                  init_observations, dimer_R, dimer_E, dimer_G, e0)) {
             session.appendObservation(staged.positions, staged.energy,
                                       staged.gradient,
-                                      ObservationRetention::AlreadyRecorded);
+                                      ObservationRetention::AlreadyRecorded,
+                                      optim::SecantAccounting::AlreadyCounted);
         }
     }
     out.converged = dimer.getConverged();
@@ -5242,7 +5307,7 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                 indexGateVarianceThreshold(session.gp.getSigma2()), move,
                 gpr::optim::stencilStepOrDefault(neb_config.ci_stencil_step),
                 &oracle, &neb_config.batch_oracle,
-                neb_config.oracle_batch_chunk);
+                neb_config.oracle_batch_chunk, neb_config.vibrational_stencil);
             applyVibrationalIndexDecision(result.neb_result, decision, budget);
             if (result.neb_result.index_continue) {
                 GPNEBConfig warm = neb_config;

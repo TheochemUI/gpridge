@@ -124,8 +124,8 @@ end program minimize_pair
 #+DOC_OUTPUT:
 #+begin_example
 converged T after 9 oracle calls
-E =  -1.00000  separation =   1.12246
-potential at the result: E =  -1.00000  max |gradient| =  1.45E-04
+E =  -1.00000  separation =   1.12247
+potential at the result: E =  -1.00000  max |gradient| =  4.23E-04
 #+end_example
 
 The numbers are from the reference x86-64 build; the program asserts that
@@ -134,15 +134,20 @@ the search converged and that the true gradient at the result is below
 
 About the result:
 
-- =E_final= and =G_final= are an evaluation of your routine at =R_final=,
-  never a model prediction. =converged= is true only when that gradient's
-  norm is below =conv_tol=; a small model gradient only proposes the stop.
-  Without convergence the result is the lowest point the oracle measured.
+- =E_final= and =G_final= are an exact evaluation of your routine at
+  =R_final=, never a model prediction or a merged near-coincident row.
+  =converged= is true only when that gradient's norm is below =conv_tol=;
+  a small model gradient only proposes the stop. Without convergence the
+  result is the lowest point the oracle measured.
 - The GP kernel is a function of pair distances. A potential that depends
   on absolute positions, such as a harmonic well at the origin, gives the
   model no features to fit. The minimizer then spends its oracle budget
   without converging. Use a potential of an atomic system.
-- =config%max_oracle_calls= is never exceeded; 0 leaves the calls
+- =config%max_iter= bounds outer surrogate-relaxation cycles of up to 200
+  inner surrogate steps each. Call =gpr_minimize_request_max_inner_steps=
+  (C ABI 1.18) before =gpr_minimize= to change that cap for the next search
+  on the thread; the C entry point of the same name does the same.
+  =config%max_oracle_calls= is never exceeded; 0 leaves the calls
   unbounded.
 - The first failed oracle evaluation ends =gpr_minimize= with
   =GPR_ERR_ORACLE=.
@@ -227,7 +232,7 @@ end program dimer_on_a_bond
 #+DOC_OUTPUT:
 #+begin_example
 converged 1, stop reason 1
-force calls 7, curvature  -1.9232
+force calls 7, curvature  -1.9236
 bond length   2.9998, E =  -0.0000
 #+end_example
 

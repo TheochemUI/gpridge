@@ -61,7 +61,7 @@ after = "Oracle / potential"
 title = "Shared oracle options"
 level = 3
 body = """
-`gprn` and `gprd` register the same potential options from `gpr/cli/PotentialOptions.h`: `--potential`, `--list-potentials`, `--potential-config`, `--model`, `--device`, `--task-name`, the `--uma-*`, `--mopac-*`, `--cpmd-*` and `--cp2k-*` options, `--potential-library`, `--engine-dir`, `--lammps-params` and `--oracle-path`.
+`gprn` and `gprd` register the same potential options from `gpr/cli/PotentialOptions.h`: `--potential`, `--list-potentials`, `--potential-config`, `--model`, `--device`, `--task-name`, the `--uma-*`, `--mopac-*`, `--cpmd-*` and `--cp2k-*` options, `--potential-library`, `--potential-params`, `--engine-dir`, `--lammps-params` and `--oracle-path`.
 `--list-potentials` prints the rgpot backends compiled into the executable and their build requirements.
 A compiled backend can still need an external calculator library or a model file.
 `--potential-config` takes a Cap'n Proto `PotentialConfig` message; a TOML file carries the same message under `[oracle]`, see {doc}`/reference/config_keys`.
@@ -82,15 +82,17 @@ title = "Cartesian validation stencil"
 level = 3
 body = """
 `--oracle-stencil` and `--oracle-stencil-step` are accepted by both drivers.
-The stencil is a central-difference measurement set of `6N + 1` Cartesian positions for `N` atoms (the centre is reused when it was already measured), with each position evaluated by the oracle and shared out over the MPI ranks.
+The default stencil is a central-difference measurement set of `6N + 1` Cartesian positions for `N` atoms (the centre is reused when it was already measured), with each position evaluated by the oracle and shared out over the MPI ranks. The resolution is the spectral norm of the antisymmetric part of the full mass-weighted Hessian, rigid columns included.
+`--vibrational-stencil vibrational`, and `[band] vibrational_stencil = "vibrational"`, displaces only the vibrational directions: `2(3N - 6) + 1` positions for `N` free atoms, `3N - 5` directions for a linear molecule, `3N - 3` in a periodic cell, and, when atoms are frozen, every moving coordinate in `gprn` and every coordinate in `gprd`. That resolution is the measured block and can call a borderline mode resolved where the full stencil leaves it unresolved. A lone atom is measured in every coordinate either way.
 In `gprn`, its calls count towards `Oracle calls (with validation)` and are excluded from `Oracle calls (to convergence)`.
 In `gprd`, the `Cartesian validation stencil` line reports the validation calls and wall time separately from `Oracle calls (dimer total)`.
-The JSON file keeps the unprojected gradients in eV/Angstrom.
+The JSON file keeps the unprojected gradients in eV/Angstrom. The vibrational stencil writes schema 3, which adds `directions`, one Cartesian row per displaced direction. A stencil along every coordinate is still written as schema 1, and readers accept schemas 1, 2 and 3.
 `scripts/validate_saddle.py --oracle-stencil FILE` reads the file without loading a model or making further oracle calls; the stencil supplies the geometry, species and cell, and `--displacement` must equal `--oracle-stencil-step`.
 Basin descents with `--irc-step` need a live model because they request positions outside the measured stencil.
 """
 verify = [
-  "gpr/neb/OracleStencil.h::x.replicate(1, 2 * x.size() + 1)",
+  "gpr/neb/OracleStencil.h::gpr::optim::centralDifferencePoints(x, displacement, result.directions)",
+  "gpr/optimization/PhysicalCurvatureBasis.h::inline Eigen::MatrixXd vibrationalStencilDirections(",
   "main_neb.cpp::Oracle calls (with validation): ",
   "main_neb.cpp::Oracle calls (to convergence): ",
   "main.cpp::Cartesian validation stencil: calls=",
@@ -237,6 +239,10 @@ reason = "The argument REPORT is the path of the JSON report."
 type = "path"
 reason = "The argument VALUE is an engine library path."
 
+[gprd.flag."--potential-params"]
+type = "path"
+reason = "The argument VALUE is the path of the engine parameters message."
+
 [gprd.flag."--engine-dir"]
 type = "path"
 reason = "The argument VALUE is a directory."
@@ -309,6 +315,7 @@ flags = [
   "--dimer-project-rotations",
   "--dimer-energy-floor",
   "--force-stop-certificate",
+  "--vibrational-stencil",
   "--dimer-index-recovery",
   "--dimer-index-frequency-resolution",
   "--weak-mode-continuations",
@@ -340,6 +347,7 @@ flags = [
   "--gp-ls-seed-chemical-floor",
   "--gp-prior-mean-statistic",
   "--gp-variance-convention",
+  "--stable-posterior-variance",
   "--gp-model-profile",
   "--gp-hssvd",
   "--gp-hssvd-objective-contractions",
@@ -351,7 +359,14 @@ flags = [
   "--gp-no-output-norm",
   "--gp-output-scale-floor",
   "--gp-zbl-prior-mean",
+  "--gp-rigid-null-deflation",
   "--gp-ff-prior-mean",
+  "--secant-hessian-method",
+  "--secant-hessian-consistency",
+  "--secant-quadratic-mean",
+  "--secant-seed-curvature",
+  "--secant-consistency-tolerance",
+  "--secant-fd-step",
   "--gp-pair-cutoff",
   "--gp-pair-cutoff-width",
   "--gp-learn-noise",
@@ -404,6 +419,7 @@ flags = [
   "--mopac-spin",
   "--mopac-model",
   "--potential-library",
+  "--potential-params",
   "--engine-dir",
   "--lammps-params",
   "--cpmd-scf-max-iter",
@@ -591,3 +607,21 @@ note = "Required in the file or on the command line."
 
 [config.key."run.product"]
 note = "Required in the file or on the command line."
+
+[config.key."oracle.plugin.plugin_name"]
+default = "unset"
+meaning = "Label of the engine plugin in the startup report and the tracking run. It does not locate the library."
+reason = "The key fills InputParameters.oraclePlugin.pluginName; the gprn flag has no equivalent."
+verify = ["managers/io/TomlConfigLoader.cpp::fields.setPluginName(value.c_str());"]
+
+[config.key."oracle.plugin.library_path"]
+default = "required in [oracle.plugin]"
+meaning = "Engine library to load: a path, or a bare name searched like the engine table's names. Same as --potential-library."
+reason = "The key fills InputParameters.oraclePlugin.libraryPath; the table is rejected without it."
+verify = ["managers/io/TomlConfigLoader.cpp::oracle.plugin needs library_path"]
+
+[config.key."oracle.plugin.params_path"]
+default = "unset"
+meaning = "File whose bytes are handed unread to rgpot_engine_create. Set, the engine path is taken for any potential name and no engine table entry is needed. Same as --potential-params."
+reason = "The key fills InputParameters.oraclePlugin.paramsPath."
+verify = ["managers/io/TomlConfigLoader.cpp::fields.setParamsPath(value.c_str());"]

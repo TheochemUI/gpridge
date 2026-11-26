@@ -25,8 +25,6 @@
 #include <nanobind/stl/vector.h>
 #include <nanobind/trampoline.h>
 
-#include "nb_module_gil.h"
-
 #include "backend/Macros.h"
 #include "gpr/AbiReport.h"
 #include "gpr/AtomicDimer.h"
@@ -35,12 +33,16 @@
 #include "gpr/RuntimeManifest.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
+#include "gpr/capi/gpr_optim.hpp"
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/minimize_request.hpp"
+#include "gpr/capi/neb_request.hpp"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TrainingProduct.h"
 #include "gpr/ml/ARDGridSearch.h"
 #include "gpr/ml/BayesianModelAveraging.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/PosteriorDerivatives.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
@@ -50,6 +52,7 @@
 #include "gpr/neb/PeriodicBand.h"
 #include "gpr/neb/Session.h"
 #include "gpr/optimization/GPMinimizer.h"
+#include "gpr/optimization/HarmonicPrefactor.h"
 #include "gpr/policy/TrainingPolicy.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/GprMeanPotential.h"
@@ -61,6 +64,7 @@
 #include "gpr/prior/PriorSqrtt.h"
 #include "gpr/prior/PriorT.h"
 #include "gpr/prior/PriorUnif.h"
+#include "gpr_sbom_digest.h"
 #include "rgpot/Potential.hpp"
 #include "structures/Structures.h"
 
@@ -309,22 +313,42 @@ public:
     }
   }
 
+  void disarm_for_interpreter_shutdown() noexcept { (void)policy_.release(); }
+
 private:
   nb::object policy_;
 };
 
-// The dimer can drop this owner from execute(), which releases the GIL.
-// Destroying the nb::object there needs the GIL back first.
+[[nodiscard]] inline bool python_runtime_is_finalizing() noexcept {
+#if PY_VERSION_HEX >= 0x030D0000
+  return Py_IsFinalizing() != 0;
+#else
+  return _Py_IsFinalizing() != 0;
+#endif
+}
+
+// The dimer can drop this owner from execute(), which releases the GIL, or
+// during/after interpreter finalization (module GC or C++ static teardown).
 struct ReleasePythonPolicy {
-  void operator()(const gpr::policy::TrainingPolicy *policy) const noexcept {
+  void operator()(PythonTrainingPolicy *policy) const noexcept {
     if (policy == nullptr)
       return;
-    if (Py_IsInitialized()) {
-      nb::gil_scoped_acquire gil;
+    if (!Py_IsInitialized()) {
+      policy->disarm_for_interpreter_shutdown();
       delete policy;
-    } else {
-      delete policy;
+      return;
     }
+    if (PyGILState_Check() != 0) {
+      delete policy;
+      return;
+    }
+    if (python_runtime_is_finalizing()) {
+      policy->disarm_for_interpreter_shutdown();
+      delete policy;
+      return;
+    }
+    nb::gil_scoped_acquire gil;
+    delete policy;
   }
 };
 
@@ -335,6 +359,36 @@ std::optional<PythonTrainingPolicy> hold_policy(nb::object policy) {
 }
 
 } // namespace
+[[noreturn]] static void raise_bq_create_failure();
+
+struct PyBayesianQuadrature {
+  gpr_bq_t ptr = nullptr;
+  explicit PyBayesianQuadrature(const gpr_bq_config_t &config)
+      : ptr(gpr_bq_create(&config)) {
+    if (!ptr)
+      raise_bq_create_failure();
+  }
+  ~PyBayesianQuadrature() { gpr_bq_destroy(ptr); }
+  PyBayesianQuadrature(const PyBayesianQuadrature &) = delete;
+  PyBayesianQuadrature &operator=(const PyBayesianQuadrature &) = delete;
+};
+
+[[noreturn]] static void raise_fes_create_failure();
+
+struct PyFreeEnergySurrogate {
+  gpr_fes_t ptr = nullptr;
+  PyFreeEnergySurrogate(int dimension, const gpr_model_config_t &model,
+                        const gpr_fes_config_t &config,
+                        const double *grad_noise_var, size_t grad_noise_var_len)
+      : ptr(gpr_fes_create(dimension, &model, &config, grad_noise_var,
+                           grad_noise_var_len)) {
+    if (!ptr)
+      raise_fes_create_failure();
+  }
+  ~PyFreeEnergySurrogate() { gpr_fes_destroy(ptr); }
+  PyFreeEnergySurrogate(const PyFreeEnergySurrogate &) = delete;
+  PyFreeEnergySurrogate &operator=(const PyFreeEnergySurrogate &) = delete;
+};
 
 struct OracleFailure : std::runtime_error {
   using std::runtime_error::runtime_error;
@@ -349,8 +403,10 @@ struct OracleFailure : std::runtime_error {
   throw nb::python_error();
 }
 
-[[noreturn]] static void
-raise_for_c_status(int status, const std::string &override_msg = {}) {
+static void raise_for_c_status(int status,
+                               const std::string &override_msg = {}) {
+  if (status == GPR_SUCCESS)
+    return;
   const std::string msg =
       !override_msg.empty()
           ? override_msg
@@ -391,11 +447,31 @@ raise_for_c_status(int status, const std::string &override_msg = {}) {
   case GPR_ERR_ABI:
     cls = "ABIError";
     break;
+  case GPR_ERR_OUT_OF_SUPPORT:
+    cls = "OutOfSupportError";
+    break;
+  case GPR_ERR_UNIT_MISMATCH:
+    cls = "UnitMismatchError";
+    break;
   default:
     cls = "InternalError";
     break;
   }
   raise_gpridge(cls, msg);
+}
+
+// gpr_bq_create returns NULL and leaves the status and message behind; a
+// configuration it rejects is the caller's error, not an internal one.
+[[noreturn]] static void raise_bq_create_failure() {
+  const int status = gpr_last_status();
+  raise_for_c_status(status == GPR_SUCCESS ? GPR_ERR_INVALID_ARG : status);
+  raise_gpridge("InternalError", "gpr_bq_create failed");
+}
+
+[[noreturn]] static void raise_fes_create_failure() {
+  const int status = gpr_last_status();
+  raise_for_c_status(status == GPR_SUCCESS ? GPR_ERR_INVALID_ARG : status);
+  raise_gpridge("InternalError", "gpr_fes_create failed");
 }
 
 // C++ exceptions escaping a binding become gpr_optim.errors classes under
@@ -656,6 +732,8 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.log_training_geometry.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "log_rank_block_cholesky") {
       p.log_rank_block_cholesky.value = cast_param<bool>(key, val_obj, "bool");
+    } else if (key == "use_rigid_null_deflation") {
+      p.use_rigid_null_deflation.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "amsgrad") {
       p.amsgrad.value = cast_param<bool>(key, val_obj, "bool");
     }
@@ -744,6 +822,14 @@ static nb::dict canonical_dimer_parameters(int report_level) {
   };
   nb::dict d;
   d["dimer_sep"] = p.dimer_sep.value;
+  // Published Student-t prior parameters (mu = 0, nu = 20, s2 = 1).
+  // initialize() copies this triple onto the Student-t magnitude, Gaussian
+  // length-scale, and log-normal priors; data-bearing setHyperparameters()
+  // later replaces Student-t s2 with target_variance and Gaussian s2 with
+  // seed_length_scale_^2.
+  d["prior_mu"] = p.prior_mu.value;
+  d["prior_nu"] = p.prior_nu.value;
+  d["prior_s2"] = p.prior_s2.value;
   d["method_rot"] = p.method_rot.value;
   d["method_trans"] = p.method_trans.value;
   d["param_trans"] = array({p.param_trans.value[0], p.param_trans.value[1]});
@@ -1190,6 +1276,56 @@ static void py_c_pot_trampoline(long n_atoms, const double *R,
   }
 }
 
+// Copy the result's own halves before the C handle is destroyed. The
+// probe's n_coords is the vibrational length, which is shorter than the
+// caller's coordinate count when atoms are frozen.
+static void copy_c_prefactors(gpr_neb_t handle, gpr::neb::GPNEBResult &out) {
+  for (int point = GPR_HTST_REACTANT; point <= GPR_HTST_PRODUCT; ++point) {
+    gpr_htst_half_t half{};
+    half.struct_size = sizeof(half);
+    const int probe =
+        gpr_neb_result_prefactor(handle, point, &half, nullptr, nullptr, 0);
+    if (probe == GPR_ERR_UNSUPPORTED)
+      continue;
+    if (probe != GPR_SUCCESS)
+      raise_for_c_status(probe);
+    const int m = half.n_coords;
+    if (m <= 0)
+      continue;
+    std::vector<double> frequencies(static_cast<size_t>(m));
+    std::vector<int> measured(static_cast<size_t>(m));
+    const int rc = gpr_neb_result_prefactor_checked(
+        handle, point, &half, frequencies.data(), frequencies.size(),
+        measured.data(), measured.size(), m);
+    if (rc != GPR_SUCCESS)
+      raise_for_c_status(rc);
+    gpr::htst::Half core;
+    core.status = static_cast<gpr::htst::Status>(half.status);
+    core.kind = static_cast<gpr::htst::Kind>(half.kind);
+    core.source = static_cast<gpr::htst::Source>(half.source);
+    core.n_coords = half.n_coords;
+    core.n_projected = half.n_projected;
+    core.n_modes = half.n_modes;
+    core.n_negative = half.n_negative;
+    core.ln_sum = half.ln_sum;
+    core.ln_sum_std = half.ln_sum_std;
+    core.imaginary_frequency = half.imaginary_frequency;
+    core.omega_scale = half.omega_scale;
+    core.oracle_calls = half.oracle_calls;
+    core.n_measured = half.n_measured;
+    core.converged = half.converged != 0;
+    core.frequencies = Eigen::Map<const Eigen::VectorXd>(
+        frequencies.data(), static_cast<Eigen::Index>(frequencies.size()));
+    core.measured = measured;
+    if (core.status == gpr::htst::Status::Unavailable) {
+      const char *err = gpr_last_error();
+      if (err && *err)
+        core.message = err;
+    }
+    out.harmonic_halves[static_cast<size_t>(point)] = std::move(core);
+  }
+}
+
 static gpr::neb::GPNEBResult neb_result_from_c(gpr_neb_t raw_handle,
                                                int n_coords) {
   CNebResultPtr holder(raw_handle, &gpr_neb_result_destroy);
@@ -1230,6 +1366,10 @@ static gpr::neb::GPNEBResult neb_result_from_c(gpr_neb_t raw_handle,
   out.force_stop_certified = rep.certified != 0;
   out.index_negative = rep.index;
   out.force_stop_certificate_calls = static_cast<int>(rep.n_certificate_calls);
+  const gpr::capi::NebPosteriorFactorizations solvers =
+      gpr::capi::neb_posterior_factorizations(holder.get());
+  out.hssvd_factorizations = solvers.hssvd;
+  out.cholesky_factorizations = solvers.cholesky;
 
   if (n_images > 0 && n_coords > 0) {
     std::vector<double> energies(static_cast<size_t>(n_images), 0.0);
@@ -1254,6 +1394,7 @@ static gpr::neb::GPNEBResult neb_result_from_c(gpr_neb_t raw_handle,
       out.path->image(i).evaluated = true;
     }
   }
+  copy_c_prefactors(holder.get(), out);
   return out;
 }
 
@@ -1268,9 +1409,273 @@ static std::array<double, 9> extract_box_9(nb::handle box_obj) {
   return arr;
 }
 
+namespace {
+
+namespace posterior = gpr::posterior;
+namespace htst = gpr::htst;
+
+using RowMatrix =
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+using Blocks = nb::ndarray<const double, nb::numpy, nb::ndim<3>, nb::c_contig,
+                           nb::device::cpu>;
+using BlocksOut = nb::ndarray<nb::numpy, double, nb::ndim<3>>;
+
+enum class HtstPoint {
+  Reactant = GPR_HTST_REACTANT,
+  Transition = GPR_HTST_TRANSITION,
+  Product = GPR_HTST_PRODUCT,
+};
+
+// gpr_htst_options_t with typed fields; defaults come from the C library.
+struct HtstOptions {
+  bool enabled = true;
+  htst::Mode mode = htst::Mode::Refined;
+  bool project_translation = true;
+  bool project_rotation = true;
+  int max_measured = 0;
+  double omega_scale = 1.0;
+  double tolerance = 1e-3;
+  double fd_step = 1e-3;
+  double variance_step = 0.0;
+
+  HtstOptions() {
+    const gpr_htst_options_t d = gpr_htst_options_defaults();
+    enabled = d.enabled != 0;
+    mode = static_cast<htst::Mode>(d.mode);
+    project_translation = d.project_translation != 0;
+    project_rotation = d.project_rotation != 0;
+    max_measured = d.max_measured;
+    omega_scale = d.omega_scale;
+    tolerance = d.tolerance;
+    fd_step = d.fd_step;
+    variance_step = d.variance_step;
+  }
+
+  gpr_htst_options_t c() const {
+    gpr_htst_options_t out = gpr_htst_options_defaults();
+    out.enabled = enabled ? 1 : 0;
+    out.mode = static_cast<int>(mode);
+    out.project_translation = project_translation ? 1 : 0;
+    out.project_rotation = project_rotation ? 1 : 0;
+    out.max_measured = max_measured;
+    out.omega_scale = omega_scale;
+    out.tolerance = tolerance;
+    out.fd_step = fd_step;
+    out.variance_step = variance_step;
+    return out;
+  }
+
+  htst::Options core(const std::optional<Eigen::VectorXd> &masses) const {
+    htst::Options out;
+    if (masses)
+      out.masses = *masses;
+    out.project_translation = project_translation;
+    out.project_rotation = project_rotation;
+    out.omega_scale = omega_scale;
+    out.tolerance = tolerance;
+    out.max_measured = max_measured;
+    out.fd_step = fd_step;
+    out.variance_step = variance_step > 0.0 ? variance_step : 0.0;
+    return out;
+  }
+};
+
+std::vector<Eigen::MatrixXd> split_blocks(const Blocks &blocks,
+                                          Eigen::Index n_points,
+                                          Eigen::Index n_coords,
+                                          const char *name) {
+  if (static_cast<Eigen::Index>(blocks.shape(0)) != n_points ||
+      static_cast<Eigen::Index>(blocks.shape(2)) != n_coords ||
+      blocks.shape(1) == 0)
+    raise_gpridge("InvalidArgumentError",
+                  std::string(name) +
+                      " must have shape (n_points, k, n_coords) with k > 0");
+  const Eigen::Index rows = static_cast<Eigen::Index>(blocks.shape(1));
+  std::vector<Eigen::MatrixXd> out;
+  out.reserve(static_cast<std::size_t>(n_points));
+  for (Eigen::Index b = 0; b < n_points; ++b)
+    out.emplace_back(Eigen::Map<const RowMatrix>(
+        blocks.data() + b * rows * n_coords, rows, n_coords));
+  return out;
+}
+
+BlocksOut stack_blocks(const std::vector<Eigen::MatrixXd> &blocks) {
+  const std::size_t n = blocks.size();
+  const std::size_t rows = n ? static_cast<std::size_t>(blocks[0].rows()) : 0;
+  const std::size_t cols = n ? static_cast<std::size_t>(blocks[0].cols()) : 0;
+  auto *data = new double[std::max<std::size_t>(n * rows * cols, 1)];
+  for (std::size_t b = 0; b < n; ++b)
+    Eigen::Map<RowMatrix>(data + b * rows * cols,
+                          static_cast<Eigen::Index>(rows),
+                          static_cast<Eigen::Index>(cols)) = blocks[b];
+  nb::capsule owner(
+      data, [](void *p) noexcept { delete[] static_cast<double *>(p); });
+  return BlocksOut(data, {n, rows, cols}, owner);
+}
+
+// The posterior primitives report failures; the exception carries the
+// report so OutOfSupportError exposes max_energy_std.
+[[noreturn]] void raise_derivative(const posterior::DerivativeReport &report) {
+  const char *cls = "InternalError";
+  switch (report.status) {
+  case posterior::DerivativeStatus::InvalidArgument:
+    cls = "InvalidArgumentError";
+    break;
+  case posterior::DerivativeStatus::NotTrained:
+    cls = "NotTrainedError";
+    break;
+  case posterior::DerivativeStatus::Unsupported:
+    cls = "UnsupportedError";
+    break;
+  case posterior::DerivativeStatus::OutOfSupport:
+    cls = "OutOfSupportError";
+    break;
+  case posterior::DerivativeStatus::Ok:
+    break;
+  }
+  std::string message = report.message.empty() ? cls : report.message;
+  if (report.status == posterior::DerivativeStatus::OutOfSupport)
+    message += " (max posterior energy std " +
+               std::to_string(report.max_energy_std) + " at point " +
+               std::to_string(report.max_energy_std_point) + ")";
+  nb::object type = nb::module_::import_("gpr_optim.errors").attr(cls);
+  nb::object error = type(message);
+  error.attr("report") = nb::cast(report);
+  PyErr_SetObject(type.ptr(), error.ptr());
+  throw nb::python_error();
+}
+
+void check_derivative(const posterior::DerivativeReport &report) {
+  if (!report.ok())
+    raise_derivative(report);
+}
+
+// A Python oracle (x -> (energy, gradient)) as an HTST gradient oracle.
+// Call with the GIL held or from a section that reacquires it.
+htst::GradientOracle python_gradient(nb::callable oracle) {
+  return [oracle](const Eigen::VectorXd &x) -> Eigen::VectorXd {
+    nb::gil_scoped_acquire acquire;
+    Eigen::VectorXd gradient;
+    try {
+      gradient = nb::cast<std::pair<double, Eigen::VectorXd>>(oracle(x)).second;
+    } catch (nb::python_error &error) {
+      throw OracleFailure("oracle raised: " + take_python_error(error));
+    } catch (const nb::cast_error &) {
+      throw OracleFailure("oracle must return (energy, gradient)");
+    }
+    if (gradient.size() != x.size() || !gradient.allFinite())
+      throw OracleFailure("oracle returned a non-finite or mis-sized gradient");
+    return gradient;
+  };
+}
+
+htst::Half half_from_c(const gpr_htst_half_t &half,
+                       const std::vector<double> &frequencies,
+                       const std::vector<int> &measured) {
+  htst::Half out;
+  out.status = static_cast<htst::Status>(half.status);
+  out.kind = static_cast<htst::Kind>(half.kind);
+  out.source = static_cast<htst::Source>(half.source);
+  out.n_coords = half.n_coords;
+  out.n_projected = half.n_projected;
+  out.n_modes = half.n_modes;
+  out.n_negative = half.n_negative;
+  out.ln_sum = half.ln_sum;
+  out.ln_sum_std = half.ln_sum_std;
+  out.imaginary_frequency = half.imaginary_frequency;
+  out.omega_scale = half.omega_scale;
+  out.oracle_calls = half.oracle_calls;
+  out.n_measured = half.n_measured;
+  out.converged = half.converged != 0;
+  out.frequencies = Eigen::Map<const Eigen::VectorXd>(
+      frequencies.data(), static_cast<Eigen::Index>(frequencies.size()));
+  out.measured = measured;
+  return out;
+}
+
+// The C layout: frequencies and measured flags padded with zeros to
+// n_coords, as gpr_htst_half and gpr_search_prefactor write them.
+htst::Half padded(htst::Half half, Eigen::Index n) {
+  half.n_coords = static_cast<int>(n);
+  const Eigen::Index modes = std::min<Eigen::Index>(half.frequencies.size(), n);
+  Eigen::VectorXd frequencies = Eigen::VectorXd::Zero(n);
+  frequencies.head(modes) = half.frequencies.head(modes);
+  half.frequencies = std::move(frequencies);
+  half.measured.resize(static_cast<std::size_t>(n), 0);
+  return half;
+}
+
+gpr_htst_half_t half_to_c(const htst::Half &half) {
+  gpr_htst_half_t out{};
+  out.struct_size = sizeof(out);
+  out.status = static_cast<int>(half.status);
+  out.kind = static_cast<int>(half.kind);
+  out.source = static_cast<int>(half.source);
+  out.n_coords = half.n_coords;
+  out.n_projected = half.n_projected;
+  out.n_modes = half.n_modes;
+  out.n_negative = half.n_negative;
+  out.oracle_calls = half.oracle_calls;
+  out.n_measured = half.n_measured;
+  out.converged = half.converged ? 1 : 0;
+  out.ln_sum = half.ln_sum;
+  out.ln_sum_std = half.ln_sum_std;
+  out.imaginary_frequency = half.imaginary_frequency;
+  out.omega_scale = half.omega_scale;
+  return out;
+}
+
+// Wraps a search oracle so the search's evaluations land in `record` when
+// the thread's prefactor request is enabled.
+template <class Oracle>
+Oracle recording_oracle(const Oracle &oracle, htst::EvaluationRecord &record,
+                        bool enabled) {
+  if (!enabled)
+    return oracle;
+  return [oracle, &record](const Eigen::VectorXd &x) {
+    auto evaluated = oracle(x);
+    record.add(x, evaluated.first, evaluated.second);
+    return evaluated;
+  };
+}
+
+// The band's halves through the C API's shared path. Without an atoms
+// configuration no surrogate can be fitted, so the halves stay absent and
+// search_prefactor reports that.
+void store_band_halves(const htst::EvaluationRecord &record,
+                       const Eigen::VectorXd &initial,
+                       const Eigen::VectorXd &final_state,
+                       const gpr::neb::GPNEBResult &neb,
+                       const std::optional<gpr::InputParameters> &params,
+                       const std::optional<gpr::AtomsConfiguration> &atoms,
+                       const htst::GradientOracle &gradient,
+                       const htst::SearchRequest &request) {
+  if (!request.enabled || !atoms)
+    return;
+  Eigen::VectorXd climbing;
+  if (neb.path && neb.max_energy_image >= 0 &&
+      neb.max_energy_image < neb.path->numImages())
+    climbing = neb.path->image(neb.max_energy_image).positions;
+  htst::lastSearchHalves() = htst::bandHalves(
+      record, initial, final_state, climbing, neb.force_stop_positions,
+      neb.force_stop_gradients, neb.force_stop_displacement,
+      params ? *params : htst::searchParameters(), *atoms, gradient, request);
+}
+
+} // namespace
+
 NB_MODULE(_core, m) {
   nb::register_exception_translator(translate_gpridge_exception);
   m.doc() = "Python bindings for gpr_optim atomic dimer saddle point searches";
+  // The interpreter that configured this build. The GIL probe refuses a
+  // different nanobind, including the vendored wrap.
+  m.attr("_nanobind_version") = GPR_NANOBIND_VERSION;
+  m.attr("_nanobind_header_sha256") = GPR_NANOBIND_HEADER_SHA256;
+#ifdef NB_FREE_THREADED
+  m.attr("_nanobind_free_threaded") = true;
+#else
+  m.attr("_nanobind_free_threaded") = false;
+#endif
 
   // --- Enums ---
   nb::enum_<DistanceMetricType>(m, "DistanceMetricType",
@@ -1495,8 +1900,12 @@ NB_MODULE(_core, m) {
             result["variance"] = variance;
             return result;
           },
-          "positions"_a, "atomic_numbers"_a, "box"_a)
-      .def("surface_epoch", &pot::GprMeanPotential::surfaceEpoch);
+          "positions"_a, "atomic_numbers"_a, "box"_a,
+          "Evaluate the rgpot surface and return energy, forces and "
+          "variance.")
+      .def("surface_epoch", &pot::GprMeanPotential::surfaceEpoch,
+           "surfaceEpoch() is the model's factor epoch so a host cache key "
+           "cannot reuse a stale PES.");
 
   // --- PotentialWrapper ---
   nb::class_<pot::PotentialWrapper>(m, "PotentialWrapper")
@@ -1639,6 +2048,22 @@ NB_MODULE(_core, m) {
       "dimer"_a,
       "Test helper: drop the dimer's training policy while the GIL is "
       "released.");
+  m.def(
+      "_stash_training_policy_for_atexit",
+      [](nb::object policy) {
+        static std::shared_ptr<const gpr::policy::TrainingPolicy> atexit_slot;
+        if (policy.is_none()) {
+          atexit_slot.reset();
+          return;
+        }
+        auto owned = std::shared_ptr<PythonTrainingPolicy>(
+            new PythonTrainingPolicy(policy), ReleasePythonPolicy{});
+        atexit_slot = std::shared_ptr<const gpr::policy::TrainingPolicy>(
+            std::move(owned));
+      },
+      "policy"_a.none(),
+      "Test helper: hold a PythonTrainingPolicy in a C++ static slot so its "
+      "ReleasePythonPolicy deleter runs after Py_FinalizeEx at process exit.");
 
   // --- AtomicDimer ---
   nb::class_<atmd::AtomicDimer>(
@@ -1697,7 +2122,7 @@ NB_MODULE(_core, m) {
                 std::shared_ptr<const gpr::policy::TrainingPolicy>(
                     std::move(owned)));
           },
-          "policy"_a,
+          "policy"_a.none(),
           "Training policy for execute(). None restores the engine's "
           "decisions. The dimer keeps the policy alive until the next call.")
       .def("get_final_gradient_at_mid_point",
@@ -1761,6 +2186,26 @@ NB_MODULE(_core, m) {
            &atmd::AtomicDimer::getForceStopCertificateCalls,
            "True potential evaluations the force-stop index stencil "
            "spent.")
+      .def(
+          "set_vibrational_stencil",
+          [](atmd::AtomicDimer &self, nb::object mode) {
+            if (nb::isinstance<gpr::optim::VibrationalStencil>(mode)) {
+              self.setVibrationalStencil(
+                  nb::cast<gpr::optim::VibrationalStencil>(mode));
+              return;
+            }
+            gpr::optim::VibrationalStencil parsed;
+            if (!gpr::optim::parseVibrationalStencil(
+                    nb::cast<std::string>(mode), parsed))
+              throw std::invalid_argument(
+                  "vibrational_stencil must be full or vibrational");
+            self.setVibrationalStencil(parsed);
+          },
+          "mode"_a,
+          "full measures every coordinate of the force-stop stencil. "
+          "vibrational measures only the vibrational directions and can "
+          "resolve a borderline mode that full leaves unresolved. A lone "
+          "atom is measured in every coordinate either way.")
       .def(
           "get_termination_reason",
           [](const atmd::AtomicDimer &self) {
@@ -1921,13 +2366,15 @@ NB_MODULE(_core, m) {
       .def_ro("status", &gpr::RFFFeatureSelection::status)
       .def_ro("detail", &gpr::RFFFeatureSelection::detail);
 
-  nb::class_<gpr::ARDSearchResult>(m, "ARDSearchResult")
+  nb::class_<gpr::ARDSearchResult>(m, "ARDSearchResult",
+                                   "Result of ARD grid search.")
       .def_ro("best_lengthscales", &gpr::ARDSearchResult::best_lengthscales)
       .def_ro("best_noise", &gpr::ARDSearchResult::best_noise)
       .def_ro("best_likelihood", &gpr::ARDSearchResult::best_likelihood)
       .def_ro("best_prefactor", &gpr::ARDSearchResult::best_prefactor)
       .def_ro("total_evaluations", &gpr::ARDSearchResult::total_evaluations)
-      .def("valid", &gpr::ARDSearchResult::valid);
+      .def("valid", &gpr::ARDSearchResult::valid,
+           "Whether the search actually found a usable point.");
 
   m.def(
       "pair_distance_matrix",
@@ -1955,7 +2402,8 @@ NB_MODULE(_core, m) {
       "Return the production inverse-pair-distance matrix between coordinate "
       "rows. Initialize atoms_config with initialize_atoms_config first.");
 
-  nb::class_<gpr::ARDGridSearch>(m, "ARDGridSearch")
+  nb::class_<gpr::ARDGridSearch>(m, "ARDGridSearch",
+                                 "Grid search over ARD lengthscales + noise.")
       .def(nb::init<int, int, int, double, double, double, double>(),
            "n_ls_per_dim"_a = 10, "n_noise"_a = 20, "n_refine"_a = 1,
            "log_ls_min"_a = -3.0, "log_ls_max"_a = 1.0,
@@ -1974,18 +2422,22 @@ NB_MODULE(_core, m) {
             nb::gil_scoped_release release;
             return self.searchGP(y, std::move(builder), n_pairtypes);
           },
-          "targets"_a, "kernel_builder"_a, "n_pairtypes"_a);
+          "targets"_a, "kernel_builder"_a, "n_pairtypes"_a,
+          "Search for optimal (lengthscales, noise) using GP likelihood.");
 
-  nb::class_<gpr::BMAPrediction>(m, "BMAPrediction")
+  nb::class_<gpr::BMAPrediction>(
+      m, "BMAPrediction", "Prediction result from Bayesian model averaging.")
       .def_ro("mean", &gpr::BMAPrediction::mean)
       .def_ro("variance", &gpr::BMAPrediction::variance)
       .def_ro("n_models", &gpr::BMAPrediction::n_models);
 
-  nb::class_<gpr::BayesianModelAveraging>(m, "BayesianModelAveraging")
+  nb::class_<gpr::BayesianModelAveraging>(
+      m, "BayesianModelAveraging",
+      "Bayesian model averaging over hyperparameter grid.")
       .def(nb::init<>())
       .def("set_grid", &gpr::BayesianModelAveraging::setGrid, "log_ls_min"_a,
            "log_ls_max"_a, "n_ls"_a, "log_noise_min"_a, "log_noise_max"_a,
-           "n_noise"_a)
+           "n_noise"_a, "Configure the hyperparameter grid.")
       .def(
           "fit",
           [](gpr::BayesianModelAveraging &self, const Eigen::VectorXd &y,
@@ -2001,7 +2453,8 @@ NB_MODULE(_core, m) {
             self.fit(y, std::move(builder), use_tp, tp_a, tp_b);
           },
           "targets"_a, "kernel_builder"_a, "use_tp"_a = false, "tp_a"_a = 1e-20,
-          "tp_b"_a = 1e-20)
+          "tp_b"_a = 1e-20,
+          "Evaluate likelihoods on the grid and compute posterior weights.")
       .def(
           "predict",
           [](const gpr::BayesianModelAveraging &self, const Eigen::VectorXd &y,
@@ -2016,12 +2469,177 @@ NB_MODULE(_core, m) {
             nb::gil_scoped_release release;
             return self.predict(y, std::move(builder));
           },
-          "targets"_a, "kernel_builder"_a)
-      .def("total_models", &gpr::BayesianModelAveraging::totalModels)
+          "targets"_a, "kernel_builder"_a,
+          "BMA-averaged prediction at test points.")
+      .def("total_models", &gpr::BayesianModelAveraging::totalModels,
+           "Number of models with a stored posterior weight.")
       .def("weights", &gpr::BayesianModelAveraging::getWeights,
-           nb::rv_policy::copy);
+           nb::rv_policy::copy,
+           "Access posterior weights (for testing parallel correctness).");
 
   // --- GaussianProcessRegression ---
+  // --- Posterior derivatives and harmonic prefactors ---
+  nb::enum_<posterior::EnergyUnit>(
+      m, "EnergyUnit", nb::is_arithmetic(),
+      "Energy unit tag of a model's training data. A tag, never a "
+      "conversion: results stay in native units.")
+      .value("NATIVE", posterior::EnergyUnit::Native)
+      .value("EV", posterior::EnergyUnit::Ev)
+      .value("HARTREE", posterior::EnergyUnit::Hartree)
+      .value("KCAL_PER_MOL", posterior::EnergyUnit::KcalPerMol)
+      .value("KJ_PER_MOL", posterior::EnergyUnit::KjPerMol);
+
+  nb::enum_<posterior::LengthUnit>(
+      m, "LengthUnit", nb::is_arithmetic(),
+      "Length unit tag of a model's training data (no conversion).")
+      .value("NATIVE", posterior::LengthUnit::Native)
+      .value("ANGSTROM", posterior::LengthUnit::Angstrom)
+      .value("BOHR", posterior::LengthUnit::Bohr)
+      .value("NANOMETER", posterior::LengthUnit::Nanometer);
+
+  nb::enum_<posterior::DerivativeStatus>(
+      m, "DerivativeStatus", "Outcome of a posterior-derivative call.")
+      .value("OK", posterior::DerivativeStatus::Ok)
+      .value("INVALID_ARGUMENT", posterior::DerivativeStatus::InvalidArgument)
+      .value("NOT_TRAINED", posterior::DerivativeStatus::NotTrained)
+      .value("UNSUPPORTED", posterior::DerivativeStatus::Unsupported)
+      .value("OUT_OF_SUPPORT", posterior::DerivativeStatus::OutOfSupport);
+
+  nb::class_<posterior::DerivativeOptions>(
+      m, "DerivativeOptions",
+      "Options of the batched posterior-derivative primitives "
+      "(gpr_derivative_options_t).")
+      .def(nb::init<>())
+      .def_prop_ro(
+          "struct_size",
+          [](const posterior::DerivativeOptions &) {
+            return sizeof(gpr_derivative_options_t);
+          },
+          "sizeof(gpr_derivative_options_t) of the C API.")
+      .def_rw("energy_unit", &posterior::DerivativeOptions::energy_unit)
+      .def_rw("length_unit", &posterior::DerivativeOptions::length_unit)
+      .def_rw("project_rigid", &posterior::DerivativeOptions::project_rigid,
+              "Project rigid translations and rotations out of Hessians.")
+      .def_rw("max_energy_std", &posterior::DerivativeOptions::max_energy_std,
+              "Fail closed (OutOfSupportError) when a point's posterior "
+              "energy std exceeds this; <= 0 disables the check.")
+      .def_rw("variance_step", &posterior::DerivativeOptions::variance_step,
+              "Stencil step of the Hessian covariance; <= 0 means 1e-3.");
+
+  nb::class_<posterior::DerivativeReport>(
+      m, "DerivativeReport",
+      "Report of a posterior-derivative call (gpr_derivative_report_t). "
+      "Variances are probabilistic estimates, never certificates.")
+      .def_prop_ro("struct_size",
+                   [](const posterior::DerivativeReport &) {
+                     return sizeof(gpr_derivative_report_t);
+                   })
+      .def_ro("status", &posterior::DerivativeReport::status)
+      .def_ro("message", &posterior::DerivativeReport::message)
+      .def_ro("energy_unit", &posterior::DerivativeReport::energy_unit)
+      .def_ro("length_unit", &posterior::DerivativeReport::length_unit)
+      .def_ro("n_points", &posterior::DerivativeReport::n_points)
+      .def_ro("projected", &posterior::DerivativeReport::projected)
+      .def_ro("max_energy_std", &posterior::DerivativeReport::max_energy_std)
+      .def_ro("max_energy_std_point",
+              &posterior::DerivativeReport::max_energy_std_point)
+      .def_ro("max_translation_residual",
+              &posterior::DerivativeReport::max_translation_residual)
+      .def_ro("max_rotation_residual",
+              &posterior::DerivativeReport::max_rotation_residual)
+      .def_ro("factor_appended", &posterior::DerivativeReport::factor_appended)
+      .def("ok", &posterior::DerivativeReport::ok,
+           "True when the call succeeded.");
+
+  nb::enum_<htst::Mode>(m, "HtstMode", nb::is_arithmetic(),
+                        "How an HTST half obtains its Hessian.")
+      .value("REFINED", htst::Mode::Refined)
+      .value("MEASURED", htst::Mode::Measured)
+      .value("SURROGATE", htst::Mode::Surrogate);
+
+  nb::enum_<htst::Kind>(m, "HtstKind", nb::is_arithmetic(),
+                        "Stationary point of a half (ABI 1.20).")
+      .value("MINIMUM", htst::Kind::Minimum)
+      .value("SADDLE", htst::Kind::Saddle);
+
+  nb::enum_<htst::Status>(m, "HtstStatus", nb::is_arithmetic(),
+                          "Outcome of a half (ABI 1.20).")
+      .value("OK", htst::Status::Ok)
+      .value("NOT_CONVERGED", htst::Status::NotConverged)
+      .value("WRONG_INDEX", htst::Status::WrongIndex)
+      .value("UNAVAILABLE", htst::Status::Unavailable);
+
+  nb::enum_<htst::Source>(m, "HtstSource", nb::is_arithmetic(),
+                          "Where a half's Hessian came from (ABI 1.20).")
+      .value("REFINED", htst::Source::Refined)
+      .value("MEASURED", htst::Source::Measured)
+      .value("STENCIL", htst::Source::Stencil)
+      .value("SURROGATE", htst::Source::Surrogate)
+      .value("CONDITIONED", htst::Source::Conditioned);
+
+  nb::enum_<HtstPoint>(m, "HtstPoint", nb::is_arithmetic(),
+                       "Which stationary point of a search a half belongs to.")
+      .value("REACTANT", HtstPoint::Reactant)
+      .value("TRANSITION", HtstPoint::Transition)
+      .value("PRODUCT", HtstPoint::Product);
+
+  nb::class_<HtstOptions>(m, "HtstOptions",
+                          "Harmonic prefactor options (gpr_htst_options_t).")
+      .def(nb::init<>())
+      .def_prop_ro(
+          "struct_size",
+          [](const HtstOptions &) { return sizeof(gpr_htst_options_t); })
+      .def_rw("enabled", &HtstOptions::enabled,
+              "1 opts searches in through request_prefactor. Searches stay off "
+              "until that call.")
+      .def_rw("mode", &HtstOptions::mode)
+      .def_rw("project_translation", &HtstOptions::project_translation)
+      .def_rw("project_rotation", &HtstOptions::project_rotation)
+      .def_rw("max_measured", &HtstOptions::max_measured,
+              "Refined directions at most; 0 means all.")
+      .def_rw("omega_scale", &HtstOptions::omega_scale,
+              "Frequency scale; HTST_OMEGA_EV_ANGSTROM_AMU gives Hz for "
+              "eV, Angstrom and amu.")
+      .def_rw("tolerance", &HtstOptions::tolerance)
+      .def_rw("fd_step", &HtstOptions::fd_step)
+      .def_rw("variance_step", &HtstOptions::variance_step);
+
+  nb::class_<htst::Half>(m, "HtstHalf",
+                         "One side of ln nu = ln_sum(minimum) - "
+                         "ln_sum(saddle) (gpr_htst_half_t).")
+      .def_prop_ro("struct_size",
+                   [](const htst::Half &) { return sizeof(gpr_htst_half_t); })
+      .def_ro("status", &htst::Half::status)
+      .def_ro("kind", &htst::Half::kind)
+      .def_ro("source", &htst::Half::source)
+      .def_ro("n_coords", &htst::Half::n_coords)
+      .def_ro("n_projected", &htst::Half::n_projected)
+      .def_ro("n_modes", &htst::Half::n_modes)
+      .def_ro("n_negative", &htst::Half::n_negative)
+      .def_ro("oracle_calls", &htst::Half::oracle_calls)
+      .def_ro("n_measured", &htst::Half::n_measured)
+      .def_ro("converged", &htst::Half::converged)
+      .def_ro("ln_sum", &htst::Half::ln_sum)
+      .def_ro("ln_sum_std", &htst::Half::ln_sum_std,
+              "Root-sum-square over the positive modes with a component "
+              "outside the measured directions of sqrt(var_i) / (2 "
+              "lambda_i), the standard deviation of ln nu_i from the "
+              "mode's diagonal curvature variance. No covariance between "
+              "modes.")
+      .def_ro("imaginary_frequency", &htst::Half::imaginary_frequency)
+      .def_ro("omega_scale", &htst::Half::omega_scale,
+              "HtstOptions.omega_scale of ln_sum and the frequencies.")
+      .def_ro("frequencies", &htst::Half::frequencies,
+              "Signed mode frequencies (negative: imaginary), padded with "
+              "zeros to n_coords.")
+      .def_ro("measured", &htst::Half::measured,
+              "1 for each mode, in the order of frequencies, whose direction "
+              "the oracle measured; padded with zeros to n_coords.")
+      .def_ro("message", &htst::Half::message,
+              "Failure reason when status is UNAVAILABLE, or empty.");
+
+  m.attr("HTST_OMEGA_EV_ANGSTROM_AMU") = htst::evAngstromAmuOmega();
+
   nb::class_<gpr::GaussianProcessRegression>(
       m, "GaussianProcessRegression",
       "Gaussian Process Regression model for joint energy/force prediction.\n\n"
@@ -2484,7 +3102,8 @@ NB_MODULE(_core, m) {
            &gpr::GaussianProcessRegression::setHyperparameterObjectiveMode,
            "mode"_a, "Objective the hyperparameters are fitted on.")
       .def("get_hyperparameter_objective_mode",
-           &gpr::GaussianProcessRegression::getHyperparameterObjectiveMode)
+           &gpr::GaussianProcessRegression::getHyperparameterObjectiveMode,
+           "The objective the hyperparameters are fitted on.")
       .def("set_model_profile",
            &gpr::GaussianProcessRegression::setModelProfile, "profile"_a,
            "Apply a kernel/prior profile (chemgp, gprd_zbl, extended).")
@@ -2495,7 +3114,9 @@ NB_MODULE(_core, m) {
            &gpr::GaussianProcessRegression::setUseFFPriorMean, "use"_a,
            "Subtract the Teng Morse force-field prior mean from the targets.")
       .def("get_use_ff_prior_mean",
-           &gpr::GaussianProcessRegression::getUseFFPriorMean)
+           &gpr::GaussianProcessRegression::getUseFFPriorMean,
+           "Whether the Teng/Bao first-level Morse force-field prior mean is "
+           "enabled.")
       .def(
           "refresh_full_data_posterior_if_objective_stationary",
           [](gpr::GaussianProcessRegression &gp, const gpr::Observation &obs) {
@@ -2525,7 +3146,7 @@ NB_MODULE(_core, m) {
           [](gpr::GaussianProcessRegression &gp, double sigma2) {
             gp.getLikGaussian().setSigma2(sigma2);
           },
-          "sigma2"_a)
+          "sigma2"_a, "Set sigma2 value.")
       .def(
           "set_magn_sigma2",
           [](gpr::GaussianProcessRegression &gp, double magn_sigma2) {
@@ -2591,6 +3212,21 @@ NB_MODULE(_core, m) {
       .def("get_hssvd_backend",
            &gpr::GaussianProcessRegression::getHssvdBackend,
            "Return whether the HS-SVD stable-basis backend is enabled.")
+      .def(
+          "set_rigid_null_deflation",
+          [](gpr::GaussianProcessRegression &gp, bool enabled) {
+            try {
+              gp.setRigidNullDeflation(enabled);
+            } catch (const std::invalid_argument &e) {
+              raise_gpridge("InvalidArgumentError", e.what());
+            }
+          },
+          "enabled"_a,
+          "Enable or disable rigid-motion nullspace deflation on training "
+          "factorizations.")
+      .def("rigid_null_deflation_enabled",
+           &gpr::GaussianProcessRegression::rigidNullDeflationEnabled,
+           "Return whether rigid-motion nullspace deflation is enabled.")
       .def("set_disable_output_normalization",
            &gpr::GaussianProcessRegression::setDisableOutputNormalization,
            "enabled"_a,
@@ -2658,7 +3294,10 @@ NB_MODULE(_core, m) {
           },
           "Number of kernel lengthscale parameters.")
       .def("fit_iterations", &gpr::GaussianProcessRegression::lastFitIterations,
-           "Optimizer iterations the last fit ran.")
+           "Optimizer iterations the last fit ran: with rgmin the SCG steps "
+           "plus the L-BFGS fallback steps, with the builtin SCG the SCG "
+           "steps. After a restarted marginal-likelihood fit the count covers "
+           "both passes.")
       .def("fit_restarts", &gpr::GaussianProcessRegression::lastFitRestarts,
            "Restarts the last fit needed: 1 after a restarted "
            "marginal-likelihood fit, otherwise 0.")
@@ -2684,28 +3323,18 @@ NB_MODULE(_core, m) {
                             "positions must be non-empty");
             }
             gpr::FieldMatrixd query_R = positions.transpose();
-            auto action = gp.prepareMeanHessian(query_R);
-            if (!action) {
+            Eigen::MatrixXd hessian;
+            if (!gp.calculateMeanHessian(query_R, hessian) ||
+                hessian.rows() != n_coords || hessian.cols() != n_coords) {
               raise_gpridge("UnsupportedError",
-                            "mean Hessian operator unavailable for this model");
-            }
-            Eigen::MatrixXd hessian(n_coords, n_coords);
-            Eigen::VectorXd direction = Eigen::VectorXd::Zero(n_coords);
-            Eigen::VectorXd column;
-            for (Eigen::Index j = 0; j < n_coords; ++j) {
-              direction.setZero();
-              direction(j) = 1.0;
-              if (!action(direction, column) || column.size() != n_coords) {
-                raise_gpridge("UnsupportedError",
-                              "mean Hessian action unavailable for this model");
-              }
-              hessian.col(j) = column;
+                            "mean Hessian unavailable for this model");
             }
             return 0.5 * (hessian + hessian.transpose());
           },
           "positions"_a,
           "Symmetric posterior-mean Hessian (n_coords x n_coords) at "
-          "positions.")
+          "positions. A prepared HS-SVD block that does not apply raises "
+          "UnsupportedError and returns no matrix.")
       .def(
           "predict_hessian_action",
           [](gpr::GaussianProcessRegression &gp,
@@ -2843,7 +3472,180 @@ NB_MODULE(_core, m) {
           "prediction.")
       .def("set_hyperparameter_optimization_mode",
            &gpr::GaussianProcessRegression::setHyperparameterOptimizationMode,
-           "mode"_a, "Select SCG (default) or INLA hyperparameter optimiser.");
+           "mode"_a, "Select SCG (default) or INLA hyperparameter optimiser.")
+      .def(
+          "mean_hessian_batch",
+          [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
+             const posterior::DerivativeOptions &options, bool residuals) {
+            std::vector<Eigen::MatrixXd> hessians;
+            Eigen::MatrixXd rigid;
+            const auto report = posterior::meanHessians(
+                gp, points, options, hessians, residuals ? &rigid : nullptr);
+            check_derivative(report);
+            nb::object rigid_out = nb::none();
+            if (residuals)
+              rigid_out = nb::cast(rigid);
+            return nb::make_tuple(stack_blocks(hessians), rigid_out, report);
+          },
+          "points"_a, "options"_a = posterior::DerivativeOptions(),
+          "residuals"_a = false,
+          "Exact posterior-mean Hessians at the rows of points.\n\n"
+          "Returns (hessians (B, d, d), residuals (B, 6) or None, report). "
+          "residuals holds ||H t|| for the three translation and three "
+          "rotation generators (-1 where a generator vanishes).")
+      .def(
+          "mean_hessian_action_batch",
+          [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
+             const Blocks &vectors,
+             const posterior::DerivativeOptions &options) {
+            const auto directions =
+                split_blocks(vectors, points.rows(), points.cols(), "vectors");
+            std::vector<Eigen::MatrixXd> actions;
+            const auto report = posterior::meanHessianActions(
+                gp, points, directions, options, actions);
+            check_derivative(report);
+            return nb::make_tuple(stack_blocks(actions), report);
+          },
+          "points"_a, "vectors"_a, "options"_a = posterior::DerivativeOptions(),
+          "Posterior-mean Hessian actions H(x_b) v for vectors of shape "
+          "(B, k, d). Returns (actions (B, k, d), report).")
+      .def(
+          "hessian_bilinear_covariance",
+          [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
+             const Blocks &left, const Blocks &right,
+             const posterior::DerivativeOptions &options) {
+            const auto v =
+                split_blocks(left, points.rows(), points.cols(), "left");
+            const auto w =
+                split_blocks(right, points.rows(), points.cols(), "right");
+            std::vector<Eigen::MatrixXd> covariance;
+            const auto report = posterior::hessianBilinearCovariance(
+                gp, points, v, w, options, covariance);
+            check_derivative(report);
+            return nb::make_tuple(stack_blocks(covariance), report);
+          },
+          "points"_a, "left"_a, "right"_a,
+          "options"_a = posterior::DerivativeOptions(),
+          "Posterior covariance of v_i^T H w_j per point, entry index "
+          "i * kr + j. A probabilistic estimate, never a certificate. "
+          "Returns (covariance (B, kl kr, kl kr), report).")
+      .def(
+          "hessian_trace_variance",
+          [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
+             const Blocks &weights,
+             const posterior::DerivativeOptions &options) {
+            const auto a =
+                split_blocks(weights, points.rows(), points.cols(), "weights");
+            Eigen::VectorXd variances;
+            const auto report = posterior::hessianTraceVariance(
+                gp, points, a, options, variances);
+            check_derivative(report);
+            return nb::make_tuple(variances, report);
+          },
+          "points"_a, "weights"_a, "options"_a = posterior::DerivativeOptions(),
+          "Posterior variance of tr(A dH) for a symmetric A (B, d, d) per "
+          "point. A probabilistic estimate. Returns (variances (B,), "
+          "report).")
+      .def(
+          "posterior_variance_batch",
+          [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
+             const posterior::DerivativeOptions &options) {
+            Eigen::VectorXd energy_variance;
+            Eigen::MatrixXd gradient_variance;
+            const auto report = posterior::posteriorVariances(
+                gp, points, options, energy_variance, gradient_variance);
+            check_derivative(report);
+            return nb::make_tuple(energy_variance, gradient_variance, report);
+          },
+          "points"_a, "options"_a = posterior::DerivativeOptions(),
+          "Posterior energy and gradient variance at the rows of points. "
+          "Returns (energy_variance (B,), gradient_variance (B, d), "
+          "report).")
+      .def(
+          "condition_fixed",
+          [](gpr::GaussianProcessRegression &gp, gpr::Observation &training,
+             const gpr::Observation &added, const Eigen::MatrixXd &queries,
+             const posterior::DerivativeOptions &options,
+             std::optional<Eigen::MatrixXd> hessian, nb::object hvp) {
+            Eigen::VectorXd energy;
+            Eigen::MatrixXd gradient;
+            Eigen::VectorXd energy_variance;
+            Eigen::MatrixXd gradient_variance;
+            posterior::HessianAction hvp_action;
+            nb::object hvp_exc_type;
+            nb::object hvp_exc_value;
+            nb::object hvp_exc_tb;
+            const bool has_hvp = !hvp.is_none();
+            if (has_hvp) {
+              nb::callable fn = nb::cast<nb::callable>(hvp);
+              hvp_action = [fn, &hvp_exc_type, &hvp_exc_value,
+                            &hvp_exc_tb](const Eigen::VectorXd &direction,
+                                         Eigen::VectorXd &hv) -> bool {
+                nb::gil_scoped_acquire acquire;
+                try {
+                  hv = nb::cast<Eigen::VectorXd>(fn(direction));
+                } catch (nb::python_error &error) {
+                  hvp_exc_type = nb::borrow<nb::object>(error.type());
+                  hvp_exc_value = nb::borrow<nb::object>(error.value());
+                  hvp_exc_tb = nb::borrow<nb::object>(error.traceback());
+                  return false;
+                } catch (const nb::cast_error &) {
+                  return false;
+                }
+                return hv.size() == direction.size() && hv.allFinite();
+              };
+            }
+            const auto report = posterior::conditionFixed(
+                gp, training, added, hessian ? &(*hessian) : nullptr,
+                has_hvp ? &hvp_action : nullptr, queries, options, energy,
+                gradient, energy_variance, gradient_variance);
+            if (!report.ok() && hvp_exc_value.is_valid() &&
+                !hvp_exc_value.is_none()) {
+              // A raising callback is an oracle failure, as in the R and
+              // Julia bindings and htst_half, whatever status the core
+              // reported for the non-finite action it left behind.
+              std::string message = report.message.empty()
+                                        ? "hvp callback raised"
+                                        : report.message;
+              const std::string cause_msg =
+                  nb::cast<std::string>(nb::str(hvp_exc_value));
+              if (!cause_msg.empty())
+                message += ": " + cause_msg;
+              nb::object type =
+                  nb::module_::import_("gpr_optim.errors").attr("OracleError");
+              nb::object error = type(message);
+              error.attr("report") = nb::cast(report);
+              PyObject *cause = hvp_exc_value.ptr();
+              if (!PyExceptionInstance_Check(cause)) {
+                PyObject *inst = PyObject_CallOneArg(hvp_exc_type.ptr(), cause);
+                if (inst)
+                  cause = inst;
+                else
+                  Py_INCREF(cause);
+              } else {
+                Py_INCREF(cause);
+              }
+              if (hvp_exc_tb.is_valid() && !hvp_exc_tb.is_none())
+                PyException_SetTraceback(cause, hvp_exc_tb.ptr());
+              Py_INCREF(cause);
+              PyException_SetCause(error.ptr(), cause);
+              PyException_SetContext(error.ptr(), cause);
+              PyErr_SetObject(type.ptr(), error.ptr());
+              throw nb::python_error();
+            }
+            check_derivative(report);
+            return nb::make_tuple(energy, gradient, energy_variance,
+                                  gradient_variance, report);
+          },
+          "training"_a, "added"_a, "queries"_a,
+          "options"_a = posterior::DerivativeOptions(),
+          "hessian"_a.none() = nb::none(), "hvp"_a.none() = nb::none(),
+          "Condition the fitted posterior on added (energies, gradients, and "
+          "optional exact Hessian or HVP callback at a fixed point) at its "
+          "current hyperparameters, then predict at queries. training is the "
+          "Observation the model was fitted on and is extended in place. "
+          "Returns (energy, gradient, energy_variance, gradient_variance, "
+          "report).");
 
   // --- Student-t Process Regression ---
   nb::class_<gpr::StudentTProcessRegression, gpr::GaussianProcessRegression>(
@@ -2994,6 +3796,11 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::ci_index_certificate)
       .def_rw("force_stop_certificate",
               &gpr::neb::GPNEBConfig::force_stop_certificate)
+      .def_rw("vibrational_stencil",
+              &gpr::neb::GPNEBConfig::vibrational_stencil,
+              "full measures every coordinate. vibrational measures only "
+              "the vibrational directions and can resolve a borderline mode "
+              "that full leaves unresolved.")
       .def_rw("band_leak_bound", &gpr::neb::GPNEBConfig::band_leak_bound)
       .def_rw("first_attempt_wall_seconds",
               &gpr::neb::GPNEBConfig::first_attempt_wall_seconds)
@@ -3105,6 +3912,8 @@ NB_MODULE(_core, m) {
       .def_rw("gp_tol_divisor", &gpr::neb::GPNEBConfig::gp_tol_divisor)
       .def_rw("inner_unc_relative", &gpr::neb::GPNEBConfig::inner_unc_relative)
       .def_rw("trust_metric", &gpr::neb::GPNEBConfig::trust_metric)
+      .def_rw("use_rigid_null_deflation",
+              &gpr::neb::GPNEBConfig::use_rigid_null_deflation)
       .def_rw("use_adaptive_trust", &gpr::neb::GPNEBConfig::use_adaptive_trust)
       .def_rw("trust_radius", &gpr::neb::GPNEBConfig::trust_radius)
       .def_rw("trust_adaptive_A", &gpr::neb::GPNEBConfig::trust_adaptive_A)
@@ -3255,8 +4064,10 @@ NB_MODULE(_core, m) {
            "spring_constant"_a = 0.1,
            "Path from explicit positions (one image per row, endpoints "
            "included).")
-      .def("num_images", &gpr::neb::NEBPath::numImages)
-      .def("num_intermediate", &gpr::neb::NEBPath::numIntermediate)
+      .def("num_images", &gpr::neb::NEBPath::numImages,
+           "Number of images on the path.")
+      .def("num_intermediate", &gpr::neb::NEBPath::numIntermediate,
+           "Number of intermediate images.")
       .def(
           "image",
           [](gpr::neb::NEBPath &self, int i) -> gpr::neb::Image & {
@@ -3304,7 +4115,8 @@ NB_MODULE(_core, m) {
           [](gpr::neb::NEBPath &self) { self.enableClimbingImage(); },
           "Step: mark the highest-energy intermediate as climbing image.")
       .def("highest_energy_image_index",
-           &gpr::neb::NEBPath::highestEnergyImageIndex)
+           &gpr::neb::NEBPath::highestEnergyImageIndex,
+           "Highest finite interior energy, or -1 when none exists.")
       .def("highest_energy_image_index_preferring",
            &gpr::neb::NEBPath::highestEnergyImageIndexPreferring, "preferred"_a,
            "Highest interior energy image, keeping preferred if still a local "
@@ -3551,46 +4363,82 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBResult::force_stop_certificate_calls,
               "True oracle evaluations the band index certificate spent. "
               "Not part of oracle_calls_to_convergence.")
-      .def_ro("index_checked", &gpr::neb::GPNEBResult::index_checked)
-      .def_ro("index_refused", &gpr::neb::GPNEBResult::index_refused)
-      .def_ro("index_continue", &gpr::neb::GPNEBResult::index_continue)
-      .def_ro("index_unresolved", &gpr::neb::GPNEBResult::index_unresolved)
-      .def_ro("index_resolution", &gpr::neb::GPNEBResult::index_resolution)
+      .def_ro("index_checked", &gpr::neb::GPNEBResult::index_checked,
+              "The vibrational-index gate ran on this result.")
+      .def_ro(
+          "index_refused", &gpr::neb::GPNEBResult::index_refused,
+          "A force-quiet point failed the index-1 gate and no budget remains.")
+      .def_ro(
+          "index_continue", &gpr::neb::GPNEBResult::index_continue,
+          "The gate stepped the climbing image; the caller resumes the search.")
+      .def_ro("index_unresolved", &gpr::neb::GPNEBResult::index_unresolved,
+              "The `index_unresolved` member of `GPNEBResult`.")
+      .def_ro("index_resolution", &gpr::neb::GPNEBResult::index_resolution,
+              "The `index_resolution` member of `GPNEBResult`.")
       .def_ro("index_gate_true_calls",
-              &gpr::neb::GPNEBResult::index_gate_true_calls)
+              &gpr::neb::GPNEBResult::index_gate_true_calls,
+              "True-surface force evaluations spent by the gate.")
       .def_ro("fixed_theta_refreshes",
-              &gpr::neb::GPNEBResult::fixed_theta_refreshes)
+              &gpr::neb::GPNEBResult::fixed_theta_refreshes,
+              "The `fixed_theta_refreshes` member of `GPNEBResult`.")
       .def_ro("returned_true_force",
-              &gpr::neb::GPNEBResult::returned_true_force)
+              &gpr::neb::GPNEBResult::returned_true_force,
+              "Oracle force, in the stopping norm, at the geometry in "
+              "`max_energy_image`.")
       .def_ro("force_stop_hand_off",
-              &gpr::neb::GPNEBResult::force_stop_hand_off)
-      .def_ro("force_stop_deferred",
-              &gpr::neb::GPNEBResult::force_stop_deferred)
+              &gpr::neb::GPNEBResult::force_stop_hand_off,
+              "The climbing image and any measured stencil are the saddle "
+              "stage's starting point.")
+      .def_ro(
+          "force_stop_deferred", &gpr::neb::GPNEBResult::force_stop_deferred,
+          "The saddle owns the index. This stage did not measure a stencil.")
       .def_ro("force_stop_inconclusive",
-              &gpr::neb::GPNEBResult::force_stop_inconclusive)
+              &gpr::neb::GPNEBResult::force_stop_inconclusive,
+              "The stencil was measured and did not resolve an index.")
       .def_ro("force_stop_displacement",
-              &gpr::neb::GPNEBResult::force_stop_displacement)
+              &gpr::neb::GPNEBResult::force_stop_displacement,
+              "The `force_stop_displacement` member of `GPNEBResult`.")
       .def_ro("force_stop_center_reused",
-              &gpr::neb::GPNEBResult::force_stop_center_reused)
-      .def_ro("force_stop_wall_s", &gpr::neb::GPNEBResult::force_stop_wall_s)
+              &gpr::neb::GPNEBResult::force_stop_center_reused,
+              "The `force_stop_center_reused` member of `GPNEBResult`.")
+      .def_ro("force_stop_wall_s", &gpr::neb::GPNEBResult::force_stop_wall_s,
+              "The `force_stop_wall_s` member of `GPNEBResult`.")
       .def_ro("force_stop_negative_upper",
-              &gpr::neb::GPNEBResult::force_stop_negative_upper)
+              &gpr::neb::GPNEBResult::force_stop_negative_upper,
+              "A bound that fixed the index (certifyAdaptiveStencilIndex).")
       .def_ro("force_stop_positive_lower",
-              &gpr::neb::GPNEBResult::force_stop_positive_lower)
+              &gpr::neb::GPNEBResult::force_stop_positive_lower,
+              "A bound that fixed the index (certifyAdaptiveStencilIndex).")
       .def_ro("force_stop_negative_pair_upper",
-              &gpr::neb::GPNEBResult::force_stop_negative_pair_upper)
+              &gpr::neb::GPNEBResult::force_stop_negative_pair_upper,
+              "A bound that fixed the index (certifyAdaptiveStencilIndex).")
       .def_ro("force_stop_refinement_recorded",
-              &gpr::neb::GPNEBResult::force_stop_refinement_recorded)
-      .def_ro("force_stop_refinement_higher_order",
-              &gpr::neb::GPNEBResult::force_stop_refinement_higher_order)
+              &gpr::neb::GPNEBResult::force_stop_refinement_recorded,
+              "The `force_stop_refinement_recorded` member of `GPNEBResult`.")
+      .def_ro(
+          "force_stop_refinement_higher_order",
+          &gpr::neb::GPNEBResult::force_stop_refinement_higher_order,
+          "The `force_stop_refinement_higher_order` member of `GPNEBResult`.")
+      .def_ro("hssvd_factorizations",
+              &gpr::neb::GPNEBResult::hssvd_factorizations,
+              "Stable-basis factorizations performed by the band GP.")
+      .def_ro("cholesky_factorizations",
+              &gpr::neb::GPNEBResult::cholesky_factorizations,
+              "Dense Cholesky factorizations of that GP's training covariance.")
       .def_ro("outer_iterations", &gpr::neb::GPNEBResult::outer_iterations)
       .def_ro("max_energy_image", &gpr::neb::GPNEBResult::max_energy_image)
       .def_ro("barrier_energy", &gpr::neb::GPNEBResult::barrier_energy)
       .def_ro("reverse_barrier_energy",
-              &gpr::neb::GPNEBResult::reverse_barrier_energy)
-      .def_ro("ci_barrier_energy", &gpr::neb::GPNEBResult::ci_barrier_energy)
+              &gpr::neb::GPNEBResult::reverse_barrier_energy,
+              "Reverse barrier: E_saddle - E_product (image[N-1]).")
+      .def_ro("ci_barrier_energy", &gpr::neb::GPNEBResult::ci_barrier_energy,
+              "The band's own saddle, retained when dimer refinement later "
+              "overwrites barrier_energy / reverse_barrier_energy with the "
+              "refined saddle's.")
       .def_ro("ci_reverse_barrier_energy",
-              &gpr::neb::GPNEBResult::ci_reverse_barrier_energy)
+              &gpr::neb::GPNEBResult::ci_reverse_barrier_energy,
+              "The band's own reverse barrier, retained when dimer refinement "
+              "overwrites reverse_barrier_energy.")
       .def_ro("max_force_history", &gpr::neb::GPNEBResult::max_force_history)
       .def_prop_ro(
           "path",
@@ -3620,12 +4468,42 @@ NB_MODULE(_core, m) {
             check_image_index(i, self.path->numImages());
             return self.path->image(i).positions;
           },
-          "i"_a, "Return the positions of image i as a 1D numpy array.");
+          "i"_a, "Return the positions of image i as a 1D numpy array.")
+      .def(
+          "prefactor",
+          [](const gpr::neb::GPNEBResult &self, HtstPoint point) {
+            const int index = static_cast<int>(point);
+            if (index < GPR_HTST_REACTANT || index > GPR_HTST_PRODUCT ||
+                !self.harmonic_halves[static_cast<std::size_t>(index)])
+              raise_gpridge("UnsupportedError",
+                            "this search did not compute a prefactor half "
+                            "for this point");
+            const htst::Half &stored =
+                *self.harmonic_halves[static_cast<std::size_t>(index)];
+            return padded(stored, stored.n_coords);
+          },
+          "point"_a,
+          "The HTST half this search computed at point. It stays with the "
+          "result when a later search replaces the thread's last halves.");
 
   m.def(
       "status_name",
       [](int status) -> std::string { return gpr_status_name(status); },
       "status"_a, "Short static name of a GPR_* status code.");
+
+  nb::enum_<gpr_hssvd_backend_t>(
+      m, "HssvdBackend", nb::is_arithmetic(),
+      "Posterior solver on gpr_model_config_t.use_hssvd_backend. "
+      "Default keeps the library HS-SVD selection.")
+      .value("Default", GPR_HSSVD_BACKEND_DEFAULT)
+      .value("Hssvd", GPR_HSSVD_BACKEND_HSSVD)
+      .value("Cholesky", GPR_HSSVD_BACKEND_CHOLESKY);
+
+  nb::enum_<gpr::optim::VibrationalStencil>(
+      m, "VibrationalStencil", nb::is_arithmetic(),
+      "Coordinates a true-oracle Hessian stencil displaces.")
+      .value("Full", gpr::optim::VibrationalStencil::Full)
+      .value("Vibrational", gpr::optim::VibrationalStencil::Vibrational);
 
   nb::enum_<gpr::neb::PeriodicBandInitial>(
       m, "PeriodicBandInitial", nb::is_arithmetic(),
@@ -3672,6 +4550,10 @@ NB_MODULE(_core, m) {
       .def_rw("sweep", &gpr_local_band_config_t::sweep)
       .def_rw("force_stop_certificate",
               &gpr_local_band_config_t::force_stop_certificate)
+      .def_rw("vibrational_stencil",
+              &gpr_local_band_config_t::vibrational_stencil,
+              "0 measures every coordinate. 1 measures the vibrational "
+              "directions. Any other value is rejected.")
       .def_rw("certificate_step", &gpr_local_band_config_t::certificate_step);
 
   nb::class_<gpr_periodic_band_config_t>(
@@ -3705,7 +4587,9 @@ NB_MODULE(_core, m) {
       },
       "enable"_a, "step"_a = 0.0,
       "Request that the next NEB search on this thread certify the stopped "
-      "band.");
+      "band.\n\n"
+      "On the periodic band searches a nonzero step takes precedence over\n"
+      "LocalBandConfig.certificate_step.");
 
   m.def(
       "neb_request_sidpp",
@@ -3715,7 +4599,26 @@ NB_MODULE(_core, m) {
           raise_for_c_status(rc);
       },
       "enable"_a,
-      "Select SIDPP or classic IDPP for the next NEB search on this thread.");
+      "Select SIDPP or classic IDPP for the next NEB search on this thread.\n\n"
+      "The periodic band searches take the initializer from\n"
+      "PeriodicBandConfig.initial alone, so the request has no effect on\n"
+      "them. gp_neb and run_ocineb take theirs from GPNEBConfig.use_sidpp;\n"
+      "they discard a pending SIDPP request.");
+
+  m.def(
+      "neb_request_vibrational_stencil",
+      [](int mode) {
+        const int rc = gpr_neb_request_vibrational_stencil(mode);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "mode"_a,
+      "Stencil of the next non-local NEB search on this thread.\n\n"
+      "0 measures every coordinate. 1 measures the vibrational directions\n"
+      "and can resolve a borderline mode that 0 leaves unresolved. A local\n"
+      "or periodic band takes LocalBandConfig.vibrational_stencil instead.\n"
+      "gp_neb and run_ocineb take GPNEBConfig.vibrational_stencil and\n"
+      "discard a pending request.");
 
   m.def(
       "neb_search_potential",
@@ -3741,6 +4644,10 @@ NB_MODULE(_core, m) {
                            &gpr_potential_destroy);
         if (!cpot)
           raise_for_c_status(gpr_last_status());
+        const int stencil_rc = gpr_neb_request_vibrational_stencil(
+            static_cast<int>(config.vibrational_stencil));
+        if (stencil_rc != GPR_SUCCESS)
+          raise_for_c_status(stencil_rc);
         const gpr_neb_config_t c_cfg = to_c_neb_config(config);
         gpr_neb_t raw = nullptr;
         {
@@ -3779,8 +4686,15 @@ NB_MODULE(_core, m) {
           box_ptr = box_arr.data();
         }
         gpr_model_config_t mcfg = gpr_model_config_defaults();
-        const gpr_model_config_t *mptr = nullptr;
-        if (!gp_params.is_none()) {
+        if (gp_params.is_none()) {
+          // gpr_neb_search_gp's NULL model uses these, not the dimer
+          // defaults stored by gpr_model_config_defaults(). Matching them
+          // keeps the solver flag as the only change.
+          mcfg.sigma2 = 1e-4;
+          mcfg.jitter_sigma2 = 1e-4;
+          mcfg.tol_func = 1e-3;
+          mcfg.tol_sol = 1e-3;
+        } else {
           auto p = make_input_parameters(nb::cast<nb::dict>(gp_params));
           mcfg.sigma2 = p.sigma2.value;
           mcfg.jitter_sigma2 = p.jitter_sigma2.value;
@@ -3793,14 +4707,21 @@ NB_MODULE(_core, m) {
           mcfg.tol_func = p.tolerance_func.value;
           mcfg.tol_sol = p.tolerance_sol.value;
           mcfg.report_level = p.report_level.value;
-          mptr = &mcfg;
         }
+        mcfg.use_hssvd_backend = config.use_hssvd_solver
+                                     ? GPR_HSSVD_BACKEND_HSSVD
+                                     : GPR_HSSVD_BACKEND_CHOLESKY;
+        const gpr_model_config_t *mptr = &mcfg;
         PyCPotCtx pot_ctx{&potential, nullptr, {}};
         CPotentialPtr cpot(gpr_potential_from_force_with_uncertainty(
                                py_c_pot_trampoline, &pot_ctx),
                            &gpr_potential_destroy);
         if (!cpot)
           raise_for_c_status(gpr_last_status());
+        const int stencil_rc = gpr_neb_request_vibrational_stencil(
+            static_cast<int>(config.vibrational_stencil));
+        if (stencil_rc != GPR_SUCCESS)
+          raise_for_c_status(stencil_rc);
         const gpr_neb_config_t c_cfg = to_c_neb_config(config);
         gpr_neb_t raw = nullptr;
         {
@@ -3852,6 +4773,11 @@ NB_MODULE(_core, m) {
         const gpr_local_band_config_t *loc_ptr = nullptr;
         if (!local_config.is_none()) {
           c_loc = nb::cast<const gpr_local_band_config_t &>(local_config);
+          loc_ptr = &c_loc;
+        } else if (!config.is_none()) {
+          c_loc.vibrational_stencil =
+              static_cast<int>(nb::cast<const gpr::neb::GPNEBConfig &>(config)
+                                   .vibrational_stencil);
           loc_ptr = &c_loc;
         }
         PyCOracleCtx ctx{std::move(py_oracle), nullptr, {}};
@@ -3915,6 +4841,11 @@ NB_MODULE(_core, m) {
         const gpr_local_band_config_t *loc_ptr = nullptr;
         if (!local_config.is_none()) {
           c_loc = nb::cast<const gpr_local_band_config_t &>(local_config);
+          loc_ptr = &c_loc;
+        } else if (!config.is_none()) {
+          c_loc.vibrational_stencil =
+              static_cast<int>(nb::cast<const gpr::neb::GPNEBConfig &>(config)
+                                   .vibrational_stencil);
           loc_ptr = &c_loc;
         }
         PyCPotCtx pot_ctx{&potential, nullptr, {}};
@@ -4066,9 +4997,11 @@ NB_MODULE(_core, m) {
 
   nb::class_<PolicyState>(
       m, "PolicyState",
-      "Read-only search state passed to a training policy. positions and "
-      "hyperparameters are copies. hyperparameters is empty when the search "
-      "has no posterior yet.")
+      "Read-only search state passed to a training policy. iteration counts "
+      "inner surrogate steps for minimize (shared across oracle and "
+      "hyperparameter-retraining hooks) and outer iterations for NEB and "
+      "dimer. positions and hyperparameters are copies. hyperparameters is "
+      "empty when the search has no posterior yet.")
       .def_ro("kind", &PolicyState::kind)
       .def_ro("role", &PolicyState::role)
       .def_ro("iteration", &PolicyState::iteration)
@@ -4114,13 +5047,22 @@ NB_MODULE(_core, m) {
          const Eigen::VectorXd &final_state, int n_images,
          gpr::neb::GPNEBConfig config, nb::object gp_params,
          nb::object atoms_config, nb::object policy) -> gpr::neb::GPNEBResult {
+        // The settings come from `config`. A SIDPP request left pending by
+        // neb_request_sidpp belongs to a C-API search and must not reach the
+        // next one.
+        const gpr::capi::detail::NebRequestScope request_scope;
+        std::optional<gpr::InputParameters> search_params;
+        std::optional<gpr::AtomsConfiguration> search_atoms;
+        if (!gp_params.is_none())
+          search_params = make_input_parameters(nb::cast<nb::dict>(gp_params));
+        if (!atoms_config.is_none())
+          search_atoms = nb::cast<gpr::AtomsConfiguration>(atoms_config);
         // Synthesize gp_setup callback when params + atoms_config
         // are supplied; required for the GP-OIE branch to build its
         // internal surrogate.
-        if (!gp_params.is_none() && !atoms_config.is_none()) {
-          auto p_dict = nb::cast<nb::dict>(gp_params);
-          auto a_cfg = nb::cast<gpr::AtomsConfiguration>(atoms_config);
-          auto built = make_input_parameters(p_dict);
+        if (search_params && search_atoms) {
+          auto a_cfg = *search_atoms;
+          auto built = *search_params;
           const int scalapack_block_size = config.scalapack_block_size;
           const int scalapack_nprow = config.scalapack_nprow;
           config.gp_setup =
@@ -4144,10 +5086,24 @@ NB_MODULE(_core, m) {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
         };
+        const htst::SearchRequest request = htst::takeSearchRequest();
+        htst::lastSearchHalves() = {};
+        if (search_atoms)
+          htst::validateSearchRequest(request, *search_atoms, initial.size());
+        htst::EvaluationRecord record;
+        const gpr::neb::NEBOracle search_oracle =
+            recording_oracle(cpp_oracle, record, request.enabled);
+        const htst::GradientOracle prefactor_gradient =
+            request.enabled ? python_gradient(py_oracle)
+                            : htst::GradientOracle{};
         {
           nb::gil_scoped_release release;
-          return gpr::neb::gpNEB(cpp_oracle, initial, final_state, n_images,
-                                 config);
+          gpr::neb::GPNEBResult result = gpr::neb::gpNEB(
+              search_oracle, initial, final_state, n_images, config);
+          store_band_halves(record, initial, final_state, result, search_params,
+                            search_atoms, prefactor_gradient, request);
+          result.harmonic_halves = htst::lastSearchHalves();
+          return result;
         }
       },
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
@@ -4225,36 +5181,67 @@ NB_MODULE(_core, m) {
       .def_ro("dimer_oracle_calls", &gpr::neb::OCINEBResult::dimer_oracle_calls)
       .def_ro("mmf_bursts", &gpr::neb::OCINEBResult::mmf_bursts)
       .def_ro("barrier_energy", &gpr::neb::OCINEBResult::barrier_energy)
-      .def_ro("ci_index_evaluated", &gpr::neb::OCINEBResult::ci_index_evaluated)
-      .def_ro("refinements", &gpr::neb::OCINEBResult::refinements)
+      .def_ro(
+          "ci_index_evaluated", &gpr::neb::OCINEBResult::ci_index_evaluated,
+          "Climbing-image index certificate (see certifyClimbingImageIndex).")
+      .def_ro("refinements", &gpr::neb::OCINEBResult::refinements,
+              "Number of band refinements (image doublings) folded into this "
+              "result.")
       .def_ro("band_certificate_evaluated",
-              &gpr::neb::OCINEBResult::band_certificate_evaluated)
+              &gpr::neb::OCINEBResult::band_certificate_evaluated,
+              "Band discretization certificate on the returned band (leak and "
+              "chord-perpendicular residual at the climbing-image neighbours).")
       .def_ro("band_certificate_holds",
-              &gpr::neb::OCINEBResult::band_certificate_holds)
+              &gpr::neb::OCINEBResult::band_certificate_holds,
+              "Whether the band discretization certificate holds.")
       .def_ro("band_certificate_leak",
-              &gpr::neb::OCINEBResult::band_certificate_leak)
+              &gpr::neb::OCINEBResult::band_certificate_leak,
+              "Leak of the band discretization certificate at the "
+              "climbing-image neighbours.")
       .def_ro("band_certificate_residual",
-              &gpr::neb::OCINEBResult::band_certificate_residual)
+              &gpr::neb::OCINEBResult::band_certificate_residual,
+              "Chord-perpendicular residual of the band discretization "
+              "certificate at the climbing-image neighbours.")
       .def_ro("band_midpoint_evaluated",
-              &gpr::neb::OCINEBResult::band_midpoint_evaluated)
+              &gpr::neb::OCINEBResult::band_midpoint_evaluated,
+              "Whether certifyBandMidpoints evaluated the returned band.")
       .def_ro("band_midpoint_holds",
-              &gpr::neb::OCINEBResult::band_midpoint_holds)
+              &gpr::neb::OCINEBResult::band_midpoint_holds,
+              "Whether each segment midpoint energy upper bound is at most "
+              "the climbing-image energy.")
       .def_ro("band_midpoint_excess",
-              &gpr::neb::OCINEBResult::band_midpoint_excess)
+              &gpr::neb::OCINEBResult::band_midpoint_excess,
+              "Mean E_mid - E_ci (eV) on the segment with the highest "
+              "energy upper bound.")
       .def_ro("band_midpoint_segment",
-              &gpr::neb::OCINEBResult::band_midpoint_segment)
-      .def_ro("ci_index_certified", &gpr::neb::OCINEBResult::ci_index_certified)
-      .def_ro("ci_index_attempts", &gpr::neb::OCINEBResult::ci_index_attempts)
-      .def_ro("ci_index_oracle_calls",
-              &gpr::neb::OCINEBResult::ci_index_oracle_calls)
-      .def_ro("ci_index_curvature1",
-              &gpr::neb::OCINEBResult::ci_index_curvature1)
-      .def_ro("ci_index_curvature2",
-              &gpr::neb::OCINEBResult::ci_index_curvature2)
-      .def_ro("ci_index_verified", &gpr::neb::OCINEBResult::ci_index_verified)
-      .def_ro("ci_index_residual1", &gpr::neb::OCINEBResult::ci_index_residual1)
-      .def_ro("ci_index_residual2",
-              &gpr::neb::OCINEBResult::ci_index_residual2);
+              &gpr::neb::OCINEBResult::band_midpoint_segment,
+              "Index of the segment with the highest energy upper bound, "
+              "or -1 when none.")
+      .def_ro(
+          "ci_index_certified", &gpr::neb::OCINEBResult::ci_index_certified,
+          "Climbing-image index certificate (see certifyClimbingImageIndex).")
+      .def_ro(
+          "ci_index_attempts", &gpr::neb::OCINEBResult::ci_index_attempts,
+          "Climbing-image index certificate (see certifyClimbingImageIndex).")
+      .def_ro(
+          "ci_index_oracle_calls",
+          &gpr::neb::OCINEBResult::ci_index_oracle_calls,
+          "Climbing-image index certificate (see certifyClimbingImageIndex).")
+      .def_ro(
+          "ci_index_curvature1", &gpr::neb::OCINEBResult::ci_index_curvature1,
+          "Climbing-image index certificate (see certifyClimbingImageIndex).")
+      .def_ro(
+          "ci_index_curvature2", &gpr::neb::OCINEBResult::ci_index_curvature2,
+          "Climbing-image index certificate (see certifyClimbingImageIndex).")
+      .def_ro(
+          "ci_index_verified", &gpr::neb::OCINEBResult::ci_index_verified,
+          "Climbing-image index certificate (see certifyClimbingImageIndex).")
+      .def_ro(
+          "ci_index_residual1", &gpr::neb::OCINEBResult::ci_index_residual1,
+          "Climbing-image index certificate (see certifyClimbingImageIndex).")
+      .def_ro(
+          "ci_index_residual2", &gpr::neb::OCINEBResult::ci_index_residual2,
+          "Climbing-image index certificate (see certifyClimbingImageIndex).");
 
   m.def(
       "run_ocineb",
@@ -4263,12 +5250,18 @@ NB_MODULE(_core, m) {
          gpr::neb::GPNEBConfig config, gpr::neb::OCINEBConfig oci_config,
          nb::object gp_params, nb::object atoms_config,
          nb::object policy) -> gpr::neb::OCINEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
+        std::optional<gpr::InputParameters> search_params;
+        std::optional<gpr::AtomsConfiguration> search_atoms;
+        if (!gp_params.is_none())
+          search_params = make_input_parameters(nb::cast<nb::dict>(gp_params));
+        if (!atoms_config.is_none())
+          search_atoms = nb::cast<gpr::AtomsConfiguration>(atoms_config);
         // gp_setup callback: required for the GP-OIE branch and
         // for the OCINEB dimer to build the per-image surrogate.
-        if (!gp_params.is_none() && !atoms_config.is_none()) {
-          auto p_dict = nb::cast<nb::dict>(gp_params);
-          auto a_cfg = nb::cast<gpr::AtomsConfiguration>(atoms_config);
-          auto built = make_input_parameters(p_dict);
+        if (search_params && search_atoms) {
+          auto a_cfg = *search_atoms;
+          auto built = *search_params;
           const int scalapack_block_size = config.scalapack_block_size;
           const int scalapack_nprow = config.scalapack_nprow;
           config.gp_setup =
@@ -4292,6 +5285,16 @@ NB_MODULE(_core, m) {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
         };
+        const htst::SearchRequest request = htst::takeSearchRequest();
+        htst::lastSearchHalves() = {};
+        if (search_atoms)
+          htst::validateSearchRequest(request, *search_atoms, initial.size());
+        htst::EvaluationRecord record;
+        const gpr::neb::NEBOracle search_oracle =
+            recording_oracle(cpp_oracle, record, request.enabled);
+        const htst::GradientOracle prefactor_gradient =
+            request.enabled ? python_gradient(py_oracle)
+                            : htst::GradientOracle{};
         // Session shared across the NEB + dimer phases.
         gpr::neb::ActiveLearningSession session;
         session.gp_setup = config.gp_setup;
@@ -4300,9 +5303,14 @@ NB_MODULE(_core, m) {
           // Refined variant so the bindings share the CLI's certificate-driven
           // band refinement; with config.band_refinement_max == 0 (default)
           // it is exactly runOCINEB.
-          return gpr::neb::runOCINEBRefined(cpp_oracle, initial, final_state,
-                                            n_images, config, oci_config,
-                                            session);
+          gpr::neb::OCINEBResult result =
+              gpr::neb::runOCINEBRefined(search_oracle, initial, final_state,
+                                         n_images, config, oci_config, session);
+          store_band_halves(record, initial, final_state, result.neb_result,
+                            search_params, search_atoms, prefactor_gradient,
+                            request);
+          result.neb_result.harmonic_halves = htst::lastSearchHalves();
+          return result;
         }
       },
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
@@ -4420,13 +5428,80 @@ NB_MODULE(_core, m) {
       "native library does not match the header gpr_optim was built against.");
 
   // --- Minimizer ---
+  nb::enum_<gpr::optim::SecantHessianMethod>(
+      m, "SecantHessianMethod",
+      "True-gradient secant update. BFGS keeps positive curvature and is the "
+      "only method a minimization Newton seed accepts. SR1 and Bofill keep "
+      "indefinite curvature.")
+      .value("BFGS", gpr::optim::SecantHessianMethod::BFGS,
+             "Positive-definite BFGS update.")
+      .value("SR1", gpr::optim::SecantHessianMethod::SR1,
+             "Symmetric rank-one update.")
+      .value("Bofill", gpr::optim::SecantHessianMethod::Bofill,
+             "Bofill mix of SR1 and BFGS. Default.");
+
+  nb::enum_<gpr::optim::SecantSeedStatus>(
+      m, "SecantSeedStatus",
+      "Why a secant Newton step was or was not used. Seeded means the factor "
+      "was applied. NoAcceptedPair means the secant has no accepted pair. "
+      "DimensionMismatch means the secant and the model differ in size. "
+      "NoResolvedCurvature means the measured span has no resolved curvature. "
+      "NoCurrentDirection means the caller has no usable direction. "
+      "NotPositiveDefinite means the factor was refused and the step follows "
+      "the surrogate gradient.")
+      .value("Seeded", gpr::optim::SecantSeedStatus::Seeded)
+      .value("NoAcceptedPair", gpr::optim::SecantSeedStatus::NoAcceptedPair)
+      .value("DimensionMismatch",
+             gpr::optim::SecantSeedStatus::DimensionMismatch)
+      .value("NoResolvedCurvature",
+             gpr::optim::SecantSeedStatus::NoResolvedCurvature)
+      .value("NoCurrentDirection",
+             gpr::optim::SecantSeedStatus::NoCurrentDirection)
+      .value("NotPositiveDefinite",
+             gpr::optim::SecantSeedStatus::NotPositiveDefinite);
+
+  nb::class_<gpr::optim::SecantHessianConfig>(
+      m, "SecantHessianConfig",
+      "True-force secant curvature for gp_minimize. Every switch is off by "
+      "default. quadratic_prior_mean installs the accepted secant as the GP "
+      "prior mean and requires a finite oracle energy at the reference "
+      "geometry; a non-finite energy raises rather than keeping the previous "
+      "geometry's energy.")
+      .def(nb::init<>())
+      .def_rw("method", &gpr::optim::SecantHessianConfig::method,
+              "Secant update. Default Bofill.")
+      .def_rw("consistency_check",
+              &gpr::optim::SecantHessianConfig::consistency_check,
+              "Compare the GP Hessian action with the secant and buy one "
+              "forward force probe on mismatch.")
+      .def_rw("quadratic_prior_mean",
+              &gpr::optim::SecantHessianConfig::quadratic_prior_mean,
+              "Use the accepted secant quadratic as the GP prior mean. "
+              "Requires a finite oracle energy at the reference geometry.")
+      .def_rw("seed_curvature",
+              &gpr::optim::SecantHessianConfig::seed_curvature,
+              "Seed the surrogate Newton step from the secant. Minimization "
+              "accepts only BFGS.")
+      .def_rw("consistency_relative_tolerance",
+              &gpr::optim::SecantHessianConfig::consistency_relative_tolerance,
+              "Relative directional mismatch at which the secant and the GP "
+              "Hessian action disagree. Default 0.25.")
+      .def_rw("finite_difference_step",
+              &gpr::optim::SecantHessianConfig::finite_difference_step,
+              "One-sided true-force displacement bought after a consistency "
+              "mismatch. Default 1e-3.");
+
   nb::class_<gpr::optim::MinimizationConfig>(
       m, "MinimizationConfig",
-      "Configuration for GP-accelerated geometry minimization.")
+      "Configuration for GP-accelerated geometry minimization. max_iter bounds "
+      "outer surrogate-relaxation cycles of up to max_inner_steps inner "
+      "surrogate steps each (default 200, must be >= 1).")
       .def(nb::init<>())
       .def_rw("trust_radius", &gpr::optim::MinimizationConfig::trust_radius)
       .def_rw("conv_tol", &gpr::optim::MinimizationConfig::conv_tol)
       .def_rw("max_iter", &gpr::optim::MinimizationConfig::max_iter)
+      .def_rw("max_inner_steps",
+              &gpr::optim::MinimizationConfig::max_inner_steps)
       .def_rw("max_oracle_calls",
               &gpr::optim::MinimizationConfig::max_oracle_calls)
       .def_rw("gp_train_iter", &gpr::optim::MinimizationConfig::gp_train_iter)
@@ -4438,20 +5513,87 @@ NB_MODULE(_core, m) {
               &gpr::optim::MinimizationConfig::max_training_points)
       .def_rw("fps_history", &gpr::optim::MinimizationConfig::fps_history)
       .def_rw("jitter_sigma2", &gpr::optim::MinimizationConfig::jitter_sigma2)
+      .def_rw("use_hssvd_solver",
+              &gpr::optim::MinimizationConfig::use_hssvd_solver)
       .def_rw("verbose", &gpr::optim::MinimizationConfig::verbose)
-      .def_rw("seed", &gpr::optim::MinimizationConfig::seed);
+      .def_rw("seed", &gpr::optim::MinimizationConfig::seed)
+      .def_prop_rw(
+          "secant",
+          [](gpr::optim::MinimizationConfig &config)
+              -> gpr::optim::SecantHessianConfig & { return config.secant; },
+          [](gpr::optim::MinimizationConfig &config,
+             const gpr::optim::SecantHessianConfig &value) {
+            config.secant = value;
+          },
+          nb::rv_policy::reference_internal,
+          "True-force secant curvature. Every member is off by default.");
 
-  nb::class_<gpr::optim::MinimizationResult>(m, "MinimizationResult",
-                                             "Result of gp_minimize.")
-      .def_ro("x_final", &gpr::optim::MinimizationResult::x_final)
-      .def_ro("e_final", &gpr::optim::MinimizationResult::e_final)
-      .def_ro("g_final", &gpr::optim::MinimizationResult::g_final)
-      .def_ro("converged", &gpr::optim::MinimizationResult::converged)
-      .def_ro("oracle_calls", &gpr::optim::MinimizationResult::oracle_calls)
+  nb::class_<gpr::optim::MinimizationResult>(
+      m, "MinimizationResult",
+      "Result of gp_minimize. x_final, e_final, and g_final are an exact "
+      "oracle evaluation at x_final; total_iterations counts inner surrogate "
+      "steps taken across outer cycles.")
+      .def_ro("x_final", &gpr::optim::MinimizationResult::x_final,
+              "x_final, e_final and g_final are exact oracle values from an "
+              "evaluation at x_final (never surrogate predictions or "
+              "merged/averaged session rows).")
+      .def_ro("e_final", &gpr::optim::MinimizationResult::e_final,
+              "x_final, e_final and g_final are exact oracle values from an "
+              "evaluation at x_final (never surrogate predictions or "
+              "merged/averaged session rows).")
+      .def_ro("g_final", &gpr::optim::MinimizationResult::g_final,
+              "x_final, e_final and g_final are exact oracle values from an "
+              "evaluation at x_final (never surrogate predictions or "
+              "merged/averaged session rows).")
+      .def_ro("converged", &gpr::optim::MinimizationResult::converged,
+              "When converged, they are an oracle evaluation whose gradient "
+              "norm is below conv_tol; otherwise they are the lowest-energy "
+              "finite oracle evaluation of the run.")
+      .def_ro("oracle_calls", &gpr::optim::MinimizationResult::oracle_calls,
+              "The `oracle_calls` member of `MinimizationResult`.")
       .def_ro("total_iterations",
-              &gpr::optim::MinimizationResult::total_iterations)
+              &gpr::optim::MinimizationResult::total_iterations,
+              "Inner surrogate steps taken across outer cycles.")
+      .def_ro("secant_pairs", &gpr::optim::MinimizationResult::secant_pairs,
+              "Accepted true-force secant pairs.")
+      .def_ro("secant_update_failures",
+              &gpr::optim::MinimizationResult::secant_update_failures,
+              "Moved geometries whose secant update was refused.")
+      .def_ro("finite_difference_hvp_calls",
+              &gpr::optim::MinimizationResult::finite_difference_hvp_calls,
+              "Forward force probes bought after a secant consistency "
+              "mismatch.")
+      .def_ro("secant_curvature_seed_steps",
+              &gpr::optim::MinimizationResult::secant_curvature_seed_steps,
+              "Inner steps that applied a secant Newton factor.")
+      .def_ro("secant_curvature_seed_refusals",
+              &gpr::optim::MinimizationResult::secant_curvature_seed_refusals,
+              "Inner steps whose secant Newton factor was refused. The step "
+              "then follows the surrogate gradient.")
+      .def_ro("last_secant_seed_status",
+              &gpr::optim::MinimizationResult::last_secant_seed_status,
+              "Status of the latest secant Newton seed. NoAcceptedPair until "
+              "a seed is attempted.")
+      .def_ro("last_secant_relative_error",
+              &gpr::optim::MinimizationResult::last_secant_relative_error,
+              "Relative mismatch of the latest secant consistency comparison. "
+              "NaN when no comparison was made.")
       .def_ro("energy_trajectory",
-              &gpr::optim::MinimizationResult::energy_trajectory);
+              &gpr::optim::MinimizationResult::energy_trajectory,
+              "The `energy_trajectory` member of `MinimizationResult`.");
+
+  m.def(
+      "minimize_request_max_inner_steps",
+      [](int max_inner_steps) {
+        const int rc = gpr_minimize_request_max_inner_steps(max_inner_steps);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "max_inner_steps"_a,
+      "Set the inner surrogate L-BFGS step cap for the next C API\n"
+      "gpr_minimize call on this thread (must be >= 1). gp_minimize reads\n"
+      "MinimizationConfig.max_inner_steps directly and discards any request\n"
+      "pending when it starts.");
 
   m.def(
       "gp_minimize",
@@ -4459,6 +5601,14 @@ NB_MODULE(_core, m) {
          const gpr::AtomsConfiguration &atoms_config,
          const gpr::optim::MinimizationConfig &config,
          nb::object policy) -> gpr::optim::MinimizationResult {
+        try {
+          gpr::optim::requireMinimizationLayout();
+        } catch (const std::exception &e) {
+          raise_gpridge("ABIError", e.what());
+        }
+        // minimize_request_max_inner_steps belongs to a C-API search and must
+        // not reach a later C search on this thread.
+        const gpr::capi::detail::MinimizeRequestScope request_scope;
         auto policy_holder = hold_policy(std::move(policy));
         gpr::optim::OracleFn cpp_oracle = [&py_oracle](const Eigen::VectorXd &x)
             -> std::pair<double, Eigen::VectorXd> {
@@ -4467,15 +5617,175 @@ NB_MODULE(_core, m) {
         };
         const gpr::policy::TrainingPolicy *policy_ptr =
             policy_holder ? &(*policy_holder) : nullptr;
+        const htst::SearchRequest request = htst::takeSearchRequest();
+        htst::lastSearchHalves() = {};
+        htst::validateSearchRequest(request, atoms_config, x_init.size());
+        htst::EvaluationRecord record;
+        const gpr::optim::OracleFn search_oracle =
+            recording_oracle(cpp_oracle, record, request.enabled);
+        const htst::GradientOracle prefactor_gradient =
+            request.enabled ? python_gradient(py_oracle)
+                            : htst::GradientOracle{};
         {
           nb::gil_scoped_release release;
-          return gpr::optim::gp_minimize(cpp_oracle, x_init, atoms_config,
-                                         config, policy_ptr);
+          gpr::optim::MinimizationResult result = gpr::optim::gp_minimize(
+              search_oracle, x_init, atoms_config, config, policy_ptr);
+          if (request.enabled) {
+            htst::lastSearchHalves()[GPR_HTST_REACTANT] =
+                htst::minimumHalf(record, result.x_final, atoms_config,
+                                  prefactor_gradient, request);
+          }
+          return result;
         }
       },
       "oracle"_a, "x_init"_a, "atoms_config"_a,
       "config"_a = gpr::optim::MinimizationConfig(), "policy"_a = nb::none(),
       "Run GP-accelerated geometry minimization.");
+
+  // --- Harmonic (Vineyard) prefactors ---
+  m.def(
+      "htst_half_from_hessian",
+      [](const Eigen::MatrixXd &hessian, const Eigen::VectorXd &x,
+         htst::Kind kind, const HtstOptions &options,
+         std::optional<Eigen::VectorXd> masses) {
+        if (hessian.rows() != x.size() || hessian.cols() != x.size())
+          raise_gpridge("InvalidArgumentError",
+                        "hessian must be n_coords x n_coords");
+        return padded(htst::fromHessian(hessian, x, kind, options.core(masses)),
+                      x.size());
+      },
+      "hessian"_a, "x"_a, "kind"_a, "options"_a = HtstOptions(),
+      "masses"_a = nb::none(),
+      "HTST half of a caller-supplied Hessian (source MEASURED).");
+
+  m.def(
+      "htst_half",
+      [](const Eigen::VectorXd &x, htst::Kind kind,
+         gpr::GaussianProcessRegression *model, nb::object oracle,
+         const HtstOptions &options, std::optional<Eigen::VectorXd> masses) {
+        const bool needs_model = options.mode != htst::Mode::Measured;
+        if (needs_model && model == nullptr)
+          raise_gpridge("InvalidArgumentError", "this mode needs a model");
+        if (needs_model && (!model->isDecomposedSuccessfully() ||
+                            model->getAlpha().size() <= 0 ||
+                            model->fittedObservations().R.rows() == 0))
+          raise_gpridge("NotTrainedError",
+                        "model not trained; call optimize() first");
+        if (needs_model && x.size() != model->fittedObservations().R.cols())
+          raise_gpridge("InvalidArgumentError",
+                        "x must match the model's coordinate count");
+        bool has_conditioned_hessian = false;
+        if (needs_model && options.mode == htst::Mode::Refined &&
+            oracle.is_none()) {
+          Eigen::MatrixXd fixed_hessian;
+          has_conditioned_hessian =
+              model->findConditionedHessian(x, fixed_hessian);
+        }
+        const bool needs_oracle =
+            options.mode != htst::Mode::Surrogate && !has_conditioned_hessian;
+        if (needs_oracle && oracle.is_none())
+          raise_gpridge("InvalidArgumentError", "this mode needs an oracle");
+        const htst::GradientOracle gradient =
+            !oracle.is_none() ? python_gradient(nb::cast<nb::callable>(oracle))
+                              : htst::GradientOracle{};
+        const htst::Options core = options.core(masses);
+        if (options.mode == htst::Mode::Measured) {
+          if (model != nullptr && masses && masses->size() > 0 &&
+              model->fittedObservations().R.cols() > 0 &&
+              x.size() != model->fittedObservations().R.cols())
+            raise_gpridge("InvalidArgumentError",
+                          "x must match the model's coordinate count");
+          const htst::Options measured_options =
+              model != nullptr ? htst::geometryOptions(
+                                     core, model->getAtomsConfig(), x.size())
+                               : core;
+          return padded(htst::measured(gradient, x, kind, measured_options),
+                        x.size());
+        }
+        if (options.mode == htst::Mode::Surrogate)
+          return padded(htst::surrogate(*model, x, kind, core), x.size());
+        return padded(htst::refined(*model, gradient, x, kind, core), x.size());
+      },
+      "x"_a, "kind"_a, "model"_a.none() = nb::none(), "oracle"_a = nb::none(),
+      "options"_a = HtstOptions(), "masses"_a = nb::none(),
+      "HTST half at x. REFINED starts from the model's posterior-mean "
+      "Hessian and measures soft or uncertain directions with the oracle "
+      "(x -> (energy, gradient)) until ln_sum moves less than tolerance; "
+      "MEASURED central-differences the oracle, and a supplied model applies "
+      "its geometry projection and mass rules as in REFINED and SURROGATE; "
+      "SURROGATE uses the model alone. ln_sum_std is a probabilistic "
+      "estimate, not a bound.");
+
+  m.def(
+      "htst_ln_prefactor",
+      [](const htst::Half &minimum, const htst::Half &saddle) {
+        const gpr_htst_half_t c_minimum = half_to_c(minimum);
+        const gpr_htst_half_t c_saddle = half_to_c(saddle);
+        double ln_nu = 0.0;
+        double ln_nu_std = 0.0;
+        const int rc =
+            gpr_htst_ln_prefactor(&c_minimum, &c_saddle, &ln_nu, &ln_nu_std);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+        return std::make_pair(ln_nu, ln_nu_std);
+      },
+      "minimum"_a, "saddle"_a,
+      "(ln nu, std) = ln_sum(minimum) - ln_sum(saddle). Raises "
+      "InvalidArgumentError unless both halves are usable, and "
+      "UnitMismatchError when their omega_scale differ.");
+
+  m.def(
+      "request_prefactor",
+      [](std::optional<HtstOptions> options,
+         std::optional<Eigen::VectorXd> masses) {
+        gpr_htst_options_t parsed = gpr_htst_options_defaults();
+        parsed.mode = GPR_HTST_SURROGATE;
+        if (options)
+          parsed = options->c();
+        const int rc = gpr_request_prefactor(
+            &parsed, masses ? masses->data() : nullptr,
+            masses ? static_cast<int>(masses->size()) : 0);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "options"_a = nb::none(), "masses"_a = nb::none(),
+      "Opt this thread's later searches (gp_neb, run_ocineb, gp_minimize "
+      "and the neb_search_* drivers, including local and periodic bands) "
+      "into prefactor halves. Searches stay off until this call. None "
+      "sets enabled = 1 and SURROGATE, which adds no oracle call.");
+
+  m.def(
+      "search_prefactor",
+      [](HtstPoint point) {
+        const int index = static_cast<int>(point);
+        const auto &stored = htst::lastSearchHalves()[index];
+        const int n_coords = stored ? stored->n_coords : 0;
+        gpr_htst_half_t half{};
+        half.struct_size = sizeof(half);
+        std::vector<double> frequencies(static_cast<std::size_t>(n_coords));
+        std::vector<int> measured(static_cast<std::size_t>(n_coords));
+        const int rc = gpr_search_prefactor_checked(
+            index, &half, n_coords ? frequencies.data() : nullptr,
+            frequencies.size(), n_coords ? measured.data() : nullptr,
+            measured.size(), n_coords);
+        if (rc == GPR_ERR_UNSUPPORTED)
+          raise_gpridge("UnsupportedError",
+                        "no prefactor half was computed for this point by "
+                        "this thread's last search (gp_neb and run_ocineb "
+                        "need atoms_config)");
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+        htst::Half out = half_from_c(half, frequencies, measured);
+        if (stored)
+          out.message = stored->message;
+        else if (out.status == htst::Status::Unavailable) {
+          const char *err = gpr_last_error();
+          if (err && *err)
+            out.message = err;
+        }
+        return out;
+      },
+      "point"_a, "The HTST half of this thread's last search at point.");
 
   // --- Train-phase timing, serial mode, MPI/OpenMP/ABI introspection,
   //     and analytical C API potentials ---
@@ -4531,6 +5841,16 @@ NB_MODULE(_core, m) {
       "enabled"_a,
       "Select Eigen serial factor/solves (True) or OpenMP panel kernels "
       "(False).");
+  m.def(
+      "build_info",
+      []() {
+        nb::dict info;
+        info["sbom_sha256"] = GPR_SBOM_SHA256;
+        info["source_date_epoch"] = GPR_SOURCE_DATE_EPOCH;
+        info["version"] = gpr_version();
+        return info;
+      },
+      "Digest and SOURCE_DATE_EPOCH compiled from gpr_sbom_digest.h.");
   m.def(
       "version_components",
       []() {
@@ -4610,6 +5930,667 @@ NB_MODULE(_core, m) {
         return nb::make_tuple(energy, grad);
       },
       "r"_a, "Evaluate LEPS collinear potential energy and gradient.");
+
+  nb::enum_<gpr_bq_kernel_t>(
+      m, "BQKernel",
+      "Kernel family for scalar GP Bayesian quadrature (ABI 1.17).")
+      .value("SE", GPR_BQ_KERNEL_SE)
+      .value("Matern32Product", GPR_BQ_KERNEL_MATERN32_PRODUCT)
+      .value("Matern52Product", GPR_BQ_KERNEL_MATERN52_PRODUCT)
+      .value("Matern32Isotropic", GPR_BQ_KERNEL_MATERN32_ISOTROPIC)
+      .value("Matern52Isotropic", GPR_BQ_KERNEL_MATERN52_ISOTROPIC);
+  nb::enum_<gpr_bq_hyper_mode_t>(
+      m, "BQHyperMode",
+      "Hyperparameter treatment for Bayesian quadrature (ABI 1.17).")
+      .value("Fixed", GPR_BQ_HYPER_FIXED)
+      .value("ML", GPR_BQ_HYPER_ML)
+      .value("MAP", GPR_BQ_HYPER_MAP)
+      .value("TPMarginal", GPR_BQ_HYPER_TP_MARGINAL)
+      .value("Marginalized", GPR_BQ_HYPER_MARGINALIZED);
+  nb::enum_<gpr_bq_measure_kind_t>(m, "BQMeasure",
+                                   "Integration measure. A uniform box is the "
+                                   "Lebesgue integral divided by the volume.")
+      .value("LebesgueBox", GPR_BQ_MEASURE_LEBESGUE_BOX)
+      .value("UniformBox", GPR_BQ_MEASURE_UNIFORM_BOX)
+      .value("Gaussian", GPR_BQ_MEASURE_GAUSSIAN);
+  nb::enum_<gpr_bq_basis_t>(
+      m, "BQBasis",
+      "Bayes-Sard basis. GPR_BQ_BASIS_FOLLOW_CONFIG, the state of a new handle "
+      "and of gpr_bq_set_basis(bq, -1), keeps the historical switch "
+      "`use_prior_mean`: the constant basis when it is set, no basis "
+      "otherwise.")
+      .value("FollowConfig", GPR_BQ_BASIS_FOLLOW_CONFIG)
+      .value("None_", GPR_BQ_BASIS_NONE)
+      .value("Constant", GPR_BQ_BASIS_CONSTANT)
+      .value("Affine", GPR_BQ_BASIS_AFFINE);
+
+  nb::class_<gpr_bq_config_t>(
+      m, "BQConfig",
+      "Scalar GP and Bayesian quadrature configuration (ABI 1.17).")
+      .def("__init__",
+           [](gpr_bq_config_t *self) {
+             new (self) gpr_bq_config_t(gpr_bq_config_defaults());
+           })
+      .def_rw("dimension", &gpr_bq_config_t::dimension)
+      .def_rw("kernel", &gpr_bq_config_t::kernel)
+      .def_rw("ard", &gpr_bq_config_t::ard)
+      .def_rw("hyper_mode", &gpr_bq_config_t::hyper_mode)
+      .def_rw("magn_sigma2", &gpr_bq_config_t::magn_sigma2)
+      .def_rw("lengthscale", &gpr_bq_config_t::lengthscale)
+      .def_rw("extra_sigma2", &gpr_bq_config_t::extra_sigma2)
+      .def_rw("optimize_extra_sigma2", &gpr_bq_config_t::optimize_extra_sigma2)
+      .def_rw("jitter_sigma2", &gpr_bq_config_t::jitter_sigma2)
+      .def_rw("kappa_max", &gpr_bq_config_t::kappa_max)
+      .def_rw("use_prior_mean", &gpr_bq_config_t::use_prior_mean)
+      .def_rw("ls_prior_mu", &gpr_bq_config_t::ls_prior_mu)
+      .def_rw("ls_prior_s2", &gpr_bq_config_t::ls_prior_s2)
+      .def_rw("ls_prior_nu", &gpr_bq_config_t::ls_prior_nu)
+      .def_rw("tp_hyperprior_a", &gpr_bq_config_t::tp_hyperprior_a)
+      .def_rw("tp_hyperprior_b", &gpr_bq_config_t::tp_hyperprior_b)
+      .def_rw("quad_nodes", &gpr_bq_config_t::quad_nodes)
+      .def_rw("gl_max_panels", &gpr_bq_config_t::gl_max_panels)
+      .def_rw("max_iter", &gpr_bq_config_t::max_iter)
+      .def_rw("tol_func", &gpr_bq_config_t::tol_func)
+      .def_rw("tol_sol", &gpr_bq_config_t::tol_sol)
+      .def_rw("report_level", &gpr_bq_config_t::report_level)
+      .def_rw("interpolate_candidate_noise",
+              &gpr_bq_config_t::interpolate_candidate_noise);
+
+  nb::class_<gpr_bq_integral_report_t>(
+      m, "BQIntegralReport",
+      "Posterior decomposition for a Bayesian quadrature integral.")
+      .def_ro("mean", &gpr_bq_integral_report_t::mean)
+      .def_ro("variance", &gpr_bq_integral_report_t::variance)
+      .def_ro("std_dev", &gpr_bq_integral_report_t::std_dev)
+      .def_ro("prior_integral_variance",
+              &gpr_bq_integral_report_t::prior_integral_variance)
+      .def_ro("explained_variance",
+              &gpr_bq_integral_report_t::explained_variance)
+      .def_ro("mean_shift_variance",
+              &gpr_bq_integral_report_t::mean_shift_variance)
+      .def_ro("aleatoric_variance",
+              &gpr_bq_integral_report_t::aleatoric_variance)
+      .def_ro("epistemic_variance",
+              &gpr_bq_integral_report_t::epistemic_variance)
+      .def_ro("hyperparameter_variance",
+              &gpr_bq_integral_report_t::hyperparameter_variance)
+      .def_ro("loo_calibration_scale",
+              &gpr_bq_integral_report_t::loo_calibration_scale)
+      .def_ro("tp_variance_scale", &gpr_bq_integral_report_t::tp_variance_scale)
+      .def_ro("condition_number", &gpr_bq_integral_report_t::condition_number)
+      .def_ro("effective_nugget", &gpr_bq_integral_report_t::effective_nugget)
+      .def_ro("quadrature_models",
+              &gpr_bq_integral_report_t::quadrature_models);
+  nb::class_<gpr_bq_uncertainty_t>(
+      m, "BQUncertainty",
+      "Integral uncertainty split by source. `variance` is the historical "
+      "report, including the leave-one-out factor.")
+      .def_ro("mean", &gpr_bq_uncertainty_t::mean)
+      .def_ro("variance", &gpr_bq_uncertainty_t::variance)
+      .def_ro("gp_variance", &gpr_bq_uncertainty_t::gp_variance)
+      .def_ro("observation_noise_variance",
+              &gpr_bq_uncertainty_t::observation_noise_variance)
+      .def_ro("hyperparameter_variance",
+              &gpr_bq_uncertainty_t::hyperparameter_variance)
+      .def_ro("numerical_abs_tolerance",
+              &gpr_bq_uncertainty_t::numerical_abs_tolerance)
+      .def_ro("loo_predictive_scale",
+              &gpr_bq_uncertainty_t::loo_predictive_scale)
+      .def_ro("variance_model", &gpr_bq_uncertainty_t::variance_model)
+      .def_ro("measure_mass", &gpr_bq_uncertainty_t::measure_mass)
+      .def_ro("quadrature_models", &gpr_bq_uncertainty_t::quadrature_models);
+
+  nb::class_<PyBayesianQuadrature>(m, "BayesianQuadrature",
+                                   "Bayesian quadrature handle (`gpr_bq_t`).")
+      .def(nb::init<const gpr_bq_config_t &>(),
+           "config"_a = gpr_bq_config_defaults())
+      .def(
+          "reset",
+          [](PyBayesianQuadrature &self, const gpr_bq_config_t &cfg) {
+            raise_for_c_status(gpr_bq_reset(self.ptr, &cfg));
+          },
+          "config"_a,
+          "Replace the configuration and drop every observation and any stored "
+          "integration box.")
+      .def_prop_ro("dimension",
+                   [](const PyBayesianQuadrature &self) {
+                     return gpr_bq_dimension(self.ptr);
+                   })
+      .def_prop_ro("n_observations",
+                   [](const PyBayesianQuadrature &self) {
+                     return gpr_bq_n_observations(self.ptr);
+                   })
+      .def_prop_ro("n_lengthscales",
+                   [](const PyBayesianQuadrature &self) {
+                     return gpr_bq_n_lengthscales(self.ptr);
+                   })
+      .def(
+          "train",
+          [](PyBayesianQuadrature &self,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &x,
+             const Eigen::VectorXd &y, const Eigen::VectorXd &noise_var) {
+            raise_for_c_status(gpr_bq_train_checked(
+                self.ptr, x.data(), x.size(), y.data(), y.size(),
+                noise_var.data(), noise_var.size(), static_cast<int>(x.rows()),
+                static_cast<int>(x.cols())));
+          },
+          "x"_a, "y"_a, "noise_var"_a,
+          "Train on n_obs points and infer the integration box from the "
+          "training extrema.")
+      .def(
+          "train_bounded",
+          [](PyBayesianQuadrature &self,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &x,
+             const Eigen::VectorXd &y, const Eigen::VectorXd &noise_var,
+             const Eigen::VectorXd &lower, const Eigen::VectorXd &upper) {
+            raise_for_c_status(gpr_bq_train_bounded_checked(
+                self.ptr, x.data(), x.size(), y.data(), y.size(),
+                noise_var.data(), noise_var.size(), lower.data(), lower.size(),
+                upper.data(), upper.size(), static_cast<int>(x.rows()),
+                static_cast<int>(x.cols())));
+          },
+          "x"_a, "y"_a, "noise_var"_a, "lower"_a, "upper"_a,
+          "Train and store an explicit integration box. Each lower[d] is "
+          "finite and strictly below upper[d], and every training coordinate "
+          "lies in the closed interval.")
+      .def(
+          "append",
+          [](PyBayesianQuadrature &self,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &x,
+             const Eigen::VectorXd &y, const Eigen::VectorXd &noise_var,
+             bool refit) {
+            raise_for_c_status(gpr_bq_append_checked(
+                self.ptr, x.data(), x.size(), y.data(), y.size(),
+                noise_var.data(), noise_var.size(), static_cast<int>(x.rows()),
+                static_cast<int>(x.cols()), refit ? 1 : 0));
+          },
+          "x"_a, "y"_a, "noise_var"_a, "refit"_a = false,
+          "Append n_new observations to a trained model.")
+      .def(
+          "fit_hyperparameters",
+          [](PyBayesianQuadrature &self, gpr_bq_hyper_mode_t mode) {
+            gpr_bq_fit_report_t report{};
+            const int n = gpr_bq_n_lengthscales(self.ptr);
+            std::vector<double> scales(static_cast<size_t>(std::max(0, n)));
+            raise_for_c_status(gpr_bq_fit_hyperparameters_checked(
+                self.ptr, mode, &report, scales.data(), scales.size()));
+            nb::dict out;
+            out["objective"] = report.objective;
+            out["log_determinant"] = report.log_determinant;
+            out["quadratic"] = report.quadratic;
+            out["signal_variance"] = report.signal_variance;
+            out["noise_variance"] = report.noise_variance;
+            out["n_lengthscales"] = report.n_lengthscales;
+            out["optimizer_iterations"] = report.optimizer_iterations;
+            out["failed_trials"] = report.failed_trials;
+            out["lengthscales"] = scales;
+            return out;
+          },
+          "mode"_a,
+          "Re-infer the hyperparameters of a trained model with the given "
+          "treatment, which then becomes the configured treatment, and "
+          "return the fit report plus fitted length scales.")
+      .def_prop_rw(
+          "lengthscales",
+          [](PyBayesianQuadrature &self) {
+            const int n = gpr_bq_n_lengthscales(self.ptr);
+            std::vector<double> out(static_cast<size_t>(std::max(0, n)));
+            raise_for_c_status(gpr_bq_get_lengthscales_checked(
+                self.ptr, out.data(), out.size()));
+            return out;
+          },
+          [](PyBayesianQuadrature &self, const std::vector<double> &values) {
+            raise_for_c_status(gpr_bq_set_lengthscales_checked(
+                self.ptr, values.data(), values.size()));
+          })
+      .def_prop_rw(
+          "magn_sigma2",
+          [](PyBayesianQuadrature &self) {
+            double out = 0;
+            raise_for_c_status(gpr_bq_get_magn_sigma2(self.ptr, &out));
+            return out;
+          },
+          [](PyBayesianQuadrature &self, double value) {
+            raise_for_c_status(gpr_bq_set_magn_sigma2(self.ptr, value));
+          })
+      .def_prop_rw(
+          "extra_sigma2",
+          [](PyBayesianQuadrature &self) {
+            double out = 0;
+            raise_for_c_status(gpr_bq_get_extra_sigma2(self.ptr, &out));
+            return out;
+          },
+          [](PyBayesianQuadrature &self, double value) {
+            raise_for_c_status(gpr_bq_set_extra_sigma2(self.ptr, value));
+          })
+      .def(
+          "predict",
+          [](PyBayesianQuadrature &self,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &x) {
+            Eigen::VectorXd mean(x.rows()), var(x.rows());
+            raise_for_c_status(gpr_bq_predict_batch_checked(
+                self.ptr, x.data(), x.size(), mean.data(), mean.size(),
+                var.data(), var.size(), static_cast<int>(x.rows()),
+                static_cast<int>(x.cols())));
+            return nb::make_tuple(mean, var);
+          },
+          "x"_a, "Posterior mean and variance at n_queries points.")
+      .def(
+          "kernel_mean",
+          [](PyBayesianQuadrature &self, const Eigen::VectorXd &lower,
+             const Eigen::VectorXd &upper,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &x) {
+            Eigen::VectorXd out(x.rows());
+            raise_for_c_status(gpr_bq_kernel_mean_checked(
+                self.ptr, lower.data(), lower.size(), upper.data(),
+                upper.size(), x.data(), x.size(), static_cast<int>(x.rows()),
+                static_cast<int>(x.cols()), out.data(), out.size()));
+            return out;
+          },
+          "lower"_a, "upper"_a, "x"_a,
+          "Kernel mean z_i = integral over the box [lower, upper] of k(x, X_i) "
+          "dx at each row of x.")
+      .def(
+          "kernel_double_integral",
+          [](PyBayesianQuadrature &self, const Eigen::VectorXd &lower,
+             const Eigen::VectorXd &upper) {
+            double out = 0;
+            raise_for_c_status(gpr_bq_kernel_double_integral_checked(
+                self.ptr, lower.data(), lower.size(), upper.data(),
+                upper.size(), static_cast<int>(lower.size()), &out));
+            return out;
+          },
+          "lower"_a, "upper"_a,
+          "Kernel double integral of k over the box (output unit squared times "
+          "volume squared).")
+      .def(
+          "integrate",
+          [](PyBayesianQuadrature &self, const Eigen::VectorXd &lower,
+             const Eigen::VectorXd &upper) {
+            double mean = 0, var = 0;
+            raise_for_c_status(gpr_bq_integrate_checked(
+                self.ptr, lower.data(), lower.size(), upper.data(),
+                upper.size(), static_cast<int>(lower.size()), &mean, &var));
+            return nb::make_tuple(mean, var);
+          },
+          "lower"_a, "upper"_a,
+          "Integral mean and variance over a box. Equivalent to "
+          "gpr_bq_integrate_report_checked keeping only mean and variance.")
+      .def(
+          "integrate_measure",
+          [](PyBayesianQuadrature &self, gpr_bq_measure_kind_t kind,
+             const Eigen::VectorXd &lower, const Eigen::VectorXd &upper,
+             const Eigen::VectorXd &mean,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &covariance) {
+            double integral = 0, var = 0, mass = 0;
+            const int dims = kind == GPR_BQ_MEASURE_GAUSSIAN
+                                 ? static_cast<int>(mean.size())
+                                 : static_cast<int>(lower.size());
+            raise_for_c_status(gpr_bq_integrate_measure_checked(
+                self.ptr, static_cast<int>(kind), lower.data(), lower.size(),
+                upper.data(), upper.size(), mean.data(), mean.size(),
+                covariance.data(), static_cast<size_t>(covariance.size()), dims,
+                &integral, &var, &mass));
+            return nb::make_tuple(integral, var, mass);
+          },
+          "kind"_a, "lower"_a, "upper"_a, "mean"_a, "covariance"_a,
+          "Integrate against a Lebesgue box, the uniform probability on that "
+          "box, or a Gaussian.")
+      .def(
+          "integrate_uncertainty",
+          [](PyBayesianQuadrature &self, gpr_bq_measure_kind_t kind,
+             const Eigen::VectorXd &lower, const Eigen::VectorXd &upper,
+             const Eigen::VectorXd &mean,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &covariance) {
+            gpr_bq_uncertainty_t report{};
+            const int dims = kind == GPR_BQ_MEASURE_GAUSSIAN
+                                 ? static_cast<int>(mean.size())
+                                 : static_cast<int>(lower.size());
+            raise_for_c_status(gpr_bq_integrate_uncertainty_checked(
+                self.ptr, static_cast<int>(kind), lower.data(), lower.size(),
+                upper.data(), upper.size(), mean.data(), mean.size(),
+                covariance.data(), static_cast<size_t>(covariance.size()), dims,
+                &report));
+            return report;
+          },
+          "kind"_a, "lower"_a, "upper"_a, "mean"_a, "covariance"_a,
+          "As gpr_bq_integrate_measure_checked, with the uncertainty split by "
+          "source.")
+      .def(
+          "set_basis",
+          [](PyBayesianQuadrature &self, gpr_bq_basis_t basis) {
+            raise_for_c_status(
+                gpr_bq_set_basis(self.ptr, static_cast<int>(basis)));
+          },
+          "basis"_a,
+          "Select the Bayes-Sard mean model with a gpr_bq_basis_t value; "
+          "GPR_BQ_BASIS_FOLLOW_CONFIG (-1) follows the configuration "
+          "(`use_prior_mean`: constant when set, none otherwise).")
+      .def_prop_ro(
+          "basis",
+          [](PyBayesianQuadrature &self) {
+            int basis = 0;
+            raise_for_c_status(gpr_bq_get_basis(self.ptr, &basis));
+            return static_cast<gpr_bq_basis_t>(basis);
+          },
+          "Active basis selection (GPR_BQ_BASIS_FOLLOW_CONFIG until a basis is "
+          "set).")
+      .def(
+          "integrate_report",
+          [](PyBayesianQuadrature &self, const Eigen::VectorXd &lower,
+             const Eigen::VectorXd &upper) {
+            gpr_bq_integral_report_t report{};
+            raise_for_c_status(gpr_bq_integrate_report_checked(
+                self.ptr, lower.data(), lower.size(), upper.data(),
+                upper.size(), static_cast<int>(lower.size()), &report));
+            return report;
+          },
+          "lower"_a, "upper"_a,
+          "Integral over a box with the full decomposition of the variance.")
+      .def(
+          "integrate_cumulative",
+          [](PyBayesianQuadrature &self, const Eigen::VectorXd &lower,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &upper) {
+            Eigen::VectorXd mean(upper.rows());
+            Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                          Eigen::RowMajor>
+                covariance(upper.rows(), upper.rows());
+            raise_for_c_status(gpr_bq_integrate_cumulative_checked(
+                self.ptr, lower.data(), lower.size(), upper.data(),
+                upper.size(), upper.rows(), upper.cols(), mean.data(),
+                mean.size(), covariance.data(), covariance.size()));
+            return nb::make_tuple(mean, covariance);
+          },
+          "lower"_a, "upper_limits"_a,
+          "Joint posterior of the integrals over [lower, upper_limits[j]] for "
+          "n_limits nested upper limits.")
+      .def(
+          "sample_cumulative",
+          [](PyBayesianQuadrature &self, const Eigen::VectorXd &lower,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &upper,
+             int n_draws, uint64_t seed) {
+            if (n_draws < 0)
+              raise_gpridge("InvalidArgumentError",
+                            "n_draws must not be negative, got " +
+                                std::to_string(n_draws));
+            Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                          Eigen::RowMajor>
+                draws(n_draws, upper.rows());
+            raise_for_c_status(gpr_bq_sample_cumulative_checked(
+                self.ptr, lower.data(), lower.size(), upper.data(),
+                upper.size(), upper.rows(), upper.cols(), n_draws, seed,
+                draws.data(), draws.size()));
+            return draws;
+          },
+          "lower"_a, "upper_limits"_a, "n_draws"_a, "seed"_a = 0,
+          "Draw n_draws joint samples of the cumulative integrals, "
+          "deterministic in `seed`.")
+      .def(
+          "candidate_variance_reduction",
+          [](PyBayesianQuadrature &self, const Eigen::VectorXd &lower,
+             const Eigen::VectorXd &upper,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &x,
+             nb::object noise_var) {
+            std::vector<double> noise;
+            const double *noise_data = nullptr;
+            size_t noise_size = 0;
+            if (!noise_var.is_none()) {
+              noise = nb::cast<std::vector<double>>(noise_var);
+              noise_data = noise.data();
+              noise_size = noise.size();
+            }
+            Eigen::VectorXd out(x.rows());
+            raise_for_c_status(gpr_bq_candidate_variance_reduction_checked(
+                self.ptr, lower.data(), lower.size(), upper.data(),
+                upper.size(), x.data(), x.size(), noise_data, noise_size,
+                x.rows(), x.cols(), out.data(), out.size()));
+            return out;
+          },
+          "lower"_a, "upper"_a, "candidates"_a, "noise_var"_a = nb::none(),
+          "Variance reduction of the integral from one extra observation at "
+          "each candidate.")
+      .def(
+          "select_batch_candidates",
+          [](PyBayesianQuadrature &self, const Eigen::VectorXd &lower,
+             const Eigen::VectorXd &upper,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &x,
+             nb::object noise_var, int batch_size) {
+            std::vector<double> noise;
+            const double *noise_data = nullptr;
+            size_t noise_size = 0;
+            if (!noise_var.is_none()) {
+              noise = nb::cast<std::vector<double>>(noise_var);
+              noise_data = noise.data();
+              noise_size = noise.size();
+            }
+            if (batch_size < 0)
+              raise_gpridge("InvalidArgumentError",
+                            "batch_size must not be negative, got " +
+                                std::to_string(batch_size));
+            std::vector<int> selected(static_cast<size_t>(batch_size));
+            std::vector<double> reductions(static_cast<size_t>(batch_size));
+            raise_for_c_status(gpr_bq_select_batch_candidates_checked(
+                self.ptr, lower.data(), lower.size(), upper.data(),
+                upper.size(), x.data(), x.size(), noise_data, noise_size,
+                x.rows(), x.cols(), batch_size, selected.data(),
+                selected.size(), reductions.data(), reductions.size()));
+            return nb::make_tuple(selected, reductions);
+          },
+          "lower"_a, "upper"_a, "candidates"_a, "noise_var"_a.none(),
+          "batch_size"_a,
+          "Greedily choose batch_size candidates, each conditioned on the ones "
+          "chosen before it.")
+      .def(
+          "calibrate_loo",
+          [](PyBayesianQuadrature &self, double probability) {
+            gpr_calibration_report_t report{};
+            raise_for_c_status(
+                gpr_bq_calibrate_loo_checked(self.ptr, probability, &report));
+            nb::dict out;
+            out["components"] = report.components;
+            out["nominal_probability"] = report.nominal_probability;
+            out["empirical_coverage"] = report.empirical_coverage;
+            out["calibrated_coverage"] = report.calibrated_coverage;
+            out["posterior_variance_scale"] = report.posterior_variance_scale;
+            out["calibration_scale"] = report.calibration_scale;
+            out["mean_standardized_residual"] =
+                report.mean_standardized_residual;
+            out["rms_standardized_residual"] = report.rms_standardized_residual;
+            out["mean_log_predictive_density"] =
+                report.mean_log_predictive_density;
+            return out;
+          },
+          "nominal_probability"_a,
+          "Closed-form leave-one-out calibration summary at the given central "
+          "probability in (0, 1). It makes no oracle call and does not change "
+          "the model.")
+      .def(
+          "calibrate_loo_scores",
+          [](PyBayesianQuadrature &self, double probability) {
+            std::vector<double> scores(static_cast<size_t>(
+                std::max(0, gpr_bq_n_observations(self.ptr))));
+            gpr_bq_loo_report_t report{};
+            raise_for_c_status(gpr_bq_calibrate_loo_scores_checked(
+                self.ptr, probability, &report, scores.data(), scores.size()));
+            scores.resize(std::min(scores.size(), report.z_score_count));
+            return nb::make_tuple(report.summary.calibration_scale, scores);
+          },
+          "nominal_probability"_a,
+          "As gpr_bq_calibrate_loo_checked, and also write every standardized "
+          "leave-one-out score.");
+
+  using FesRows =
+      Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+  using FesFlags = Eigen::Matrix<uint8_t, Eigen::Dynamic, 1>;
+
+  nb::class_<gpr_fes_config_t>(m, "FESConfig")
+      .def("__init__",
+           [](gpr_fes_config_t *self) {
+             new (self) gpr_fes_config_t{};
+             raise_for_c_status(gpr_fes_config_init(self, sizeof(*self)));
+           })
+      .def_ro("struct_size", &gpr_fes_config_t::struct_size)
+      .def_rw("kernel", &gpr_fes_config_t::kernel)
+      .def_rw("ard", &gpr_fes_config_t::ard);
+
+  nb::class_<gpr_fes_rate_config_t>(m, "FESRateConfig")
+      .def("__init__",
+           [](gpr_fes_rate_config_t *self) {
+             new (self) gpr_fes_rate_config_t{};
+             raise_for_c_status(gpr_fes_rate_config_init(self, sizeof(*self)));
+           })
+      .def_ro("struct_size", &gpr_fes_rate_config_t::struct_size)
+      .def_rw("posterior_samples", &gpr_fes_rate_config_t::posterior_samples)
+      .def_rw("seed", &gpr_fes_rate_config_t::seed)
+      .def_rw("beta", &gpr_fes_rate_config_t::beta)
+      .def_rw("credible_mass", &gpr_fes_rate_config_t::credible_mass)
+      .def_rw("saddle_tolerance", &gpr_fes_rate_config_t::saddle_tolerance);
+
+  nb::class_<gpr_fes_rate_report_t>(m, "FESRateReport")
+      .def_ro("struct_size", &gpr_fes_rate_report_t::struct_size)
+      .def_ro("barrier_mean", &gpr_fes_rate_report_t::barrier_mean)
+      .def_ro("barrier_std", &gpr_fes_rate_report_t::barrier_std)
+      .def_ro("barrier_lower", &gpr_fes_rate_report_t::barrier_lower)
+      .def_ro("barrier_upper", &gpr_fes_rate_report_t::barrier_upper)
+      .def_ro("prefactor_mean", &gpr_fes_rate_report_t::prefactor_mean)
+      .def_ro("prefactor_std", &gpr_fes_rate_report_t::prefactor_std)
+      .def_ro("rate_mean", &gpr_fes_rate_report_t::rate_mean)
+      .def_ro("rate_std", &gpr_fes_rate_report_t::rate_std)
+      .def_ro("rate_lower", &gpr_fes_rate_report_t::rate_lower)
+      .def_ro("rate_upper", &gpr_fes_rate_report_t::rate_upper)
+      .def_ro("samples_requested", &gpr_fes_rate_report_t::samples_requested)
+      .def_ro("samples_accepted", &gpr_fes_rate_report_t::samples_accepted)
+      .def_ro("saddle_gradient_norm",
+              &gpr_fes_rate_report_t::saddle_gradient_norm);
+
+  m.def(
+      "fes_noise_from_weights",
+      [](const Eigen::VectorXd &weights, double reference_variance,
+         double min_relative_weight) {
+        Eigen::VectorXd out(weights.size());
+        raise_for_c_status(gpr_fes_noise_from_weights_checked(
+            weights.data(), weights.size(), reference_variance,
+            min_relative_weight, out.data(), out.size(),
+            static_cast<int>(weights.size())));
+        return out;
+      },
+      "weights"_a, "reference_variance"_a, "min_relative_weight"_a,
+      "Noise variances inversely proportional to relative sample weights.");
+
+  nb::class_<PyFreeEnergySurrogate>(m, "FreeEnergySurrogate")
+      .def(
+          "__init__",
+          [](PyFreeEnergySurrogate *self, int dimension,
+             const gpr_fes_config_t &config, std::optional<double> sigma2,
+             std::optional<double> jitter_sigma2,
+             std::optional<double> magn_sigma2, std::optional<int> max_iter,
+             std::optional<double> tol_func, std::optional<double> tol_sol,
+             std::optional<int> report_level,
+             const std::optional<Eigen::VectorXd> &grad_noise_var) {
+            gpr_model_config_t model = gpr_model_config_defaults();
+            if (sigma2)
+              model.sigma2 = *sigma2;
+            if (jitter_sigma2)
+              model.jitter_sigma2 = *jitter_sigma2;
+            if (magn_sigma2)
+              model.magn_sigma2 = *magn_sigma2;
+            if (max_iter)
+              model.max_iter = *max_iter;
+            if (tol_func)
+              model.tol_func = *tol_func;
+            if (tol_sol)
+              model.tol_sol = *tol_sol;
+            if (report_level)
+              model.report_level = *report_level;
+            new (self) PyFreeEnergySurrogate(
+                dimension, model, config,
+                grad_noise_var ? grad_noise_var->data() : nullptr,
+                grad_noise_var ? grad_noise_var->size() : 0);
+          },
+          "dimension"_a,
+          "config"_a =
+              gpr_fes_config_t{sizeof(gpr_fes_config_t), GPR_BQ_KERNEL_SE, 0},
+          nb::kw_only(), "sigma2"_a = nb::none(),
+          "jitter_sigma2"_a = nb::none(), "magn_sigma2"_a = nb::none(),
+          "max_iter"_a = nb::none(), "tol_func"_a = nb::none(),
+          "tol_sol"_a = nb::none(), "report_level"_a = nb::none(),
+          "grad_noise_var"_a = nb::none())
+      .def_prop_ro("dimension",
+                   [](const PyFreeEnergySurrogate &self) {
+                     return gpr_fes_dimension(self.ptr);
+                   })
+      .def_prop_ro("n_observations",
+                   [](const PyFreeEnergySurrogate &self) {
+                     return gpr_fes_n_observations(self.ptr);
+                   })
+      .def(
+          "train",
+          [](PyFreeEnergySurrogate &self, const FesRows &s,
+             const Eigen::VectorXd &F,
+             const std::optional<Eigen::VectorXd> &F_noise_var,
+             const std::optional<FesRows> &grad_F,
+             const std::optional<FesRows> &grad_noise_var,
+             const std::optional<FesFlags> &grad_present) {
+            raise_for_c_status(gpr_fes_train_checked(
+                self.ptr, s.data(), s.size(), F.data(), F.size(),
+                F_noise_var ? F_noise_var->data() : nullptr,
+                F_noise_var ? F_noise_var->size() : 0,
+                grad_F ? grad_F->data() : nullptr, grad_F ? grad_F->size() : 0,
+                grad_noise_var ? grad_noise_var->data() : nullptr,
+                grad_noise_var ? grad_noise_var->size() : 0,
+                grad_present ? grad_present->data() : nullptr,
+                grad_present ? grad_present->size() : 0,
+                static_cast<int>(s.rows()), static_cast<int>(s.cols())));
+          },
+          "s"_a, "F"_a, "F_noise_var"_a = nb::none(), "grad_F"_a = nb::none(),
+          "grad_noise_var"_a = nb::none(), "grad_present"_a = nb::none())
+      .def(
+          "predict",
+          [](PyFreeEnergySurrogate &self, const FesRows &s, bool with_gradient,
+             bool with_variance) {
+            Eigen::VectorXd F(s.rows());
+            FesRows grad(with_gradient ? s.rows() : 0, s.cols());
+            Eigen::VectorXd var(with_variance ? s.rows() : 0);
+            raise_for_c_status(gpr_fes_predict_batch_checked(
+                self.ptr, s.data(), s.size(), F.data(), F.size(),
+                with_gradient ? grad.data() : nullptr,
+                with_gradient ? grad.size() : 0,
+                with_variance ? var.data() : nullptr,
+                with_variance ? var.size() : 0, static_cast<int>(s.rows()),
+                static_cast<int>(s.cols())));
+            return nb::make_tuple(F,
+                                  with_gradient ? nb::cast(grad) : nb::none(),
+                                  with_variance ? nb::cast(var) : nb::none());
+          },
+          "s"_a, "with_gradient"_a = false, "with_variance"_a = false)
+      .def(
+          "rate_path",
+          [](PyFreeEnergySurrogate &self, const FesRows &path,
+             int reactant_index, int product_index,
+             const Eigen::VectorXd &diffusion,
+             const gpr_fes_rate_config_t &config) {
+            gpr_fes_rate_report_t report{};
+            report.struct_size = sizeof(report);
+            raise_for_c_status(gpr_fes_rate_path_checked(
+                self.ptr, path.data(), path.size(),
+                static_cast<int>(path.rows()), static_cast<int>(path.cols()),
+                reactant_index, product_index, diffusion.data(),
+                diffusion.size(), &config, &report));
+            return report;
+          },
+          "path"_a, "reactant_index"_a, "product_index"_a, "diffusion"_a,
+          "config"_a);
 
   m.attr("__version__") = gpr_version();
 }
