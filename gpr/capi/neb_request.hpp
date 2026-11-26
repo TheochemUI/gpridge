@@ -17,6 +17,10 @@ namespace detail {
 /// certificate request of gpr_neb_request_index_certificate is left alone.
 void clear_sidpp_request() noexcept;
 
+/// Drops a pending vibrational-stencil request. The index certificate
+/// request is left alone.
+void clear_vibrational_stencil_request() noexcept;
+
 /// Clears the calling thread's SIDPP request when the NEB search that owns the
 /// scope ends, however it ends: a result, a rejected argument or an
 /// exception. A search that takes its settings from a configuration object
@@ -30,6 +34,7 @@ public:
     ~NebRequestScope()
     {
         clear_sidpp_request();
+        clear_vibrational_stencil_request();
     }
 };
 

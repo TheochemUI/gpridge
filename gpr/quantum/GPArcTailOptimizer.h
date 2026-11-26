@@ -64,25 +64,25 @@ std::vector<Eigen::MatrixXd> gpArcTailSearchHessians(
         bool prepared = false;
         if constexpr (requires { model.prepareHessian(point); }) {
             auto apply = model.prepareHessian(point);
-            if (apply) {
-                M hessian(d, d);
-                for (Eigen::Index column = 0; column < d; ++column) {
-                    V direction = V::Zero(d), response;
-                    direction[column] = 1.;
-                    ++counts.surrogateHessianActions;
-                    if (!apply(direction, response) || response.size() != d ||
-                        !response.allFinite())
-                        throw std::runtime_error(
-                            "GP posterior Hessian action failed");
-                    hessian.col(column) = response;
-                }
-                if ((hessian - hessian.transpose()).norm() >
-                    1e-5 * std::max(1., hessian.norm()))
+            if (!apply)
+                throw std::runtime_error("GP posterior Hessian is unavailable");
+            M hessian(d, d);
+            for (Eigen::Index column = 0; column < d; ++column) {
+                V direction = V::Zero(d), response;
+                direction[column] = 1.;
+                ++counts.surrogateHessianActions;
+                if (!apply(direction, response) || response.size() != d ||
+                    !response.allFinite())
                     throw std::runtime_error(
-                        "GP posterior Hessian violates derivative symmetry");
-                result[j] = .5 * (hessian + hessian.transpose());
-                prepared = true;
+                        "GP posterior Hessian action failed");
+                hessian.col(column) = response;
             }
+            if ((hessian - hessian.transpose()).norm() >
+                1e-5 * std::max(1., hessian.norm()))
+                throw std::runtime_error(
+                    "GP posterior Hessian violates derivative symmetry");
+            result[j] = .5 * (hessian + hessian.transpose());
+            prepared = true;
         }
         if (!prepared) {
             fallback.push_back(j);

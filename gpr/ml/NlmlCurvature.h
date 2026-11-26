@@ -38,6 +38,26 @@ template <typename Holder>
     }
 }
 
+/// The holder's exact NLML Hessian-vector product H v. False when the holder
+/// has no such product, it is unavailable, or it fails or returns a vector of
+/// the wrong size or a non-finite one.
+template <typename Holder>
+bool holderNlmlHessianVector(Holder& holder, const Eigen::VectorXd& x_ind,
+                             const gpr::EigenMatrix& x,
+                             const Eigen::VectorXd& y,
+                             const Eigen::VectorXd& direction,
+                             Eigen::VectorXd& product)
+{
+    if constexpr (NlmlHessianVectorHolder<Holder>) {
+        if (!holder.exactNlmlHessianVectorAvailable()) return false;
+        return holder.evaluateNlmlHessianVector(x_ind, x, y, direction,
+                                                product) &&
+               product.size() == direction.size() && product.allFinite();
+    } else {
+        return false;
+    }
+}
+
 /// d^T H d from the holder's exact NLML Hessian-vector product. False, with
 /// a NaN curvature, when the holder has no such product or it fails.
 template <typename Holder>
@@ -49,19 +69,12 @@ bool holderNlmlDirectionalCurvature(Holder& holder,
                                     double& curvature)
 {
     curvature = std::numeric_limits<double>::quiet_NaN();
-    if constexpr (NlmlHessianVectorHolder<Holder>) {
-        if (!holder.exactNlmlHessianVectorAvailable()) return false;
-        Eigen::VectorXd product;
-        if (!holder.evaluateNlmlHessianVector(x_ind, x, y, direction,
-                                              product) ||
-            product.size() != direction.size() || !product.allFinite()) {
-            return false;
-        }
-        curvature = direction.dot(product);
-        return std::isfinite(curvature);
-    } else {
+    Eigen::VectorXd product;
+    if (!holderNlmlHessianVector(holder, x_ind, x, y, direction, product)) {
         return false;
     }
+    curvature = direction.dot(product);
+    return std::isfinite(curvature);
 }
 
 }  // namespace funcmin

@@ -19,6 +19,7 @@ SCAN_SUFFIXES = {".py", ".pyi", ".md", ".rst", ".ipynb"}
 SKIP_PARTS = {
     ".git",
     ".pixi",
+    ".venv",
     "__pycache__",
     "build",
     "builddir",
@@ -98,9 +99,7 @@ def _aliases(text: str) -> tuple[set[str], set[str], list[str]]:
     reads: set[str] = set()
     writes: set[str] = set()
     problems: list[str] = []
-    for match in re.finditer(
-        r"from\s+ase\.io(?:\.trajectory)?\s+import\s+", text
-    ):
+    for match in re.finditer(r"from\s+ase\.io(?:\.trajectory)?\s+import\s+", text):
         block, _end = _import_block(text, match.end())
         if re.search(r"\bTrajectory(?:Writer)?\b", block):
             problems.append("imports an ASE trajectory type")
@@ -193,13 +192,15 @@ def tree_violations(root: Path = ROOT) -> list[str]:
             continue
         if any(part in SKIP_PARTS for part in Path(rel).parts):
             continue
-        found.extend(violations_in_text(path.read_text(encoding="utf-8", errors="replace"), rel))
+        found.extend(
+            violations_in_text(path.read_text(encoding="utf-8", errors="replace"), rel)
+        )
     return found
 
 
 def test_the_tree_has_no_unscoped_ase_io():
     assert ASE_ONLY_FORMATS
-    for (_path, _fmt), reason in ASE_ONLY_FORMATS.items():
+    for reason in ASE_ONLY_FORMATS.values():
         assert reason.strip()
     assert tree_violations() == []
 
@@ -207,8 +208,7 @@ def test_the_tree_has_no_unscoped_ase_io():
 def test_the_guard_rejects_a_bare_read_and_allows_readcon_con(tmp_path):
     bare = "from ase.io import read\natoms = read('reactant.con')\n"
     scoped = (
-        "from ase.io import read\n"
-        "atoms = read('reactant.con', format='readcon-con')\n"
+        "from ase.io import read\natoms = read('reactant.con', format='readcon-con')\n"
     )
     eon = "import ase.io\nase.io.read(path, format='eon')\n"
     trajectory = "from ase.io import Trajectory\ntraj = Trajectory('x.traj', 'w')\n"
