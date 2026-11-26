@@ -3305,6 +3305,14 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
+        'test_sdist_wrap_overlays',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'python' / 'tests' / 'test_sdist_wrap_overlays.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_bindings_parity',
         python_for_checks,
         args: [
