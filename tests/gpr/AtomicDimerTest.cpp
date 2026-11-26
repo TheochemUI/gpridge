@@ -7847,6 +7847,63 @@ void AtomicDimerTest::verifyPreliminaryIndexProbeTracksCoupledMode()
               15u + dimer.last_escape_descent_calls_);
 }
 
+void AtomicDimerTest::verifyForceStopCertificateMeasuresOnlyVibrations()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d(1.008, 15.999, 12.011);
+    const PairSpringSurface surface(reference, {-0.5, 1.0, 1.5});
+    const auto [energy, gradient] = surface(reference.row(0).transpose());
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+    midpoint.G = gradient.transpose();
+    dimer.middle_point_final = midpoint;
+    dimer.stop_citeria_dimer.force = 0.01;
+    dimer.setVibrationalStencil(gpr::optim::VibrationalStencil::Vibrational);
+    std::size_t measured = 0;
+    pot::PotentialWrapper oracle = surface.oracle(measured);
+    int calls = 0;
+    EXPECT_TRUE(dimer.certifyStoppedForce(oracle, 1.0e-4, calls));
+    // The midpoint holds its gradient. The three vibrations of the free
+    // triatomic, each displaced both ways. The default full stencil costs 18.
+    EXPECT_EQ(calls, 2 * (3 * 3 - 6));
+    EXPECT_EQ(totalRecoveryCalls(measured), 2u * (3 * 3 - 6));
+}
+
+void AtomicDimerTest::verifyForceStopCertificateDefaultMeasuresEveryCoordinate()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d(1.008, 15.999, 12.011);
+    const PairSpringSurface surface(reference, {-0.5, 1.0, 1.5});
+    const auto [energy, gradient] = surface(reference.row(0).transpose());
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+    midpoint.G = gradient.transpose();
+    dimer.middle_point_final = midpoint;
+    dimer.stop_citeria_dimer.force = 0.01;
+    std::size_t measured = 0;
+    pot::PotentialWrapper oracle = surface.oracle(measured);
+    int calls = 0;
+    EXPECT_TRUE(dimer.certifyStoppedForce(oracle, 1.0e-4, calls));
+    EXPECT_EQ(calls, 2 * 3 * 3);
+    EXPECT_EQ(totalRecoveryCalls(measured), 2u * 3 * 3);
+}
+
+TEST_F(AtomicDimerTest, ForceStopCertificateMeasuresOnlyVibrations)
+{
+    verifyForceStopCertificateMeasuresOnlyVibrations();
+}
+
+TEST_F(AtomicDimerTest, ForceStopCertificateDefaultMeasuresEveryCoordinate)
+{
+    verifyForceStopCertificateDefaultMeasuresEveryCoordinate();
+}
+
 TEST_F(AtomicDimerTest, FullStencilPrecheckTracksCoupledNegativeMode)
 {
     verifyPreliminaryIndexProbeTracksCoupledMode();

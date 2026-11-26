@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 286 flags.
+The page lists 287 flags.
 
 ## Build and invoke
 
@@ -100,6 +100,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | --- | --- | --- | --- |
 | `--ci-index-certificate <bool>` | bool | `false` | Additional true-PES first-order-saddle certificate on the converged climbing image. Measure the lowest curvatures and leave a higher-index stationary point along its offending mode. |
 | `--force-stop-certificate <bool>` | bool | `false` | Certify the stopped climbing image: once its true force is under tolerance, measure one Cartesian stencil, accept a first-order saddle and leave a higher-order point along its extra negative mode. With false the search returns at the force stop and the index is a separate validation. Default false; `--oracle-stencil` implies true. |
+| `--vibrational-stencil <full\|vibrational>` | choice | `full` | Coordinates a true-oracle Hessian stencil displaces. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. TOML: [band] vibrational_stencil. |
 | `--band-midpoint-certificate <bool>` | bool | `false` | Additional path-resolution certificate: relax segment midpoints and measure suspected ridges above the climbing image. |
 | `--band-leak-bound <bool>` | bool | `false` | Require the measured chord-discretization leak to meet the force tolerance. |
 | `--irc-certificate <bool>` | bool | `true` | Walk both ways from the converged saddle and compare the ends with the reactant and the product. Off prints ball=skipped graph=skipped and does not run the walk. |
@@ -380,10 +381,11 @@ When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-
 ### Cartesian validation stencil
 
 `--oracle-stencil` and `--oracle-stencil-step` are accepted by both drivers.
-The stencil is a central-difference measurement set of `6N + 1` Cartesian positions for `N` atoms (the centre is reused when it was already measured), with each position evaluated by the oracle and shared out over the MPI ranks.
+The default stencil is a central-difference measurement set of `6N + 1` Cartesian positions for `N` atoms (the centre is reused when it was already measured), with each position evaluated by the oracle and shared out over the MPI ranks. The resolution is the spectral norm of the antisymmetric part of the full mass-weighted Hessian, rigid columns included.
+`--vibrational-stencil vibrational`, and `[band] vibrational_stencil = "vibrational"`, displaces only the vibrational directions: `2(3N - 6) + 1` positions for `N` free atoms, `3N - 5` directions for a linear molecule, `3N - 3` in a periodic cell, and, when atoms are frozen, every moving coordinate in `gprn` and every coordinate in `gprd`. That resolution is the measured block and can call a borderline mode resolved where the full stencil leaves it unresolved. A lone atom is measured in every coordinate either way.
 In `gprn`, its calls count towards `Oracle calls (with validation)` and are excluded from `Oracle calls (to convergence)`.
 In `gprd`, the `Cartesian validation stencil` line reports the validation calls and wall time separately from `Oracle calls (dimer total)`.
-The JSON file keeps the unprojected gradients in eV/Angstrom.
+The JSON file keeps the unprojected gradients in eV/Angstrom. The vibrational stencil writes schema 3, which adds `directions`, one Cartesian row per displaced direction. A stencil along every coordinate is still written as schema 1, and readers accept schemas 1, 2 and 3.
 `scripts/validate_saddle.py --oracle-stencil FILE` reads the file without loading a model or making further oracle calls; the stencil supplies the geometry, species and cell, and `--displacement` must equal `--oracle-stencil-step`.
 Basin descents with `--irc-step` need a live model because they request positions outside the measured stencil.
 
