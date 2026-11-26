@@ -4,9 +4,11 @@
 
 // Reader adapters share the same mappings for binary and TOML configuration.
 
+#include <iostream>
+
 #include "CapnProtoManager.h"
 #include "UnifiedConfigMessage.h"
-#include <iostream>
+#include "gpr/ml/gp/RigidNullDeflation.h"
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/OCINEBController.h"
@@ -14,6 +16,11 @@
 namespace gpr::io {
 
 namespace {
+
+// First schema whose omitted gpr.prior reads as the published defaults.
+// Version 5 publishes those defaults with the vibrational stencil. Version
+// 6 adds stablePosteriorVariance and does not move this threshold.
+constexpr uint16_t kPublishedPriorSchemaVersion = 5;
 
 gpr::neb::AcquisitionType mapAcquisition(gpr::schema::AcquisitionType a)
 {
@@ -178,7 +185,8 @@ gpr::schema::NebParams::Reader requireNeb(
 }
 
 void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
-                        gpr::neb::GPNEBConfig& config)
+                        gpr::neb::GPNEBConfig& config,
+                        bool validate_rigid_deflation = true)
 {
     auto neb = requireNeb(params, "loadNebConfigFromCapnp");
 
@@ -265,8 +273,19 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.use_hssvd_solver = hssvd.getUseSolver();
     config.principled_nugget = hssvd.getPrincipledNugget();
     config.kappa_max = hssvd.getKappaMax();
+    config.use_rigid_null_deflation =
+        params.getGpr().getUseRigidNullDeflation();
+    if (validate_rigid_deflation) {
+        gpr::detail::validateRigidNullDeflationConfiguration(
+            config.use_rigid_null_deflation, config.principled_nugget);
+    }
     config.use_ls_prior =
         params.getOptimizer().getLengthScalePriors().getLengthScalePrior();
+    config.vibrational_stencil =
+        neb.getVibrationalStencil() ==
+                gpr::schema::VibrationalStencil::VIBRATIONAL
+            ? gpr::optim::VibrationalStencil::Vibrational
+            : gpr::optim::VibrationalStencil::Full;
 }
 
 void applyCoreOciConfig(gpr::schema::InputParameters::Reader params,
@@ -405,12 +424,27 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     parameters.profile_predict_mean.value = gp.getProfilePredictMean();
     parameters.profile_energy_split.value = gp.getProfileEnergySplit();
     parameters.profile_gradient_split.value = gp.getProfileGradientSplit();
+    parameters.use_rigid_null_deflation.value = gp.getUseRigidNullDeflation();
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        parameters.use_rigid_null_deflation.value,
+        params.getHsSvd().getPrincipledNugget());
     parameters.log_training_geometry.value = gp.getLogTrainingGeometry();
     parameters.log_rank_block_cholesky.value = gp.getLogRankBlockCholesky();
-    const auto prior = gp.getPrior();
-    parameters.prior_mu.value = prior.getMu();
-    parameters.prior_nu.value = prior.getNu();
-    parameters.prior_s2.value = prior.getS2();
+    // Schema version 5 and later read an omitted prior as the published
+    // defaults. A writer from an earlier schema, including a version 4
+    // oraclePlugin message, that omitted it meant zeros, so that message
+    // keeps reading as zeros, which GP initialization rejects by name.
+    if (params.getSchemaVersion() < kPublishedPriorSchemaVersion &&
+        !gp.hasPrior()) {
+        parameters.prior_mu.value = 0.0;
+        parameters.prior_nu.value = 0.0;
+        parameters.prior_s2.value = 0.0;
+    } else {
+        const auto prior = gp.getPrior();
+        parameters.prior_mu.value = prior.getMu();
+        parameters.prior_nu.value = prior.getNu();
+        parameters.prior_s2.value = prior.getS2();
+    }
 
     const auto early = params.getEarlyStopping();
     parameters.es_dist_metric.value = mapDistanceMetric(early.getDistMetric());
@@ -434,10 +468,17 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
         const auto scg = optimizer.getScg();
         parameters.lambda_limit.value = scg.getLambdaLimit();
         parameters.lambda.value = scg.getLambda();
-        parameters.curvature_mode.value =
-            scg.getCurvatureMode() == gpr::schema::ScgCurvatureMode::EXACT
-                ? "exact"
-                : "finite_difference";
+        switch (scg.getCurvatureMode()) {
+            case gpr::schema::ScgCurvatureMode::EXACT:
+                parameters.curvature_mode.value = "exact";
+                break;
+            case gpr::schema::ScgCurvatureMode::NLML_HESSIAN_VECTOR:
+                parameters.curvature_mode.value = "nlml_hessian_vector";
+                break;
+            default:
+                parameters.curvature_mode.value = "finite_difference";
+                break;
+        }
     } else {
         parameters.optimization_alg.value = "ADAM_opt";
         const auto adam = optimizer.getAdam();
@@ -480,9 +521,10 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 }
 
 void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
-                             gpr::neb::GPNEBConfig& config)
+                             gpr::neb::GPNEBConfig& config,
+                             bool validate_rigid_deflation)
 {
-    applyCoreNebConfig(params, config);
+    applyCoreNebConfig(params, config, validate_rigid_deflation);
 
     // --- Uncertainty / variance arm ----------------------------------------
     auto uncertainty = params.getUncertainty();
@@ -491,6 +533,7 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     config.rff_features = uncertainty.getRffFeatures();
     config.rff_force_tol_fraction = uncertainty.getRffForceTolFraction();
     config.inner_unc_relative = uncertainty.getInnerUncRelative();
+    config.stable_posterior_variance = uncertainty.getStablePosteriorVariance();
 
     // --- Shared GP conditioning blocks -----------------------------------
     auto hssvd = params.getHsSvd();
@@ -522,6 +565,7 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     config.disable_output_normalization =
         gpr_model.getDisableOutputNormalization();
     config.use_zbl_prior_mean = gpr_model.getUseZblPriorMean();
+    config.use_rigid_null_deflation = gpr_model.getUseRigidNullDeflation();
 
     auto linalg = params.getLinearAlgebra();
     config.scalapack_block_size = linalg.getScalapackBlockSize();
@@ -601,6 +645,11 @@ void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
         neb.getIrcSaddleHessian() == gpr::schema::IrcSaddleHessian::MODEL
             ? "model"
             : "measured";
+    driver.vibrational_stencil =
+        neb.getVibrationalStencil() ==
+                gpr::schema::VibrationalStencil::VIBRATIONAL
+            ? "vibrational"
+            : "full";
 }
 
 void loadNebConfigFromCapnp(const std::string& filename,

@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "../linalg/CollectiveAssembly.h"
+#include "../linalg/CompensatedSum.h"
 #include "../linalg/LocalExecutor.h"
 #include "../ml/PhaseTimers.h"
 
@@ -297,15 +298,13 @@ void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
     const auto rank = static_cast<std::size_t>(context.rank);
     const auto ranks = static_cast<std::size_t>(context.nprocs);
     const std::size_t owned = rank < pairs ? 1 + (pairs - 1 - rank) / ranks : 0;
-    constexpr std::size_t kPairTile = 16;
-    const std::size_t tiles = (owned + kPairTile - 1) / kPairTile;
+    const auto workers =
+        std::min(owned, static_cast<std::size_t>(execution.concurrency()));
     PhaseTimers::chart_assembly_tiles.fetch_add(owned,
                                                 std::memory_order_relaxed);
-    execution.forEach(tiles, [&](std::size_t tile) {
+    execution.forEach(workers, [&](std::size_t worker) {
         Eigen::VectorXd left_delta(dimensions), right_delta(dimensions);
-        const std::size_t begin = tile * kPairTile;
-        const std::size_t end = std::min(owned, begin + kPairTile);
-        for (std::size_t local = begin; local < end; ++local) {
+        for (std::size_t local = worker; local < owned; local += workers) {
             const std::size_t pair = rank + local * ranks;
             const Eigen::Index i =
                 static_cast<Eigen::Index>(pair % left.size());
@@ -324,13 +323,13 @@ void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
                 if constexpr (std::is_invocable_v<Entry, std::size_t,
                                                   Eigen::Index, Eigen::Index,
                                                   double, double>) {
-                    entry(tile, row, col,
+                    entry(worker, row, col,
                           covarianceEntry(kernel, a, s, dl, dr, tangent, c, b,
                                           Derivative::LogMagnitudeVariance),
                           covarianceEntry(kernel, a, s, dl, dr, tangent, c, b,
                                           Derivative::LogLengthScale));
                 } else {
-                    entry(tile, row, col,
+                    entry(worker, row, col,
                           covarianceEntry(kernel, a, s, dl, dr, tangent, c, b,
                                           derivative_));
                 }

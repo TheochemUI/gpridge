@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "gpr/auxiliary/ForceNorm.h"
+#include "gpr/ml/gp/RigidNullDeflation.h"
 #include "schema/params.capnp.h"
 
 namespace gpr::io {
@@ -154,6 +155,15 @@ void setIfPresent(const toml::table& table, std::string_view key, Setter setter)
     setter(*value);
 }
 
+gpr::schema::VibrationalStencil parseVibrationalStencilToml(
+    const std::string& value)
+{
+    if (value == "full") return gpr::schema::VibrationalStencil::FULL;
+    if (value == "vibrational")
+        return gpr::schema::VibrationalStencil::VIBRATIONAL;
+    throw std::invalid_argument("Unknown band.vibrational_stencil: " + value);
+}
+
 gpr::schema::NebMode parseNebModeToml(const std::string& s)
 {
     if (s == "standard") return gpr::schema::NebMode::STANDARD;
@@ -278,6 +288,7 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
                        "reparam_tol",
                        "eon_inner_mode",
                        "irc_saddle_hessian",
+                       "vibrational_stencil",
                        "lbfgs",
                        "mmf"},
                       "band");
@@ -295,6 +306,10 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
             else
                 throw std::invalid_argument(
                     "Unknown band.irc_saddle_hessian: " + value);
+        });
+    setIfPresent<std::string>(
+        *band, "vibrational_stencil", [&](const auto& value) {
+            neb.setVibrationalStencil(parseVibrationalStencilToml(value));
         });
     setIfPresent<double>(*band, "converged_force", [&](const auto& value) {
         neb.setConvergedForce(value);
@@ -475,15 +490,28 @@ void populateGp(const toml::table& root,
 {
     const auto* table = tableAt(root, "gp");
     if (!table) return;
-    rejectUnknownKeys(
-        *table,
-        {"gp_sigma2", "jitter_sigma2", "noise_sigma2", "no_output_norm",
-         "zbl_prior_mean", "profile_predict_mean", "profile_energy_split",
-         "profile_gradient_split", "hyperparameter_mode",
-         "hyperparameter_objective", "max_iter", "tol_func", "tol_sol",
-         "ls_prior", "principled_nugget", "kappa_max", "hssvd",
-         "scalapack_block_size", "scalapack_nprow"},
-        "gp");
+    rejectUnknownKeys(*table,
+                      {"gp_sigma2",
+                       "jitter_sigma2",
+                       "noise_sigma2",
+                       "no_output_norm",
+                       "zbl_prior_mean",
+                       "use_rigid_null_deflation",
+                       "profile_predict_mean",
+                       "profile_energy_split",
+                       "profile_gradient_split",
+                       "hyperparameter_mode",
+                       "hyperparameter_objective",
+                       "max_iter",
+                       "tol_func",
+                       "tol_sol",
+                       "ls_prior",
+                       "principled_nugget",
+                       "kappa_max",
+                       "hssvd",
+                       "scalapack_block_size",
+                       "scalapack_nprow"},
+                      "gp");
     auto model = params.getGpr();
     setIfPresent<double>(*table, "gp_sigma2",
                          [&](const auto& value) { model.setGpSigma2(value); });
@@ -499,6 +527,9 @@ void populateGp(const toml::table& root,
     setIfPresent<bool>(*table, "zbl_prior_mean", [&](const auto& value) {
         model.setUseZblPriorMean(value);
     });
+    setIfPresent<bool>(
+        *table, "use_rigid_null_deflation",
+        [&](const auto& value) { model.setUseRigidNullDeflation(value); });
     setIfPresent<bool>(*table, "profile_predict_mean", [&](const auto& value) {
         model.setProfilePredictMean(value);
     });
@@ -597,11 +628,12 @@ void populateUncertainty(const toml::table& root,
 {
     const auto* table = tableAt(root, "uncertainty");
     if (!table) return;
-    rejectUnknownKeys(*table,
-                      {"mode", "variance_arm", "rff_features",
-                       "rff_force_tol_fraction", "accept_tau",
-                       "accept_tau_relative", "inner_unc_relative"},
-                      "uncertainty");
+    rejectUnknownKeys(
+        *table,
+        {"mode", "variance_arm", "rff_features", "rff_force_tol_fraction",
+         "accept_tau", "accept_tau_relative", "inner_unc_relative",
+         "stable_posterior_variance"},
+        "uncertainty");
     auto options = params.getUncertainty();
     setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
         options.setMode(parseUncertaintyModeToml(value));
@@ -646,6 +678,9 @@ void populateUncertainty(const toml::table& root,
     setIfPresent<double>(*table, "inner_unc_relative", [&](const auto& value) {
         options.setInnerUncRelative(value);
     });
+    setIfPresent<bool>(
+        *table, "stable_posterior_variance",
+        [&](const auto& value) { options.setStablePosteriorVariance(value); });
 }
 
 void populateAcquisition(const toml::table& root,
@@ -834,14 +869,31 @@ void populateOracle(const toml::table& root,
 {
     const auto* oracle = tableAt(root, "oracle");
     if (!oracle) return;
-    rejectUnknownKeys(*oracle, {"potential", "parameters", "metatomic"},
-                      "oracle");
+    rejectUnknownKeys(
+        *oracle, {"potential", "parameters", "metatomic", "plugin"}, "oracle");
     setIfPresent<std::string>(*oracle, "potential", [&](const auto& value) {
         params.setPotential(value.c_str());
     });
     if (const auto* parameters = tableAt(*oracle, "parameters"))
         populatePotentialStruct(*parameters,
                                 capnp::toDynamic(params.initPotentialConfig()));
+    if (const auto* plugin = tableAt(*oracle, "plugin")) {
+        rejectUnknownKeys(*plugin,
+                          {"plugin_name", "library_path", "params_path"},
+                          "oracle.plugin");
+        auto fields = params.initOraclePlugin();
+        setIfPresent<std::string>(
+            *plugin, "plugin_name",
+            [&](const auto& value) { fields.setPluginName(value.c_str()); });
+        setIfPresent<std::string>(
+            *plugin, "library_path",
+            [&](const auto& value) { fields.setLibraryPath(value.c_str()); });
+        setIfPresent<std::string>(
+            *plugin, "params_path",
+            [&](const auto& value) { fields.setParamsPath(value.c_str()); });
+        if (fields.getLibraryPath().size() == 0)
+            throw std::invalid_argument("oracle.plugin needs library_path");
+    }
     const auto* table = tableAt(*oracle, "metatomic");
     if (!table) return;
     rejectUnknownKeys(*table,

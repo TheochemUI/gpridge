@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail if gprd's RPATH/RUNPATH lets a host /usr/lib beat pixi OpenMPI.
+"""Validate gprd's MPI runtime resolution without rejecting valid prefixes.
 
 A pixi/conda gcc does not treat /usr/lib as a system library dir, so meson
 embeds absolute /usr/lib/*.so hits (system HDF5) in DT_RPATH. That path is
@@ -14,7 +14,9 @@ Pass when either:
 * ldd, with LD_PRELOAD and LD_LIBRARY_PATH cleared, resolves libmpi to
   $CONDA_PREFIX.
 
-A non-MPI binary, or a configure without CONDA_PREFIX, exits 0.
+Outside conda, any absolute prefix is valid when every linked library resolves.
+OpenBLAS is checked only when the binary has a corresponding dynamic dependency.
+A non-MPI binary exits 0 once its dynamic dependencies have resolved.
 """
 
 from __future__ import annotations
@@ -29,7 +31,8 @@ HOST_LIBDIRS = frozenset({"/lib", "/lib64", "/usr/lib", "/usr/lib64"})
 RPATH_RE = re.compile(
     r"\((?:RPATH|RUNPATH)\)\s+Library (?:rpath|runpath):\s+\[([^\]]*)\]"
 )
-LDD_LIBRARY_RE = re.compile(r"(lib(?:mpi|openblas)\.so\S*)\s+=>\s+(\S+)")
+LDD_LIBRARY_RE = re.compile(r"^\s*(\S+)\s+=>\s+(/[^\s]+)", re.MULTILINE)
+LDD_MISSING_RE = re.compile(r"^\s*(\S+)\s+=>\s+not found\s*$", re.MULTILINE)
 
 
 def _host_libdir(entry: str) -> bool:
@@ -52,7 +55,7 @@ def _rpath_entries(binary: Path) -> list[str]:
     return entries
 
 
-def _ldd_libraries(binary: Path) -> dict[str, str]:
+def _ldd_report(binary: Path) -> tuple[dict[str, str], list[str]]:
     env = os.environ.copy()
     env.pop("LD_PRELOAD", None)
     env.pop("LD_LIBRARY_PATH", None)
@@ -63,7 +66,10 @@ def _ldd_libraries(binary: Path) -> dict[str, str]:
         text=True,
         env=env,
     )
-    return dict(LDD_LIBRARY_RE.findall(proc.stdout))
+    return (
+        dict(LDD_LIBRARY_RE.findall(proc.stdout)),
+        LDD_MISSING_RE.findall(proc.stdout),
+    )
 
 
 def main(argv: list[str]) -> int:
@@ -78,37 +84,25 @@ def main(argv: list[str]) -> int:
     entries = _rpath_entries(binary)
     host_entries = [entry for entry in entries if _host_libdir(entry)]
     conda_prefix = os.environ.get("CONDA_PREFIX", "").rstrip("/")
-    libraries = _ldd_libraries(binary)
+    libraries, missing = _ldd_report(binary)
+    if missing:
+        print(
+            f"{binary}: unresolved dynamic libraries: {', '.join(missing)}",
+            file=sys.stderr,
+        )
+        return 1
     libmpi = next((path for name, path in libraries.items() if name.startswith("libmpi")), None)
 
     if libmpi is None:
         print(f"{binary}: no libmpi NEEDED; skip")
         return 0
     if not conda_prefix:
-        foreign = [
-            entry
-            for entry in entries
-            if entry.startswith("/") and not _host_libdir(entry)
-        ]
         openblas = next(
             (path for name, path in libraries.items() if name.startswith("libopenblas")),
             None,
         )
-        if (
-            foreign
-            or not _host_libdir(libmpi)
-            or (openblas is not None and not _host_libdir(openblas))
-        ):
-            print(
-                f"{binary}: system resolution rpath={entries} mpi={libmpi} "
-                f"openblas={openblas}",
-                file=sys.stderr,
-            )
-            return 1
-        print(
-            f"{binary}: system MPI -> {libmpi}; "
-            f"OpenBLAS -> {openblas or 'static-or-not-needed'}"
-        )
+        suffix = f", OpenBLAS -> {openblas}" if openblas is not None else ""
+        print(f"{binary}: MPI -> {libmpi}{suffix}")
         return 0
     if not host_entries:
         print(f"{binary}: RPATH/RUNPATH has no host /usr/lib")

@@ -92,6 +92,10 @@ void addPotentialOptions(Argum::Parser& parser, Args& args, Store store)
             "model");
     text("--potential-library", "explicit engine library path",
          args.potential_library);
+    text("--potential-params",
+         "engine parameters message passed unread to the engine library; "
+         "loads any engine plugin without a table entry",
+         args.potential_params);
     text("--engine-dir", "directory containing engine libraries",
          args.engine_dir);
     text("--lammps-params", "LAMMPS pair style, coefficients and atom types",

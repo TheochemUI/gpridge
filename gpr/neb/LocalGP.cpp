@@ -11,6 +11,7 @@
 #ifdef USE_RGMIN
 #include "../ml/RgminLbfgs.h"
 #endif
+#include "../linalg/ExactSchur.h"
 #include "../ml/PhaseTimers.h"
 
 namespace gpr {
@@ -466,7 +467,17 @@ double LocalCartesianGP::energyVariance(const Eigen::VectorXd& x) const
     crossBlock(x, Kx);
     const Eigen::VectorXd kstar = Kx.row(0).transpose();
     const Eigen::VectorXd v = L_.triangularView<Eigen::Lower>().solve(kstar);
-    return std::max(sf2_ - v.squaredNorm(), 0.0);
+    if (!linalg::stablePosteriorVarianceEnabled())
+        return std::max(sf2_ - v.squaredNorm(), 0.0);
+    linalg::ExactSum pivot;
+    pivot.add(sf2_);
+    for (Eigen::Index row = 0; row < v.size(); ++row)
+        pivot.addProduct(-v(row), v(row));
+    double variance = pivot.value();
+    linalg::requireStablePosteriorVariance(
+        variance, sf2_,
+        variance < 0.0 ? linalg::denseCholeskySchurRelativeError(L_) : 0.0);
+    return variance;
 }
 
 }  // namespace neb

@@ -19,6 +19,8 @@
 #include <cstdlib>
 #include <vector>
 
+#include "NlmlCurvature.h"
+
 namespace funcmin {
 
 template <typename ClassName, typename FuncName>
@@ -40,6 +42,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     this->failedOptim = false;
     this->exhaustedIterationBudget = false;
     this->warmStartInfeasible = false;
+    this->hessianVectorFallback = false;
     gpr::Index_t nsuccess = 0;
     gpr::Index_t nparams = (gpr::Index_t)w.rows();
     gpr::io::LogManager log_man;
@@ -166,6 +169,24 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         this->stopReason = "wall-clock limit";
         return;
     }
+    // Opt-in: every curvature is the exact NLML Hessian-vector product. An
+    // objective without one, or a product that fails, sends this fit to the
+    // finite_difference probe below for good, with a log line and
+    // hessianVectorFallback set.
+    bool hessian_vector_curvature =
+        settings.curvature_mode == gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR;
+    const auto fall_back_to_finite_difference = [&](const char* why) {
+        hessian_vector_curvature = false;
+        this->hessianVectorFallback = true;
+        if (settings.common.report_level >= 1) {
+            log_man << " nlml_hessian_vector: " << why
+                    << "; finite_difference curvature from here on\n";
+        }
+    };
+    if (hessian_vector_curvature && !holderHasNlmlHessianVector(holder)) {
+        fall_back_to_finite_difference(
+            "this objective has no exact NLML Hessian-vector product");
+    }
     evaluate_penalized(w, f_old, r_old);
     if (!std::isfinite(f_old) || !r_old.allFinite()) {
         this->failedOptim = true;
@@ -225,9 +246,20 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 mapPenaltyDirectionalCurvature(w, p, map_cfg);
 
             double exact_curvature = std::numeric_limits<double>::quiet_NaN();
-            if (settings.curvature_mode == gpr::ScgCurvatureMode::EXACT &&
-                holder.evaluateDirectionalCurvature(x_ind, x, y, p,
-                                                    exact_curvature)) {
+            if (hessian_vector_curvature &&
+                (!holderNlmlDirectionalCurvature(holder, x_ind, x, y, p,
+                                                 exact_curvature) ||
+                 !std::isfinite(exact_curvature + barrier_curvature))) {
+                fall_back_to_finite_difference(
+                    "the exact NLML Hessian-vector product failed along the "
+                    "search direction");
+            }
+            if (hessian_vector_curvature) {
+                gamma = exact_curvature + barrier_curvature;
+            } else if (settings.curvature_mode ==
+                           gpr::ScgCurvatureMode::EXACT &&
+                       holder.evaluateDirectionalCurvature(x_ind, x, y, p,
+                                                           exact_curvature)) {
                 gamma = exact_curvature + barrier_curvature;
             } else {
                 sigma = sigma0 / sqrt(kappa);

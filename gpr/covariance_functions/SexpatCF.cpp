@@ -582,7 +582,10 @@ std::shared_ptr<const KernelOperator> SexpatCF::assembledOperator() const
         base = std::make_shared<Pullback>(manifold_chart_, magnSigma2,
                                           chart_length_scale_(0, 0));
     } else {
-        base = std::make_shared<Sexpat>(*this);
+        auto primitive = std::make_shared<SexpatCF>(*this);
+        primitive->clearDistanceCache();
+        base = std::make_shared<Sexpat>(
+            std::shared_ptr<const SexpatCF>(std::move(primitive)));
     }
     if (!usesGeodesicHeatKernel()) return base;
     return std::make_shared<Sum>(
@@ -643,10 +646,31 @@ FieldMatrixd SexpatCF::inverseDistanceCovarianceBlock(
     return blocks.at(0).transpose();
 }
 
-Sexpat::Sexpat(const SexpatCF& primitive) : primitive_(&primitive) { }
+Sexpat::Sexpat(const SexpatCF& primitive)
+    : Sexpat(primitive, primitive.hessianPrecision())
+{
+}
+
+Sexpat::Sexpat(const SexpatCF& primitive, HessianPrecision precision)
+    : primitive_(&primitive), hessian_precision_(precision)
+{
+}
 
 Sexpat::Sexpat(std::shared_ptr<const SexpatCF> primitive)
-    : owned_primitive_(std::move(primitive)), primitive_(owned_primitive_.get())
+    : owned_primitive_(std::move(primitive)),
+      primitive_(owned_primitive_.get()),
+      hessian_precision_(primitive_ ? primitive_->hessianPrecision()
+                                    : HessianPrecision::Double)
+{
+    if (primitive_ == nullptr)
+        throw std::invalid_argument("Sexpat requires a covariance primitive");
+}
+
+Sexpat::Sexpat(std::shared_ptr<const SexpatCF> primitive,
+               HessianPrecision precision)
+    : owned_primitive_(std::move(primitive)),
+      primitive_(owned_primitive_.get()),
+      hessian_precision_(precision)
 {
     if (primitive_ == nullptr)
         throw std::invalid_argument("Sexpat requires a covariance primitive");

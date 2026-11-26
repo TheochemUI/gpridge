@@ -115,7 +115,7 @@ def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
 def apply_source_patches(source_dir: Path, env: dict[str, str]) -> None:
     """Apply SLATE task-dependency and 64-byte host-tile alignment patches."""
     patches_dir = Path(__file__).resolve().parent.parent / "patches"
-    command = ["git", "-C", str(source_dir), "apply"]
+    command = ["git", "-C", str(source_dir), "apply", "--unidiff-zero"]
     for name in (
         "slate-trtri-dependencies.patch",
         "slate-deterministic-host-tiles.patch",

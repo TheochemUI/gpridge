@@ -23,6 +23,7 @@
 #include "CompensatedSum.h"
 #include "CovarianceEquilibration.h"
 #include "DistributedState.h"
+#include "ExactSchur.h"
 #include "LinalgThreads.h"
 #include "LocalExecutor.h"
 #include "MpiCollectives.h"
@@ -1012,6 +1013,42 @@ inline Eigen::VectorXd columnSquaredNormsExact(const std::vector<double>& buf,
     return result;
 }
 
+inline Eigen::VectorXd columnSchurComplementsExact(
+    const std::vector<double>& buf, const int* desc, int m, int ncols,
+    const Eigen::VectorXd& prior, DistributedState& st)
+{
+    if (prior.size() != ncols)
+        throw std::invalid_argument(
+            "bordered Cholesky prior and cross covariance disagree");
+    const int nb = desc[4];
+    const int lld = desc[8];
+    const int local_cols = st.local_cols(ncols);
+    std::vector<ExactSum> total(static_cast<std::size_t>(ncols));
+    for (int local_j = 0; local_j < local_cols; ++local_j) {
+        const int global_j =
+            st.global_index_for_local(local_j, desc[5], st.mycol(), st.npcol());
+        if (global_j >= ncols) continue;
+        const double* column =
+            buf.data() + static_cast<std::size_t>(local_j) * lld;
+        for (int tile = st.myrow(); tile * nb < m; tile += st.nprow()) {
+            const int begin = (tile / st.nprow()) * nb;
+            const int rows = std::min(nb, m - tile * nb);
+            for (int row = 0; row < rows; ++row) {
+                const double value = column[begin + row];
+                total[static_cast<std::size_t>(global_j)].addProduct(-value,
+                                                                     value);
+            }
+        }
+    }
+    exact_sum_bcast(total.data(), ncols, st);
+    Eigen::VectorXd result(ncols);
+    for (int column = 0; column < ncols; ++column) {
+        total[static_cast<std::size_t>(column)].add(prior(column));
+        result(column) = total[static_cast<std::size_t>(column)].value();
+    }
+    return result;
+}
+
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const EigenMatrix& L, const EigenMatrix& B,
     DistributedState& st = DistributedState::instance())
@@ -1036,6 +1073,170 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     return columnSquaredNormsExact(b_buf, desc_b, m, ncols, st);
 }
 
+/// Relative forward error of a Schur complement formed from the cached
+/// distributed factor (choleskySchurRelativeError). ||L||_F is summed over
+/// the lower triangle of the local blocks. ||L^-1||_1 is
+/// upperInverseNorm1FromResidual: the 1-norm of the inverse from one cached
+/// triangular solve, corrected by the residual of that solve. A column-sum
+/// lift alone leaves out the triangular-solve error and is not a
+/// certificate. The factor itself is never gathered. Every rank receives the
+/// same value, and every rank must call it.
+inline double cachedFactorSchurRelativeError(
+    int m, DistributedState& st = DistributedState::instance())
+{
+    const int* desc = st.cached_L_desc();
+    const double* factor = st.cached_L();
+    const int myrow = st.myrow(), mycol = st.mycol();
+    const int nprow = st.nprow(), npcol = st.npcol();
+    const int row_coord = (myrow - desc[6] + nprow) % nprow;
+    const int col_coord = (mycol - desc[7] + npcol) % npcol;
+    const int rows = numroc_(&m, &desc[4], &myrow, &desc[6], &nprow);
+    const int cols = numroc_(&m, &desc[5], &mycol, &desc[7], &npcol);
+    const std::size_t lld = static_cast<std::size_t>(desc[8]);
+    std::vector<ExactSum> square(1);
+    for (int j = 0; j < cols; ++j) {
+        const int gj = st.global_index_for_local(j, desc[5], col_coord, npcol);
+        for (int i = 0; i < rows; ++i) {
+            const int gi =
+                st.global_index_for_local(i, desc[4], row_coord, nprow);
+            if (gi < gj) continue;
+            const double value = factor[static_cast<std::size_t>(i) +
+                                        static_cast<std::size_t>(j) * lld];
+            square[0].addProduct(value, value);
+        }
+    }
+    exact_sum_bcast(square.data(), 1, st);
+    const double frobenius = std::sqrt(square[0].value());
+
+    const EigenMatrix identity = EigenMatrix::Identity(m, m);
+    int descriptor[9];
+    std::vector<double> buffer = st.scatter(identity, m, m, descriptor);
+    cached_trsm_left_lower(m, m, buffer.data(), descriptor, false,
+                           "bordered_cholesky_conditioning", st);
+    const EigenMatrix inverse = st.gather(buffer.data(), descriptor, m, m);
+    const double infinity = std::numeric_limits<double>::infinity();
+    double inverse_norm = infinity;
+    if (m > 0 && inverse.rows() == m && inverse.cols() == m &&
+        inverse.allFinite()) {
+        Eigen::MatrixXd product = Eigen::MatrixXd::Zero(m, m);
+        Eigen::VectorXd column_abs = Eigen::VectorXd::Zero(m);
+        // Each lower-triangular entry is owned by one rank. Summing the
+        // rounded partials with MPI_Allreduce follows the reduction tree, so
+        // np=1 and np>1 can disagree. ExactSum records every product, and
+        // exact_sum_bcast sums those integers with MPI_Allreduce. The sum is
+        // exact only because integer addition is associative, so value()
+        // rounds once to the same bits on every rank and every rank count.
+        std::vector<ExactSum> column_sum(static_cast<std::size_t>(m));
+        for (int j = 0; j < cols; ++j) {
+            const int gj =
+                st.global_index_for_local(j, desc[5], col_coord, npcol);
+            for (int i = 0; i < rows; ++i) {
+                const int gi =
+                    st.global_index_for_local(i, desc[4], row_coord, nprow);
+                if (gi < gj) continue;
+                const double value = factor[static_cast<std::size_t>(i) +
+                                            static_cast<std::size_t>(j) * lld];
+                column_sum[static_cast<std::size_t>(gj)].add(std::abs(value));
+            }
+        }
+        exact_sum_bcast(column_sum.data(), m, st);
+        for (int column = 0; column < m; ++column)
+            column_abs(column) =
+                column_sum[static_cast<std::size_t>(column)].value();
+        // One row-chunk of ExactSums is enough to hold the products. Every
+        // rank takes the same chunks, so the reductions stay aligned.
+        constexpr int kRowChunk = 4;
+        for (int row0 = 0; row0 < m; row0 += kRowChunk) {
+            const int nchunk = std::min(kRowChunk, m - row0);
+            const int count = nchunk * m;
+            std::vector<ExactSum> partial(static_cast<std::size_t>(count));
+            for (int j = 0; j < cols; ++j) {
+                const int gj =
+                    st.global_index_for_local(j, desc[5], col_coord, npcol);
+                for (int i = 0; i < rows; ++i) {
+                    const int gi =
+                        st.global_index_for_local(i, desc[4], row_coord, nprow);
+                    if (gi < gj || gi < row0 || gi >= row0 + nchunk) continue;
+                    const double value =
+                        factor[static_cast<std::size_t>(i) +
+                               static_cast<std::size_t>(j) * lld];
+                    if (value == 0.0) continue;
+                    ExactSum* const row =
+                        partial.data() + static_cast<std::size_t>(gi - row0) *
+                                             static_cast<std::size_t>(m);
+                    for (int k = 0; k < m; ++k)
+                        row[k].addProduct(value, inverse(gj, k));
+                }
+            }
+            exact_sum_bcast(partial.data(), count, st);
+            for (int r = 0; r < nchunk; ++r) {
+                for (int k = 0; k < m; ++k) {
+                    product(row0 + r, k) =
+                        partial[static_cast<std::size_t>(r) *
+                                    static_cast<std::size_t>(m) +
+                                static_cast<std::size_t>(k)]
+                            .value();
+                }
+            }
+        }
+        const double computed = inverse.cwiseAbs().colwise().sum().maxCoeff();
+        const Eigen::MatrixXd residual = identity - product;
+        const double residual_norm =
+            residual.allFinite()
+                ? residual.cwiseAbs().colwise().sum().maxCoeff()
+                : infinity;
+        const double factor_norm = column_abs.maxCoeff();
+        inverse_norm = upperInverseNorm1FromResidual(computed, residual_norm,
+                                                     factor_norm, m);
+    }
+    return choleskySchurRelativeError(m, frobenius, inverse_norm);
+}
+
+/// requireStablePosteriorVariance over a Schur diagonal formed from the
+/// cached distributed factor. The diagonal is replicated, so every rank
+/// asks for the conditioning together or none does, and every rank throws
+/// together.
+inline void requireCachedFactorSchurDiagonal(Eigen::VectorXd& diagonal,
+                                             const Eigen::VectorXd& prior,
+                                             int m, DistributedState& st)
+{
+    requireStableSchurDiagonal(
+        diagonal, prior, [&] { return cachedFactorSchurRelativeError(m, st); });
+}
+
+inline Eigen::VectorXd bordered_cholesky_diagonal(
+    const EigenMatrix& L, const EigenMatrix& B, const Eigen::VectorXd& prior,
+    DistributedState& st = DistributedState::instance())
+{
+    const int m = static_cast<int>(B.rows());
+    const int ncols = static_cast<int>(B.cols());
+    if (prior.size() != ncols)
+        throw std::invalid_argument(
+            "bordered Cholesky prior and cross covariance disagree");
+    if (m == 0 || ncols == 0) {
+        Eigen::VectorXd diagonal = prior;
+        requireStablePosteriorVariance(diagonal, prior);
+        return diagonal;
+    }
+
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
+        requireRebuildableDenseL(L, m, "bordered_cholesky_diagonal", st);
+        int descriptor[9];
+        std::vector<double> factor = st.scatter(L, m, m, descriptor);
+        st.cache_L(std::move(factor), descriptor, m);
+    }
+
+    int descriptor[9];
+    std::vector<double> cross = st.scatter(B, m, ncols, descriptor);
+    cached_trsm_left_lower(m, ncols, cross.data(), descriptor,
+                           /*transpose=*/false, "bordered_cholesky_diagonal",
+                           st);
+    Eigen::VectorXd diagonal =
+        columnSchurComplementsExact(cross, descriptor, m, ncols, prior, st);
+    requireCachedFactorSchurDiagonal(diagonal, prior, m, st);
+    return diagonal;
+}
+
 /// Distributed bilinear form M = (L^{-1} KK)^T (L^{-1} KK).
 ///
 /// Given the lower Cholesky factor L of the training kernel K (m x m,
@@ -1054,9 +1255,24 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 /// Only the ncols x ncols result is gathered for the caller.
 inline EigenMatrix forward_solve_mat_bilinear_distributed(
     const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
-    int ncols, DistributedState& st = DistributedState::instance())
+    int ncols, DistributedState& st = DistributedState::instance(),
+    const Eigen::VectorXd* prior = nullptr,
+    Eigen::VectorXd* posterior_diagonal = nullptr)
 {
-    if (m == 0 || ncols == 0) return EigenMatrix::Zero(ncols, ncols);
+    if (m == 0 || ncols == 0) {
+        // Nothing is observed (or nothing is queried), so the Gram matrix is
+        // zero and the posterior diagonal is the prior itself. The caller
+        // reads *posterior_diagonal whenever it passed one in.
+        if (prior != nullptr && posterior_diagonal != nullptr) {
+            if (prior->size() != ncols)
+                throw std::invalid_argument(
+                    "bordered Cholesky prior and cross covariance disagree");
+            *posterior_diagonal = *prior;
+            if (stablePosteriorVarianceEnabled())
+                requireStablePosteriorVariance(*posterior_diagonal, *prior);
+        }
+        return EigenMatrix::Zero(ncols, ncols);
+    }
     if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "forward_solve_mat_bilinear_distributed",
                                  st);
@@ -1070,6 +1286,13 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     cached_trsm_left_lower(m, ncols, b_buf.data(), local_desc_b,
                            /*transpose=*/false,
                            "forward_solve_mat_bilinear_distributed", st);
+    if (prior != nullptr && posterior_diagonal != nullptr) {
+        *posterior_diagonal = columnSchurComplementsExact(b_buf, local_desc_b,
+                                                          m, ncols, *prior, st);
+        if (stablePosteriorVarianceEnabled())
+            requireCachedFactorSchurDiagonal(*posterior_diagonal, *prior, m,
+                                             st);
+    }
 
 #ifdef GPR_LINALG_SLATE
     if (st.reproducible()) {
@@ -1131,6 +1354,38 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
                            st);
 
     return columnSquaredNormsExact(b_buf, local_desc_b, m, ncols, st);
+}
+
+inline Eigen::VectorXd bordered_cholesky_diagonal_distributed(
+    const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
+    int ncols, const Eigen::VectorXd& prior,
+    DistributedState& st = DistributedState::instance())
+{
+    if (prior.size() != ncols)
+        throw std::invalid_argument(
+            "bordered Cholesky prior and cross covariance disagree");
+    if (m == 0 || ncols == 0) {
+        Eigen::VectorXd diagonal = prior;
+        requireStablePosteriorVariance(diagonal, prior);
+        return diagonal;
+    }
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
+        requireRebuildableDenseL(L, m, "bordered_cholesky_diagonal_distributed",
+                                 st);
+        int descriptor[9];
+        std::vector<double> factor = st.scatter(L, m, m, descriptor);
+        st.cache_L(std::move(factor), descriptor, m);
+    }
+
+    int descriptor[9];
+    std::copy_n(desc_b, 9, descriptor);
+    cached_trsm_left_lower(m, ncols, b_buf.data(), descriptor,
+                           /*transpose=*/false,
+                           "bordered_cholesky_diagonal_distributed", st);
+    Eigen::VectorXd diagonal =
+        columnSchurComplementsExact(b_buf, descriptor, m, ncols, prior, st);
+    requireCachedFactorSchurDiagonal(diagonal, prior, m, st);
+    return diagonal;
 }
 
 /// Diagonal of (L L^T)^-1 from distributed columns of L^-1.

@@ -9,18 +9,21 @@ Each test fails on the code before the fix it covers.
 
 from __future__ import annotations
 
+import ctypes
 import io
-import shutil
+import json
+import os
 import subprocess
 import sys
+import sysconfig
 import warnings
 from pathlib import Path
-
-import numpy as np
-import pytest
+from typing import ClassVar
 
 import gpr_optim
 import gpr_optim._core as core
+import numpy as np
+import pytest
 from gpr_optim._core import _validate_parameters
 from gpr_optim.errors import InvalidArgumentError, NullHandleError
 
@@ -41,7 +44,6 @@ def _cu2(bond=2.4):
 def test_a_pathlike_logfile_opens_a_file(tmp_path):
     pytest.importorskip("ase")
     from ase.calculators.emt import EMT
-
     from gpr_optim._observers import OracleObservers
 
     log = tmp_path / "oracle.log"
@@ -74,7 +76,7 @@ def _double_well_atoms():
     from ase.calculators.calculator import Calculator, all_changes
 
     class DoubleWell(Calculator):
-        implemented_properties = ["energy", "forces"]
+        implemented_properties: ClassVar[list[str]] = ["energy", "forces"]
 
         def calculate(
             self, atoms=None, properties=("energy",), system_changes=all_changes
@@ -172,73 +174,165 @@ def test_from_rgpot_none_is_a_null_handle_error():
 
 
 # ---------------------------------------------------------------------------
-# Item 6: the module does not declare Py_MOD_GIL_NOT_USED
+# Item 6: the module retains the GIL
 # ---------------------------------------------------------------------------
 
 
-def test_the_core_source_includes_the_gil_guard_after_nanobind():
-    source = (ROOT / "python/gpr_optim/_core.cpp").read_text()
-    guard = source.index('#include "nb_module_gil.h"')
-    assert source.index("#include <nanobind/nanobind.h>") < guard
-    assert source.index("NB_MODULE(_core, m)") > guard
+def _header_sha256(include):
+    import importlib.util
 
-
-def _preprocess_free_threaded_module(tmp_path, with_guard):
-    """Preprocess an NB_MODULE as nanobind sees a free-threaded interpreter."""
-    import sysconfig
-
-    nanobind = pytest.importorskip("nanobind")
-    compiler = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
-    if compiler is None:
-        pytest.skip("no C++ compiler")
-    guard = '#include "nb_module_gil.h"\n' if with_guard else ""
-    probe = tmp_path / ("guarded.cpp" if with_guard else "plain.cpp")
-    probe.write_text(
-        "#include <Python.h>\n"
-        "#undef Py_mod_gil\n#undef Py_MOD_GIL_NOT_USED\n"
-        "#define Py_mod_gil PROBE_SLOT_GIL\n"
-        "#define Py_MOD_GIL_NOT_USED PROBE_GIL_NOT_USED\n"
-        "#define NB_FREE_THREADED 1\n"
-        "#ifndef Py_GIL_DISABLED\n#define Py_GIL_DISABLED 1\n#endif\n"
-        "#include <nanobind/nanobind.h>\n"
-        f"{guard}"
-        "NB_MODULE(probe, m) {}\n"
+    spec = importlib.util.spec_from_file_location(
+        "resolve_nanobind", ROOT / "python" / "resolve_nanobind.py"
     )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.header_sha256(include)
+
+
+def _nanobind_linked_into_core():
+    """The nanobind _core was compiled against. Fail if the import differs."""
+    imported = pytest.importorskip("nanobind")
+    linked_version = getattr(core, "_nanobind_version", None)
+    linked_headers = getattr(core, "_nanobind_header_sha256", None)
+    imported_headers = _header_sha256(imported.include_dir())
+    if linked_version != imported.__version__ or linked_headers != imported_headers:
+        pytest.fail(
+            "probe nanobind "
+            f"{imported.__version__} headers {imported_headers} differ from "
+            f"_core nanobind {linked_version} headers {linked_headers}"
+        )
+    return imported
+
+
+def test_the_probe_nanobind_matches_the_one_linked_into_core():
+    _nanobind_linked_into_core()
+
+
+# Slot ids and values from CPython's moduleobject.h; they are ABI-stable.
+PY_MOD_EXEC = 2
+PY_MOD_GIL = 4
+PY_MOD_GIL_USED = 0
+PY_MOD_GIL_NOT_USED = 1
+
+
+def _module_def_slots(module):
+    """Name and slots of the PyModuleDef the interpreter loaded ``module`` from."""
+
+    class ModuleDefSlot(ctypes.Structure):
+        _fields_ = (("slot", ctypes.c_int), ("value", ctypes.c_void_p))
+
+    get_def = ctypes.pythonapi.PyModule_GetDef
+    get_def.argtypes = [ctypes.py_object]
+    get_def.restype = ctypes.c_void_p
+    address = get_def(module)
+    assert address, f"{module.__name__} has no PyModuleDef"
+    pointer = ctypes.sizeof(ctypes.c_void_p)
+    # PyModuleDef_Base is PyObject_HEAD (sizeof(PyObject), which differs on
+    # free-threaded builds) plus m_init, m_index and m_copy. PyModuleDef then
+    # holds m_name, m_doc, m_size, m_methods and m_slots.
+    fields = address + object.__basicsize__ + 3 * pointer
+    name = ctypes.c_char_p.from_address(fields).value.decode()
+    slots_address = ctypes.c_void_p.from_address(fields + 4 * pointer).value
+    slots = []
+    if slots_address:
+        entry = ModuleDefSlot.from_address(slots_address)
+        while entry.slot != 0:
+            slots.append((entry.slot, entry.value or 0))
+            slots_address += ctypes.sizeof(ModuleDefSlot)
+            entry = ModuleDefSlot.from_address(slots_address)
+    return name, slots
+
+
+def test_core_build_does_not_request_nanobind_free_threaded_mode():
+    """_core was compiled without NB_FREE_THREADED."""
+    assert core._nanobind_free_threaded is False
+
+
+def test_the_module_def_reader_sees_a_known_gil_declaration():
+    """Control: stdlib math declares Py_MOD_GIL_NOT_USED from CPython 3.13."""
+    import math
+
+    name, slots = _module_def_slots(math)
+    assert name == "math"
+    expected = PY_MOD_GIL_NOT_USED if sys.version_info >= (3, 13) else None
+    assert dict(slots).get(PY_MOD_GIL) == expected
+
+
+def test_core_module_def_does_not_declare_the_gil_unused():
+    """The slots CPython reads at import must not opt _core out of the GIL."""
+    name, slots = _module_def_slots(core)
+    assert name == "_core"
+    slot_ids = [slot for slot, _ in slots]
+    assert slot_ids.count(PY_MOD_EXEC) == 1
+    assert dict(slots).get(PY_MOD_GIL, PY_MOD_GIL_USED) == PY_MOD_GIL_USED
+
+
+_GIL_PROBE = """
+import json, re, sys, sysconfig, warnings
+probe = getattr(sys, "_is_gil_enabled", None)
+before = probe() if probe else None
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    import gpr_optim._core
+after = probe() if probe else None
+enabled_for = []
+for warning in caught:
+    found = re.fullmatch(
+        r"The global interpreter lock \\(GIL\\) has been enabled to load "
+        r"module '([^']+)', .*",
+        str(warning.message),
+        flags=re.DOTALL,
+    )
+    if issubclass(warning.category, RuntimeWarning) and found:
+        enabled_for.append(found.group(1))
+print(json.dumps({
+    "free_threaded": bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+    "has_probe": probe is not None,
+    "gil_before": before,
+    "gil_after": after,
+    "enabled_for": enabled_for,
+}))
+"""
+
+
+def _expected_gil_state(free_threaded, version_info):
+    """GIL state around ``import gpr_optim._core`` for one kind of interpreter."""
+    has_probe = version_info >= (3, 13)
+    if free_threaded:
+        # The interpreter starts without the GIL and must turn it on for the
+        # first module that does not declare Py_MOD_GIL_NOT_USED.
+        return {
+            "free_threaded": True,
+            "has_probe": True,
+            "gil_before": False,
+            "gil_after": True,
+            "enabled_for": ["gpr_optim._core"],
+        }
+    return {
+        "free_threaded": False,
+        "has_probe": has_probe,
+        "gil_before": True if has_probe else None,
+        "gil_after": True if has_probe else None,
+        "enabled_for": [],
+    }
+
+
+def test_importing_core_leaves_the_gil_enabled():
+    """A fresh interpreter has the GIL after importing _core, on every build."""
+    env = os.environ.copy()
+    env.pop("PYTHON_GIL", None)
     done = subprocess.run(
-        [
-            compiler,
-            "-E",
-            "-std=c++17",
-            f"-I{sysconfig.get_paths()['include']}",
-            f"-I{nanobind.include_dir()}",
-            f"-I{ROOT / 'python/gpr_optim'}",
-            str(probe),
-        ],
+        [sys.executable, "-c", _GIL_PROBE],
+        check=False,
         capture_output=True,
         text=True,
+        env=env,
+        timeout=300,
     )
-    if done.returncode != 0:
-        pytest.skip(f"cannot preprocess nanobind here: {done.stderr[-200:]}")
-    return done.stdout
-
-
-def test_a_free_threaded_build_would_not_declare_the_gil_unnecessary(tmp_path):
-    assert (ROOT / "python/gpr_optim/nb_module_gil.h").is_file()
-    plain = _preprocess_free_threaded_module(tmp_path, with_guard=False)
-    guarded = _preprocess_free_threaded_module(tmp_path, with_guard=True)
-    assert "PROBE_GIL_NOT_USED" not in guarded
-    assert "PROBE_SLOT_GIL" not in guarded
-    # nanobind 3.1.0 on the Python 3.12 gate headers has no Py_mod_gil slot.
-    # If a future header reintroduces it, the plain expansion must expose the
-    # probe token and the compatibility header must still remove it.
-    import nanobind
-
-    if "Py_mod_gil" in plain:
-        assert "PROBE_GIL_NOT_USED" in plain
-        assert "PROBE_GIL_NOT_USED" not in guarded
-    else:
-        assert nanobind.__version__ >= "3.1.0"
-        assert "PROBE_GIL_NOT_USED" not in plain
+    assert done.returncode == 0, done.stderr[-2000:]
+    observed = json.loads(done.stdout.splitlines()[-1])
+    free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+    assert observed == _expected_gil_state(free_threaded, sys.version_info)
 
 
 # ---------------------------------------------------------------------------
@@ -420,9 +514,7 @@ def test_gpneb_interpolate_follows_use_idpp():
 
     reactant, product = _crossing_endpoints()
     images = [reactant] + [reactant.copy() for _ in range(3)] + [product]
-    neb = GPNEB(
-        images, oracle=object(), gp=_FakeGP(), use_idpp=False, verbose=False
-    )
+    neb = GPNEB(images, oracle=object(), gp=_FakeGP(), use_idpp=False, verbose=False)
     neb.interpolate()
     np.testing.assert_allclose(
         neb.images[2].get_positions(), _linear_midpoint(), atol=1e-12
@@ -527,7 +619,11 @@ def test_result_image_positions_out_of_range_raises_index_error():
     """Runs in a subprocess: the unchecked read used to crash the process."""
     script = _BAND_SCRIPT.format(tests=str(Path(__file__).parent))
     done = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, text=True, timeout=600
+        [sys.executable, "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
     )
     assert done.returncode == 0, done.stderr[-500:] or done.returncode
 
@@ -697,7 +793,5 @@ def test_a_mode_that_needs_no_gp_still_runs_without_gp_setup():
     sys.path.insert(0, str(Path(__file__).parent))
     import test_runtime_bindings as t
 
-    result = core.gp_neb(
-        t.muller_brown, t.REACTANT, t.PRODUCT, 7, t.standard_config()
-    )
+    result = core.gp_neb(t.muller_brown, t.REACTANT, t.PRODUCT, 7, t.standard_config())
     assert result.converged

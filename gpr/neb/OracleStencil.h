@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -14,13 +15,17 @@
 
 #include "GPNEB.h"
 #include "OieOracleConsensus.h"
+#include "gpr/optimization/PhysicalCurvatureBasis.h"
 
 namespace gpr::neb {
 
 /// Independent Cartesian force measurements for a central-difference Hessian.
-/// Column zero is the center; columns 2*j+1 and 2*j+2 displace coordinate j.
+/// Column zero is the center; columns 2*k+1 and 2*k+2 displace the center
+/// by plus and minus the displacement along column k of `directions`, an
+/// orthonormal Cartesian set (gpr::optim::vibrationalStencilDirections).
 struct CartesianOracleStencil {
     Eigen::MatrixXd positions;
+    Eigen::MatrixXd directions;
     detail::OwnedImageState observations;
     double displacement = 0.0;
     double wall_seconds = 0.0;
@@ -50,22 +55,30 @@ namespace detail {
 
 template <typename Oracle>
 CartesianOracleStencil evaluateCartesianOracleStencilImpl(
-    const Eigen::VectorXd& center, double displacement, const Oracle& oracle,
+    const Eigen::VectorXd& center, double displacement,
+    const Eigen::MatrixXd& directions, const Oracle& oracle,
     const CartesianOracleCenter* measured_center,
     const NEBBatchOracle* batch_oracle, Eigen::Index batch_chunk)
 {
     if (center.size() == 0 || center.size() % 3 != 0 || !center.allFinite() ||
-        !(displacement > 0.0) || !std::isfinite(displacement))
+        !(displacement > 0.0) || !std::isfinite(displacement) ||
+        directions.rows() != center.size() || directions.cols() == 0 ||
+        directions.cols() > center.size() || !directions.allFinite())
         throw std::invalid_argument("invalid Cartesian oracle stencil");
     const auto start = std::chrono::steady_clock::now();
     const Eigen::VectorXd x = broadcastRootVector(center);
     CartesianOracleStencil result;
     result.displacement = displacement;
-    result.positions = x.replicate(1, 2 * x.size() + 1);
-    for (Eigen::Index j = 0; j < x.size(); ++j) {
-        result.positions(j, 2 * j + 1) += displacement;
-        result.positions(j, 2 * j + 2) -= displacement;
-    }
+    // Every rank displaces along rank zero's directions.
+    const Eigen::VectorXd flat =
+        broadcastRootVector(Eigen::Map<const Eigen::VectorXd>(
+            directions.data(), directions.size()));
+    result.directions = Eigen::Map<const Eigen::MatrixXd>(
+        flat.data(), directions.rows(), directions.cols());
+    result.positions.resize(x.size(), 2 * result.directions.cols() + 1);
+    result.positions.col(0) = x;
+    result.positions.rightCols(2 * result.directions.cols()) =
+        gpr::optim::centralDifferencePoints(x, displacement, result.directions);
     if (measured_center != nullptr) {
         Eigen::VectorXd reuse(1);
         const bool valid =
@@ -94,28 +107,66 @@ CartesianOracleStencil evaluateCartesianOracleStencilImpl(
 
 /// Every displacement of the stencil is one point of one oracle step: the
 /// points are shared out over the ranks and each rank's points go through
-/// @p batch_oracle in one call when one is given.
+/// @p batch_oracle in one call when one is given. @p directions are the
+/// stencil's orthonormal Cartesian directions, normally
+/// gpr::optim::vibrationalStencilDirections at @p center.
 template <typename Oracle>
 CartesianOracleStencil evaluateCartesianOracleStencil(
-    const Eigen::VectorXd& center, double displacement, const Oracle& oracle,
+    const Eigen::VectorXd& center, double displacement,
+    const Eigen::MatrixXd& directions, const Oracle& oracle,
     const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0)
 {
     return detail::evaluateCartesianOracleStencilImpl(
-        center, displacement, oracle, nullptr, batch_oracle, batch_chunk);
+        center, displacement, directions, oracle, nullptr, batch_oracle,
+        batch_chunk);
 }
 
-/// Reuse rank zero's exact measured center, retaining all 2*D+1 rows and their
+/// Reuse rank zero's exact measured center, retaining all 2*K+1 rows and their
 /// original owners. An invalid, stale or partial root measurement falls back
 /// to measuring the full stencil. Other ranks need not supply a measurement.
 template <typename Oracle>
 CartesianOracleStencil evaluateCartesianOracleStencil(
-    const Eigen::VectorXd& center, double displacement, const Oracle& oracle,
+    const Eigen::VectorXd& center, double displacement,
+    const Eigen::MatrixXd& directions, const Oracle& oracle,
     const CartesianOracleCenter& measured_center,
     const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0)
 {
     return detail::evaluateCartesianOracleStencilImpl(
-        center, displacement, oracle, &measured_center, batch_oracle,
-        batch_chunk);
+        center, displacement, directions, oracle, &measured_center,
+        batch_oracle, batch_chunk);
+}
+
+/// Central differences of the gradient along each stencil direction, one
+/// column per direction. Empty for an incomplete stencil.
+inline Eigen::MatrixXd stencilDirectionalActions(
+    const CartesianOracleStencil& stencil)
+{
+    const Eigen::Index count = stencil.directions.cols();
+    if (!stencil.complete() || count == 0 ||
+        stencil.positions.cols() != 2 * count + 1 ||
+        stencil.observations.gradient.rows() != stencil.positions.cols())
+        return {};
+    Eigen::MatrixXd actions(stencil.positions.rows(), count);
+    for (Eigen::Index k = 0; k < count; ++k)
+        actions.col(k) = (stencil.observations.gradient.row(2 * k + 1) -
+                          stencil.observations.gradient.row(2 * k + 2))
+                             .transpose() /
+                         (2.0 * stencil.displacement);
+    return actions;
+}
+
+/// The stencil's Cartesian Hessian columns, column j the action along
+/// coordinate j (gpr::optim::hessianColumnsFromDirections about the
+/// measured center gradient). Empty for an incomplete stencil.
+inline Eigen::MatrixXd stencilHessianColumns(
+    const CartesianOracleStencil& stencil)
+{
+    const Eigen::MatrixXd actions = stencilDirectionalActions(stencil);
+    if (actions.size() == 0) return {};
+    return gpr::optim::hessianColumnsFromDirections(
+        stencil.positions.col(0),
+        stencil.observations.gradient.row(0).transpose(), stencil.directions,
+        actions);
 }
 
 /// Mode-direction probes and the bounds they support. Rows are Cartesian
@@ -173,9 +224,13 @@ inline const char* stencilIndexLabel(bool first_order, bool higher_order)
 }
 
 /// Write measured gradients in eV/A without Hessian projection or mass
-/// weighting. Schema 1 is the central-difference stencil. Schema 2 is that
-/// stencil plus the refinement probes and the bounds they support, so a
-/// later reader can reach the same index without another oracle call.
+/// weighting. Schema 1 is the central-difference stencil along the
+/// Cartesian axes. Schema 2 is that stencil plus the refinement probes and
+/// the bounds they support, so a later reader can reach the same index
+/// without another oracle call. Schema 3 adds `directions`, one row per
+/// stencil direction (rows 2k+1 and 2k+2 of the positions displace along
+/// row k), and may carry the schema 2 refinement block; it is written
+/// whenever the directions are not the Cartesian axes.
 /// Parent directories of @p path are created.
 inline void writeCartesianOracleStencil(
     const std::string& path, const CartesianOracleStencil& stencil,
@@ -215,7 +270,12 @@ inline void writeCartesianOracleStencil(
         refinement != nullptr && refinement->positions.rows() > 0 &&
         refinement->positions.cols() == refinement->gradients.cols() &&
         refinement->positions.rows() == refinement->gradients.rows();
-    output << "{\"schema_version\":" << (write_refinement ? 2 : 1)
+    const bool write_directions =
+        stencil.directions.size() > 0 &&
+        !(stencil.directions.rows() == stencil.directions.cols() &&
+          stencil.directions.isIdentity(0.0));
+    output << "{\"schema_version\":"
+           << (write_directions ? 3 : (write_refinement ? 2 : 1))
            << ",\"complete\":" << (stencil.complete() ? "true" : "false")
            << ",\"displacement_A\":" << stencil.displacement
            << ",\"wall_s\":" << stencil.wall_seconds
@@ -228,6 +288,10 @@ inline void writeCartesianOracleStencil(
     write_array(cell.size(), [&](auto i) { return cell[i]; });
     output << ",\"positions_A\":";
     write_rows(stencil.positions.transpose());
+    if (write_directions) {
+        output << ",\"directions\":";
+        write_rows(stencil.directions.transpose());
+    }
     output << ",\"energies_eV\":";
     write_array(stencil.observations.energy.size(),
                 [&](auto i) { return stencil.observations.energy[i]; });
@@ -240,10 +304,19 @@ inline void writeCartesianOracleStencil(
         write_rows(refinement->gradients);
         const char* index = stencilIndexLabel(refinement->first_order,
                                                refinement->higher_order);
-        output << ",\"negative_upper\":" << refinement->negative_upper
-               << ",\"positive_lower\":" << refinement->positive_lower
-               << ",\"negative_pair_upper\":" << refinement->negative_pair_upper
-               << ",\"index\":\"" << index << "\",\"first_order\":"
+        // A bound the refinement did not establish is infinite, and JSON
+        // has no token for that: it is written as null.
+        const auto write_bound = [&](const char* key, double value) {
+            output << ",\"" << key << "\":";
+            if (std::isfinite(value))
+                output << value;
+            else
+                output << "null";
+        };
+        write_bound("negative_upper", refinement->negative_upper);
+        write_bound("positive_lower", refinement->positive_lower);
+        write_bound("negative_pair_upper", refinement->negative_pair_upper);
+        output << ",\"index\":\"" << index << "\",\"first_order\":"
                << (std::strcmp(index, "first_order") == 0 ? "true" : "false")
                << ",\"higher_order\":"
                << (std::strcmp(index, "higher_order") == 0 ? "true" : "false")

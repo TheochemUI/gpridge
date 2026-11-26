@@ -3,11 +3,25 @@
 #include "../GaussianProcessRegression.h"
 
 #ifdef GPR_LINALG_KOKKOS
+#include <cstring>
+#include <vector>
+
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../linalg/ExactSchur.h"
 #include "../../linalg/KokkosMolecularPosterior.h"
 #include "../../linalg/TeamFactor.h"
 
 namespace gpr {
+
+namespace {
+/// Add what one device operation moved across the host boundary.
+void accountDeviceTransfers(const linalg::KokkosMolecularStats& before,
+                            const linalg::KokkosMolecularStats& after)
+{
+    DeviceResidency::input_bytes += after.input_bytes - before.input_bytes;
+    DeviceResidency::output_bytes += after.output_bytes - before.output_bytes;
+}
+}  // namespace
 
 bool GaussianProcessRegression::canUseDevicePosterior() const
 {
@@ -31,6 +45,32 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     const Eigen::VectorXd& targets, bool placeholder_targets)
 {
     if (!canUseDevicePosterior() || x.rows() == 0) {
+        if (x.rows() != 0) {
+            ++DeviceResidency::host_fallbacks;
+            // The same properties canUseDevicePosterior tests, one count each.
+            using R = DeviceResidency;
+            const auto count = [](bool unsupported, R::Reason reason) {
+                if (unsupported) ++R::fallback_reasons[reason];
+            };
+            count(!sexpat_cov_func, R::NoPairKernel);
+            count(!const_cov_fun, R::NoConstantKernel);
+            count(!lik_gaussian, R::NonGaussianLikelihood);
+            count(static_cast<bool>(atomic_environment_model_),
+                  R::EnvironmentModel);
+            count(use_hssvd_backend_, R::StableBasis);
+            count(use_correction_, R::ResidualCorrection);
+            count(sexpat_cov_func && sexpat_cov_func->usesManifoldChart(),
+                  R::ManifoldChart);
+            count(sexpat_cov_func && sexpat_cov_func->usesGeodesicHeatKernel(),
+                  R::GeodesicHeatKernel);
+            count(hyperparameter_objective_mode_ !=
+                      HyperparameterObjectiveMode::NLML,
+                  R::ObjectiveNotNlml);
+            count(sexpat_cov_func &&
+                      sexpat_cov_func->getLengthScaleRef().size() !=
+                          sexpat_cov_func->getConfInfo().n_pt,
+                  R::LengthScalesNotPerPairType);
+        }
         device_posterior_.reset();
         return std::nullopt;
     }
@@ -69,6 +109,12 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
         PhaseTimers::cholesky_seconds += factor;
         PhaseTimers::posterior_seconds += solve;
         const auto after = device_posterior_->stats();
+        ++DeviceResidency::conditions;
+        DeviceResidency::factorizations +=
+            after.factorizations - before.factorizations;
+        DeviceResidency::appends += after.appends - before.appends;
+        DeviceResidency::reuses += after.reuses - before.reuses;
+        accountDeviceTransfers(before, after);
         full_cholesky_factorizations_for_testing_ +=
             after.factorizations - before.factorizations;
         incremental_cholesky_updates_for_testing_ +=
@@ -108,8 +154,53 @@ bool GaussianProcessRegression::devicePosteriorGradient(
     Eigen::VectorXd& gradient)
 {
     if (!hasDevicePosterior()) return false;
-    gradient = device_posterior_->gradient(
-        theta_includes_likelihood_noise_ ? likelihoodNoiseVariance() : 0.0);
+    const auto before = device_posterior_->stats();
+    const double noise =
+        theta_includes_likelihood_noise_ ? likelihoodNoiseVariance() : 0.0;
+    // Inside a tied objective the members of a tie group hold one length,
+    // and the optimizer reads only the sum of their derivatives. The device
+    // then contracts each group once. A group splits into its active and its
+    // held members: the active sum goes to the first active member, where
+    // the mask below keeps it and the tie reduction adds it to the leader;
+    // the held sum is dropped, as the mask would drop its entries. Any other
+    // caller, and a point where the lengths of a group differ, gets one
+    // derivative per pair type.
+    std::vector<int> type_group, group_slot;
+    const auto& length_matrix = sexpat_cov_func->getLengthScaleRef();
+    const Eigen::Index types = length_matrix.size();
+    if (tied_length_scale_gradient_ && lengthScaleTiesActive(types)) {
+        const auto& ties = length_scale_ties_;
+        const auto& active = scg_opt_settings.active_parameters;
+        const double* length = length_matrix.data();
+        const std::size_t count = static_cast<std::size_t>(types);
+        std::vector<int> active_group(count, -1), held_group(count, -1);
+        type_group.resize(count);
+        bool tied = true;
+        for (std::size_t t = 0; t < count; ++t) {
+            const auto leader = static_cast<std::size_t>(ties.leader[t]);
+            if (leader >= count ||
+                std::memcmp(&length[t], &length[leader], sizeof(double)) != 0) {
+                tied = false;
+                break;
+            }
+            const bool is_active = t + 1 >= active.size() || active[t + 1];
+            int& group = (is_active ? active_group : held_group)[leader];
+            if (group < 0) {
+                group = static_cast<int>(group_slot.size());
+                group_slot.push_back(is_active ? static_cast<int>(t) : -1);
+            }
+            type_group[t] = group;
+        }
+        if (!tied) {
+            type_group.clear();
+            group_slot.clear();
+        }
+    }
+    gradient = type_group.empty()
+                   ? device_posterior_->gradient(noise)
+                   : device_posterior_->gradient(noise, type_group, group_slot);
+    ++DeviceResidency::gradients;
+    accountDeviceTransfers(before, device_posterior_->stats());
     const FieldMatrixd prior = sexpat_cov_func->calculateLogPriorGradient();
     if (prior.size() > gradient.size())
         throw std::logic_error("kernel prior exceeds device parameter count");
@@ -132,8 +223,13 @@ bool GaussianProcessRegression::predictDevicePosterior(Observation& image,
     Eigen::VectorXd indices, result;
     aux::AuxiliaryFunctionality auxiliary;
     auxiliary.assembleMatrixOfRepetitiveCoordinates(image.R, rows, indices);
-    device_posterior_->predict(rows, indices, variance ? nullptr : &result,
-                               variance ? &result : nullptr);
+    const auto before = device_posterior_->stats();
+    device_posterior_->predict(
+        rows, indices, variance ? nullptr : &result,
+        variance ? &result : nullptr,
+        variance && linalg::stablePosteriorVarianceEnabled());
+    ++DeviceResidency::predictions;
+    accountDeviceTransfers(before, device_posterior_->stats());
     if (variance) {
         priorFromKernelDiagonal(rows, result);
         result *= hssvd_variance_calibration_factor_;
@@ -164,13 +260,25 @@ void GaussianProcessRegression::refreshDeviceVarianceCalibration()
 
 void GaussianProcessRegression::materializeDeviceFactor() const
 {
-    if (hasDevicePosterior() && L.rows() != device_posterior_->order())
+    if (hasDevicePosterior() && L.rows() != device_posterior_->order()) {
+        const auto before = device_posterior_->stats();
         L = device_posterior_->downloadFactor();
+        ++DeviceResidency::factor_downloads;
+        DeviceResidency::factor_download_bytes +=
+            static_cast<std::size_t>(L.size()) * sizeof(double);
+        accountDeviceTransfers(before, device_posterior_->stats());
+    }
 }
 void GaussianProcessRegression::materializeDeviceAlpha() const
 {
-    if (hasDevicePosterior() && a.size() != device_posterior_->order())
+    if (hasDevicePosterior() && a.size() != device_posterior_->order()) {
+        const auto before = device_posterior_->stats();
         a = device_posterior_->downloadAlpha();
+        ++DeviceResidency::coefficient_downloads;
+        DeviceResidency::coefficient_download_bytes +=
+            static_cast<std::size_t>(a.size()) * sizeof(double);
+        accountDeviceTransfers(before, device_posterior_->stats());
+    }
 }
 
 }  // namespace gpr

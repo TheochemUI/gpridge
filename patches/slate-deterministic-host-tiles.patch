@@ -5,16 +5,16 @@ index d9ffde3..f1de718 100644
 @@ -7,6 +7,9 @@
  #include "slate/internal/Memory.hh"
  #include "slate/Exception.hh"
-
+ 
 +#include <cstdlib>
 +#include <new>
 +
  namespace slate {
-
+ 
  int Memory::num_devices_;
 @@ -120,8 +123,16 @@ void* Memory::alloc(int device, size_t size, blas::Queue* queue)
      void* block;
-
+ 
      if (device == HostNum) {
 -        //block = malloc(size);
 -        block = new char[size];
@@ -57,68 +57,3 @@ index 22886fd..c1b9c0f 100644
                                      c_tile_acquired = 1;
                                      #pragma omp critical
                                      {
-diff --git a/src/trtri.cc b/src/trtri.cc
-index 71ae985..f6d7e4b 100644
---- a/src/trtri.cc
-+++ b/src/trtri.cc
-@@ -194,35 +194,36 @@ void trtri(
-             }
-
-             // update the remaining block
--            #pragma omp task depend(in:col[k]) \
--                             depend(in:row[k]) \
--                             depend(inout:row[k+1+lookahead]) \
--                             depend(inout:row[A_nt-1]) firstprivate(tag)
--            {
--                if (k+1+lookahead < A_nt) {
-+            if (k+1+lookahead < A_nt) {
-+                #pragma omp task depend(in:col[k]) \
-+                                 depend(in:row[k]) \
-+                                 depend(inout:row[k+1+lookahead]) \
-+                                 depend(inout:row[A_nt-1]) firstprivate(tag)
-+                {
-                     // A(k+1+la:nt-1) += A(k+1+la:nt-1, k) * A(k, 0:k-1)
-                     internal::gemm<target>(
-                         one, A.sub(k+1+lookahead, A_nt-1, k, k),
-                              A.sub(k, k, 0, k-1),
-                         one, A.sub(k+1+lookahead, A_nt-1, 0, k-1),
-                         layout, priority_0 );
--                }
-
--                if (k+2+lookahead < A_nt) {
--                    // send the top row down
--                    BcastList bcast_list_B;
--                    for (int64_t j = 0; j < k+1; ++j) {
--                        // send A(k, j) down col A(k+1:nt-1, j)
--                        bcast_list_B.push_back(
--                            {k+1+lookahead, j, {A.sub(k+2+lookahead, A_nt-1, j, j)}});
-+                    if (k+2+lookahead < A_nt) {
-+                        // send the top row down
-+                        BcastList bcast_list_B;
-+                        for (int64_t j = 0; j < k+1; ++j) {
-+                            // send A(k, j) down col A(k+1:nt-1, j)
-+                            bcast_list_B.push_back(
-+                                {k+1+lookahead, j, {A.sub(k+2+lookahead, A_nt-1, j, j)}});
-+                        }
-+                        A.template listBcast<target>(bcast_list_B, layout, tag);
-                     }
--                    A.template listBcast<target>(bcast_list_B, layout, tag);
-                 }
-             }
-             ++tag;
-
-             // invert the diagonal triangle
-             #pragma omp task depend(inout:row[k]) \
-+                             depend(in:col[k-1]) \
-                              depend(in:col[k]) \
-                              firstprivate(tag)
-             {
-@@ -240,7 +241,7 @@ void trtri(
-             }
-             ++tag;
-
--            #pragma omp task depend(in:row[k])
-+            #pragma omp task depend(inout:row[k])
-             {
-                 // The diagonal tile is bcast twice.  Call releaseRemoteWorkspace
-                 // again to decrement the receive count to 0

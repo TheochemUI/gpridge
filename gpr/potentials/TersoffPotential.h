@@ -11,7 +11,10 @@
  * zeta_ij = sum_k f_c(r_ik) g(theta_ijk), with
  * g = 1 + c^2/d^2 - c^2 / (d^2 + (h - cos theta)^2).
  * The total energy is one half of the directed pair sum. Forces are the
- * negative central-difference gradient of that energy.
+ * exact negative gradient of that energy: forward-mode Eigen AutoDiff
+ * differentiates each bond term in (r_ij, zeta) and each angle term in
+ * (r_ij, r_ik), and zeta carries the chain rule between them, so a force
+ * costs a fixed multiple of one energy evaluation.
  *
  * Parameter values follow S. Munetoh, T. Motooka, K. Moriguchi, and
  * A. Shintani, Comput. Mater. Sci. 39, 334 (2007).
@@ -20,8 +23,10 @@
 #ifndef GPR_POTENTIALS_TERSOFF_POTENTIAL_H_
 #define GPR_POTENTIALS_TERSOFF_POTENTIAL_H_
 
+#include <Eigen/Core>
 #include <cmath>
 #include <stdexcept>
+#include <unsupported/Eigen/AutoDiff>
 #include <vector>
 
 namespace gpr {
@@ -73,12 +78,25 @@ inline TersoffParameters munetohTersoffParameters()
     return parameters;
 }
 
-inline double tersoffCutoff(double distance, double R1, double R2)
+inline double tersoffValue(double x)
 {
-    if (distance < R1) return 1.0;
-    if (!(distance < R2) || !(R2 > R1)) return 0.0;
-    const double argument = M_PI * (distance - R1) / (R2 - R1);
-    return 0.5 + 0.5 * std::cos(argument);
+    return x;
+}
+
+template <typename Derivatives>
+double tersoffValue(const Eigen::AutoDiffScalar<Derivatives>& x)
+{
+    return x.value();
+}
+
+template <typename Real>
+Real tersoffCutoff(const Real& distance, double R1, double R2)
+{
+    using std::cos;
+    if (tersoffValue(distance) < R1) return Real(1.0);
+    if (!(tersoffValue(distance) < R2) || !(R2 > R1)) return Real(0.0);
+    const Real argument = M_PI * (distance - R1) / (R2 - R1);
+    return 0.5 + 0.5 * cos(argument);
 }
 
 inline const TersoffPairParameters& tersoffPair(const TersoffParameters& p,
@@ -98,20 +116,22 @@ inline const TersoffAngleParameters& tersoffAngle(const TersoffParameters& p,
     return element == TersoffElement::Silicon ? p.silicon : p.oxygen;
 }
 
-inline double tersoffBondOrder(double zeta, const TersoffAngleParameters& angle)
+template <typename Real>
+Real tersoffBondOrder(const Real& zeta, const TersoffAngleParameters& angle)
 {
-    if (!(zeta > 0.0)) return 1.0;
-    if (!(angle.n > 0.0) || !(angle.beta > 0.0)) return 1.0;
-    const double product = std::pow(angle.beta * zeta, angle.n);
-    return std::pow(1.0 + product, -0.5 / angle.n);
+    using std::pow;
+    if (!(tersoffValue(zeta) > 0.0)) return Real(1.0);
+    if (!(angle.n > 0.0) || !(angle.beta > 0.0)) return Real(1.0);
+    const Real product = pow(angle.beta * zeta, angle.n);
+    return pow(1.0 + product, -0.5 / angle.n);
 }
 
-inline double tersoffAngleWeight(double cosine,
-                                 const TersoffAngleParameters& angle)
+template <typename Real>
+Real tersoffAngleWeight(const Real& cosine, const TersoffAngleParameters& angle)
 {
     const double c2 = angle.c * angle.c;
     const double d2 = angle.d * angle.d;
-    const double offset = angle.h - cosine;
+    const Real offset = angle.h - cosine;
     return 1.0 + c2 / d2 - c2 / (d2 + offset * offset);
 }
 
@@ -163,24 +183,107 @@ inline double tersoffEnergy(const TersoffParameters& parameters,
     return energy;
 }
 
-/// Negative central-difference gradient, eV/angstrom. Step is in angstrom.
+/// Exact negative gradient of tersoffEnergy, eV/angstrom.
+///
+/// Each directed bond (i, j) is differentiated in its own variables: the
+/// angle terms f_c(r_ik) g(theta_ijk) in (r_ij, r_ik) and the bond term in
+/// (r_ij, zeta_ij). The zeta derivative carries the bond term into every
+/// angle term, so no displaced energy is evaluated. The clamp of cos theta
+/// and the cutoff branches are differentiated piecewise, as the energy is.
 inline std::vector<double> tersoffForces(const TersoffParameters& parameters,
-                                         const TersoffAtoms& atoms,
-                                         double step = 1e-5)
+                                         const TersoffAtoms& atoms)
 {
-    if (!(step > 0.0)) {
-        throw std::invalid_argument("Tersoff force step must be positive");
+    using AngleReal = Eigen::AutoDiffScalar<Eigen::Matrix<double, 6, 1>>;
+    using BondReal = Eigen::AutoDiffScalar<Eigen::Matrix<double, 4, 1>>;
+    using std::exp;
+    using std::sqrt;
+    const int n = static_cast<int>(atoms.elements.size());
+    if (static_cast<int>(atoms.positions.size()) != 3 * n) {
+        throw std::invalid_argument("Tersoff coordinates do not match atoms");
     }
-    TersoffAtoms shifted = atoms;
+    const double* r = atoms.positions.data();
     std::vector<double> forces(atoms.positions.size(), 0.0);
-    for (std::size_t coordinate = 0; coordinate < shifted.positions.size();
-         ++coordinate) {
-        shifted.positions[coordinate] += step;
-        const double ahead = tersoffEnergy(parameters, shifted);
-        shifted.positions[coordinate] -= 2.0 * step;
-        const double behind = tersoffEnergy(parameters, shifted);
-        shifted.positions[coordinate] += step;
-        forces[coordinate] = -(ahead - behind) / (2.0 * step);
+    std::vector<double> zeta_by_k(3 * static_cast<std::size_t>(n), 0.0);
+    for (int i = 0; i < n; ++i) {
+        const TersoffAngleParameters& angle = tersoffAngle(
+            parameters, atoms.elements[static_cast<std::size_t>(i)]);
+        for (int j = 0; j < n; ++j) {
+            if (j == i) continue;
+            const TersoffPairParameters& pair = tersoffPair(
+                parameters, atoms.elements[static_cast<std::size_t>(i)],
+                atoms.elements[static_cast<std::size_t>(j)]);
+            const double ex = r[3 * j] - r[3 * i];
+            const double ey = r[3 * j + 1] - r[3 * i + 1];
+            const double ez = r[3 * j + 2] - r[3 * i + 2];
+            const double rij_value = std::sqrt(ex * ex + ey * ey + ez * ez);
+            if (tersoffCutoff(rij_value, pair.R1, pair.R2) == 0.0 ||
+                !(rij_value > 0.0))
+                continue;
+
+            double zeta = 0.0;
+            Eigen::Vector3d zeta_by_ij = Eigen::Vector3d::Zero();
+            std::fill(zeta_by_k.begin(), zeta_by_k.end(), 0.0);
+            for (int k = 0; k < n; ++k) {
+                if (k == i || k == j) continue;
+                const double kx = r[3 * k] - r[3 * i];
+                const double ky = r[3 * k + 1] - r[3 * i + 1];
+                const double kz = r[3 * k + 2] - r[3 * i + 2];
+                const TersoffPairParameters& pair_ik = tersoffPair(
+                    parameters, atoms.elements[static_cast<std::size_t>(i)],
+                    atoms.elements[static_cast<std::size_t>(k)]);
+                const double rik_value = std::sqrt(kx * kx + ky * ky + kz * kz);
+                if (tersoffCutoff(rik_value, pair_ik.R1, pair_ik.R2) == 0.0 ||
+                    !(rik_value > 0.0))
+                    continue;
+                const AngleReal dx(ex, 6, 0), dy(ey, 6, 1), dz(ez, 6, 2);
+                const AngleReal fx(kx, 6, 3), fy(ky, 6, 4), fz(kz, 6, 5);
+                const AngleReal rij = sqrt(dx * dx + dy * dy + dz * dz);
+                const AngleReal rik = sqrt(fx * fx + fy * fy + fz * fz);
+                AngleReal cosine = (dx * fx + dy * fy + dz * fz) / (rij * rik);
+                if (cosine.value() > 1.0) cosine = AngleReal(1.0);
+                if (cosine.value() < -1.0) cosine = AngleReal(-1.0);
+                const AngleReal term =
+                    tersoffCutoff(rik, pair_ik.R1, pair_ik.R2) *
+                    tersoffAngleWeight(cosine, angle);
+                zeta += term.value();
+                zeta_by_ij += term.derivatives().head<3>();
+                for (int c = 0; c < 3; ++c)
+                    zeta_by_k[3 * static_cast<std::size_t>(k) +
+                              static_cast<std::size_t>(c)] =
+                        term.derivatives()(3 + c);
+            }
+
+            const BondReal dx(ex, 4, 0), dy(ey, 4, 1), dz(ez, 4, 2);
+            const BondReal zeta_variable(zeta, 4, 3);
+            const BondReal rij = sqrt(dx * dx + dy * dy + dz * dz);
+            const BondReal bond = tersoffBondOrder(zeta_variable, angle);
+            const BondReal energy = 0.5 * tersoffCutoff(rij, pair.R1, pair.R2) *
+                                    (pair.A * exp(-pair.lambda1 * rij) -
+                                     bond * pair.B * exp(-pair.lambda2 * rij));
+            const double by_zeta = energy.derivatives()(3);
+            // d/d(r_j - r_i) acts on j with + and on i with -.
+            for (int c = 0; c < 3; ++c) {
+                const double by_ij =
+                    energy.derivatives()(c) + by_zeta * zeta_by_ij(c);
+                forces[3 * static_cast<std::size_t>(j) +
+                       static_cast<std::size_t>(c)] -= by_ij;
+                forces[3 * static_cast<std::size_t>(i) +
+                       static_cast<std::size_t>(c)] += by_ij;
+            }
+            if (by_zeta == 0.0) continue;
+            for (int k = 0; k < n; ++k) {
+                if (k == i || k == j) continue;
+                for (int c = 0; c < 3; ++c) {
+                    const double by_ik =
+                        by_zeta * zeta_by_k[3 * static_cast<std::size_t>(k) +
+                                            static_cast<std::size_t>(c)];
+                    forces[3 * static_cast<std::size_t>(k) +
+                           static_cast<std::size_t>(c)] -= by_ik;
+                    forces[3 * static_cast<std::size_t>(i) +
+                           static_cast<std::size_t>(c)] += by_ik;
+                }
+            }
+        }
     }
     return forces;
 }

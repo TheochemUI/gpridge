@@ -19,6 +19,13 @@ struct CanonicalDimerDefaultOptions {
     int fps_history = 10;
 };
 
+/// @brief Apply the canonical readcon dimer defaults to @p parameters.
+///
+/// Also installs the published Student-t prior parameters (mu = 0, nu = 20,
+/// s2 = 1). initialize() copies this triple onto the Student-t magnitude,
+/// Gaussian length-scale, and log-normal priors; data-bearing
+/// setHyperparameters() later overwrites Student-t s2 with target_variance
+/// and Gaussian s2 with seed_length_scale_^2.
 void applyCanonicalReadconDimerDefaults(
     InputParameters& parameters,
     const CanonicalDimerDefaultOptions& options = {});

@@ -49,6 +49,11 @@ public:
     /// land above it). Every trial step then crosses the barrier and the
     /// fit cannot move; the caller decides whether to re-seed.
     bool warmStartInfeasible;
+    /// True when curvature_mode nlml_hessian_vector could not take a
+    /// curvature from the exact NLML Hessian-vector product (no product for
+    /// this objective, or a product that failed) and the fit continued with
+    /// the finite_difference probe.
+    bool hessianVectorFallback = false;
     virtual ~SCG();
 
     /**

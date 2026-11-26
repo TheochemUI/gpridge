@@ -734,7 +734,8 @@ TEST(EndpointConnectivity, EachGeometryIsOneOracleCall)
 }
 
 // Rows the search already holds — the saddle's central-difference
-// stencil and the deposited endpoints — are not evaluated again. The
+// stencil along every Cartesian coordinate and the deposited endpoints —
+// are not evaluated again. The
 // mode and both ends stay the bits of a walk that measured them. A
 // row one ulp off a stencil point is not that point: its gradient is
 // not the column of the Hessian.
@@ -756,15 +757,13 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
     known.push_back(oracleRow(reactant, surface(reactant)));
     known.push_back(oracleRow(product, surface(product)));
     std::vector<Eigen::VectorXd> stencil;
-    for (Eigen::Index j = 0; j < saddle.size(); ++j) {
-        Eigen::VectorXd plus = saddle;
-        Eigen::VectorXd minus = saddle;
-        plus(j) += step;
-        minus(j) -= step;
-        stencil.push_back(plus);
-        stencil.push_back(minus);
-        known.push_back(oracleRow(plus, surface(plus)));
-        known.push_back(oracleRow(minus, surface(minus)));
+    const Eigen::MatrixXd points = gpr::optim::centralDifferencePoints(
+        saddle, step,
+        gpr::optim::ircStencilDirections(saddle, surface.masses, nullptr));
+    for (Eigen::Index j = 0; j < points.cols(); ++j) {
+        const Eigen::VectorXd point = points.col(j);
+        stencil.push_back(point);
+        known.push_back(oracleRow(point, surface(point)));
     }
     int supplied_hits = 0;
     const auto reused = gpr::optim::reportEndpointConnectivity(
@@ -822,10 +821,10 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
         EXPECT_EQ(guarded.mode(i), plain.mode(i)) << i;
 }
 
-// The measured stencil is 2 * 3N force evaluations. A model Hessian of
-// that same matrix is not measured again when the true force agrees the
-// mode is imaginary. A model Hessian the true force rejects is discarded
-// and the stencil is measured, so the mode is the measured one.
+// The measured stencil is two force evaluations per Cartesian coordinate. A
+// model Hessian of that same matrix is not measured again when the true force
+// agrees the mode is imaginary. A model Hessian the true force rejects is
+// discarded and the stencil is measured, so the mode is the measured one.
 TEST(EndpointConnectivity, ModelHessianSkipsTheConfirmedStencil)
 {
     DoubleWell surface;
@@ -834,27 +833,23 @@ TEST(EndpointConnectivity, ModelHessianSkipsTheConfirmedStencil)
     const Eigen::VectorXd saddle = surface.geometry(1.0);
     const Eigen::VectorXd reactant = surface.geometry(0.0);
     const Eigen::VectorXd product = surface.geometry(2.0);
-    // The unsymmetrized central-difference matrix. The certificate
-    // symmetrizes it the same way it symmetrizes a measured stencil.
-    Eigen::MatrixXd hessian(saddle.size(), saddle.size());
-    for (Eigen::Index j = 0; j < saddle.size(); ++j) {
-        Eigen::VectorXd plus = saddle;
-        Eigen::VectorXd minus = saddle;
-        plus(j) += step;
-        minus(j) -= step;
-        const Eigen::VectorXd g_plus = surface(plus).second;
-        const Eigen::VectorXd g_minus = surface(minus).second;
-        hessian.col(j) = (g_plus - g_minus) / (2.0 * step);
-    }
+    // The symmetrized central-difference matrix the walk measures along
+    // every Cartesian coordinate of the saddle.
+    const Eigen::MatrixXd directions =
+        gpr::optim::ircStencilDirections(saddle, surface.masses, nullptr);
+    Eigen::MatrixXd hessian;
+    double measured_resolution = 0.0;
+    ASSERT_TRUE(gpr::optim::cartesianHessianColumns(
+        hessian, measured_resolution, saddle, step, directions,
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+            out = surface(x).second;
+            return true;
+        }));
     std::vector<Eigen::VectorXd> stencil;
-    for (Eigen::Index j = 0; j < saddle.size(); ++j) {
-        Eigen::VectorXd plus = saddle;
-        Eigen::VectorXd minus = saddle;
-        plus(j) += step;
-        minus(j) -= step;
-        stencil.push_back(plus);
-        stencil.push_back(minus);
-    }
+    const Eigen::MatrixXd points =
+        gpr::optim::centralDifferencePoints(saddle, step, directions);
+    for (Eigen::Index j = 0; j < points.cols(); ++j)
+        stencil.push_back(points.col(j));
     const auto count_stencil = [&](const Eigen::MatrixXd* model) {
         int hits = 0;
         const auto report = gpr::optim::reportEndpointConnectivity(
@@ -1024,7 +1019,7 @@ TEST(EndpointConnectivity, VibrationalProbeFindsTheDepositedNegativeMode)
 }
 
 // A dense product that the oracle refuses is not a spectrum. The
-// Cartesian stencil is still the answer.
+// complete stencil is still the answer.
 TEST(EndpointConnectivity, UnmeasuredVibrationalProductUsesTheCartesianStencil)
 {
     DoubleWell surface;
@@ -1035,12 +1030,15 @@ TEST(EndpointConnectivity, UnmeasuredVibrationalProductUsesTheCartesianStencil)
             out = surface(x).second;
             return true;
         });
+    // Only the center and the complete stencil's own points are answered.
+    const Eigen::MatrixXd points = gpr::optim::centralDifferencePoints(
+        minimum, 0.01,
+        gpr::optim::ircStencilDirections(minimum, surface.masses, nullptr));
     const auto gradient = [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
-        const Eigen::VectorXd delta = x - minimum;
-        int moved = 0;
-        for (Eigen::Index i = 0; i < delta.size(); ++i)
-            if (std::abs(delta(i)) > 0.0) ++moved;
-        if (moved > 1) return false;
+        bool stencil_point = sameGeometry(x, minimum);
+        for (Eigen::Index j = 0; j < points.cols() && !stencil_point; ++j)
+            stencil_point = sameGeometry(x, points.col(j));
+        if (!stencil_point) return false;
         out = surface(x).second;
         return true;
     };
@@ -1068,4 +1066,86 @@ TEST(EndpointConnectivity, MinimumChecksCostLessThanTheCartesianStencil)
     EXPECT_LT(report.calls_endpoint_check + report.calls_end_check, cartesian);
     EXPECT_GT(report.calls_endpoint_check, 0);
     EXPECT_GT(report.calls_end_check, 0);
+}
+
+// A symmetric pseudorotation mode has equal magnitude and opposite sign on two
+// coordinates, so argmax|component| flips forward and reverse on ~1e-4 A
+// saddle perturbations. Both the endpoint-chord projection and the relative
+// 1e-3 tie-breaking fallback must keep forward and reverse on the same basins.
+TEST(EndpointConnectivity, SymmetricSaddlePerturbationKeepsForwardReverseLabels)
+{
+    // Four-atom surface where atoms 0 and 1 form a pinned scaffold and
+    // atoms 2 and 3 move antisymmetrically along z: q = (z2 - z3)/sqrt(2)
+    // is the double-well reaction coordinate with minima at q = -1
+    // (reactant) and q = +1 (product) and saddle at q = 0, while
+    // s = (z2 + z3)/sqrt(2) is harmonic with a cubic coupling s * q^2
+    // that tilts the Hessian at the saddle when s != 0. Because atoms 2
+    // and 3 sit at identical (x, y) = (0, 0), the mode (z2, z3) =
+    // (1, -1)/sqrt(2) has zero net translation and zero net torque around
+    // all three axes, so it is purely vibrational and its two non-zero
+    // components (indices 8 and 11) have identical magnitude at the exact
+    // saddle. A +/-1e-4 A perturbation in z2 or z3 flips which of
+    // |mode(8)| and |mode(11)| is strictly larger.
+    const std::vector<int> numbers{6, 6, 1, 1};
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(4);
+    const auto geometry = [](double z2, double z3) {
+        Eigen::VectorXd x = Eigen::VectorXd::Zero(12);
+        x(0) = 1.5;
+        x(3) = -1.5;
+        x(4) = 1.0;
+        x(8) = z2;
+        x(11) = z3;
+        return x;
+    };
+    const Eigen::VectorXd ref = geometry(0.0, 0.0);
+    const auto surface = [&](const Eigen::VectorXd& x) {
+        constexpr double kPin = 30.0;
+        constexpr double kSoft = 10.0;
+        constexpr double kHeight = 8.0;
+        constexpr double kCoupling = 2.0;
+        const double inv_sqrt2 = 1.0 / std::sqrt(2.0);
+        const double z2 = x(8);
+        const double z3 = x(11);
+        const double q = (z2 - z3) * inv_sqrt2;
+        const double s = (z2 + z3) * inv_sqrt2;
+        const double well = q * q - 1.0;
+        double energy =
+            kHeight * well * well + 0.5 * kSoft * s * s + kCoupling * s * q * q;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(12);
+        for (int idx = 0; idx < 12; ++idx) {
+            if (idx == 8 || idx == 11) continue;
+            const double d = x(idx) - ref(idx);
+            energy += 0.5 * kPin * d * d;
+            gradient(idx) = kPin * d;
+        }
+        const double dE_dq = 4.0 * kHeight * well * q + 2.0 * kCoupling * s * q;
+        const double dE_ds = kSoft * s + kCoupling * q * q;
+        gradient(8) = (dE_dq + dE_ds) * inv_sqrt2;
+        gradient(11) = (-dE_dq + dE_ds) * inv_sqrt2;
+        return std::pair{energy, gradient};
+    };
+
+    const double inv_sqrt2 = 1.0 / std::sqrt(2.0);
+    const Eigen::VectorXd reactant = geometry(-inv_sqrt2, inv_sqrt2);
+    const Eigen::VectorXd product = geometry(inv_sqrt2, -inv_sqrt2);
+    const Eigen::VectorXd saddle_plus = geometry(1e-4, 0.0);
+    const Eigen::VectorXd saddle_minus = geometry(0.0, 1e-4);
+    const double tolerance = 0.01;
+
+    const auto report_plus = gpr::optim::reportEndpointConnectivity(
+        saddle_plus, masses, tolerance, reactant, product, numbers, surface);
+    const auto report_minus = gpr::optim::reportEndpointConnectivity(
+        saddle_minus, masses, tolerance, reactant, product, numbers, surface);
+    ASSERT_TRUE(report_plus.connected)
+        << gpr::optim::formatEndpointConnectivity(report_plus);
+    ASSERT_TRUE(report_minus.connected)
+        << gpr::optim::formatEndpointConnectivity(report_minus);
+    // The raw component magnitudes swap order between the two +/-1e-4 A
+    // perturbations, yet signed_mode keeps the same orientation and the
+    // forward walk lands in the product basin on both perturbations.
+    EXPECT_GT(report_plus.mode.dot(report_minus.mode), 0.9999);
+    EXPECT_LT(report_plus.forward_product, report_plus.forward_reactant);
+    EXPECT_LT(report_minus.forward_product, report_minus.forward_reactant);
+    EXPECT_LT(report_plus.reverse_reactant, report_plus.reverse_product);
+    EXPECT_LT(report_minus.reverse_reactant, report_minus.reverse_product);
 }
