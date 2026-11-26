@@ -393,8 +393,9 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
         rejectUnknownKeys(
             *table,
             {"max_move", "memory", "inverse_curvature", "finite_difference",
-             "auto_scale", "angle_reset", "distance_reset", "sketch_history",
-             "sketch_seed", "sketch_h0_rank", "sketch_h0_eps"},
+             "auto_scale", "angle_reset", "distance_reset", "newton_agreement",
+             "sketch_history", "sketch_seed", "sketch_h0_rank",
+             "sketch_h0_eps"},
             "band.lbfgs");
         auto options = neb.getLbfgs();
         setIfPresent<double>(*table, "max_move", [&](const auto& value) {
@@ -430,6 +431,9 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
         setIfPresent<double>(*table, "sketch_h0_eps", [&](const auto& value) {
             options.setSketchH0Eps(value);
         });
+        setIfPresent<double>(
+            *table, "newton_agreement",
+            [&](const auto& value) { options.setNewtonAgreement(value); });
     }
     if (const auto* table = tableAt(*band, "mmf")) {
         rejectUnknownKeys(
