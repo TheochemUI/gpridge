@@ -22,6 +22,7 @@
 
 #include "gpr_optim.hpp"
 #include "gpr_optim_version.h"
+#include "gpr_sbom_digest.h"
 
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
 #include <mpi.h>
@@ -61,6 +62,16 @@
 
 static thread_local std::string g_last_error;
 static thread_local int g_last_status = 0;
+
+// The version entry point reads this volatile pointer, so the generated
+// digest survives section GC and LTO without adding a C ABI symbol.
+#if defined(__GNUC__) || defined(__clang__)
+[[gnu::used]]
+#endif
+static const char gpr_sbom_marker[] =
+    "GPR_SBOM_SHA256=" GPR_SBOM_SHA256
+    ";GPR_SOURCE_DATE_EPOCH=" GPR_SOURCE_DATE_EPOCH;
+static const char* volatile gpr_sbom_marker_reference = gpr_sbom_marker;
 
 // Consumed by the next NEB search on this thread.
 struct NebRequest {
@@ -675,6 +686,7 @@ extern "C" {
 
 const char* gpr_version(void)
 {
+    (void)gpr_sbom_marker_reference;
     return GPR_OPTIM_VERSION;
 }
 
