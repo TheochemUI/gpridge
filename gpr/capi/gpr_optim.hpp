@@ -4,7 +4,7 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.20).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.21).
  */
 
 #ifndef GPR_OPTIM_HPP
