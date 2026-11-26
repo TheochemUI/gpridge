@@ -5067,19 +5067,19 @@ NB_MODULE(_core, m) {
               "certificate at the climbing-image neighbours.")
       .def_ro("band_midpoint_evaluated",
               &gpr::neb::OCINEBResult::band_midpoint_evaluated,
-              "Surrogate midpoint check of the returned band "
-              "(certifyBandMidpoints).")
-      .def_ro(
-          "band_midpoint_holds", &gpr::neb::OCINEBResult::band_midpoint_holds,
-          "Whether the surrogate midpoint check of the returned band holds.")
+              "Whether certifyBandMidpoints evaluated the returned band.")
+      .def_ro("band_midpoint_holds",
+              &gpr::neb::OCINEBResult::band_midpoint_holds,
+              "Whether each segment midpoint energy upper bound is at most "
+              "the climbing-image energy.")
       .def_ro("band_midpoint_excess",
               &gpr::neb::OCINEBResult::band_midpoint_excess,
-              "Surrogate midpoint check of the returned band "
-              "(certifyBandMidpoints).")
+              "Mean E_mid - E_ci (eV) on the segment with the highest "
+              "energy upper bound.")
       .def_ro("band_midpoint_segment",
               &gpr::neb::OCINEBResult::band_midpoint_segment,
-              "Surrogate midpoint check of the returned band "
-              "(certifyBandMidpoints).")
+              "Index of the segment with the highest energy upper bound, "
+              "or -1 when none.")
       .def_ro(
           "ci_index_certified", &gpr::neb::OCINEBResult::ci_index_certified,
           "Climbing-image index certificate (see certifyClimbingImageIndex).")
