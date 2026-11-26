@@ -4506,6 +4506,69 @@ NB_MODULE(_core, m) {
       "native library does not match the header gpr_optim was built against.");
 
   // --- Minimizer ---
+  nb::enum_<gpr::optim::SecantHessianMethod>(
+      m, "SecantHessianMethod",
+      "True-gradient secant update. BFGS keeps positive curvature and is the "
+      "only method a minimization Newton seed accepts. SR1 and Bofill keep "
+      "indefinite curvature.")
+      .value("BFGS", gpr::optim::SecantHessianMethod::BFGS,
+             "Positive-definite BFGS update.")
+      .value("SR1", gpr::optim::SecantHessianMethod::SR1,
+             "Symmetric rank-one update.")
+      .value("Bofill", gpr::optim::SecantHessianMethod::Bofill,
+             "Bofill mix of SR1 and BFGS. Default.");
+
+  nb::enum_<gpr::optim::SecantSeedStatus>(
+      m, "SecantSeedStatus",
+      "Why a secant Newton step was or was not used. Seeded means the factor "
+      "was applied. NoAcceptedPair means the secant has no accepted pair. "
+      "DimensionMismatch means the secant and the model differ in size. "
+      "NoResolvedCurvature means the measured span has no resolved curvature. "
+      "NoCurrentDirection means the caller has no usable direction. "
+      "NotPositiveDefinite means the factor was refused and the step follows "
+      "the surrogate gradient.")
+      .value("Seeded", gpr::optim::SecantSeedStatus::Seeded)
+      .value("NoAcceptedPair", gpr::optim::SecantSeedStatus::NoAcceptedPair)
+      .value("DimensionMismatch",
+             gpr::optim::SecantSeedStatus::DimensionMismatch)
+      .value("NoResolvedCurvature",
+             gpr::optim::SecantSeedStatus::NoResolvedCurvature)
+      .value("NoCurrentDirection",
+             gpr::optim::SecantSeedStatus::NoCurrentDirection)
+      .value("NotPositiveDefinite",
+             gpr::optim::SecantSeedStatus::NotPositiveDefinite);
+
+  nb::class_<gpr::optim::SecantHessianConfig>(
+      m, "SecantHessianConfig",
+      "True-force secant curvature for gp_minimize. Every switch is off by "
+      "default. quadratic_prior_mean installs the accepted secant as the GP "
+      "prior mean and requires a finite oracle energy at the reference "
+      "geometry; a non-finite energy raises rather than keeping the previous "
+      "geometry's energy.")
+      .def(nb::init<>())
+      .def_rw("method", &gpr::optim::SecantHessianConfig::method,
+              "Secant update. Default Bofill.")
+      .def_rw("consistency_check",
+              &gpr::optim::SecantHessianConfig::consistency_check,
+              "Compare the GP Hessian action with the secant and buy one "
+              "forward force probe on mismatch.")
+      .def_rw("quadratic_prior_mean",
+              &gpr::optim::SecantHessianConfig::quadratic_prior_mean,
+              "Use the accepted secant quadratic as the GP prior mean. "
+              "Requires a finite oracle energy at the reference geometry.")
+      .def_rw("seed_curvature",
+              &gpr::optim::SecantHessianConfig::seed_curvature,
+              "Seed the surrogate Newton step from the secant. Minimization "
+              "accepts only BFGS.")
+      .def_rw("consistency_relative_tolerance",
+              &gpr::optim::SecantHessianConfig::consistency_relative_tolerance,
+              "Relative directional mismatch at which the secant and the GP "
+              "Hessian action disagree. Default 0.25.")
+      .def_rw("finite_difference_step",
+              &gpr::optim::SecantHessianConfig::finite_difference_step,
+              "One-sided true-force displacement bought after a consistency "
+              "mismatch. Default 1e-3.");
+
   nb::class_<gpr::optim::MinimizationConfig>(
       m, "MinimizationConfig",
       "Configuration for GP-accelerated geometry minimization. max_iter bounds "
@@ -4531,7 +4594,17 @@ NB_MODULE(_core, m) {
       .def_rw("use_hssvd_solver",
               &gpr::optim::MinimizationConfig::use_hssvd_solver)
       .def_rw("verbose", &gpr::optim::MinimizationConfig::verbose)
-      .def_rw("seed", &gpr::optim::MinimizationConfig::seed);
+      .def_rw("seed", &gpr::optim::MinimizationConfig::seed)
+      .def_prop_rw(
+          "secant",
+          [](gpr::optim::MinimizationConfig &config)
+              -> gpr::optim::SecantHessianConfig & { return config.secant; },
+          [](gpr::optim::MinimizationConfig &config,
+             const gpr::optim::SecantHessianConfig &value) {
+            config.secant = value;
+          },
+          nb::rv_policy::reference_internal,
+          "True-force secant curvature. Every member is off by default.");
 
   nb::class_<gpr::optim::MinimizationResult>(
       m, "MinimizationResult",
@@ -4545,6 +4618,30 @@ NB_MODULE(_core, m) {
       .def_ro("oracle_calls", &gpr::optim::MinimizationResult::oracle_calls)
       .def_ro("total_iterations",
               &gpr::optim::MinimizationResult::total_iterations)
+      .def_ro("secant_pairs", &gpr::optim::MinimizationResult::secant_pairs,
+              "Accepted true-force secant pairs.")
+      .def_ro("secant_update_failures",
+              &gpr::optim::MinimizationResult::secant_update_failures,
+              "Moved geometries whose secant update was refused.")
+      .def_ro("finite_difference_hvp_calls",
+              &gpr::optim::MinimizationResult::finite_difference_hvp_calls,
+              "Forward force probes bought after a secant consistency "
+              "mismatch.")
+      .def_ro("secant_curvature_seed_steps",
+              &gpr::optim::MinimizationResult::secant_curvature_seed_steps,
+              "Inner steps that applied a secant Newton factor.")
+      .def_ro("secant_curvature_seed_refusals",
+              &gpr::optim::MinimizationResult::secant_curvature_seed_refusals,
+              "Inner steps whose secant Newton factor was refused. The step "
+              "then follows the surrogate gradient.")
+      .def_ro("last_secant_seed_status",
+              &gpr::optim::MinimizationResult::last_secant_seed_status,
+              "Status of the latest secant Newton seed. NoAcceptedPair until "
+              "a seed is attempted.")
+      .def_ro("last_secant_relative_error",
+              &gpr::optim::MinimizationResult::last_secant_relative_error,
+              "Relative mismatch of the latest secant consistency comparison. "
+              "NaN when no comparison was made.")
       .def_ro("energy_trajectory",
               &gpr::optim::MinimizationResult::energy_trajectory);
 

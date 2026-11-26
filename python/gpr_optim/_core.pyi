@@ -1518,6 +1518,39 @@ def check_abi() -> None:
     does not match the header that gpr_optim was built against."""
     ...
 
+class SecantHessianMethod(IntEnum):
+    """True-gradient secant update. ``BFGS`` keeps positive curvature and is
+    the only method a minimization Newton seed accepts. ``SR1`` and
+    ``Bofill`` keep indefinite curvature."""
+
+    BFGS = 0
+    SR1 = 1
+    Bofill = 2
+
+class SecantSeedStatus(IntEnum):
+    """Why a secant Newton step was or was not used."""
+
+    Seeded = 0
+    NoAcceptedPair = 1
+    DimensionMismatch = 2
+    NoResolvedCurvature = 3
+    NoCurrentDirection = 4
+    NotPositiveDefinite = 5
+
+class SecantHessianConfig:
+    """True-force secant curvature for ``gp_minimize``. Every switch is off
+    by default. ``quadratic_prior_mean`` installs the accepted secant as the
+    GP prior mean and requires a finite oracle energy at the reference
+    geometry."""
+
+    method: SecantHessianMethod
+    consistency_check: bool
+    quadratic_prior_mean: bool
+    seed_curvature: bool
+    consistency_relative_tolerance: float
+    finite_difference_step: float
+    def __init__(self) -> None: ...
+
 class MinimizationConfig:
     """Configuration for GP-accelerated geometry minimization. ``max_iter``
     bounds outer surrogate-relaxation cycles of up to ``max_inner_steps``
@@ -1538,6 +1571,7 @@ class MinimizationConfig:
     use_hssvd_solver: bool
     verbose: bool
     seed: int
+    secant: SecantHessianConfig
     def __init__(self) -> None: ...
 
 class MinimizationResult:
@@ -1557,6 +1591,34 @@ class MinimizationResult:
     def oracle_calls(self) -> int: ...
     @property
     def total_iterations(self) -> int: ...
+    @property
+    def secant_pairs(self) -> int:
+        """Accepted true-force secant pairs."""
+        ...
+    @property
+    def secant_update_failures(self) -> int:
+        """Moved geometries whose secant update was refused."""
+        ...
+    @property
+    def finite_difference_hvp_calls(self) -> int:
+        """Forward force probes bought after a secant consistency mismatch."""
+        ...
+    @property
+    def secant_curvature_seed_steps(self) -> int:
+        """Inner steps that applied a secant Newton factor."""
+        ...
+    @property
+    def secant_curvature_seed_refusals(self) -> int:
+        """Inner steps whose secant Newton factor was refused."""
+        ...
+    @property
+    def last_secant_seed_status(self) -> SecantSeedStatus:
+        """Status of the latest secant Newton seed."""
+        ...
+    @property
+    def last_secant_relative_error(self) -> float:
+        """Relative mismatch of the latest secant consistency comparison."""
+        ...
     @property
     def energy_trajectory(self) -> list[float]: ...
 
