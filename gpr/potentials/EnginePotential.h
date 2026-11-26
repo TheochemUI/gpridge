@@ -145,8 +145,8 @@ public:
     /// batch. Returns 3 when the plugin exports no jet or caps symbol, or
     /// when `order` exceeds `jet_order`. A non-finite position, direction or
     /// cell, an order below 1, and a negative or non-finite report scale are
-    /// status 1 and do not replace `report`. No input range may overlap the
-    /// `order * n_coord` output.
+    /// status 1 and do not replace `report`. Inputs and output must not
+    /// overlap.
     int taylorJet(long n_systems, long n_atoms, const double* positions,
                   const int* atomic_nrs, const double* directions, long order,
                   double* jet_out, EngineDerivativeReport* report,

@@ -143,8 +143,9 @@ public:
     double lowerFrobeniusNorm() const;
     /// choleskySchurRelativeError of this factor. ||L||_F is reduced on the
     /// device. ||L^-1||_1 is upperInverseNorm1FromResidual around the
-    /// computed inverse, the same residual bound as the dense path. Zero
-    /// when the order is zero.
+    /// computed inverse, the same residual bound as the dense path. A
+    /// nonpositive order returns machine epsilon, matching
+    /// choleskySchurRelativeError.
     double schurRelativeError() const;
 
 private:

@@ -4355,12 +4355,18 @@ bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
     // Finiteness and positive-semidefiniteness are decided before any clamp.
     // Clamping an overflowing ratio to +/-1, or dropping a large negative
     // eigenvalue, hides an input that is not a covariance. A negative
-    // eigenvalue inside the rounding tolerance is the rounding of a singular
-    // posterior; only that one is projected onto the PSD cone. Forming the
-    // correlation cancels O(1) terms, so an entry can be wrong by about
-    // sqrt(eps) times its scale, and that perturbation moves an eigenvalue
-    // by at most n times the largest entry. The congruence by sqrt(diagonal)
-    // then preserves the cancellation-free marginal variances.
+    // eigenvalue inside the backward-error allowance is the rounding of a
+    // singular posterior; only that one is projected onto the PSD cone.
+    // The grouped LOO ridge floors a near-null eigenvalue at scale*sqrt(eps),
+    // so a retained block has cond <= 1/sqrt(eps). A cancelled correlation
+    // entry is then wrong by at most cond*eps = sqrt(eps), measured on the
+    // unit scale of a correlation. An entrywise perturbation of that size
+    // has Frobenius norm at most n*sqrt(eps), and Weyl's inequality moves an
+    // eigenvalue by at most that. The allowance is therefore
+    // c*n*eps*||R|| with c = 1/sqrt(eps) and ||R|| = 1. A computed entry
+    // outside [-1, 1] is the defect, so ||R|| does not grow with it. The
+    // congruence by sqrt(diagonal) then preserves the cancellation-free
+    // marginal variances.
     Eigen::MatrixXd correlation =
         Eigen::MatrixXd::Identity(covariance.rows(), covariance.cols());
     for (Eigen::Index column = 0; column < covariance.cols(); ++column) {
@@ -4383,10 +4389,12 @@ bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
     if (solver.info() != Eigen::Success) return false;
     const Eigen::VectorXd raw_eigenvalues = solver.eigenvalues();
     if (!raw_eigenvalues.allFinite()) return false;
-    const double entry_scale = std::max(1.0, correlation.cwiseAbs().maxCoeff());
+    const double eps = std::numeric_limits<double>::epsilon();
     const double rows = static_cast<double>(correlation.rows());
-    const double tolerance =
-        rows * std::sqrt(std::numeric_limits<double>::epsilon()) * entry_scale;
+    // ||R|| is the unit scale of a correlation, not the largest entry.
+    constexpr double correlation_norm = 1.0;
+    const double backward_constant = 1.0 / std::sqrt(eps);
+    const double tolerance = backward_constant * rows * eps * correlation_norm;
     if (!std::isfinite(tolerance) ||
         !(raw_eigenvalues.minCoeff() >= -tolerance))
         return false;
