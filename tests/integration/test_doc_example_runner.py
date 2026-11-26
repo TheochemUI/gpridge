@@ -96,6 +96,26 @@ class DocExampleRunnerTest(unittest.TestCase):
             self.assertIn("print('input')", native[0].body)
             self.assertEqual(native[1].body.strip(), "gprn --help")
 
+    def test_prefix_help_includes_rust_blocks(self):
+        help_text = subprocess.check_output(
+            [sys.executable, str(ROOT / "scripts" / "run_doc_examples.py"), "--help"],
+            text=True,
+        )
+        self.assertIn(
+            "C, C++, Fortran and Rust blocks", " ".join(help_text.split())
+        )
+
+    def test_postprocessing_waits_for_an_unavailable_native_producer(self):
+        result, output = self.run_page(
+            "#+begin_src bash\n"
+            "gprn input.toml\n"
+            "#+end_src\n"
+            "#+begin_src bash\n"
+            "test -s band.con\n"
+            "#+end_src\n"
+        )
+        self.assertEqual(result, (0, 2, 0), output)
+
     def run_page(self, text, suffix=".org"):
         with tempfile.TemporaryDirectory(prefix="gpr-doc-listing-") as temporary:
             page = Path(temporary) / f"example{suffix}"
@@ -138,8 +158,12 @@ class DocExampleRunnerTest(unittest.TestCase):
 
     def test_listing_placeholders_stand_for_one_value(self):
         line = RUNNER["line_matches"]
-        self.assertTrue(line("wall <s>s across <n> calls", "wall 4.6e-05s across 30 calls"))
-        self.assertFalse(line("wall <s>s across <n> calls", "wall fast across 30 calls"))
+        self.assertTrue(
+            line("wall <s>s across <n> calls", "wall 4.6e-05s across 30 calls")
+        )
+        self.assertFalse(
+            line("wall <s>s across <n> calls", "wall fast across 30 calls")
+        )
         self.assertTrue(line("gpr_optim <version>", "gpr_optim 1.12.0"))
         self.assertTrue(line("calls=<positive integer>", "calls=3"))
         self.assertFalse(line("calls=<positive integer>", "calls=0"))

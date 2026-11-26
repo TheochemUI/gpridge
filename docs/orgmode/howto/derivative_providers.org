@@ -11,8 +11,8 @@ and rgpot. Pull request 264 added it.
 *Status:* implemented, header-only, C++ only. No C symbol, Python name,
 command-line flag or TOML key exposes it, and no production source includes
 it. The tests =tests/gpr/derivatives/DerivativeProviderTest.cpp= and
-=tests/gpr/quantum/GPMeanHessianTest.cpp= are the only callers. The ABI minors
-1.14 and 1.15 stay untouched (=docs/design/derivative-provider.md=).
+=tests/gpr/quantum/GPMeanHessianTest.cpp= are the only callers. The C ABI is
+untouched (=docs/design/derivative-provider.md=).
 
 To get a Hessian of the posterior mean of a fitted GP from C or Python, use
 =gpr_model_predict_hessian= and =gpr_model_predict_hessian_action_checked=
@@ -21,12 +21,14 @@ Those calls are separate from the provider interface.
 
 * The contract
 
-The class has two methods, =bool hessian(const Vector& x, Matrix& H) const=
-and =bool hessianVector(const Vector& x, const Vector& v, Vector& Hv) const=.
+The class has two methods,
+=bool hessian(const Vector& x, Matrix& H, std::string* reason = nullptr) const noexcept=
+and
+=bool hessianVector(const Vector& x, const Vector& v, Vector& Hv, std::string* reason = nullptr) const noexcept=.
 
 - Both methods return =false= and leave the output empty (a 0 by 0 matrix or a
   vector of size 0) when the derivative is unavailable, the position is empty
-  or not finite, the direction has the wrong size or is not finite, the
+  or not finite, the direction has the wrong size, is zero or is not finite, the
   provider fails, the result has the wrong shape or the result is not finite.
 - A successful Hessian is square with =x.size()= rows. A successful product
   has =x.size()= entries.
@@ -57,14 +59,44 @@ gp.prepareMeanHessian(x.transpose()); })=. The callback keeps no model state,
 and an action must not outlive a refit of the model.
 
 The finite-difference provider uses
-\(h_j = \sqrt[3]{\epsilon}\,\max(s, |x_j|)\) for column \(j\), where
-\(\epsilon\) is the machine epsilon and \(s\) the coordinate scale, 1 by
-default. The step balances the \(O(h^2)\) truncation error of a centred
-difference against the \(O(\epsilon/h)\) roundoff. It divides by the
-displacement that the double precision representation actually gives. For a
-product it differences along \(v/\|v\|\) and multiplies by \(\|v\|\). A zero
-direction returns an exact zero without a force evaluation.
-=FiniteDifferenceOptions{relativeStep, coordinateScale}= sets both.
+\(h_j = \sqrt[3]{\epsilon}\,\max(s_j, |x_j|)\) for column \(j\), where
+\(\epsilon\) is the machine epsilon and \(s_j\) is the coordinate scale.
+=coordinateScale= supplies the default \(s_j=1\); a non-empty
+=coordinateScales= supplies one strictly positive, finite scale per
+coordinate instead. It must have the same length as the position. The step
+balances the \(O(h^2)\) truncation error of a centred difference against the
+\(O(\epsilon/h)\) roundoff. It divides by the displacement that the double
+precision representation actually gives. For a product it differences along
+\(u=v/\|v\|\), uses
+\(h=(h_0/M)\max\bigl(1,\sqrt[3]{\|x\|_2 M/4}\bigr)\) with
+\(M=\max_j(|u_j|/\max(|x_j|,s_j))\), and multiplies by \(\|v\|\). The base
+step \(h_0/M\) weights each characteristic scale by how much the direction
+moves its coordinate. The factor in front raises it when the large coordinates
+carry little of the direction, where the displacement of a large coordinate
+would fall below the spacing of its floating-point numbers and the stencil
+would drop it. It is the minimiser
+\(h_r=\sqrt[3]{\epsilon\|x\|_2/(4M^2)}\) of the truncation error
+\((hM)^2\) plus the rounding error \(\epsilon\|x\|_2/(2h)\) of the
+displacement, written relative to the base step at the default \(h_0\). That
+rounding error belongs to the whole vector, so the step is continuous in
+\(u\) and a small component of \(v\) on a coordinate of order one does not
+change it. The step is proportional to =relativeStep=, so a stencil at
+\(2h_0\) takes twice the step. The derivation is in
+=docs/design/derivative-provider.md=. A zero or non-finite direction is
+rejected by every provider without a callback evaluation.
+
+The standalone scale and step helpers have non-throwing overloads that write
+to a =double&= result and accept an optional =std::string* reason=. They return
+=false=, reset the result to zero and report invalid options, dimensions or
+non-finite positions. Their value-returning overloads expose the same
+validation by throwing =std::invalid_argument= or =std::out_of_range=.
+
+=DerivativeProvider::hessian= and =hessianVector= are =noexcept=. They return
+=false= for unavailable derivatives, invalid inputs, failed callbacks and
+invalid callback outputs; both clear the output first and can describe the
+failure through their optional =std::string* reason=. Exceptions from user
+force, preparation and Hessian-action callbacks are caught at this provider
+boundary and reported as failures, rather than escaping to the caller.
 
 * Compare the two working providers
 
@@ -202,8 +234,8 @@ Hessians is of order \(10^{-9}\) here. Tests in the repository do not use
 a fixed threshold. They compare stencils at \(h\) and \(2h\). The leading
 truncation terms differ by a factor of four, so \(\|D(h)-D(2h)\|/3\)
 estimates the error of the fine stencil. A named safety factor covers higher
-terms, and an \(\epsilon^{2/3}\) floor stands for the best balance of
-truncation and roundoff (=docs/design/derivative-provider.md=).
+terms, and an \(\epsilon\lVert F\rVert/h\) floor accounts for force evaluation
+roundoff across step \(h\) (=docs/design/derivative-provider.md=).
 
 * The Enzyme option
 
