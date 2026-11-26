@@ -8,7 +8,8 @@ tree, removes those arguments from the compile commands and runs them with
 -fsyntax-only. It covers every translation unit whose own source names one
 of the macros and, for each guarded header, one translation unit that
 includes it (from the ninja dependency log). A guarded file that no compiled
-translation unit reaches is listed; the full disabled build in CI covers it.
+translation unit reaches fails the check. The full disabled build in CI
+covers a file this syntax check never sees.
 """
 
 from __future__ import annotations
@@ -78,6 +79,26 @@ def ninja_deps(ninja: str, builddir: Path) -> dict[str, list[Path]]:
         elif current is not None:
             current.append((builddir / line.strip()).resolve())
     return deps
+
+
+def includer_sort_key(item: tuple[int, Path, tuple]) -> tuple[int, str, str]:
+    """Order includers without comparing compile_commands entries.
+
+    A PIC and a non-PIC object of one source share a dependency count, so
+    a bare sorted() falls through to the command dict and raises TypeError.
+    The object path finishes the key: int and str compare totally.
+    """
+    count, source, payload = item
+    _entry, arguments, _reached = payload
+    output = ""
+    if "-o" in arguments:
+        output = str(arguments[arguments.index("-o") + 1])
+    return (count, str(source), output)
+
+
+def check_status(failures: int, unreached: int) -> int:
+    """A compile failure or a guarded file nobody reached fails the check."""
+    return 1 if failures or unreached else 0
 
 
 def disabled_command(arguments: list[str]) -> list[str]:
@@ -163,7 +184,9 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    for _, source, (entry, arguments, reached) in sorted(includers):
+    for _, source, (entry, arguments, reached) in sorted(
+        includers, key=includer_sort_key
+    ):
         if reached - covered:
             selected.append((entry, arguments, source))
             covered |= reached
@@ -186,14 +209,15 @@ def main() -> int:
                 failures += 1
                 print(f"FAIL {source.relative_to(root)}", file=sys.stderr)
                 print(proc.stderr, file=sys.stderr)
-    for path in sorted(guarded - covered):
+    unreached = sorted(guarded - covered)
+    for path in unreached:
         print(f"not compiled by this build: {path.relative_to(root)}")
     print(
         f"{len(selected) - failures}/{len(selected)} translation units "
         f"compile without {', '.join(MACROS)}; "
         f"{len(covered)}/{len(guarded)} guarded files reached"
     )
-    return 1 if failures else 0
+    return check_status(failures, len(unreached))
 
 
 if __name__ == "__main__":
