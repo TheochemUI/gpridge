@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
+
 #include "../../../gpr/optimization/MeasuredCurvatureSpectrum.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 #include "../../../gpr/optimization/StencilIndex.h"

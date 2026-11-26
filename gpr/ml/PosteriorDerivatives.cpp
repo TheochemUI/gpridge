@@ -212,8 +212,8 @@ Stencil stencilFunctionals(const Eigen::VectorXd& x,
         positions.row(2 * j + 1) = x.transpose() - step * unit;
     }
     // Channel order: every energy, then gradient column c of every point.
-    // Formed in long double: |v| |w| can leave the double range even when
-    // the covariance itself does not.
+    // Formed in long double: norm(v) * norm(w) can leave the double range even
+    // when the covariance itself does not.
     LongMatrix w = LongMatrix::Zero(kl * kr, n * (dof + 1));
     for (Eigen::Index i = 0; i < kl; ++i)
         for (Eigen::Index j = 0; j < kr; ++j) {
@@ -231,7 +231,7 @@ Stencil stencilFunctionals(const Eigen::VectorXd& x,
     return {std::move(positions), std::move(w)};
 }
 
-/// sum_c |w(r, c)| sqrt(K_cc) over the prior marginals for each functional
+/// sum_c abs(w(r, c)) sqrt(K_cc) over the prior marginals for each functional
 /// r: the square root of its prior scale in kNegativeVarianceTolerance.
 Eigen::Matrix<long double, Eigen::Dynamic, 1> stencilPriorRoots(
     GaussianProcessRegression& gp, const Stencil& stencil)
@@ -614,8 +614,8 @@ DerivativeReport hessianTraceVariance(
             const double raw = representable(total, "Hessian trace variance");
             std::optional<double> variance(raw);
             if (raw < 0.0) {
-                // |sum_kl lambda_k lambda_l C_kl| <= (sum_k |lambda_k| s_k)^2
-                // for each mode's prior root s_k.
+                // abs(sum_kl lambda_k lambda_l C_kl) <=
+                // (sum_k abs(lambda_k) s_k)^2 for each mode's prior root s_k.
                 const auto roots = stencilPriorRoots(gp, stencil);
                 long double bound = 0.0L;
                 for (Eigen::Index k = 0; k < r; ++k)

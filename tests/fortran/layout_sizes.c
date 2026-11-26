@@ -97,7 +97,7 @@ size_t gpr_layout_last_offset(int which)
         case LAYOUT_MODEL_CONFIG:
             return offsetof(gpr_model_config_t, use_hssvd_backend);
         case LAYOUT_DIMER_CONFIG:
-            return offsetof(gpr_dimer_config_t, use_ff_prior_mean);
+            return offsetof(gpr_dimer_config_t, vibrational_stencil);
         case LAYOUT_NEB_CONFIG:
             return offsetof(gpr_neb_config_t, use_ff_prior_mean);
         case LAYOUT_MINIMIZE_CONFIG:
@@ -109,7 +109,7 @@ size_t gpr_layout_last_offset(int which)
         case LAYOUT_OCINEB_CONFIG:
             return offsetof(gpr_ocineb_config_t, max_burst_displacement);
         case LAYOUT_LOCAL_BAND:
-            return offsetof(gpr_local_band_config_t, certificate_step);
+            return offsetof(gpr_local_band_config_t, vibrational_stencil);
         case LAYOUT_PERIODIC_BAND:
             return offsetof(gpr_periodic_band_config_t, convergence_norm);
         case LAYOUT_RFF_SELECTION:

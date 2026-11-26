@@ -1064,3 +1064,59 @@ def test_search_result_preserved_when_post_search_prefactor_raises():
         assert "post-search neb boom" in pref_half.message
     finally:
         request_prefactor()
+
+
+def test_measured_with_periodic_model_matches_refined_projection():
+    """MEASURED with a periodic (MIC) model drops rotation projection like REFINED."""
+    x0 = np.array([0.0, 0.0, 0.0, 1.5, 0.1, 0.0, 0.1, 1.4, 0.2], dtype=float)
+
+    def bowl(x):
+        v = np.asarray(x, dtype=float)
+        return 0.5 * float(v @ v), v.copy()
+
+    points = [x0]
+    for i in range(1, 5):
+        pt = x0 + 0.05 * np.sin(1.0 + 0.7 * i * np.arange(1, 10))
+        points.append(pt)
+
+    obs = gpr_optim.Observation()
+    rows = [bowl(p) for p in points]
+    obs.R = np.array(points)
+    obs.E = np.array([[e] for e, _ in rows])
+    obs.G = np.array([g for _, g in rows])
+
+    params = gpr_optim.default_gpr_parameters()
+    params["max_iter"] = 30
+    params["report_level"] = 0
+    params["cell_dimensions"] = np.diag([20.0, 20.0, 20.0]).ravel()
+    params["cell_periodic"] = np.array([1, 1, 1], dtype=np.int32)
+    cfg = atoms_config(3)
+
+    gp = gpr_optim.GaussianProcessRegression()
+    gp.initialize(params, cfg)
+    gp.set_hssvd_backend(True)
+    gp.set_hyperparameters(obs, cfg)
+    gp.optimize(obs)
+
+    measured_opts = HtstOptions()
+    measured_opts.mode = HtstMode.MEASURED
+    assert measured_opts.project_translation is True
+    assert measured_opts.project_rotation is True
+
+    refined = htst_half(x0, HtstKind.MINIMUM, model=gp, oracle=bowl)
+    measured = htst_half(
+        x0, HtstKind.MINIMUM, model=gp, oracle=bowl, options=measured_opts
+    )
+    assert refined.status == HtstStatus.OK
+    assert measured.status == HtstStatus.OK
+    assert refined.n_projected == 3
+    assert measured.n_projected == 3
+    assert refined.n_modes == 6
+    assert measured.n_modes == 6
+    assert measured.ln_sum == pytest.approx(refined.ln_sum, abs=1e-6)
+
+    # Without a model, MEASURED keeps the caller's projection flags.
+    isolated = htst_half(x0, HtstKind.MINIMUM, oracle=bowl, options=measured_opts)
+    assert isolated.status == HtstStatus.OK
+    assert isolated.n_projected == 6
+    assert isolated.n_modes == 3

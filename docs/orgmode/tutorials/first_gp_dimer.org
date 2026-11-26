@@ -126,7 +126,9 @@ The pieces of that call:
   means the search did not reach a saddle. ="uncertified_force_stop"= is a
   force stop that the stencil refused, at a minimum or on a flat region.
 - =dimer.oracle_calls= counts evaluations of the true potential, the stencil
-  included: 12 of the 24 here. The surrogate is not counted.
+  included: 12 of the 24 here. =vibrational_stencil="vibrational"= measures
+  only the bond stretch, 2 of 8 calls, and can call a borderline mode
+  resolved where the full stencil leaves it unresolved. The surrogate is not counted.
   =gp.n_observations= is the same number here because each call adds one
   observation.
 
@@ -295,7 +297,8 @@ last log row: GPDimer: <n> <s> <s>
 The log has a header and one row per oracle call: the call number, the
 wall-clock time, the absolute energy in eV and =fmax=, the largest force
 magnitude on any single atom in eV/Å. The last 12 rows are the index
-stencil around the saddle, 0.01 Å from it. The trajectory frames are the same geometries in the same order, and
+stencil around the saddle, 0.01 Å from it. With
+=vibrational_stencil="vibrational"= those are the last 2 rows. The trajectory frames are the same geometries in the same order, and
 the energy stored in each frame matches the observer's value. The last
 recorded frame can belong to the validation stencil. The final assertion
 selects the frame at the returned saddle geometry and checks its absolute

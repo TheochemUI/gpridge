@@ -212,7 +212,7 @@ public:
         // weights carry y_null/sigma2 exactly as the dense factor does.
         // Callers form the complement from residual vectors, never from a
         // difference of squared norms, so rounding in a null direction
-        // enters as |r|^2 ~ eps^2 and not as eps/sigma2.
+        // enters as norm(r)^2 ~ eps^2 and not as eps/sigma2.
         const double d = dropped_s2_max_ + sigma2;
         return (d > 0.0 && std::isfinite(d)) ? 1.0 / d : 0.0;
     }
@@ -252,7 +252,7 @@ public:
     static std::size_t factorizationCount() noexcept;
     // Factorize on training points X (M x d). eps = per-dimension shape (length
     // d); alpha = Gaussian-weight global scale (O(1)); max_degree = graded
-    // total-degree truncation of the tensor multi-index set (|alpha| <=
+    // total-degree truncation of the tensor multi-index set (abs(alpha) <=
     // max_degree); gradient_enhanced stacks the d gradient rows per point;
     // sv_rtol drops the Mercer tail. Observation order: M energy rows, then for
     // each point its d gradient-component rows (matches a [E ; G] target).
@@ -611,7 +611,7 @@ public:
     // which trivially predict the held-out row, so the per-row score is blind
     // to a collapsing length scale (the energy fit is fine, the force/curvature
     // is not). The block score penalizes the collapse that blows up 1/ls^4 in
-    // the dimer Hessian.  NLPD_B = 0.5[|B|log2pi - logdet(Cinv_BB)
+    // the dimer Hessian.  NLPD_B = 0.5[size(B) * log2pi - logdet(Cinv_BB)
     //   + alpha_B^T (Cinv_BB)^-1 alpha_B], alpha=(K+sigma2 I)^-1 y.
     double leaveOneOutNegativeLogPredictiveDensityGrouped(
         const Eigen::VectorXd& y, double sigma2,
