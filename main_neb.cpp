@@ -4014,6 +4014,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     // choice for their joint NLML objective. Every other profile, with the
     // flag omitted, uses rgmin L-BFGS. INLA's exact Hessian does not return
     // inside the campaign wall on the larger cells.
+    bool hyperparameter_mode_chosen = false;
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode == nullptr &&
         !gpr::usesClassicJointEnergyForcePrior(config.model_profile)) {
@@ -4021,14 +4022,20 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
             gpr::HyperparameterOptimizationMode::RGMIN_OPT;
         config.rgmin_method = RGMIN_LBFGS;
         config.rgmin_method_set = true;
-    } else
+        hyperparameter_mode_chosen = true;
+    }
 #endif
-    {
-        config.hyperparameter_mode =
-            cli.hyperparameter_mode == nullptr &&
-                    gpr::usesClassicJointEnergyForcePrior(config.model_profile)
-                ? gpr::HyperparameterOptimizationMode::SCG
-                : parseHyperparameterMode(cli.hyperparameter_mode);
+    if (!hyperparameter_mode_chosen) {
+        // No named solver, and no rgmin on this build (or a classic profile,
+        // which keeps SCG). parseHyperparameterMode(nullptr) is INLA, and
+        // that Hessian does not return on the larger cells.
+        if (cli.hyperparameter_mode == nullptr) {
+            config.hyperparameter_mode =
+                gpr::HyperparameterOptimizationMode::SCG;
+        } else {
+            config.hyperparameter_mode =
+                parseHyperparameterMode(cli.hyperparameter_mode);
+        }
     }
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode != nullptr &&
