@@ -8621,6 +8621,11 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setOutputScaleFloor(config.output_scale_floor);
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        config.use_rigid_null_deflation, config.principled_nugget);
+    if (!config.principled_nugget) gp.setPrincipledNugget(false);
+    if (!config.use_rigid_null_deflation) gp.setRigidNullDeflation(false);
+    gp.setRigidNullDeflation(config.use_rigid_null_deflation);
     gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
     gp.setUseLogNormalMagnPrior(config.use_lognormal_magn_prior);
@@ -8645,6 +8650,10 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setKappaMax(config.kappa_max);
     if (gpr::linalg::distributedFactorization() != config.linalg_mode)
         gpr::linalg::configureDistributedFactorization(config.linalg_mode);
+    if (gpr::linalg::stablePosteriorVarianceEnabled() !=
+        config.stable_posterior_variance)
+        gpr::linalg::configureStablePosteriorVariance(
+            config.stable_posterior_variance);
     if (config.scalapack_block_size > 0)
         gp.setScalapackBlockSize(config.scalapack_block_size);
     if (config.scalapack_nprow > 0)
@@ -8737,6 +8746,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHssvdObjectiveContractions(config.use_hssvd_objective_contractions ||
                                      effective_objective_requires_hssvd);
     gp.setChemFactorizedHyperparameters(config.use_chem_factorized_hyper);
+    gp.setRigidNullDeflation(config.use_rigid_null_deflation);
 }
 
 namespace {
@@ -9557,6 +9567,61 @@ private:
     std::size_t hssvd0_;
     std::size_t cholesky0_;
 };
+
+}  // namespace
+
+void detail::installSecantClimbingDirection(NEBPath& path,
+                                            ActiveLearningSession* session,
+                                            const GPNEBConfig& config)
+{
+    if (!config.secant_hessian.seed_curvature) return;
+    if (session == nullptr)
+        throw std::logic_error(
+            "secant curvature seed requested but the band has no session");
+    const int climb = detail::activeClimbingMarkerIndex(path);
+    if (climb <= 0 || climb >= path.numImages() - 1) {
+        path.clearClimbingCurvatureDirection();
+        return;
+    }
+    const optim::SecantHessian* secant = session->imageSecantHessian(climb);
+    if (secant == nullptr) {
+        path.clearClimbingCurvatureDirection();
+        return;
+    }
+    const optim::SecantSeed seed =
+        optim::secantSeedDirection(*secant, path.tangentAt(climb));
+    // Any other status carries the tangent of this call, which would freeze
+    // the climb axis while the band moves.
+    if (seed.status != optim::SecantSeedStatus::Seeded) {
+        path.clearClimbingCurvatureDirection();
+        return;
+    }
+    path.setClimbingCurvatureDirection(seed.direction);
+}
+
+namespace {
+
+std::optional<double> secantBandInverseCurvature(ActiveLearningSession* session,
+                                                 const GPNEBConfig& config)
+{
+    if (!config.secant_hessian.seed_curvature) return std::nullopt;
+    if (session == nullptr)
+        throw std::logic_error(
+            "secant curvature seed requested but the band has no session");
+    return optim::secantPositiveInverseScale(session->globalSecantHessian());
+}
+
+void noteMeasuredSecant(ActiveLearningSession* session,
+                        const GPNEBConfig& config, int image_index,
+                        const Eigen::VectorXd& positions, double energy,
+                        const Eigen::VectorXd& gradient)
+{
+    if (!config.secant_hessian.enabled()) return;
+    if (session == nullptr)
+        throw std::logic_error(
+            "secant options requested but the band has no session");
+    session->noteTrueForceSecant(image_index, positions, energy, gradient);
+}
 
 // The GP-OIE driver: the outer acquisition loop, the inner GP relaxation, the
 // climbing-image certification and the hook protocol. It shares nothing with
@@ -10626,6 +10691,30 @@ GPNEBResult runGpOieNeb(
         result.stop_reason = GPNEBStopReason::WallClockLimit;
         return true;
     };
+    // The probe is an oracle call like any other: it waits for the wall-clock
+    // limit, counts toward the consecutive-failure bound, and an oracle that
+    // refuses it leaves the probe unbought.
+    const auto apply_secant_consistency = [&]() {
+        if (!config.secant_hessian.consistency_check) return;
+        if (session == nullptr)
+            throw std::logic_error(
+                "secant consistency requested but the band has no session");
+        const bool bought = session->purchaseSecantConsistencyProbe(
+            [&](const Eigen::VectorXd& probe) {
+                if (wallClockReached()) return false;
+                std::vector<char> measured;
+                const auto results =
+                    evaluateBandTargets({probe}, nullptr, measured);
+                ++result.oracle_calls;
+                ++result.oracle_calls_outer;
+                if (!measured.front()) return false;
+                session->appendObservation(probe, results.front().energy,
+                                           results.front().gradient);
+                return true;
+            });
+        if (bought) (void)session->refitGP(false);
+    };
+    apply_secant_consistency();
     // Initial band snapshot for the post-convergence channel
     // survey: the survey re-relaxes perturbed copies of THIS band
     // on the final surrogate, so it must predate any GP-driven
@@ -11321,6 +11410,7 @@ GPNEBResult runGpOieNeb(
             predict_wall.stop();
             (void)detail::refreshOieClimbingImageMarkerAndResetHistory(
                 ci_active, path, band_stepper, protected_oie_ci_idx);
+            detail::installSecantClimbingDirection(path, session, config);
             path.computeNEBForces();
             {
                 // The climbing reflection has positive curvature near an
@@ -12280,6 +12370,9 @@ GPNEBResult runGpOieNeb(
             }
             auto measured_inverse_curvature =
                 adjacent_mep_recovery.takeMeasuredInverseCurvature();
+            if (!measured_inverse_curvature)
+                measured_inverse_curvature =
+                    secantBandInverseCurvature(session, config);
             if (!band_stepper.step(band_objective, band_max_step,
                                    measured_inverse_curvature)) {
                 inner_exit = "optimizer_stop";
@@ -15597,6 +15690,7 @@ GPNEBResult runGpOieNeb(
                 else
                     ++result.fixed_theta_refreshes;
             }
+            apply_secant_consistency();
         }
         refit_wall.stop();
         if (wallClockReached()) break;
@@ -16816,9 +16910,11 @@ GPNEBResult runGpOieNeb(
                     std::isfinite(refined.energy) &&
                     detail::findRestorableObservationRow(training_obs,
                                                          refined) < 0) {
-                    session->appendObservation(hook_ci_idx, refined.positions,
-                                               refined.energy,
-                                               refined.gradient);
+                    session->appendObservation(
+                        hook_ci_idx, refined.positions, refined.energy,
+                        refined.gradient,
+                        ObservationRetention::RecordAcquisition,
+                        optim::SecantAccounting::AlreadyCounted);
                     session->refreshCovarianceCache();
                     hook_added_training =
                         training_obs.R.rows() > pre_hook_training_rows;
@@ -18328,7 +18424,8 @@ GPNEBResult runGpOieNeb(
                 config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move
                                             : config.ci_stencil_step,
                 gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
-                &oracle, &config.batch_oracle, config.oracle_batch_chunk);
+                &oracle, &config.batch_oracle, config.oracle_batch_chunk,
+                config.vibrational_stencil);
             applyVibrationalIndexDecision(result, decision, budget);
         }
     } else {
@@ -20290,6 +20387,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
+                    noteMeasuredSecant(session, config, i + 1,
+                                       path.image(i + 1).positions,
+                                       res[i].energy, res[i].gradient);
                 }
                 result.oracle_calls += static_cast<int>(pts.size());
                 result.oracle_calls_outer += static_cast<int>(pts.size());
@@ -20299,12 +20399,15 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                         neb_log()
                             << "[oracle-refused] band refresh what=" << failure
                             << std::endl;
+                    detail::installSecantClimbingDirection(path, session,
+                                                           config);
                     path.computeNEBForces();
                     return false;
                 }
                 oracle_failures.measured();
             }
         }
+        detail::installSecantClimbingDirection(path, session, config);
         path.computeNEBForces();
         return true;
     };
@@ -20697,6 +20800,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         // (step = inner_step_size * nebForce, clipped to 0.1 A) can
         // park the barrier near the saddle while leaving max force
         // above conv_tol; L-BFGS is the force-reducing step.
+        detail::installSecantClimbingDirection(path, session, config);
         path.computeNEBForces();
         // The measured band before the step, restored when the oracle
         // refuses a geometry the step moved an image to.
@@ -20705,7 +20809,10 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         for (int i = 0; i < path.numImages(); ++i)
             band_before_step.push_back(path.image(i));
         const int prev_hist = ndl_band_optimizer.historySize();
-        (void)ndl_band_optimizer.step(ndl_band_objective, ndl_band_max_step);
+        const std::optional<double> secant_inverse_curvature =
+            secantBandInverseCurvature(session, config);
+        (void)ndl_band_optimizer.step(ndl_band_objective, ndl_band_max_step,
+                                      secant_inverse_curvature);
         if (wallClockReached()) {
             for (int i = 0; i < path.numImages(); ++i)
                 path.image(i) =
@@ -20775,6 +20882,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
                     path.image(i + 1).evaluated = true;
+                    noteMeasuredSecant(session, config, i + 1,
+                                       path.image(i + 1).positions,
+                                       res[i].energy, res[i].gradient);
                 }
                 if (local_polish && local_gp &&
                     local_predicted_energy.size() == pts.size()) {
@@ -21101,6 +21211,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const GPNEBConfig& config, ActiveLearningSession* session)
 {
     GPNEBConfig cfg = config;
+    if (n_images > 1 && cfg.secant_hessian.quadratic_prior_mean) {
+        // Band observations and MMF leases cross image histories. A single
+        // quadratic extrapolated through those displacements is not a local
+        // curvature model, so keep the independently safe consistency and
+        // seed features but gate the quadratic for the whole band driver.
+        cfg.secant_hessian.quadratic_prior_mean = false;
+        std::cout << "[secant-quadratic] mean disabled across band images; "
+                     "consistency and curvature seeds remain enabled\n";
+    }
+    if (session != nullptr) session->setSecantHessianConfig(cfg.secant_hessian);
     if (cfg.wall_clock_limit) {
         auto unguarded_oracle = std::move(oracle);
         const auto limit = cfg.wall_clock_limit;
@@ -21168,7 +21288,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     session != nullptr ? &session->gp : nullptr,
                     path.image(image).posterior_variance, threshold, move,
                     gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
-                    &oracle, &cfg.batch_oracle, config.oracle_batch_chunk);
+                    &oracle, &cfg.batch_oracle, config.oracle_batch_chunk,
+                    config.vibrational_stencil);
                 applyVibrationalIndexDecision(result, decision, budget);
             }
         }

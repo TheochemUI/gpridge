@@ -14,6 +14,7 @@ module GPRidge
 using Libdl
 
 const oracle_c = Ref{Ptr{Cvoid}}(C_NULL)
+const hvp_c = Ref{Ptr{Cvoid}}(C_NULL)
 const force_c = Ref{Ptr{Cvoid}}(C_NULL)
 const force_u_c = Ref{Ptr{Cvoid}}(C_NULL)
 
@@ -50,6 +51,10 @@ export version, version_components, abi_version, abi_check,
        bq_integrate_cumulative, bq_sample_cumulative,
        bq_candidate_variance_reduction, bq_select_batch_candidates,
        bq_calibrate_loo, bq_calibrate_loo_scores,
+       FreeEnergySurrogate, FESConfig, FESRateConfig, FESRateReport,
+       fes_config_defaults, fes_rate_config_defaults, fes_dimension,
+       fes_n_observations, fes_noise_from_weights, fes_train!, fes_predict,
+       fes_rate_path,
        atoms_simple, atoms_create, atoms_n_moving, atoms_n_pairtypes,
        model_create, model_type, model_init, model_train, model_update,
        model_train_marginal_likelihood, model_append_fixed,
@@ -60,6 +65,7 @@ export version, version_components, abi_version, abi_check,
        model_prediction_factors, model_fit_iterations, model_fit_restarts,
        model_fit_stop_reason,
        model_set_rff_features, model_rff_selection,
+       model_set_rigid_null_deflation, model_rigid_null_deflation,
        model_n_lengthscales, model_lengthscales, model_set_lengthscales,
        model_magn_sigma2, model_set_magn_sigma2, model_sigma2, model_set_sigma2,
        model_jitter, model_set_hssvd_backend, model_hssvd_backend,
@@ -71,12 +77,21 @@ export version, version_components, abi_version, abi_check,
        neb_search_local, neb_search_local_potential,
        neb_search_periodic, neb_search_periodic_potential,
        ocineb_search, neb_request_index_certificate, neb_request_sidpp,
+       neb_request_vibrational_stencil,
        dimer_search, dimer_search_raw, dimer_search_potential,
        minimize_request_max_inner_steps, minimize,
+       DerivativeOptions, DerivativeReport, HtstOptions, HtstHalf,
+       derivative_options_defaults, model_mean_hessian_batch,
+       model_mean_hessian_action_batch, model_hessian_bilinear_covariance,
+       model_hessian_trace_variance, model_posterior_variance_batch,
+       model_condition_fixed, model_condition_fixed_hessian,
+       htst_options_defaults, htst_half_from_hessian,
+       htst_half, htst_ln_prefactor, request_prefactor, search_prefactor,
        GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR,
        GPR_SUCCESS, GPR_ERR_NULL_HANDLE, GPR_ERR_INVALID_ARG, GPR_ERR_NOT_TRAINED,
        GPR_ERR_ALLOC, GPR_ERR_CHOLESKY, GPR_ERR_OPTIMIZER, GPR_ERR_NOT_CONVERGED,
        GPR_ERR_SIZE_LIMIT, GPR_ERR_ORACLE, GPR_ERR_UNSUPPORTED, GPR_ERR_ABI, GPR_ERR_INTERNAL,
+       GPR_ERR_OUT_OF_SUPPORT, GPR_ERR_UNIT_MISMATCH,
        GPR_MODEL_GP, GPR_MODEL_TP,
        GPR_BQ_KERNEL_SE, GPR_BQ_KERNEL_MATERN32_PRODUCT,
        GPR_BQ_KERNEL_MATERN52_PRODUCT, GPR_BQ_KERNEL_MATERN32_ISOTROPIC,
@@ -103,12 +118,25 @@ export version, version_components, abi_version, abi_check,
        GPR_DIMER_STOP_INVALID_ATOMS, GPR_DIMER_STOP_ORACLE_BUDGET,
        GPR_DIMER_STOP_INVALID_PARAMETERS, GPR_DIMER_STOP_MEASURED_INDEX_ZERO,
        GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP,
-       GPR_NEB_NOT_CONVERGED, GPR_NEB_FORCE_TOLERANCE, GPR_NEB_MODEL_NOISE_FLOOR
+       GPR_NEB_NOT_CONVERGED, GPR_NEB_FORCE_TOLERANCE, GPR_NEB_MODEL_NOISE_FLOOR,
+       GPR_ENERGY_UNIT_NATIVE, GPR_ENERGY_UNIT_EV, GPR_ENERGY_UNIT_HARTREE,
+       GPR_ENERGY_UNIT_KCAL_PER_MOL, GPR_ENERGY_UNIT_KJ_PER_MOL,
+       GPR_LENGTH_UNIT_NATIVE, GPR_LENGTH_UNIT_ANGSTROM, GPR_LENGTH_UNIT_BOHR,
+       GPR_LENGTH_UNIT_NANOMETER,
+       GPR_HTST_REFINED, GPR_HTST_MEASURED, GPR_HTST_SURROGATE,
+       GPR_HTST_MINIMUM, GPR_HTST_SADDLE,
+       GPR_HTST_OK, GPR_HTST_NOT_CONVERGED, GPR_HTST_WRONG_INDEX, GPR_HTST_UNAVAILABLE,
+       GPR_HTST_SOURCE_REFINED, GPR_HTST_SOURCE_MEASURED, GPR_HTST_SOURCE_STENCIL,
+       GPR_HTST_SOURCE_SURROGATE, GPR_HTST_SOURCE_CONDITIONED,
+       GPR_HTST_REACTANT, GPR_HTST_TRANSITION,
+       GPR_HTST_PRODUCT, GPR_HTST_OMEGA_EV_ANGSTROM_AMU
 
 function __init__()
     check_layout()
     oracle_c[] = @cfunction(oracle_trampoline, Cvoid,
                             (Cint, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}))
+    hvp_c[] = @cfunction(hvp_trampoline, Cvoid,
+                         (Cint, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}))
     force_c[] = @cfunction(force_trampoline, Cvoid,
                            (Clong, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cdouble},
                             Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}))

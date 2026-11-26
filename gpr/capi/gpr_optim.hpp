@@ -4,12 +4,13 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.18).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.23).
  */
 
 #ifndef GPR_OPTIM_HPP
 #define GPR_OPTIM_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -50,6 +51,8 @@ enum class Status : int {
     Unsupported = GPR_ERR_UNSUPPORTED,
     Abi = GPR_ERR_ABI,
     Internal = GPR_ERR_INTERNAL,
+    OutOfSupport = GPR_ERR_OUT_OF_SUPPORT,
+    UnitMismatch = GPR_ERR_UNIT_MISMATCH,
 };
 
 enum class OptimAlg : int {
@@ -177,6 +180,53 @@ enum class NebStatus : int {
     ModelNoiseFloor = GPR_NEB_MODEL_NOISE_FLOOR,
 };
 
+enum class EnergyUnit : int {
+    Native = GPR_ENERGY_UNIT_NATIVE,
+    Ev = GPR_ENERGY_UNIT_EV,
+    Hartree = GPR_ENERGY_UNIT_HARTREE,
+    KcalPerMol = GPR_ENERGY_UNIT_KCAL_PER_MOL,
+    KjPerMol = GPR_ENERGY_UNIT_KJ_PER_MOL,
+};
+
+enum class LengthUnit : int {
+    Native = GPR_LENGTH_UNIT_NATIVE,
+    Angstrom = GPR_LENGTH_UNIT_ANGSTROM,
+    Bohr = GPR_LENGTH_UNIT_BOHR,
+    Nanometer = GPR_LENGTH_UNIT_NANOMETER,
+};
+
+enum class HtstMode : int {
+    Refined = GPR_HTST_REFINED,
+    Measured = GPR_HTST_MEASURED,
+    Surrogate = GPR_HTST_SURROGATE,
+};
+
+enum class HtstKind : int {
+    Minimum = GPR_HTST_MINIMUM,
+    Saddle = GPR_HTST_SADDLE,
+};
+
+enum class HtstStatus : int {
+    Ok = GPR_HTST_OK,
+    NotConverged = GPR_HTST_NOT_CONVERGED,
+    WrongIndex = GPR_HTST_WRONG_INDEX,
+    Unavailable = GPR_HTST_UNAVAILABLE,
+};
+
+enum class HtstSource : int {
+    Refined = GPR_HTST_SOURCE_REFINED,
+    Measured = GPR_HTST_SOURCE_MEASURED,
+    Stencil = GPR_HTST_SOURCE_STENCIL,
+    Surrogate = GPR_HTST_SOURCE_SURROGATE,
+    Conditioned = GPR_HTST_SOURCE_CONDITIONED,
+};
+
+enum class HtstPoint : int {
+    Reactant = GPR_HTST_REACTANT,
+    Transition = GPR_HTST_TRANSITION,
+    Product = GPR_HTST_PRODUCT,
+};
+
 using AtomsConfig = gpr_atoms_config_t;
 using ModelConfig = gpr_model_config_t;
 using DimerConfig = gpr_dimer_config_t;
@@ -192,10 +242,50 @@ using BqConfig = gpr_bq_config_t;
 using BqIntegralReport = gpr_bq_integral_report_t;
 using BqLooReport = gpr_bq_loo_report_t;
 using BqFitReport = gpr_bq_fit_report_t;
+using FesConfig = gpr_fes_config_t;
+using FesRateConfig = gpr_fes_rate_config_t;
+using FesRateReport = gpr_fes_rate_report_t;
 using DimerReport = gpr_dimer_report_t;
 using NebReport = gpr_neb_report_t;
 using OcinebConfig = gpr_ocineb_config_t;
 using LjParams = gpr_lj_params_t;
+using DerivativeOptions = gpr_derivative_options_t;
+using DerivativeReport = gpr_derivative_report_t;
+using HtstOptions = gpr_htst_options_t;
+using HtstHalfInfo = gpr_htst_half_t;
+using HvpFn = gpr_hvp_fn;
+
+[[nodiscard]] inline DerivativeOptions derivative_options_defaults()
+{
+    return gpr_derivative_options_defaults();
+}
+
+[[nodiscard]] inline DerivativeReport make_derivative_report()
+{
+    DerivativeReport rep{};
+    rep.struct_size = sizeof(rep);
+    return rep;
+}
+
+[[nodiscard]] inline HtstOptions htst_options_defaults()
+{
+    return gpr_htst_options_defaults();
+}
+
+/// One HTST half with its per-mode frequencies and measured flags.
+struct HtstHalf {
+    HtstHalfInfo info{sizeof(HtstHalfInfo)};
+    std::vector<double> frequencies;
+    std::vector<int> measured;
+};
+
+/// Posterior energy and gradient after Model::condition_fixed.
+struct ConditionedPrediction {
+    std::vector<double> energy;
+    std::vector<double> gradient;
+    std::vector<double> energy_variance;
+    std::vector<double> gradient_variance;
+};
 
 class Error : public std::runtime_error {
 public:
@@ -227,6 +317,14 @@ inline void check(int status)
         throw Error(status, msg ? msg : "");
     }
 }
+
+namespace detail {
+inline void require_nonnegative_coords(int n_coords)
+{
+    if (n_coords < 0)
+        throw Error(GPR_ERR_INVALID_ARG, "n_coords must not be negative");
+}
+}  // namespace detail
 
 [[nodiscard]] inline std::string version()
 {
@@ -718,6 +816,174 @@ private:
 
     gpr_bq_t handle_ = nullptr;
     bool owns_ = false;
+};
+
+[[nodiscard]] inline FesConfig fes_config_defaults()
+{
+    FesConfig config{};
+    check(gpr_fes_config_init(&config, sizeof(config)));
+    return config;
+}
+
+[[nodiscard]] inline FesRateConfig fes_rate_config_defaults()
+{
+    FesRateConfig config{};
+    check(gpr_fes_rate_config_init(&config, sizeof(config)));
+    return config;
+}
+
+/// Noise variances from relative sample weights; see
+/// gpr_fes_noise_from_weights_checked for the approximation it makes.
+[[nodiscard]] inline std::vector<double> fes_noise_from_weights(
+    const std::vector<double>& weights, double reference_variance,
+    double min_relative_weight)
+{
+    std::vector<double> noise(weights.size());
+    check(gpr_fes_noise_from_weights_checked(
+        weights.data(), weights.size(), reference_variance, min_relative_weight,
+        noise.data(), noise.size(), static_cast<int>(weights.size())));
+    return noise;
+}
+
+/// Owner of a gpr_fes_t. Arrays are row-major, one row per point.
+class FreeEnergySurrogate {
+public:
+    FreeEnergySurrogate() = default;
+    FreeEnergySurrogate(gpr_fes_t h, adopt_t) noexcept : handle_(h) { }
+    ~FreeEnergySurrogate()
+    {
+        reset();
+    }
+
+    FreeEnergySurrogate(const FreeEnergySurrogate&) = delete;
+    FreeEnergySurrogate& operator=(const FreeEnergySurrogate&) = delete;
+    FreeEnergySurrogate(FreeEnergySurrogate&& other) noexcept
+        : handle_(other.handle_)
+    {
+        other.handle_ = nullptr;
+    }
+    FreeEnergySurrogate& operator=(FreeEnergySurrogate&& other) noexcept
+    {
+        if (this != &other) {
+            reset();
+            handle_ = other.handle_;
+            other.handle_ = nullptr;
+        }
+        return *this;
+    }
+
+    [[nodiscard]] static FreeEnergySurrogate create(
+        int dimension,
+        const ModelConfig& model_config = model_config_defaults(),
+        const FesConfig& config = fes_config_defaults(),
+        const std::vector<double>& grad_noise_var = {})
+    {
+        gpr_fes_t h = gpr_fes_create(dimension, &model_config, &config,
+                                     optional_data(grad_noise_var),
+                                     grad_noise_var.size());
+        if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
+        return FreeEnergySurrogate(h, adopt);
+    }
+
+    void reset() noexcept
+    {
+        if (handle_) gpr_fes_destroy(handle_);
+        handle_ = nullptr;
+    }
+
+    [[nodiscard]] gpr_fes_t handle() const noexcept
+    {
+        return handle_;
+    }
+    [[nodiscard]] explicit operator bool() const noexcept
+    {
+        return handle_ != nullptr;
+    }
+
+    [[nodiscard]] int dimension() const
+    {
+        return gpr_fes_dimension(require_handle());
+    }
+    [[nodiscard]] int n_observations() const
+    {
+        return gpr_fes_n_observations(require_handle());
+    }
+
+    /// Values only when grad_F is empty; otherwise grad_F, grad_noise_var
+    /// and grad_present are all given.
+    void train(const std::vector<double>& s, const std::vector<double>& F,
+               const std::vector<double>& F_noise_var,
+               const std::vector<double>& grad_F,
+               const std::vector<double>& grad_noise_var,
+               const std::vector<std::uint8_t>& grad_present, int n_obs)
+    {
+        check(gpr_fes_train_checked(
+            require_handle(), s.data(), s.size(), F.data(), F.size(),
+            optional_data(F_noise_var), F_noise_var.size(),
+            optional_data(grad_F), grad_F.size(), optional_data(grad_noise_var),
+            grad_noise_var.size(),
+            grad_present.empty() ? nullptr : grad_present.data(),
+            grad_present.size(), n_obs, dimension()));
+    }
+
+    struct Prediction {
+        std::vector<double> F;
+        std::vector<double> grad_F;
+        std::vector<double> var_F;
+    };
+
+    [[nodiscard]] Prediction predict(const std::vector<double>& s_query,
+                                     int n_queries, bool with_gradient,
+                                     bool with_variance) const
+    {
+        const int d = dimension();
+        Prediction out;
+        out.F.resize(static_cast<std::size_t>(n_queries));
+        if (with_gradient) {
+            out.grad_F.resize(static_cast<std::size_t>(n_queries) *
+                              static_cast<std::size_t>(d));
+        }
+        if (with_variance) out.var_F.resize(out.F.size());
+        check(gpr_fes_predict_batch_checked(
+            require_handle(), s_query.data(), s_query.size(), out.F.data(),
+            out.F.size(), with_gradient ? out.grad_F.data() : nullptr,
+            out.grad_F.size(), with_variance ? out.var_F.data() : nullptr,
+            out.var_F.size(), n_queries, d));
+        return out;
+    }
+
+    [[nodiscard]] FesRateReport rate_path(const std::vector<double>& path,
+                                          int n_path, int reactant_index,
+                                          int product_index,
+                                          const std::vector<double>& diffusion,
+                                          const FesRateConfig& config) const
+    {
+        FesRateReport report{};
+        report.struct_size = sizeof(report);
+        check(gpr_fes_rate_path_checked(
+            require_handle(), path.data(), path.size(), n_path, dimension(),
+            reactant_index, product_index, diffusion.data(), diffusion.size(),
+            &config, &report));
+        return report;
+    }
+
+private:
+    template <class T>
+    static const T* optional_data(const std::vector<T>& values)
+    {
+        return values.empty() ? nullptr : values.data();
+    }
+
+    gpr_fes_t require_handle() const
+    {
+        if (!handle_) {
+            throw Error(GPR_ERR_NULL_HANDLE,
+                        "FreeEnergySurrogate wrapper holds no handle");
+        }
+        return handle_;
+    }
+
+    gpr_fes_t handle_ = nullptr;
 };
 
 class Atoms {
@@ -1388,6 +1654,18 @@ public:
         return out;
     }
 
+    void set_rigid_null_deflation(bool enabled)
+    {
+        check(gpr_model_set_rigid_null_deflation(handle_, enabled ? 1 : 0));
+    }
+
+    [[nodiscard]] bool rigid_null_deflation() const
+    {
+        int out = 0;
+        check(gpr_model_get_rigid_null_deflation(handle_, &out));
+        return out != 0;
+    }
+
     [[nodiscard]] double jitter() const
     {
         double out = 0.0;
@@ -1428,7 +1706,252 @@ public:
         return out;
     }
 
+    /// Posterior-mean Hessians at the n_points rows of R, point-major and
+    /// row-major. residuals_out, when non-null, receives six rigid
+    /// residual norms per point. report is written on success and on
+    /// GPR_ERR_OUT_OF_SUPPORT.
+    [[nodiscard]] std::vector<double> mean_hessian_batch(
+        const std::vector<double>& R, int n_coords,
+        const DerivativeOptions* options = nullptr,
+        std::vector<double>* residuals_out = nullptr,
+        DerivativeReport* report = nullptr) const
+    {
+        const int n = rows_of(R, n_coords);
+        std::vector<double> H(R.size() * static_cast<std::size_t>(n_coords));
+        double* res = nullptr;
+        std::size_t res_len = 0;
+        if (residuals_out) {
+            residuals_out->assign(static_cast<std::size_t>(n) * 6, 0.0);
+            res = residuals_out->data();
+            res_len = residuals_out->size();
+        }
+        check(gpr_model_mean_hessian_batch_checked(
+            handle_, options, R.data(), R.size(), n, n_coords, H.data(),
+            H.size(), res, res_len, report));
+        return H;
+    }
+
+    void mean_hessian_batch_unchecked(const DerivativeOptions* options,
+                                      const double* R, int n_points,
+                                      int n_coords, double* H_out,
+                                      double* residuals_out,
+                                      DerivativeReport* report) const
+    {
+        check(gpr_model_mean_hessian_batch(handle_, options, R, n_points,
+                                           n_coords, H_out, residuals_out,
+                                           report));
+    }
+
+    /// H(x_b) v for the n_vectors rows of V at each point.
+    [[nodiscard]] std::vector<double> mean_hessian_action_batch(
+        const std::vector<double>& R, int n_coords,
+        const std::vector<double>& V, int n_vectors,
+        const DerivativeOptions* options = nullptr,
+        DerivativeReport* report = nullptr) const
+    {
+        const int n = rows_of(R, n_coords);
+        std::vector<double> Hv(V.size());
+        check(gpr_model_mean_hessian_action_batch_checked(
+            handle_, options, R.data(), R.size(), n, n_coords, V.data(),
+            V.size(), n_vectors, Hv.data(), Hv.size(), report));
+        return Hv;
+    }
+
+    void mean_hessian_action_batch_unchecked(const DerivativeOptions* options,
+                                             const double* R, int n_points,
+                                             int n_coords, const double* V,
+                                             int n_vectors, double* Hv_out,
+                                             DerivativeReport* report) const
+    {
+        check(gpr_model_mean_hessian_action_batch(handle_, options, R, n_points,
+                                                  n_coords, V, n_vectors,
+                                                  Hv_out, report));
+    }
+
+    /// Posterior covariance of v_i^T H w_j, one (n_left n_right)^2 matrix
+    /// per point. A probabilistic estimate, not a bound.
+    [[nodiscard]] std::vector<double> hessian_bilinear_covariance(
+        const std::vector<double>& R, int n_coords,
+        const std::vector<double>& V, int n_left, const std::vector<double>& W,
+        int n_right, const DerivativeOptions* options = nullptr,
+        DerivativeReport* report = nullptr) const
+    {
+        const int n = rows_of(R, n_coords);
+        const std::size_t pairs = static_cast<std::size_t>(n_left) *
+                                  static_cast<std::size_t>(n_right);
+        std::vector<double> cov(static_cast<std::size_t>(n) * pairs * pairs);
+        check(gpr_model_hessian_bilinear_covariance_checked(
+            handle_, options, R.data(), R.size(), n, n_coords, V.data(),
+            V.size(), n_left, W.data(), W.size(), n_right, cov.data(),
+            cov.size(), report));
+        return cov;
+    }
+
+    void hessian_bilinear_covariance_unchecked(const DerivativeOptions* options,
+                                               const double* R, int n_points,
+                                               int n_coords, const double* V,
+                                               int n_left, const double* W,
+                                               int n_right, double* cov_out,
+                                               DerivativeReport* report) const
+    {
+        check(gpr_model_hessian_bilinear_covariance(
+            handle_, options, R, n_points, n_coords, V, n_left, W, n_right,
+            cov_out, report));
+    }
+
+    /// Posterior variance of tr(A dH), one symmetric A per point.
+    [[nodiscard]] std::vector<double> hessian_trace_variance(
+        const std::vector<double>& R, int n_coords,
+        const std::vector<double>& A,
+        const DerivativeOptions* options = nullptr,
+        DerivativeReport* report = nullptr) const
+    {
+        const int n = rows_of(R, n_coords);
+        std::vector<double> var(static_cast<std::size_t>(n));
+        check(gpr_model_hessian_trace_variance_checked(
+            handle_, options, R.data(), R.size(), n, n_coords, A.data(),
+            A.size(), var.data(), var.size(), report));
+        return var;
+    }
+
+    void hessian_trace_variance_unchecked(const DerivativeOptions* options,
+                                          const double* R, int n_points,
+                                          int n_coords, const double* A,
+                                          double* var_out,
+                                          DerivativeReport* report) const
+    {
+        check(gpr_model_hessian_trace_variance(handle_, options, R, n_points,
+                                               n_coords, A, var_out, report));
+    }
+
+    /// Posterior energy variances and gradient component variances.
+    [[nodiscard]] std::pair<std::vector<double>, std::vector<double>>
+    posterior_variance_batch(const std::vector<double>& R, int n_coords,
+                             const DerivativeOptions* options = nullptr,
+                             DerivativeReport* report = nullptr) const
+    {
+        const int n = rows_of(R, n_coords);
+        std::vector<double> var_E(static_cast<std::size_t>(n));
+        std::vector<double> var_G(R.size());
+        check(gpr_model_posterior_variance_batch_checked(
+            handle_, options, R.data(), R.size(), n, n_coords, var_E.data(),
+            var_E.size(), var_G.data(), var_G.size(), report));
+        return {std::move(var_E), std::move(var_G)};
+    }
+
+    void posterior_variance_batch_unchecked(const DerivativeOptions* options,
+                                            const double* R, int n_points,
+                                            int n_coords, double* var_E_out,
+                                            double* var_G_out,
+                                            DerivativeReport* report) const
+    {
+        check(gpr_model_posterior_variance_batch(handle_, options, R, n_points,
+                                                 n_coords, var_E_out, var_G_out,
+                                                 report));
+    }
+
+    /// Condition on oracle rows (G_new = dE/dR) at the current
+    /// hyperparameters and predict at the rows of R_query.
+    [[nodiscard]] ConditionedPrediction condition_fixed(
+        const std::vector<double>& R_new, const std::vector<double>& E_new,
+        const std::vector<double>& G_new, const std::vector<double>& R_query,
+        int n_coords, const DerivativeOptions* options = nullptr,
+        DerivativeReport* report = nullptr)
+    {
+        const int n_new = rows_of(R_new, n_coords);
+        const int n_query = rows_of(R_query, n_coords);
+        ConditionedPrediction out;
+        out.energy.resize(static_cast<std::size_t>(n_query));
+        out.gradient.resize(R_query.size());
+        out.energy_variance.resize(static_cast<std::size_t>(n_query));
+        out.gradient_variance.resize(R_query.size());
+        check(gpr_model_condition_fixed_checked(
+            handle_, options, R_new.data(), R_new.size(), E_new.data(),
+            E_new.size(), G_new.data(), G_new.size(), n_new, R_query.data(),
+            R_query.size(), n_query, n_coords, out.energy.data(),
+            out.energy.size(), out.gradient.data(), out.gradient.size(),
+            out.energy_variance.data(), out.energy_variance.size(),
+            out.gradient_variance.data(), out.gradient_variance.size(),
+            report));
+        return out;
+    }
+
+    void condition_fixed_unchecked(const DerivativeOptions* options,
+                                   const double* R_new, const double* E_new,
+                                   const double* G_new, int n_new,
+                                   const double* R_query, int n_query,
+                                   int n_coords, double* E_out, double* G_out,
+                                   double* var_E_out, double* var_G_out,
+                                   DerivativeReport* report)
+    {
+        check(gpr_model_condition_fixed(
+            handle_, options, R_new, E_new, G_new, n_new, R_query, n_query,
+            n_coords, E_out, G_out, var_E_out, var_G_out, report));
+    }
+
+    /// Condition on a fixed point with an optional exact Hessian or
+    /// Hessian-vector-product callback and predict at R_query.
+    [[nodiscard]] ConditionedPrediction condition_fixed_hessian(
+        const std::vector<double>& R_new, const std::vector<double>& E_new,
+        const std::vector<double>& G_new, const std::vector<double>* H_new,
+        HvpFn hvp, void* user_data, const std::vector<double>& R_query,
+        int n_coords, const DerivativeOptions* options = nullptr,
+        DerivativeReport* report = nullptr)
+    {
+        const int n_new = rows_of(R_new, n_coords);
+        const int n_query = rows_of(R_query, n_coords);
+        ConditionedPrediction out;
+        out.energy.resize(static_cast<std::size_t>(n_query));
+        out.gradient.resize(R_query.size());
+        out.energy_variance.resize(static_cast<std::size_t>(n_query));
+        out.gradient_variance.resize(R_query.size());
+        check(gpr_model_condition_fixed_hessian_checked(
+            handle_, options, R_new.data(), R_new.size(), E_new.data(),
+            E_new.size(), G_new.data(), G_new.size(), n_new,
+            H_new ? H_new->data() : nullptr, H_new ? H_new->size() : 0, hvp,
+            user_data, R_query.data(), R_query.size(), n_query, n_coords,
+            out.energy.data(), out.energy.size(), out.gradient.data(),
+            out.gradient.size(), out.energy_variance.data(),
+            out.energy_variance.size(), out.gradient_variance.data(),
+            out.gradient_variance.size(), report));
+        return out;
+    }
+
+    [[nodiscard]] ConditionedPrediction condition_fixed(
+        const std::vector<double>& R_new, const std::vector<double>& E_new,
+        const std::vector<double>& G_new, const std::vector<double>& H_new,
+        const std::vector<double>& R_query, int n_coords,
+        const DerivativeOptions* options = nullptr,
+        DerivativeReport* report = nullptr)
+    {
+        return condition_fixed_hessian(R_new, E_new, G_new, &H_new, nullptr,
+                                       nullptr, R_query, n_coords, options,
+                                       report);
+    }
+
+    void condition_fixed_hessian_unchecked(
+        const DerivativeOptions* options, const double* R_new,
+        const double* E_new, const double* G_new, int n_new,
+        const double* H_new, HvpFn hvp, void* user_data, const double* R_query,
+        int n_query, int n_coords, double* E_out, double* G_out,
+        double* var_E_out, double* var_G_out, DerivativeReport* report)
+    {
+        check(gpr_model_condition_fixed_hessian(
+            handle_, options, R_new, E_new, G_new, n_new, H_new, hvp, user_data,
+            R_query, n_query, n_coords, E_out, G_out, var_E_out, var_G_out,
+            report));
+    }
+
 private:
+    static int rows_of(const std::vector<double>& R, int n_coords)
+    {
+        if (n_coords <= 0 || R.empty() ||
+            R.size() % static_cast<std::size_t>(n_coords) != 0)
+            throw Error(GPR_ERR_INVALID_ARG,
+                        "point arrays must be a positive multiple of n_coords");
+        return static_cast<int>(R.size() / static_cast<std::size_t>(n_coords));
+    }
+
     gpr_model_t handle_ = nullptr;
     bool owns_ = false;
 };
@@ -1575,6 +2098,30 @@ public:
         return neb_posterior_factorizations(handle_);
     }
 
+    /// A prefactor half of this GP NEB; n_coords is the band's moving
+    /// coordinates.
+    [[nodiscard]] HtstHalf prefactor(HtstPoint point, int n_coords) const
+    {
+        detail::require_nonnegative_coords(n_coords);
+        HtstHalf out;
+        out.frequencies.resize(static_cast<std::size_t>(n_coords));
+        out.measured.resize(static_cast<std::size_t>(n_coords));
+        check(gpr_neb_result_prefactor_checked(
+            handle_, static_cast<int>(point), &out.info, out.frequencies.data(),
+            out.frequencies.size(), out.measured.data(), out.measured.size(),
+            n_coords));
+        return out;
+    }
+
+    void prefactor_unchecked(HtstPoint point, HtstHalfInfo* half,
+                             double* frequencies_out, int* measured_out,
+                             int n_coords) const
+    {
+        check(gpr_neb_result_prefactor(handle_, static_cast<int>(point), half,
+                                       frequencies_out, measured_out,
+                                       n_coords));
+    }
+
 private:
     gpr_neb_t handle_ = nullptr;
     bool owns_ = false;
@@ -1631,6 +2178,11 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
 inline void neb_request_sidpp(bool enable)
 {
     check(gpr_neb_request_sidpp(enable ? 1 : 0));
+}
+
+inline void neb_request_vibrational_stencil(int mode)
+{
+    check(gpr_neb_request_vibrational_stencil(mode));
 }
 
 inline void minimize_request_max_inner_steps(int max_inner_steps)
@@ -1759,6 +2311,114 @@ inline void minimize(gpr_oracle_fn oracle, void* user_data,
     check(gpr_minimize(oracle, user_data, R_init, n_coords, atoms.handle(),
                        &config, R_final, E_final, G_final, converged,
                        n_oracle_calls));
+}
+
+/// The HTST half of a caller's row-major Hessian H at x.
+[[nodiscard]] inline HtstHalf htst_half_from_hessian(
+    const std::vector<double>& H, const std::vector<double>& x, HtstKind kind,
+    const HtstOptions* options = nullptr,
+    const std::vector<double>* masses = nullptr)
+{
+    HtstHalf out;
+    out.frequencies.resize(x.size());
+    check(gpr_htst_half_from_hessian_checked(
+        options, masses ? masses->data() : nullptr, masses ? masses->size() : 0,
+        masses ? static_cast<int>(masses->size()) : 0, H.data(), H.size(),
+        x.data(), x.size(), static_cast<int>(x.size()), static_cast<int>(kind),
+        out.frequencies.data(), out.frequencies.size(), &out.info));
+    // A Hessian measures every vibrational mode; flags follow the order of
+    // frequencies, as in htst_half.
+    out.measured.assign(x.size(), 0);
+    const std::size_t flagged = std::min(
+        x.size(), static_cast<std::size_t>(std::max(out.info.n_measured, 0)));
+    std::fill_n(out.measured.begin(), flagged, 1);
+    return out;
+}
+
+inline void htst_half_from_hessian_unchecked(const HtstOptions* options,
+                                             const double* masses, int n_masses,
+                                             const double* H, const double* x,
+                                             int n_coords, HtstKind kind,
+                                             double* frequencies_out,
+                                             HtstHalfInfo* half)
+{
+    check(gpr_htst_half_from_hessian(options, masses, n_masses, H, x, n_coords,
+                                     static_cast<int>(kind), frequencies_out,
+                                     half));
+}
+
+/// The HTST half at x from a trained model (nullptr in MEASURED mode)
+/// and an oracle (nullptr in SURROGATE mode).
+[[nodiscard]] inline HtstHalf htst_half(
+    const Model* model, gpr_oracle_fn oracle, void* user_data,
+    const std::vector<double>& x, HtstKind kind,
+    const HtstOptions* options = nullptr,
+    const std::vector<double>* masses = nullptr)
+{
+    HtstHalf out;
+    out.frequencies.resize(x.size());
+    out.measured.resize(x.size());
+    check(gpr_htst_half_checked(
+        model ? model->handle() : nullptr, oracle, user_data, options,
+        masses ? masses->data() : nullptr, masses ? masses->size() : 0,
+        masses ? static_cast<int>(masses->size()) : 0, x.data(), x.size(),
+        static_cast<int>(x.size()), static_cast<int>(kind),
+        out.frequencies.data(), out.frequencies.size(), out.measured.data(),
+        out.measured.size(), &out.info));
+    return out;
+}
+
+inline void htst_half_unchecked(const Model* model, gpr_oracle_fn oracle,
+                                void* user_data, const HtstOptions* options,
+                                const double* masses, int n_masses,
+                                const double* x, int n_coords, HtstKind kind,
+                                double* frequencies_out, int* measured_out,
+                                HtstHalfInfo* half)
+{
+    check(gpr_htst_half(model ? model->handle() : nullptr, oracle, user_data,
+                        options, masses, n_masses, x, n_coords,
+                        static_cast<int>(kind), frequencies_out, measured_out,
+                        half));
+}
+
+/// ln nu and its spread from a minimum and a saddle half.
+[[nodiscard]] inline std::pair<double, double> htst_ln_prefactor(
+    const HtstHalfInfo& minimum, const HtstHalfInfo& saddle)
+{
+    double ln_nu = 0.0, ln_nu_std = 0.0;
+    check(gpr_htst_ln_prefactor(&minimum, &saddle, &ln_nu, &ln_nu_std));
+    return {ln_nu, ln_nu_std};
+}
+
+/// Opt the searches started on this thread into prefactor halves.
+/// Searches stay off until this call. nullptr sets enabled and SURROGATE.
+inline void request_prefactor(const HtstOptions* options = nullptr,
+                              const std::vector<double>* masses = nullptr)
+{
+    check(gpr_request_prefactor(options, masses ? masses->data() : nullptr,
+                                masses ? static_cast<int>(masses->size()) : 0));
+}
+
+/// A half of the last search on this thread.
+[[nodiscard]] inline HtstHalf search_prefactor(HtstPoint point, int n_coords)
+{
+    detail::require_nonnegative_coords(n_coords);
+    HtstHalf out;
+    out.frequencies.resize(static_cast<std::size_t>(n_coords));
+    out.measured.resize(static_cast<std::size_t>(n_coords));
+    check(gpr_search_prefactor_checked(
+        static_cast<int>(point), &out.info, out.frequencies.data(),
+        out.frequencies.size(), out.measured.data(), out.measured.size(),
+        n_coords));
+    return out;
+}
+
+inline void search_prefactor_unchecked(HtstPoint point, HtstHalfInfo* half,
+                                       double* frequencies_out,
+                                       int* measured_out, int n_coords)
+{
+    check(gpr_search_prefactor(static_cast<int>(point), half, frequencies_out,
+                               measured_out, n_coords));
 }
 
 inline std::pair<double, std::vector<double>> potential_lj(

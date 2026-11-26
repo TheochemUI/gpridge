@@ -199,7 +199,7 @@ inline DerivativeProvider makeAnalyticDerivativeProvider(
 struct FiniteDifferenceOptions {
     /** Optimal dimensionless central-difference step h_0 = cbrt(epsilon).
      *
-     * On characteristic coordinate scale s_i = max(|x_i|, scale_i), the
+     * On characteristic coordinate scale s_i = max(abs(x_i), scale_i), the
      * centered stencil (F(x + h_i e_i) - F(x - h_i e_i)) / (2 h_i) has Taylor
      * truncation remainder (h_i^2 / 6) d^3F/dx_i^3 ~ O((h_i / s_i)^2) and
      * IEEE-754 force evaluation/subtraction roundoff O(epsilon ||F|| / h_i).
@@ -310,7 +310,7 @@ inline bool coordinateCharacteristicScale(
     });
 }
 
-/** @brief Per-coordinate central-difference step h_i = h_0 * max(|x_i|,
+/** @brief Per-coordinate central-difference step h_i = h_0 * max(abs(x_i),
  * scale_i).
  *
  * @throws std::invalid_argument if position or an option is invalid, or if
@@ -351,13 +351,14 @@ inline bool finiteDifferenceCoordinateStep(
 
 /** @brief Directional central-difference step
  * h = (h_0 / M) max(1, cbrt(||x||_2 M / 4)), where u is the normalized
- * direction, M = max_i(|u_i| / max(|x_i|, scale_i)) and h_0 is relativeStep.
+ * direction, M = max_i(abs(u_i) / max(abs(x_i), scale_i)) and h_0 is
+ * relativeStep.
  *
  * The base step h_0 / M moves the coordinate with the largest weight by
- * h_0 max(|x_i|, scale_i). It ignores the spacing of the floating-point
+ * h_0 max(abs(x_i), scale_i). It ignores the spacing of the floating-point
  * numbers near x. The stencil F(x + h u) - F(x - h u) is formed from
  * fl(x + h u) and fl(x - h u), which differ from x +- h u by at most
- * (epsilon / 2) |x_i| per coordinate, so the displacement 2 h u carries an
+ * (epsilon / 2) abs(x_i) per coordinate, so the displacement 2 h u carries an
  * error r with ||r||_2 <= epsilon ||x||_2. Relative to ||2 h u||_2 = 2 h that
  * is epsilon ||x||_2 / (2 h). It is a property of the whole vector, so it is
  * bounded and continuous in u; a small component of u on a coordinate of

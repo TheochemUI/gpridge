@@ -9,37 +9,49 @@ R and Julia bindings
 The packages in =r/gpridge= and =julia/GPRidge.jl= call the installed
 =libgpr_optim= through its [[file:c.org][C API]]. They implement no search
 themselves: each function converts its arguments, calls the C entry point
-and converts the result. Both packages expose the ABI 1.18 binding surface
+and converts the result. Both packages expose the ABI 1.23 binding surface
 summarized below. Neither is on a package registry; build the library,
 select its
 installation and install the package as described in
 [[file:../../howto/native_packages.org][Native packages and downstream bindings]].
 
-Neither package could be run on the host that built this page, because R and
-Julia are not installed there. The function tables come from
-=r/gpridge/NAMESPACE=, =r/gpridge/R/gpridge.R=, =julia/GPRidge.jl/src/capi.jl=
-and the package tests. The examples are the calls those tests make, and they
-are not run by the documentation build.
+The function tables come from =r/gpridge/NAMESPACE=, =r/gpridge/R/gpridge.R=,
+=julia/GPRidge.jl/src/capi.jl= and the package tests. The examples are the
+calls those tests make. The documentation test installs the library into a
+scratch prefix, installs the R package from this checkout, and runs every R
+and Julia block on this page against that prefix where =Rscript= and =julia=
+are on the =PATH=; without an installed prefix the blocks are skipped.
 
 * Install and load
 
-#+begin_src bash :eval no :why needs-R-and-an-installed-prefix
-gpr_libdir=$(pkg-config --variable=libdir gpr_optim)
+#+begin_src bash :needs-install :needs-bin Rscript :expect "gpridge loaded, library [0-9.]+"
+gpr_libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
 export LD_LIBRARY_PATH="$gpr_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-R CMD INSTALL r/gpridge
-R -q -e 'library(gpridge); abi_check(); gpr_version()'
+R CMD build --no-build-vignettes --no-manual "$GPRIDGE_ROOT/r/gpridge"
+R CMD INSTALL --library="$R_LIBS_USER" gpridge_*.tar.gz
+Rscript -e 'library(gpridge); stopifnot(abi_check()); cat("gpridge loaded, library", gpr_version(), "\n")'
 #+end_src
 
+=GPRIDGE_ROOT= is the source checkout and =R_LIBS_USER= the R library to
+install into; the documentation test sets both, the second to a scratch
+directory. =R CMD build= packs the package into =gpridge_X.Y.Z.tar.gz= in the
+working directory, so the install does not write =src/Makevars= or object
+files into the checkout.
 R 4.0.0 or later is required (=DESCRIPTION=). The package's =configure=
 script gets the compiler flags and libraries from =pkg-config gpr_optim=.
 Loading the package calls the ABI check (=.onLoad=), so a library whose ABI
 does not match the header the package was built with stops =library(gpridge)=.
 =gpr_version()= returns the version string of the loaded library.
 
-#+begin_src bash :eval no :why needs-julia-and-an-installed-prefix
-julia --project=julia/GPRidge.jl -e 'using Pkg; Pkg.test()'
+#+begin_src bash :needs-install :needs-bin julia :expect "GPRidge loaded, library [0-9.]+"
+julia --project="$GPRIDGE_ROOT/julia/GPRidge.jl" \
+    -e 'using GPRidge; abi_check(); println("GPRidge loaded, library ", GPRidge.version())'
 #+end_src
 
+The package needs no installation step: =--project= points =julia= at the
+package directory, and its only dependency is the standard library =Libdl=.
+=julia --project=julia/GPRidge.jl -e 'using Pkg; Pkg.test()'= runs the
+package tests.
 Julia 1.10 or later is required (=Project.toml=). =using GPRidge= finds the
 library in this order: the file named by =GPR_OPTIM_LIBRARY=, then the
 =libdir= that =pkg-config --define-prefix --variable=libdir gpr_optim=
@@ -63,6 +75,7 @@ check accepts a library with the same major and an equal or higher minor.
 | Prediction                       | =model_predict=, =model_predict_variance= | same names          | =gpr_model_predict=, =gpr_model_predict_variance= |
 | Model state                      | =model_n_observations=, =model_lengthscales=, =model_magn_sigma2= | same names | =gpr_model_n_observations=, =gpr_model_get_lengthscales=, =gpr_model_get_magn_sigma2= |
 | Posterior solver (ABI 1.19)      | =model_init(..., use_hssvd_backend = 2L)=, =model_hssvd_backend=, =model_set_hssvd_backend(model, 2L)= | =model_init(...; use_hssvd_backend=GPR_HSSVD_BACKEND_CHOLESKY)=, =model_hssvd_backend=, =model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_CHOLESKY)= | =gpr_model_config_t= =use_hssvd_backend=, =gpr_model_get_hssvd_backend=, =gpr_model_set_hssvd_backend= |
+| Rigid-null deflation (ABI 1.22) | =model_set_rigid_null_deflation(model, TRUE)=, =model_rigid_null_deflation= | =model_set_rigid_null_deflation(model, true)=, =model_rigid_null_deflation= | =gpr_model_set_rigid_null_deflation=, =gpr_model_get_rigid_null_deflation= |
 | Test potentials                  | =muller_brown(xy)=, =lennard_jones(x, n_atoms, epsilon, sigma)= | =muller_brown(xy)=, =lennard_jones(x; n_atoms, epsilon, sigma)= | =gpr_potential_muller_brown=, =gpr_potential_lj= |
 | Nudged elastic band              | =neb_search=              | =neb_search=                | =gpr_neb_search=                       |
 | Local band                       | =neb_search_local=        | =neb_search_local=          | =gpr_neb_search_local=                 |
@@ -148,7 +161,7 @@ the exception is =GPRidgeError= with the fields =status=, =status_name= and
 =message=. A negative =actdist_fro= in =atoms_create=, and a GP mode in
 =neb_search=, are two calls that raise it; the package tests check both.
 
-#+begin_src R
+#+begin_src R :needs-install :expect "GPR_ERR_INVALID_ARG"
 library(gpridge)
 err <- tryCatch(
   atoms_create(4L, actdist_fro = -1),
@@ -158,7 +171,7 @@ err$status_name              # "GPR_ERR_INVALID_ARG"
 conditionMessage(err)        # the text of last_error_message()
 #+end_src
 
-#+begin_src julia
+#+begin_src julia :needs-install :expect "GPR_ERR_INVALID_ARG"
 using GPRidge
 
 err = try
@@ -166,8 +179,8 @@ err = try
 catch caught
     caught
 end
-err isa GPRidgeError         # true
-err.status_name              # "GPR_ERR_INVALID_ARG"
+println(err isa GPRidgeError) # true
+println(err.status_name)      # GPR_ERR_INVALID_ARG
 #+end_src
 
 * Examples
@@ -176,7 +189,7 @@ The first block is the Muller-Brown band of =r/gpridge/tests/testthat/test-capi.
 The test expects =converged= to be true, nine images, and a barrier within 12
 of 106 energy units.
 
-#+begin_src R
+#+begin_src R :needs-install :expect "^\\[1\\] TRUE"
 library(gpridge)
 
 oracle <- function(x) {
@@ -193,13 +206,14 @@ result <- neb_search(
   conv_tol = 0.5,
   verbose = 0L
 )
+stopifnot(result$n_images == 9L, abs(result$barrier - 106) < 12)
 result$converged
 result$barrier
 #+end_src
 
 The same band in Julia, from =julia/GPRidge.jl/test/runtests.jl=:
 
-#+begin_src julia
+#+begin_src julia :needs-install :expect "converged true"
 using GPRidge
 
 oracle = function (x)
@@ -216,15 +230,15 @@ result = neb_search(
     conv_tol=0.5,
     verbose=0,
 )
-result.converged
-result.barrier
+@assert result.n_images == 9 && abs(result.barrier - 106) < 12
+println("converged ", result.converged, ", barrier ", result.barrier)
 #+end_src
 
 A GP model trained on Lennard-Jones pair energies and gradients. The package
 tests train on four geometries of a two-atom system and expect the
 prediction at the first training point to match its energy to 1e-2:
 
-#+begin_src R
+#+begin_src R :needs-install :expect "^\\[1\\] -?[0-9]"
 library(gpridge)
 n_coords <- 6L
 positions <- matrix(0, 4, n_coords)
@@ -242,10 +256,11 @@ for (i in 1:4) {
 model <- model_create("gp")
 model_init(model, atoms_simple(2L), max_iter = 200L, report_level = 0L)
 model_train(model, positions, energies, gradients)
+stopifnot(abs(model_predict(model, positions[1, ])$energy - energies[1]) < 1e-2)
 model_predict(model, positions[1, ])$energy
 #+end_src
 
-#+begin_src julia
+#+begin_src julia :needs-install :expect "prediction -?[0-9]"
 using GPRidge
 
 positions = zeros(4, 6); energies = zeros(4); gradients = zeros(4, 6)
@@ -261,7 +276,9 @@ end
 model = model_create(GPR_MODEL_GP)
 model_init(model, atoms_simple(2); max_iter=200, report_level=0)
 model_train(model, positions, energies, gradients)
-model_predict(model, positions[1, :]).energy
+prediction = model_predict(model, positions[1, :]).energy
+@assert abs(prediction - energies[1]) < 1e-2
+println("prediction ", prediction, ", observed ", energies[1])
 #+end_src
 
 A dimer search on the bond energy \(E = d^4/4 - d^2/2\) with
@@ -269,7 +286,7 @@ A dimer search on the bond energy \(E = d^4/4 - d^2/2\) with
 =converged= to be true, =stop_name= to be =force_converged=, a negative
 curvature and a final bond length within 0.02 of 3:
 
-#+begin_src R
+#+begin_src R :needs-install :expect "force_converged"
 library(gpridge)
 
 force <- function(positions, atomic_numbers) {
@@ -292,10 +309,11 @@ result <- dimer_search(
   force_tol = 1e-3,
   report_level = 0L
 )
+stopifnot(result$converged, result$curvature < 0)
 result$stop_name
 #+end_src
 
-#+begin_src julia
+#+begin_src julia :needs-install :expect "force_converged"
 using GPRidge
 
 function force(positions, atomic_numbers)
@@ -310,7 +328,8 @@ result = dimer_search(
     [0.0, 0, -sqrt(0.5), 0, 0, sqrt(0.5)];
     force_tol=1e-3, report_level=0,
 )
-result.stop_name
+@assert result.converged && result.curvature < 0
+println(result.stop_name)
 #+end_src
 
 * Handles and threads
