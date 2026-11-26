@@ -208,6 +208,13 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     EXPECT_DOUBLE_EQ(model.sigma2(), 1e-4);
     EXPECT_GT(model.jitter(), 0.0);
     EXPECT_EQ(static_cast<int>(model.alpha(cap).size()), cap);
+
+    // Rigid-null deflation getter/setter (ABI 1.22).
+    EXPECT_FALSE(model.rigid_null_deflation());
+    model.set_rigid_null_deflation(true);
+    EXPECT_TRUE(model.rigid_null_deflation());
+    model.set_rigid_null_deflation(false);
+    EXPECT_FALSE(model.rigid_null_deflation());
 }
 
 TEST(CapiCppWrapper, PotentialWithUncertaintyAndUncertifiedDimerStop)

@@ -68,6 +68,26 @@ if rgmin_abi_floor_pytest_probe.returncode() == 0
         timeout: 60,
     )
 endif
+stable_basis_nd_env = environment(test_thread_env)
+stable_basis_nd_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+if mpmath_python.found()
+    stable_basis_nd_env.set('GPR_TEST_PYTHON', mpmath_python.full_path())
+    stable_basis_nd_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
+endif
+stable_basis_nd_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
+# Only the pentamer pins evaluate ASE's LennardJones. They are registered
+# when this interpreter has numpy and ase, so every other test configures
+# and runs without ASE.
+ase_python = import('python').find_installation(
+    'python3',
+    modules: ['numpy', 'ase'],
+    required: false,
+)
+if ase_python.found()
+    test_env.set('GPR_ASE_PYTHON', ase_python.full_path())
+else
+    message('ASE not found: test_dimer_pentamer_calls is not registered')
+endif
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 compiler_runtime = run_command(
     cpp_compiler,
@@ -85,6 +105,10 @@ if conda_prefix != ''
 endif
 if compiler_runtime_dir != ''
     test_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+    stable_basis_nd_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+endif
+if conda_prefix != ''
+    stable_basis_nd_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
 endif
 pair_directional_test = executable(
     'test_pair_local_directional',
@@ -349,6 +373,14 @@ foreach quantum_case : quantum_standalone
     )
 endforeach
 
+exact_sum_pedantic = executable(
+    'test_exact_sum_pedantic',
+    'gpr/linalg/ExactSumPedanticTest.cpp',
+    include_directories: gpr_optim_incdirs,
+    cpp_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+)
+test('test_exact_sum_pedantic', exact_sum_pedantic, timeout: 30)
+
 public_dependency_consumer = executable(
     'test_public_dependency_consumer',
     'gpr/linalg/PublicDependencyConsumer.cpp',
@@ -450,6 +482,21 @@ fortran_bq_coverage_test = executable(
 test(
     'test_fortran_bayesian_quadrature_coverage',
     fortran_bq_coverage_test,
+    env: test_env,
+    timeout: 300,
+)
+
+fortran_fes_test = executable(
+    'test_fortran_free_energy_surrogate',
+    files('../fortran/gpr_optim.f90', 'fortran/FreeEnergySurrogateTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test(
+    'test_fortran_free_energy_surrogate',
+    fortran_fes_test,
     env: test_env,
     timeout: 300,
 )
@@ -923,6 +970,21 @@ if host_machine.system() == 'linux'
         cpp_args: test_args,
     )
     test('test_likelihood_storage', likelihood_storage_test, env: test_env)
+    # Interposes the glibc malloc, so it is linked alone.
+    free_energy_train_guarantee_test = executable(
+        'test_free_energy_train_guarantee',
+        'gpr/bo/FreeEnergyTrainGuaranteeTest.cpp',
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test(
+        'test_free_energy_train_guarantee',
+        free_energy_train_guarantee_test,
+        env: test_env,
+        timeout: 300,
+    )
     environment_runtime_fixture = shared_library(
         'environment_runtime_fixture',
         'gpr/linalg/EnvironmentRuntimeFixture.cpp',
@@ -1016,6 +1078,10 @@ test_array = [  #
     [
         'test_vibrational_index_path',
         files('gpr/neb/VibrationalIndexPathTest.cpp'),
+    ],
+    [
+        'test_vibrational_stencil_count',
+        files('gpr/neb/VibrationalStencilCountTest.cpp'),
     ],
     [
         'test_stencil_index',
@@ -1140,6 +1206,7 @@ test_array = [  #
     ['test_capi_bq', files('gpr/capi/CapiBqTest.cpp')],
     ['test_capi_bq_coverage', files('gpr/capi/CapiBqCoverageTest.cpp')],
     ['test_capi_bq_wrapper', files('gpr/capi/CapiBqWrapperTest.cpp')],
+    ['test_capi_fes', files('gpr/capi/CapiFesTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_hssvd_neb', files('gpr/capi/CapiHssvdNebTest.cpp')],
@@ -1245,6 +1312,11 @@ test_array = [  #
         'test_bayesian_quadrature_hyper_state',
         files('gpr/bo/BayesianQuadratureHyperStateTest.cpp'),
     ],
+    [
+        'test_free_energy_surrogate',
+        files('gpr/bo/FreeEnergySurrogateTest.cpp'),
+    ],
+    ['test_free_energy_rate', files('gpr/bo/FreeEnergyRateTest.cpp')],
     ['test_radial_derivative', files('gpr/bo/RadialDerivativeTest.cpp')],
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
@@ -1258,9 +1330,11 @@ test_array = [  #
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
     ['test_prior_logunif', files('gpr/prior/PriorLogUnifTest.cpp')],
     ['test_prior_sqrtt', files('gpr/prior/PriorSqrttTest.cpp')],
+    ['test_prior_scale', files('gpr/prior/PriorScaleRejectTest.cpp')],
     ['test_prior_tt', files('gpr/prior/PriorTTest.cpp')],
     ['test_prior_unif', files('gpr/prior/PriorUnifTest.cpp')],
     ['test_atomic_dimer', files('gpr/AtomicDimerTest.cpp')],
+    ['test_ase_oracle_pipe', files('gpr/AseOraclePipeTest.cpp')],
     # test_dimer_integration registered separately below with extended timeout
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
@@ -1296,6 +1370,14 @@ test_array = [  #
     ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
     ['test_linop_krylov', files('gpr/linalg/linop/KrylovTest.cpp')],
     [
+        'test_cholesky_schur_tolerance',
+        files('gpr/linalg/CholeskySchurToleranceTest.cpp'),
+    ],
+    [
+        'test_stable_variance_review',
+        files('gpr/linalg/StableVarianceReviewTest.cpp'),
+    ],
+    [
         'test_environment_kernel_work',
         files('gpr/covariance_functions/EnvironmentKernelWorkTest.cpp'),
     ],
@@ -1307,6 +1389,10 @@ test_array = [  #
     [
         'test_hssvd_cholesky_agreement',
         files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp'),
+    ],
+    [
+        'test_rigid_null_deflation',
+        files('gpr/ml/gp/RigidNullDeflationTest.cpp'),
     ],
     [
         'test_loo_objective_backend',
@@ -1321,6 +1407,10 @@ test_array = [  #
     [
         'test_engine_potential',
         files('gpr/potentials/EnginePotentialTest.cpp'),
+    ],
+    [
+        'test_engine_loader_abi',
+        files('gpr/potentials/EngineLoaderAbiTest.cpp'),
     ],
 ]
 if linalg_backend == 'kokkos'
@@ -2039,6 +2129,20 @@ fake_engine = shared_library(
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
+engine_abi_probe = shared_library(
+    'engine_abi_probe',
+    'gpr/potentials/EngineAbiProbe.cpp',
+    include_directories: gpr_optim_incdirs,
+    install: false,
+)
+engine_abi_legacy = shared_library(
+    'engine_abi_legacy',
+    'gpr/potentials/EngineAbiLegacy.cpp',
+    include_directories: gpr_optim_incdirs,
+    install: false,
+)
+test_env.set('GPR_ENGINE_PROBE_LIBRARY', engine_abi_probe.full_path())
+test_env.set('GPR_ENGINE_LEGACY_LIBRARY', engine_abi_legacy.full_path())
 engine_abi_stamp_test = executable(
     'test_engine_abi_stamp',
     'gpr/potentials/EngineAbiStampTest.cpp',
@@ -2134,6 +2238,8 @@ foreach test : test_array
         runtime_dependencies += libgpr_engine
     elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
         runtime_dependencies += fake_engine
+    elif test.get(0) == 'test_engine_loader_abi'
+        runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     elif test.get(0) == 'test_atomic_dimer'
         runtime_dependencies += escape_runtime_fixture
     elif test.get(0) == 'test_rgsaddle_client'
@@ -2216,7 +2322,12 @@ foreach test : test_array
             'test_team_kernel_threads',
             'test_rff_feature_selection',
             'test_hssvd_cholesky_agreement',
+            # 25 to 71 s each under the ASan and UBSan job.
+            'test_free_energy_surrogate',
+            'test_free_energy_rate',
+            'test_capi_fes',
             'test_capi_harmonic_prefactor',
+            'test_cholesky_schur_tolerance',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [
@@ -2325,6 +2436,37 @@ foreach test : test_array
             env: test_env,
             timeout: 60,
         )
+        foreach ranks : ['1', '2']
+            test(
+                'test_stable_laplace_variance_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    test_executable,
+                    '--gtest_filter=*StableLaplaceVarianceRaisesOnEveryRank',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
+    endif
+    if test.get(0) == 'test_cholesky_schur_tolerance' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        foreach ranks : ['2', '3']
+            test(
+                'test_cholesky_schur_tolerance_np' + ranks,
+                mpiexec,
+                args: ['-np', ranks, '--oversubscribe', test_executable],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 120,
+            )
+        endforeach
     endif
     if test.get(0) == 'test_atomic_dimer' and linalg_backend in [
         'scalapack',
@@ -2569,6 +2711,12 @@ test(
 )
 
 # Tests that run full GP/TP optimization (slow in debug, need extended timeout)
+ase_slow_tests = []
+if ase_python.found()
+    ase_slow_tests += [
+        ['test_dimer_pentamer_calls', files('gpr/DimerPentamerCallsTest.cpp')],
+    ]
+endif
 foreach slow_test : [
     [
         'test_gpr',
@@ -2588,7 +2736,7 @@ foreach slow_test : [
     ],
     ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
     ['test_thread_scaling', files('gpr/ml/ThreadScalingIntegrationTest.cpp')],
-]
+] + ase_slow_tests
     slow_executable = executable(
         slow_test.get(0),
         sources: [slow_test.get(1)],
@@ -2833,8 +2981,9 @@ test(
 )
 
 # HS-SVD ND gates (#87/#88): Catch2 (Catch2WithMain provides main); pins the
-# production-regime kernel match (eps = 1/l + descriptor standardization) and
-# the randomized range finder reproducing the dense SVD factor.
+# production-regime kernel match (eps = 1/l + descriptor standardization), the
+# randomized range finder reproducing the dense SVD factor, and the stable
+# posterior variance oracles.
 catch2_dep = dependency(
     'Catch2',
     method: 'cmake',
@@ -2865,7 +3014,8 @@ if catch2_dep.found()
             link_language: 'cpp',
         ),
         workdir: meson.project_source_root(),
-        env: test_env,
+        env: stable_basis_nd_env,
+        timeout: 300,
     )
     test(
         'test_lowrank_solve',
@@ -2931,6 +3081,8 @@ if get_option('use_capnp')
             'test_capnp_params',
             # Both generated headers are includes of this TU. Listing them
             # makes a parallel build wait until capnpc has written them.
+            # param_capnp supplies the schema blob for Prior accessors. A
+            # shared capnp_fileloader does not re-export it.
             sources: [
                 files('managers/io/CapnpParamsTest.cpp'),
                 gen_capnp[1],
@@ -2938,7 +3090,7 @@ if get_option('use_capnp')
             ],
             dependencies: [test_deps, capnp_rpc_dep],
             include_directories: gpr_optim_incdirs,
-            link_with: [libgpr_optim, capnp_fileloader],
+            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
             cpp_args: test_args,
             link_language: 'cpp',
         ),
@@ -3233,6 +3385,14 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
+        'test_check_copyright',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'tools' / 'test_check_copyright.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_check_openblas_hidden',
         python_for_checks,
         args: [
@@ -3301,6 +3461,14 @@ if python_for_checks.found()
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'test_vendor_sdist_deps.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_sdist_wrap_overlays',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'python' / 'tests' / 'test_sdist_wrap_overlays.py',
         ],
         workdir: meson.project_source_root(),
     )

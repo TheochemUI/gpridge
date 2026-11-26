@@ -7,10 +7,9 @@
 // engine table entry and no factory code, and the bytes reach
 // rgpot_engine_create as they are on disk.
 
-#include <gtest/gtest.h>
-
 #include <capnp/message.h>
 #include <capnp/serialize.h>
+#include <gtest/gtest.h>
 
 #include <cstdlib>
 #include <filesystem>
@@ -78,8 +77,8 @@ std::string pluginToml(const std::string& potential, const std::string& name,
 {
     return "[oracle]\npotential = \"" + potential +
            "\"\n\n[oracle.plugin]\nplugin_name = \"" + name +
-           "\"\nlibrary_path = \"" + library + "\"\nparams_path = \"" +
-           params + "\"\n";
+           "\"\nlibrary_path = \"" + library + "\"\nparams_path = \"" + params +
+           "\"\n";
 }
 
 /// What gprn and gprd hand the engine registry for a configuration.
@@ -133,9 +132,9 @@ TEST(OraclePlugin, TomlSelectsALibraryAndHandsItsParametersOverUnread)
     ASSERT_EQ(engine->force(1, x, z, box, f, &e, nullptr), 0);
     EXPECT_DOUBLE_EQ(e, 0.5 * spring * 4.0);
     EXPECT_DOUBLE_EQ(f[0], -spring * 2.0);
-    const auto line = pot::formatEngineReport(pot::reportEngine(*engine, binding));
-    EXPECT_NE(line.find("arm=plugin:harmonic-test"), std::string::npos)
-        << line;
+    const auto line =
+        pot::formatEngineReport(pot::reportEngine(*engine, binding));
+    EXPECT_NE(line.find("arm=plugin:harmonic-test"), std::string::npos) << line;
 }
 
 TEST(OraclePlugin, RgpotClassicalEngineMatchesTheCompiledLennardJones)
@@ -157,15 +156,13 @@ TEST(OraclePlugin, RgpotClassicalEngineMatchesTheCompiledLennardJones)
 
     pot::RgpotRequest direct;
     direct.potential = "lj";
-    auto reference =
-        pot::PotentialWrapper::from_rgpot(std::shared_ptr<rgpot::PotentialBase>(
-            pot::makeRgpotPotential(direct)));
+    auto reference = pot::PotentialWrapper::from_rgpot(
+        std::shared_ptr<rgpot::PotentialBase>(pot::makeRgpotPotential(direct)));
     const double box[9] = {30, 0, 0, 0, 30, 0, 0, 0, 30};
     const int z[3] = {18, 18, 18};
     for (double r: {1.05, 1.2, 1.6}) {
         const double x[9] = {10, 10, 10, 10 + r, 10, 10, 10, 10 + 1.1 * r, 10};
-        double f_engine[9], f_direct[9], e_engine = 0, e_direct = 0,
-                                          noise = 0;
+        double f_engine[9], f_direct[9], e_engine = 0, e_direct = 0, noise = 0;
         ASSERT_EQ(engine->force(3, x, z, box, f_engine, &e_engine, nullptr), 0);
         reference.force(3, x, z, f_direct, &e_direct, &noise, box);
         EXPECT_NEAR(e_engine, e_direct, 1e-12) << "r = " << r;

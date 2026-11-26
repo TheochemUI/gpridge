@@ -979,6 +979,13 @@ namespace detail {
     const gpr::Observation& initial, const gpr::Coord& positions,
     const gpr::FieldMatrixd& energies, const gpr::Coord& gradients,
     double energy_origin);
+
+/// Give a burst or index-escape dimer the band's secant options. The dimer
+/// carries no quadratic mean of its own, and it keeps the orientation its
+/// caller chose: it replays the rows of the whole band, and that secant is
+/// not the curvature of the image the caller seeded from.
+void configureBurstDimerSecant(atmd::AtomicDimer& dimer,
+                               const optim::SecantHessianConfig& band);
 }  // namespace detail
 
 class OCINEBController {

@@ -81,6 +81,56 @@ real(c_double) :: measure_mass
 integer(c_int) :: quadrature_models
 #+end_src
 
+** ~FESConfig~
+
+gpr_fes_config_t (ABI 1.23). fes_config_defaults() fills it.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: kernel = 0
+integer(c_int) :: ard = 0
+#+end_src
+
+** ~FESRateConfig~
+
+gpr_fes_rate_config_t (ABI 1.23). fes_rate_config_defaults() fills it; beta must then be set.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: posterior_samples = 0
+integer(c_int64_t) :: seed = 0
+real(c_double) :: beta = 0.0_c_double
+real(c_double) :: credible_mass = 0.0_c_double
+real(c_double) :: saddle_tolerance = 0.0_c_double
+#+end_src
+
+** ~FESRateReport~
+
+gpr_fes_rate_report_t (ABI 1.23).
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+real(c_double) :: barrier_mean = 0.0_c_double
+real(c_double) :: barrier_std = 0.0_c_double
+real(c_double) :: barrier_lower = 0.0_c_double
+real(c_double) :: barrier_upper = 0.0_c_double
+real(c_double) :: prefactor_mean = 0.0_c_double
+real(c_double) :: prefactor_std = 0.0_c_double
+real(c_double) :: rate_mean = 0.0_c_double
+real(c_double) :: rate_std = 0.0_c_double
+real(c_double) :: rate_lower = 0.0_c_double
+real(c_double) :: rate_upper = 0.0_c_double
+integer(c_int) :: samples_requested = 0
+integer(c_int) :: samples_accepted = 0
+real(c_double) :: saddle_gradient_norm = 0.0_c_double
+#+end_src
+
 ** ~ModelConfig~
 
 GP/TP model configuration (gpr_model_config_t). The initializers are gpr_model_config_defaults(), which ModelConfig() returns.
@@ -295,6 +345,7 @@ real(c_double) :: es_t_min = 0.15d0
 real(c_double) :: es_delta_explore = 0.35d0
 integer(c_int) :: es_half_life = 50
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: vibrational_stencil = 0
 #+end_src
 
 ** ~DimerReport~
@@ -461,6 +512,7 @@ integer(c_int) :: cycles = 2
 integer(c_int) :: sweep = 0
 integer(c_int) :: force_stop_certificate = 0
 real(c_double) :: certificate_step = 0.0d0
+integer(c_int) :: vibrational_stencil = 0
 #+end_src
 
 ** ~PeriodicBandConfig~
@@ -656,6 +708,8 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%fit_stop_reason~ | ~gpmodel_fit_stop_reason~ |
 | ~%set_rff_features~ | ~gpmodel_set_rff_features~ |
 | ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
+| ~%set_rigid_null_deflation~ | ~gpmodel_set_rigid_null_deflation~ |
+| ~%get_rigid_null_deflation~ | ~gpmodel_get_rigid_null_deflation~ |
 | ~%predict_energy_variance_interval~ | ~gpmodel_predict_energy_variance_interval~ |
 | ~%noise_floor_report~ | ~gpmodel_noise_floor_report~ |
 | ~%mean_hessian_batch~ | ~gpmodel_mean_hessian_batch~ |
@@ -933,6 +987,28 @@ subroutine gpmodel_get_rff_selection(self, selection, ierr)
   class(GPModel), intent(in) :: self
   type(RFFSelection), intent(out) :: selection
   integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%set_rigid_null_deflation~
+
+Enable or disable rigid-motion nullspace deflation on training factorizations.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_rigid_null_deflation(self, enabled, ierr)
+  class(GPModel), intent(inout) :: self
+  logical, intent(in) :: enabled
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%get_rigid_null_deflation~
+
+Query whether rigid-motion nullspace deflation is enabled.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpmodel_get_rigid_null_deflation(self, ierr) result(enabled)
+  class(GPModel), intent(in) :: self
+  integer, intent(out), optional :: ierr
+  logical :: enabled
 #+end_src
 
 *** ~%predict_energy_variance_interval~
@@ -1464,6 +1540,105 @@ subroutine pot_release(self)
   class(PotentialHandle), intent(inout) :: self
 #+end_src
 
+** ~FESSurrogate~
+
+Gaussian process over a free energy F(s) on collective variables. Point arrays are s(dimension, n): one column per point.
+
+| Binding | Implementation |
+|---------+----------------|
+| ~%dimension~ | ~fes_dimension~ |
+| ~%n_observations~ | ~fes_n_observations~ |
+| ~%train~ | ~fes_train~ |
+| ~%predict~ | ~fes_predict~ |
+| ~%rate_path~ | ~fes_rate_path~ |
+| ~%is_valid~ | ~fes_is_valid~ |
+| ~%get_handle~ | ~fes_get_handle~ |
+| ~%release~ | ~fes_release~ |
+
+*** ~%dimension~
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_dimension(self) result(n)
+  class(FESSurrogate), intent(in) :: self
+  integer :: n
+#+end_src
+
+*** ~%n_observations~
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_n_observations(self) result(n)
+  class(FESSurrogate), intent(in) :: self
+  integer :: n
+#+end_src
+
+*** ~%train~
+
+Train on F at the columns of s. grad_F and grad_noise_var must have the shape of s (dimension x n). grad_present (n) is with them, or all three are absent. Any other shape is rejected.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine fes_train(self, s, F, F_noise_var, grad_F, grad_noise_var, grad_present, stat, errmsg)
+  class(FESSurrogate), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: s(:,:), F(:)
+  real(c_double), intent(in), optional :: F_noise_var(:)
+  real(c_double), intent(in), optional :: grad_F(:,:), grad_noise_var(:,:)
+  logical, intent(in), optional :: grad_present(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+*** ~%predict~
+
+Posterior mean F(n) at the n columns of s, with the mean gradient grad_F(dimension, n) and the latent variance var_F(n) when present. Outputs of any other shape are rejected unwritten.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine fes_predict(self, s, F, grad_F, var_F, stat, errmsg)
+  class(FESSurrogate), intent(in) :: self
+  real(c_double), intent(in), contiguous :: s(:,:)
+  real(c_double), intent(inout) :: F(:)
+  real(c_double), intent(inout), optional :: grad_F(:,:), var_F(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+*** ~%rate_path~
+
+Posterior-sampled Kramers rate along the columns of path. The indices are 1-based; diffusion(dimension) is the diagonal of the diffusion tensor.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine fes_rate_path(self, path, reactant, product, diffusion, config, report, stat, errmsg)
+  class(FESSurrogate), intent(in) :: self
+  real(c_double), intent(in), contiguous :: path(:,:)
+  integer, intent(in) :: reactant, product
+  real(c_double), intent(in), contiguous :: diffusion(:)
+  type(FESRateConfig), intent(in) :: config
+  type(FESRateReport), intent(inout) :: report
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+*** ~%is_valid~
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_is_valid(self) result(valid)
+  class(FESSurrogate), intent(in) :: self
+  logical :: valid
+#+end_src
+
+*** ~%get_handle~
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_get_handle(self) result(h)
+  class(FESSurrogate), intent(in) :: self
+  type(c_ptr) :: h
+#+end_src
+
+*** ~%release~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine fes_release(self)
+  class(FESSurrogate), intent(inout) :: self
+#+end_src
+
 * Callback interfaces
 
 Abstract interfaces for the procedures a search calls back.
@@ -1821,6 +1996,103 @@ integer(c_int) function c_gpr_bq_calibrate_loo_scores_checked(bq, probability, r
   type(*) :: report
   real(c_double) :: scores(*)
   integer(c_size_t), value :: n
+#+end_src
+
+** ~c_gpr_fes_config_init~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_config_init(out, out_size)
+  type(FESConfig), intent(inout) :: out
+  integer(c_size_t), value :: out_size
+#+end_src
+
+** ~c_gpr_fes_rate_config_init~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_rate_config_init(out, out_size)
+  type(FESRateConfig), intent(inout) :: out
+  integer(c_size_t), value :: out_size
+#+end_src
+
+** ~c_gpr_fes_create~
+
+#+begin_src fortran :eval no :why declaration-listing
+type(c_ptr) function c_gpr_fes_create(dimension, model_config, fes_config, grad_noise_var, grad_noise_var_len)
+  integer(c_int), value :: dimension
+  type(ModelConfig), intent(in) :: model_config
+  type(FESConfig), intent(in) :: fes_config
+  type(c_ptr), value :: grad_noise_var
+  integer(c_size_t), value :: grad_noise_var_len
+#+end_src
+
+** ~c_gpr_fes_destroy~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine c_gpr_fes_destroy(fes)
+  type(c_ptr), value :: fes
+#+end_src
+
+** ~c_gpr_fes_dimension~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_dimension(fes)
+  type(c_ptr), value :: fes
+#+end_src
+
+** ~c_gpr_fes_n_observations~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_n_observations(fes)
+  type(c_ptr), value :: fes
+#+end_src
+
+** ~c_gpr_fes_noise_from_weights_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_noise_from_weights_checked(weights, weights_len, reference_variance, min_relative_weight, noise, noise_len, n_obs)
+  real(c_double), intent(in) :: weights(*)
+  integer(c_size_t), value :: weights_len
+  real(c_double), value :: reference_variance, min_relative_weight
+  real(c_double) :: noise(*)
+  integer(c_size_t), value :: noise_len
+  integer(c_int), value :: n_obs
+#+end_src
+
+** ~c_gpr_fes_train_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_train_checked(fes, s, s_len, F, F_len, F_noise, F_noise_len, grad, grad_len, grad_noise, grad_noise_len, present, present_len, n_obs, dimension)
+  type(c_ptr), value :: fes
+  real(c_double), intent(in) :: s(*), F(*)
+  integer(c_size_t), value :: s_len, F_len
+  type(c_ptr), value :: F_noise, grad, grad_noise, present
+  integer(c_size_t), value :: F_noise_len, grad_len, grad_noise_len
+  integer(c_size_t), value :: present_len
+  integer(c_int), value :: n_obs, dimension
+#+end_src
+
+** ~c_gpr_fes_predict_batch_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_predict_batch_checked(fes, s, s_len, F, F_len, grad, grad_len, var, var_len, n_queries, dimension)
+  type(c_ptr), value :: fes
+  real(c_double), intent(in) :: s(*)
+  real(c_double) :: F(*)
+  type(c_ptr), value :: grad, var
+  integer(c_size_t), value :: s_len, F_len, grad_len, var_len
+  integer(c_int), value :: n_queries, dimension
+#+end_src
+
+** ~c_gpr_fes_rate_path_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_fes_rate_path_checked(fes, path, path_len, n_path, dimension, reactant_index, product_index, diffusion, diffusion_len, config, report)
+  type(c_ptr), value :: fes
+  real(c_double), intent(in) :: path(*), diffusion(*)
+  integer(c_size_t), value :: path_len, diffusion_len
+  integer(c_int), value :: n_path, dimension, reactant_index, product_index
+  type(FESRateConfig), intent(in) :: config
+  type(FESRateReport), intent(inout) :: report
 #+end_src
 
 ** ~gpr_lj_energy~
@@ -2373,6 +2645,17 @@ subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
 
+** ~gpr_neb_request_vibrational_stencil~
+
+Stencil of the next non-local NEB search on this thread. mode 0 measures every coordinate; mode 1 measures the vibrational directions. A local or periodic band takes LocalBandConfig instead.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_neb_request_vibrational_stencil(mode, stat, errmsg)
+  integer, intent(in) :: mode
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
 ** ~gpr_neb_search_gp~
 
 GP-accelerated NEB (gpr_neb_search_gp): R_initial and R_final hold every atom of atoms (3*n_atoms values); frozen atoms stay put and the oracle sees full-length arrays. config%mode must be GPR_NEB_GP_OIE or GPR_NEB_GP_AIE. model defaults to the gprn NEB GP settings.
@@ -2507,6 +2790,37 @@ function gpr_periodic_band_config_defaults() result(config)
   type(PeriodicBandConfig) :: config
 #+end_src
 
+** ~fes_config_defaults~
+
+gpr_fes_config_init() of the loaded library.
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_config_defaults() result(config)
+  type(FESConfig) :: config
+#+end_src
+
+** ~fes_rate_config_defaults~
+
+gpr_fes_rate_config_init() of the loaded library.
+
+#+begin_src fortran :eval no :why declaration-listing
+function fes_rate_config_defaults() result(config)
+  type(FESRateConfig) :: config
+#+end_src
+
+** ~fes_noise_from_weights~
+
+Noise variances from relative sample weights; an approximation that ignores correlation between samples (see the C reference). noise_var has one entry per weight.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine fes_noise_from_weights(weights, reference_variance, min_relative_weight, noise_var, stat, errmsg)
+  real(c_double), intent(in), contiguous :: weights(:)
+  real(c_double), intent(in) :: reference_variance, min_relative_weight
+  real(c_double), intent(inout) :: noise_var(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
 ** ~gpr_derivative_options_defaults~
 
 gpr_derivative_options_defaults() with struct_size set.
@@ -2628,7 +2942,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 20 |
+| ~GPR_C_ABI_MINOR~ | 23 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

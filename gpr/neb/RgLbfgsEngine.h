@@ -112,7 +112,7 @@ private:
 /// history the same way InternalLbfgsEngine does. A
 /// non-positive host s.y forgets dest pairs and takes the
 /// same limitMotion(1000.0 * force, max_move) force step.
-/// A host pair with non-finite or |s.y| < 1e-30 is not pushed
+/// A host pair with non-finite or abs(s.y) < 1e-30 is not pushed
 /// to dest, matching GlobalLBFGSOptimizer::update so dest rho
 /// is never 1/0.
 /// setCurvatureExclusion removes a nonpositive contribution from that

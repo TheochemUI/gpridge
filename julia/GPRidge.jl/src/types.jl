@@ -113,6 +113,7 @@ struct LocalBandConfig
     sweep::Cint
     force_stop_certificate::Cint
     certificate_step::Cdouble
+    vibrational_stencil::Cint
 end
 
 struct PeriodicBandConfig
@@ -171,6 +172,7 @@ struct DimerConfig
     es_delta_explore::Cdouble
     es_half_life::Cint
     use_ff_prior_mean::Cint
+    vibrational_stencil::Cint
 end
 
 struct DimerReport
@@ -211,6 +213,7 @@ struct CalibrationReport
     mean_log_predictive_density::Cdouble
 end
 
+"""Scalar GP and Bayesian quadrature configuration (ABI 1.17)."""
 struct BQConfig
     dimension::Cint
     kernel::Cint
@@ -237,6 +240,7 @@ struct BQConfig
     interpolate_candidate_noise::Cint
 end
 
+"""Posterior decomposition for a Bayesian quadrature integral."""
 struct BQIntegralReport
     mean::Cdouble
     variance::Cdouble
@@ -254,6 +258,10 @@ struct BQIntegralReport
     quadrature_models::Cint
 end
 
+"""
+Integral uncertainty split by source. `variance` is the historical report,
+including the leave-one-out factor.
+"""
 struct BQUncertainty
     mean::Cdouble
     variance::Cdouble
@@ -267,11 +275,13 @@ struct BQUncertainty
     quadrature_models::Cint
 end
 
+"""LOO summary plus the number of z-scores written separately."""
 struct BQLooReport
     summary::CalibrationReport
     z_score_count::Csize_t
 end
 
+"""Result of a Bayesian quadrature hyperparameter fit (ABI 1.17)."""
 struct BQFitReport
     objective::Cdouble
     log_determinant::Cdouble
@@ -281,6 +291,41 @@ struct BQFitReport
     n_lengthscales::Cint
     optimizer_iterations::Cint
     failed_trials::Cint
+end
+
+"""`gpr_fes_config_t` (ABI 1.23); fill it with `fes_config_defaults()`."""
+struct FESConfig
+    struct_size::Csize_t
+    kernel::Cint
+    ard::Cint
+end
+
+"""`gpr_fes_rate_config_t` (ABI 1.23); `beta` must be set."""
+struct FESRateConfig
+    struct_size::Csize_t
+    posterior_samples::Cint
+    seed::UInt64
+    beta::Cdouble
+    credible_mass::Cdouble
+    saddle_tolerance::Cdouble
+end
+
+"""`gpr_fes_rate_report_t` (ABI 1.23)."""
+struct FESRateReport
+    struct_size::Csize_t
+    barrier_mean::Cdouble
+    barrier_std::Cdouble
+    barrier_lower::Cdouble
+    barrier_upper::Cdouble
+    prefactor_mean::Cdouble
+    prefactor_std::Cdouble
+    rate_mean::Cdouble
+    rate_std::Cdouble
+    rate_lower::Cdouble
+    rate_upper::Cdouble
+    samples_requested::Cint
+    samples_accepted::Cint
+    saddle_gradient_norm::Cdouble
 end
 
 struct NebReport
@@ -380,6 +425,7 @@ struct LjParams
     sigma::Cdouble
 end
 
+"""Options of the derivative primitives (ABI 1.20)."""
 struct DerivativeOptions
     struct_size::Csize_t
     energy_unit::Cint
@@ -389,6 +435,7 @@ struct DerivativeOptions
     variance_step::Cdouble
 end
 
+"""Report of one derivative call (ABI 1.20)."""
 struct DerivativeReport
     struct_size::Csize_t
     energy_unit::Cint
@@ -402,6 +449,7 @@ struct DerivativeReport
     factor_appended::Cint
 end
 
+"""Prefactor options (ABI 1.20)."""
 struct HtstOptions
     struct_size::Csize_t
     enabled::Cint
@@ -415,6 +463,7 @@ struct HtstOptions
     variance_step::Cdouble
 end
 
+"""One half of the harmonic rate prefactor (ABI 1.20)."""
 struct HtstHalf
     struct_size::Csize_t
     status::Cint
@@ -464,7 +513,7 @@ const _LAYOUT = (
         (:lbfgs_auto_scale, 248), (:lbfgs_angle_reset, 252),
         (:lbfgs_distance_reset, 256), (:reparam_period, 260), (:reparam_tol, 264),
         (:use_ff_prior_mean, 272))),
-    (LocalBandConfig, 184, (
+    (LocalBandConfig, 192, (
         (:fraction, 0), (:radius, 8), (:window, 16), (:trust, 24),
         (:inner_max, 32), (:refit_iters, 36), (:inner_tol_factor, 40),
         (:phase, 48), (:refit_every, 52), (:noise, 56), (:pair_cutoff, 64),
@@ -474,12 +523,12 @@ const _LAYOUT = (
         (:grow_radius, 120), (:safeguard, 128), (:keep_memory, 132),
         (:residual, 136), (:pair_split, 144), (:pair_tail_refresh, 152),
         (:cycles, 160), (:sweep, 164), (:force_stop_certificate, 168),
-        (:certificate_step, 176))),
+        (:certificate_step, 176), (:vibrational_stencil, 184))),
     (PeriodicBandConfig, 48, (
         (:fmax, 0), (:spring_constant, 8), (:max_move, 16), (:steps, 24),
         (:climb, 28), (:initial, 32), (:seed, 36), (:verbose, 40),
         (:convergence_norm, 44))),
-    (DimerConfig, 320, (
+    (DimerConfig, 328, (
         (:dimer_sep, 0), (:T_dimer, 8), (:conv_norm, 16), (:T_anglerot_init, 24),
         (:num_iter_initrot, 32), (:T_anglerot_gp, 40), (:num_iter_rot_gp, 48),
         (:initrot_nogp, 52), (:step_length, 56), (:max_step_length, 64),
@@ -494,7 +543,8 @@ const _LAYOUT = (
         (:use_zbl_prior_mean, 260), (:report_level, 264),
         (:es_use_adaptive_threshold, 268), (:es_threshold, 272),
         (:es_adaptive_A, 280), (:es_adaptive_floor, 288), (:es_t_min, 296),
-        (:es_delta_explore, 304), (:es_half_life, 312), (:use_ff_prior_mean, 316))),
+        (:es_delta_explore, 304), (:es_half_life, 312), (:use_ff_prior_mean, 316),
+        (:vibrational_stencil, 320))),
     (DimerReport, 96, (
         (:struct_size, 0), (:converged, 8), (:stop, 12), (:curvature, 16),
         (:final_force_norm, 24), (:n_force_calls, 32), (:n_gp_calls, 40),

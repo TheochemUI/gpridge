@@ -411,8 +411,8 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
 {
     const Entry* entry = find(request.potential);
     if (engineRequestIsPlugin(request))
-        return resolvePlugin(request, entry ? entry->library : nullptr,
-                             binding, err);
+        return resolvePlugin(request, entry ? entry->library : nullptr, binding,
+                             err);
     if (entry == nullptr) {
         err =
             "no engine is registered for potential '" + request.potential + "'";

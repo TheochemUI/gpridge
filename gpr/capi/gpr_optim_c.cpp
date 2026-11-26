@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <initializer_list>
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include "gpr_optim.hpp"
+#include "gpr_optim_testing.h"
 #include "gpr_optim_version.h"
 #include "gpr_sbom_digest.h"
 
@@ -37,6 +39,7 @@
 #include "../ParameterDefaults.h"
 #include "../auxiliary/MinImage.h"
 #include "../bo/BayesianQuadrature.h"
+#include "../bo/FreeEnergySurrogate.h"
 #include "../linalg/LinalgThreads.h"
 #include "../linalg/TeamFactor.h"
 #include "../linalg/TrainingProduct.h"
@@ -78,12 +81,18 @@ struct NebRequest {
     bool enable = false;
     double step = 0.0;
     int use_sidpp = -1;
+    int vibrational_stencil = -1;
 };
 static thread_local NebRequest g_neb_request;
 
 void gpr::capi::detail::clear_sidpp_request() noexcept
 {
     g_neb_request.use_sidpp = -1;
+}
+
+void gpr::capi::detail::clear_vibrational_stencil_request() noexcept
+{
+    g_neb_request.vibrational_stencil = -1;
 }
 
 using gpr::capi::detail::NebRequestScope;
@@ -220,6 +229,14 @@ static int status_from_exception() noexcept
         return fail(GPR_ERR_CHOLESKY, e.what());
     } catch (const gpr::bo::BayesianQuadratureInferenceError& e) {
         return fail(GPR_ERR_OPTIMIZER, e.what());
+    } catch (const gpr::bo::FreeEnergyCholeskyError& e) {
+        return fail(GPR_ERR_CHOLESKY, e.what());
+    } catch (const gpr::bo::FreeEnergyInferenceError& e) {
+        return fail(GPR_ERR_OPTIMIZER, e.what());
+    } catch (const gpr::bo::FreeEnergyRateUnsupportedError& e) {
+        return fail(GPR_ERR_UNSUPPORTED, e.what());
+    } catch (const gpr::bo::FreeEnergySaddleNotFoundError& e) {
+        return fail(GPR_ERR_NOT_CONVERGED, e.what());
     } catch (const std::exception& e) {
         return fail(g_oracle_failed ? GPR_ERR_ORACLE : GPR_ERR_INTERNAL,
                     e.what());
@@ -267,6 +284,10 @@ struct gpr_model_s {
 
 struct gpr_bq_s {
     std::unique_ptr<gpr::bo::BayesianQuadratureModel> model;
+};
+
+struct gpr_fes_s {
+    std::unique_ptr<gpr::bo::FreeEnergySurrogate> model;
 };
 
 struct gpr_atoms_s {
@@ -370,6 +391,7 @@ struct LiveHandles {
     std::unordered_set<gpr_potential_s*> potentials;
     std::unordered_set<gpr_neb_s*> neb;
     std::unordered_set<gpr_bq_s*> bq;
+    std::unordered_set<gpr_fes_s*> fes;
 };
 
 static LiveHandles& live_handles()
@@ -953,6 +975,7 @@ static gpr_dimer_config_t dimer_config_from_parameters(
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
     c.report_level = p.report_level.value;
+    c.vibrational_stencil = 0;
     return c;
 }
 
@@ -1064,6 +1087,11 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     return c;
 }
 
+static gpr::optim::VibrationalStencil vibrational_stencil_from_config(int value)
+{
+    return gpr::optim::vibrationalStencilFromInt(value);
+}
+
 static void apply_local_band_config(const gpr_local_band_config_t& local,
                                     gpr::neb::GPNEBConfig& cfg)
 {
@@ -1099,6 +1127,8 @@ static void apply_local_band_config(const gpr_local_band_config_t& local,
     if (local.force_stop_certificate != 0) cfg.force_stop_certificate = true;
     if (std::isfinite(local.certificate_step) && local.certificate_step > 0.0)
         cfg.ci_stencil_step = local.certificate_step;
+    cfg.vibrational_stencil =
+        vibrational_stencil_from_config(local.vibrational_stencil);
 }
 
 gpr_local_band_config_t gpr_local_band_config_defaults(void)
@@ -1135,6 +1165,7 @@ gpr_local_band_config_t gpr_local_band_config_defaults(void)
     c.sweep = native.gp_local_sweep ? 1 : 0;
     c.force_stop_certificate = native.force_stop_certificate ? 1 : 0;
     c.certificate_step = 0.0;
+    c.vibrational_stencil = static_cast<int>(native.vibrational_stencil);
     return c;
 }
 
@@ -1172,6 +1203,16 @@ int gpr_neb_request_sidpp(int enable)
         return fail(GPR_ERR_INVALID_ARG,
                     "use_sidpp must be 0 (classic IDPP) or 1 (SIDPP)");
     g_neb_request.use_sidpp = enable;
+    clear_error();
+    return GPR_SUCCESS;
+}
+
+int gpr_neb_request_vibrational_stencil(int mode)
+{
+    if (mode != 0 && mode != 1)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "vibrational_stencil must be 0 (full) or 1 (vibrational)");
+    g_neb_request.vibrational_stencil = mode;
     clear_error();
     return GPR_SUCCESS;
 }
@@ -3907,13 +3948,18 @@ int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
         return bad;
     const bool needs_model = parsed.mode != GPR_HTST_MEASURED;
     // A mode that uses the model reports a dead or untrained model before
-    // the oracle requirement. MEASURED has no model, so a missing oracle
-    // there is still "needs an oracle".
+    // the oracle requirement. MEASURED still needs an oracle; a model, when
+    // present, supplies geometry and must match x when masses are supplied.
     if (needs_model) {
         if (const int live = guard_model(__func__, model)) return live;
         if (!model->trained || model->model == nullptr)
             return GPR_FAIL(GPR_ERR_NOT_TRAINED);
         if (n_coords != model->n_coords)
+            return fail(GPR_ERR_INVALID_ARG,
+                        "gpr_htst_half: n_coords mismatch with training");
+    } else if (model != nullptr) {
+        if (const int live = guard_model(__func__, model)) return live;
+        if (n_masses > 0 && model->n_coords > 0 && n_coords != model->n_coords)
             return fail(GPR_ERR_INVALID_ARG,
                         "gpr_htst_half: n_coords mismatch with training");
     }
@@ -3939,8 +3985,18 @@ int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
         oracle ? c_gradient_oracle(oracle, user_data, n_coords, failed)
                : htst::GradientOracle{};
     const htst::Half core = run_search(failed, [&] {
-        if (parsed.mode == GPR_HTST_MEASURED)
-            return htst::measured(gradient, point, core_kind, core_options);
+        if (parsed.mode == GPR_HTST_MEASURED) {
+            htst::Options measured_options = core_options;
+            if (model != nullptr && model->initialized) {
+                std::lock_guard<std::mutex> lock(model->derivative_mutex);
+                const gpr::AtomsConfiguration& atoms =
+                    model->model != nullptr ? model->model->getAtomsConfig()
+                                            : model->atoms_config;
+                measured_options =
+                    htst::geometryOptions(core_options, atoms, point.size());
+            }
+            return htst::measured(gradient, point, core_kind, measured_options);
+        }
         std::unique_lock<std::mutex> lock(model->derivative_mutex);
         if (parsed.mode == GPR_HTST_SURROGATE)
             return htst::surrogate(*model->model, point, core_kind,
@@ -4116,6 +4172,380 @@ int gpr_neb_result_prefactor_checked(gpr_neb_t result, int point,
 }
 
 // ======================================================================
+// Section 6e: Free-energy surrogate
+// ======================================================================
+
+static int guard_fes(const char* function, gpr_fes_t fes)
+{
+    if (!fes) return fail_in(function, GPR_ERR_NULL_HANDLE);
+    if (handle_is_live(live_handles().fes, fes)) return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": fes handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+}  // extern "C"
+
+// The first min(out_size, sizeof(T)) bytes of defaults, with struct_size set
+// to that count.
+template <class T>
+static int init_size_prefixed(const char* function, T* out,
+                              std::size_t out_size, T defaults)
+{
+    if (!out || out_size < sizeof(std::size_t)) {
+        const std::string message =
+            std::string(function) +
+            ": out must hold at least its struct_size field";
+        return fail(GPR_ERR_INVALID_ARG, message.c_str());
+    }
+    const std::size_t shared = std::min(out_size, sizeof(T));
+    defaults.struct_size = shared;
+    std::memcpy(out, &defaults, shared);
+    return GPR_SUCCESS;
+}
+
+// The caller's first struct_size bytes over the defaults.
+template <class T>
+static T read_size_prefixed(const T& in, T defaults)
+{
+    std::memcpy(&defaults, &in, std::min(in.struct_size, sizeof(T)));
+    defaults.struct_size = sizeof(T);
+    return defaults;
+}
+
+extern "C" {
+
+static gpr_fes_config_t fes_config_defaults()
+{
+    gpr_fes_config_t config{};
+    config.struct_size = sizeof(config);
+    config.kernel = GPR_BQ_KERNEL_SE;
+    config.ard = 0;
+    return config;
+}
+
+static gpr_fes_rate_config_t fes_rate_config_defaults()
+{
+    gpr_fes_rate_config_t config{};
+    config.struct_size = sizeof(config);
+    config.posterior_samples = 2048;
+    config.seed = 0;
+    config.beta = 0.0;
+    config.credible_mass = 0.95;
+    config.saddle_tolerance = 1e-6;
+    return config;
+}
+
+int gpr_fes_config_init(gpr_fes_config_t* out, size_t out_size)
+{
+    GPR_TRY
+    return init_size_prefixed(__func__, out, out_size, fes_config_defaults());
+    GPR_CATCH
+}
+
+int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size)
+{
+    GPR_TRY
+    return init_size_prefixed(__func__, out, out_size,
+                              fes_rate_config_defaults());
+    GPR_CATCH
+}
+
+gpr_fes_t gpr_fes_create(int dimension, const gpr_model_config_t* model_config,
+                         const gpr_fes_config_t* fes_config,
+                         const double* grad_noise_var,
+                         size_t grad_noise_var_len)
+{
+    GPR_TRY
+    if (grad_noise_var != nullptr) {
+        if (dimension <= 0 ||
+            grad_noise_var_len != static_cast<std::size_t>(dimension)) {
+            fail(GPR_ERR_INVALID_ARG,
+                 "gpr_fes_create: grad_noise_var needs one entry per "
+                 "dimension");
+            return nullptr;
+        }
+    } else if (grad_noise_var_len != 0) {
+        fail(GPR_ERR_INVALID_ARG,
+             "gpr_fes_create: grad_noise_var is NULL with a nonzero length");
+        return nullptr;
+    }
+    const gpr_model_config_t model =
+        model_config != nullptr ? *model_config : gpr_model_config_defaults();
+    if (fes_config != nullptr && fes_config->struct_size < sizeof(size_t)) {
+        fail(GPR_ERR_INVALID_ARG,
+             "gpr_fes_create: fes_config->struct_size is not set");
+        return nullptr;
+    }
+    const gpr_fes_config_t fes =
+        fes_config != nullptr
+            ? read_size_prefixed(*fes_config, fes_config_defaults())
+            : fes_config_defaults();
+    if (dimension <= 0 || (fes.ard != 0 && fes.ard != 1) ||
+        model.optim_alg != GPR_OPT_SCG) {
+        fail(GPR_ERR_INVALID_ARG,
+             "gpr_fes_create: dimension must be positive, ard 0 or 1 and "
+             "optim_alg GPR_OPT_SCG");
+        return nullptr;
+    }
+    if (fes.kernel != GPR_BQ_KERNEL_SE) {
+        fail(GPR_ERR_UNSUPPORTED,
+             "gpr_fes_create: only the squared-exponential kernel is "
+             "supported");
+        return nullptr;
+    }
+    if (model.const_sigma2 != 0.0 || model.use_zbl_prior_mean != 0 ||
+        model.use_ff_prior_mean != 0) {
+        fail(GPR_ERR_UNSUPPORTED,
+             "gpr_fes_create: const_sigma2 and the ZBL and force-field "
+             "prior means are not supported");
+        return nullptr;
+    }
+    gpr::bo::FreeEnergySurrogateConfig config;
+    config.ard = fes.ard == 1;
+    config.noise_variance = model.sigma2;
+    config.jitter_variance = model.jitter_sigma2;
+    config.signal_variance = model.magn_sigma2;
+    config.max_iter = model.max_iter;
+    config.tol_func = model.tol_func;
+    config.tol_sol = model.tol_sol;
+    config.report_level = model.report_level;
+    if (grad_noise_var != nullptr) {
+        config.gradient_noise_variance =
+            Eigen::Map<const Eigen::VectorXd>(grad_noise_var, dimension);
+    }
+    auto result = std::make_unique<gpr_fes_s>();
+    result->model =
+        std::make_unique<gpr::bo::FreeEnergySurrogate>(dimension, config);
+    return publish_handle(live_handles().fes, std::move(result));
+    GPR_CATCH_NULL
+}
+
+void gpr_fes_destroy(gpr_fes_t fes)
+{
+    clear_non_oracle_error();
+    if (!fes) return;
+    destroy_retired(__func__, "fes", fes,
+                    retire_handle(live_handles().fes, fes));
+}
+
+int gpr_fes_dimension(gpr_fes_t fes)
+{
+    if (!usable_or_null(__func__, "fes", live_handles().fes, fes)) return 0;
+    return fes->model->dimension();
+}
+
+int gpr_fes_n_observations(gpr_fes_t fes)
+{
+    if (!usable_or_null(__func__, "fes", live_handles().fes, fes)) return 0;
+    return fes->model->observationCount();
+}
+
+int gpr_fes_noise_from_weights_checked(const double* weights,
+                                       size_t weights_len,
+                                       double reference_variance,
+                                       double min_relative_weight,
+                                       double* noise_var_out,
+                                       size_t noise_var_len, int n_obs)
+{
+    GPR_TRY
+    const long long count = n_obs > 0 ? n_obs : -1;
+    GPR_CHECK_EXTENT("weights", weights, weights_len, count);
+    GPR_CHECK_EXTENT("noise_var_out", noise_var_out, noise_var_len, count);
+    if (!weights || !noise_var_out || n_obs <= 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const Eigen::VectorXd noise = gpr::bo::freeEnergyNoiseFromWeights(
+        Eigen::Map<const Eigen::VectorXd>(weights, n_obs), reference_variance,
+        min_relative_weight);
+    std::copy(noise.data(), noise.data() + n_obs, noise_var_out);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_fes_train_checked(gpr_fes_t fes, const double* s, size_t s_len,
+                          const double* F, size_t F_len,
+                          const double* F_noise_var, size_t F_noise_var_len,
+                          const double* grad_F, size_t grad_F_len,
+                          const double* grad_noise_var,
+                          size_t grad_noise_var_len,
+                          const uint8_t* grad_present, size_t grad_present_len,
+                          int n_obs, int dimension)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_obs, dimension);
+    const long long rows = n_obs > 0 ? n_obs : -1;
+    GPR_CHECK_EXTENT("s", s, s_len, grid);
+    GPR_CHECK_EXTENT("F", F, F_len, rows);
+    if (F_noise_var != nullptr) {
+        GPR_CHECK_EXTENT("F_noise_var", F_noise_var, F_noise_var_len, rows);
+    } else if (F_noise_var_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const bool no_gradients = grad_F == nullptr && grad_F_len == 0 &&
+                              grad_noise_var == nullptr &&
+                              grad_noise_var_len == 0 &&
+                              grad_present == nullptr && grad_present_len == 0;
+    if (!no_gradients) {
+        if (!grad_F || !grad_noise_var || !grad_present) {
+            return fail(GPR_ERR_INVALID_ARG,
+                        "gpr_fes_train_checked: grad_F, grad_noise_var and "
+                        "grad_present are all given or all NULL with length 0");
+        }
+        GPR_CHECK_EXTENT("grad_F", grad_F, grad_F_len, grid);
+        GPR_CHECK_EXTENT("grad_noise_var", grad_noise_var, grad_noise_var_len,
+                         grid);
+        if (rows >= 0 &&
+            grad_present_len < static_cast<unsigned long long>(rows)) {
+            const std::string message =
+                "gpr_fes_train_checked: grad_present holds " +
+                std::to_string(grad_present_len) +
+                " flags but the call reads " + std::to_string(rows);
+            return fail(GPR_ERR_INVALID_ARG, message.c_str());
+        }
+    }
+    if (const int live = guard_fes(__func__, fes)) return live;
+    if (!s || !F || n_obs <= 0 || dimension != fes->model->dimension()) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    gpr::bo::FreeEnergyObservations observations;
+    observations.points = bq_matrix(s, n_obs, dimension);
+    observations.values = Eigen::Map<const Eigen::VectorXd>(F, n_obs);
+    observations.value_noise =
+        F_noise_var != nullptr
+            ? Eigen::VectorXd(
+                  Eigen::Map<const Eigen::VectorXd>(F_noise_var, n_obs))
+            : Eigen::VectorXd::Zero(n_obs);
+    if (!no_gradients) {
+        observations.gradient_present.resize(static_cast<std::size_t>(n_obs));
+        observations.gradients = Eigen::MatrixXd::Zero(n_obs, dimension);
+        observations.gradient_noise = Eigen::MatrixXd::Zero(n_obs, dimension);
+        for (int i = 0; i < n_obs; ++i) {
+            if (grad_present[i] > 1) {
+                return fail(GPR_ERR_INVALID_ARG,
+                            "gpr_fes_train_checked: grad_present flags must "
+                            "be 0 or 1");
+            }
+            observations.gradient_present[static_cast<std::size_t>(i)] =
+                grad_present[i] == 1;
+            if (grad_present[i] == 0) continue;
+            const std::size_t offset = static_cast<std::size_t>(i) *
+                                       static_cast<std::size_t>(dimension);
+            observations.gradients.row(i) =
+                Eigen::Map<const Eigen::RowVectorXd>(grad_F + offset,
+                                                     dimension);
+            observations.gradient_noise.row(i) =
+                Eigen::Map<const Eigen::RowVectorXd>(grad_noise_var + offset,
+                                                     dimension);
+        }
+    }
+    fes->model->train(observations);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_fes_predict_batch_checked(gpr_fes_t fes, const double* s_query,
+                                  size_t s_query_len, double* F_out,
+                                  size_t F_len, double* grad_F_out,
+                                  size_t grad_F_len, double* var_F_out,
+                                  size_t var_F_len, int n_queries,
+                                  int dimension)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_queries, dimension);
+    const long long rows = n_queries > 0 ? n_queries : -1;
+    GPR_CHECK_EXTENT("s_query", s_query, s_query_len, grid);
+    GPR_CHECK_EXTENT("F_out", F_out, F_len, rows);
+    if (grad_F_out != nullptr) {
+        GPR_CHECK_EXTENT("grad_F_out", grad_F_out, grad_F_len, grid);
+    } else if (grad_F_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (var_F_out != nullptr) {
+        GPR_CHECK_EXTENT("var_F_out", var_F_out, var_F_len, rows);
+    } else if (var_F_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (const int live = guard_fes(__func__, fes)) return live;
+    if (!fes->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!s_query || !F_out || n_queries <= 0 ||
+        dimension != fes->model->dimension() || !all_finite(s_query, grid)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    Eigen::VectorXd means;
+    Eigen::MatrixXd gradients;
+    Eigen::VectorXd variances;
+    fes->model->predict(bq_matrix(s_query, n_queries, dimension), means,
+                        grad_F_out != nullptr ? &gradients : nullptr,
+                        var_F_out != nullptr ? &variances : nullptr);
+    std::copy(means.data(), means.data() + n_queries, F_out);
+    if (grad_F_out != nullptr) {
+        bq_row_major_view(grad_F_out, n_queries, dimension) = gradients;
+    }
+    if (var_F_out != nullptr) {
+        std::copy(variances.data(), variances.data() + n_queries, var_F_out);
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_fes_rate_path_checked(gpr_fes_t fes, const double* path,
+                              size_t path_len, int n_path, int dimension,
+                              int reactant_index, int product_index,
+                              const double* diffusion, size_t diffusion_len,
+                              const gpr_fes_rate_config_t* config,
+                              gpr_fes_rate_report_t* report)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_path, dimension);
+    GPR_CHECK_EXTENT("path", path, path_len, grid);
+    if (!diffusion || dimension <= 0 ||
+        diffusion_len != static_cast<std::size_t>(dimension)) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_fes_rate_path_checked: diffusion needs one entry "
+                    "per dimension");
+    }
+    if (const int live = guard_fes(__func__, fes)) return live;
+    if (!fes->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!path || !config || !report || n_path <= 0 ||
+        dimension != fes->model->dimension() || !all_finite(path, grid) ||
+        config->struct_size < sizeof(size_t) ||
+        report->struct_size < sizeof(size_t)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const gpr_fes_rate_config_t settings =
+        read_size_prefixed(*config, fes_rate_config_defaults());
+    gpr::bo::KramersRateConfig rate;
+    rate.posterior_samples = settings.posterior_samples;
+    rate.seed = settings.seed;
+    rate.beta = settings.beta;
+    rate.diffusion = Eigen::Map<const Eigen::VectorXd>(diffusion, dimension);
+    rate.credible_mass = settings.credible_mass;
+    rate.saddle_tolerance = settings.saddle_tolerance;
+    const gpr::bo::KramersRateSummary summary =
+        fes->model->pathRate(bq_matrix(path, n_path, dimension), reactant_index,
+                             product_index, rate);
+    gpr_fes_rate_report_t result{};
+    result.struct_size = std::min(report->struct_size, sizeof(result));
+    result.barrier_mean = summary.barrier_mean;
+    result.barrier_std = summary.barrier_std;
+    result.barrier_lower = summary.barrier_lower;
+    result.barrier_upper = summary.barrier_upper;
+    result.prefactor_mean = summary.prefactor_mean;
+    result.prefactor_std = summary.prefactor_std;
+    result.rate_mean = summary.rate_mean;
+    result.rate_std = summary.rate_std;
+    result.rate_lower = summary.rate_lower;
+    result.rate_upper = summary.rate_upper;
+    result.samples_requested = summary.samples_requested;
+    result.samples_accepted = summary.samples_accepted;
+    result.saddle_gradient_norm = summary.saddle_gradient_norm;
+    std::memcpy(report, &result, std::min(report->struct_size, sizeof(result)));
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+// ======================================================================
 // Section 7: Hyperparameter Access
 // ======================================================================
 
@@ -4241,6 +4671,46 @@ int gpr_model_set_rff_features(gpr_model_t model, int n_features,
     } else {
         model->model->setRFFFeaturesRequested(n_features);
     }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_set_rigid_null_deflation(gpr_model_t model, int enabled)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (enabled != 0 && enabled != 1) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "rigid_null_deflation enabled must be 0 or 1");
+    }
+    if (model->type == GPR_MODEL_TP && enabled != 0) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "rigid_null_deflation is only supported for GP models");
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (enabled != 0) {
+        return fail(
+            GPR_ERR_UNSUPPORTED,
+            "rigid_null_deflation is not supported on ScaLAPACK builds");
+    }
+#endif
+    const bool enable_flag = enabled != 0;
+    const bool was_enabled = model->model->rigidNullDeflationEnabled();
+    model->model->setRigidNullDeflation(enable_flag);
+    if (enable_flag != was_enabled) {
+        model->trained = false;
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_get_rigid_null_deflation(gpr_model_t model, int* out)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *out = model->model->rigidNullDeflationEnabled() ? 1 : 0;
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -4668,6 +5138,9 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
     // displacement; 0 keeps the library step.
     if (std::isfinite(report.certificate_step) && report.certificate_step > 0.0)
         dimer.setForceStopCertificateStep(report.certificate_step);
+    if (config != nullptr)
+        dimer.setVibrationalStencil(
+            vibrational_stencil_from_config(config->vibrational_stencil));
 
     dimer.execute(wrapper);
     const int certificate_calls = dimer.getForceStopCertificateCalls();
@@ -4931,10 +5404,18 @@ static void apply_sidpp_request(gpr::neb::GPNEBConfig& neb_cfg)
         neb_cfg.use_sidpp = g_neb_request.use_sidpp != 0;
 }
 
+static void apply_vibrational_request(gpr::neb::GPNEBConfig& neb_cfg)
+{
+    if (g_neb_request.vibrational_stencil < 0) return;
+    neb_cfg.vibrational_stencil =
+        vibrational_stencil_from_config(g_neb_request.vibrational_stencil);
+}
+
 static void consume_neb_request(gpr::neb::GPNEBConfig& neb_cfg)
 {
     apply_certificate_request(neb_cfg);
     apply_sidpp_request(neb_cfg);
+    apply_vibrational_request(neb_cfg);
     g_neb_request = {};
 }
 
@@ -5579,7 +6060,8 @@ static gpr_neb_t run_periodic_band(
     apply_local_band_config(knobs, neb_cfg);
     /* band.initial alone chooses the initializer, so the SIDPP request is
      * dropped unread. The certificate request goes last so that its step
-     * wins over knobs.certificate_step. */
+     * wins over knobs.certificate_step. The local struct owns the stencil,
+     * so a pending vibrational-stencil request is dropped unread. */
     apply_certificate_request(neb_cfg);
     g_neb_request = {};
     return run_configured_local_band(std::move(full_oracle), atoms, box,
@@ -6504,6 +6986,38 @@ int gpr_check_model_package(const char* path)
     GPR_CATCH
 }
 }  // extern "C"
+
+namespace gpr::capi::testing {
+
+gpr::GaussianProcessRegression* nativeModel(gpr_model_t model) noexcept
+{
+    if (!model || !handle_is_live(live_handles().models, model) ||
+        model->type != GPR_MODEL_GP || !model->initialized)
+        return nullptr;
+    return model->model.get();
+}
+
+int setHssvdBackend(gpr_model_t model, gpr_hssvd_backend_t selection)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (selection != GPR_HSSVD_BACKEND_DEFAULT &&
+        selection != GPR_HSSVD_BACKEND_HSSVD &&
+        selection != GPR_HSSVD_BACKEND_CHOLESKY)
+        return fail(GPR_ERR_INVALID_ARG, "invalid HS-SVD backend selection");
+    model->hssvd_backend = selection;
+    model->model->setHssvdBackend(selection != GPR_HSSVD_BACKEND_CHOLESKY);
+    model->model->updateModelWithFullData(model->training_data);
+    if (!model->model->isDecomposedSuccessfully())
+        return fail(GPR_ERR_CHOLESKY,
+                    "conditioning on the training data failed after the "
+                    "posterior backend changed");
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+}  // namespace gpr::capi::testing
 
 namespace gpr::capi {
 
