@@ -105,6 +105,12 @@ class GPDimer(ObservableDriver):
         report goes to standard error, and level 0 writes none of it. The
         one-shot diagnostics that the library prints with ``fprintf`` (the
         ``[hssvd]`` conditioning line) are not part of that report.
+    vibrational_stencil : {"full", "vibrational"}, default "full"
+        Coordinates the force-stop stencil displaces. ``"full"`` measures
+        every Cartesian coordinate. ``"vibrational"`` measures only the
+        vibrational directions and can call a borderline mode resolved
+        where ``"full"`` calls it unresolved. A lone atom is measured in
+        every coordinate either way.
     convergence_force_norm : {"l2", "linf", "max_force_on_atom"}, optional
         Norm of the midpoint force that ``fmax`` is compared with. The
         default ``None`` keeps the L2 norm of the whole force vector.
@@ -150,6 +156,7 @@ class GPDimer(ObservableDriver):
         logfile: Any = None,
         trajectory: Any = None,
         convergence_force_norm: Any = None,
+        vibrational_stencil: str = "full",
     ):
         self.atoms = atoms.copy()
         """Working copy of the start geometry. After :meth:`run` it holds the
@@ -163,6 +170,9 @@ class GPDimer(ObservableDriver):
         self.verbose = bool(verbose)
         self.model_profile = model_profile
         self.convergence_force_norm = _resolve_force_norm(convergence_force_norm)
+        self.vibrational_stencil = str(vibrational_stencil).lower()
+        if self.vibrational_stencil not in ("full", "vibrational"):
+            raise ValueError("vibrational_stencil must be full or vibrational")
 
         n_atoms = len(self.atoms)
         frozen = _frozen_indices(self.atoms)
@@ -332,6 +342,7 @@ class GPDimer(ObservableDriver):
             dimer.set_max_oracle_calls(int(max_oracle_calls))
         if max_wall_seconds is not None:
             dimer.set_max_wall_seconds(float(max_wall_seconds))
+        dimer.set_vibrational_stencil(self.vibrational_stencil)
 
         potential = PotentialWrapper(self._make_force_callback())
 

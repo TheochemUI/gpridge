@@ -2158,6 +2158,26 @@ NB_MODULE(_core, m) {
            "True potential evaluations the force-stop index stencil "
            "spent.")
       .def(
+          "set_vibrational_stencil",
+          [](atmd::AtomicDimer &self, nb::object mode) {
+            if (nb::isinstance<gpr::optim::VibrationalStencil>(mode)) {
+              self.setVibrationalStencil(
+                  nb::cast<gpr::optim::VibrationalStencil>(mode));
+              return;
+            }
+            gpr::optim::VibrationalStencil parsed;
+            if (!gpr::optim::parseVibrationalStencil(
+                    nb::cast<std::string>(mode), parsed))
+              throw std::invalid_argument(
+                  "vibrational_stencil must be full or vibrational");
+            self.setVibrationalStencil(parsed);
+          },
+          "mode"_a,
+          "full measures every coordinate of the force-stop stencil. "
+          "vibrational measures only the vibrational directions and can "
+          "resolve a borderline mode that full leaves unresolved. A lone "
+          "atom is measured in every coordinate either way.")
+      .def(
           "get_termination_reason",
           [](const atmd::AtomicDimer &self) {
             using R = atmd::DimerRelaxationTerminationReason;
@@ -3700,6 +3720,11 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::ci_index_certificate)
       .def_rw("force_stop_certificate",
               &gpr::neb::GPNEBConfig::force_stop_certificate)
+      .def_rw("vibrational_stencil",
+              &gpr::neb::GPNEBConfig::vibrational_stencil,
+              "full measures every coordinate. vibrational measures only "
+              "the vibrational directions and can resolve a borderline mode "
+              "that full leaves unresolved.")
       .def_rw("band_leak_bound", &gpr::neb::GPNEBConfig::band_leak_bound)
       .def_rw("first_attempt_wall_seconds",
               &gpr::neb::GPNEBConfig::first_attempt_wall_seconds)
@@ -4360,6 +4385,12 @@ NB_MODULE(_core, m) {
       .value("Hssvd", GPR_HSSVD_BACKEND_HSSVD)
       .value("Cholesky", GPR_HSSVD_BACKEND_CHOLESKY);
 
+  nb::enum_<gpr::optim::VibrationalStencil>(
+      m, "VibrationalStencil", nb::is_arithmetic(),
+      "Coordinates a true-oracle Hessian stencil displaces.")
+      .value("Full", gpr::optim::VibrationalStencil::Full)
+      .value("Vibrational", gpr::optim::VibrationalStencil::Vibrational);
+
   nb::enum_<gpr::neb::PeriodicBandInitial>(
       m, "PeriodicBandInitial", nb::is_arithmetic(),
       "Initial path construction for periodic local bands.")
@@ -4405,6 +4436,10 @@ NB_MODULE(_core, m) {
       .def_rw("sweep", &gpr_local_band_config_t::sweep)
       .def_rw("force_stop_certificate",
               &gpr_local_band_config_t::force_stop_certificate)
+      .def_rw("vibrational_stencil",
+              &gpr_local_band_config_t::vibrational_stencil,
+              "0 measures every coordinate. 1 measures the vibrational "
+              "directions. Any other value is rejected.")
       .def_rw("certificate_step", &gpr_local_band_config_t::certificate_step);
 
   nb::class_<gpr_periodic_band_config_t>(
@@ -4457,6 +4492,21 @@ NB_MODULE(_core, m) {
       "they discard a pending SIDPP request.");
 
   m.def(
+      "neb_request_vibrational_stencil",
+      [](int mode) {
+        const int rc = gpr_neb_request_vibrational_stencil(mode);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "mode"_a,
+      "Stencil of the next non-local NEB search on this thread.\n\n"
+      "0 measures every coordinate. 1 measures the vibrational directions\n"
+      "and can resolve a borderline mode that 0 leaves unresolved. A local\n"
+      "or periodic band takes LocalBandConfig.vibrational_stencil instead.\n"
+      "gp_neb and run_ocineb take GPNEBConfig.vibrational_stencil and\n"
+      "discard a pending request.");
+
+  m.def(
       "neb_search_potential",
       [](pot::PotentialWrapper &potential,
          nb::ndarray<const int, nb::numpy> atomic_numbers,
@@ -4480,6 +4530,10 @@ NB_MODULE(_core, m) {
                            &gpr_potential_destroy);
         if (!cpot)
           raise_for_c_status(gpr_last_status());
+        const int stencil_rc = gpr_neb_request_vibrational_stencil(
+            static_cast<int>(config.vibrational_stencil));
+        if (stencil_rc != GPR_SUCCESS)
+          raise_for_c_status(stencil_rc);
         const gpr_neb_config_t c_cfg = to_c_neb_config(config);
         gpr_neb_t raw = nullptr;
         {
@@ -4550,6 +4604,10 @@ NB_MODULE(_core, m) {
                            &gpr_potential_destroy);
         if (!cpot)
           raise_for_c_status(gpr_last_status());
+        const int stencil_rc = gpr_neb_request_vibrational_stencil(
+            static_cast<int>(config.vibrational_stencil));
+        if (stencil_rc != GPR_SUCCESS)
+          raise_for_c_status(stencil_rc);
         const gpr_neb_config_t c_cfg = to_c_neb_config(config);
         gpr_neb_t raw = nullptr;
         {
@@ -4601,6 +4659,11 @@ NB_MODULE(_core, m) {
         const gpr_local_band_config_t *loc_ptr = nullptr;
         if (!local_config.is_none()) {
           c_loc = nb::cast<const gpr_local_band_config_t &>(local_config);
+          loc_ptr = &c_loc;
+        } else if (!config.is_none()) {
+          c_loc.vibrational_stencil =
+              static_cast<int>(nb::cast<const gpr::neb::GPNEBConfig &>(config)
+                                   .vibrational_stencil);
           loc_ptr = &c_loc;
         }
         PyCOracleCtx ctx{std::move(py_oracle), nullptr, {}};
@@ -4664,6 +4727,11 @@ NB_MODULE(_core, m) {
         const gpr_local_band_config_t *loc_ptr = nullptr;
         if (!local_config.is_none()) {
           c_loc = nb::cast<const gpr_local_band_config_t &>(local_config);
+          loc_ptr = &c_loc;
+        } else if (!config.is_none()) {
+          c_loc.vibrational_stencil =
+              static_cast<int>(nb::cast<const gpr::neb::GPNEBConfig &>(config)
+                                   .vibrational_stencil);
           loc_ptr = &c_loc;
         }
         PyCPotCtx pot_ctx{&potential, nullptr, {}};

@@ -17,8 +17,8 @@ namespace {
 
 // First schema whose omitted gpr.prior reads as the published defaults.
 // The number lives once, as currentSchemaVersion in schema/params.capnp.
-// Another open change also plans to claim version 5; editing that one
-// constant renumbers this alias.
+// Version 5 added the vibrational stencil fields and still reads an
+// omitted prior as zeros. This alias follows that constant.
 constexpr uint16_t kPublishedPriorSchemaVersion =
     gpr::schema::CURRENT_SCHEMA_VERSION;
 
@@ -274,6 +274,11 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.kappa_max = hssvd.getKappaMax();
     config.use_ls_prior =
         params.getOptimizer().getLengthScalePriors().getLengthScalePrior();
+    config.vibrational_stencil =
+        neb.getVibrationalStencil() ==
+                gpr::schema::VibrationalStencil::VIBRATIONAL
+            ? gpr::optim::VibrationalStencil::Vibrational
+            : gpr::optim::VibrationalStencil::Full;
 }
 
 void applyCoreOciConfig(gpr::schema::InputParameters::Reader params,
@@ -626,6 +631,11 @@ void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
         neb.getIrcSaddleHessian() == gpr::schema::IrcSaddleHessian::MODEL
             ? "model"
             : "measured";
+    driver.vibrational_stencil =
+        neb.getVibrationalStencil() ==
+                gpr::schema::VibrationalStencil::VIBRATIONAL
+            ? "vibrational"
+            : "full";
 }
 
 void loadNebConfigFromCapnp(const std::string& filename,

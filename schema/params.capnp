@@ -50,16 +50,16 @@ $Cxx.namespace("gpr::schema");
 # threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
 # 4, InputParameters.oraclePlugin. A version 4 message that omits gpr.prior
 # still reads as zeros, as does every earlier version and a legacy
-# gprd_params message. 5 publishes the canonical dimer defaults
-# prior_nu=20 and prior_s2=1: only a message whose schemaVersion is
-# currentSchemaVersion that omits gpr.prior reads as those defaults.
-# Another open change also plans to claim version 5; currentSchemaVersion
-# below is the one line to edit if that claim lands first. Nothing
-# converts an older omitted prior, and GP initialization rejects a
-# non-positive nu or s2 by name.
+# gprd_params message.
+# 5, NebParams.vibrationalStencil and DimerParams.vibrationalStencil.
+# An omitted gpr.prior on version 5 still reads as zeros.
+# 6 publishes the canonical dimer defaults prior_nu=20 and prior_s2=1:
+# only a message whose schemaVersion is currentSchemaVersion that omits
+# gpr.prior reads as those defaults. Nothing converts an older omitted
+# prior, and GP initialization rejects a non-positive nu or s2 by name.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 5;
+const currentSchemaVersion :UInt16 = 6;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -161,6 +161,15 @@ enum NebMode {
 enum IrcSaddleHessian {
   measured @0;  # --irc-saddle-hessian measured
   model @1;     # --irc-saddle-hessian model
+}
+
+# Coordinates a true-oracle Hessian stencil displaces.
+# full measures every Cartesian coordinate. vibrational measures only
+# the vibrational directions and can call a borderline mode resolved
+# where full calls it unresolved.
+enum VibrationalStencil {
+  full @0;          # --vibrational-stencil full
+  vibrational @1;   # --vibrational-stencil vibrational
 }
 
 # Acquisition strategy for image selection. Maps to
@@ -265,7 +274,7 @@ struct GprModel {
   # existing binary messages serialized with zero primitive defaults are not
   # XOR-corrupted. Readers apply this default only when schemaVersion is at
   # least currentSchemaVersion. An absent pointer on an older message,
-  # including version 4, stays zeros.
+  # including versions 4 and 5, stays zeros.
   struct Prior {
     mu @0 :Float64;
     nu @1 :Float64;
@@ -484,6 +493,10 @@ struct DimerParams {
   orientInit @12 :List(Float64);
   orientStart @13 :List(Float64);
   displacedPositions @14 :List(Float64);
+
+  # Oracle Hessian stencil. Default full reproduces the stencil that
+  # measures every Cartesian coordinate.
+  vibrationalStencil @15 :VibrationalStencil = full; # --vibrational-stencil
 }
 
 # L-BFGS controls for the NEB inner relaxation. Maps to the
@@ -609,6 +622,9 @@ struct NebParams {
 
   # Saddle step of the IRC certificate. Default measured.
   ircSaddleHessian @40 :IrcSaddleHessian = measured; # --irc-saddle-hessian
+
+  # Oracle Hessian stencil. Default full.
+  vibrationalStencil @41 :VibrationalStencil = full; # --vibrational-stencil
 }
 
 # Presence for optional GP initialization overrides. The value fields remain
