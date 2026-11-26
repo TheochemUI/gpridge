@@ -312,7 +312,7 @@ point. The values come from this program on the Eigen build.
 
 #+DOC_OUTPUT:
 #+begin_example
-observations 6, lengthscales 1, fit stop: library
+observations 6, lengthscales 1, fit stop: <reason>
 E exact -0.89097 predicted -0.89697 variance 1.44e-04
 dE/dx2 exact 2.21169 predicted 2.27691
 variance at separation 3.0: 4.87e+00

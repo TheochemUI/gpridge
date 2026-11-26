@@ -123,14 +123,15 @@ end program minimize_pair
 
 #+DOC_OUTPUT:
 #+begin_example
-converged T after 9 oracle calls
+converged T after <n> oracle calls
 E =  -1.00000  separation =   1.12247
-potential at the result: E =  -1.00000  max |gradient| =  4.23E-04
+potential at the result: E =  -1.00000  max |gradient| =  <s>
 #+end_example
 
-The numbers are from the reference x86-64 build; the program asserts that
-the search converged and that the true gradient at the result is below
-0.05.
+The energy and the separation are the Lennard-Jones minimum. The oracle
+call count and the residual gradient depend on the stepper, so the listing
+does not pin them. The program asserts that the search converged and that
+the true gradient at the result is below 0.05.
 
 About the result:
 
@@ -232,12 +233,13 @@ end program dimer_on_a_bond
 #+DOC_OUTPUT:
 #+begin_example
 converged 1, stop reason 1
-force calls 7, curvature  -1.9232
+force calls 7, curvature  <s>
 bond length   2.9998, E =  -0.0000
 #+end_example
 
-The numbers are from the reference x86-64 build; the program asserts the
-bond length to 0.02 and a negative curvature.
+The bond length and the energy are the reference saddle. The curvature
+depends on the stepper, so the listing does not pin it. The program
+asserts the bond length to 0.02 and a negative curvature.
 
 How to read the report:
 
