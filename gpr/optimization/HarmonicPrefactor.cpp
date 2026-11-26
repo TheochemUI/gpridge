@@ -268,6 +268,8 @@ Eigen::VectorXd centralAction(const GradientOracle& oracle,
     return (plus - minus) / (2.0 * step);
 }
 
+}  // namespace
+
 /// Frozen atoms anchor the system, so neither translations nor rotations are
 /// projected. A periodic cell keeps translations and drops rotations. This
 /// is the rule physicalCurvatureBasis already uses. When options.masses is
@@ -294,8 +296,6 @@ Options geometryOptions(const Options& options, const AtomsConfiguration& atoms,
     }
     return out;
 }
-
-}  // namespace
 
 Half fromHessian(const Eigen::MatrixXd& hessian, const Eigen::VectorXd& x,
                  Kind kind, const Options& options)
