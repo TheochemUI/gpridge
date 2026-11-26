@@ -4311,6 +4311,14 @@ bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
     if ((diagonal.array() < 0.0).any()) return false;
     if (covariance.rows() <= 1) return true;
 
+    // sqrt(d_i * d_j) overflows when both marginals are large even though
+    // the geometric mean is finite. Scaling each square root keeps that
+    // product inside the finite range.
+    const auto geometric_mean = [](double left, double right) noexcept {
+        if (!(left > 0.0) || !(right > 0.0)) return 0.0;
+        return std::sqrt(left) * std::sqrt(right);
+    };
+
     // Correctly rounded pair reductions can still leave a tiny negative
     // eigenvalue when the exact posterior is singular. Project the associated
     // correlation matrix onto the PSD cone and renormalize it to unit
@@ -4320,11 +4328,14 @@ bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
         Eigen::MatrixXd::Identity(covariance.rows(), covariance.cols());
     for (Eigen::Index column = 0; column < covariance.cols(); ++column) {
         for (Eigen::Index row = 0; row < column; ++row) {
-            const double scale = std::sqrt(diagonal(row) * diagonal(column));
+            const double scale =
+                geometric_mean(diagonal(row), diagonal(column));
+            if (!std::isfinite(scale)) return false;
             const double value =
                 scale > 0.0
                     ? std::clamp(covariance(row, column) / scale, -1.0, 1.0)
                     : 0.0;
+            if (!std::isfinite(value)) return false;
             correlation(row, column) = value;
             correlation(column, row) = value;
         }
@@ -4339,15 +4350,20 @@ bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
     if ((norm.array() <= 0.0).any()) return false;
     for (Eigen::Index column = 0; column < covariance.cols(); ++column) {
         for (Eigen::Index row = 0; row < column; ++row) {
-            const double rho = std::clamp(
-                correlation(row, column) / (norm(row) * norm(column)), -1.0,
-                1.0);
-            const double scale = std::sqrt(diagonal(row) * diagonal(column));
+            const double norm_scale = norm(row) * norm(column);
+            if (!(norm_scale > 0.0) || !std::isfinite(norm_scale)) return false;
+            const double rho =
+                std::clamp(correlation(row, column) / norm_scale, -1.0, 1.0);
+            const double scale =
+                geometric_mean(diagonal(row), diagonal(column));
+            if (!std::isfinite(scale) || !std::isfinite(rho)) return false;
             covariance(row, column) = rho * scale;
             covariance(column, row) = covariance(row, column);
+            if (!std::isfinite(covariance(row, column))) return false;
         }
     }
     covariance.diagonal() = diagonal;
+    if (!covariance.allFinite()) return false;
     return true;
 }
 
