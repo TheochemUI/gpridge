@@ -12,7 +12,6 @@ search_prefactor(point, n_coords = NULL, checked = TRUE)
 \item{n_coords}{Moving coordinates of the search, to return frequencies.}
 
 \item{checked}{Use the extent-checked C entry point.}
-
 }
 \value{
 The value returned by `gpr_search_prefactor`.

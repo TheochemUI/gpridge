@@ -2,16 +2,16 @@
 % Please edit documentation in R/gpridge.R
 \name{atoms_simple_config}
 \alias{atoms_simple_config}
-\title{Convenience: N identical moving atoms, one pair type.}
+\title{Configuration for identical moving atoms}
 \usage{
 atoms_simple_config(n_atoms)
 }
 \arguments{
-\item{n_atoms}{Number of atoms.}
+\item{n_atoms}{Number of atoms, all moving and of one pair type.}
 }
 \value{
-The value returned by `gpr_atoms_simple`.
+A named list of `gpr_atoms_config_t` fields for that count.
 }
 \description{
-Convenience: N identical moving atoms, one pair type.
+Configuration for identical moving atoms
 }

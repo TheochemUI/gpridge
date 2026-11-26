@@ -2,13 +2,15 @@
 % Please edit documentation in R/gpridge.R
 \name{train_phase_read_leaves}
 \alias{train_phase_read_leaves}
-\title{Read the leaves that sit beside the five train walls.}
+\title{Read train-phase leaf timers}
 \usage{
 train_phase_read_leaves()
 }
 \value{
-The value returned by `gpr_train_phase_read_leaves`.
+A list of seconds: `setup_s`, `descriptor_s`, `posterior_s`,
+  `subset_s`, `objective_s`, `condition_s`, `cache_s`, `curvature_s`,
+  `energy_s`, and `schedule_s`.
 }
 \description{
-Read the leaves that sit beside the five train walls.
+Read train-phase leaf timers
 }

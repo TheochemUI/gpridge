@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{model_n_lengthscales}
 \alias{model_n_lengthscales}
-\title{Number of kernel lengthscale parameters.}
+\title{Number of kernel length scales}
 \usage{
 model_n_lengthscales(model)
 }
@@ -10,8 +10,8 @@ model_n_lengthscales(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-The value returned by `gpr_model_n_lengthscales`.
+The number of length scales.
 }
 \description{
-Number of kernel lengthscale parameters.
+Number of kernel length scales
 }

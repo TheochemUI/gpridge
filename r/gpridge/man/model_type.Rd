@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{model_type}
 \alias{model_type}
-\title{Query model type.}
+\title{Model type code}
 \usage{
 model_type(model)
 }
@@ -10,8 +10,8 @@ model_type(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-The value returned by `gpr_model_type`.
+The integer model type: `0` for a GP and `1` for a TP.
 }
 \description{
-Query model type.
+Model type code
 }

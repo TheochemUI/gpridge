@@ -2,24 +2,22 @@
 % Please edit documentation in R/gpridge.R
 \name{model_predict_hessian_action}
 \alias{model_predict_hessian_action}
-\title{One action of the prepared posterior-mean Hessian (ABI 1.8): Hv_out =
-H(R_query) v.}
+\title{Predict a Hessian-vector product}
 \usage{
 model_predict_hessian_action(model, query, direction, checked = TRUE)
 }
 \arguments{
-\item{model}{A `gpr_model` handle.}
+\item{model}{A trained `gpr_model`.}
 
-\item{query}{Numeric query position.}
+\item{query}{Numeric coordinates.}
 
-\item{direction}{Numeric Hessian-vector direction.}
+\item{direction}{Numeric direction, the same length as `query`.}
 
-\item{checked}{Whether to use the extent-checked C entry point.}
+\item{checked}{Use the extent-checked C entry point.}
 }
 \value{
-The value returned by `gpr_model_predict_hessian_action`.
+The numeric product of the mean Hessian with `direction`.
 }
 \description{
-One action of the prepared posterior-mean Hessian (ABI 1.8): Hv_out =
-H(R_query) v.
+Predict a Hessian-vector product
 }

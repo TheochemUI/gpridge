@@ -2,18 +2,16 @@
 % Please edit documentation in R/gpridge.R
 \name{neb_request_sidpp}
 \alias{neb_request_sidpp}
-\title{Select the IDPP initializer for the next NEB search on this thread (ABI
-1.16).}
+\title{Request SIDPP on the next periodic search}
 \usage{
 neb_request_sidpp(enable)
 }
 \arguments{
-\item{enable}{Logical switch.}
+\item{enable}{`TRUE` requests SIDPP.}
 }
 \value{
 `NULL`, invisibly.
 }
 \description{
-Select the IDPP initializer for the next NEB search on this thread (ABI
-1.16).
+Request SIDPP on the next periodic search
 }

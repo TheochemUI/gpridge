@@ -10,13 +10,11 @@ htst_ln_prefactor(minimum, saddle)
 \item{minimum}{Prefactor half at the minimum.}
 
 \item{saddle}{Prefactor half at the saddle.}
-
 }
 \value{
 The value returned by `gpr_htst_ln_prefactor`.
 }
 \description{
-Combine a minimum half and a saddle half into `ln nu` (ABI 1.20).
-
-Fails with status `GPR_ERR_UNIT_MISMATCH` when the halves were computed with different `omega_scale`.
+Fails with status `GPR_ERR_UNIT_MISMATCH` when the halves were computed
+with different `omega_scale`.
 }

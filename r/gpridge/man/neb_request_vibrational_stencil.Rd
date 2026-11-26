@@ -14,9 +14,6 @@ neb_request_vibrational_stencil(mode)
 `NULL`, invisibly.
 }
 \description{
-Choose the true-oracle Hessian stencil for the next non-local NEB search
-on this thread (ABI 1.21).
-
 `mode` 0 is full, every Cartesian coordinate, and `mode` 1 is vibrational.
 Any other value raises `gpridge_error`. The request is consumed by that
 search. A local or periodic band takes the choice from its band config

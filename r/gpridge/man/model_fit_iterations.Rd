@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{model_fit_iterations}
 \alias{model_fit_iterations}
-\title{Iterations the last train ran, or -1 when the model is missing.}
+\title{Iterations of the last fit}
 \usage{
 model_fit_iterations(model)
 }
@@ -10,8 +10,10 @@ model_fit_iterations(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-The value returned by `gpr_model_fit_iterations`.
+The SCG steps plus the L-BFGS fallback steps with rgmin, and the
+  SCG steps only with the builtin SCG. After a restarted
+  marginal-likelihood fit the count covers both passes.
 }
 \description{
-Iterations the last train ran, or -1 when the model is missing.
+Iterations of the last fit
 }

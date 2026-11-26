@@ -2,16 +2,18 @@
 % Please edit documentation in R/gpridge.R
 \name{potential_from_force_with_uncertainty}
 \alias{potential_from_force_with_uncertainty}
-\title{Wrap a C force-with-uncertainty callback as a PotentialWrapper.}
+\title{Potential from an R force function that reports uncertainty}
 \usage{
 potential_from_force_with_uncertainty(force)
 }
 \arguments{
-\item{force}{Force callback.}
+\item{force}{R function of positions and atomic numbers. It returns a
+list with numeric `energy`, `forces`, and the uncertainty the
+C callback reads.}
 }
 \value{
-The value returned by `gpr_potential_from_force_with_uncertainty`.
+A potential handle.
 }
 \description{
-Wrap a C force-with-uncertainty callback as a PotentialWrapper.
+Potential from an R force function that reports uncertainty
 }

@@ -2,13 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{last_error}
 \alias{last_error}
-\title{Thread-local error message from last failing call.}
+\title{Last C error record}
 \usage{
 last_error()
 }
 \value{
-The value returned by `gpr_last_error`.
+A length-one character vector.
 }
 \description{
-Thread-local error message from last failing call.
+The thread-local text from `gpr_last_error()`.
 }

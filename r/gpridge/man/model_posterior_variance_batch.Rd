@@ -4,12 +4,7 @@
 \alias{model_posterior_variance_batch}
 \title{Posterior energy and gradient variance at the rows of `points` (ABI 1.20).}
 \usage{
-model_posterior_variance_batch(
-  model,
-  points,
-  options = NULL,
-  checked = TRUE
-)
+model_posterior_variance_batch(model, points, options = NULL, checked = TRUE)
 }
 \arguments{
 \item{model}{A `gpr_model` handle.}
@@ -19,7 +14,6 @@ model_posterior_variance_batch(
 \item{options}{A list from `derivative_options_defaults()`, or `NULL`.}
 
 \item{checked}{Use the extent-checked C entry point.}
-
 }
 \value{
 The value returned by `gpr_model_posterior_variance_batch`.

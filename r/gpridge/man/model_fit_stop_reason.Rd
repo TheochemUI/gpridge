@@ -2,9 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{model_fit_stop_reason}
 \alias{model_fit_stop_reason}
-\title{Why the last train stopped, as a static string. "tolerances", "gradient",
-"budget" or "numerical" after SCG; "budget" or "library" after another
-optimiser; "unset" before any train has run; "missing" for a NULL handle.}
+\title{Why the last fit stopped}
 \usage{
 model_fit_stop_reason(model)
 }
@@ -12,10 +10,9 @@ model_fit_stop_reason(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-The value returned by `gpr_model_fit_stop_reason`.
+`"tolerances"`, `"gradient"`, `"budget"`, `"numerical"`,
+  `"library"`, `"unset"`, or `"missing"`.
 }
 \description{
-Why the last train stopped, as a static string. "tolerances", "gradient",
-"budget" or "numerical" after SCG; "budget" or "library" after another
-optimiser; "unset" before any train has run; "missing" for a NULL handle.
+Why the last fit stopped
 }

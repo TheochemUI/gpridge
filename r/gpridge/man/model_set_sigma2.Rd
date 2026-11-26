@@ -2,20 +2,18 @@
 % Please edit documentation in R/gpridge.R
 \name{model_set_sigma2}
 \alias{model_set_sigma2}
-\title{Set a positive finite physical output-noise variance and refresh a trained
-model's noise-dependent posterior state.}
+\title{Set the observation noise variance}
 \usage{
 model_set_sigma2(model, value)
 }
 \arguments{
 \item{model}{A `gpr_model` handle.}
 
-\item{value}{Numeric value.}
+\item{value}{Non-negative noise variance.}
 }
 \value{
 `model`, invisibly.
 }
 \description{
-Set a positive finite physical output-noise variance and refresh a trained
-model's noise-dependent posterior state.
+Set the observation noise variance
 }

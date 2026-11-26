@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{neb_search_periodic_potential}
 \alias{neb_search_periodic_potential}
-\title{gpr_neb_search_periodic over a PotentialWrapper (ABI 1.7).}
+\title{Periodic band on a potential}
 \usage{
 neb_search_periodic_potential(
   pot,
@@ -21,29 +21,22 @@ neb_search_periodic_potential(
 \arguments{
 \item{pot}{A potential handle.}
 
-\item{atomic_numbers}{Integer atomic numbers.}
+\item{atomic_numbers}{Integer atomic numbers, or `NULL`.}
 
-\item{box}{Numeric cell matrix of length 9.}
+\item{box}{Nine cell entries, row-major, or `NULL`.}
 
-\item{reactant}{Numeric reactant coordinates.}
+\item{reactant, product}{Numeric endpoints, length `3 * n_atoms`.}
 
-\item{product}{Numeric product coordinates.}
+\item{n_images}{Intermediate images, not counting the endpoints.}
 
-\item{n_images}{Number of images.}
+\item{atoms}{A `gpr_atoms` handle, or `NULL`.}
 
-\item{atoms}{A `gpr_atoms` handle.}
-
-\item{fmax}{Force convergence threshold.}
-
-\item{steps}{Iteration budget.}
-
-\item{verbose}{Logical or integer verbosity.}
-
-\item{convergence_norm}{Argument `convergence_norm`.}
+\item{fmax, steps, verbose, convergence_norm}{Fields of `gpr_periodic_band_config_t`. `convergence_norm` is
+`"l2"`, `"linf"`, or `"max_atom"`. `NULL` keeps the library default.}
 }
 \value{
-The value returned by `gpr_neb_search_periodic_potential`.
+The same list as [neb_search()].
 }
 \description{
-gpr_neb_search_periodic over a PotentialWrapper (ABI 1.7).
+Periodic band on a potential
 }

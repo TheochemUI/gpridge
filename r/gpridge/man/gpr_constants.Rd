@@ -7,7 +7,7 @@
 gpr_constants()
 }
 \value{
-Named integer constants of the C API.
+A named list of the C enum constants.
 }
 \description{
 Enum constants of the gpr_optim C API
