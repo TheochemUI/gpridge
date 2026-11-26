@@ -665,6 +665,40 @@ TEST(RgminOptTest, ConfiguredMemoryCapsTheWarmStartRecord)
     EXPECT_EQ(optimizer.warmPairs(), 3u);
 }
 
+TEST(RgminOptTest, InertialOptimizeWithObjectiveValuesRecordsOpeningValue)
+{
+    ObjectiveInputs inputs;
+    RoundedQuadratic objective;
+    for (rgmin::Method method: {rgmin::Method::Fire, rgmin::Method::Fire2}) {
+        funcmin::RgminOpt optimizer;
+        optimizer.setMethod(method);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 5;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 1e-10;
+        settings.common.tolerance_sol = 1e-10;
+        optimizer.setAlgorithmSettings(settings);
+        Eigen::VectorXd theta = Eigen::Vector2d(RoundedQuadratic::opening, 0.0);
+        double expected_opening = 0.0;
+        Eigen::VectorXd opening_grad(2);
+        gpr::EnergyAndGradient opening_eg(expected_opening, opening_grad);
+        objective.evaluate(theta, inputs.x, inputs.empty, inputs.empty,
+                           opening_eg);
+        funcmin::applyMapPenalty(theta, inputs.config, expected_opening,
+                                 &opening_grad);
+
+        double opening_value = std::numeric_limits<double>::quiet_NaN();
+        double last_value = std::numeric_limits<double>::quiet_NaN();
+        optimizer.optimizeWithObjectiveValues(
+            inputs.x, inputs.empty, inputs.empty, theta,
+            &RoundedQuadratic::evaluate, objective, 0.0, inputs.empty,
+            &inputs.config, &opening_value, &last_value);
+        EXPECT_TRUE(std::isfinite(opening_value));
+        EXPECT_DOUBLE_EQ(opening_value, expected_opening);
+        EXPECT_TRUE(std::isfinite(last_value));
+    }
+}
+
 // The value at the opening is rounded below the origin. The fit requests
 // the roundoff window. A 0.6 session left on its energy-acceptance default
 // stays at the opening.
