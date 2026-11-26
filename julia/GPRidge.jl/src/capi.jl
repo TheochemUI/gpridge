@@ -1,105 +1,289 @@
+"""C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 16
+const GPR_C_ABI_MINOR = 23
+@doc "C API constant `GPR_C_ABI_MINOR`, value 23." GPR_C_ABI_MINOR
 
 # Status codes
+"""C API constant `GPR_SUCCESS`, value 0."""
 const GPR_SUCCESS = Cint(0)
+"""C API constant `GPR_ERR_NULL_HANDLE`, value -1."""
 const GPR_ERR_NULL_HANDLE = Cint(-1)
+"""C API constant `GPR_ERR_INVALID_ARG`, value -2."""
 const GPR_ERR_INVALID_ARG = Cint(-2)
+"""C API constant `GPR_ERR_NOT_TRAINED`, value -3."""
 const GPR_ERR_NOT_TRAINED = Cint(-3)
+"""Memory allocation failed."""
 const GPR_ERR_ALLOC = Cint(-4)
+"""C API constant `GPR_ERR_CHOLESKY`, value -5."""
 const GPR_ERR_CHOLESKY = Cint(-5)
+"""C API constant `GPR_ERR_OPTIMIZER`, value -6."""
 const GPR_ERR_OPTIMIZER = Cint(-6)
+"""C API constant `GPR_ERR_NOT_CONVERGED`, value -7."""
 const GPR_ERR_NOT_CONVERGED = Cint(-7)
+"""C API constant `GPR_ERR_SIZE_LIMIT`, value -8."""
 const GPR_ERR_SIZE_LIMIT = Cint(-8)
+"""C API constant `GPR_ERR_ORACLE`, value -9."""
 const GPR_ERR_ORACLE = Cint(-9)
+"""C API constant `GPR_ERR_UNSUPPORTED`, value -10."""
 const GPR_ERR_UNSUPPORTED = Cint(-10)
+"""ABI 1.1: header and library disagree."""
 const GPR_ERR_ABI = Cint(-11)
+"""ABI 1.20: a query's posterior energy std exceeds the caller's threshold."""
+const GPR_ERR_OUT_OF_SUPPORT = Cint(-12)
+"""ABI 1.20: inputs that must share a unit were computed in different ones."""
+const GPR_ERR_UNIT_MISMATCH = Cint(-13)
+"""C API constant `GPR_ERR_INTERNAL`, value -99."""
 const GPR_ERR_INTERNAL = Cint(-99)
 
 # Model types (gpr_model_type_t)
+"""Gaussian Process."""
 const GPR_MODEL_GP = Cint(0)
+"""Student-t Process."""
 const GPR_MODEL_TP = Cint(1)
 
+# Bayesian quadrature kernels and hyperparameter treatments (ABI 1.17)
+"""C API constant `GPR_BQ_KERNEL_SE`, value 0."""
+const GPR_BQ_KERNEL_SE = Cint(0)
+"""C API constant `GPR_BQ_KERNEL_MATERN32_PRODUCT`, value 1."""
+const GPR_BQ_KERNEL_MATERN32_PRODUCT = Cint(1)
+"""C API constant `GPR_BQ_KERNEL_MATERN52_PRODUCT`, value 2."""
+const GPR_BQ_KERNEL_MATERN52_PRODUCT = Cint(2)
+"""C API constant `GPR_BQ_KERNEL_MATERN32_ISOTROPIC`, value 3."""
+const GPR_BQ_KERNEL_MATERN32_ISOTROPIC = Cint(3)
+"""C API constant `GPR_BQ_KERNEL_MATERN52_ISOTROPIC`, value 4."""
+const GPR_BQ_KERNEL_MATERN52_ISOTROPIC = Cint(4)
+"""C API constant `GPR_BQ_HYPER_FIXED`, value 0."""
+const GPR_BQ_HYPER_FIXED = Cint(0)
+"""C API constant `GPR_BQ_HYPER_ML`, value 1."""
+const GPR_BQ_HYPER_ML = Cint(1)
+"""C API constant `GPR_BQ_HYPER_MAP`, value 2."""
+const GPR_BQ_HYPER_MAP = Cint(2)
+"""C API constant `GPR_BQ_HYPER_TP_MARGINAL`, value 3."""
+const GPR_BQ_HYPER_TP_MARGINAL = Cint(3)
+"""C API constant `GPR_BQ_HYPER_MARGINALIZED`, value 4."""
+const GPR_BQ_HYPER_MARGINALIZED = Cint(4)
+"""C API constant `GPR_BQ_MEASURE_LEBESGUE_BOX`, value 0."""
+const GPR_BQ_MEASURE_LEBESGUE_BOX = Cint(0)
+"""C API constant `GPR_BQ_MEASURE_UNIFORM_BOX`, value 1."""
+const GPR_BQ_MEASURE_UNIFORM_BOX = Cint(1)
+"""C API constant `GPR_BQ_MEASURE_GAUSSIAN`, value 2."""
+const GPR_BQ_MEASURE_GAUSSIAN = Cint(2)
+"""C API constant `GPR_BQ_BASIS_FOLLOW_CONFIG`, value -1."""
+const GPR_BQ_BASIS_FOLLOW_CONFIG = Cint(-1)
+"""C API constant `GPR_BQ_BASIS_NONE`, value 0."""
+const GPR_BQ_BASIS_NONE = Cint(0)
+"""C API constant `GPR_BQ_BASIS_CONSTANT`, value 1."""
+const GPR_BQ_BASIS_CONSTANT = Cint(1)
+"""C API constant `GPR_BQ_BASIS_AFFINE`, value 2."""
+const GPR_BQ_BASIS_AFFINE = Cint(2)
+
 # Optimization algorithms (gpr_optim_alg_t)
+"""Scaled conjugate gradient (default)."""
 const GPR_OPT_SCG = Cint(0)
+"""C API constant `GPR_OPT_FACTORIZED`, value 2."""
 const GPR_OPT_FACTORIZED = Cint(2)
 
+# Posterior solver on ModelConfig.use_hssvd_backend. Zero keeps HS-SVD.
+"""Unset. Keeps the library HS-SVD default."""
+const GPR_HSSVD_BACKEND_DEFAULT = Cint(0)
+"""HS-SVD stable-basis posterior."""
+const GPR_HSSVD_BACKEND_HSSVD = Cint(1)
+"""Cholesky posterior."""
+const GPR_HSSVD_BACKEND_CHOLESKY = Cint(2)
+
 # NEB modes (gpr_neb_mode_t)
+"""C API constant `NEB_STANDARD`, value 0."""
 const NEB_STANDARD = Cint(0)
+"""C API constant `NEB_AIE`, value 1."""
 const NEB_AIE = Cint(1)
+"""C API constant `NEB_OIE`, value 2."""
 const NEB_OIE = Cint(2)
+"""C API constant `NEB_GP_AIE`, value 3."""
 const NEB_GP_AIE = Cint(3)
+"""C API constant `NEB_GP_OIE`, value 4."""
 const NEB_GP_OIE = Cint(4)
+"""C API constant `NEB_GP_LOCAL`, value 5."""
 const NEB_GP_LOCAL = Cint(5)
+"""Alias of `NEB_STANDARD`."""
 const GPR_NEB_STANDARD = NEB_STANDARD
+"""Alias of `NEB_AIE`."""
 const GPR_NEB_AIE = NEB_AIE
+"""Alias of `NEB_OIE`."""
 const GPR_NEB_OIE = NEB_OIE
+"""Alias of `NEB_GP_AIE`."""
 const GPR_NEB_GP_AIE = NEB_GP_AIE
+"""Alias of `NEB_GP_OIE`."""
 const GPR_NEB_GP_OIE = NEB_GP_OIE
+"""Alias of `NEB_GP_LOCAL`."""
 const GPR_NEB_GP_LOCAL = NEB_GP_LOCAL
 
 # Acquisition strategies (gpr_acquisition_t)
+"""C API constant `GPR_ACQ_MAX_VARIANCE`, value 0."""
 const GPR_ACQ_MAX_VARIANCE = Cint(0)
+"""C API constant `GPR_ACQ_MAX_FORCE`, value 1."""
 const GPR_ACQ_MAX_FORCE = Cint(1)
+"""C API constant `GPR_ACQ_UCB`, value 2."""
 const GPR_ACQ_UCB = Cint(2)
+"""C API constant `GPR_ACQ_THOMPSON`, value 3."""
 const GPR_ACQ_THOMPSON = Cint(3)
+"""C API constant `GPR_ACQ_IMSPE`, value 4."""
 const GPR_ACQ_IMSPE = Cint(4)
+"""C API constant `GPR_ACQ_EI`, value 5."""
 const GPR_ACQ_EI = Cint(5)
+"""C API constant `GPR_ACQ_PRIORITY_CASCADE`, value 6."""
 const GPR_ACQ_PRIORITY_CASCADE = Cint(6)
+"""C API constant `GPR_ACQ_TPE`, value 7."""
 const GPR_ACQ_TPE = Cint(7)
+"""C API constant `GPR_ACQ_PSBAX`, value 8."""
 const GPR_ACQ_PSBAX = Cint(8)
 
 # Convergence norms (gpr_conv_norm_t)
+"""C API constant `NORM_L2`, value 0."""
 const NORM_L2 = Cint(0)
+"""C API constant `NORM_LINF`, value 1."""
 const NORM_LINF = Cint(1)
+"""C API constant `NORM_MAX_ATOM`, value 2."""
 const NORM_MAX_ATOM = Cint(2)
+"""Alias of `NORM_L2`."""
 const GPR_NORM_L2 = NORM_L2
+"""Alias of `NORM_LINF`."""
 const GPR_NORM_LINF = NORM_LINF
+"""Alias of `NORM_MAX_ATOM`."""
 const GPR_NORM_MAX_ATOM = NORM_MAX_ATOM
 
 # Distance metrics (gpr_distance_metric_t)
+"""C API constant `GPR_DIST_MAX_1D_LOG`, value 0."""
 const GPR_DIST_MAX_1D_LOG = Cint(0)
+"""C API constant `GPR_DIST_RMSD`, value 1."""
 const GPR_DIST_RMSD = Cint(1)
+"""C API constant `GPR_DIST_EMD`, value 2."""
 const GPR_DIST_EMD = Cint(2)
 
 # Uncertainty modes (gpr_uncertainty_mode_t)
+"""C API constant `GPR_UQ_MAP`, value 0."""
 const GPR_UQ_MAP = Cint(0)
+"""C API constant `GPR_UQ_BMA`, value 1."""
 const GPR_UQ_BMA = Cint(1)
+"""C API constant `GPR_UQ_LAPLACE`, value 2."""
 const GPR_UQ_LAPLACE = Cint(2)
+"""C API constant `GPR_UQ_EB`, value 3."""
 const GPR_UQ_EB = Cint(3)
+"""C API constant `GPR_UQ_SVGD`, value 4."""
 const GPR_UQ_SVGD = Cint(4)
+"""C API constant `GPR_UQ_LAPLACE_SLICE`, value 5."""
 const GPR_UQ_LAPLACE_SLICE = Cint(5)
 
 # Hyperparameter mode / objective
+"""C API constant `GPR_HOPT_SCG`, value 0."""
 const GPR_HOPT_SCG = Cint(0)
+"""C API constant `GPR_HOPT_INLA`, value 1."""
 const GPR_HOPT_INLA = Cint(1)
+"""C API constant `GPR_HOBJ_NLML`, value 0."""
 const GPR_HOBJ_NLML = Cint(0)
+"""C API constant `GPR_HOBJ_LOO`, value 1."""
 const GPR_HOBJ_LOO = Cint(1)
 
 # Periodic band initial path (gpr_periodic_band_initial_t)
+"""C API constant `GPR_PERIODIC_BAND_LINEAR`, value 0."""
 const GPR_PERIODIC_BAND_LINEAR = Cint(0)
+"""C API constant `GPR_PERIODIC_BAND_IDPP`, value 1."""
 const GPR_PERIODIC_BAND_IDPP = Cint(1)
+"""C API constant `GPR_PERIODIC_BAND_SIDPP`, value 2."""
 const GPR_PERIODIC_BAND_SIDPP = Cint(2)
 
 # Dimer stop reasons (gpr_dimer_stop_t)
+"""C API constant `GPR_DIMER_STOP_UNSPECIFIED`, value 0."""
 const GPR_DIMER_STOP_UNSPECIFIED = Cint(0)
+"""C API constant `GPR_DIMER_STOP_FORCE_CONVERGED`, value 1."""
 const GPR_DIMER_STOP_FORCE_CONVERGED = Cint(1)
+"""C API constant `GPR_DIMER_STOP_MEASURED_NON_DESCENT`, value 2."""
 const GPR_DIMER_STOP_MEASURED_NON_DESCENT = Cint(2)
+"""C API constant `GPR_DIMER_STOP_DEGENERATE_PROBE`, value 3."""
 const GPR_DIMER_STOP_DEGENERATE_PROBE = Cint(3)
+"""C API constant `GPR_DIMER_STOP_UNINFORMATIVE_ROTATION`, value 4."""
 const GPR_DIMER_STOP_UNINFORMATIVE_ROTATION = Cint(4)
+"""C API constant `GPR_DIMER_STOP_ALIGNMENT_LOSS`, value 5."""
 const GPR_DIMER_STOP_ALIGNMENT_LOSS = Cint(5)
+"""C API constant `GPR_DIMER_STOP_ITERATION_BUDGET`, value 6."""
 const GPR_DIMER_STOP_ITERATION_BUDGET = Cint(6)
+"""C API constant `GPR_DIMER_STOP_INTERATOMIC_COLLAPSE`, value 7."""
 const GPR_DIMER_STOP_INTERATOMIC_COLLAPSE = Cint(7)
+"""C API constant `GPR_DIMER_STOP_INVALID_ATOMS`, value 8."""
 const GPR_DIMER_STOP_INVALID_ATOMS = Cint(8)
+"""C API constant `GPR_DIMER_STOP_ORACLE_BUDGET`, value 9."""
 const GPR_DIMER_STOP_ORACLE_BUDGET = Cint(9)
+"""C API constant `GPR_DIMER_STOP_INVALID_PARAMETERS`, value 10."""
 const GPR_DIMER_STOP_INVALID_PARAMETERS = Cint(10)
+"""C API constant `GPR_DIMER_STOP_MEASURED_INDEX_ZERO`, value 11."""
 const GPR_DIMER_STOP_MEASURED_INDEX_ZERO = Cint(11)
+"""C API constant `GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP`, value 12."""
 const GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP = Cint(12)
 
 # NEB convergence status (gpr_neb_status_t)
+"""C API constant `GPR_NEB_NOT_CONVERGED`, value 0."""
 const GPR_NEB_NOT_CONVERGED = Cint(0)
+"""Climbing-image force below conv_tol."""
 const GPR_NEB_FORCE_TOLERANCE = Cint(1)
+"""Force at the resolution of the model."""
 const GPR_NEB_MODEL_NOISE_FLOOR = Cint(2)
+
+# Unit tags of the derivative primitives (ABI 1.20); labels only
+"""C API constant `GPR_ENERGY_UNIT_NATIVE`, value 0. Energy unit tag; nothing is converted."""
+const GPR_ENERGY_UNIT_NATIVE = Cint(0)
+"""C API constant `GPR_ENERGY_UNIT_EV`, value 1. Energy unit tag; nothing is converted."""
+const GPR_ENERGY_UNIT_EV = Cint(1)
+"""C API constant `GPR_ENERGY_UNIT_HARTREE`, value 2. Energy unit tag; nothing is converted."""
+const GPR_ENERGY_UNIT_HARTREE = Cint(2)
+"""C API constant `GPR_ENERGY_UNIT_KCAL_PER_MOL`, value 3. Energy unit tag; nothing is converted."""
+const GPR_ENERGY_UNIT_KCAL_PER_MOL = Cint(3)
+"""C API constant `GPR_ENERGY_UNIT_KJ_PER_MOL`, value 4. Energy unit tag; nothing is converted."""
+const GPR_ENERGY_UNIT_KJ_PER_MOL = Cint(4)
+"""C API constant `GPR_LENGTH_UNIT_NATIVE`, value 0. Length unit tag; nothing is converted."""
+const GPR_LENGTH_UNIT_NATIVE = Cint(0)
+"""C API constant `GPR_LENGTH_UNIT_ANGSTROM`, value 1. Length unit tag; nothing is converted."""
+const GPR_LENGTH_UNIT_ANGSTROM = Cint(1)
+"""C API constant `GPR_LENGTH_UNIT_BOHR`, value 2. Length unit tag; nothing is converted."""
+const GPR_LENGTH_UNIT_BOHR = Cint(2)
+"""C API constant `GPR_LENGTH_UNIT_NANOMETER`, value 3. Length unit tag; nothing is converted."""
+const GPR_LENGTH_UNIT_NANOMETER = Cint(3)
+
+# Harmonic prefactors (gpr_htst_*_t, ABI 1.20)
+"""C API constant `GPR_HTST_REFINED`, value 0. GP posterior-mean Hessian, corrected by oracle actions."""
+const GPR_HTST_REFINED = Cint(0)
+"""C API constant `GPR_HTST_MEASURED`, value 1. Full central-difference Hessian of the oracle."""
+const GPR_HTST_MEASURED = Cint(1)
+"""C API constant `GPR_HTST_SURROGATE`, value 2. GP posterior-mean Hessian alone, with no oracle call."""
+const GPR_HTST_SURROGATE = Cint(2)
+"""C API constant `GPR_HTST_MINIMUM`, value 0. Stationary point with no negative mode expected."""
+const GPR_HTST_MINIMUM = Cint(0)
+"""C API constant `GPR_HTST_SADDLE`, value 1. Stationary point with one negative mode expected."""
+const GPR_HTST_SADDLE = Cint(1)
+"""C API constant `GPR_HTST_OK`, value 0. The half converged and has the kind's index."""
+const GPR_HTST_OK = Cint(0)
+"""C API constant `GPR_HTST_NOT_CONVERGED`, value 1. The measurement budget was spent first."""
+const GPR_HTST_NOT_CONVERGED = Cint(1)
+"""C API constant `GPR_HTST_WRONG_INDEX`, value 2. Negative or singular modes are not the kind's."""
+const GPR_HTST_WRONG_INDEX = Cint(2)
+"""C API constant `GPR_HTST_UNAVAILABLE`, value 3. No Hessian could be formed, or its spectrum is not representable."""
+const GPR_HTST_UNAVAILABLE = Cint(3)
+"""C API constant `GPR_HTST_SOURCE_REFINED`, value 0. Hessian from the refined GP mode."""
+const GPR_HTST_SOURCE_REFINED = Cint(0)
+"""C API constant `GPR_HTST_SOURCE_MEASURED`, value 1. Hessian from the full oracle difference."""
+const GPR_HTST_SOURCE_MEASURED = Cint(1)
+"""C API constant `GPR_HTST_SOURCE_STENCIL`, value 2. Hessian from a search's measured index stencil."""
+const GPR_HTST_SOURCE_STENCIL = Cint(2)
+"""C API constant `GPR_HTST_SOURCE_SURROGATE`, value 3. Hessian from the GP posterior mean alone."""
+const GPR_HTST_SOURCE_SURROGATE = Cint(3)
+"""C API constant `GPR_HTST_SOURCE_CONDITIONED`, value 4. Caller-supplied Hessian on the model."""
+const GPR_HTST_SOURCE_CONDITIONED = Cint(4)
+"""C API constant `GPR_HTST_REACTANT`, value 0. NEB R_initial, or the minimizer's result."""
+const GPR_HTST_REACTANT = Cint(0)
+"""C API constant `GPR_HTST_TRANSITION`, value 1. The band's climbing image."""
+const GPR_HTST_TRANSITION = Cint(1)
+"""C API constant `GPR_HTST_PRODUCT`, value 2. NEB R_final."""
+const GPR_HTST_PRODUCT = Cint(2)
+"""sqrt(eV / (Angstrom^2 amu)) in rad/s, for `HtstOptions.omega_scale`."""
+const GPR_HTST_OMEGA_EV_ANGSTROM_AMU = 9.82269385e13
 
 const DIMER_STOP_NAMES = (
     "unspecified",
@@ -155,10 +339,20 @@ function abi_check()
     return nothing
 end
 
+"""
+The same string as gpr_last_error (ABI 1.6). Fortran and the other bindings
+call this name.
+"""
 last_error_message() = unsafe_string(ccall((:gpr_last_error_message, lib[]), Ptr{Cchar}, ()))
 
+"""Thread-local error message from last failing call."""
 last_error() = unsafe_string(ccall((:gpr_last_error, lib[]), Ptr{Cchar}, ()))
 
+"""
+Copy of the thread-local error message. Returns `(length, text)`, the
+message length without the terminator and the copied text. A capacity of
+0 returns the length and an empty string.
+"""
 function last_error_copy(capacity::Integer)
     cap = Csize_t(max(0, Int(capacity)))
     if cap == 0
@@ -172,8 +366,13 @@ function last_error_copy(capacity::Integer)
     return (Int(len), text)
 end
 
+"""
+Status of the last call on this thread that failed (ABI 1.1), like errno: a
+constructor that returns NULL leaves its reason here.
+"""
 last_status() = Int(ccall((:gpr_last_status, lib[]), Cint, ()))
 
+"""Version components."""
 function version_components()
     maj = Ref{Cint}(0)
     min = Ref{Cint}(0)
@@ -182,6 +381,7 @@ function version_components()
     return (Int(maj[]), Int(min[]), Int(pat[]))
 end
 
+"""ABI version of the loaded library."""
 function abi_version()
     maj = Ref{Cint}(0)
     min = Ref{Cint}(0)
@@ -189,52 +389,93 @@ function abi_version()
     return (Int(maj[]), Int(min[]))
 end
 
+"""Short static name of a status code ("GPR_ERR_ORACLE")."""
 status_name(status::Integer) =
     unsafe_string(ccall((:gpr_status_name, lib[]), Ptr{Cchar}, (Cint,), Cint(status)))
 
+"""
+Returns a static C string naming the compiled linalg backend: "slate",
+"scalapack", "kokkos", "cusolver", "cholmod", "stdpar", or "eigen".
+"""
 backend_name() = unsafe_string(ccall((:gpr_backend_name, lib[]), Ptr{Cchar}, ()))
 
+"""
+True if the compiled linalg backend requires MPI to be initialised before
+any GPR call (for example ScaLAPACK).
+"""
 backend_requires_mpi() = ccall((:gpr_backend_requires_mpi, lib[]), Cint, ()) != 0
 
+"""True if MPI_Init has been called on this process (queries MPI_Initialized)."""
 mpi_initialized() = ccall((:gpr_mpi_initialized, lib[]), Cint, ()) != 0
 
+"""
+Returns the MPI rank in MPI_COMM_WORLD on this process, or 0 if MPI is not
+initialised / not compiled in.
+"""
 mpi_world_rank() = Int(ccall((:gpr_mpi_world_rank, lib[]), Cint, ()))
 
+"""
+Returns the MPI size of MPI_COMM_WORLD on this process, or 1 if MPI is not
+initialised / not compiled in.
+"""
 mpi_world_size() = Int(ccall((:gpr_mpi_world_size, lib[]), Cint, ()))
 
+"""Returns the OpenMP thread budget for this process (omp_get_max_threads)."""
 omp_max_threads() = Int(ccall((:gpr_omp_max_threads, lib[]), Cint, ()))
 
+""""reproducible" or "library"."""
 linalg_mode() = unsafe_string(ccall((:gpr_linalg_mode, lib[]), Ptr{Cchar}, ()))
 
+"""
+Select the distributed factorization: "reproducible" (tile-ordered kernels,
+the same bits at every rank and thread count; the default) or "library"
+(ScaLAPACK or SLATE routines with threaded BLAS).
+"""
 function set_linalg_mode(mode::AbstractString)
     check(ccall((:gpr_set_linalg_mode, lib[]), Cint, (Cstring,), mode))
     return nothing
 end
 
+"""Dense linear-algebra thread count (>= 1)."""
 function set_linalg_threads(threads::Integer)
     check(ccall((:gpr_set_linalg_threads, lib[]), Cint, (Cint,), Cint(threads)))
     return nothing
 end
 
+"""True selects Eigen's factor and triangular solves for the next train."""
 function set_library_serial(enabled::Bool)
     check(ccall((:gpr_set_library_serial, lib[]), Cint, (Cint,), Cint(enabled ? 1 : 0)))
     return nothing
 end
 
+"""
+Select the product the training matrices use. NULL or "" selects the native
+backend; "scheme2:fp64[...]" or "scheme2:int8[...]" an in-process Scheme II
+engine (options :moduli=N :bits=B :provider=mkl|onednn|builtin
+:library=PATH, :provider=cuda for the device engine); any other string is
+the path of a library implementing gpr_training_product_*_v1.
+"""
 function set_training_product(spec::AbstractString)
     check(ccall((:gpr_set_training_product, lib[]), Cint, (Cstring,), spec))
     return nothing
 end
 
+"""True when a Scheme II engine or a product library is selected."""
 training_product_configured() = ccall((:gpr_training_product_configured, lib[]), Cint, ()) != 0
 
+"""
+Check that the AOTInductor model package at path (a .pt2) runs on this
+host's CPU before anything loads it.
+"""
 function check_model_package(path::AbstractString)
     check(ccall((:gpr_check_model_package, lib[]), Cint, (Cstring,), path))
     return nothing
 end
 
+"""Zero the train-phase walls. The next train or predict accumulates into a fresh sample."""
 train_phase_reset() = ccall((:gpr_train_phase_reset, lib[]), Cvoid, ())
 
+"""Read the walls accumulated since the last reset."""
 function train_phase_read()
     fac = Ref{Cdouble}(0.0); sol = Ref{Cdouble}(0.0); eig = Ref{Cdouble}(0.0)
     ker = Ref{Cdouble}(0.0); hes = Ref{Cdouble}(0.0)
@@ -244,6 +485,7 @@ function train_phase_read()
     return (factor_s=fac[], solve_s=sol[], eigen_s=eig[], kernel_s=ker[], hessian_s=hes[])
 end
 
+"""Read the leaves that sit beside the five train walls."""
 function train_phase_read_leaves()
     setup = Ref{Cdouble}(0.0); desc = Ref{Cdouble}(0.0); post = Ref{Cdouble}(0.0)
     sub = Ref{Cdouble}(0.0); obj = Ref{Cdouble}(0.0); cond = Ref{Cdouble}(0.0)
@@ -258,16 +500,31 @@ function train_phase_read_leaves()
             curvature_s=curv[], energy_s=en[], schedule_s=sched[])
 end
 
+"""Default atoms configuration."""
 atoms_config_defaults() = ccall((:gpr_atoms_config_defaults, lib[]), AtomsConfig, ())
+"""Convenience: N identical moving atoms, one pair type."""
 atoms_simple_config(n::Integer) = ccall((:gpr_atoms_simple, lib[]), AtomsConfig, (Cint,), Cint(n))
+"""Library defaults of every gpr_model_config_t field."""
 model_config_defaults() = ccall((:gpr_model_config_defaults, lib[]), ModelConfig, ())
+"""Library defaults of every gpr_dimer_config_t field."""
 dimer_config_defaults() = ccall((:gpr_dimer_config_defaults, lib[]), DimerConfig, ())
+"""Library defaults of every gpr_neb_config_t field."""
 neb_config_defaults() = ccall((:gpr_neb_config_defaults, lib[]), NebConfig, ())
+"""Library defaults of every gpr_local_band_config_t field (ABI 1.6)."""
 local_band_config_defaults() = ccall((:gpr_local_band_config_defaults, lib[]), LocalBandConfig, ())
+"""Library defaults of every gpr_periodic_band_config_t field (ABI 1.7)."""
 periodic_band_config_defaults() = ccall((:gpr_periodic_band_config_defaults, lib[]), PeriodicBandConfig, ())
+"""Library defaults of every gpr_minimize_config_t field."""
 minimize_config_defaults() = ccall((:gpr_minimize_config_defaults, lib[]), MinimizeConfig, ())
+"""Library defaults of every gpr_ocineb_config_t field (ABI 1.2)."""
 ocineb_config_defaults() = ccall((:gpr_ocineb_config_defaults, lib[]), OciNebConfig, ())
+"""
+Defaults: one dimension, squared-exponential kernel, marginalized
+hyperparameters, constant mean profile, jitter 1e-12.
+"""
+bq_config_defaults() = ccall((:gpr_bq_config_defaults, lib[]), BQConfig, ())
 
+"""Julia handle for `gpr_atoms_t`."""
 mutable struct Atoms
     ptr::Ptr{Cvoid}
     function Atoms(ptr::Ptr{Cvoid})
@@ -277,9 +534,23 @@ mutable struct Atoms
     end
 end
 
+"""Julia handle for `gpr_model_t`."""
 mutable struct Model
     ptr::Ptr{Cvoid}
     function Model(ptr::Ptr{Cvoid})
+        obj = new(check_ptr(ptr))
+        finalizer(destroy!, obj)
+        return obj
+    end
+end
+
+"""Julia handle for `gpr_bq_t`."""
+mutable struct BayesianQuadrature
+    ptr::Ptr{Cvoid}
+    function BayesianQuadrature(config::BQConfig=bq_config_defaults())
+        ref = Ref(config)
+        ptr = GC.@preserve ref ccall((:gpr_bq_create, lib[]), Ptr{Cvoid},
+                                     (Ptr{BQConfig},), ref)
         obj = new(check_ptr(ptr))
         finalizer(destroy!, obj)
         return obj
@@ -311,6 +582,37 @@ function destroy!(model::Model)
     ccall((:gpr_model_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
     return nothing
 end
+
+function handle(bq::BayesianQuadrature)
+    bq.ptr == C_NULL && error("this Bayesian quadrature handle has been finalized")
+    return bq.ptr
+end
+
+function destroy!(bq::BayesianQuadrature)
+    ptr = bq.ptr
+    ptr == C_NULL && return nothing
+    bq.ptr = C_NULL
+    ccall((:gpr_bq_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
+    return nothing
+end
+
+"""Replace the configuration and drop every observation and any stored integration box."""
+function bq_reset!(bq::BayesianQuadrature, config::BQConfig=bq_config_defaults())
+    ref = Ref(config)
+    check(GC.@preserve ref bq ccall((:gpr_bq_reset, lib[]), Cint,
+                                 (Ptr{Cvoid}, Ptr{BQConfig}), handle(bq), ref))
+    return bq
+end
+
+"""Input dimension of the configuration."""
+bq_dimension(bq::BayesianQuadrature) =
+    GC.@preserve bq Int(ccall((:gpr_bq_dimension, lib[]), Cint, (Ptr{Cvoid},), handle(bq)))
+"""Number of stored observations."""
+bq_n_observations(bq::BayesianQuadrature) =
+    GC.@preserve bq Int(ccall((:gpr_bq_n_observations, lib[]), Cint, (Ptr{Cvoid},), handle(bq)))
+"""Number of length scales: `dimension` when the configuration is ARD, otherwise 1."""
+bq_n_lengthscales(bq::BayesianQuadrature) =
+    GC.@preserve bq Int(ccall((:gpr_bq_n_lengthscales, lib[]), Cint, (Ptr{Cvoid},), handle(bq)))
 
 function _ints(values, n::Int, what::AbstractString)
     values === nothing && return nothing
@@ -354,21 +656,34 @@ function atoms_create(; n_atoms::Integer, frozen=nothing, types=nothing,
     end
 end
 
+"""Number of moving (non-frozen) atoms."""
 atoms_n_moving(atoms::Atoms) =
     Int(ccall((:gpr_atoms_n_moving, lib[]), Cint, (Ptr{Cvoid},), handle(atoms)))
 
+"""Number of pair types."""
 atoms_n_pairtypes(atoms::Atoms) =
     Int(ccall((:gpr_atoms_n_pairtypes, lib[]), Cint, (Ptr{Cvoid},), handle(atoms)))
 
+"""Create a GP or TP model. Failure raises `GPRidgeError`."""
 function model_create(type::Integer=GPR_MODEL_GP)
     ptr = ccall((:gpr_model_create, lib[]), Ptr{Cvoid}, (Cint,), Cint(type))
     return Model(ptr)
 end
 
-function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=nothing)
+# true and false select HSSVD and CHOLESKY. Any other integer reaches the C API
+# unchanged as a gpr_hssvd_backend_t, so the library refuses values outside it.
+hssvd_selection(enabled::Bool) =
+    enabled ? GPR_HSSVD_BACKEND_HSSVD : GPR_HSSVD_BACKEND_CHOLESKY
+hssvd_selection(selection::Integer) = Cint(selection)
+
+"""Initialize model with configuration and atom setup."""
+function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=nothing,
+                    use_hssvd_backend=nothing)
     cfg = ccall((:gpr_model_config_defaults, lib[]), ModelConfig, ())
     max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
     report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
+    use_hssvd_backend === nothing ||
+        (cfg = with(cfg; use_hssvd_backend=hssvd_selection(use_hssvd_backend)))
     pref = Ref(cfg)
     status = GC.@preserve pref begin
         ccall((:gpr_model_init, lib[]), Cint,
@@ -390,6 +705,490 @@ function row_major(matrix::AbstractMatrix)
     return out, nobs, ncoord
 end
 
+"""Train on n_obs points and infer the integration box from the training extrema."""
+function bq_train!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
+                   y::AbstractVector{<:Real}, noise_var::AbstractVector{<:Real})
+    flat, n, d = row_major(X)
+    values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
+    GC.@preserve bq check(ccall((:gpr_bq_train_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint),
+                handle(bq), flat, length(flat), values, length(values),
+                noise, length(noise), n, d))
+    return bq
+end
+
+"""
+Train and store an explicit integration box. Each lower[d] is finite and
+strictly below upper[d], and every training coordinate lies in the closed
+interval.
+"""
+function bq_train_bounded!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
+                           y::AbstractVector{<:Real},
+                           noise_var::AbstractVector{<:Real},
+                           lower::AbstractVector{<:Real},
+                           upper::AbstractVector{<:Real})
+    flat, n, d = row_major(X)
+    values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
+    lo = Vector{Float64}(lower); hi = Vector{Float64}(upper)
+    GC.@preserve bq check(ccall((:gpr_bq_train_bounded_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble},
+                 Csize_t, Cint, Cint),
+                handle(bq), flat, length(flat), values, length(values),
+                noise, length(noise), lo, length(lo), hi, length(hi), n, d))
+    return bq
+end
+
+"""Append n_new observations to a trained model."""
+function bq_append!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
+                    y::AbstractVector{<:Real}, noise_var::AbstractVector{<:Real};
+                    refit::Bool=false)
+    flat, n, d = row_major(X)
+    values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
+    GC.@preserve bq check(ccall((:gpr_bq_append_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint, Cint),
+                handle(bq), flat, length(flat), values, length(values),
+                noise, length(noise), n, d, refit))
+    return bq
+end
+
+"""
+Re-infer the hyperparameters of a trained model with the given treatment,
+which then becomes the configured treatment.
+"""
+function bq_fit_hyperparameters!(bq::BayesianQuadrature, mode::Integer)
+    n = bq_n_lengthscales(bq)
+    report = Ref(zero_struct(BQFitReport))
+    scales = Vector{Float64}(undef, n)
+    GC.@preserve bq check(ccall((:gpr_bq_fit_hyperparameters_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cint, Ptr{BQFitReport}, Ptr{Cdouble}, Csize_t),
+                handle(bq), mode, report, scales, length(scales)))
+    return (report=report[], lengthscales=scales)
+end
+
+"""Copy the current length scales out."""
+function bq_lengthscales(bq::BayesianQuadrature)
+    out = Vector{Float64}(undef, bq_n_lengthscales(bq))
+    GC.@preserve bq check(ccall((:gpr_bq_get_lengthscales_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t), handle(bq), out, length(out)))
+    return out
+end
+
+"""
+Pin the length scales. A trained model is rebuilt with them held and the
+signal variance kept at its current value; the observations and the
+configured hyperparameter treatment stay unchanged.
+"""
+function bq_set_lengthscales!(bq::BayesianQuadrature, values)
+    out = Vector{Float64}(values)
+    GC.@preserve bq check(ccall((:gpr_bq_set_lengthscales_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t), handle(bq), out, length(out)))
+    return bq
+end
+
+"""Signal variance of the posterior (squared output unit)."""
+function bq_magn_sigma2(bq::BayesianQuadrature)
+    out = Ref{Cdouble}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_get_magn_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}), handle(bq), out))
+    return out[]
+end
+"""Extra observation-noise variance added to every observation."""
+function bq_extra_sigma2(bq::BayesianQuadrature)
+    out = Ref{Cdouble}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_get_extra_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}), handle(bq), out))
+    return out[]
+end
+
+"""
+Pin the signal variance. A trained model is rebuilt with it held and the
+length scales kept (an ARD set stays anisotropic); the configured
+hyperparameter treatment stays unchanged.
+"""
+function bq_set_magn_sigma2!(bq::BayesianQuadrature, value::Real)
+    GC.@preserve bq check(ccall((:gpr_bq_set_magn_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble), handle(bq), value))
+    return bq
+end
+"""
+Set the extra observation-noise variance. A trained model is refit with its
+configured hyperparameter treatment.
+"""
+function bq_set_extra_sigma2!(bq::BayesianQuadrature, value::Real)
+    GC.@preserve bq check(ccall((:gpr_bq_set_extra_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble), handle(bq), value))
+    return bq
+end
+
+"""Posterior mean and variance at n_queries points."""
+function bq_predict(bq::BayesianQuadrature, X::AbstractMatrix{<:Real})
+    flat, n, d = row_major(X)
+    mean = Vector{Float64}(undef, n); variance = similar(mean)
+    GC.@preserve bq check(ccall((:gpr_bq_predict_batch_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint),
+                handle(bq), flat, length(flat), mean, length(mean),
+                variance, length(variance), n, d))
+    return (mean=mean, variance=variance)
+end
+
+function _bq_bounds(lower, upper)
+    lo = Vector{Float64}(lower); hi = Vector{Float64}(upper)
+    length(lo) == length(hi) || throw(ArgumentError("bounds must have equal length"))
+    return lo, hi, length(lo)
+end
+
+"""
+Kernel mean z_i = integral over the box [lower, upper] of k(x, X_i) dx
+at the rows of `X`.
+"""
+function bq_kernel_mean(bq::BayesianQuadrature, lower, upper, X::AbstractMatrix{<:Real})
+    lo, hi, d = _bq_bounds(lower, upper); flat, n, xd = row_major(X)
+    d == xd || throw(ArgumentError("bounds do not match X"))
+    z = Vector{Float64}(undef, n)
+    GC.@preserve bq check(ccall((:gpr_bq_kernel_mean_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble}, Csize_t),
+                handle(bq), lo, length(lo), hi, length(hi), flat, length(flat),
+                n, d, z, length(z)))
+    return z
+end
+
+"""Kernel double integral of k over the box (output unit squared times volume squared)."""
+function bq_kernel_double_integral(bq::BayesianQuadrature, lower, upper)
+    lo, hi, d = _bq_bounds(lower, upper); out = Ref{Cdouble}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_kernel_double_integral_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Ptr{Cdouble}),
+                handle(bq), lo, length(lo), hi, length(hi), d, out))
+    return out[]
+end
+
+"""
+Select the Bayes-Sard mean model with a gpr_bq_basis_t value;
+GPR_BQ_BASIS_FOLLOW_CONFIG (-1) follows the configuration (`use_prior_mean`:
+constant when set, none otherwise).
+"""
+function bq_set_basis!(bq::BayesianQuadrature, basis::Integer)
+    GC.@preserve bq check(ccall((:gpr_bq_set_basis, lib[]), Cint, (Ptr{Cvoid}, Cint),
+                handle(bq), Cint(basis)))
+    return bq
+end
+
+"""Active basis selection (GPR_BQ_BASIS_FOLLOW_CONFIG until a basis is set)."""
+function bq_basis(bq::BayesianQuadrature)
+    out = Ref{Cint}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_get_basis, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cint}),
+                handle(bq), out))
+    return out[]
+end
+
+"""Integrate against a Lebesgue box, the uniform probability on that box, or a Gaussian."""
+function bq_integrate_measure(bq::BayesianQuadrature, kind::Integer, lower, upper, mean, covariance)
+    lo = collect(Cdouble, vec(lower)); hi = collect(Cdouble, vec(upper))
+    mu = collect(Cdouble, vec(mean)); cov = collect(Cdouble, vec(covariance))
+    d = kind == GPR_BQ_MEASURE_GAUSSIAN ? length(mu) : length(lo)
+    integral = Ref{Cdouble}(0); variance = Ref{Cdouble}(0); mass = Ref{Cdouble}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_measure_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                 Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
+                handle(bq), Cint(kind), lo, length(lo), hi, length(hi),
+                mu, length(mu), cov, length(cov), Cint(d), integral, variance, mass))
+    return (integral[], variance[], mass[])
+end
+
+"""As gpr_bq_integrate_measure_checked, with the uncertainty split by source."""
+function bq_integrate_uncertainty(bq::BayesianQuadrature, kind::Integer, lower, upper, mean, covariance)
+    lo = collect(Cdouble, vec(lower)); hi = collect(Cdouble, vec(upper))
+    mu = collect(Cdouble, vec(mean)); cov = collect(Cdouble, vec(covariance))
+    d = kind == GPR_BQ_MEASURE_GAUSSIAN ? length(mu) : length(lo)
+    report = Ref(zero_struct(BQUncertainty))
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_uncertainty_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Ptr{BQUncertainty}),
+                handle(bq), Cint(kind), lo, length(lo), hi, length(hi),
+                mu, length(mu), cov, length(cov), Cint(d), report))
+    return report[]
+end
+
+"""
+Integral mean and variance over a box. Equivalent to
+gpr_bq_integrate_report_checked keeping only mean and variance.
+"""
+function bq_integrate(bq::BayesianQuadrature, lower, upper)
+    lo, hi, d = _bq_bounds(lower, upper)
+    mean = Ref{Cdouble}(0); variance = Ref{Cdouble}(0)
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Ptr{Cdouble}, Ptr{Cdouble}),
+                handle(bq), lo, length(lo), hi, length(hi), d, mean, variance))
+    return (mean=mean[], variance=variance[])
+end
+
+"""Integral over a box with the full decomposition of the variance."""
+function bq_integrate_report(bq::BayesianQuadrature, lower, upper)
+    lo, hi, d = _bq_bounds(lower, upper); report = Ref(zero_struct(BQIntegralReport))
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_report_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Ptr{BQIntegralReport}),
+                handle(bq), lo, length(lo), hi, length(hi), d, report))
+    return report[]
+end
+
+"""
+Joint posterior of the integrals over [lower, upper_limits[j]] for n_limits
+nested upper limits.
+"""
+function bq_integrate_cumulative(bq::BayesianQuadrature, lower, upper_limits::AbstractMatrix{<:Real})
+    lo = Vector{Float64}(lower); upper, n, d = row_major(upper_limits)
+    mean = Vector{Float64}(undef, n); covariance = Vector{Float64}(undef, n*n)
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_cumulative_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                 Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t),
+                handle(bq), lo, length(lo), upper, length(upper), n, d,
+                mean, length(mean), covariance, length(covariance)))
+    return (mean=mean, covariance=permutedims(reshape(covariance, n, n)))
+end
+
+"""Draw n_draws joint samples of the cumulative integrals, deterministic in `seed`."""
+function bq_sample_cumulative(bq::BayesianQuadrature, lower,
+                              upper_limits::AbstractMatrix{<:Real}, n_draws::Integer;
+                              seed::UInt64=0)
+    lo = Vector{Float64}(lower); upper, n, d = row_major(upper_limits)
+    draws = Vector{Float64}(undef, n * n_draws)
+    GC.@preserve bq check(ccall((:gpr_bq_sample_cumulative_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Cint, Cint, UInt64, Ptr{Cdouble}, Csize_t),
+                handle(bq), lo, length(lo), upper, length(upper), n, d,
+                n_draws, seed, draws, length(draws)))
+    return permutedims(reshape(draws, n, n_draws))
+end
+
+function _bq_candidates(bq, lower, upper, candidates, noise)
+    lo, hi, d = _bq_bounds(lower, upper); X, n, xd = row_major(candidates)
+    d == xd || throw(ArgumentError("bounds do not match candidates"))
+    nv = noise === nothing ? Float64[] : Vector{Float64}(noise)
+    return lo, hi, X, nv, n, d
+end
+
+"""Variance reduction of the integral from one extra observation at each candidate."""
+function bq_candidate_variance_reduction(bq::BayesianQuadrature, lower, upper,
+                                         candidates::AbstractMatrix{<:Real},
+                                         noise=nothing)
+    lo, hi, X, nv, n, d = _bq_candidates(bq, lower, upper, candidates, noise)
+    out = Vector{Float64}(undef, n)
+    noise_ptr = isempty(nv) ? Ptr{Cdouble}(C_NULL) : pointer(nv)
+    GC.@preserve nv bq begin
+        check(ccall((:gpr_bq_candidate_variance_reduction_checked, lib[]), Cint,
+                    (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                     Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                     Ptr{Cdouble}, Csize_t),
+                    handle(bq), lo, length(lo), hi, length(hi), X, length(X),
+                    noise_ptr, length(nv), n, d, out, length(out)))
+    end
+    return out
+end
+
+"""Greedily choose batch_size candidates, each conditioned on the ones chosen before it."""
+function bq_select_batch_candidates(bq::BayesianQuadrature, lower, upper,
+                                    candidates::AbstractMatrix{<:Real}, noise,
+                                    batch_size::Integer)
+    lo, hi, X, nv, n, d = _bq_candidates(bq, lower, upper, candidates, noise)
+    selected = Vector{Cint}(undef, batch_size); reductions = Vector{Float64}(undef, batch_size)
+    noise_ptr = isempty(nv) ? Ptr{Cdouble}(C_NULL) : pointer(nv)
+    GC.@preserve nv bq begin
+        check(ccall((:gpr_bq_select_batch_candidates_checked, lib[]), Cint,
+                    (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                     Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                     Cint, Ptr{Cint}, Csize_t, Ptr{Cdouble}, Csize_t),
+                    handle(bq), lo, length(lo), hi, length(hi), X, length(X),
+                    noise_ptr, length(nv), n, d, batch_size, selected,
+                    length(selected), reductions, length(reductions)))
+    end
+    return (indices=Int.(selected), reductions=reductions)
+end
+
+"""
+Closed-form leave-one-out calibration summary at the given central
+probability in (0, 1).
+"""
+function bq_calibrate_loo(bq::BayesianQuadrature, probability::Real)
+    report = Ref(zero_struct(CalibrationReport))
+    GC.@preserve bq check(ccall((:gpr_bq_calibrate_loo_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble, Ptr{CalibrationReport}),
+                handle(bq), probability, report))
+    return report[]
+end
+
+"""As gpr_bq_calibrate_loo_checked, and also write every standardized leave-one-out score."""
+function bq_calibrate_loo_scores(bq::BayesianQuadrature, probability::Real)
+    scores = Vector{Float64}(undef, bq_n_observations(bq))
+    report = Ref(zero_struct(BQLooReport))
+    GC.@preserve bq check(ccall((:gpr_bq_calibrate_loo_scores_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble, Ptr{BQLooReport}, Ptr{Cdouble}, Csize_t),
+                handle(bq), probability, report, scores, length(scores)))
+    return (report=report[], z_scores=scores[1:Int(report[].z_score_count)])
+end
+
+function fes_config_defaults()
+    out = Ref{FESConfig}()
+    check(ccall((:gpr_fes_config_init, lib[]), Cint, (Ptr{FESConfig}, Csize_t),
+                out, sizeof(FESConfig)))
+    return out[]
+end
+
+function fes_rate_config_defaults()
+    out = Ref{FESRateConfig}()
+    check(ccall((:gpr_fes_rate_config_init, lib[]), Cint,
+                (Ptr{FESRateConfig}, Csize_t), out, sizeof(FESRateConfig)))
+    return out[]
+end
+
+"""
+Free-energy surrogate over `dimension` collective variables. Point
+matrices are `n x dimension`, one row per point; the binding converts them to
+the row-major layout of the C API. `grad_noise_var` (`dimension` entries) is
+added to each observed gradient component; `nothing` lets the library divide
+the value noise by the squared spread of the points along each coordinate.
+"""
+mutable struct FreeEnergySurrogate
+    ptr::Ptr{Cvoid}
+    function FreeEnergySurrogate(dimension::Integer;
+                                 model::ModelConfig=model_config_defaults(),
+                                 config::FESConfig=fes_config_defaults(),
+                                 grad_noise_var=nothing)
+        mref = Ref(model); fref = Ref(config)
+        noise = grad_noise_var === nothing ? nothing : Vector{Float64}(grad_noise_var)
+        ptr = GC.@preserve mref fref noise ccall(
+            (:gpr_fes_create, lib[]), Ptr{Cvoid},
+            (Cint, Ptr{ModelConfig}, Ptr{FESConfig}, Ptr{Cdouble}, Csize_t),
+            Cint(dimension), mref, fref,
+            noise === nothing ? Ptr{Cdouble}(0) : pointer(noise),
+            noise === nothing ? 0 : length(noise))
+        obj = new(check_ptr(ptr))
+        finalizer(destroy!, obj)
+        return obj
+    end
+end
+
+function handle(fes::FreeEnergySurrogate)
+    fes.ptr == C_NULL && error("this free-energy surrogate handle has been finalized")
+    return fes.ptr
+end
+
+function destroy!(fes::FreeEnergySurrogate)
+    ptr = fes.ptr
+    ptr == C_NULL && return nothing
+    fes.ptr = C_NULL
+    ccall((:gpr_fes_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
+    return nothing
+end
+
+fes_dimension(fes::FreeEnergySurrogate) =
+    GC.@preserve fes Int(ccall((:gpr_fes_dimension, lib[]), Cint, (Ptr{Cvoid},), handle(fes)))
+fes_n_observations(fes::FreeEnergySurrogate) =
+    GC.@preserve fes Int(ccall((:gpr_fes_n_observations, lib[]), Cint, (Ptr{Cvoid},),
+                               handle(fes)))
+
+"""Noise variances from relative sample weights (an approximation that ignores
+correlation between samples)."""
+function fes_noise_from_weights(weights, reference_variance::Real, min_relative_weight::Real)
+    w = Vector{Float64}(weights)
+    out = similar(w)
+    check(ccall((:gpr_fes_noise_from_weights_checked, lib[]), Cint,
+                (Ptr{Cdouble}, Csize_t, Cdouble, Cdouble, Ptr{Cdouble}, Csize_t, Cint),
+                w, length(w), reference_variance, min_relative_weight, out, length(out),
+                length(w)))
+    return out
+end
+
+"""
+Train on free energies `F` at the rows of `s`. `grad_F` and `grad_noise_var`
+(`n x dimension`) and `grad_present` (`n` booleans) are given together or not
+at all; the library rejects a partial set with `GPR_ERR_INVALID_ARG`.
+"""
+function fes_train!(fes::FreeEnergySurrogate, s::AbstractMatrix{<:Real}, F;
+                    F_noise_var=nothing, grad_F=nothing, grad_noise_var=nothing,
+                    grad_present=nothing)
+    flat, n, d = row_major(s)
+    for (name, rows) in (("grad_F", grad_F), ("grad_noise_var", grad_noise_var))
+        rows === nothing || size(rows) == (n, d) ||
+            throw(ArgumentError("$name must have the shape of s, ($n, $d), not $(size(rows))"))
+    end
+    grad_present === nothing || length(grad_present) == n ||
+        throw(ArgumentError("grad_present must hold one flag per row of s"))
+    values = Vector{Float64}(F)
+    noise = F_noise_var === nothing ? nothing : Vector{Float64}(F_noise_var)
+    grad = grad_F === nothing ? nothing : first(row_major(grad_F))
+    grad_noise = grad_noise_var === nothing ? nothing : first(row_major(grad_noise_var))
+    flags = grad_present === nothing ? nothing :
+        UInt8[p ? 0x01 : 0x00 for p in grad_present]
+    GC.@preserve fes values noise grad grad_noise flags check(ccall(
+        (:gpr_fes_train_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+         Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{UInt8}, Csize_t, Cint, Cint),
+        handle(fes), flat, length(flat), values, length(values),
+        noise === nothing ? Ptr{Cdouble}(0) : pointer(noise),
+        noise === nothing ? 0 : length(noise),
+        grad === nothing ? Ptr{Cdouble}(0) : pointer(grad),
+        grad === nothing ? 0 : length(grad),
+        grad_noise === nothing ? Ptr{Cdouble}(0) : pointer(grad_noise),
+        grad_noise === nothing ? 0 : length(grad_noise),
+        flags === nothing ? Ptr{UInt8}(0) : pointer(flags),
+        flags === nothing ? 0 : length(flags), n, d))
+    return fes
+end
+
+"""
+Posterior mean of F at the rows of `s`; with `gradient=true` its gradient
+(`n x dimension`) and with `variance=true` the latent variance of F.
+"""
+function fes_predict(fes::FreeEnergySurrogate, s::AbstractMatrix{<:Real};
+                     gradient::Bool=false, variance::Bool=false)
+    flat, n, d = row_major(s)
+    mean = Vector{Float64}(undef, n)
+    grad = gradient ? Vector{Float64}(undef, n * d) : nothing
+    var = variance ? Vector{Float64}(undef, n) : nothing
+    GC.@preserve fes grad var check(ccall(
+        (:gpr_fes_predict_batch_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+         Ptr{Cdouble}, Csize_t, Cint, Cint),
+        handle(fes), flat, length(flat), mean, length(mean),
+        grad === nothing ? Ptr{Cdouble}(0) : pointer(grad), grad === nothing ? 0 : length(grad),
+        var === nothing ? Ptr{Cdouble}(0) : pointer(var), var === nothing ? 0 : length(var),
+        n, d))
+    return (mean=mean,
+            gradient=grad === nothing ? nothing : permutedims(reshape(grad, d, n)),
+            variance=var)
+end
+
+"""
+Posterior-sampled Kramers rate from path row `reactant` to row `product`
+(1-based) of the `n_path x dimension` matrix `path`. `diffusion` holds the
+diagonal of the diffusion tensor, one entry per collective variable.
+"""
+function fes_rate_path(fes::FreeEnergySurrogate, path::AbstractMatrix{<:Real},
+                       reactant::Integer, product::Integer,
+                       diffusion::AbstractVector{<:Real}, config::FESRateConfig)
+    flat, n, d = row_major(path)
+    diagonal = Vector{Cdouble}(diffusion)
+    cref = Ref(config)
+    out = Ref(FESRateReport(sizeof(FESRateReport), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                             0))
+    GC.@preserve fes cref check(ccall(
+        (:gpr_fes_rate_path_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Cint, Cint, Cint,
+         Ptr{Cdouble}, Csize_t, Ptr{FESRateConfig}, Ptr{FESRateReport}),
+        handle(fes), flat, length(flat), n, d, Cint(reactant - 1), Cint(product - 1),
+        diagonal, length(diagonal), cref, out))
+    return out[]
+end
+
+"""Extent-checked forms of the training and prediction calls (ABI 1.11)."""
 function model_train(model::Model, positions::AbstractMatrix{<:Real},
                      energies::AbstractVector{<:Real}, gradients::AbstractMatrix{<:Real};
                      checked::Bool=true)
@@ -416,6 +1215,7 @@ function model_train(model::Model, positions::AbstractMatrix{<:Real},
     return model
 end
 
+"""Fit all supplied rows by prior-free Gaussian marginal likelihood (ABI 1.13)."""
 function model_train_marginal_likelihood(model::Model, positions::AbstractMatrix{<:Real},
                                          energies::AbstractVector{<:Real},
                                          gradients::AbstractMatrix{<:Real})
@@ -453,6 +1253,7 @@ function model_train_marginal_likelihood(model::Model, positions::AbstractMatrix
             lengthscales=ls)
 end
 
+"""Extent-checked gpr_model_update (ABI 1.11)."""
 function model_update(model::Model, positions::AbstractMatrix{<:Real},
                       energies::AbstractVector{<:Real}, gradients::AbstractMatrix{<:Real};
                       checked::Bool=true)
@@ -479,6 +1280,7 @@ function model_update(model::Model, positions::AbstractMatrix{<:Real},
     return model
 end
 
+"""Append rows at the fitted hyperparameters by a Cholesky block update (ABI 1.13)."""
 function model_append_fixed(model::Model, positions::AbstractMatrix{<:Real},
                             energies::AbstractVector{<:Real},
                             gradients::AbstractMatrix{<:Real})
@@ -511,6 +1313,7 @@ function _calibration_report_named(report::CalibrationReport)
             mean_log_predictive_density=report.mean_log_predictive_density)
 end
 
+"""Evaluate true-force calibration on held-out rows (ABI 1.13)."""
 function model_calibrate_forces(model::Model, positions::AbstractMatrix{<:Real},
                                 gradients::AbstractMatrix{<:Real},
                                 nominal_probability::Real)
@@ -532,6 +1335,7 @@ function model_calibrate_forces(model::Model, positions::AbstractMatrix{<:Real},
     return _calibration_report_named(rep[])
 end
 
+"""Closed-form leave-one-out calibration of all training channels (ABI 1.13)."""
 function model_calibrate_loo(model::Model, nominal_probability::Real)
     rep = Ref(zero_struct(CalibrationReport))
     status = GC.@preserve rep begin
@@ -544,6 +1348,7 @@ function model_calibrate_loo(model::Model, nominal_probability::Real)
     return _calibration_report_named(rep[])
 end
 
+"""Extent-checked gpr_model_predict (ABI 1.11)."""
 function model_predict(model::Model, query::AbstractVector{<:Real}; checked::Bool=true)
     point = Vector{Float64}(query)
     energy = Ref{Cdouble}()
@@ -562,6 +1367,7 @@ function model_predict(model::Model, query::AbstractVector{<:Real}; checked::Boo
     return (energy=energy[], gradient=gradient)
 end
 
+"""Extent-checked gpr_model_predict_variance (ABI 1.11)."""
 function model_predict_variance(model::Model, query::AbstractVector{<:Real}; checked::Bool=true)
     point = Vector{Float64}(query)
     variance = Ref{Cdouble}()
@@ -580,6 +1386,7 @@ function model_predict_variance(model::Model, query::AbstractVector{<:Real}; che
     return (variance=variance[], gradient=gradient)
 end
 
+"""Extent-checked gpr_model_predict_full (ABI 1.11)."""
 function model_predict_full(model::Model, query::AbstractVector{<:Real}; checked::Bool=true)
     point = Vector{Float64}(query)
     n = length(point)
@@ -601,6 +1408,7 @@ function model_predict_full(model::Model, query::AbstractVector{<:Real}; checked
     return (energy=e[], gradient=g, variance=ve[], gradient_variance=vg)
 end
 
+"""Extent-checked gpr_model_predict_batch (ABI 1.11)."""
 function model_predict_batch(model::Model, queries::AbstractMatrix{<:Real};
                              with_variance::Bool=true, checked::Bool=true)
     flat_q, nq, ncoord = row_major(queries)
@@ -634,6 +1442,7 @@ function model_predict_batch(model::Model, queries::AbstractMatrix{<:Real};
     return (energies=e_out, gradients=g_mat, variances=ve_out, gradient_variances=vg_mat)
 end
 
+"""Extent-checked energy-variance enclosure (ABI 1.14)."""
 function model_predict_energy_variance_interval(model::Model, queries::AbstractMatrix{<:Real};
                                                 checked::Bool=true)
     flat_q, nq, ncoord = row_major(queries)
@@ -654,6 +1463,7 @@ function model_predict_energy_variance_interval(model::Model, queries::AbstractM
     return (lower=lower, upper=upper)
 end
 
+"""Report the condition-floored noise and certificate gap of a trained model (ABI 1.14)."""
 function model_noise_floor_report(model::Model)
     out = Ref(zero_struct(NoiseFloorReport))
     status = GC.@preserve out begin
@@ -665,6 +1475,7 @@ function model_noise_floor_report(model::Model)
     return out[]
 end
 
+"""Dense Hessian of the posterior mean at a query point."""
 function model_predict_hessian(model::Model, query::AbstractVector{<:Real})
     point = Vector{Float64}(query)
     n = length(point)
@@ -676,6 +1487,10 @@ function model_predict_hessian(model::Model, query::AbstractVector{<:Real})
     return permutedims(reshape(h, n, n))
 end
 
+"""
+Extent-checked mean-Hessian action (ABI 1.12). R_query, v and Hv_out must
+each hold at least n_coords doubles.
+"""
 function model_predict_hessian_action(model::Model, query::AbstractVector{<:Real},
                                       direction::AbstractVector{<:Real}; checked::Bool=true)
     point = Vector{Float64}(query)
@@ -697,6 +1512,7 @@ function model_predict_hessian_action(model::Model, query::AbstractVector{<:Real
     return hv
 end
 
+"""Extent-checked prediction-support query (ABI 1.12)."""
 function model_prediction_supported(model::Model, query::AbstractVector{<:Real};
                                       checked::Bool=true)
     point = Vector{Float64}(query)
@@ -715,6 +1531,7 @@ function model_prediction_supported(model::Model, query::AbstractVector{<:Real};
     return supported[] != 0
 end
 
+"""Factors of one trained energy prediction. energy is the library prediction."""
 function model_prediction_factors(model::Model, query::AbstractVector{<:Real},
                                     capacity::Integer=1024)
     point = Vector{Float64}(query)
@@ -736,21 +1553,39 @@ function model_prediction_factors(model::Model, query::AbstractVector{<:Real},
             kstar=kstar[1:n], weights=weights[1:n])
 end
 
+"""Query model type."""
 model_type(model::Model) =
     ccall((:gpr_model_type, lib[]), Cint, (Ptr{Cvoid},), handle(model))
 
+"""
+    model_fit_iterations(model)
+
+Optimizer iterations of the last train: with rgmin the SCG steps plus the
+L-BFGS fallback steps, with the builtin SCG the SCG steps only.
+"""
 model_fit_iterations(model::Model) =
     Int(ccall((:gpr_model_fit_iterations, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
 
+"""
+Restarts the last train needed (ABI 1.15).
+gpr_model_train_marginal_likelihood_checked restarts once when its first
+start fails to converge and reports 1; every other train reports 0.
+"""
 function model_fit_restarts(model::Model)
     out = Ref{Cint}(0)
     check(ccall((:gpr_model_fit_restarts, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
     return Int(out[])
 end
 
+"""
+Why the last train stopped, as a static string. "tolerances", "gradient",
+"budget" or "numerical" after SCG; "budget" or "library" after another
+optimiser; "unset" before any train has run; "missing" for a NULL handle.
+"""
 model_fit_stop_reason(model::Model) =
     unsafe_string(ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))
 
+"""Set the random-feature count or turn held-out selection on (ABI 1.9)."""
 function model_set_rff_features(model::Model, n_features::Integer, force_tol_fraction::Real=0.0)
     check(ccall((:gpr_model_set_rff_features, lib[]), Cint,
                 (Ptr{Cvoid}, Cint, Cdouble),
@@ -758,6 +1593,7 @@ function model_set_rff_features(model::Model, n_features::Integer, force_tol_fra
     return model
 end
 
+"""Copy the stored selection. Before a train this is the empty report."""
 function model_rff_selection(model::Model)
     out = Ref(zero_struct(RffSelection))
     status = GC.@preserve out begin
@@ -769,9 +1605,27 @@ function model_rff_selection(model::Model)
     return out[]
 end
 
+"""Enable or disable rigid-motion nullspace deflation on training factorizations."""
+function model_set_rigid_null_deflation(model::Model, enabled::Bool)
+    check(ccall((:gpr_model_set_rigid_null_deflation, lib[]), Cint,
+                (Ptr{Cvoid}, Cint),
+                handle(model), Cint(enabled ? 1 : 0)))
+    return model
+end
+
+"""Return whether rigid-motion nullspace deflation is enabled."""
+function model_rigid_null_deflation(model::Model)
+    out = Ref{Cint}(0)
+    check(ccall((:gpr_model_get_rigid_null_deflation, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
+    return out[] != 0
+end
+
+"""Number of kernel lengthscale parameters."""
 model_n_lengthscales(model::Model) =
     Int(ccall((:gpr_model_n_lengthscales, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
 
+"""Set lengthscale values."""
 function model_set_lengthscales(model::Model, values::AbstractVector{<:Real})
     vals = Vector{Float64}(values)
     check(ccall((:gpr_model_set_lengthscales, lib[]), Cint,
@@ -780,30 +1634,53 @@ function model_set_lengthscales(model::Model, values::AbstractVector{<:Real})
     return model
 end
 
+"""Set signal variance."""
 function model_set_magn_sigma2(model::Model, value::Real)
     check(ccall((:gpr_model_set_magn_sigma2, lib[]), Cint,
                 (Ptr{Cvoid}, Cdouble), handle(model), Cdouble(value)))
     return model
 end
 
+"""Get physical output-noise variance (sigma2)."""
 function model_sigma2(model::Model)
     out = Ref{Cdouble}(0.0)
     check(ccall((:gpr_model_get_sigma2, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
     return out[]
 end
 
+"""
+Set a positive finite physical output-noise variance and refresh a trained
+model's noise-dependent posterior state.
+"""
 function model_set_sigma2(model::Model, value::Real)
     check(ccall((:gpr_model_set_sigma2, lib[]), Cint,
                 (Ptr{Cvoid}, Cdouble), handle(model), Cdouble(value)))
     return model
 end
 
+"""Get the initialized model's numerical diagonal jitter variance."""
 function model_jitter(model::Model)
     out = Ref{Cdouble}(0.0)
     check(ccall((:gpr_model_get_jitter, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
     return out[]
 end
 
+"""Select the posterior solver for the next train (ABI 1.19)."""
+function model_set_hssvd_backend(model::Model, selection::Integer)
+    check(ccall((:gpr_model_set_hssvd_backend, lib[]), Cint,
+                (Ptr{Cvoid}, Cint), handle(model), hssvd_selection(selection)))
+    return model
+end
+
+"""True unless the selected posterior solver is Cholesky (ABI 1.19)."""
+function model_hssvd_backend(model::Model)
+    out = Ref{Cint}(0)
+    check(ccall((:gpr_model_get_hssvd_backend, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
+    return out[] != GPR_HSSVD_BACKEND_CHOLESKY
+end
+
+"""Get posterior mean weights (alpha vector). Size = n_obs * (1 + n_coords)."""
 function model_alpha(model::Model, capacity::Integer)
     out = Vector{Float64}(undef, max(0, Int(capacity)))
     check(ccall((:gpr_model_get_alpha, lib[]), Cint,
@@ -811,18 +1688,21 @@ function model_alpha(model::Model, capacity::Integer)
     return out
 end
 
+"""TP-specific: get signal variance prefactor (valid after training)."""
 function model_tp_prefactor(model::Model)
     out = Ref{Cdouble}(0.0)
     check(ccall((:gpr_model_tp_prefactor, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
     return out[]
 end
 
+"""Number of training observations currently stored."""
 function model_n_observations(model::Model)
     n = ccall((:gpr_model_n_observations, lib[]), Cint, (Ptr{Cvoid},), handle(model))
     n < 0 && throw_status(ccall((:gpr_last_status, lib[]), Cint, ()))
     return Int(n)
 end
 
+"""Kernel length scales of the model, as a vector."""
 function model_lengthscales(model::Model)
     n = ccall((:gpr_model_n_lengthscales, lib[]), Cint, (Ptr{Cvoid},), handle(model))
     n < 0 && throw_status(ccall((:gpr_last_status, lib[]), Cint, ()))
@@ -834,6 +1714,7 @@ function model_lengthscales(model::Model)
     return out
 end
 
+"""Get signal variance (magnSigma2)."""
 function model_magn_sigma2(model::Model)
     out = Ref{Cdouble}()
     status = ccall((:gpr_model_get_magn_sigma2, lib[]), Cint,
@@ -842,6 +1723,7 @@ function model_magn_sigma2(model::Model)
     return out[]
 end
 
+"""Muller-Brown 2D potential. xy=[x,y], G_out=[dE/dx,dE/dy]."""
 function muller_brown(xy::AbstractVector{<:Real})
     point = Vector{Float64}(xy)
     length(point) == 2 || throw(ArgumentError("Muller-Brown expects two coordinates"))
@@ -853,6 +1735,7 @@ function muller_brown(xy::AbstractVector{<:Real})
     return (energy=energy[], gradient=gradient)
 end
 
+"""Lennard-Jones energy and gradient."""
 function lennard_jones(x::AbstractVector{<:Real}; n_atoms::Integer, epsilon::Real=1.0, sigma::Real=1.0)
     point = Vector{Float64}(x)
     length(point) == 3 * Int(n_atoms) ||
@@ -866,6 +1749,7 @@ function lennard_jones(x::AbstractVector{<:Real}; n_atoms::Integer, epsilon::Rea
     return (energy=energy[], gradient=gradient)
 end
 
+"""LEPS collinear potential. r=[r_AB,r_BC], G_out=[dE/dr_AB,dE/dr_BC]."""
 function leps(r::AbstractVector{<:Real})
     point = Vector{Float64}(r)
     length(point) == 2 || throw(ArgumentError("LEPS expects two coordinates"))
@@ -877,6 +1761,7 @@ function leps(r::AbstractVector{<:Real})
     return (energy=energy[], gradient=gradient)
 end
 
+"""Oracle adapter for the Lennard-Jones potential."""
 function oracle_lj(positions::AbstractVector{<:Real}; n_atoms::Integer, epsilon::Real=1.0, sigma::Real=1.0)
     point = Vector{Float64}(positions)
     energy = Ref{Cdouble}(0.0)
@@ -891,6 +1776,7 @@ function oracle_lj(positions::AbstractVector{<:Real}; n_atoms::Integer, epsilon:
     return (energy=energy[], gradient=gradient)
 end
 
+"""Oracle adapter for Muller-Brown."""
 function oracle_muller_brown(positions::AbstractVector{<:Real})
     point = Vector{Float64}(positions)
     energy = Ref{Cdouble}(0.0)
@@ -901,6 +1787,7 @@ function oracle_muller_brown(positions::AbstractVector{<:Real})
     return (energy=energy[], gradient=gradient)
 end
 
+"""Oracle adapter for LEPS."""
 function oracle_leps(positions::AbstractVector{<:Real})
     point = Vector{Float64}(positions)
     energy = Ref{Cdouble}(0.0)
@@ -934,11 +1821,11 @@ function _reset_cb!(cb::Callback)
     return cb
 end
 
-function _throw_callback_error(cb::Callback, status::Integer=GPR_ERR_ORACLE)
-    st = Int(status) == 0 ? GPR_ERR_ORACLE : Cint(status)
-    name = status_name(st)
+# A callback failure is an oracle failure whatever the library returned or
+# left as its last status afterwards.
+function _throw_callback_error(cb::Callback)
     msg = isempty(cb.message) ? last_error_message() : cb.message
-    throw(GPRidgeError(st, name, msg))
+    throw(GPRidgeError(GPR_ERR_ORACLE, status_name(GPR_ERR_ORACLE), msg))
 end
 
 function oracle_trampoline(n::Cint, x::Ptr{Cdouble}, energy::Ptr{Cdouble},
@@ -960,6 +1847,31 @@ function oracle_trampoline(n::Cint, x::Ptr{Cdouble}, energy::Ptr{Cdouble},
     catch err
         _fail!(cb, err)
         unsafe_store!(energy, NaN)
+    end
+    return
+end
+
+function hvp_trampoline(n::Cint, positions_ptr::Ptr{Cdouble}, vector_ptr::Ptr{Cdouble},
+                        hv_out::Ptr{Cdouble}, user_data::Ptr{Cvoid})::Cvoid
+    cb = unsafe_pointer_to_objref(user_data)::Callback
+    n_i = Int(n)
+    if cb.failed || n_i <= 0
+        for i in 1:max(0, n_i)
+            unsafe_store!(hv_out, NaN, i)
+        end
+        return
+    end
+    direction = Vector{Float64}(undef, n_i)
+    unsafe_copyto!(pointer(direction), vector_ptr, n_i)
+    try
+        column = Vector{Float64}(vec(cb.fn(direction)))
+        length(column) == n_i || error("the hvp length does not match the direction")
+        unsafe_copyto!(hv_out, pointer(column), n_i)
+    catch err
+        _fail!(cb, err)
+        for i in 1:n_i
+            unsafe_store!(hv_out, NaN, i)
+        end
     end
     return
 end
@@ -1037,6 +1949,7 @@ function force_with_uncertainty_trampoline(n_atoms::Clong, positions_ptr::Ptr{Cd
     return
 end
 
+"""Julia handle for `gpr_potential_t`."""
 mutable struct Potential
     ptr::Ptr{Cvoid}
     cb::Callback
@@ -1060,6 +1973,10 @@ function destroy!(pot::Potential)
     return nothing
 end
 
+"""
+Wrap a plain force callback (the gpr_dimer_search signature) as a potential
+handle (ABI 1.1).
+"""
 function potential_from_force(fn)
     cb = Callback(fn)
     ptr = GC.@preserve cb begin
@@ -1069,6 +1986,7 @@ function potential_from_force(fn)
     return Potential(ptr, cb)
 end
 
+"""Wrap a C force-with-uncertainty callback as a PotentialWrapper."""
 function potential_from_force_with_uncertainty(fn)
     cb = Callback(fn)
     ptr = GC.@preserve cb begin
@@ -1078,6 +1996,7 @@ function potential_from_force_with_uncertainty(fn)
     return Potential(ptr, cb)
 end
 
+"""Evaluate energy, forces, and the energy-noise RMS."""
 function potential_force(pot::Potential, positions::AbstractVector{<:Real},
                          atomic_numbers::AbstractVector{<:Integer},
                          box::AbstractVector{<:Real}=zeros(9))
@@ -1097,11 +2016,12 @@ function potential_force(pot::Potential, positions::AbstractVector{<:Real},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
               handle(pot), Clong(n), pos, z, forces, energy, e_rms, cell)
     end
-    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    pot.cb.failed && _throw_callback_error(pot.cb)
     check(status)
     return (energy=energy[], forces=forces, energy_noise_rms=e_rms[])
 end
 
+"""Evaluate energy, forces, and both uncertainty channels."""
 function potential_force_with_uncertainty(pot::Potential, positions::AbstractVector{<:Real},
                                           atomic_numbers::AbstractVector{<:Integer},
                                           box::AbstractVector{<:Real}=zeros(9))
@@ -1122,7 +2042,7 @@ function potential_force_with_uncertainty(pot::Potential, positions::AbstractVec
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
               handle(pot), Clong(n), pos, z, forces, energy, e_rms, f_rms, cell)
     end
-    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    pot.cb.failed && _throw_callback_error(pot.cb)
     check(status)
     return (energy=energy[], forces=forces, energy_noise_rms=e_rms[], force_noise_rms=f_rms[])
 end
@@ -1175,6 +2095,7 @@ function _consume_neb(path::Ptr{Cvoid}, n_coords::Int)
         res_max_img = Int(ccall((:gpr_neb_result_max_energy_image, lib[]), Cint, (Ptr{Cvoid},), path))
         e0 = Ref{Cdouble}(0.0)
         check(ccall((:gpr_neb_result_image_energy, lib[]), Cint, (Ptr{Cvoid}, Cint, Ptr{Cdouble}), path, Cint(0), e0))
+        prefactor = _neb_prefactor_halves(path, n_coords)
         return (
             converged=filled.converged != 0 && res_conv,
             convergence_status=res_status,
@@ -1199,6 +2120,7 @@ function _consume_neb(path::Ptr{Cvoid}, n_coords::Int)
             certified=filled.certified != 0,
             outer_iterations=res_iters,
             image0_energy=e0[],
+            prefactor=prefactor,
         )
     finally
         ccall((:gpr_neb_result_destroy, lib[]), Cvoid, (Ptr{Cvoid},), path)
@@ -1212,10 +2134,7 @@ function _run_oracle(body, oracle)
         path = GC.@preserve callback begin
             body(pointer_from_objref(callback))
         end
-        if callback.failed
-            st = ccall((:gpr_last_status, lib[]), Cint, ())
-            _throw_callback_error(callback, st)
-        end
+        callback.failed && _throw_callback_error(callback)
         res = check_ptr(path)
         path = C_NULL
         return res
@@ -1228,10 +2147,7 @@ end
 
 function _finish_neb_potential(pot::Potential, path::Ptr{Cvoid})
     try
-        if pot.cb.failed
-            st = ccall((:gpr_last_status, lib[]), Cint, ())
-            _throw_callback_error(pot.cb, st)
-        end
+        pot.cb.failed && _throw_callback_error(pot.cb)
         res = check_ptr(path)
         path = C_NULL
         return res
@@ -1362,7 +2278,7 @@ function dimer_search(force, atoms::Atoms, positions, orientation;
             ccall((:gpr_potential_destroy, lib[]), Cvoid, (Ptr{Cvoid},), pot)
         end
     end
-    callback.failed && _throw_callback_error(callback, status)
+    callback.failed && _throw_callback_error(callback)
     check(status)
     filled = report[]
     return (
@@ -1385,18 +2301,30 @@ function dimer_search(force, atoms::Atoms, positions, orientation;
     )
 end
 
+"""Ask the next NEB search on this thread to certify the stopped band (ABI 1.6)."""
 function neb_request_index_certificate(enable::Bool, step::Real=0.0)
     check(ccall((:gpr_neb_request_index_certificate, lib[]), Cint,
                 (Cint, Cdouble), Cint(enable ? 1 : 0), Cdouble(step)))
     return nothing
 end
 
+"""Select the IDPP initializer for the next NEB search on this thread (ABI 1.16)."""
 function neb_request_sidpp(enable::Bool)
     check(ccall((:gpr_neb_request_sidpp, lib[]), Cint, (Cint,),
                 Cint(enable ? 1 : 0)))
     return nothing
 end
 
+function neb_request_vibrational_stencil(mode::Integer)
+    check(ccall((:gpr_neb_request_vibrational_stencil, lib[]), Cint, (Cint,),
+                Cint(mode)))
+    return nothing
+end
+
+"""
+gpr_neb_search over a PotentialWrapper. n_coords must be a positive multiple
+of 3, and atomic_nrs, box, both endpoints and config must be non-NULL.
+"""
 function neb_search_potential(pot::Potential, atomic_numbers::AbstractVector{<:Integer},
                               box::AbstractVector{<:Real}, reactant, product;
                               n_images::Integer, mode=nothing, max_outer_iter=nothing,
@@ -1419,6 +2347,10 @@ function neb_search_potential(pot::Potential, atomic_numbers::AbstractVector{<:I
     return _consume_neb(path, length(initial))
 end
 
+"""
+GP-accelerated NEB (ABI 1.2): the band relaxes on a GP surrogate of the
+oracle and the oracle evaluates the images the acquisition selects.
+"""
 function neb_search_gp(oracle, atoms::Atoms, reactant, product; n_images::Integer,
                        model::Union{ModelConfig, Nothing}=nothing,
                        mode=NEB_GP_OIE, max_outer_iter=nothing, conv_tol=nothing, verbose=nothing)
@@ -1440,6 +2372,7 @@ function neb_search_gp(oracle, atoms::Atoms, reactant, product; n_images::Intege
     return _consume_neb(path, length(initial))
 end
 
+"""gpr_neb_search_gp over a PotentialWrapper handle (ABI 1.2)."""
 function neb_search_gp_potential(pot::Potential, atoms::Atoms, reactant, product;
                                  n_images::Integer, box=nothing,
                                  model::Union{ModelConfig, Nothing}=nothing,
@@ -1465,6 +2398,7 @@ function neb_search_gp_potential(pot::Potential, atoms::Atoms, reactant, product
     return _consume_neb(path, length(initial))
 end
 
+"""gpr_neb_search_local over a PotentialWrapper (ABI 1.6)."""
 function neb_search_local_potential(pot::Potential, atomic_numbers, reactant, product;
                                     n_images::Integer, box=nothing, atoms::Union{Atoms, Nothing}=nothing,
                                     max_outer_iter=nothing, conv_tol=nothing, verbose=nothing,
@@ -1495,6 +2429,7 @@ function neb_search_local_potential(pot::Potential, atomic_numbers, reactant, pr
     return _consume_neb(path, length(initial))
 end
 
+"""gpr_neb_search_periodic over a PotentialWrapper (ABI 1.7)."""
 function neb_search_periodic_potential(pot::Potential, atomic_numbers, box, reactant, product;
                                        n_images::Integer, atoms::Union{Atoms, Nothing}=nothing,
                                        fmax=nothing, steps=nothing, verbose=nothing, convergence_norm=nothing)
@@ -1523,6 +2458,10 @@ function neb_search_periodic_potential(pot::Potential, atomic_numbers, box, reac
     return _consume_neb(path, length(initial))
 end
 
+"""
+GP-NEB with interleaved dimer bursts on the climbing image (ABI 1.2), the
+band-to-dimer handover of gprn.
+"""
 function ocineb_search(oracle, atoms::Atoms, reactant, product; n_images::Integer,
                        model::Union{ModelConfig, Nothing}=nothing,
                        oci::Union{OciNebConfig, Nothing}=nothing,
@@ -1547,8 +2486,24 @@ function ocineb_search(oracle, atoms::Atoms, reactant, product; n_images::Intege
     return _consume_neb(path, length(initial))
 end
 
+"""
+Set the inner surrogate L-BFGS step cap for the next gpr_minimize call on
+this thread (ABI 1.18).
+"""
+function minimize_request_max_inner_steps(max_inner_steps::Integer)
+    check(ccall((:gpr_minimize_request_max_inner_steps, lib[]), Cint, (Cint,),
+                Cint(max_inner_steps)))
+    return nothing
+end
+
+"""
+GP-accelerated geometry minimization. The GP-predicted gradient only
+proposes a stop; converged is set when an actual oracle evaluation at that
+exact position has gradient norm below conv_tol.
+"""
 function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
-                  conv_tol=nothing, max_iter=nothing, max_oracle_calls=nothing, verbose=nothing)
+                  conv_tol=nothing, max_iter=nothing, max_oracle_calls=nothing,
+                  verbose=nothing, max_inner_steps=nothing)
     r0 = Vector{Float64}(x_init)
     n_coords = length(r0)
     cfg = minimize_config_defaults()
@@ -1563,20 +2518,27 @@ function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
     conv = Ref{Cint}(0)
     ncalls = Ref{Cint}(0)
     cb = Callback(oracle)
-    status = GC.@preserve cb r0 pref r_final g_final e_final conv ncalls begin
+    atoms_handle = handle(atoms)
+    n_c = Cint(n_coords)
+    # The request is spent by the next gpr_minimize call on this thread, so it
+    # is made only once nothing before that call can throw: a request left
+    # pending by a failed validation would reach an unrelated later search.
+    max_inner_steps === nothing || minimize_request_max_inner_steps(max_inner_steps)
+    status = GC.@preserve atoms cb r0 pref r_final g_final e_final conv ncalls begin
         ccall((:gpr_minimize, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Cint, Ptr{Cvoid}, Ptr{MinimizeConfig},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cint}),
-              oracle_c[], pointer_from_objref(cb), r0, Cint(n_coords), handle(atoms),
+              oracle_c[], pointer_from_objref(cb), r0, n_c, atoms_handle,
               Base.unsafe_convert(Ptr{MinimizeConfig}, pref),
               r_final, e_final, g_final, conv, ncalls)
     end
-    cb.failed && _throw_callback_error(cb, status)
+    cb.failed && _throw_callback_error(cb)
     check(status)
     return (x_final=r_final, e_final=e_final[], g_final=g_final,
             converged=conv[] != 0, oracle_calls=Int(ncalls[]))
 end
 
+"""GP-accelerated dimer saddle point search."""
 function dimer_search_raw(force, atoms::Atoms, positions, orientation;
                           force_tol=nothing, report_level=nothing)
     initial = Vector{Float64}(positions)
@@ -1602,12 +2564,13 @@ function dimer_search_raw(force, atoms::Atoms, positions, orientation;
               Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
               saddle, energy, orient_out, curvature, nfc, ngc)
     end
-    cb.failed && _throw_callback_error(cb, status)
+    cb.failed && _throw_callback_error(cb)
     check(status)
     return (positions=saddle, energy=energy[], orientation=orient_out,
             curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))
 end
 
+"""Same as gpr_dimer_search, but takes a PotentialWrapper handle."""
 function dimer_search_potential(pot::Potential, atoms::Atoms, positions, orientation;
                                 force_tol=nothing, report_level=nothing)
     initial = Vector{Float64}(positions)
@@ -1633,8 +2596,505 @@ function dimer_search_potential(pot::Potential, atoms::Atoms, positions, orienta
               Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
               saddle, energy, orient_out, curvature, nfc, ngc)
     end
-    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    pot.cb.failed && _throw_callback_error(pot.cb)
     check(status)
     return (positions=saddle, energy=energy[], orientation=orient_out,
             curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))
+end
+
+# ---------------------------------------------------------------------------
+# Posterior-mean derivatives and harmonic prefactors (ABI 1.20)
+#
+# Points, vectors and gradients are matrices with one row per point. Hessians
+# are raw and in the model's native units; `project_rigid` projects rigid
+# motions. Unit tags are labels: nothing is converted or mass weighted.
+# Variances are probabilistic estimates, never certificates.
+# ---------------------------------------------------------------------------
+
+"""Defaults of `gpr_derivative_options_t` with `struct_size` set."""
+function derivative_options_defaults()
+    ccall((:gpr_derivative_options_defaults, lib[]), DerivativeOptions, ())
+end
+
+"""Defaults of `gpr_htst_options_t` with `struct_size` set."""
+function htst_options_defaults()
+    ccall((:gpr_htst_options_defaults, lib[]), HtstOptions, ())
+end
+
+_sized(x::T) where {T} = with(x; struct_size=sizeof(T))
+_derivative_report() = Ref(with(zero_struct(DerivativeReport);
+                                struct_size=sizeof(DerivativeReport)))
+_htst_half() = Ref(with(zero_struct(HtstHalf); struct_size=sizeof(HtstHalf)))
+
+_point_rows(x::AbstractVector) = (Vector{Float64}(x), 1, length(x))
+_point_rows(x::AbstractMatrix) = row_major(x)
+
+function _rows_matrix(flat::Vector{Float64}, nrow::Integer, ncol::Integer)
+    permutedims(reshape(flat, Int(ncol), Int(nrow)))
+end
+
+function _square_blocks(flat::Vector{Float64}, n_blocks::Integer, n::Integer)
+    [_rows_matrix(flat[(b - 1) * n * n + 1:b * n * n], n, n) for b in 1:n_blocks]
+end
+
+function _blocks_per_point(n_rows::Integer, n_points::Integer, what::AbstractString)
+    n_rows % n_points == 0 ||
+        throw(ArgumentError("$(what) must hold the same number of vectors per point"))
+    return n_rows ÷ n_points
+end
+
+"""
+Posterior-mean Hessians at the rows of `points`.
+
+Returns `(hessians, residuals, report)`: one symmetric `d x d` matrix per
+point, the `n_points x 6` rigid-generator norms `||H g_k||` of the raw
+Hessian when `residuals=true` (else `nothing`), and the `DerivativeReport`.
+A point outside `max_energy_std` raises `GPRidgeError` with status
+`GPR_ERR_OUT_OF_SUPPORT`.
+"""
+function model_mean_hessian_batch(model::Model, points;
+                                  options::DerivativeOptions=derivative_options_defaults(),
+                                  residuals::Bool=false, checked::Bool=true)
+    r, n_points, n_coords = _point_rows(points)
+    h = Vector{Float64}(undef, n_points * n_coords * n_coords)
+    res = residuals ? Vector{Float64}(undef, n_points * 6) : nothing
+    res_ptr = res === nothing ? Ptr{Cdouble}(0) : pointer(res)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r h res opts report begin
+        if checked
+            ccall((:gpr_model_mean_hessian_batch_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
+                  h, Csize_t(length(h)), res_ptr,
+                  Csize_t(res === nothing ? 0 : length(res)), report)
+        else
+            ccall((:gpr_model_mean_hessian_batch, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Cint(n_points), Cint(n_coords), h, res_ptr, report)
+        end
+    end
+    check(status)
+    return (hessians=_square_blocks(h, n_points, n_coords),
+            residuals=res === nothing ? nothing : _rows_matrix(res, n_points, 6),
+            report=report[])
+end
+
+"""
+Posterior-mean Hessian actions. `vectors` has `n_points * k` rows, the `k`
+vectors of each point together; the result has the same shape.
+"""
+function model_mean_hessian_action_batch(model::Model, points, vectors;
+                                         options::DerivativeOptions=derivative_options_defaults(),
+                                         checked::Bool=true)
+    r, n_points, n_coords = _point_rows(points)
+    v, n_rows, n_cols = _point_rows(vectors)
+    n_cols == n_coords || throw(ArgumentError("vectors must have $(n_coords) columns"))
+    k = _blocks_per_point(n_rows, n_points, "vectors")
+    hv = Vector{Float64}(undef, length(v))
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r v hv opts report begin
+        if checked
+            ccall((:gpr_model_mean_hessian_action_batch_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
+                  v, Csize_t(length(v)), Cint(k), hv, Csize_t(length(hv)), report)
+        else
+            ccall((:gpr_model_mean_hessian_action_batch, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
+                   Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Cint(n_points), Cint(n_coords), v, Cint(k), hv, report)
+        end
+    end
+    check(status)
+    return _rows_matrix(hv, n_rows, n_coords)
+end
+
+"""
+Posterior covariance of `v_i' H w_j`: one `(nl*nr) x (nl*nr)` matrix per
+point over the pairs `(i - 1) * nr + j`.
+"""
+function model_hessian_bilinear_covariance(model::Model, points, left, right;
+                                           options::DerivativeOptions=derivative_options_defaults(),
+                                           checked::Bool=true)
+    r, n_points, n_coords = _point_rows(points)
+    v, n_lr, n_lc = _point_rows(left)
+    w, n_rr, n_rc = _point_rows(right)
+    (n_lc == n_coords && n_rc == n_coords) ||
+        throw(ArgumentError("left and right must have $(n_coords) columns"))
+    nl = _blocks_per_point(n_lr, n_points, "left")
+    nr = _blocks_per_point(n_rr, n_points, "right")
+    m = nl * nr
+    cov = Vector{Float64}(undef, n_points * m * m)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r v w cov opts report begin
+        if checked
+            ccall((:gpr_model_hessian_bilinear_covariance_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Csize_t, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
+                  v, Csize_t(length(v)), Cint(nl), w, Csize_t(length(w)), Cint(nr),
+                  cov, Csize_t(length(cov)), report)
+        else
+            ccall((:gpr_model_hessian_bilinear_covariance, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
+                   Ptr{Cdouble}, Cint, Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Cint(n_points), Cint(n_coords), v, Cint(nl),
+                  w, Cint(nr), cov, report)
+        end
+    end
+    check(status)
+    return _square_blocks(cov, n_points, m)
+end
+
+"""Posterior variance of `tr(A dH)` for one symmetric matrix per point."""
+function model_hessian_trace_variance(model::Model, points, matrices;
+                                      options::DerivativeOptions=derivative_options_defaults(),
+                                      checked::Bool=true)
+    r, n_points, n_coords = _point_rows(points)
+    mats = matrices isa AbstractMatrix ? [matrices] : collect(matrices)
+    length(mats) == n_points ||
+        throw(ArgumentError("matrices must hold one matrix per point"))
+    a = Float64[]
+    for m in mats
+        size(m) == (n_coords, n_coords) ||
+            throw(ArgumentError("each matrix must be $(n_coords) x $(n_coords)"))
+        append!(a, vec(permutedims(Matrix{Float64}(m))))
+    end
+    out = Vector{Float64}(undef, n_points)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r a out opts report begin
+        if checked
+            ccall((:gpr_model_hessian_trace_variance_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
+                  a, Csize_t(length(a)), out, Csize_t(n_points), report)
+        else
+            ccall((:gpr_model_hessian_trace_variance, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Cint(n_points), Cint(n_coords), a, out, report)
+        end
+    end
+    check(status)
+    return out
+end
+
+"""Posterior variance of the energy and of each gradient component per point."""
+function model_posterior_variance_batch(model::Model, points;
+                                        options::DerivativeOptions=derivative_options_defaults(),
+                                        checked::Bool=true)
+    r, n_points, n_coords = _point_rows(points)
+    var_e = Vector{Float64}(undef, n_points)
+    var_g = Vector{Float64}(undef, n_points * n_coords)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r var_e var_g opts report begin
+        if checked
+            ccall((:gpr_model_posterior_variance_batch_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
+                  var_e, Csize_t(n_points), var_g, Csize_t(length(var_g)), report)
+        else
+            ccall((:gpr_model_posterior_variance_batch, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Cint(n_points), Cint(n_coords), var_e, var_g, report)
+        end
+    end
+    check(status)
+    return (energy_variance=var_e, gradient_variance=_rows_matrix(var_g, n_points, n_coords))
+end
+
+"""
+Condition on new oracle rows with the hyperparameters fixed, then predict
+at `queries`. Equal to a fresh fit at those hyperparameters to roundoff.
+"""
+function model_condition_fixed(model::Model, positions, energies::AbstractVector{<:Real},
+                               gradients, queries;
+                               hessian=nothing, hvp=nothing,
+                               options::DerivativeOptions=derivative_options_defaults(),
+                               checked::Bool=true)
+    if hessian !== nothing || hvp !== nothing
+        return model_condition_fixed_hessian(model, positions, energies, gradients, queries;
+                                             hessian, hvp, options, checked)
+    end
+    r_new, n_new, n_coords = _point_rows(positions)
+    g_new, n_gr, n_gc = _point_rows(gradients)
+    r_q, n_query, n_qc = _point_rows(queries)
+    (n_gr == n_new && n_gc == n_coords && n_qc == n_coords) ||
+        throw(ArgumentError("gradients and queries must match positions"))
+    e_new = Vector{Float64}(energies)
+    length(e_new) == n_new || throw(ArgumentError("one energy per new row"))
+    e = Vector{Float64}(undef, n_query)
+    g = Vector{Float64}(undef, n_query * n_coords)
+    var_e = Vector{Float64}(undef, n_query)
+    var_g = Vector{Float64}(undef, n_query * n_coords)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r_new e_new g_new r_q e g var_e var_g opts report begin
+        if checked
+            ccall((:gpr_model_condition_fixed_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                   Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r_new, Csize_t(length(r_new)), e_new,
+                  Csize_t(n_new), g_new, Csize_t(length(g_new)), Cint(n_new),
+                  r_q, Csize_t(length(r_q)), Cint(n_query), Cint(n_coords),
+                  e, Csize_t(n_query), g, Csize_t(length(g)), var_e, Csize_t(n_query),
+                  var_g, Csize_t(length(var_g)), report)
+        else
+            ccall((:gpr_model_condition_fixed, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Ptr{Cdouble},
+                   Ptr{Cdouble}, Cint, Ptr{Cdouble}, Cint, Cint, Ptr{Cdouble},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r_new, e_new, g_new, Cint(n_new), r_q,
+                  Cint(n_query), Cint(n_coords), e, g, var_e, var_g, report)
+        end
+    end
+    check(status)
+    return (energy=e, gradient=_rows_matrix(g, n_query, n_coords), energy_variance=var_e,
+            gradient_variance=_rows_matrix(var_g, n_query, n_coords), report=report[])
+end
+
+"""
+Condition on a fixed point with an optional exact `hessian` or `hvp(direction)`
+callback, then predict at `queries`. When recorded, `htst_half` at `positions`
+uses the exact Hessian in the Vineyard prefactor instead of GP curvature.
+"""
+function model_condition_fixed_hessian(model::Model, positions,
+                                       energies::AbstractVector{<:Real},
+                                       gradients, queries;
+                                       hessian=nothing, hvp=nothing,
+                                       options::DerivativeOptions=derivative_options_defaults(),
+                                       checked::Bool=true)
+    r_new, n_new, n_coords = _point_rows(positions)
+    g_new, n_gr, n_gc = _point_rows(gradients)
+    r_q, n_query, n_qc = _point_rows(queries)
+    (n_gr == n_new && n_gc == n_coords && n_qc == n_coords) ||
+        throw(ArgumentError("gradients and queries must match positions"))
+    e_new = Vector{Float64}(energies)
+    length(e_new) == n_new || throw(ArgumentError("one energy per new row"))
+    h_flat = if hessian === nothing
+        Float64[]
+    else
+        size(hessian) == (n_coords, n_coords) ||
+            throw(ArgumentError("hessian must be $(n_coords) x $(n_coords)"))
+        vec(permutedims(Matrix{Float64}(hessian)))
+    end
+    e = Vector{Float64}(undef, n_query)
+    g = Vector{Float64}(undef, n_query * n_coords)
+    var_e = Vector{Float64}(undef, n_query)
+    var_g = Vector{Float64}(undef, n_query * n_coords)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    cb = Callback(hvp)
+    fn = hvp === nothing ? C_NULL : hvp_c[]
+    status = GC.@preserve r_new e_new g_new h_flat r_q e g var_e var_g opts report cb begin
+        h_ptr = hessian === nothing ? Ptr{Cdouble}(0) : pointer(h_flat)
+        ud = hvp === nothing ? C_NULL : pointer_from_objref(cb)
+        if checked
+            ccall((:gpr_model_condition_fixed_hessian_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid},
+                   Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r_new, Csize_t(length(r_new)), e_new,
+                  Csize_t(n_new), g_new, Csize_t(length(g_new)), Cint(n_new),
+                  h_ptr, Csize_t(length(h_flat)), fn, ud,
+                  r_q, Csize_t(length(r_q)), Cint(n_query), Cint(n_coords),
+                  e, Csize_t(n_query), g, Csize_t(length(g)), var_e, Csize_t(n_query),
+                  var_g, Csize_t(length(var_g)), report)
+        else
+            ccall((:gpr_model_condition_fixed_hessian, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Ptr{Cdouble},
+                   Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{Cvoid}, Ptr{Cvoid},
+                   Ptr{Cdouble}, Cint, Cint, Ptr{Cdouble}, Ptr{Cdouble},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r_new, e_new, g_new, Cint(n_new),
+                  h_ptr, fn, ud, r_q, Cint(n_query), Cint(n_coords),
+                  e, g, var_e, var_g, report)
+        end
+    end
+    cb.failed && _throw_callback_error(cb)
+    check(status)
+    return (energy=e, gradient=_rows_matrix(g, n_query, n_coords), energy_variance=var_e,
+            gradient_variance=_rows_matrix(var_g, n_query, n_coords), report=report[])
+end
+
+_masses(::Nothing) = Float64[]
+_masses(m::AbstractVector{<:Real}) = Vector{Float64}(m)
+_mass_ptr(m::Vector{Float64}) = isempty(m) ? Ptr{Cdouble}(0) : pointer(m)
+
+"""
+The half of a caller's Hessian at `x`: `(half, frequencies)`. `masses` holds
+one value per moving atom (`nothing`: unit masses).
+"""
+function htst_half_from_hessian(hessian::AbstractMatrix{<:Real}, x::AbstractVector{<:Real},
+                                kind::Integer; options::HtstOptions=htst_options_defaults(),
+                                masses=nothing, checked::Bool=true)
+    xc = Vector{Float64}(x)
+    n = length(xc)
+    size(hessian) == (n, n) || throw(ArgumentError("hessian must be $(n) x $(n)"))
+    h = vec(permutedims(Matrix{Float64}(hessian)))
+    m = _masses(masses)
+    freq = Vector{Float64}(undef, n)
+    opts = Ref(_sized(options))
+    half = _htst_half()
+    status = GC.@preserve xc h m freq opts half begin
+        if checked
+            ccall((:gpr_htst_half_from_hessian_checked, lib[]), Cint,
+                  (Ptr{HtstOptions}, Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Csize_t,
+                   Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble}, Csize_t, Ptr{HtstHalf}),
+                  opts, _mass_ptr(m), Csize_t(length(m)), Cint(length(m)), h,
+                  Csize_t(length(h)), xc, Csize_t(n), Cint(n), Cint(kind), freq,
+                  Csize_t(n), half)
+        else
+            ccall((:gpr_htst_half_from_hessian, lib[]), Cint,
+                  (Ptr{HtstOptions}, Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{Cdouble}, Cint,
+                   Cint, Ptr{Cdouble}, Ptr{HtstHalf}),
+                  opts, _mass_ptr(m), Cint(length(m)), h, xc, Cint(n), Cint(kind), freq, half)
+        end
+    end
+    check(status)
+    return (half=half[], frequencies=freq)
+end
+
+"""
+The half at `x` from a trained `model` and an `oracle(positions) ->
+(energy, gradient)`; the options' mode says which of the two it needs.
+Returns `(half, frequencies, measured)`.
+"""
+function htst_half(x::AbstractVector{<:Real}, kind::Integer; model=nothing, oracle=nothing,
+                   options::HtstOptions=htst_options_defaults(), masses=nothing,
+                   checked::Bool=true)
+    xc = Vector{Float64}(x)
+    n = length(xc)
+    m = _masses(masses)
+    freq = Vector{Float64}(undef, n)
+    meas = Vector{Cint}(undef, n)
+    opts = Ref(_sized(options))
+    half = _htst_half()
+    mh = model === nothing ? C_NULL : handle(model::Model)
+    cb = Callback(oracle)
+    fn = oracle === nothing ? C_NULL : oracle_c[]
+    status = GC.@preserve xc m freq meas opts half cb begin
+        ud = oracle === nothing ? C_NULL : pointer_from_objref(cb)
+        if checked
+            ccall((:gpr_htst_half_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{HtstOptions}, Ptr{Cdouble},
+                   Csize_t, Cint, Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble},
+                   Csize_t, Ptr{Cint}, Csize_t, Ptr{HtstHalf}),
+                  mh, fn, ud, opts, _mass_ptr(m), Csize_t(length(m)), Cint(length(m)),
+                  xc, Csize_t(n), Cint(n), Cint(kind), freq, Csize_t(n), meas,
+                  Csize_t(n), half)
+        else
+            ccall((:gpr_htst_half, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{HtstOptions}, Ptr{Cdouble},
+                   Cint, Ptr{Cdouble}, Cint, Cint, Ptr{Cdouble}, Ptr{Cint}, Ptr{HtstHalf}),
+                  mh, fn, ud, opts, _mass_ptr(m), Cint(length(m)), xc, Cint(n),
+                  Cint(kind), freq, meas, half)
+        end
+    end
+    cb.failed && _throw_callback_error(cb)
+    check(status)
+    return (half=half[], frequencies=freq, measured=meas .!= 0)
+end
+
+"""
+`ln nu = minimum.ln_sum - saddle.ln_sum` and its GP-variance spread. Halves
+computed with different `omega_scale` throw `GPR_ERR_UNIT_MISMATCH`.
+"""
+function htst_ln_prefactor(minimum::HtstHalf, saddle::HtstHalf)
+    lo = Ref(minimum)
+    hi = Ref(saddle)
+    ln_nu = Ref{Cdouble}(0.0)
+    ln_nu_std = Ref{Cdouble}(0.0)
+    check(ccall((:gpr_htst_ln_prefactor, lib[]), Cint,
+                (Ptr{HtstHalf}, Ptr{HtstHalf}, Ptr{Cdouble}, Ptr{Cdouble}),
+                lo, hi, ln_nu, ln_nu_std))
+    return (ln_nu=ln_nu[], ln_nu_std=ln_nu_std[])
+end
+
+"""
+Opt the searches that follow on this thread into prefactor halves.
+Searches stay off until this call. `nothing` sets enabled and SURROGATE,
+which adds no oracle call.
+"""
+function request_prefactor(options::Union{Nothing,HtstOptions}=nothing; masses=nothing)
+    m = _masses(masses)
+    opts = options === nothing ? nothing : Ref(_sized(options))
+    status = GC.@preserve m opts begin
+        ptr = opts === nothing ? Ptr{HtstOptions}(0) :
+              Base.unsafe_convert(Ptr{HtstOptions}, opts)
+        ccall((:gpr_request_prefactor, lib[]), Cint,
+              (Ptr{HtstOptions}, Ptr{Cdouble}, Cint), ptr, _mass_ptr(m), Cint(length(m)))
+    end
+    check(status)
+    return nothing
+end
+
+"""
+A half (`GPR_HTST_REACTANT`, `GPR_HTST_TRANSITION`, `GPR_HTST_PRODUCT`) of
+the last search on this thread: `(half, frequencies, measured)`, the last
+two `nothing` without `n_coords`.
+"""
+function search_prefactor(point::Integer; n_coords=nothing, checked::Bool=true)
+    n = n_coords === nothing ? 0 : Int(n_coords)
+    freq = n_coords === nothing ? nothing : Vector{Float64}(undef, n)
+    meas = n_coords === nothing ? nothing : Vector{Cint}(undef, n)
+    half = _htst_half()
+    status = GC.@preserve freq meas half begin
+        fp = freq === nothing ? Ptr{Cdouble}(0) : pointer(freq)
+        mp = meas === nothing ? Ptr{Cint}(0) : pointer(meas)
+        if checked
+            ccall((:gpr_search_prefactor_checked, lib[]), Cint,
+                  (Cint, Ptr{HtstHalf}, Ptr{Cdouble}, Csize_t, Ptr{Cint}, Csize_t, Cint),
+                  Cint(point), half, fp, Csize_t(n), mp, Csize_t(n), Cint(n))
+        else
+            ccall((:gpr_search_prefactor, lib[]), Cint,
+                  (Cint, Ptr{HtstHalf}, Ptr{Cdouble}, Ptr{Cint}, Cint),
+                  Cint(point), half, fp, mp, Cint(n))
+        end
+    end
+    check(status)
+    return (half=half[], frequencies=freq, measured=meas === nothing ? nothing : meas .!= 0)
+end
+
+# The three halves of a GP NEB result; `nothing` for a point it did not compute.
+function _neb_prefactor_halves(path::Ptr{Cvoid}, n_coords::Int)
+    function one(point)
+        half = _htst_half()
+        status = ccall((:gpr_neb_result_prefactor, lib[]), Cint,
+                       (Ptr{Cvoid}, Cint, Ptr{HtstHalf}, Ptr{Cdouble}, Ptr{Cint}, Cint),
+                       path, Cint(point), half, Ptr{Cdouble}(0), Ptr{Cint}(0), Cint(0))
+        Int(status) == 0 || return nothing
+        # The probe reports the half's own length. Frozen atoms make it
+        # shorter than the caller's full coordinate count.
+        m = Int(half[].n_coords)
+        m > 0 || return nothing
+        freq = Vector{Float64}(undef, m)
+        meas = Vector{Cint}(undef, m)
+        check(ccall((:gpr_neb_result_prefactor_checked, lib[]), Cint,
+                    (Ptr{Cvoid}, Cint, Ptr{HtstHalf}, Ptr{Cdouble}, Csize_t, Ptr{Cint},
+                     Csize_t, Cint),
+                    path, Cint(point), half, freq, Csize_t(m), meas,
+                    Csize_t(m), Cint(m)))
+        return (half=half[], frequencies=freq, measured=meas .!= 0)
+    end
+    return (reactant=one(GPR_HTST_REACTANT), transition=one(GPR_HTST_TRANSITION),
+            product=one(GPR_HTST_PRODUCT))
 end

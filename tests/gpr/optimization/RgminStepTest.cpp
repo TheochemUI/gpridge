@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 #ifdef USE_RGMIN
 #include "../../../gpr/optimization/RgminStep.h"
 #endif
@@ -63,4 +65,86 @@ TEST(RgminStepTest, DimChangeDropsThePreviousPair)
     ASSERT_TRUE(stepper.step(x3, 2.0 * x3, 10.0, 0.01));
     EXPECT_NEAR(x3.norm(), 0.98, 1e-8);
 }
+
+namespace {
+
+struct PairTraceGuard {
+    std::vector<gpr::optim::RgminStep::PairRecord> records;
+    PairTraceGuard()
+    {
+        gpr::optim::RgminStep::pairTrace() = &records;
+    }
+    ~PairTraceGuard()
+    {
+        gpr::optim::RgminStep::pairTrace() = nullptr;
+    }
+};
+
+}  // namespace
+
+// A gradient with varying curvature, so that a Newton-like step from a
+// secant pair does not land on the minimum and end the sequence.
+Eigen::VectorXd surrogateGradient(const Eigen::VectorXd& x)
+{
+    return x + x.array().cube().matrix();
+}
+
+Eigen::VectorXd exactGradient(const Eigen::VectorXd& x)
+{
+    return 3.0 * x + 0.5 * x.array().cube().matrix();
+}
+
+TEST(RgminStepTest, ObjectiveChangeDropsTheHistoryAndFormsNoCrossObjectivePair)
+{
+    using Objective = gpr::optim::RgminStep::Objective;
+    PairTraceGuard trace;
+    gpr::optim::RgminStep stepper;
+    Eigen::VectorXd x(2);
+    x << 1.0, 0.5;
+
+    // Two surrogate steps build one surrogate pair.
+    ASSERT_TRUE(stepper.step(x, surrogateGradient(x), 10.0, 0.01,
+                             Objective::Surrogate));
+    ASSERT_TRUE(stepper.step(x, surrogateGradient(x), 10.0, 0.01,
+                             Objective::Surrogate));
+    EXPECT_EQ(stepper.pairCount(), 1u);
+    ASSERT_EQ(trace.records.size(), 1u);
+
+    // A step from an exact gradient does not pair with the surrogate point it
+    // follows, and the surrogate pair is dropped with it.
+    ASSERT_TRUE(
+        stepper.step(x, exactGradient(x), 10.0, 0.01, Objective::Exact));
+    EXPECT_EQ(stepper.pairCount(), 0u);
+    EXPECT_EQ(trace.records.size(), 1u);
+
+    // The surrogate step that follows does not pair with the exact point.
+    ASSERT_TRUE(stepper.step(x, surrogateGradient(x), 10.0, 0.01,
+                             Objective::Surrogate));
+    EXPECT_EQ(stepper.pairCount(), 0u);
+    EXPECT_EQ(trace.records.size(), 1u);
+
+    // Same-objective steps pair again.
+    ASSERT_TRUE(stepper.step(x, surrogateGradient(x), 10.0, 0.01,
+                             Objective::Surrogate));
+    EXPECT_EQ(stepper.pairCount(), 1u);
+    ASSERT_EQ(trace.records.size(), 2u);
+    for (const auto& record: trace.records) {
+        EXPECT_EQ(record.from, record.to);
+    }
+}
+
+TEST(RgminStepTest, UnnamedObjectiveKeepsOneHistory)
+{
+    PairTraceGuard trace;
+    gpr::optim::RgminStep stepper;
+    Eigen::VectorXd x(2);
+    x << 1.0, 0.5;
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_TRUE(stepper.step(x, surrogateGradient(x), 10.0, 0.01))
+            << "step " << i;
+    }
+    EXPECT_EQ(trace.records.size(), 3u);
+    EXPECT_EQ(stepper.pairCount(), 3u);
+}
+
 #endif

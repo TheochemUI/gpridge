@@ -5,6 +5,9 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+#include <atomic>
+#include <chrono>
+#include <thread>
 
 #include "../../../backend/Macros.h"
 #include "../../../gpr/ml/BayesianModelAveraging.h"
@@ -102,6 +105,30 @@ TEST_F(BayesianModelAveragingTest, BMAVarianceGEQSingleModel)
     EXPECT_GE(bma_var_sum, single_var_sum * 0.5)
         << "BMA variance should generally be comparable to or exceed "
            "single model variance (allowing some slack for numerical effects).";
+}
+
+// runBMAGrid's builder writes the shared kernel hyperparameters and the
+// covariance function's distance scratch. Two concurrent calls freed that
+// scratch under each other at OMP_NUM_THREADS=4.
+TEST_F(BayesianModelAveragingTest, FitNeverRunsTheBuilderConcurrently)
+{
+    gpr::BayesianModelAveraging bma;
+    bma.setGrid(-1.0, 1.0, 5, -8.0, 0.0, 5);
+
+    auto inner = makeBuilder();
+    std::atomic<int> in_flight{0};
+    std::atomic<int> overlaps{0};
+    auto builder = [&](double ls, double noise) {
+        if (in_flight.fetch_add(1) != 0) ++overlaps;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        auto built = inner(ls, noise);
+        in_flight.fetch_sub(1);
+        return built;
+    };
+    bma.fit(y, builder);
+
+    EXPECT_EQ(overlaps.load(), 0);
+    EXPECT_EQ(bma.totalModels(), 25);
 }
 
 }  // namespace tests

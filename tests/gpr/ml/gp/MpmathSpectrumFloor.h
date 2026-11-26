@@ -13,8 +13,12 @@
 
 #pragma once
 
+#include <gtest/gtest.h>
+#include <unistd.h>
+
 #include <Eigen/Core>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -23,6 +27,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "RunExecutable.h"
+
 struct MpmathSpectrumFloor {
     double floor = 0.0;
     double norm2 = 0.0;
@@ -30,18 +36,65 @@ struct MpmathSpectrumFloor {
     int n = 0;
 };
 
-// The reference needs the mpmath module of the test interpreter. An
-// environment without it (an EasyBuild test step, a bare container) cannot
-// compute the reference, and the tests that compare against it are skipped.
+// The reference needs the mpmath module of the test interpreter.
+// A bare name is looked up on PATH; there is no shell to quote.
 inline bool mpmathAvailable()
 {
     const char* configured = std::getenv("GPR_TEST_PYTHON");
     const std::string python =
         configured != nullptr && *configured != '\0' ? configured : "python3";
-    const std::string command =
-        "'" + python + "' -c 'import mpmath' >/dev/null 2>&1";
-    return std::system(command.c_str()) == 0;
+    return runExecutable(python, {"-c", "import mpmath"}, "/dev/null") == 0;
 }
+
+// meson test sets GPRIDGE_REQUIRE_MPMATH. A missing module is then a failure.
+// Without the variable the comparison is skipped, and a process that skipped
+// one and failed nothing exits 77 so Meson records a skip rather than a pass.
+inline bool& mpmathComparisonSkipped()
+{
+    static bool skipped = false;
+    return skipped;
+}
+
+inline bool mpmathIsRequired()
+{
+    const char* required = std::getenv("GPRIDGE_REQUIRE_MPMATH");
+    return required != nullptr && required[0] != '\0' &&
+           std::strcmp(required, "0") != 0;
+}
+
+class MpmathSkipExit final : public testing::EmptyTestEventListener {
+public:
+    void OnTestProgramEnd(const testing::UnitTest& unit) override
+    {
+        if (unit.failed_test_count() != 0 || !mpmathComparisonSkipped()) return;
+        _exit(77);
+    }
+};
+
+inline void registerMpmathSkipExit()
+{
+    static const bool once = [] {
+        testing::UnitTest::GetInstance()->listeners().Append(
+            new MpmathSkipExit);
+        return true;
+    }();
+    (void)once;
+}
+
+// A macro because FAIL and GTEST_SKIP return from the test, not from a
+// function they are called in.
+#define requireMpmathOrSkip()                                               \
+    do {                                                                    \
+        if (!mpmathAvailable()) {                                           \
+            if (mpmathIsRequired()) {                                       \
+                FAIL() << "GPRIDGE_REQUIRE_MPMATH is set and the test "     \
+                          "interpreter has no mpmath module";               \
+            }                                                               \
+            mpmathComparisonSkipped() = true;                               \
+            registerMpmathSkipExit();                                       \
+            GTEST_SKIP() << "the mpmath reference needs the mpmath module"; \
+        }                                                                   \
+    } while (0)
 
 inline MpmathSpectrumFloor mpmathSpectrumFloor(const Eigen::MatrixXd& kernel)
 {

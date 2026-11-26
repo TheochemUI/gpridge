@@ -67,6 +67,13 @@ TEST(AdditivePairKernel, EnumeratesEveryActivePairOfTheConfiguration)
     EXPECT_EQ(gpr::AdditivePairKernel::enumeratePairs(cfg, 2).size(), 5u);
 }
 
+TEST(AdditivePairKernel, ReportsAnExactMeanCurvature)
+{
+    const gpr::AdditivePairKernel kernel(makeConfiguration(), lengths(), 0.8);
+    EXPECT_EQ(kernel.meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Exact);
+}
+
 TEST(AdditivePairKernel, JointCovarianceIsSymmetricAndPositiveSemidefinite)
 {
     const gpr::AdditivePairKernel kernel(makeConfiguration(), lengths(), 0.8);

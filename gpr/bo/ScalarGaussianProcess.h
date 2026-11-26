@@ -15,7 +15,9 @@
 #define GPR_BO_SCALAR_GAUSSIAN_PROCESS_H_
 
 #include <Eigen/Dense>
+#include <Eigen/Eigenvalues>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -38,6 +40,40 @@ public:
             throw std::invalid_argument("noise variance must be non-negative");
         }
         noise_variance_ = noise_variance;
+        observation_noise_variances_.resize(0);
+        fitted_ = false;
+    }
+
+    void setObservationNoiseVariances(const Eigen::VectorXd& noise_variances)
+    {
+        for (Eigen::Index i = 0; i < noise_variances.size(); ++i) {
+            if (!(noise_variances[i] >= 0.0) ||
+                !std::isfinite(noise_variances[i])) {
+                throw std::invalid_argument(
+                    "observation noise variance must be non-negative");
+            }
+        }
+        observation_noise_variances_ = noise_variances;
+        noise_variance_ = 0.0;
+        fitted_ = false;
+    }
+
+    /// Off by default, so the prior mean is zero. When on, fit() profiles a
+    /// constant mean by generalized least squares and predict() adds its
+    /// uncertainty to the variance.
+    void setUsePriorMean(bool enabled)
+    {
+        use_prior_mean_ = enabled;
+        fitted_ = false;
+    }
+
+    void setConditionNumberLimit(double limit)
+    {
+        if (limit != 0.0 && (!(limit > 1.0) || !std::isfinite(limit))) {
+            throw std::invalid_argument(
+                "condition number limit must exceed one");
+        }
+        condition_number_limit_ = limit;
         fitted_ = false;
     }
 
@@ -65,25 +101,73 @@ public:
         return x_.rows();
     }
 
-    /// Factor K = k(X, X) + noise I. Increases the noise if needed.
+    /// Factor K = k(X, X) + diag(noise) plus the minimum conditioning nugget.
     bool fit()
     {
         fitted_ = false;
         const Eigen::Index n = x_.rows();
         if (n == 0) return false;
-        double noise = noise_variance_;
-        EigenMatrix kernel(n, n);
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            fillKernel(kernel, noise);
-            if (gpr::linalg::cholesky(kernel, factor_)) {
-                alpha_ = gpr::linalg::back_solve(
-                    factor_, gpr::linalg::forward_solve(factor_, y_));
-                fitted_ = true;
-                return true;
-            }
-            noise = noise > 0.0 ? noise * 10.0 : 1e-12;
+        if (observation_noise_variances_.size() != 0 &&
+            observation_noise_variances_.size() != n) {
+            throw std::invalid_argument(
+                "observation noise count differs from observations");
         }
-        return false;
+        EigenMatrix kernel(n, n);
+        fillKernel(kernel);
+
+        Eigen::SelfAdjointEigenSolver<EigenMatrix> eigenvalues(
+            kernel, Eigen::EigenvaluesOnly);
+        if (eigenvalues.info() != Eigen::Success) return false;
+        const double smallest = eigenvalues.eigenvalues()[0];
+        const double largest = eigenvalues.eigenvalues()[n - 1];
+        const double epsilon = std::numeric_limits<double>::epsilon();
+        const double limit =
+            condition_number_limit_ > 0.0
+                ? condition_number_limit_
+                : std::pow(static_cast<double>(n) * epsilon, -2.0 / 3.0);
+        effective_nugget_ =
+            std::max(0.0, (largest - limit * smallest) / (limit - 1.0));
+        kernel.diagonal().array() += effective_nugget_;
+        condition_number_ = (largest + effective_nugget_) /
+                            std::max(smallest + effective_nugget_,
+                                     std::numeric_limits<double>::min());
+        if (!gpr::linalg::cholesky(kernel, factor_)) return false;
+
+        if (use_prior_mean_) {
+            const Eigen::VectorXd ones = Eigen::VectorXd::Ones(n);
+            precision_ones_ = gpr::linalg::back_solve(
+                factor_, gpr::linalg::forward_solve(factor_, ones));
+            mean_precision_ = ones.dot(precision_ones_);
+            if (!(mean_precision_ > 0.0) || !std::isfinite(mean_precision_)) {
+                return false;
+            }
+            prior_mean_ = precision_ones_.dot(y_) / mean_precision_;
+        } else {
+            precision_ones_.resize(0);
+            mean_precision_ = 0.0;
+            prior_mean_ = 0.0;
+        }
+        alpha_ = gpr::linalg::back_solve(
+            factor_,
+            gpr::linalg::forward_solve(
+                factor_, y_ - Eigen::VectorXd::Constant(n, prior_mean_)));
+        fitted_ = true;
+        return true;
+    }
+
+    [[nodiscard]] double priorMean() const noexcept
+    {
+        return prior_mean_;
+    }
+
+    [[nodiscard]] double conditionNumber() const noexcept
+    {
+        return condition_number_;
+    }
+
+    [[nodiscard]] double effectiveNugget() const noexcept
+    {
+        return effective_nugget_;
     }
 
     void predict(const Eigen::VectorXd& query, double& mean,
@@ -117,13 +201,19 @@ public:
                 cross(i, j) = covariance(x_.row(i), queries.row(j));
             }
         }
-        mean = cross.transpose() * alpha_;
+        mean = Eigen::VectorXd::Constant(m, prior_mean_) +
+               cross.transpose() * alpha_;
         const Eigen::VectorXd explained =
             gpr::linalg::forward_solve_mat_colwise_squared_norm(factor_, cross);
         standard_deviation.resize(m);
         for (Eigen::Index j = 0; j < m; ++j) {
             const double prior = covariance(queries.row(j), queries.row(j));
-            const double variance = prior - explained[j];
+            double variance = prior - explained[j];
+            if (use_prior_mean_) {
+                const double mean_residual =
+                    1.0 - precision_ones_.dot(cross.col(j));
+                variance += mean_residual * mean_residual / mean_precision_;
+            }
             standard_deviation[j] = std::sqrt(std::max(0.0, variance));
         }
     }
@@ -135,7 +225,7 @@ private:
         return kernel_.covariance(left, right);
     }
 
-    void fillKernel(EigenMatrix& kernel, double noise) const
+    void fillKernel(EigenMatrix& kernel) const
     {
         const Eigen::Index n = x_.rows();
         for (Eigen::Index j = 0; j < n; ++j) {
@@ -144,16 +234,26 @@ private:
                 kernel(i, j) = value;
                 kernel(j, i) = value;
             }
-            kernel(j, j) += noise;
+            kernel(j, j) += observation_noise_variances_.size() == n
+                                ? observation_noise_variances_[j]
+                                : noise_variance_;
         }
     }
 
     Kernel kernel_;
     double noise_variance_ = 1e-8;
+    Eigen::VectorXd observation_noise_variances_;
     Eigen::MatrixXd x_;
     Eigen::VectorXd y_;
     EigenMatrix factor_;
     Eigen::VectorXd alpha_;
+    Eigen::VectorXd precision_ones_;
+    double mean_precision_ = 0.0;
+    double prior_mean_ = 0.0;
+    double condition_number_limit_ = 0.0;
+    double condition_number_ = 0.0;
+    double effective_nugget_ = 0.0;
+    bool use_prior_mean_ = false;
     bool fitted_ = false;
 };
 
