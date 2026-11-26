@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <random>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -1319,6 +1321,45 @@ TEST(GPMinimizerTest, QuadraticPriorMeanIsResidualizedAndRestored)
               config.secant.consistency_relative_tolerance);
     EXPECT_EQ(result.finite_difference_hvp_calls, 0)
         << "the restored quadratic action must not be counted twice";
+}
+
+// A non-finite oracle energy drops the reference energy of an accepted pair.
+// Installing the quadratic mean from that pair must fail in the open, not by
+// an unguarded referenceEnergy() call and not by keeping the previous energy.
+TEST(GPMinimizerTest, QuadraticPriorMeanRefusesANonFiniteOracleEnergy)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    int calls = 0;
+    const auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        auto measured = harmonic_oracle(x);
+        if (calls >= 2)
+            measured.first = std::numeric_limits<double>::quiet_NaN();
+        return measured;
+    };
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 1;
+    config.max_oracle_calls = 6;
+    config.gp_train_iter = 1;
+    config.n_initial_perturb = 1;
+    config.perturb_scale = 0.2;
+    config.verbose = false;
+    config.seed = 42;
+    config.secant.method = gpr::optim::SecantHessianMethod::BFGS;
+    config.secant.quadratic_prior_mean = true;
+
+    try {
+        (void)gpr::optim::gp_minimize(oracle, x_init, pairConfiguration(),
+                                      config);
+        FAIL() << "a non-finite reference energy installed a quadratic mean";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("finite oracle energy"),
+                  std::string::npos)
+            << error.what();
+    }
+    EXPECT_GE(calls, 2);
 }
 
 TEST(GPMinimizerTest, CurvatureSeedValidatesEveryMethodBeforeTheOracle)
