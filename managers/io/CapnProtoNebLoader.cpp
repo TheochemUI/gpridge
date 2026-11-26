@@ -17,8 +17,8 @@ namespace {
 
 // First schema whose omitted gpr.prior reads as the published defaults.
 // The number lives once, as currentSchemaVersion in schema/params.capnp.
-// Version 5 added the vibrational stencil fields and still reads an
-// omitted prior as zeros. This alias follows that constant.
+// Version 5 also adds the vibrational stencil fields. This alias follows
+// that constant.
 constexpr uint16_t kPublishedPriorSchemaVersion =
     gpr::schema::CURRENT_SCHEMA_VERSION;
 

@@ -51,15 +51,14 @@ $Cxx.namespace("gpr::schema");
 # 4, InputParameters.oraclePlugin. A version 4 message that omits gpr.prior
 # still reads as zeros, as does every earlier version and a legacy
 # gprd_params message.
-# 5, NebParams.vibrationalStencil and DimerParams.vibrationalStencil.
-# An omitted gpr.prior on version 5 still reads as zeros.
-# 6 publishes the canonical dimer defaults prior_nu=20 and prior_s2=1:
-# only a message whose schemaVersion is currentSchemaVersion that omits
+# 5, NebParams.vibrationalStencil and DimerParams.vibrationalStencil,
+# and the canonical dimer defaults prior_nu=20 and prior_s2=1.
+# Only a message whose schemaVersion is currentSchemaVersion that omits
 # gpr.prior reads as those defaults. Nothing converts an older omitted
 # prior, and GP initialization rejects a non-positive nu or s2 by name.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 6;
+const currentSchemaVersion :UInt16 = 5;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -274,7 +273,7 @@ struct GprModel {
   # existing binary messages serialized with zero primitive defaults are not
   # XOR-corrupted. Readers apply this default only when schemaVersion is at
   # least currentSchemaVersion. An absent pointer on an older message,
-  # including versions 4 and 5, stays zeros.
+  # including version 4, stays zeros.
   struct Prior {
     mu @0 :Float64;
     nu @1 :Float64;
