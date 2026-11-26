@@ -388,6 +388,7 @@ struct LjParams
     sigma::Cdouble
 end
 
+"""Options of the derivative primitives (ABI 1.20)."""
 struct DerivativeOptions
     struct_size::Csize_t
     energy_unit::Cint
@@ -397,6 +398,7 @@ struct DerivativeOptions
     variance_step::Cdouble
 end
 
+"""Report of one derivative call (ABI 1.20)."""
 struct DerivativeReport
     struct_size::Csize_t
     energy_unit::Cint
@@ -410,6 +412,7 @@ struct DerivativeReport
     factor_appended::Cint
 end
 
+"""Prefactor options (ABI 1.20)."""
 struct HtstOptions
     struct_size::Csize_t
     enabled::Cint
@@ -423,6 +426,7 @@ struct HtstOptions
     variance_step::Cdouble
 end
 
+"""One half of the harmonic rate prefactor (ABI 1.20)."""
 struct HtstHalf
     struct_size::Csize_t
     status::Cint

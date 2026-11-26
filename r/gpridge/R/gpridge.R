@@ -1,7 +1,8 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpr_optim` C library. The solvers stay in that
-#' library. A failed library call raises a condition of class
+#' library. The exported wrappers cover C ABI 1.20. A failed library call
+#' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
 #'
@@ -1432,22 +1433,48 @@ minimize <- function(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL,
   if (is.matrix(x)) x else matrix(as.numeric(x), nrow = 1L)
 }
 
+#' Defaults of the posterior-derivative options (ABI 1.20).
+#' @return The list returned by `gpr_derivative_options_defaults`.
 #' @export
 derivative_options_defaults <- function() {
   .Call("gpridge_derivative_options_defaults", PACKAGE = "gpridge")
 }
+#' Posterior-mean Hessians at the rows of `points` (ABI 1.20).
+#' @param model A `gpr_model` handle.
+#' @param points Numeric matrix with one point per row.
+#' @param options A list from `derivative_options_defaults()`, or `NULL`.
+#' @param residuals Return the six rigid-generator norms per point.
+#' @param checked Use the extent-checked C entry point.
+#' @return The value returned by `gpr_model_mean_hessian_batch`.
 #' @export
 model_mean_hessian_batch <- function(model, points, options = NULL,
                                      residuals = FALSE, checked = TRUE) {
   .Call("gpridge_model_mean_hessian_batch", model, .points(points), options,
         isTRUE(residuals), isTRUE(checked), PACKAGE = "gpridge")
 }
+#' Posterior-mean Hessian actions for the vectors of each point (ABI 1.20).
+#' @param model A `gpr_model` handle.
+#' @param points Numeric matrix with one point per row.
+#' @param vectors Matrix of vectors, the vectors of each point together.
+#' @param options A list from `derivative_options_defaults()`, or `NULL`.
+#' @param checked Use the extent-checked C entry point.
+#' @return The value returned by `gpr_model_mean_hessian_action_batch`.
 #' @export
 model_mean_hessian_action_batch <- function(model, points, vectors,
                                             options = NULL, checked = TRUE) {
   .Call("gpridge_model_mean_hessian_action_batch", model, .points(points),
         .points(vectors), options, isTRUE(checked), PACKAGE = "gpridge")
 }
+#' Posterior covariance of bilinear Hessian forms (ABI 1.20).
+#'
+#' A probabilistic estimate, never a certificate.
+#' @param model A `gpr_model` handle.
+#' @param points Numeric matrix with one point per row.
+#' @param left Matrix of vectors, the vectors of each point together.
+#' @param right Matrix of vectors, the vectors of each point together.
+#' @param options A list from `derivative_options_defaults()`, or `NULL`.
+#' @param checked Use the extent-checked C entry point.
+#' @return The value returned by `gpr_model_hessian_bilinear_covariance`.
 #' @export
 model_hessian_bilinear_covariance <- function(model, points, left, right,
                                               options = NULL, checked = TRUE) {
@@ -1455,6 +1482,15 @@ model_hessian_bilinear_covariance <- function(model, points, left, right,
         .points(left), .points(right), options, isTRUE(checked),
         PACKAGE = "gpridge")
 }
+#' Posterior variance of `tr(A dH)` per point (ABI 1.20).
+#'
+#' A probabilistic estimate, never a certificate.
+#' @param model A `gpr_model` handle.
+#' @param points Numeric matrix with one point per row.
+#' @param matrices List of one symmetric matrix per point.
+#' @param options A list from `derivative_options_defaults()`, or `NULL`.
+#' @param checked Use the extent-checked C entry point.
+#' @return The value returned by `gpr_model_hessian_trace_variance`.
 #' @export
 model_hessian_trace_variance <- function(model, points, matrices,
                                          options = NULL, checked = TRUE) {
@@ -1463,12 +1499,32 @@ model_hessian_trace_variance <- function(model, points, matrices,
         lapply(matrices, function(m) matrix(as.numeric(m), nrow(m), ncol(m))),
         options, isTRUE(checked), PACKAGE = "gpridge")
 }
+#' Posterior energy and gradient variance at the rows of `points` (ABI 1.20).
+#' @param model A `gpr_model` handle.
+#' @param points Numeric matrix with one point per row.
+#' @param options A list from `derivative_options_defaults()`, or `NULL`.
+#' @param checked Use the extent-checked C entry point.
+#' @return The value returned by `gpr_model_posterior_variance_batch`.
 #' @export
 model_posterior_variance_batch <- function(model, points, options = NULL,
                                            checked = TRUE) {
   .Call("gpridge_model_posterior_variance_batch", model, .points(points),
         options, isTRUE(checked), PACKAGE = "gpridge")
 }
+#' Condition on new rows at fixed hyperparameters and predict (ABI 1.20).
+#'
+#' A supplied `hessian` or `hvp` is forwarded to
+#' `model_condition_fixed_hessian`.
+#' @param model A `gpr_model` handle.
+#' @param positions Numeric matrix with one point per row.
+#' @param energies Oracle energies of the new rows.
+#' @param gradients Oracle gradients of the new rows.
+#' @param queries Numeric matrix with one point per row.
+#' @param options A list from `derivative_options_defaults()`, or `NULL`.
+#' @param checked Use the extent-checked C entry point.
+#' @param hessian Square numeric matrix at the fixed point, or `NULL`.
+#' @param hvp `function(vector)` returning the Hessian-vector product, or `NULL`.
+#' @return The value returned by `gpr_model_condition_fixed`.
 #' @export
 model_condition_fixed <- function(model, positions, energies, gradients,
                                   queries, options = NULL, checked = TRUE,
@@ -1483,6 +1539,17 @@ model_condition_fixed <- function(model, positions, energies, gradients,
         as.numeric(energies), .points(gradients), .points(queries), options,
         isTRUE(checked), PACKAGE = "gpridge")
 }
+#' Condition on new rows using a supplied Hessian and predict (ABI 1.20).
+#' @param model A `gpr_model` handle.
+#' @param positions Numeric matrix with one point per row.
+#' @param energies Oracle energies of the new rows.
+#' @param gradients Oracle gradients of the new rows.
+#' @param queries Numeric matrix with one point per row.
+#' @param hessian Square numeric matrix at the fixed point, or `NULL`.
+#' @param hvp `function(vector)` returning the Hessian-vector product, or `NULL`.
+#' @param options A list from `derivative_options_defaults()`, or `NULL`.
+#' @param checked Use the extent-checked C entry point.
+#' @return The value returned by `gpr_model_condition_fixed_hessian`.
 #' @export
 model_condition_fixed_hessian <- function(model, positions, energies, gradients,
                                           queries, hessian = NULL, hvp = NULL,
@@ -1493,10 +1560,20 @@ model_condition_fixed_hessian <- function(model, positions, energies, gradients,
         as.numeric(energies), .points(gradients), h, fn, .points(queries),
         options, isTRUE(checked), PACKAGE = "gpridge")
 }
+#' Defaults of the harmonic-prefactor options (ABI 1.20).
+#' @return The list returned by `gpr_htst_options_defaults`.
 #' @export
 htst_options_defaults <- function() {
   .Call("gpridge_htst_options_defaults", PACKAGE = "gpridge")
 }
+#' Harmonic-prefactor half from a supplied Hessian (ABI 1.20).
+#' @param hessian Square numeric matrix at `x`.
+#' @param x Coordinates of the stationary point.
+#' @param kind `GPR_HTST_MINIMUM` or `GPR_HTST_SADDLE`.
+#' @param options A list from `htst_options_defaults()`, or `NULL`.
+#' @param masses One mass per moving atom, or `NULL` for unit masses.
+#' @param checked Use the extent-checked C entry point.
+#' @return The value returned by `gpr_htst_half_from_hessian`.
 #' @export
 htst_half_from_hessian <- function(hessian, x, kind, options = NULL,
                                    masses = NULL, checked = TRUE) {
@@ -1504,6 +1581,15 @@ htst_half_from_hessian <- function(hessian, x, kind, options = NULL,
         as.numeric(x), as.integer(kind), options, .opt_num(masses),
         isTRUE(checked), PACKAGE = "gpridge")
 }
+#' Harmonic-prefactor half at a stationary point (ABI 1.20).
+#' @param x Coordinates of the stationary point.
+#' @param kind `GPR_HTST_MINIMUM` or `GPR_HTST_SADDLE`.
+#' @param model A `gpr_model` handle, or `NULL` for a measured half.
+#' @param oracle `function(positions)` returning `energy` and `gradient`, or `NULL`.
+#' @param options A list from `htst_options_defaults()`, or `NULL`.
+#' @param masses One mass per moving atom, or `NULL` for unit masses.
+#' @param checked Use the extent-checked C entry point.
+#' @return The value returned by `gpr_htst_half`.
 #' @export
 htst_half <- function(x, kind, model = NULL, oracle = NULL, options = NULL,
                       masses = NULL, checked = TRUE) {
@@ -1511,15 +1597,33 @@ htst_half <- function(x, kind, model = NULL, oracle = NULL, options = NULL,
   .Call("gpridge_htst_half", model, fn, as.numeric(x), as.integer(kind),
         options, .opt_num(masses), isTRUE(checked), PACKAGE = "gpridge")
 }
+#' Combine a minimum half and a saddle half into `ln nu` (ABI 1.20).
+#'
+#' Fails with status `GPR_ERR_UNIT_MISMATCH` when the halves were computed
+#' with different `omega_scale`.
+#' @param minimum Prefactor half at the minimum.
+#' @param saddle Prefactor half at the saddle.
+#' @return The value returned by `gpr_htst_ln_prefactor`.
 #' @export
 htst_ln_prefactor <- function(minimum, saddle) {
   .Call("gpridge_htst_ln_prefactor", minimum, saddle, PACKAGE = "gpridge")
 }
+#' Opt later searches on this thread into prefactor halves (ABI 1.20).
+#'
+#' `NULL` options select the surrogate with `enabled = 1`.
+#' @param options A list from `htst_options_defaults()`, or `NULL`.
+#' @param masses One mass per moving atom, or `NULL` for unit masses.
+#' @return `NULL`, invisibly.
 #' @export
 request_prefactor <- function(options = NULL, masses = NULL) {
   invisible(.Call("gpridge_request_prefactor", options, .opt_num(masses),
                   PACKAGE = "gpridge"))
 }
+#' Read a prefactor half from the last search (ABI 1.20).
+#' @param point `GPR_HTST_REACTANT`, `GPR_HTST_TRANSITION`, or `GPR_HTST_PRODUCT`.
+#' @param n_coords Moving coordinates of the search, to return frequencies.
+#' @param checked Use the extent-checked C entry point.
+#' @return The value returned by `gpr_search_prefactor`.
 #' @export
 search_prefactor <- function(point, n_coords = NULL, checked = TRUE) {
   .Call("gpridge_search_prefactor", as.integer(point), .opt_int(n_coords),

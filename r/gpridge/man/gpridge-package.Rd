@@ -7,7 +7,8 @@
 \title{Gaussian process saddle searches}
 \description{
 Calls the installed `libgpr_optim` C library. The solvers stay in that
-library. A failed library call raises a condition of class
+library. The exported wrappers cover C ABI 1.20. A failed library call
+raises a condition of class
 `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 and whose `status` and `status_name` elements are the C status.
 }
