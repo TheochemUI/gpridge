@@ -2021,6 +2021,26 @@ static SEXP gpridge_model_set_rff_features(SEXP model, SEXP n_features,
     return R_NilValue;
 }
 
+static SEXP gpridge_model_set_rigid_null_deflation(SEXP model, SEXP enabled)
+{
+    int flag = Rf_asLogical(enabled);
+    if (flag == NA_LOGICAL) {
+        Rf_error("enabled must be a non-NA logical");
+    }
+    int status =
+        gpr_model_set_rigid_null_deflation(as_model(model), flag ? 1 : 0);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_model_rigid_null_deflation(SEXP model)
+{
+    int out = 0;
+    int status = gpr_model_get_rigid_null_deflation(as_model(model), &out);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return scalar_lgl(out);
+}
+
 static SEXP gpridge_model_rff_selection(SEXP model)
 {
     gpr_rff_selection_t s;
@@ -4704,6 +4724,10 @@ static const R_CallMethodDef CallEntries[] = {
      1},
     {"gpridge_model_set_rff_features", (DL_FUNC)&gpridge_model_set_rff_features,
      3},
+    {"gpridge_model_set_rigid_null_deflation",
+     (DL_FUNC)&gpridge_model_set_rigid_null_deflation, 2},
+    {"gpridge_model_rigid_null_deflation",
+     (DL_FUNC)&gpridge_model_rigid_null_deflation, 1},
     {"gpridge_model_rff_selection", (DL_FUNC)&gpridge_model_rff_selection, 1},
     {"gpridge_model_n_observations", (DL_FUNC)&gpridge_model_n_observations, 1},
     {"gpridge_model_n_lengthscales", (DL_FUNC)&gpridge_model_n_lengthscales, 1},

@@ -213,6 +213,7 @@ struct CalibrationReport
     mean_log_predictive_density::Cdouble
 end
 
+"""Scalar GP and Bayesian quadrature configuration (ABI 1.17)."""
 struct BQConfig
     dimension::Cint
     kernel::Cint
@@ -239,6 +240,7 @@ struct BQConfig
     interpolate_candidate_noise::Cint
 end
 
+"""Posterior decomposition for a Bayesian quadrature integral."""
 struct BQIntegralReport
     mean::Cdouble
     variance::Cdouble
@@ -256,6 +258,10 @@ struct BQIntegralReport
     quadrature_models::Cint
 end
 
+"""
+Integral uncertainty split by source. `variance` is the historical report,
+including the leave-one-out factor.
+"""
 struct BQUncertainty
     mean::Cdouble
     variance::Cdouble
@@ -269,11 +275,13 @@ struct BQUncertainty
     quadrature_models::Cint
 end
 
+"""LOO summary plus the number of z-scores written separately."""
 struct BQLooReport
     summary::CalibrationReport
     z_score_count::Csize_t
 end
 
+"""Result of a Bayesian quadrature hyperparameter fit (ABI 1.17)."""
 struct BQFitReport
     objective::Cdouble
     log_determinant::Cdouble
@@ -417,6 +425,7 @@ struct LjParams
     sigma::Cdouble
 end
 
+"""Options of the derivative primitives (ABI 1.20)."""
 struct DerivativeOptions
     struct_size::Csize_t
     energy_unit::Cint
@@ -426,6 +435,7 @@ struct DerivativeOptions
     variance_step::Cdouble
 end
 
+"""Report of one derivative call (ABI 1.20)."""
 struct DerivativeReport
     struct_size::Csize_t
     energy_unit::Cint
@@ -439,6 +449,7 @@ struct DerivativeReport
     factor_appended::Cint
 end
 
+"""Prefactor options (ABI 1.20)."""
 struct HtstOptions
     struct_size::Csize_t
     enabled::Cint
@@ -452,6 +463,7 @@ struct HtstOptions
     variance_step::Cdouble
 end
 
+"""One half of the harmonic rate prefactor (ABI 1.20)."""
 struct HtstHalf
     struct_size::Csize_t
     status::Cint

@@ -360,6 +360,12 @@ test_that("ABI 1.23 constants, HVP, support, RFF, uncertainty, certificate and m
   model_set_hssvd_backend(model, TRUE)
   expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
 
+  expect_false(model_rigid_null_deflation(model))
+  model_set_rigid_null_deflation(model, TRUE)
+  expect_true(model_rigid_null_deflation(model))
+  model_set_rigid_null_deflation(model, FALSE)
+  expect_false(model_rigid_null_deflation(model))
+
   ml_after_train <- model_train_marginal_likelihood(
     model, positions, energies, gradients
   )
