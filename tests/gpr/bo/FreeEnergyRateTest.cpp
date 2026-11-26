@@ -274,6 +274,61 @@ FreeEnergySurrogateConfig scaleNoise(FreeEnergySurrogateConfig config,
     return config;
 }
 
+/// energy * [((x/l)^2 - 1)^2 + 2 (y/l)^2 + 2 (z/l)^2]. Hessian entries scale
+/// as energy/l^2, so their product leaves the double range while the ratio
+/// of the reactant and saddle determinants stays finite.
+FreeEnergyObservations sharpWell(double energy, double length)
+{
+    const int nx = 7;
+    const int ny = 3;
+    const int nz = 3;
+    Eigen::MatrixXd points(nx * ny * nz, 3);
+    const Eigen::VectorXd xs =
+        Eigen::VectorXd::LinSpaced(nx, -1.6 * length, 1.6 * length);
+    const Eigen::VectorXd ys = Eigen::VectorXd::LinSpaced(ny, -length, length);
+    const Eigen::VectorXd zs = Eigen::VectorXd::LinSpaced(nz, -length, length);
+    int row = 0;
+    for (int i = 0; i < nx; ++i) {
+        for (int j = 0; j < ny; ++j) {
+            for (int k = 0; k < nz; ++k) {
+                points(row, 0) = xs[i];
+                points(row, 1) = ys[j];
+                points(row, 2) = zs[k];
+                ++row;
+            }
+        }
+    }
+    const double value_noise = 1e-4 * energy * energy;
+    const double gradient_scale = energy / length;
+    return fes_test::observe(
+        points,
+        [energy, length](const Eigen::VectorXd& p) {
+            const double x = p[0] / length;
+            const double y = p[1] / length;
+            const double z = p[2] / length;
+            return energy *
+                   ((x * x - 1.0) * (x * x - 1.0) + 2.0 * y * y + 2.0 * z * z);
+        },
+        [gradient_scale, length](const Eigen::VectorXd& p) {
+            const double x = p[0] / length;
+            Eigen::Vector3d gradient;
+            gradient[0] = gradient_scale * 4.0 * x * (x * x - 1.0);
+            gradient[1] = gradient_scale * 4.0 * p[1] / length;
+            gradient[2] = gradient_scale * 4.0 * p[2] / length;
+            return gradient;
+        },
+        value_noise, 1e-4 * gradient_scale * gradient_scale);
+}
+
+FreeEnergySurrogateConfig sharpConfig(double energy)
+{
+    FreeEnergySurrogateConfig config;
+    const double variance = 1e-4 * energy * energy;
+    config.noise_variance = variance;
+    config.jitter_variance = variance;
+    return config;
+}
+
 }  // namespace
 
 TEST(FreeEnergyRate, PathPosteriorMatchesDenseClosedForm)
@@ -589,4 +644,27 @@ TEST(FreeEnergyRate, EnergyRescaleLeavesTheSaddleFixed)
     EXPECT_LT(unit_rate.saddle.norm(), 1e-3);
     EXPECT_NEAR(scaled_rate.saddle[0], unit_rate.saddle[0], 1e-4);
     EXPECT_NEAR(scaled_rate.saddle[1], unit_rate.saddle[1], 1e-4);
+}
+
+TEST(FreeEnergyRate, EigenvalueProductOverflowKeepsAFinitePrefactor)
+{
+    // Three Hessian eigenvalues near 1e106 overflow their product and still
+    // have a finite determinant ratio, so the prefactor has to come from the
+    // sum of log-diagonals.
+    constexpr double energy = 1e102;
+    constexpr double length = 1e-2;
+    FreeEnergySurrogate surrogate(3, sharpConfig(energy));
+    surrogate.train(sharpWell(energy, length));
+    Eigen::MatrixXd path(3, 3);
+    path.row(0) << -length, 0.0, 0.0;
+    path.row(1) << 0.0, 0.0, 0.0;
+    path.row(2) << length, 0.0, 0.0;
+    const KramersRateSummary summary =
+        surrogate.pathRate(path, 0, 2, rateConfig(128, 5, 3));
+    const double curvature = energy / (length * length);
+    const double analytic = 4.0 * curvature / (2.0 * kPi) * std::sqrt(2.0);
+    EXPECT_LT(summary.saddle.norm(), 1e-3 * length);
+    EXPECT_NEAR(summary.barrier_mean, energy, 0.05 * energy);
+    EXPECT_NEAR(summary.prefactor_mean, analytic, 0.05 * analytic);
+    EXPECT_EQ(summary.samples_accepted, summary.samples_requested);
 }

@@ -5,6 +5,7 @@
 #include "FreeEnergySurrogate.h"
 
 #include <Eigen/Eigenvalues>
+#include <Eigen/LU>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -999,6 +1000,55 @@ Eigen::MatrixXd unpackHessian(const Eigen::VectorXd& sample, Eigen::Index start,
     return hessian;
 }
 
+/// Logarithm of |det| and the sign of the determinant. The product of the
+/// pivots overflows for Hessians whose determinant ratio is still finite.
+struct SignedLogDet {
+    double log_abs = 0.0;
+    int sign = 0;
+};
+
+SignedLogDet choleskyLogDet(const Eigen::MatrixXd& matrix)
+{
+    const Eigen::LLT<Eigen::MatrixXd> llt(matrix);
+    if (llt.info() != Eigen::Success) {
+        throw std::runtime_error(
+            "reactant Hessian has no Cholesky factor for its determinant");
+    }
+    double sum = 0.0;
+    for (Eigen::Index i = 0; i < matrix.rows(); ++i) {
+        const double pivot = llt.matrixL().coeff(i, i);
+        if (!(pivot > 0.0) || !std::isfinite(pivot)) {
+            throw std::runtime_error(
+                "reactant Hessian Cholesky diagonal is not positive");
+        }
+        sum += std::log(pivot);
+    }
+    return {2.0 * sum, 1};
+}
+
+SignedLogDet luLogDet(const Eigen::MatrixXd& matrix)
+{
+    const Eigen::PartialPivLU<Eigen::MatrixXd> lu(matrix);
+    const Eigen::MatrixXd& factor = lu.matrixLU();
+    const double permutation = lu.permutationP().determinant();
+    if (!std::isfinite(permutation) || std::abs(permutation) != 1.0) {
+        throw std::runtime_error(
+            "saddle Hessian LU permutation sign is not available");
+    }
+    int sign = permutation < 0.0 ? -1 : 1;
+    double sum = 0.0;
+    for (Eigen::Index i = 0; i < factor.rows(); ++i) {
+        const double pivot = factor(i, i);
+        if (pivot == 0.0 || !std::isfinite(pivot)) {
+            throw std::runtime_error(
+                "saddle Hessian LU diagonal is not finite and nonzero");
+        }
+        sum += std::log(std::abs(pivot));
+        if (pivot < 0.0) sign = -sign;
+    }
+    return {sum, sign};
+}
+
 constexpr int kMaxSaddleSteps = 100;
 /// Largest saddle-search step, in length scales.
 constexpr double kSaddleTrustRadius = 0.5;
@@ -1184,9 +1234,11 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
         const Eigen::VectorXd sample = posterior.mean + root * normal;
         const double barrier = sample[stride] - sample[0];
         if (!(barrier > 0.0)) continue;
+        const Eigen::MatrixXd reactant_hessian =
+            unpackHessian(sample, 1, dimension_);
         const Eigen::VectorXd reactant_modes =
             Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
-                unpackHessian(sample, 1, dimension_), Eigen::EigenvaluesOnly)
+                reactant_hessian, Eigen::EigenvaluesOnly)
                 .eigenvalues();
         const Eigen::MatrixXd saddle_hessian =
             unpackHessian(sample, stride + 1, dimension_);
@@ -1207,8 +1259,15 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
                      diffusion_root.asDiagonal(),
                  Eigen::EigenvaluesOnly)
                  .eigenvalues()[0];
+        const SignedLogDet reactant_det = choleskyLogDet(reactant_hessian);
+        const SignedLogDet saddle_det = luLogDet(saddle_hessian);
+        if (reactant_det.sign != 1 || saddle_det.sign != -1) {
+            throw std::runtime_error(
+                "free-energy Hessian determinant sign disagrees with its "
+                "inertia");
+        }
         const double determinant_ratio =
-            reactant_modes.prod() / std::abs(saddle_modes.prod());
+            std::exp(reactant_det.log_abs - saddle_det.log_abs);
         const double prefactor =
             config.beta * unstable / two_pi * std::sqrt(determinant_ratio);
         const double rate = prefactor * std::exp(-config.beta * barrier);
