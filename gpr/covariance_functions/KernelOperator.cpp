@@ -634,6 +634,9 @@ bool Pullback::meanHessianVector(const Coord& training,
 KernelOperator::MeanHessianPreparation Pullback::prepareMeanHessian(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
+    // A chart that cannot supply curvature has no prepared Hessian. The
+    // directional path refuses; it does not difference the Jacobian.
+    if (!chart().providesDirectionalJacobian()) return {};
     const Eigen::Index n = training.rows(), dof = training.cols();
     if (n <= 0 || dof <= 0 || weights.size() != n * (dof + 1) ||
         !training.allFinite() || !weights.allFinite() ||
@@ -704,13 +707,10 @@ KernelOperator::MeanHessianPreparation Pullback::prepareMeanHessian(
             query_sites.push_back(
                 {r, site.contraction, coefficient, k, scalar});
         }
-        const bool is_affine =
-            dynamic_cast<const geometry::AffineCoordinateChart*>(&chart_ref) !=
-            nullptr;
         return [kernel, position, jacobian,
                 query_sites = std::move(query_sites),
-                gradient = std::move(gradient), dof, c, is_affine](
-                   const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+                gradient = std::move(gradient), dof,
+                c](const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
             if (direction.size() != dof || !direction.allFinite()) return false;
             const ExtendedVector v = (jacobian * direction).cast<long double>();
             ExtendedVector hessian = ExtendedVector::Zero(jacobian.rows());
@@ -721,18 +721,21 @@ KernelOperator::MeanHessianPreparation Pullback::prepareMeanHessian(
             }
             ExtendedVector result =
                 jacobian.transpose().cast<long double>() * hessian;
-            if (!is_affine && direction.norm() > 0.0) {
+            if (direction.norm() > 0.0) {
                 const auto& chart_ref = kernel.chart();
-                const double norm = direction.norm();
-                const Eigen::VectorXd unit = direction / norm;
-                const double step =
-                    std::pow(std::numeric_limits<double>::epsilon(), 0.2);
-                const Eigen::MatrixXd curvature =
-                    (norm / (12.0 * step)) *
-                    (8.0 * (chart_ref.jacobian(position + step * unit) -
-                            chart_ref.jacobian(position - step * unit)) -
-                     (chart_ref.jacobian(position + 2.0 * step * unit) -
-                      chart_ref.jacobian(position - 2.0 * step * unit)));
+                Eigen::MatrixXd curvature;
+                try {
+                    curvature =
+                        chart_ref.directionalJacobian(position, direction);
+                } catch (const geometry::UndefinedInternalCoordinate&) {
+                    action.resize(0);
+                    return false;
+                }
+                if (curvature.rows() != jacobian.rows() ||
+                    curvature.cols() != jacobian.cols()) {
+                    action.resize(0);
+                    return false;
+                }
                 result += curvature.transpose().cast<long double>() * gradient;
             }
             action = result.cast<double>();
@@ -745,6 +748,7 @@ KernelOperator::MeanHessianFunction Pullback::prepareMeanHessianVector(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
     auto prepare = prepareMeanHessian(training, weights);
+    if (!prepare) return {};
     return [prepare = std::move(prepare)](const Eigen::VectorXd& position,
                                           const Eigen::VectorXd& direction,
                                           Eigen::VectorXd& action) {

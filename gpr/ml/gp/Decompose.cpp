@@ -1579,9 +1579,16 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     prepared.length_scales = hssvd_l_feat_;
     const Eigen::VectorXd scaled_desc_grad =
         prepared.desc_grad.transpose().cwiseQuotient(hssvd_l_feat_);
-    InverseDistanceDescriptor::computeWeightedHessianPairs(
-        R.row(0), sexpat_cov_func->getConfInfo(), scaled_desc_grad,
-        prepared.descriptor_hessian_pairs, sexpat_cov_func->farFieldRadius());
+    // A non-finite descriptor gradient is the inverse-distance pole. The
+    // prepared block stays valid and its apply fails, which is a refusal.
+    // Pair blocks are not defined there, and throwing would replace that
+    // refusal with an invalid-argument error.
+    if (scaled_desc_grad.allFinite()) {
+        InverseDistanceDescriptor::computeWeightedHessianPairs(
+            R.row(0), sexpat_cov_func->getConfInfo(), scaled_desc_grad,
+            prepared.descriptor_hessian_pairs,
+            sexpat_cov_func->farFieldRadius());
+    }
     prepared.energy_kernel_weight_sum = energy_kernel_weight_sum;
     prepared.force_kernel_residual_dot_sum = force_kernel_residual_dot_sum;
     prepared.y_scale = y_scale_;
