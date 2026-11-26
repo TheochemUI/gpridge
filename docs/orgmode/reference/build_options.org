@@ -125,3 +125,4 @@ the [[file:cli_reference.org][command-line reference]] and in
 | =with_tests=   | boolean | =false=   | Build the test suite.                                                                                                       |
 | =with_fuzzers= | boolean | =false=   | Build the libFuzzer targets =fuzz_toml_config= and =fuzz_binary_config=. Needs Clang, =use_capnp=true= and =with_tests=true=. |
 | =do_install=   | boolean | =true=    | Install the built library.                                                                                                  |
+| =sbom=         | combo   | =auto=    | Build SBOM. =auto= and =enabled= write the CycloneDX and SPDX documents and compile their digest into =libgpr_optim=; neither needs =eb-stack=. =disabled= compiles an empty digest. See [[file:../howto/sbom.org][the SBOM how-to]]. |
