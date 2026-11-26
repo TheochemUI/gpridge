@@ -27,6 +27,79 @@ test_that("the C error text is the condition message", {
   expect_identical(err$status_name, status_name(err$status))
 })
 
+test_that("use_hssvd_backend reaches the C API as a gpr_hssvd_backend_t", {
+  k <- gpr_constants()
+  n_obs <- 5L
+  positions <- matrix(0, n_obs, 6L)
+  energies <- numeric(n_obs)
+  gradients <- matrix(0, n_obs, 6L)
+  for (i in seq_len(n_obs)) {
+    x <- c(0, 0, 0, 1 + 0.12 * (i - 1), 0.04 * (i - 1), 0)
+    pot <- lennard_jones(x, 2L)
+    positions[i, ] <- x
+    energies[i] <- pot$energy
+    gradients[i, ] <- pot$gradient
+  }
+  atoms <- atoms_simple(2L)
+  model <- model_create("gp")
+  model_init(model, atoms, max_iter = 25L,
+             use_hssvd_backend = k$GPR_HSSVD_BACKEND_CHOLESKY)
+  expect_false(model_hssvd_backend(model))
+  model_train(model, positions, energies, gradients)
+  expect_false(model_hssvd_backend(model))
+  expect_true(is.finite(model_predict(model, c(0, 0, 0, 1.2, 0.02, 0))$energy))
+
+  for (invalid in list(-1L, 3L, 7L, 3)) {
+    err <- tryCatch(
+      model_init(model, atoms, use_hssvd_backend = invalid),
+      gpridge_error = function(e) e
+    )
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+    expect_match(conditionMessage(err), "use_hssvd_backend", fixed = TRUE)
+    expect_identical(model_n_observations(model), n_obs)
+    err <- tryCatch(
+      model_set_hssvd_backend(model, invalid),
+      gpridge_error = function(e) e
+    )
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+    expect_false(model_hssvd_backend(model))
+  }
+  expect_error(model_set_hssvd_backend(model, NA), "NA", fixed = TRUE)
+  expect_error(model_set_hssvd_backend(model, 2.5), "whole number", fixed = TRUE)
+  expect_error(model_set_hssvd_backend(model, "1"), "whole number", fixed = TRUE)
+  expect_error(model_set_hssvd_backend(model, c(1L, 2L)), "single value",
+               fixed = TRUE)
+  expect_error(model_init(model, atoms, use_hssvd_backend = NA), "NA",
+               fixed = TRUE)
+  expect_false(model_hssvd_backend(model))
+
+  model_set_hssvd_backend(model, k$GPR_HSSVD_BACKEND_HSSVD)
+  expect_true(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, 2)
+  expect_false(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, k$GPR_HSSVD_BACKEND_DEFAULT)
+  expect_identical(k$GPR_HSSVD_BACKEND_DEFAULT, 0L)
+  expect_true(model_hssvd_backend(model))
+  model_init(model, atoms, use_hssvd_backend = FALSE)
+  expect_false(model_hssvd_backend(model))
+  model_init(model, atoms, use_hssvd_backend = k$GPR_HSSVD_BACKEND_DEFAULT)
+  expect_true(model_hssvd_backend(model))
+})
+
+test_that("model_config_defaults lists every gpr_model_config_t field", {
+  cfg <- model_config_defaults()
+  expect_identical(names(cfg), c(
+    "sigma2", "jitter_sigma2", "magn_sigma2", "const_sigma2", "prior_mu",
+    "prior_nu", "prior_s2", "optim_alg", "max_iter", "tol_func", "tol_sol",
+    "report_level", "tp_hyperprior_a", "tp_hyperprior_b",
+    "use_zbl_prior_mean", "use_ff_prior_mean", "use_hssvd_backend"
+  ))
+  expect_identical(cfg$use_hssvd_backend,
+                   gpr_constants()$GPR_HSSVD_BACKEND_HSSVD)
+})
+
 test_that("a GP mode on a length that is not three times an atom count is the C refusal", {
   err <- tryCatch(
     neb_search(
@@ -218,9 +291,12 @@ test_that("a dimer search converges to the bond maximum", {
   expect_gt(result$n_force_calls, 0)
 })
 
-test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize work", {
+test_that("ABI 1.23 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 17L)
+  expect_identical(consts$GPR_C_ABI_MINOR, 24L)
+  expect_identical(minimize_config_defaults()$n_initial_perturb, 4L)
+  expect_null(minimize_request_max_inner_steps(5L))
+  expect_error(minimize_request_max_inner_steps(0L), "max_inner_steps")
   expect_identical(consts$GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP, 12L)
   av <- abi_version()
   expect_identical(av$major, 1L)
@@ -286,7 +362,17 @@ test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize wor
   model_set_sigma2(model, 1e-4)
   expect_lt(abs(model_sigma2(model) - 1e-4), 1e-12)
   expect_gt(model_jitter(model), 0)
+  expect_true(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, FALSE)
+  expect_false(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, TRUE)
   expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
+
+  expect_false(model_rigid_null_deflation(model))
+  model_set_rigid_null_deflation(model, TRUE)
+  expect_true(model_rigid_null_deflation(model))
+  model_set_rigid_null_deflation(model, FALSE)
+  expect_false(model_rigid_null_deflation(model))
 
   ml_after_train <- model_train_marginal_likelihood(
     model, positions, energies, gradients
@@ -449,6 +535,250 @@ test_that("callback failures propagate GPR_ERR_ORACLE", {
   expect_identical(err_pot$status, consts$GPR_ERR_ORACLE)
   expect_identical(err_pot$status_name, "GPR_ERR_ORACLE")
   expect_match(conditionMessage(err_pot), "boom in pot")
+})
+
+test_that("potential construction keeps its callback on ordinary return", {
+  pot <- potential_from_force(function(pos, z) {
+    list(energy = sum(pos * pos) / 2, forces = -pos)
+  })
+  result <- potential_force(
+    pot, c(0, 0, 0, 2.7, 0, 0), c(29L, 29L)
+  )
+  expect_identical(result$energy, 2.7^2 / 2)
+  expect_identical(result$forces, c(0, 0, 0, -2.7, 0, 0))
+})
+
+# The unwind hooks exist only when configure saw GPRIDGE_TEST_CPPFLAGS with
+# -DGPRIDGE_TESTING. A build that asked for them must have them.
+skip_unless_unwind_hooks <- function() {
+  hooks <- c(
+    "gpridge_test_potential_unwind_reset",
+    "gpridge_test_potential_unwind_counts",
+    "gpridge_test_force_potential_unwind"
+  )
+  available <- vapply(hooks, is.loaded, logical(1),
+                      PACKAGE = "gpridge", type = "Call")
+  if (grepl("-DGPRIDGE_TESTING", Sys.getenv("GPRIDGE_TEST_CPPFLAGS"),
+            fixed = TRUE)) {
+    expect_true(all(available),
+                label = "unwind hooks in a GPRIDGE_TESTING build")
+  }
+  skip_if_not(all(available), "gpridge was built without GPRIDGE_TESTING")
+}
+
+test_that("potential construction frees both handles on an R unwind", {
+  skip_unless_unwind_hooks()
+  .Call("gpridge_test_potential_unwind_reset", PACKAGE = "gpridge")
+  expect_error(
+    .Call(
+      "gpridge_test_force_potential_unwind",
+      function(pos, z) list(energy = 0, forces = -pos),
+      TRUE,
+      PACKAGE = "gpridge"
+    ),
+    "forced potential wrapper unwind"
+  )
+  expect_identical(
+    .Call("gpridge_test_potential_unwind_counts", PACKAGE = "gpridge"),
+    c(1L, 1L)
+  )
+  gc()
+  expect_identical(
+    .Call("gpridge_test_potential_unwind_counts", PACKAGE = "gpridge"),
+    c(1L, 1L)
+  )
+})
+
+test_that("an R unwind before the external pointers exist skips non-externalptr handles", {
+  skip_unless_unwind_hooks()
+  .Call("gpridge_test_potential_unwind_reset", PACKAGE = "gpridge")
+  expect_error(
+    .Call(
+      "gpridge_test_force_potential_unwind",
+      function(pos, z) list(energy = 0, forces = -pos),
+      FALSE,
+      PACKAGE = "gpridge"
+    ),
+    "forced potential wrapper unwind"
+  )
+  expect_identical(
+    .Call("gpridge_test_potential_unwind_counts", PACKAGE = "gpridge"),
+    c(0L, 0L)
+  )
+  expect_error(
+    .Call(
+      "gpridge_test_force_potential_unwind",
+      function(pos, z) list(energy = 0, forces = -pos),
+      NA,
+      PACKAGE = "gpridge"
+    ),
+    "after_external_pointers must be TRUE or FALSE"
+  )
+})
+
+test_that("a callback error stays GPR_ERR_ORACLE over a later C status", {
+  consts <- gpr_constants()
+  atoms <- atoms_simple(2L)
+  start <- c(0, 0, 0, 2.7, 0, 0)
+  end <- c(0, 0, 0, 3.2, 0, 0)
+  box <- c(8, 0, 0, 0, 8, 0, 0, 0, 8)
+
+  # The callback's own gpridge call is refused by the C API, which leaves
+  # GPR_ERR_INVALID_ARG as the thread's last status. The callback then fails
+  # on its third call, after the search has taken its first steps.
+  leave_invalid_arg <- function() {
+    status <- tryCatch(
+      neb_search(
+        function(x) list(energy = 0, gradient = x),
+        c(0, 0), c(1, 0),
+        n_images = 0L, mode = "standard"
+      ),
+      gpridge_error = function(e) e$status
+    )
+    if (!identical(status, consts$GPR_ERR_INVALID_ARG)) {
+      stop("the refused call did not leave GPR_ERR_INVALID_ARG")
+    }
+  }
+  failing_oracle <- function() {
+    n <- 0L
+    function(x) {
+      n <<- n + 1L
+      if (n >= 3L) {
+        leave_invalid_arg()
+        stop("boom after the first calls")
+      }
+      list(energy = 0.5 * sum(x * x), gradient = x)
+    }
+  }
+  failing_force <- function() {
+    n <- 0L
+    function(pos, z) {
+      n <<- n + 1L
+      if (n >= 3L) {
+        leave_invalid_arg()
+        stop("boom after the first calls")
+      }
+      list(energy = 0.5 * sum(pos * pos), forces = -pos)
+    }
+  }
+  expect_oracle_error <- function(expr) {
+    err <- tryCatch(expr, gpridge_error = function(e) e)
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status, consts$GPR_ERR_ORACLE)
+    expect_identical(err$status_name, "GPR_ERR_ORACLE")
+    expect_match(conditionMessage(err), "boom after the first calls")
+  }
+
+  expect_oracle_error(
+    neb_search(
+      failing_oracle(), c(0, 0, 0), c(1, 0, 0),
+      n_images = 3L, mode = "gp_oie", verbose = 0L
+    )
+  )
+  expect_oracle_error(
+    neb_search_gp(
+      failing_oracle(), atoms, start, end,
+      n_images = 3L, verbose = 0L
+    )
+  )
+  expect_oracle_error(
+    ocineb_search(
+      failing_oracle(), atoms, start, end,
+      n_images = 3L, verbose = 0L
+    )
+  )
+  expect_oracle_error(
+    neb_search_potential(
+      potential_from_force(failing_force()), c(29L, 29L), box, start, end,
+      n_images = 3L
+    )
+  )
+  expect_oracle_error(
+    neb_search_gp_potential(
+      potential_from_force(failing_force()), atoms, start, end,
+      n_images = 3L, box = box
+    )
+  )
+})
+
+test_that("nested oracle calls keep the outer callback context", {
+  nested_done <- FALSE
+  outer_calls <- 0L
+  inner <- function(x) {
+    if (nested_done) stop("inner oracle escaped its nested search")
+    list(energy = 0.5 * sum(x * x), gradient = x)
+  }
+  outer <- function(x) {
+    outer_calls <<- outer_calls + 1L
+    if (!nested_done) {
+      neb_search(
+        inner, c(0, 0), c(1, 0), n_images = 1L, mode = "standard",
+        max_outer_iter = 1L, conv_tol = 1, verbose = 0L
+      )
+      nested_done <<- TRUE
+    }
+    list(energy = 0.5 * sum(x * x), gradient = x)
+  }
+  result <- neb_search(
+    outer, c(0, 0), c(1, 0), n_images = 1L, mode = "standard",
+    max_outer_iter = 1L, conv_tol = 1, verbose = 0L
+  )
+  expect_type(result, "list")
+  expect_gt(outer_calls, 1L)
+})
+
+test_that("callback status must be a non-missing logical scalar", {
+  namespace <- asNamespace("gpridge")
+  original_safe_oracle <- get(".safe_oracle", envir = namespace)
+  assignInNamespace(".safe_oracle", function(fn) fn, ns = "gpridge")
+  on.exit(
+    assignInNamespace(".safe_oracle", original_safe_oracle, ns = "gpridge"),
+    add = TRUE
+  )
+  expect_bad_status <- function(status) {
+    err <- tryCatch(
+      neb_search(
+        function(x) list(ok = status, energy = 0.5 * sum(x * x), gradient = x),
+        c(0, 0), c(1, 0), n_images = 1L, mode = "standard",
+        max_outer_iter = 1L, conv_tol = 1, verbose = 0L
+      ),
+      gpridge_error = function(e) e
+    )
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status, gpr_constants()$GPR_ERR_ORACLE)
+    expect_match(conditionMessage(err), "exactly one non-missing logical")
+  }
+  expect_bad_status(logical())
+  expect_bad_status(c(TRUE, FALSE))
+  expect_bad_status(NA)
+  expect_bad_status("yes")
+})
+
+test_that("bq_train noise_var is one value per observation", {
+  bq <- bq_create(list(dimension = 1L))
+  x <- matrix(c(0, 0.5, 1), ncol = 1)
+  y <- c(0, 0.25, 1)
+  expect_error(bq_train(bq, x, y, 0), "nrow(x)", fixed = TRUE)
+  expect_identical(bq_call(bq, "n_observations"), 0L)
+  expect_error(bq_train(bq, x, y, c(0, 0)), "nrow(x)", fixed = TRUE)
+  expect_identical(bq_call(bq, "n_observations"), 0L)
+  expect_error(bq_train(bq, x, y, rep(0, 4)), "nrow(x)", fixed = TRUE)
+  expect_identical(bq_call(bq, "n_observations"), 0L)
+  bq_train(bq, x, y, rep(0, 3))
+  expect_identical(bq_call(bq, "n_observations"), 3L)
+
+  bounded <- bq_create(list(dimension = 1L))
+  expect_error(
+    bq_train_bounded(bounded, x, y, 1e-8, 0, 1),
+    "nrow(x)", fixed = TRUE
+  )
+  expect_identical(bq_call(bounded, "n_observations"), 0L)
+  bq_train_bounded(bounded, x, y, rep(1e-8, 3), 0, 1)
+  expect_identical(bq_call(bounded, "n_observations"), 3L)
+
+  single <- bq_create(list(dimension = 1L))
+  bq_train(single, matrix(0.3, ncol = 1), 1.5, 0)
+  expect_identical(bq_call(single, "n_observations"), 1L)
 })
 
 test_that("Bayesian quadrature runs numerically through the R binding", {
@@ -754,4 +1084,368 @@ test_that("Bayesian quadrature explicit box is stored and checked", {
   expect_identical(bq_call(bq, "n_observations"), 3L)
   rm(bq)
   invisible(gc())
+})
+
+lj_dimer_model <- function() {
+  r_min <- 2^(1 / 6)
+  positions <- t(vapply(0:6, function(i) {
+    c(0, 0, 0, r_min + 0.03 * (i - 3), 0.01 * i, 0)
+  }, numeric(6)))
+  pots <- lapply(seq_len(nrow(positions)), function(i) {
+    lennard_jones(positions[i, ], 2L)
+  })
+  model <- model_create("gp")
+  model_init(model, atoms_simple(2L), max_iter = 25L, report_level = 0L)
+  model_train(model, positions,
+              vapply(pots, function(p) p$energy, numeric(1)),
+              t(vapply(pots, function(p) p$gradient, numeric(6))))
+  list(model = model, r_min = r_min)
+}
+
+test_that("posterior-mean derivatives agree with each other", {
+  consts <- gpr_constants()
+  fit <- lj_dimer_model()
+  x0 <- c(0, 0, 0, fit$r_min, 0, 0)
+  out <- model_mean_hessian_batch(fit$model, x0, residuals = TRUE)
+  h <- out$hessians[[1]]
+  expect_equal(dim(h), c(6L, 6L))
+  expect_equal(h, t(h), tolerance = 1e-12)
+  expect_equal(dim(out$residuals), c(1L, 6L))
+  expect_lt(max(out$residuals[1, 1:3]), 1e-9 * max(abs(h)))
+  expect_identical(out$report$energy_unit, consts$GPR_ENERGY_UNIT_NATIVE)
+  expect_false(out$report$projected)
+
+  v <- c(0.1, -0.2, 0.3, 0.7, -0.4, 0.2)
+  for (checked in c(TRUE, FALSE)) {
+    hv <- model_mean_hessian_action_batch(fit$model, x0, v, checked = checked)
+    expect_equal(as.numeric(hv), as.numeric(h %*% v), tolerance = 1e-12)
+  }
+
+  e3 <- c(0, 0, 0, 1, 0, 0)
+  cov <- model_hessian_bilinear_covariance(fit$model, x0, e3, e3)
+  a <- matrix(0, 6, 6)
+  a[4, 4] <- 1
+  trace <- model_hessian_trace_variance(fit$model, x0, a)
+  expect_equal(cov[[1]][1, 1], trace, tolerance = 1e-10)
+
+  var <- model_posterior_variance_batch(fit$model, x0)
+  expect_length(var$energy_variance, 1L)
+  expect_equal(dim(var$gradient_variance), c(1L, 6L))
+  expect_true(all(var$gradient_variance >= 0))
+
+  strict <- derivative_options_defaults()
+  strict$max_energy_std <- 1e-12
+  err <- tryCatch(
+    model_mean_hessian_batch(fit$model, c(0, 0, 0, 3, 0, 0), strict),
+    gpridge_error = function(e) e
+  )
+  expect_s3_class(err, "gpridge_error")
+  expect_identical(err$status, consts$GPR_ERR_OUT_OF_SUPPORT)
+  expect_identical(err$status_name, "GPR_ERR_OUT_OF_SUPPORT")
+
+  x1 <- c(0, 0, 0, fit$r_min + 0.12, 0, 0)
+  p1 <- lennard_jones(x1, 2L)
+  cond <- model_condition_fixed(fit$model, x1, p1$energy, p1$gradient, x0)
+  expect_identical(model_n_observations(fit$model), 8L)
+  expect_true(cond$report$factor_appended %in% c(0L, 1L))
+})
+
+test_that("ln prefactor refuses halves of different omega_scale", {
+  consts <- gpr_constants()
+  native <- htst_options_defaults()
+  native$project_translation <- 0L
+  native$project_rotation <- 0L
+  scaled <- native
+  scaled$omega_scale <- 9.82269385e13
+  x <- c(0.2, -0.1, 0.4)
+  minimum <- htst_half_from_hessian(diag(c(1, 3, 5)), x,
+                                    consts$GPR_HTST_MINIMUM, options = scaled)
+  saddle <- htst_half_from_hessian(diag(c(-2, 3, 5)), x,
+                                   consts$GPR_HTST_SADDLE, options = native)
+  expect_identical(minimum$omega_scale, 9.82269385e13)
+  expect_identical(saddle$omega_scale, 1)
+  err <- tryCatch(htst_ln_prefactor(minimum, saddle),
+                  gpridge_error = function(e) e)
+  expect_s3_class(err, "gpridge_error")
+  expect_identical(err$status, consts$GPR_ERR_UNIT_MISMATCH)
+  expect_identical(err$status_name, "GPR_ERR_UNIT_MISMATCH")
+  scaled_saddle <- htst_half_from_hessian(diag(c(-2, 3, 5)), x,
+                                          consts$GPR_HTST_SADDLE,
+                                          options = scaled)
+  expect_equal(htst_ln_prefactor(minimum, scaled_saddle)$ln_nu,
+               log(9.82269385e13 / (2 * pi)), tolerance = 1e-12)
+})
+
+test_that("harmonic halves match the analytic Lennard-Jones stretch", {
+  consts <- gpr_constants()
+  fit <- lj_dimer_model()
+  x0 <- c(0, 0, 0, fit$r_min, 0, 0)
+  calls <- 0L
+  oracle <- function(x) {
+    calls <<- calls + 1L
+    lennard_jones(x, 2L)
+  }
+  k <- 72 / fit$r_min^2
+  analytic <- log(sqrt(2 * k) / (2 * pi))
+
+  h <- model_mean_hessian_batch(fit$model, x0)$hessians[[1]]
+  from_h <- htst_half_from_hessian(h, x0, consts$GPR_HTST_MINIMUM)
+  expect_identical(from_h$n_modes, 1L)
+  expect_identical(from_h$n_projected, 5L)
+  expect_length(from_h$frequencies, 6L)
+
+  opts <- htst_options_defaults()
+  opts$mode <- consts$GPR_HTST_MEASURED
+  measured <- htst_half(x0, consts$GPR_HTST_MINIMUM, oracle = oracle,
+                        options = opts)
+  expect_identical(measured$oracle_calls, 12L)
+  expect_identical(calls, 12L)
+  # Central differences with h = 1e-3 on the LJ well: O(h^2) truncation.
+  expect_lt(abs(measured$ln_sum - analytic), 1e-4)
+  expect_true(measured$measured[1])
+
+  refined <- htst_half(x0, consts$GPR_HTST_MINIMUM, model = fit$model,
+                       oracle = oracle, checked = FALSE)
+  expect_identical(refined$source, consts$GPR_HTST_SOURCE_REFINED)
+  expect_lt(abs(refined$ln_sum - analytic), 1e-3)
+
+  err <- tryCatch(htst_ln_prefactor(measured, refined),
+                  gpridge_error = function(e) e)
+  expect_identical(err$status, consts$GPR_ERR_INVALID_ARG)
+
+  failing <- tryCatch(
+    htst_half(x0, consts$GPR_HTST_MINIMUM, oracle = function(x) stop("boom"),
+              options = opts),
+    gpridge_error = function(e) e
+  )
+  expect_identical(failing$status, consts$GPR_ERR_ORACLE)
+
+  # Condition with exact Hessian or HVP callback (and fail-before on asymmetry).
+  p0 <- lennard_jones(x0, 2L)
+  h_exact <- matrix(0, 6L, 6L)
+  h_exact[1, 1] <- k
+  h_exact[1, 4] <- -k
+  h_exact[4, 1] <- -k
+  h_exact[4, 4] <- k
+  h_asym <- h_exact
+  h_asym[1, 2] <- 1
+  n_before <- model_n_observations(fit$model)
+  err_asym <- tryCatch(
+    model_condition_fixed(fit$model, x0, p0$energy, p0$gradient, x0,
+                          hessian = h_asym),
+    gpridge_error = function(e) e
+  )
+  expect_identical(err_asym$status, consts$GPR_ERR_INVALID_ARG)
+  expect_identical(model_n_observations(fit$model), n_before)
+
+  model_condition_fixed_hessian(fit$model, x0, p0$energy, p0$gradient, x0,
+                                hessian = h_exact)
+  expect_identical(model_n_observations(fit$model), n_before + 1L)
+  cond_half <- htst_half(x0, consts$GPR_HTST_MINIMUM, model = fit$model)
+  expect_identical(cond_half$source, consts$GPR_HTST_SOURCE_CONDITIONED)
+  expect_identical(cond_half$oracle_calls, 0L)
+  expect_equal(cond_half$ln_sum, analytic, tolerance = 1e-12)
+
+  hvp_err <- tryCatch(
+    model_condition_fixed_hessian(fit$model, x0, p0$energy, p0$gradient, x0,
+                                  hvp = function(v) stop("boom in hvp")),
+    gpridge_error = function(e) e,
+    error = function(e) e
+  )
+  expect_s3_class(hvp_err, "gpridge_error")
+  expect_identical(hvp_err$status, consts$GPR_ERR_ORACLE)
+  expect_match(conditionMessage(hvp_err), "boom in hvp")
+
+  namespace <- asNamespace("gpridge")
+  original_safe_hvp <- get(".safe_hvp", envir = namespace)
+  assignInNamespace(".safe_hvp", function(fn) fn, ns = "gpridge")
+  on.exit(assignInNamespace(".safe_hvp", original_safe_hvp, ns = "gpridge"),
+          add = TRUE)
+  expect_bad_hvp_status <- function(status) {
+    n_obs <- model_n_observations(fit$model)
+    err <- tryCatch(
+      model_condition_fixed_hessian(
+        fit$model, x0, p0$energy, p0$gradient, x0,
+        hvp = function(v) list(ok = status, hv = as.numeric(h_exact %*% v))
+      ),
+      gpridge_error = function(e) e
+    )
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status, consts$GPR_ERR_ORACLE)
+    expect_match(conditionMessage(err), "exactly one non-missing logical")
+    expect_identical(model_n_observations(fit$model), n_obs)
+  }
+  expect_bad_hvp_status(logical())
+  expect_bad_hvp_status(c(TRUE, FALSE))
+  expect_bad_hvp_status(NA)
+  expect_bad_hvp_status("yes")
+})
+
+test_that("searches report their halves without extra oracle calls", {
+  consts <- gpr_constants()
+  request_prefactor()
+  on.exit(request_prefactor(list(enabled = 0L)), add = TRUE)
+  out <- neb_search(
+    function(x) list(energy = sum(x * x) / 2, gradient = x),
+    c(0, 0, 0, 0.4, 0, 0),
+    c(0, 0, 0, 0.6, 0, 0),
+    n_images = 2L,
+    max_outer_iter = 3L,
+    conv_tol = 1
+  )
+  for (point in c("reactant", "transition", "product")) {
+    half <- out$prefactor[[point]]
+    expect_false(is.null(half))
+    expect_identical(half$source, consts$GPR_HTST_SOURCE_SURROGATE)
+    expect_identical(half$oracle_calls, 0L)
+    expect_length(half$frequencies, 6L)
+  }
+  expect_identical(out$prefactor$transition$kind, consts$GPR_HTST_SADDLE)
+  again <- search_prefactor(consts$GPR_HTST_TRANSITION, 6L)
+  expect_identical(again$ln_sum, out$prefactor$transition$ln_sum)
+
+  mb <- neb_search(
+    function(x) muller_brown(x), c(-0.558224, 1.441726),
+    c(0.623499, 0.028038), n_images = 5L, mode = "standard",
+    max_outer_iter = 5L, verbose = 0L
+  )
+  expect_null(mb$prefactor$transition)
+  err <- tryCatch(search_prefactor(consts$GPR_HTST_TRANSITION),
+                  gpridge_error = function(e) e)
+  expect_identical(err$status, consts$GPR_ERR_UNSUPPORTED)
+
+  minimize(function(x) lennard_jones(x, 2L), c(0, 0, 0, 1.2, 0, 0),
+           atoms_simple(2L), conv_tol = 1e-3, verbose = 0L)
+  half <- search_prefactor(consts$GPR_HTST_REACTANT, 6L, checked = FALSE)
+  expect_identical(half$kind, consts$GPR_HTST_MINIMUM)
+  expect_identical(half$oracle_calls, 0L)
+  err <- tryCatch(search_prefactor(consts$GPR_HTST_TRANSITION),
+                  gpridge_error = function(e) e)
+  expect_identical(err$status, consts$GPR_ERR_UNSUPPORTED)
+
+  request_prefactor(list(enabled = 0L))
+  minimize(function(x) lennard_jones(x, 2L), c(0, 0, 0, 1.2, 0, 0),
+           atoms_simple(2L), conv_tol = 1e-3, verbose = 0L)
+  err <- tryCatch(search_prefactor(consts$GPR_HTST_REACTANT),
+                  gpridge_error = function(e) e)
+  expect_identical(err$status, consts$GPR_ERR_UNSUPPORTED)
+})
+
+fes_well <- function(s) (s[, 1]^2 - 1)^2 + s[, 2]^2
+fes_well_gradient <- function(s) cbind(4 * s[, 1] * (s[, 1]^2 - 1), 2 * s[, 2])
+fes_trained_well <- function() {
+  s <- as.matrix(expand.grid(seq(-1.5, 1.5, by = 0.5), seq(-1, 1, by = 0.5)))
+  fes <- fes_create(2L)
+  fes_train(
+    fes, s, fes_well(s),
+    F_noise_var = rep(1e-6, nrow(s)),
+    grad_F = fes_well_gradient(s),
+    grad_noise_var = matrix(1e-6, nrow(s), 2),
+    grad_present = rep(TRUE, nrow(s))
+  )
+  fes
+}
+
+test_that("the free-energy surrogate predicts the double well", {
+  config <- fes_config_defaults()
+  expect_identical(config$ard, 0L)
+  expect_identical(config$kernel, gpr_constants()$GPR_BQ_KERNEL_SE)
+  fes <- fes_trained_well()
+  expect_identical(fes_dimension(fes), 2L)
+  expect_identical(fes_n_observations(fes), 35L)
+
+  query <- rbind(c(-0.7, 0.2), c(0.3, -0.4))
+  prediction <- fes_predict(fes, query, gradient = TRUE, variance = TRUE)
+  expect_lt(max(abs(prediction$mean - fes_well(query))), 2e-2)
+  expect_identical(dim(prediction$gradient), c(2L, 2L))
+  expect_lt(max(abs(prediction$gradient - fes_well_gradient(query))), 5e-2)
+  expect_true(all(prediction$variance >= 0 & prediction$variance < 1e-3))
+  expect_null(fes_predict(fes, query)$gradient)
+
+  err <- tryCatch(
+    fes_train(fes, query, c(1, 2), grad_F = query),
+    gpridge_error = function(e) e
+  )
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  expect_identical(fes_n_observations(fes), 35L)
+})
+
+test_that("free-energy gradient arrays must have the shape of the points", {
+  s <- as.matrix(expand.grid(seq(-1.5, 1.5, by = 0.5), seq(-1, 1, by = 0.5)))
+  fes <- fes_trained_well()
+  noise <- matrix(1e-6, nrow(s), 2)
+  flags <- rep(TRUE, nrow(s))
+  # A transposed gradient holds as many entries as the right one.
+  expect_error(
+    fes_train(fes, s, fes_well(s), grad_F = t(fes_well_gradient(s)),
+              grad_noise_var = noise, grad_present = flags),
+    "grad_F must be a 35 x 2 matrix"
+  )
+  expect_error(
+    fes_train(fes, s, fes_well(s), grad_F = fes_well_gradient(s),
+              grad_noise_var = t(noise), grad_present = flags),
+    "grad_noise_var must be a 35 x 2 matrix"
+  )
+  expect_error(
+    fes_train(fes, s, fes_well(s), grad_F = fes_well_gradient(s),
+              grad_noise_var = noise, grad_present = c(flags, TRUE)),
+    "grad_present must hold one flag per row"
+  )
+  expect_identical(fes_n_observations(fes), 35L)
+})
+
+test_that("the free-energy rate is seeded and needs a saddle", {
+  fes <- fes_trained_well()
+  defaults <- fes_rate_config_defaults()
+  expect_identical(defaults$posterior_samples, 2048L)
+  path <- cbind(seq(-1, 1, length.out = 9), 0)
+  config <- list(posterior_samples = 256L, seed = 17, beta = 4)
+  report <- fes_rate_path(fes, path, 1L, 9L, c(1, 1), config)
+  expect_identical(report$samples_requested, 256L)
+  expect_gte(report$samples_accepted, 231L)
+  expect_lt(abs(report$barrier_mean - 1), 0.05)
+  expect_lte(report$rate_lower, report$rate_mean)
+  expect_gte(report$rate_upper, report$rate_mean)
+  expect_identical(defaults$saddle_tolerance, 1e-6)
+  expect_lte(report$saddle_gradient_norm, defaults$saddle_tolerance)
+  expect_identical(fes_rate_path(fes, path, 1L, 9L, c(1, 1), config), report)
+
+  uphill <- rbind(c(-1, 0), c(-1, 0.4), c(-1, 0.8))
+  err <- tryCatch(
+    fes_rate_path(fes, uphill, 1L, 3L, c(1, 1), config),
+    gpridge_error = function(e) e
+  )
+  expect_identical(err$status_name, "GPR_ERR_NOT_CONVERGED")
+  err <- tryCatch(
+    fes_rate_path(fes, path, 0L, 9L, c(1, 1), config),
+    gpridge_error = function(e) e
+  )
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  err <- tryCatch(
+    fes_rate_path(fes, path, 1L, 9L, 1, config),
+    gpridge_error = function(e) e
+  )
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  anisotropic <- fes_rate_path(fes, path, 1L, 9L, c(3, 0.25), config)
+  expect_equal(anisotropic$rate_mean, 3 * report$rate_mean, tolerance = 1e-3)
+  expect_equal(fes_noise_from_weights(c(4, 2, 1), 0.01, 0.1),
+               c(0.01, 0.02, 0.04))
+})
+
+test_that("the free-energy surrogate takes one gradient noise per variable", {
+  err <- tryCatch(fes_create(2L, grad_noise_var = c(1e-4, 1e-4, 1e-4)),
+                  gpridge_error = function(e) e)
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  s <- as.matrix(expand.grid(seq(-1.5, 1.5, by = 0.5), seq(-1, 1, by = 0.5)))
+  loose <- fes_create(2L, grad_noise_var = c(1e-6, 1e2))
+  fes_train(
+    loose, s, fes_well(s),
+    F_noise_var = rep(1e-6, nrow(s)),
+    grad_F = fes_well_gradient(s),
+    grad_noise_var = matrix(1e-6, nrow(s), 2),
+    grad_present = rep(TRUE, nrow(s))
+  )
+  query <- rbind(c(0.3, 0.55))
+  expect_false(fes_predict(loose, query)$mean ==
+                 fes_predict(fes_trained_well(), query)$mean)
 })

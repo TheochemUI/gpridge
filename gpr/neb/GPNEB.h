@@ -24,11 +24,14 @@
 #define GPR_NEB_GPNEB_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -46,8 +49,10 @@
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/ml/PhaseTimers.h"
+#include "gpr/optimization/HarmonicPrefactor.h"
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "gpr/optimization/StencilIndex.h"
+#include "gpr/optimization/VibrationalStencil.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
 
 namespace gpr {
@@ -518,6 +523,9 @@ struct GPNEBConfig {
     /// Select analytic GP curvature independently of the covariance solver.
     /// An unset override retains the solver-based selection.
     std::optional<bool> dimer_analytic_curvature;
+    /// True-force secant curvature shared by the NEB, dimer and saddle
+    /// handoff. All consumers are disabled by default.
+    gpr::optim::SecantHessianConfig secant_hessian;
     bool has_initial_path = false;
     EigenMatrix initial_path;
     /// Spring rest lengths (one per segment of initial_path) a warm-started
@@ -698,6 +706,8 @@ struct GPNEBConfig {
     bool ls_seed_chemical_floor = false;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
+    // Opt-in rigid-motion nullspace deflation for free systems (default off).
+    bool use_rigid_null_deflation = false;
     // Refit on every retained row after a failed subset fit; false keeps the
     // subset estimator (GaussianProcessRegression::setSubsetFailureEscalation).
     bool subset_failure_escalation = true;
@@ -750,6 +760,9 @@ struct GPNEBConfig {
     // factorization (see gpr::linalg::configureDistributedFactorization).
     gpr::linalg::DistributedFactorization linalg_mode =
         gpr::linalg::DistributedFactorization::Reproducible;
+    // Cancellation-free posterior variance reductions; applied process-wide
+    // (see gpr::linalg::configureStablePosteriorVariance).
+    bool stable_posterior_variance = false;
     // Scale-free MAP stationarity gate for fixed-theta posterior refresh:
     // skip hyperparameter optimization when ||H^{-1} g_new|| is below this
     // tolerance at the current MAP parameters. Zero disables the gate.
@@ -811,6 +824,12 @@ struct GPNEBConfig {
     /// force stop and spends no further evaluation there; the index of the
     /// returned geometry is then a separate validation.
     bool force_stop_certificate = false;
+    /// Coordinates the true-oracle Hessian stencils displace. Full measures
+    /// every Cartesian coordinate. Vibrational measures only the vibrational
+    /// directions; its resolution can call a borderline mode resolved where
+    /// Full calls it unresolved.
+    gpr::optim::VibrationalStencil vibrational_stencil =
+        gpr::optim::VibrationalStencil::Full;
     /// Step of the climbing-image index certificate's central-difference
     /// stencil, the validation stencil's step.
     double ci_stencil_step = gpr::optim::defaultStencilStep();
@@ -1310,6 +1329,22 @@ struct OieRecoveryGrowthTrial {
 
 bool commitOieRecoveryGrowthTrial(NEBPath& path,
                                   const OieRecoveryGrowthTrial& trial);
+
+/// Record the measured observation of an accepted recovery-growth step as a
+/// current-chain row. A row the training set still holds came from the
+/// acquisition batch, which archived it and counted the draw: only its
+/// certificate is recorded, with or without a policy. Otherwise the row is
+/// appended. ~admitted_this_outer_step~ says the batch admitted the row and the
+/// outer step's retention then dropped it: it is appended without a second
+/// archive entry, and the policy is not asked a second time. A row the batch
+/// never admitted is a new oracle result: it is archived and the training set
+/// is retained under ~policy~. The session revision is marked so the refit
+/// does not ask in place of retention. Returns true when retention changed the
+/// training set.
+bool admitRecoveryGrowthObservation(
+    ActiveLearningSession& session, const policy::TrainingPolicy* policy,
+    int image_index, const Eigen::VectorXd& positions, double energy,
+    const Eigen::VectorXd& gradient, bool admitted_this_outer_step);
 
 [[nodiscard]] int resolveOieFixedImage(const GPNEBConfig& config,
                                        const NEBPath& path, int ci_image_idx,
@@ -3144,6 +3179,79 @@ ProposalAcquisitionTarget holdOieUnsupportedImages(
     NEBBandObjective& objective, const Eigen::VectorXd& accepted_positions,
     const std::vector<char>& blocked_images);
 
+/// Trust cap for one L-BFGS band step.
+///
+/// The configured cap is kept while the residual is still falling, and
+/// for any cap above the 0.2 A band trust. A step that saturates a cap
+/// inside that trust and does not reduce the residual has stopped on a
+/// curvature limit cycle: when that residual is already inside
+/// kappa * cap and at most 2 eV/A, the next cap is 1/kappa. That length
+/// changes the force by 1 eV/A, so it stays within a factor of two of
+/// the Newton step only up to 2 eV/A. A larger residual keeps the
+/// configured cap: 1/kappa would undershoot the Newton step and stall
+/// a descent the trust still finishes. A descent that is still
+/// improving, or that never saturates the cap, is unchanged.
+struct CurvatureStepCap {
+    bool saturated = false;
+    double force_before = 0.0;
+    double limit = 0.0;
+
+    void reset() noexcept
+    {
+        saturated = false;
+        force_before = 0.0;
+        limit = 0.0;
+    }
+
+    [[nodiscard]] double resolve(double max_move, double kappa,
+                                 double force_motion)
+    {
+        double used = max_move;
+        if (limit > 0.0 && std::isfinite(limit) && limit < used) used = limit;
+        // 0.2 A is the band trust (warnIfMaxMoveExceedsTrustRegion).
+        // A larger cap is an unclipped step, not the limit cycle.
+        constexpr double kBandTrust = 0.2;
+        const bool stopped = saturated && std::isfinite(force_before) &&
+                             std::isfinite(force_motion) &&
+                             force_motion >= force_before * (1.0 - 1.0e-8);
+        if (!(stopped && std::isfinite(max_move) && max_move > 0.0 &&
+              max_move <= kBandTrust && kappa > 0.0 && std::isfinite(kappa) &&
+              force_motion > 0.0 && force_motion < kappa * max_move)) {
+            return used;
+        }
+        // F/kappa is the Newton step and 1/kappa changes the force by
+        // 1 eV/A, so the ratio of the two lengths is F. Above 2 eV/A the
+        // stored 1/kappa cap is more than twice shorter than that Newton
+        // step. The extended LJ pentamer hits this at F = 11 eV/A
+        // (kappa 164 /A^2): the 0.1 A trust reaches the reference
+        // barrier and 0.006 A does not. The narrow climb (F about 1.8)
+        // and the Muller-Brown handoff (F about 1.2) stay under it.
+        constexpr double kNewtonAgreement = 2.0;
+        if (force_motion > kNewtonAgreement) return used;
+        constexpr double kFloor = 1.0e-4;
+        const double shrunk = std::max(1.0 / kappa, kFloor);
+        if (shrunk < used) {
+            std::cout << "[band] curvature-cap " << used << " -> " << shrunk
+                      << " kappa=" << kappa << " force=" << force_motion
+                      << std::endl;
+            limit = shrunk;
+            used = shrunk;
+        }
+        return used;
+    }
+
+    void observe(double step_motion, double configured_max_move,
+                 double force_motion) noexcept
+    {
+        saturated = std::isfinite(step_motion) &&
+                    std::isfinite(configured_max_move) &&
+                    configured_max_move > 0.0 &&
+                    step_motion >= configured_max_move * (1.0 - 1.0e-8);
+        if (saturated && std::isfinite(force_motion))
+            force_before = force_motion;
+    }
+};
+
 class GlobalLBFGSOptimizer {
 public:
     explicit GlobalLBFGSOptimizer(GlobalLBFGSOptions options = {});
@@ -3194,12 +3302,14 @@ public:
     }
     // Curvature scale kappa = (s . y) / (s . s) along the most recent
     // accepted L-BFGS step -- the Rayleigh quotient of the (band) Hessian
-    // in the step direction. The trust-region cap is set to ~1/kappa so a
-    // single step lands near the Newton point instead of limit-cycling at
-    // residual force kappa * band_max_step (SymPy derivation: a static cap
-    // of 0.1 against the GP-mean curvature kappa ~ 1.8e3 eV/Ang^2 plateaus
-    // the band force at ~180 eV/Ang). Returns 0 when no curvature pair has
-    // been recorded yet.
+    // in the step direction. CurvatureStepCap turns this into the trust
+    // cap after a saturated step inside the 0.2 A band trust that did
+    // not reduce the residual, once that residual is inside kappa * cap.
+    // The next cap is 1/kappa, so the step leaves the limit cycle
+    // (a static cap of 0.1 against kappa ~ 1.8e3 eV/Ang^2 plateaus the
+    // band force near kappa * cap). A residual that is still falling
+    // keeps the configured cap.
+    // Returns 0 when no positive curvature pair has been recorded yet.
     [[nodiscard]] double lastCurvatureScale() const
     {
         if (s_history_.empty()) return 0.0;
@@ -3228,6 +3338,7 @@ private:
     Eigen::Index curvature_exclude_offset_ = -1;
     Eigen::Index curvature_exclude_len_ = 0;
     bool max_move_warned_ = false;
+    CurvatureStepCap curvature_cap_;
     uint64_t sketch_rng_state_ = 0;  // splitmix64 state; 0 = uninitialized
     // Nystrom-sketched chain Hessian H0. nullptr when sketch_h0_rank
     // is 0 (default = scalar H0). Lazily constructed on first step()
@@ -3471,7 +3582,37 @@ struct MeasuredBandProposalAssessment {
 [[nodiscard]] double gradientFidelityTrustRadius(const GPNEBConfig& config,
                                                  double radius,
                                                  double fidelity);
+
+/// Climb along the resolved negative mode of the climbing image's secant.
+/// Every other outcome clears the direction, so the climb follows the live
+/// path tangent.
+void installSecantClimbingDirection(NEBPath& path,
+                                    ActiveLearningSession* session,
+                                    const GPNEBConfig& config);
 }  // namespace detail
+
+/// Posterior factorizations of one GP-NEB or OCINEB search.
+/// hssvd counts stable-basis factorizations. cholesky counts dense
+/// training-covariance factorizations. Both stay zero until a search
+/// records them.
+struct PosteriorFactorizationCounts {
+    std::size_t hssvd = 0;
+    std::size_t cholesky = 0;
+};
+
+/// While one of these is alive, runGpOieNeb adds the band GP's new
+/// factorizations to counts. Nested scopes add to the innermost counts.
+class PosteriorFactorizationScope {
+public:
+    explicit PosteriorFactorizationScope(PosteriorFactorizationCounts& counts);
+    ~PosteriorFactorizationScope();
+    PosteriorFactorizationScope(const PosteriorFactorizationScope&) = delete;
+    PosteriorFactorizationScope& operator=(const PosteriorFactorizationScope&) =
+        delete;
+
+private:
+    PosteriorFactorizationCounts* previous_;
+};
 
 /// Push a GPNEBConfig onto a GP: profile first, then the explicit
 /// objective and every switch keyed on the effective objective.
@@ -3576,6 +3717,8 @@ struct GPNEBResult {
     /// The stencil was measured and did not resolve an index.
     bool force_stop_inconclusive = false;
     Eigen::MatrixXd force_stop_positions;
+    /// Orthonormal Cartesian directions of that stencil, one column each.
+    Eigen::MatrixXd force_stop_directions;
     Eigen::MatrixXd force_stop_gradients;
     Eigen::VectorXd force_stop_energies;
     /// Lowest Cartesian modes of the measured Hessian, lowest first.
@@ -3593,6 +3736,11 @@ struct GPNEBResult {
     double force_stop_negative_pair_upper = 0.0;
     bool force_stop_refinement_recorded = false;
     bool force_stop_refinement_higher_order = false;
+    /// Stable-basis factorizations of the band GP. Filled for a result
+    /// rebuilt from the C API. Zero for a result returned by gpNEB itself.
+    long hssvd_factorizations = 0;
+    /// Dense Cholesky factorizations of that GP's training covariance.
+    long cholesky_factorizations = 0;
     // Algorithmic cost: endpoints + initial design + outer-iter
     // acquisitions. Excludes validation pass.
     int oracle_calls_to_convergence() const
@@ -3600,6 +3748,10 @@ struct GPNEBResult {
         return oracle_calls_endpoints + oracle_calls_initial +
                oracle_calls_outer;
     }
+    /// Harmonic prefactor halves for reactant, transition and product.
+    /// Empty when this search did not compute that point. Owned by the
+    /// result, so a later search does not replace them.
+    std::array<std::optional<gpr::htst::Half>, 3> harmonic_halves{};
 };
 
 /**

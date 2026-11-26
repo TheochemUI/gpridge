@@ -81,6 +81,25 @@ public:
 
     using AlphaKPairInfo = Sexpat::AlphaKPairInfo;
     using PreparedAlphaK = Sexpat::PreparedAlphaK;
+    using HessianPrecision = Sexpat::HessianPrecision;
+
+    void setHessianPrecision(HessianPrecision precision) noexcept
+    {
+        hessian_precision_ = precision;
+    }
+    [[nodiscard]] HessianPrecision hessianPrecision() const noexcept
+    {
+        return hessian_precision_;
+    }
+    void setUseLongDoubleHessian(bool enabled) noexcept
+    {
+        hessian_precision_ =
+            enabled ? HessianPrecision::LongDouble : HessianPrecision::Double;
+    }
+    [[nodiscard]] bool useLongDoubleHessian() const noexcept
+    {
+        return hessian_precision_ == HessianPrecision::LongDouble;
+    }
 
     [[nodiscard]] bool meanHessianVector(const Coord& training,
                                          const Eigen::VectorXd& weights,
@@ -917,6 +936,7 @@ private:
     std::shared_ptr<const GeodesicHeatEnergyForceKernel> geodesic_heat_kernel_;
     mutable std::size_t manifold_geometry_rows_evaluated_for_testing_ = 0;
     mutable bool compose_operators_ = true;
+    HessianPrecision hessian_precision_ = HessianPrecision::Double;
 
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;

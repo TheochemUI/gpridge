@@ -25,9 +25,11 @@
 //   13 u8         potential_from_force; the low bit destroys the handle twice
 //   14            predict after an explicit model destroy (use after free)
 //   15            atoms_n_moving, including on a destroyed handle
+//   16 u8         GP-NEB entry with adversarial n_coords values
 
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 #include "gpr/capi/gpr_optim_c.h"
 
@@ -62,6 +64,15 @@ extern "C" void gpr_fuzz_silent_force(long, const double*, const int*,
 {
     if (energy) *energy = 0.0;
     if (forces) forces[0] = 0.0;
+}
+
+extern "C" void gpr_fuzz_silent_oracle(int n_coords, const double* positions,
+                                       double* energy, double* gradient, void*)
+{
+    if (!positions || !energy || !gradient) return;
+    *energy = 0.0;
+    for (int i = 0; i < n_coords; ++i)
+        gradient[i] = 0.0;
 }
 
 namespace {
@@ -335,6 +346,35 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, std::size_t size)
                 (void)gpr_last_error();
                 (void)gpr_last_status();
                 break;
+            case 16: {
+                gpr_neb_config_t config = gpr_neb_config_defaults();
+                config.mode = GPR_NEB_GP_OIE;
+                const int baseline_coords =
+                    session.n_coords > 0 ? session.n_coords : 6;
+                int claimed_coords = baseline_coords;
+                switch (input.u8() % 3) {
+                    case 0:
+                        claimed_coords = std::numeric_limits<int>::max();
+                        break;
+                    case 1:
+                        claimed_coords = std::numeric_limits<int>::min();
+                        break;
+                    default:
+                        break;
+                }
+                std::vector<double> r_initial(baseline_coords, 0.0);
+                std::vector<double> r_final(baseline_coords, 0.0);
+                if (baseline_coords >= 4) {
+                    r_initial[3] = 1.2;
+                    r_final[3] = 1.4;
+                }
+                gpr_neb_t result = gpr_neb_search_gp(
+                    gpr_fuzz_silent_oracle, nullptr, session.atoms, nullptr,
+                    r_initial.data(), r_final.data(), claimed_coords, 3,
+                    &config);
+                gpr_neb_result_destroy(result);
+                break;
+            }
             default:
                 (void)gpr_status_name(static_cast<int>(input.u8()));
                 break;

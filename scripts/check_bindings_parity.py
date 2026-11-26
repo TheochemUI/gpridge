@@ -242,6 +242,13 @@ def check_fortran(spec: dict) -> dict:
         "gpr_bq_uncertainty_t": "BQUncertainty",
         "gpr_bq_loo_report_t": "BQLooReport",
         "gpr_bq_fit_report_t": "BQFitReport",
+        "gpr_derivative_options_t": "DerivativeOptions",
+        "gpr_derivative_report_t": "DerivativeReport",
+        "gpr_htst_options_t": "HTSTOptions",
+        "gpr_htst_half_t": "HTSTHalf",
+        "gpr_fes_config_t": "FESConfig",
+        "gpr_fes_rate_config_t": "FESRateConfig",
+        "gpr_fes_rate_report_t": "FESRateReport",
     }
     matched_fields = 0
     total_fields = sum(len(v) for v in spec["structs"].values())
@@ -347,6 +354,19 @@ def check_r(spec: dict) -> dict:
     }
 
 
+def julia_struct_fields(text: str) -> dict[str, list[str]]:
+    """Field names of every top-level Julia struct, in declaration order."""
+    structs: dict[str, list[str]] = {}
+    for m in re.finditer(r"struct\s+(\w+)\s*\n(.*?)^end\b", text, re.DOTALL | re.MULTILINE):
+        fields = []
+        for line in m.group(2).splitlines():
+            line = line.split("#", 1)[0].strip()
+            if "::" in line:
+                fields.append(line.split("::", 1)[0].strip())
+        structs[m.group(1)] = fields
+    return structs
+
+
 def check_julia(spec: dict) -> dict:
     jl_c = (ROOT / "julia" / "GPRidge.jl" / "src" / "capi.jl").read_text(encoding="utf-8")
     jl_t = (ROOT / "julia" / "GPRidge.jl" / "src" / "types.jl").read_text(encoding="utf-8")
@@ -377,15 +397,7 @@ def check_julia(spec: dict) -> dict:
                 missing_enums.append(k)
                 errors.append(f"julia: missing/mismatched enum value {k} (expected {val}, got {jl_consts.get(k)})")
 
-    jl_structs: dict[str, list[str]] = {}
-    for m in re.finditer(r"struct\s+(\w+)\s*\n(.*?)end", jl_t, re.DOTALL):
-        sname, body = m.group(1), m.group(2)
-        fields = []
-        for line in body.splitlines():
-            line = line.split("#", 1)[0].strip()
-            if "::" in line:
-                fields.append(line.split("::", 1)[0].strip())
-        jl_structs[sname] = fields
+    jl_structs = julia_struct_fields(jl_t)
 
     struct_map = {
         "gpr_atoms_config_t": "AtomsConfig",
@@ -409,6 +421,13 @@ def check_julia(spec: dict) -> dict:
         "gpr_bq_uncertainty_t": "BQUncertainty",
         "gpr_bq_loo_report_t": "BQLooReport",
         "gpr_bq_fit_report_t": "BQFitReport",
+        "gpr_derivative_options_t": "DerivativeOptions",
+        "gpr_derivative_report_t": "DerivativeReport",
+        "gpr_htst_options_t": "HtstOptions",
+        "gpr_htst_half_t": "HtstHalf",
+        "gpr_fes_config_t": "FESConfig",
+        "gpr_fes_rate_config_t": "FESRateConfig",
+        "gpr_fes_rate_report_t": "FESRateReport",
     }
     matched_fields = 0
     total_fields = sum(len(v) for v in spec["structs"].values())
@@ -691,11 +710,15 @@ def check_python(spec: dict) -> dict:
         "gpr_model_get_sigma2": ("core_cls", "_core", "GaussianProcessRegression.get_sigma2", (), "float", ()),
         "gpr_model_set_sigma2": ("core_cls", "_core", "GaussianProcessRegression.set_sigma2", ("sigma2", "observations"), "None", ("InvalidArgumentError",)),
         "gpr_model_set_rff_features": ("core_cls", "_core", "GaussianProcessRegression.set_rff_features_requested", ("n_features",), "None", ()),
+        "gpr_model_set_rigid_null_deflation": ("core_cls", "_core", "GaussianProcessRegression.set_rigid_null_deflation", ("enabled",), "None", ("InvalidArgumentError",)),
+        "gpr_model_get_rigid_null_deflation": ("core_cls", "_core", "GaussianProcessRegression.rigid_null_deflation_enabled", (), "bool", ()),
         "gpr_model_predict_energy_variance_interval": ("core_cls", "_core", "GaussianProcessRegression.predict_energy_variance_interval", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError", "CholeskyError")),
         "gpr_model_predict_energy_variance_interval_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_energy_variance_interval", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError", "CholeskyError")),
         "gpr_model_get_noise_floor_report": ("core_cls", "_core", "GaussianProcessRegression.noise_floor_report", (), "NoiseFloorReport", ("NotTrainedError", "UnsupportedError", "CholeskyError")),
         "gpr_model_get_rff_selection": ("core_cls", "_core", "GaussianProcessRegression.rff_feature_selection", (), "RFFFeatureSelection", ()),
         "gpr_model_get_jitter": ("core_cls", "_core", "GaussianProcessRegression.get_jitter", (), "float", ()),
+        "gpr_model_set_hssvd_backend": ("core_cls", "_core", "GaussianProcessRegression.set_hssvd_backend", ("enabled",), "None", ()),
+        "gpr_model_get_hssvd_backend": ("core_cls", "_core", "GaussianProcessRegression.get_hssvd_backend", (), "bool", ()),
         "gpr_model_n_observations": ("pkg_cls", "gp", "GaussianProcess.n_observations", (), "int", ()),
         "gpr_model_get_alpha": ("core_cls", "_core", "GaussianProcessRegression.get_alpha", (), "NDArray[np.float64]", ("NotTrainedError",)),
         "gpr_model_tp_prefactor": ("core_cls", "_core", "StudentTProcessRegression.get_tp_prefactor", (), "float", ()),
@@ -713,6 +736,7 @@ def check_python(spec: dict) -> dict:
         "gpr_periodic_band_config_defaults": ("core_cls", "_core", "PeriodicBandConfig.__init__", (), "None", ()),
         "gpr_neb_request_index_certificate": ("core_fn", "_core", "neb_request_index_certificate", ("enable", "step"), "None", ("InvalidArgumentError",)),
         "gpr_neb_request_sidpp": ("core_fn", "_core", "neb_request_sidpp", ("enable",), "None", ()),
+        "gpr_neb_request_vibrational_stencil": ("core_fn", "_core", "neb_request_vibrational_stencil", ("mode",), "None", ()),
         "gpr_neb_search": ("core_fn", "_core", "gp_neb", ("oracle", "initial", "final_state", "n_images", "config"), "GPNEBResult", ()),
         "gpr_neb_search_potential": ("core_fn", "_core", "neb_search_potential", ("potential", "atomic_numbers", "box", "initial", "final_state", "n_images", "config"), "GPNEBResult", ()),
         "gpr_neb_search_gp": ("core_fn", "_core", "gp_neb", ("oracle", "initial", "final_state", "n_images", "config", "gp_params", "atoms_config"), "GPNEBResult", ()),
@@ -736,6 +760,7 @@ def check_python(spec: dict) -> dict:
         "gpr_neb_result_destroy": ("core_cls", "_core", "GPNEBResult.path", (), "", ()),
         "gpr_neb_result_report": ("core_cls", "_core", "GPNEBResult.reverse_barrier_energy", (), "float", ()),
         "gpr_minimize_config_defaults": ("core_cls", "_core", "MinimizationConfig.__init__", (), "None", ()),
+        "gpr_minimize_request_max_inner_steps": ("core_fn", "_core", "minimize_request_max_inner_steps", ("max_inner_steps",), "None", ()),
         "gpr_minimize": ("core_fn", "_core", "gp_minimize", ("oracle", "x_init", "atoms_config", "config"), "MinimizationResult", ()),
         "gpr_potential_lj": ("core_fn", "_core", "potential_lj", ("positions", "n_atoms", "epsilon", "sigma"), "tuple[float, NDArray[np.float64]]", ("InvalidArgumentError",)),
         "gpr_potential_muller_brown": ("core_fn", "_core", "potential_muller_brown", ("xy",), "tuple[float, NDArray[np.float64]]", ("InvalidArgumentError",)),
@@ -743,6 +768,32 @@ def check_python(spec: dict) -> dict:
         "gpr_oracle_lj": ("core_fn", "_core", "potential_lj", ("positions", "n_atoms", "epsilon", "sigma"), "tuple[float, NDArray[np.float64]]", ()),
         "gpr_oracle_muller_brown": ("core_fn", "_core", "potential_muller_brown", ("xy",), "tuple[float, NDArray[np.float64]]", ()),
         "gpr_oracle_leps": ("core_fn", "_core", "potential_leps", ("r",), "tuple[float, NDArray[np.float64]]", ()),
+        "gpr_derivative_options_defaults": ("core_cls", "_core", "DerivativeOptions.__init__", (), "None", ()),
+        "gpr_model_mean_hessian_batch": ("core_cls", "_core", "GaussianProcessRegression.mean_hessian_batch", ("points", "options", "residuals"), "DerivativeReport", ()),
+        "gpr_model_mean_hessian_batch_checked": ("core_cls", "_core", "GaussianProcessRegression.mean_hessian_batch", ("points", "options", "residuals"), "DerivativeReport", ()),
+        "gpr_model_mean_hessian_action_batch": ("core_cls", "_core", "GaussianProcessRegression.mean_hessian_action_batch", ("points", "vectors", "options"), "DerivativeReport", ()),
+        "gpr_model_mean_hessian_action_batch_checked": ("core_cls", "_core", "GaussianProcessRegression.mean_hessian_action_batch", ("points", "vectors", "options"), "DerivativeReport", ()),
+        "gpr_model_hessian_bilinear_covariance": ("core_cls", "_core", "GaussianProcessRegression.hessian_bilinear_covariance", ("points", "left", "right", "options"), "DerivativeReport", ()),
+        "gpr_model_hessian_bilinear_covariance_checked": ("core_cls", "_core", "GaussianProcessRegression.hessian_bilinear_covariance", ("points", "left", "right", "options"), "DerivativeReport", ()),
+        "gpr_model_hessian_trace_variance": ("core_cls", "_core", "GaussianProcessRegression.hessian_trace_variance", ("points", "weights", "options"), "DerivativeReport", ()),
+        "gpr_model_hessian_trace_variance_checked": ("core_cls", "_core", "GaussianProcessRegression.hessian_trace_variance", ("points", "weights", "options"), "DerivativeReport", ()),
+        "gpr_model_posterior_variance_batch": ("core_cls", "_core", "GaussianProcessRegression.posterior_variance_batch", ("points", "options"), "DerivativeReport", ()),
+        "gpr_model_posterior_variance_batch_checked": ("core_cls", "_core", "GaussianProcessRegression.posterior_variance_batch", ("points", "options"), "DerivativeReport", ()),
+        "gpr_model_condition_fixed": ("core_cls", "_core", "GaussianProcessRegression.condition_fixed", ("training", "added", "queries", "options", "hessian", "hvp"), "DerivativeReport", ()),
+        "gpr_model_condition_fixed_checked": ("core_cls", "_core", "GaussianProcessRegression.condition_fixed", ("training", "added", "queries", "options", "hessian", "hvp"), "DerivativeReport", ()),
+        "gpr_model_condition_fixed_hessian": ("core_cls", "_core", "GaussianProcessRegression.condition_fixed", ("training", "added", "queries", "options", "hessian", "hvp"), "DerivativeReport", ()),
+        "gpr_model_condition_fixed_hessian_checked": ("core_cls", "_core", "GaussianProcessRegression.condition_fixed", ("training", "added", "queries", "options", "hessian", "hvp"), "DerivativeReport", ()),
+        "gpr_htst_options_defaults": ("core_cls", "_core", "HtstOptions.__init__", (), "None", ()),
+        "gpr_htst_half_from_hessian": ("core_fn", "_core", "htst_half_from_hessian", ("hessian", "x", "kind", "options", "masses"), "HtstHalf", ("InvalidArgumentError",)),
+        "gpr_htst_half_from_hessian_checked": ("core_fn", "_core", "htst_half_from_hessian", ("hessian", "x", "kind", "options", "masses"), "HtstHalf", ("InvalidArgumentError",)),
+        "gpr_htst_half": ("core_fn", "_core", "htst_half", ("x", "kind", "model", "oracle", "options", "masses"), "HtstHalf", ("InvalidArgumentError", "NotTrainedError")),
+        "gpr_htst_half_checked": ("core_fn", "_core", "htst_half", ("x", "kind", "model", "oracle", "options", "masses"), "HtstHalf", ("InvalidArgumentError", "NotTrainedError")),
+        "gpr_htst_ln_prefactor": ("core_fn", "_core", "htst_ln_prefactor", ("minimum", "saddle"), "tuple[float, float]", ()),
+        "gpr_request_prefactor": ("core_fn", "_core", "request_prefactor", ("options", "masses"), "None", ()),
+        "gpr_search_prefactor": ("core_fn", "_core", "search_prefactor", ("point",), "HtstHalf", ("UnsupportedError",)),
+        "gpr_search_prefactor_checked": ("core_fn", "_core", "search_prefactor", ("point",), "HtstHalf", ("UnsupportedError",)),
+        "gpr_neb_result_prefactor": ("core_cls", "_core", "GPNEBResult.prefactor", ("point",), "HtstHalf", ("UnsupportedError",)),
+        "gpr_neb_result_prefactor_checked": ("core_cls", "_core", "GPNEBResult.prefactor", ("point",), "HtstHalf", ("UnsupportedError",)),
     }
     contracts.update({
         "gpr_bq_config_defaults": ("core_cls", "_core", "BQConfig.__init__", (), "None", ()),
@@ -777,6 +828,18 @@ def check_python(spec: dict) -> dict:
         "gpr_bq_select_batch_candidates_checked": ("core_cls", "_core", "BayesianQuadrature.select_batch_candidates", ("lower", "upper", "candidates", "noise_var", "batch_size"), "tuple[", ()),
         "gpr_bq_calibrate_loo_checked": ("core_cls", "_core", "BayesianQuadrature.calibrate_loo", ("nominal_probability",), "dict[", ()),
         "gpr_bq_calibrate_loo_scores_checked": ("core_cls", "_core", "BayesianQuadrature.calibrate_loo_scores", ("nominal_probability",), "tuple[", ()),
+    })
+    contracts.update({
+        "gpr_fes_config_init": ("core_cls", "_core", "FESConfig.__init__", (), "None", ()),
+        "gpr_fes_create": ("core_cls", "_core", "FreeEnergySurrogate.__init__", ("dimension", "config", "grad_noise_var"), "None", ()),
+        "gpr_fes_destroy": ("core_cls", "_core", "FreeEnergySurrogate.__init__", (), "None", ()),
+        "gpr_fes_dimension": ("core_cls", "_core", "FreeEnergySurrogate.dimension", (), "int", ()),
+        "gpr_fes_n_observations": ("core_cls", "_core", "FreeEnergySurrogate.n_observations", (), "int", ()),
+        "gpr_fes_noise_from_weights_checked": ("core_fn", "_core", "fes_noise_from_weights", ("weights", "reference_variance", "min_relative_weight"), "NDArray", ()),
+        "gpr_fes_train_checked": ("core_cls", "_core", "FreeEnergySurrogate.train", ("s", "F", "F_noise_var", "grad_F", "grad_noise_var", "grad_present"), "None", ()),
+        "gpr_fes_predict_batch_checked": ("core_cls", "_core", "FreeEnergySurrogate.predict", ("s", "with_gradient", "with_variance"), "tuple[", ()),
+        "gpr_fes_rate_config_init": ("core_cls", "_core", "FESRateConfig.__init__", (), "None", ()),
+        "gpr_fes_rate_path_checked": ("core_cls", "_core", "FreeEnergySurrogate.rate_path", ("path", "reactant_index", "product_index", "diffusion", "config"), "FESRateReport", ()),
     })
 
     missing_funcs: list[str] = []
@@ -919,6 +982,8 @@ def check_python(spec: dict) -> dict:
         "GPR_ERR_ORACLE": ("errors", "OracleError"),
         "GPR_ERR_UNSUPPORTED": ("errors", "UnsupportedError"),
         "GPR_ERR_ABI": ("errors", "ABIError"),
+        "GPR_ERR_OUT_OF_SUPPORT": ("errors", "OutOfSupportError"),
+        "GPR_ERR_UNIT_MISMATCH": ("errors", "UnitMismatchError"),
         "GPR_ERR_INTERNAL": ("errors", "InternalError"),
         "GPR_OPT_SCG": ("core_enum", "OptimizationAlgorithms.SCG_opt"),
         "GPR_OPT_FACTORIZED": ("core_enum", "OptimizationAlgorithms.INLA_opt"),
@@ -926,6 +991,9 @@ def check_python(spec: dict) -> dict:
         "GPR_HYPEROPT_MAP_LBFGS": ("core_enum", "HyperparameterOptimizer.MAP_LBFGS"),
         "GPR_HYPEROPT_RGMIN_LBFGS": ("core_enum", "HyperparameterOptimizer.RGMIN_LBFGS"),
         "GPR_HYPEROPT_RGMIN_RFO": ("core_enum", "HyperparameterOptimizer.RGMIN_RFO"),
+        "GPR_HSSVD_BACKEND_DEFAULT": ("core_enum", "HssvdBackend.Default"),
+        "GPR_HSSVD_BACKEND_HSSVD": ("core_enum", "HssvdBackend.Hssvd"),
+        "GPR_HSSVD_BACKEND_CHOLESKY": ("core_enum", "HssvdBackend.Cholesky"),
         "GPR_NEB_STANDARD": ("core_enum", "NEBMode.Standard"),
         "GPR_NEB_AIE": ("core_enum", "NEBMode.AIE"),
         "GPR_NEB_OIE": ("core_enum", "NEBMode.OIE"),
@@ -995,6 +1063,32 @@ def check_python(spec: dict) -> dict:
         "GPR_NEB_NOT_CONVERGED": ("neb_status", "not_converged"),
         "GPR_NEB_FORCE_TOLERANCE": ("neb_status", "force_tolerance"),
         "GPR_NEB_MODEL_NOISE_FLOOR": ("neb_status", "model_noise_floor"),
+        "GPR_ENERGY_UNIT_NATIVE": ("core_enum", "EnergyUnit.NATIVE"),
+        "GPR_ENERGY_UNIT_EV": ("core_enum", "EnergyUnit.EV"),
+        "GPR_ENERGY_UNIT_HARTREE": ("core_enum", "EnergyUnit.HARTREE"),
+        "GPR_ENERGY_UNIT_KCAL_PER_MOL": ("core_enum", "EnergyUnit.KCAL_PER_MOL"),
+        "GPR_ENERGY_UNIT_KJ_PER_MOL": ("core_enum", "EnergyUnit.KJ_PER_MOL"),
+        "GPR_LENGTH_UNIT_NATIVE": ("core_enum", "LengthUnit.NATIVE"),
+        "GPR_LENGTH_UNIT_ANGSTROM": ("core_enum", "LengthUnit.ANGSTROM"),
+        "GPR_LENGTH_UNIT_BOHR": ("core_enum", "LengthUnit.BOHR"),
+        "GPR_LENGTH_UNIT_NANOMETER": ("core_enum", "LengthUnit.NANOMETER"),
+        "GPR_HTST_REFINED": ("core_enum", "HtstMode.REFINED"),
+        "GPR_HTST_MEASURED": ("core_enum", "HtstMode.MEASURED"),
+        "GPR_HTST_SURROGATE": ("core_enum", "HtstMode.SURROGATE"),
+        "GPR_HTST_MINIMUM": ("core_enum", "HtstKind.MINIMUM"),
+        "GPR_HTST_SADDLE": ("core_enum", "HtstKind.SADDLE"),
+        "GPR_HTST_OK": ("core_enum", "HtstStatus.OK"),
+        "GPR_HTST_NOT_CONVERGED": ("core_enum", "HtstStatus.NOT_CONVERGED"),
+        "GPR_HTST_WRONG_INDEX": ("core_enum", "HtstStatus.WRONG_INDEX"),
+        "GPR_HTST_UNAVAILABLE": ("core_enum", "HtstStatus.UNAVAILABLE"),
+        "GPR_HTST_SOURCE_REFINED": ("core_enum", "HtstSource.REFINED"),
+        "GPR_HTST_SOURCE_MEASURED": ("core_enum", "HtstSource.MEASURED"),
+        "GPR_HTST_SOURCE_STENCIL": ("core_enum", "HtstSource.STENCIL"),
+        "GPR_HTST_SOURCE_SURROGATE": ("core_enum", "HtstSource.SURROGATE"),
+        "GPR_HTST_SOURCE_CONDITIONED": ("core_enum", "HtstSource.CONDITIONED"),
+        "GPR_HTST_REACTANT": ("core_enum", "HtstPoint.REACTANT"),
+        "GPR_HTST_TRANSITION": ("core_enum", "HtstPoint.TRANSITION"),
+        "GPR_HTST_PRODUCT": ("core_enum", "HtstPoint.PRODUCT"),
     }
     dimer_reason_body = _cpp_class_member_body(
         cpp_bindings["classes"].get("AtomicDimer", ""), "get_termination_reason"
@@ -1044,6 +1138,13 @@ def check_python(spec: dict) -> dict:
         ("gpr_bq_config_t", "BQConfig", set(spec["structs"].get("gpr_bq_config_t", []))),
         ("gpr_bq_integral_report_t", "BQIntegralReport", set(spec["structs"].get("gpr_bq_integral_report_t", []))),
         ("gpr_bq_uncertainty_t", "BQUncertainty", set(spec["structs"].get("gpr_bq_uncertainty_t", []))),
+        ("gpr_derivative_options_t", "DerivativeOptions", set(spec["structs"].get("gpr_derivative_options_t", []))),
+        ("gpr_derivative_report_t", "DerivativeReport", set(spec["structs"].get("gpr_derivative_report_t", []))),
+        ("gpr_htst_options_t", "HtstOptions", set(spec["structs"].get("gpr_htst_options_t", []))),
+        ("gpr_htst_half_t", "HtstHalf", set(spec["structs"].get("gpr_htst_half_t", []))),
+        ("gpr_fes_config_t", "FESConfig", set(spec["structs"].get("gpr_fes_config_t", []))),
+        ("gpr_fes_rate_config_t", "FESRateConfig", set(spec["structs"].get("gpr_fes_rate_config_t", []))),
+        ("gpr_fes_rate_report_t", "FESRateReport", set(spec["structs"].get("gpr_fes_rate_report_t", []))),
     ]
     checked_structs = 0
     for c_struct, py_cls, fields in struct_field_checks:
@@ -1090,6 +1191,7 @@ def check_python(spec: dict) -> dict:
             "tp_hyperprior_b": "get_hyperprior_b",
             "use_zbl_prior_mean": "set_use_zbl_prior_mean",
             "use_ff_prior_mean": "set_use_ff_prior_mean",
+            "use_hssvd_backend": "set_hssvd_backend",
         },
         "gpr_model_config_v15_t": {
             "base": "initialize",
@@ -1139,6 +1241,7 @@ def check_python(spec: dict) -> dict:
             "es_delta_explore": "default_parameters",
             "es_half_life": "default_parameters",
             "use_ff_prior_mean": "set_use_ff_prior_mean",
+            "vibrational_stencil": "set_vibrational_stencil",
         },
         "gpr_neb_config_t": {f: f for f in spec["structs"].get("gpr_neb_config_t", [])} | {
             "use_zbl_prior_mean": "set_use_zbl_prior_mean",

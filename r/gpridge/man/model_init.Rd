@@ -9,6 +9,7 @@ model_init(
   atoms,
   max_iter = NULL,
   report_level = NULL,
+  use_hssvd_backend = NULL,
   hyperparameter_optimizer = NULL
 )
 }
@@ -20,6 +21,11 @@ model_init(
 \item{max_iter}{Optimizer iteration budget, or `NULL` for the library default.}
 
 \item{report_level}{`0` silent, `1` summary, `2` verbose, or `NULL`.}
+
+\item{use_hssvd_backend}{Posterior solver: a `GPR_HSSVD_BACKEND_*` value
+from [gpr_constants()], passed unchanged, `TRUE` for HSSVD, `FALSE` for
+CHOLESKY, or `NULL` for the library default. Any other number is
+refused with `GPR_ERR_INVALID_ARG`.}
 
 \item{hyperparameter_optimizer}{One of `"scg"`, `"map_lbfgs"`,
 `"rgmin_lbfgs"`, or `"rgmin_rfo"`; `NULL` keeps the library default.}

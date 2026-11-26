@@ -70,6 +70,11 @@ public:
         const gpr::Coord& R, const gpr::Coord& seed_orient);
     double calculateCurvatureForTest(const gpr::Coord& orient,
                                      const gpr::Observation& approx_obs);
+    // The search entry in clear() and execute() clears this latch.
+    void resetInexactCurvatureLogForTest()
+    {
+        dimer.inexact_curvature_logged_ = false;
+    }
     double performRotationAndTranslationWithGPR(
         const double stop_dimer_gp, gpr::Observation& middle_point,
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
@@ -80,12 +85,15 @@ public:
     void verifyTranslationHistoryResetsAtPhaseBoundary();
     void verifyKappaSaddleRefinement();
     void verifyDisabledIndexRecoveryMakesNoOracleProbes();
-    void verifyCurvatureUncertaintyUsesJointCovariance();
+    void verifyCurvatureUncertaintyUsesJointCovariance(bool stable);
     void verifyFailedContourPreviewRetainsModel();
     void verifyProjectedStepContractsToTheSurrogateSaddle();
     void verifyLocalRestartUsesCurrentCurvature();
-    void verifyAnalyticSpectrumWithAlignedStencil(bool active_residual);
+    void verifyAnalyticSpectrumWithAlignedStencil(bool active_residual,
+                                                  bool curved_chart = false);
     void verifyAnalyticRefinementOmitsContourVariance(bool active_residual);
+    void verifyInexactCurvatureNoteOncePerSearch();
+    void verifyRefusedCurvatureSkipsTranslation();
     std::size_t performPureWithInitialApproxPredictDeltaForTest(
         const gpr::Coord& R, gpr::Coord& orient);
     std::size_t performPureWithApproxOrientPredictDeltaForTest(
@@ -130,6 +138,12 @@ public:
     void verifyCurvatureStateReset(bool clear);
     void evaluateInitialMidpointForTest(gpr::Observation& midpoint,
                                         pot::PotentialWrapper& potential);
+    void purchaseSecantConsistencyForTest(const gpr::Coord& reference,
+                                          pot::PotentialWrapper& potential);
+    void seedOrientationFromSecantForTest(gpr::Coord& orient) const
+    {
+        dimer.seedOrientationFromSecant(orient);
+    }
     void verifyInitialRotationResidualFit();
     void verifyMeasuredForceRescueIsObserved();
     void verifyOracleKeepsSurrogateEndpoint();
@@ -161,6 +175,8 @@ public:
     void verifyIndexProbeRemovesRigidComponents(
         bool supply_unit_masses, bool complete_stencil_follows = false);
     void verifyPreliminaryIndexProbeTracksCoupledMode();
+    void verifyForceStopCertificateMeasuresOnlyVibrations();
+    void verifyForceStopCertificateDefaultMeasuresEveryCoordinate();
     void verifyPreliminaryIndexProbeReturnsMeasuredMode(bool coupled);
     void verifyProgressiveMeasuredSpectrum(bool negative_complement,
                                            bool coupled_complement = false,

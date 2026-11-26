@@ -93,6 +93,7 @@ program capi_parity_test
   real(c_double) :: r_sad(n_coords), e_sad, orient(n_coords), r_init(n_coords)
   integer(c_int) :: z(2)
   integer :: i, j, ierr, order, iters, expected_iters, selected_optimizer
+  logical :: hssvd_backend
   character(len=:), allocatable :: reason
 
   call gpr_check_abi()
@@ -130,6 +131,16 @@ program capi_parity_test
       error stop 'hyperparameter optimizer round trip failed'
   call model%set_hyperparameter_optimizer(GPR_HYPEROPT_SCG, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'restore default optimizer failed'
+  call model%get_hssvd_backend(hssvd_backend, ierr)
+  if (ierr /= GPR_SUCCESS .or. .not. hssvd_backend) &
+      error stop 'HS-SVD backend default'
+  call model%set_hssvd_backend(.false., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'HS-SVD backend disable'
+  call model%get_hssvd_backend(hssvd_backend, ierr)
+  if (ierr /= GPR_SUCCESS .or. hssvd_backend) &
+      error stop 'HS-SVD backend disable mismatch'
+  call model%set_hssvd_backend(.true., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'HS-SVD backend enable'
 
   call gpr_set_library_serial(.true.)
   call gpr_train_phase_reset()
@@ -180,6 +191,15 @@ program capi_parity_test
   call model%get_rff_selection(rff_sel, ierr)
   if (ierr /= GPR_SUCCESS .or. rff_sel%automatic /= 0) &
       error stop 'get_rff_selection failed'
+  if (model%get_rigid_null_deflation(ierr)) &
+      error stop 'rigid_null_deflation default /= false'
+  if (ierr /= GPR_SUCCESS) error stop 'get_rigid_null_deflation failed'
+  call model%set_rigid_null_deflation(.true., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'set_rigid_null_deflation(.true.) failed'
+  if (.not. model%get_rigid_null_deflation(ierr)) &
+      error stop 'rigid_null_deflation after enable /= true'
+  call model%set_rigid_null_deflation(.false., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'set_rigid_null_deflation(.false.) failed'
 
   ! PotentialHandle with uncertainty on Morse surface
   pot = gpr_potential_from_force_with_uncertainty(morse_force_u)

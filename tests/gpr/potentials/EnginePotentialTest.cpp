@@ -61,6 +61,17 @@ TEST(EnginePotential, CudaDeviceRefusesAnEngineWithoutTorch)
     EXPECT_NE(err.find("loads no libtorch_cpu"), std::string::npos) << err;
 }
 
+TEST(EnginePotential, MissingStampIsMinorZeroLayoutOne)
+{
+    auto engine = openFake(1.0);
+    ASSERT_NE(engine, nullptr);
+    const pot::EngineAbiStamp stamp = engine->abiStamp();
+    EXPECT_EQ(stamp.major, 1);
+    EXPECT_EQ(stamp.minor, 0);
+    EXPECT_EQ(stamp.layout, 1);
+    EXPECT_FALSE(engine->unloadSafe());
+}
+
 TEST(EnginePotential, EvaluatesEnergyForcesAndVariance)
 {
     ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";

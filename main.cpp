@@ -13,6 +13,7 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -36,6 +37,7 @@
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/neb/VibrationalIndexGate.h"
 #include "gpr/optimization/FragmentRotations.h"
+#include "gpr/optimization/SecantHessian.h"
 #include "gpr/optimization/StencilIndex.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
@@ -251,6 +253,8 @@ void setUpProblemFromCon(
         gpr::io::UnifiedConfigMessage config(
             config_file, gpr::io::UnifiedConfigMethod::Dimer);
         gpr::io::applyDimerConfigFromCapnp(config.reader(), parameters);
+        if (config.reader().getUncertainty().getStablePosteriorVariance())
+            gpr::linalg::configureStablePosteriorVariance(true);
     }
 #else
     if (config_file) {
@@ -501,6 +505,8 @@ struct CliArgs {
     std::string pos_file;  // --pos pos.con
     std::string oracle_stencil_output;
     double oracle_stencil_step = gpr::optim::defaultStencilStep();
+    std::string vibrational_stencil = "full";
+    bool vibrational_stencil_set = false;
     /// Continuations the search may take from a midpoint whose weak modes
     /// the complete stencil cannot certify positive.
     int weak_mode_continuations = 3;
@@ -526,6 +532,12 @@ struct CliArgs {
     bool gp_fit_full_data = false;
     bool gp_fit_check_gradient = false;
     bool gp_nonperiodic = false;
+    std::string secant_hessian_method = "bofill";
+    bool secant_hessian_consistency = false;
+    bool secant_quadratic_mean = false;
+    bool secant_seed_curvature = false;
+    double secant_consistency_tolerance = 0.25;
+    double secant_fd_step = 1e-3;
     bool gp_seed_con_forces = false;
     bool dimer_project_rotations = true;
     // --dimer-index-recovery: measure the Hessian index at a force-converged
@@ -560,6 +572,11 @@ struct CliArgs {
     // table and the compiled-in backend elsewhere.
     std::string oracle_path = "auto";
     std::string potential_library;   // --potential-library PATH (engine path)
+    // --potential-params FILE or [oracle.plugin]: the engine's parameters
+    // message; set, any engine library loads without a table entry.
+    std::string potential_params;
+    std::vector<unsigned char> potential_payload;  // [oracle.plugin] payload
+    std::string plugin_name;                       // [oracle.plugin] name
     std::string engine_dir;          // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
@@ -598,6 +615,7 @@ struct CliArgs {
     std::string environment_gpu_library;
     std::string training_product_library;
     std::string variance_convention = "latent";  // --gp-variance-convention
+    bool stable_posterior_variance = false;      // --stable-posterior-variance
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode
                                       // scg|inla|map_lbfgs|rgmin_scg
@@ -636,7 +654,8 @@ struct CliArgs {
     bool disable_output_norm = false;  // --gp-no-output-norm
     bool output_scale_floor = false;   // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
-    bool use_ff_prior_mean = false;    // --gp-ff-prior-mean
+    bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
+    bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
     bool learn_noise = false;          // --gp-learn-noise (NLML only)
     double robust_nu = 0.0;            // --gp-robust-nu (0 = Gaussian)
     // Two-sided log-Gaussian length-scale prior. The band path enables this
@@ -1063,6 +1082,24 @@ CliArgs parseCli(int argc, char** argv)
             .handler([&](std::string_view value) {
                 args.oracle_stencil_output = value;
             }));
+    parser.add(Option("--vibrational-stencil")
+                   .argName("full|vibrational")
+                   .help("full (default) displaces every Cartesian coordinate "
+                         "of a true-oracle Hessian stencil; vibrational "
+                         "displaces only the vibrational directions and can "
+                         "call a borderline mode resolved where full calls it "
+                         "unresolved")
+                   .handler([&](std::string_view value) {
+                       gpr::optim::VibrationalStencil mode;
+                       if (!gpr::optim::parseVibrationalStencil(value, mode))
+                           throw std::invalid_argument(
+                               "--vibrational-stencil requires full or "
+                               "vibrational, got " +
+                               std::string(value));
+                       args.vibrational_stencil =
+                           gpr::optim::vibrationalStencilName(mode);
+                       args.vibrational_stencil_set = true;
+                   }));
     parser.add(
         Option("--oracle-stencil-step")
             .argName("ANGSTROM")
@@ -1100,6 +1137,10 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.variance_convention = std::string(value);
                    }));
+    parser.add(Option("--stable-posterior-variance")
+                   .help("use cancellation-free posterior variances and the "
+                         "local spectral floor; default off")
+                   .handler([&]() { args.stable_posterior_variance = true; }));
     parser.add(
         Option("--linalg-threads")
             .argName("N")
@@ -1427,6 +1468,63 @@ CliArgs parseCli(int argc, char** argv)
                         "converged-force must be finite and positive");
             }));
 
+    parser.add(Option("--secant-hessian-method")
+                   .argName("bfgs|sr1|bofill")
+                   .help("True-gradient secant update for the dimer and the "
+                         "measured P-RFO walk. One of bfgs, sr1, bofill. "
+                         "Default bofill. The summary always prints the "
+                         "secant counters.")
+                   .handler([&](std::string_view value) {
+                       args.secant_hessian_method = std::string(value);
+                   }));
+    parser.add(Option("--secant-hessian-consistency")
+                   .argName("[BOOL]")
+                   .help("Compare the GP Hessian action with the true-force "
+                         "secant and buy one force probe when they disagree. "
+                         "Default false.")
+                   .handler([&](std::optional<std::string_view> value) {
+                       args.secant_hessian_consistency =
+                           !value ||
+                           parseCliBool("--secant-hessian-consistency", *value);
+                   }));
+    parser.add(Option("--secant-quadratic-mean")
+                   .argName("[BOOL]")
+                   .help("Use the accepted secant quadratic as the GP prior "
+                         "mean, added to a ZBL or Morse prior when that prior "
+                         "is on. Default false.")
+                   .handler([&](std::optional<std::string_view> value) {
+                       args.secant_quadratic_mean =
+                           !value ||
+                           parseCliBool("--secant-quadratic-mean", *value);
+                   }));
+    parser.add(Option("--secant-seed-curvature")
+                   .argName("[BOOL]")
+                   .help("Seed the dimer orientation, the measured P-RFO "
+                         "Hessian and the surrogate index probe from the "
+                         "true-force secant. Saddle seeds reject bfgs because "
+                         "its positive-only updates can erase the negative "
+                         "mode. Default false.")
+                   .handler([&](std::optional<std::string_view> value) {
+                       args.secant_seed_curvature =
+                           !value ||
+                           parseCliBool("--secant-seed-curvature", *value);
+                   }));
+    parser.add(Option("--secant-consistency-tolerance")
+                   .argName("FRACTION")
+                   .help("Relative directional mismatch that still trusts "
+                         "the GP curvature. Default 0.25.")
+                   .handler([&](std::string_view value) {
+                       args.secant_consistency_tolerance =
+                           parseCliDouble(value);
+                   }));
+    parser.add(Option("--secant-fd-step")
+                   .argName("ANGSTROM")
+                   .help("One-sided true-force displacement bought when the "
+                         "GP curvature is untrusted. Default 0.001.")
+                   .handler([&](std::string_view value) {
+                       args.secant_fd_step = parseCliDouble(value);
+                   }));
+
     parser.add(
         Option("--gp-hssvd")
             .argName("[BOOL]")
@@ -1572,6 +1670,16 @@ CliArgs parseCli(int argc, char** argv)
                        args.use_zbl_prior_mean =
                            !v || parseCliBool("--gp-zbl-prior-mean", *v);
                    }));
+    parser.add(
+        Option("--gp-rigid-null-deflation")
+            .argName("[BOOL]")
+            .help("deflate rigid-motion nullspace modes from free-system "
+                  "training kernels [true|false] (default=false; requires "
+                  "--principled-nugget false; unsupported on ScaLAPACK)")
+            .handler([&](std::optional<std::string_view> v) {
+                args.use_rigid_null_deflation =
+                    !v || parseCliBool("--gp-rigid-null-deflation", *v);
+            }));
     parser.add(Option("--gp-ff-prior-mean")
                    .argName("[BOOL]")
                    .help("gp-ff-prior-mean [true|false] (bare=true); Teng "
@@ -1725,6 +1833,50 @@ CliArgs parseCli(int argc, char** argv)
         std::exit(1);
     }
 
+#ifdef USE_CAPNP
+    // [oracle] of a TOML --config names the oracle as it does for gprn. A
+    // flag given on the command line wins over the file. The same file's
+    // vibrational stencil is the baseline unless --vibrational-stencil
+    // was passed. isTomlConfigPath is the gate: a non-TOML path such as
+    // params.bin is left unread.
+    if (gpr::io::isTomlConfigPath(args.config_file)) {
+        gpr::io::OracleSelection oracle;
+        try {
+            gpr::io::UnifiedConfigMessage message(
+                args.config_file, gpr::io::UnifiedConfigMethod::Dimer);
+            oracle = gpr::io::readOracleSelection(message.reader());
+            if (!args.vibrational_stencil_set &&
+                message.reader().getMethod().isDimer()) {
+                const auto mode = message.reader()
+                                      .getMethod()
+                                      .getDimer()
+                                      .getVibrationalStencil();
+                args.vibrational_stencil =
+                    mode == gpr::schema::VibrationalStencil::VIBRATIONAL
+                        ? "vibrational"
+                        : "full";
+            }
+        } catch (const std::exception& error) {
+            std::cerr << "--config " << args.config_file << ": " << error.what()
+                      << "\n";
+            std::exit(1);
+        }
+        if (!args.potential_set && !oracle.potential.empty()) {
+            args.potential = oracle.potential;
+            args.potential_set = true;
+        }
+        if (args.potential_parameters.empty())
+            args.potential_parameters = std::move(oracle.potential_config);
+        if (args.potential_library.empty())
+            args.potential_library = oracle.library_path;
+        if (args.potential_params.empty()) {
+            args.potential_params = oracle.params_path;
+            args.potential_payload = std::move(oracle.opaque_payload);
+        }
+        if (args.plugin_name.empty()) args.plugin_name = oracle.plugin_name;
+    }
+#endif
+
     if (!args.gp_environment_types.empty() && args.pos_file.empty())
         throw std::invalid_argument("--gp-environment-types requires --pos");
     if (!args.oracle_stencil_output.empty() && args.pos_file.empty())
@@ -1740,6 +1892,8 @@ CliArgs parseCli(int argc, char** argv)
          args.gp_fit_check_gradient) &&
         args.gp_fit_only.empty())
         throw std::invalid_argument("fit policy flags require --gp-fit-only");
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        args.use_rigid_null_deflation, args.principled_nugget);
     return args;
 }
 
@@ -1968,6 +2122,11 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     gp->setOutputScaleFloor(cli.output_scale_floor);
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        cli.use_rigid_null_deflation, cli.principled_nugget);
+    if (!cli.principled_nugget) gp->setPrincipledNugget(false);
+    if (!cli.use_rigid_null_deflation) gp->setRigidNullDeflation(false);
+    gp->setRigidNullDeflation(cli.use_rigid_null_deflation);
     gp->setUseFFPriorMean(cli.use_ff_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);
     gp->setUseLogNormalMagnPrior(cli.lognormal_magn_prior);
@@ -2085,8 +2244,36 @@ static bool applySeedKernel(const char* seed_archive_dir,
     return true;
 }
 
+gpr::optim::SecantHessianConfig secantConfigFromCli(const CliArgs& cli)
+{
+    gpr::optim::SecantHessianConfig config;
+    if (cli.secant_hessian_method == "bfgs")
+        config.method = gpr::optim::SecantHessianMethod::BFGS;
+    else if (cli.secant_hessian_method == "sr1")
+        config.method = gpr::optim::SecantHessianMethod::SR1;
+    else if (cli.secant_hessian_method == "bofill")
+        config.method = gpr::optim::SecantHessianMethod::Bofill;
+    else
+        throw std::invalid_argument(
+            "--secant-hessian-method requires bfgs, sr1, or bofill");
+    if (!std::isfinite(cli.secant_consistency_tolerance) ||
+        cli.secant_consistency_tolerance < 0.0)
+        throw std::invalid_argument(
+            "--secant-consistency-tolerance must be finite and nonnegative");
+    if (!std::isfinite(cli.secant_fd_step) || !(cli.secant_fd_step > 0.0))
+        throw std::invalid_argument(
+            "--secant-fd-step must be finite and positive");
+    config.consistency_check = cli.secant_hessian_consistency;
+    config.quadratic_prior_mean = cli.secant_quadratic_mean;
+    config.seed_curvature = cli.secant_seed_curvature;
+    config.consistency_relative_tolerance = cli.secant_consistency_tolerance;
+    config.finite_difference_step = cli.secant_fd_step;
+    return config;
+}
+
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
+    dimer.setSecantHessianConfig(secantConfigFromCli(cli));
     dimer.setMaxWallSeconds(cli.max_wall_seconds);
     if (cli.converged_force > 0.0)
         dimer.setConvergenceForce(cli.converged_force);
@@ -2145,6 +2332,17 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setRejectHigherIndexSurrogateConvergence(cli.dimer_index_recovery);
     dimer.setSaddleEnergyFloor(cli.dimer_energy_floor);
     dimer.setExternalTerminalCertificate(!cli.oracle_stencil_output.empty());
+    {
+        gpr::optim::VibrationalStencil mode =
+            gpr::optim::VibrationalStencil::Full;
+        if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil,
+                                                 mode)) {
+            std::cerr << "Error: --vibrational-stencil requires full or "
+                         "vibrational\n";
+            std::exit(2);
+        }
+        dimer.setVibrationalStencil(mode);
+    }
     dimer.setIndexFrequencyResolution(cli.dimer_index_frequency_resolution);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
     dimer.setKappaDimer(cli.dimer_kappa_beta);
@@ -2461,6 +2659,8 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
             std::cout, atomic_dimer.getFinalEnergy() + zero,
             atomic_dimer.getConverged() && index_certified, zero);
         std::cout << "Oracle calls (dimer total): " << oracle_calls << "\n";
+        gpr::optim::writeSecantCurvatureCounts(std::cout,
+                                               atomic_dimer.secantCounts());
         if (atomic_dimer.getRelaxationTerminationReason() ==
             atmd::DimerRelaxationTerminationReason::WallClockLimit)
             std::cout << "wall-clock limit reached\n";
@@ -2658,18 +2858,8 @@ bool fullRawRefinementCandidate(const atmd::AtomicDimer& dimer,
 void bofillUpdate(Eigen::MatrixXd& matrix, const Eigen::VectorXd& s,
                   const Eigen::VectorXd& y)
 {
-    const Eigen::VectorXd residual = y - matrix * s;
-    const double rs = residual.dot(s);
-    const double ss = s.squaredNorm();
-    const double rr = residual.squaredNorm();
-    if (!(ss > 0.0) || !(rr > 0.0)) return;
-    const double phi = rs * rs / (rr * ss);
-    Eigen::MatrixXd update =
-        (1.0 - phi) * ((residual * s.transpose() + s * residual.transpose()) /
-                           ss -
-                       rs / (ss * ss) * s * s.transpose());
-    if (std::abs(rs) > 0.0) update += phi * residual * residual.transpose() / rs;
-    if (update.allFinite()) matrix += 0.5 * (update + update.transpose());
+    (void)gpr::optim::SecantHessian::update(
+        matrix, gpr::optim::SecantHessianMethod::Bofill, s, y);
 }
 
 /// The surrogate's verdict on a converged midpoint, checked by the
@@ -2728,6 +2918,16 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
     // joins non-bonded neighbours too and puts every bond on a cycle.)
     std::vector<Eigen::VectorXd> candidates;
     candidates.push_back(orientation.row(0).transpose());
+    if (cli.secant_seed_curvature) {
+        // A secant that resolves no negative mode adds no candidate; the
+        // dimer's own direction is already the first one.
+        std::optional<Eigen::VectorXd> seeded =
+            gpr::optim::secantResolvedNegativeMode(dimer.secantHessian());
+        if (seeded && seeded->size() == dof) {
+            if (seeded->dot(candidates.front()) < 0.0) *seeded *= -1.0;
+            candidates.insert(candidates.begin() + 1, std::move(*seeded));
+        }
+    }
     std::vector<int> numbers(atoms.atomicNrs.data(),
                              atoms.atomicNrs.data() + atoms.atomicNrs.size());
     std::vector<std::pair<int, int>> bonds;
@@ -2754,6 +2954,19 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
         }
     } else {
         hessian.resize(0, 0);
+    }
+    if (cli.secant_seed_curvature && hessian.rows() == dof &&
+        hessian.cols() == dof && dimer.secantHessian().available()) {
+        const Eigen::MatrixXd unseeded_hessian = hessian;
+        const auto seed_status = gpr::optim::seedHessianFromSecant(
+            hessian, dimer.secantHessian(), Eigen::MatrixXd::Ones(dof, dof),
+            gpr::optim::SecantSeedSupport::MeasuredSteps);
+        if (seed_status != gpr::optim::SecantSeedStatus::Seeded) {
+            hessian = unseeded_hessian;
+            std::cout << "[secant-seed] surrogate-index probe keeps the "
+                         "unseeded Hessian: "
+                      << gpr::optim::secantSeedStatusName(seed_status) << "\n";
+        }
     }
     if (candidates.size() < 2) {
         out.declined = "no turning bond and no surrogate mode to probe";
@@ -2852,33 +3065,42 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                         forces.data(), &energy, nullptr, cell.data());
         return std::pair<double, Eigen::VectorXd>{energy, -forces};
     };
+    // full measures every coordinate. vibrational keeps the complement of
+    // rigid motion, and a lone atom is measured in every coordinate either way.
+    gpr::optim::VibrationalStencil stencil_mode =
+        gpr::optim::VibrationalStencil::Full;
+    if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil,
+                                             stencil_mode))
+        throw std::invalid_argument(
+            "--vibrational-stencil requires full or vibrational");
+    const Eigen::VectorXd stencil_center = positions.row(0).transpose();
+    const Eigen::MatrixXd directions =
+        gpr::neb::oracleStencilDirections(stencil_center, &atoms, stencil_mode);
     gpr::neb::CartesianOracleStencil stencil;
     if (raw_candidate != nullptr) {
         const gpr::neb::CartesianOracleCenter measured{
             raw_candidate->R.row(0).transpose(), raw_candidate->E(0, 0),
             raw_candidate->G.row(0).transpose()};
         stencil = gpr::neb::evaluateCartesianOracleStencil(
-            positions.row(0).transpose(), cli.oracle_stencil_step, oracle,
-            measured);
+            positions.row(0).transpose(), cli.oracle_stencil_step, directions,
+            oracle, measured);
     } else {
         stencil = gpr::neb::evaluateCartesianOracleStencil(
-            positions.row(0).transpose(), cli.oracle_stencil_step, oracle);
+            positions.row(0).transpose(), cli.oracle_stencil_step, directions,
+            oracle);
     }
     const int stencil_local_calls = local_calls;
-    if (verdict != nullptr && stencil.complete() &&
-        atoms.atomic_masses.size() * 3 == positions.cols()) {
+    const Eigen::MatrixXd columns =
+        verdict != nullptr && atoms.atomic_masses.size() * 3 == positions.cols()
+            ? gpr::neb::stencilHessianColumns(stencil)
+            : Eigen::MatrixXd();
+    if (columns.rows() == positions.cols()) {
         const Eigen::Index dof = positions.cols();
         const Eigen::VectorXd center = positions.row(0).transpose();
         const double h = cli.oracle_stencil_step;
-        Eigen::MatrixXd columns(dof, dof);
-        for (Eigen::Index j = 0; j < dof; ++j)
-            columns.col(j) = (stencil.observations.gradient.row(2 * j + 1) -
-                              stencil.observations.gradient.row(2 * j + 2))
-                                 .transpose() /
-                             (2.0 * h);
         const Eigen::VectorXd& masses = atoms.atomic_masses;
-        const auto index =
-            gpr::optim::analyzeStencilIndex(columns, center, masses);
+        const auto index = gpr::optim::analyzeStencilIndex(
+            columns, center, masses, &stencil.directions);
         verdict->resolution = index.resolution;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             const auto state =
@@ -2992,6 +3214,7 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
 {
     // A stencil of an earlier search in this process certifies nothing here.
     lastMeasuredStencil() = MeasuredStencil{};
+    atomic_dimer.setSecantHessianConfig(secantConfigFromCli(cli));
     // A requested certificate is measured, refined and published here.
     // Otherwise execute() measures its own index stencil before it claims a
     // saddle.
@@ -3431,6 +3654,8 @@ static int runGprd(int argc, char** argv)
     pot::resetOracleEvaluations();
 
     auto cli = parseCli(argc, argv);
+    gpr::linalg::configureStablePosteriorVariance(
+        cli.stable_posterior_variance);
     gpr::abi::requireAllOrExit();
     if (shouldReportProcessStatus()) {
         for (const auto& line: gpr::abi::reportLines())
@@ -3586,8 +3811,10 @@ static int runGprd(int argc, char** argv)
 #endif
 
         ::gpr::rgpot_abi::requireCompatibleLibrary();
-        const pot::OraclePathChoice oracle_choice =
-            pot::selectOraclePath(cli.oracle_path, cli.potential);
+        const bool oracle_plugin =
+            !cli.potential_params.empty() || !cli.potential_payload.empty();
+        const pot::OraclePathChoice oracle_choice = pot::selectOraclePath(
+            cli.oracle_path, cli.potential, oracle_plugin);
         if (shouldReportProcessStatus()) {
             std::cout << pot::formatOraclePath(oracle_choice, cli.potential)
                       << "\n";
@@ -3605,6 +3832,9 @@ static int runGprd(int argc, char** argv)
             request.potential_config = native_request.config;
             request.library = cli.potential_library;
             request.engine_dir = cli.engine_dir;
+            request.params_path = cli.potential_params;
+            request.params_payload = cli.potential_payload;
+            request.plugin_name = cli.plugin_name;
             request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
             request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
             request.cp2k_max_scf = cli.cp2k_max_scf;

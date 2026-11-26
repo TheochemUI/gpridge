@@ -263,7 +263,25 @@ public:
                   const Eigen::VectorXd& lengthscale_rho0 = Eigen::VectorXd(),
                   const MapObjectiveConfig* objective_config = nullptr);
 
+    template <typename ClassName, typename FuncName>
+    void optimizeWithObjectiveValues(const gpr::EigenMatrix& x,
+                                     const Eigen::VectorXd& x_ind,
+                                     const Eigen::VectorXd& y,
+                                     Eigen::VectorXd& w, FuncName func_to_min,
+                                     ClassName& holder, double barrier_strength,
+                                     const Eigen::VectorXd& lengthscale_rho0,
+                                     const MapObjectiveConfig* objective_config,
+                                     double* opening_value_out,
+                                     double* last_value_out);
+
 private:
+    template <typename ClassName, typename FuncName>
+    void optimizeImpl(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
+                      const Eigen::VectorXd& y, Eigen::VectorXd& w,
+                      FuncName func_to_min, ClassName& holder, double,
+                      const Eigen::VectorXd& lengthscale_rho0,
+                      const MapObjectiveConfig* objective_config,
+                      double* opening_value_out, double* last_value_out);
     gpr::ScgOptimizationSettings settings;
     rgmin::Method method = rgmin::Method::Lbfgs;
     bool exact_newton = false;

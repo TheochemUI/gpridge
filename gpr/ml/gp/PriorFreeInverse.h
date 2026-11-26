@@ -24,6 +24,24 @@ inline bool priorFreeReplicatedInverse(bool cholmod, bool scalapack, bool slate,
     return unregularized && !use_hssvd_gradient;
 }
 
+/// Whether evaluateGradientWithGeometry may pass dense Cholesky factor @p L
+/// to the derivative trace contractions and appendLikelihoodNoiseGradient.
+///
+/// Prior-free Eigen fits use @c invC.trace() instead of @c L; HS-SVD Q-form
+/// gradients skip Cholesky decomposition so @p L may be absent or stale;
+/// ScaLAPACK/SLATE distributed fits must pass an empty factor so
+/// appendLikelihoodNoiseGradient selects the collective distributed trace.
+inline bool useDenseFactorForTrace(bool prior_free_inverse,
+                                   bool use_hssvd_gradient,
+                                   bool distributed_factor,
+                                   long long factor_rows, long long factor_cols,
+                                   long long target_size)
+{
+    return !prior_free_inverse && !use_hssvd_gradient && !distributed_factor &&
+           factor_rows == target_size && factor_cols == target_size &&
+           target_size > 0;
+}
+
 }  // namespace gpr
 
 #endif  // GPR_ML_GP_PRIOR_FREE_INVERSE_H_

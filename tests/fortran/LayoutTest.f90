@@ -90,13 +90,22 @@ program layout_test
   type(CalibrationReport), target :: calibration_report
   type(NoiseFloorReport), target :: noise_floor
   type(BQFitReport), target :: bq_fit_report
+  type(DerivativeOptions), target :: derivative_options
+  type(DerivativeOptions) :: library_derivative
+  type(DerivativeReport), target :: derivative_report
+  type(HTSTOptions), target :: htst_options
+  type(HTSTOptions) :: library_htst
+  type(HTSTHalf), target :: htst_half
+  type(FESConfig), target :: fes_config
+  type(FESRateConfig), target :: fes_rate_config
+  type(FESRateReport), target :: fes_rate_report
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
   call compare('gpr_model_config_t', 1_c_int, c_sizeof(model), &
-      offset_of(c_loc(model), c_loc(model%use_ff_prior_mean)))
+      offset_of(c_loc(model), c_loc(model%use_hssvd_backend)))
   call compare('gpr_dimer_config_t', 2_c_int, c_sizeof(dimer), &
-      offset_of(c_loc(dimer), c_loc(dimer%use_ff_prior_mean)))
+      offset_of(c_loc(dimer), c_loc(dimer%vibrational_stencil)))
   call compare('gpr_neb_config_t', 3_c_int, c_sizeof(neb), &
       offset_of(c_loc(neb), c_loc(neb%use_ff_prior_mean)))
   call compare('gpr_minimize_config_t', 4_c_int, c_sizeof(minimize), &
@@ -108,7 +117,7 @@ program layout_test
   call compare('gpr_ocineb_config_t', 7_c_int, c_sizeof(oci), &
       offset_of(c_loc(oci), c_loc(oci%max_burst_displacement)))
   call compare('gpr_local_band_config_t', 8_c_int, c_sizeof(local), &
-      offset_of(c_loc(local), c_loc(local%certificate_step)))
+      offset_of(c_loc(local), c_loc(local%vibrational_stencil)))
   call compare('gpr_periodic_band_config_t', 9_c_int, c_sizeof(periodic), &
       offset_of(c_loc(periodic), c_loc(periodic%convergence_norm)))
   call compare('gpr_rff_selection_t', 10_c_int, c_sizeof(rff_sel), &
@@ -125,6 +134,24 @@ program layout_test
       offset_of(c_loc(noise_floor), c_loc(noise_floor%certified)))
   call compare('gpr_bq_fit_report_t', 15_c_int, c_sizeof(bq_fit_report), &
       offset_of(c_loc(bq_fit_report), c_loc(bq_fit_report%failed_trials)))
+  call compare('gpr_derivative_options_t', 16_c_int, &
+      c_sizeof(derivative_options), offset_of(c_loc(derivative_options), &
+      c_loc(derivative_options%variance_step)))
+  call compare('gpr_derivative_report_t', 17_c_int, &
+      c_sizeof(derivative_report), offset_of(c_loc(derivative_report), &
+      c_loc(derivative_report%factor_appended)))
+  call compare('gpr_htst_options_t', 18_c_int, c_sizeof(htst_options), &
+      offset_of(c_loc(htst_options), c_loc(htst_options%variance_step)))
+  call compare('gpr_htst_half_t', 19_c_int, c_sizeof(htst_half), &
+      offset_of(c_loc(htst_half), c_loc(htst_half%omega_scale)))
+  call compare('gpr_fes_config_t', 20_c_int, c_sizeof(fes_config), &
+      offset_of(c_loc(fes_config), c_loc(fes_config%ard)))
+  call compare('gpr_fes_rate_config_t', 21_c_int, c_sizeof(fes_rate_config), &
+      offset_of(c_loc(fes_rate_config), &
+      c_loc(fes_rate_config%saddle_tolerance)))
+  call compare('gpr_fes_rate_report_t', 22_c_int, c_sizeof(fes_rate_report), &
+      offset_of(c_loc(fes_rate_report), &
+      c_loc(fes_rate_report%saddle_gradient_norm)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.
@@ -162,6 +189,9 @@ program layout_test
       call drift('ModelConfig%use_zbl_prior_mean')
   if (model%use_ff_prior_mean /= library_model%use_ff_prior_mean) &
       call drift('ModelConfig%use_ff_prior_mean')
+  if (model%use_hssvd_backend /= library_model%use_hssvd_backend) &
+      call drift('ModelConfig%use_hssvd_backend')
+
   ! NEBConfig: the initializers against gpr_neb_config_defaults().
   library_neb = gpr_neb_config_defaults()
   if (neb%mode /= library_neb%mode) &
@@ -315,6 +345,39 @@ program layout_test
   if (oci%max_burst_displacement /= library_oci%max_burst_displacement) &
       call drift('OCINEBConfig%max_burst_displacement')
 
+  library_derivative = gpr_derivative_options_defaults()
+  if (derivative_options%energy_unit /= library_derivative%energy_unit) &
+      call drift('DerivativeOptions%energy_unit')
+  if (derivative_options%length_unit /= library_derivative%length_unit) &
+      call drift('DerivativeOptions%length_unit')
+  if (derivative_options%project_rigid /= library_derivative%project_rigid) &
+      call drift('DerivativeOptions%project_rigid')
+  if (derivative_options%max_energy_std /= &
+      library_derivative%max_energy_std) &
+      call drift('DerivativeOptions%max_energy_std')
+  if (derivative_options%variance_step /= library_derivative%variance_step) &
+      call drift('DerivativeOptions%variance_step')
+
+  library_htst = gpr_htst_options_defaults()
+  if (htst_options%enabled /= library_htst%enabled) &
+      call drift('HTSTOptions%enabled')
+  if (htst_options%mode /= library_htst%mode) &
+      call drift('HTSTOptions%mode')
+  if (htst_options%project_translation /= library_htst%project_translation) &
+      call drift('HTSTOptions%project_translation')
+  if (htst_options%project_rotation /= library_htst%project_rotation) &
+      call drift('HTSTOptions%project_rotation')
+  if (htst_options%max_measured /= library_htst%max_measured) &
+      call drift('HTSTOptions%max_measured')
+  if (htst_options%omega_scale /= library_htst%omega_scale) &
+      call drift('HTSTOptions%omega_scale')
+  if (htst_options%tolerance /= library_htst%tolerance) &
+      call drift('HTSTOptions%tolerance')
+  if (htst_options%fd_step /= library_htst%fd_step) &
+      call drift('HTSTOptions%fd_step')
+  if (htst_options%variance_step /= library_htst%variance_step) &
+      call drift('HTSTOptions%variance_step')
+
   library_local = gpr_local_band_config_defaults()
   if (local%fraction /= library_local%fraction) &
       call drift('LocalBandConfig%fraction')
@@ -460,6 +523,7 @@ program layout_test
   if (model%max_iter /= 400) error stop 'ModelConfig max_iter'
   if (model%tp_hyperprior_b /= 1.0d-20) error stop 'ModelConfig tp_hyperprior_b'
   if (model%use_ff_prior_mean /= 0) error stop 'ModelConfig use_ff_prior_mean'
+  if (model%use_hssvd_backend /= 1) error stop 'ModelConfig use_hssvd_backend'
 
   minimize = MinimizeConfig()
   if (minimize%conv_tol /= 5.0d-3) error stop 'MinimizeConfig conv_tol'

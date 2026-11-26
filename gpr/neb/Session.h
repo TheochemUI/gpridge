@@ -32,6 +32,7 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -48,6 +49,7 @@
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/optimization/SecantCurvature.h"
 #include "gpr/policy/TrainingPolicy.h"
 #include "structures/Structures.h"
 
@@ -79,6 +81,19 @@ inline void appendObservationRow(gpr::Observation& obs,
     obs.E(k, 0) = energy;
     for (Eigen::Index j = 0; j < D; ++j)
         obs.G(k, j) = gradient(j);
+}
+
+/// Insert a row at position ~k~, shifting the rows from ~k~ down by one.
+inline void insertObservationRow(gpr::Observation& obs, Eigen::Index k,
+                                 const Eigen::VectorXd& positions,
+                                 double energy, const Eigen::VectorXd& gradient)
+{
+    appendObservationRow(obs, positions, energy, gradient);
+    for (Eigen::Index r = obs.R.rows() - 1; r > k; --r) {
+        obs.R.row(r).swap(obs.R.row(r - 1));
+        obs.E.row(r).swap(obs.E.row(r - 1));
+        obs.G.row(r).swap(obs.G.row(r - 1));
+    }
 }
 
 /// Remove row ~k~ from every field of ~obs~, preserving row order.
@@ -229,6 +244,173 @@ struct ActiveLearningSession {
     /// every phase (NEB explore, NEB CI, Dimer MMF).
     gpr::Observation training_obs;
 
+    /// Configure true-gradient secants independently of GP row retention.
+    /// Changing the method rebuilds the global stream and every per-image
+    /// stream from the measurements already consumed. Rows retained before
+    /// any secant existed have no image index, so they enter the global
+    /// stream only.
+    void setSecantHessianConfig(const optim::SecantHessianConfig& config)
+    {
+        // A BFGS seed carries only positive curvature and could replace the
+        // negative mode required by the session's subsequent saddle search.
+        if (config.seed_curvature &&
+            config.method == optim::SecantHessianMethod::BFGS)
+            throw std::invalid_argument(
+                "saddle secant curvature seed does not support the BFGS "
+                "method");
+        std::vector<SecantReplaySample> replay;
+        replay.swap(secant_replay_);
+        secant_config_ = config;
+        global_secant_ = optim::SecantHessian(config.method);
+        image_secants_.clear();
+        secant_force_samples_.clear();
+        secant_counts_ = {};
+        secant_pairs_checked_ = 0;
+        if (!config.quadratic_prior_mean) gp.clearSecantQuadraticPrior();
+        // Keep the log while the features are off so a later enable can
+        // restore the per-image warm-start seeds.
+        if (!config.enabled()) {
+            secant_replay_.swap(replay);
+            return;
+        }
+        if (!replay.empty()) {
+            for (const SecantReplaySample& sample: replay)
+                observeSecant(sample.image_idx, sample.position,
+                              sample.gradient, sample.energy, sample.accounting,
+                              sample.training_row);
+            return;
+        }
+        for (Eigen::Index row = 0; row < training_obs.R.rows(); ++row) {
+            if (row >= training_obs.E.rows() || training_obs.E.cols() < 1 ||
+                row >= training_obs.G.rows() ||
+                training_obs.G.cols() != training_obs.R.cols())
+                throw std::logic_error(
+                    "secant replay is missing a retained true force");
+            observeSecant(-1, training_obs.R.row(row).transpose(),
+                          training_obs.G.row(row).transpose(),
+                          training_obs.E(row, 0),
+                          optim::SecantAccounting::Count);
+        }
+    }
+
+    /// Compare the fitted GP Hessian action with the latest true-force
+    /// secant. A disagreement buys one forward force probe. `measure`
+    /// evaluates that probe and retains it, and returns false when the oracle
+    /// budget or the oracle itself did not deliver it; that probe is not
+    /// counted.
+    template <class Measure>
+    bool purchaseSecantConsistencyProbe(Measure&& measure)
+    {
+        if (!secant_config_.consistency_check) return false;
+        if (!global_secant_.available() ||
+            global_secant_.pairs() <= secant_pairs_checked_)
+            return false;
+        const double length = global_secant_.lastDirection().norm();
+        if (!(length > 0.0) || !std::isfinite(length))
+            throw std::runtime_error(
+                "secant consistency requested but the latest step is "
+                "degenerate");
+        const Eigen::VectorXd direction =
+            global_secant_.lastDirection() / length;
+        gpr::Coord at_reference(1, direction.size());
+        at_reference.row(0) = global_secant_.referencePosition().transpose();
+        Eigen::VectorXd posterior_action;
+        if (!gp.isDecomposedSuccessfully() && !gp.hasActivePosterior())
+            return false;
+        if (!gp.calculateMeanHessianVectorDispatched(at_reference, direction,
+                                                     posterior_action))
+            return false;
+        const optim::SecantConsistency consistency = global_secant_.consistency(
+            posterior_action, secant_config_.consistency_relative_tolerance);
+        if (!consistency.available)
+            throw std::runtime_error(
+                "secant consistency requested but comparison is invalid");
+        secant_pairs_checked_ = global_secant_.pairs();
+        if (consistency.trusted) return false;
+        ++secant_counts_.consistency_rejections;
+        if (secant_counts_.hvp_calls != 0) return false;
+        if (!(secant_config_.finite_difference_step > 0.0) ||
+            !std::isfinite(secant_config_.finite_difference_step))
+            throw std::invalid_argument(
+                "secant finite-difference step must be positive");
+        const Eigen::VectorXd probe =
+            global_secant_.referencePosition() +
+            secant_config_.finite_difference_step * consistency.direction;
+        if (!std::forward<Measure>(measure)(probe)) return false;
+        ++secant_counts_.hvp_calls;
+        return true;
+    }
+
+    [[nodiscard]] const optim::SecantHessian& globalSecantHessian()
+        const noexcept
+    {
+        return global_secant_;
+    }
+
+    [[nodiscard]] const optim::SecantHessian* imageSecantHessian(
+        int image_idx) const noexcept
+    {
+        if (image_idx < 0 ||
+            image_idx >= static_cast<int>(image_secants_.size()))
+            return nullptr;
+        return &image_secants_[static_cast<std::size_t>(image_idx)];
+    }
+
+    /// True-force secant only. Training retention is unchanged.
+    void noteTrueForceSecant(int image_idx, const Eigen::VectorXd& positions,
+                             double energy, const Eigen::VectorXd& gradient)
+    {
+        observeSecant(image_idx, positions, gradient, energy,
+                      optim::SecantAccounting::Count,
+                      /*training_row=*/false);
+    }
+
+    /// Samples kept so reconfigure can rebuild per-image secant seeds.
+    [[nodiscard]] std::size_t secantReplaySize() const noexcept
+    {
+        return secant_replay_.size();
+    }
+
+    /// Replay samples that record an admitted training row.
+    [[nodiscard]] std::size_t secantReplayTrainingRows() const noexcept
+    {
+        std::size_t count = 0;
+        for (const SecantReplaySample& sample: secant_replay_)
+            if (sample.training_row) ++count;
+        return count;
+    }
+
+    /// True when an admitted-row sample still holds ~position~.
+    [[nodiscard]] bool secantReplayHoldsTrainingRow(
+        const Eigen::VectorXd& position) const
+    {
+        for (const SecantReplaySample& sample: secant_replay_) {
+            if (!sample.training_row) continue;
+            if (detail::positionsCoincide(sample.position, position))
+                return true;
+        }
+        return false;
+    }
+
+    [[nodiscard]] optim::SecantCurvatureCounts secantCounts() const
+    {
+        optim::SecantCurvatureCounts counts = secant_counts_;
+        counts.quadratic_mean_uses += gp.secantQuadraticPriorUses();
+        return counts;
+    }
+
+    /// A dimer that owns its surrogate passes its full counts. A dimer
+    /// leasing this session's GP passes the ledger only; the shared GP's
+    /// quadratic-mean uses are already on `gp`.
+    void addSecantCounts(const optim::SecantCurvatureCounts& extra)
+    {
+        secant_counts_.pairs_accepted += extra.pairs_accepted;
+        secant_counts_.pairs_rejected += extra.pairs_rejected;
+        secant_counts_.hvp_calls += extra.hvp_calls;
+        secant_counts_.consistency_rejections += extra.consistency_rejections;
+        secant_counts_.quadratic_mean_uses += extra.quadratic_mean_uses;
+    }
+
     /// Conditioning-only virtual observations (Riihimaki-Vehtari style
     /// conjugate constraints). Each row sits at an internal-trust clip
     /// point with targets equal to the prior mean there, so the fitted
@@ -259,6 +441,16 @@ struct ActiveLearningSession {
     /// restores unless this is >= 1 (CI already active at outer start) and
     /// the converged mode has negative curvature.
     int ci_stable_outer_count = 0;
+
+    /// The climbing-image walk has stopped improving while its true force
+    /// is still above the final tolerance: a curvature-cap limit cycle
+    /// that the band stall ended, or a fixed point whose granted MMF
+    /// burst the adaptive bar would otherwise refuse. The next OCINEB
+    /// hook keeps the flag until the dimer lease is taken, or until the
+    /// certified handoff declines it. A closed information gate does not
+    /// clear it. A walk that is still descending does not set it, and
+    /// the 0.1 eV/A handoff bar is unchanged for that walk.
+    bool stagnation_handoff = false;
 
     /// Latest max per-image chain energy variance from the GP-NEB
     /// outer loop's acquisition probe. NaN until the first probe. The
@@ -488,11 +680,21 @@ struct ActiveLearningSession {
             // rank-deficient -> non-finite Cholesky factor -> NaN
             // curvature handed back to the dimer.
             if (detail::hasPosition(observations_, positions)) return;
-            detail::appendObservationRow(observations_, positions, energy,
-                                         gradient);
+            // Row k of the local set is selected_indices_[k]; archived
+            // rows ride behind the selected ones. A row bound to a global
+            // index therefore joins the selected rows, ahead of the
+            // archive, or every later refresh would write it over an
+            // archived row.
             if (global_row_index >= 0) {
+                detail::insertObservationRow(
+                    observations_,
+                    static_cast<Eigen::Index>(selected_indices_.size()),
+                    positions, energy, gradient);
                 selected_indices_.push_back(global_row_index);
                 direct_indices_.push_back(global_row_index);
+            } else {
+                detail::appendObservationRow(observations_, positions, energy,
+                                             gradient);
             }
             ++direct_observation_count_;
             recordObservationMutation();
@@ -530,33 +732,20 @@ struct ActiveLearningSession {
         /// conditioning data; shifting unrelated global indices does not.
         void compactAfterRowRemoval(int removed_row)
         {
-            const bool selected_observation_removed =
+            const auto selected =
                 std::find(selected_indices_.begin(), selected_indices_.end(),
-                          removed_row) != selected_indices_.end();
-            if (selected_observation_removed && observations_.R.rows() > 0 &&
-                selected_indices_.size() ==
-                    static_cast<std::size_t>(observations_.R.rows())) {
-                const Eigen::Index D = observations_.R.cols();
-                Eigen::Index kept = 0;
-                for (int idx: selected_indices_) {
-                    if (idx != removed_row) ++kept;
+                          removed_row);
+            const bool selected_observation_removed =
+                selected != selected_indices_.end();
+            if (selected_observation_removed) {
+                // Row k is selected_indices_[k]; archived rows ride behind.
+                const auto position = static_cast<Eigen::Index>(
+                    std::distance(selected_indices_.begin(), selected));
+                if (position >= observations_.R.rows()) {
+                    throw std::logic_error(
+                        "image local set is shorter than its selected rows");
                 }
-                gpr::Observation next;
-                next.R.resize(kept, D);
-                next.E.resize(kept, observations_.E.cols());
-                next.G.resize(kept, observations_.G.cols());
-                Eigen::Index w = 0;
-                for (Eigen::Index r = 0; r < observations_.R.rows(); ++r) {
-                    if (selected_indices_[static_cast<std::size_t>(r)] ==
-                        removed_row) {
-                        continue;
-                    }
-                    next.R.row(w) = observations_.R.row(r);
-                    next.E.row(w) = observations_.E.row(r);
-                    next.G.row(w) = observations_.G.row(r);
-                    ++w;
-                }
-                observations_ = std::move(next);
+                detail::eraseObservationRow(observations_, position);
             }
             auto compact = [removed_row](std::vector<int>& indices) {
                 std::size_t w = 0;
@@ -1250,6 +1439,7 @@ struct ActiveLearningSession {
             pending -= static_cast<Eigen::Index>(removed_rows.size());
         }
         if (pending == removed) return 0;
+        discardPrunedSecantReplay();
         recordTrainingMutation();
         return static_cast<int>(removed - pending);
     }
@@ -1313,7 +1503,9 @@ struct ActiveLearningSession {
     void appendObservation(const Eigen::VectorXd& positions, double energy,
                            const Eigen::VectorXd& gradient,
                            ObservationRetention retention =
-                               ObservationRetention::RecordAcquisition)
+                               ObservationRetention::RecordAcquisition,
+                           optim::SecantAccounting secant_accounting =
+                               optim::SecantAccounting::Count)
     {
 #ifdef USE_READCON_DB
         // Every acquisition reaches the ledger, merged draws included.
@@ -1325,6 +1517,10 @@ struct ActiveLearningSession {
 #endif
         const int existing = detail::findPositionRow(training_obs, positions);
         if (existing >= 0) {
+            // The geometry is already a training row. This draw updates
+            // that row; it is another true-force note, not a second seed.
+            observeSecant(-1, positions, gradient, energy, secant_accounting,
+                          /*training_row=*/false);
             mergeRepeatedObservation(existing, energy, gradient);
             return;
         }
@@ -1338,10 +1534,16 @@ struct ActiveLearningSession {
             const double floor_d = observationResolutionFloor();
             if (floor_d > 0.0 && training_obs.R.rows() > 0 &&
                 nearestTrainingDistance(positions) < floor_d) {
+                // Declined rows never enter ~training_obs~, so they must
+                // not be exempt from the replay cap.
+                observeSecant(-1, positions, gradient, energy,
+                              secant_accounting, /*training_row=*/false);
                 ++resolution_dedup_rejected_;
                 return;
             }
         }
+        observeSecant(-1, positions, gradient, energy, secant_accounting,
+                      /*training_row=*/true);
         detail::appendObservationRow(training_obs, positions, energy, gradient);
         syncTrainingMultiplicity();
         retireVirtualObservationsNear(positions);
@@ -1397,6 +1599,13 @@ struct ActiveLearningSession {
         recordTrainingMutation();
     }
 
+    void markCurrentTrainingRevisionRetainedByPolicy(
+        const policy::TrainingPolicy* policy) noexcept
+    {
+        policy_retained_owner_ = policy;
+        policy_retained_training_revision_ = training_revision_;
+    }
+
     /// Apply ~policy.retain_training_rows~. An identity list does nothing.
     /// Any other list rebuilds the training set, the multiplicity, every
     /// image index map, and the factor at the current hyperparameters.
@@ -1404,26 +1613,30 @@ struct ActiveLearningSession {
     bool retainTrainingRowsForPolicy(const policy::TrainingPolicy& policy)
     {
         const int n = static_cast<int>(training_obs.R.rows());
-        if (n == 0) return false;
+        if (n == 0) {
+            markCurrentTrainingRevisionRetainedByPolicy(&policy);
+            return false;
+        }
         std::vector<Eigen::VectorXd> rows;
         rows.reserve(static_cast<std::size_t>(n));
         for (Eigen::Index row = 0; row < training_obs.R.rows(); ++row)
             rows.emplace_back(training_obs.R.row(row).transpose());
-        const std::vector<int> keep = policy.retain_training_rows(rows);
-        if (policy::indexListIsIdentity(keep, n)) return false;
+        const std::vector<int> keep =
+            policy::consensusRetainTrainingRows(policy, rows);
+        const std::vector<int> accepted =
+            policy::canonicalizeRetainedIndices(keep, n);
+        if (policy::indexListIsIdentity(accepted, n)) {
+            markCurrentTrainingRevisionRetainedByPolicy(&policy);
+            return false;
+        }
 
         std::vector<int> old_to_new(static_cast<std::size_t>(n), -1);
-        std::vector<int> accepted;
-        accepted.reserve(keep.size());
         gpr::Observation next;
         std::vector<int> next_multiplicity;
-        next_multiplicity.reserve(keep.size());
-        for (const int index: keep) {
-            if (index < 0 || index >= n) continue;
-            if (old_to_new[static_cast<std::size_t>(index)] >= 0) continue;
-            const int neu = static_cast<int>(accepted.size());
-            old_to_new[static_cast<std::size_t>(index)] = neu;
-            accepted.push_back(index);
+        next_multiplicity.reserve(accepted.size());
+        for (std::size_t pos = 0; pos < accepted.size(); ++pos) {
+            const int index = accepted[pos];
+            old_to_new[static_cast<std::size_t>(index)] = static_cast<int>(pos);
             const Eigen::Index row = index;
             const double energy =
                 row < training_obs.E.rows() ? training_obs.E(row, 0) : 0.0;
@@ -1440,20 +1653,29 @@ struct ActiveLearningSession {
                     : 1;
             next_multiplicity.push_back(count);
         }
-        if (policy::indexListIsIdentity(accepted, n)) return false;
+        if (policy::indexListIsIdentity(accepted, n)) {
+            markCurrentTrainingRevisionRetainedByPolicy(&policy);
+            return false;
+        }
 
         training_obs = std::move(next);
         training_multiplicity = std::move(next_multiplicity);
+        discardPrunedSecantReplay();
         for (auto& model: image_models)
             model.remapGlobalRows(old_to_new, training_obs);
         recordTrainingMutation();
+        markCurrentTrainingRevisionRetainedByPolicy(&policy);
         acquired_evidence_nats_ = 0.0;
         if (training_obs.R.rows() == 0) {
             gp_model_ready_ = false;
             kernel_requires_refit_ = true;
             return true;
         }
-        if (initialised && gp_model_ready_) conditionGPOnTrainingData();
+        if (initialised && gp_model_ready_) {
+            parkActiveModelBeforeSwitch(-1);
+            gp.invalidateTrainingFactorCache();
+            conditionGPOnTrainingData();
+        }
         return true;
     }
 
@@ -1555,7 +1777,9 @@ struct ActiveLearningSession {
     void appendObservation(int image_idx, const Eigen::VectorXd& positions,
                            double energy, const Eigen::VectorXd& gradient,
                            ObservationRetention retention =
-                               ObservationRetention::RecordAcquisition)
+                               ObservationRetention::RecordAcquisition,
+                           optim::SecantAccounting secant_accounting =
+                               optim::SecantAccounting::Count)
     {
 #ifdef USE_READCON_DB
         if (observation_archive_ &&
@@ -1566,7 +1790,12 @@ struct ActiveLearningSession {
 #endif
         int global_row_index =
             detail::findPositionIndex(training_obs, positions);
-        if (global_row_index < 0) {
+        const bool appended = global_row_index < 0;
+        // A merged draw keeps the admitting sample's image index. The new
+        // image is a true-force note and stays under the non-training cap.
+        observeSecant(image_idx, positions, gradient, energy, secant_accounting,
+                      /*training_row=*/appended);
+        if (appended) {
             global_row_index = static_cast<int>(training_obs.R.rows());
             detail::appendObservationRow(training_obs, positions, energy,
                                          gradient);
@@ -1597,12 +1826,16 @@ struct ActiveLearningSession {
     /// Append a force-quality observation at the live chain geometry and bind
     /// its certificate to that image and position. The row is durable because
     /// path certificates must survive restart and covariance refresh.
-    void appendCurrentChainObservation(int image_idx,
-                                       const Eigen::VectorXd& positions,
-                                       double energy,
-                                       const Eigen::VectorXd& gradient)
+    void appendCurrentChainObservation(
+        int image_idx, const Eigen::VectorXd& positions, double energy,
+        const Eigen::VectorXd& gradient,
+        ObservationRetention retention =
+            ObservationRetention::RecordAcquisition,
+        optim::SecantAccounting secant_accounting =
+            optim::SecantAccounting::Count)
     {
-        appendObservation(image_idx, positions, energy, gradient);
+        appendObservation(image_idx, positions, energy, gradient, retention,
+                          secant_accounting);
         if (detail::hasPosition(training_obs, positions)) {
             recordCurrentChainCertificate(image_idx, positions, energy,
                                           gradient);
@@ -2272,7 +2505,9 @@ struct ActiveLearningSession {
                   output_mean_frozen_(lease.gp().outputMeanFrozen()),
                   hyperparameter_posterior_(
                       lease.gp().retainHyperparameterPosterior()),
-                  active_posterior_(lease.gp().retainActivePosterior())
+                  active_posterior_(lease.gp().retainActivePosterior()),
+                  secant_quadratic_prior_(
+                      lease.gp().retainSecantQuadraticPrior())
             {
                 if (theta_.size() > 0) {
                     physical_noise_ = output_scale_ * output_scale_ *
@@ -2323,6 +2558,8 @@ struct ActiveLearningSession {
                     }
                     lease_->gp().restoreAtomicEnvironmentParameterState(
                         atomic_parameters_);
+                    lease_->gp().restoreSecantQuadraticPrior(
+                        secant_quadratic_prior_);
                     if (!lease_->gp().restoreActivePosterior(
                             active_posterior_, lease_->observations())) {
                         lease_->gp().updateModelWithFullData(
@@ -2366,6 +2603,8 @@ struct ActiveLearningSession {
                 hyperparameter_posterior_;
             gpr::GaussianProcessRegression::ActivePosteriorRestorePoint
                 active_posterior_;
+            gpr::GaussianProcessRegression::SecantQuadraticPriorState
+                secant_quadratic_prior_;
         };
 
         [[nodiscard]] ScopedParameterRestore scopedParameterRestore() &
@@ -2481,6 +2720,7 @@ struct ActiveLearningSession {
         if (training_multiplicity.size() > static_cast<size_t>(row_count)) {
             training_multiplicity.resize(static_cast<size_t>(row_count));
         }
+        discardPrunedSecantReplay();
         gp_model_ready_ = false;
         recordTrainingMutation();
         markActiveModel(-1);
@@ -2655,6 +2895,7 @@ struct ActiveLearningSession {
             ++pruned;
         }
         if (pruned > 0) {
+            discardPrunedSecantReplay();
             recordTrainingMutation();
             // Row removal changes the design, not the evidence for theta:
             // rebuild the posterior on the surviving rows at the CURRENT
@@ -2704,21 +2945,30 @@ struct ActiveLearningSession {
     /// and only the factor is updated.
     bool refitGP(bool reinit_seeds)
     {
-        if (policy_context != nullptr && policy_context->policy != nullptr)
-            retainTrainingRowsForPolicy(*policy_context->policy);
-        if (policy_context != nullptr && policy_context->policy != nullptr) {
+        syncSecantQuadraticPrior();
+        bool pruned_now = false;
+        if (policy_context_ != nullptr && policy_context_->policy != nullptr &&
+            (policy_retained_owner_ != policy_context_->policy ||
+             policy_retained_training_revision_ != training_revision_)) {
+            pruned_now = retainTrainingRowsForPolicy(*policy_context_->policy);
+        }
+        if (policy_context_ != nullptr && policy_context_->policy != nullptr) {
             policy::SearchState state;
-            state.kind = policy_context->kind;
-            state.iteration = policy_context->iteration;
-            state.oracle_calls = policy_context->oracle_calls;
+            state.kind = policy_context_->kind;
+            state.iteration = policy_context_->iteration;
+            state.oracle_calls = policy_context_->oracle_calls;
             state.training_size = static_cast<int>(training_obs.R.rows());
-            state.hyperparameter_refits = policy_context->hyperparameter_refits;
+            state.hyperparameter_refits =
+                policy_context_->hyperparameter_refits;
             state.engine_would_retrain = true;
             state.engine_would_rebuild_factor = true;
             state.gp = &gp;
-            const policy::TrainingPolicy* policy = policy_context->policy;
-            if (!policy->should_retrain_hyperparameters(state)) {
-                const bool rebuild = policy->should_rebuild_factor(state);
+            const policy::TrainingPolicy* policy = policy_context_->policy;
+            if (!policy::consensusShouldRetrainHyperparameters(*policy,
+                                                               state)) {
+                const bool rebuild =
+                    policy::consensusShouldRebuildFactor(*policy, state);
+                gp.clearModeRefitHint();
                 if (!initialised) initialise();
                 if (!rebuild && gp_model_ready_ &&
                     gp.trainingFactorAppendable(training_obs.R.rows())) {
@@ -2726,13 +2976,22 @@ struct ActiveLearningSession {
                     gp.updateModelWithFullData(virtual_obs.R.rows() > 0
                                                    ? composedTrainingObs()
                                                    : training_obs);
-                } else {
+                    conditioned_training_revision_ = training_revision_;
+                    markActiveModel(-1);
+                } else if (!pruned_now || !gp_model_ready_) {
+                    if (rebuild && gp_model_ready_) {
+                        parkActiveModelBeforeSwitch(-1);
+                        gp.invalidateTrainingFactorCache();
+                    }
                     conditionGPOnTrainingData();
+                } else if (rebuild && gp_model_ready_) {
+                    // retainTrainingRowsForPolicy already invalidated and
+                    // rebuilt the factor on the pruned rows.
                 }
                 fitted_training_revision_ = training_revision_;
                 conditioned_training_revision_ = training_revision_;
                 kernel_requires_refit_ = false;
-                gp_model_ready_ = true;
+                gp_model_ready_ = training_obs.R.rows() > 0;
                 return false;
             }
         }
@@ -2798,9 +3057,68 @@ struct ActiveLearningSession {
         return true;
     }
 
-    /// Set by gpNEB for the duration of the call. Null leaves refitGP
-    /// on the engine's own hyperparameter decision.
-    policy::PolicyContext* policy_context = nullptr;
+    /// RAII guard binding a TrainingPolicy and SearchKind to an
+    /// ActiveLearningSession for the duration of a search phase and
+    /// restoring any enclosing PolicyContext on scope exit.
+    class PolicyScope {
+    public:
+        PolicyScope(ActiveLearningSession* session,
+                    const policy::TrainingPolicy* policy,
+                    policy::SearchKind kind = policy::SearchKind::Neb)
+        {
+            if (session == nullptr || policy == nullptr) return;
+            session_ = session;
+            previous_ = std::move(session_->policy_context_);
+            auto ctx = std::make_shared<policy::PolicyContext>();
+            ctx->policy = policy;
+            ctx->kind = kind;
+            session_->policy_context_ = std::move(ctx);
+        }
+
+        ~PolicyScope() noexcept
+        {
+            if (session_ != nullptr) {
+                session_->policy_context_ = std::move(previous_);
+            }
+        }
+
+        PolicyScope(const PolicyScope&) = delete;
+        PolicyScope& operator=(const PolicyScope&) = delete;
+
+        PolicyScope(PolicyScope&& other) noexcept
+            : session_(other.session_), previous_(std::move(other.previous_))
+        {
+            other.session_ = nullptr;
+        }
+
+        PolicyScope& operator=(PolicyScope&&) = delete;
+
+        void publishProgress(int iteration, int oracle_calls, int refits,
+                             int training_size) noexcept
+        {
+            if (session_ != nullptr) {
+                session_->publishPolicyProgress(iteration, oracle_calls, refits,
+                                                training_size);
+            }
+        }
+
+    private:
+        ActiveLearningSession* session_ = nullptr;
+        std::shared_ptr<policy::PolicyContext> previous_;
+    };
+
+    [[nodiscard]] const policy::PolicyContext* activePolicyContext()
+        const noexcept
+    {
+        return policy_context_.get();
+    }
+
+    void publishPolicyProgress(int iteration, int oracle_calls, int refits,
+                               int training_size) noexcept
+    {
+        policy::publishPolicyProgress(policy_context_.get(), iteration,
+                                      oracle_calls, refits, training_size);
+    }
 
     /// A covariance refresh can condition the current theta on new rows, but
     /// only ~refitGP~ calibrates theta against those rows. This predicate keeps
@@ -2883,6 +3201,39 @@ struct ActiveLearningSession {
                 growth >= refit_training_revisions_) {
                 refitGP(/*reinit_seeds=*/false);
                 return;
+            }
+        }
+        if (policy_context_ != nullptr && policy_context_->policy != nullptr) {
+            bool pruned_now = false;
+            if (policy_retained_owner_ != policy_context_->policy ||
+                policy_retained_training_revision_ != training_revision_) {
+                pruned_now =
+                    retainTrainingRowsForPolicy(*policy_context_->policy);
+            }
+            if (training_obs.R.rows() == 0) return;
+            policy::SearchState state;
+            state.kind = policy_context_->kind;
+            state.iteration = policy_context_->iteration;
+            state.oracle_calls = policy_context_->oracle_calls;
+            state.training_size = static_cast<int>(training_obs.R.rows());
+            state.hyperparameter_refits =
+                policy_context_->hyperparameter_refits;
+            state.engine_would_retrain = false;
+            state.engine_would_rebuild_factor =
+                !pruned_now &&
+                !gp.trainingFactorAppendable(training_obs.R.rows());
+            state.gp = &gp;
+            const policy::TrainingPolicy* policy = policy_context_->policy;
+            if (policy::consensusShouldRetrainHyperparameters(*policy, state)) {
+                refitGP(/*reinit_seeds=*/false);
+                return;
+            }
+            const bool rebuild =
+                policy::consensusShouldRebuildFactor(*policy, state);
+            if (pruned_now && gp_model_ready_) return;
+            if (rebuild && gp_model_ready_) {
+                parkActiveModelBeforeSwitch(-1);
+                gp.invalidateTrainingFactorCache();
             }
         }
         conditionGPOnTrainingData();
@@ -2985,6 +3336,7 @@ struct ActiveLearningSession {
     /// can distinguish posterior conditioning from hyperparameter fitting.
     void conditionGPOnTrainingData()
     {
+        syncSecantQuadraticPrior();
         if (!initialised || training_obs.R.rows() == 0) return;
         // Refactorizing the same measured rows does not change p(theta | D).
         // Preserve its existing measure while rebuilding conditional factors;
@@ -3013,6 +3365,163 @@ struct ActiveLearningSession {
     }
 
 private:
+    void trimSecantReplayToCap()
+    {
+        // The cap applies to true-force notes that never entered
+        // ~training_obs~. A training-row sample is the reconfigure seed
+        // for that retained row, image index included, so dropping it
+        // would rebuild from a suffix and skip the training_obs fallback.
+        std::size_t non_training = 0;
+        for (const SecantReplaySample& sample: secant_replay_)
+            if (!sample.training_row) ++non_training;
+        if (non_training <= kMaxSecantReplaySamples) return;
+        const std::size_t drop = non_training - kMaxSecantReplaySamples;
+        std::vector<SecantReplaySample> kept;
+        kept.reserve(secant_replay_.size() - drop);
+        std::size_t dropped = 0;
+        for (SecantReplaySample& sample: secant_replay_) {
+            if (!sample.training_row && dropped < drop) {
+                ++dropped;
+                continue;
+            }
+            kept.push_back(std::move(sample));
+        }
+        secant_replay_.swap(kept);
+    }
+
+    // Drop replay samples whose training geometry has been pruned. A
+    // true-force note that never entered ~training_obs~ stays, subject
+    // to the cap, because the training set is not its ledger.
+    void discardPrunedSecantReplay()
+    {
+        if (secant_replay_.empty()) return;
+        std::vector<SecantReplaySample> kept;
+        kept.reserve(secant_replay_.size());
+        for (SecantReplaySample& sample: secant_replay_) {
+            if (!sample.training_row ||
+                detail::findPositionRow(training_obs, sample.position) >= 0)
+                kept.push_back(std::move(sample));
+        }
+        if (kept.size() != secant_replay_.size()) secant_replay_.swap(kept);
+    }
+
+    void observeSecant(int image_idx, const Eigen::VectorXd& positions,
+                       const Eigen::VectorXd& gradient, double energy,
+                       optim::SecantAccounting accounting,
+                       bool training_row = true)
+    {
+        // Keep the measurement even while the features are off. Re-enable
+        // replays this log, and the training rows alone have no image index.
+        secant_replay_.push_back(SecantReplaySample{
+            image_idx, positions, gradient, energy, accounting, training_row});
+        // Training-row samples are outside the cap, so only a
+        // non-training note can make the log too long.
+        if (!training_row) trimSecantReplayToCap();
+        if (!secant_config_.enabled()) return;
+        // The global secant is the chronological true-force stream. The
+        // quadratic mean refits it, residualized when a physical prior is
+        // active, and the consistency probe reads the same stream. Its pair
+        // counts are the session's: one per measurement. An image secant is
+        // that image's own stream of the same measurements, which seeds its
+        // climbing direction, so it never counts them a second time.
+        optim::recordSecantObservation(global_secant_, positions, gradient,
+                                       energy, secant_counts_, accounting);
+        rememberSecantForceSample(positions, gradient, energy);
+        if (image_idx >= 0) {
+            const auto slot = static_cast<std::size_t>(image_idx);
+            while (image_secants_.size() <= slot)
+                image_secants_.emplace_back(secant_config_.method);
+            optim::recordSecantObservation(
+                image_secants_[slot], positions, gradient, energy,
+                secant_counts_, optim::SecantAccounting::AlreadyCounted);
+        }
+    }
+
+    void syncSecantQuadraticPrior()
+    {
+        if (!secant_config_.quadratic_prior_mean) return;
+        if (!global_secant_.available() ||
+            !global_secant_.hasReferenceEnergy()) {
+            gp.clearSecantQuadraticPrior();
+            return;
+        }
+        if (gp.physicalPriorMeanActive()) {
+            if (secant_force_samples_.empty())
+                throw std::logic_error(
+                    "secant quadratic mean has no true-force stream to "
+                    "residualize");
+            const optim::SecantHessian residual = optim::secantFittedToResidual(
+                secant_config_.method, secant_force_samples_,
+                [&](const Eigen::VectorXd& position, double& energy,
+                    Eigen::VectorXd& gradient) {
+                    if (!gp.samplePhysicalPriorMean(position, energy, gradient))
+                        throw std::logic_error(
+                            "secant quadratic mean lost its physical prior");
+                });
+            if (!residual.available() || !residual.hasReferenceEnergy()) {
+                gp.clearSecantQuadraticPrior();
+                return;
+            }
+            gp.setSecantQuadraticPrior(
+                residual.referencePosition(), residual.referenceGradient(),
+                residual.hessian(), residual.referenceEnergy());
+            return;
+        }
+        gp.setSecantQuadraticPrior(global_secant_.referencePosition(),
+                                   global_secant_.referenceGradient(),
+                                   global_secant_.hessian(),
+                                   global_secant_.referenceEnergy());
+    }
+
+    void rememberSecantForceSample(const Eigen::VectorXd& position,
+                                   const Eigen::VectorXd& gradient,
+                                   double energy)
+    {
+        if (!secant_config_.quadratic_prior_mean) return;
+        optim::SecantForceSample sample;
+        sample.position = position;
+        sample.gradient = gradient;
+        sample.energy = energy;
+        secant_force_samples_.push_back(std::move(sample));
+    }
+
+    // The posterior action excludes only the quadratic installed on the GP.
+    // That installed model is residualized when a physical prior is active,
+    // and is still the authoritative trained model without one.
+    [[nodiscard]] Eigen::VectorXd secantQuadraticHessianAction(
+        const Eigen::VectorXd& direction) const
+    {
+        if (!gp.secantQuadraticPriorActive())
+            return Eigen::VectorXd::Zero(direction.size());
+        return gp.secantQuadraticHessian() * direction;
+    }
+
+    // One consumed true-force geometry, including the image that owned it.
+    // Training rows do not store that index, so reconfigure replays this log
+    // rather than the merged training matrix.
+    struct SecantReplaySample {
+        int image_idx = -1;
+        Eigen::VectorXd position;
+        Eigen::VectorXd gradient;
+        double energy = 0.0;
+        optim::SecantAccounting accounting = optim::SecantAccounting::Count;
+        // False for a true-force note that did not append a training row.
+        bool training_row = true;
+    };
+
+    optim::SecantHessianConfig secant_config_;
+    optim::SecantHessian global_secant_;
+    std::vector<optim::SecantForceSample> secant_force_samples_;
+    std::vector<optim::SecantHessian> image_secants_;
+    // Cap on true-force notes that never entered ~training_obs~.
+    // Training-row samples are exempt: they carry the image index the
+    // training matrix does not, and ~discardPrunedSecantReplay~ drops
+    // one whose geometry has left the retained rows.
+    static constexpr std::size_t kMaxSecantReplaySamples = 256;
+    std::vector<SecantReplaySample> secant_replay_;
+    optim::SecantCurvatureCounts secant_counts_;
+    std::size_t secant_pairs_checked_ = 0;
+
     void mergeRepeatedObservation(int row, double energy,
                                   const Eigen::VectorXd& gradient)
     {
@@ -3064,6 +3573,10 @@ private:
         std::numeric_limits<std::uint64_t>::max();
     std::uint64_t fitted_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t policy_retained_training_revision_ =
+        std::numeric_limits<std::uint64_t>::max();
+    const policy::TrainingPolicy* policy_retained_owner_ = nullptr;
+    std::shared_ptr<policy::PolicyContext> policy_context_;
     mutable std::uint64_t global_surrogate_revision_ = 0;
     mutable std::uint64_t global_surrogate_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();

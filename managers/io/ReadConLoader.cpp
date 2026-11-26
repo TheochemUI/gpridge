@@ -278,6 +278,16 @@ static void requireUsableFrame(const readcon::CFrame& frame, const char* role)
     }
 }
 
+template <class To, class From>
+static To checkedNarrow(From value, const char* field)
+{
+    if (value > static_cast<From>(std::numeric_limits<To>::max())) {
+        throw std::invalid_argument(std::string(field) +
+                                    " is out of range for this build");
+    }
+    return static_cast<To>(value);
+}
+
 void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
                                      gpr::AtomsConfiguration& atoms_config,
                                      gpr::Coord& R_init,
@@ -324,9 +334,9 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
               frame.atoms[i].fixed_z))
             ++n_partially_fixed;
         atoms_config.id(0, i) =
-            static_cast<gpr::Index_t>(frame.atoms[i].atom_id);
-        atoms_config.atomicNrs(0, i) =
-            static_cast<gpr::Index_t>(frame.atoms[i].atomic_number);
+            checkedNarrow<gpr::Index_t>(frame.atoms[i].atom_id, "atom_id");
+        atoms_config.atomicNrs(0, i) = checkedNarrow<gpr::Index_t>(
+            frame.atoms[i].atomic_number, "atomic_number");
         atoms_config.atomic_masses(i) = frame.atoms[i].mass;
         atoms_config.type(0, i) = z_to_type.at(frame.atoms[i].atomic_number);
     }
@@ -358,8 +368,8 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
             std::vector<gpr::Index_t> types(static_cast<std::size_t>(n_atoms));
             Eigen::VectorXd x_react(3 * n_atoms), x_prod(3 * n_atoms);
             for (int i = 0; i < n_atoms; ++i) {
-                Z[static_cast<std::size_t>(i)] =
-                    static_cast<int>(frame.atoms[i].atomic_number);
+                Z[static_cast<std::size_t>(i)] = checkedNarrow<int>(
+                    frame.atoms[i].atomic_number, "atomic_number");
                 same_elements =
                     same_elements && product->atoms[i].atomic_number ==
                                          frame.atoms[i].atomic_number;

@@ -122,13 +122,13 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
     ASSERT_NE(result, nullptr);
     const double curvature = gpr::neb::testingHelpedModeCurvature();
 #if defined(GPR_LINALG_CHOLMOD)
-    // -8.6814103606355069
+    // -8.6826480676364781
     constexpr int kCalls = 55;
-    constexpr double kCurvature = -0x1.15ce1d19c2b8ep+3;
+    constexpr double kCurvature = -0x1.15d840c2a5a40p+3;
 #else
-    // -8.6117117387587054
+    // -8.6833948626465585
     constexpr int kCalls = 55;
-    constexpr double kCurvature = -0x1.1393247f1188bp+3;
+    constexpr double kCurvature = -0x1.15de5ee72a48cp+3;
 #endif
     EXPECT_EQ(state.calls, kCalls);
     EXPECT_EQ(curvature, kCurvature);

@@ -144,10 +144,19 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     parameters.log_training_geometry.value = gprReader.getLogTrainingGeometry();
     parameters.log_rank_block_cholesky.value =
         gprReader.getLogRankBlockCholesky();
-    auto priorReader = gprReader.getPrior();
-    parameters.prior_mu.value = priorReader.getMu();
-    parameters.prior_nu.value = priorReader.getNu();
-    parameters.prior_s2.value = priorReader.getS2();
+    // A gprd_params message predates the published prior defaults. One that
+    // omits gpr.prior meant zeros and keeps reading as zeros, which GP
+    // initialization rejects by name; the schema default is not applied.
+    if (gprReader.hasPrior()) {
+        auto priorReader = gprReader.getPrior();
+        parameters.prior_mu.value = priorReader.getMu();
+        parameters.prior_nu.value = priorReader.getNu();
+        parameters.prior_s2.value = priorReader.getS2();
+    } else {
+        parameters.prior_mu.value = 0.0;
+        parameters.prior_nu.value = 0.0;
+        parameters.prior_s2.value = 0.0;
+    }
 
     // --- Early stopping
     auto earlyStoppingReader = paramsReader.getEarlyStopping();
@@ -374,11 +383,20 @@ void overlayLegacyDimerReader(capnp::MessageReader& reader,
     gpr.setLogTrainingGeometry(gpr_src.getLogTrainingGeometry());
     gpr.setLogRankBlockCholesky(gpr_src.getLogRankBlockCholesky());
     {
-        const auto src = gpr_src.getPrior();
+        // An omitted legacy prior meant zeros. Write them explicitly so
+        // the schema 4 default does not replace them in the converted
+        // message.
         auto dst = gpr.getPrior();
-        dst.setMu(src.getMu());
-        dst.setNu(src.getNu());
-        dst.setS2(src.getS2());
+        if (gpr_src.hasPrior()) {
+            const auto src = gpr_src.getPrior();
+            dst.setMu(src.getMu());
+            dst.setNu(src.getNu());
+            dst.setS2(src.getS2());
+        } else {
+            dst.setMu(0.0);
+            dst.setNu(0.0);
+            dst.setS2(0.0);
+        }
     }
 
     const auto early_src = legacy.getEarlyStopping();
