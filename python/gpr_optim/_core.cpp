@@ -42,6 +42,7 @@
 #include "gpr/ml/ARDGridSearch.h"
 #include "gpr/ml/BayesianModelAveraging.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/PosteriorDerivatives.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
@@ -51,6 +52,7 @@
 #include "gpr/neb/PeriodicBand.h"
 #include "gpr/neb/Session.h"
 #include "gpr/optimization/GPMinimizer.h"
+#include "gpr/optimization/HarmonicPrefactor.h"
 #include "gpr/policy/TrainingPolicy.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/GprMeanPotential.h"
@@ -62,6 +64,7 @@
 #include "gpr/prior/PriorSqrtt.h"
 #include "gpr/prior/PriorT.h"
 #include "gpr/prior/PriorUnif.h"
+#include "gpr_sbom_digest.h"
 #include "rgpot/Potential.hpp"
 #include "structures/Structures.h"
 
@@ -426,6 +429,12 @@ static void raise_for_c_status(int status,
     break;
   case GPR_ERR_ABI:
     cls = "ABIError";
+    break;
+  case GPR_ERR_OUT_OF_SUPPORT:
+    cls = "OutOfSupportError";
+    break;
+  case GPR_ERR_UNIT_MISMATCH:
+    cls = "UnitMismatchError";
     break;
   default:
     cls = "InternalError";
@@ -1236,6 +1245,56 @@ static void py_c_pot_trampoline(long n_atoms, const double *R,
   }
 }
 
+// Copy the result's own halves before the C handle is destroyed. The
+// probe's n_coords is the vibrational length, which is shorter than the
+// caller's coordinate count when atoms are frozen.
+static void copy_c_prefactors(gpr_neb_t handle, gpr::neb::GPNEBResult &out) {
+  for (int point = GPR_HTST_REACTANT; point <= GPR_HTST_PRODUCT; ++point) {
+    gpr_htst_half_t half{};
+    half.struct_size = sizeof(half);
+    const int probe =
+        gpr_neb_result_prefactor(handle, point, &half, nullptr, nullptr, 0);
+    if (probe == GPR_ERR_UNSUPPORTED)
+      continue;
+    if (probe != GPR_SUCCESS)
+      raise_for_c_status(probe);
+    const int m = half.n_coords;
+    if (m <= 0)
+      continue;
+    std::vector<double> frequencies(static_cast<size_t>(m));
+    std::vector<int> measured(static_cast<size_t>(m));
+    const int rc = gpr_neb_result_prefactor_checked(
+        handle, point, &half, frequencies.data(), frequencies.size(),
+        measured.data(), measured.size(), m);
+    if (rc != GPR_SUCCESS)
+      raise_for_c_status(rc);
+    gpr::htst::Half core;
+    core.status = static_cast<gpr::htst::Status>(half.status);
+    core.kind = static_cast<gpr::htst::Kind>(half.kind);
+    core.source = static_cast<gpr::htst::Source>(half.source);
+    core.n_coords = half.n_coords;
+    core.n_projected = half.n_projected;
+    core.n_modes = half.n_modes;
+    core.n_negative = half.n_negative;
+    core.ln_sum = half.ln_sum;
+    core.ln_sum_std = half.ln_sum_std;
+    core.imaginary_frequency = half.imaginary_frequency;
+    core.omega_scale = half.omega_scale;
+    core.oracle_calls = half.oracle_calls;
+    core.n_measured = half.n_measured;
+    core.converged = half.converged != 0;
+    core.frequencies = Eigen::Map<const Eigen::VectorXd>(
+        frequencies.data(), static_cast<Eigen::Index>(frequencies.size()));
+    core.measured = measured;
+    if (core.status == gpr::htst::Status::Unavailable) {
+      const char *err = gpr_last_error();
+      if (err && *err)
+        core.message = err;
+    }
+    out.harmonic_halves[static_cast<size_t>(point)] = std::move(core);
+  }
+}
+
 static gpr::neb::GPNEBResult neb_result_from_c(gpr_neb_t raw_handle,
                                                int n_coords) {
   CNebResultPtr holder(raw_handle, &gpr_neb_result_destroy);
@@ -1304,6 +1363,7 @@ static gpr::neb::GPNEBResult neb_result_from_c(gpr_neb_t raw_handle,
       out.path->image(i).evaluated = true;
     }
   }
+  copy_c_prefactors(holder.get(), out);
   return out;
 }
 
@@ -1317,6 +1377,261 @@ static std::array<double, 9> extract_box_9(nb::handle box_obj) {
     arr[i] = p[i];
   return arr;
 }
+
+namespace {
+
+namespace posterior = gpr::posterior;
+namespace htst = gpr::htst;
+
+using RowMatrix =
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+using Blocks = nb::ndarray<const double, nb::numpy, nb::ndim<3>, nb::c_contig,
+                           nb::device::cpu>;
+using BlocksOut = nb::ndarray<nb::numpy, double, nb::ndim<3>>;
+
+enum class HtstPoint {
+  Reactant = GPR_HTST_REACTANT,
+  Transition = GPR_HTST_TRANSITION,
+  Product = GPR_HTST_PRODUCT,
+};
+
+// gpr_htst_options_t with typed fields; defaults come from the C library.
+struct HtstOptions {
+  bool enabled = true;
+  htst::Mode mode = htst::Mode::Refined;
+  bool project_translation = true;
+  bool project_rotation = true;
+  int max_measured = 0;
+  double omega_scale = 1.0;
+  double tolerance = 1e-3;
+  double fd_step = 1e-3;
+  double variance_step = 0.0;
+
+  HtstOptions() {
+    const gpr_htst_options_t d = gpr_htst_options_defaults();
+    enabled = d.enabled != 0;
+    mode = static_cast<htst::Mode>(d.mode);
+    project_translation = d.project_translation != 0;
+    project_rotation = d.project_rotation != 0;
+    max_measured = d.max_measured;
+    omega_scale = d.omega_scale;
+    tolerance = d.tolerance;
+    fd_step = d.fd_step;
+    variance_step = d.variance_step;
+  }
+
+  gpr_htst_options_t c() const {
+    gpr_htst_options_t out = gpr_htst_options_defaults();
+    out.enabled = enabled ? 1 : 0;
+    out.mode = static_cast<int>(mode);
+    out.project_translation = project_translation ? 1 : 0;
+    out.project_rotation = project_rotation ? 1 : 0;
+    out.max_measured = max_measured;
+    out.omega_scale = omega_scale;
+    out.tolerance = tolerance;
+    out.fd_step = fd_step;
+    out.variance_step = variance_step;
+    return out;
+  }
+
+  htst::Options core(const std::optional<Eigen::VectorXd> &masses) const {
+    htst::Options out;
+    if (masses)
+      out.masses = *masses;
+    out.project_translation = project_translation;
+    out.project_rotation = project_rotation;
+    out.omega_scale = omega_scale;
+    out.tolerance = tolerance;
+    out.max_measured = max_measured;
+    out.fd_step = fd_step;
+    out.variance_step = variance_step > 0.0 ? variance_step : 0.0;
+    return out;
+  }
+};
+
+std::vector<Eigen::MatrixXd> split_blocks(const Blocks &blocks,
+                                          Eigen::Index n_points,
+                                          Eigen::Index n_coords,
+                                          const char *name) {
+  if (static_cast<Eigen::Index>(blocks.shape(0)) != n_points ||
+      static_cast<Eigen::Index>(blocks.shape(2)) != n_coords ||
+      blocks.shape(1) == 0)
+    raise_gpridge("InvalidArgumentError",
+                  std::string(name) +
+                      " must have shape (n_points, k, n_coords) with k > 0");
+  const Eigen::Index rows = static_cast<Eigen::Index>(blocks.shape(1));
+  std::vector<Eigen::MatrixXd> out;
+  out.reserve(static_cast<std::size_t>(n_points));
+  for (Eigen::Index b = 0; b < n_points; ++b)
+    out.emplace_back(Eigen::Map<const RowMatrix>(
+        blocks.data() + b * rows * n_coords, rows, n_coords));
+  return out;
+}
+
+BlocksOut stack_blocks(const std::vector<Eigen::MatrixXd> &blocks) {
+  const std::size_t n = blocks.size();
+  const std::size_t rows = n ? static_cast<std::size_t>(blocks[0].rows()) : 0;
+  const std::size_t cols = n ? static_cast<std::size_t>(blocks[0].cols()) : 0;
+  auto *data = new double[std::max<std::size_t>(n * rows * cols, 1)];
+  for (std::size_t b = 0; b < n; ++b)
+    Eigen::Map<RowMatrix>(data + b * rows * cols,
+                          static_cast<Eigen::Index>(rows),
+                          static_cast<Eigen::Index>(cols)) = blocks[b];
+  nb::capsule owner(
+      data, [](void *p) noexcept { delete[] static_cast<double *>(p); });
+  return BlocksOut(data, {n, rows, cols}, owner);
+}
+
+// The posterior primitives report failures; the exception carries the
+// report so OutOfSupportError exposes max_energy_std.
+[[noreturn]] void raise_derivative(const posterior::DerivativeReport &report) {
+  const char *cls = "InternalError";
+  switch (report.status) {
+  case posterior::DerivativeStatus::InvalidArgument:
+    cls = "InvalidArgumentError";
+    break;
+  case posterior::DerivativeStatus::NotTrained:
+    cls = "NotTrainedError";
+    break;
+  case posterior::DerivativeStatus::Unsupported:
+    cls = "UnsupportedError";
+    break;
+  case posterior::DerivativeStatus::OutOfSupport:
+    cls = "OutOfSupportError";
+    break;
+  case posterior::DerivativeStatus::Ok:
+    break;
+  }
+  std::string message = report.message.empty() ? cls : report.message;
+  if (report.status == posterior::DerivativeStatus::OutOfSupport)
+    message += " (max posterior energy std " +
+               std::to_string(report.max_energy_std) + " at point " +
+               std::to_string(report.max_energy_std_point) + ")";
+  nb::object type = nb::module_::import_("gpr_optim.errors").attr(cls);
+  nb::object error = type(message);
+  error.attr("report") = nb::cast(report);
+  PyErr_SetObject(type.ptr(), error.ptr());
+  throw nb::python_error();
+}
+
+void check_derivative(const posterior::DerivativeReport &report) {
+  if (!report.ok())
+    raise_derivative(report);
+}
+
+// A Python oracle (x -> (energy, gradient)) as an HTST gradient oracle.
+// Call with the GIL held or from a section that reacquires it.
+htst::GradientOracle python_gradient(nb::callable oracle) {
+  return [oracle](const Eigen::VectorXd &x) -> Eigen::VectorXd {
+    nb::gil_scoped_acquire acquire;
+    Eigen::VectorXd gradient;
+    try {
+      gradient = nb::cast<std::pair<double, Eigen::VectorXd>>(oracle(x)).second;
+    } catch (nb::python_error &error) {
+      throw OracleFailure("oracle raised: " + take_python_error(error));
+    } catch (const nb::cast_error &) {
+      throw OracleFailure("oracle must return (energy, gradient)");
+    }
+    if (gradient.size() != x.size() || !gradient.allFinite())
+      throw OracleFailure("oracle returned a non-finite or mis-sized gradient");
+    return gradient;
+  };
+}
+
+htst::Half half_from_c(const gpr_htst_half_t &half,
+                       const std::vector<double> &frequencies,
+                       const std::vector<int> &measured) {
+  htst::Half out;
+  out.status = static_cast<htst::Status>(half.status);
+  out.kind = static_cast<htst::Kind>(half.kind);
+  out.source = static_cast<htst::Source>(half.source);
+  out.n_coords = half.n_coords;
+  out.n_projected = half.n_projected;
+  out.n_modes = half.n_modes;
+  out.n_negative = half.n_negative;
+  out.ln_sum = half.ln_sum;
+  out.ln_sum_std = half.ln_sum_std;
+  out.imaginary_frequency = half.imaginary_frequency;
+  out.omega_scale = half.omega_scale;
+  out.oracle_calls = half.oracle_calls;
+  out.n_measured = half.n_measured;
+  out.converged = half.converged != 0;
+  out.frequencies = Eigen::Map<const Eigen::VectorXd>(
+      frequencies.data(), static_cast<Eigen::Index>(frequencies.size()));
+  out.measured = measured;
+  return out;
+}
+
+// The C layout: frequencies and measured flags padded with zeros to
+// n_coords, as gpr_htst_half and gpr_search_prefactor write them.
+htst::Half padded(htst::Half half, Eigen::Index n) {
+  half.n_coords = static_cast<int>(n);
+  const Eigen::Index modes = std::min<Eigen::Index>(half.frequencies.size(), n);
+  Eigen::VectorXd frequencies = Eigen::VectorXd::Zero(n);
+  frequencies.head(modes) = half.frequencies.head(modes);
+  half.frequencies = std::move(frequencies);
+  half.measured.resize(static_cast<std::size_t>(n), 0);
+  return half;
+}
+
+gpr_htst_half_t half_to_c(const htst::Half &half) {
+  gpr_htst_half_t out{};
+  out.struct_size = sizeof(out);
+  out.status = static_cast<int>(half.status);
+  out.kind = static_cast<int>(half.kind);
+  out.source = static_cast<int>(half.source);
+  out.n_coords = half.n_coords;
+  out.n_projected = half.n_projected;
+  out.n_modes = half.n_modes;
+  out.n_negative = half.n_negative;
+  out.oracle_calls = half.oracle_calls;
+  out.n_measured = half.n_measured;
+  out.converged = half.converged ? 1 : 0;
+  out.ln_sum = half.ln_sum;
+  out.ln_sum_std = half.ln_sum_std;
+  out.imaginary_frequency = half.imaginary_frequency;
+  out.omega_scale = half.omega_scale;
+  return out;
+}
+
+// Wraps a search oracle so the search's evaluations land in `record` when
+// the thread's prefactor request is enabled.
+template <class Oracle>
+Oracle recording_oracle(const Oracle &oracle, htst::EvaluationRecord &record,
+                        bool enabled) {
+  if (!enabled)
+    return oracle;
+  return [oracle, &record](const Eigen::VectorXd &x) {
+    auto evaluated = oracle(x);
+    record.add(x, evaluated.first, evaluated.second);
+    return evaluated;
+  };
+}
+
+// The band's halves through the C API's shared path. Without an atoms
+// configuration no surrogate can be fitted, so the halves stay absent and
+// search_prefactor reports that.
+void store_band_halves(const htst::EvaluationRecord &record,
+                       const Eigen::VectorXd &initial,
+                       const Eigen::VectorXd &final_state,
+                       const gpr::neb::GPNEBResult &neb,
+                       const std::optional<gpr::InputParameters> &params,
+                       const std::optional<gpr::AtomsConfiguration> &atoms,
+                       const htst::GradientOracle &gradient,
+                       const htst::SearchRequest &request) {
+  if (!request.enabled || !atoms)
+    return;
+  Eigen::VectorXd climbing;
+  if (neb.path && neb.max_energy_image >= 0 &&
+      neb.max_energy_image < neb.path->numImages())
+    climbing = neb.path->image(neb.max_energy_image).positions;
+  htst::lastSearchHalves() = htst::bandHalves(
+      record, initial, final_state, climbing, neb.force_stop_positions,
+      neb.force_stop_gradients, neb.force_stop_displacement,
+      params ? *params : htst::searchParameters(), *atoms, gradient, request);
+}
+
+} // namespace
 
 NB_MODULE(_core, m) {
   nb::register_exception_translator(translate_gpridge_exception);
@@ -2097,6 +2412,164 @@ NB_MODULE(_core, m) {
            nb::rv_policy::copy);
 
   // --- GaussianProcessRegression ---
+  // --- Posterior derivatives and harmonic prefactors ---
+  nb::enum_<posterior::EnergyUnit>(
+      m, "EnergyUnit", nb::is_arithmetic(),
+      "Energy unit tag of a model's training data. A tag, never a "
+      "conversion: results stay in native units.")
+      .value("NATIVE", posterior::EnergyUnit::Native)
+      .value("EV", posterior::EnergyUnit::Ev)
+      .value("HARTREE", posterior::EnergyUnit::Hartree)
+      .value("KCAL_PER_MOL", posterior::EnergyUnit::KcalPerMol)
+      .value("KJ_PER_MOL", posterior::EnergyUnit::KjPerMol);
+
+  nb::enum_<posterior::LengthUnit>(
+      m, "LengthUnit", nb::is_arithmetic(),
+      "Length unit tag of a model's training data (no conversion).")
+      .value("NATIVE", posterior::LengthUnit::Native)
+      .value("ANGSTROM", posterior::LengthUnit::Angstrom)
+      .value("BOHR", posterior::LengthUnit::Bohr)
+      .value("NANOMETER", posterior::LengthUnit::Nanometer);
+
+  nb::enum_<posterior::DerivativeStatus>(
+      m, "DerivativeStatus", "Outcome of a posterior-derivative call.")
+      .value("OK", posterior::DerivativeStatus::Ok)
+      .value("INVALID_ARGUMENT", posterior::DerivativeStatus::InvalidArgument)
+      .value("NOT_TRAINED", posterior::DerivativeStatus::NotTrained)
+      .value("UNSUPPORTED", posterior::DerivativeStatus::Unsupported)
+      .value("OUT_OF_SUPPORT", posterior::DerivativeStatus::OutOfSupport);
+
+  nb::class_<posterior::DerivativeOptions>(
+      m, "DerivativeOptions",
+      "Options of the batched posterior-derivative primitives "
+      "(gpr_derivative_options_t).")
+      .def(nb::init<>())
+      .def_prop_ro(
+          "struct_size",
+          [](const posterior::DerivativeOptions &) {
+            return sizeof(gpr_derivative_options_t);
+          },
+          "sizeof(gpr_derivative_options_t) of the C API.")
+      .def_rw("energy_unit", &posterior::DerivativeOptions::energy_unit)
+      .def_rw("length_unit", &posterior::DerivativeOptions::length_unit)
+      .def_rw("project_rigid", &posterior::DerivativeOptions::project_rigid,
+              "Project rigid translations and rotations out of Hessians.")
+      .def_rw("max_energy_std", &posterior::DerivativeOptions::max_energy_std,
+              "Fail closed (OutOfSupportError) when a point's posterior "
+              "energy std exceeds this; <= 0 disables the check.")
+      .def_rw("variance_step", &posterior::DerivativeOptions::variance_step,
+              "Stencil step of the Hessian covariance; <= 0 means 1e-3.");
+
+  nb::class_<posterior::DerivativeReport>(
+      m, "DerivativeReport",
+      "Report of a posterior-derivative call (gpr_derivative_report_t). "
+      "Variances are probabilistic estimates, never certificates.")
+      .def_prop_ro("struct_size",
+                   [](const posterior::DerivativeReport &) {
+                     return sizeof(gpr_derivative_report_t);
+                   })
+      .def_ro("status", &posterior::DerivativeReport::status)
+      .def_ro("message", &posterior::DerivativeReport::message)
+      .def_ro("energy_unit", &posterior::DerivativeReport::energy_unit)
+      .def_ro("length_unit", &posterior::DerivativeReport::length_unit)
+      .def_ro("n_points", &posterior::DerivativeReport::n_points)
+      .def_ro("projected", &posterior::DerivativeReport::projected)
+      .def_ro("max_energy_std", &posterior::DerivativeReport::max_energy_std)
+      .def_ro("max_energy_std_point",
+              &posterior::DerivativeReport::max_energy_std_point)
+      .def_ro("max_translation_residual",
+              &posterior::DerivativeReport::max_translation_residual)
+      .def_ro("max_rotation_residual",
+              &posterior::DerivativeReport::max_rotation_residual)
+      .def_ro("factor_appended", &posterior::DerivativeReport::factor_appended)
+      .def("ok", &posterior::DerivativeReport::ok);
+
+  nb::enum_<htst::Mode>(m, "HtstMode", nb::is_arithmetic(),
+                        "How an HTST half obtains its Hessian.")
+      .value("REFINED", htst::Mode::Refined)
+      .value("MEASURED", htst::Mode::Measured)
+      .value("SURROGATE", htst::Mode::Surrogate);
+
+  nb::enum_<htst::Kind>(m, "HtstKind", nb::is_arithmetic())
+      .value("MINIMUM", htst::Kind::Minimum)
+      .value("SADDLE", htst::Kind::Saddle);
+
+  nb::enum_<htst::Status>(m, "HtstStatus", nb::is_arithmetic())
+      .value("OK", htst::Status::Ok)
+      .value("NOT_CONVERGED", htst::Status::NotConverged)
+      .value("WRONG_INDEX", htst::Status::WrongIndex)
+      .value("UNAVAILABLE", htst::Status::Unavailable);
+
+  nb::enum_<htst::Source>(m, "HtstSource", nb::is_arithmetic())
+      .value("REFINED", htst::Source::Refined)
+      .value("MEASURED", htst::Source::Measured)
+      .value("STENCIL", htst::Source::Stencil)
+      .value("SURROGATE", htst::Source::Surrogate)
+      .value("CONDITIONED", htst::Source::Conditioned);
+
+  nb::enum_<HtstPoint>(m, "HtstPoint", nb::is_arithmetic(),
+                       "Which stationary point of a search a half belongs to.")
+      .value("REACTANT", HtstPoint::Reactant)
+      .value("TRANSITION", HtstPoint::Transition)
+      .value("PRODUCT", HtstPoint::Product);
+
+  nb::class_<HtstOptions>(m, "HtstOptions",
+                          "Harmonic prefactor options (gpr_htst_options_t).")
+      .def(nb::init<>())
+      .def_prop_ro(
+          "struct_size",
+          [](const HtstOptions &) { return sizeof(gpr_htst_options_t); })
+      .def_rw("enabled", &HtstOptions::enabled,
+              "1 opts searches in through request_prefactor. Searches stay off "
+              "until that call.")
+      .def_rw("mode", &HtstOptions::mode)
+      .def_rw("project_translation", &HtstOptions::project_translation)
+      .def_rw("project_rotation", &HtstOptions::project_rotation)
+      .def_rw("max_measured", &HtstOptions::max_measured,
+              "Refined directions at most; 0 means all.")
+      .def_rw("omega_scale", &HtstOptions::omega_scale,
+              "Frequency scale; HTST_OMEGA_EV_ANGSTROM_AMU gives Hz for "
+              "eV, Angstrom and amu.")
+      .def_rw("tolerance", &HtstOptions::tolerance)
+      .def_rw("fd_step", &HtstOptions::fd_step)
+      .def_rw("variance_step", &HtstOptions::variance_step);
+
+  nb::class_<htst::Half>(m, "HtstHalf",
+                         "One side of ln nu = ln_sum(minimum) - "
+                         "ln_sum(saddle) (gpr_htst_half_t).")
+      .def_prop_ro("struct_size",
+                   [](const htst::Half &) { return sizeof(gpr_htst_half_t); })
+      .def_ro("status", &htst::Half::status)
+      .def_ro("kind", &htst::Half::kind)
+      .def_ro("source", &htst::Half::source)
+      .def_ro("n_coords", &htst::Half::n_coords)
+      .def_ro("n_projected", &htst::Half::n_projected)
+      .def_ro("n_modes", &htst::Half::n_modes)
+      .def_ro("n_negative", &htst::Half::n_negative)
+      .def_ro("oracle_calls", &htst::Half::oracle_calls)
+      .def_ro("n_measured", &htst::Half::n_measured)
+      .def_ro("converged", &htst::Half::converged)
+      .def_ro("ln_sum", &htst::Half::ln_sum)
+      .def_ro("ln_sum_std", &htst::Half::ln_sum_std,
+              "Root-sum-square over the positive modes with a component "
+              "outside the measured directions of sqrt(var_i) / (2 "
+              "lambda_i), the standard deviation of ln nu_i from the "
+              "mode's diagonal curvature variance. No covariance between "
+              "modes.")
+      .def_ro("imaginary_frequency", &htst::Half::imaginary_frequency)
+      .def_ro("omega_scale", &htst::Half::omega_scale,
+              "HtstOptions.omega_scale of ln_sum and the frequencies.")
+      .def_ro("frequencies", &htst::Half::frequencies,
+              "Signed mode frequencies (negative: imaginary), padded with "
+              "zeros to n_coords.")
+      .def_ro("measured", &htst::Half::measured,
+              "1 for each mode, in the order of frequencies, whose direction "
+              "the oracle measured; padded with zeros to n_coords.")
+      .def_ro("message", &htst::Half::message,
+              "Failure reason when status is UNAVAILABLE, or empty.");
+
+  m.attr("HTST_OMEGA_EV_ANGSTROM_AMU") = htst::evAngstromAmuOmega();
+
   nb::class_<gpr::GaussianProcessRegression>(
       m, "GaussianProcessRegression",
       "Gaussian Process Regression model for joint energy/force prediction.\n\n"
@@ -2926,7 +3399,180 @@ NB_MODULE(_core, m) {
           "prediction.")
       .def("set_hyperparameter_optimization_mode",
            &gpr::GaussianProcessRegression::setHyperparameterOptimizationMode,
-           "mode"_a, "Select SCG (default) or INLA hyperparameter optimiser.");
+           "mode"_a, "Select SCG (default) or INLA hyperparameter optimiser.")
+      .def(
+          "mean_hessian_batch",
+          [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
+             const posterior::DerivativeOptions &options, bool residuals) {
+            std::vector<Eigen::MatrixXd> hessians;
+            Eigen::MatrixXd rigid;
+            const auto report = posterior::meanHessians(
+                gp, points, options, hessians, residuals ? &rigid : nullptr);
+            check_derivative(report);
+            nb::object rigid_out = nb::none();
+            if (residuals)
+              rigid_out = nb::cast(rigid);
+            return nb::make_tuple(stack_blocks(hessians), rigid_out, report);
+          },
+          "points"_a, "options"_a = posterior::DerivativeOptions(),
+          "residuals"_a = false,
+          "Exact posterior-mean Hessians at the rows of points.\n\n"
+          "Returns (hessians (B, d, d), residuals (B, 6) or None, report). "
+          "residuals holds ||H t|| for the three translation and three "
+          "rotation generators (-1 where a generator vanishes).")
+      .def(
+          "mean_hessian_action_batch",
+          [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
+             const Blocks &vectors,
+             const posterior::DerivativeOptions &options) {
+            const auto directions =
+                split_blocks(vectors, points.rows(), points.cols(), "vectors");
+            std::vector<Eigen::MatrixXd> actions;
+            const auto report = posterior::meanHessianActions(
+                gp, points, directions, options, actions);
+            check_derivative(report);
+            return nb::make_tuple(stack_blocks(actions), report);
+          },
+          "points"_a, "vectors"_a, "options"_a = posterior::DerivativeOptions(),
+          "Posterior-mean Hessian actions H(x_b) v for vectors of shape "
+          "(B, k, d). Returns (actions (B, k, d), report).")
+      .def(
+          "hessian_bilinear_covariance",
+          [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
+             const Blocks &left, const Blocks &right,
+             const posterior::DerivativeOptions &options) {
+            const auto v =
+                split_blocks(left, points.rows(), points.cols(), "left");
+            const auto w =
+                split_blocks(right, points.rows(), points.cols(), "right");
+            std::vector<Eigen::MatrixXd> covariance;
+            const auto report = posterior::hessianBilinearCovariance(
+                gp, points, v, w, options, covariance);
+            check_derivative(report);
+            return nb::make_tuple(stack_blocks(covariance), report);
+          },
+          "points"_a, "left"_a, "right"_a,
+          "options"_a = posterior::DerivativeOptions(),
+          "Posterior covariance of v_i^T H w_j per point, entry index "
+          "i * kr + j. A probabilistic estimate, never a certificate. "
+          "Returns (covariance (B, kl kr, kl kr), report).")
+      .def(
+          "hessian_trace_variance",
+          [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
+             const Blocks &weights,
+             const posterior::DerivativeOptions &options) {
+            const auto a =
+                split_blocks(weights, points.rows(), points.cols(), "weights");
+            Eigen::VectorXd variances;
+            const auto report = posterior::hessianTraceVariance(
+                gp, points, a, options, variances);
+            check_derivative(report);
+            return nb::make_tuple(variances, report);
+          },
+          "points"_a, "weights"_a, "options"_a = posterior::DerivativeOptions(),
+          "Posterior variance of tr(A dH) for a symmetric A (B, d, d) per "
+          "point. A probabilistic estimate. Returns (variances (B,), "
+          "report).")
+      .def(
+          "posterior_variance_batch",
+          [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
+             const posterior::DerivativeOptions &options) {
+            Eigen::VectorXd energy_variance;
+            Eigen::MatrixXd gradient_variance;
+            const auto report = posterior::posteriorVariances(
+                gp, points, options, energy_variance, gradient_variance);
+            check_derivative(report);
+            return nb::make_tuple(energy_variance, gradient_variance, report);
+          },
+          "points"_a, "options"_a = posterior::DerivativeOptions(),
+          "Posterior energy and gradient variance at the rows of points. "
+          "Returns (energy_variance (B,), gradient_variance (B, d), "
+          "report).")
+      .def(
+          "condition_fixed",
+          [](gpr::GaussianProcessRegression &gp, gpr::Observation &training,
+             const gpr::Observation &added, const Eigen::MatrixXd &queries,
+             const posterior::DerivativeOptions &options,
+             std::optional<Eigen::MatrixXd> hessian, nb::object hvp) {
+            Eigen::VectorXd energy;
+            Eigen::MatrixXd gradient;
+            Eigen::VectorXd energy_variance;
+            Eigen::MatrixXd gradient_variance;
+            posterior::HessianAction hvp_action;
+            nb::object hvp_exc_type;
+            nb::object hvp_exc_value;
+            nb::object hvp_exc_tb;
+            const bool has_hvp = !hvp.is_none();
+            if (has_hvp) {
+              nb::callable fn = nb::cast<nb::callable>(hvp);
+              hvp_action = [fn, &hvp_exc_type, &hvp_exc_value,
+                            &hvp_exc_tb](const Eigen::VectorXd &direction,
+                                         Eigen::VectorXd &hv) -> bool {
+                nb::gil_scoped_acquire acquire;
+                try {
+                  hv = nb::cast<Eigen::VectorXd>(fn(direction));
+                } catch (nb::python_error &error) {
+                  hvp_exc_type = nb::borrow<nb::object>(error.type());
+                  hvp_exc_value = nb::borrow<nb::object>(error.value());
+                  hvp_exc_tb = nb::borrow<nb::object>(error.traceback());
+                  return false;
+                } catch (const nb::cast_error &) {
+                  return false;
+                }
+                return hv.size() == direction.size() && hv.allFinite();
+              };
+            }
+            const auto report = posterior::conditionFixed(
+                gp, training, added, hessian ? &(*hessian) : nullptr,
+                has_hvp ? &hvp_action : nullptr, queries, options, energy,
+                gradient, energy_variance, gradient_variance);
+            if (!report.ok() && hvp_exc_value.is_valid() &&
+                !hvp_exc_value.is_none()) {
+              // A raising callback is an oracle failure, as in the R and
+              // Julia bindings and htst_half, whatever status the core
+              // reported for the non-finite action it left behind.
+              std::string message = report.message.empty()
+                                        ? "hvp callback raised"
+                                        : report.message;
+              const std::string cause_msg =
+                  nb::cast<std::string>(nb::str(hvp_exc_value));
+              if (!cause_msg.empty())
+                message += ": " + cause_msg;
+              nb::object type =
+                  nb::module_::import_("gpr_optim.errors").attr("OracleError");
+              nb::object error = type(message);
+              error.attr("report") = nb::cast(report);
+              PyObject *cause = hvp_exc_value.ptr();
+              if (!PyExceptionInstance_Check(cause)) {
+                PyObject *inst = PyObject_CallOneArg(hvp_exc_type.ptr(), cause);
+                if (inst)
+                  cause = inst;
+                else
+                  Py_INCREF(cause);
+              } else {
+                Py_INCREF(cause);
+              }
+              if (hvp_exc_tb.is_valid() && !hvp_exc_tb.is_none())
+                PyException_SetTraceback(cause, hvp_exc_tb.ptr());
+              Py_INCREF(cause);
+              PyException_SetCause(error.ptr(), cause);
+              PyException_SetContext(error.ptr(), cause);
+              PyErr_SetObject(type.ptr(), error.ptr());
+              throw nb::python_error();
+            }
+            check_derivative(report);
+            return nb::make_tuple(energy, gradient, energy_variance,
+                                  gradient_variance, report);
+          },
+          "training"_a, "added"_a, "queries"_a,
+          "options"_a = posterior::DerivativeOptions(),
+          "hessian"_a.none() = nb::none(), "hvp"_a.none() = nb::none(),
+          "Condition the fitted posterior on added (energies, gradients, and "
+          "optional exact Hessian or HVP callback at a fixed point) at its "
+          "current hyperparameters, then predict at queries. training is the "
+          "Observation the model was fitted on and is extended in place. "
+          "Returns (energy, gradient, energy_variance, gradient_variance, "
+          "report).");
 
   // --- Student-t Process Regression ---
   nb::class_<gpr::StudentTProcessRegression, gpr::GaussianProcessRegression>(
@@ -3694,7 +4340,23 @@ NB_MODULE(_core, m) {
             check_image_index(i, self.path->numImages());
             return self.path->image(i).positions;
           },
-          "i"_a, "Return the positions of image i as a 1D numpy array.");
+          "i"_a, "Return the positions of image i as a 1D numpy array.")
+      .def(
+          "prefactor",
+          [](const gpr::neb::GPNEBResult &self, HtstPoint point) {
+            const int index = static_cast<int>(point);
+            if (index < GPR_HTST_REACTANT || index > GPR_HTST_PRODUCT ||
+                !self.harmonic_halves[static_cast<std::size_t>(index)])
+              raise_gpridge("UnsupportedError",
+                            "this search did not compute a prefactor half "
+                            "for this point");
+            const htst::Half &stored =
+                *self.harmonic_halves[static_cast<std::size_t>(index)];
+            return padded(stored, stored.n_coords);
+          },
+          "point"_a,
+          "The HTST half this search computed at point. It stays with the "
+          "result when a later search replaces the thread's last halves.");
 
   m.def(
       "status_name",
@@ -4218,13 +4880,18 @@ NB_MODULE(_core, m) {
         // neb_request_sidpp belongs to a C-API search and must not reach the
         // next one.
         const gpr::capi::detail::NebRequestScope request_scope;
+        std::optional<gpr::InputParameters> search_params;
+        std::optional<gpr::AtomsConfiguration> search_atoms;
+        if (!gp_params.is_none())
+          search_params = make_input_parameters(nb::cast<nb::dict>(gp_params));
+        if (!atoms_config.is_none())
+          search_atoms = nb::cast<gpr::AtomsConfiguration>(atoms_config);
         // Synthesize gp_setup callback when params + atoms_config
         // are supplied; required for the GP-OIE branch to build its
         // internal surrogate.
-        if (!gp_params.is_none() && !atoms_config.is_none()) {
-          auto p_dict = nb::cast<nb::dict>(gp_params);
-          auto a_cfg = nb::cast<gpr::AtomsConfiguration>(atoms_config);
-          auto built = make_input_parameters(p_dict);
+        if (search_params && search_atoms) {
+          auto a_cfg = *search_atoms;
+          auto built = *search_params;
           const int scalapack_block_size = config.scalapack_block_size;
           const int scalapack_nprow = config.scalapack_nprow;
           config.gp_setup =
@@ -4248,10 +4915,24 @@ NB_MODULE(_core, m) {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
         };
+        const htst::SearchRequest request = htst::takeSearchRequest();
+        htst::lastSearchHalves() = {};
+        if (search_atoms)
+          htst::validateSearchRequest(request, *search_atoms, initial.size());
+        htst::EvaluationRecord record;
+        const gpr::neb::NEBOracle search_oracle =
+            recording_oracle(cpp_oracle, record, request.enabled);
+        const htst::GradientOracle prefactor_gradient =
+            request.enabled ? python_gradient(py_oracle)
+                            : htst::GradientOracle{};
         {
           nb::gil_scoped_release release;
-          return gpr::neb::gpNEB(cpp_oracle, initial, final_state, n_images,
-                                 config);
+          gpr::neb::GPNEBResult result = gpr::neb::gpNEB(
+              search_oracle, initial, final_state, n_images, config);
+          store_band_halves(record, initial, final_state, result, search_params,
+                            search_atoms, prefactor_gradient, request);
+          result.harmonic_halves = htst::lastSearchHalves();
+          return result;
         }
       },
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
@@ -4368,12 +5049,17 @@ NB_MODULE(_core, m) {
          nb::object gp_params, nb::object atoms_config,
          nb::object policy) -> gpr::neb::OCINEBResult {
         const gpr::capi::detail::NebRequestScope request_scope;
+        std::optional<gpr::InputParameters> search_params;
+        std::optional<gpr::AtomsConfiguration> search_atoms;
+        if (!gp_params.is_none())
+          search_params = make_input_parameters(nb::cast<nb::dict>(gp_params));
+        if (!atoms_config.is_none())
+          search_atoms = nb::cast<gpr::AtomsConfiguration>(atoms_config);
         // gp_setup callback: required for the GP-OIE branch and
         // for the OCINEB dimer to build the per-image surrogate.
-        if (!gp_params.is_none() && !atoms_config.is_none()) {
-          auto p_dict = nb::cast<nb::dict>(gp_params);
-          auto a_cfg = nb::cast<gpr::AtomsConfiguration>(atoms_config);
-          auto built = make_input_parameters(p_dict);
+        if (search_params && search_atoms) {
+          auto a_cfg = *search_atoms;
+          auto built = *search_params;
           const int scalapack_block_size = config.scalapack_block_size;
           const int scalapack_nprow = config.scalapack_nprow;
           config.gp_setup =
@@ -4397,6 +5083,16 @@ NB_MODULE(_core, m) {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
         };
+        const htst::SearchRequest request = htst::takeSearchRequest();
+        htst::lastSearchHalves() = {};
+        if (search_atoms)
+          htst::validateSearchRequest(request, *search_atoms, initial.size());
+        htst::EvaluationRecord record;
+        const gpr::neb::NEBOracle search_oracle =
+            recording_oracle(cpp_oracle, record, request.enabled);
+        const htst::GradientOracle prefactor_gradient =
+            request.enabled ? python_gradient(py_oracle)
+                            : htst::GradientOracle{};
         // Session shared across the NEB + dimer phases.
         gpr::neb::ActiveLearningSession session;
         session.gp_setup = config.gp_setup;
@@ -4405,9 +5101,14 @@ NB_MODULE(_core, m) {
           // Refined variant so the bindings share the CLI's certificate-driven
           // band refinement; with config.band_refinement_max == 0 (default)
           // it is exactly runOCINEB.
-          return gpr::neb::runOCINEBRefined(cpp_oracle, initial, final_state,
-                                            n_images, config, oci_config,
-                                            session);
+          gpr::neb::OCINEBResult result =
+              gpr::neb::runOCINEBRefined(search_oracle, initial, final_state,
+                                         n_images, config, oci_config, session);
+          store_band_halves(record, initial, final_state, result.neb_result,
+                            search_params, search_atoms, prefactor_gradient,
+                            request);
+          result.neb_result.harmonic_halves = htst::lastSearchHalves();
+          return result;
         }
       },
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
@@ -4597,15 +5298,162 @@ NB_MODULE(_core, m) {
         };
         const gpr::policy::TrainingPolicy *policy_ptr =
             policy_holder ? &(*policy_holder) : nullptr;
+        const htst::SearchRequest request = htst::takeSearchRequest();
+        htst::lastSearchHalves() = {};
+        htst::validateSearchRequest(request, atoms_config, x_init.size());
+        htst::EvaluationRecord record;
+        const gpr::optim::OracleFn search_oracle =
+            recording_oracle(cpp_oracle, record, request.enabled);
+        const htst::GradientOracle prefactor_gradient =
+            request.enabled ? python_gradient(py_oracle)
+                            : htst::GradientOracle{};
         {
           nb::gil_scoped_release release;
-          return gpr::optim::gp_minimize(cpp_oracle, x_init, atoms_config,
-                                         config, policy_ptr);
+          gpr::optim::MinimizationResult result = gpr::optim::gp_minimize(
+              search_oracle, x_init, atoms_config, config, policy_ptr);
+          if (request.enabled) {
+            htst::lastSearchHalves()[GPR_HTST_REACTANT] =
+                htst::minimumHalf(record, result.x_final, atoms_config,
+                                  prefactor_gradient, request);
+          }
+          return result;
         }
       },
       "oracle"_a, "x_init"_a, "atoms_config"_a,
       "config"_a = gpr::optim::MinimizationConfig(), "policy"_a = nb::none(),
       "Run GP-accelerated geometry minimization.");
+
+  // --- Harmonic (Vineyard) prefactors ---
+  m.def(
+      "htst_half_from_hessian",
+      [](const Eigen::MatrixXd &hessian, const Eigen::VectorXd &x,
+         htst::Kind kind, const HtstOptions &options,
+         std::optional<Eigen::VectorXd> masses) {
+        if (hessian.rows() != x.size() || hessian.cols() != x.size())
+          raise_gpridge("InvalidArgumentError",
+                        "hessian must be n_coords x n_coords");
+        return padded(htst::fromHessian(hessian, x, kind, options.core(masses)),
+                      x.size());
+      },
+      "hessian"_a, "x"_a, "kind"_a, "options"_a = HtstOptions(),
+      "masses"_a = nb::none(),
+      "HTST half of a caller-supplied Hessian (source MEASURED).");
+
+  m.def(
+      "htst_half",
+      [](const Eigen::VectorXd &x, htst::Kind kind,
+         gpr::GaussianProcessRegression *model, nb::object oracle,
+         const HtstOptions &options, std::optional<Eigen::VectorXd> masses) {
+        const bool needs_model = options.mode != htst::Mode::Measured;
+        if (needs_model && model == nullptr)
+          raise_gpridge("InvalidArgumentError", "this mode needs a model");
+        if (needs_model && (!model->isDecomposedSuccessfully() ||
+                            model->getAlpha().size() <= 0 ||
+                            model->fittedObservations().R.rows() == 0))
+          raise_gpridge("NotTrainedError",
+                        "model not trained; call optimize() first");
+        if (needs_model && x.size() != model->fittedObservations().R.cols())
+          raise_gpridge("InvalidArgumentError",
+                        "x must match the model's coordinate count");
+        bool has_conditioned_hessian = false;
+        if (needs_model && options.mode == htst::Mode::Refined &&
+            oracle.is_none()) {
+          Eigen::MatrixXd fixed_hessian;
+          has_conditioned_hessian =
+              model->findConditionedHessian(x, fixed_hessian);
+        }
+        const bool needs_oracle =
+            options.mode != htst::Mode::Surrogate && !has_conditioned_hessian;
+        if (needs_oracle && oracle.is_none())
+          raise_gpridge("InvalidArgumentError", "this mode needs an oracle");
+        const htst::GradientOracle gradient =
+            !oracle.is_none() ? python_gradient(nb::cast<nb::callable>(oracle))
+                              : htst::GradientOracle{};
+        const htst::Options core = options.core(masses);
+        if (options.mode == htst::Mode::Measured)
+          return padded(htst::measured(gradient, x, kind, core), x.size());
+        if (options.mode == htst::Mode::Surrogate)
+          return padded(htst::surrogate(*model, x, kind, core), x.size());
+        return padded(htst::refined(*model, gradient, x, kind, core), x.size());
+      },
+      "x"_a, "kind"_a, "model"_a.none() = nb::none(), "oracle"_a = nb::none(),
+      "options"_a = HtstOptions(), "masses"_a = nb::none(),
+      "HTST half at x. REFINED starts from the model's posterior-mean "
+      "Hessian and measures soft or uncertain directions with the oracle "
+      "(x -> (energy, gradient)) until ln_sum moves less than tolerance; "
+      "MEASURED central-differences the oracle; SURROGATE uses the model "
+      "alone. ln_sum_std is a probabilistic estimate, not a bound.");
+
+  m.def(
+      "htst_ln_prefactor",
+      [](const htst::Half &minimum, const htst::Half &saddle) {
+        const gpr_htst_half_t c_minimum = half_to_c(minimum);
+        const gpr_htst_half_t c_saddle = half_to_c(saddle);
+        double ln_nu = 0.0;
+        double ln_nu_std = 0.0;
+        const int rc =
+            gpr_htst_ln_prefactor(&c_minimum, &c_saddle, &ln_nu, &ln_nu_std);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+        return std::make_pair(ln_nu, ln_nu_std);
+      },
+      "minimum"_a, "saddle"_a,
+      "(ln nu, std) = ln_sum(minimum) - ln_sum(saddle). Raises "
+      "InvalidArgumentError unless both halves are usable, and "
+      "UnitMismatchError when their omega_scale differ.");
+
+  m.def(
+      "request_prefactor",
+      [](std::optional<HtstOptions> options,
+         std::optional<Eigen::VectorXd> masses) {
+        gpr_htst_options_t parsed = gpr_htst_options_defaults();
+        parsed.mode = GPR_HTST_SURROGATE;
+        if (options)
+          parsed = options->c();
+        const int rc = gpr_request_prefactor(
+            &parsed, masses ? masses->data() : nullptr,
+            masses ? static_cast<int>(masses->size()) : 0);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "options"_a = nb::none(), "masses"_a = nb::none(),
+      "Opt this thread's later searches (gp_neb, run_ocineb, gp_minimize "
+      "and the neb_search_* drivers, including local and periodic bands) "
+      "into prefactor halves. Searches stay off until this call. None "
+      "sets enabled = 1 and SURROGATE, which adds no oracle call.");
+
+  m.def(
+      "search_prefactor",
+      [](HtstPoint point) {
+        const int index = static_cast<int>(point);
+        const auto &stored = htst::lastSearchHalves()[index];
+        const int n_coords = stored ? stored->n_coords : 0;
+        gpr_htst_half_t half{};
+        half.struct_size = sizeof(half);
+        std::vector<double> frequencies(static_cast<std::size_t>(n_coords));
+        std::vector<int> measured(static_cast<std::size_t>(n_coords));
+        const int rc = gpr_search_prefactor_checked(
+            index, &half, n_coords ? frequencies.data() : nullptr,
+            frequencies.size(), n_coords ? measured.data() : nullptr,
+            measured.size(), n_coords);
+        if (rc == GPR_ERR_UNSUPPORTED)
+          raise_gpridge("UnsupportedError",
+                        "no prefactor half was computed for this point by "
+                        "this thread's last search (gp_neb and run_ocineb "
+                        "need atoms_config)");
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+        htst::Half out = half_from_c(half, frequencies, measured);
+        if (stored)
+          out.message = stored->message;
+        else if (out.status == htst::Status::Unavailable) {
+          const char *err = gpr_last_error();
+          if (err && *err)
+            out.message = err;
+        }
+        return out;
+      },
+      "point"_a, "The HTST half of this thread's last search at point.");
 
   // --- Train-phase timing, serial mode, MPI/OpenMP/ABI introspection,
   //     and analytical C API potentials ---
@@ -4661,6 +5509,16 @@ NB_MODULE(_core, m) {
       "enabled"_a,
       "Select Eigen serial factor/solves (True) or OpenMP panel kernels "
       "(False).");
+  m.def(
+      "build_info",
+      []() {
+        nb::dict info;
+        info["sbom_sha256"] = GPR_SBOM_SHA256;
+        info["source_date_epoch"] = GPR_SOURCE_DATE_EPOCH;
+        info["version"] = gpr_version();
+        return info;
+      },
+      "Digest and SOURCE_DATE_EPOCH compiled from gpr_sbom_digest.h.");
   m.def(
       "version_components",
       []() {

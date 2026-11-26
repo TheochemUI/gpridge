@@ -163,6 +163,44 @@ GaussianProcessRegression::getDispatchedMapMeanHessianActionsForTesting()
     return optimizer_state_->mean_hessian.dispatched_map_hessian_actions;
 }
 
+void GaussianProcessRegression::setConditionedHessian(
+    const Eigen::VectorXd& point, const Eigen::MatrixXd& hessian)
+{
+    if (!optimizer_state_) return;
+    auto& entries = optimizer_state_->conditioned_hessians;
+    for (auto& entry: entries) {
+        if (entry.point.size() == point.size() &&
+            (entry.point - point).lpNorm<Eigen::Infinity>() <=
+                1e-12 * std::max(1.0, point.lpNorm<Eigen::Infinity>())) {
+            entry.point = point;
+            entry.hessian = hessian;
+            return;
+        }
+    }
+    entries.push_back({point, hessian});
+}
+
+void GaussianProcessRegression::clearConditionedHessians() noexcept
+{
+    if (optimizer_state_) optimizer_state_->conditioned_hessians.clear();
+}
+
+bool GaussianProcessRegression::findConditionedHessian(
+    const Eigen::VectorXd& point, Eigen::MatrixXd& hessian_out) const
+{
+    if (!optimizer_state_) return false;
+    const auto& entries = optimizer_state_->conditioned_hessians;
+    for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
+        if (it->point.size() == point.size() &&
+            (it->point - point).lpNorm<Eigen::Infinity>() <=
+                1e-12 * std::max(1.0, point.lpNorm<Eigen::Infinity>())) {
+            hessian_out = it->hessian;
+            return true;
+        }
+    }
+    return false;
+}
+
 GaussianProcessRegression::GaussianProcessRegression(
     std::shared_ptr<const linalg::MpiCommunicator> communication)
     : GaussianProcessRegression()
@@ -237,6 +275,8 @@ void GaussianProcessRegression::setHyperparameterOptimizationMode(
 
 void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 {
+    // A caller-supplied physical Hessian is not a likelihood-noise cache.
+    // gpr_htst_half keeps using it after set_sigma2.
     full_cartesian_training_dimension_ = -1;
     if (atomic_environment_posterior_)
         atomic_environment_posterior_->invalidate();
@@ -865,6 +905,7 @@ EigenMatrix GaussianProcessRegression::symmetricMatrixInTrainingFactorLayout(
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
+    clearConditionedHessians();
     if (atomic_environment_model_) invalidateLikelihoodNoiseDependentState();
     atomic_environment_cutoff_ = std::isfinite(parameters.actdist_fro.value) &&
                                          parameters.actdist_fro.value > 0.0
