@@ -252,6 +252,28 @@ Eigen::MatrixXd wellPath()
     return path;
 }
 
+FreeEnergyObservations scaleEnergy(FreeEnergyObservations data, double factor)
+{
+    const double variance = factor * factor;
+    data.values *= factor;
+    data.gradients *= factor;
+    data.value_noise *= variance;
+    data.gradient_noise *= variance;
+    return data;
+}
+
+FreeEnergySurrogateConfig scaleNoise(FreeEnergySurrogateConfig config,
+                                     double factor)
+{
+    const double variance = factor * factor;
+    config.noise_variance *= variance;
+    config.jitter_variance *= variance;
+    if (config.gradient_noise_variance.size() != 0) {
+        config.gradient_noise_variance *= variance;
+    }
+    return config;
+}
+
 }  // namespace
 
 TEST(FreeEnergyRate, PathPosteriorMatchesDenseClosedForm)
@@ -544,4 +566,27 @@ TEST(FreeEnergyRate, RejectsInvalidRequests)
     const FreeEnergySurrogate untrained(1, {});
     EXPECT_THROW((void)untrained.pathRate(path, 0, 4, rateConfig(64, 1)),
                  std::logic_error);
+}
+
+TEST(FreeEnergyRate, EnergyRescaleLeavesTheSaddleFixed)
+{
+    // Scaled-Hessian eigenvalues have the unit of energy. Flooring them with
+    // the signal variance changes the Newton step under a constant rescaling
+    // of every energy and can stop the search short of the saddle.
+    constexpr double factor = 1e16;
+    const FreeEnergyObservations unit_data = wellData();
+    const FreeEnergySurrogateConfig unit_config;
+    FreeEnergySurrogate unit(2, unit_config);
+    unit.train(unit_data);
+    FreeEnergySurrogate scaled(2, scaleNoise(unit_config, factor));
+    scaled.train(scaleEnergy(unit_data, factor));
+
+    Eigen::MatrixXd path(3, 2);
+    path << -1.0, 0.0, 0.35, 0.25, 1.0, 0.0;
+    const KramersRateConfig rate = rateConfig(64, 3, 2);
+    const KramersRateSummary unit_rate = unit.pathRate(path, 0, 2, rate);
+    const KramersRateSummary scaled_rate = scaled.pathRate(path, 0, 2, rate);
+    EXPECT_LT(unit_rate.saddle.norm(), 1e-3);
+    EXPECT_NEAR(scaled_rate.saddle[0], unit_rate.saddle[0], 1e-4);
+    EXPECT_NEAR(scaled_rate.saddle[1], unit_rate.saddle[1], 1e-4);
 }
