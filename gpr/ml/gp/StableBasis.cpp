@@ -4323,10 +4323,11 @@ bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
     // Clamping an overflowing ratio to +/-1, or dropping a large negative
     // eigenvalue, hides an input that is not a covariance. A negative
     // eigenvalue inside the rounding tolerance is the rounding of a singular
-    // posterior; only that one is projected onto the PSD cone. The tolerance
-    // is the normwise residual of an order-n symmetric eigenproblem,
-    // n^2 eps max(1, max |R_ij|). The congruence by sqrt(diagonal) then
-    // preserves the cancellation-free marginal variances.
+    // posterior; only that one is projected onto the PSD cone. Forming the
+    // correlation cancels O(1) terms, so an entry can be wrong by about
+    // sqrt(eps) times its scale, and that perturbation moves an eigenvalue
+    // by at most n times the largest entry. The congruence by sqrt(diagonal)
+    // then preserves the cancellation-free marginal variances.
     Eigen::MatrixXd correlation =
         Eigen::MatrixXd::Identity(covariance.rows(), covariance.cols());
     for (Eigen::Index column = 0; column < covariance.cols(); ++column) {
@@ -4352,7 +4353,7 @@ bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
     const double entry_scale = std::max(1.0, correlation.cwiseAbs().maxCoeff());
     const double rows = static_cast<double>(correlation.rows());
     const double tolerance =
-        rows * rows * std::numeric_limits<double>::epsilon() * entry_scale;
+        rows * std::sqrt(std::numeric_limits<double>::epsilon()) * entry_scale;
     if (!std::isfinite(tolerance) ||
         !(raw_eigenvalues.minCoeff() >= -tolerance))
         return false;
