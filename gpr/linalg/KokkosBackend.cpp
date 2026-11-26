@@ -480,15 +480,16 @@ double KokkosFactor::schurRelativeError() const
 {
     if (order_ <= 0) return std::numeric_limits<double>::epsilon();
     const double frobenius = lowerFrobeniusNorm();
-    const auto solve = [this](bool transpose) {
-        return [this, transpose](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-            const EigenMatrix rhs = v;
-            return (transpose ? backward(rhs) : forward(rhs)).col(0);
-        };
-    };
-    const double inverse_norm1 =
-        estimateLowerInverseNorm1(order_, solve(false), solve(true));
-    return choleskySchurRelativeError(order_, frobenius, inverse_norm1);
+    // ||L^-1||_1 is the 1-norm of the computed inverse, not the Hager lower
+    // bound. A lower bound is not an error bound.
+    const EigenMatrix identity = EigenMatrix::Identity(order_, order_);
+    const EigenMatrix inverse_columns = forward(identity);
+    double computed = std::numeric_limits<double>::infinity();
+    if (inverse_columns.rows() == order_ && inverse_columns.cols() == order_ &&
+        inverse_columns.allFinite())
+        computed = inverse_columns.cwiseAbs().colwise().sum().maxCoeff();
+    return choleskySchurRelativeError(
+        order_, frobenius, upperInverseNorm1FromComputed(computed, order_));
 }
 
 EigenMatrix KokkosFactor::forward(const EigenMatrix& rhs) const
