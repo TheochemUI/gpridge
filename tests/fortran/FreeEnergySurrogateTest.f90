@@ -62,6 +62,20 @@ program free_energy_surrogate_test
   if (stat /= GPR_ERR_INVALID_ARG .or. fes%n_observations() /= 35) &
       error stop 'gradients without their noise and flags'
 
+  ! Same number of entries as grad, stored in the other order.
+  message = ''
+  call fes%train(s, F, F_noise, transpose(grad), grad_noise, present_rows, &
+      stat=stat, errmsg=message)
+  if (stat /= GPR_ERR_INVALID_ARG .or. fes%n_observations() /= 35 .or. &
+      index(message, 'grad_F needs the shape of s') == 0) &
+      error stop 'transposed grad_F'
+  message = ''
+  call fes%train(s, F, F_noise, grad, transpose(grad_noise), present_rows, &
+      stat=stat, errmsg=message)
+  if (stat /= GPR_ERR_INVALID_ARG .or. fes%n_observations() /= 35 .or. &
+      index(message, 'grad_noise_var needs the shape of s') == 0) &
+      error stop 'transposed grad_noise_var'
+
   query(:, 1) = [-0.7_c_double, 0.2_c_double]
   query(:, 2) = [0.3_c_double, -0.4_c_double]
   call fes%predict(query, mean, mean_grad, var, stat=stat)
