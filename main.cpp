@@ -1754,14 +1754,14 @@ CliArgs parseCli(int argc, char** argv)
     // [oracle] of a TOML --config names the oracle as it does for gprn. A
     // flag given on the command line wins over the file. The same file's
     // vibrational stencil is the baseline unless --vibrational-stencil
-    // was passed.
-    if (!args.config_file.empty()) {
+    // was passed. isTomlConfigPath is the gate: a non-TOML path such as
+    // params.bin is left unread.
+    if (gpr::io::isTomlConfigPath(args.config_file)) {
         gpr::io::OracleSelection oracle;
         try {
             gpr::io::UnifiedConfigMessage message(
                 args.config_file, gpr::io::UnifiedConfigMethod::Dimer);
-            if (gpr::io::isTomlConfigPath(args.config_file))
-                oracle = gpr::io::readOracleSelection(message.reader());
+            oracle = gpr::io::readOracleSelection(message.reader());
             if (!args.vibrational_stencil_set &&
                 message.reader().getMethod().isDimer()) {
                 const auto mode = message.reader()
@@ -1778,21 +1778,19 @@ CliArgs parseCli(int argc, char** argv)
                       << error.what() << "\n";
             std::exit(1);
         }
-        if (gpr::io::isTomlConfigPath(args.config_file)) {
-            if (!args.potential_set && !oracle.potential.empty()) {
-                args.potential = oracle.potential;
-                args.potential_set = true;
-            }
-            if (args.potential_parameters.empty())
-                args.potential_parameters = std::move(oracle.potential_config);
-            if (args.potential_library.empty())
-                args.potential_library = oracle.library_path;
-            if (args.potential_params.empty()) {
-                args.potential_params = oracle.params_path;
-                args.potential_payload = std::move(oracle.opaque_payload);
-            }
-            if (args.plugin_name.empty()) args.plugin_name = oracle.plugin_name;
+        if (!args.potential_set && !oracle.potential.empty()) {
+            args.potential = oracle.potential;
+            args.potential_set = true;
         }
+        if (args.potential_parameters.empty())
+            args.potential_parameters = std::move(oracle.potential_config);
+        if (args.potential_library.empty())
+            args.potential_library = oracle.library_path;
+        if (args.potential_params.empty()) {
+            args.potential_params = oracle.params_path;
+            args.potential_payload = std::move(oracle.opaque_payload);
+        }
+        if (args.plugin_name.empty()) args.plugin_name = oracle.plugin_name;
     }
 #endif
 
