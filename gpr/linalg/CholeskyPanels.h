@@ -76,6 +76,19 @@ public:
         return result;
     }
 
+    /// The dense lower factor, zero above the diagonal. O(n^2) storage, so
+    /// for conditioning estimates and tests, not for solves.
+    [[nodiscard]] Eigen::MatrixXd toLower() const
+    {
+        Eigen::MatrixXd lower = Eigen::MatrixXd::Zero(order_, order_);
+        for (Eigen::Index i = 0; i < panelCount(); ++i) {
+            const auto& part = panels_[static_cast<std::size_t>(i)];
+            lower.block(part.first, part.first, order_ - part.first,
+                        part.columns) = panel(i);
+        }
+        return lower;
+    }
+
     [[nodiscard]] Eigen::Index panelCount() const noexcept
     {
         return static_cast<Eigen::Index>(panels_.size());

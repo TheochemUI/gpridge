@@ -25,10 +25,25 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     failedOptim = false;
     exhaustedIterationBudget = false;
     completedIterations = 0;
+    hessianVectorFallback = false;
     if (settings.common.stop_requested &&
         settings.common.stop_requested()) {
         failedOptim = true;
         return;
+    }
+
+    // Without the product nlml_hessian_vector runs as finite_difference:
+    // no curvature callback, so rgmin probes the gradient itself.
+    bool hessian_vector_curvature =
+        settings.curvature_mode == gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR;
+    if (hessian_vector_curvature && !holderHasNlmlHessianVector(holder)) {
+        hessian_vector_curvature = false;
+        hessianVectorFallback = true;
+        if (settings.common.report_level >= 1) {
+            gpr::io::LogManager log_man;
+            log_man << " nlml_hessian_vector: this objective has no exact NLML "
+                       "Hessian-vector product; finite_difference curvature\n";
+        }
     }
 
     const MapObjectiveConfig map_cfg =
@@ -81,12 +96,24 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     rgmin_report_t report{};
     const rgmin_status_t st = rgmin_minimize_scg_with_options(
         &rgminEval<Ctx>, &rgminGrad<Ctx>,
-        ctx.exact_curvature ? &rgminCurv<Ctx> : nullptr, &ctx, xt.get(), &ctrl,
-        &params, &options, &report);
+        hessian_vector_curvature ? &rgminNlmlHessianVectorCurv<Ctx>
+        : ctx.exact_curvature    ? &rgminCurv<Ctx>
+                                 : nullptr,
+        &ctx, xt.get(), &ctrl, &params, &options, &report);
+    completedIterations = static_cast<int>(report.steps);
     if (settings.common.stop_requested &&
         settings.common.stop_requested()) {
         failedOptim = true;
         return;
+    }
+    if (ctx.hessian_vector_fallback) {
+        hessianVectorFallback = true;
+        if (settings.common.report_level >= 1) {
+            gpr::io::LogManager log_man;
+            log_man << " nlml_hessian_vector: the exact NLML Hessian-vector "
+                       "product failed during the fit; rgmin's "
+                       "finite_difference probe took the later curvatures\n";
+        }
     }
     if (ctx.failure.failed()) {
         if (settings.common.report_level >= 1) ctx.failure.report();
@@ -99,7 +126,6 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         failedOptim = true;
         return;
     }
-    completedIterations = static_cast<int>(report.steps);
     if (ctrl.maxiter > 0 && report.steps >= ctrl.maxiter) {
         failedOptim = true;
         exhaustedIterationBudget = true;

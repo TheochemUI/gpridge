@@ -6,6 +6,7 @@
 #define GPR_AUXILIARY_INVERSEDISTANCEDESCRIPTOR_H_
 
 #include <Eigen/Core>
+#include <utility>
 #include <vector>
 
 #include "../../backend/Macros.h"
@@ -68,6 +69,12 @@ public:
         const AtomsConfiguration& conf_info);
 
     static std::vector<int> featurePairtypes(
+        const AtomsConfiguration& conf_info, double far_radius);
+
+    /// The (first, second) atom indices of each feature, in feature order,
+    /// in the index vocabulary of CutoffPairFeature. Far-field features name
+    /// their linear source in place of the second atom.
+    static std::vector<std::pair<Eigen::Index, Eigen::Index>> featurePairs(
         const AtomsConfiguration& conf_info, double far_radius);
 
     /**

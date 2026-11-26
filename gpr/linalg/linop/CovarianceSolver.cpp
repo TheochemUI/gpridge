@@ -26,6 +26,15 @@ bool sameEntries(const EigenMatrix& a, const EigenMatrix& b)
 
 }  // namespace
 
+Eigen::VectorXd CovarianceSolver::posteriorVarianceDiagonal(
+    const EigenMatrix& B, const Eigen::VectorXd& prior) const
+{
+    if (prior.size() != B.cols())
+        throw std::invalid_argument(
+            "posterior prior and cross covariance disagree");
+    return prior - quadraticDiagonal(B);
+}
+
 const EigenMatrix* DenseResultCache::inverse(const EigenMatrix& factor) const
 {
     return factor.size() != 0 && inverse_valid_ &&
@@ -182,6 +191,41 @@ Eigen::VectorXd DenseCholeskySolver::quadraticDiagonal(
     if (resident_) return resident_->squaredNorms(B);
 #endif
     return backend_.forward_solve_mat_colwise_squared_norm(factor_, B);
+}
+
+Eigen::VectorXd DenseCholeskySolver::posteriorVarianceDiagonal(
+    const EigenMatrix& B, const Eigen::VectorXd& prior) const
+{
+#ifdef GPR_LINALG_KOKKOS
+    // The resident factor is the one whiten, solve and quadraticDiagonal
+    // use, so the variance must come from it too: the host factor_ can be
+    // empty, or a different factorization than the mean's.
+    if (resident_) {
+        if (!stablePosteriorVarianceEnabled())
+            return prior - resident_->squaredNorms(B);
+        return borderedCholeskyDiagonalWith(prior, resident_->forward(B), [&] {
+            return resident_->schurRelativeError();
+        });
+    }
+#endif
+    return backend_.bordered_cholesky_diagonal(factor_, B, prior);
+}
+
+double DenseCholeskySolver::schurRelativeError() const
+{
+    const double compensated =
+        static_cast<double>(kStablePosteriorVarianceRoundoffUlps) *
+        std::numeric_limits<double>::epsilon();
+#ifdef GPR_LINALG_KOKKOS
+    if (resident_) return resident_->schurRelativeError();
+#endif
+    if (factor_.size() != 0) return denseCholeskySchurRelativeError(factor_);
+#ifdef GPR_LINALG_SCALAPACK
+    if (backend_.distributed().has_cached_L())
+        return backend_.cached_factor_schur_relative_error(
+            static_cast<int>(order()));
+#endif
+    return compensated;
 }
 
 KrylovCovarianceSolver::KrylovCovarianceSolver(

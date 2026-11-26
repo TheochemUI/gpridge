@@ -70,7 +70,22 @@ void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
             double ls = std::pow(10.0, log_ls);
             double noise_var = std::pow(10.0, log_noise);
 
-            auto [K_XX, K_cross, k_diag] = kernel_builder(ls, noise_var);
+            // A builder may set shared kernel state before it assembles
+            // the matrices (runBMAGrid writes the length scale, sigma2 and
+            // the distance scratch), so one grid point builds at a time.
+            EigenMatrix K_XX;
+            std::exception_ptr build_failure;
+#ifdef USE_OPENMP
+#pragma omp critical(gpr_model_averaging_builder)
+#endif
+            {
+                try {
+                    K_XX = std::get<0>(kernel_builder(ls, noise_var));
+                } catch (...) {
+                    build_failure = std::current_exception();
+                }
+            }
+            if (build_failure) std::rethrow_exception(build_failure);
 
             if (K_XX.rows() != y.size() || K_XX.cols() != y.size() ||
                 !K_XX.allFinite()) {

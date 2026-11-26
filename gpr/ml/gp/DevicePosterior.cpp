@@ -3,7 +3,11 @@
 #include "../GaussianProcessRegression.h"
 
 #ifdef GPR_LINALG_KOKKOS
+#include <cstring>
+#include <vector>
+
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../linalg/ExactSchur.h"
 #include "../../linalg/KokkosMolecularPosterior.h"
 #include "../../linalg/TeamFactor.h"
 
@@ -151,8 +155,50 @@ bool GaussianProcessRegression::devicePosteriorGradient(
 {
     if (!hasDevicePosterior()) return false;
     const auto before = device_posterior_->stats();
-    gradient = device_posterior_->gradient(
-        theta_includes_likelihood_noise_ ? likelihoodNoiseVariance() : 0.0);
+    const double noise =
+        theta_includes_likelihood_noise_ ? likelihoodNoiseVariance() : 0.0;
+    // Inside a tied objective the members of a tie group hold one length,
+    // and the optimizer reads only the sum of their derivatives. The device
+    // then contracts each group once. A group splits into its active and its
+    // held members: the active sum goes to the first active member, where
+    // the mask below keeps it and the tie reduction adds it to the leader;
+    // the held sum is dropped, as the mask would drop its entries. Any other
+    // caller, and a point where the lengths of a group differ, gets one
+    // derivative per pair type.
+    std::vector<int> type_group, group_slot;
+    const auto& length_matrix = sexpat_cov_func->getLengthScaleRef();
+    const Eigen::Index types = length_matrix.size();
+    if (tied_length_scale_gradient_ && lengthScaleTiesActive(types)) {
+        const auto& ties = length_scale_ties_;
+        const auto& active = scg_opt_settings.active_parameters;
+        const double* length = length_matrix.data();
+        const std::size_t count = static_cast<std::size_t>(types);
+        std::vector<int> active_group(count, -1), held_group(count, -1);
+        type_group.resize(count);
+        bool tied = true;
+        for (std::size_t t = 0; t < count; ++t) {
+            const auto leader = static_cast<std::size_t>(ties.leader[t]);
+            if (leader >= count ||
+                std::memcmp(&length[t], &length[leader], sizeof(double)) != 0) {
+                tied = false;
+                break;
+            }
+            const bool is_active = t + 1 >= active.size() || active[t + 1];
+            int& group = (is_active ? active_group : held_group)[leader];
+            if (group < 0) {
+                group = static_cast<int>(group_slot.size());
+                group_slot.push_back(is_active ? static_cast<int>(t) : -1);
+            }
+            type_group[t] = group;
+        }
+        if (!tied) {
+            type_group.clear();
+            group_slot.clear();
+        }
+    }
+    gradient = type_group.empty()
+                   ? device_posterior_->gradient(noise)
+                   : device_posterior_->gradient(noise, type_group, group_slot);
     ++DeviceResidency::gradients;
     accountDeviceTransfers(before, device_posterior_->stats());
     const FieldMatrixd prior = sexpat_cov_func->calculateLogPriorGradient();
@@ -178,8 +224,10 @@ bool GaussianProcessRegression::predictDevicePosterior(Observation& image,
     aux::AuxiliaryFunctionality auxiliary;
     auxiliary.assembleMatrixOfRepetitiveCoordinates(image.R, rows, indices);
     const auto before = device_posterior_->stats();
-    device_posterior_->predict(rows, indices, variance ? nullptr : &result,
-                               variance ? &result : nullptr);
+    device_posterior_->predict(
+        rows, indices, variance ? nullptr : &result,
+        variance ? &result : nullptr,
+        variance && linalg::stablePosteriorVarianceEnabled());
     ++DeviceResidency::predictions;
     accountDeviceTransfers(before, device_posterior_->stats());
     if (variance) {

@@ -81,8 +81,19 @@ for test in json.loads(Path('meson-info/intro-tests.json').read_text()):
 pretestopts = local_native_environment + 'python3 -c ' + shlex.quote(local_rust_prebuild) + ' && '
 runtest = 'meson test --no-rebuild --print-errorlogs --num-processes=4'
 
+# The drivers load the saddle library of rgsaddle (the kappa dimer, the
+# converged-saddle check) by path; it is a Cargo library the Meson build does
+# not link, built here from the revision the rgsaddle wrap pins, with its C
+# API, and named in the module.
+postinstallcmds = [local_native_environment +
+    'cargo build --release --locked --features capi '
+    '--manifest-path %(start_dir)s/subprojects/rgsaddle-headers/Cargo.toml '
+    '--target-dir %(builddir)s/rgsaddle-target && '
+    'install -m 755 %(builddir)s/rgsaddle-target/release/librgsaddle.so %(installdir)s/lib/']
+modextravars = {'RGSADDLE_LIBRARY': '%(installdir)s/lib/librgsaddle.so'}
+
 sanity_check_paths = {
-    'files': ['bin/gprn', 'bin/gprd', 'lib/libgpr_optim.so'],
+    'files': ['bin/gprn', 'bin/gprd', 'lib/libgpr_optim.so', 'lib/librgsaddle.so'],
     'dirs': ['include'],
 }
 sanity_check_commands = [('gprn', '--help'), ('gprd', '--help')]

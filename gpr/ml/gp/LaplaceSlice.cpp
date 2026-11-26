@@ -675,6 +675,8 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
                 ? 0
                 : static_cast<std::size_t>(mpi_rank) * M_per_rank;
 
+        std::vector<linalg::ExactSum> within_sample_exact(
+            static_cast<std::size_t>(n_query));
         for (std::size_t i = 0; i < M_local; ++i) {
             const std::size_t k_global = local_base + i;
             if (k_global >= M) break;
@@ -710,26 +712,23 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
             removeKernelNuggetFromDiagonal(R_mod, k_diag);
 
             const Eigen::VectorXd sigma2_k = (k_diag - quad_form).cwiseMax(0.0);
-            // Weighted sum: w_k * sigma_k^2. Slice arm w_k = 1/M
-            // recovers the unweighted average post-Allreduce. PSIS arm
-            // uses the per-sample importance weight directly.
-            within_sample_local += w[k_global] * sigma2_k;
+            const double wk = w[k_global];
+            for (Eigen::Index j = 0; j < n_query; ++j) {
+                within_sample_exact[static_cast<std::size_t>(j)].addProduct(
+                    wk, sigma2_k(j));
+            }
         }
 
 #ifdef GPR_LINALG_SCALAPACK
-        // Sum-reduce the per-rank within-sample contribution. The
-        // alpha + theta global cache means every rank computes the
-        // same between-sample variance independently below; only the
-        // within-sample term needs a collective. Skipped in
-        // deterministic-grid layout because every rank already
-        // computed the same total over all M samples (no rank
-        // partition).
         if (!deterministic_layout && mpi_up && mpi_size > 1) {
-            MPI_Allreduce(MPI_IN_PLACE, within_sample_local.data(),
-                          static_cast<int>(n_query), MPI_DOUBLE, MPI_SUM,
-                          mpiContext().comm);
+            linalg::exact_sum_bcast(within_sample_exact.data(),
+                                    static_cast<int>(n_query), mpiContext());
         }
 #endif
+        for (Eigen::Index j = 0; j < n_query; ++j) {
+            within_sample_local(j) =
+                within_sample_exact[static_cast<std::size_t>(j)].value();
+        }
         // Weights already contain the 1/M factor (uniform when slice,
         // PSIS-normalised when PSIS) so the within_sample_local sum is
         // already the weighted average after Allreduce.
@@ -1015,7 +1014,8 @@ bool GaussianProcessRegression::ensureLaplaceDeltaCache()
     }
     const bool factor_ready =
         hasTrainingCholeskyFactor(energy_and_gradient.size());
-    if (b.size() != energy_and_gradient.size() || !factor_ready) {
+    if (b.size() != activeFactorOrder(energy_and_gradient.size()) ||
+        !factor_ready) {
         // The MAP factor can live in the owned distributed solve slot.
         // Reconstruct it only when that factor is absent or belongs to
         // another model.

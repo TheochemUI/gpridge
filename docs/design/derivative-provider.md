@@ -7,18 +7,22 @@ the Hessian of a scalar energy and its action on a vector. It is independent of
 the GP, optimizer, and potential implementations so the same contract can be
 used in gpridge, rgsaddle, and rgpot.
 
-The interface deliberately does not expose a C ABI. The reserved gpridge C ABI
-minor versions 1.14 and 1.15 are therefore unaffected.
+The interface deliberately does not expose a C ABI, so the gpridge C ABI is
+unaffected by it.
 
 ```cpp :eval no :why interface signature fragment
-bool hessian(const Vector& x, Matrix& H) const;
-bool hessianVector(const Vector& x, const Vector& v, Vector& Hv) const;
+bool hessian(const Vector& x, Matrix& H, std::string* reason = nullptr) const noexcept;
+bool hessianVector(const Vector& x, const Vector& v, Vector& Hv,
+                   std::string* reason = nullptr) const noexcept;
 ```
 
 Both methods return `false` for an unavailable derivative, invalid finite input,
-provider failure, a shape mismatch, or non-finite output. On failure the output
-is empty. A successful Hessian is `x.size()` square and a successful action has
-`x.size()` elements.
+provider failure, a thrown callback exception, a shape mismatch, or non-finite
+output. Callback exceptions are caught at the provider boundary rather than
+unwinding into the caller. On failure the output is empty and, when `reason` is
+non-null, `*reason` describes the failure; on success `*reason` is cleared. A
+successful Hessian is `x.size()` square and a successful action has `x.size()`
+elements.
 
 The contract always means derivatives of an energy:
 
@@ -68,22 +72,71 @@ For Hessian column `j`,
 
 where
 
-`h_j = cbrt(epsilon) max(coordinateScale, |x_j|)`.
+`h_j = h_0 max(|x_j|, scale_j)`,
+
+with `h_0 = cbrt(epsilon)` and per-coordinate characteristic length
+`scale_j > 0` (`options.coordinateScales(j)` when supplied, otherwise
+`options.coordinateScale`, which defaults to `1` in the chart's units).
 
 For an HVP, the same stencil is taken along `u = v / ||v||` and multiplied by
-`||v||`. Its position scale is
-`max(coordinateScale, ||x||_infinity)`. A zero direction returns an exact zero
-without evaluating the force.
+`||v||`, where `||v||` is computed after scaling `v` by `||v||_infinity` so
+small directions do not underflow to zero and large directions do not overflow
+before squaring. With `s_j = max(|x_j|, scale_j)` and
+`M = max_j(|u_j| / s_j)`, the base step is `h_0 / M`, so an unrelated large
+coordinate scale cannot coarsen a direction that does not move that
+coordinate.
 
-The default `cbrt(epsilon)` follows by balancing the centered first-derivative
-truncation error `O(h²)` with roundoff `O(epsilon/h)`. The coordinate scale
-defaults to one and can be changed when coordinates have another natural unit.
+The base step ignores the spacing of the floating-point numbers near `x`. The
+stencil is formed from `fl(x + h u)` and `fl(x - h u)`, which differ from
+`x ± h u` by at most `(epsilon / 2) |x_j|` per coordinate, so the displacement
+`2 h u` of norm `2 h` carries an error of norm at most `epsilon ||x||_2`. Its
+size relative to the displacement, `epsilon ||x||_2 / (2 h)`, belongs to the
+whole vector and not to one coordinate, so it is bounded and continuous in
+`u`: a small component of `u` on a coordinate of order one does not enter it.
+Together with the truncation error `(h M)²` it gives
+
+`E(h) = (h M)² + epsilon ||x||_2 / (2 h)`,
+
+with `E'(h) = 2 h M² - epsilon ||x||_2 / (2 h²)`. This vanishes where
+`4 M² h³ = epsilon ||x||_2`, and `E''(h) = 6 M² > 0` there, so the minimum is
+
+`h_r = cbrt(epsilon ||x||_2 / (4 M²))`.
+
+At the default `h_0 = cbrt(epsilon)`, `h_r` is `cbrt(||x||_2 M / 4)` times the
+base step `cbrt(epsilon) / M`. The directional step is the base step times the
+larger of one and that ratio:
+
+`h = (h_0 / M) max(1, cbrt(||x||_2 M / 4))`.
+
+At the default `h_0` this is `max(cbrt(epsilon) / M, h_r)`. The ratio exceeds
+one only when the large coordinates carry little of the direction
+(`||x||_2 M > 4`): there the base step moves a large coordinate by less than
+the spacing of its floating-point numbers and the stencil drops it. For any
+other `h_0` the whole step is proportional to `h_0`, so the stencils at `h` and
+`2 h` of a Richardson comparison differ by exactly a factor of two. A zero or
+non-finite direction returns `false` for every provider.
+
+On characteristic scale `s_j = max(|x_j|, scale_j)`, the centered difference
+`(F(x + h_j e_j) - F(x - h_j e_j)) / (2 h_j)` has Taylor truncation remainder
+`(h_j^2 / 6) d³F/dx_j³ ~ O((h_j / s_j)²)` and floating-point force evaluation
+and subtraction roundoff `O(epsilon ||F|| / h_j)`. Minimizing
+`(h_j / s_j)² + epsilon (s_j / h_j)` over `h_0 = h_j / s_j` gives the default
+relative step `h_0 = cbrt(epsilon)`.
+
+The floor `scale_j` is an absolute characteristic length in chart units that
+applies across the entire sub-scale interval `|x_j| < scale_j`, not only at
+`x_j = 0`. Without an absolute floor on `s_j`, any small non-zero coordinate
+(`0 < |x_j| << scale_j`) where `F(x)` remains `O(1)` shrinks `h_j` toward zero
+and suffers catastrophic cancellation in `F(x + h_j e_j) - F(x - h_j e_j)`.
+Charts whose natural coordinate units differ from one or vary by coordinate set
+`coordinateScale` or `coordinateScales` to those characteristic lengths.
 
 Tests estimate their comparison tolerance rather than selecting a decimal
 threshold. They compare stencils at `h` and `2h`; because the leading
 truncation terms differ by a factor of four, `||D(h)-D(2h)||/3` estimates the
 fine-stencil error. A named safety factor covers higher terms, and an
-`epsilon^(2/3)` floor represents the optimized truncation/roundoff balance.
+`epsilon * ||F|| / h` floor accounts for force evaluation roundoff across step
+`h`.
 
 ## Enzyme option and current status
 

@@ -136,6 +136,31 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+# The CUDA toolkit ships a stub of the driver library so that programs link
+# on a node without a GPU. The stub reaches a test two ways: through the
+# library path, and through the run path that Meson gives a program in the
+# build tree for every directory on its link line, the stub directory among
+# them. A test that loads the stub stops at its first CUDA call ("CUDA
+# driver is a stub library"). The test step drops the stub directories from
+# the library path and puts the driver of the node, as the system loader
+# knows it, ahead of everything: the library path is searched before a run
+# path. No percent sign: EasyBuild expands templates in these strings.
+CUDA_TEST_DRIVER = (
+    "local_cuda_test_driver = (\n"
+    "    'export LD_LIBRARY_PATH=\"$(echo \"$LD_LIBRARY_PATH\" '\n"
+    "    '| tr \":\" \"\\n\" | grep -v \"/stubs$\" | paste -sd: -)\"; '\n"
+    "    'gpr_driver=\"$(/sbin/ldconfig -p 2>/dev/null '\n"
+    "    '| grep -m1 \"libcuda.so.1 \" | sed \"s/.* => //\")\"; '\n"
+    "    'if [ -n \"$gpr_driver\" ]; then mkdir -p \"$TMPDIR/gpr-cuda-driver\"; '\n"
+    "    'for gpr_lib in \"$(dirname \"$gpr_driver\")\"/libcuda.so* '\n"
+    "    '\"$(dirname \"$gpr_driver\")\"/libnvidia*.so*; do '\n"
+    "    'if [ -e \"$gpr_lib\" ]; then '\n"
+    "    'ln -sf \"$gpr_lib\" \"$TMPDIR/gpr-cuda-driver/\"; fi; done; '\n"
+    "    'export LD_LIBRARY_PATH=\"$TMPDIR/gpr-cuda-driver:$LD_LIBRARY_PATH\"; fi; '\n"
+    ")\n"
+)
+
+
 def render_recipe(
     tag: str,
     archive: str,
@@ -143,7 +168,16 @@ def render_recipe(
     backend: str,
     easyblock: str = "MesonNinja",
     cuda: str | None = None,
+    uma: str | None = None,
 ) -> str:
+    """The easyconfig text. ``uma`` adds the UMA oracle: the engine plugin
+    built against torch, and Cap'n Proto for its configuration. It names
+    where torch comes from: a libtorch variant of uma_dependencies.py
+    (``cpu`` or a CUDA tag such as ``cu128``), or ``pytorch`` for the
+    PyTorch module of a stack that has one (with ``cuda``, the module built
+    for that CUDA toolkit)."""
+    if uma is not None and not re.fullmatch(r"cpu|cu[0-9]{3}|pytorch", uma):
+        raise ValueError("uma is a libtorch variant (cpu, cuNNN) or pytorch")
     if not TAG.fullmatch(tag):
         raise ValueError("invalid source tag")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz", archive):
@@ -216,8 +250,12 @@ def render_recipe(
             "                 + preconfigopts + local_cuda_native_file)\n"
             "configopts += ' --native-file=%(builddir)s/kokkos-cuda.ini'\n"
             "prebuildopts = local_cuda_environment + prebuildopts\n"
-            "pretestopts = local_cuda_environment + pretestopts\n"
+            "pretestopts = (local_cuda_environment + CUDA_TEST_DRIVER\n"
+            "               + pretestopts)\n"
             "preinstallopts = local_cuda_environment + preinstallopts\n"
+        ).replace("CUDA_TEST_DRIVER", "local_cuda_test_driver")
+        template = template.replace(
+            "local_cuda_native_file = (", CUDA_TEST_DRIVER + "local_cuda_native_file = (", 1
         )
         template += RUNPATH_NOTE
     elif cuda is not None:
@@ -226,8 +264,10 @@ def render_recipe(
             "\n# cuSOLVER loads CUDA libraries at runtime; this recipe compiles no CUDA kernels.\n"
             "local_cuda_environment = 'export CUDA_CACHE_PATH=\"%(builddir)s/cuda-cache\"; '\n"
             "preconfigopts = local_cuda_environment + preconfigopts\n"
-            "prebuildopts = local_cuda_environment + prebuildopts\n"
-            "pretestopts = local_cuda_environment + pretestopts\n"
+            + CUDA_TEST_DRIVER
+            + "prebuildopts = local_cuda_environment + prebuildopts\n"
+            "pretestopts = (local_cuda_environment + local_cuda_test_driver\n"
+            "               + pretestopts)\n"
             "preinstallopts = local_cuda_environment + preinstallopts\n"
         )
     if backend == "scalapack":
@@ -237,6 +277,78 @@ def render_recipe(
             "easyblock = 'MesonNinja'", "easyblock = 'EB_gpridge'"
         )
         template += "\npython_bindings = False\ntest_num_processes = 4\n"
+    if uma is not None:
+        from uma_dependencies import (
+            CAPNPROTO_VERSION,
+            LIBTORCH_VERSION,
+            PYTORCH_MODULE_VERSION,
+            libtorch_suffix,
+        )
+
+        released = "versionsuffix = "
+        start = template.index(released)
+        end = template.index("\n", start)
+        current = template[start + len(released):end]
+        template = (
+            template[:start]
+            + released
+            + repr(
+                eval(current)
+                + "-uma"
+                + ("" if uma in ("cpu", "pytorch") else "-" + uma)
+            )
+            + template[end:]
+        )
+        blas_note = (
+            "# With torch in the process the build links the static OpenBLAS of the\n"
+            "# toolchain ($EBROOTOPENBLAS) and hides its CBLAS entries, so torch\n"
+            "# keeps its own batched products.\n"
+        )
+        if uma == "pytorch":
+            device = "-CUDA-" + cuda if cuda else ""
+            template += (
+                "\n# The UMA oracle: an engine plugin that links torch and reads its\n"
+                "# configuration as a Cap'n Proto message. Torch is the PyTorch module\n"
+                "# of the stack; the rgpot build takes it from the module's Python\n"
+                "# package directory.\n"
+                + blas_note
+                + "dependencies += [\n"
+                f"    ('PyTorch', {PYTORCH_MODULE_VERSION!r}, {device!r}),\n"
+                f"    ('CapnProto', {CAPNPROTO_VERSION!r}),\n"
+                "]\n"
+                "# The compiled model of a package needs libtorch.so, which the engine\n"
+                "# does not keep as a dependency, and the PyTorch module does not put\n"
+                "# torch's library directory on LIBRARY_PATH as a libtorch module does:\n"
+                "# on it, every link records that directory as a run path, so the\n"
+                "# drivers find libtorch.so when the package is loaded.\n"
+                "local_uma_torch = (\n"
+                "    'export RGPOT_TORCH_ROOT=\"$(ls -d \"$EBROOTPYTORCH\"'\n"
+                "    '/lib/python*/site-packages/torch)\"; '\n"
+                "    'test -f \"$RGPOT_TORCH_ROOT/version.py\"; '\n"
+                "    'export LIBRARY_PATH=\"$RGPOT_TORCH_ROOT/lib${LIBRARY_PATH:+:$LIBRARY_PATH}\"; '\n"
+                ")\n"
+                "preconfigopts = local_uma_torch + preconfigopts\n"
+                "prebuildopts = local_uma_torch + prebuildopts\n"
+                "pretestopts = local_uma_torch + pretestopts\n"
+                "preinstallopts = local_uma_torch + preinstallopts\n"
+                "configopts += ' -Duse_rgpot_uma=true -Duse_capnp=true'\n"
+            )
+        else:
+            template += (
+                "\n# The UMA oracle: an engine plugin that links libtorch and reads its\n"
+                "# configuration as a Cap'n Proto message. libtorch is the prebuilt C++\n"
+                "# distribution; its module sets RGPOT_TORCH_ROOT for the rgpot build.\n"
+                + blas_note
+                + "dependencies += [\n"
+                f"    ('libtorch', {LIBTORCH_VERSION!r}, {libtorch_suffix(uma)!r}, SYSTEM),\n"
+                f"    ('CapnProto', {CAPNPROTO_VERSION!r}),\n"
+                "]\n"
+                "configopts += ' -Duse_rgpot_uma=true -Duse_capnp=true'\n"
+            )
+        template += (
+            "\n# The drivers load the oracle engine from the library directory.\n"
+            "sanity_check_paths['files'] += ['lib/libuma_engine.so']\n"
+        )
     return template
 
 
@@ -269,6 +381,12 @@ def main() -> None:
     parser.add_argument(
         "--easyblock", choices=("MesonNinja", "EB_gpridge"), default="MesonNinja"
     )
+    parser.add_argument(
+        "--uma",
+        metavar="VARIANT",
+        help="add the UMA oracle; torch from this libtorch variant (cpu, "
+        "cu128, ...) or from the PyTorch module of the stack (pytorch)",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.cuda is not None and args.backend not in ("cusolver", "kokkos"):
@@ -279,7 +397,13 @@ def main() -> None:
         raise ValueError("source tag and Meson project version disagree")
     checksum = sha256(args.archive)
     recipe = render_recipe(
-        args.tag, args.archive.name, checksum, args.backend, args.easyblock, args.cuda
+        args.tag,
+        args.archive.name,
+        checksum,
+        args.backend,
+        args.easyblock,
+        args.cuda,
+        args.uma,
     ).encode()
     manifest = dict(
         identity,

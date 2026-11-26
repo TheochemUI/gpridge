@@ -78,9 +78,12 @@ void initializeDimerDefaults(gpr::schema::InputParameters::Builder params)
     auto scg = optimizer.initScg();
     scg.setLambdaLimit(defaults.lambda_limit.value);
     scg.setLambda(defaults.lambda.value);
-    scg.setCurvatureMode(defaults.curvature_mode.value == "finite_difference"
-                             ? gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE
-                             : gpr::schema::ScgCurvatureMode::EXACT);
+    scg.setCurvatureMode(
+        defaults.curvature_mode.value == "finite_difference"
+            ? gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE
+        : defaults.curvature_mode.value == "nlml_hessian_vector"
+            ? gpr::schema::ScgCurvatureMode::NLML_HESSIAN_VECTOR
+            : gpr::schema::ScgCurvatureMode::EXACT);
     auto early = params.getEarlyStopping();
     early.setDistMetric(gpr::schema::DistanceMetric::EMD);
     early.setThreshold(defaults.es_threshold.value);
@@ -172,9 +175,13 @@ UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path,
     if (isTomlConfigPath(path)) {
         toml_message_ = std::make_unique<capnp::MallocMessageBuilder>();
         loadInputParametersFromToml(path, *toml_message_);
-        if (toml_method == UnifiedConfigMethod::Dimer)
-            initializeDimerDefaults(
-                toml_message_->getRoot<gpr::schema::InputParameters>());
+        if (toml_method == UnifiedConfigMethod::Dimer) {
+            auto root = toml_message_->getRoot<gpr::schema::InputParameters>();
+            const auto stencil =
+                root.getMethod().getNeb().getVibrationalStencil();
+            initializeDimerDefaults(root);
+            root.getMethod().getDimer().setVibrationalStencil(stencil);
+        }
         return;
     }
 
@@ -229,6 +236,28 @@ UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path,
 }
 
 UnifiedConfigMessage::~UnifiedConfigMessage() = default;
+
+OracleSelection readOracleSelection(gpr::schema::InputParameters::Reader params)
+{
+    OracleSelection out;
+    if (params.hasPotential()) out.potential = params.getPotential().cStr();
+    if (params.hasPotentialConfig()) {
+        capnp::MallocMessageBuilder message;
+        message.setRoot(params.getPotentialConfig());
+        const auto words = capnp::messageToFlatArray(message);
+        const auto bytes = words.asBytes();
+        out.potential_config.assign(bytes.begin(), bytes.end());
+    }
+    if (params.hasOraclePlugin()) {
+        const auto plugin = params.getOraclePlugin();
+        out.plugin_name = plugin.getPluginName().cStr();
+        out.library_path = plugin.getLibraryPath().cStr();
+        out.params_path = plugin.getParamsPath().cStr();
+        const auto payload = plugin.getOpaquePayload();
+        out.opaque_payload.assign(payload.begin(), payload.end());
+    }
+    return out;
+}
 
 gpr::schema::InputParameters::Reader UnifiedConfigMessage::reader() const
 {

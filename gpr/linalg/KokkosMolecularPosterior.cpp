@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../../structures/Structures.h"
+#include "ExactSchur.h"
 #include "KokkosDensePosterior.h"
 #include "KokkosDeviceOps.h"
 #include "KokkosJointKernel.h"
@@ -242,6 +243,8 @@ struct KokkosMolecularPosterior::Impl {
     Posterior posterior;
     std::shared_ptr<const KokkosFactor> factor;
     bool predicted = false;
+    bool predicted_variance = false;
+    bool predicted_stable_variance = false;
 
     Impl(const AtomsConfiguration& configuration, double far)
         : conf(configuration),
@@ -700,27 +703,123 @@ Eigen::VectorXd KokkosMolecularPosterior::downloadInverseDiagonal()
 }
 Eigen::VectorXd KokkosMolecularPosterior::gradient(double differentiable_noise)
 {
+    return gradient(differentiable_noise, {}, {});
+}
+
+Eigen::VectorXd KokkosMolecularPosterior::gradient(
+    double differentiable_noise, const std::vector<int>& type_group,
+    const std::vector<int>& group_slot)
+{
     if (!valid())
         throw std::logic_error(
             "gradient requires a conditioned molecular posterior");
     auto& s = *impl_;
+    const bool grouped = !type_group.empty();
+    if (grouped && type_group.size() != static_cast<std::size_t>(s.types))
+        throw std::invalid_argument("one group per pair type is required");
+    const int groups =
+        grouped ? static_cast<int>(group_slot.size()) : s.types;
+    V::ivector device_group, device_type;
+    if (grouped) {
+        // A type of each group carries the group's length.
+        std::vector<int> group_type(group_slot.size(), -1);
+        for (int t = 0; t < s.types; ++t) {
+            const int g = type_group[static_cast<std::size_t>(t)];
+            if (g < 0 || g >= groups)
+                throw std::invalid_argument("pair type group out of range");
+            if (group_type[static_cast<std::size_t>(g)] < 0)
+                group_type[static_cast<std::size_t>(g)] = t;
+        }
+        for (const int t : group_type)
+            if (t < 0) throw std::invalid_argument("empty pair type group");
+        device_group = V::ivector("gpr pair type group", type_group.size());
+        device_type = V::ivector("gpr group pair type", group_type.size());
+        auto gh = Kokkos::create_mirror_view(device_group);
+        auto th = Kokkos::create_mirror_view(device_type);
+        for (std::size_t t = 0; t < type_group.size(); ++t)
+            gh(t) = type_group[t];
+        for (std::size_t g = 0; g < group_type.size(); ++g)
+            th(g) = group_type[g];
+        Kokkos::deep_copy(s.exec, device_group, gh);
+        Kokkos::deep_copy(s.exec, device_type, th);
+        s.stats.input_bytes +=
+            (type_group.size() + group_type.size()) * sizeof(int);
+    }
     const auto weight = s.posterior.objective_weight();
-    V::vector gradient("gpr kernel parameter contractions", s.types + 2);
+    V::vector gradient("gpr kernel parameter contractions", groups + 2);
     kokkos_joint::contract_kernel_derivatives(
         s.exec, s.training.rows(s.topology()), s.pair_index, s.hyper,
-        s.nugget, weight, gradient);
+        s.nugget, weight, gradient, V::const_ivector(device_group),
+        V::const_ivector(device_type));
     Eigen::VectorXd host;
     detail::to_eigen(gradient, host);
     s.stats.output_bytes += host.size() * sizeof(double);
-    Eigen::VectorXd result(s.types + 1 + (differentiable_noise > 0.0));
+    Eigen::VectorXd result =
+        Eigen::VectorXd::Zero(s.types + 1 + (differentiable_noise > 0.0));
     result(0) = host(0);
-    result.segment(1, s.types) = host.tail(s.types);
+    if (grouped) {
+        for (int g = 0; g < groups; ++g) {
+            const int slot = group_slot[static_cast<std::size_t>(g)];
+            if (slot >= s.types)
+                throw std::invalid_argument("group slot out of range");
+            if (slot >= 0) result(1 + slot) = host(2 + g);
+        }
+    } else {
+        result.segment(1, s.types) = host.tail(s.types);
+    }
     if (differentiable_noise > 0.0) {
-        double trace = 0;
-        Kokkos::parallel_reduce(
-            "gpr resident noise contraction",
-            Kokkos::RangePolicy<Exec>(s.exec, 0, s.posterior.rows()),
-            KOKKOS_LAMBDA(int i, double& sum) { sum += weight(i, i); }, trace);
+        const int n = static_cast<int>(s.posterior.rows());
+        double trace = 0.0;
+        if (n > 0) {
+            constexpr int kTile = 256;
+            const int n_tiles = (n + kTile - 1) / kTile;
+            V::vector tiles(
+                Kokkos::view_alloc(s.exec, Kokkos::WithoutInitializing,
+                                   "gpr resident noise tiles"),
+                static_cast<std::size_t>(n_tiles));
+            V::vector scalar_out(
+                Kokkos::view_alloc(s.exec, Kokkos::WithoutInitializing,
+                                   "gpr resident noise scalar"),
+                1);
+            Kokkos::parallel_for(
+                "gpr resident noise contraction tiles",
+                Kokkos::RangePolicy<Exec>(s.exec, 0, n_tiles),
+                KOKKOS_LAMBDA(const int t) {
+                    const int begin = t * kTile;
+                    const int end = (begin + kTile < n) ? (begin + kTile) : n;
+                    double sum = 0.0, corr = 0.0;
+                    for (int i = begin; i < end; ++i) {
+                        const double term = weight(i, i);
+                        const double next = sum + term;
+                        corr += Kokkos::abs(sum) >= Kokkos::abs(term)
+                                    ? (sum - next) + term
+                                    : (term - next) + sum;
+                        sum = next;
+                    }
+                    tiles(t) = sum + corr;
+                });
+            Kokkos::parallel_for(
+                "gpr resident noise contraction fold",
+                Kokkos::RangePolicy<Exec>(s.exec, 0, 1),
+                KOKKOS_LAMBDA(const int) {
+                    double sum = 0.0, corr = 0.0;
+                    for (int t = 0; t < n_tiles; ++t) {
+                        const double term = tiles(t);
+                        const double next = sum + term;
+                        corr += Kokkos::abs(sum) >= Kokkos::abs(term)
+                                    ? (sum - next) + term
+                                    : (term - next) + sum;
+                        sum = next;
+                    }
+                    scalar_out(0) = sum + corr;
+                });
+            Kokkos::View<double, Kokkos::HostSpace,
+                         Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+                host_trace(&trace);
+            Kokkos::deep_copy(s.exec, host_trace,
+                              Kokkos::subview(scalar_out, 0));
+            s.exec.fence("gpr resident noise contraction");
+        }
         result(result.size() - 1) = differentiable_noise * trace;
         s.stats.output_bytes += sizeof(double);
     }
@@ -729,14 +828,20 @@ Eigen::VectorXd KokkosMolecularPosterior::gradient(double differentiable_noise)
 void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
                                        const Eigen::VectorXd& channels,
                                        Eigen::VectorXd* mean,
-                                       Eigen::VectorXd* variance)
+                                       Eigen::VectorXd* variance,
+                                       bool stable_variance)
 {
     if (!valid())
         throw std::logic_error(
             "prediction requires a conditioned molecular posterior");
     auto& s = *impl_;
     const bool changed = s.describe(s.query, rows, channels);
-    if (changed || !s.predicted) {
+    // A mean of these rows is kept without its variance; the variance is
+    // computed the first time it is asked for. A variance from one mode is
+    // not reused for the other.
+    const bool want_variance = variance != nullptr;
+    if (changed || !s.predicted || (want_variance && !s.predicted_variance) ||
+        (want_variance && stable_variance != s.predicted_stable_variance)) {
         s.cross = V::matrix("gpr resident cross covariance", s.posterior.rows(),
                             rows.rows());
         s.prior = V::vector("gpr resident query diagonal", rows.rows());
@@ -746,8 +851,11 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
         kokkos_joint::assemble_diagonal(s.exec, s.query.rows(s.topology()),
                                         s.pair_index, s.hyper, 0.0, {},
                                         s.prior);
-        s.posterior.predict(s.cross, s.prior);
+        s.posterior.predict(s.cross, s.prior, want_variance,
+                            want_variance && stable_variance);
         s.predicted = true;
+        s.predicted_variance = want_variance;
+        s.predicted_stable_variance = want_variance && stable_variance;
     }
     if (mean) {
         detail::to_eigen(s.posterior.mean(), *mean);
@@ -756,6 +864,15 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
     if (variance) {
         detail::to_eigen(s.posterior.variance(), *variance);
         s.stats.output_bytes += variance->size() * sizeof(double);
+        if (stable_variance) {
+            Eigen::VectorXd signal;
+            detail::to_eigen(s.prior, signal);
+            s.stats.output_bytes +=
+                static_cast<std::size_t>(signal.size()) * sizeof(double);
+            requireStableSchurDiagonal(*variance, signal, [&] {
+                return s.factor->schurRelativeError();
+            });
+        }
     }
 }
 void KokkosMolecularPosterior::setTargets(const Eigen::VectorXd& targets)
