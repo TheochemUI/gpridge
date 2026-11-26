@@ -382,6 +382,59 @@ struct LjParams
     sigma::Cdouble
 end
 
+struct DerivativeOptions
+    struct_size::Csize_t
+    energy_unit::Cint
+    length_unit::Cint
+    project_rigid::Cint
+    max_energy_std::Cdouble
+    variance_step::Cdouble
+end
+
+struct DerivativeReport
+    struct_size::Csize_t
+    energy_unit::Cint
+    length_unit::Cint
+    n_points::Cint
+    projected::Cint
+    max_energy_std::Cdouble
+    max_energy_std_point::Cint
+    max_translation_residual::Cdouble
+    max_rotation_residual::Cdouble
+    factor_appended::Cint
+end
+
+struct HtstOptions
+    struct_size::Csize_t
+    enabled::Cint
+    mode::Cint
+    project_translation::Cint
+    project_rotation::Cint
+    max_measured::Cint
+    omega_scale::Cdouble
+    tolerance::Cdouble
+    fd_step::Cdouble
+    variance_step::Cdouble
+end
+
+struct HtstHalf
+    struct_size::Csize_t
+    status::Cint
+    kind::Cint
+    source::Cint
+    n_coords::Cint
+    n_projected::Cint
+    n_modes::Cint
+    n_negative::Cint
+    oracle_calls::Cint
+    n_measured::Cint
+    converged::Cint
+    ln_sum::Cdouble
+    ln_sum_std::Cdouble
+    imaginary_frequency::Cdouble
+    omega_scale::Cdouble
+end
+
 # name => (sizeof, (field, offsetof)...)
 const _LAYOUT = (
     (AtomsConfig, 48, (
@@ -524,6 +577,25 @@ const _LAYOUT = (
         (:sigma2_interval, 24), (:floor_active, 32), (:certified, 36))),
     (LjParams, 24, (
         (:n_atoms, 0), (:epsilon, 8), (:sigma, 16))),
+    (DerivativeOptions, 40, (
+        (:struct_size, 0), (:energy_unit, 8), (:length_unit, 12),
+        (:project_rigid, 16), (:max_energy_std, 24), (:variance_step, 32))),
+    (DerivativeReport, 64, (
+        (:struct_size, 0), (:energy_unit, 8), (:length_unit, 12),
+        (:n_points, 16), (:projected, 20), (:max_energy_std, 24),
+        (:max_energy_std_point, 32), (:max_translation_residual, 40),
+        (:max_rotation_residual, 48), (:factor_appended, 56))),
+    (HtstOptions, 64, (
+        (:struct_size, 0), (:enabled, 8), (:mode, 12),
+        (:project_translation, 16), (:project_rotation, 20),
+        (:max_measured, 24), (:omega_scale, 32), (:tolerance, 40),
+        (:fd_step, 48), (:variance_step, 56))),
+    (HtstHalf, 80, (
+        (:struct_size, 0), (:status, 8), (:kind, 12), (:source, 16),
+        (:n_coords, 20), (:n_projected, 24), (:n_modes, 28),
+        (:n_negative, 32), (:oracle_calls, 36), (:n_measured, 40),
+        (:converged, 44), (:ln_sum, 48), (:ln_sum_std, 56),
+        (:imaginary_frequency, 64), (:omega_scale, 72))),
 )
 
 function check_layout()

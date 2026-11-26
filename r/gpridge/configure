@@ -17,6 +17,7 @@ fi
 cflags=$("$PKG_CONFIG" --define-prefix --cflags gpr_optim)
 libs=$("$PKG_CONFIG" --define-prefix --libs gpr_optim)
 libdir=$("$PKG_CONFIG" --define-prefix --variable=libdir gpr_optim)
+test_cppflags=${GPRIDGE_TEST_CPPFLAGS:-}
 
 # libgpr_optim needs librgpot from the same directory. Link it directly and
 # record that directory so both load without an extra linker path.
@@ -32,7 +33,7 @@ if [ -n "$rgpot" ]; then
 fi
 
 {
-    printf 'PKG_CPPFLAGS = %s\n' "$cflags"
+    printf 'PKG_CPPFLAGS = %s %s\n' "$cflags" "$test_cppflags"
     printf 'PKG_LIBS = %s\n' "$libs"
 } > src/Makevars
 
