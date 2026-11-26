@@ -807,8 +807,8 @@ TEST(GprdCliTest, TomlOracleTableSelectsThePotentialAndFlagsWin)
            "params_path = \"orca.params\"\n\n"
            "[oracle.parameters.morse]\nde = 0.7\n";
     std::array<char*, 5> argv = {
-        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
-        const_cast<char*>("pos.con"), const_cast<char*>("--config"),
+        const_cast<char*>("gprd"),         const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),      const_cast<char*>("--config"),
         const_cast<char*>(config.c_str()),
     };
     const auto cli = parseCli(argv.size(), argv.data());
@@ -820,10 +820,14 @@ TEST(GprdCliTest, TomlOracleTableSelectsThePotentialAndFlagsWin)
     EXPECT_FALSE(cli.potential_parameters.empty());
 
     std::array<char*, 9> flags = {
-        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
-        const_cast<char*>("pos.con"), const_cast<char*>("--config"),
-        const_cast<char*>(config.c_str()), const_cast<char*>("--potential"),
-        const_cast<char*>("lj"), const_cast<char*>("--potential-params"),
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--config"),
+        const_cast<char*>(config.c_str()),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("lj"),
+        const_cast<char*>("--potential-params"),
         const_cast<char*>("other.params"),
     };
     const auto overridden = parseCli(flags.size(), flags.data());

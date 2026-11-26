@@ -477,10 +477,12 @@ public:
     /// Posterior mean, and the variance when `with_variance`. The variance
     /// needs a triangular solve of the whole cross block; a mean does not,
     /// so a caller that reads only the mean skips the copy and the solve.
-    /// The mean is the same compensated sum either way.
+    /// The mean is the same compensated sum either way. `stable_variance`
+    /// subtracts the solved squares from the prior as it goes; it is read
+    /// only when the variance itself is requested.
     void predict(const const_matrix_type& cross_covariance,
                  const const_vector_type& prior_diagonal,
-                 bool with_variance = true)
+                 bool with_variance = true, bool stable_variance = false)
     {
         require_valid("predict");
         const std::size_t n = state_->rows;
@@ -534,6 +536,7 @@ public:
             KOKKOS_LAMBDA(const std::size_t j) {
                 scalar_type m = 0, correction = 0;
                 scalar_type reduction = 0, norm_correction = 0;
+                scalar_type pivot = prior_diagonal(j), pivot_correction = 0;
                 for (std::size_t i = 0; i < n; ++i) {
                     const scalar_type value = cross_covariance(i, j) * alpha(i);
                     const scalar_type sum = m + value;
@@ -548,9 +551,23 @@ public:
                             ? (reduction - norm_sum) + square
                             : (square - norm_sum) + reduction;
                     reduction = norm_sum;
+                    if (stable_variance) {
+                        const scalar_type negative_square = -square;
+                        const scalar_type pivot_sum = pivot + negative_square;
+                        pivot_correction +=
+                            Kokkos::abs(pivot) >= Kokkos::abs(negative_square)
+                                ? (pivot - pivot_sum) + negative_square
+                                : (negative_square - pivot_sum) + pivot;
+                        pivot_correction -=
+                            Kokkos::fma(rhs(i, j), rhs(i, j), -square);
+                        pivot = pivot_sum;
+                    }
                 }
                 mean(j) = m + correction;
-                variance(j) = prior_diagonal(j) - (reduction + norm_correction);
+                variance(j) =
+                    stable_variance
+                        ? pivot + pivot_correction
+                        : prior_diagonal(j) - (reduction + norm_correction);
             });
     }
 

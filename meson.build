@@ -3360,6 +3360,7 @@ if get_option('do_install')
             'DistributedState.h',
             'EigenBackend.h',
             'EnvironmentGpuExecutor.h',
+            'ExactSchur.h',
             'ExactSum.h',
             'FixedOrderKernels.h',
             'TileProduct.h',
@@ -3428,6 +3429,7 @@ if get_option('do_install')
             'TrustRadius.h',
         ],
         'gpr/ml/gp': [
+            'ExtendedReal.h',
             'PairLocalKernel.h',
             'StableBasis.h',
         ],

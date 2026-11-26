@@ -1644,6 +1644,8 @@ bool GaussianProcessRegression::recallCachedVarianceSolve(Observation& query)
         if (cached.epoch != factor_epoch_ ||
             cached.active != static_cast<bool>(active_posterior_) ||
             cached.hssvd != use_hssvd_backend_ ||
+            cached.stable_variance !=
+                linalg::stablePosteriorVarianceEnabled() ||
             cached.rff != rff_replaces_exact_ ||
             cached.convention != variance_convention_ ||
             cached.mode != uncertainty_mode_ ||
@@ -1681,6 +1683,7 @@ void GaussianProcessRegression::storeCachedVarianceSolve(
     cached.mode = uncertainty_mode_;
     cached.active = static_cast<bool>(active_posterior_);
     cached.hssvd = use_hssvd_backend_;
+    cached.stable_variance = linalg::stablePosteriorVarianceEnabled();
     cached.rff = rff_replaces_exact_;
     cached.precision = use_precision_;
     cached.subset_footprint = variance_subset_footprint_;

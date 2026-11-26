@@ -17,6 +17,8 @@
 #include "../../covariance_functions/ConditionedKernel.h"
 #include "../../covariance_functions/KernelOperator.h"
 #include "../../covariance_functions/SpeciesEnvironmentKernel.h"
+#include "../../linalg/ExactSchur.h"
+#include "../../linalg/ExactSum.h"
 #ifdef GPR_USE_FEATOMIC
 #include "../../covariance_functions/FeatomicEnvironmentDescriptor.h"
 #endif
@@ -820,8 +822,8 @@ SpeciesEnvironmentKernel::LengthScales environmentMotionScales(
 #endif
 
 void subtractCholeskyCross(linalg::BackendContext& execution,
-                            const EigenMatrix& factor, const EigenMatrix& left,
-                            const EigenMatrix& right, EigenMatrix& covariance)
+                           const EigenMatrix& factor, const EigenMatrix& left,
+                           const EigenMatrix& right, EigenMatrix& covariance)
 {
     if (right.cols() < left.cols()) {
         EigenMatrix solved = execution.forward_solve_mat(factor, right);
@@ -3508,6 +3510,8 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
         makeKernelCrossCovariance(state.kernel, candidate_position);
     EigenMatrix target_candidate(target_queries.size() * dimensions, channels);
     double target_variance = 0.0;
+    linalg::ExactSum stable_target_variance;
+    linalg::ExactSum stable_target_signal;
     Eigen::Index first = 0;
     for (const Eigen::Index target: target_queries) {
         const Coord target_position = positions.middleRows(target, 1);
@@ -3517,9 +3521,19 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
             candidate_cross(target_position).bottomRows(dimensions);
         for (Eigen::Index channel = 1; channel < channels; ++channel) {
             const Eigen::Index source = channel * count + target;
-            target_variance += background(source, source) +
-                               residual_self(channel, channel) -
-                               whitened.col(source).squaredNorm();
+            if (linalg::stablePosteriorVarianceEnabled()) {
+                stable_target_variance.add(background(source, source));
+                stable_target_variance.add(residual_self(channel, channel));
+                stable_target_signal.add(background(source, source));
+                stable_target_signal.add(residual_self(channel, channel));
+                for (Eigen::Index row = 0; row < whitened.rows(); ++row)
+                    stable_target_variance.addProduct(-whitened(row, source),
+                                                      whitened(row, source));
+            } else {
+                target_variance += background(source, source) +
+                                   residual_self(channel, channel) -
+                                   whitened.col(source).squaredNorm();
+            }
             target_candidate.row(first + channel - 1).noalias() -=
                 whitened.col(source).transpose() * candidate_whitened;
             for (Eigen::Index column = 0; column < channels; ++column)
@@ -3527,6 +3541,17 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
                     background(source, column * count + candidate_query);
         }
         first += dimensions;
+    }
+    if (linalg::stablePosteriorVarianceEnabled()) {
+        target_variance = stable_target_variance.value();
+        // The reduction subtracts squares of the active posterior's solve, so
+        // the allowance is that factor's, asked for only if the value is
+        // negative.
+        if (!linalg::acceptStablePosteriorVariance(
+                target_variance, stable_target_signal.value(),
+                target_variance < 0.0 ? state.posterior.schurRelativeError()
+                                      : 0.0))
+            return std::nullopt;
     }
     return jointObservationVarianceReduction(std::move(candidate),
                                              target_candidate, target_variance,
@@ -3617,14 +3642,24 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         training_energy.cols() != n || !training_energy.allFinite() ||
         !hasTrainingCholeskyFactor(training_energy.rows()))
         return false;
-    Eigen::VectorXd variance =
-        prior_diag - trainingSolver().quadraticDiagonal(training_energy);
+    Eigen::VectorXd variance;
+    if (linalg::stablePosteriorVarianceEnabled())
+        variance = trainingSolver().posteriorVarianceDiagonal(training_energy,
+                                                              prior_diag);
+    else
+        variance =
+            prior_diag - trainingSolver().quadraticDiagonal(training_energy);
     if (variance.size() != n || !variance.allFinite()) return false;
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const double scale = std::max(1.0, std::abs(prior_diag(i)));
-        const double roundoff = std::numeric_limits<double>::epsilon() * scale;
-        if (variance(i) < 0.0 && std::abs(variance(i)) <= roundoff)
-            variance(i) = 0.0;
+    // The stable variance came from a conditioned Schur diagonal, which has
+    // already been checked against the factor's allowance and clamped.
+    if (!linalg::stablePosteriorVarianceEnabled()) {
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const double scale = std::max(1.0, std::abs(prior_diag(i)));
+            const double roundoff =
+                std::numeric_limits<double>::epsilon() * scale;
+            if (variance(i) < 0.0 && std::abs(variance(i)) <= roundoff)
+                variance(i) = 0.0;
+        }
     }
     variance *= outputVarianceScaleSquared();
 

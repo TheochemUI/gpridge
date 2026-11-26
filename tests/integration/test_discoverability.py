@@ -54,6 +54,23 @@ class ContributorGuideTest(unittest.TestCase):
                 target.exists(), f"development guide references missing path: {rel}"
             )
 
+    def test_maintainer_pages_reference_existing_repo_paths(self):
+        # Only file names (with an extension) are checked: directories such as
+        # docs/build are generated output and absent from a clean checkout.
+        path_token = re.compile(
+            r"`((?:bench|benchmarks|bench_data|docs|scripts|tests)/[A-Za-z0-9_./+-]+\.[A-Za-z0-9]+)`"
+        )
+        for page in sorted((ROOT / "docs/maintainer").glob("*.md")):
+            text = page.read_text(encoding="utf-8")
+            for rel in path_token.findall(text):
+                if "*" in rel or "<" in rel:
+                    continue
+                with self.subTest(page=page.name, path=rel):
+                    self.assertTrue(
+                        (ROOT / rel.rstrip("/")).exists(),
+                        f"{page.name} references missing path: {rel}",
+                    )
+
     def test_development_guide_pixi_environments_and_tasks_exist(self):
         manifest = tomllib.loads((ROOT / "pixi.toml").read_text(encoding="utf-8"))
         envs = {"default", *manifest.get("environments", {}).keys()}
