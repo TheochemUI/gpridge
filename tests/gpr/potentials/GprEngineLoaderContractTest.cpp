@@ -1549,3 +1549,142 @@ TEST(GprEngineResidualPrior,
     }
     EXPECT_NE(windowed, all);
 }
+
+// 6 * 3074457345618258603 = 2^64 + 2, so the product wraps to 2 on 64-bit
+// size_t. The buffers below are long enough for that wrapped product and the
+// energy length claims the original count, which is how the unchecked
+// comparisons used to pass.
+constexpr long kOverflowSystems = 3074457345618258603L;
+
+struct OverflowEngine {
+    void* handle = nullptr;
+    RgpotEnginePot* pot = nullptr;
+    using hint_fn = int (*)(RgpotEnginePot*, const void*, std::size_t, char*,
+                            std::size_t);
+    using batch_fn = int (*)(RgpotEnginePot*, long, long, const double*,
+                             const int*, double*, double*, double*,
+                             const double*, rgpot_engine_coord_transform,
+                             void*);
+    using var_fn = int (*)(RgpotEnginePot*, long, long, const double*,
+                           std::size_t, const int*, double*, std::size_t,
+                           double*, std::size_t, const double*);
+    using destroy_fn = void (*)(RgpotEnginePot*);
+    hint_fn hint = nullptr;
+    batch_fn batch = nullptr;
+    var_fn variance = nullptr;
+    destroy_fn destroy = nullptr;
+
+    ~OverflowEngine()
+    {
+        if (pot != nullptr && destroy != nullptr) destroy(pot);
+        if (handle != nullptr) dlclose(handle);
+    }
+
+    bool open(std::string& err)
+    {
+        const std::string path = enginePath();
+        if (path.empty()) return false;
+        handle = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        if (handle == nullptr) {
+            err = dlerror();
+            return false;
+        }
+        using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
+                                              std::size_t);
+        auto create =
+            reinterpret_cast<create_fn>(dlsym(handle, "rgpot_engine_create"));
+        destroy = reinterpret_cast<destroy_fn>(
+            dlsym(handle, "rgpot_engine_destroy"));
+        hint = reinterpret_cast<hint_fn>(dlsym(handle, "rgpot_engine_hint"));
+        batch = reinterpret_cast<batch_fn>(
+            dlsym(handle, "rgpot_engine_force_batch"));
+        variance = reinterpret_cast<var_fn>(
+            dlsym(handle, "rgpot_engine_predict_variance_checked"));
+        if (create == nullptr || destroy == nullptr || hint == nullptr ||
+            batch == nullptr || variance == nullptr) {
+            err = "engine export missing";
+            return false;
+        }
+        const std::size_t d = 6;
+        const std::vector<double> x_ts = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+        std::vector<double> h_ts(d * d, 0.0);
+        for (std::size_t i = 0; i < d; ++i)
+            h_ts[i * d + i] = static_cast<double>(i + 1);
+        const auto cfg =
+            buildResidualConfig(2, x_ts, 0.0, h_ts, RGPOT_GPR_HILL_GP);
+        char buf[256] = {0};
+        pot = create(cfg.data(), cfg.size(), buf, sizeof buf);
+        if (pot == nullptr) {
+            err = buf;
+            return false;
+        }
+        return true;
+    }
+};
+
+TEST(GprEngineResidualPrior, RejectsOverflowingForceBatch)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    std::string err;
+    OverflowEngine eng;
+    ASSERT_TRUE(eng.open(err)) << err;
+    RgpotEngineGprHint phase{};
+    phase.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    phase.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    phase.kind = RGPOT_ENGINE_GPR_HINT_SET_PHASE;
+    phase.phase = RGPOT_GPR_PHASE_SURROGATE;
+    char buf[256] = {0};
+    ASSERT_EQ(eng.hint(eng.pot, &phase, sizeof phase, buf, sizeof buf),
+              RGPOT_ENGINE_OK)
+        << buf;
+    const double positions[6] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    const int z[2] = {1, 1};
+    double energy = 0.0;
+    double force = 0.0;
+    EXPECT_EQ(eng.batch(eng.pot, kOverflowSystems, 2, positions, z, &force,
+                        &energy, nullptr, nullptr, nullptr, nullptr),
+              RGPOT_ENGINE_ERR_INVALID);
+}
+
+TEST(GprEngineResidualPrior, RejectsOverflowingVarianceBatch)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    std::string err;
+    OverflowEngine eng;
+    ASSERT_TRUE(eng.open(err)) << err;
+    const std::size_t d = 6;
+    const std::vector<double> x = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    double e = 0.0;
+    std::vector<double> g;
+    ljEnergyGradient(x.data(), e, g);
+    RgpotEngineGprHint learn{};
+    learn.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    learn.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    learn.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+    learn.n_points = 1;
+    learn.n_coords = static_cast<long>(d);
+    std::vector<unsigned char> msg(sizeof(learn) +
+                                   (x.size() + 1 + g.size()) * sizeof(double));
+    std::memcpy(msg.data(), &learn, sizeof learn);
+    auto* payload = reinterpret_cast<double*>(msg.data() + sizeof learn);
+    std::copy(x.begin(), x.end(), payload);
+    payload[x.size()] = e;
+    std::copy(g.begin(), g.end(), payload + x.size() + 1);
+    char buf[256] = {0};
+    ASSERT_EQ(eng.hint(eng.pot, msg.data(), msg.size(), buf, sizeof buf),
+              RGPOT_ENGINE_OK)
+        << buf;
+    const int z[2] = {1, 1};
+    double var_e = 0.0;
+    double var_g = 0.0;
+    EXPECT_EQ(eng.variance(eng.pot, kOverflowSystems, 2, x.data(), x.size(), z,
+                           &var_e, static_cast<std::size_t>(kOverflowSystems),
+                           &var_g, x.size(), nullptr),
+              RGPOT_ENGINE_ERR_INVALID);
+}
