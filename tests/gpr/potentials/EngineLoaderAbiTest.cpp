@@ -298,7 +298,7 @@ TEST(EngineLoaderAbi, TaylorJetRejectsOverlap)
                                 &report, nullptr, err),
               RGPOT_ENGINE_ERR_INVALID)
         << err;
-    EXPECT_NE(err.find("overlap"), std::string::npos) << err;
+    EXPECT_NE(err.find("inputs and output overlap"), std::string::npos) << err;
     EXPECT_DOUBLE_EQ(shared[0], 1);
     EXPECT_EQ(report.tracked, -1);
 }
@@ -319,7 +319,7 @@ TEST(EngineLoaderAbi, TaylorJetRejectsLaterBlockOverlap)
                                 &report, nullptr, err),
               RGPOT_ENGINE_ERR_INVALID)
         << err;
-    EXPECT_NE(err.find("overlap"), std::string::npos) << err;
+    EXPECT_NE(err.find("inputs and output overlap"), std::string::npos) << err;
     EXPECT_DOUBLE_EQ(jet[0], 0);
     EXPECT_DOUBLE_EQ(directions[0], 1);
     EXPECT_EQ(report.tracked, -1);
