@@ -2235,8 +2235,23 @@ bool OCINEBController::shouldTrigger(
     bool ci_is_energy_maximum, bool band_information_exhausted,
     bool oie_acquisition_quiet, bool rejected_seed_replay,
     bool current_chain_certificate, bool current_saddle_stencil_certificate,
-    bool rejected_seed_position_matches) const
+    bool rejected_seed_position_matches, bool stagnation_handoff) const
 {
+    // The band walk has stopped. Lease the dimer when the residual is
+    // still above the force tolerance. The adaptive bar is for a walk
+    // that is still descending; it does not apply to this handoff.
+    if (stagnation_handoff) {
+        return detail::shouldTriggerMmf(
+            cfg_, convForce, ci_active, climbingImage, numImages,
+            /*ci_posterior_confident=*/true, /*current_threshold=*/0.0,
+            /*trap_detected=*/false, /*trap_backoff_active=*/false,
+            /*trap_surface_updated=*/false, mmf_info_gate_,
+            /*ci_is_energy_maximum=*/true,
+            /*band_information_exhausted=*/false,
+            /*oie_acquisition_quiet=*/false, /*oie_acquisition_stalled=*/false,
+            /*certified_recovery_stalled_handoff=*/false,
+            /*certified_handoff=*/true);
+    }
     if (detail::shouldHoldMmfForExpectedImprovement(
             mmf_wait_for_true_sample_, static_cast<Eigen::Index>(ntrain_now),
             mmf_wait_ntrain_)) {
@@ -4363,8 +4378,13 @@ void runOciNebOuterIteration(
     // soft CI while the rest of the path is still hot (Baker 01).
     // Baker 05 needed the CI residual under thr with handoff_ready
     // while band F stayed ~6 and starved every lease.
-    const double lease_force =
-        handoff_data_ready ? conv_force : band_conv_force;
+    const bool stagnation_handoff = sess.stagnation_handoff;
+    if (stagnation_handoff) sess.stagnation_handoff = false;
+    // A stopped climb leases on its own residual. The band-max stand-in
+    // is only for a walk that is still descending and not yet ready.
+    const double lease_force = (handoff_data_ready || stagnation_handoff)
+                                   ? conv_force
+                                   : band_conv_force;
     // Quiet-stall tracks the residual MMF would lease on. Band-max
     // thrash can keep "improving" while the CI residual is flat above
     // thr (Baker 05), so stall must not use band_force once handoff is
@@ -4373,8 +4393,13 @@ void runOciNebOuterIteration(
     const double quiet_track_force =
         controller->baselineSet() ? lease_force : band_conv_force;
     controller->recordMmfHandoffForce(quiet_track_force, handoff_data_ready);
+    if (stagnation_handoff && neb_config.verbose && isRank0()) {
+        std::cout << "[band] stagnation-handoff outer=" << outer_iter
+                  << " image=" << ci_image_idx << " F=" << lease_force
+                  << std::endl;
+    }
     const bool trigger =
-        handoff_data_ready &&
+        (handoff_data_ready || stagnation_handoff) &&
         controller->shouldTrigger(
             lease_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
             static_cast<long>(path.numImages() - 2),
@@ -4382,7 +4407,7 @@ void runOciNebOuterIteration(
             handoff_ci_is_energy_max, band_information_exhausted,
             band_acquisition_quiet, rejected_seed_replay,
             current_chain_certificate, current_saddle_stencil_certificate,
-            rejected_position_matches);
+            rejected_position_matches, stagnation_handoff);
     if (!trigger) {
         if (neb_config.verbose && isRank0()) {
             const auto diagnostics = controller->diagnostics();

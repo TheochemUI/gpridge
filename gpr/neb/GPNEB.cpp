@@ -6960,6 +6960,7 @@ void GlobalLBFGSOptimizer::reset()
     r_prev_.resize(0);
     f_prev_.resize(0);
     last_curvature_dot_ = 0.0;
+    curvature_cap_.reset();
     sketched_h0_.reset();
 }
 
@@ -7174,8 +7175,13 @@ bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
         (void)update(objective, r, r_prev_, f, f_prev_);
     }
 
+    const double configured_move = max_move;
+    const double used_move = curvature_cap_.resolve(
+        configured_move, lastCurvatureScale(), objective.maxMotion(f));
     const Eigen::VectorXd dr =
-        getStep(objective, max_move, f, r, initial_inverse_curvature);
+        getStep(objective, used_move, f, r, initial_inverse_curvature);
+    curvature_cap_.observe(objective.maxMotion(dr), configured_move,
+                           objective.maxMotion(f));
     objective.setPositions(objective.stepPositions(r, dr));
     r_prev_ = r;
     f_prev_ = f;
@@ -16787,6 +16793,12 @@ GPNEBResult runGpOieNeb(
                 context.minimum_mode_search = true;
                 const ScopedOracleEvaluationContext context_scope(
                     config.oracle_evaluation_context, context);
+                // The fixed-point grant is one MMF burst. The adaptive
+                // force bar would refuse it while the climb is still
+                // above the handoff tolerance, and the grant is then
+                // spent. Mark the session so this burst actually runs.
+                if (fixed_point_requests_mmf)
+                    session->stagnation_handoff = true;
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
             }
@@ -18379,7 +18391,8 @@ namespace {
  */
 GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                           std::unique_ptr<NEBPath>& path_ptr, NEBPath& path,
-                          GPNEBResult& result, bool ci_active)
+                          GPNEBResult& result, bool ci_active,
+                          ActiveLearningSession* session)
 {
     const auto wallClockReached = [&]() {
         if (!gpr::collectiveWallClockLimitReached(config.wall_clock_limit))
@@ -19861,6 +19874,23 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                         result.converged = true;
                         result.convergence_status =
                             GPNEBConvergenceStatus::ForceTolerance;
+                    } else if (session && config.outer_iter_hook && ci_active) {
+                        session->stagnation_handoff = true;
+                        const int handoff_ci =
+                            detail::activeClimbingMarkerIndex(path);
+                        if (handoff_ci > 0 &&
+                            handoff_ci < path.numImages() - 1) {
+                            bool handoff_converged = false;
+                            config.outer_iter_hook(path, handoff_ci, outer,
+                                                   *session, handoff_converged,
+                                                   /*trap_detected=*/false);
+                            if (handoff_converged) {
+                                result.converged = true;
+                                result.convergence_status = detail::
+                                    convergenceStatusForCurrentTolerance(
+                                        config);
+                            }
+                        }
                     }
                     break;
                 }
@@ -20180,7 +20210,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     // Callers without gp_setup use the acquisition branch below.
     // ------------------------------------------------------------------
     if (config.mode == NEBMode::GP_LOCAL && !config.gp_local_sweep) {
-        result = runGpLocalOie(oracle, config, path_ptr, path, result, ci_active);
+        result = runGpLocalOie(oracle, config, path_ptr, path, result,
+                               ci_active, session);
         if (result.converged ||
             result.stop_reason == GPNEBStopReason::WallClockLimit)
             return result;
@@ -20964,6 +20995,23 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                         result.converged = true;
                         result.convergence_status =
                             GPNEBConvergenceStatus::ForceTolerance;
+                    } else if (session && config.outer_iter_hook && ci_active) {
+                        session->stagnation_handoff = true;
+                        const int handoff_ci =
+                            detail::activeClimbingMarkerIndex(path);
+                        if (handoff_ci > 0 &&
+                            handoff_ci < path.numImages() - 1) {
+                            bool handoff_converged = false;
+                            config.outer_iter_hook(path, handoff_ci, outer,
+                                                   *session, handoff_converged,
+                                                   /*trap_detected=*/false);
+                            if (handoff_converged) {
+                                result.converged = true;
+                                result.convergence_status = detail::
+                                    convergenceStatusForCurrentTolerance(
+                                        config);
+                            }
+                        }
                     }
                     break;
                 }
