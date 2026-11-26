@@ -285,8 +285,9 @@ double SexpatCF::calculateLogPrior()
         double lp = 0.0;
         const bool lognormal_magn = use_lognormal_magn_prior_ &&
                                     prior_parameters_lognormal.getS2() > 0.0;
-        const bool sqrtt_magn = prior_parameters_sqrtt.getS2() > 0.0 &&
-                                prior_parameters_sqrtt.getNu() > 0.0;
+        const bool sqrtt_scale = prior_parameters_sqrtt.getS2() > 0.0;
+        const bool sqrtt_magn =
+            sqrtt_scale && prior_parameters_sqrtt.getNu() > 0.0;
         if (lognormal_magn || sqrtt_magn) {
             // Log-normal support is the positive reals. A non-positive
             // amplitude is rejected; a huge finite one stays finite.
@@ -298,7 +299,10 @@ double SexpatCF::calculateLogPrior()
             prior_lognormal.setParameters(prior_parameters_lognormal);
             lp = prior_lognormal.calculateLogPrior(magn_sigma2) +
                  numerics::log(magnSigma2);
-        } else if (sqrtt_magn) {
+        } else if (sqrtt_scale) {
+            // A positive scale with a non-positive nu is a stored illegal
+            // prior: the density rejects it, so a classic refit cannot drop
+            // the magnitude term. A non-positive scale leaves that prior off.
             lp = prior_sqrtt.calculateLogPrior(magn_sigma2) +
                  numerics::log(magnSigma2);
         }
