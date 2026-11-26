@@ -665,6 +665,40 @@ TEST(GPNEBTest, DisabledSecantKeepsMeasurementsUntilReenabled)
     EXPECT_EQ(image->pairs(), 4u);
 }
 
+// A pruned training row leaves the reconfigure log with that geometry.
+// A true-force stream that never becomes a training row stays bounded.
+TEST(GPNEBTest, SecantReplayFollowsPrunedTrainingRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    for (int row = 0; row < 6; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(0, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    ASSERT_EQ(session.training_obs.R.rows(), 6);
+    ASSERT_TRUE(session.rollbackTrainingObservations(2));
+    ASSERT_EQ(session.training_obs.R.rows(), 2);
+
+    gpr::optim::SecantHessianConfig again;
+    again.method = gpr::optim::SecantHessianMethod::Bofill;
+    again.consistency_check = true;
+    session.setSecantHessianConfig(again);
+    EXPECT_EQ(session.globalSecantHessian().pairs(), 1u);
+    const auto* kept = session.imageSecantHessian(0);
+    ASSERT_NE(kept, nullptr);
+    EXPECT_EQ(kept->pairs(), 1u);
+
+    for (int row = 0; row < 300; ++row) {
+        const double x = 20.0 + 0.1 * row;
+        session.noteTrueForceSecant(1, secantProbePosition(x), 0.5 * x * x,
+                                    secantProbeGradient(x));
+    }
+    session.setSecantHessianConfig(again);
+    EXPECT_LT(session.globalSecantHessian().pairs(), 300u);
+}
+
 TEST(GPNEBTest, SecantCountsOnePairPerMeasurementAcrossImages)
 {
     gpr::neb::ActiveLearningSession session;

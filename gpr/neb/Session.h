@@ -32,6 +32,7 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -275,8 +276,8 @@ struct ActiveLearningSession {
         if (!replay.empty()) {
             for (const SecantReplaySample& sample: replay)
                 observeSecant(sample.image_idx, sample.position,
-                              sample.gradient, sample.energy,
-                              sample.accounting);
+                              sample.gradient, sample.energy, sample.accounting,
+                              sample.training_row);
             return;
         }
         for (Eigen::Index row = 0; row < training_obs.R.rows(); ++row) {
@@ -360,7 +361,8 @@ struct ActiveLearningSession {
                              double energy, const Eigen::VectorXd& gradient)
     {
         observeSecant(image_idx, positions, gradient, energy,
-                      optim::SecantAccounting::Count);
+                      optim::SecantAccounting::Count,
+                      /*training_row=*/false);
     }
 
     [[nodiscard]] optim::SecantCurvatureCounts secantCounts() const
@@ -1400,6 +1402,7 @@ struct ActiveLearningSession {
             pending -= static_cast<Eigen::Index>(removed_rows.size());
         }
         if (pending == removed) return 0;
+        discardPrunedSecantReplay();
         recordTrainingMutation();
         return static_cast<int>(removed - pending);
     }
@@ -1611,6 +1614,7 @@ struct ActiveLearningSession {
 
         training_obs = std::move(next);
         training_multiplicity = std::move(next_multiplicity);
+        discardPrunedSecantReplay();
         for (auto& model: image_models)
             model.remapGlobalRows(old_to_new, training_obs);
         recordTrainingMutation();
@@ -2667,6 +2671,7 @@ struct ActiveLearningSession {
         if (training_multiplicity.size() > static_cast<size_t>(row_count)) {
             training_multiplicity.resize(static_cast<size_t>(row_count));
         }
+        discardPrunedSecantReplay();
         gp_model_ready_ = false;
         recordTrainingMutation();
         markActiveModel(-1);
@@ -2841,6 +2846,7 @@ struct ActiveLearningSession {
             ++pruned;
         }
         if (pruned > 0) {
+            discardPrunedSecantReplay();
             recordTrainingMutation();
             // Row removal changes the design, not the evidence for theta:
             // rebuild the posterior on the surviving rows at the CURRENT
@@ -3310,14 +3316,41 @@ struct ActiveLearningSession {
     }
 
 private:
+    void trimSecantReplayToCap()
+    {
+        if (secant_replay_.size() <= kMaxSecantReplaySamples) return;
+        const auto extra = static_cast<std::ptrdiff_t>(secant_replay_.size() -
+                                                       kMaxSecantReplaySamples);
+        secant_replay_.erase(secant_replay_.begin(),
+                             secant_replay_.begin() + extra);
+    }
+
+    // Drop replay samples whose training geometry has been pruned. A
+    // true-force note that never entered ~training_obs~ stays, subject
+    // to the cap, because the training set is not its ledger.
+    void discardPrunedSecantReplay()
+    {
+        if (secant_replay_.empty()) return;
+        std::vector<SecantReplaySample> kept;
+        kept.reserve(secant_replay_.size());
+        for (SecantReplaySample& sample: secant_replay_) {
+            if (!sample.training_row ||
+                detail::findPositionRow(training_obs, sample.position) >= 0)
+                kept.push_back(std::move(sample));
+        }
+        if (kept.size() != secant_replay_.size()) secant_replay_.swap(kept);
+    }
+
     void observeSecant(int image_idx, const Eigen::VectorXd& positions,
                        const Eigen::VectorXd& gradient, double energy,
-                       optim::SecantAccounting accounting)
+                       optim::SecantAccounting accounting,
+                       bool training_row = true)
     {
         // Keep the measurement even while the features are off. Re-enable
         // replays this log, and the training rows alone have no image index.
         secant_replay_.push_back(SecantReplaySample{
-            image_idx, positions, gradient, energy, accounting});
+            image_idx, positions, gradient, energy, accounting, training_row});
+        trimSecantReplayToCap();
         if (!secant_config_.enabled()) return;
         // The global secant is the chronological true-force stream. The
         // quadratic mean refits it, residualized when a physical prior is
@@ -3406,12 +3439,18 @@ private:
         Eigen::VectorXd gradient;
         double energy = 0.0;
         optim::SecantAccounting accounting = optim::SecantAccounting::Count;
+        // False for a true-force note that did not append a training row.
+        bool training_row = true;
     };
 
     optim::SecantHessianConfig secant_config_;
     optim::SecantHessian global_secant_;
     std::vector<optim::SecantForceSample> secant_force_samples_;
     std::vector<optim::SecantHessian> image_secants_;
+    // Newest measurements only. Training-row samples are also dropped
+    // when their geometry leaves ~training_obs~, so the log stays in
+    // step with the retained rows and cannot grow without bound.
+    static constexpr std::size_t kMaxSecantReplaySamples = 256;
     std::vector<SecantReplaySample> secant_replay_;
     optim::SecantCurvatureCounts secant_counts_;
     std::size_t secant_pairs_checked_ = 0;
