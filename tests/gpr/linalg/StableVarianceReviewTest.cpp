@@ -385,4 +385,28 @@ TEST(InverseNorm, ResidualCorrectionCertifiesTheDenseBound)
     EXPECT_TRUE(std::isfinite(certified));
 }
 
+// A unit-diagonal correlation with one oversized off-diagonal is indefinite
+// by more than the unit-scale backward error. The previous allowance grew
+// with that entry and accepted this matrix; the unit-scale bound rejects it.
+TEST(StabilizePosteriorCovariance, LargeEntryDoesNotWidenTheAllowance)
+{
+    constexpr int n = 32;
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double unit_allowance = static_cast<double>(n) * std::sqrt(eps);
+    const double entry =
+        1.0 + unit_allowance + 0.5 * unit_allowance * unit_allowance;
+    Eigen::MatrixXd covariance = Eigen::MatrixXd::Identity(n, n);
+    covariance(0, 1) = entry;
+    covariance(1, 0) = entry;
+    const double smallest = Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
+                                covariance, Eigen::EigenvaluesOnly)
+                                .eigenvalues()
+                                .minCoeff();
+    const double widened =
+        unit_allowance * std::max(1.0, covariance.cwiseAbs().maxCoeff());
+    ASSERT_LT(smallest, -unit_allowance);
+    ASSERT_GE(smallest, -widened);
+    EXPECT_FALSE(gpr::stabilizePosteriorCovariance(covariance));
+}
+
 }  // namespace
