@@ -5399,8 +5399,9 @@ contains
     n = int(c_gpr_fes_n_observations(self%handle))
   end function
 
-  !> Train on F at the columns of s. grad_F, grad_noise_var (both
-  !> dimension x n) and grad_present (n) are all present or all absent.
+  !> Train on F at the columns of s. grad_F and grad_noise_var must
+  !> have the shape of s (dimension x n). grad_present (n) is with them,
+  !> or all three are absent. Any other shape is rejected.
   subroutine fes_train(self, s, F, F_noise_var, grad_F, grad_noise_var, &
       grad_present, stat, errmsg)
     class(FESSurrogate), intent(inout) :: self
@@ -5450,6 +5451,20 @@ contains
       call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
           'FESSurrogate%train: s needs one column per F')
       return
+    end if
+    if (present(grad_F)) then
+      if (any(shape(grad_F) /= shape(s))) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'FESSurrogate%train: grad_F needs the shape of s')
+        return
+      end if
+    end if
+    if (present(grad_noise_var)) then
+      if (any(shape(grad_noise_var) /= shape(s))) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'FESSurrogate%train: grad_noise_var needs the shape of s')
+        return
+      end if
     end if
     rc = c_gpr_fes_train_checked(self%handle, s, size(s, kind=c_size_t), F, &
         size(F, kind=c_size_t), noise_ptr, noise_len, grad_ptr, grad_len, &

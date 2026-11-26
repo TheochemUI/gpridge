@@ -1547,7 +1547,7 @@ function fes_n_observations(self) result(n)
 
 *** ~%train~
 
-Train on F at the columns of s. grad_F, grad_noise_var (both dimension x n) and grad_present (n) are all present or all absent.
+Train on F at the columns of s. grad_F and grad_noise_var must have the shape of s (dimension x n). grad_present (n) is with them, or all three are absent. Any other shape is rejected.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine fes_train(self, s, F, F_noise_var, grad_F, grad_noise_var, grad_present, stat, errmsg)
