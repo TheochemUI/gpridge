@@ -16,7 +16,7 @@
 
 namespace gpr::derivatives {
 
-/// phi(s) of k(q, c) = sigma^2 phi(|q - c|^2) on scaled descriptors.
+/// phi(s) of k(q, c) = sigma^2 phi(norm(q - c)^2) on scaled descriptors.
 /// SquaredExponential is exp(-s), the HS-SVD dual descriptor kernel.
 /// Matern profiles have rho = sqrt(s) and the usual sqrt(3), sqrt(5) rates.
 enum class RadialProfile { SquaredExponential, Matern32, Matern52 };
@@ -32,8 +32,8 @@ enum class RadialProfile { SquaredExponential, Matern32, Matern52 };
 /// one scalar direction, so an HVP or a full Hessian is one pass.
 enum class MeanDerivativeMethod { Analytic, Generated, HyperDual, Jet };
 
-/// m(q) = sigma^2 sum_i [w_i phi(s_i) + g_i . grad_c phi(|q - c|^2)|c=c_i],
-/// the posterior mean of energy and gradient observations at centres c_i.
+/// m(q) = sigma^2 sum_i [w_i phi(s_i) + g_i . grad_c phi(norm(q - c)^2) at c =
+/// c_i], the posterior mean of energy and gradient observations at centres c_i.
 struct RadialMeanExpansion {
     RadialProfile profile = RadialProfile::SquaredExponential;
     double magnitude = 1.0;            ///< sigma^2
@@ -243,7 +243,7 @@ template <typename Inner>
 using VectorDual =
     Eigen::AutoDiffScalar<Eigen::Matrix<Inner, Eigen::Dynamic, 1>>;
 
-/// sum_i sigma^2 [w_i phi + d/d(eps) phi(|q - c_i - eps g_i|^2)] with
+/// sum_i sigma^2 [w_i phi + d/d(eps) phi(norm(q - c_i - eps g_i)^2)] with
 /// Coordinate the doubly-differentiated query type. eps is the outermost
 /// dual, so the gradient-observation term is read off its derivative.
 template <typename Coordinate, typename Real>
