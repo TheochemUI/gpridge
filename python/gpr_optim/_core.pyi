@@ -87,6 +87,12 @@ class NEBMode(IntEnum):
     GP_OIE = 4
     GP_LOCAL = 5
 
+class VibrationalStencil(IntEnum):
+    """Coordinates a true-oracle Hessian stencil displaces."""
+
+    Full = 0
+    Vibrational = 1
+
 class ConvergenceNorm(IntEnum):
     """Norm of the band force that the convergence test reads."""
     L2 = 0
@@ -1394,6 +1400,7 @@ class GPNEBConfig:
     band_midpoint_certificate: bool
     ci_index_certificate: bool
     force_stop_certificate: bool
+    vibrational_stencil: VibrationalStencil
     band_leak_bound: bool
     first_attempt_wall_seconds: float
     max_inner_iter: int
@@ -1906,6 +1913,7 @@ class LocalBandConfig:
     sweep: int
     force_stop_certificate: int
     certificate_step: float
+    vibrational_stencil: int
     def __init__(self) -> None: ...
 
 class PeriodicBandConfig:
@@ -1939,6 +1947,16 @@ def neb_request_sidpp(enable: bool) -> None:
     ``PeriodicBandConfig.initial`` alone, so the request has no effect on them.
     ``gp_neb`` and ``run_ocineb`` take theirs from ``GPNEBConfig.use_sidpp``;
     they discard a pending SIDPP request."""
+    ...
+
+def neb_request_vibrational_stencil(mode: int) -> None:
+    """Stencil of the next non-local NEB search on this thread.
+
+    ``0`` measures every coordinate. ``1`` measures the vibrational directions
+    and can resolve a borderline mode that ``0`` leaves unresolved. A local or
+    periodic band takes ``LocalBandConfig.vibrational_stencil`` instead.
+    ``gp_neb`` and ``run_ocineb`` take ``GPNEBConfig.vibrational_stencil`` and
+    discard a pending request."""
     ...
 
 def neb_search_potential(
@@ -2133,6 +2151,14 @@ class AtomicDimer:
         ...
     def get_force_stop_certificate_calls(self) -> int:
         """True potential evaluations the force-stop index stencil spent."""
+        ...
+    def set_vibrational_stencil(self, mode: VibrationalStencil | str) -> None:
+        """Choose the force-stop stencil.
+
+        ``"full"`` measures every coordinate. ``"vibrational"`` measures only
+        the vibrational directions and can resolve a borderline mode that
+        ``"full"`` leaves unresolved. A lone atom is measured in every
+        coordinate either way."""
         ...
     def get_termination_reason(self) -> str:
         """Why the search stopped, as one of ``"force_converged"``,

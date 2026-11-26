@@ -1,7 +1,7 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 20
-@doc "C API constant `GPR_C_ABI_MINOR`, value 20." GPR_C_ABI_MINOR
+const GPR_C_ABI_MINOR = 21
+@doc "C API constant `GPR_C_ABI_MINOR`, value 21." GPR_C_ABI_MINOR
 
 # Status codes
 """C API constant `GPR_SUCCESS`, value 0."""
@@ -2141,6 +2141,12 @@ end
 function neb_request_sidpp(enable::Bool)
     check(ccall((:gpr_neb_request_sidpp, lib[]), Cint, (Cint,),
                 Cint(enable ? 1 : 0)))
+    return nothing
+end
+
+function neb_request_vibrational_stencil(mode::Integer)
+    check(ccall((:gpr_neb_request_vibrational_stencil, lib[]), Cint, (Cint,),
+                Cint(mode)))
     return nothing
 end
 
