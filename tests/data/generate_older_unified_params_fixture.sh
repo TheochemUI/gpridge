@@ -7,8 +7,31 @@ if ! command -v capnp >/dev/null 2>&1; then
 fi
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-schema_commit="${1:-78b19b38305d4469994702ef7e5ba276a79128e1}"
+schema_commit="78b19b38305d4469994702ef7e5ba276a79128e1"
+schema_snapshot="${repo_root}/tests/data/older-unified-params-schema.capnp"
 output_bin="${repo_root}/tests/data/older-unified-params.bin"
+mode="write"
+output_overridden="0"
+
+for arg in "$@"; do
+    case "${arg}" in
+        --check)
+            mode="check"
+            ;;
+        --output=*)
+            output_bin="${arg#--output=}"
+            output_overridden="1"
+            ;;
+        -*)
+            echo "usage: $0 [--check] [--output=path]" >&2
+            exit 2
+            ;;
+        *)
+            echo "usage: $0 [--check] [--output=path]" >&2
+            exit 2
+            ;;
+    esac
+done
 
 # import "/capnp/c++.capnp" is absolute. The include directory is the
 # compiler prefix's include/, from pkg-config when capnp is registered
@@ -26,10 +49,19 @@ if [[ ! -f "${capnp_include}/capnp/c++.capnp" ]]; then
 fi
 
 tmpdir="$(mktemp -d)"
-trap 'rm -rf "${tmpdir}"' EXIT
+output_dir="$(dirname "${output_bin}")"
+if [[ "${mode}" == "check" && "${output_overridden}" == "0" ]]; then
+    generated="$(mktemp "${tmpdir}/.older-unified-params.bin.tmp.XXXXXX")"
+else
+    generated="$(mktemp "${output_dir}/.older-unified-params.bin.tmp.XXXXXX")"
+fi
+trap 'rm -rf "${tmpdir}"; rm -f "${generated}"' EXIT
 
-git -C "${repo_root}" show "${schema_commit}:schema/params.capnp" \
-    >"${tmpdir}/params.capnp"
+if [[ ! -f "${schema_snapshot}" ]]; then
+    echo "error: missing schema snapshot ${schema_snapshot}" >&2
+    exit 1
+fi
+cp "${schema_snapshot}" "${tmpdir}/params.capnp"
 
 cat >"${tmpdir}/fixture.capnp.txt" <<'EOF'
 (
@@ -41,7 +73,15 @@ EOF
 
 capnp encode -I"${capnp_include}" --no-standard-import \
     "${tmpdir}/params.capnp" InputParameters \
-    <"${tmpdir}/fixture.capnp.txt" >"${tmpdir}/older-unified-params.bin"
-mv -f "${tmpdir}/older-unified-params.bin" "${output_bin}"
+    <"${tmpdir}/fixture.capnp.txt" >"${generated}"
 
-echo "wrote ${output_bin} from schema commit ${schema_commit}"
+if [[ "${mode}" == "check" ]]; then
+    if [[ ! -f "${output_bin}" ]] || ! cmp -s "${generated}" "${output_bin}"; then
+        echo "${output_bin} differs from regenerated fixture" >&2
+        exit 1
+    fi
+    echo "${output_bin} matches schema snapshot (${schema_commit})"
+else
+    mv -f "${generated}" "${output_bin}"
+    echo "wrote ${output_bin} from schema snapshot (${schema_commit})"
+fi

@@ -22,8 +22,10 @@ search:
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
-A build with rgmin, readcon-core and readcon-db and without the Rust core of
-rgpot prints:
+GPRidge accepts rgmin C ABI major 1, minor 43 or later. The in-tree rgmin
+wrap currently pins a revision that declares ABI 1.52 with layout revision
+5, so a build with that wrap, readcon-core and readcon-db and without the
+Rust core of rgpot prints:
 
 #+DOC_OUTPUT:
 #+begin_example
@@ -31,7 +33,7 @@ rgpot prints:
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
-[startup] abi library=gpr_optim header=1/392/536 loaded=1/392/536 status=verified
+[startup] abi library=gpr_optim header=1/912/1056 loaded=1/912/1056 status=verified
 #+end_example
 
 The stamps depend on the revisions pinned in =subprojects/*.wrap= and on the
@@ -58,7 +60,7 @@ gpr_optim.check_abi()
 
 | Library          | Used for                                                       | Checked                                                                    |
 |------------------+----------------------------------------------------------------+----------------------------------------------------------------------------|
-| rgmin            | minimisers behind the hyperparameter fit, lowest eigenpair      | major 1, minor 28 or later at compile time; header and loaded stamps at start |
+| rgmin            | minimisers behind the hyperparameter fit, lowest eigenpair      | major 1, minor 43 or later at compile time; header and loaded stamps at start |
 | readcon-core     | =.con= input and output                                         | header and loaded stamps at start                                          |
 | readcon-db       | observation archive (LMDB-backed CON frames), dimer trace corpus | header and loaded stamps at start                                          |
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |
@@ -86,7 +88,7 @@ runs its test; no job publishes it.
 
 | ABI                          | Symbols                              | Version                         | Errors                              |
 |------------------------------+--------------------------------------+---------------------------------+-------------------------------------|
-| rgpot engine (=libgpr_engine=) | =rgpot_engine_*=                   | =rgpot_engine_abi_version()= returns 1; =rgpot_engine_abi_stamp()= returns 1.5, layout revision 1 | 0 success, positive recoverable, negative fatal |
+| rgpot engine (=libgpr_engine=) | =rgpot_engine_*=                   | =rgpot_engine_abi_version()= returns 1; =rgpot_engine_abi_stamp()= returns 1.11, layout revision 1 | 0 success, positive recoverable, negative fatal; =RGPOT_ENGINE_ERR_LOCK= (-2) is fatal |
 | Training product             | =gpr_training_product_*_v1=          | =_v1= suffix                    | status plus caller-supplied message buffer |
 | stdpar environment kernels   | =gpr_stdpar_environment_*_v1=        | =_v1= suffix                    | status plus caller-supplied message buffer |
 
@@ -98,14 +100,20 @@ positions, eV for energy and eV/Angstrom for forces (=rgpot_engine_c_abi.h=).
 The base symbols are =rgpot_engine_abi_version=, =_available=, =_create=,
 =_destroy= and =_force=. eOn's loader resolves four of them
 (=rgpot_engine_abi_version=, =_create=, =_destroy=, =_force=). The library
-also exports =rgpot_engine_abi_stamp=, which returns ABI 1.5, layout
+also exports =rgpot_engine_abi_stamp=, which returns ABI 1.11, layout
 revision 1, the stamp of the header copy (=RgpotEngineAbiStamp.cc=). The
 engine loader of the pinned rgpot reads that fifth symbol. It accepts major 1
-and layout revision 1 when the plugin minor is at most the host minor (5). A
+and layout revision 1 when the plugin minor is at most the host minor (11). A
 library without the symbol is served as 1.0, layout revision 1, without the
-later optional symbols. A newer minor, for example "engine ABI stamp 1.6
-(layout 1) cannot serve host stamp 1.5 (layout 1)", or a different major or
-layout, is refused.
+later optional symbols. A newer minor, for example "engine ABI stamp 1.12
+(layout 1) cannot serve host stamp 1.11 (layout 1)", or a different major or
+layout, is refused. =gpr/potentials/EnginePotential.cpp= reads that stamp with
+the same rule. Minor 7 adds =rgpot_engine_unload_policy=. Minor 11 adds
+=rgpot_engine_set_cache=, =rgpot_engine_cache_counts=,
+=rgpot_engine_taylor_jet=, =RgpotEngineDerivativeReport= and the trailing
+=RgpotEngineCaps.jet_order= field. The host reads =jet_order= only when the
+plugin's caps size covers it, calls =rgpot_engine_hvp= only when
+=analytic_hvp= is set, and honours the unload policy only from minor 7.
 =GprEngineLoaderContractTest.cpp= fails when the library drops one of the
 five symbols or reports another stamp.
 =_force_batch=, =_model_state=, =_set_callbacks=, =_hint= and

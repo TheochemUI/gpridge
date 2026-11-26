@@ -151,7 +151,7 @@ void BM_NlmlHessianVector(benchmark::State& state)
     }
 
     for (auto _: state) {
-        const bool ready = fix.model.evaluateNlmlHessianVector(
+        bool ready = fix.model.evaluateNlmlHessianVector(
             fix.x_ind, fix.x, fix.y, direction, product);
         benchmark::DoNotOptimize(ready);
         benchmark::DoNotOptimize(product.data());

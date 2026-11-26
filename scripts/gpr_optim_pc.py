@@ -51,6 +51,7 @@ def render(
     sanitize: str = "none",
     requires: str = "",
     extra_libs: str = "",
+    extra_cflags: str = "",
 ) -> str:
     # The file is installed in libdir/pkgconfig, so libdir is its parent.
     if PurePosixPath(libdir).is_absolute():
@@ -85,7 +86,7 @@ def render(
         lines.append(f"Requires: {requires}")
     lines += [
         f"Libs: {libs}",
-        "Cflags: -I${includedir}",
+        "Cflags: " + " ".join(part for part in ("-I${includedir}", extra_cflags.strip()) if part),
     ]
     return "\n".join(lines) + "\n"
 
@@ -161,6 +162,11 @@ def main() -> int:
         default="",
         help="extra libraries appended to Libs, for a dependency installed into this prefix",
     )
+    parser.add_argument(
+        "--extra-cflags",
+        default="",
+        help="extra flags appended to Cflags, such as the bundled Eigen include",
+    )
     parser.add_argument("--output")
     parser.add_argument("--check-layouts", action="store_true")
     args = parser.parse_args()
@@ -185,6 +191,7 @@ def main() -> int:
             args.sanitize,
             args.requires,
             args.extra_libs,
+            args.extra_cflags,
         )
     )
     return 0

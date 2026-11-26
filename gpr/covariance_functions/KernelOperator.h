@@ -41,6 +41,13 @@ public:
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
     using MeanHessianPreparation =
         std::function<HessianAction(const Eigen::VectorXd&)>;
+    /// Outcome of a dense mean Hessian. Refused is final: an exact term,
+    /// or a chart that cannot supply curvature, declined the query.
+    /// Unavailable means no term refused but a generic term has no
+    /// analytic contraction, so the caller's action path owns the answer.
+    enum class MeanHessianStatus { Computed, Refused, Unavailable };
+    using MeanHessianMatrixFunction = std::function<MeanHessianStatus(
+        const Eigen::VectorXd&, Eigen::MatrixXd&)>;
 
     /// Own the fitted mean coefficients and construct a scoped linear
     /// Hessian operator at each requested geometry. No query is retained by
@@ -82,6 +89,15 @@ public:
                                                    const Eigen::VectorXd&) const
     {
         return {};
+    }
+
+    /// Whether the mean Hessian is an exact product, is refused because a
+    /// chart cannot supply its curvature, or has to be found by calling
+    /// meanHessianVector. Wrappers report their components.
+    enum class MeanCurvature { Unknown, Exact, Refused };
+    [[nodiscard]] virtual MeanCurvature meanCurvature() const noexcept
+    {
+        return MeanCurvature::Unknown;
     }
 
     /// Hessian action of the scalar kernel expansion with joint [E; G]
@@ -138,13 +154,49 @@ public:
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training);
 
+/// The kernel's own Hessian preparation, or an empty function when it has
+/// none. Unlike makeKernelMeanHessian*, no meanHessianVector stand-in is made,
+/// so an empty result means the kernel has no analytic Hessian to prepare.
+[[nodiscard]] KernelOperator::MeanHessianFunction
+makeAnalyticKernelMeanHessianVector(
+    const std::shared_ptr<const KernelOperator>& kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
+[[nodiscard]] KernelOperator::MeanHessianPreparation
+makeAnalyticKernelMeanHessian(
+    const std::shared_ptr<const KernelOperator>& kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
 [[nodiscard]] KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
 
+/// @brief Hessian action that reports whether an exact child refused.
+using RefusalAwareHessianAction = std::function<bool(
+    const Eigen::VectorXd&, Eigen::VectorXd&, bool& exact_refusal)>;
+/// @brief Query preparation that reports whether an exact child refused.
+using RefusalAwareHessianPreparation = std::function<RefusalAwareHessianAction(
+    const Eigen::VectorXd&, bool& exact_refusal)>;
+
+/// @brief Prepare a fitted kernel Hessian action that propagates exact-child
+/// refusals through composite operators.
+[[nodiscard]] RefusalAwareHessianPreparation makeRefusalAwareKernelMeanHessian(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights,
+    bool* all_exact = nullptr, bool* has_exact_or_refusal = nullptr);
+
 [[nodiscard]] KernelOperator::MeanHessianPreparation makeKernelMeanHessian(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
+/// @brief Dense mean Hessian of a kernel from the columns of its
+/// refusal-aware action. A failed column is Refused when an exact child
+/// refused it and Unavailable when only a generic child missed; the matrix
+/// is left empty in both cases.
+[[nodiscard]] KernelOperator::MeanHessianMatrixFunction
+makeKernelMeanHessianMatrix(std::shared_ptr<const KernelOperator> kernel,
+                            const Eigen::MatrixXd& training,
+                            const Eigen::VectorXd& weights);
 
 /// K = sum_i K_i on the same [E; G] layout.
 ///
@@ -176,6 +228,8 @@ public:
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override;
 
     [[nodiscard]] const std::vector<std::shared_ptr<const KernelOperator>>&
     summands() const noexcept
@@ -223,6 +277,12 @@ public:
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return chart().providesDirectionalJacobian() ? MeanCurvature::Exact
+                                                     : MeanCurvature::Refused;
+    }
 
     [[nodiscard]] const ManifoldEnergyForceKernel& squaredExponential() const
     {
@@ -338,8 +398,37 @@ public:
         bool valid = false;
     };
 
+    enum class HessianPrecision {
+        /// Blocked compensated binary64 per-query setup. Preparation throws
+        /// std::range_error when 2 / l^2 or a gradient-weight contraction is
+        /// not representable in binary64.
+        Double,
+        LongDouble  ///< Extended-precision (long double) per-query setup.
+    };
+
     explicit Sexpat(const SexpatCF& primitive);
+    Sexpat(const SexpatCF& primitive, HessianPrecision precision);
     explicit Sexpat(std::shared_ptr<const SexpatCF> primitive);
+    Sexpat(std::shared_ptr<const SexpatCF> primitive,
+           HessianPrecision precision);
+
+    void setHessianPrecision(HessianPrecision precision) noexcept
+    {
+        hessian_precision_ = precision;
+    }
+    [[nodiscard]] HessianPrecision hessianPrecision() const noexcept
+    {
+        return hessian_precision_;
+    }
+    void setUseLongDoubleHessian(bool enabled) noexcept
+    {
+        hessian_precision_ =
+            enabled ? HessianPrecision::LongDouble : HessianPrecision::Double;
+    }
+    [[nodiscard]] bool useLongDoubleHessian() const noexcept
+    {
+        return hessian_precision_ == HessianPrecision::LongDouble;
+    }
 
     [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
         const Eigen::MatrixXd& positions) const override;
@@ -355,6 +444,18 @@ public:
     [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
+
+    using MeanHessianMatrixFunction =
+        std::function<bool(const Eigen::VectorXd&, Eigen::MatrixXd&)>;
+
+    /// @brief Dense Sexpat mean Hessian from two GEMMs and the pair blocks.
+    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
+        const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const;
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return MeanCurvature::Exact;
+    }
 
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
@@ -417,6 +518,7 @@ public:
 private:
     std::shared_ptr<const SexpatCF> owned_primitive_;
     const SexpatCF* primitive_;
+    HessianPrecision hessian_precision_ = HessianPrecision::Double;
 };
 
 /// Finite spectral heat kernel as a KernelOperator summand.
@@ -427,6 +529,11 @@ class GeodesicHeat : public KernelOperator {
 public:
     explicit GeodesicHeat(
         std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel);
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return MeanCurvature::Exact;
+    }
 
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
