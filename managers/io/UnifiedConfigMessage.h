@@ -9,12 +9,35 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "schema/params.capnp.h"
 
 namespace gpr::io {
 
 [[nodiscard]] bool isTomlConfigPath(const std::string& path);
+
+/// The oracle a configuration names, as gprn and gprd both read it.
+struct OracleSelection {
+    /// Empty when the configuration does not name a potential.
+    std::string potential;
+    /// Flat rgpot PotentialConfig message; empty when absent.
+    std::vector<unsigned char> potential_config;
+    /// InputParameters.oraclePlugin: an engine library and the parameters
+    /// message it is created from. Empty strings when absent.
+    std::string plugin_name;
+    std::string library_path;
+    std::string params_path;
+    std::vector<unsigned char> opaque_payload;
+};
+
+[[nodiscard]] OracleSelection readOracleSelection(
+    gpr::schema::InputParameters::Reader params);
+
+enum class UnifiedConfigMethod {
+    AsWritten,
+    Dimer,
+};
 
 /**
  * @brief Own the backing storage for a unified binary or TOML config.
@@ -25,7 +48,9 @@ namespace gpr::io {
  */
 class UnifiedConfigMessage {
 public:
-    explicit UnifiedConfigMessage(const std::string& path);
+    explicit UnifiedConfigMessage(
+        const std::string& path,
+        UnifiedConfigMethod toml_method = UnifiedConfigMethod::AsWritten);
     ~UnifiedConfigMessage();
 
     UnifiedConfigMessage(const UnifiedConfigMessage&) = delete;

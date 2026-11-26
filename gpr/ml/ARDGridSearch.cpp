@@ -67,6 +67,7 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
     // For D>1, nested loops (practical up to D=5)
     if (n_pairtypes == 1) {
         const int n_total = n_ls_per_dim_ * n_noise_;
+        int best_idx = n_total;
 #ifdef USE_OPENMP
 #pragma omp parallel
 #endif
@@ -74,10 +75,11 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
             ARDSearchResult local_best;
             local_best.best_likelihood =
                 std::numeric_limits<double>::infinity();
+            int local_best_idx = n_total;
             int local_evals = 0;
 
 #ifdef USE_OPENMP
-#pragma omp for nowait schedule(dynamic)
+#pragma omp for nowait schedule(static)
 #endif
             for (int idx = 0; idx < n_total; ++idx) {
                 int i_ls = idx / n_noise_;
@@ -100,8 +102,12 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                     double ll = fl.evaluateGP(noise);
                     local_evals++;
 
-                    if (std::isfinite(ll) && ll < local_best.best_likelihood) {
+                    if (std::isfinite(ll) &&
+                        (ll < local_best.best_likelihood ||
+                         (ll == local_best.best_likelihood &&
+                          idx < local_best_idx))) {
                         local_best.best_likelihood = ll;
+                        local_best_idx = idx;
                         local_best.best_lengthscales = {ls};
                         local_best.best_noise = noise;
                         local_best.best_prefactor =
@@ -121,8 +127,12 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 #pragma omp critical
 #endif
             {
-                if (local_best.best_likelihood < best.best_likelihood) {
+                if (local_best_idx < n_total &&
+                    (local_best.best_likelihood < best.best_likelihood ||
+                     (local_best.best_likelihood == best.best_likelihood &&
+                      local_best_idx < best_idx))) {
                     best.best_likelihood = local_best.best_likelihood;
+                    best_idx = local_best_idx;
                     best.best_lengthscales = local_best.best_lengthscales;
                     best.best_noise = local_best.best_noise;
                     best.best_prefactor = local_best.best_prefactor;
@@ -132,6 +142,7 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
         }
     } else if (n_pairtypes == 2) {
         const int n_total = n_ls_per_dim_ * n_ls_per_dim_ * n_noise_;
+        int best_idx = n_total;
 #ifdef USE_OPENMP
 #pragma omp parallel
 #endif
@@ -139,10 +150,11 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
             ARDSearchResult local_best;
             local_best.best_likelihood =
                 std::numeric_limits<double>::infinity();
+            int local_best_idx = n_total;
             int local_evals = 0;
 
 #ifdef USE_OPENMP
-#pragma omp for nowait schedule(dynamic)
+#pragma omp for nowait schedule(static)
 #endif
             for (int idx = 0; idx < n_total; ++idx) {
                 int i_ls1 = idx / (n_ls_per_dim_ * n_noise_);
@@ -168,8 +180,12 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                     double ll = fl.evaluateGP(noise);
                     local_evals++;
 
-                    if (std::isfinite(ll) && ll < local_best.best_likelihood) {
+                    if (std::isfinite(ll) &&
+                        (ll < local_best.best_likelihood ||
+                         (ll == local_best.best_likelihood &&
+                          idx < local_best_idx))) {
                         local_best.best_likelihood = ll;
+                        local_best_idx = idx;
                         local_best.best_lengthscales = {ls1, ls2};
                         local_best.best_noise = noise;
                         local_best.best_prefactor =
@@ -189,8 +205,12 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 #pragma omp critical
 #endif
             {
-                if (local_best.best_likelihood < best.best_likelihood) {
+                if (local_best_idx < n_total &&
+                    (local_best.best_likelihood < best.best_likelihood ||
+                     (local_best.best_likelihood == best.best_likelihood &&
+                      local_best_idx < best_idx))) {
                     best.best_likelihood = local_best.best_likelihood;
+                    best_idx = local_best_idx;
                     best.best_lengthscales = local_best.best_lengthscales;
                     best.best_noise = local_best.best_noise;
                     best.best_prefactor = local_best.best_prefactor;
@@ -202,6 +222,7 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
         // General case: recursive enumeration for D > 2
         // For now, use isotropic (all same) as fallback
         const int n_total = n_ls_per_dim_ * n_noise_;
+        int best_idx = n_total;
 #ifdef USE_OPENMP
 #pragma omp parallel
 #endif
@@ -209,10 +230,11 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
             ARDSearchResult local_best;
             local_best.best_likelihood =
                 std::numeric_limits<double>::infinity();
+            int local_best_idx = n_total;
             int local_evals = 0;
 
 #ifdef USE_OPENMP
-#pragma omp for nowait schedule(dynamic)
+#pragma omp for nowait schedule(static)
 #endif
             for (int idx = 0; idx < n_total; ++idx) {
                 int i_ls = idx / n_noise_;
@@ -236,8 +258,12 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                     double ll = fl.evaluateGP(noise);
                     local_evals++;
 
-                    if (std::isfinite(ll) && ll < local_best.best_likelihood) {
+                    if (std::isfinite(ll) &&
+                        (ll < local_best.best_likelihood ||
+                         (ll == local_best.best_likelihood &&
+                          idx < local_best_idx))) {
                         local_best.best_likelihood = ll;
+                        local_best_idx = idx;
                         local_best.best_lengthscales = ls_vec;
                         local_best.best_noise = noise;
                         local_best.best_prefactor =
@@ -257,8 +283,12 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 #pragma omp critical
 #endif
             {
-                if (local_best.best_likelihood < best.best_likelihood) {
+                if (local_best_idx < n_total &&
+                    (local_best.best_likelihood < best.best_likelihood ||
+                     (local_best.best_likelihood == best.best_likelihood &&
+                      local_best_idx < best_idx))) {
                     best.best_likelihood = local_best.best_likelihood;
+                    best_idx = local_best_idx;
                     best.best_lengthscales = local_best.best_lengthscales;
                     best.best_noise = local_best.best_noise;
                     best.best_prefactor = local_best.best_prefactor;

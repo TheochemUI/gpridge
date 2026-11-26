@@ -72,7 +72,10 @@ inline void noteLowestCertifiedClimb(BandForceStall& stall, const NEBPath& path,
 
 /// `max_force` is the max NEB force on the band. Progress is a drop of one
 /// force tolerance. A quiet window with a certified climb restores it once;
-/// a second quiet window stops on that climb instead of wandering.
+/// a second quiet window stops on that climb instead of wandering. Stop
+/// leaves the certified climb in place. When that climb's force is still
+/// above the tolerance the band driver sets the session stagnation
+/// handoff so the dimer, not another capped band step, continues it.
 inline BandStallAction observeMaxBandForce(BandForceStall& stall, double max_force,
                                           double force_tolerance, int window)
 {

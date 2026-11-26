@@ -4,13 +4,21 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <limits>
 #include <type_traits>
 #include <vector>
 
 #include "gpr_optim/CapiWrapper.h"
 
 namespace capi = gpr::capi;
+
+static_assert(sizeof(gpr_model_config_t) == 120,
+              "gpr_model_config_t must remain 120 bytes since ABI 1.19");
+static_assert(offsetof(gpr_model_config_t, use_hssvd_backend) == 112,
+              "use_hssvd_backend must stay at offset 112");
 
 namespace {
 
@@ -102,6 +110,10 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     cfg.max_iter = 25;
     cfg.report_level = 0;
     model.init(cfg, atoms);
+    EXPECT_TRUE(model.hssvd_backend());
+    model.set_hssvd_backend(false);
+    EXPECT_FALSE(model.hssvd_backend());
+    model.set_hssvd_backend(true);
 
     // Before training: prediction_supported must report false.
     const std::vector<double> q0 = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
@@ -124,8 +136,16 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     capi::train_phase_reset();
     model.train(R, E, G, n_obs, n_coords);
     EXPECT_EQ(model.n_observations(), n_obs);
-    EXPECT_GE(model.fit_iterations(), 0);
-    EXPECT_FALSE(model.fit_stop_reason().empty());
+#ifdef USE_RGMIN
+    // rgmin: 18 SCG plus L-BFGS fallback steps, ended by the library.
+    EXPECT_EQ(model.fit_iterations(), 18);
+    EXPECT_EQ(model.fit_stop_reason(), "library");
+#else
+    // Builtin SCG (-Duse_rgmin=disabled): 14 SCG steps, ended on tolerances.
+    EXPECT_EQ(model.fit_iterations(), 14);
+    EXPECT_EQ(model.fit_stop_reason(), "tolerances");
+#endif
+    EXPECT_EQ(model.fit_restarts(), 0);
 
     double f_s = 0, s_s = 0, e_s = 0, k_s = 0, h_s = 0;
     capi::train_phase_read(&f_s, &s_s, &e_s, &k_s, &h_s);
@@ -162,6 +182,22 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     EXPECT_GT(order, 0);
     EXPECT_TRUE(std::isfinite(pf_e));
 
+    // Certified variance interval and the noise it certifies.
+    const auto [interval_lo, interval_hi] =
+        model.predict_energy_variance_interval(q0, n_coords);
+    ASSERT_EQ(interval_lo.size(), 1u);
+    ASSERT_EQ(interval_hi.size(), 1u);
+    EXPECT_LE(interval_lo[0], interval_hi[0]);
+    double short_lo[1] = {0.0};
+    double short_hi[1] = {0.0};
+    EXPECT_THROW(
+        model.predict_energy_variance_interval(
+            q0.data(), q0.size() - 1, short_lo, 1, short_hi, 1, 1, n_coords),
+        capi::Error);
+    const capi::NoiseFloorReport noise = model.noise_floor_report();
+    EXPECT_GE(noise.sigma2_floored, noise.sigma2_requested);
+    EXPECT_GE(noise.sigma2_interval, noise.sigma2_floored);
+
     // RFF feature selection report.
     model.set_rff_features(0, 0.0);
     const auto rff = model.rff_selection();
@@ -172,6 +208,13 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     EXPECT_DOUBLE_EQ(model.sigma2(), 1e-4);
     EXPECT_GT(model.jitter(), 0.0);
     EXPECT_EQ(static_cast<int>(model.alpha(cap).size()), cap);
+
+    // Rigid-null deflation getter/setter (ABI 1.22).
+    EXPECT_FALSE(model.rigid_null_deflation());
+    model.set_rigid_null_deflation(true);
+    EXPECT_TRUE(model.rigid_null_deflation());
+    model.set_rigid_null_deflation(false);
+    EXPECT_FALSE(model.rigid_null_deflation());
 }
 
 TEST(CapiCppWrapper, PotentialWithUncertaintyAndUncertifiedDimerStop)
@@ -316,4 +359,231 @@ TEST(CapiCppWrapper, OwnershipBorrowAdoptAndRelease)
     EXPECT_FALSE(static_cast<bool>(neb));
     EXPECT_TRUE(na.owns());
     EXPECT_EQ(na.n_images(), 3);
+}
+
+TEST(CapiCppWrapper, TpReinitPreservesSubtypeAndHyperpriors)
+{
+    auto atoms = capi::Atoms::simple(2);
+    constexpr int n_obs = 5;
+    constexpr int n_coords = 6;
+    std::vector<double> R(n_obs * n_coords, 0.0);
+    std::vector<double> E(n_obs, 0.0);
+    std::vector<double> G(n_obs * n_coords, 0.0);
+    for (int i = 0; i < n_obs; ++i) {
+        std::vector<double> x = {0.0, 0.0, 0.0, 1.0 + 0.12 * i, 0.04 * i, 0.0};
+        auto [e, g] = capi::potential_lj(x, 2);
+        std::copy(x.begin(), x.end(), R.begin() + i * n_coords);
+        E[i] = e;
+        std::copy(g.begin(), g.end(), G.begin() + i * n_coords);
+    }
+    const std::vector<double> query = {0.0, 0.0, 0.0, 1.07, 0.03, 0.0};
+
+    auto cfg = capi::model_config_defaults();
+    cfg.max_iter = 25;
+    cfg.report_level = 0;
+    cfg.tp_hyperprior_a = 3.5;
+    cfg.tp_hyperprior_b = 2.5;
+
+    auto flat_cfg = cfg;
+    flat_cfg.tp_hyperprior_a = 1e-20;
+    flat_cfg.tp_hyperprior_b = 1e-20;
+
+    auto fresh = capi::Model::create(capi::ModelType::Tp);
+    fresh.init(cfg, atoms);
+    fresh.train(R, E, G, n_obs, n_coords);
+
+    auto flat = capi::Model::create(capi::ModelType::Tp);
+    flat.init(flat_cfg, atoms);
+    flat.train(R, E, G, n_obs, n_coords);
+    EXPECT_NE(fresh.tp_prefactor(), flat.tp_prefactor());
+
+    auto reused = capi::Model::create(capi::ModelType::Tp);
+    reused.init(flat_cfg, atoms);
+    reused.train(R, E, G, n_obs, n_coords);
+    reused.set_sigma2(3.0e-3);
+    reused.init(cfg, atoms);
+
+    EXPECT_EQ(reused.type(), capi::ModelType::Tp);
+    EXPECT_EQ(reused.n_observations(), 0);
+    EXPECT_THROW((void)reused.tp_prefactor(), capi::Error);
+
+    reused.train(R, E, G, n_obs, n_coords);
+    EXPECT_EQ(reused.type(), capi::ModelType::Tp);
+    EXPECT_EQ(reused.tp_prefactor(), fresh.tp_prefactor());
+    EXPECT_EQ(reused.lengthscales(), fresh.lengthscales());
+    EXPECT_EQ(reused.magn_sigma2(), fresh.magn_sigma2());
+    const int cap = n_obs * (1 + n_coords);
+    EXPECT_EQ(reused.alpha(cap), fresh.alpha(cap));
+
+    double e_reused = 0.0, ve_reused = 0.0;
+    double e_fresh = 0.0, ve_fresh = 0.0;
+    double e_flat = 0.0, ve_flat = 0.0;
+    std::vector<double> g_reused(n_coords, 0.0), vg_reused(n_coords, 0.0);
+    std::vector<double> g_fresh(n_coords, 0.0), vg_fresh(n_coords, 0.0);
+    std::vector<double> g_flat(n_coords, 0.0), vg_flat(n_coords, 0.0);
+    reused.predict_full(query.data(), query.size(), &e_reused, g_reused.data(),
+                        g_reused.size(), &ve_reused, vg_reused.data(),
+                        vg_reused.size(), n_coords);
+    fresh.predict_full(query.data(), query.size(), &e_fresh, g_fresh.data(),
+                       g_fresh.size(), &ve_fresh, vg_fresh.data(),
+                       vg_fresh.size(), n_coords);
+    flat.predict_full(query.data(), query.size(), &e_flat, g_flat.data(),
+                      g_flat.size(), &ve_flat, vg_flat.data(), vg_flat.size(),
+                      n_coords);
+    EXPECT_EQ(e_reused, e_fresh);
+    EXPECT_EQ(ve_reused, ve_fresh);
+    EXPECT_EQ(g_reused, g_fresh);
+    EXPECT_EQ(vg_reused, vg_fresh);
+    EXPECT_NE(ve_reused, ve_flat);
+}
+
+TEST(CapiCppWrapper, DerivativesAndPrefactorsOnLjDimer)
+{
+    auto atoms = capi::Atoms::simple(2);
+    auto model = capi::Model::create(capi::ModelType::Gp);
+    auto cfg = capi::model_config_defaults();
+    cfg.max_iter = 25;
+    model.init(cfg, atoms);
+    constexpr int n_obs = 7;
+    constexpr int n_coords = 6;
+    const double r_min = std::pow(2.0, 1.0 / 6.0);
+    std::vector<double> R, E, G;
+    for (int i = 0; i < n_obs; ++i) {
+        const std::vector<double> x = {
+            0.0, 0.0, 0.0, r_min + 0.03 * (i - 3), 0.01 * i, 0.0};
+        auto [e, g] = capi::potential_lj(x, 2);
+        R.insert(R.end(), x.begin(), x.end());
+        E.push_back(e);
+        G.insert(G.end(), g.begin(), g.end());
+    }
+    model.train(R, E, G, n_obs, n_coords);
+
+    const std::vector<double> x0 = {0.0, 0.0, 0.0, r_min, 0.0, 0.0};
+    auto report = capi::make_derivative_report();
+    std::vector<double> residuals;
+    const std::vector<double> H =
+        model.mean_hessian_batch(x0, n_coords, nullptr, &residuals, &report);
+    ASSERT_EQ(H.size(), 36u);
+    ASSERT_EQ(residuals.size(), 6u);
+    EXPECT_EQ(report.n_points, 1);
+    EXPECT_EQ(report.energy_unit, GPR_ENERGY_UNIT_NATIVE);
+    const std::vector<double> v = {0.1, -0.2, 0.3, 0.7, -0.4, 0.2};
+    const std::vector<double> Hv =
+        model.mean_hessian_action_batch(x0, n_coords, v, 1);
+    for (int i = 0; i < n_coords; ++i) {
+        double dot = 0.0;
+        for (int j = 0; j < n_coords; ++j)
+            dot += H[static_cast<std::size_t>(i * n_coords + j)] * v[j];
+        EXPECT_NEAR(Hv[i], dot, 1e-12 * std::abs(dot) + 1e-12);
+    }
+    const auto [var_E, var_G] = model.posterior_variance_batch(x0, n_coords);
+    ASSERT_EQ(var_E.size(), 1u);
+    ASSERT_EQ(var_G.size(), 6u);
+    std::vector<double> A(36, 0.0);
+    A[21] = 1.0;
+    const std::vector<double> e3 = {0.0, 0.0, 0.0, 1.0, 0.0, 0.0};
+    const auto trace = model.hessian_trace_variance(x0, n_coords, A);
+    const auto cov =
+        model.hessian_bilinear_covariance(x0, n_coords, e3, 1, e3, 1);
+    ASSERT_EQ(cov.size(), 1u);
+    EXPECT_NEAR(cov[0], trace[0], 1e-10 * cov[0]);
+
+    auto strict = capi::derivative_options_defaults();
+    strict.max_energy_std = 1e-12;
+    auto refused = capi::make_derivative_report();
+    const std::vector<double> far = {0.0, 0.0, 0.0, 3.0, 0.0, 0.0};
+    try {
+        (void)model.mean_hessian_batch(far, n_coords, &strict, nullptr,
+                                       &refused);
+        ADD_FAILURE() << "expected GPR_ERR_OUT_OF_SUPPORT";
+    } catch (const capi::Error& err) {
+        EXPECT_EQ(err.status(), GPR_ERR_OUT_OF_SUPPORT);
+        EXPECT_GT(refused.max_energy_std, 1e-12);
+    }
+
+    // The dimer has one vibration: the stretch, k = 72 / r_min^2 for LJ.
+    const auto surrogate =
+        capi::htst_half_from_hessian(H, x0, capi::HtstKind::Minimum);
+    EXPECT_EQ(surrogate.info.n_modes, 1);
+    EXPECT_EQ(surrogate.info.n_projected, 5);
+    // A caller's Hessian measures every vibrational mode; the flags follow
+    // the order of the frequencies.
+    ASSERT_EQ(surrogate.measured.size(), x0.size());
+    EXPECT_EQ(surrogate.info.n_measured, 1);
+    EXPECT_EQ(
+        std::count(surrogate.measured.begin(), surrogate.measured.end(), 1),
+        surrogate.info.n_measured);
+    EXPECT_EQ(surrogate.measured.front(), 1);
+    auto measured_options = capi::htst_options_defaults();
+    measured_options.mode = GPR_HTST_MEASURED;
+    capi::LjParams lj{2, 1.0, 1.0};
+    const auto measured =
+        capi::htst_half(nullptr, lj_oracle, &lj, x0, capi::HtstKind::Minimum,
+                        &measured_options);
+    EXPECT_EQ(measured.info.oracle_calls, 12);
+    const double k = 72.0 / (r_min * r_min);
+    const double analytic = std::log(std::sqrt(2.0 * k) / (2.0 * M_PI));
+    // Central differences with h = 1e-3 on the LJ well: O(h^2) truncation.
+    EXPECT_NEAR(measured.info.ln_sum, analytic, 1e-4);
+    const auto refined =
+        capi::htst_half(&model, lj_oracle, &lj, x0, capi::HtstKind::Minimum);
+    EXPECT_EQ(refined.info.source, GPR_HTST_SOURCE_REFINED);
+    EXPECT_NEAR(refined.info.ln_sum, analytic, 1e-3);
+
+    // The minimizer reports its half through the thread's last search.
+    capi::request_prefactor();
+    auto mcfg = capi::minimize_config_defaults();
+    mcfg.verbose = 0;
+    mcfg.conv_tol = 1e-3;
+    const std::vector<double> r0 = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
+    std::vector<double> r_final(6), g_final(6);
+    double e_final = 0.0;
+    int converged = 0, n_calls = 0;
+    capi::minimize(lj_oracle, &lj, r0.data(), 6, atoms, mcfg, r_final.data(),
+                   &e_final, g_final.data(), &converged, &n_calls);
+    const auto half = capi::search_prefactor(capi::HtstPoint::Reactant, 6);
+    EXPECT_EQ(half.info.kind, GPR_HTST_MINIMUM);
+    EXPECT_EQ(half.info.oracle_calls, 0);
+    EXPECT_THROW((void)capi::search_prefactor(capi::HtstPoint::Transition, 6),
+                 capi::Error);
+    const capi::NebResult no_band;
+    for (const int n_coords: {-1, std::numeric_limits<int>::min()}) {
+        try {
+            (void)capi::search_prefactor(capi::HtstPoint::Reactant, n_coords);
+            ADD_FAILURE() << "search_prefactor accepted n_coords " << n_coords;
+        } catch (const capi::Error& e) {
+            EXPECT_EQ(e.status(), GPR_ERR_INVALID_ARG);
+        }
+        try {
+            (void)no_band.prefactor(capi::HtstPoint::Reactant, n_coords);
+            ADD_FAILURE() << "NebResult::prefactor accepted n_coords "
+                          << n_coords;
+        } catch (const capi::Error& e) {
+            EXPECT_EQ(e.status(), GPR_ERR_INVALID_ARG);
+        }
+    }
+
+    // Condition with an exact Hessian (and fail-before on asymmetry).
+    auto [e0, g0] = capi::potential_lj(x0, 2);
+    std::vector<double> H_exact(36, 0.0);
+    H_exact[0] = k;
+    H_exact[3] = -k;
+    H_exact[18] = -k;
+    H_exact[21] = k;
+    std::vector<double> H_asym = H_exact;
+    H_asym[1] = 1.0;
+    const int obs_before = model.n_observations();
+    EXPECT_THROW(
+        (void)model.condition_fixed(x0, {e0}, g0, H_asym, x0, n_coords),
+        capi::Error);
+    EXPECT_EQ(model.n_observations(), obs_before);
+    const auto cond =
+        model.condition_fixed(x0, {e0}, g0, H_exact, x0, n_coords);
+    EXPECT_EQ(model.n_observations(), obs_before + 1);
+    ASSERT_EQ(cond.energy.size(), 1u);
+    const auto exact_half =
+        capi::htst_half(&model, nullptr, nullptr, x0, capi::HtstKind::Minimum);
+    EXPECT_EQ(exact_half.info.source, GPR_HTST_SOURCE_CONDITIONED);
+    EXPECT_EQ(exact_half.info.oracle_calls, 0);
+    EXPECT_NEAR(exact_half.info.ln_sum, analytic, 1e-12);
 }

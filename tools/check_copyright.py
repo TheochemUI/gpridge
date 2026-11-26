@@ -53,16 +53,30 @@ def vendored(rel: str) -> bool:
     return rel in VENDORED_FILES or rel.startswith(VENDORED_PREFIXES)
 
 
+def meson_build_dir(path: str) -> bool:
+    """True when path is a Meson build tree, whatever its name is.
+
+    A directory named ``b`` is still a build tree when it holds
+    ``meson-info`` or ``meson-private/coredata.dat``.
+    """
+    if os.path.isdir(os.path.join(path, "meson-info")):
+        return True
+    return os.path.isfile(os.path.join(path, "meson-private", "coredata.dat"))
+
+
 def offenders(root: str) -> list[str]:
     found = []
     for dirpath, dirnames, filenames in os.walk(root):
         # build-soft and other local build trees hold installed copies of
         # headers. Those copies are not source, and a stale notice there is
-        # not a source-tree failure.
+        # not a source-tree failure. meson-info or coredata marks a Meson
+        # build tree whose name does not start with "build".
         dirnames[:] = [
             name
             for name in dirnames
-            if name not in SKIP_DIRS and not name.startswith("build")
+            if name not in SKIP_DIRS
+            and not name.startswith("build")
+            and not meson_build_dir(os.path.join(dirpath, name))
         ]
         for name in filenames:
             path = os.path.join(dirpath, name)

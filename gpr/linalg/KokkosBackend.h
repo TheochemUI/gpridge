@@ -11,6 +11,11 @@
 #include "../../backend/Macros.h"
 #include "BackendInterface.h"
 
+#if !defined(GPR_KOKKOS_EXECUTION_KIND) || !defined(GPR_KOKKOS_MEMORY_KIND)
+#error \
+    "KokkosBackend.h needs GPR_KOKKOS_EXECUTION_KIND and GPR_KOKKOS_MEMORY_KIND from the build"
+#endif
+
 namespace gpr::linalg {
 
 template <>
@@ -18,10 +23,12 @@ struct BackendTraits<backend::KokkosTag> {
     using matrix_type = EigenMatrix;
     using vector_type = Eigen::VectorXd;
     static constexpr const char* name = "kokkos";
-    // Fixed by the Kokkos installation, which only the device translation
-    // unit may include; defined in KokkosBackend.cpp.
-    static const ExecutionKind execution;
-    static const MemoryKind memory;
+    // Fixed by the Kokkos installation. The build reads its device list and
+    // passes the result in, because only the device translation units may
+    // include Kokkos headers (meson.build, linalg_backend == 'kokkos').
+    static constexpr ExecutionKind execution =
+        ExecutionKind::GPR_KOKKOS_EXECUTION_KIND;
+    static constexpr MemoryKind memory = MemoryKind::GPR_KOKKOS_MEMORY_KIND;
     static constexpr ArithmeticClass arithmetic =
         ArithmeticClass::Unconstrained;
     // The Backend.h operation set takes host Eigen operands, so each call
@@ -44,6 +51,9 @@ EigenMatrix forward_solve_mat(const EigenMatrix& factor,
 EigenMatrix back_solve_mat(const EigenMatrix& factor, const EigenMatrix& rhs);
 Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const EigenMatrix& factor, const EigenMatrix& rhs);
+Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& factor,
+                                           const EigenMatrix& rhs,
+                                           const Eigen::VectorXd& prior);
 EigenMatrix cholesky_inverse(const EigenMatrix& factor);
 double trace_product(const EigenMatrix& first, const EigenMatrix& second);
 double log_det_cholesky(const EigenMatrix& factor);
@@ -129,6 +139,14 @@ public:
     [[nodiscard]] KokkosTransferStats transferStats() const;
     void resetTransferStats();
     double halfLogDeterminant() const;
+    /// ||L||_F over the lower triangle, reduced on the device.
+    double lowerFrobeniusNorm() const;
+    /// choleskySchurRelativeError of this factor. ||L||_F is reduced on the
+    /// device. ||L^-1||_1 is upperInverseNorm1FromResidual around the
+    /// computed inverse, the same residual bound as the dense path. A
+    /// nonpositive order returns machine epsilon, matching
+    /// choleskySchurRelativeError.
+    double schurRelativeError() const;
 
 private:
     friend class KokkosMolecularPosterior;

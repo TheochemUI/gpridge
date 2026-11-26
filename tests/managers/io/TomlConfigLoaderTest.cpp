@@ -26,6 +26,7 @@
 #include <string>
 #include <utility>
 
+#include "gpr/ParameterDefaults.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/OCINEBController.h"
 #include "managers/io/CapnProtoManager.h"
@@ -378,11 +379,46 @@ TEST(TomlConfigLoader, RejectsUnknownKeysAtEveryFixedSchemaLevel)
             gpr::io::loadInputParametersFromToml(path, message);
             ADD_FAILURE() << "the unknown key was accepted";
         } catch (const std::invalid_argument& error) {
-            EXPECT_EQ(std::string(error.what()),
-                      std::string("Unknown configuration key: ") + key);
+            EXPECT_EQ(
+                std::string(error.what())
+                    .find(std::string("Unknown configuration key: ") + key),
+                0u);
         }
         std::remove(path.c_str());
     }
+}
+
+TEST(TomlConfigLoader, UnknownKeysSuggestTheClosestKnownKey)
+{
+    const auto path = writeTempToml("[band]\nmax_iteration = 3\n");
+    capnp::MallocMessageBuilder message;
+    try {
+        gpr::io::loadInputParametersFromToml(path, message);
+        ADD_FAILURE() << "the unknown key was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(),
+                     "Unknown configuration key: band.max_iteration; "
+                     "did you mean 'max_iterations'?");
+    }
+    std::remove(path.c_str());
+}
+
+TEST(TomlConfigLoader, UnknownKeysSuggestAcrossALengthScaledDistance)
+{
+    // spring_constant_xxxx is four edits from spring_constant_min and five
+    // from spring_constant. A fixed limit of three drops the hint. One edit
+    // per three characters of the shorter spelling (19 / 3 = 6) keeps it.
+    const auto path = writeTempToml("[band]\nspring_constant_xxxx = 1\n");
+    capnp::MallocMessageBuilder message;
+    try {
+        gpr::io::loadInputParametersFromToml(path, message);
+        ADD_FAILURE() << "the unknown key was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(),
+                     "Unknown configuration key: band.spring_constant_xxxx; "
+                     "did you mean 'spring_constant_min'?");
+    }
+    std::remove(path.c_str());
 }
 
 TEST(TomlConfigLoader, AcceptsTheRepresentativeFuzzSeed)
@@ -555,6 +591,39 @@ TEST(TomlConfigLoader, UnifiedReaderPreservesBinaryAndTomlValues)
     }
     std::remove(toml_path.c_str());
     std::remove(binary_path.c_str());
+}
+
+TEST(TomlConfigLoader, UnifiedDimerUsesCanonicalDefaultsAndTomlGpOverrides)
+{
+    const auto temporary = writeTempToml(
+        "[gp]\ngp_sigma2 = 0.0007\njitter_sigma2 = 0.0008\n"
+        "noise_sigma2 = 0.0009\nmax_iter = 321\n"
+        "tol_func = 0.002\ntol_sol = 0.003\n");
+    const auto toml_path = temporary + ".toml";
+    std::filesystem::rename(temporary, toml_path);
+
+    gpr::io::UnifiedConfigMessage message(toml_path,
+                                          gpr::io::UnifiedConfigMethod::Dimer);
+    gpr::InputParameters actual;
+    ASSERT_NO_THROW(
+        gpr::io::applyDimerConfigFromCapnp(message.reader(), actual));
+    std::remove(toml_path.c_str());
+
+    gpr::InputParameters expected;
+    gpr::applyGprdDimerDefaults(expected);
+    EXPECT_DOUBLE_EQ(actual.actdist_fro.value, expected.actdist_fro.value);
+    EXPECT_DOUBLE_EQ(actual.dimer_sep.value, expected.dimer_sep.value);
+    EXPECT_EQ(actual.num_bigiter.value, expected.num_bigiter.value);
+    EXPECT_EQ(actual.num_iter.value, expected.num_iter.value);
+    EXPECT_DOUBLE_EQ(actual.T_dimer.value, expected.T_dimer.value);
+    EXPECT_DOUBLE_EQ(actual.gp_sigma2.value, 0.0007);
+    EXPECT_DOUBLE_EQ(actual.jitter_sigma2.value, 0.0008);
+    EXPECT_DOUBLE_EQ(actual.sigma2.value, 0.0009);
+    EXPECT_EQ(actual.max_iter.value, 321);
+    EXPECT_DOUBLE_EQ(actual.tolerance_func.value, 0.002);
+    EXPECT_DOUBLE_EQ(actual.tolerance_sol.value, 0.003);
+    EXPECT_DOUBLE_EQ(actual.lambda.value, expected.lambda.value);
+    EXPECT_EQ(actual.es_half_life.value, expected.es_half_life.value);
 }
 
 TEST(TomlConfigLoader, ExplicitZeroAndOmissionSurviveBinarySerialization)
@@ -839,6 +908,139 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
             << bad_text;
         std::remove(bad_path.c_str());
     }
+}
+
+TEST(TomlConfigLoader, SchemaVersionBumpedToSevenAndBackwardCompatibleThroughV4)
+{
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7u);
+
+    const auto path = writeTempToml(
+        "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = false\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+    const auto reader =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+    EXPECT_EQ(reader.getSchemaVersion(), 7u);
+    EXPECT_TRUE(reader.getGpr().getUseRigidNullDeflation());
+    EXPECT_FALSE(reader.getHsSvd().getPrincipledNugget());
+
+    // Older messages (v3 and v4, before useRigidNullDeflation was claimed at
+    // v6) still load cleanly and default useRigidNullDeflation to false.
+    for (const uint16_t older_version: {uint16_t{3}, uint16_t{4}}) {
+        capnp::MallocMessageBuilder old_msg;
+        auto old_root = old_msg.initRoot<gpr::schema::InputParameters>();
+        old_root.setSchemaVersion(older_version);
+        old_root.getMethod().initNeb();
+        const auto words = capnp::messageToFlatArray(old_msg);
+        const auto bytes = words.asBytes();
+        const auto old_path = writeTempToml("");
+        {
+            std::ofstream out(old_path, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(bytes.begin()),
+                      bytes.size());
+            ASSERT_TRUE(out);
+        }
+        gpr::io::UnifiedConfigMessage loaded(old_path);
+        std::remove(old_path.c_str());
+        EXPECT_EQ(loaded.reader().getSchemaVersion(), older_version);
+        EXPECT_FALSE(loaded.reader().getGpr().getUseRigidNullDeflation());
+    }
+
+    // A v8 message (newer than currentSchemaVersion 7) must be rejected.
+    {
+        capnp::MallocMessageBuilder v8_msg;
+        auto v8_root = v8_msg.initRoot<gpr::schema::InputParameters>();
+        v8_root.setSchemaVersion(8u);
+        v8_root.getMethod().initNeb();
+        const auto words = capnp::messageToFlatArray(v8_msg);
+        const auto bytes = words.asBytes();
+        const auto v8_path = writeTempToml("");
+        {
+            std::ofstream out(v8_path, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(bytes.begin()),
+                      bytes.size());
+            ASSERT_TRUE(out);
+        }
+        EXPECT_THROW(gpr::io::UnifiedConfigMessage{v8_path},
+                     std::runtime_error);
+        std::remove(v8_path.c_str());
+    }
+}
+
+TEST(TomlConfigLoader, RejectsRigidNullDeflationWithPrincipledNugget)
+{
+    // TOML parsing preserves use_rigid_null_deflation and principled_nugget so
+    // CLI overrides can still disable --principled-nugget before validation;
+    // materializing an un-overridden conflicting config must fail loudly.
+    for (const std::string bad_text:
+         {"[gp]\nuse_rigid_null_deflation = true\n",
+          "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = "
+          "true\n"}) {
+        const auto bad_path = writeTempToml(bad_text);
+        capnp::MallocMessageBuilder bad_message;
+        ASSERT_NO_THROW(
+            gpr::io::loadInputParametersFromToml(bad_path, bad_message))
+            << bad_text;
+        std::remove(bad_path.c_str());
+        const auto reader =
+            bad_message.getRoot<gpr::schema::InputParameters>().asReader();
+        EXPECT_TRUE(reader.getGpr().getUseRigidNullDeflation());
+        EXPECT_TRUE(reader.getHsSvd().getPrincipledNugget());
+        gpr::neb::GPNEBConfig bad_neb;
+        EXPECT_THROW(gpr::io::applyNebConfigFromCapnp(reader, bad_neb),
+                     std::invalid_argument)
+            << bad_text;
+        ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(
+            reader, bad_neb, /*validate_rigid_deflation=*/false));
+        EXPECT_TRUE(bad_neb.use_rigid_null_deflation);
+        EXPECT_TRUE(bad_neb.principled_nugget);
+    }
+
+    const auto ok_path = writeTempToml(
+        "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = false\n");
+    capnp::MallocMessageBuilder ok_message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(ok_path, ok_message));
+    std::remove(ok_path.c_str());
+    gpr::neb::GPNEBConfig neb;
+    ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(
+        ok_message.getRoot<gpr::schema::InputParameters>(), neb));
+    EXPECT_TRUE(neb.use_rigid_null_deflation);
+    EXPECT_FALSE(neb.principled_nugget);
+}
+
+TEST(TomlConfigLoader, CopiesStablePosteriorVarianceIntoGpnebConfig)
+{
+    {
+        capnp::MallocMessageBuilder message;
+        const auto path = writeTempToml("[uncertainty]\nmode = \"map\"\n");
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        gpr::neb::GPNEBConfig neb;
+        neb.stable_posterior_variance = true;
+        gpr::io::applyNebConfigFromCapnp(
+            message.getRoot<gpr::schema::InputParameters>(), neb);
+        EXPECT_FALSE(neb.stable_posterior_variance);
+    }
+    {
+        capnp::MallocMessageBuilder message;
+        const auto path =
+            writeTempToml("[uncertainty]\nstable_posterior_variance = true\n");
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        const auto root =
+            message.getRoot<gpr::schema::InputParameters>().asReader();
+        EXPECT_TRUE(root.getUncertainty().getStablePosteriorVariance());
+        gpr::neb::GPNEBConfig neb;
+        gpr::io::applyNebConfigFromCapnp(root, neb);
+        EXPECT_TRUE(neb.stable_posterior_variance);
+    }
+    const auto bad_path =
+        writeTempToml("[uncertainty]\nstable_posterior_variance = 1.5\n");
+    capnp::MallocMessageBuilder bad_message;
+    EXPECT_ANY_THROW(
+        gpr::io::loadInputParametersFromToml(bad_path, bad_message));
+    std::remove(bad_path.c_str());
 }
 
 }  // namespace

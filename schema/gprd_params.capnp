@@ -14,6 +14,7 @@ enum HyperparameterOptimizer {
 enum ScgCurvatureMode {
   exact @0;
   finiteDifference @1;
+  nlmlHessianVector @2;
 }
 
 enum DistanceMetric{
@@ -85,12 +86,14 @@ struct GprModel {
   logTrainingGeometry @11 :Bool = false;
   logRankBlockCholesky @12 :Bool = false; # Deprecated compatibility field; ignored with a warning.
 
+  # Default lives on the struct pointer rather than on Prior.nu/s2 so existing
+  # binary messages serialized with zero primitive defaults are not XOR-corrupted.
   struct Prior {
     mu @0 :Float64;
     nu @1 :Float64;
     s2 @2 :Float64;
   }
-  prior @3 :Prior;
+  prior @3 :Prior = (mu = 0.0, nu = 20.0, s2 = 1.0);
 }
 
 # Settings for optimizing the GPR hyperparameters.

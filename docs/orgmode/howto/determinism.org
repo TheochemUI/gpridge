@@ -61,11 +61,43 @@ order of the summation tree, so it is an input of the result, and one
 thread is the serial reference. Setting those variables yourself
 overrides this.
 
-The meson option text for =deterministic_reductions= is explicit about
-the limit. It does not guarantee results that are invariant to the rank
-count. Different BLACS grids can differ in the last bits, and an
-ill-conditioned kernel can amplify that into a different acquisition.
-Compare runs at one rank count.
+The SLATE and distributed GP backends enforce fixed-tile reduction order
+across thread counts, MPI rank counts and 2D BLACS process grids by
+default (unconstrained fast reductions remain opt-in via
+=GPR_UNCONSTRAINED_REDUCTIONS=1=):
+
+- *SLATE =v2025.05.28= host-task kernels* (=gpr/linalg/SlateKernels.cpp=):
+  =src/trsm.cc:17= defaults to =MethodTrsm::A= when =B.nt() < 2=,
+  accumulating partial panels per rank (=src/internal/internal_gemmA.cc:89-189=)
+  and reducing along a root-shifted hypercube (=include/slate/BaseMatrix.hh:2320=,
+  =src/internal/internal_comm.cc:72-123=). =SlateKernels.cpp= pins
+  =Option::MethodTrsm = MethodTrsm::B= so =B= remains stationary on its
+  =(p, q)= owner with zero cross-rank floating-point reductions, pins
+  =Option::MaxPanelThreads = 1= for =heev= (=src/internal/internal_geqrf.cc:80=),
+  redistributes =heev= through =GridOrder::Col= (=src/stedc_merge.cc:102=),
+  and stages ScaLAPACK slabs into 64-byte aligned canonical-stride SLATE
+  tiles (=src/core/Memory.cc:124=, =patches/slate-deterministic-host-tiles.patch=,
+  which also restores the =depend(in:col[k-1])= edge and trailing-block guard
+  in =src/trtri.cc:197-243=).
+- *Distributed GP, HS-SVD, RFF and Laplace reductions*:
+  =gpr/ml/GaussianProcessRegression.inl:1082,1128= runs the 2-lane aligned
+  =ExactSum= trace contraction in both =reproducible= and =library= modes;
+  =gpr/ml/gp/StableBasis.cpp:430= keeps the canonical eigensolve consistent
+  across rank counts; =gpr/linalg/ScalapackBackend.h:143,744,1082=
+  partitions =distributed_gemm_nn= into fixed 64-column tiles, =TSQR= into
+  fixed 64-mode leaves in global leaf order, and inverse diagonals via
+  =ExactSum=; =gpr/ml/RFFModel.cpp:180= and =gpr/ml/gp/LaplaceSlice.cpp:678=
+  reduce fixed tiles via =ExactSum=.
+- *Thread-count and oracle isolation*:
+  =gpr/potentials/EnginePotential.cpp:178-201= scopes plugin =force= and
+  =forceBatch= calls to =omp_set_num_threads(1)= (overridable via
+  =RGPOT_OMP_NUM_THREADS=) so =--linalg-threads= never leaks into AOTI/OpenMP
+  potentials; local OpenMP, =stdpar=, and =Kokkos= reductions
+  (=gpr/ml/GaussianProcessRegression.inl:2232=,
+  =gpr/covariance_functions/ManifoldEnergyForceKernel.cpp:370=,
+  =gpr/ml/ARDGridSearch.cpp:71=, =gpr/linalg/StdParBackend.h:132=,
+  =gpr/linalg/KokkosJointKernel.h:604=, =gpr/linalg/KokkosDensePosterior.h:308=)
+  use static fixed-tile schedules folded in canonical index order.
 
 The oracle has to repeat as well. A Python-defined potential with
 unseeded randomness, or a model package that gives a new output for the
@@ -164,7 +196,7 @@ seed on those paths gives a different run by design.
 =neb.h5= is compared by dataset. The container bytes of the two files
 differ even when every array is equal.
 
-#+begin_src python :requires h5py
+#+begin_src python :requires h5py :needs-hdf5
 import h5py
 import numpy as np
 

@@ -102,7 +102,7 @@ can differ by a few with another build or BLAS library.
 #+DOC_OUTPUT:
 #+begin_example
 True force_converged <n>
-bond length at the saddle: 1.501 A
+bond length at the saddle: 1.495 A
 #+end_example
 
 The pieces of that call:
@@ -126,7 +126,9 @@ The pieces of that call:
   means the search did not reach a saddle. ="uncertified_force_stop"= is a
   force stop that the stencil refused, at a minimum or on a flat region.
 - =dimer.oracle_calls= counts evaluations of the true potential, the stencil
-  included: 12 of the 24 here. The surrogate is not counted.
+  included: 12 of the 24 here. =vibrational_stencil="vibrational"= measures
+  only the bond stretch, 2 of 8 calls, and can call a borderline mode
+  resolved where the full stencil leaves it unresolved. The surrogate is not counted.
   =gp.n_observations= is the same number here because each call adds one
   observation.
 
@@ -193,7 +195,7 @@ assert np.array_equal(hop.atoms.positions[:-1], start.positions[:-1])
 
 #+DOC_OUTPUT:
 #+begin_example
-True force_converged 14
+True force_converged 16
 adatom 1.43 A from the hollow; the bridge site is 1.43 A
 #+end_example
 
@@ -218,7 +220,7 @@ images = [slab.copy() for _ in range(7)]
 images[-1] = product
 
 band = GPNEB(images, oracle=EMT(), gp=GaussianProcess(uncertainty="map"),
-             verbose=False)
+             use_idpp=True, verbose=False)
 band.interpolate("idpp")
 ok = band.run(fmax=0.05, steps=100)
 
@@ -295,7 +297,8 @@ last log row: GPDimer: <n> <s> <s>
 The log has a header and one row per oracle call: the call number, the
 wall-clock time, the absolute energy in eV and =fmax=, the largest force
 magnitude on any single atom in eV/Å. The last 12 rows are the index
-stencil around the saddle, 0.01 Å from it. The trajectory frames are the same geometries in the same order, and
+stencil around the saddle, 0.01 Å from it. With
+=vibrational_stencil="vibrational"= those are the last 2 rows. The trajectory frames are the same geometries in the same order, and
 the energy stored in each frame matches the observer's value. The last
 recorded frame can belong to the validation stencil. The final assertion
 selects the frame at the returned saddle geometry and checks its absolute

@@ -132,8 +132,37 @@ void BM_DirectionalCurvature(benchmark::State& state)
 
 BENCHMARK(BM_DirectionalCurvature)->Unit(benchmark::kMicrosecond);
 
-// Benchmark: full SCG optimization (exact vs finite-difference)
-// Arg: curvature_mode (0=EXACT, 1=FINITE_DIFFERENCE)
+// One analytic NLML Hessian-vector product at the factor the gradient built.
+void BM_NlmlHessianVector(benchmark::State& state)
+{
+    SCGFixture fix;
+
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    fix.model.evaluateEnergyAndGradient(fix.w, fix.x, fix.x_ind, fix.y, eg);
+
+    const Eigen::VectorXd direction = -gradient;
+    Eigen::VectorXd product;
+    if (!fix.model.evaluateNlmlHessianVector(fix.x_ind, fix.x, fix.y, direction,
+                                             product)) {
+        state.SkipWithError("NLML Hessian-vector product failed");
+        return;
+    }
+
+    for (auto _: state) {
+        bool ready = fix.model.evaluateNlmlHessianVector(
+            fix.x_ind, fix.x, fix.y, direction, product);
+        benchmark::DoNotOptimize(ready);
+        benchmark::DoNotOptimize(product.data());
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+
+BENCHMARK(BM_NlmlHessianVector)->Unit(benchmark::kMicrosecond);
+
+// Benchmark: full SCG optimization
+// Arg: curvature_mode (0=EXACT, 1=FINITE_DIFFERENCE, 2=NLML_HESSIAN_VECTOR)
 void BM_SCGOptimization(benchmark::State& state)
 {
     const auto mode = static_cast<gpr::ScgCurvatureMode>(state.range(0));
@@ -167,6 +196,7 @@ void BM_SCGOptimization(benchmark::State& state)
 BENCHMARK(BM_SCGOptimization)
     ->Args({0, 50})  // EXACT, 50 iterations
     ->Args({1, 50})  // FINITE_DIFFERENCE, 50 iterations
+    ->Args({2, 50})  // NLML_HESSIAN_VECTOR, 50 iterations
     ->Unit(benchmark::kMillisecond);
 
 }  // namespace

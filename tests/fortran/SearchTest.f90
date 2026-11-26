@@ -67,9 +67,15 @@ program search_test
   type(NEBResult) :: path
   type(DimerConfig) :: dimer_config, library_defaults
   type(DimerReport) :: report
+  type(MinimizeConfig) :: min_config
   type(AtomsConfig) :: atoms
   real(c_double), allocatable :: energies(:)
   real(c_double) :: R(6), orient(6), saddle(6), e_saddle
+  real(c_double) :: r_min_init(2), r_min_final(2), e_min_final
+  real(c_double) :: r_capped(2), e_capped, r_default(2), e_default
+  real(c_double) :: g_start(2), e_start
+  logical :: min_converged
+  integer :: min_calls, capped_calls, default_calls
   character(len=256) :: message
   integer :: stat
 
@@ -161,6 +167,61 @@ program search_test
   call gpr_dimer_search(bond_force, atoms, R(1:3), orient, dimer_config, &
       saddle, e_saddle, report, stat)
   if (stat /= GPR_ERR_INVALID_ARG) error stop 'size mismatch accepted'
+
+  ! Minimizer on Muller-Brown with gpr_minimize_request_max_inner_steps.
+  min_config = MinimizeConfig()
+  if (min_config%n_initial_perturb /= 4) &
+      error stop 'MinimizeConfig n_initial_perturb default'
+  min_config%verbose = 0
+  call gpr_minimize_request_max_inner_steps(0, stat, message)
+  if (stat /= GPR_ERR_INVALID_ARG) &
+      error stop 'max_inner_steps=0 accepted in Fortran'
+  if (index(message, 'max_inner_steps') == 0) &
+      error stop 'max_inner_steps=0 message missing'
+
+  call gpr_minimize_request_max_inner_steps(5, stat, message)
+  if (stat /= GPR_SUCCESS) &
+      error stop 'gpr_minimize_request_max_inner_steps(5) failed'
+  min_config%max_iter = 2
+  r_min_init = r_reactant
+  oracle_calls = 0
+  call gpr_minimize(mb_oracle, r_min_init, atoms, min_config, r_min_final, &
+      e_min_final, min_converged, min_calls, stat, message)
+  if (stat /= GPR_SUCCESS) error stop 'Fortran gpr_minimize failed'
+  if (min_calls < 1 .or. min_calls /= oracle_calls) &
+      error stop 'Fortran gpr_minimize oracle call count'
+
+  ! One outer cycle without perturbations on Muller-Brown from (-0.5, 1.4).
+  ! A cap of one inner surrogate step ends the cycle at the start point with
+  ! the single initial measurement. The default cap relaxes the surrogate
+  ! and measures the relaxed point as well, which has a lower energy.
+  atoms = AtomsConfig(1)
+  min_config%n_initial_perturb = 0
+  min_config%max_iter = 1
+  min_config%conv_tol = 1.0d-3
+  r_min_init = [-0.5d0, 1.4d0]
+  call gpr_muller_brown_energy(r_min_init, e_start, g_start)
+
+  call gpr_minimize_request_max_inner_steps(1, stat, message)
+  if (stat /= GPR_SUCCESS) &
+      error stop 'gpr_minimize_request_max_inner_steps(1) failed'
+  oracle_calls = 0
+  call gpr_minimize(mb_oracle, r_min_init, atoms, min_config, r_capped, &
+      e_capped, min_converged, capped_calls, stat, message)
+  if (stat /= GPR_SUCCESS) error stop 'capped Fortran gpr_minimize failed'
+  if (capped_calls /= 1 .or. oracle_calls /= 1) &
+      error stop 'max_inner_steps=1 did not cap the inner steps'
+  if (any(r_capped /= r_min_init) .or. e_capped /= e_start) &
+      error stop 'max_inner_steps=1 moved off the start point'
+
+  oracle_calls = 0
+  call gpr_minimize(mb_oracle, r_min_init, atoms, min_config, r_default, &
+      e_default, min_converged, default_calls, stat, message)
+  if (stat /= GPR_SUCCESS) error stop 'default Fortran gpr_minimize failed'
+  if (default_calls /= 2 .or. oracle_calls /= 2) &
+      error stop 'default inner steps did not reach a second measurement'
+  if (.not. e_default < e_capped - 1.0d0) &
+      error stop 'default inner steps did not lower the energy'
 
   print '(a)', 'fortran search test passed'
 end program search_test

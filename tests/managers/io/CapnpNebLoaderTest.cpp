@@ -21,6 +21,7 @@
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/OCINEBController.h"
 #include "managers/io/CapnProtoManager.h"
+#include "managers/io/UnifiedConfigMessage.h"
 #include "schema/params.capnp.h"
 
 namespace {
@@ -170,6 +171,73 @@ TEST(CapnpNebLoader, RejectsNonNebMethod)
     std::remove(path.c_str());
 }
 
+TEST(CapnpDimerLoader, UnifiedBinaryProjectsDimerAndSharedParameters)
+{
+    capnp::MallocMessageBuilder message;
+    auto params = message.initRoot<gpr::schema::InputParameters>();
+    params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
+    auto dimer = params.getMethod().initDimer();
+    dimer.setActdistFro(3.25);
+    dimer.setDimerSep(0.0125);
+    dimer.initParamTrans().setStepLength(0.125);
+    dimer.getParamTrans().setMaxStepLength(0.75);
+    dimer.getParamTrans().setRotremThresh(0.03125);
+    dimer.setFinalConvergenceForce(0.0514221);
+    dimer.initInitialRotations().setMaxIterations(17);
+    dimer.getInitialRotations().setUseGpr(false);
+    dimer.getInitialRotations().setConvergenceAngle(0.0873);
+    dimer.initRelaxation().setMaxOuterIterations(31);
+    dimer.getRelaxation().setMaxInnerIterations(32);
+    dimer.getRelaxation().setMaxRotationIterations(33);
+    dimer.getRelaxation().initConvergence().setAngle(0.004);
+    dimer.setDivisorTdimerGP(4);
+    dimer.setMidpointMaxDisp(0.42);
+    dimer.setRatioAtLimit(0.61);
+    dimer.setConvergenceForceNorm(
+        gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
+    params.initGpr().setGpSigma2(1e-4);
+    params.getGpr().setJitterSigma2(2e-4);
+    params.getGpr().setNoiseSigma2(3e-4);
+    params.initOptimizer().setMaxIter(400);
+    params.getOptimizer().setTolFunc(1e-3);
+    params.getOptimizer().setTolSol(2e-3);
+    params.getOptimizer().initScg().setLambda(5e-4);
+    params.getOptimizer().getScg().setLambdaLimit(5e10);
+    params.initEarlyStopping().setDistMetric(gpr::schema::DistanceMetric::EMD);
+    params.getEarlyStopping().setThreshold(1.2);
+    params.initLinearAlgebra().setScalapackBlockSize(64);
+
+    const std::string path = writeTempMessage(message);
+    gpr::io::UnifiedConfigMessage unified(path);
+    gpr::InputParameters actual;
+    ASSERT_NO_THROW(
+        gpr::io::applyDimerConfigFromCapnp(unified.reader(), actual));
+    std::remove(path.c_str());
+
+    EXPECT_DOUBLE_EQ(actual.actdist_fro.value, 3.25);
+    EXPECT_DOUBLE_EQ(actual.dimer_sep.value, 0.0125);
+    EXPECT_DOUBLE_EQ(actual.param_trans.value[0], 0.125);
+    EXPECT_DOUBLE_EQ(actual.param_trans.value[1], 0.75);
+    EXPECT_DOUBLE_EQ(actual.rotation_removal_projection_threshold.value,
+                     0.03125);
+    EXPECT_DOUBLE_EQ(actual.T_dimer.value, 0.0514221);
+    EXPECT_EQ(actual.num_iter_initrot.value, 17);
+    EXPECT_EQ(actual.initrot_nogp.value, 1);
+    EXPECT_EQ(actual.num_bigiter.value, 31);
+    EXPECT_EQ(actual.num_iter.value, 32);
+    EXPECT_EQ(actual.num_iter_rot_gp.value, 33);
+    EXPECT_EQ(actual.convergence_force_norm.value, 2);
+    EXPECT_DOUBLE_EQ(actual.gp_sigma2.value, 1e-4);
+    EXPECT_DOUBLE_EQ(actual.jitter_sigma2.value, 2e-4);
+    EXPECT_DOUBLE_EQ(actual.sigma2.value, 3e-4);
+    EXPECT_EQ(actual.max_iter.value, 400);
+    EXPECT_DOUBLE_EQ(actual.tolerance_func.value, 1e-3);
+    EXPECT_DOUBLE_EQ(actual.tolerance_sol.value, 2e-3);
+    EXPECT_EQ(actual.es_dist_metric.value, DistanceMetricType::EMD);
+    EXPECT_DOUBLE_EQ(actual.es_threshold.value, 1.2);
+    EXPECT_EQ(actual.scalapack_block_size.value, 64);
+}
+
 }  // namespace
 
 TEST(CapnpNebLoader, BinaryOverridesKeepCliOwnedSelections)
@@ -214,4 +282,52 @@ TEST(CapnpNebLoader, BinaryOverridesKeepCliOwnedSelections)
     EXPECT_TRUE(oci.use_mmf);
     EXPECT_DOUBLE_EQ(oci.dimer_variance_tau_abs, 0.125);
     std::remove(path.c_str());
+}
+
+TEST(CapnpNebLoader, RejectsRigidNullDeflationWithPrincipledNugget)
+{
+    // Default principledNugget in schema/params.capnp is true.
+    capnp::MallocMessageBuilder bad_neb;
+    auto bad_params = bad_neb.initRoot<gpr::schema::InputParameters>();
+    bad_params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
+    bad_params.getMethod().initNeb();
+    bad_params.initGpr().setUseRigidNullDeflation(true);
+    const auto bad_path = writeTempMessage(bad_neb);
+
+    gpr::neb::GPNEBConfig cfg;
+    EXPECT_THROW(gpr::io::loadNebConfigFromCapnp(bad_path, cfg),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::io::applyNebConfigFromCapnp(bad_params.asReader(), cfg),
+                 std::invalid_argument);
+    std::remove(bad_path.c_str());
+
+    // Explicitly disabling principledNugget allows rigid-null deflation.
+    capnp::MallocMessageBuilder ok_neb;
+    auto ok_params = ok_neb.initRoot<gpr::schema::InputParameters>();
+    ok_params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
+    ok_params.getMethod().initNeb();
+    ok_params.initGpr().setUseRigidNullDeflation(true);
+    ok_params.initHsSvd().setPrincipledNugget(false);
+    const auto ok_path = writeTempMessage(ok_neb);
+
+    gpr::neb::GPNEBConfig ok_cfg;
+    ASSERT_NO_THROW(gpr::io::loadNebConfigFromCapnp(ok_path, ok_cfg));
+    EXPECT_TRUE(ok_cfg.use_rigid_null_deflation);
+    EXPECT_FALSE(ok_cfg.principled_nugget);
+    std::remove(ok_path.c_str());
+
+    // Dimer projection also rejects the conflicting pair.
+    capnp::MallocMessageBuilder bad_dimer;
+    auto dimer_params = bad_dimer.initRoot<gpr::schema::InputParameters>();
+    dimer_params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
+    dimer_params.getMethod().initDimer();
+    dimer_params.initGpr().setUseRigidNullDeflation(true);
+    gpr::InputParameters dimer_out;
+    EXPECT_THROW(
+        gpr::io::applyDimerConfigFromCapnp(dimer_params.asReader(), dimer_out),
+        std::invalid_argument);
+    dimer_params.initHsSvd().setPrincipledNugget(false);
+    ASSERT_NO_THROW(
+        gpr::io::applyDimerConfigFromCapnp(dimer_params.asReader(), dimer_out));
+    EXPECT_TRUE(dimer_out.use_rigid_null_deflation.value);
 }

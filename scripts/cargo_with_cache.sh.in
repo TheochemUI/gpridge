@@ -1,0 +1,19 @@
+#!/bin/sh
+# rustc stamps archive members from SOURCE_DATE_EPOCH. An unset clock makes
+# two builds of the same sources differ. The sdist's crate cache, when
+# present, makes those builds independent of the user's cache.
+# meson.build writes CARGO and RUSTC, the cargo and rustc in the sysroot of
+# the Rust compiler it found. No other cargo is run. Cargo would otherwise
+# run the rustc on PATH, and a rustup proxy there picks the toolchain of
+# each crate's rust-toolchain.toml, mixing compilers in one build.
+set -eu
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    export SOURCE_DATE_EPOCH=0
+fi
+cargo='@CARGO@'
+export RUSTC='@RUSTC@'
+source_root='@SOURCE_ROOT@'
+if [ -d "$source_root/subprojects/cargo-home" ]; then
+    export CARGO_HOME="$source_root/subprojects/cargo-home"
+fi
+exec "$cargo" "$@"

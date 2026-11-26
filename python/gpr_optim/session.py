@@ -26,8 +26,7 @@ Example (pyeonclient Matter endpoints)::
 
     from gpr_optim.session import GPNEBSession
     sess = GPNEBSession.from_matters(initial, final, n_intermediate=8,
-                                     oracle=calc, gp=gp)
-    sess.interpolate("idpp")
+                                     oracle=calc, gp=gp, path_method="idpp")
     sess.compute(fmax=0.05)
 """
 
@@ -116,16 +115,40 @@ _IDPP_FAMILY = frozenset(
 )
 
 
-def _seed_path_method(path_method: Optional[str], use_idpp: bool) -> str:
-    """The path method that seeds a band, given ``use_idpp``.
+def _explicit_use_idpp(kwargs: dict[str, Any]) -> Optional[bool]:
+    """``use_idpp`` when the caller passed it, otherwise ``None``.
 
-    ``None`` picks ``"idpp"`` or, with ``use_idpp`` off, ``"linear"``. An
-    explicit IDPP-family method contradicts ``use_idpp=False`` and raises.
+    A missing key is not the constructor default. ``from_endpoints`` and
+    ``from_matters`` use that distinction so an explicit ``path_method`` is
+    not rejected for disagreeing with a flag the caller never set.
+    """
+    if "use_idpp" not in kwargs:
+        return None
+    return bool(kwargs["use_idpp"])
+
+
+def _seed_path_method(path_method: Optional[str], use_idpp: Optional[bool]) -> str:
+    """The path method that seeds a band.
+
+    An omitted ``path_method`` follows ``use_idpp``: ``"idpp"`` when the flag
+    is true, ``"linear"`` when it is false or was never set. An explicit path
+    method is the seed by itself, so ``path_method="idpp"`` does not also
+    need ``use_idpp=True``. It conflicts with an explicit flag only when the
+    two disagree: an IDPP-family method with ``use_idpp=False``, or any other
+    method with ``use_idpp=True``.
     """
     if path_method is None:
         return "idpp" if use_idpp else "linear"
     name = str(path_method).strip().lower().replace("-", "_") or "idpp"
-    if not use_idpp and name in _IDPP_FAMILY:
+    if use_idpp is None:
+        return path_method
+    idpp = name in _IDPP_FAMILY
+    if use_idpp and not idpp:
+        raise ValueError(
+            f"path_method={path_method!r} is not an IDPP-family seed but "
+            "use_idpp=True; drop use_idpp=True or choose an IDPP path_method"
+        )
+    if not use_idpp and idpp:
         raise ValueError(
             f"path_method={path_method!r} is an IDPP-family seed but "
             "use_idpp=False; drop use_idpp=False or choose path_method='linear'"
@@ -186,20 +209,24 @@ class GPNEBSession(ObservableDriver):
         NEB spring constant in eV/Angstrom^2.
     seed : int, default 42
         Random seed of the search.
-    use_idpp : bool, default True
+    use_idpp : bool, default False
         Lets the session seed the band with an IDPP-family path. It applies
         where the session builds the interior images: :meth:`interpolate`
         and ``from_endpoints`` or ``from_matters`` without an explicit
         ``method`` or ``path_method`` use ``"idpp"`` when it is ``True`` and
-        ``"linear"`` when it is ``False``. Naming an IDPP-family method
-        (``"idpp"``, ``"idpp_collective"``, ``"sidpp"`` or
-        ``"sidpp_geodesic"``) together with ``use_idpp=False`` raises
-        ``ValueError``. The constructor takes ``images`` as given and
-        searches that band, so ``prepare`` sets ``GPNEBConfig.use_idpp`` to
-        ``False`` whatever this argument says.
+        ``"linear"`` when it is ``False``. :meth:`interpolate` with an
+        explicit method uses that method even when it disagrees with this
+        flag. ``from_endpoints`` and ``from_matters`` still raise
+        ``ValueError`` when an explicit ``path_method`` and this flag were
+        both passed and they disagree: an IDPP-family name (``"idpp"``,
+        ``"idpp_collective"``, ``"sidpp"`` or ``"sidpp_geodesic"``) with
+        ``use_idpp=False``, or any other name with ``use_idpp=True``. The
+        constructor takes ``images`` as given and searches that band, so
+        ``prepare`` sets ``GPNEBConfig.use_idpp`` to ``False`` whatever
+        this argument says.
     verbose : bool, default True
         Write the C++ progress report to standard error.
-    acquisition : str, default "ucb"
+    acquisition : str, default "tpe"
         Rule that picks the next image to measure: ``"ucb"``,
         ``"max_variance"``, ``"max_force"``, ``"thompson_sampling"``,
         ``"expected_improvement"``, ``"imspe"``, ``"tpe"`` or ``"psbax"``.
@@ -210,11 +237,17 @@ class GPNEBSession(ObservableDriver):
         GP model profile copied onto ``GPNEBConfig``. ``None`` keeps the
         library profile. Strings are ``"gprd_zbl"``, ``"chemgp"`` and
         ``"extended"``.
+    vibrational_stencil : {"full", "vibrational"}, default "full"
+        Coordinates the true-oracle Hessian stencil displaces. ``"full"``
+        measures every Cartesian coordinate and the resolution includes the
+        rigid columns. ``"vibrational"`` displaces only the vibrational
+        directions and can call a borderline mode resolved where ``"full"``
+        calls it unresolved.
     geometric_spring : bool, default False
         Use the geometric (cubic-potential) spring, which keeps dense bands
         from developing a stiff-spring instability
         (``GPNEBConfig.use_geometric_spring``).
-    use_sidpp : bool, default False
+    use_sidpp : bool, default True
         Forwarded to ``GPNEBConfig.use_sidpp``, the sequential-IDPP flag of
         the C++ path initialisation.
     sidpp_alpha : float, default 0.33
@@ -285,12 +318,12 @@ class GPNEBSession(ObservableDriver):
         climb: bool = True,
         spring_constant: float = 5.0,
         seed: int = 42,
-        use_idpp: bool = True,
+        use_idpp: bool = False,
         verbose: bool = True,
-        acquisition: str = "ucb",
+        acquisition: str = "tpe",
         model_profile: Any = None,
         geometric_spring: bool = False,
-        use_sidpp: bool = False,
+        use_sidpp: bool = True,
         sidpp_alpha: float = 0.33,
         use_mmf: bool = False,
         rg_minmode_dimer: bool = False,
@@ -302,6 +335,7 @@ class GPNEBSession(ObservableDriver):
         dimer_imspe_soft_threshold: float = 0.0,
         theta_shift_skip_tol: float = 0.0,
         theta_shift_skip_auto: bool = False,
+        vibrational_stencil: str = "full",
         logfile: Any = None,
         trajectory: Any = None,
         init_data=None,
@@ -340,6 +374,9 @@ class GPNEBSession(ObservableDriver):
         self.dimer_imspe_soft_threshold = float(dimer_imspe_soft_threshold)
         self.theta_shift_skip_tol = float(theta_shift_skip_tol)
         self.theta_shift_skip_auto = bool(theta_shift_skip_auto)
+        self.vibrational_stencil = str(vibrational_stencil).lower()
+        if self.vibrational_stencil not in ("full", "vibrational"):
+            raise ValueError("vibrational_stencil must be full or vibrational")
 
         self.prepared: Optional[PreparedGPNEB] = None
         self.result: Optional[GPNEBSessionResult] = None
@@ -361,12 +398,13 @@ class GPNEBSession(ObservableDriver):
     ) -> "GPNEBSession":
         """ASE endpoints + C++ path init → session.
 
-        ``path_method=None`` seeds with ``"idpp"``, or with ``"linear"`` when
-        ``use_idpp=False`` is among *kwargs*.
+        ``path_method=None`` seeds with ``"idpp"`` when ``use_idpp=True`` is
+        among *kwargs*, and with ``"linear"`` otherwise. An explicit
+        ``path_method`` is the seed by itself.
         """
         from gpr_optim.ase_bridge import images_from_endpoints
 
-        path_method = _seed_path_method(path_method, bool(kwargs.get("use_idpp", True)))
+        path_method = _seed_path_method(path_method, _explicit_use_idpp(kwargs))
         spring = float(kwargs.get("spring_constant", 5.0))
         alpha = float(kwargs.get("sidpp_alpha", 0.33))
         images = images_from_endpoints(
@@ -401,7 +439,7 @@ class GPNEBSession(ObservableDriver):
         """
         from gpr_optim.pyeon_bridge import images_from_matters
 
-        path_method = _seed_path_method(path_method, bool(kwargs.get("use_idpp", True)))
+        path_method = _seed_path_method(path_method, _explicit_use_idpp(kwargs))
         calc = calculator if calculator is not None else oracle
         images = images_from_matters(
             initial,
@@ -443,11 +481,15 @@ class GPNEBSession(ObservableDriver):
         """C++ path-init step into ``self.images`` (same as GPNEB.interpolate).
 
         ``method=None`` uses ``"idpp"``, or ``"linear"`` when ``use_idpp`` is
-        ``False``.
+        ``False``. An explicit method is the seed even when it disagrees
+        with ``use_idpp``. ``from_endpoints`` still rejects that pair when
+        both were passed to the constructor.
         """
         from gpr_optim.ase_bridge import images_from_endpoints
 
-        method = _seed_path_method(method, self.use_idpp)
+        method = _seed_path_method(
+            method, None if method is not None else self.use_idpp
+        )
 
         spring = self.spring_constant
         alpha = self.sidpp_alpha
@@ -472,7 +514,7 @@ class GPNEBSession(ObservableDriver):
     def prepare(
         self,
         fmax: float = 0.05,
-        steps: int = 500,
+        steps: int = 200,
         *,
         max_inner_iter_gp: int = 0,
         inner_conv_tol: float = 1e-3,
@@ -496,7 +538,7 @@ class GPNEBSession(ObservableDriver):
         fmax : float, default 0.05
             Force tolerance of the band in eV/Angstrom
             (``GPNEBConfig.conv_tol``).
-        steps : int, default 500
+        steps : int, default 200
             Outer-iteration budget (``GPNEBConfig.max_outer_iter``).
         max_inner_iter_gp : int, default 0
             Cap on the inner relaxation on the surrogate. Zero or less stops
@@ -549,7 +591,12 @@ class GPNEBSession(ObservableDriver):
             ``self.prepared``.
         """
         from gpr_optim._api import default_gpr_parameters
-        from gpr_optim._core import GPNEBConfig, NEBMode, OCINEBConfig
+        from gpr_optim._core import (
+            GPNEBConfig,
+            NEBMode,
+            OCINEBConfig,
+            VibrationalStencil,
+        )
 
         n_atoms = len(self.images[0])
         template = self.images[0].copy()
@@ -588,6 +635,11 @@ class GPNEBSession(ObservableDriver):
         cfg.verbose = self.verbose
         cfg.theta_shift_skip_tol = self.theta_shift_skip_tol
         cfg.theta_shift_skip_auto = self.theta_shift_skip_auto
+        cfg.vibrational_stencil = (
+            VibrationalStencil.Vibrational
+            if self.vibrational_stencil == "vibrational"
+            else VibrationalStencil.Full
+        )
         cfg.acquisition = map_acquisition(self.acquisition)
         profile = resolve_model_profile(self.model_profile)
         if profile is not None:
@@ -628,7 +680,7 @@ class GPNEBSession(ObservableDriver):
     def compute(
         self,
         fmax: float = 0.05,
-        steps: int = 500,
+        steps: int = 200,
         *,
         prepared: Optional[PreparedGPNEB] = None,
         apply: bool = True,
@@ -753,7 +805,7 @@ class GPNEBSession(ObservableDriver):
             res = self.result.neb_result
         apply_gpneb_result(self.images, res)
 
-    def run(self, fmax: float = 0.05, steps: int = 500, **kw) -> bool:
+    def run(self, fmax: float = 0.05, steps: int = 200, **kw) -> bool:
         """Run :meth:`prepare`, :meth:`compute` and :meth:`apply` in one call.
 
         ``fmax`` and ``steps`` are the force tolerance in eV/Angstrom and the

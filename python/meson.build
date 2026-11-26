@@ -1,12 +1,57 @@
-py = import('python').find_installation(pure: false)
+# py and nb_* are resolved in the top-level meson.build before SBOM generation.
+nb_combined = custom_target(
+    'nanobind_combined_cpp',
+    output: 'nb_combined.cpp',
+    command: [
+        py,
+        '-c',
+        'import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])',
+        nb_source,
+        '@OUTPUT@',
+    ],
+)
+nb_compile = [
+    '-I' + nb_include,
+    '-I' + nb_robin,
+    # nb_combined.cpp includes its sibling .cpp files by quoted name.
+    '-I' + nb_srcdir,
+    '-fno-strict-aliasing',
+    '-DGPR_NANOBIND_VERSION="' + nb_version + '"',
+    '-DGPR_NANOBIND_HEADER_SHA256="' + nb_header_sha + '"',
+]
+nb_link = []
+if meson.get_compiler('cpp').get_argument_syntax() == 'msvc'
+    nb_compile += ['/D_CRT_SECURE_NO_WARNINGS']
+endif
+# _core has shared mutable state and must retain the GIL on every CPython
+# build. In particular, do not request nanobind's free-threaded module mode:
+# it makes the extension advertise Py_MOD_GIL_NOT_USED on free-threaded
+# CPython.
+if not get_option('debug')
+    nb_compile += ['-DNB_COMPACT_ASSERTIONS']
+    nb_link += ['-Wl,-s']
+endif
+if host_machine.system() == 'darwin'
+    soabi = py.get_variable('SOABI')
+    sym = soabi.startswith('cp') ? 'darwin-ld-cpython.sym' : 'darwin-ld-pypy.sym'
+    nb_link += ['-Wl,@' + nb_cmake / sym]
+elif host_machine.system() != 'windows'
+    nb_compile += ['-ffunction-sections', '-fdata-sections']
+    nb_link += ['-Wl,--gc-sections']
+endif
+nanobind_dep = declare_dependency(
+    sources: nb_combined,
+    compile_args: nb_compile,
+    link_args: nb_link,
+    dependencies: py.dependency(),
+)
 
-nanobind_dep = dependency('nanobind')
-
-py.extension_module(
+gpr_py_core = py.extension_module(
     '_core',
     'gpr_optim/_core.cpp',
+    gpr_sbom_digest_h,
     dependencies: [nanobind_dep, gpr_optim_dep, gpr_optim_deps],
-    cpp_args: gpr_optim_args,
+    cpp_args: gpr_optim_args + ['-I' + meson.project_build_root()],
     install: true,
     subdir: 'gpr_optim',
     # libgpr_canonical_tiles sits next to _core in a wheel (meson.build).
@@ -28,17 +73,57 @@ py.install_sources(
     'gpr_optim/baker_board.py',
     'gpr_optim/ase_active_gp.py',
     'gpr_optim/ase_bridge.py',
+    'gpr_optim/build_info.py',
     'gpr_optim/engine.py',
     'gpr_optim/errors.py',
+    'gpr_optim/fes.py',
     'gpr_optim/_observers.py',
     'gpr_optim/_version.py',
     'gpr_optim/wheel_smoke.py',
     'gpr_optim/pyeon_bridge.py',
+    'gpr_optim/policy.py',
+    'gpr_optim/provenance.py',
     'gpr_optim/session.py',
     'gpr_optim/py.typed',
     'gpr_optim/surrogate.py',
     subdir: 'gpr_optim',
 )
+
+if sbom_enabled
+    python_sbom_dir = py.get_install_dir() / 'gpr_optim' / 'sbom'
+    custom_target(
+        'python-package-sbom',
+        input: [
+            gpr_sbom_gen[0],
+            gpr_sbom_gen[1],
+            gpr_sbom_gen[2],
+            gpr_sbom_gen[3],
+        ],
+        output: [
+            'gpridge.cdx.json',
+            'gpridge.spdx.json',
+            'gpridge.spdx3.json',
+            'gpridge.sbom.sha256',
+        ],
+        command: [
+            find_program('python3'),
+            '-c',
+            'import shutil, sys; [shutil.copyfile(src, dst) for src, dst in zip(sys.argv[1:5], sys.argv[5:9])]',
+            '@INPUT@',
+            '@OUTPUT@',
+        ],
+        depends: gpr_sbom_gen,
+        build_by_default: true,
+        install: true,
+        install_dir: [
+            python_sbom_dir,
+            python_sbom_dir,
+            python_sbom_dir,
+            python_sbom_dir,
+        ],
+        install_tag: 'runtime',
+    )
+endif
 
 # New class-based API submodules: gp, neb, dimer.
 py.install_sources(

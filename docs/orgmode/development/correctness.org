@@ -40,10 +40,10 @@ h = cbrt(epsilon) max(1, |x|)
 #+end_example
 
 where =epsilon= is the binary64 machine epsilon.
-A centred difference has a truncation error of order =h^2= and a roundoff error of order =epsilon/h=, so this step makes both of order =epsilon^(2/3)=.
+A centred difference has a truncation error of order =h^2= and a roundoff error of order =epsilon/h=, so this step makes both of order =cbrt(epsilon)^2=.
 The test compares the quotient at =h= with the quotient at =2h=, and the gap between them estimates the truncation error.
 The tolerance is that gap plus =sqrt(epsilon) max(1, |q_h|, |q_2h|)= for the roundoff, where =q_h= and =q_2h= are the two quotients.
-=sqrt(epsilon)= is about 406 times =epsilon^(2/3)=, so this term leaves a wide margin.
+=sqrt(epsilon)= is about 406 times =cbrt(epsilon)^2=, so this term leaves a wide margin.
 
 The symmetry check has a tolerance of =gamma_n max(1, |k|, |k'|)= for the two covariances =k= and =k'=, where =n= is the number of coordinates and
 

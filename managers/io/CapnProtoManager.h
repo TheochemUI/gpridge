@@ -6,10 +6,6 @@
 
 #include <capnp/message.h>
 #include <capnp/serialize.h>
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <optional>
 #include <string>
@@ -79,6 +75,8 @@ struct NebDriverConfig {
     std::string irc_saddle_hessian = "measured";
     /// gp-state.npz to load before the search. Empty starts from no seed.
     std::string gp_init;
+    /// Oracle stencil: "full" or "vibrational".
+    std::string vibrational_stencil = "full";
 };
 
 /**
@@ -94,6 +92,16 @@ struct NebDriverConfig {
  */
 void loadParametersFromCapnp(const std::string& binary_filename,
                              gpr::InputParameters& parameters);
+
+/**
+ * @brief Project the dimer arm of a unified configuration into the runtime
+ *        parameter record.
+ *
+ * The reader may be backed by either a params.capnp binary or TOML through
+ * UnifiedConfigMessage. The message must select InputParameters.method.dimer.
+ */
+void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                               gpr::InputParameters& parameters);
 
 /**
  * @brief Load the NEB-chain knobs from a unified-schema (params.capnp)
@@ -128,7 +136,8 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
  *         union not set to neb).
  */
 void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
-                             gpr::neb::GPNEBConfig& config);
+                             gpr::neb::GPNEBConfig& config,
+                             bool validate_rigid_deflation = true);
 
 /**
  * @brief Materialize a gpr::neb::OCINEBConfig (the --use-mmf / --mmf-*
@@ -161,5 +170,27 @@ void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
  */
 void loadOciMmfConfigFromCapnp(const std::string& filename,
                                gpr::neb::OCINEBConfig& config);
+
+/**
+ * @brief Whether `reader` is a gprd_params.capnp message rather than the
+ *        current params.capnp message.
+ *
+ * Cap'n Proto does not store the schema id. The two InputParameters
+ * structs have different section sizes, and a message written by the
+ * legacy schema matches that size (or a smaller one from an older
+ * revision of it). A message written by the current schema does not.
+ */
+bool readerIsLegacyDimer(capnp::MessageReader& reader);
+
+/**
+ * @brief Copy a gprd_params.capnp reader onto a unified builder.
+ *
+ * The builder's dimer arm must already be initialized. Strings and lists
+ * are copied into the builder, so the legacy reader can be destroyed
+ * afterwards. Schema defaults of fields the legacy message left unset
+ * overwrite the builder, matching loadParametersFromCapnp.
+ */
+void overlayLegacyDimerReader(capnp::MessageReader& reader,
+                              gpr::schema::InputParameters::Builder unified);
 
 }  // namespace gpr::io

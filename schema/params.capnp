@@ -48,10 +48,19 @@ $Cxx.namespace("gpr::schema");
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
 # threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
-# 4, InputParameters.gpInit.
+# 4, InputParameters.oraclePlugin. A version 4 message that omits gpr.prior
+# still reads as zeros, as does every earlier version and a legacy
+# gprd_params message.
+# 5, NebParams.vibrationalStencil and DimerParams.vibrationalStencil, and
+# the canonical dimer defaults prior_nu=20 and prior_s2=1.
+# A message whose schemaVersion is at least 5 that omits gpr.prior reads
+# as those defaults. Nothing converts an older omitted prior, and GP
+# initialization rejects a non-positive nu or s2 by name.
+# 6, Uncertainty.stablePosteriorVariance and GprModel.useRigidNullDeflation.
+# 7, InputParameters.gpInit.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 4;
+const currentSchemaVersion :UInt16 = 7;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -92,6 +101,7 @@ enum HyperparameterObjective {
 enum ScgCurvatureMode {
   exact @0;
   finiteDifference @1;
+  nlmlHessianVector @2;
 }
 
 # Distance metric for trust / early-stopping. Mirrors
@@ -152,6 +162,15 @@ enum NebMode {
 enum IrcSaddleHessian {
   measured @0;  # --irc-saddle-hessian measured
   model @1;     # --irc-saddle-hessian model
+}
+
+# Coordinates a true-oracle Hessian stencil displaces.
+# full measures every Cartesian coordinate. vibrational measures only
+# the vibrational directions and can call a borderline mode resolved
+# where full calls it unresolved.
+enum VibrationalStencil {
+  full @0;          # --vibrational-stencil full
+  vibrational @1;   # --vibrational-stencil vibrational
 }
 
 # Acquisition strategy for image selection. Maps to
@@ -250,15 +269,20 @@ struct GprModel {
   logRankBlockCholesky @12 :Bool = false; # Deprecated compatibility field; ignored with a warning.
   useZblPriorMean @13 :Bool = false;    # --gp-zbl-prior-mean
   disableOutputNormalization @14 :Bool = false;  # --gp-no-output-norm
+  useRigidNullDeflation @15 :Bool = false;  # --gp-rigid-null-deflation
 
-  # Student-t hyperprior on the magnitude (params.prior_mu/nu/s2;
-  # gprn defaults mu=0, nu=20, s2=1).
+  # Published Student-t prior (params.prior_mu/nu/s2; defaults mu=0, nu=20,
+  # s2=1). Default lives on the struct pointer rather than on Prior.nu/s2 so
+  # existing binary messages serialized with zero primitive defaults are not
+  # XOR-corrupted. Readers apply this default only when schemaVersion is at
+  # least 5. An absent pointer on an older message,
+  # including version 4, stays zeros.
   struct Prior {
     mu @0 :Float64;
     nu @1 :Float64;
     s2 @2 :Float64;
   }
-  prior @3 :Prior;
+  prior @3 :Prior = (mu = 0.0, nu = 20.0, s2 = 1.0);
 }
 
 # HS-SVD stable-basis solver options. Maps to the --gp-hssvd* CLI
@@ -372,6 +396,9 @@ struct Uncertainty {
   # Relative per-image variance halt during inner relaxation
   # (--inner-unc-relative; 0 = off, the validated default).
   innerUncRelative @5 :Float64 = 0.0;      # --inner-unc-relative
+  # Schema version 6: cancellation-free posterior variance reductions for
+  # the whole process.
+  stablePosteriorVariance @7 :Bool = false; # --stable-posterior-variance
 }
 
 # ---------------------------------------------------------------------
@@ -471,6 +498,10 @@ struct DimerParams {
   orientInit @12 :List(Float64);
   orientStart @13 :List(Float64);
   displacedPositions @14 :List(Float64);
+
+  # Oracle Hessian stencil. Default full reproduces the stencil that
+  # measures every Cartesian coordinate.
+  vibrationalStencil @15 :VibrationalStencil = full; # --vibrational-stencil
 }
 
 # L-BFGS controls for the NEB inner relaxation. Maps to the
@@ -596,6 +627,9 @@ struct NebParams {
 
   # Saddle step of the IRC certificate. Default measured.
   ircSaddleHessian @40 :IrcSaddleHessian = measured; # --irc-saddle-hessian
+
+  # Oracle Hessian stencil. Default full.
+  vibrationalStencil @41 :VibrationalStencil = full; # --vibrational-stencil
 }
 
 # Presence for optional GP initialization overrides. The value fields remain
@@ -608,6 +642,18 @@ enum GpInitializationField {
   maxIterations @3;
   functionTolerance @4;
   solutionTolerance @5;
+}
+
+# An rgpot engine plugin named by its library and the parameters message
+# handed to rgpot_engine_create, so a backend needs no entry in the engine
+# table. The field names follow the plugin arm of the rgconf
+# PotentialConfig. paramsPath and opaquePayload are alternatives; the payload
+# wins when both are set.
+struct OraclePlugin {
+  pluginName @0 :Text;      # label for reports; not used to find the library
+  libraryPath @1 :Text;     # engine library, a path or a name for the search
+  paramsPath @2 :Text;      # file whose bytes are passed to the engine
+  opaquePayload @3 :Data;   # the same bytes carried in the message
 }
 
 # Metatomic oracle controls; model and device are shared top-level fields.
@@ -658,8 +704,12 @@ struct InputParameters {
   # Oracle constructor settings use the canonical rgpot configuration.
   potentialConfig @25 :Rgpot.PotentialConfig;
 
+  # Engine plugin for the oracle. Set, it selects the engine path whatever
+  # the potential name.
+  oraclePlugin @26 :OraclePlugin;
+
   # Trained GP file (--gp-init). Empty starts from no seed.
-  gpInit @26 :Text;
+  gpInit @27 :Text;
 
   # --- Method selection: a run is either a dimer search or a NEB. ---
   method :union {

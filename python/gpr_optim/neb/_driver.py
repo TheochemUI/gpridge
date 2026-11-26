@@ -47,20 +47,23 @@ class GPNEB(ObservableDriver):
         NEB spring constant in eV/Angstrom^2.
     seed : int, default 42
         Random seed of the search.
-    use_idpp : bool, default True
+    use_idpp : bool, default False
         Lets the session seed the band with an IDPP-family path. It applies
         where the session builds the interior images: :meth:`interpolate`
         and ``from_endpoints`` or ``from_matters`` without an explicit
         ``method`` or ``path_method`` use ``"idpp"`` when it is ``True`` and
-        ``"linear"`` when it is ``False``. Naming an IDPP-family method
-        (``"idpp"``, ``"idpp_collective"``, ``"sidpp"`` or
-        ``"sidpp_geodesic"``) together with ``use_idpp=False`` raises
-        ``ValueError``. The constructor takes ``images`` as given and
-        searches that band, so ``prepare`` sets ``GPNEBConfig.use_idpp`` to
-        ``False`` whatever this argument says.
+        ``"linear"`` when it is ``False``. :meth:`interpolate` with an
+        explicit method uses that method even when it disagrees with this
+        flag. ``from_endpoints`` still raises ``ValueError`` when an
+        explicit ``path_method`` and this flag were both passed and they
+        disagree: an IDPP-family name (``"idpp"``, ``"idpp_collective"``,
+        ``"sidpp"`` or ``"sidpp_geodesic"``) with ``use_idpp=False``, or
+        any other name with ``use_idpp=True``. The constructor takes
+        ``images`` as given and searches that band, so ``prepare`` sets
+        ``GPNEBConfig.use_idpp`` to ``False`` whatever this argument says.
     verbose : bool, default True
         Write the C++ progress report to standard error.
-    acquisition : str, default "ucb"
+    acquisition : str, default "tpe"
         Rule that picks the next image to measure: ``"ucb"``,
         ``"max_variance"``, ``"max_force"``, ``"thompson_sampling"``,
         ``"expected_improvement"``, ``"imspe"``, ``"tpe"`` or ``"psbax"``.
@@ -75,7 +78,7 @@ class GPNEB(ObservableDriver):
         Use the geometric (cubic-potential) spring, which keeps dense bands
         from developing a stiff-spring instability
         (``GPNEBConfig.use_geometric_spring``).
-    use_sidpp : bool, default False
+    use_sidpp : bool, default True
         Forwarded to ``GPNEBConfig.use_sidpp``, the sequential-IDPP flag of
         the C++ path initialisation.
     sidpp_alpha : float, default 0.33
@@ -155,12 +158,12 @@ class GPNEB(ObservableDriver):
         climb: bool = True,
         spring_constant: float = 5.0,
         seed: int = 42,
-        use_idpp: bool = True,
+        use_idpp: bool = False,
         verbose: bool = True,
-        acquisition: str = "ucb",
+        acquisition: str = "tpe",
         model_profile: Any = None,
         geometric_spring: bool = False,
-        use_sidpp: bool = False,
+        use_sidpp: bool = True,
         sidpp_alpha: float = 0.33,
         use_mmf: bool = False,
         rg_minmode_dimer: bool = False,
@@ -344,8 +347,9 @@ class GPNEB(ObservableDriver):
         """C++ path-init step (nanobind free functions).
 
         ``method=None`` uses ``"idpp"``, or ``"linear"`` when ``use_idpp`` is
-        ``False``. Naming an IDPP-family method with ``use_idpp=False``
-        raises ``ValueError``.
+        ``False``. An explicit method is the seed even when it disagrees
+        with ``use_idpp``. The constructor still rejects that pair when
+        both ``path_method`` and ``use_idpp`` were passed.
         """
         self._session.images = self.images
         self._session.use_idpp = bool(self.use_idpp)
@@ -360,7 +364,7 @@ class GPNEB(ObservableDriver):
     def prepare(
         self,
         fmax: float = 0.05,
-        steps: int = 500,
+        steps: int = 200,
         *,
         max_inner_iter_gp: int = 0,
         inner_conv_tol: float = 1e-3,
@@ -405,7 +409,7 @@ class GPNEB(ObservableDriver):
     def compute(
         self,
         fmax: float = 0.05,
-        steps: int = 500,
+        steps: int = 200,
         *,
         max_inner_iter_gp: int = 0,
         inner_conv_tol: float = 1e-3,
@@ -461,7 +465,7 @@ class GPNEB(ObservableDriver):
     def run(
         self,
         fmax: float = 0.05,
-        steps: int = 500,
+        steps: int = 200,
         *,
         max_inner_iter_gp: int = 0,
         inner_conv_tol: float = 1e-3,
