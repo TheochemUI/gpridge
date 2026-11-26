@@ -99,10 +99,10 @@ call the C API:
 =gpr_neb_search_local= runs =GPR_NEB_GP_LOCAL=. =gpr_neb_search= accepts
 =GPR_NEB_GP_OIE= and =GPR_NEB_GP_AIE= when =n_coords= is a multiple of 3:
 it builds all-moving atoms with =gpr_atoms_create_simple= and calls
-=gpr_neb_search_gp=. When =n_coords= is a multiple of 3, only
-=GPR_NEB_GP_LOCAL= returns =GPR_ERR_INVALID_ARG= from =gpr_neb_search=.
-A GP mode whose =n_coords= is not a multiple of 3 returns
-=GPR_ERR_INVALID_ARG= as well. See [[file:../reference/bindings/c.org][C API]].
+=gpr_neb_search_gp=. Only =GPR_NEB_GP_LOCAL= returns
+=GPR_ERR_INVALID_ARG= from =gpr_neb_search= in that case. A GP mode
+whose =n_coords= is not a multiple of 3 returns =GPR_ERR_INVALID_ARG=
+as well. See [[file:../reference/bindings/c.org][C API]].
 
 * Set the start path
 

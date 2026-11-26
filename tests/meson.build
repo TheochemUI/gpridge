@@ -68,6 +68,19 @@ if rgmin_abi_floor_pytest_probe.returncode() == 0
         timeout: 60,
     )
 endif
+# Only the pentamer pins evaluate ASE's LennardJones. They are registered
+# when this interpreter has numpy and ase, so every other test configures
+# and runs without ASE.
+ase_python = import('python').find_installation(
+    'python3',
+    modules: ['numpy', 'ase'],
+    required: false,
+)
+if ase_python.found()
+    test_env.set('GPR_ASE_PYTHON', ase_python.full_path())
+else
+    message('ASE not found: test_dimer_pentamer_calls is not registered')
+endif
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 compiler_runtime = run_command(
     cpp_compiler,
@@ -1262,9 +1275,11 @@ test_array = [  #
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
     ['test_prior_logunif', files('gpr/prior/PriorLogUnifTest.cpp')],
     ['test_prior_sqrtt', files('gpr/prior/PriorSqrttTest.cpp')],
+    ['test_prior_scale', files('gpr/prior/PriorScaleRejectTest.cpp')],
     ['test_prior_tt', files('gpr/prior/PriorTTest.cpp')],
     ['test_prior_unif', files('gpr/prior/PriorUnifTest.cpp')],
     ['test_atomic_dimer', files('gpr/AtomicDimerTest.cpp')],
+    ['test_ase_oracle_pipe', files('gpr/AseOraclePipeTest.cpp')],
     # test_dimer_integration registered separately below with extended timeout
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
@@ -2593,6 +2608,12 @@ test(
 )
 
 # Tests that run full GP/TP optimization (slow in debug, need extended timeout)
+ase_slow_tests = []
+if ase_python.found()
+    ase_slow_tests += [
+        ['test_dimer_pentamer_calls', files('gpr/DimerPentamerCallsTest.cpp')],
+    ]
+endif
 foreach slow_test : [
     [
         'test_gpr',
@@ -2612,7 +2633,7 @@ foreach slow_test : [
     ],
     ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
     ['test_thread_scaling', files('gpr/ml/ThreadScalingIntegrationTest.cpp')],
-]
+] + ase_slow_tests
     slow_executable = executable(
         slow_test.get(0),
         sources: [slow_test.get(1)],
@@ -2955,6 +2976,8 @@ if get_option('use_capnp')
             'test_capnp_params',
             # Both generated headers are includes of this TU. Listing them
             # makes a parallel build wait until capnpc has written them.
+            # param_capnp supplies the schema blob for Prior accessors. A
+            # shared capnp_fileloader does not re-export it.
             sources: [
                 files('managers/io/CapnpParamsTest.cpp'),
                 gen_capnp[1],
@@ -2962,7 +2985,7 @@ if get_option('use_capnp')
             ],
             dependencies: [test_deps, capnp_rpc_dep],
             include_directories: gpr_optim_incdirs,
-            link_with: [libgpr_optim, capnp_fileloader],
+            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
             cpp_args: test_args,
             link_language: 'cpp',
         ),

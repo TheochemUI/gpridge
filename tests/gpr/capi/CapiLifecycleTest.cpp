@@ -320,6 +320,7 @@ TEST(CapiModelStateValidation, ZeroInitKeepsTheHssvdDefault)
     ASSERT_NE(model, nullptr);
 
     gpr_model_config_t zero{};
+    zero.prior_s2 = 1.0;
     EXPECT_EQ(zero.use_hssvd_backend, GPR_HSSVD_BACKEND_DEFAULT);
     ASSERT_EQ(gpr_model_init(model, &zero, atoms), GPR_SUCCESS);
     int enabled = 0;
