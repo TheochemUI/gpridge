@@ -809,6 +809,7 @@ class LengthUnit(IntEnum):
     NANOMETER = 3
 
 class DerivativeStatus(Enum):
+    """Outcome of a posterior-derivative call."""
     OK = 0
     INVALID_ARGUMENT = 1
     NOT_TRAINED = 2
@@ -842,24 +843,30 @@ class DerivativeReport:
     max_translation_residual: float
     max_rotation_residual: float
     factor_appended: int
-    def ok(self) -> bool: ...
+    def ok(self) -> bool:
+        """True when the call succeeded."""
+        ...
 
 class HtstMode(IntEnum):
+    """How an HTST half obtains its Hessian."""
     REFINED = 0
     MEASURED = 1
     SURROGATE = 2
 
 class HtstKind(IntEnum):
+    """Stationary point of a half (ABI 1.20)."""
     MINIMUM = 0
     SADDLE = 1
 
 class HtstStatus(IntEnum):
+    """Outcome of a half (ABI 1.20)."""
     OK = 0
     NOT_CONVERGED = 1
     WRONG_INDEX = 2
     UNAVAILABLE = 3
 
 class HtstSource(IntEnum):
+    """Where a half's Hessian came from (ABI 1.20)."""
     REFINED = 0
     MEASURED = 1
     STENCIL = 2
@@ -867,6 +874,7 @@ class HtstSource(IntEnum):
     CONDITIONED = 4
 
 class HtstPoint(IntEnum):
+    """Which stationary point of a search a half belongs to."""
     REACTANT = 0
     TRANSITION = 1
     PRODUCT = 2

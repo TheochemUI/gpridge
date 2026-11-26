@@ -28,7 +28,9 @@ const GPR_ERR_ORACLE = Cint(-9)
 const GPR_ERR_UNSUPPORTED = Cint(-10)
 """ABI 1.1: header and library disagree."""
 const GPR_ERR_ABI = Cint(-11)
+"""ABI 1.20: a query's posterior energy std exceeds the caller's threshold."""
 const GPR_ERR_OUT_OF_SUPPORT = Cint(-12)
+"""ABI 1.20: inputs that must share a unit were computed in different ones."""
 const GPR_ERR_UNIT_MISMATCH = Cint(-13)
 """C API constant `GPR_ERR_INTERNAL`, value -99."""
 const GPR_ERR_INTERNAL = Cint(-99)
@@ -226,33 +228,59 @@ const GPR_NEB_FORCE_TOLERANCE = Cint(1)
 const GPR_NEB_MODEL_NOISE_FLOOR = Cint(2)
 
 # Unit tags of the derivative primitives (ABI 1.20); labels only
+"""C API constant `GPR_ENERGY_UNIT_NATIVE`, value 0. Energy unit tag; nothing is converted."""
 const GPR_ENERGY_UNIT_NATIVE = Cint(0)
+"""C API constant `GPR_ENERGY_UNIT_EV`, value 1. Energy unit tag; nothing is converted."""
 const GPR_ENERGY_UNIT_EV = Cint(1)
+"""C API constant `GPR_ENERGY_UNIT_HARTREE`, value 2. Energy unit tag; nothing is converted."""
 const GPR_ENERGY_UNIT_HARTREE = Cint(2)
+"""C API constant `GPR_ENERGY_UNIT_KCAL_PER_MOL`, value 3. Energy unit tag; nothing is converted."""
 const GPR_ENERGY_UNIT_KCAL_PER_MOL = Cint(3)
+"""C API constant `GPR_ENERGY_UNIT_KJ_PER_MOL`, value 4. Energy unit tag; nothing is converted."""
 const GPR_ENERGY_UNIT_KJ_PER_MOL = Cint(4)
+"""C API constant `GPR_LENGTH_UNIT_NATIVE`, value 0. Length unit tag; nothing is converted."""
 const GPR_LENGTH_UNIT_NATIVE = Cint(0)
+"""C API constant `GPR_LENGTH_UNIT_ANGSTROM`, value 1. Length unit tag; nothing is converted."""
 const GPR_LENGTH_UNIT_ANGSTROM = Cint(1)
+"""C API constant `GPR_LENGTH_UNIT_BOHR`, value 2. Length unit tag; nothing is converted."""
 const GPR_LENGTH_UNIT_BOHR = Cint(2)
+"""C API constant `GPR_LENGTH_UNIT_NANOMETER`, value 3. Length unit tag; nothing is converted."""
 const GPR_LENGTH_UNIT_NANOMETER = Cint(3)
 
 # Harmonic prefactors (gpr_htst_*_t, ABI 1.20)
+"""C API constant `GPR_HTST_REFINED`, value 0. GP posterior-mean Hessian, corrected by oracle actions."""
 const GPR_HTST_REFINED = Cint(0)
+"""C API constant `GPR_HTST_MEASURED`, value 1. Full central-difference Hessian of the oracle."""
 const GPR_HTST_MEASURED = Cint(1)
+"""C API constant `GPR_HTST_SURROGATE`, value 2. GP posterior-mean Hessian alone, with no oracle call."""
 const GPR_HTST_SURROGATE = Cint(2)
+"""C API constant `GPR_HTST_MINIMUM`, value 0. Stationary point with no negative mode expected."""
 const GPR_HTST_MINIMUM = Cint(0)
+"""C API constant `GPR_HTST_SADDLE`, value 1. Stationary point with one negative mode expected."""
 const GPR_HTST_SADDLE = Cint(1)
+"""C API constant `GPR_HTST_OK`, value 0. The half converged and has the kind's index."""
 const GPR_HTST_OK = Cint(0)
+"""C API constant `GPR_HTST_NOT_CONVERGED`, value 1. The measurement budget was spent first."""
 const GPR_HTST_NOT_CONVERGED = Cint(1)
+"""C API constant `GPR_HTST_WRONG_INDEX`, value 2. Negative or singular modes are not the kind's."""
 const GPR_HTST_WRONG_INDEX = Cint(2)
+"""C API constant `GPR_HTST_UNAVAILABLE`, value 3. No Hessian could be formed, or its spectrum is not representable."""
 const GPR_HTST_UNAVAILABLE = Cint(3)
+"""C API constant `GPR_HTST_SOURCE_REFINED`, value 0. Hessian from the refined GP mode."""
 const GPR_HTST_SOURCE_REFINED = Cint(0)
+"""C API constant `GPR_HTST_SOURCE_MEASURED`, value 1. Hessian from the full oracle difference."""
 const GPR_HTST_SOURCE_MEASURED = Cint(1)
+"""C API constant `GPR_HTST_SOURCE_STENCIL`, value 2. Hessian from a search's measured index stencil."""
 const GPR_HTST_SOURCE_STENCIL = Cint(2)
+"""C API constant `GPR_HTST_SOURCE_SURROGATE`, value 3. Hessian from the GP posterior mean alone."""
 const GPR_HTST_SOURCE_SURROGATE = Cint(3)
+"""C API constant `GPR_HTST_SOURCE_CONDITIONED`, value 4. Caller-supplied Hessian on the model."""
 const GPR_HTST_SOURCE_CONDITIONED = Cint(4)
+"""C API constant `GPR_HTST_REACTANT`, value 0. NEB R_initial, or the minimizer's result."""
 const GPR_HTST_REACTANT = Cint(0)
+"""C API constant `GPR_HTST_TRANSITION`, value 1. The band's climbing image."""
 const GPR_HTST_TRANSITION = Cint(1)
+"""C API constant `GPR_HTST_PRODUCT`, value 2. NEB R_final."""
 const GPR_HTST_PRODUCT = Cint(2)
 """sqrt(eV / (Angstrom^2 amu)) in rad/s, for `HtstOptions.omega_scale`."""
 const GPR_HTST_OMEGA_EV_ANGSTROM_AMU = 9.82269385e13

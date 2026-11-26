@@ -1,19 +1,5 @@
 \name{prefactors}
 \alias{prefactors}
-\alias{derivative_options_defaults}
-\alias{model_mean_hessian_batch}
-\alias{model_mean_hessian_action_batch}
-\alias{model_hessian_bilinear_covariance}
-\alias{model_hessian_trace_variance}
-\alias{model_posterior_variance_batch}
-\alias{model_condition_fixed}
-\alias{model_condition_fixed_hessian}
-\alias{htst_options_defaults}
-\alias{htst_half_from_hessian}
-\alias{htst_half}
-\alias{htst_ln_prefactor}
-\alias{request_prefactor}
-\alias{search_prefactor}
 \title{Posterior-mean derivatives and harmonic rate prefactors (ABI 1.20)}
 \description{
 Exact derivatives of a trained model's posterior mean, their posterior
@@ -40,57 +26,19 @@ results then carry the halves as \code{prefactor}, including local and
 periodic bands, and \code{search_prefactor} reads the last search. A half
 that cannot be formed has status \code{GPR_HTST_UNAVAILABLE}.
 }
-\usage{
-derivative_options_defaults()
-model_mean_hessian_batch(model, points, options = NULL, residuals = FALSE,
-                         checked = TRUE)
-model_mean_hessian_action_batch(model, points, vectors, options = NULL,
-                                checked = TRUE)
-model_hessian_bilinear_covariance(model, points, left, right, options = NULL,
-                                  checked = TRUE)
-model_hessian_trace_variance(model, points, matrices, options = NULL,
-                             checked = TRUE)
-model_posterior_variance_batch(model, points, options = NULL, checked = TRUE)
-model_condition_fixed(model, positions, energies, gradients, queries,
-                      options = NULL, checked = TRUE, hessian = NULL,
-                      hvp = NULL)
-model_condition_fixed_hessian(model, positions, energies, gradients, queries,
-                              hessian = NULL, hvp = NULL, options = NULL,
-                              checked = TRUE)
-htst_options_defaults()
-htst_half_from_hessian(hessian, x, kind, options = NULL, masses = NULL,
-                       checked = TRUE)
-htst_half(x, kind, model = NULL, oracle = NULL, options = NULL,
-          masses = NULL, checked = TRUE)
-htst_ln_prefactor(minimum, saddle)
-request_prefactor(options = NULL, masses = NULL)
-search_prefactor(point, n_coords = NULL, checked = TRUE)
-}
-\arguments{
-\item{model}{A trained \code{gpr_model} handle (\code{NULL} allowed for a
-  measured half).}
-\item{points, queries, positions}{Numeric matrix with one point per row.}
-\item{vectors, left, right}{Matrix of \code{n_points * k} rows of
-  coordinate vectors, the vectors of each point together.}
-\item{matrices}{List of one symmetric matrix per point.}
-\item{energies, gradients}{Oracle energies and gradients of the new rows.}
-\item{options}{A list as returned by \code{derivative_options_defaults()}
-  or \code{htst_options_defaults()}, or \code{NULL} for the defaults. For
-  \code{request_prefactor}, \code{NULL} instead selects the surrogate with
-  \code{enabled = 1}.}
-\item{residuals}{Return the six rigid-generator norms per point.}
-\item{checked}{Use the extent-checked C entry points.}
-\item{hessian}{Square numeric matrix at \code{x} (or at the fixed point
-  for \code{model_condition_fixed_hessian}).}
-\item{hvp}{Optional \code{function(vector)} returning the Hessian-vector
-  product at the fixed point.}
-\item{x}{Coordinates of the stationary point.}
-\item{kind}{\code{GPR_HTST_MINIMUM} or \code{GPR_HTST_SADDLE}.}
-\item{oracle}{\code{function(positions)} returning \code{energy} and
-  \code{gradient}.}
-\item{masses}{One mass per moving atom, or \code{NULL} for unit masses.}
-\item{minimum, saddle}{Halves.}
-\item{point}{\code{GPR_HTST_REACTANT}, \code{GPR_HTST_TRANSITION} or
-  \code{GPR_HTST_PRODUCT}.}
-\item{n_coords}{Moving coordinates of the search, to return frequencies.}
+\seealso{
+\code{\link{derivative_options_defaults}}
+\code{\link{model_mean_hessian_batch}}
+\code{\link{model_mean_hessian_action_batch}}
+\code{\link{model_hessian_bilinear_covariance}}
+\code{\link{model_hessian_trace_variance}}
+\code{\link{model_posterior_variance_batch}}
+\code{\link{model_condition_fixed}}
+\code{\link{model_condition_fixed_hessian}}
+\code{\link{htst_options_defaults}}
+\code{\link{htst_half_from_hessian}}
+\code{\link{htst_half}}
+\code{\link{htst_ln_prefactor}}
+\code{\link{request_prefactor}}
+\code{\link{search_prefactor}}
 }
