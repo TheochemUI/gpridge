@@ -4170,7 +4170,6 @@ int gpr_neb_result_prefactor_checked(gpr_neb_t result, int point,
                                     measured_out, n_coords);
 }
 
-
 // ======================================================================
 // Section 6e: Free-energy surrogate
 // ======================================================================

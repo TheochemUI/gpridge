@@ -70,12 +70,12 @@ TEST(FreeEnergySurrogate, CovarianceMatchesHermiteClosedForm)
                 << right.size();
         }
     }
-    EXPECT_THROW(FreeEnergySurrogate::priorCovariance({0, 0, 0}, x, {}, y,
-                                                      lengthscales, 1.0),
+    EXPECT_THROW((void)FreeEnergySurrogate::priorCovariance({0, 0, 0}, x, {}, y,
+                                                            lengthscales, 1.0),
                  std::invalid_argument);
-    EXPECT_THROW(
-        FreeEnergySurrogate::priorCovariance({2}, x, {}, y, lengthscales, 1.0),
-        std::invalid_argument);
+    EXPECT_THROW((void)FreeEnergySurrogate::priorCovariance({2}, x, {}, y,
+                                                            lengthscales, 1.0),
+                 std::invalid_argument);
 }
 
 TEST(FreeEnergySurrogate, MarginalGradientMatchesFiniteDifferences)
