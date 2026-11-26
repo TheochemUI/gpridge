@@ -2956,6 +2956,153 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
     return false;
 }
 
+bool GaussianProcessRegression::calculateExactDirectionalCurvature(
+    const Coord& R, const Eigen::VectorXd& direction, double& curvature)
+{
+    curvature = std::numeric_limits<double>::quiet_NaN();
+    if (atomic_environment_model_ || R.rows() != 1 || R.cols() == 0 ||
+        direction.size() != R.cols() || !R.allFinite() ||
+        !direction.allFinite())
+        return false;
+    // Laplace, SVGD, and BMA predictive means are factor mixtures. The
+    // HS-SVD and MAP kernel contractions below differentiate the MAP mean
+    // only, so they are not this mean's curvature.
+    if (!active_posterior_ && (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
+                               uncertainty_mode_ == UncertaintyMode::SVGD ||
+                               uncertainty_mode_ == UncertaintyMode::BMA))
+        return false;
+
+    const Eigen::VectorXd position = R.row(0).transpose();
+    // The caller already holds the contraction. Rebuilding the dense matrix
+    // here would replace an exact action with a second assembly.
+    auto finish = [&](const Eigen::VectorXd& hessian_vector) {
+        if (hessian_vector.size() != direction.size() ||
+            !hessian_vector.allFinite())
+            return false;
+        const double value = direction.dot(hessian_vector);
+        if (!std::isfinite(value)) return false;
+        curvature = value;
+        return true;
+    };
+    auto add_prior = [&](Eigen::VectorXd& hessian_vector) {
+        if (ffPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                ff_prior_mean_->hessianPairs(R.row(0)), direction);
+        else if (zblPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+    };
+
+    const auto mean_is_exact = [](const KernelOperator& kernel) {
+        return kernel.meanCurvature() == KernelOperator::MeanCurvature::Exact;
+    };
+    // Ownership is the kernel's meanCurvature, not whether
+    // prepareMeanHessian is non-empty. A pullback with a directional
+    // Jacobian is Exact, and ConditionedKernel reports its child, so
+    // conditioned geodesic heat is Exact too. Inverse-distance Sexpat has
+    // no assembled chart or heat operator and reports Exact itself.
+    const auto background_is_exact = [&] {
+        if (!sexpat_cov_func) return false;
+        if (const auto kernel = sexpat_cov_func->assembledOperator())
+            return mean_is_exact(*kernel);
+        const Sexpat inverse_distance(*sexpat_cov_func);
+        return mean_is_exact(inverse_distance);
+    };
+
+    // An active posterior owns the mean. A residual or background that is
+    // not Exact cannot be replaced by a stencil here.
+    if (active_posterior_) {
+        if (active_posterior_->mean_weights.size() == 0) return false;
+        requireActivePosteriorBackground();
+        const auto& state = *active_posterior_;
+        if (!state.background_hessian_refusal || !background_is_exact() ||
+            (state.kernel && (!state.residual_hessian_refusal ||
+                              !mean_is_exact(*state.kernel))))
+            return false;
+        // One direction, one action. The stored matrix functions walk every
+        // Cartesian axis and are the dense assembly this query does not make.
+        bool refused = false;
+        const auto background =
+            state.background_hessian_refusal(position, refused);
+        const auto residual =
+            state.kernel ? state.residual_hessian_refusal(position, refused)
+                         : RefusalAwareHessianAction{};
+        if (refused || !background || (state.kernel && !residual)) return false;
+        Eigen::VectorXd hessian_vector;
+        if (!background(direction, hessian_vector, refused) || refused ||
+            hessian_vector.size() != direction.size())
+            return false;
+        if (residual) {
+            Eigen::VectorXd term;
+            if (!residual(direction, term, refused) || refused ||
+                term.size() != direction.size())
+                return false;
+            hessian_vector += term;
+        }
+        add_prior(hessian_vector);
+        return finish(hessian_vector);
+    }
+
+    // Chart and geodesic means are not the inverse-distance Sexpat Hessian.
+    // Exactness is the assembled operator's meanCurvature. A query the
+    // operator refuses stays refused; it is not replaced by a stencil.
+    if (sexpat_cov_func && (sexpat_cov_func->usesManifoldChart() ||
+                            sexpat_cov_func->usesGeodesicHeatKernel())) {
+        if (!is_decomposed_succesfully ||
+            uncertainty_mode_ != UncertaintyMode::MAP ||
+            R_matrix.rows() != a.size() || R_matrix.cols() < R.cols() ||
+            a.size() == 0 || a.size() % (R.cols() + 1) != 0)
+            return false;
+        const Eigen::Index count = a.size() / (R.cols() + 1);
+        const Coord training = R_matrix.topRows(count).leftCols(R.cols());
+        const Eigen::VectorXd weights = y_scale_ * unpermuteTrainingVector(a);
+        const auto kernel = sexpat_cov_func->assembledOperator();
+        if (!kernel || !mean_is_exact(*kernel)) return false;
+        Eigen::VectorXd hessian_vector;
+        bool applied = false;
+        try {
+            applied = kernel->meanHessianVector(training, weights, position,
+                                                direction, hessian_vector);
+        } catch (const geometry::UndefinedInternalCoordinate&) {
+            return false;
+        }
+        if (!applied) return false;
+        add_prior(hessian_vector);
+        return finish(hessian_vector);
+    }
+
+    // Mixture means are not the MAP product of the primal HS-SVD basis.
+    if (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
+        uncertainty_mode_ == UncertaintyMode::SVGD ||
+        uncertainty_mode_ == UncertaintyMode::BMA)
+        return false;
+
+    // A dual HS-SVD model and the MAP kernel expansion share one mean. The
+    // spectral contraction takes precedence, as in calculateMeanHessian,
+    // unless a MAP test kernel overrides it.
+    if (!optimizer_state_->mean_hessian.map_kernel_overrides_hssvd) {
+        Eigen::VectorXd hessian_vector;
+        if (calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
+            return finish(hessian_vector);
+    }
+    if (Eigen::VectorXd weights;
+        auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
+        if (!mean_is_exact(*kernel)) return false;
+        bool all_exact = false;
+        auto prepare = makeRefusalAwareKernelMeanHessian(
+            kernel, full_fit_observations_.R, weights, &all_exact);
+        bool refused = false;
+        const auto action = prepare(position, refused);
+        Eigen::VectorXd hessian_vector;
+        if (refused || !action || !action(direction, hessian_vector, refused) ||
+            refused || hessian_vector.size() != direction.size())
+            return false;
+        add_prior(hessian_vector);
+        return finish(hessian_vector);
+    }
+    return false;
+}
+
 bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector)

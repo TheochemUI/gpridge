@@ -5522,6 +5522,11 @@ NB_MODULE(_core, m) {
                               : htst::GradientOracle{};
         const htst::Options core = options.core(masses);
         if (options.mode == htst::Mode::Measured) {
+          if (model != nullptr && masses && masses->size() > 0 &&
+              model->fittedObservations().R.cols() > 0 &&
+              x.size() != model->fittedObservations().R.cols())
+            raise_gpridge("InvalidArgumentError",
+                          "x must match the model's coordinate count");
           const htst::Options measured_options =
               model != nullptr ? htst::geometryOptions(
                                      core, model->getAtomsConfig(), x.size())
@@ -5538,8 +5543,10 @@ NB_MODULE(_core, m) {
       "HTST half at x. REFINED starts from the model's posterior-mean "
       "Hessian and measures soft or uncertain directions with the oracle "
       "(x -> (energy, gradient)) until ln_sum moves less than tolerance; "
-      "MEASURED central-differences the oracle; SURROGATE uses the model "
-      "alone. ln_sum_std is a probabilistic estimate, not a bound.");
+      "MEASURED central-differences the oracle, and a supplied model applies "
+      "its geometry projection and mass rules as in REFINED and SURROGATE; "
+      "SURROGATE uses the model alone. ln_sum_std is a probabilistic "
+      "estimate, not a bound.");
 
   m.def(
       "htst_ln_prefactor",
