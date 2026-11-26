@@ -117,6 +117,9 @@ Lessons that end in a completed search.
    tutorials/ase_functional_dimer
    tutorials/gp_surface
    tutorials/fortran
+   tutorials/c_api
+   tutorials/cpp_gpneb
+   tutorials/ocineb
 #+end_export
 
 * How-to guides
@@ -141,6 +144,7 @@ Recipes for one task each.
 
    howto/gpneb
    howto/gpneb_cpp
+   howto/minimize
    howto/baker24_board
    howto/gp_settings
    howto/training_policy

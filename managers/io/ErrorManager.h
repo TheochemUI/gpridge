@@ -13,6 +13,7 @@
 #ifndef MANAGERS_IO_ERRORMANAGER_H_
 #define MANAGERS_IO_ERRORMANAGER_H_
 
+#include <cstdlib>
 #include <iostream>
 #include <string>
 
