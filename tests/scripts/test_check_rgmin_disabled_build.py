@@ -19,9 +19,7 @@ SCRIPT = ROOT / "scripts" / "check_rgmin_disabled_build.py"
 
 
 def load_checker():
-    spec = importlib.util.spec_from_file_location(
-        "check_rgmin_disabled_build", SCRIPT
-    )
+    spec = importlib.util.spec_from_file_location("check_rgmin_disabled_build", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
