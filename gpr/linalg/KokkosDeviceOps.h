@@ -75,15 +75,17 @@ inline host_vector_t wrap(Eigen::VectorXd& v)
 }
 
 // Copy input storage into an owned view in the execution memory space.
-inline device_matrix_t to_device(host_const_matrix_t h, const char* label)
+inline device_matrix_t to_device(host_const_matrix_t h,
+                                 const std::string& label)
 {
-    device_matrix_t d(label, h.extent(0), h.extent(1));
+    device_matrix_t d(std::string(label), h.extent(0), h.extent(1));
     Kokkos::deep_copy(d, h);
     return d;
 }
-inline device_vector_t to_device(host_const_vector_t h, const char* label)
+inline device_vector_t to_device(host_const_vector_t h,
+                                 const std::string& label)
 {
-    device_vector_t d(label, h.extent(0));
+    device_vector_t d(std::string(label), h.extent(0));
     Kokkos::deep_copy(d, h);
     return d;
 }
@@ -166,23 +168,22 @@ inline void cholesky_inverse_on_device(const device_matrix_t& factor,
 inline void column_squared_norms(const device_matrix_t& matrix,
                                  const device_vector_t& norms)
 {
-    using policy_t = Kokkos::TeamPolicy<exec_space>;
-    using member_t = typename policy_t::member_type;
     const int rows = kokkosSolverExtent(matrix.extent(0));
     const int cols = kokkosSolverExtent(matrix.extent(1));
     Kokkos::parallel_for(
-        "gpr column squared norms", policy_t(cols, Kokkos::AUTO),
-        KOKKOS_LAMBDA(const member_t& team) {
-            const int j = team.league_rank();
+        "gpr column squared norms", Kokkos::RangePolicy<exec_space>(0, cols),
+        KOKKOS_LAMBDA(const int j) {
             double sum = 0.0;
-            Kokkos::parallel_reduce(
-                Kokkos::TeamThreadRange(team, rows),
-                [&](const int i, double& partial) {
-                    const double value = matrix(i, j);
-                    partial += value * value;
-                },
-                sum);
-            Kokkos::single(Kokkos::PerTeam(team), [&]() { norms(j) = sum; });
+            double corr = 0.0;
+            for (int i = 0; i < rows; ++i) {
+                const double value = matrix(i, j);
+                const double sq = value * value;
+                const double next = sum + sq;
+                corr += Kokkos::abs(sum) >= Kokkos::abs(sq) ? (sum - next) + sq
+                                                            : (sq - next) + sum;
+                sum = next;
+            }
+            norms(j) = sum + corr;
         });
     exec_space{}.fence("gpr column squared norms");
 }

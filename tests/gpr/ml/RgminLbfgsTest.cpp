@@ -149,17 +149,17 @@ TEST(RgminAbiTest, LinkedLibraryAcceptsTheHeaderStamp)
 
 TEST(RgminAbiTest, MismatchedStampsAreRefusedWithBothNamed)
 {
-    const gpr::rgmin_abi::Stamp header{1, 28, 2};
-    EXPECT_TRUE(gpr::rgmin_abi::mismatch(header, {1, 28, 2}, true).empty());
-    EXPECT_TRUE(gpr::rgmin_abi::mismatch(header, {1, 30, 2}, true).empty());
+    const gpr::rgmin_abi::Stamp header{1, 43, 2};
+    EXPECT_TRUE(gpr::rgmin_abi::mismatch(header, {1, 43, 2}, true).empty());
+    EXPECT_TRUE(gpr::rgmin_abi::mismatch(header, {1, 45, 2}, true).empty());
 
     const std::string major = gpr::rgmin_abi::mismatch(header, {2, 0, 2}, true);
-    EXPECT_NE(major.find("rgmin.h 1.28 layout 2"), std::string::npos) << major;
+    EXPECT_NE(major.find("rgmin.h 1.43 layout 2"), std::string::npos) << major;
     EXPECT_NE(major.find("reports 2.0 layout 2"), std::string::npos) << major;
 
     const std::string layout =
-        gpr::rgmin_abi::mismatch(header, {1, 28, 3}, true);
-    EXPECT_NE(layout.find("reports 1.28 layout 3"), std::string::npos)
+        gpr::rgmin_abi::mismatch(header, {1, 43, 3}, true);
+    EXPECT_NE(layout.find("reports 1.43 layout 3"), std::string::npos)
         << layout;
 
     const std::string rejected =

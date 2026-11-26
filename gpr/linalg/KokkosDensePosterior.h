@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "KokkosPow2Scale.h"
+
 namespace gpr::linalg::detail {
 
 struct TransferCounters {
@@ -243,10 +245,10 @@ public:
                         bad += 1;
                         scale(i) = scalar_type(1);
                     } else {
-                        const int exponent = Kokkos::ilogb(d);
+                        const int exponent = pow2::ilogb(d);
                         const int half = exponent >= 0 ? exponent / 2
                                                        : -((-exponent + 1) / 2);
-                        scale(i) = Kokkos::scalbn(scalar_type(1), half);
+                        scale(i) = pow2::scalbn(scalar_type(1), half);
                     }
                 },
                 status);
@@ -263,9 +265,9 @@ public:
                 Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
                     exec_, {0, 0}, {n, n}),
                 KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
-                    factor(i, j) = Kokkos::scalbn(
-                        factor(i, j),
-                        -Kokkos::ilogb(scale(i)) - Kokkos::ilogb(scale(j)));
+                    factor(i, j) =
+                        pow2::scalbn(factor(i, j), -pow2::ilogb(scale(i)) -
+                                                       pow2::ilogb(scale(j)));
                 });
 
             if (!factorize_(exec_, factor)) {
@@ -305,22 +307,7 @@ public:
                 KOKKOS_LAMBDA(const std::size_t i) { alpha(i) = rhs(i, 0); });
 
             const auto stats = state_->scalar_workspace;
-            const auto logdet_half = Kokkos::subview(stats, 0);
-            const auto quadratic = Kokkos::subview(stats, 1);
-            Kokkos::parallel_reduce(
-                "resident_gp_logdet_half",
-                Kokkos::RangePolicy<execution_space>(exec_, 0, n),
-                KOKKOS_LAMBDA(const std::size_t i, scalar_type& sum) {
-                    sum += Kokkos::log(factor(i, i));
-                },
-                logdet_half);
-            Kokkos::parallel_reduce(
-                "resident_gp_quadratic",
-                Kokkos::RangePolicy<execution_space>(exec_, 0, n),
-                KOKKOS_LAMBDA(const std::size_t i, scalar_type& sum) {
-                    sum += whitened(i) * whitened(i);
-                },
-                quadratic);
+            reduce_objective_stats(factor, whitened, n, stats);
 
             scalar_type host_stats[2] = {};
             using host_unmanaged =
@@ -384,20 +371,7 @@ public:
         const auto whitened = state_->whitened_targets;
         const auto stats = state_->scalar_workspace;
         const std::size_t n = state_->rows;
-        Kokkos::parallel_reduce(
-            "resident_gp_logdet_half",
-            Kokkos::RangePolicy<execution_space>(exec_, 0, n),
-            KOKKOS_LAMBDA(const std::size_t i, scalar_type& sum) {
-                sum += Kokkos::log(factor(i, i));
-            },
-            Kokkos::subview(stats, 0));
-        Kokkos::parallel_reduce(
-            "resident_gp_whitened_quadratic",
-            Kokkos::RangePolicy<execution_space>(exec_, 0, n),
-            KOKKOS_LAMBDA(const std::size_t i, scalar_type& sum) {
-                sum += whitened(i) * whitened(i);
-            },
-            Kokkos::subview(stats, 1));
+        reduce_objective_stats(factor, whitened, n, stats);
         std::array<scalar_type, 2> result{};
         Kokkos::View<scalar_type*, Kokkos::HostSpace,
                      Kokkos::MemoryTraits<Kokkos::Unmanaged>>
@@ -500,8 +474,15 @@ public:
             KOKKOS_LAMBDA(const std::size_t row) { alpha(row) = rhs(row, 0); });
     }
 
+    /// Posterior mean, and the variance when `with_variance`. The variance
+    /// needs a triangular solve of the whole cross block; a mean does not,
+    /// so a caller that reads only the mean skips the copy and the solve.
+    /// The mean is the same compensated sum either way. `stable_variance`
+    /// subtracts the solved squares from the prior as it goes; it is read
+    /// only when the variance itself is requested.
     void predict(const const_matrix_type& cross_covariance,
-                 const const_vector_type& prior_diagonal)
+                 const const_vector_type& prior_diagonal,
+                 bool with_variance = true, bool stable_variance = false)
     {
         require_valid("predict");
         const std::size_t n = state_->rows;
@@ -515,8 +496,31 @@ public:
         state_->retire_prediction_storage();
         state_->prediction_cross = cross_covariance;
         state_->prediction_prior = prior_diagonal;
-        state_->rhs = matrix_type("resident_gp_predict_rhs", n, q);
         state_->mean = vector_type("resident_gp_predict_mean", q);
+        if (!with_variance) {
+            state_->rhs = matrix_type();
+            state_->variance = vector_type();
+            const auto alpha = state_->alpha;
+            const auto mean = state_->mean;
+            Kokkos::parallel_for(
+                "resident_gp_prediction_mean",
+                Kokkos::RangePolicy<execution_space>(exec_, 0, q),
+                KOKKOS_LAMBDA(const std::size_t j) {
+                    scalar_type m = 0, correction = 0;
+                    for (std::size_t i = 0; i < n; ++i) {
+                        const scalar_type value =
+                            cross_covariance(i, j) * alpha(i);
+                        const scalar_type sum = m + value;
+                        correction += Kokkos::abs(m) >= Kokkos::abs(value)
+                                          ? (m - sum) + value
+                                          : (value - sum) + m;
+                        m = sum;
+                    }
+                    mean(j) = m + correction;
+                });
+            return;
+        }
+        state_->rhs = matrix_type("resident_gp_predict_rhs", n, q);
         state_->variance = vector_type("resident_gp_predict_variance", q);
 
         const auto rhs = state_->rhs;
@@ -532,6 +536,7 @@ public:
             KOKKOS_LAMBDA(const std::size_t j) {
                 scalar_type m = 0, correction = 0;
                 scalar_type reduction = 0, norm_correction = 0;
+                scalar_type pivot = prior_diagonal(j), pivot_correction = 0;
                 for (std::size_t i = 0; i < n; ++i) {
                     const scalar_type value = cross_covariance(i, j) * alpha(i);
                     const scalar_type sum = m + value;
@@ -546,9 +551,23 @@ public:
                             ? (reduction - norm_sum) + square
                             : (square - norm_sum) + reduction;
                     reduction = norm_sum;
+                    if (stable_variance) {
+                        const scalar_type negative_square = -square;
+                        const scalar_type pivot_sum = pivot + negative_square;
+                        pivot_correction +=
+                            Kokkos::abs(pivot) >= Kokkos::abs(negative_square)
+                                ? (pivot - pivot_sum) + negative_square
+                                : (negative_square - pivot_sum) + pivot;
+                        pivot_correction -=
+                            Kokkos::fma(rhs(i, j), rhs(i, j), -square);
+                        pivot = pivot_sum;
+                    }
                 }
                 mean(j) = m + correction;
-                variance(j) = prior_diagonal(j) - (reduction + norm_correction);
+                variance(j) =
+                    stable_variance
+                        ? pivot + pivot_correction
+                        : prior_diagonal(j) - (reduction + norm_correction);
             });
     }
 
@@ -625,6 +644,68 @@ public:
         return counters_ ? *counters_ : TransferCounters{};
     }
 
+    // CUDA refuses an extended __host__ __device__ lambda whose enclosing
+    // function has private or protected access, so this helper, whose
+    // reductions are such lambdas, is a public member. It is not part of
+    // the interface: only condition() and objective_parts() call it.
+    void reduce_objective_stats(
+        const matrix_type& factor, const vector_type& whitened, std::size_t n,
+        const Kokkos::View<scalar_type*, device_type>& stats)
+    {
+        if (n == 0) {
+            Kokkos::deep_copy(exec_, stats, scalar_type(0));
+            return;
+        }
+        constexpr std::size_t kTile = 256;
+        const std::size_t n_tiles = (n + kTile - 1) / kTile;
+        matrix_type tiles(Kokkos::view_alloc(exec_, Kokkos::WithoutInitializing,
+                                             "resident_gp_objective_tiles"),
+                          n_tiles, 2);
+        Kokkos::parallel_for(
+            "resident_gp_objective_tiles",
+            Kokkos::RangePolicy<execution_space>(exec_, 0, n_tiles),
+            KOKKOS_LAMBDA(const std::size_t t) {
+                const std::size_t begin = t * kTile;
+                const std::size_t end =
+                    (begin + kTile < n) ? (begin + kTile) : n;
+                scalar_type ld_sum = 0, ld_corr = 0;
+                scalar_type q_sum = 0, q_corr = 0;
+                for (std::size_t i = begin; i < end; ++i) {
+                    const scalar_type ld = Kokkos::log(factor(i, i));
+                    const scalar_type ld_next = ld_sum + ld;
+                    ld_corr += Kokkos::abs(ld_sum) >= Kokkos::abs(ld)
+                                   ? (ld_sum - ld_next) + ld
+                                   : (ld - ld_next) + ld_sum;
+                    ld_sum = ld_next;
+
+                    const scalar_type w = whitened(i);
+                    const scalar_type q = w * w;
+                    const scalar_type q_next = q_sum + q;
+                    q_corr += Kokkos::abs(q_sum) >= Kokkos::abs(q)
+                                  ? (q_sum - q_next) + q
+                                  : (q - q_next) + q_sum;
+                    q_sum = q_next;
+                }
+                tiles(t, 0) = ld_sum + ld_corr;
+                tiles(t, 1) = q_sum + q_corr;
+            });
+        Kokkos::parallel_for(
+            "resident_gp_objective_fold",
+            Kokkos::RangePolicy<execution_space>(exec_, 0, 2),
+            KOKKOS_LAMBDA(const std::size_t col) {
+                scalar_type sum = 0, corr = 0;
+                for (std::size_t t = 0; t < n_tiles; ++t) {
+                    const scalar_type term = tiles(t, col);
+                    const scalar_type next = sum + term;
+                    corr += Kokkos::abs(sum) >= Kokkos::abs(term)
+                                ? (sum - next) + term
+                                : (term - next) + sum;
+                    sum = next;
+                }
+                stats(col) = sum + corr;
+            });
+    }
+
 private:
     bool runtime_alive() const noexcept
     {
@@ -668,6 +749,8 @@ private:
         state_->status_workspace =
             Kokkos::View<int, device_type>("resident_gp_status_workspace");
     }
+
+
 
     template <class DeviceScalarView, class HostScalar>
     void copy_scalar_to_host(const DeviceScalarView& source,

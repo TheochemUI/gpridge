@@ -19,6 +19,75 @@ test_thread_env = {
 }
 test_env = environment(test_thread_env)
 test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+# The certificate envelope tests evaluate kernel spectra with mpmath.
+# GPRIDGE_REQUIRE_MPMATH makes a missing module a failure of those tests.
+# Without the variable they skip and the process exits 77.
+# GPR_TEST_PYTHON and GPR_MPMATH_PYTHON are that module's interpreter.
+mpmath_python = import('python').find_installation(
+    'python3',
+    modules: ['mpmath'],
+    required: false,
+)
+if mpmath_python.found()
+    test_env.set('GPR_TEST_PYTHON', mpmath_python.full_path())
+    test_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
+endif
+test_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
+test_env.set('GPR_TEST_SOURCE_ROOT', meson.project_source_root())
+rgmin_abi_floor_pytest_probe = run_command(
+    find_program('python3'),
+    '-c',
+    'import pytest',
+    check: false,
+)
+if rgmin_abi_floor_pytest_probe.returncode() == 0
+    # CXX belongs to this test alone. Setting it on test_env would hand the
+    # project's compiler command to every test that shares that object.
+    rgmin_abi_floor_env = environment(test_thread_env)
+    rgmin_abi_floor_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
+    test(
+        'test_rgmin_abi_floor',
+        find_program('python3'),
+        args: [
+            '-m',
+            'pytest',
+            '--noconftest',
+            meson.project_source_root() / 'python/tests/test_rgmin_abi_floor.py',
+        ],
+        workdir: meson.project_source_root(),
+        env: rgmin_abi_floor_env,
+        timeout: 60,
+    )
+    test(
+        'test_meson_test_env_isolation',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'tests' / 'mesonenv' / 'check_test_env_isolation.py',
+            meson.project_build_root(),
+        ],
+        timeout: 60,
+    )
+endif
+stable_basis_nd_env = environment(test_thread_env)
+stable_basis_nd_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+if mpmath_python.found()
+    stable_basis_nd_env.set('GPR_TEST_PYTHON', mpmath_python.full_path())
+    stable_basis_nd_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
+endif
+stable_basis_nd_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
+# Only the pentamer pins evaluate ASE's LennardJones. They are registered
+# when this interpreter has numpy and ase, so every other test configures
+# and runs without ASE.
+ase_python = import('python').find_installation(
+    'python3',
+    modules: ['numpy', 'ase'],
+    required: false,
+)
+if ase_python.found()
+    test_env.set('GPR_ASE_PYTHON', ase_python.full_path())
+else
+    message('ASE not found: test_dimer_pentamer_calls is not registered')
+endif
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 compiler_runtime = run_command(
     cpp_compiler,
@@ -36,6 +105,10 @@ if conda_prefix != ''
 endif
 if compiler_runtime_dir != ''
     test_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+    stable_basis_nd_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+endif
+if conda_prefix != ''
+    stable_basis_nd_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
 endif
 pair_directional_test = executable(
     'test_pair_local_directional',
@@ -300,6 +373,14 @@ foreach quantum_case : quantum_standalone
     )
 endforeach
 
+exact_sum_pedantic = executable(
+    'test_exact_sum_pedantic',
+    'gpr/linalg/ExactSumPedanticTest.cpp',
+    include_directories: gpr_optim_incdirs,
+    cpp_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+)
+test('test_exact_sum_pedantic', exact_sum_pedantic, timeout: 30)
+
 public_dependency_consumer = executable(
     'test_public_dependency_consumer',
     'gpr/linalg/PublicDependencyConsumer.cpp',
@@ -339,6 +420,15 @@ fortran_extent_test = executable(
 )
 test('test_fortran_extent_checks', fortran_extent_test, env: test_env)
 
+fortran_prefactor_test = executable(
+    'test_fortran_prefactor',
+    files('../fortran/gpr_optim.f90', 'fortran/PrefactorTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_prefactor', fortran_prefactor_test, env: test_env)
+
 fortran_search_test = executable(
     'test_fortran_search',
     files('../fortran/gpr_optim.f90', 'fortran/SearchTest.f90'),
@@ -356,7 +446,60 @@ fortran_capi_parity_test = executable(
     dependencies: test_deps,
     link_with: libgpr_optim,
 )
-test('test_fortran_capi_parity', fortran_capi_parity_test, env: test_env, timeout: 300)
+test(
+    'test_fortran_capi_parity',
+    fortran_capi_parity_test,
+    env: test_env,
+    timeout: 300,
+)
+
+fortran_bq_test = executable(
+    'test_fortran_bayesian_quadrature',
+    files('../fortran/gpr_optim.f90', 'fortran/BayesianQuadratureTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test(
+    'test_fortran_bayesian_quadrature',
+    fortran_bq_test,
+    env: test_env,
+    timeout: 300,
+)
+
+fortran_bq_coverage_test = executable(
+    'test_fortran_bayesian_quadrature_coverage',
+    files(
+        '../fortran/gpr_optim.f90',
+        'fortran/BayesianQuadratureCoverageTest.f90',
+    ),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test(
+    'test_fortran_bayesian_quadrature_coverage',
+    fortran_bq_coverage_test,
+    env: test_env,
+    timeout: 300,
+)
+
+fortran_fes_test = executable(
+    'test_fortran_free_energy_surrogate',
+    files('../fortran/gpr_optim.f90', 'fortran/FreeEnergySurrogateTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test(
+    'test_fortran_free_energy_surrogate',
+    fortran_fes_test,
+    env: test_env,
+    timeout: 300,
+)
 
 # The C API from strict C99: the header must compile as C without warnings,
 # and a real search runs through C callbacks.
@@ -376,10 +519,28 @@ capi_c99_test = executable(
 )
 test('test_capi_c99', capi_c99_test, env: test_env, timeout: 300)
 
+capi_c99_bq_test = executable(
+    'test_capi_c99_bq',
+    files('capi/CapiC99BqTest.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
+
 # The rest of the C surface, and the GP-accelerated NEB entry points.
 foreach _capi_c : [
     ['test_capi_surface', 'capi/CapiSurfaceTest.c'],
     ['test_capi_gp_neb', 'capi/CapiGpNebTest.c'],
+    ['test_capi_neb_sidpp', 'capi/CapiNebSidppTest.c'],
+    ['test_capi_neb_abi_1_14_caller', 'capi/CapiNebAbi114CallerTest.c'],
+    ['test_capi_hssvd_diagnostic', 'capi/CapiHssvdDiagnosticTest.c'],
 ]
     _capi_c_exe = executable(
         _capi_c[0],
@@ -417,23 +578,14 @@ fortran_layout_test = executable(
 )
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
-# Exact-count reference configuration: pixi python environment (GCC 15.2),
-# Eigen 3.4, -Duse_highway=disabled, no OpenBLAS, x86-64-v3, and rgmin
-# 4ee5151f437380ae0f47ea18d289e9e9d0117157.
-gp_neb_expected_calls = {
-    'GP_CALLS': 21,
-    'OCI_CALLS': 20,
-    'BACKEND_NAME': linalg_backend,
-}
-if (linalg_backend == 'eigen' and get_option('use_openblas')) or (
-    linalg_backend == 'kokkos' and get_variable('kokkos_cuda', false)
-)
-    gp_neb_expected_calls += {'GP_CALLS': 13, 'OCI_CALLS': 14}
-endif
+# clang 18 and GCC 13.3.0 both take 13 GP-OIE calls and 27 OCINEB calls
+# on this band. GpNebTest.f90 checks those counts with three calls of
+# slack. The generated module only carries the linear-algebra backend
+# this build selected.
 gp_neb_call_contract = configure_file(
     input: 'fortran/GpNebCallContract.f90.in',
     output: 'gp_neb_call_contract.f90',
-    configuration: gp_neb_expected_calls,
+    configuration: {'BACKEND_NAME': linalg_backend},
 )
 
 fortran_gp_neb_test = executable(
@@ -460,6 +612,34 @@ test(
     env: test_env,
 )
 
+fortran_neb_sidpp_test = executable(
+    'test_fortran_neb_sidpp',
+    files('../fortran/gpr_optim.f90', 'fortran/NebSidppTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'test_fortran_neb_sidpp',
+    fortran_neb_sidpp_test,
+    env: test_env,
+)
+
+fortran_neb_abi_1_14_caller_test = executable(
+    'test_fortran_neb_abi_1_14_caller',
+    files('fortran/NebAbi114CallerTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'test_fortran_neb_abi_1_14_caller',
+    fortran_neb_abi_1_14_caller_test,
+    env: test_env,
+)
+
 # Consumers of the installed library: the C examples, a C++ translation
 # unit and the Fortran example built against the staged gpr_optim.pc, plus
 # the same C examples through the staged CMake package. A build that
@@ -481,6 +661,7 @@ if get_option('do_install')
     if compiler_runtime_dir != ''
         cinstall_env.set('GPR_COMPILER_RUNTIME_DIR', compiler_runtime_dir)
     endif
+    cinstall_env.set('CC', ' '.join(meson.get_compiler('c').cmd_array()))
     cinstall_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
     cinstall_env.set('FC', ' '.join(meson.get_compiler('fortran').cmd_array()))
     test(
@@ -689,6 +870,27 @@ test(
     ],
 )
 
+# New virtuals inserted before covarianceBlock reinterpret every later vtable
+# slot for callers compiled against the public 1.17 header.
+test(
+    'test_kernel_operator_vtable_layout',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_kernel_operator_vtable.py',
+        meson.project_source_root() / 'gpr' / 'covariance_functions' / 'KernelOperator.h',
+    ],
+)
+
+# The declarative catalogue is the cross-surface contract for every TOML
+# option.  Keep it in sync with the canonical Cap'n Proto schema and CLI
+# reference before a binding adds another projection.
+test(
+    'test_option_schema',
+    find_program('python3'),
+    args: [meson.project_source_root() / 'scripts' / 'check_option_schema.py'],
+    workdir: meson.project_source_root(),
+)
+
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)
 if gtest.found()
@@ -768,6 +970,21 @@ if host_machine.system() == 'linux'
         cpp_args: test_args,
     )
     test('test_likelihood_storage', likelihood_storage_test, env: test_env)
+    # Interposes the glibc malloc, so it is linked alone.
+    free_energy_train_guarantee_test = executable(
+        'test_free_energy_train_guarantee',
+        'gpr/bo/FreeEnergyTrainGuaranteeTest.cpp',
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test(
+        'test_free_energy_train_guarantee',
+        free_energy_train_guarantee_test,
+        env: test_env,
+        timeout: 300,
+    )
     environment_runtime_fixture = shared_library(
         'environment_runtime_fixture',
         'gpr/linalg/EnvironmentRuntimeFixture.cpp',
@@ -811,6 +1028,17 @@ test_array = [  #
     ],
     ['test_field', files('data_types/FieldTest.cpp')],
     ['test_observation', files('data_types/ObservationTest.cpp')],
+    [
+        'test_derivative_provider',
+        files('gpr/derivatives/DerivativeProviderTest.cpp'),
+    ],
+    [
+        'test_radial_mean_derivatives',
+        files(
+            'gpr/derivatives/RadialMeanDerivativesTest.cpp',
+            'gpr/derivatives/RadialMeanProductionParityTest.cpp',
+        ),
+    ],
     ['test_seed_kernel_domain', files('managers/io/SeedKernelDomainTest.cpp')],
     ['test_log_manager', files('managers/io/LogManagerTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
@@ -850,6 +1078,10 @@ test_array = [  #
     [
         'test_vibrational_index_path',
         files('gpr/neb/VibrationalIndexPathTest.cpp'),
+    ],
+    [
+        'test_vibrational_stencil_count',
+        files('gpr/neb/VibrationalStencilCountTest.cpp'),
     ],
     [
         'test_stencil_index',
@@ -914,6 +1146,7 @@ test_array = [  #
         files('gpr/covariance_functions/GeodesicHeatEnergyForceKernelTest.cpp'),
     ],
     ['test_constantcf', files('gpr/covariance_functions/ConstantCFTest.cpp')],
+    ['test_runtime_manifest', files('gpr/RuntimeManifestTest.cpp')],
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
     ['test_neb', files('gpr/neb/NEBPathTest.cpp')],
     ['test_local_gp', files('gpr/neb/LocalGPTest.cpp')],
@@ -970,11 +1203,34 @@ test_array = [  #
     ['test_slice_sampler', files('gpr/ml/laplace/SliceSamplerTest.cpp')],
     ['test_psis_laplace', files('gpr/ml/laplace/PsisLaplaceTest.cpp')],
     ['test_capi_uq_dispatch', files('gpr/capi/CapiUqDispatchTest.cpp')],
+    ['test_capi_bq', files('gpr/capi/CapiBqTest.cpp')],
+    ['test_capi_bq_coverage', files('gpr/capi/CapiBqCoverageTest.cpp')],
+    ['test_capi_bq_wrapper', files('gpr/capi/CapiBqWrapperTest.cpp')],
+    ['test_capi_fes', files('gpr/capi/CapiFesTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
+    ['test_capi_hssvd_neb', files('gpr/capi/CapiHssvdNebTest.cpp')],
+    ['test_ocineb_curvature', files('gpr/capi/OcinebCurvatureTest.cpp')],
+    [
+        'test_capi_posterior_derivatives',
+        files('gpr/capi/CapiPosteriorDerivativesTest.cpp'),
+    ],
+    [
+        'test_capi_harmonic_prefactor',
+        files('gpr/capi/CapiHarmonicPrefactorTest.cpp'),
+    ],
+    [
+        'test_capi_fuzz_regression',
+        files('gpr/capi/CapiFuzzRegressionTest.cpp'),
+    ],
     ['test_capi_potential', files('gpr/capi/CapiPotentialTest.cpp')],
     ['test_capi_search', files('gpr/capi/CapiSearchTest.cpp')],
     ['test_capi_audit', files('gpr/capi/CapiAuditTest.cpp')],
+    ['test_capi_neb_request', files('gpr/capi/CapiNebRequestTest.cpp')],
+    [
+        'test_capi_minimize_request',
+        files('gpr/capi/CapiMinimizeRequestTest.cpp'),
+    ],
     ['test_capi_cpp_wrapper', files('gpr/capi/CapiCppWrapperTest.cpp')],
     [
         'test_cache_free_fit_cost',
@@ -998,6 +1254,10 @@ test_array = [  #
     ['test_rg_lbfgs_engine', files('gpr/neb/RgLbfgsEngineTest.cpp')],
     ['test_rg_dimer_rotation', files('gpr/dimer/RgDimerRotationTest.cpp')],
     ['test_rgmin_step', files('gpr/optimization/RgminStepTest.cpp')],
+    [
+        'test_trust_region_segment',
+        files('gpr/optimization/TrustRegionSegmentTest.cpp'),
+    ],
     ['test_rg_fire_engine', files('gpr/neb/RgFireEngineTest.cpp')],
     ['test_rgsaddle_client', files('gpr/neb/RgsaddleClientTest.cpp')],
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
@@ -1024,6 +1284,39 @@ test_array = [  #
     ],
     ['test_tersoff_potential', files('gpr/potentials/TersoffPotentialTest.cpp')],
     ['test_parameter_search', files('gpr/bo/ParameterSearchTest.cpp')],
+    [
+        'test_bayesian_quadrature_kernel',
+        files('gpr/bo/BayesianQuadratureKernelTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_convergence',
+        files('gpr/bo/BayesianQuadratureConvergenceTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_calibration',
+        files('gpr/bo/BayesianQuadratureCalibrationTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_bounds',
+        files('gpr/bo/BayesianQuadratureBoundsTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_measures',
+        files('gpr/bo/BayesianQuadratureMeasuresTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_basis',
+        files('gpr/bo/BayesianQuadratureBasisTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_hyper_state',
+        files('gpr/bo/BayesianQuadratureHyperStateTest.cpp'),
+    ],
+    [
+        'test_free_energy_surrogate',
+        files('gpr/bo/FreeEnergySurrogateTest.cpp'),
+    ],
+    ['test_free_energy_rate', files('gpr/bo/FreeEnergyRateTest.cpp')],
     ['test_radial_derivative', files('gpr/bo/RadialDerivativeTest.cpp')],
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
@@ -1037,15 +1330,18 @@ test_array = [  #
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
     ['test_prior_logunif', files('gpr/prior/PriorLogUnifTest.cpp')],
     ['test_prior_sqrtt', files('gpr/prior/PriorSqrttTest.cpp')],
+    ['test_prior_scale', files('gpr/prior/PriorScaleRejectTest.cpp')],
     ['test_prior_tt', files('gpr/prior/PriorTTest.cpp')],
     ['test_prior_unif', files('gpr/prior/PriorUnifTest.cpp')],
     ['test_atomic_dimer', files('gpr/AtomicDimerTest.cpp')],
+    ['test_ase_oracle_pipe', files('gpr/AseOraclePipeTest.cpp')],
     # test_dimer_integration registered separately below with extended timeout
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
     ['test_readcon_loader', files('managers/io/ReadConLoaderTest.cpp')],
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
+    ['test_prior_free_inverse', files('gpr/ml/gp/PriorFreeInverseTest.cpp')],
     ['test_team_kernel_threads', files('gpr/linalg/TeamKernelThreadsTest.cpp')],
     ['test_phase_timers', files('gpr/ml/PhaseTimersTest.cpp')],
     [
@@ -1074,6 +1370,14 @@ test_array = [  #
     ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
     ['test_linop_krylov', files('gpr/linalg/linop/KrylovTest.cpp')],
     [
+        'test_cholesky_schur_tolerance',
+        files('gpr/linalg/CholeskySchurToleranceTest.cpp'),
+    ],
+    [
+        'test_stable_variance_review',
+        files('gpr/linalg/StableVarianceReviewTest.cpp'),
+    ],
+    [
         'test_environment_kernel_work',
         files('gpr/covariance_functions/EnvironmentKernelWorkTest.cpp'),
     ],
@@ -1085,6 +1389,10 @@ test_array = [  #
     [
         'test_hssvd_cholesky_agreement',
         files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp'),
+    ],
+    [
+        'test_rigid_null_deflation',
+        files('gpr/ml/gp/RigidNullDeflationTest.cpp'),
     ],
     [
         'test_loo_objective_backend',
@@ -1100,11 +1408,19 @@ test_array = [  #
         'test_engine_potential',
         files('gpr/potentials/EnginePotentialTest.cpp'),
     ],
+    [
+        'test_engine_loader_abi',
+        files('gpr/potentials/EngineLoaderAbiTest.cpp'),
+    ],
 ]
 if linalg_backend == 'kokkos'
     test_array += [
         ['test_kokkos_backend', files('gpr/linalg/KokkosBackendTest.cpp')],
         ['test_kokkos_resident', files('gpr/linalg/KokkosResidentTest.cpp')],
+        [
+            'test_environment_kokkos_assembly',
+            files('gpr/covariance_functions/EnvironmentKokkosAssemblyTest.cpp'),
+        ],
     ]
     kokkos_lifetime_source = files('gpr/linalg/KokkosLifetimeProbe.cpp')
     kokkos_lifetime_deps = [gpr_optim_dep]
@@ -1125,7 +1441,7 @@ if linalg_backend == 'kokkos'
         dependencies: kokkos_lifetime_deps,
         include_directories: gpr_optim_incdirs,
         cpp_args: test_args,
-        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        cuda_args: gpr_optim_cuda_args,
         link_language: 'cpp',
     )
     test(
@@ -1148,7 +1464,7 @@ if linalg_backend == 'kokkos'
         dependencies: kokkos_lifetime_deps,
         include_directories: gpr_optim_incdirs,
         cpp_args: test_args,
-        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        cuda_args: gpr_optim_cuda_args,
         link_language: 'cpp',
     )
     test(
@@ -1159,12 +1475,14 @@ if linalg_backend == 'kokkos'
     )
     kokkos_posterior_source = files(
         'gpr/linalg/KokkosPosteriorTest.cpp',
+        'gpr/linalg/KokkosPow2ScaleTest.cpp',
         'gpr/linalg/KokkosJointKernelTest.cpp',
         'gpr/linalg/KokkosMolecularPosteriorTest.cpp',
     )
     if kokkos_cuda
         kokkos_posterior_source = files(
             'gpr/linalg/KokkosPosteriorTest.cu',
+            'gpr/linalg/KokkosPow2ScaleTest.cu',
             'gpr/linalg/KokkosJointKernelTest.cu',
             'gpr/linalg/KokkosMolecularPosteriorTest.cu',
         )
@@ -1175,10 +1493,15 @@ if linalg_backend == 'kokkos'
         dependencies: kokkos_lifetime_deps + [tile_gtest],
         include_directories: gpr_optim_incdirs,
         cpp_args: test_args,
-        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        cuda_args: gpr_optim_cuda_args,
         link_language: 'cpp',
     )
-    test('test_kokkos_posterior', kokkos_posterior_test, env: test_env, timeout: 120)
+    test(
+        'test_kokkos_posterior',
+        kokkos_posterior_test,
+        env: test_env,
+        timeout: 120,
+    )
 endif
 
 if rgpot_rpc_enabled
@@ -1229,8 +1552,63 @@ if linalg_backend not in ['scalapack', 'slate']
     )
 endif
 
+serial_eigen_guard_at_exit_exe = executable(
+    'test_serial_eigen_guard_at_exit',
+    sources: files('gpr/linalg/SerialEigenGuardAtExitTest.cpp'),
+    dependencies: test_deps,
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpr_optim,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+test(
+    'test_serial_eigen_guard_at_exit',
+    serial_eigen_guard_at_exit_exe,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 60,
+)
+
+deterministic_ranks_threads_exe = executable(
+    'test_deterministic_ranks_threads',
+    sources: files('gpr/linalg/DeterministicRanksThreadsTest.cpp'),
+    dependencies: test_deps,
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpr_optim,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+test(
+    'test_deterministic_ranks_threads',
+    deterministic_ranks_threads_exe,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 300,
+    is_parallel: false,
+)
+
 if distributed_linalg_backend or get_option('use_mpi')
     wall_clock_mpiexec = find_program('mpiexec', 'mpirun', required: true)
+    atomic_inducing_mpi_lock_scope = executable(
+        'test_atomic_inducing_mpi_lock_scope',
+        'gpr/ml/AtomicInducingPosteriorMpiLockScopeTest.cpp',
+        dependencies: gpr_optim_dep,
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+    )
+    test(
+        'test_atomic_inducing_mpi_lock_scope_np2',
+        wall_clock_mpiexec,
+        args: [
+            '-np',
+            '2',
+            '--oversubscribe',
+            atomic_inducing_mpi_lock_scope,
+        ],
+        env: test_env,
+        timeout: 90,
+        is_parallel: false,
+    )
     wall_clock_mpi_probe = executable(
         'test_wall_clock_mpi_probe',
         'gpr/neb/WallClockMpiProbe.cpp',
@@ -1361,6 +1739,40 @@ if linalg_backend in ['scalapack', 'slate']
         env: test_env,
         timeout: 300,
     )
+    foreach ranks : ['2', '4']
+        test(
+            'test_deterministic_ranks_threads_np' + ranks,
+            mpiexec,
+            args: [
+                '-np',
+                ranks,
+                '--oversubscribe',
+                deterministic_ranks_threads_exe,
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 300,
+            is_parallel: false,
+        )
+    endforeach
+    test(
+        'test_band_cmp_ranks_grids_threads',
+        find_program('python3'),
+        args: [
+            files('gpr/linalg/test_band_cmp_ranks_grids_threads.py'),
+            '--mpiexec',
+            mpiexec.full_path(),
+            '--test-bin',
+            deterministic_ranks_threads_exe.full_path(),
+            '--workdir',
+            meson.project_source_root(),
+        ],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        depends: deterministic_ranks_threads_exe,
+        timeout: 600,
+        is_parallel: false,
+    )
     scalapack_test_exe = executable(
         'test_scalapackbackend',
         sources: files('gpr/linalg/ScalapackBackendTest.cpp'),
@@ -1385,6 +1797,7 @@ if linalg_backend in ['scalapack', 'slate']
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 300,
+        is_parallel: false,
     )
     test(
         'test_scalapackbackend_np6',
@@ -1393,6 +1806,7 @@ if linalg_backend in ['scalapack', 'slate']
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 300,
+        is_parallel: false,
     )
 
     mpi_consistency_exe = executable(
@@ -1575,8 +1989,46 @@ if linalg_backend in ['scalapack', 'slate']
             workdir: meson.project_source_root(),
             env: test_env,
             timeout: 180,
+            is_parallel: false,
         )
     endforeach
+
+    policy_mpi_test_exe = executable(
+        'test_training_policy_mpi',
+        sources: files('gpr/policy/PolicyMpiTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    foreach ranks : ['1', '2', '4']
+        test(
+            'test_training_policy_mpi_np' + ranks,
+            mpiexec,
+            args: ['-np', ranks, '--oversubscribe', policy_mpi_test_exe],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 180,
+        )
+    endforeach
+    policy_mpi_py = find_program('python3', required: false)
+    if policy_mpi_py.found()
+        test(
+            'test_training_policy_mpi_cross_ranks',
+            policy_mpi_py,
+            args: [
+                meson.project_source_root() / 'scripts/verify_mpi_policy_bit_identity.py',
+                mpiexec.full_path(),
+                policy_mpi_test_exe.full_path(),
+            ],
+            depends: [policy_mpi_test_exe],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 240,
+            is_parallel: false,
+        )
+    endif
 endif
 
 executable(
@@ -1636,6 +2088,29 @@ if mpmath_probe.returncode() == 0
     )
 endif
 
+# The SymPy derivation of the exact NLML Hessian-vector product runs under
+# pytest. An interpreter without pytest or sympy leaves it out.
+sympy_pytest_probe = run_command(
+    find_program('python3'),
+    '-c',
+    'import pytest, sympy',
+    check: false,
+)
+if sympy_pytest_probe.returncode() == 0
+    test(
+        'test_sympy_nlml_hvp',
+        find_program('python3'),
+        args: [
+            '-m',
+            'pytest',
+            '--noconftest',
+            meson.project_source_root() / 'python/tests/test_sympy_nlml_hvp.py',
+        ],
+        workdir: meson.project_source_root(),
+        timeout: 120,
+    )
+endif
+
 escape_runtime_fixture = shared_library(
     'escape_runtime_fixture',
     'gpr/neb/EscapeRuntimeFixture.cpp',
@@ -1646,11 +2121,99 @@ test_env.set('GPR_TEST_RGSADDLE_LIBRARY', escape_runtime_fixture.full_path())
 fake_engine = shared_library(
     'fake_engine',
     'gpr/potentials/FakeEngine.cpp',
+    dependencies: [cpp_compiler.find_library('dl', required: false)],
     include_directories: gpr_optim_incdirs,
+    # dlsym lives in libdl before glibc 2.34; --no-undefined needs it named.
+    dependencies: cpp_compiler.find_library('dl', required: false),
     install: false,
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
+engine_abi_probe = shared_library(
+    'engine_abi_probe',
+    'gpr/potentials/EngineAbiProbe.cpp',
+    include_directories: gpr_optim_incdirs,
+    install: false,
+)
+engine_abi_legacy = shared_library(
+    'engine_abi_legacy',
+    'gpr/potentials/EngineAbiLegacy.cpp',
+    include_directories: gpr_optim_incdirs,
+    install: false,
+)
+test_env.set('GPR_ENGINE_PROBE_LIBRARY', engine_abi_probe.full_path())
+test_env.set('GPR_ENGINE_LEGACY_LIBRARY', engine_abi_legacy.full_path())
+engine_abi_stamp_test = executable(
+    'test_engine_abi_stamp',
+    'gpr/potentials/EngineAbiStampTest.cpp',
+    dependencies: [
+        rgpot_dep,
+        cpp_compiler.find_library('dl', required: false),
+    ],
+    cpp_args: test_args,
+)
+engine_abi_stamp_paths = []
+foreach engine : engine_abi_stamp_libraries
+    engine_abi_stamp_paths += engine.full_path()
+endforeach
+test(
+    'test_engine_abi_stamp',
+    engine_abi_stamp_test,
+    args: engine_abi_stamp_paths,
+    depends: engine_abi_stamp_libraries,
+    env: test_env,
+)
+test(
+    'test_all_engine_abi_stamps',
+    find_program('python3'),
+    args: [
+        files('gpr/potentials/check_engine_abi_stamps.py'),
+        meson.project_build_root(),
+        find_program('nm').full_path(),
+        meson.project_source_root() / 'subprojects/rgpot/CppCore/rgpot/engine_c_abi.h',
+        meson.project_source_root() / 'gpr/potentials/rgpot_engine_c_abi.h',
+    ],
+    depends: engine_abi_stamp_libraries,
+    env: test_env,
+)
+if not is_disabler(cpmd_engine_lib)
+    rgpot_host_loader_manifest = meson.project_source_root() / 'subprojects/rgpot/rgpot-core/Cargo.toml'
+    rgpot_host_loader_test = 'configured_external_engine_passes_the_abi_check'
+    rgpot_host_loader_env = environment(test_thread_env)
+    rgpot_host_loader_env.set(
+        'CARGO_TARGET_DIR',
+        meson.project_build_root() / 'rgpot-host-loader-target',
+    )
+    rgpot_host_loader_env.set(
+        'RGPOT_TEST_ENGINE',
+        cpmd_engine_lib.full_path(),
+    )
+    # rgpot marks the test #[ignore], so only --ignored runs it.
+    test(
+        'test_cpmd_rgpot_host_loader',
+        find_program('python3'),
+        args: [
+            files('gpr/potentials/run_one_cargo_test.py'),
+            rgpot_host_loader_test,
+            find_program('cargo').full_path(),
+            'test',
+            '--locked',
+            '--manifest-path',
+            rgpot_host_loader_manifest,
+            '--features',
+            'engine',
+            '--test',
+            'engine',
+            rgpot_host_loader_test,
+            '--',
+            '--exact',
+            '--ignored',
+        ],
+        depends: cpmd_engine_lib,
+        env: rgpot_host_loader_env,
+        timeout: 300,
+    )
+endif
 rgsaddle_abi_fixtures = []
 foreach abi_minor : [13, 14]
     abi_fixture = shared_library(
@@ -1675,6 +2238,8 @@ foreach test : test_array
         runtime_dependencies += libgpr_engine
     elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
         runtime_dependencies += fake_engine
+    elif test.get(0) == 'test_engine_loader_abi'
+        runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     elif test.get(0) == 'test_atomic_dimer'
         runtime_dependencies += escape_runtime_fixture
     elif test.get(0) == 'test_rgsaddle_client'
@@ -1687,11 +2252,7 @@ foreach test : test_array
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
-        link_args: (
-            test.get(0) == 'test_ozaki_scheme'
-            or test.get(0) == 'test_ozaki_scheme_ii'
-            or test.get(0) == 'test_training_product'
-        ) ? ['-lquadmath'] : [],
+        link_args: test.get(0) in quadmath_link_targets ? ['-lquadmath'] : [],
         link_language: 'cpp',
     )
     # Suites that run whole searches take 11 to 14 s alone and exceed meson's
@@ -1756,9 +2317,17 @@ foreach test : test_array
         depends: runtime_dependencies,
         timeout: test.get(0) in [
             'test_gpneb',
+            'test_capi_hssvd_neb',
             'test_atomic_dimer',
             'test_team_kernel_threads',
             'test_rff_feature_selection',
+            'test_hssvd_cholesky_agreement',
+            # 25 to 71 s each under the ASan and UBSan job.
+            'test_free_energy_surrogate',
+            'test_free_energy_rate',
+            'test_capi_fes',
+            'test_capi_harmonic_prefactor',
+            'test_cholesky_schur_tolerance',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [
@@ -1824,6 +2393,7 @@ foreach test : test_array
             workdir: meson.project_source_root(),
             env: test_env,
             timeout: 60,
+            is_parallel: false,
         )
     endif
     if test.get(0) == 'test_potential_collective_failure' and linalg_backend in [
@@ -1866,6 +2436,37 @@ foreach test : test_array
             env: test_env,
             timeout: 60,
         )
+        foreach ranks : ['1', '2']
+            test(
+                'test_stable_laplace_variance_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    test_executable,
+                    '--gtest_filter=*StableLaplaceVarianceRaisesOnEveryRank',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
+    endif
+    if test.get(0) == 'test_cholesky_schur_tolerance' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        foreach ranks : ['2', '3']
+            test(
+                'test_cholesky_schur_tolerance_np' + ranks,
+                mpiexec,
+                args: ['-np', ranks, '--oversubscribe', test_executable],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 120,
+            )
+        endforeach
     endif
     if test.get(0) == 'test_atomic_dimer' and linalg_backend in [
         'scalapack',
@@ -2023,7 +2624,99 @@ if get_option('use_cp2k').enabled()
     )
 endif
 
+training_policy_test = executable(
+    'test_training_policy',
+    files(
+        'gpr/policy/TrainingPolicyTest.cpp',
+        'gpr/policy/PolicyCacheTest.cpp',
+    ),
+    dependencies: test_deps,
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpr_optim,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+test(
+    'test_training_policy',
+    training_policy_test,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 180,
+)
+
+py_meson_runner = meson.project_source_root() / 'scripts/run_python_with_build_package.py'
+if get_option('with_python')
+    test(
+        'test_training_policy_python',
+        py,
+        args: [
+            py_meson_runner,
+            '--build-dir',
+            meson.project_build_root(),
+            '--source-dir',
+            meson.project_source_root(),
+            '--require-extension',
+            '--',
+            '@PYTHON@',
+            '-m',
+            'pytest',
+            meson.project_source_root() / 'python/tests/test_training_policy.py',
+        ],
+        depends: [libgpr_optim, gpr_py_core],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 180,
+    )
+else
+    py3_prog = find_program('python3', required: false)
+    if py3_prog.found()
+        test(
+            'test_training_policy_python',
+            py3_prog,
+            args: [
+                py_meson_runner,
+                '--build-dir',
+                meson.project_build_root(),
+                '--source-dir',
+                meson.project_source_root(),
+                '--',
+                '@PYTHON@',
+                '-m',
+                'pytest',
+                meson.project_source_root() / 'python/tests/test_training_policy.py',
+            ],
+            depends: [libgpr_optim],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 180,
+        )
+    endif
+endif
+
+nlml_hvp_test = executable(
+    'test_nlml_hessian_vector',
+    files('gpr/ml/NlmlHessianVectorTest.cpp'),
+    dependencies: test_deps,
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpr_optim,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+test(
+    'test_nlml_hessian_vector',
+    nlml_hvp_test,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 180,
+)
+
 # Tests that run full GP/TP optimization (slow in debug, need extended timeout)
+ase_slow_tests = []
+if ase_python.found()
+    ase_slow_tests += [
+        ['test_dimer_pentamer_calls', files('gpr/DimerPentamerCallsTest.cpp')],
+    ]
+endif
 foreach slow_test : [
     [
         'test_gpr',
@@ -2043,7 +2736,7 @@ foreach slow_test : [
     ],
     ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
     ['test_thread_scaling', files('gpr/ml/ThreadScalingIntegrationTest.cpp')],
-]
+] + ase_slow_tests
     slow_executable = executable(
         slow_test.get(0),
         sources: [slow_test.get(1)],
@@ -2060,6 +2753,30 @@ foreach slow_test : [
         env: test_env,
         timeout: 600,
     )
+    # The index escape certifies at two BLAS threads as well as one, so
+    # the same binary runs again with that pool.
+    if slow_test.get(0) == 'test_ci_index_certificate'
+        ci_two_threads = environment(test_thread_env)
+        ci_two_threads.set('OPENBLAS_NUM_THREADS', '2')
+        ci_two_threads.set('OMP_NUM_THREADS', '2')
+        ci_two_threads.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            ci_two_threads.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        if compiler_runtime_dir != ''
+            ci_two_threads.prepend(
+                'LD_LIBRARY_PATH',
+                compiler_runtime_dir,
+            )
+        endif
+        test(
+            'test_ci_index_certificate_2threads',
+            slow_executable,
+            workdir: meson.project_source_root(),
+            env: ci_two_threads,
+            timeout: 600,
+        )
+    endif
     if slow_test.get(0) == 'test_gpr' and linalg_backend in [
         'scalapack',
         'slate',
@@ -2136,6 +2853,7 @@ foreach slow_test : [
                 workdir: meson.project_source_root(),
                 env: test_env,
                 timeout: 60,
+                is_parallel: false,
             )
             test(
                 'test_training_quadratic_np' + ranks,
@@ -2178,6 +2896,7 @@ foreach slow_test : [
                 workdir: meson.project_source_root(),
                 env: test_env,
                 timeout: 60,
+                is_parallel: false,
             )
         endforeach
     endif
@@ -2262,8 +2981,9 @@ test(
 )
 
 # HS-SVD ND gates (#87/#88): Catch2 (Catch2WithMain provides main); pins the
-# production-regime kernel match (eps = 1/l + descriptor standardization) and
-# the randomized range finder reproducing the dense SVD factor.
+# production-regime kernel match (eps = 1/l + descriptor standardization), the
+# randomized range finder reproducing the dense SVD factor, and the stable
+# posterior variance oracles.
 catch2_dep = dependency(
     'Catch2',
     method: 'cmake',
@@ -2271,25 +2991,46 @@ catch2_dep = dependency(
     required: false,
 )
 if catch2_dep.found()
-    foreach c2 : [
-        ['test_stable_basis_nd', files('gpr/ml/gp/StableBasisNDTest.cpp')],
-        ['test_lowrank_solve', files('gpr/ml/gp/LowRankSolveTest.cpp')],
-    ]
-        test(
-            c2.get(0),
-            executable(
-                c2.get(0),
-                sources: [c2.get(1)],
-                dependencies: [gpr_optim_deps, catch2_dep],
-                include_directories: gpr_optim_incdirs,
-                link_with: libgpr_optim,
-                cpp_args: test_args,
-                link_language: 'cpp',
-            ),
-            workdir: meson.project_source_root(),
-            env: test_env,
+    # mpmath belongs to test_stable_basis_nd. test_lowrank_solve does not
+    # use it. Without the module, configure still registers the test and
+    # says so; the test then runs and fails because GPR_MPMATH_PYTHON is
+    # unset. It is not skipped. The interpreter path is set above, from
+    # mpmath_python.full_path(), for both GPR_MPMATH_PYTHON and
+    # GPR_TEST_PYTHON.
+    if not mpmath_python.found()
+        warning(
+            'test_stable_basis_nd needs a Python 3 with the mpmath module. ' + 'None was found, so GPR_MPMATH_PYTHON is unset and that test will fail.',
         )
-    endforeach
+    endif
+    test(
+        'test_stable_basis_nd',
+        executable(
+            'test_stable_basis_nd',
+            sources: [files('gpr/ml/gp/StableBasisNDTest.cpp')],
+            dependencies: [gpr_optim_deps, catch2_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: stable_basis_nd_env,
+        timeout: 300,
+    )
+    test(
+        'test_lowrank_solve',
+        executable(
+            'test_lowrank_solve',
+            sources: [files('gpr/ml/gp/LowRankSolveTest.cpp')],
+            dependencies: [gpr_optim_deps, catch2_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
 endif
 
 if get_option('use_chemfiles')
@@ -2327,13 +3068,29 @@ endif
 
 if get_option('use_capnp')
     test(
+        'test_older_unified_params_fixture',
+        find_program('bash'),
+        args: [
+            files('data/check_older_unified_params_fixture.sh'),
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_capnp_params',
         executable(
             'test_capnp_params',
-            sources: [files('managers/io/CapnpParamsTest.cpp')],
+            # Both generated headers are includes of this TU. Listing them
+            # makes a parallel build wait until capnpc has written them.
+            # param_capnp supplies the schema blob for Prior accessors. A
+            # shared capnp_fileloader does not re-export it.
+            sources: [
+                files('managers/io/CapnpParamsTest.cpp'),
+                gen_capnp[1],
+                gen_capnp_unified[1],
+            ],
             dependencies: [test_deps, capnp_rpc_dep],
             include_directories: gpr_optim_incdirs,
-            link_with: [libgpr_optim, capnp_fileloader],
+            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
             cpp_args: test_args,
             link_language: 'cpp',
         ),
@@ -2403,30 +3160,132 @@ if get_option('use_capnp')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    # An engine plugin selected by [oracle.plugin] alone: the in-tree
+    # harmonic engine with a parameters file, and rgpot's classical engine
+    # against the compiled Lennard-Jones when the subproject built it.
+    # A disabler passed as an argument disables the whole call, so the
+    # fallback is an empty list that adds nothing.
+    _classical_engine = []
+    _classical_engine += rgpot_proj.get_variable('classical_engine', [])
+    _oracle_plugin_depends = [fake_engine]
+    if _classical_engine.length() == 1
+        test_env.set(
+            'GPR_CLASSICAL_ENGINE_LIBRARY',
+            _classical_engine[0].full_path(),
+        )
+        _oracle_plugin_depends += _classical_engine
+    endif
+    test(
+        'test_oracle_plugin_config',
+        executable(
+            'test_oracle_plugin_config',
+            sources: [
+                files('gpr/potentials/OraclePluginConfigTest.cpp'),
+                gen_capnp_unified[1],
+            ],
+            dependencies: [test_deps, capnp_rpc_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+        depends: _oracle_plugin_depends,
+    )
+    # Both run under pytest. An interpreter without it (the Python module
+    # of a toolchain stack, say) cannot run them, and they are left out.
+    _pytest_check = run_command(
+        find_program('python3'),
+        '-c',
+        'import pytest',
+        check: false,
+    )
+    if _pytest_check.returncode() == 0
+        test(
+            'test_gen_capnp_params',
+            find_program('python3'),
+            args: [
+                '-m',
+                'pytest',
+                '--noconftest',
+                meson.project_source_root() / 'python/tests/test_gen_capnp_params.py',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+        )
+        test(
+            'test_write_capnp_params_from_toml',
+            find_program('python3'),
+            args: [
+                '-m',
+                'pytest',
+                '--noconftest',
+                meson.project_source_root() / 'python/tests/test_prepare_petmad_assets.py::test_write_capnp_params_from_toml',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+        )
+    endif
 endif
 
 if get_option('with_fuzzers')
-    foreach parser_fuzzer : [
-        ['fuzz_toml_config', '-DGPR_FUZZ_TOML'],
-        ['fuzz_binary_config', '-DGPR_FUZZ_BINARY'],
+    fuzzer_cpp_args = test_args + [
+        '-fsanitize=fuzzer',
+        '-fno-omit-frame-pointer',
+    ]
+    fuzzer_link_args = ['-fsanitize=fuzzer']
+    # The TOML and binary configuration parsers are the targets added with
+    # use_capnp. They stay behind that option so a fuzzer build can cover
+    # the C API and the text inputs without Cap'n Proto.
+    if get_option('use_capnp')
+        foreach parser_fuzzer : [
+            ['fuzz_toml_config', '-DGPR_FUZZ_TOML'],
+            ['fuzz_binary_config', '-DGPR_FUZZ_BINARY'],
+        ]
+            executable(
+                parser_fuzzer[0],
+                # The fuzzer includes params.capnp.h, so it is listed to be
+                # generated first, as for test_capnp_neb_loader.
+                sources: [
+                    files('fuzz/ConfigParserFuzz.cpp'),
+                    gen_capnp_unified[1],
+                ],
+                dependencies: [gpr_optim_dep, capnp_rpc_dep],
+                include_directories: gpr_optim_incdirs,
+                link_with: capnp_fileloader,
+                cpp_args: fuzzer_cpp_args + [parser_fuzzer[1]],
+                link_args: fuzzer_link_args,
+                link_language: 'cpp',
+            )
+        endforeach
+    endif
+    foreach surface_fuzzer : [
+        ['fuzz_capi_calls', 'fuzz/CapiCallsFuzz.cpp'],
+        ['fuzz_environment_types', 'fuzz/EnvironmentTypesFuzz.cpp'],
+        ['fuzz_seed_kernel', 'fuzz/SeedKernelFuzz.cpp'],
     ]
         executable(
-            parser_fuzzer[0],
-            # The fuzzer includes params.capnp.h, so it is listed to be
-            # generated first, as for test_capnp_neb_loader.
-            sources: [files('fuzz/ConfigParserFuzz.cpp'), gen_capnp_unified[1]],
-            dependencies: [gpr_optim_dep, capnp_rpc_dep],
+            surface_fuzzer[0],
+            sources: files(surface_fuzzer[1]),
+            dependencies: gpr_optim_dep,
             include_directories: gpr_optim_incdirs,
-            link_with: capnp_fileloader,
-            cpp_args: test_args + [
-                parser_fuzzer[1],
-                '-fsanitize=fuzzer',
-                '-fno-omit-frame-pointer',
-            ],
-            link_args: ['-fsanitize=fuzzer'],
+            cpp_args: fuzzer_cpp_args,
+            link_args: fuzzer_link_args,
             link_language: 'cpp',
         )
     endforeach
+    if get_option('use_readcon')
+        executable(
+            'fuzz_readcon_frame',
+            sources: files('fuzz/ReadConFrameFuzz.cpp'),
+            dependencies: gpr_optim_dep,
+            include_directories: gpr_optim_incdirs,
+            cpp_args: fuzzer_cpp_args,
+            link_args: fuzzer_link_args,
+            link_language: 'cpp',
+        )
+    endif
 endif
 
 # The public forwarding headers under include/gpr_optim are never compiled by
@@ -2438,10 +3297,74 @@ python_for_checks = import('python').find_installation(
 )
 if python_for_checks.found()
     test(
+        'test_fortran_reference',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'gen_fortran_reference.py',
+            '--check',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_install_closure',
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'check_install_closure.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    # Runs under pytest, which an interpreter without it cannot do.
+    _install_closure_pytest = run_command(
+        python_for_checks,
+        '-c',
+        'import pytest',
+        check: false,
+    )
+    if _install_closure_pytest.returncode() == 0
+        test(
+            'test_install_closure_comments',
+            python_for_checks,
+            args: [
+                '-m',
+                'pytest',
+                '-q',
+                meson.project_source_root() / 'scripts' / 'test_check_install_closure.py',
+            ],
+            workdir: meson.project_source_root(),
+        )
+        test(
+            'test_check_bindings_parity_julia_structs',
+            python_for_checks,
+            args: [
+                '-m',
+                'pytest',
+                '-q',
+                '--import-mode=importlib',
+                meson.project_source_root() / 'scripts' / 'test_check_bindings_parity.py',
+            ],
+            workdir: meson.project_source_root(),
+        )
+    endif
+    # The generated header is reproducible only under the SymPy release
+    # pinned in radial_kernel_jets.py (the one pixi.lock resolves). Exit 77
+    # (skip) under any other version or without SymPy.
+    test(
+        'test_radial_kernel_jets_codegen',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'codegen' / 'radial_kernel_jets.py',
+            '--check',
+        ],
+        workdir: meson.project_source_root(),
+        timeout: 300,
+    )
+    # Needs no SymPy: proves the pinned version passes the gate and every
+    # other version, or none, skips.
+    test(
+        'test_radial_kernel_jets_sympy_gate',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'codegen' / 'check_radial_kernel_jets_gate.py',
         ],
         workdir: meson.project_source_root(),
     )
@@ -2462,6 +3385,14 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
+        'test_check_copyright',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'tools' / 'test_check_copyright.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_check_openblas_hidden',
         python_for_checks,
         args: [
@@ -2470,10 +3401,34 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
+        'test_check_gprd_rpath',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_check_gprd_rpath.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_build_slate_prefix',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_build_slate_prefix.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_strip_openblas_needed',
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'test_strip_openblas_needed.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_install_built_engines',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_install_built_engines.py',
         ],
         workdir: meson.project_source_root(),
     )
@@ -2510,12 +3465,114 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
+        'test_sdist_wrap_overlays',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'python' / 'tests' / 'test_sdist_wrap_overlays.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_bindings_parity',
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'check_bindings_parity.py',
         ],
         workdir: meson.project_source_root(),
+    )
+    test(
+        'test_binding_abi_generation',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'sync_binding_abi.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_link_flags',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_link_flags.py',
+            '--builddir',
+            meson.global_build_root(),
+            '--meson',
+            find_program('meson', required: true).full_path(),
+            '--openmp',
+            get_option('use_openmp') ? 'true' : 'false',
+            '--openmp-local-oracle',
+            get_option('use_openmp_local_oracle') ? 'true' : 'false',
+            '--source-root',
+            meson.project_source_root(),
+            '--quadmath-users',
+            ','.join(quadmath_link_targets),
+        ],
+        workdir: meson.project_source_root(),
+    )
+    # pytest is probed on its own and is not one of these. The default
+    # pixi environment does not install it: Meson's python3 is what a
+    # subproject probes, and rgpot registers ipi_driver_ase when that
+    # import works. ASE is not in the default environment, so the
+    # registered test exits 5. The python, symbolic and petmad-assets
+    # environments lock pytest and run the SBOM tests.
+    _sbom_modules = [
+        'jsonschema',
+        'nanobind',
+        'spdx_tools',
+        'license_expression',
+    ]
+    _sbom_python_modules = run_command(
+        python_for_checks,
+        '-c',
+        'import importlib.util, sys; sys.exit(not all(importlib.util.find_spec(name) for name in sys.argv[1:]))',
+        _sbom_modules,
+        check: false,
+    )
+    _sbom_pytest = run_command(
+        python_for_checks,
+        '-c',
+        'import pytest',
+        check: false,
+    )
+    if _sbom_python_modules.returncode() == 0 and _sbom_pytest.returncode() == 0
+        test(
+            'test_build_sbom',
+            python_for_checks,
+            args: [
+                '-m',
+                'pytest',
+                meson.project_source_root() / 'tests' / 'integration' / 'test_build_sbom.py',
+                '-q',
+                '--tb=line',
+                '-m',
+                'not slow',
+            ],
+            workdir: meson.project_source_root(),
+            timeout: 900,
+        )
+    elif _sbom_python_modules.returncode() != 0
+        _sbom_missing = 'test_build_sbom requires ' + ', '.join(_sbom_modules)
+        warning(_sbom_missing)
+        # CI runs meson test in the pixi default environment, which locks
+        # these modules, so a missing module fails there. pytest is not
+        # one of them.
+        test(
+            'test_build_sbom',
+            python_for_checks,
+            args: [
+                '-c',
+                'import os, sys; sys.stderr.write(sys.argv[1] + "\\n"); sys.exit(1 if os.environ.get("CI") else 77)',
+                _sbom_missing,
+            ],
+            workdir: meson.project_source_root(),
+        )
+    else
+        message(
+            'test_build_sbom is not registered: this interpreter has no pytest. The default environment omits it so a subproject probe does not register a pytest test.',
+        )
+    endif
+else
+    warning(
+        'Python 3 was not found; skipping Python-based meson tests including test_build_sbom',
     )
 endif
 

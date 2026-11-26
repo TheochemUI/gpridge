@@ -158,16 +158,45 @@ int main()
                   preparedCounts.surrogateEvaluations == 0,
               "Prepared posterior curvature must not consume "
               "gradient-difference predictions");
+        GradientModel richardson_probe;
+        auto richardson_column = [&](const V& point, Eigen::Index column) {
+            auto central = [&](double h) {
+                V plus = point, minus = point;
+                plus[column] += h;
+                minus[column] -= h;
+                const V plus_gradient =
+                    richardson_probe.evaluate({plus}).front().gradient;
+                const V minus_gradient =
+                    richardson_probe.evaluate({minus}).front().gradient;
+                return ((plus_gradient - minus_gradient) / (2. * h)).eval();
+            };
+            constexpr double h = 1e-3;
+            const V fine = central(h / 2.);
+            const V coarse = central(h);
+            return ((4. * fine - coarse) / 3.).eval();
+        };
+        for (std::size_t j = 0; j < points.size(); ++j) {
+            for (Eigen::Index column = 0; column < points[j].size(); ++column) {
+                check((exact[j].col(column) -
+                       richardson_column(points[j], column))
+                              .norm() < 1e-9,
+                      "Prepared posterior curvature differs from Richardson "
+                      "extrapolation of the model gradient");
+            }
+        }
 
         UnavailableModel unavailable;
         GPArcTailResult unavailableCounts;
-        const auto fallback = search(unavailable, points, unavailableCounts);
-        check(
-            unavailable.predictions == 8 &&
-                unavailableCounts.surrogateFiniteDifferenceHessians == 2 &&
-                (fallback.front() - GradientModel::hessian(points.front()))
-                        .norm() < 1e-10,
-            "Unavailable prepared curvature must fall back to model gradients");
+        bool refused = false;
+        try {
+            (void)search(unavailable, points, unavailableCounts);
+        } catch (const std::runtime_error&) {
+            refused = true;
+        }
+        check(refused && unavailable.predictions == 0 &&
+                  unavailableCounts.surrogateFiniteDifferenceHessians == 0,
+              "An empty prepared Hessian must fail instead of differencing "
+              "model gradients");
 
         InvalidPreparedModel invalid;
         GPArcTailResult invalidCounts;

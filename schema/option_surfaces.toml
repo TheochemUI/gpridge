@@ -1,0 +1,1158 @@
+# Generated bootstrap catalogue.  This file is reviewed, not regenerated at build time.
+#
+# Canonical values remain in schema/params.capnp. This manifest gives each
+# gprn TOML input its stable name, owning Cap'n Proto field and public surfaces.
+# scripts/check_option_schema.py rejects drift in either direction.
+schema_version = 1
+
+[[option]]
+key = "acquisition.imspe_refit_skip_relative_tol"
+type = "float"
+default = "`0.0`"
+doc = "Skip an IMSPE-triggered refit below this relative tolerance."
+capnp = "NebParams.imspeRefitSkipRelativeTol"
+cli = "`--imspe-refit-skip-relative-tol`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "acquisition.kind"
+type = "string: `ucb`, `imspe`, `ei`, `max_variance`, `max_force`, `thompson`, `priorityCascade`, `priority_cascade`, `tpe`, `psbax`"
+default = "`tpe`"
+doc = "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade (or priority_cascade), tpe, psbax. Unknown values exit with an error. The loader and `--acquisition` both accept `max_force`."
+capnp = "NebParams.acquisition"
+cli = "`--acquisition`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "acquisition.oie_evals"
+type = "integer"
+default = "`1`"
+doc = "Oracle evaluations requested per OIE iteration."
+capnp = "NebParams.oieEvals"
+cli = "`--oie-evals`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "acquisition.per_image_knn"
+type = "integer"
+default = "`10`"
+doc = "Neighbor count for per-image local GP conditioning."
+capnp = "NebParams.perImageKnn"
+cli = "`--neb-per-image-knn`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "acquisition.per_image_min_train"
+type = "integer"
+default = "`3`"
+doc = "Minimum training points before a per-image local GP activates."
+capnp = "NebParams.perImageMinTrain"
+cli = "`--neb-per-image-min-train`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "acquisition.seed_full_chain"
+type = "bool"
+default = "`false`"
+doc = "Seed GP training data from the full initial chain rather than only the endpoints."
+capnp = "NebParams.seedFullChain"
+cli = "`--seed-full-chain`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "acquisition.theta_shift_skip_auto"
+type = "bool"
+default = "`false`"
+doc = "Derive the skip tolerance automatically instead of using `--theta-shift-skip-tol`."
+capnp = "NebParams.thetaShiftSkipAuto"
+cli = "`--theta-shift-skip-auto`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "acquisition.theta_shift_skip_tol"
+type = "float"
+default = "`0.0`"
+doc = "Skip a hyperparameter refit when the shift is below this tolerance."
+capnp = "NebParams.thetaShiftSkipTol"
+cli = "`--theta-shift-skip-tol`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "acquisition.three_phase_picker"
+type = "bool"
+default = "`true`"
+doc = "Use the three-phase acquisition picker."
+capnp = "NebParams.threePhasePicker"
+cli = "`--three-phase-picker`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.ci_activation_factor"
+type = "float"
+default = "`0.8`"
+doc = "Relative force factor that arms CI activation (eOn ci_after_rel)."
+capnp = "NebParams.ciActivationFactor"
+cli = "`--ci-activation-factor`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.ci_activation_tol"
+type = "float"
+default = "`0.5`"
+doc = "Absolute force tolerance that arms CI activation (eOn ci_after)."
+capnp = "NebParams.ciActivationTol"
+cli = "`--ci-activation-tol`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.climbing_image"
+type = "bool"
+default = "`true`"
+doc = "Enable the climbing-image variant."
+capnp = "NebParams.climbingImage"
+cli = "`--climbing-image`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.climbing_image_converged_only"
+type = "bool"
+default = "`true`"
+doc = "Once the climbing image is active, test convergence on its NEB force alone, as eOn does. False requires the maximum NEB force over the whole band to meet the tolerance."
+capnp = "NebParams.climbingImageConvergedOnly"
+cli = "`--climbing-image-converged-only`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.converged_force"
+type = "float"
+default = "`0.05`"
+doc = "Force convergence criterion for the whole band."
+capnp = "NebParams.convergedForce"
+cli = "`--converged-force`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.convergence_force_norm"
+type = "string: `auto`, `l2`, `linf`, `max_force_on_atom`"
+default = "`auto`"
+doc = "Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria."
+capnp = "dynamic:rgpot.PotentialConfig"
+cli = "`--convergence-force-norm`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.endpoint_assign"
+type = "bool"
+default = "`true`"
+doc = "Align the product onto the reactant frame via Kabsch+Hungarian before interpolation, only when the match preserves atom identity."
+capnp = "NebParams.endpointAssign"
+cli = "`--endpoint-assign`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.endpoint_assign_kmax"
+type = "float"
+default = "`1.8`"
+doc = "libira km_factor used only by `--midrun-realign`."
+capnp = "NebParams.endpointAssignKmax"
+cli = "`--endpoint-assign-kmax`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.eon_inner_mode"
+type = "bool"
+default = "`false`"
+doc = "Use the eOn-style inner relaxation loop."
+capnp = "NebParams.eonInnerMode"
+cli = "`--neb-eon-inner-mode`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.geodesic_image_prior"
+type = "bool"
+default = "`false`"
+doc = "Add the soft geodesic heat-kernel prior term to image placement."
+capnp = "NebParams.geodesicImagePrior"
+cli = "`--gp-geodesic-image-prior`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.geometric_spring"
+type = "bool"
+default = "`false`"
+doc = "Use geometric (arc-length aware) spring forces instead of the plain NEB spring."
+capnp = "NebParams.geometricSpring"
+cli = "`--geometric-spring`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.idpp"
+type = "bool"
+default = "`false`"
+doc = "Seed the initial band with image-dependent pair potential (IDPP) relaxation."
+capnp = "NebParams.idpp"
+cli = "`--idpp`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.irc_saddle_hessian"
+type = "string: `measured`, `model`"
+default = "`measured`"
+doc = "Saddle step of the IRC certificate. measured (default) builds the Cartesian central-difference Hessian; on a cell whose search did not store that stencil it reports the vibrational index, including first_order. model uses the fitted mean Hessian for the direction, keeps it only when the true force says it is downhill, and labels the index as not measured. TOML: [band] irc_saddle_hessian."
+capnp = "NebParams.ircSaddleHessian"
+cli = "`--irc-saddle-hessian`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.vibrational_stencil"
+type = "string: `full`, `vibrational`"
+default = "`full`"
+doc = "Coordinates a true-oracle Hessian stencil displaces. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. TOML: [band] vibrational_stencil."
+capnp = "NebParams.vibrationalStencil"
+cli = "`--vibrational-stencil`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.lbfgs.angle_reset"
+type = "bool"
+default = "`true`"
+doc = "Reset history on a large angle change between successive directions."
+capnp = "NebLbfgs.angleReset"
+cli = "`--neb-lbfgs-angle-reset`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.lbfgs.auto_scale"
+type = "bool"
+default = "`true`"
+doc = "Auto-scale the initial Hessian approximation."
+capnp = "NebLbfgs.autoScale"
+cli = "`--neb-lbfgs-auto-scale`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.lbfgs.distance_reset"
+type = "bool"
+default = "`true`"
+doc = "Reset history on a large step-distance change."
+capnp = "NebLbfgs.distanceReset"
+cli = "`--neb-lbfgs-distance-reset`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.lbfgs.finite_difference"
+type = "float"
+default = "`1e-6`"
+doc = "Finite-difference step for curvature estimation."
+capnp = "NebLbfgs.finiteDifference"
+cli = "`--neb-lbfgs-finite-difference`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.lbfgs.inverse_curvature"
+type = "float"
+default = "`0.01`"
+doc = "Initial inverse-curvature scale."
+capnp = "NebLbfgs.inverseCurvature"
+cli = "`--neb-lbfgs-inverse-curvature`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.lbfgs.max_move"
+type = "float"
+default = "`0.1`"
+doc = "Unweighted per-atom Cartesian cap in Angstrom, not a mass-weighted Matter displacement."
+capnp = "NebLbfgs.maxMove"
+cli = "`--neb-lbfgs-max-move`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.lbfgs.memory"
+type = "integer"
+default = "`20`"
+doc = "L-BFGS history length."
+capnp = "NebLbfgs.memory"
+cli = "`--neb-lbfgs-memory`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.lbfgs.sketch_h0_eps"
+type = "float"
+default = "`1e-3`"
+doc = "Sketched H0 regularization."
+capnp = "NebLbfgs.sketchH0Eps"
+cli = "`--neb-lbfgs-sketch-h0-eps`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.lbfgs.sketch_h0_rank"
+type = "integer"
+default = "`0`"
+doc = "Sketched H0 rank; 0 uses a scalar H0."
+capnp = "NebLbfgs.sketchH0Rank"
+cli = "`--neb-lbfgs-sketch-h0-rank`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.lbfgs.sketch_history"
+type = "integer"
+default = "`0`"
+doc = "Sketched-Hessian history size; 0 uses standard L-BFGS."
+capnp = "NebLbfgs.sketchHistory"
+cli = "`--neb-lbfgs-sketch-history`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.lbfgs.sketch_seed"
+type = "integer"
+default = "`1`"
+doc = "RNG seed for the sketched Hessian."
+capnp = "NebLbfgs.sketchSeed"
+cli = "`--neb-lbfgs-sketch-seed`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.max_inner_iter"
+type = "integer"
+default = "`0`"
+doc = "Cap on inner GP relaxation steps per outer iteration; nonpositive uses condition-driven relaxation."
+capnp = "NebParams.maxInnerIter"
+cli = "`--neb-max-inner-iter`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.max_iterations"
+type = "integer"
+default = "`200`"
+doc = "Maximum outer NEB iterations."
+capnp = "NebParams.maxIterations"
+cli = "`--max-iterations`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.midrun_realign"
+type = "bool"
+default = "`false`"
+doc = "IRA-align each image onto its predecessor at the reparam cadence; GP-transparent."
+capnp = "NebParams.midrunRealign"
+cli = "`--midrun-realign`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.angle_tol"
+type = "float"
+default = "`0.85`"
+doc = "Alignment cosine tolerance for the dimer rotation."
+capnp = "NebMmf.angleTol"
+cli = "`--mmf-angle-tol`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.ci_stability_count"
+type = "integer"
+default = "`5`"
+doc = "Stored in the schema field `NebMmf.ciStabilityCount`. gprn does not read the field and has no flag for it; the loader accepts the key for compatibility with the schema."
+capnp = "NebMmf.ciStabilityCount"
+cli = "none"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.eval_image1"
+type = "bool"
+default = "`true`"
+doc = "Evaluate image 1 during the burst."
+capnp = "NebMmf.evalImage1"
+cli = "`--mmf-eval-image1`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.imspe_soft_threshold"
+type = "float"
+default = "`0.0`"
+doc = "Soft IMSPE threshold gating the burst."
+capnp = "NebMmf.imspeSoftThreshold"
+cli = "`--mmf-imspe-soft-threshold`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.keep_improving"
+type = "bool"
+default = "`true`"
+doc = "Keep a partial burst result when force still drops instead of discarding it."
+capnp = "NebMmf.keepImproving"
+cli = "`--mmf-keep-improving`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.max_inner_iter"
+type = "integer"
+default = "`0`"
+doc = "Max dimer inner iterations per phase."
+capnp = "NebMmf.maxInnerIter"
+cli = "`--mmf-max-inner-iter`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.max_phases"
+type = "integer"
+default = "`0`"
+doc = "Max burst phases; 0 uses condition-driven stopping."
+capnp = "NebMmf.maxPhases"
+cli = "`--mmf-max-phases`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.max_rot_iter"
+type = "integer"
+default = "`10`"
+doc = "Max dimer rotation iterations."
+capnp = "NebMmf.maxRotIter"
+cli = "`--mmf-max-rot-iter`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.max_steps"
+type = "integer"
+default = "`0`"
+doc = "Max dimer steps per burst; 0 uses condition-driven stopping."
+capnp = "NebMmf.maxSteps"
+cli = "`--mmf-max-steps`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.perturb"
+type = "float"
+default = "`0.05`"
+doc = "Perturbation distance along the dimer mode."
+capnp = "NebMmf.perturb"
+cli = "`--mmf-perturb`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.rg_minmode_dimer"
+type = "bool"
+default = "`false`"
+doc = "RgMinMode Dimer (Jónsson/Heyden) for the climbing-image burst. Default false keeps AtomicDimer."
+capnp = "NebMmf.rgMinmodeDimer"
+cli = "`--rg-minmode-dimer`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.trigger_factor"
+type = "float"
+default = "`0.31`"
+doc = "Relative trigger factor (lambda_rel)."
+capnp = "NebMmf.triggerFactor"
+cli = "`--mmf-trigger-factor`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.trigger_force"
+type = "float"
+default = "`0.0`"
+doc = "Force threshold that triggers a burst; 0 disables the trigger."
+capnp = "NebMmf.triggerForce"
+cli = "`--mmf-trigger-force`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mmf.use_mmf"
+type = "bool"
+default = "`false`"
+doc = "Enable the OCINEB dimer-burst controller on the CI image."
+capnp = "NebMmf.useMmf"
+cli = "`--use-mmf`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.mode"
+type = "string: `standard`, `aie`, `oie`, `gp_aie`, `gp_oie`"
+default = "`gp_oie`"
+doc = "Band method; the `--nebmode` row of the {doc}`gprn reference </reference/cli_reference_gprn>` describes each value. The loader does not accept `gp_local`; pass `--nebmode gp_local` on the command line."
+capnp = "NebParams.mode"
+cli = "`--nebmode`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.nimages"
+type = "integer"
+default = "`8`"
+doc = "Number of intermediate NEB images (excluding endpoints). Default 8 (builds 10 images: 8 interior + 2 endpoints)."
+capnp = "NebParams.nImages"
+cli = "`--nimages`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.reparam_period"
+type = "integer"
+default = "`0`"
+doc = "Reparameterization period (compatibility knob)."
+capnp = "NebParams.reparamPeriod"
+cli = "`--neb-reparam-period`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.reparam_tol"
+type = "float"
+default = "`-1.0`"
+doc = "Reparameterization tolerance (compatibility knob)."
+capnp = "NebParams.reparamTol"
+cli = "`--neb-reparam-tol`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.sidpp"
+type = "bool"
+default = "`true`"
+doc = "Sequential IDPP seeding (eOn default)."
+capnp = "NebParams.sidpp"
+cli = "`--sidpp`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.sidpp_alpha"
+type = "float"
+default = "`0.33`"
+doc = "SIDPP step-size parameter."
+capnp = "NebParams.sidppAlpha"
+cli = "`--sidpp-alpha`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.sidpp_geodesic"
+type = "bool"
+default = "`false`"
+doc = "Use inverse-distance geodesic interpolation for SIDPP instead of Cartesian."
+capnp = "NebParams.sidppGeodesic"
+cli = "`--sidpp-geodesic`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.spring_constant"
+type = "float"
+default = "`5.0`"
+doc = "NEB spring constant ceiling. Default 5.0 (eOn)."
+capnp = "NebParams.springConstant"
+cli = "`--spring-constant`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "band.spring_constant_min"
+type = "float"
+default = "`-1.0`"
+doc = "Spring constant floor for the variable-spring taper; negative derives 0.1\\*k_max."
+capnp = "NebParams.springConstantMin"
+cli = "`--spring-constant-min`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.gp_sigma2"
+type = "float"
+default = "`1e-4`"
+doc = "Covariance noise variance of the GP initialization, applied when the key is present, including an explicit zero. Without the key gprn uses `1e-4`."
+capnp = "GprModel.gpSigma2"
+cli = "none"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.hssvd.dual_chop_tol"
+type = "float"
+default = "`1e-6`"
+doc = "Spectrum-rank truncation tolerance for the dual HS-SVD basis."
+capnp = "HsSvd.dualChopTol"
+cli = "`--gp-hssvd-dual-chop-tol`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.hssvd.dual_lapack_rrr"
+type = "bool"
+default = "`true`"
+doc = "Use LAPACK RRR for the dual eigendecomposition (production default)."
+capnp = "HsSvd.dualLapackRrr"
+cli = "`--gp-hssvd-dual-lapack-rrr`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.hssvd.dual_randomized_sketch"
+type = "integer"
+default = "`0`"
+doc = "Randomized sketch size for the dual eigendecomposition; 0 disables sketching."
+capnp = "HsSvd.dualRandomizedSketch"
+cli = "`--gp-hssvd-dual-randomized-sketch`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.hssvd.local_active_set_size"
+type = "integer"
+default = "`0`"
+doc = "Local active-set size for per-image HS-SVD; 0 uses the default."
+capnp = "HsSvd.localActiveSetSize"
+cli = "`--gp-hssvd-local-active-set-size`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.hssvd.local_posterior_active_set_size"
+type = "integer"
+default = "`0`"
+doc = "Local posterior active-set size; 0 uses the default."
+capnp = "HsSvd.localPosteriorActiveSetSize"
+cli = "`--gp-hssvd-local-posterior-active-set-size`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.hssvd.use_objective_contractions"
+type = "bool"
+default = "`true`"
+doc = "Use HS-SVD contractions in the hyperparameter objective."
+capnp = "HsSvd.useObjectiveContractions"
+cli = "`--gp-hssvd-objective-contractions`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.hssvd.use_solver"
+type = "bool"
+default = "`true`"
+doc = "Use the HS-SVD stable-basis solver."
+capnp = "HsSvd.useSolver"
+cli = "`--gp-hssvd`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.hyperparameter_mode"
+type = "string: `map_lbfgs`, `lbfgs`, `bb`, `scg`, `inla`"
+default = "unset"
+doc = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. `rgmin_scg` and `rgmin:<method>` are command-line only. Without the key the mode follows the model profile, as for the flag: `scg` for the classic profiles (`chemgp`, `gprd_zbl`), otherwise `rgmin:lbfgs` in a build that links rgmin and `inla` in one that does not."
+capnp = "HyperparameterOptimization.workflowMode"
+cli = "`--hyperparameter-mode`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.hyperparameter_objective"
+type = "string: `loo`, `loocv`, `loo_cv`, `blockLoo`, `block_loo`, `local-loo`, `local_loo`, `nlml`"
+default = "`nlml`"
+doc = "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset."
+capnp = "HyperparameterOptimization.objective"
+cli = "`--hyperparameter-objective`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.jitter_sigma2"
+type = "float"
+default = "`1e-4`"
+doc = "Relative diagonal jitter (nugget) of the GP initialization, applied when the key is present, including an explicit zero. Without the key gprn uses `1e-4`."
+capnp = "GprModel.jitterSigma2"
+cli = "none"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.kappa_max"
+type = "float"
+default = "`0.0`"
+doc = "Condition-number cap for the kernel matrix under `--principled-nugget`; 0 (or <=1) selects principledKappaMaxDefault. `--principled-nugget` false turns the nugget and cap off."
+capnp = "HsSvd.kappaMax"
+cli = "`--kappa-max`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.ls_prior"
+type = "bool"
+default = "`true`"
+doc = "Two-sided chemistry-centered log-Gaussian length-scale prior (Karvonen)."
+capnp = "LengthScalePriors.lengthScalePrior"
+cli = "`--ls-prior`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.max_iter"
+type = "integer"
+default = "`400`"
+doc = "Iteration limit of the hyperparameter optimizer, applied when the key is present. Without the key gprn uses `400`."
+capnp = "HyperparameterOptimization.maxIter"
+cli = "none"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.no_output_norm"
+type = "bool"
+default = "`false`"
+doc = "Disable output (energy/force target) normalization."
+capnp = "GprModel.disableOutputNormalization"
+cli = "`--gp-no-output-norm`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.noise_sigma2"
+type = "float"
+default = "`1e-4`"
+doc = "Gaussian likelihood noise variance of the GP initialization. The hyperparameter optimizer keeps it fixed. It is applied when the key is present; without the key gprn uses `1e-4`."
+capnp = "GprModel.noiseSigma2"
+cli = "none"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.principled_nugget"
+type = "bool"
+default = "`true`"
+doc = "Marchildon-Zingg diagonal nugget."
+capnp = "HsSvd.principledNugget"
+cli = "`--principled-nugget`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.profile_energy_split"
+type = "bool"
+default = "`false`"
+doc = "Time-split the energy prediction path."
+capnp = "GprModel.profileEnergySplit"
+cli = "`--profile-energy-split`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.profile_gradient_split"
+type = "bool"
+default = "`false`"
+doc = "Time-split the gradient prediction path."
+capnp = "GprModel.profileGradientSplit"
+cli = "`--profile-gradient-split`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.profile_predict_mean"
+type = "bool"
+default = "`false`"
+doc = "Time-split the mean prediction path."
+capnp = "GprModel.profilePredictMean"
+cli = "`--profile-predict-mean`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.scalapack_block_size"
+type = "integer"
+default = "`0`"
+doc = "ScaLAPACK block size; 0 uses the backend default."
+capnp = "LinearAlgebra.scalapackBlockSize"
+cli = "`--scalapack-block-size`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.scalapack_nprow"
+type = "integer"
+default = "`0`"
+doc = "ScaLAPACK process-grid row count; 0 uses the backend default."
+capnp = "LinearAlgebra.scalapackNprow"
+cli = "`--scalapack-nprow`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.tol_func"
+type = "float"
+default = "`1e-3`"
+doc = "Function tolerance of the hyperparameter optimizer, applied when the key is present. Without the key it equals `--gp-opt-tol`, whose default is `1e-3`. An explicit `--gp-opt-tol` replaces the value from the file for both tolerances."
+capnp = "HyperparameterOptimization.tolFunc"
+cli = "`--gp-opt-tol`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.tol_sol"
+type = "float"
+default = "`1e-3`"
+doc = "Solution tolerance of the hyperparameter optimizer, applied when the key is present. Without the key it equals `--gp-opt-tol`, whose default is `1e-3`. An explicit `--gp-opt-tol` replaces the value from the file for both tolerances."
+capnp = "HyperparameterOptimization.tolSol"
+cli = "`--gp-opt-tol`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.use_rigid_null_deflation"
+type = "bool"
+default = "`false`"
+doc = "Deflate per-geometry rigid-motion nullspace modes from the free-system kernel before factorization. Incompatible with `--principled-nugget` true (pass `--principled-nugget` false) and rejected on ScaLAPACK builds."
+capnp = "GprModel.useRigidNullDeflation"
+cli = "`--gp-rigid-null-deflation`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.zbl_prior_mean"
+type = "bool"
+default = "`false`"
+doc = "Use the switched ZBL residual prior mean."
+capnp = "GprModel.useZblPriorMean"
+cli = "`--gp-zbl-prior-mean`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "linalg.mode"
+type = "string: `reproducible`, `library`"
+default = "`reproducible`"
+doc = "Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. In-process Eigen and BLAS products remain single-threaded in both modes."
+capnp = "LinearAlgebra.mode"
+cli = "`--linalg-mode`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "linalg.threads"
+type = "integer"
+default = "`1`"
+doc = "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). The schema value 0 leaves the flag default in place; a positive value replaces it."
+capnp = "LinearAlgebra.threads"
+cli = "`--linalg-threads`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "linalg.training_product"
+type = "string"
+default = "unset"
+doc = "Scheme II product for training matrices: a GPU library path, or scheme2:fp64 / scheme2:int8 for the CPU engines (options :moduli=N :bits=B :provider=mkl\\|onednn\\|builtin :library=PATH). With `--linalg-mode` reproducible the distributed tile factorization and solves take their products from the CPU engine."
+capnp = "LinearAlgebra.trainingProductLibrary"
+cli = "`--training-product-library`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.metatomic.device"
+type = "string"
+default = "`cpu`"
+doc = "Metatomic or UMA execution device, cpu or cuda."
+capnp = "InputParameters.device"
+cli = "`--device`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.metatomic.model"
+type = "string"
+default = "unset"
+doc = "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 UmaPot). UMA/OMol use an exported AOTI package, not a metatomic TorchScript .pt."
+capnp = "InputParameters.model"
+cli = "`--model`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.metatomic.rotations"
+type = "integer"
+default = "`0`"
+doc = "SO(3) rotational averaging count for metatomic predictions."
+capnp = "MetatomicConfig.rotations"
+cli = "`--metatomic-rotations`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.metatomic.so3_policy"
+type = "string: `raw`, `always`, `adaptive`"
+default = "`adaptive`"
+doc = "One of raw, adaptive, always. Invalid values exit with an error."
+capnp = "MetatomicConfig.so3Policy"
+cli = "`--metatomic-so3-policy`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.metatomic.so3_probe"
+type = "bool"
+default = "`false`"
+doc = "Probe SO(3) sensitivity instead of applying the averaging policy."
+capnp = "MetatomicConfig.so3Probe"
+cli = "`--metatomic-so3-probe`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.metatomic.uncertainty_threshold"
+type = "float"
+default = "`1.0`"
+doc = "Per-atom energy-uncertainty threshold in eV. A value above 0 requests the model's own per-atom `energy_uncertainty` output, which is silently disabled when the model lacks it; the reported mean feeds the oracle noise RMS used by model-noise-floor certification."
+capnp = "MetatomicConfig.uncertaintyThreshold"
+cli = "`--metatomic-uncertainty`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.plugin.library_path"
+type = "string"
+default = "required in [oracle.plugin]"
+doc = "Engine library to load: a path, or a bare name searched like the engine table's names. Same as --potential-library."
+capnp = "OraclePlugin.libraryPath"
+cli = "`--potential-library`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.plugin.params_path"
+type = "string"
+default = "unset"
+doc = "File whose bytes are handed unread to rgpot_engine_create. Set, the engine path is taken for any potential name and no engine table entry is needed. Same as --potential-params."
+capnp = "OraclePlugin.paramsPath"
+cli = "`--potential-params`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.plugin.plugin_name"
+type = "string"
+default = "unset"
+doc = "Label of the engine plugin in the startup report and the tracking run. It does not locate the library."
+capnp = "OraclePlugin.pluginName"
+cli = "none"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "oracle.potential"
+type = "string"
+default = "`lj`"
+doc = "One of lj, morse, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, cpmd, cp2k, lammps, skala, uma, mopac, depending on build options. For `--potential mopac`: OpenMOPAC via `rgpot::MOPACPot` (dlopen libmopacc.so). Needs `-Duse_rgpot_mopac=true` and MOPACC_LIBRARY / RGPOT_MOPACC_ENGINE."
+capnp = "InputParameters.potential"
+cli = "`--potential`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "run.con_output"
+type = "string"
+default = "unset"
+doc = "Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata."
+capnp = "InputParameters.conOutput"
+cli = "`--write-con`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "run.converged_force"
+type = "float"
+default = "`0.05`"
+doc = "Force convergence criterion for the whole band."
+capnp = "NebParams.convergedForce"
+cli = "`--converged-force`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "run.max_iterations"
+type = "integer"
+default = "`200`"
+doc = "Maximum outer NEB iterations."
+capnp = "NebParams.maxIterations"
+cli = "`--max-iterations`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "run.output"
+type = "string"
+default = "`gpr_neb_out.h5`"
+doc = "HDF5 output path."
+capnp = "InputParameters.output"
+cli = "`--output`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "run.product"
+type = "string"
+default = "required"
+doc = "Product endpoint geometry (required). Required in the file or on the command line."
+capnp = "InputParameters.product"
+cli = "`--product`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "run.reactant"
+type = "string"
+default = "required"
+doc = "Reactant endpoint geometry (required). Required in the file or on the command line."
+capnp = "InputParameters.reactant"
+cli = "`--reactant`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "run.seed"
+type = "integer"
+default = "`42`"
+doc = "RNG seed."
+capnp = "InputParameters.seed"
+cli = "`--seed`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "run.trace_band_history"
+type = "bool"
+default = "`false`"
+doc = "Record a per-outer-iteration band trace into the HDF5 /trace group and, when `--write-con` is also given, into the spec-v3 trace file."
+capnp = "Trace.bandHistory"
+cli = "`--trace-band-history`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "run.trace_con_output"
+type = "string"
+default = "unset"
+doc = "Trace output path when `--trace-band-history` is set."
+capnp = "Trace.traceConPath"
+cli = "`--trace-con`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "run.use_prune"
+type = "bool"
+default = "`false`"
+doc = "Deprecated and ignored; use `--gp-adaptive-prune` for a bounded active set. Emits a warning."
+capnp = "Pruning.usePrune"
+cli = "`--use-prune`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "trust.adaptive_A"
+type = "float"
+default = "`1.3`"
+doc = "Adaptive trust radius growth factor."
+capnp = "NebTrust.adaptiveA"
+cli = "`--trust-adaptive-A`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "trust.adaptive_floor"
+type = "float"
+default = "`0.25`"
+doc = "Adaptive trust radius floor."
+capnp = "NebTrust.adaptiveFloor"
+cli = "`--trust-adaptive-floor`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "trust.delta_explore"
+type = "float"
+default = "`0.35`"
+doc = "Exploration delta for the trust controller."
+capnp = "NebTrust.deltaExplore"
+cli = "`--trust-delta-explore`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "trust.half_life"
+type = "integer"
+default = "`50`"
+doc = "Trust radius decay half-life in appended training rows."
+capnp = "NebTrust.halfLife"
+cli = "`--trust-half-life`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "trust.metric"
+type = "string: `max1dlog`, `max_1d_log`, `rmsd`, `emd`"
+default = "`emd`"
+doc = "One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth Mover's Distance, the production certificate)."
+capnp = "NebTrust.metric"
+cli = "`--trust-metric`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "trust.radius"
+type = "float"
+default = "`0.5`"
+doc = "Fixed trust radius (used unless adaptive trust is enabled)."
+capnp = "NebTrust.radius"
+cli = "`--trust-radius`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "trust.ratio_at_limit"
+type = "float"
+default = "`0.4`"
+doc = "Trust ratio threshold at the radius limit."
+capnp = "NebTrust.ratioAtLimit"
+cli = "`--trust-ratio-at-limit`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "trust.scalefree_tau"
+type = "float"
+default = "`0.5`"
+doc = "Scale-free trust region tau parameter."
+capnp = "NebParams.scalefreeTau"
+cli = "`--scalefree-tau`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "trust.scalefree_trust"
+type = "bool"
+default = "`false`"
+doc = "Enable the scale-free trust region (off keeps behavior image-count invariant)."
+capnp = "NebParams.scalefreeTrust"
+cli = "`--scalefree-trust`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "trust.t_min"
+type = "float"
+default = "`0.15`"
+doc = "Minimum trust radius."
+capnp = "NebTrust.tMin"
+cli = "`--trust-t-min`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "trust.use_adaptive"
+type = "bool"
+default = "`false`"
+doc = "Enable the adaptive trust-radius controller."
+capnp = "NebTrust.useAdaptive"
+cli = "`--use-adaptive-trust`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "uncertainty.accept_tau"
+type = "float"
+default = "`0.0`"
+doc = "Absolute variance-acceptance threshold."
+capnp = "Uncertainty.acceptTau"
+cli = "`--variance-accept-tau`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "uncertainty.accept_tau_relative"
+type = "float"
+default = "`-1.0`"
+doc = "Relative variance-acceptance threshold; negative keeps the OCINEBConfig default."
+capnp = "Uncertainty.acceptTauRelative"
+cli = "`--variance-accept-tau-relative`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "uncertainty.inner_unc_relative"
+type = "float"
+default = "`0.0`"
+doc = "Relative variance halt threshold for inner relaxation."
+capnp = "Uncertainty.innerUncRelative"
+cli = "`--inner-unc-relative`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "uncertainty.mode"
+type = "string: `laplace`, `laplace-slice`, `laplace_slice`, `eb`, `svgd`, `bma`, `map`"
+default = "`map`"
+doc = "One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error."
+capnp = "Uncertainty.mode"
+cli = "`--uncertainty-mode`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "uncertainty.rff_features"
+type = "integer or `\"auto\"`"
+default = "`0`"
+doc = "Random Fourier Features count; 0 disables the RFF model; auto selects the count by held-out validation against the exact GP."
+capnp = "Uncertainty.rffFeatures"
+cli = "`--rff-features`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "uncertainty.rff_force_tol_fraction"
+type = "float"
+default = "`0`"
+doc = "Fraction of the 0.0514221 eV/A force tolerance allowed as random-feature force error. 0 derives it from the gradient noise so the error cannot move a converged decision."
+capnp = "Uncertainty.rffForceTolFraction"
+cli = "`--rff-force-tol-fraction`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "uncertainty.stable_posterior_variance"
+type = "bool"
+default = "`false`"
+doc = "Use cancellation-free posterior variances and the local spectral floor. TOML key uncertainty.stable_posterior_variance."
+capnp = "Uncertainty.stablePosteriorVariance"
+cli = "`--stable-posterior-variance`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "uncertainty.variance_arm"
+type = "string: `psis`, `psis-random`, `psis_random`, `delta`, `delta-method`, `delta_method`, `none`, `psis-deterministic`, `psis_deterministic`"
+default = "`psis-deterministic`"
+doc = "Variance arm of the Laplace posterior: `psis-deterministic`, `psis` (random draws; also `psis-random`), `delta` (also `delta-method`) or `none`. One key replaces the `--use-psis-laplace`, `--use-psis-deterministic` and `--use-delta-method` triplet."
+capnp = "Uncertainty.varianceArm"
+cli = "`--use-psis-laplace`, `--use-psis-deterministic`, `--use-delta-method`"
+surfaces = ["toml", "capnp", "cli"]

@@ -46,7 +46,7 @@ Example::
     # the endpoints, and the product; interpolate() fills the copies.
     images = [reactant] + [reactant.copy() for _ in range(8)] + [product]
     neb = GPNEB(images, oracle=petmad, gp=gp, climb=True,
-                model_profile='extended')
+                model_profile='extended', use_idpp=True)
     neb.interpolate('idpp')
     neb.run(fmax=0.05, steps=500)
 
@@ -68,6 +68,7 @@ who need direct C++ access; see the ``_core`` module.
 # raising it at import, and re-raise the original on first use of a name
 # that needed it, so a genuinely broken build still says why.
 from gpr_optim._version import resolve_version as _resolve_version
+from gpr_optim.build_info import read_build_info
 from gpr_optim.errors import (
     ABIError,
     AllocationError,
@@ -81,7 +82,9 @@ from gpr_optim.errors import (
     NullHandleError,
     OptimizerError,
     OracleError,
+    OutOfSupportError,
     SizeLimitError,
+    UnitMismatchError,
     UnsupportedError,
     status_name,
 )
@@ -103,6 +106,14 @@ try:
         AcquisitionType,
         BandEngineKind,
         BayesianModelAveraging,
+        BayesianQuadrature,
+        BQConfig,
+        BQBasis,
+        BQHyperMode,
+        BQIntegralReport,
+        BQKernel,
+        BQMeasure,
+        BQUncertainty,
         BMAPrediction,
         ConvergenceNorm,
         DebugLevels,
@@ -119,6 +130,9 @@ try:
         LocalBandConfig,
         MinimizationConfig,
         MinimizationResult,
+        SecantHessianConfig,
+        SecantHessianMethod,
+        SecantSeedStatus,
         NEBMode,
         NEBPath,
         OCINEBConfig,
@@ -126,6 +140,7 @@ try:
         OptimizationAlgorithms,
         PeriodicBandConfig,
         PeriodicBandInitial,
+        VibrationalStencil,
         PotentialWrapper,
         PriorBase,
         StudentTProcessRegression,
@@ -135,6 +150,7 @@ try:
         PriorSqrtt,
         PriorT,
         PriorUnif,
+        RgpotGPSurface,
         UncertaintyMode,
         _validate_parameters,
         abi_report,
@@ -144,6 +160,8 @@ try:
         check_abi,
         check_model_package,
         gp_minimize,
+        PolicyCandidate,
+        PolicyState,
         initialize_atoms_config,
         linalg_mode,
         mpi_initialized,
@@ -152,7 +170,28 @@ try:
         neb_idpp_collective_path,
         neb_idpp_path,
         neb_linear_path,
+        minimize_request_max_inner_steps,
         neb_request_index_certificate,
+        neb_request_sidpp,
+        neb_request_vibrational_stencil,
+        DerivativeOptions,
+        DerivativeReport,
+        DerivativeStatus,
+        EnergyUnit,
+        LengthUnit,
+        HtstHalf,
+        HtstKind,
+        HtstMode,
+        HtstOptions,
+        HtstPoint,
+        HtstSource,
+        HtstStatus,
+        HTST_OMEGA_EV_ANGSTROM_AMU,
+        htst_half,
+        htst_half_from_hessian,
+        htst_ln_prefactor,
+        request_prefactor,
+        search_prefactor,
         neb_search_gp_potential,
         neb_search_local,
         neb_search_local_potential,
@@ -196,11 +235,25 @@ try:
         neb_oracle_from_calculator,
         path_matrix_from_images,
     )
+    from gpr_optim.policy import (
+        DefaultPolicy,
+        DistanceDedupPolicy,
+        FreezeHyperparametersPolicy,
+        SizeCapPolicy,
+        VarianceThresholdPolicy,
+    )
     from gpr_optim.session import GPNEBSession, map_acquisition
+    from gpr_optim.fes import FreeEnergySurrogate
 
     # Public class-based API
     from gpr_optim.surrogate import Surrogate
-    from gpr_optim.gp import GaussianProcess, Prediction
+    from gpr_optim.gp import (
+        FitDiagnostics,
+        GaussianProcess,
+        NoiseReport,
+        Prediction,
+        TrainingSet,
+    )
     from gpr_optim.neb import GPNEB, GPLocalBand, search_local, search_periodic
     from gpr_optim.dimer import GPDimer
 
@@ -238,11 +291,16 @@ __all__ = [
     "OracleError",
     "UnsupportedError",
     "ABIError",
+    "OutOfSupportError",
+    "UnitMismatchError",
     "InternalError",
     "EngineError",
     "status_name",
     # New class-based API (preferred)
     "GaussianProcess",
+    "TrainingSet",
+    "NoiseReport",
+    "FitDiagnostics",
     "Prediction",
     "GPDimer",
     "GPLocalBand",
@@ -250,6 +308,7 @@ __all__ = [
     "search_periodic",
     "GPNEB",
     "GPNEBSession",
+    "FreeEnergySurrogate",
     "Surrogate",
     "map_acquisition",
     # Legacy
@@ -262,6 +321,14 @@ __all__ = [
     "AcquisitionType",
     "BandEngineKind",
     "BayesianModelAveraging",
+    "BayesianQuadrature",
+    "BQConfig",
+    "BQBasis",
+    "BQHyperMode",
+    "BQIntegralReport",
+    "BQKernel",
+    "BQMeasure",
+    "BQUncertainty",
     "BMAPrediction",
     "DebugLevels",
     "DistanceMetricType",
@@ -277,10 +344,42 @@ __all__ = [
     "LocalBandConfig",
     "MinimizationConfig",
     "MinimizationResult",
+    "SecantHessianConfig",
+    "SecantHessianMethod",
+    "SecantSeedStatus",
     "PeriodicBandConfig",
     "PeriodicBandInitial",
+    "VibrationalStencil",
     "gp_minimize",
+    "DefaultPolicy",
+    "DistanceDedupPolicy",
+    "FreezeHyperparametersPolicy",
+    "PolicyCandidate",
+    "PolicyState",
+    "SizeCapPolicy",
+    "VarianceThresholdPolicy",
+    "minimize_request_max_inner_steps",
     "neb_request_index_certificate",
+    "neb_request_sidpp",
+    "neb_request_vibrational_stencil",
+    "DerivativeOptions",
+    "DerivativeReport",
+    "DerivativeStatus",
+    "EnergyUnit",
+    "LengthUnit",
+    "HtstHalf",
+    "HtstKind",
+    "HtstMode",
+    "HtstOptions",
+    "HtstPoint",
+    "HtstSource",
+    "HtstStatus",
+    "HTST_OMEGA_EV_ANGSTROM_AMU",
+    "htst_half",
+    "htst_half_from_hessian",
+    "htst_ln_prefactor",
+    "request_prefactor",
+    "search_prefactor",
     "neb_search_potential",
     "neb_search_gp_potential",
     "neb_search_local",
@@ -304,6 +403,7 @@ __all__ = [
     "PriorSqrtt",
     "PriorT",
     "PriorUnif",
+    "RgpotGPSurface",
     "StudentTProcessRegression",
     "UncertaintyMode",
     # NEB path steps (nanobind; pyeonclient-style)
@@ -330,6 +430,7 @@ __all__ = [
     "omp_max_threads",
     "abi_report",
     "abi_version",
+    "read_build_info",
     "version_components",
     "check_abi",
     "train_phase_reset",

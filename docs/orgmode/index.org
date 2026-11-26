@@ -115,7 +115,11 @@ Lessons that end in a completed search.
    tutorials/uma_band
    tutorials/uma_dimer
    tutorials/ase_functional_dimer
+   tutorials/gp_surface
    tutorials/fortran
+   tutorials/c_api
+   tutorials/cpp_gpneb
+   tutorials/ocineb
 #+end_export
 
 * How-to guides
@@ -132,6 +136,7 @@ Recipes for one task each.
    howto/eessi_overlay
    howto/kokkos
    howto/spack
+   howto/fuzzing
 
 .. toctree::
    :maxdepth: 1
@@ -139,11 +144,15 @@ Recipes for one task each.
 
    howto/gpneb
    howto/gpneb_cpp
+   howto/minimize
    howto/baker24_board
    howto/gp_settings
+   howto/training_policy
    howto/irc_certificate
+   howto/rate_prefactors
    howto/python_usage
    howto/tprocess
+   howto/free_energy_surrogate
    howto/gpu
 
 .. toctree::
@@ -154,7 +163,20 @@ Recipes for one task each.
    howto/hpc
    howto/determinism
    howto/reproducing
+   howto/sbom
    howto/profiling
+
+.. toctree::
+   :maxdepth: 1
+   :caption: How-to: choose and tune the solver
+
+   howto/choose_solver
+   howto/operator_layer
+   howto/rff_auto
+   howto/atomic_inducing
+   howto/hssvd
+   howto/noise_floor
+   howto/derivative_providers
 
 .. toctree::
    :maxdepth: 1
@@ -164,6 +186,7 @@ Recipes for one task each.
    howto/engine_plugins
    howto/engine_integration
    howto/fortran_capi
+   howto/capi_lifecycle
    howto/rpc
 
 .. toctree::
@@ -192,6 +215,7 @@ priors, and where the time goes.
    explanation/line_integral_instanton
    explanation/quantum_paths
    explanation/reference_force_gradient
+   explanation/methods/index
    explanation/performance
    explanation/history
 #+end_export
@@ -206,11 +230,13 @@ Every command-line flag, TOML key, binding and API symbol.
    :caption: Reference
 
    reference/cli_reference
+   reference/training_policy
    reference/config_keys
    reference/build_options
    reference/bindings/index
    reference/native_library_abi
    reference/irc_protocol
+   reference/gp_surface
    reference/cpp_api
    autoapi/index
    reference/fortran_api

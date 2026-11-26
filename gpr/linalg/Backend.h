@@ -36,8 +36,10 @@
 #define GPR_LINALG_BACKEND_H_
 
 #include <Eigen/Dense>
+#include <concepts>
 
 #include "../../backend/Macros.h"
+#include "BackendInterface.h"
 #include "CovarianceEquilibration.h"
 
 // Distributed overloads declare their explicit process-grid parameter in
@@ -116,6 +118,23 @@ Eigen::VectorXd forward_solve_mat_colwise_squared_norm(const EigenMatrix& L,
                                                        const EigenMatrix& B);
 
 /**
+ * @brief Posterior diagonal from bordered Cholesky pivots.
+ *
+ * Solves @f$L X=B@f$ and returns the correctly rounded Schur-complement
+ * diagonal @f$D-\operatorname{diag}(X^T X)@f$. The prior and negative
+ * squares are accumulated together, so a small posterior pivot is not formed
+ * by subtracting two independently rounded signal-scale values.
+ *
+ * @param[in] L Lower-triangular training factor.
+ * @param[in] B Training-query cross covariance.
+ * @param[in] prior Query prior diagonal.
+ * @return Squared final pivots of the bordered Cholesky factorizations.
+ */
+Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
+                                           const EigenMatrix& B,
+                                           const Eigen::VectorXd& prior);
+
+/**
  * @brief Symmetric inverse from Cholesky factor (LAPACK equivalent: dpotri).
  *
  * Computes @f$ C^{-1} = L^{-T} L^{-1} @f$ given the lower-triangular
@@ -171,5 +190,68 @@ double log_det_cholesky(const EigenMatrix& L);
 #endif
 
 #include "CholeskyUpdate.h"
+#include "DenseFactorTrace.h"
+
+namespace gpr {
+namespace linalg {
+
+#if defined(GPR_LINALG_CUSOLVER)
+using ActiveBackend = backend::CusolverTag;
+#elif defined(GPR_LINALG_CHOLMOD)
+using ActiveBackend = backend::CholmodTag;
+#elif defined(GPR_LINALG_KOKKOS)
+using ActiveBackend = backend::KokkosTag;
+#elif defined(GPR_LINALG_STDPAR)
+using ActiveBackend = backend::StdParTag;
+#elif defined(GPR_LINALG_SLATE)
+using ActiveBackend = backend::SlateTag;
+#elif defined(GPR_LINALG_SCALAPACK)
+using ActiveBackend = backend::ScalapackTag;
+#else
+using ActiveBackend = backend::EigenTag;
+#endif
+
+using ActiveBackendTraits = BackendTraits<ActiveBackend>;
+
+#if !defined(GPR_LINALG_SCALAPACK)
+/// The operation set of a local dense backend: the free functions above,
+/// on the operand types the backend's traits name.
+template <class B>
+concept LocalDenseBackend =
+    requires(const typename BackendTraits<B>::matrix_type& a,
+             const typename BackendTraits<B>::matrix_type& b,
+             typename BackendTraits<B>::matrix_type& out,
+             const typename BackendTraits<B>::vector_type& v) {
+        { cholesky(a, out) } -> std::same_as<bool>;
+        { cholesky_rank_update(out, v) } -> std::same_as<bool>;
+        {
+            forward_solve(a, v)
+        } -> std::same_as<typename BackendTraits<B>::vector_type>;
+        {
+            back_solve(a, v)
+        } -> std::same_as<typename BackendTraits<B>::vector_type>;
+        {
+            forward_solve_mat(a, b)
+        } -> std::same_as<typename BackendTraits<B>::matrix_type>;
+        {
+            back_solve_mat(a, b)
+        } -> std::same_as<typename BackendTraits<B>::matrix_type>;
+        {
+            forward_solve_mat_colwise_squared_norm(a, b)
+        } -> std::same_as<typename BackendTraits<B>::vector_type>;
+        {
+            cholesky_inverse(a)
+        } -> std::same_as<typename BackendTraits<B>::matrix_type>;
+        { trace_product(a, b) } -> std::same_as<double>;
+        { log_det_cholesky(a) } -> std::same_as<double>;
+    };
+
+static_assert(LocalDenseBackend<ActiveBackend>,
+              "the selected linalg backend must provide the full local "
+              "operation set on its declared operand types");
+#endif
+
+}  // namespace linalg
+}  // namespace gpr
 
 #endif  // GPR_LINALG_BACKEND_H_

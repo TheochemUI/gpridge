@@ -261,11 +261,14 @@ WHEEL_PLATFORMS = (
 # a handful of notes, not the xckernel fixtures under CppCore/tests.
 KEEP_PREFIXES = (Path("rgpot/docs"),)
 # Dependency self-tests consume these inputs even in a parent build.
+# rgpot's CppCore/meson.build reads tests/registry.txt at configure time
+# whatever with_tests says, so without it the sdist does not configure.
 KEEP_TEST_INPUTS = (
     Path("anneal/.github/workflows/ci.yml"),
     Path("anneal/.github/workflows/release.yml"),
     Path("anneal/paper/seeds.toml"),
     Path("anneal/CHANGELOG.md"),
+    Path("rgpot/CppCore/tests/registry.txt"),
     Path("rgpot/CppCore/tests/test_schema_ledger.py"),
 )
 # ``tests``, ``examples`` and ``benches`` stay. Cargo refuses to load a
@@ -778,7 +781,7 @@ def stub_windows_import_libs() -> None:
 
 
 def drop_cpp_test_trees() -> None:
-    """Retain the schema self-test while removing unused C++ fixtures."""
+    """Retain the test registry and the schema self-test, not C++ fixtures."""
     for rel in (
         "rgpot/CppCore/tests",
         "rgpot/CppCore/examples",

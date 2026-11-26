@@ -92,7 +92,8 @@ program capi_parity_test
   real(c_double) :: f_out(n_coords), e_out, en_rms, fn_rms
   real(c_double) :: r_sad(n_coords), e_sad, orient(n_coords), r_init(n_coords)
   integer(c_int) :: z(2)
-  integer :: i, j, ierr, order, iters
+  integer :: i, j, ierr, order, iters, expected_iters
+  logical :: hssvd_backend
   character(len=:), allocatable :: reason
 
   call gpr_check_abi()
@@ -119,6 +120,16 @@ program capi_parity_test
   model = GPModel(GPR_MODEL_GP)
   call model%init(mcfg, atoms, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'model init failed'
+  call model%get_hssvd_backend(hssvd_backend, ierr)
+  if (ierr /= GPR_SUCCESS .or. .not. hssvd_backend) &
+      error stop 'HS-SVD backend default'
+  call model%set_hssvd_backend(.false., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'HS-SVD backend disable'
+  call model%get_hssvd_backend(hssvd_backend, ierr)
+  if (ierr /= GPR_SUCCESS .or. hssvd_backend) &
+      error stop 'HS-SVD backend disable mismatch'
+  call model%set_hssvd_backend(.true., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'HS-SVD backend enable'
 
   call gpr_set_library_serial(.true.)
   call gpr_train_phase_reset()
@@ -131,10 +142,20 @@ program capi_parity_test
   call gpr_train_phase_read_leaves(condition_s=cond_s)
   if (cond_s < 0.0d0) error stop 'negative condition_s'
 
+  ! The stop reason names the optimizer configuration. rgmin ("library"): 18
+  ! SCG plus L-BFGS fallback steps. Builtin SCG ("tolerances",
+  ! -Duse_rgmin=disabled): 14 SCG steps.
   iters = model%fit_iterations()
-  if (iters < 0) error stop 'fit_iterations negative'
   reason = model%fit_stop_reason()
-  if (len_trim(reason) == 0) error stop 'empty fit_stop_reason'
+  select case (trim(reason))
+  case ('library')
+    expected_iters = 18
+  case ('tolerances')
+    expected_iters = 14
+  case default
+    error stop 'unpinned fit_stop_reason'
+  end select
+  if (iters /= expected_iters) error stop 'fit_iterations differs from its pin'
 
   query = [0.0d0, 0.0d0, 0.0d0, 1.2d0, 0.02d0, 0.0d0]
   v = [0.1d0, -0.2d0, 0.3d0, 0.7d0, -0.4d0, 0.2d0]
@@ -159,6 +180,15 @@ program capi_parity_test
   call model%get_rff_selection(rff_sel, ierr)
   if (ierr /= GPR_SUCCESS .or. rff_sel%automatic /= 0) &
       error stop 'get_rff_selection failed'
+  if (model%get_rigid_null_deflation(ierr)) &
+      error stop 'rigid_null_deflation default /= false'
+  if (ierr /= GPR_SUCCESS) error stop 'get_rigid_null_deflation failed'
+  call model%set_rigid_null_deflation(.true., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'set_rigid_null_deflation(.true.) failed'
+  if (.not. model%get_rigid_null_deflation(ierr)) &
+      error stop 'rigid_null_deflation after enable /= true'
+  call model%set_rigid_null_deflation(.false., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'set_rigid_null_deflation(.false.) failed'
 
   ! PotentialHandle with uncertainty on Morse surface
   pot = gpr_potential_from_force_with_uncertainty(morse_force_u)
@@ -201,6 +231,16 @@ program capi_parity_test
       error stop 'prediction_factors left scalar outputs undefined on failure'
   if (any(abs(kstar) > 0.0d0) .or. any(abs(weights) > 0.0d0)) &
       error stop 'prediction_factors left vector outputs undefined on failure'
+
+  rff_sel%accepted = -99
+  rff_sel%automatic = -99
+  rff_sel%energy_tolerance = -99.0d0
+  call model%release()
+  call model%get_rff_selection(rff_sel, ierr)
+  if (ierr /= GPR_ERR_NULL_HANDLE) error stop 'expected null handle for get_rff_selection'
+  if (rff_sel%accepted /= 0 .or. rff_sel%automatic /= 0 .or. &
+      abs(rff_sel%energy_tolerance) > 0.0d0) &
+      error stop 'get_rff_selection left outputs undefined on failure'
 
   print '(a)', 'fortran capi parity test passed'
 end program capi_parity_test

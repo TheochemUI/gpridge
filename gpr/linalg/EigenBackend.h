@@ -43,10 +43,10 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
         return true;
     }
 #if defined(USE_OPENMP)
-    // The library serial flag selects Eigen's factor so a scaling note
-    // can time that path beside the panel factor. With the flag clear,
-    // dpotrf runs on the affinity team.
-    if (!librarySerialKernels()) {
+    // The panel factor is a different rounding from Eigen's LLT, including
+    // at one thread. Oracle counts were measured on LLT, so the panel
+    // factor runs only for a team larger than one.
+    if (teamPanelKernels()) {
         EigenMatrix lower = EigenMatrix::NullaryExpr(
             C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
                 return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;

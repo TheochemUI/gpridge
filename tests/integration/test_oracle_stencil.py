@@ -88,6 +88,118 @@ def test_stored_measurements_preserve_linear_and_nonlinear_spectra(tmp_path, ato
     assert stored.measurements_used == stencil["oracle_calls"]
 
 
+class SpringCalculator(Calculator):
+    """Harmonic springs between atom pairs: invariant under rigid motion."""
+
+    implemented_properties = ["energy", "forces"]
+
+    def __init__(self, springs):
+        super().__init__()
+        self.springs = springs
+        self.oracle_calls = 0
+
+    def calculate(self, atoms=None, properties=None, system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        positions = self.atoms.positions
+        energy = 0.0
+        forces = np.zeros_like(positions)
+        for (i, j), (stiffness, rest) in self.springs.items():
+            bond = positions[j] - positions[i]
+            length = np.linalg.norm(bond)
+            stretch = length - rest
+            energy += 0.5 * stiffness * stretch * stretch
+            pull = stiffness * stretch * bond / length
+            forces[j] -= pull
+            forces[i] += pull
+        self.results = {"energy": float(energy), "forces": forces}
+        self.oracle_calls += 1
+
+
+def vibrational_directions(atoms):
+    """Orthonormal Cartesian rows spanning ker(R^T M), as the driver measures."""
+    positions = atoms.positions
+    relative = positions - positions.mean(axis=0)
+    rigid = np.zeros((positions.size, 6))
+    for axis in range(3):
+        rigid[axis::3, axis] = 1.0
+        rigid[:, 3 + axis] = np.cross(np.eye(3)[axis], relative).ravel()
+    weighted = rigid * np.repeat(atoms.get_masses(), 3)[:, None]
+    left, values, _ = np.linalg.svd(weighted, full_matrices=True)
+    return left[:, int(np.count_nonzero(values > 1e-10)) :].T
+
+
+def test_directional_stencil_reaches_the_cartesian_index(tmp_path):
+    atoms = Atoms(
+        "HCNO",
+        positions=[[0, 0, 0], [1.1, 0, 0], [0.3, 1.2, 0], [0.4, 0.5, 1.3]],
+    )
+    distances = atoms.get_all_distances()
+    springs = {
+        (i, j): (-1.5 if (i, j) == (0, 1) else 2.0 + i + j, distances[i, j])
+        for i in range(4)
+        for j in range(i + 1, 4)
+    }
+    live = SpringCalculator(springs)
+    atoms.calc = live
+    expected = analyze_saddle(atoms)
+    assert live.oracle_calls == 2 * 12 + 1
+
+    directions = vibrational_directions(atoms)
+    assert directions.shape == (6, 12)
+    center = atoms.positions.ravel().copy()
+    points = [center]
+    for direction in directions:
+        points.extend((center + 0.01 * direction, center - 0.01 * direction))
+    energies, gradients = [], []
+    probe = atoms.copy()
+    probe.calc = SpringCalculator(springs)
+    for point in points:
+        probe.set_positions(point.reshape(-1, 3))
+        energies.append(probe.get_potential_energy())
+        gradients.append(-probe.get_forces().ravel())
+    stencil = {
+        "schema_version": 3,
+        "complete": True,
+        "displacement_A": 0.01,
+        "wall_s": 0.5,
+        "oracle_calls": len(points),
+        "atomic_numbers": atoms.numbers.tolist(),
+        "cell_A": atoms.cell.array.ravel().tolist(),
+        "positions_A": np.asarray(points).tolist(),
+        "directions": directions.tolist(),
+        "energies_eV": energies,
+        "gradients_eV_per_A": np.asarray(gradients).tolist(),
+    }
+    path = tmp_path / "directional.json"
+    path.write_text(json.dumps(stencil))
+    stored = OracleStencilCalculator(path)
+    assert stored.measurement_count == 2 * 6 + 1
+    replay = atoms.copy()
+    stored.attach(replay)
+    actual = analyze_saddle(replay, directions=stored.directions)
+    assert actual["index"] == expected["index"] == "first_order"
+    assert actual["n_imaginary"] == expected["n_imaginary"] == 1
+    assert (
+        actual["n_unresolved_vibrational_modes"]
+        == expected["n_unresolved_vibrational_modes"]
+        == 0
+    )
+    np.testing.assert_allclose(
+        actual["vibrational_frequencies_cm_inv"],
+        expected["vibrational_frequencies_cm_inv"],
+        rtol=1e-4,
+    )
+    assert stored.oracle_calls == 0
+    assert stored.measurements_used == 2 * 6 + 1
+
+    bent = dict(stencil)
+    bent["directions"] = (2.0 * directions).tolist()
+    bent_path = tmp_path / "bent.json"
+    bent_path.write_text(json.dumps(bent))
+    with pytest.raises(ValueError, match="orthonormal"):
+        OracleStencilCalculator(bent_path)
+
+
 @pytest.mark.parametrize("damage", ["incomplete", "coordinate", "nonfinite", "count"])
 def test_invalid_or_incomplete_measurements_are_rejected(tmp_path, damage):
     _, stencil = measured_stencil(Atoms("H2", positions=[[0, 0, 0], [1, 0, 0]]))

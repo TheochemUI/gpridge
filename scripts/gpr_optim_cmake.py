@@ -21,11 +21,24 @@ header and the library.
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parents[1]
+ABI_HEADER = ROOT / "gpr" / "capi" / "gpr_optim_c.h"
+
+
+def read_c_abi(path: Path = ABI_HEADER) -> tuple[str, str]:
+    text = path.read_text(encoding="utf-8")
+    major = re.search(r"^#define\s+GPR_C_ABI_MAJOR\s+(\d+)\s*$", text, re.MULTILINE)
+    minor = re.search(r"^#define\s+GPR_C_ABI_MINOR\s+(\d+)\s*$", text, re.MULTILINE)
+    if major is None or minor is None:
+        raise SystemExit(f"cannot read the C ABI from {path}")
+    return major.group(1), minor.group(1)
 
 
 def _relative_parts(name: str, value: str) -> tuple[str, ...]:
@@ -44,6 +57,7 @@ def render_config(
     abi_minor: str,
     sanitize: str,
     cxx_runtime: str,
+    eigen_include: str = "",
 ) -> str:
     # The file lives in libdir/cmake/gpr_optim, so ../.. is libdir.
     if PurePosixPath(libdir).is_absolute():
@@ -58,6 +72,9 @@ def render_config(
     else:
         tail = "/".join(_relative_parts("includedir", includedir))
         include_expr = f'"${{_GPR_OPTIM_PREFIX}}/{tail}"'
+    include_dirs = "${gpr_optim_INCLUDE_DIR}"
+    if eigen_include:
+        include_dirs += ";${gpr_optim_INCLUDE_DIR}/" + eigen_include
     sanitize_block = ""
     if sanitize not in ("", "none"):
         sanitize_block = f"""
@@ -97,12 +114,12 @@ if(NOT TARGET gpr_optim::gpr_optim)
   add_library(gpr_optim::gpr_optim ${{_GPR_OPTIM_KIND}} IMPORTED)
   set_target_properties(gpr_optim::gpr_optim PROPERTIES
     IMPORTED_LOCATION "${{gpr_optim_LIBRARY}}"
-    INTERFACE_INCLUDE_DIRECTORIES "${{gpr_optim_INCLUDE_DIR}}"
+    INTERFACE_INCLUDE_DIRECTORIES "{include_dirs}"
     INTERFACE_LINK_LIBRARIES "{cxx_runtime}"
   )
 {sanitize_block}endif()
 
-set(gpr_optim_INCLUDE_DIRS "${{gpr_optim_INCLUDE_DIR}}")
+set(gpr_optim_INCLUDE_DIRS "{include_dirs}")
 set(gpr_optim_LIBRARIES gpr_optim::gpr_optim)
 set(gpr_optim_FOUND TRUE)
 """
@@ -129,9 +146,10 @@ find_package(gpr_optim REQUIRED CONFIG)
 if(NOT TARGET gpr_optim::gpr_optim)
   message(FATAL_ERROR "find_package did not define gpr_optim::gpr_optim")
 endif()
-if(NOT gpr_optim_C_ABI_MAJOR STREQUAL "1" OR NOT gpr_optim_C_ABI_MINOR STREQUAL "13")
+if(NOT gpr_optim_C_ABI_MAJOR STREQUAL "@ABI_MAJOR@" OR
+   NOT gpr_optim_C_ABI_MINOR STREQUAL "@ABI_MINOR@")
   message(FATAL_ERROR
-    "ABI ${gpr_optim_C_ABI_MAJOR}.${gpr_optim_C_ABI_MINOR}, expected 1.13")
+    "ABI ${gpr_optim_C_ABI_MAJOR}.${gpr_optim_C_ABI_MINOR}, expected @ABI_MAJOR@.@ABI_MINOR@")
 endif()
 set(_header "${gpr_optim_INCLUDE_DIR}/gpr/capi/gpr_optim_c.h")
 if(NOT EXISTS "${_header}")
@@ -144,7 +162,9 @@ endif()
 """
 
 
-def _check_layout(cmake: str, libdir: str, includedir: str) -> None:
+def _check_layout(
+    cmake: str, libdir: str, includedir: str, abi_major: str, abi_minor: str
+) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         prefix = root / "usr" / "local"
@@ -154,7 +174,10 @@ def _check_layout(cmake: str, libdir: str, includedir: str) -> None:
         cmake_dir.mkdir(parents=True)
         header_dir.mkdir(parents=True)
         lib.mkdir(parents=True, exist_ok=True)
-        (header_dir / "gpr_optim_c.h").write_text("#define GPR_C_ABI_MAJOR 1\n")
+        (header_dir / "gpr_optim_c.h").write_text(
+            f"#define GPR_C_ABI_MAJOR {abi_major}\n"
+            f"#define GPR_C_ABI_MINOR {abi_minor}\n"
+        )
         (lib / "libgpr_optim.so").write_text("ok\n")
         (cmake_dir / "gpr_optimConfig.cmake").write_text(
             render_config(
@@ -162,8 +185,8 @@ def _check_layout(cmake: str, libdir: str, includedir: str) -> None:
                 libdir,
                 includedir,
                 "0.0.0",
-                "1",
-                "13",
+                abi_major,
+                abi_minor,
                 "none",
                 "stdc++",
             )
@@ -171,7 +194,11 @@ def _check_layout(cmake: str, libdir: str, includedir: str) -> None:
         (cmake_dir / "gpr_optimConfigVersion.cmake").write_text(render_version("0.0.0"))
         src = root / "check"
         src.mkdir()
-        (src / "CMakeLists.txt").write_text(_CHECK_CMAKELISTS)
+        (src / "CMakeLists.txt").write_text(
+            _CHECK_CMAKELISTS.replace("@ABI_MAJOR@", abi_major).replace(
+                "@ABI_MINOR@", abi_minor
+            )
+        )
         build = root / "check-build"
         subprocess.run(
             [
@@ -193,12 +220,13 @@ def check_layouts() -> None:
     cmake = shutil.which("cmake")
     if not cmake:
         raise SystemExit("cmake is not on PATH")
+    abi_major, abi_minor = read_c_abi()
     for libdir, includedir in (
         ("lib", "include"),
         ("lib/x86_64-linux-gnu", "include"),
         ("lib/x86_64-linux-gnu", "include/gpridge"),
     ):
-        _check_layout(cmake, libdir, includedir)
+        _check_layout(cmake, libdir, includedir, abi_major, abi_minor)
 
 
 def main() -> int:
@@ -207,10 +235,16 @@ def main() -> int:
     parser.add_argument("--libdir")
     parser.add_argument("--includedir")
     parser.add_argument("--version")
-    parser.add_argument("--abi-major", default="1")
-    parser.add_argument("--abi-minor", default="13")
+    abi_major, abi_minor = read_c_abi()
+    parser.add_argument("--abi-major", default=abi_major)
+    parser.add_argument("--abi-minor", default=abi_minor)
     parser.add_argument("--sanitize", default="none")
     parser.add_argument("--cxx-runtime", default="stdc++")
+    parser.add_argument(
+        "--eigen-include",
+        default="",
+        help="subdirectory of includedir that holds a bundled Eigen, empty for a system Eigen",
+    )
     parser.add_argument("--config", help="path of gpr_optimConfig.cmake")
     parser.add_argument("--version-file", help="path of gpr_optimConfigVersion.cmake")
     parser.add_argument("--check-layouts", action="store_true")
@@ -241,6 +275,7 @@ def main() -> int:
             args.abi_minor,
             args.sanitize,
             args.cxx_runtime,
+            args.eigen_include,
         )
     )
     Path(args.version_file).write_text(render_version(args.version))

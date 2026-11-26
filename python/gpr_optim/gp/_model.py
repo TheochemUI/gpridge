@@ -59,6 +59,34 @@ class Prediction:
         return float(np.sqrt(max(self.energy_variance, 0.0)))
 
 
+@dataclass(frozen=True)
+class TrainingSet:
+    """Owned arrays used to fit a GP surface."""
+
+    positions: np.ndarray
+    energies: np.ndarray
+    forces: np.ndarray
+
+
+@dataclass(frozen=True)
+class NoiseReport:
+    """Likelihood floor and numerical regularization, in variance units."""
+
+    configured_floor_variance: float
+    fitted_likelihood_variance: float
+    numerical_jitter_variance: float
+    effective_variance: float
+
+
+@dataclass(frozen=True)
+class FitDiagnostics:
+    """Summary of the most recent hyperparameter fit."""
+
+    iterations: int
+    stop_reason: str
+    optimizer_failed: bool
+
+
 def _rff_feature_count(value: int | str) -> int:
     """Return the integer sentinel (-1 for ``"auto"``, else count >= 0)."""
     if isinstance(value, bool):
@@ -189,6 +217,7 @@ class GaussianProcess(_CALC_BASE):
 
         # Underlying nanobind C++ object; rebuilt on each fit()
         self._gp = None
+        self._rgpot_surface = None
         self._atoms_config = None
         self._is_fit = False
 
@@ -393,6 +422,8 @@ class GaussianProcess(_CALC_BASE):
         gp.optimize(obs)
 
         self._gp = gp
+        if self._rgpot_surface is not None:
+            self._rgpot_surface._reset_model(gp)
         self._is_fit = True
         return self
 
@@ -417,12 +448,129 @@ class GaussianProcess(_CALC_BASE):
         obs.G = np.array(self._gradients, dtype=np.float64)
         return obs
 
+    def train_marginal_likelihood(self) -> dict:
+        """Refit the current observations with the marginal-likelihood path."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        return dict(self._gp.train_marginal_likelihood(self.to_observation()))
+
+    def append_fixed(self, atoms_list: Sequence):
+        """Append evaluated geometries without changing fitted hyperparameters.
+
+        Returns the combined core ``Observation`` used to refresh the posterior.
+        HS-SVD fits must first call ``train_marginal_likelihood()``, which
+        materializes the Cholesky factor required for this update.
+        """
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        if self._gp.get_hssvd_backend():
+            raise RuntimeError(
+                "append_fixed requires a Cholesky posterior after an HS-SVD "
+                "fit; call train_marginal_likelihood()"
+            )
+
+        from gpr_optim._core import Observation
+
+        positions = []
+        energies = []
+        gradients = []
+        atoms_values = []
+        for atoms in atoms_list:
+            self._validate_geometry(atoms)
+            energy = float(atoms.get_potential_energy())
+            forces = np.asarray(atoms.get_forces(), dtype=np.float64)
+            position = atoms.get_positions().reshape(-1).astype(np.float64)
+            gradient = (-forces).reshape(-1)
+            positions.append(position)
+            energies.append(energy)
+            gradients.append(gradient)
+            atoms_values.append((position, energy, gradient))
+        if not positions:
+            raise ValueError("atoms_list must contain at least one geometry")
+
+        new_observations = Observation()
+        new_observations.R = np.asarray(positions, dtype=np.float64)
+        new_observations.E = np.asarray(energies, dtype=np.float64).reshape(-1, 1)
+        new_observations.G = np.asarray(gradients, dtype=np.float64)
+        combined = self._gp.append_fixed(self.to_observation(), new_observations)
+        for position, energy, gradient in atoms_values:
+            self._positions.append(position)
+            self._energies.append(energy)
+            self._gradients.append(gradient)
+        return combined
+
+    def calibrate_forces(
+        self, atoms_list: Sequence, nominal_probability: float = 0.95
+    ) -> dict:
+        """Calibrate force uncertainty against evaluated held-out geometries."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+
+        from gpr_optim._core import Observation
+
+        positions = []
+        energies = []
+        gradients = []
+        for atoms in atoms_list:
+            self._validate_geometry(atoms)
+            positions.append(atoms.get_positions().reshape(-1).astype(np.float64))
+            energies.append(float(atoms.get_potential_energy()))
+            gradients.append(
+                (-np.asarray(atoms.get_forces(), dtype=np.float64)).reshape(-1)
+            )
+        if not positions:
+            raise ValueError("atoms_list must contain at least one geometry")
+
+        held_out = Observation()
+        held_out.R = np.asarray(positions, dtype=np.float64)
+        held_out.E = np.asarray(energies, dtype=np.float64).reshape(-1, 1)
+        held_out.G = np.asarray(gradients, dtype=np.float64)
+        return dict(self._gp.calibrate_forces(held_out, float(nominal_probability)))
+
+    def calibrate_loo(self, nominal_probability: float = 0.95) -> dict:
+        """Calibrate uncertainty by leave-one-out residuals."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        return dict(self._gp.calibrate_loo(float(nominal_probability)))
+
     # ---- Prediction API --------------------------------------------
 
     def predict(self, atoms) -> Tuple[float, np.ndarray]:
         """Return (energy, forces) predicted by the GP at ``atoms``."""
         result = self._predict_energy_forces(atoms)
         return result.energy, result.forces
+
+    def _atoms_at(self, x):
+        """Return an Atoms query from an Atoms object or position array."""
+        if hasattr(x, "get_positions"):
+            return x
+        if self._template_atoms is None:
+            raise RuntimeError("a position-array query requires template_atoms")
+        positions = np.asarray(x, dtype=np.float64)
+        expected = (len(self._template_atoms), 3)
+        if positions.size != expected[0] * expected[1]:
+            raise ValueError(
+                f"positions must contain {expected[0] * expected[1]} values"
+            )
+        atoms = self._template_atoms.copy()
+        atoms.positions = positions.reshape(expected)
+        return atoms
+
+    def energy(self, x) -> float:
+        """Posterior-mean energy at an Atoms object or position array."""
+        return self.predict(self._atoms_at(x))[0]
+
+    def forces(self, x) -> np.ndarray:
+        """Posterior-mean ASE forces at an Atoms object or position array."""
+        return self.predict(self._atoms_at(x))[1]
+
+    def energy_and_forces(self, x) -> tuple[float, np.ndarray]:
+        """Posterior-mean energy and ASE forces from one prediction."""
+        return self.predict(self._atoms_at(x))
+
+    def variance(self, x) -> float:
+        """Posterior predictive energy variance."""
+        return self.uncertainty(self._atoms_at(x))
 
     def predict_batch(
         self, atoms_list: Sequence, *, with_variance: bool = True
@@ -441,13 +589,18 @@ class GaussianProcess(_CALC_BASE):
         for atoms in items:
             self._validate_geometry(atoms)
         pos_matrix = np.vstack(
-            [np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1) for a in items]
+            [
+                np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1)
+                for a in items
+            ]
         )
         energies, gradients, var_e, var_g = self._gp.predict_batch(
             pos_matrix, with_variance=bool(with_variance)
         )
         n_atoms = len(items[0])
-        forces = -np.asarray(gradients, dtype=np.float64).reshape(len(items), n_atoms, 3)
+        forces = -np.asarray(gradients, dtype=np.float64).reshape(
+            len(items), n_atoms, 3
+        )
         force_var = (
             np.asarray(var_g, dtype=np.float64).reshape(len(items), n_atoms, 3)
             if var_g is not None
@@ -534,6 +687,50 @@ class GaussianProcess(_CALC_BASE):
         )
         return out.reshape(dir_arr.shape)
 
+    def predict_energy_variance_interval(
+        self, atoms_list: Sequence
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """Return certified (lower, upper) energy-variance bounds per geometry.
+
+        Requires an exact-kernel HS-SVD MAP model; the noise is the one the
+        trained factor inverts (see :meth:`noise_floor_report`). A negative
+        lower endpoint is clamped to zero when the upper endpoint is
+        nonnegative.
+        """
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        items = list(atoms_list)
+        if not items:
+            raise ValueError("atoms_list must be non-empty")
+        for atoms in items:
+            self._validate_geometry(atoms)
+        pos_matrix = np.vstack(
+            [np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1) for a in items]
+        )
+        lower, upper = self._gp.predict_energy_variance_interval(pos_matrix)
+        return (
+            np.asarray(lower, dtype=np.float64).reshape(-1),
+            np.asarray(upper, dtype=np.float64).reshape(-1),
+        )
+
+    def noise_floor_report(self) -> dict:
+        """Return the condition-floored noise and certificate gap of the fit."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        rep = self._gp.noise_floor_report()
+        return {
+            "sigma2_requested": float(rep.sigma2_requested),
+            "sigma2_floored": float(rep.sigma2_floored),
+            "certificate_gap": float(rep.certificate_gap),
+            "sigma2_interval": float(rep.sigma2_interval),
+            "floor_active": bool(rep.floor_active),
+            "certified": bool(rep.certified),
+        }
+
+    def hessian_action(self, x, direction) -> np.ndarray:
+        """Posterior-mean Hessian action at an Atoms object or positions."""
+        return self.predict_hessian_action(self._atoms_at(x), direction)
+
     def prediction_supported(self, atoms) -> bool:
         """Return True when the trained kernel supports ``atoms``."""
         if not self._is_fit:
@@ -563,10 +760,24 @@ class GaussianProcess(_CALC_BASE):
 
     @property
     def fit_iterations(self) -> int:
-        """Optimizer iterations of the last fit, or -1 if unfitted."""
+        """Optimizer iterations of the last fit, or -1 if unfitted.
+
+        With rgmin this is the SCG steps plus the L-BFGS fallback steps; with
+        the builtin SCG it is the SCG steps only.
+        """
         if not self._is_fit:
             return -1
         return int(self._gp.fit_iterations())
+
+    @property
+    def fit_restarts(self) -> int:
+        """Restarts of the last fit, or -1 if unfitted.
+
+        Only ``train_marginal_likelihood`` restarts, at most once.
+        """
+        if not self._is_fit:
+            return -1
+        return int(self._gp.fit_restarts())
 
     @property
     def fit_stop_reason(self) -> str:
@@ -574,6 +785,75 @@ class GaussianProcess(_CALC_BASE):
         if not self._is_fit:
             return "unset"
         return str(self._gp.fit_stop_reason())
+
+    @property
+    def hyperparameters(self) -> dict:
+        """Fitted kernel and noise parameters as owned Python values."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        return {
+            "length_scales": np.asarray(
+                self._gp.get_length_scales(), dtype=np.float64
+            ).copy(),
+            "signal_variance": float(self._gp.get_magn_sigma2()),
+            "likelihood_variance": float(self._gp.get_noise_sigma2()),
+            "numerical_jitter_variance": float(self._gp.get_jitter()),
+        }
+
+    @property
+    def training_set(self) -> TrainingSet:
+        """Copy of positions, energies, and ASE forces used by the model."""
+        n_atoms = len(self._template_atoms) if self._template_atoms is not None else 0
+        n_observations = len(self._positions)
+        return TrainingSet(
+            positions=np.asarray(self._positions, dtype=np.float64)
+            .reshape(n_observations, n_atoms, 3)
+            .copy(),
+            energies=np.asarray(self._energies, dtype=np.float64).copy(),
+            forces=(-np.asarray(self._gradients, dtype=np.float64))
+            .reshape(n_observations, n_atoms, 3)
+            .copy(),
+        )
+
+    @property
+    def noise_report(self) -> NoiseReport:
+        """Likelihood floor, fitted noise, jitter, and their effective sum."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        likelihood = float(self._gp.get_noise_sigma2())
+        jitter = float(self._gp.get_jitter())
+        return NoiseReport(
+            configured_floor_variance=float(
+                self._gpr_params.get("gp_sigma2", 0.0)
+            ),
+            fitted_likelihood_variance=likelihood,
+            numerical_jitter_variance=jitter,
+            effective_variance=likelihood + jitter,
+        )
+
+    @property
+    def fit_diagnostics(self) -> FitDiagnostics:
+        """Optimizer status for the most recent fit."""
+        failed = bool(self._gp.failed_optimizer) if self._is_fit else False
+        return FitDiagnostics(
+            iterations=self.fit_iterations,
+            stop_reason=self.fit_stop_reason,
+            optimizer_failed=failed,
+        )
+
+    def as_calculator(self):
+        """Return this surface as an ASE Calculator."""
+        return self
+
+    def as_rgpot(self):
+        """Return the trained model through rgpot's PotentialBase interface."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        from gpr_optim._core import RgpotGPSurface
+
+        if self._rgpot_surface is None:
+            self._rgpot_surface = RgpotGPSurface(self._gp)
+        return self._rgpot_surface
 
     @property
     def rff_selection(self) -> dict:
