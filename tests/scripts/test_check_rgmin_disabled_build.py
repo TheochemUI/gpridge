@@ -109,6 +109,31 @@ def test_unreached_guarded_file_fails_the_check(tmp_path, monkeypatch):
     assert code == 1
 
 
+def test_unconfigured_source_is_not_a_hole(tmp_path, monkeypatch):
+    root = tmp_path / "src"
+    build = tmp_path / "build"
+    root.mkdir()
+    build.mkdir()
+    header = root / "used.hpp"
+    header.write_text("#ifdef USE_RGMIN\n#endif\n")
+    pentamer = root / "DimerPentamerCallsTest.cpp"
+    pentamer.write_text("#ifdef USE_RGMIN\n#endif\n")
+    compile_commands(root, ["tu.o"])
+    (build / "compile_commands.json").write_text(
+        (root / "compile_commands.json").read_text()
+    )
+    used = header.resolve()
+    code = run_check(
+        load_checker(),
+        monkeypatch,
+        root,
+        build,
+        {used, pentamer.resolve()},
+        {"tu.o": [used]},
+    )
+    assert code == 0
+
+
 def test_unbuilt_object_is_built_then_checked(tmp_path, monkeypatch):
     root = tmp_path / "src"
     build = tmp_path / "build"
