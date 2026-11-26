@@ -271,8 +271,10 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     const auto measure = [&](const Eigen::VectorXd& x) {
         ++result.oracle_calls;
         auto measured = oracle(x);
-        if (config.secant.enabled() && std::isfinite(measured.first) &&
-            measured.second.size() == x.size() && measured.second.allFinite()) {
+        // A non-finite energy is still an observation. The secant then drops
+        // its reference energy instead of keeping the previous geometry's.
+        if (config.secant.enabled() && measured.second.size() == x.size() &&
+            measured.second.allFinite()) {
             const bool had_reference =
                 secant.referencePosition().size() == x.size();
             const bool moved =
@@ -463,6 +465,13 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         bool secant_prior_moved = false;
         if (config.secant.quadratic_prior_mean && secant.available() &&
             prior_secant_pairs != secant.pairs()) {
+            // referenceEnergy() throws when the accepted geometry had a
+            // non-finite oracle energy. Refuse that pair here, with the
+            // reason, instead of aborting inside the accessor.
+            if (!secant.hasReferenceEnergy())
+                throw std::runtime_error(
+                    "secant quadratic prior mean requires a finite oracle "
+                    "energy at the reference geometry");
             session.gp.setSecantQuadraticPrior(
                 secant.referencePosition(), secant.referenceGradient(),
                 secant.hessian(), secant.referenceEnergy());
