@@ -3185,7 +3185,11 @@ ProposalAcquisitionTarget holdOieUnsupportedImages(
 /// for any cap above the 0.2 A band trust. A step that saturates a cap
 /// inside that trust and does not reduce the residual has stopped on a
 /// curvature limit cycle: when that residual is already inside
-/// kappa * cap, the next cap is 1/kappa. A descent that is still
+/// kappa * cap and at most 2 eV/A, the next cap is 1/kappa. That length
+/// changes the force by 1 eV/A, so it stays within a factor of two of
+/// the Newton step only up to 2 eV/A. A larger residual keeps the
+/// configured cap: 1/kappa would undershoot the Newton step and stall
+/// a descent the trust still finishes. A descent that is still
 /// improving, or that never saturates the cap, is unchanged.
 struct CurvatureStepCap {
     bool saturated = false;
@@ -3215,6 +3219,15 @@ struct CurvatureStepCap {
               force_motion > 0.0 && force_motion < kappa * max_move)) {
             return used;
         }
+        // F/kappa is the Newton step and 1/kappa changes the force by
+        // 1 eV/A, so the ratio of the two lengths is F. Above 2 eV/A the
+        // stored 1/kappa cap is more than twice shorter than that Newton
+        // step. The extended LJ pentamer hits this at F = 11 eV/A
+        // (kappa 164 /A^2): the 0.1 A trust reaches the reference
+        // barrier and 0.006 A does not. The narrow climb (F about 1.8)
+        // and the Muller-Brown handoff (F about 1.2) stay under it.
+        constexpr double kNewtonAgreement = 2.0;
+        if (force_motion > kNewtonAgreement) return used;
         constexpr double kFloor = 1.0e-4;
         const double shrunk = std::max(1.0 / kappa, kFloor);
         if (shrunk < used) {
