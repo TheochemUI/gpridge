@@ -237,6 +237,12 @@ class GPNEBSession(ObservableDriver):
         GP model profile copied onto ``GPNEBConfig``. ``None`` keeps the
         library profile. Strings are ``"gprd_zbl"``, ``"chemgp"`` and
         ``"extended"``.
+    vibrational_stencil : {"full", "vibrational"}, default "full"
+        Coordinates the true-oracle Hessian stencil displaces. ``"full"``
+        measures every Cartesian coordinate and the resolution includes the
+        rigid columns. ``"vibrational"`` displaces only the vibrational
+        directions and can call a borderline mode resolved where ``"full"``
+        calls it unresolved.
     geometric_spring : bool, default False
         Use the geometric (cubic-potential) spring, which keeps dense bands
         from developing a stiff-spring instability
@@ -329,6 +335,7 @@ class GPNEBSession(ObservableDriver):
         dimer_imspe_soft_threshold: float = 0.0,
         theta_shift_skip_tol: float = 0.0,
         theta_shift_skip_auto: bool = False,
+        vibrational_stencil: str = "full",
         logfile: Any = None,
         trajectory: Any = None,
     ):
@@ -365,6 +372,9 @@ class GPNEBSession(ObservableDriver):
         self.dimer_imspe_soft_threshold = float(dimer_imspe_soft_threshold)
         self.theta_shift_skip_tol = float(theta_shift_skip_tol)
         self.theta_shift_skip_auto = bool(theta_shift_skip_auto)
+        self.vibrational_stencil = str(vibrational_stencil).lower()
+        if self.vibrational_stencil not in ("full", "vibrational"):
+            raise ValueError("vibrational_stencil must be full or vibrational")
 
         self.prepared: Optional[PreparedGPNEB] = None
         self.result: Optional[GPNEBSessionResult] = None
@@ -579,7 +589,12 @@ class GPNEBSession(ObservableDriver):
             ``self.prepared``.
         """
         from gpr_optim._api import default_gpr_parameters
-        from gpr_optim._core import GPNEBConfig, NEBMode, OCINEBConfig
+        from gpr_optim._core import (
+            GPNEBConfig,
+            NEBMode,
+            OCINEBConfig,
+            VibrationalStencil,
+        )
 
         n_atoms = len(self.images[0])
         template = self.images[0].copy()
@@ -618,6 +633,11 @@ class GPNEBSession(ObservableDriver):
         cfg.verbose = self.verbose
         cfg.theta_shift_skip_tol = self.theta_shift_skip_tol
         cfg.theta_shift_skip_auto = self.theta_shift_skip_auto
+        cfg.vibrational_stencil = (
+            VibrationalStencil.Vibrational
+            if self.vibrational_stencil == "vibrational"
+            else VibrationalStencil.Full
+        )
         cfg.acquisition = map_acquisition(self.acquisition)
         profile = resolve_model_profile(self.model_profile)
         if profile is not None:

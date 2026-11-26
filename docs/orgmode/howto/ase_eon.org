@@ -330,7 +330,7 @@ otherwise.
 
 =libgpr_engine.so= is built by the Meson target =gpr_engine=. A wheel build
 or =do_install= installs it. It exports the generic engine C ABI of rgpot
-(=gpr/potentials/rgpot_engine_c_abi.h=, ABI 1.5 with layout revision 1;
+(=gpr/potentials/rgpot_engine_c_abi.h=, ABI 1.11 with layout revision 1;
 positions in Angstrom, energies in eV, forces in eV/Angstrom). The host
 chooses the backend by choosing which library it opens. The comments of
 =tests/gpr/potentials/GprEngineLoaderContractTest.cpp= record what eOn's
@@ -353,9 +353,10 @@ rgpot's own engine loader (=EnginePotential::load= in rgpot-core) also
 resolves =rgpot_engine_abi_stamp=, which returns the major, the minor and
 the layout revision. At the rgpot revision this tree pins, it requires the
 same major and the same layout revision, and a plugin minor no greater than
-the host minor (5). It reads a library without the symbol as 1.0, layout
-revision 1, and refuses it with "engine ABI stamp 1.0 (layout 1) cannot serve
-host stamp 1.5 (layout 1)".
+the host minor (11). A library without the symbol is served as 1.0, layout
+revision 1, without the later optional symbols. A newer minor, for example
+"engine ABI stamp 1.12 (layout 1) cannot serve host stamp 1.11 (layout 1)",
+or a different major or layout, is refused.
 
 The block repeats steps 1 to 4 from Python with =ctypes= and reads the
 stamp. It then passes two other blobs: a valid gate struct and 16 zero
@@ -388,7 +389,7 @@ class Stamp(ctypes.Structure):
 
 lib.rgpot_engine_abi_stamp.restype = Stamp
 stamp = lib.rgpot_engine_abi_stamp()
-assert (stamp.abi_major, stamp.abi_minor, stamp.layout_revision) == (1, 5, 1)
+assert (stamp.abi_major, stamp.abi_minor, stamp.layout_revision) == (1, 11, 1)
 
 err = ctypes.create_string_buffer(512)
 handle = lib.rgpot_engine_create(None, 0, err, 512)
