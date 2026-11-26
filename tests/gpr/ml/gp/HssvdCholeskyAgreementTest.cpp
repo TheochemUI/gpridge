@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 
 namespace {
@@ -831,6 +832,95 @@ TEST(HssvdCholeskyAgreement, IntegratedJointCovarianceMatchesItsMarginals)
             EXPECT_TRUE(
                 (predictive.G - latent.G)
                     .isApprox(gpr::FieldMatrixd::Constant(2, 6, noise), 1e-8));
+        }
+    }
+}
+
+class StableVarianceScope {
+public:
+    explicit StableVarianceScope(bool enabled)
+        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
+    {
+        gpr::linalg::configureStablePosteriorVariance(enabled);
+    }
+    ~StableVarianceScope()
+    {
+        gpr::linalg::configureStablePosteriorVariance(previous_);
+    }
+    StableVarianceScope(const StableVarianceScope&) = delete;
+    StableVarianceScope& operator=(const StableVarianceScope&) = delete;
+
+private:
+    bool previous_;
+};
+
+/// The Laplace factors are split over the ranks, and each rank sums its own
+/// before one collective assembles the covariance. A stable variance that is
+/// refused inside one rank's loop used to leave that rank alone outside the
+/// collective, and the others waited in it for good. Every rank has to reach
+/// the collective and then raise the same error; the launcher's timeout is the
+/// check for a rank that does not.
+TEST(HssvdCholeskyAgreement, StableLaplaceVarianceRaisesOnEveryRank)
+{
+    enum class Reduction { Covariance, Functional, Moments };
+    for (const auto reduction:
+         {Reduction::Covariance, Reduction::Functional, Reduction::Moments}) {
+        SCOPED_TRACE(static_cast<int>(reduction));
+        auto cfg = twoAtomConfig();
+        gpr::GaussianProcessRegression gp;
+        configure(gp, trainingSet(), cfg, false);
+        gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        gp.setVarianceConvention(
+            gpr::GaussianProcessRegression::VarianceConvention::Latent);
+        const gpr::EigenMatrix positions = queryAt(1.05);
+        Eigen::VectorXd weights = Eigen::VectorXd::Zero(7);
+        weights(0) = 1.0;
+        weights(3) = -0.5;
+        const auto reduce = [&]() {
+            switch (reduction) {
+                case Reduction::Covariance: {
+                    gpr::EigenMatrix covariance;
+                    gp.calculateObservationPosteriorCovariance(positions,
+                                                               covariance);
+                    return covariance.allFinite();
+                }
+                case Reduction::Functional:
+                    return std::isfinite(
+                        gp.calculateObservationFunctionalVariance(positions,
+                                                                  weights));
+                case Reduction::Moments:
+                default: {
+                    gpr::Observation query;
+                    query.R = positions;
+                    gp.calculateVarianceLaplace(query);
+                    return query.E.allFinite() && query.G.allFinite();
+                }
+            }
+        };
+
+        {
+            const StableVarianceScope stable(true);
+            ASSERT_NO_THROW(EXPECT_TRUE(reduce()))
+                << "the unmodified factors must give a finite variance";
+        }
+
+        const bool owned = gp.scaleLaplaceFactorForTesting(0, 1.0e-3);
+#ifndef GPR_LINALG_SCALAPACK
+        ASSERT_TRUE(owned) << "one rank owns every factor";
+#else
+        (void)owned;
+#endif
+        {
+            const StableVarianceScope stable(true);
+            EXPECT_THROW(reduce(), gpr::linalg::StableVarianceError);
+            EXPECT_THROW(reduce(), gpr::linalg::StableVarianceError)
+                << "the refusal is repeatable, so no rank is left in a "
+                   "half-finished collective";
+        }
+        {
+            const StableVarianceScope stable(false);
+            EXPECT_NO_THROW(static_cast<void>(reduce()))
+                << "only the stable variance refuses a negative value";
         }
     }
 }

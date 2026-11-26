@@ -493,6 +493,7 @@ struct CliArgs {
     // it uses with gprd.
     const char* uncertainty_mode = nullptr;      // --uncertainty-mode
     std::string variance_convention = "latent";  // --gp-variance-convention
+    bool stable_posterior_variance = false;      // --stable-posterior-variance
     const char* hyperparameter_mode = nullptr;   // --hyperparameter-mode
     const char* rgsaddle_library = nullptr;      // --rgsaddle-library
     const char* index_test = nullptr;            // --index-test dimer|lanczos
@@ -1019,6 +1020,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Reported posterior variance: latent (nugget-free, every backend agrees) "
      "or "
      "predictive (classic get_variance.m, nugget included). Default latent."},
+    {"GP model", "--stable-posterior-variance",
+     "Use cancellation-free posterior variances and the local spectral floor. "
+     "TOML key uncertainty.stable_posterior_variance. Default false."},
     {"GP model", "--uncertainty-mode <mode>",
      "One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, "
      "bma. Default map when unset. Unknown non-null values exit with an "
@@ -1835,6 +1839,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.use_delta_method = neb_cfg.use_delta_method;
     a.rff_features = neb_cfg.rff_features;
     a.rff_force_tol_fraction = neb_cfg.rff_force_tol_fraction;
+    a.stable_posterior_variance = neb_cfg.stable_posterior_variance;
     a.use_hssvd_solver = neb_cfg.use_hssvd_solver;
     a.use_hssvd_objective_contractions =
         neb_cfg.use_hssvd_objective_contractions;
@@ -2288,6 +2293,9 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     strOpt("--gp-variance-convention", a.variance_convention);
+    parser.add(Option("--stable-posterior-variance").handler([&a]() {
+        a.stable_posterior_variance = true;
+    }));
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
     cstrOpt("--index-test", a.index_test);
@@ -2739,6 +2747,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
     add("variance_convention", a.variance_convention);
+    add("stable_posterior_variance", bstr(a.stable_posterior_variance));
     add("hyperparameter_mode", cstr(a.hyperparameter_mode));
     add("rgsaddle_library", cstr(a.rgsaddle_library));
     add("index_test", cstr(a.index_test));
@@ -3994,6 +4003,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.output_scale_floor = cli.output_scale_floor;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
+    config.stable_posterior_variance = cli.stable_posterior_variance;
     config.learn_likelihood_noise = cli.gp_learn_noise;
     config.robust_nu = cli.gp_robust_nu;
     config.fit_step_stop = cli.gp_fit_step_stop;
@@ -4239,6 +4249,8 @@ static int runGprn(int argc, char** argv)
     pot::resetOracleEvaluations();
 
     auto cli = parseCli(argc, argv);
+    gpr::linalg::configureStablePosteriorVariance(
+        cli.stable_posterior_variance);
     gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     gpr::linalg::configureTileThreads(cli.linalg_threads);

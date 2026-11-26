@@ -22,6 +22,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"
 #endif
+#include "../../../gpr/linalg/ExactSchur.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
@@ -524,6 +525,25 @@ TEST(GPNEBConfigTest, AutomaticRffSelectionSurvivesClassicModelProfiles)
         EXPECT_THROW(gpr::neb::applyConfigToGP(config, gp),
                      std::invalid_argument);
     }
+}
+
+TEST(GPNEBConfigTest, StablePosteriorVarianceFollowsTheConfig)
+{
+    const bool previous = gpr::linalg::stablePosteriorVarianceEnabled();
+    gpr::GaussianProcessRegression gp;
+    gpr::InputParameters params = makeTwoAtomGPParams();
+    gpr::AtomsConfiguration atoms = makeTwoAtomGPConfig();
+    gp.initialize(params, atoms);
+
+    gpr::neb::GPNEBConfig config;
+    EXPECT_FALSE(config.stable_posterior_variance);
+    config.stable_posterior_variance = true;
+    gpr::neb::applyConfigToGP(config, gp);
+    EXPECT_TRUE(gpr::linalg::stablePosteriorVarianceEnabled());
+    config.stable_posterior_variance = false;
+    gpr::neb::applyConfigToGP(config, gp);
+    EXPECT_FALSE(gpr::linalg::stablePosteriorVarianceEnabled());
+    gpr::linalg::configureStablePosteriorVariance(previous);
 }
 
 // A GP mode builds its Gaussian process through gp_setup. A config without
