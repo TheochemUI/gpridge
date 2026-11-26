@@ -489,15 +489,15 @@ TEST(ParameterLoading, ExplicitCustomPriorRoundTripsAndZeroIsStillRejected)
     }
 }
 
-TEST(ParameterLoading, SchemaVersionSixRoundTripsAndRejectsNewerVersions)
+TEST(ParameterLoading, SchemaVersionFiveRoundTripsAndRejectsNewerVersions)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 5u);
     {
         std::ifstream doc("docs/orgmode/development/design/params_capnp.org");
         ASSERT_TRUE(doc.is_open());
         const std::string text((std::istreambuf_iterator<char>(doc)),
                                std::istreambuf_iterator<char>());
-        EXPECT_NE(text.find("=currentSchemaVersion=\nis 6."),
+        EXPECT_NE(text.find("=currentSchemaVersion=\nis 5."),
                   std::string::npos);
     }
 
@@ -646,10 +646,8 @@ TEST(ParameterLoading, DevelopSchemaVersionFourOmittedPriorStaysZero)
     std::filesystem::remove(path);
 }
 
-TEST(ParameterLoading, SchemaVersionFiveOmittedPriorStaysZero)
+TEST(ParameterLoading, SchemaVersionFiveOmittedPriorUsesPublishedDefault)
 {
-    // Version 5 is the vibrational stencil revision. An omitted prior
-    // keeps the older meaning of zeros.
     const auto cfg = twoAtomsForCapnpInit();
     capnp::MallocMessageBuilder message;
     auto written = message.initRoot<gpr::schema::InputParameters>();
@@ -668,37 +666,7 @@ TEST(ParameterLoading, SchemaVersionFiveOmittedPriorStaysZero)
 
     gpr::io::UnifiedConfigMessage unified(path.string());
     EXPECT_EQ(unified.reader().getSchemaVersion(), 5u);
-    gpr::InputParameters via;
-    gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
-    EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);
-    EXPECT_DOUBLE_EQ(via.prior_nu.value, 0.0);
-    EXPECT_DOUBLE_EQ(via.prior_s2.value, 0.0);
-    gpr::GaussianProcessRegression model;
-    EXPECT_THROW(model.initialize(via, cfg), std::invalid_argument);
-    std::filesystem::remove(path);
-}
-
-TEST(ParameterLoading, SchemaVersionSixOmittedPriorUsesPublishedDefault)
-{
-    const auto cfg = twoAtomsForCapnpInit();
-    capnp::MallocMessageBuilder message;
-    auto written = message.initRoot<gpr::schema::InputParameters>();
-    written.setSchemaVersion(6);
-    written.getGpr().setGpSigma2(1e-4);
-    EXPECT_FALSE(written.getGpr().hasPrior());
-    const auto bytes = capnp::messageToFlatArray(message);
-    const auto path =
-        std::filesystem::temp_directory_path() / "v6-omitted-prior.capnp.bin";
-    {
-        std::ofstream out(path, std::ios::binary);
-        const auto raw = bytes.asBytes();
-        out.write(reinterpret_cast<const char*>(raw.begin()),
-                  static_cast<std::streamsize>(raw.size()));
-    }
-
-    gpr::io::UnifiedConfigMessage unified(path.string());
-    EXPECT_EQ(unified.reader().getSchemaVersion(), 6u);
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 5u);
     gpr::InputParameters via;
     gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
     EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);
