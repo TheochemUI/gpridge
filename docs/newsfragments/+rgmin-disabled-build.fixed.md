@@ -1,5 +1,6 @@
-Configuring with `-Duse_rgmin=disabled` compiles again. That build also
-passes `-Duse_anneal=disabled`, because the anneal stage needs rgmin. The
+Configuring with `-Duse_rgmin=disabled` compiles again. `use_anneal`
+follows `use_rgmin` when it is auto or left unset. Meson reports an error
+only when anneal is explicitly enabled while rgmin is disabled. The
 builtin SCG fit still records when the exact NLML Hessian-vector product
 was unavailable, and the SCG product checks keep their final-parameter
 tolerance. `test_rgmin_disabled_compiles` recompiles the guarded sources

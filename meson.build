@@ -1406,13 +1406,23 @@ cinstall_targets = []
 
 # The global stage before the local MAP fit: anneal's box ensemble over
 # the hyperparameter box, driven through the rgmin callbacks.
+# auto, the unset default, follows rgmin. An explicit enable with rgmin
+# off is an error below; it is not turned off quietly. Promoting auto to
+# enabled is what reaches the wrap: a dependency left at auto does not,
+# and the stage would vanish with no error.
 anneal_opt = get_option('use_anneal')
-if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
-    # A dependency that is only auto never reaches the wrap's fallback, so
-    # the stage was absent from every build that did not ask for it.
+rgmin_found = false
+if is_variable('rgmin_dep')
+    rgmin_found = rgmin_dep.found()
+endif
+if anneal_opt.auto()
+    anneal_opt = anneal_opt.enable_auto_if(rgmin_found)
+    anneal_opt = anneal_opt.disable_auto_if(not rgmin_found)
+endif
+if anneal_opt.enabled() and rgmin_found
     anneal_dep = dependency(
         'anneal-core',
-        required: anneal_opt.enabled(),
+        required: true,
         allow_fallback: true,
         default_options: [
             'with_tests=false',

@@ -1236,7 +1236,7 @@ TEST(GprnCliTest, AnnealStageIsCompiledByDefault)
 #ifdef USE_ANNEAL
     SUCCEED();
 #else
-    FAIL() << "use_anneal is enabled in meson_options.txt";
+    FAIL() << "auto use_anneal follows use_rgmin; this build has rgmin";
 #endif
 }
 
