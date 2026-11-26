@@ -6,10 +6,6 @@
 
 #include <capnp/message.h>
 #include <capnp/serialize.h>
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <optional>
 #include <string>
@@ -77,6 +73,8 @@ struct NebDriverConfig {
     std::string training_product_library;
     /// IRC saddle step: "measured" or "model".
     std::string irc_saddle_hessian = "measured";
+    /// Oracle stencil: "full" or "vibrational".
+    std::string vibrational_stencil = "full";
 };
 
 /**
@@ -136,7 +134,8 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
  *         union not set to neb).
  */
 void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
-                             gpr::neb::GPNEBConfig& config);
+                             gpr::neb::GPNEBConfig& config,
+                             bool validate_rigid_deflation = true);
 
 /**
  * @brief Materialize a gpr::neb::OCINEBConfig (the --use-mmf / --mmf-*

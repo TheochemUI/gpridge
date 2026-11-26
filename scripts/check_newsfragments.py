@@ -14,10 +14,12 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from re import fullmatch
 
 ROOT = Path(__file__).resolve().parents[1]
 # towncrier also skips placeholder files such as .gitkeep.
 IGNORED = {".gitignore", ".gitkeep", ".keep", "README.md", "template.md"}
+ISSUE_OR_ORPHAN = r"(?:[0-9]+|\+[A-Za-z0-9][A-Za-z0-9.-]*)"
 
 
 def tracked_files() -> list[str]:
@@ -29,6 +31,15 @@ def tracked_files() -> list[str]:
         text=True,
     ).stdout
     return [p for p in out.split("\0") if p]
+
+
+def fragment_name_error(name: str, types: set[str]) -> str | None:
+    suffixes = name.split(".")
+    if len(suffixes) < 3 or suffixes[-1] != "md" or suffixes[-2] not in types:
+        return f"name must end in .<type>.md with type in {sorted(types)}"
+    if fullmatch(ISSUE_OR_ORPHAN, ".".join(suffixes[:-2])) is None:
+        return "stem must be a numeric issue id or a +orphan topic"
+    return None
 
 
 def main() -> int:
@@ -47,11 +58,9 @@ def main() -> int:
         if Path(path).parent.as_posix() != directory:
             errors.append(f"{path}: fragments sit directly in {directory}/")
             continue
-        suffixes = Path(path).name.split(".")
-        if len(suffixes) < 3 or suffixes[-1] != "md" or suffixes[-2] not in types:
-            errors.append(
-                f"{path}: name must end in .<type>.md with type in {sorted(types)}"
-            )
+        error = fragment_name_error(Path(path).name, types)
+        if error:
+            errors.append(f"{path}: {error}")
     for error in errors:
         print(error, file=sys.stderr)
     return 1 if errors else 0

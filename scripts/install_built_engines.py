@@ -5,13 +5,33 @@
 missing. Optional engines (``use_lammps=auto`` with no ``liblammps_engine.so``,
 and every driver under ``engines/<name>/``) are therefore not install
 targets. This script copies a file only when it is already in the build tree.
+
+The torch engines (``libuma_engine.so``, ``libmetatomic_engine.so``) are
+built in rgpot's ``CppCore`` tree, which a subproject does not install, and
+the drivers load them by name from the library directory, so they are
+installed here too.
+
+A copy is not relinked, so it keeps the run path of the build. Entries in the
+build or source tree go when the build directory does, and the loader would
+search them first, so they are dropped from the copy, the library directory
+is put first (``$ORIGIN`` for a library) to find the libraries installed
+beside it, and the result is written as an RPATH, which also applies to the
+copy's own dependencies.
 """
 
 from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
+
+TORCH_ENGINES = (
+    os.path.join("subprojects", "rgpot", "CppCore", "rgpot", "UmaPot", "libuma_engine.so"),
+    os.path.join(
+        "subprojects", "rgpot", "CppCore", "rgpot", "MetatomicPot", "libmetatomic_engine.so"
+    ),
+)
 
 
 def destination(prefix: str, path: str) -> str:
@@ -21,13 +41,43 @@ def destination(prefix: str, path: str) -> str:
     return os.path.join(prefix, path)
 
 
-def copy_if_present(src: str, destdir: str) -> None:
+def installed_run_path(current: str, trees: tuple[str, ...], origin: str = "$ORIGIN") -> str:
+    """``origin``, then the absolute entries of ``current`` outside ``trees``."""
+    kept = [origin]
+    for entry in current.split(":"):
+        if not entry or entry in kept or not os.path.isabs(entry):
+            continue
+        real = os.path.realpath(entry)
+        if any(real == tree or real.startswith(tree + os.sep) for tree in trees):
+            continue
+        kept.append(entry)
+    return ":".join(kept)
+
+
+def relocate(path: str, trees: tuple[str, ...], origin: str) -> None:
+    patchelf = shutil.which("patchelf")
+    if patchelf is None:
+        print(f"install_built_engines: no patchelf; {path} keeps the build's run path",
+              file=sys.stderr)
+        return
+    current = subprocess.run([patchelf, "--print-rpath", path], check=True,
+                             capture_output=True, text=True).stdout.strip()
+    subprocess.run([patchelf, "--force-rpath", "--set-rpath",
+                    installed_run_path(current, trees, origin), path], check=True)
+
+
+def copy_if_present(src: str, destdir: str, trees: tuple[str, ...] = (),
+                    origin: str = "$ORIGIN") -> None:
     if not os.path.isfile(src):
         return
     if os.environ.get("MESON_INSTALL_DRY_RUN"):
         return
     os.makedirs(destdir, exist_ok=True)
-    shutil.copy2(src, os.path.join(destdir, os.path.basename(src)))
+    target = os.path.join(destdir, os.path.basename(src))
+    shutil.copy2(src, target)
+    os.chmod(target, os.stat(target).st_mode | 0o200)
+    if trees:
+        relocate(target, trees, origin)
 
 
 def main() -> int:
@@ -36,18 +86,24 @@ def main() -> int:
         return 2
     prefix = os.environ["MESON_INSTALL_DESTDIR_PREFIX"]
     build = os.environ["MESON_BUILD_ROOT"]
+    trees = tuple(os.path.realpath(os.environ[name])
+                  for name in ("MESON_BUILD_ROOT", "MESON_SOURCE_ROOT") if os.environ.get(name))
     libdir = destination(prefix, sys.argv[1])
     bindir = destination(prefix, sys.argv[2])
     for name in ("liblammps_engine.so", "libcpmd_engine.so", "libcp2k_engine.so"):
-        copy_if_present(os.path.join(build, name), libdir)
+        copy_if_present(os.path.join(build, name), libdir, trees)
+    for relative in TORCH_ENGINES:
+        copy_if_present(os.path.join(build, relative), libdir, trees)
     engines = os.path.join(build, "subprojects", "rgpot", "engines")
     if os.path.isdir(engines):
-        copy_if_present(os.path.join(engines, "rgpot-lj"), bindir)
+        # The program finds the libraries in the library directory.
+        lib_from_bin = os.path.join("$ORIGIN", os.path.relpath(libdir, bindir))
+        copy_if_present(os.path.join(engines, "rgpot-lj"), bindir, trees, lib_from_bin)
         for dirpath, dirnames, filenames in os.walk(engines):
             dirnames[:] = [name for name in dirnames if not name.endswith(".p")]
             for filename in filenames:
                 if filename.endswith(".so"):
-                    copy_if_present(os.path.join(dirpath, filename), libdir)
+                    copy_if_present(os.path.join(dirpath, filename), libdir, trees)
     return 0
 
 

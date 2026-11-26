@@ -1,0 +1,59 @@
+diff --git a/src/core/Memory.cc b/src/core/Memory.cc
+index d9ffde3..f1de718 100644
+--- a/src/core/Memory.cc
++++ b/src/core/Memory.cc
+@@ -7,6 +7,9 @@
+ #include "slate/internal/Memory.hh"
+ #include "slate/Exception.hh"
+ 
++#include <cstdlib>
++#include <new>
++
+ namespace slate {
+ 
+ int Memory::num_devices_;
+@@ -120,8 +123,16 @@ void* Memory::alloc(int device, size_t size, blas::Queue* queue)
+     void* block;
+ 
+     if (device == HostNum) {
+-        //block = malloc(size);
+-        block = new char[size];
++        constexpr size_t alignment = 64;
++        const size_t request = size > 0 ? size : 1;
++#if defined(_WIN32)
++        block = _aligned_malloc(request, alignment);
++        if (block == nullptr)
++            throw std::bad_alloc();
++#else
++        if (posix_memalign(&block, alignment, request) != 0)
++            throw std::bad_alloc();
++#endif
+     }
+     else {
+         slate_assert( size <= block_size_ );
+@@ -147,8 +158,11 @@ void* Memory::alloc(int device, size_t size, blas::Queue* queue)
+ void Memory::free(void* block, int device)
+ {
+     if (device == HostNum) {
+-        //std::free(block);
+-        delete[] (char*)block;
++#if defined(_WIN32)
++        _aligned_free(block);
++#else
++        std::free(block);
++#endif
+     }
+     else {
+         #pragma omp critical(slate_memory)
+diff --git a/src/internal/internal_gemmA.cc b/src/internal/internal_gemmA.cc
+index 22886fd..c1b9c0f 100644
+--- a/src/internal/internal_gemmA.cc
++++ b/src/internal/internal_gemmA.cc
+@@ -109,6 +109,7 @@ void gemmA(internal::TargetType<Target::HostTask>,
+                             }
+                             else {
+                                 if (! C.tileExists( i, k, HostNum )) {
++                                    #pragma omp atomic write
+                                     c_tile_acquired = 1;
+                                     #pragma omp critical
+                                     {

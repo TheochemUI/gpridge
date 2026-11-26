@@ -10,6 +10,7 @@
 #include "Backend.h"
 #include "CholeskyUpdate.h"
 #include "EnvironmentGpuExecutor.h"
+#include "ExactSchur.h"
 #include "LocalExecutor.h"
 #include "MpiCommunicator.h"
 
@@ -122,6 +123,28 @@ public:
         return linalg::forward_solve_mat_colwise_squared_norm(L, B);
 #endif
     }
+
+    [[nodiscard]] Eigen::VectorXd bordered_cholesky_diagonal(
+        const EigenMatrix& L, const EigenMatrix& B,
+        const Eigen::VectorXd& prior)
+    {
+        if (!stablePosteriorVarianceEnabled())
+            return prior - forward_solve_mat_colwise_squared_norm(L, B);
+#ifdef GPR_LINALG_SCALAPACK
+        return linalg::bordered_cholesky_diagonal(L, B, prior, distributed());
+#else
+        return linalg::bordered_cholesky_diagonal(L, B, prior);
+#endif
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    /// choleskySchurRelativeError of the cached distributed factor of order
+    /// m. Collective.
+    [[nodiscard]] double cached_factor_schur_relative_error(int m)
+    {
+        return linalg::cachedFactorSchurRelativeError(m, distributed());
+    }
+#endif
 
     [[nodiscard]] Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                                 const Eigen::VectorXd& b)
@@ -246,10 +269,12 @@ public:
 
     [[nodiscard]] EigenMatrix forward_solve_mat_bilinear_distributed(
         const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b,
-        int m, int ncols)
+        int m, int ncols, const Eigen::VectorXd* prior = nullptr,
+        Eigen::VectorXd* posterior_diagonal = nullptr)
     {
         return linalg::forward_solve_mat_bilinear_distributed(
-            L, std::move(b_buf), desc_b, m, ncols, distributed());
+            L, std::move(b_buf), desc_b, m, ncols, distributed(), prior,
+            posterior_diagonal);
     }
 
     [[nodiscard]] Eigen::VectorXd
@@ -259,6 +284,17 @@ public:
     {
         return linalg::forward_solve_mat_colwise_squared_norm_distributed(
             L, std::move(b_buf), desc_b, m, ncols, distributed());
+    }
+
+    [[nodiscard]] Eigen::VectorXd bordered_cholesky_diagonal_distributed(
+        const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b,
+        int m, int ncols, const Eigen::VectorXd& prior)
+    {
+        if (!stablePosteriorVarianceEnabled())
+            return prior - forward_solve_mat_colwise_squared_norm_distributed(
+                               L, std::move(b_buf), desc_b, m, ncols);
+        return linalg::bordered_cholesky_diagonal_distributed(
+            L, std::move(b_buf), desc_b, m, ncols, prior, distributed());
     }
 
     [[nodiscard]] Eigen::VectorXd cholesky_inverse_diagonal_distributed(

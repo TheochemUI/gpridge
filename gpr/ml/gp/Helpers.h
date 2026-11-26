@@ -36,6 +36,8 @@ inline ScgCurvatureMode parseScgCurvatureMode(const std::string& value)
     if (value == "exact") return ScgCurvatureMode::EXACT;
     if (value == "finite_difference")
         return ScgCurvatureMode::FINITE_DIFFERENCE;
+    if (value == "nlml_hessian_vector")
+        return ScgCurvatureMode::NLML_HESSIAN_VECTOR;
     throw std::invalid_argument("Unknown SCG curvature_mode: " + value);
 }
 

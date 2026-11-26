@@ -46,6 +46,14 @@ class DependencyTestInputs(unittest.TestCase):
         for path in unused:
             self.assertFalse(path.exists(), path)
 
+    def test_dropping_rgpot_test_trees_keeps_the_registry_meson_reads(self):
+        content = b"abi_symbols | core posix | custom |\n"
+        registry = self.write("rgpot/CppCore/tests/registry.txt", content)
+        fixture = self.write("rgpot/CppCore/tests/test_potential.cpp")
+        vendor.drop_cpp_test_trees()
+        self.assertEqual(registry.read_bytes(), content)
+        self.assertFalse(fixture.exists(), fixture)
+
     def test_matching_stamp_with_missing_test_input_refreshes_wrap(self):
         self.write("anneal.wrap", b"[wrap-git]\ndirectory = anneal\nrevision = pinned\n")
         checkout = self.write("anneal/.gpridge-wrap-revision", b"pinned\n").parent
