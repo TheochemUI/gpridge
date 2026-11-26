@@ -24,11 +24,14 @@
 #define GPR_NEB_GPNEB_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -3160,6 +3163,66 @@ ProposalAcquisitionTarget holdOieUnsupportedImages(
     NEBBandObjective& objective, const Eigen::VectorXd& accepted_positions,
     const std::vector<char>& blocked_images);
 
+/// Trust cap for one L-BFGS band step.
+///
+/// The configured cap is kept while the residual is still falling, and
+/// for any cap above the 0.2 A band trust. A step that saturates a cap
+/// inside that trust and does not reduce the residual has stopped on a
+/// curvature limit cycle: when that residual is already inside
+/// kappa * cap, the next cap is 1/kappa. A descent that is still
+/// improving, or that never saturates the cap, is unchanged.
+struct CurvatureStepCap {
+    bool saturated = false;
+    double force_before = 0.0;
+    double limit = 0.0;
+
+    void reset() noexcept
+    {
+        saturated = false;
+        force_before = 0.0;
+        limit = 0.0;
+    }
+
+    [[nodiscard]] double resolve(double max_move, double kappa,
+                                 double force_motion)
+    {
+        double used = max_move;
+        if (limit > 0.0 && std::isfinite(limit) && limit < used) used = limit;
+        // 0.2 A is the band trust (warnIfMaxMoveExceedsTrustRegion).
+        // A larger cap is an unclipped step, not the limit cycle.
+        constexpr double kBandTrust = 0.2;
+        const bool stopped = saturated && std::isfinite(force_before) &&
+                             std::isfinite(force_motion) &&
+                             force_motion >= force_before * (1.0 - 1.0e-8);
+        if (!(stopped && std::isfinite(max_move) && max_move > 0.0 &&
+              max_move <= kBandTrust && kappa > 0.0 && std::isfinite(kappa) &&
+              force_motion > 0.0 && force_motion < kappa * max_move)) {
+            return used;
+        }
+        constexpr double kFloor = 1.0e-4;
+        const double shrunk = std::max(1.0 / kappa, kFloor);
+        if (shrunk < used) {
+            std::cout << "[band] curvature-cap " << used << " -> " << shrunk
+                      << " kappa=" << kappa << " force=" << force_motion
+                      << std::endl;
+            limit = shrunk;
+            used = shrunk;
+        }
+        return used;
+    }
+
+    void observe(double step_motion, double configured_max_move,
+                 double force_motion) noexcept
+    {
+        saturated = std::isfinite(step_motion) &&
+                    std::isfinite(configured_max_move) &&
+                    configured_max_move > 0.0 &&
+                    step_motion >= configured_max_move * (1.0 - 1.0e-8);
+        if (saturated && std::isfinite(force_motion))
+            force_before = force_motion;
+    }
+};
+
 class GlobalLBFGSOptimizer {
 public:
     explicit GlobalLBFGSOptimizer(GlobalLBFGSOptions options = {});
@@ -3210,12 +3273,14 @@ public:
     }
     // Curvature scale kappa = (s . y) / (s . s) along the most recent
     // accepted L-BFGS step -- the Rayleigh quotient of the (band) Hessian
-    // in the step direction. The trust-region cap is set to ~1/kappa so a
-    // single step lands near the Newton point instead of limit-cycling at
-    // residual force kappa * band_max_step (SymPy derivation: a static cap
-    // of 0.1 against the GP-mean curvature kappa ~ 1.8e3 eV/Ang^2 plateaus
-    // the band force at ~180 eV/Ang). Returns 0 when no curvature pair has
-    // been recorded yet.
+    // in the step direction. CurvatureStepCap turns this into the trust
+    // cap after a saturated step inside the 0.2 A band trust that did
+    // not reduce the residual, once that residual is inside kappa * cap.
+    // The next cap is 1/kappa, so the step leaves the limit cycle
+    // (a static cap of 0.1 against kappa ~ 1.8e3 eV/Ang^2 plateaus the
+    // band force near kappa * cap). A residual that is still falling
+    // keeps the configured cap.
+    // Returns 0 when no positive curvature pair has been recorded yet.
     [[nodiscard]] double lastCurvatureScale() const
     {
         if (s_history_.empty()) return 0.0;
@@ -3244,6 +3309,7 @@ private:
     Eigen::Index curvature_exclude_offset_ = -1;
     Eigen::Index curvature_exclude_len_ = 0;
     bool max_move_warned_ = false;
+    CurvatureStepCap curvature_cap_;
     uint64_t sketch_rng_state_ = 0;  // splitmix64 state; 0 = uninitialized
     // Nystrom-sketched chain Hessian H0. nullptr when sketch_h0_rank
     // is 0 (default = scalar H0). Lazily constructed on first step()
