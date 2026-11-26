@@ -1044,7 +1044,9 @@ Eigen::VectorXd FreeEnergySurrogate::locateSaddle(const Eigen::MatrixXd& path,
 
     const Eigen::VectorXd& scale = lengthscales_;
     const double prior_sd = std::sqrt(signal_variance_);
-    const double curvature_floor = 1e-12 * signal_variance_;
+    // Scaled Hessian eigenvalues have the unit of energy, the same unit as
+    // the prior standard deviation. The signal variance is that unit squared.
+    const double curvature_floor = 1e-12 * prior_sd;
     bool converged = false;
     Eigen::VectorXd modes;
     for (int step = 0; step <= kMaxSaddleSteps; ++step) {
