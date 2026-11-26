@@ -53,6 +53,9 @@ public:
                               std::size_t dim);
     static bool scgStallLatched(const gpr::GaussianProcessRegression& model,
                                 std::size_t dim);
+    // Replaces a fitted dual basis with the primal affine basis the dual
+    // factorize skipped, then checks mixture modes refuse that product.
+    void verifyPrimalHssvdRefusesMixtureCurvature();
 };
 
 } /* namespace tests */
