@@ -501,6 +501,8 @@ struct CliArgs {
     std::string pos_file;  // --pos pos.con
     std::string oracle_stencil_output;
     double oracle_stencil_step = gpr::optim::defaultStencilStep();
+    std::string vibrational_stencil = "full";
+    bool vibrational_stencil_set = false;
     /// Continuations the search may take from a midpoint whose weak modes
     /// the complete stencil cannot certify positive.
     int weak_mode_continuations = 3;
@@ -1068,6 +1070,24 @@ CliArgs parseCli(int argc, char** argv)
             .handler([&](std::string_view value) {
                 args.oracle_stencil_output = value;
             }));
+    parser.add(Option("--vibrational-stencil")
+                   .argName("full|vibrational")
+                   .help("full (default) displaces every Cartesian coordinate "
+                         "of a true-oracle Hessian stencil; vibrational "
+                         "displaces only the vibrational directions and can "
+                         "call a borderline mode resolved where full calls it "
+                         "unresolved")
+                   .handler([&](std::string_view value) {
+                       gpr::optim::VibrationalStencil mode;
+                       if (!gpr::optim::parseVibrationalStencil(value, mode))
+                           throw std::invalid_argument(
+                               "--vibrational-stencil requires full or "
+                               "vibrational, got " +
+                               std::string(value));
+                       args.vibrational_stencil =
+                           gpr::optim::vibrationalStencilName(mode);
+                       args.vibrational_stencil_set = true;
+                   }));
     parser.add(
         Option("--oracle-stencil-step")
             .argName("ANGSTROM")
@@ -1732,13 +1752,27 @@ CliArgs parseCli(int argc, char** argv)
 
 #ifdef USE_CAPNP
     // [oracle] of a TOML --config names the oracle as it does for gprn. A
-    // flag given on the command line wins over the file.
+    // flag given on the command line wins over the file. The same file's
+    // vibrational stencil is the baseline unless --vibrational-stencil
+    // was passed. isTomlConfigPath is the gate: a non-TOML path such as
+    // params.bin is left unread.
     if (gpr::io::isTomlConfigPath(args.config_file)) {
         gpr::io::OracleSelection oracle;
         try {
             gpr::io::UnifiedConfigMessage message(
                 args.config_file, gpr::io::UnifiedConfigMethod::Dimer);
             oracle = gpr::io::readOracleSelection(message.reader());
+            if (!args.vibrational_stencil_set &&
+                message.reader().getMethod().isDimer()) {
+                const auto mode = message.reader()
+                                      .getMethod()
+                                      .getDimer()
+                                      .getVibrationalStencil();
+                args.vibrational_stencil =
+                    mode == gpr::schema::VibrationalStencil::VIBRATIONAL
+                        ? "vibrational"
+                        : "full";
+            }
         } catch (const std::exception& error) {
             std::cerr << "--config " << args.config_file << ": "
                       << error.what() << "\n";
@@ -2176,6 +2210,17 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setRejectHigherIndexSurrogateConvergence(cli.dimer_index_recovery);
     dimer.setSaddleEnergyFloor(cli.dimer_energy_floor);
     dimer.setExternalTerminalCertificate(!cli.oracle_stencil_output.empty());
+    {
+        gpr::optim::VibrationalStencil mode =
+            gpr::optim::VibrationalStencil::Full;
+        if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil,
+                                                 mode)) {
+            std::cerr << "Error: --vibrational-stencil requires full or "
+                         "vibrational\n";
+            std::exit(2);
+        }
+        dimer.setVibrationalStencil(mode);
+    }
     dimer.setIndexFrequencyResolution(cli.dimer_index_frequency_resolution);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
     dimer.setKappaDimer(cli.dimer_kappa_beta);
@@ -2883,33 +2928,42 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                         forces.data(), &energy, nullptr, cell.data());
         return std::pair<double, Eigen::VectorXd>{energy, -forces};
     };
+    // full measures every coordinate. vibrational keeps the complement of
+    // rigid motion, and a lone atom is measured in every coordinate either way.
+    gpr::optim::VibrationalStencil stencil_mode =
+        gpr::optim::VibrationalStencil::Full;
+    if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil,
+                                             stencil_mode))
+        throw std::invalid_argument(
+            "--vibrational-stencil requires full or vibrational");
+    const Eigen::VectorXd stencil_center = positions.row(0).transpose();
+    const Eigen::MatrixXd directions =
+        gpr::neb::oracleStencilDirections(stencil_center, &atoms, stencil_mode);
     gpr::neb::CartesianOracleStencil stencil;
     if (raw_candidate != nullptr) {
         const gpr::neb::CartesianOracleCenter measured{
             raw_candidate->R.row(0).transpose(), raw_candidate->E(0, 0),
             raw_candidate->G.row(0).transpose()};
         stencil = gpr::neb::evaluateCartesianOracleStencil(
-            positions.row(0).transpose(), cli.oracle_stencil_step, oracle,
-            measured);
+            positions.row(0).transpose(), cli.oracle_stencil_step, directions,
+            oracle, measured);
     } else {
         stencil = gpr::neb::evaluateCartesianOracleStencil(
-            positions.row(0).transpose(), cli.oracle_stencil_step, oracle);
+            positions.row(0).transpose(), cli.oracle_stencil_step, directions,
+            oracle);
     }
     const int stencil_local_calls = local_calls;
-    if (verdict != nullptr && stencil.complete() &&
-        atoms.atomic_masses.size() * 3 == positions.cols()) {
+    const Eigen::MatrixXd columns =
+        verdict != nullptr && atoms.atomic_masses.size() * 3 == positions.cols()
+            ? gpr::neb::stencilHessianColumns(stencil)
+            : Eigen::MatrixXd();
+    if (columns.rows() == positions.cols()) {
         const Eigen::Index dof = positions.cols();
         const Eigen::VectorXd center = positions.row(0).transpose();
         const double h = cli.oracle_stencil_step;
-        Eigen::MatrixXd columns(dof, dof);
-        for (Eigen::Index j = 0; j < dof; ++j)
-            columns.col(j) = (stencil.observations.gradient.row(2 * j + 1) -
-                              stencil.observations.gradient.row(2 * j + 2))
-                                 .transpose() /
-                             (2.0 * h);
         const Eigen::VectorXd& masses = atoms.atomic_masses;
-        const auto index =
-            gpr::optim::analyzeStencilIndex(columns, center, masses);
+        const auto index = gpr::optim::analyzeStencilIndex(
+            columns, center, masses, &stencil.directions);
         verdict->resolution = index.resolution;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             const auto state =

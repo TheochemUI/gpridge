@@ -267,6 +267,11 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.kappa_max = hssvd.getKappaMax();
     config.use_ls_prior =
         params.getOptimizer().getLengthScalePriors().getLengthScalePrior();
+    config.vibrational_stencil =
+        neb.getVibrationalStencil() ==
+                gpr::schema::VibrationalStencil::VIBRATIONAL
+            ? gpr::optim::VibrationalStencil::Vibrational
+            : gpr::optim::VibrationalStencil::Full;
 }
 
 void applyCoreOciConfig(gpr::schema::InputParameters::Reader params,
@@ -608,6 +613,11 @@ void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
         neb.getIrcSaddleHessian() == gpr::schema::IrcSaddleHessian::MODEL
             ? "model"
             : "measured";
+    driver.vibrational_stencil =
+        neb.getVibrationalStencil() ==
+                gpr::schema::VibrationalStencil::VIBRATIONAL
+            ? "vibrational"
+            : "full";
 }
 
 void loadNebConfigFromCapnp(const std::string& filename,
