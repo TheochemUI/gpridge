@@ -328,6 +328,30 @@ protected:
     }
 };
 
+class FiniteValueNanGradientSubsetRegression
+    : public gpr::GaussianProcessRegression {
+public:
+    std::vector<Eigen::Index> fitted_row_counts;
+
+protected:
+    double evaluateEnergy(const EigenMatrix&, const Eigen::VectorXd& indices,
+                          const Eigen::VectorXd&) override
+    {
+        const Eigen::Index rows = (indices.array() == 0.0).count();
+        if (fitted_row_counts.empty() || fitted_row_counts.back() != rows)
+            fitted_row_counts.push_back(rows);
+        return 1.0;
+    }
+
+    void evaluateGradient(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&,
+                          Eigen::VectorXd& gradient) override
+    {
+        gradient.resize(3);
+        gradient.setConstant(std::numeric_limits<double>::quiet_NaN());
+    }
+};
+
 class RecordedWarmStartRegression : public NonFiniteEnergyRegression {
 public:
     Eigen::VectorXd first_parameters;
@@ -8894,6 +8918,8 @@ TEST_F(GaussianProcessRegressionTest,
     initial_parameters = reg.getSexpAtCovarianceFunction().combineParameters();
 
     reg.optimize(observation);
+    EXPECT_GE(reg.nonfiniteMarginalLikelihoodRejections(), 1u);
+    EXPECT_STREQ(reg.lastFitStopReason(), "non-finite marginal likelihood");
 
     final_parameters = reg.getSexpAtCovarianceFunction().combineParameters();
 
@@ -8932,6 +8958,8 @@ TEST_F(GaussianProcessRegressionTest,
     observation.G = gpr::FieldMatrixd::Zero(4, x1.cols());
 
     reg.optimize(observation);
+    EXPECT_GE(reg.nonfiniteMarginalLikelihoodRejections(), 1u);
+    EXPECT_STREQ(reg.lastFitStopReason(), "non-finite marginal likelihood");
 
     EXPECT_TRUE(reg.failedOptim());
     const std::vector<Eigen::Index> expected_rows{2, 4};
@@ -8984,9 +9012,24 @@ TEST_F(GaussianProcessRegressionTest,
     configureStalledFit(reg, conf_info);
     reg.setSubsetFailureEscalation(false);
     reg.optimize(fourConfigurationObservation(x1));
+    EXPECT_GE(reg.nonfiniteMarginalLikelihoodRejections(), 1u);
+    EXPECT_STREQ(reg.lastFitStopReason(), "non-finite marginal likelihood");
     EXPECT_TRUE(reg.failedOptim());
     const std::vector<Eigen::Index> expected_rows{2, 4};
     EXPECT_EQ(reg.fitted_row_counts, expected_rows);
+
+    // When the subset objective value is finite at the input theta and only
+    // the gradient is non-finite, the objective is still evaluable there:
+    // with subset_failure_escalation_ off, the subset fit does not escalate.
+    FiniteValueNanGradientSubsetRegression finite_val_reg;
+    configureStalledFit(finite_val_reg, conf_info);
+    finite_val_reg.setUseTrainingGeometryHandle(false);
+    finite_val_reg.setHssvdBackend(false);
+    finite_val_reg.setSubsetFailureEscalation(false);
+    finite_val_reg.optimize(fourConfigurationObservation(x1));
+    EXPECT_TRUE(finite_val_reg.failedOptim());
+    const std::vector<Eigen::Index> subset_only{2};
+    EXPECT_EQ(finite_val_reg.fitted_row_counts, subset_only);
 }
 
 namespace {
@@ -10462,6 +10505,8 @@ TEST_F(GaussianProcessRegressionTest,
     theta(0) = 0.5 * (energy_ceiling + objective.max_log_magnSigma2);
     model.setParameters(theta);
     model.optimize(observation);
+    EXPECT_GE(model.nonfiniteMarginalLikelihoodRejections(), 1u);
+    EXPECT_STREQ(model.lastFitStopReason(), "non-finite marginal likelihood");
     ASSERT_EQ(model.first_parameters.size(), theta.size());
     EXPECT_EQ((model.first_parameters - theta).norm(), 0.0);
 }
@@ -21493,5 +21538,236 @@ TEST_F(HssvdVarianceCancellationTest,
     EXPECT_EQ(value_rel(1), inf);
     EXPECT_EQ(value_rel(2), inf);
 }
+
+#ifdef USE_RGMIN
+namespace {
+
+class FlatRidgeRestoreRegression : public gpr::GaussianProcessRegression {
+public:
+    double start_theta0 = 0.0;
+    bool has_start = false;
+
+protected:
+    double evaluateEnergy(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&) override
+    {
+        const double theta0 =
+            std::log(getSexpAtCovarianceFunction().getMagnSigma2());
+        if (!has_start) {
+            start_theta0 = theta0;
+            has_start = true;
+        }
+        const double d = theta0 - (start_theta0 - 0.1);
+        return 1.0 + 1.0e-4 * d * d;
+    }
+
+    void evaluateGradient(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&,
+                          Eigen::VectorXd& gradient) override
+    {
+        const double theta0 =
+            std::log(getSexpAtCovarianceFunction().getMagnSigma2());
+        if (!has_start) {
+            start_theta0 = theta0;
+            has_start = true;
+        }
+        const double d = theta0 - (start_theta0 - 0.1);
+        gradient.resize(7);
+        gradient.setZero();
+        gradient(0) = 2.0e-4 * d;
+    }
+};
+
+class OutOfBoundsScgRestoreRegression : public gpr::GaussianProcessRegression {
+protected:
+    double evaluateEnergy(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&) override
+    {
+        const double theta0 =
+            std::log(getSexpAtCovarianceFunction().getMagnSigma2());
+        return 10.0 + 1.0e-6 * theta0;
+    }
+
+    void evaluateGradient(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&,
+                          Eigen::VectorXd& gradient) override
+    {
+        gradient.resize(7);
+        gradient.setZero();
+        gradient(0) = -1.0e3;
+    }
+};
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       RestoredNonImprovingFallbackReportsFailureAndKeepsBounds)
+{
+    // A flat objective where SCG stalls immediately with a small nonzero
+    // gradient and L-BFGS finishes with < tol decrease triggers the
+    // improvement check. Restoring the non-stationary SCG point must report
+    // optimizer failure and "restored scg point".
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation obs = pairLocalObservation(cfg, 8);
+
+    {
+        FlatRidgeRestoreRegression model;
+        gpr::InputParameters params;
+        params.report_level.value = 0;
+        params.use_training_geometry_handle.value = false;
+        model.initialize(params, cfg);
+        model.setDisableOutputNormalization(true);
+        model.setHssvdBackend(false);
+        model.getLikGaussian().setSigma2(1.0e-6);
+        model.getConstantCovarianceFunction().setConstSigma2(1.0);
+        auto& sexpat = model.getSexpAtCovarianceFunction();
+        sexpat.getLengthScaleRef().resize(1, cfg.n_pt);
+        const Eigen::VectorXd theta = pairLocalTheta();
+        for (Eigen::Index t = 0; t < cfg.n_pt; ++t)
+            sexpat.getLengthScaleRef()(0, t) = std::exp(theta(1 + t));
+        sexpat.setMagnSigma2(std::exp(theta(0)));
+        sexpat.setConfInfo(cfg);
+        model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+        model.setRequireScgFallbackImprovement(true);
+        model.setScgDampingLimitForTesting(1.0e-30);
+        model.setFitTolerancesForTesting(1.0e-12, 1.0e-12);
+        model.setSubsetFailureEscalation(false);
+
+        model.optimize(obs);
+        EXPECT_TRUE(model.failedOptim());
+        EXPECT_STREQ(model.lastFitStopReason(), "restored scg point");
+    }
+
+    // If SCG leaves the parameter domain and L-BFGS projects back inside,
+    // the out-of-bounds SCG point must never be restored.
+    {
+        OutOfBoundsScgRestoreRegression model;
+        Eigen::VectorXd near_upper = pairLocalTheta();
+        near_upper(0) = 13.8;
+        gpr::InputParameters params;
+        params.report_level.value = 0;
+        params.use_training_geometry_handle.value = false;
+        model.initialize(params, cfg);
+        model.setDisableOutputNormalization(true);
+        model.setHssvdBackend(false);
+        model.getLikGaussian().setSigma2(1.0e-6);
+        model.getConstantCovarianceFunction().setConstSigma2(1.0);
+        auto& sexpat = model.getSexpAtCovarianceFunction();
+        sexpat.getLengthScaleRef().resize(1, cfg.n_pt);
+        for (Eigen::Index t = 0; t < cfg.n_pt; ++t)
+            sexpat.getLengthScaleRef()(0, t) = std::exp(near_upper(1 + t));
+        sexpat.setMagnSigma2(std::exp(near_upper(0)));
+        sexpat.setConfInfo(cfg);
+        model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+        model.setRequireScgFallbackImprovement(true);
+        model.setScgMaxIterationsForTesting(2);
+        model.setFitTolerancesForTesting(1.0e-12, 1.0e-12);
+        model.setSubsetFailureEscalation(false);
+
+        model.optimize(obs);
+        const Eigen::VectorXd fitted_params =
+            model.getSexpAtCovarianceFunction().combineParameters();
+        EXPECT_TRUE(fitted_params.allFinite());
+        EXPECT_LE(std::log(fitted_params(0)), 14.0);
+    }
+}
+
+namespace {
+
+class FlatWalkScgRestoreRegression : public gpr::GaussianProcessRegression {
+public:
+    Eigen::VectorXd start_theta;
+    std::vector<Eigen::VectorXd> seen;
+    bool have_start = false;
+
+protected:
+    double evaluateEnergy(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&) override
+    {
+        const Eigen::VectorXd theta =
+            getSexpAtCovarianceFunction().combineParameters();
+        if (!have_start) {
+            start_theta = theta;
+            have_start = true;
+        }
+        seen.push_back(theta);
+        return 1.0;
+    }
+
+    void evaluateGradient(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&,
+                          Eigen::VectorXd& gradient) override
+    {
+        const Eigen::VectorXd theta =
+            getSexpAtCovarianceFunction().combineParameters();
+        gradient =
+            Eigen::VectorXd::Zero(std::max<Eigen::Index>(theta.size(), 1));
+        // The first three evaluations are SCG's start, curvature probe and
+        // accepted step. A unit gradient there moves the point on flat
+        // energy. One iteration then exhausts the budget and hands that
+        // point back. Later evaluations, including the L-BFGS recovery,
+        // see a zero gradient so that recovery can report success without
+        // lowering the objective.
+        if (seen.size() <= 3) gradient(0) = 1.0;
+    }
+};
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, RestoredScgPointIsThePointThatIsKept)
+{
+    // Constant energy and a nonzero gradient let SCG accept a step that
+    // does not lower the objective. The iteration budget stops SCG on that
+    // point. L-BFGS then cannot beat that value by 1e-3, so the fit reports
+    // "restored scg point" and must keep the SCG point rather than the
+    // hyperparameters from before optimize().
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation obs = pairLocalObservation(cfg, 8);
+
+    FlatWalkScgRestoreRegression model;
+    gpr::InputParameters params;
+    params.report_level.value = 0;
+    params.curvature_mode.value = "finite_difference";
+    params.use_training_geometry_handle.value = false;
+    model.initialize(params, cfg);
+    model.setDisableOutputNormalization(true);
+    model.setHssvdBackend(false);
+    model.getLikGaussian().setSigma2(1.0e-6);
+    model.getConstantCovarianceFunction().setConstSigma2(1.0);
+    auto& sexpat = model.getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, cfg.n_pt);
+    const Eigen::VectorXd theta = pairLocalTheta();
+    for (Eigen::Index t = 0; t < cfg.n_pt; ++t)
+        sexpat.getLengthScaleRef()(0, t) = std::exp(theta(1 + t));
+    sexpat.setMagnSigma2(std::exp(theta(0)));
+    sexpat.setConfInfo(cfg);
+    model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+    model.setRequireScgFallbackImprovement(true);
+    model.setScgMaxIterationsForTesting(1);
+    model.setFitTolerancesForTesting(1.0e-12, 1.0e-12);
+    model.setSubsetFailureEscalation(false);
+
+    const Eigen::VectorXd initial =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    model.optimize(obs);
+    const Eigen::VectorXd fitted =
+        model.getSexpAtCovarianceFunction().combineParameters();
+
+    ASSERT_TRUE(model.have_start);
+    ASSERT_GE(model.seen.size(), 3u);
+    // Call 0 is the start, call 1 the curvature probe, call 2 the accepted
+    // step. The objective frame shifts the log-magnitude that the kernel
+    // stores during the fit and puts it back on the way out, so the kept
+    // point differs from the input by that step.
+    const Eigen::VectorXd probe = model.seen[1] - model.seen[0];
+    const Eigen::VectorXd scg_step = model.seen[2] - model.seen[0];
+    EXPECT_LT(probe.norm(), 1e-3);
+    EXPECT_GT(scg_step.norm(), 1e-3);
+    EXPECT_TRUE(model.failedOptim());
+    EXPECT_STREQ(model.lastFitStopReason(), "restored scg point");
+    EXPECT_LT((fitted - (initial + scg_step)).norm(), 1e-8);
+    EXPECT_GT((fitted - initial).norm(), 1e-3);
+}
+#endif
 
 }  // namespace gpr::tests
