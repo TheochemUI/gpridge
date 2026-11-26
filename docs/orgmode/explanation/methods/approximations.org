@@ -108,13 +108,14 @@ held-out rule above.
 
 ** Derivatives and curvature
 
-The features carry the descriptor Jacobian, so energy and gradient rows come
-from the same feature map. No analytic Hessian of the random-feature
-posterior exists. For a model built with random features, the Hessian action
-skips the analytic operators and uses a four-point central difference of the
-gradient (=gpr/ml/gp/ActivePosterior.cpp=). No test checks the accuracy of
-that path. A ledger entry claims RFF derivatives on an ABI 1.3 branch (ledger
-2026-11-13); those commits are not in the tree.
+The features carry the descriptor Jacobian, so energy, gradient and curvature
+come from the same feature map. The Hessian-vector product of a
+random-feature posterior mean is the exact cosine-feature curvature through
+that Jacobian, plus the inverse-distance descriptor curvature
+(=gpr/ml/gp/ActivePosterior.cpp=). =MeanHessianVectorIsExactAndMakesNoPredictions=
+checks it against a Richardson difference of the mean and against a frozen
+potential-call count. A ledger entry claims RFF derivatives on an ABI 1.3
+branch (ledger 2026-11-13); those commits are not in the tree.
 
 ** CUTLASS and GPU
 

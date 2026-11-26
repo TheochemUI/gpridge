@@ -367,23 +367,31 @@ double ManifoldEnergyForceKernel::contractJointEnergyGradientCrossCovariance(
     const linalg::MpiContext& context,
     const linalg::LocalExecutor& execution) const
 {
-    std::array<Eigen::MatrixXd, 1> result;
-    linalg::assembleCollectively(context, result, [&] {
+    std::array<Eigen::MatrixXd, 1> pair_terms{
+        Eigen::MatrixXd::Zero(left_positions.rows(), right_positions.rows())};
+    linalg::assembleCollectively(context, pair_terms, [&] {
         const Eigen::Index dimensions = chart_->anchor().size();
         if (weight.rows() != left_positions.rows() * (dimensions + 1) ||
             weight.cols() != right_positions.rows() * (dimensions + 1) ||
             !weight.allFinite())
             throw std::invalid_argument("invalid joint covariance weight");
+        if (left_positions.rows() == 0 || right_positions.rows() == 0) return;
         const auto left = evaluatePoints(left_positions);
         const auto right = evaluatePoints(right_positions);
-        Eigen::VectorXd sums = Eigen::VectorXd::Zero(execution.concurrency());
+        const Eigen::Index n_left = left_positions.rows();
+        const Eigen::Index n_right = right_positions.rows();
         visitJointEnergyGradientCovariance(
             left, right, dimensions, context, execution,
-            [&](std::size_t worker, Eigen::Index row, Eigen::Index col,
-                double value) { sums(worker) += weight(row, col) * value; });
-        result.front() = Eigen::MatrixXd::Constant(1, 1, sums.sum());
+            [&](std::size_t, Eigen::Index row, Eigen::Index col, double value) {
+                pair_terms.front()(row % n_left, col % n_right) +=
+                    weight(row, col) * value;
+            });
     });
-    return result.front()(0, 0);
+    linalg::CompensatedSum total;
+    for (Eigen::Index j = 0; j < pair_terms.front().cols(); ++j)
+        for (Eigen::Index i = 0; i < pair_terms.front().rows(); ++i)
+            total.add(pair_terms.front()(i, j));
+    return total.value();
 }
 
 ManifoldEnergyForceKernel::JointContraction
@@ -401,9 +409,8 @@ ManifoldEnergyForceKernel::prepareJointContraction(
         const Eigen::Index dimensions = kernel.chart_->anchor().size();
         const Eigen::Index channels = dimensions + 1;
         const Eigen::Index rows = static_cast<Eigen::Index>(points.size());
-        double result = 0.0;
-        std::array<Eigen::MatrixXd, 0> no_tensors;
-        linalg::assembleCollectively(context, no_tensors, [&] {
+        std::array<Eigen::MatrixXd, 1> pair_terms;
+        linalg::assembleCollectively(context, pair_terms, [&] {
             if (first < 0 || first > rows || weight.rows() % channels != 0 ||
                 weight.rows() / channels > rows - first ||
                 weight.cols() != rows * channels || !weight.allFinite())
@@ -411,22 +418,26 @@ ManifoldEnergyForceKernel::prepareJointContraction(
                     "invalid prepared covariance weight");
             const auto count =
                 static_cast<std::size_t>(weight.rows() / channels);
+            const Eigen::Index n_left = static_cast<Eigen::Index>(count);
+            pair_terms.front() = Eigen::MatrixXd::Zero(n_left, rows);
+            if (n_left == 0 || rows == 0) return;
             const std::span<const ChartPoint> all(points);
             auto selected = kernel;
             selected.setDerivative(derivative);
-            Eigen::VectorXd sums =
-                Eigen::VectorXd::Zero(execution.concurrency());
             selected.visitJointEnergyGradientCovariance(
                 all.subspan(static_cast<std::size_t>(first), count), all,
                 dimensions, context, execution,
-                [&](std::size_t worker, Eigen::Index row, Eigen::Index col,
+                [&](std::size_t, Eigen::Index row, Eigen::Index col,
                     double value) {
-                    sums(worker) += weight(row, col) * value;
+                    pair_terms.front()(row % n_left, col % rows) +=
+                        weight(row, col) * value;
                 });
-            result = sums.sum();
         });
-        linalg::ordered_sum_bcast(&result, 1, context);
-        return result;
+        linalg::CompensatedSum total;
+        for (Eigen::Index j = 0; j < pair_terms.front().cols(); ++j)
+            for (Eigen::Index i = 0; i < pair_terms.front().rows(); ++i)
+                total.add(pair_terms.front()(i, j));
+        return total.value();
     };
 }
 

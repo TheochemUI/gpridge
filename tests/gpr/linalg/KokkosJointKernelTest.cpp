@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <Kokkos_Core.hpp>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -421,6 +422,281 @@ void test_validation(const Exec& exec)
            expected ? 0.0 : 1.0, 0.0);
 }
 
+// Compact molecular rows with the pair topology visit only the pairs of an
+// entry's two atoms. Every term they leave out is a product with a zero
+// slope, so the assembled matrices equal the sums over all pairs bit for bit.
+void test_pair_topology_matches_all_pairs(const Exec& exec)
+{
+    namespace kj = gpr::linalg::kokkos_joint;
+    const int moving = 5, frozen = 1, geometries = 3, types = 2;
+    std::vector<int> first, second, type;
+    for (int a = 0; a < moving; ++a)
+        for (int b = a + 1; b < moving + frozen; ++b) {
+            first.push_back(a);
+            second.push_back(b);
+            type.push_back((a + b) % types);
+        }
+    const int pairs = static_cast<int>(first.size());
+    std::vector<std::vector<int>> of_atom(moving);
+    std::vector<int> shared(moving * moving, -1);
+    for (int p = 0; p < pairs; ++p) {
+        of_atom[first[p]].push_back(p);
+        if (second[p] < moving) {
+            of_atom[second[p]].push_back(p);
+            shared[first[p] * moving + second[p]] = p;
+            shared[second[p] * moving + first[p]] = p;
+        }
+    }
+    std::vector<int> offsets, adjacency;
+    for (int a = 0; a < moving; ++a) {
+        // By pair type, then by pair: the order of the sums over all pairs.
+        std::stable_sort(of_atom[a].begin(), of_atom[a].end(),
+                         [&](int l, int r) { return type[l] < type[r]; });
+        offsets.push_back(static_cast<int>(adjacency.size()));
+        adjacency.insert(adjacency.end(), of_atom[a].begin(), of_atom[a].end());
+    }
+    offsets.push_back(static_cast<int>(adjacency.size()));
+
+    const int per_geometry = 3 * moving + 1, n = geometries * per_geometry;
+    std::vector<int> channel(n), geometry(n);
+    for (int g = 0; g < geometries; ++g)
+        for (int c = 0; c < per_geometry; ++c) {
+            // Channels interleave so that neighbouring rows differ in both.
+            channel[c * geometries + g] = c;
+            geometry[c * geometries + g] = g;
+        }
+    const auto q = upload_matrix(
+        exec, "q", pseudo_random(geometries * pairs, 0.3, 1.7, 11u), geometries,
+        pairs);
+    const auto slopes = pseudo_random(geometries * pairs * 3, -0.8, 0.8, 23u);
+    Kokkos::View<double***, Kokkos::LayoutLeft, V::memory_space> spatial(
+        "spatial", geometries, pairs, 3);
+    {
+        auto h = Kokkos::create_mirror_view(Kokkos::HostSpace{}, spatial);
+        for (int d = 0; d < 3; ++d)
+            for (int p = 0; p < pairs; ++p)
+                for (int g = 0; g < geometries; ++g)
+                    h(g, p, d) = slopes[g + geometries * (p + pairs * d)];
+        Kokkos::deep_copy(exec, spatial, h);
+        exec.fence();
+    }
+    const auto dchannel = upload_vector<int>(exec, "channel", channel);
+    const auto dgeometry = upload_vector<int>(exec, "geometry", geometry);
+    const auto dfirst = upload_vector<int>(exec, "first", first);
+    const auto dsecond = upload_vector<int>(exec, "second", second);
+    const auto dtype = upload_vector<int>(exec, "type", type);
+    const Rows all_pairs{q, {}, dchannel, dgeometry, dfirst, dsecond, spatial};
+    Rows indexed = all_pairs;
+    indexed.atom_offsets = upload_vector<int>(exec, "offsets", offsets);
+    indexed.atom_pairs = upload_vector<int>(exec, "adjacency", adjacency);
+    indexed.shared_pair = upload_vector<int>(exec, "shared", shared);
+    indexed.pair_types = dtype;
+    ASSERT_TRUE(indexed.indexed());
+    ASSERT_FALSE(all_pairs.indexed());
+
+    const auto index =
+        kj::build_pair_type_index(exec, V::const_ivector(dtype), types);
+    const Hyper hyper{upload_vector<double>(exec, "s", {1.3, 0.45}), 0.9, 0.2};
+    const double eta = 1e-3;
+    const auto noise =
+        upload_vector<double>(exec, "noise", pseudo_random(n, 1e-4, 1e-3, 5u));
+    const auto weights =
+        upload_matrix(exec, "W", pseudo_random(n * n, -1.0, 1.0, 7u), n, n);
+
+    auto assemble = [&](const Rows& rows, std::vector<double>& training,
+                        std::vector<double>& cross, std::vector<double>& diag,
+                        std::vector<double>& gradient) {
+        V::matrix K("K", n, n), X("X", n, n);
+        V::vector d("d", n), out("out", 2 + types);
+        kj::assemble_training(exec, rows, index, hyper, eta, noise, K);
+        kj::assemble_rectangular(exec, rows, rows, index, hyper, X);
+        kj::assemble_diagonal(exec, rows, index, hyper, eta, noise, d);
+        kj::contract_kernel_derivatives(exec, rows, index, hyper, eta, weights,
+                                        out);
+        exec.fence();
+        const auto hk =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, K);
+        const auto hx =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, X);
+        const auto hd =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, d);
+        const auto ho =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, out);
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < n; ++i) {
+                training.push_back(hk(i, j));
+                cross.push_back(hx(i, j));
+            }
+        for (int i = 0; i < n; ++i)
+            diag.push_back(hd(i));
+        for (int r = 0; r < 2 + types; ++r)
+            gradient.push_back(ho(r));
+    };
+    std::vector<double> k0, x0, d0, g0, k1, x1, d1, g1;
+    assemble(all_pairs, k0, x0, d0, g0);
+    assemble(indexed, k1, x1, d1, g1);
+
+    int different = 0;
+    for (std::size_t e = 0; e < k0.size(); ++e)
+        different += (k0[e] != k1[e]) + (x0[e] != x1[e]);
+    for (std::size_t e = 0; e < d0.size(); ++e)
+        different += d0[e] != d1[e];
+    EXPECT_EQ(different, 0)
+        << "pair topology changed an assembled covariance entry";
+    // The indexed contraction sums the weighted coefficients of each entry
+    // into tables before it meets the per-type sums, so its rounding differs
+    // from the reduction over all pairs. Compare against the size of the
+    // largest derivative.
+    double worst = 0.0, scale = 0.0;
+    for (std::size_t r = 0; r < g0.size(); ++r)
+        scale = std::max(scale, std::abs(g0[r]));
+    for (std::size_t r = 0; r < g0.size(); ++r)
+        worst = std::max(worst, std::abs(g0[r] - g1[r]) / scale);
+    report("pair topology gradient contraction", worst, 1e-11);
+}
+
+// An environment model gives every pair its own type and ties the length
+// scales, so the contraction reduces more derivatives than one device
+// reduction holds. With every pair a type of one shared length, the
+// derivatives of the types add up to the derivative of that length, and the
+// magnitude and constant derivatives do not depend on the grouping.
+void test_many_pair_types_contract_in_passes(const Exec& exec)
+{
+    namespace kj = gpr::linalg::kokkos_joint;
+    const int moving = 9, geometries = 2;
+    std::vector<int> first, second, own, one;
+    for (int a = 0; a < moving; ++a)
+        for (int b = a + 1; b < moving; ++b) {
+            own.push_back(static_cast<int>(first.size()));
+            one.push_back(0);
+            first.push_back(a);
+            second.push_back(b);
+        }
+    const int pairs = static_cast<int>(first.size());
+    ASSERT_GT(pairs, kj::detail::contract_types_per_pass);
+    std::vector<std::vector<int>> of_atom(moving);
+    std::vector<int> shared(moving * moving, -1);
+    for (int p = 0; p < pairs; ++p) {
+        of_atom[first[p]].push_back(p);
+        of_atom[second[p]].push_back(p);
+        shared[first[p] * moving + second[p]] = p;
+        shared[second[p] * moving + first[p]] = p;
+    }
+    std::vector<int> offsets, adjacency;
+    for (int a = 0; a < moving; ++a) {
+        offsets.push_back(static_cast<int>(adjacency.size()));
+        adjacency.insert(adjacency.end(), of_atom[a].begin(), of_atom[a].end());
+    }
+    offsets.push_back(static_cast<int>(adjacency.size()));
+    const int per_geometry = 3 * moving + 1, n = geometries * per_geometry;
+    std::vector<int> channel(n), geometry(n);
+    for (int g = 0; g < geometries; ++g)
+        for (int c = 0; c < per_geometry; ++c) {
+            channel[c * geometries + g] = c;
+            geometry[c * geometries + g] = g;
+        }
+    const auto q = upload_matrix(
+        exec, "q", pseudo_random(geometries * pairs, 0.3, 1.7, 31u), geometries,
+        pairs);
+    const auto slopes = pseudo_random(geometries * pairs * 3, -0.8, 0.8, 37u);
+    Kokkos::View<double***, Kokkos::LayoutLeft, V::memory_space> spatial(
+        "spatial", geometries, pairs, 3);
+    {
+        auto h = Kokkos::create_mirror_view(Kokkos::HostSpace{}, spatial);
+        for (int d = 0; d < 3; ++d)
+            for (int p = 0; p < pairs; ++p)
+                for (int g = 0; g < geometries; ++g)
+                    h(g, p, d) = slopes[g + geometries * (p + pairs * d)];
+        Kokkos::deep_copy(exec, spatial, h);
+        exec.fence();
+    }
+    const auto weights =
+        upload_matrix(exec, "W", pseudo_random(n * n, -1.0, 1.0, 41u), n, n);
+    const double length = 0.7, eta = 1e-3;
+    auto contract = [&](const std::vector<int>& type, int types) {
+        Rows rows{q,
+                  {},
+                  upload_vector<int>(exec, "channel", channel),
+                  upload_vector<int>(exec, "geometry", geometry),
+                  upload_vector<int>(exec, "first", first),
+                  upload_vector<int>(exec, "second", second),
+                  spatial};
+        const auto dtype = upload_vector<int>(exec, "type", type);
+        rows.atom_offsets = upload_vector<int>(exec, "offsets", offsets);
+        rows.atom_pairs = upload_vector<int>(exec, "adjacency", adjacency);
+        rows.shared_pair = upload_vector<int>(exec, "shared", shared);
+        rows.pair_types = dtype;
+        const auto index =
+            kj::build_pair_type_index(exec, V::const_ivector(dtype), types);
+        const Hyper hyper{upload_vector<double>(
+                              exec, "s", std::vector<double>(types, length)),
+                          0.9, 0.2};
+        V::vector out("out", 2 + types);
+        kj::contract_kernel_derivatives(exec, rows, index, hyper, eta, weights,
+                                        out);
+        exec.fence();
+        const auto h =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, out);
+        std::vector<double> values(2 + types);
+        for (int r = 0; r < 2 + types; ++r)
+            values[r] = h(r);
+        return values;
+    };
+    const std::vector<double> many = contract(own, pairs);
+    const std::vector<double> tied = contract(one, 1);
+    // The same 36 types contracted as two groups of one length each: the
+    // even and the odd types. Each group holds the sum of its types.
+    {
+        Rows rows{q,
+                  {},
+                  upload_vector<int>(exec, "channel", channel),
+                  upload_vector<int>(exec, "geometry", geometry),
+                  upload_vector<int>(exec, "first", first),
+                  upload_vector<int>(exec, "second", second),
+                  spatial};
+        const auto dtype = upload_vector<int>(exec, "type", own);
+        rows.atom_offsets = upload_vector<int>(exec, "offsets", offsets);
+        rows.atom_pairs = upload_vector<int>(exec, "adjacency", adjacency);
+        rows.shared_pair = upload_vector<int>(exec, "shared", shared);
+        rows.pair_types = dtype;
+        const auto index =
+            kj::build_pair_type_index(exec, V::const_ivector(dtype), pairs);
+        const Hyper hyper{upload_vector<double>(
+                              exec, "s", std::vector<double>(pairs, length)),
+                          0.9, 0.2};
+        std::vector<int> group(pairs);
+        for (int g = 0; g < pairs; ++g)
+            group[g] = g % 2;
+        V::vector out("out", 4);
+        kj::contract_kernel_derivatives(
+            exec, rows, index, hyper, eta, weights, out,
+            V::const_ivector(upload_vector<int>(exec, "group", group)),
+            V::const_ivector(upload_vector<int>(exec, "group type",
+                                                std::vector<int>{0, 1})));
+        exec.fence();
+        const auto h =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, out);
+        double even = 0.0, odd = 0.0, size = 0.0;
+        for (int g = 0; g < pairs; ++g) {
+            (g % 2 ? odd : even) += many[2 + g];
+            size += std::abs(many[2 + g]);
+        }
+        EXPECT_NEAR(h(0), many[0], 1e-12 * (1.0 + std::abs(many[0])));
+        EXPECT_NEAR(h(1), many[1], 1e-12 * (1.0 + std::abs(many[1])));
+        EXPECT_NEAR(h(2), even, 1e-11 * (1.0 + size));
+        EXPECT_NEAR(h(3), odd, 1e-11 * (1.0 + size));
+    }
+    double sum = 0.0, scale = 0.0;
+    for (int g = 0; g < pairs; ++g) {
+        EXPECT_NE(many[2 + g], 0.0) << "pair type " << g << " was not reduced";
+        sum += many[2 + g];
+        scale += std::abs(many[2 + g]);
+    }
+    EXPECT_NEAR(many[0], tied[0], 1e-12 * (1.0 + std::abs(tied[0])));
+    EXPECT_NEAR(many[1], tied[1], 1e-12 * (1.0 + std::abs(tied[1])));
+    EXPECT_NEAR(sum, tied[2], 1e-11 * (1.0 + scale));
+}
+
 }  // namespace
 
 TEST(KokkosJointKernel, AssemblyAndAnalyticDerivatives)
@@ -431,5 +707,21 @@ TEST(KokkosJointKernel, AssemblyAndAnalyticDerivatives)
     test_gradient_contractions(exec);
     test_cartesian_consistency(exec);
     test_validation(exec);
+    exec.fence();
+}
+
+TEST(KokkosJointKernel, PairTopologyMatchesAllPairs)
+{
+    gpr::linalg::detail::ensure_kokkos();
+    const Exec exec;
+    test_pair_topology_matches_all_pairs(exec);
+    exec.fence();
+}
+
+TEST(KokkosJointKernel, ManyPairTypesContractInPasses)
+{
+    gpr::linalg::detail::ensure_kokkos();
+    const Exec exec;
+    test_many_pair_types_contract_in_passes(exec);
     exec.fence();
 }

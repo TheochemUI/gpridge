@@ -217,8 +217,7 @@ the GP error is 0.2 meV and the TP error is 0.0 meV at the printed digit.
 The prefactor is the value the fit produced. The unfitted default is 1,
 and the block requires a positive prefactor below that default. The same
 chain in the C program below is 0.207 meV
-and 0.143 meV. One corrupted energy pushes both errors out of that 2 meV
-band, which the block asserts. The printed spike line is the run's own
+and 0.040 meV. One corrupted energy pushes both errors out of that 2 meVband, which the block asserts. The printed spike line is the run's own
 optimum and is not part of the check. This is an illustration on a
 two-atom chain, not evidence that the TP helps in a saddle search.
 
@@ -301,8 +300,7 @@ int main(void)
 
 #+DOC_OUTPUT:
 #+begin_example
-GP error 0.207 meV, TP error 0.143 meV, TP prefactor 0.441
-#+end_example
+GP error 0.207 meV, TP error 0.040 meV, TP prefactor 0.441#+end_example
 
 =gpr_model_tp_prefactor(model, &value)= reads the prefactor. It fails
 with =GPR_ERR_INVALID_ARG= on a GP handle and with =GPR_ERR_NOT_TRAINED=

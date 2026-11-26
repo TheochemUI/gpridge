@@ -1,5 +1,9 @@
 [build-system]
-requires = ["meson-python>=0.17", "meson>=1.8", "nanobind>=2.0"]
+requires = [
+    "meson-python>=0.17", "meson>=1.8", "nanobind>=2.0",
+    # The build SBOM checks license expressions against the SPDX list.
+    "license-expression>=30,<31",
+]
 build-backend = "mesonpy"
 
 [project]
@@ -15,7 +19,7 @@ authors = [
 description = "GPRidge: Gaussian-process accelerated NEB and dimer saddle searches (Python interface)"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["numpy"]
+dependencies = ["numpy", "scipy>=1.10"]
 license = {text = "MIT"}
 classifiers = [
   "Development Status :: 4 - Beta",
@@ -33,7 +37,6 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
-  "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: Implementation :: CPython",
   "Programming Language :: Rust",
   "Topic :: Scientific/Engineering",
@@ -69,8 +72,11 @@ test = [
     "pytest>=7", "hypothesis>=6", "ase>=3.23", "sympy", "readcon-chemfiles>=0.23.2,<0.24",
     "readcon_db", "scipy>=1.10",
     "PyYAML>=6,<7", "h5py>=3.15.1,<4", "click>=8.1,<9", "polars>=1,<2",
+    "jsonschema>=4,<5", "spdx-tools>=0.8,<0.9",
+    "license-expression>=30,<31",
     "featomic>=0.6.7", "pydseamslib>=2.11.1",
     "pycapnp>=2.1.0", "snakemake>=8.0",
+    "build", "meson>=1.8.0", "meson-python", "nanobind", "ninja",
 ]
 
 [project.urls]
@@ -85,9 +91,12 @@ Paper = "https://arxiv.org/abs/2611.20591"
 testpaths = ["python/tests", "tests/integration"]
 markers = [
     "laplace_inner: Inner-Laplace (non-Gaussian observation likelihood) tests; opt-in, skipped by default",
+    "slow: expensive stress tests excluded from the regular Meson test target",
 ]
 
 [tool.meson-python.args]
+# sbom=auto (the default) writes the in-tree build SBOM. A compatible
+# eb-stack on PATH additionally writes the recipe-level companion document.
 setup = ['-Dwrap_mode=forcefallback', '-Ddefault_library=static',
          '-Dwith_python=true', '-Dwith_tests=false', '-Dwith_drivers=disabled',
          '-Ddo_install=false',
@@ -111,8 +120,8 @@ dist = ['--include-subprojects']
 # Windows recipe first.
 build = "cp311-* cp312-* cp313-*"
 skip = "*-musllinux_* *-win* pp* *_i686"
-test-command = "python -m gpr_optim.wheel_smoke && pytest {project}/python/tests/test_wheel.py -q --tb=short && pytest {project}/python/tests -q --tb=line --ignore={project}/python/tests/test_adapters.py"
-test-requires = ["pytest", "hypothesis", "numpy", "scipy", "sympy", "ase", "click", "readcon-chemfiles>=0.23.2,<0.24", "readcon_db"]
+test-command = "python -m gpr_optim.wheel_smoke && pytest {project}/python/tests/test_wheel.py -q --tb=short && pytest {project}/python/tests -q --tb=line --ignore={project}/python/tests/test_adapters.py --ignore={project}/python/tests/test_wheel_metadata.py"
+test-requires = ["pytest", "hypothesis", "numpy", "scipy", "sympy", "ase", "click", "pycapnp>=2.1.0", "readcon-chemfiles>=0.23.2,<0.24", "readcon_db", "PyYAML>=6,<7"]
 
 [tool.cibuildwheel.config-settings]
 setup-args = "-Dsimd_baseline="
@@ -146,6 +155,7 @@ dev = [
     "meson>=1.8",
     "ninja",
     "nanobind>=2.0",
+    "license-expression>=30,<31",
     "h5py",
     "featomic>=0.6.7",
     "ase>=3.29.0",

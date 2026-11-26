@@ -82,7 +82,7 @@ These projects are not in `spack-packages` yet. This commit adds recipes for the
 
 - `anneal@0.12.0` (`071a501b62988256b8960722010c15ae96886f08`)
 - `ira@2.2.0` (`4bfee92d9cb3e5fced982549646cd2d2a04dac97`, `Apache-2.0 OR GPL-3.0-or-later`)
-- `linkcell@0.4.0` (`f930eca29981b5c59f41e29b453b548587dad17a`)
+- `linkcell@0.4.3` (`f345776edab1259a6cd6401da4ed1ca5d75ccb03`; the archive sha256 is checked, `spack install` has not been re-run since the bump from 0.4.0)
 - `minimage@0.2.0` (`78246fa3e9bdd1c392560674125189de790eaa1a`)
 - `readcon-core@0.23.2` (`524d878f93539f19e442490c934b53e2d96758db` + `frame-energy.patch`, `local-dynamic-staticlib.patch`)
 - `readcon-db@0.2.1` (`8c09078ef55210d5272bb0ca812c3d2ad25be2c8` + `local-dynamic-staticlib.patch`)

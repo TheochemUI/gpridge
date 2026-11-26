@@ -42,6 +42,29 @@ namespace optim {
 /// returns d = -H g without evaluating anything.
 class RgminStep {
 public:
+    /// The function whose gradient a step is taken from. A curvature pair
+    /// (s, y) is a secant of one function, so a pair whose two gradients come
+    /// from different objectives, such as the surrogate and an exact oracle
+    /// evaluation, describes neither. The history is dropped instead.
+    /// Unspecified is its own objective: callers that never name one keep a
+    /// single history.
+    enum class Objective : int { Unspecified = 0, Surrogate = 1, Exact = 2 };
+
+    /// One curvature pair the session was given, with the objectives of the
+    /// gradient it started from and the one it ended at.
+    struct PairRecord {
+        Objective from;
+        Objective to;
+    };
+
+    /// Receives a PairRecord for every pair pushed on this thread while it is
+    /// set. For tests; null in production.
+    static std::vector<PairRecord>*& pairTrace() noexcept
+    {
+        thread_local std::vector<PairRecord>* trace = nullptr;
+        return trace;
+    }
+
     RgminStep() = default;
     ~RgminStep()
     {
@@ -61,6 +84,12 @@ public:
     [[nodiscard]] bool ready() const noexcept
     {
         return solver_ != nullptr;
+    }
+
+    /// Curvature pairs the session currently holds.
+    [[nodiscard]] std::size_t pairCount() const noexcept
+    {
+        return solver_ != nullptr ? rgmin_solver_pair_count(solver_) : 0;
     }
 
     /// x is the geometry, read and written in place: an L-BFGS history
@@ -84,14 +113,22 @@ public:
     /// Returns false and leaves x untouched when the direction is
     /// unusable, so the caller falls back rather than propagating a
     /// non-finite geometry.
+    ///
+    /// `objective` names the function `gradient` belongs to. When it differs
+    /// from the objective of the previous step the curvature history is
+    /// dropped and no pair is formed, so the history only ever holds pairs
+    /// whose two gradients are of one objective.
     bool step(Eigen::VectorXd& x, const Eigen::VectorXd& gradient,
-              double max_move, double empty_scale)
+              double max_move, double empty_scale,
+              Objective objective = Objective::Unspecified)
     {
         if (x.size() <= 0 || gradient.size() != x.size()) return false;
         if (!x.allFinite() || !gradient.allFinite()) return false;
         ensure(static_cast<std::size_t>(x.size()));
         if (solver_ == nullptr) return false;
         const std::size_t n = static_cast<std::size_t>(x.size());
+
+        if (have_previous_ && previous_objective_ != objective) forget();
 
         // The pair from the caller's own previous outer. Recording it
         // here rather than letting the session evaluate for it is what
@@ -100,6 +137,9 @@ public:
             const Eigen::VectorXd s_vec = x - previous_x_;
             const Eigen::VectorXd y_vec = gradient - previous_g_;
             rgmin_solver_push_pair(solver_, s_vec.data(), y_vec.data(), n);
+            if (auto* trace = pairTrace()) {
+                trace->push_back({previous_objective_, objective});
+            }
         }
 
         Eigen::VectorXd direction(x.size());
@@ -117,6 +157,7 @@ public:
 
         previous_x_ = x;
         previous_g_ = gradient;
+        previous_objective_ = objective;
         have_previous_ = true;
 
         x += direction;
@@ -156,6 +197,7 @@ private:
         have_previous_ = false;
         previous_x_.resize(0);
         previous_g_.resize(0);
+        previous_objective_ = Objective::Unspecified;
     }
 
     rgmin_solver_t* solver_ = nullptr;
@@ -163,6 +205,7 @@ private:
     std::size_t memory_ = 20;
     Eigen::VectorXd previous_x_;
     Eigen::VectorXd previous_g_;
+    Objective previous_objective_ = Objective::Unspecified;
     bool have_previous_ = false;
 };
 

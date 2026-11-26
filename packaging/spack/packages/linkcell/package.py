@@ -13,7 +13,7 @@ class Linkcell(MesonPackage):
     """Cell lists and neighbour search with a C ABI.
 
     This is the linkcell revision pinned by the gpridge Meson wrap
-    (d-SEAMS/linkcell f930eca29981b5c59f41e29b453b548587dad17a, crate 0.4.0).
+    (d-SEAMS/linkcell f345776edab1259a6cd6401da4ed1ca5d75ccb03, crate 0.4.3).
     gpridge builds that wrap during configure and does not depend on this
     package, because an installed copy would skip the wrap pin.
     """
@@ -25,11 +25,11 @@ class Linkcell(MesonPackage):
     license("MIT", checked_by="HaoZeke")
 
     version(
-        "0.4.0",
-        sha256="2b247ec3f0b0c0d1c1be4f15ad97b9203de0555e4199ca6d97c4fbb4bddeacb3",
+        "0.4.3",
+        sha256="a2d37327a6921c74edd7770b457ca63677304c9e05f6e4fbf9f22e9d181e46fe",
         url=(
             "https://github.com/d-SEAMS/linkcell/archive/"
-            "f930eca29981b5c59f41e29b453b548587dad17a.tar.gz"
+            "f345776edab1259a6cd6401da4ed1ca5d75ccb03.tar.gz"
         ),
     )
 
@@ -37,7 +37,7 @@ class Linkcell(MesonPackage):
     depends_on("cxx", type="build")
     depends_on("meson@1.2:", type="build")
     depends_on("gmake@4.4:", type="build")
-    depends_on("rust@1.70:", type="build")
+    depends_on("rust@1.80:", type="build")
     depends_on("python@3.9:", type="build")
 
     def setup_build_environment(self, env):

@@ -17,15 +17,10 @@
 
 /// Major of the rgmin C ABI gpr_optim is written against.
 #define GPR_RGMIN_ABI_MAJOR 1
-/// Lowest minor with the session semantics gpr_optim relies on. Minor 27
-/// declares rgmin_solver_rebase, rgmin_solver_push_pair,
-/// rgmin_solver_pair_count, rgmin_solver_search_direction,
-/// rgmin_minimize_scg_with_options and rgmin_lowest_eigenpair. Minor 28
-/// makes rgmin_solver_rebase also reset the step scale and the acceptance
-/// window (rgmin CHANGELOG, "C ABI minor 28"); the persistent MAP session
-/// restarts each warm fit from the control's opening step and an empty
-/// acceptance window, so the floor is 28.
-#define GPR_RGMIN_ABI_MIN_MINOR 28
+/// Lowest minor that declares every rgmin symbol gpr_optim calls. Minor 43
+/// adds rgmin_lbfgs_pairs_push_rho, which LBFGS.cpp uses to preserve the
+/// caller-computed reciprocal curvature.
+#define GPR_RGMIN_ABI_MIN_MINOR 43
 
 static_assert(RGMIN_ABI_VERSION_MAJOR == GPR_RGMIN_ABI_MAJOR,
               "gpr_optim is written against rgmin C ABI major "

@@ -32,6 +32,19 @@ public:
     StudentTProcessRegression();
     ~StudentTProcessRegression() override = default;
 
+    /// The Student-t data term scales the quadratic by tp_scale, which
+    /// depends on the parameters; evaluateNlmlHessianVector is the Gaussian
+    /// product and is not this objective's Hessian.
+    [[nodiscard]] bool exactNlmlHessianVectorAvailable() const noexcept override
+    {
+        return false;
+    }
+
+    [[nodiscard]] bool supportsRigidNullDeflation() const noexcept override
+    {
+        return false;
+    }
+
     /**
      * @brief Set the inverse-gamma hyperprior parameters.
      *

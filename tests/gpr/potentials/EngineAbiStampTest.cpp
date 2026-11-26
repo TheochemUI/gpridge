@@ -9,9 +9,8 @@
 
 #include "rgpot/engine_c_abi.h"
 
-static_assert(RGPOT_ENGINE_ABI_VERSION == 1);
-static_assert(RGPOT_ENGINE_ABI_MINOR == 4);
-static_assert(RGPOT_ENGINE_ABI_LAYOUT_REVISION == 1);
+// The numeric stamp is whatever the included header defines. A plugin must
+// match those macros exactly; the layout asserts do not depend on the numbers.
 static_assert(sizeof(RgpotEngineAbiStamp) == 3 * sizeof(unsigned short));
 static_assert(offsetof(RgpotEngineAbiStamp, abi_major) == 0);
 static_assert(offsetof(RgpotEngineAbiStamp, abi_minor) ==

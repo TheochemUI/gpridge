@@ -69,6 +69,7 @@ selected at run time with =--training-product-library=.
 | =use_ceres=    | boolean | =false=    | Enable Ceres for hyperparameter optimisation. A system Ceres is tried first, then the subproject.                    |
 | =use_highs=    | boolean | =false=    | Use HiGHs for the earth-mover's-distance cost matrices.                                                              |
 | =use_featomic= | feature | =auto=     | Native SOAP descriptors from featomic 0.6.5 and metatensor-core 0.1.                                                 |
+| =enzyme=       | combo   | =disabled= | Probe for an Enzyme toolchain for derivative-provider automatic differentiation. Choices: =disabled=, =auto=. =auto= looks up the =enzyme= dependency and defines =GPR_ENZYME_TOOLCHAIN_DETECTED= when it is found. The provider bridge is still a stub, so no derivative path changes; see [[file:../howto/derivative_providers.org][Use the derivative providers]]. |
 
 * Input, output and structure matching
 
@@ -115,6 +116,7 @@ the [[file:cli_reference.org][command-line reference]] and in
 | =cutlassPluginPath= (=cutlass_plugin_path=)                | empty   | Path to the CUDA/CUTLASS plugin library. The GP passes it to =linalg::cutlass::setPluginPath= when it is configured. |
 | =useAlphaKPredictMean= (=use_alpha_k_predict_mean=)        | =true=  | Alpha-K contraction in the MAP mean prediction.                                                                     |
 | =useAlphaKLaplaceMean= (=use_alpha_k_laplace_mean=)        | =true=  | Alpha-K contraction in the Laplace-mixture mean prediction.                                                         |
+| =useRigidNullDeflation= (=use_rigid_null_deflation=)       | =false= | Opt-in projection of free-system rigid-motion nullspace modes before factorization. Enabling removes ~4e-11 null-mode rounding drift at step 0, which shifts free 2-atom LJ marginal-likelihood iteration counts (28 -> 33; 38 -> 49 on max_iter=15 restarts) and lets sub-floor (sigma2=1e-28, jitter=0) 2-atom LJ training certify. Incompatible with =principled_nugget=true= (set =principled_nugget=false= / =--principled-nugget false=) and rejected on ScaLAPACK builds. |
 
 * Build products and tests
 
@@ -125,3 +127,4 @@ the [[file:cli_reference.org][command-line reference]] and in
 | =with_tests=   | boolean | =false=   | Build the test suite.                                                                                                       |
 | =with_fuzzers= | boolean | =false=   | Build the libFuzzer targets =fuzz_toml_config= and =fuzz_binary_config=. Needs Clang, =use_capnp=true= and =with_tests=true=. |
 | =do_install=   | boolean | =true=    | Install the built library.                                                                                                  |
+| =sbom=         | combo   | =auto=    | Build SBOM. =auto= and =enabled= write the CycloneDX and SPDX documents and compile their digest into =libgpr_optim=; neither needs =eb-stack=. =disabled= compiles an empty digest. See [[file:../howto/sbom.org][the SBOM how-to]]. |

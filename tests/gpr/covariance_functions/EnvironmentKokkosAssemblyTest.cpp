@@ -2,12 +2,13 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-// The blocks assembled as Kokkos kernels equal, bit for bit, the blocks of
-// the same work items run one after another on the host. Each work item has
-// one writer per entry and a fixed summation order, so the execution space
-// and its scheduling cannot change a bit. The functors are shared by the host
-// and the device, so that comparison cannot see an error in them; the blocks
-// are also compared with a reference that restates the kernel from its
+// The blocks assembled as Kokkos kernels equal the blocks of the same work
+// items run one after another on the host. Each work item has one writer per
+// entry and a fixed summation order, so on one device the scheduling and the
+// chunking cannot change a bit; a GPU against the host agrees to rounding,
+// since its compiler contracts multiply-add pairs. The functors are shared by
+// the host and the device, so that comparison cannot see an error in them; the
+// blocks are also compared with a reference that restates the kernel from its
 // definition, with plain loops and none of the functors.
 
 #include <gtest/gtest.h>
@@ -15,6 +16,7 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "../../../gpr/covariance_functions/EnvironmentKokkosAssembly.h"
@@ -176,9 +178,27 @@ std::vector<double> independent_blocks(const EnvironmentPairBatch& batch)
     return blocks;
 }
 
+// The device and the host evaluate the same expression, but a GPU contracts
+// multiply-add pairs and an entry is a sum of terms that partly cancel, so
+// they agree to rounding at the scale of the terms, which the largest entry
+// of the batch bounds, and not in every bit or relative to each entry.
+void expectEqualToRounding(const Eigen::VectorXd& device,
+                           const std::vector<double>& host)
+{
+    ASSERT_EQ(std::size_t(device.size()), host.size());
+    double largest = 0.0;
+    for (const double value: host)
+        largest = std::max(largest, std::abs(value));
+    const double tolerance =
+        64.0 * std::numeric_limits<double>::epsilon() * std::max(1.0, largest);
+    for (std::size_t i = 0; i < host.size(); ++i)
+        EXPECT_NEAR(device(Eigen::Index(i)), host[i], tolerance)
+            << "entry " << i;
+}
+
 }  // namespace
 
-TEST(EnvironmentKokkosAssemblyTest, BlocksEqualTheHostWorkItemsBitForBit)
+TEST(EnvironmentKokkosAssemblyTest, BlocksEqualTheHostWorkItemsToRounding)
 {
     const Storage left(3, 5, 4, 7, 0.0), right(2, 4, 5, 7, 0.4);
     const int left_indices[]{0, 2, 1, 2};
@@ -194,9 +214,7 @@ TEST(EnvironmentKokkosAssemblyTest, BlocksEqualTheHostWorkItemsBitForBit)
     const auto device_right = gpr::kokkos_environment::upload(right.view);
     const Eigen::VectorXd blocks =
         gpr::kokkos_environment::assemble(device_left, device_right, batch);
-    ASSERT_EQ(std::size_t(blocks.size()), expected.size());
-    for (std::size_t i = 0; i < expected.size(); ++i)
-        EXPECT_EQ(blocks(i), expected[i]) << "entry " << i;
+    expectEqualToRounding(blocks, expected);
 }
 
 TEST(EnvironmentKokkosAssemblyTest, AssemblyRepeatsBitForBit)
@@ -307,8 +325,5 @@ TEST(EnvironmentKokkosAssemblyTest, ChunkSizeDoesNotChangeTheBlocks)
     EXPECT_EQ(
         gpr::kokkos_environment::assemble(device_left, device_right, batch),
         whole);
-    const auto expected = host_blocks(batch);
-    ASSERT_EQ(std::size_t(whole.size()), expected.size());
-    for (std::size_t i = 0; i < expected.size(); ++i)
-        EXPECT_EQ(whole(i), expected[i]) << "entry " << i;
+    expectEqualToRounding(whole, host_blocks(batch));
 }

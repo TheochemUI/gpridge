@@ -567,7 +567,7 @@ inline MeasuredCurvatureSpectrum analyzeRefinedMeasuredCurvature(
             0.5 * (truncation.cwiseAbs() + truncation.transpose().cwiseAbs()) +
             (0.5 * (projected - projected.transpose())).cwiseAbs();
         // For every symmetric entry error inside this envelope, its
-        // quadratic form at v is bounded above by the majorant at |v|.
+        // quadratic form at v is bounded above by the majorant at abs(v).
         // This retains large errors on stiff modes instead of assigning
         // them to the weak mode through a common matrix norm.
         const double first = symmetric(0, 0) + errors(0, 0);
