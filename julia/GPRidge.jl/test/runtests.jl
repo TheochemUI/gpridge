@@ -1,6 +1,8 @@
 using Test
 using GPRidge
 
+include("compiled_modules.jl")
+
 # Optimizer iterations of the five-row Lennard-Jones fit at max_iter = 25: the
 # MAP fit, and the marginal-likelihood fit that follows it. Rgmin counts the
 # SCG steps plus the L-BFGS fallback; the builtin SCG has no fallback. The
@@ -832,8 +834,9 @@ end
         env_b = copy(ENV)
         env_b["JULIA_DEPOT_PATH"] = depot
         env_b["GPR_OPTIM_LIBRARY"] = lib_b
+        reuse = compiled_modules_reuse_flag()
         out_b = readchomp(setenv(
-            `$julia_exe --startup-file=no --compiled-modules=existing --project=$pkg_dir -e 'using GPRidge; println(GPRidge.version()); println(GPRidge.bq_config_defaults().dimension); GPRidge.neb_request_sidpp(false)'`,
+            `$julia_exe --startup-file=no $reuse --project=$pkg_dir -e 'using GPRidge; println(GPRidge.version()); println(GPRidge.bq_config_defaults().dimension); GPRidge.neb_request_sidpp(false)'`,
             env_b,
         ))
         @test occursin(version(), out_b)
