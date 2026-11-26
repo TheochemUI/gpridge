@@ -2718,19 +2718,6 @@ foreach slow_test : [
         link_language: 'cpp',
     )
     slow_test_args = []
-    if slow_test.get(0) == 'test_gpr' and not gpr_optim_args.contains(
-        '-DUSE_RGMIN',
-    )
-        # The unchanged-subset skip is recorded only after a fit whose
-        # gradient meets the tolerance. The builtin SCG does not, so the
-        # key stays unset. Rgmin's optimizer does.
-        slow_test_args = [
-            '--gtest_filter=-' + ':'.join([
-                'GaussianProcessRegressionTest.UnchangedFitSubsetSkipsTheFitAndHoldsTheTheta',
-                'GaussianProcessRegressionTest.UnchangedFitSkipKeyCoversTheFitSettings',
-            ]),
-        ]
-    endif
     # The rgmin inner L-BFGS is what these cases measure: curvature-reset
     # counts, or convergence inside that stepper's budget. The compatibility
     # steepest step has no curvature history, so they belong to rgmin builds.
