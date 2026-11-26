@@ -263,9 +263,7 @@ class GPLocalBand:
                 elif key == "vibrational":
                     value = VibrationalStencil.Vibrational
                 else:
-                    raise ValueError(
-                        "vibrational_stencil must be full or vibrational"
-                    )
+                    raise ValueError("vibrational_stencil must be full or vibrational")
             setattr(cfg, name, value)
         return cfg
 

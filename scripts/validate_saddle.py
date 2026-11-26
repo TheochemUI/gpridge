@@ -230,9 +230,7 @@ def central_difference_stencil(
         f_minus = -atoms.get_forces().ravel()
         actions[:, k] = (f_plus - f_minus) / (2.0 * h)
     atoms.set_positions(pos0)
-    gradient = (
-        -atoms.get_forces().ravel() if directions.shape[0] < 3 * n else None
-    )
+    gradient = -atoms.get_forces().ravel() if directions.shape[0] < 3 * n else None
     H = hessian_columns_from_directions(pos0.ravel(), gradient, directions, actions)
     masses = np.repeat(atoms.get_masses(), 3)
     M_inv_sqrt = 1.0 / np.sqrt(masses)
