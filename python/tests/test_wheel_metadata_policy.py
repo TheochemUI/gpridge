@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import shlex
+import sys
 import tomllib
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -29,6 +30,9 @@ from test_wheel_metadata import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from project_version import project_version  # noqa: E402
+
 WHEEL_TEST = "python/tests/test_wheel_metadata.py"
 
 
@@ -95,29 +99,32 @@ def _synthetic_wheel(path, extra_members=(), requires_dist=None):
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     if requires_dist is None:
         requires_dist = _declared_requires_dist()
+    version = project_version()
     lines = [
         "Metadata-Version: 2.1",
         "Name: gpr_optim",
-        "Version: 0.7.0",
+        f"Version: {version}",
         f"Summary: {project['description']}",
         f"Requires-Python: {project['requires-python']}",
         *(f"Requires-Dist: {requirement}" for requirement in requires_dist),
     ]
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr("gpr_optim-0.7.0.dist-info/METADATA", "\n".join(lines))
+        archive.writestr(f"gpr_optim-{version}.dist-info/METADATA", "\n".join(lines))
         for member in extra_members:
             archive.writestr(member, "Name: gpr_optim\n")
     return path
 
 
 def test_the_metadata_check_accepts_a_single_matching_record(tmp_path):
-    wheel = _synthetic_wheel(tmp_path / "gpr_optim-0.7.0-py3-none-any.whl")
+    wheel = _synthetic_wheel(
+        tmp_path / f"gpr_optim-{project_version()}-py3-none-any.whl"
+    )
     wheel_metadata.test_wheel_metadata_is_a_single_meson_python_record(wheel)
 
 
 def test_the_metadata_check_rejects_a_second_record(tmp_path):
     wheel = _synthetic_wheel(
-        tmp_path / "gpr_optim-0.7.0-py3-none-any.whl",
+        tmp_path / f"gpr_optim-{project_version()}-py3-none-any.whl",
         extra_members=("gpr_optim/METADATA",),
     )
     with pytest.raises(AssertionError):
@@ -161,7 +168,8 @@ _REQUIRES_DIST_MISMATCHES = {
 def test_the_metadata_check_rejects_requirements_that_differ(tmp_path, mismatch):
     requires_dist = _REQUIRES_DIST_MISMATCHES[mismatch](_declared_requires_dist())
     wheel = _synthetic_wheel(
-        tmp_path / "gpr_optim-0.7.0-py3-none-any.whl", requires_dist=requires_dist
+        tmp_path / f"gpr_optim-{project_version()}-py3-none-any.whl",
+        requires_dist=requires_dist,
     )
     with pytest.raises(AssertionError):
         wheel_metadata.test_wheel_metadata_is_a_single_meson_python_record(wheel)

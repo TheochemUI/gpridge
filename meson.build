@@ -1676,6 +1676,12 @@ if not get_option('use_openmp') and not get_option('use_openmp_local_oracle')
     )
 endif
 if get_option('do_install')
+    # R and Julia preload this filename. It is the subproject SONAME on
+    # Linux, not a suffix written into those packages.
+    rgpot_soname = ''
+    if host_machine.system() == 'darwin'
+        rgpot_soname = 'librgpot.dylib'
+    endif
     # rgpot-lj and the engines under engines/<name>/ are installed by
     # scripts/install_built_engines.py, and only when the build produced
     # them. They are not install targets here, and the consumer does not
@@ -1691,9 +1697,12 @@ if get_option('do_install')
         # disables the call that receives it, so get_variable takes no
         # disabler default.
         _rgpot_soversion = rgpot_proj.get_variable('rgpot_cxx_soversion', '')
+        if _rgpot_soversion != ''
+            rgpot_soname = 'librgpot.so.' + _rgpot_soversion
+        endif
         _rgpot_shipped = []
         foreach _candidate : [
-            ['rgpot', 'librgpot.so.' + _rgpot_soversion],
+            ['rgpot', rgpot_soname],
             ['rgpot_mpi_lib', 'librgpot_mpi.so.3'],
         ]
             _lib = rgpot_proj.get_variable(_candidate[0])
@@ -1702,7 +1711,7 @@ if get_option('do_install')
             endif
         endforeach
         foreach _shipped : _rgpot_shipped
-            if _rgpot_soversion != ''
+            if rgpot_soname != ''
                 cinstall_targets += custom_target(
                     _shipped[1].underscorify(),
                     input: _shipped[0],
@@ -2783,6 +2792,8 @@ if get_option('do_install')
             'changelog_url=https://github.com/TheochemUI/gpridge/blob/main/CHANGELOG.md',
             '--variable',
             'paper_url=https://arxiv.org/abs/2611.20591',
+            '--variable',
+            'rgpot_soname=' + rgpot_soname,
             '--output',
             '@OUTPUT@',
         ],

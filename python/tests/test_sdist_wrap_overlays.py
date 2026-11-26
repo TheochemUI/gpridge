@@ -221,6 +221,95 @@ class SdistWrapOverlayTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.hook.apply_overlays(root)
 
+    def test_wrap_directory_escape_is_rejected(self):
+        patch = (
+            "--- a/meson_options.txt\n"
+            "+++ b/meson_options.txt\n"
+            "@@ -1 +1,2 @@\n"
+            " untouched\n"
+            "+option('use_openmp', type: 'boolean', value: true)\n"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            sandbox = Path(temporary)
+            outside = sandbox / "escaped"
+            outside.mkdir()
+            (outside / "meson_options.txt").write_text("untouched\n", encoding="utf-8")
+            cases = {
+                "relative": "../../escaped",
+                "absolute": outside.as_posix(),
+            }
+            for name, directory in cases.items():
+                with self.subTest(name=name):
+                    root = sandbox / name
+                    sub = root / "subprojects"
+                    sub.mkdir(parents=True)
+                    (sub / "widget.wrap").write_text(
+                        "[wrap-git]\n"
+                        f"directory = {directory}\n"
+                        "diff_files = widget/add-option.patch\n",
+                        encoding="utf-8",
+                    )
+                    patch_path = sub / "packagefiles" / "widget" / "add-option.patch"
+                    patch_path.parent.mkdir(parents=True)
+                    patch_path.write_text(patch, encoding="utf-8")
+                    with self.assertRaises(SystemExit) as caught:
+                        self.hook.apply_overlays(root)
+                    self.assertIn("escapes the dist root", str(caught.exception))
+                    self.assertEqual(
+                        (outside / "meson_options.txt").read_text(encoding="utf-8"),
+                        "untouched\n",
+                    )
+
+    def test_overlapping_diff_files_reapply(self):
+        expected = (
+            "option('with_tests', type: 'boolean', value: false)\n"
+            "option('use_openmp', type: 'boolean', value: false)\n"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sub = root / "subprojects"
+            widget = sub / "widget"
+            widget.mkdir(parents=True)
+            (widget / "meson_options.txt").write_text(
+                "option('with_tests', type: 'boolean', value: false)\n",
+                encoding="utf-8",
+            )
+            (sub / "widget.wrap").write_text(
+                "[wrap-git]\n"
+                "directory = widget\n"
+                "diff_files = widget/a.patch, widget/b.patch\n",
+                encoding="utf-8",
+            )
+            patches = sub / "packagefiles" / "widget"
+            patches.mkdir(parents=True)
+            (patches / "a.patch").write_text(
+                "--- a/meson_options.txt\n"
+                "+++ b/meson_options.txt\n"
+                "@@ -1 +1,2 @@\n"
+                " option('with_tests', type: 'boolean', value: false)\n"
+                "+option('use_openmp', type: 'boolean', value: true)\n",
+                encoding="utf-8",
+            )
+            (patches / "b.patch").write_text(
+                "--- a/meson_options.txt\n"
+                "+++ b/meson_options.txt\n"
+                "@@ -1,2 +1,2 @@\n"
+                " option('with_tests', type: 'boolean', value: false)\n"
+                "-option('use_openmp', type: 'boolean', value: true)\n"
+                "+option('use_openmp', type: 'boolean', value: false)\n",
+                encoding="utf-8",
+            )
+            self.hook.apply_overlays(root)
+            self.assertEqual(
+                (widget / "meson_options.txt").read_text(encoding="utf-8"),
+                expected,
+            )
+            self.hook.apply_overlays(root)
+            self.assertEqual(
+                (widget / "meson_options.txt").read_text(encoding="utf-8"),
+                expected,
+            )
+
     def test_checked_out_pins_match_the_shipped_overlays(self):
         linkcell = ROOT / "subprojects" / "linkcell"
         minimage = ROOT / "subprojects" / "minimage"
@@ -262,40 +351,43 @@ class SdistWrapOverlayTest(unittest.TestCase):
             )
 
     def _archive_and_apply(self, checkout, wrap_name, package_name, marker_file, marker):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            archived = root / "subprojects" / checkout.name
-            archived.mkdir(parents=True)
-            raw = subprocess.run(
-                ["git", "archive", "--format", "tar", "HEAD"],
-                cwd=checkout,
-                check=True,
-                capture_output=True,
-            )
-            with tarfile.open(fileobj=io.BytesIO(raw.stdout), mode="r:") as archive:
-                extract = {"filter": "data"} if sys.version_info >= (3, 12) else {}
-                archive.extractall(archived, **extract)
-            before = (archived / marker_file).read_text(encoding="utf-8") if (
-                archived / marker_file
-            ).is_file() else ""
-            if checkout.name != "gpulite":
-                self.assertNotIn(marker, before)
-            else:
-                self.assertFalse((archived / marker_file).is_file())
-            shutil.copy(
-                ROOT / "subprojects" / wrap_name,
-                root / "subprojects" / wrap_name,
-            )
-            shutil.copytree(
-                ROOT / "subprojects" / "packagefiles" / package_name,
-                root / "subprojects" / "packagefiles" / package_name,
-            )
-            self.hook.apply_overlays(root)
-            after = (archived / marker_file).read_text(encoding="utf-8")
-            self.assertIn(marker, after)
-            self.hook.apply_overlays(root)
-            self.assertEqual((archived / marker_file).read_text(encoding="utf-8"), after)
-            return root
+        # The returned root has to outlive this call. A TemporaryDirectory
+        # context manager deletes the tree as the function returns.
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        archived = root / "subprojects" / checkout.name
+        archived.mkdir(parents=True)
+        raw = subprocess.run(
+            ["git", "archive", "--format", "tar", "HEAD"],
+            cwd=checkout,
+            check=True,
+            capture_output=True,
+        )
+        with tarfile.open(fileobj=io.BytesIO(raw.stdout), mode="r:") as archive:
+            extract = {"filter": "data"} if sys.version_info >= (3, 12) else {}
+            archive.extractall(archived, **extract)
+        before = (archived / marker_file).read_text(encoding="utf-8") if (
+            archived / marker_file
+        ).is_file() else ""
+        if checkout.name != "gpulite":
+            self.assertNotIn(marker, before)
+        else:
+            self.assertFalse((archived / marker_file).is_file())
+        shutil.copy(
+            ROOT / "subprojects" / wrap_name,
+            root / "subprojects" / wrap_name,
+        )
+        shutil.copytree(
+            ROOT / "subprojects" / "packagefiles" / package_name,
+            root / "subprojects" / "packagefiles" / package_name,
+        )
+        self.hook.apply_overlays(root)
+        after = (archived / marker_file).read_text(encoding="utf-8")
+        self.assertIn(marker, after)
+        self.hook.apply_overlays(root)
+        self.assertEqual((archived / marker_file).read_text(encoding="utf-8"), after)
+        return root
 
     def _apply_clean_file(self, checkout, wrap_name, package_name, relative, marker):
         with tempfile.TemporaryDirectory() as temporary:
