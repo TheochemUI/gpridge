@@ -45,7 +45,9 @@ if rgmin_abi_floor_pytest_probe.returncode() == 0
         'test_check_rgmin_disabled_build',
         find_program('python3'),
         args: [
-            '-m', 'pytest', '--noconftest',
+            '-m',
+            'pytest',
+            '--noconftest',
             meson.project_source_root() / 'tests/scripts/test_check_rgmin_disabled_build.py',
         ],
         workdir: meson.project_source_root(),
@@ -2725,19 +2727,21 @@ foreach slow_test : [
         '-DUSE_RGMIN',
     )
         slow_test_args = [
-            '--gtest_filter=-' + ':'.join([
-                'GPMinimizerTest.LjClusterRetrainsAtMostPostDesignOracleCalls',
-                'GPMinimizerTest.SurrogateOvershootAndRejectedOracleResetStepperAndConvergeQuickly',
-                'GPMinimizerTest.InvalidInitialOracleDoesNotPoisonBestObservation',
-                'GPMinimizerTest.MaxTrainingPointsRetainsNewestObservation',
-                'GPMinimizerTest.LbfgsHistoryResetPreventsStaleCurvatureStallingAndConverges',
-                'GPMinimizerTest.DeclinedInitialRefitDoesNotAdvanceSeedTracking',
-                'GPMinimizerTest.PostRefitResetClearsStepperAcrossAcceptedCycles',
-                'GPMinimizerTest.SurrogateOvershootResetClearsStepper',
-                'GPMinimizerTest.SurrogateConvergedRollbackResetClearsStepperOnDeclinedAdmission',
-                'GPMinimizerTest.SurrogateToExactGradientSwitchResetsStepper',
-                'GPMinimizerTest.TrustExitRollbackResetClearsStepperOnDeclinedAdmission',
-            ]),
+            '--gtest_filter=-' + ':'.join(
+                [
+                    'GPMinimizerTest.LjClusterRetrainsAtMostPostDesignOracleCalls',
+                    'GPMinimizerTest.SurrogateOvershootAndRejectedOracleResetStepperAndConvergeQuickly',
+                    'GPMinimizerTest.InvalidInitialOracleDoesNotPoisonBestObservation',
+                    'GPMinimizerTest.MaxTrainingPointsRetainsNewestObservation',
+                    'GPMinimizerTest.LbfgsHistoryResetPreventsStaleCurvatureStallingAndConverges',
+                    'GPMinimizerTest.DeclinedInitialRefitDoesNotAdvanceSeedTracking',
+                    'GPMinimizerTest.PostRefitResetClearsStepperAcrossAcceptedCycles',
+                    'GPMinimizerTest.SurrogateOvershootResetClearsStepper',
+                    'GPMinimizerTest.SurrogateConvergedRollbackResetClearsStepperOnDeclinedAdmission',
+                    'GPMinimizerTest.SurrogateToExactGradientSwitchResetsStepper',
+                    'GPMinimizerTest.TrustExitRollbackResetClearsStepperOnDeclinedAdmission',
+                ],
+            ),
         ]
     endif
     test(
