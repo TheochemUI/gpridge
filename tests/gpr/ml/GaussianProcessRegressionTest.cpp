@@ -1854,6 +1854,7 @@ TEST_F(GaussianProcessRegressionTest,
             EXPECT_LE((actual - reference).norm(), tolerance);
         }
     }
+}
 
 void GaussianProcessRegressionTest::verifyPrimalHssvdRefusesMixtureCurvature()
 {
