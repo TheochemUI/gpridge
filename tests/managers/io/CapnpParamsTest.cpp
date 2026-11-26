@@ -300,11 +300,10 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
 }
 
 // Versions 3 and 4 stay as released. Develop publishes version 5 for the
-// vibrational stencil. Version 6 is reserved for the dimer prior defaults
-// and is not defined here. stablePosteriorVariance is version 7.
+// vibrational stencil. stablePosteriorVariance is version 6.
 TEST(ParameterLoading, SchemaVersionBumpsByOneFromOraclePlugin)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6);
 
     const auto read = [](const char* path) {
         std::ifstream in(path);
@@ -321,17 +320,17 @@ TEST(ParameterLoading, SchemaVersionBumpsByOneFromOraclePlugin)
               std::string::npos);
     EXPECT_NE(schema.find("5, NebParams.vibrationalStencil"),
               std::string::npos);
-    EXPECT_NE(schema.find("6 is reserved for the dimer prior defaults"),
-              std::string::npos);
-    EXPECT_NE(schema.find("7, Uncertainty.stablePosteriorVariance"),
+    EXPECT_NE(schema.find("6, Uncertainty.stablePosteriorVariance"),
               std::string::npos);
     EXPECT_EQ(schema.find("5, Uncertainty.stablePosteriorVariance"),
               std::string::npos);
+    EXPECT_EQ(schema.find("7, Uncertainty.stablePosteriorVariance"),
+              std::string::npos);
     EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 5;"),
               std::string::npos);
-    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 6;"),
+    EXPECT_NE(schema.find("const currentSchemaVersion :UInt16 = 6;"),
               std::string::npos);
-    EXPECT_NE(schema.find("const currentSchemaVersion :UInt16 = 7;"),
+    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 7;"),
               std::string::npos);
     EXPECT_NE(reference.find("|       3 | =InputParameters.potentialConfig="),
               std::string::npos);
@@ -340,8 +339,9 @@ TEST(ParameterLoading, SchemaVersionBumpsByOneFromOraclePlugin)
     EXPECT_NE(reference.find("|       5 | =NebParams.vibrationalStencil="),
               std::string::npos);
     EXPECT_NE(
-        reference.find("|       7 | =Uncertainty.stablePosteriorVariance="),
+        reference.find("|       6 | =Uncertainty.stablePosteriorVariance="),
         std::string::npos);
+    EXPECT_EQ(reference.find("|       7 |"), std::string::npos);
     EXPECT_EQ(
         reference.find("|       5 | =Uncertainty.stablePosteriorVariance="),
         std::string::npos);

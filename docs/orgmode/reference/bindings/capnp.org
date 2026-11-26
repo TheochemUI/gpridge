@@ -104,8 +104,7 @@ fields.
 |       3 | =InputParameters.potentialConfig=: the oracle's settings as an rgpot =PotentialConfig= |
 |       4 | =InputParameters.oraclePlugin=                                             |
 |       5 | =NebParams.vibrationalStencil= and =DimerParams.vibrationalStencil=: =full= or =vibrational= |
-|       6 | Reserved for the dimer prior defaults. Not defined in this tree           |
-|       7 | =Uncertainty.stablePosteriorVariance=: the process-wide =--stable-posterior-variance= switch |
+|       6 | =Uncertainty.stablePosteriorVariance=: the process-wide =--stable-posterior-variance= switch |
 
 * Evolution rules
 
