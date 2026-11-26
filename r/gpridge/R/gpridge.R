@@ -1183,9 +1183,12 @@ potential_force_with_uncertainty <- function(pot, positions, atomic_numbers, box
   .Call("gpridge_potential_force_with_uncertainty", pot, as.numeric(positions),
         as.integer(atomic_numbers), .opt_num(box), PACKAGE = "gpridge")
 }
-#' Oracle adapter for LEPS. user_data ignored.
-#' @param r Numeric coordinates.
-#' @return The value returned by `gpr_oracle_leps`.
+#' LEPS collinear potential
+#'
+#' Wraps `gpr_potential_leps`. `r` is `c(r_AB, r_BC)` and `gradient` is
+#' `c(dE/dr_AB, dE/dr_BC)`.
+#' @param r Numeric coordinates of length 2.
+#' @return A list with `energy` and `gradient` from `gpr_potential_leps`.
 #' @export
 leps <- function(r) .Call("gpridge_leps", as.numeric(r), PACKAGE = "gpridge")
 #' Oracle adapter for LJ. user_data must point to gpr_lj_params_t.

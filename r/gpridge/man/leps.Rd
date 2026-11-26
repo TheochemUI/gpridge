@@ -2,16 +2,17 @@
 % Please edit documentation in R/gpridge.R
 \name{leps}
 \alias{leps}
-\title{Oracle adapter for LEPS. user_data ignored.}
+\title{LEPS collinear potential}
 \usage{
 leps(r)
 }
 \arguments{
-\item{r}{Numeric coordinates.}
+\item{r}{Numeric coordinates of length 2.}
 }
 \value{
-The value returned by `gpr_oracle_leps`.
+A list with `energy` and `gradient` from `gpr_potential_leps`.
 }
 \description{
-Oracle adapter for LEPS. user_data ignored.
+Wraps `gpr_potential_leps`. `r` is `c(r_AB, r_BC)` and `gradient` is
+`c(dE/dr_AB, dE/dr_BC)`.
 }
