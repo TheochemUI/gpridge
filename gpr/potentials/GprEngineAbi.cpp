@@ -18,6 +18,8 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <new>
+#include <stdexcept>
 #include <set>
 #include <string>
 #include <vector>
@@ -453,7 +455,12 @@ struct ResidualSession {
     {
         const std::size_t d = n_dof;
         const std::size_t md = model_dof;
-        for (std::size_t i = 0; i < n * d; ++i) {
+        std::size_t nd = 0;
+        if (!checked_mul_size(n, d, nd)) {
+            error_out = "gpr engine: learn_points coordinate count overflows";
+            return false;
+        }
+        for (std::size_t i = 0; i < nd; ++i) {
             if (!std::isfinite(xs[i]) || !std::isfinite(gradient[i])) {
                 error_out =
                     "gpr engine: learn_points requires finite coordinates and "
@@ -470,10 +477,14 @@ struct ResidualSession {
         std::vector<double> g_q;
         std::vector<double> r_emb(md, 0.0);
         std::vector<double> g_emb(md, 0.0);
+        std::size_t off = 0;
         for (std::size_t i = 0; i < n; ++i) {
-            const double* x = xs + i * d;
+            const double* x = xs + off;
             auto key = bit_key(x, d);
-            if (!seen.insert(std::move(key)).second) continue;
+            if (!seen.insert(std::move(key)).second) {
+                off += d;
+                continue;
+            }
             double e_q = 0.0;
             saddle.energy_gradient(x, e_q, g_q);
             if (embed_coords) {
@@ -485,8 +496,9 @@ struct ResidualSession {
             rows_e.push_back(energy[i] - e_q);
             std::fill(g_emb.begin(), g_emb.end(), 0.0);
             for (std::size_t a = 0; a < d; ++a) {
-                g_emb[a] = gradient[i * d + a] - g_q[a];
+                g_emb[a] = gradient[off + a] - g_q[a];
             }
+            off += d;
             rows_g.insert(rows_g.end(), g_emb.begin(), g_emb.end());
             ++stats.observations;
             stale = true;
@@ -580,7 +592,14 @@ struct ResidualSession {
                 double* forces, std::string& error_out)
     {
         const std::size_t d = n_dof;
-        for (std::size_t i = 0; i < n * d; ++i) {
+        const std::size_t md = model_dof;
+        std::size_t nd = 0;
+        std::size_t nmd = 0;
+        if (!checked_mul_size(n, d, nd) || !checked_mul_size(n, md, nmd)) {
+            error_out = "gpr engine: predict coordinate count overflows";
+            return RGPOT_ENGINE_ERR_INVALID;
+        }
+        for (std::size_t i = 0; i < nd; ++i) {
             if (!std::isfinite(xs[i])) {
                 error_out = "gpr engine: predict requires finite coordinates";
                 return RGPOT_ENGINE_ERR_INVALID;
@@ -588,16 +607,19 @@ struct ResidualSession {
         }
         const int fit_rc = fit(error_out);
         if (fit_rc != RGPOT_ENGINE_OK) return fit_rc;
-        const std::size_t md = model_dof;
         std::vector<double> e(n, 0.0);
-        std::vector<double> g_model(n * md, 0.0);
+        std::vector<double> g_model(nmd, 0.0);
         if (!rows_e.empty()) {
             std::vector<double> xs_emb;
             const double* query_ptr = xs;
             if (embed_coords) {
-                xs_emb.resize(n * md, 0.0);
+                xs_emb.resize(nmd, 0.0);
+                std::size_t off = 0;
+                std::size_t moff = 0;
                 for (std::size_t i = 0; i < n; ++i) {
-                    embed_point(xs + i * d, xs_emb.data() + i * md);
+                    embed_point(xs + off, xs_emb.data() + moff);
+                    off += d;
+                    moff += md;
                 }
                 query_ptr = xs_emb.data();
             }
@@ -605,9 +627,17 @@ struct ResidualSession {
             std::size_t start = 0;
             while (start < n) {
                 const std::size_t m = std::min(kPredictBlock, n - start);
+                std::size_t block = 0;
+                std::size_t start_md = 0;
+                if (!checked_mul_size(m, md, block) ||
+                    !checked_mul_size(start, md, start_md)) {
+                    error_out =
+                        "gpr engine: predict coordinate count overflows";
+                    return RGPOT_ENGINE_ERR_INVALID;
+                }
                 const int rc = gpr_model_predict_batch_checked(
-                    model, query_ptr + start * md, m * md, e.data() + start, m,
-                    g_model.data() + start * md, m * md, nullptr, 0, nullptr, 0,
+                    model, query_ptr + start_md, block, e.data() + start, m,
+                    g_model.data() + start_md, block, nullptr, 0, nullptr, 0,
                     static_cast<int>(m), static_cast<int>(md));
                 if (rc != GPR_SUCCESS) {
                     error_out = std::string("gpr_model_predict_batch: ") +
@@ -619,10 +649,12 @@ struct ResidualSession {
         }
         std::vector<double> g_q;
         std::vector<double> e_out(n, 0.0);
-        std::vector<double> f_out(forces != nullptr ? n * d : 0, 0.0);
+        std::vector<double> f_out(forces != nullptr ? nd : 0, 0.0);
+        std::size_t off = 0;
+        std::size_t moff = 0;
         for (std::size_t i = 0; i < n; ++i) {
             double e_q = 0.0;
-            saddle.energy_gradient(xs + i * d, e_q, g_q);
+            saddle.energy_gradient(xs + off, e_q, g_q);
             const double e_tot = e[i] + e_q;
             if (!std::isfinite(e[i]) || !std::isfinite(e_tot)) {
                 error_out = "predict: gpridge returned a non-finite energy";
@@ -630,7 +662,7 @@ struct ResidualSession {
             }
             e_out[i] = e_tot;
             for (std::size_t a = 0; a < d; ++a) {
-                const double gm = g_model[i * md + a];
+                const double gm = g_model[moff + a];
                 const double f_tot = -(gm + g_q[a]);
                 if (!std::isfinite(gm) || !std::isfinite(f_tot)) {
                     error_out =
@@ -638,9 +670,11 @@ struct ResidualSession {
                     return RGPOT_ENGINE_ERR_EVAL;
                 }
                 if (forces != nullptr) {
-                    f_out[i * d + a] = f_tot;
+                    f_out[off + a] = f_tot;
                 }
             }
+            off += d;
+            moff += md;
         }
         std::copy(e_out.begin(), e_out.end(), energies);
         if (forces != nullptr) {
@@ -655,12 +689,19 @@ struct ResidualSession {
                          std::size_t var_g_len, std::string& error_out)
     {
         const std::size_t d = n_dof;
+        const std::size_t md = model_dof;
+        std::size_t nd = 0;
+        std::size_t nmd = 0;
+        if (!checked_mul_size(n, d, nd) || !checked_mul_size(n, md, nmd)) {
+            error_out = "predict_variance: geometry batch length overflows";
+            return RGPOT_ENGINE_ERR_INVALID;
+        }
         if (xs == nullptr || var_e == nullptr || var_g == nullptr ||
-            xs_len < n * d || var_e_len < n || var_g_len < n * d) {
+            xs_len < nd || var_e_len < n || var_g_len < nd) {
             error_out = "predict_variance: geometry batch length";
             return RGPOT_ENGINE_ERR_INVALID;
         }
-        for (std::size_t i = 0; i < n * d; ++i) {
+        for (std::size_t i = 0; i < nd; ++i) {
             if (!std::isfinite(xs[i])) {
                 error_out = "predict_variance: a geometry is not finite";
                 return RGPOT_ENGINE_ERR_EVAL;
@@ -672,28 +713,39 @@ struct ResidualSession {
         }
         const int fit_rc = fit(error_out);
         if (fit_rc != RGPOT_ENGINE_OK) return fit_rc;
-        const std::size_t md = model_dof;
         std::vector<double> xs_emb;
         const double* query_ptr = xs;
         if (embed_coords) {
-            xs_emb.resize(n * md, 0.0);
+            xs_emb.resize(nmd, 0.0);
+            std::size_t off = 0;
+            std::size_t moff = 0;
             for (std::size_t i = 0; i < n; ++i) {
-                embed_point(xs + i * d, xs_emb.data() + i * md);
+                embed_point(xs + off, xs_emb.data() + moff);
+                off += d;
+                moff += md;
             }
             query_ptr = xs_emb.data();
         }
         std::vector<double> mean_e(n, 0.0);
-        std::vector<double> mean_g(n * md, 0.0);
-        std::vector<double> var_g_model(n * md, 0.0);
+        std::vector<double> mean_g(nmd, 0.0);
+        std::vector<double> var_g_model(nmd, 0.0);
         constexpr std::size_t kPredictBlock = 64;
         std::size_t start = 0;
         while (start < n) {
             const std::size_t m =
                 (n - start < kPredictBlock) ? (n - start) : kPredictBlock;
+            std::size_t block = 0;
+            std::size_t start_md = 0;
+            if (!checked_mul_size(m, md, block) ||
+                !checked_mul_size(start, md, start_md)) {
+                error_out =
+                    "predict_variance: geometry batch length overflows";
+                return RGPOT_ENGINE_ERR_INVALID;
+            }
             const int rc = gpr_model_predict_batch_checked(
-                model, query_ptr + start * md, m * md, mean_e.data() + start, m,
-                mean_g.data() + start * md, m * md, var_e + start, m,
-                var_g_model.data() + start * md, m * md, static_cast<int>(m),
+                model, query_ptr + start_md, block, mean_e.data() + start, m,
+                mean_g.data() + start_md, block, var_e + start, m,
+                var_g_model.data() + start_md, block, static_cast<int>(m),
                 static_cast<int>(md));
             if (rc != GPR_SUCCESS) {
                 error_out = std::string("gpr_model_predict_batch_checked: ") +
@@ -702,6 +754,8 @@ struct ResidualSession {
             }
             start += m;
         }
+        std::size_t off = 0;
+        std::size_t moff = 0;
         for (std::size_t i = 0; i < n; ++i) {
             if (!std::isfinite(var_e[i]) || var_e[i] < 0.0) {
                 error_out = "predict_variance: gpridge returned a negative or "
@@ -709,14 +763,16 @@ struct ResidualSession {
                 return RGPOT_ENGINE_ERR_EVAL;
             }
             for (std::size_t a = 0; a < d; ++a) {
-                const double vg = var_g_model[i * md + a];
+                const double vg = var_g_model[moff + a];
                 if (!std::isfinite(vg) || vg < 0.0) {
                     error_out = "predict_variance: gpridge returned a negative "
                                 "or non-finite variance";
                     return RGPOT_ENGINE_ERR_EVAL;
                 }
-                var_g[i * d + a] = vg;
+                var_g[off + a] = vg;
             }
+            off += d;
+            moff += md;
         }
         return RGPOT_ENGINE_OK;
     }
@@ -727,8 +783,12 @@ struct ResidualSession {
         if (refuse_true_hill_curvature(error_out)) {
             return RGPOT_ENGINE_ERR_UNSUPPORTED;
         }
-        if (x == nullptr || h_out == nullptr || x_len < n_dof ||
-            h_len < n_dof * n_dof) {
+        std::size_t dd = 0;
+        if (!checked_mul_size(n_dof, n_dof, dd)) {
+            error_out = "gpr engine: hessian coordinate count overflows";
+            return RGPOT_ENGINE_ERR_INVALID;
+        }
+        if (x == nullptr || h_out == nullptr || x_len < n_dof || h_len < dd) {
             error_out = "gpr engine: invalid buffer length for hessian";
             return RGPOT_ENGINE_ERR_INVALID;
         }
@@ -742,7 +802,7 @@ struct ResidualSession {
         if (fit_rc != RGPOT_ENGINE_OK) return fit_rc;
         const std::size_t d = n_dof;
         const std::size_t md = model_dof;
-        std::fill(h_out, h_out + d * d, 0.0);
+        std::fill(h_out, h_out + dd, 0.0);
         if (!rows_e.empty()) {
             if (!embed_coords) {
                 const int rc = gpr_model_predict_hessian_checked(
@@ -755,7 +815,13 @@ struct ResidualSession {
             } else {
                 std::vector<double> r_emb(md, 0.0);
                 embed_point(x, r_emb.data());
-                std::vector<double> h_emb(md * md, 0.0);
+                std::size_t md2 = 0;
+                if (!checked_mul_size(md, md, md2)) {
+                    error_out =
+                        "gpr engine: hessian coordinate count overflows";
+                    return RGPOT_ENGINE_ERR_INVALID;
+                }
+                std::vector<double> h_emb(md2, 0.0);
                 const int rc = gpr_model_predict_hessian_checked(
                     model, r_emb.data(), r_emb.size(), h_emb.data(),
                     h_emb.size(), static_cast<int>(md));
@@ -771,8 +837,8 @@ struct ResidualSession {
                 }
             }
         }
-        std::vector<double> h_tot(d * d, 0.0);
-        for (std::size_t k = 0; k < d * d; ++k) {
+        std::vector<double> h_tot(dd, 0.0);
+        for (std::size_t k = 0; k < dd; ++k) {
             const double hk = h_out[k] + saddle.h[k];
             if (!std::isfinite(h_out[k]) || !std::isfinite(hk)) {
                 error_out = "hessian: gpridge returned a non-finite Hessian";
@@ -1602,7 +1668,7 @@ long rgpot_engine_neighbor_options(const RgpotEnginePot* pot,
 int rgpot_engine_hvp(RgpotEnginePot* pot, long nAtoms, const double* positions,
                      const int* atomicNrs, const double* direction,
                      double* hv_out, const double* box)
-{
+try {
     if (pot == nullptr) return RGPOT_ENGINE_ERR_INVALID;
     if (!pot->residual) {
         pot->last_error =
@@ -1622,17 +1688,23 @@ int rgpot_engine_hvp(RgpotEnginePot* pot, long nAtoms, const double* positions,
         }
     }
     const std::size_t d = pot->residual->n_dof;
+    std::size_t coord_bytes = 0;
+    std::size_t atomic_bytes = 0;
+    if (!checked_mul_size(d, sizeof(double), coord_bytes) ||
+        !checked_mul_size(static_cast<std::size_t>(nAtoms), sizeof(int),
+                          atomic_bytes)) {
+        pot->last_error = "gpr engine: HVP coordinate count overflows";
+        return RGPOT_ENGINE_ERR_INVALID;
+    }
     const auto hb = reinterpret_cast<std::uintptr_t>(hv_out);
-    const std::uintptr_t bytes =
-        static_cast<std::uintptr_t>(d) * sizeof(double);
+    const auto bytes = static_cast<std::uintptr_t>(coord_bytes);
     const auto overlaps = [hb, bytes](const void* input,
                                       std::uintptr_t input_bytes) {
         const auto begin = reinterpret_cast<std::uintptr_t>(input);
         return hb < begin + input_bytes && begin < hb + bytes;
     };
     if (overlaps(direction, bytes) || overlaps(positions, bytes) ||
-        overlaps(atomicNrs,
-                 static_cast<std::uintptr_t>(nAtoms) * sizeof(int)) ||
+        overlaps(atomicNrs, static_cast<std::uintptr_t>(atomic_bytes)) ||
         overlaps(box, 9 * sizeof(double))) {
         pot->last_error = "gpr engine: HVP output overlaps an input buffer";
         return RGPOT_ENGINE_ERR_INVALID;
@@ -1646,6 +1718,17 @@ int rgpot_engine_hvp(RgpotEnginePot* pot, long nAtoms, const double* positions,
     }
     pot->last_error.clear();
     return RGPOT_ENGINE_OK;
+} catch (const std::bad_alloc&) {
+    if (pot != nullptr)
+        pot->last_error = "gpr engine: HVP coordinate count overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::length_error&) {
+    if (pot != nullptr)
+        pot->last_error = "gpr engine: HVP coordinate count overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::exception& ex) {
+    if (pot != nullptr) pot->last_error = ex.what();
+    return -2;
 }
 
 int rgpot_engine_gpr_stats(const RgpotEnginePot* pot,
@@ -1680,7 +1763,7 @@ int rgpot_engine_force(RgpotEnginePot* pot, long nAtoms,
                        const double* box,
                        rgpot_engine_coord_transform transform,
                        void* transform_user)
-{
+try {
     if (pot == nullptr || positions == nullptr || energy == nullptr ||
         nAtoms <= 0) {
         return -1;
@@ -1745,7 +1828,13 @@ int rgpot_engine_force(RgpotEnginePot* pot, long nAtoms,
         std::fprintf(stderr, "rgpot_engine_force(gpr): %s\n", err);
         return -1;
     }
-    std::vector<double> R(positions, positions + 3 * nAtoms);
+    const std::size_t n_atoms = static_cast<std::size_t>(nAtoms);
+    std::size_t stride = 0;
+    if (!checked_mul_size(n_atoms, 3, stride)) {
+        pot->last_error = "gpr engine: force coordinate count overflows";
+        return RGPOT_ENGINE_ERR_INVALID;
+    }
+    std::vector<double> R(positions, positions + stride);
     std::vector<double> cell(9, 0.0);
     if (box != nullptr) std::copy(box, box + 9, cell.begin());
     if (transform != nullptr) {
@@ -1761,6 +1850,18 @@ int rgpot_engine_force(RgpotEnginePot* pot, long nAtoms,
         std::fprintf(stderr, "rgpot_engine_force(gpr): %s\n", e.what());
         return -2;
     }
+} catch (const std::bad_alloc&) {
+    if (pot != nullptr)
+        pot->last_error = "gpr engine: force coordinate count overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::length_error&) {
+    if (pot != nullptr)
+        pot->last_error = "gpr engine: force coordinate count overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::exception& ex) {
+    if (pot != nullptr) pot->last_error = ex.what();
+    std::fprintf(stderr, "rgpot_engine_force(gpr): %s\n", ex.what());
+    return -2;
 }
 
 int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
@@ -1769,7 +1870,7 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
                              double* variances, const double* boxes,
                              rgpot_engine_coord_transform transform,
                              void* transform_user)
-{
+try {
     if (pot == nullptr || positions == nullptr || energies == nullptr ||
         nSystems <= 0 || nAtoms <= 0) {
         return -1;
@@ -1781,18 +1882,30 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
         }
         const std::size_t stride = pot->residual->n_dof;
         const std::size_t n_sys = static_cast<std::size_t>(nSystems);
-        std::vector<double> R(positions, positions + stride * n_sys);
-        std::vector<double> cells(9 * n_sys, 0.0);
+        std::size_t coord_count = 0;
+        std::size_t cell_count = 0;
+        if (!checked_mul_size(stride, n_sys, coord_count) ||
+            !checked_mul_size(static_cast<std::size_t>(9), n_sys,
+                              cell_count)) {
+            pot->last_error =
+                "gpr engine: force_batch coordinate count overflows";
+            return RGPOT_ENGINE_ERR_INVALID;
+        }
+        std::vector<double> R(positions, positions + coord_count);
+        std::vector<double> cells(cell_count, 0.0);
         if (boxes != nullptr) {
-            std::copy(boxes, boxes + 9 * n_sys, cells.begin());
+            std::copy(boxes, boxes + cell_count, cells.begin());
         }
         if (transform != nullptr) {
+            std::size_t coord_off = 0;
+            std::size_t cell_off = 0;
             for (long s = 0; s < nSystems; ++s) {
                 const int rc =
-                    transform(transform_user, nAtoms,
-                              R.data() + static_cast<std::size_t>(s) * stride,
-                              cells.data() + static_cast<std::size_t>(s) * 9);
+                    transform(transform_user, nAtoms, R.data() + coord_off,
+                              cells.data() + cell_off);
                 if (rc != 0) return rc;
+                coord_off += stride;
+                cell_off += 9;
             }
         }
         if (pot->residual->phase == RGPOT_GPR_PHASE_SURROGATE) {
@@ -1814,17 +1927,18 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
                 "gpr engine: no oracle; call rgpot_engine_set_callbacks first";
             return -1;
         }
+        std::size_t coord_off = 0;
+        std::size_t cell_off = 0;
         for (long s = 0; s < nSystems; ++s) {
-            const std::size_t offset = static_cast<std::size_t>(s) * stride;
-            double* f_ptr = forces != nullptr ? forces + offset : nullptr;
+            double* f_ptr = forces != nullptr ? forces + coord_off : nullptr;
             const double* b_ptr =
-                boxes != nullptr
-                    ? cells.data() + static_cast<std::size_t>(s) * 9
-                    : nullptr;
-            const int rc = pot->callbacks.oracle(pot->callbacks.ctx, nAtoms,
-                                                 R.data() + offset, atomicNrs,
-                                                 f_ptr, energies + s, b_ptr);
+                boxes != nullptr ? cells.data() + cell_off : nullptr;
+            const int rc = pot->callbacks.oracle(
+                pot->callbacks.ctx, nAtoms, R.data() + coord_off, atomicNrs,
+                f_ptr, energies + s, b_ptr);
             if (rc != 0) return rc;
+            coord_off += stride;
+            cell_off += 9;
         }
         pot->residual->stats.true_energy_calls +=
             static_cast<unsigned long long>(n_sys);
@@ -1833,8 +1947,8 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
                 static_cast<unsigned long long>(n_sys);
         }
         if (forces != nullptr && !pot->residual->hill_from_oracle()) {
-            std::vector<double> grads(stride * n_sys);
-            for (std::size_t i = 0; i < stride * n_sys; ++i) {
+            std::vector<double> grads(coord_count);
+            for (std::size_t i = 0; i < coord_count; ++i) {
                 grads[i] = -forces[i];
             }
             std::string err;
@@ -1857,18 +1971,32 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
         std::fprintf(stderr, "rgpot_engine_force_batch(gpr): %s\n", err);
         return -1;
     }
-    const std::size_t stride = static_cast<std::size_t>(nAtoms) * 3;
-    std::vector<double> R(positions, positions + stride * nSystems);
-    std::vector<double> cells(9 * static_cast<std::size_t>(nSystems), 0.0);
+    const std::size_t n_atoms = static_cast<std::size_t>(nAtoms);
+    const std::size_t n_sys = static_cast<std::size_t>(nSystems);
+    std::size_t stride = 0;
+    std::size_t coord_count = 0;
+    std::size_t cell_count = 0;
+    if (!checked_mul_size(n_atoms, 3, stride) ||
+        !checked_mul_size(stride, n_sys, coord_count) ||
+        !checked_mul_size(static_cast<std::size_t>(9), n_sys, cell_count)) {
+        pot->last_error = "gpr engine: force_batch coordinate count overflows";
+        return RGPOT_ENGINE_ERR_INVALID;
+    }
+    std::vector<double> R(positions, positions + coord_count);
+    std::vector<double> cells(cell_count, 0.0);
     if (boxes != nullptr) {
-        std::copy(boxes, boxes + 9 * nSystems, cells.begin());
+        std::copy(boxes, boxes + cell_count, cells.begin());
     }
     if (transform != nullptr) {
+        std::size_t coord_off = 0;
+        std::size_t cell_off = 0;
         for (long s = 0; s < nSystems; ++s) {
             const int rc =
-                transform(transform_user, nAtoms, R.data() + s * stride,
-                          cells.data() + s * 9);
+                transform(transform_user, nAtoms, R.data() + coord_off,
+                          cells.data() + cell_off);
             if (rc != 0) return rc;
+            coord_off += stride;
+            cell_off += 9;
         }
     }
     try {
@@ -1880,13 +2008,25 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
         std::fprintf(stderr, "rgpot_engine_force_batch(gpr): %s\n", e.what());
         return -2;
     }
+} catch (const std::bad_alloc&) {
+    if (pot != nullptr)
+        pot->last_error = "gpr engine: force_batch coordinate count overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::length_error&) {
+    if (pot != nullptr)
+        pot->last_error = "gpr engine: force_batch coordinate count overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::exception& ex) {
+    if (pot != nullptr) pot->last_error = ex.what();
+    std::fprintf(stderr, "rgpot_engine_force_batch(gpr): %s\n", ex.what());
+    return -2;
 }
 
 int rgpot_engine_hessian_checked(RgpotEnginePot* pot, long nAtoms,
                                  const double* positions, size_t positions_len,
                                  const int* atomicNrs, double* hessian_out,
                                  size_t hessian_len, const double* box)
-{
+try {
     (void)atomicNrs;
     (void)box;
     if (pot == nullptr) return RGPOT_ENGINE_ERR_INVALID;
@@ -1907,6 +2047,15 @@ int rgpot_engine_hessian_checked(RgpotEnginePot* pot, long nAtoms,
     }
     pot->last_error = "gpr engine: dense Hessian requires a configured session";
     return RGPOT_ENGINE_ERR_UNSUPPORTED;
+} catch (const std::bad_alloc&) {
+    if (pot != nullptr) pot->last_error = "gpr engine: size overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::length_error&) {
+    if (pot != nullptr) pot->last_error = "gpr engine: size overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::exception& ex) {
+    if (pot != nullptr) pot->last_error = ex.what();
+    return -2;
 }
 
 int rgpot_engine_hessian_action_checked(
@@ -1914,7 +2063,7 @@ int rgpot_engine_hessian_action_checked(
     size_t positions_len, const int* atomicNrs, const double* direction,
     size_t direction_len, double* hv_out, size_t hv_len, const double* box,
     unsigned long long* ops_out, double* scale_out)
-{
+try {
     (void)atomicNrs;
     (void)box;
     if (pot == nullptr) return RGPOT_ENGINE_ERR_INVALID;
@@ -1937,6 +2086,15 @@ int rgpot_engine_hessian_action_checked(
     pot->last_error =
         "gpr engine: Hessian action requires a configured session";
     return RGPOT_ENGINE_ERR_UNSUPPORTED;
+} catch (const std::bad_alloc&) {
+    if (pot != nullptr) pot->last_error = "gpr engine: size overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::length_error&) {
+    if (pot != nullptr) pot->last_error = "gpr engine: size overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::exception& ex) {
+    if (pot != nullptr) pot->last_error = ex.what();
+    return -2;
 }
 
 int rgpot_engine_prediction_supported_checked(RgpotEnginePot* pot, long nAtoms,
@@ -1945,7 +2103,7 @@ int rgpot_engine_prediction_supported_checked(RgpotEnginePot* pot, long nAtoms,
                                               const int* atomicNrs,
                                               const double* box,
                                               int* supported_out)
-{
+try {
     (void)atomicNrs;
     (void)box;
     if (pot == nullptr) return RGPOT_ENGINE_ERR_INVALID;
@@ -1967,6 +2125,15 @@ int rgpot_engine_prediction_supported_checked(RgpotEnginePot* pot, long nAtoms,
     pot->last_error =
         "gpr engine: prediction support query requires a configured session";
     return RGPOT_ENGINE_ERR_UNSUPPORTED;
+} catch (const std::bad_alloc&) {
+    if (pot != nullptr) pot->last_error = "gpr engine: size overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::length_error&) {
+    if (pot != nullptr) pot->last_error = "gpr engine: size overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::exception& ex) {
+    if (pot != nullptr) pot->last_error = ex.what();
+    return -2;
 }
 
 int rgpot_engine_predict_variance_checked(
@@ -1974,7 +2141,7 @@ int rgpot_engine_predict_variance_checked(
     size_t positions_len, const int* atomicNrs, double* var_energy_out,
     size_t var_energy_len, double* var_gradient_out, size_t var_gradient_len,
     const double* boxes)
-{
+try {
     (void)atomicNrs;
     (void)boxes;
     if (pot == nullptr || nSystems < 0) return RGPOT_ENGINE_ERR_INVALID;
@@ -1983,11 +2150,21 @@ int rgpot_engine_predict_variance_checked(
             pot->last_error = "gpr engine: nAtoms mismatch with saddle";
             return RGPOT_ENGINE_ERR_INVALID;
         }
+        const std::size_t n_sys = static_cast<std::size_t>(nSystems);
+        std::size_t coord_count = 0;
+        std::size_t model_count = 0;
+        if (!checked_mul_size(n_sys, pot->residual->n_dof, coord_count) ||
+            !checked_mul_size(n_sys, pot->residual->model_dof, model_count)) {
+            pot->last_error =
+                "predict_variance: geometry batch length overflows";
+            return RGPOT_ENGINE_ERR_INVALID;
+        }
+        (void)coord_count;
+        (void)model_count;
         std::string err;
         const int rc = pot->residual->predict_variance(
-            positions, positions_len, static_cast<std::size_t>(nSystems),
-            var_energy_out, var_energy_len, var_gradient_out, var_gradient_len,
-            err);
+            positions, positions_len, n_sys, var_energy_out, var_energy_len,
+            var_gradient_out, var_gradient_len, err);
         if (rc != RGPOT_ENGINE_OK) {
             pot->last_error = err;
             return rc;
@@ -1998,11 +2175,22 @@ int rgpot_engine_predict_variance_checked(
     pot->last_error =
         "gpr engine: predict_variance requires a configured session";
     return RGPOT_ENGINE_ERR_UNSUPPORTED;
+} catch (const std::bad_alloc&) {
+    if (pot != nullptr)
+        pot->last_error = "predict_variance: geometry batch length overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::length_error&) {
+    if (pot != nullptr)
+        pot->last_error = "predict_variance: geometry batch length overflows";
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::exception& ex) {
+    if (pot != nullptr) pot->last_error = ex.what();
+    return -2;
 }
 
 int rgpot_engine_hint(RgpotEnginePot* pot, const void* msg, std::size_t msg_len,
                       char* errbuf, std::size_t errlen)
-{
+try {
     if (pot == nullptr) {
         set_err(errbuf, errlen, "gpr engine: null potential");
         return -1;
@@ -2079,8 +2267,8 @@ int rgpot_engine_hint(RgpotEnginePot* pot, const void* msg, std::size_t msg_len,
                     static_cast<const unsigned char*>(msg) +
                     sizeof(RgpotEngineGprHint));
                 const double* xs = data;
-                const double* es = data + n * d;
-                const double* gs = data + n * d + n;
+                const double* es = data + nd;
+                const double* gs = data + nd + n;
                 std::string err;
                 if (!pot->residual->learn(xs, n, es, gs, err)) {
                     pot->last_error = err;
@@ -2137,6 +2325,20 @@ int rgpot_engine_hint(RgpotEnginePot* pot, const void* msg, std::size_t msg_len,
         set_err(errbuf, errlen, e.what());
         return -2;
     }
+} catch (const std::bad_alloc&) {
+    const char* overflow = "gpr engine: size overflows";
+    if (pot != nullptr) pot->last_error = overflow;
+    set_err(errbuf, errlen, overflow);
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::length_error&) {
+    const char* overflow = "gpr engine: size overflows";
+    if (pot != nullptr) pot->last_error = overflow;
+    set_err(errbuf, errlen, overflow);
+    return RGPOT_ENGINE_ERR_INVALID;
+} catch (const std::exception& ex) {
+    if (pot != nullptr) pot->last_error = ex.what();
+    set_err(errbuf, errlen, ex.what());
+    return -2;
 }
 
 }  // extern "C"
