@@ -11,6 +11,7 @@
 
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/OzakiScheme.h"
+#include "../../support/ExactBinary128.h"
 
 namespace {
 
@@ -30,7 +31,7 @@ __float128 wideProduct(const Eigen::VectorXd& left,
 double absError(double value, __float128 reference)
 {
     const __float128 error = static_cast<__float128>(value) - reference;
-    return static_cast<double>(error < 0 ? -error : error);
+    return static_cast<double>(gpr_test::exactAbs(error));
 }
 
 Eigen::VectorXd operand(Eigen::Index length, int stride, int exp_stride)

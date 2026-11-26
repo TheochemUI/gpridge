@@ -17,14 +17,13 @@
 #include <utility>
 
 #include "CovarianceEquilibration.h"
+#include "ExactSchur.h"
 #include "KokkosDeviceOps.h"
 #include "KokkosFactor.h"
 #include "TeamFactor.h"
 
 namespace gpr {
 namespace linalg {
-
-
 
 bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
@@ -111,6 +110,13 @@ Eigen::VectorXd forward_solve_mat_colwise_squared_norm(const EigenMatrix& L,
 {
     const EigenMatrix X = forward_solve_mat(L, B);
     return X.colwise().squaredNorm().transpose();
+}
+
+Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
+                                           const EigenMatrix& B,
+                                           const Eigen::VectorXd& prior)
+{
+    return borderedCholeskyDiagonal(prior, forward_solve_mat(L, B), L);
 }
 
 EigenMatrix cholesky_inverse(const EigenMatrix& L)
@@ -393,17 +399,120 @@ double KokkosFactor::halfLogDeterminant() const
     auto& state = *workspace_.impl_;
     std::lock_guard<std::mutex> lock(state.mutex);
     state.rejectFinalized();
+    if (order_ <= 0) return 0.0;
     const auto factor = state.factor;
+    const int n = order_;
+    constexpr int kTile = 256;
+    const int n_tiles = (n + kTile - 1) / kTile;
+    detail::device_vector_t tiles(
+        Kokkos::view_alloc(Kokkos::WithoutInitializing,
+                           "gpr resident logdet tiles"),
+        static_cast<std::size_t>(n_tiles));
+    detail::device_vector_t total_view(
+        Kokkos::view_alloc(Kokkos::WithoutInitializing,
+                           "gpr resident logdet scalar"),
+        1);
+    Kokkos::parallel_for(
+        "gpr resident log determinant tiles",
+        Kokkos::RangePolicy<detail::exec_space>(0, n_tiles),
+        KOKKOS_LAMBDA(const int t) {
+            const int begin = t * kTile;
+            const int end = (begin + kTile < n) ? (begin + kTile) : n;
+            double sum = 0.0, corr = 0.0;
+            for (int row = begin; row < end; ++row) {
+                const double term = Kokkos::log(factor(row, row));
+                const double next = sum + term;
+                corr += Kokkos::abs(sum) >= Kokkos::abs(term)
+                            ? (sum - next) + term
+                            : (term - next) + sum;
+                sum = next;
+            }
+            tiles(t) = sum + corr;
+        });
+    Kokkos::parallel_for(
+        "gpr resident log determinant fold",
+        Kokkos::RangePolicy<detail::exec_space>(0, 1),
+        KOKKOS_LAMBDA(const int) {
+            double sum = 0.0, corr = 0.0;
+            for (int t = 0; t < n_tiles; ++t) {
+                const double term = tiles(t);
+                const double next = sum + term;
+                corr += Kokkos::abs(sum) >= Kokkos::abs(term)
+                            ? (sum - next) + term
+                            : (term - next) + sum;
+                sum = next;
+            }
+            total_view(0) = sum + corr;
+        });
     double result = 0.0;
-    Kokkos::parallel_reduce(
-        "gpr resident log determinant",
-        Kokkos::RangePolicy<detail::exec_space>(0, order_),
-        KOKKOS_LAMBDA(const int row, double& sum) {
-            sum += Kokkos::log(factor(row, row));
-        },
-        result);
+    Kokkos::View<double, Kokkos::HostSpace,
+                 Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+        host(&result);
+    Kokkos::deep_copy(host, Kokkos::subview(total_view, 0));
     state.stats.result_download_bytes += sizeof(double);
     return result;
+}
+
+double KokkosFactor::lowerFrobeniusNorm() const
+{
+    auto& state = *workspace_.impl_;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.rejectFinalized();
+    if (order_ <= 0) return 0.0;
+    const auto factor = state.factor;
+    const int n = order_;
+    double squares = 0.0;
+    Kokkos::parallel_reduce(
+        "gpr resident factor frobenius norm",
+        Kokkos::RangePolicy<detail::exec_space>(0, n),
+        KOKKOS_LAMBDA(const int row, double& sum) {
+            double partial = 0.0;
+            for (int column = 0; column <= row; ++column)
+                partial += factor(row, column) * factor(row, column);
+            sum += partial;
+        },
+        squares);
+    state.stats.result_download_bytes += sizeof(double);
+    return std::sqrt(squares);
+}
+
+double KokkosFactor::schurRelativeError() const
+{
+    if (order_ <= 0) return std::numeric_limits<double>::epsilon();
+    const double frobenius = lowerFrobeniusNorm();
+    // Same residual bound as upperInverseNorm1. The column-sum lift alone
+    // leaves out the triangular-solve error.
+    const EigenMatrix identity = EigenMatrix::Identity(order_, order_);
+    const EigenMatrix inverse_columns = forward(identity);
+    const double infinity = std::numeric_limits<double>::infinity();
+    double inverse_norm = infinity;
+    if (inverse_columns.rows() == order_ && inverse_columns.cols() == order_ &&
+        inverse_columns.allFinite()) {
+        EigenMatrix factor(order_, order_);
+        {
+            auto& state = *workspace_.impl_;
+            std::lock_guard<std::mutex> lock(state.mutex);
+            state.rejectFinalized();
+            detail::to_eigen(state.factor, factor);
+            state.stats.result_download_bytes +=
+                detail::byte_count(factor.size());
+        }
+        factor.triangularView<Eigen::StrictlyUpper>().setZero();
+        if (factor.allFinite()) {
+            const double computed =
+                inverse_columns.cwiseAbs().colwise().sum().maxCoeff();
+            const EigenMatrix residual = identity - factor * inverse_columns;
+            const double residual_norm =
+                residual.allFinite()
+                    ? residual.cwiseAbs().colwise().sum().maxCoeff()
+                    : infinity;
+            const double factor_norm =
+                factor.cwiseAbs().colwise().sum().maxCoeff();
+            inverse_norm = upperInverseNorm1FromResidual(
+                computed, residual_norm, factor_norm, order_);
+        }
+    }
+    return choleskySchurRelativeError(order_, frobenius, inverse_norm);
 }
 
 EigenMatrix KokkosFactor::forward(const EigenMatrix& rhs) const

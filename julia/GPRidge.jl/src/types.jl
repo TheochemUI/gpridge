@@ -29,6 +29,7 @@ struct ModelConfig
     tp_hyperprior_b::Cdouble
     use_zbl_prior_mean::Cint
     use_ff_prior_mean::Cint
+    use_hssvd_backend::Cint
 end
 
 struct NebConfig
@@ -112,6 +113,7 @@ struct LocalBandConfig
     sweep::Cint
     force_stop_certificate::Cint
     certificate_step::Cdouble
+    vibrational_stencil::Cint
 end
 
 struct PeriodicBandConfig
@@ -170,6 +172,7 @@ struct DimerConfig
     es_delta_explore::Cdouble
     es_half_life::Cint
     use_ff_prior_mean::Cint
+    vibrational_stencil::Cint
 end
 
 struct DimerReport
@@ -186,6 +189,143 @@ struct DimerReport
     certificate_step::Cdouble
     n_certificate_calls::Clong
     certified::Cint
+end
+
+struct MarginalLikelihoodReport
+    objective::Cdouble
+    log_determinant::Cdouble
+    quadratic::Cdouble
+    signal_variance::Cdouble
+    noise_variance::Cdouble
+    n_lengthscales::Cint
+    optimizer_iterations::Cint
+end
+
+struct CalibrationReport
+    components::Csize_t
+    nominal_probability::Cdouble
+    empirical_coverage::Cdouble
+    calibrated_coverage::Cdouble
+    posterior_variance_scale::Cdouble
+    calibration_scale::Cdouble
+    mean_standardized_residual::Cdouble
+    rms_standardized_residual::Cdouble
+    mean_log_predictive_density::Cdouble
+end
+
+"""Scalar GP and Bayesian quadrature configuration (ABI 1.17)."""
+struct BQConfig
+    dimension::Cint
+    kernel::Cint
+    ard::Cint
+    hyper_mode::Cint
+    magn_sigma2::Cdouble
+    lengthscale::Cdouble
+    extra_sigma2::Cdouble
+    optimize_extra_sigma2::Cint
+    jitter_sigma2::Cdouble
+    kappa_max::Cdouble
+    use_prior_mean::Cint
+    ls_prior_mu::Cdouble
+    ls_prior_s2::Cdouble
+    ls_prior_nu::Cdouble
+    tp_hyperprior_a::Cdouble
+    tp_hyperprior_b::Cdouble
+    quad_nodes::Cint
+    gl_max_panels::Cint
+    max_iter::Cint
+    tol_func::Cdouble
+    tol_sol::Cdouble
+    report_level::Cint
+    interpolate_candidate_noise::Cint
+end
+
+"""Posterior decomposition for a Bayesian quadrature integral."""
+struct BQIntegralReport
+    mean::Cdouble
+    variance::Cdouble
+    std_dev::Cdouble
+    prior_integral_variance::Cdouble
+    explained_variance::Cdouble
+    mean_shift_variance::Cdouble
+    aleatoric_variance::Cdouble
+    epistemic_variance::Cdouble
+    hyperparameter_variance::Cdouble
+    loo_calibration_scale::Cdouble
+    tp_variance_scale::Cdouble
+    condition_number::Cdouble
+    effective_nugget::Cdouble
+    quadrature_models::Cint
+end
+
+"""
+Integral uncertainty split by source. `variance` is the historical report,
+including the leave-one-out factor.
+"""
+struct BQUncertainty
+    mean::Cdouble
+    variance::Cdouble
+    gp_variance::Cdouble
+    observation_noise_variance::Cdouble
+    hyperparameter_variance::Cdouble
+    numerical_abs_tolerance::Cdouble
+    loo_predictive_scale::Cdouble
+    variance_model::Cdouble
+    measure_mass::Cdouble
+    quadrature_models::Cint
+end
+
+"""LOO summary plus the number of z-scores written separately."""
+struct BQLooReport
+    summary::CalibrationReport
+    z_score_count::Csize_t
+end
+
+"""Result of a Bayesian quadrature hyperparameter fit (ABI 1.17)."""
+struct BQFitReport
+    objective::Cdouble
+    log_determinant::Cdouble
+    quadratic::Cdouble
+    signal_variance::Cdouble
+    noise_variance::Cdouble
+    n_lengthscales::Cint
+    optimizer_iterations::Cint
+    failed_trials::Cint
+end
+
+"""`gpr_fes_config_t` (ABI 1.23); fill it with `fes_config_defaults()`."""
+struct FESConfig
+    struct_size::Csize_t
+    kernel::Cint
+    ard::Cint
+end
+
+"""`gpr_fes_rate_config_t` (ABI 1.23); `beta` must be set."""
+struct FESRateConfig
+    struct_size::Csize_t
+    posterior_samples::Cint
+    seed::UInt64
+    beta::Cdouble
+    credible_mass::Cdouble
+    saddle_tolerance::Cdouble
+end
+
+"""`gpr_fes_rate_report_t` (ABI 1.23)."""
+struct FESRateReport
+    struct_size::Csize_t
+    barrier_mean::Cdouble
+    barrier_std::Cdouble
+    barrier_lower::Cdouble
+    barrier_upper::Cdouble
+    prefactor_mean::Cdouble
+    prefactor_std::Cdouble
+    rate_mean::Cdouble
+    rate_std::Cdouble
+    rate_lower::Cdouble
+    rate_upper::Cdouble
+    samples_requested::Cint
+    samples_accepted::Cint
+    saddle_gradient_norm::Cdouble
 end
 
 struct NebReport
@@ -270,10 +410,76 @@ struct RffSelection
     full_gram_bytes::Clonglong
 end
 
+struct NoiseFloorReport
+    sigma2_requested::Cdouble
+    sigma2_floored::Cdouble
+    certificate_gap::Cdouble
+    sigma2_interval::Cdouble
+    floor_active::Cint
+    certified::Cint
+end
+
 struct LjParams
     n_atoms::Cint
     epsilon::Cdouble
     sigma::Cdouble
+end
+
+"""Options of the derivative primitives (ABI 1.20)."""
+struct DerivativeOptions
+    struct_size::Csize_t
+    energy_unit::Cint
+    length_unit::Cint
+    project_rigid::Cint
+    max_energy_std::Cdouble
+    variance_step::Cdouble
+end
+
+"""Report of one derivative call (ABI 1.20)."""
+struct DerivativeReport
+    struct_size::Csize_t
+    energy_unit::Cint
+    length_unit::Cint
+    n_points::Cint
+    projected::Cint
+    max_energy_std::Cdouble
+    max_energy_std_point::Cint
+    max_translation_residual::Cdouble
+    max_rotation_residual::Cdouble
+    factor_appended::Cint
+end
+
+"""Prefactor options (ABI 1.20)."""
+struct HtstOptions
+    struct_size::Csize_t
+    enabled::Cint
+    mode::Cint
+    project_translation::Cint
+    project_rotation::Cint
+    max_measured::Cint
+    omega_scale::Cdouble
+    tolerance::Cdouble
+    fd_step::Cdouble
+    variance_step::Cdouble
+end
+
+"""One half of the harmonic rate prefactor (ABI 1.20)."""
+struct HtstHalf
+    struct_size::Csize_t
+    status::Cint
+    kind::Cint
+    source::Cint
+    n_coords::Cint
+    n_projected::Cint
+    n_modes::Cint
+    n_negative::Cint
+    oracle_calls::Cint
+    n_measured::Cint
+    converged::Cint
+    ln_sum::Cdouble
+    ln_sum_std::Cdouble
+    imaginary_frequency::Cdouble
+    omega_scale::Cdouble
 end
 
 # name => (sizeof, (field, offsetof)...)
@@ -281,12 +487,13 @@ const _LAYOUT = (
     (AtomsConfig, 48, (
         (:n_atoms_total, 0), (:is_frozen, 8), (:atom_types, 16),
         (:atomic_nrs, 24), (:positions, 32), (:actdist_fro, 40))),
-    (ModelConfig, 112, (
+    (ModelConfig, 120, (
         (:sigma2, 0), (:jitter_sigma2, 8), (:magn_sigma2, 16),
         (:const_sigma2, 24), (:prior_mu, 32), (:prior_nu, 40), (:prior_s2, 48),
         (:optim_alg, 56), (:max_iter, 60), (:tol_func, 64), (:tol_sol, 72),
         (:report_level, 80), (:tp_hyperprior_a, 88), (:tp_hyperprior_b, 96),
-        (:use_zbl_prior_mean, 104), (:use_ff_prior_mean, 108))),
+        (:use_zbl_prior_mean, 104), (:use_ff_prior_mean, 108),
+        (:use_hssvd_backend, 112))),
     (NebConfig, 280, (
         (:mode, 0), (:conv_tol, 8), (:max_outer_iter, 16), (:max_inner_iter, 20),
         (:inner_step_size, 24), (:spring_constant, 32), (:climbing_image, 40),
@@ -306,7 +513,7 @@ const _LAYOUT = (
         (:lbfgs_auto_scale, 248), (:lbfgs_angle_reset, 252),
         (:lbfgs_distance_reset, 256), (:reparam_period, 260), (:reparam_tol, 264),
         (:use_ff_prior_mean, 272))),
-    (LocalBandConfig, 184, (
+    (LocalBandConfig, 192, (
         (:fraction, 0), (:radius, 8), (:window, 16), (:trust, 24),
         (:inner_max, 32), (:refit_iters, 36), (:inner_tol_factor, 40),
         (:phase, 48), (:refit_every, 52), (:noise, 56), (:pair_cutoff, 64),
@@ -316,12 +523,12 @@ const _LAYOUT = (
         (:grow_radius, 120), (:safeguard, 128), (:keep_memory, 132),
         (:residual, 136), (:pair_split, 144), (:pair_tail_refresh, 152),
         (:cycles, 160), (:sweep, 164), (:force_stop_certificate, 168),
-        (:certificate_step, 176))),
+        (:certificate_step, 176), (:vibrational_stencil, 184))),
     (PeriodicBandConfig, 48, (
         (:fmax, 0), (:spring_constant, 8), (:max_move, 16), (:steps, 24),
         (:climb, 28), (:initial, 32), (:seed, 36), (:verbose, 40),
         (:convergence_norm, 44))),
-    (DimerConfig, 320, (
+    (DimerConfig, 328, (
         (:dimer_sep, 0), (:T_dimer, 8), (:conv_norm, 16), (:T_anglerot_init, 24),
         (:num_iter_initrot, 32), (:T_anglerot_gp, 40), (:num_iter_rot_gp, 48),
         (:initrot_nogp, 52), (:step_length, 56), (:max_step_length, 64),
@@ -336,12 +543,51 @@ const _LAYOUT = (
         (:use_zbl_prior_mean, 260), (:report_level, 264),
         (:es_use_adaptive_threshold, 268), (:es_threshold, 272),
         (:es_adaptive_A, 280), (:es_adaptive_floor, 288), (:es_t_min, 296),
-        (:es_delta_explore, 304), (:es_half_life, 312), (:use_ff_prior_mean, 316))),
+        (:es_delta_explore, 304), (:es_half_life, 312), (:use_ff_prior_mean, 316),
+        (:vibrational_stencil, 320))),
     (DimerReport, 96, (
         (:struct_size, 0), (:converged, 8), (:stop, 12), (:curvature, 16),
         (:final_force_norm, 24), (:n_force_calls, 32), (:n_gp_calls, 40),
         (:n_iterations, 48), (:max_oracle_calls, 56), (:energy_zero_level, 64),
         (:certificate_step, 72), (:n_certificate_calls, 80), (:certified, 88))),
+    (MarginalLikelihoodReport, 48, (
+        (:objective, 0), (:log_determinant, 8), (:quadratic, 16),
+        (:signal_variance, 24), (:noise_variance, 32),
+        (:n_lengthscales, 40), (:optimizer_iterations, 44))),
+    (CalibrationReport, 72, (
+        (:components, 0), (:nominal_probability, 8),
+        (:empirical_coverage, 16), (:calibrated_coverage, 24),
+        (:posterior_variance_scale, 32), (:calibration_scale, 40),
+        (:mean_standardized_residual, 48), (:rms_standardized_residual, 56),
+        (:mean_log_predictive_density, 64))),
+    (BQConfig, 152, (
+        (:dimension, 0), (:kernel, 4), (:ard, 8), (:hyper_mode, 12),
+        (:magn_sigma2, 16), (:lengthscale, 24), (:extra_sigma2, 32),
+        (:optimize_extra_sigma2, 40), (:jitter_sigma2, 48), (:kappa_max, 56),
+        (:use_prior_mean, 64), (:ls_prior_mu, 72), (:ls_prior_s2, 80),
+        (:ls_prior_nu, 88), (:tp_hyperprior_a, 96), (:tp_hyperprior_b, 104),
+        (:quad_nodes, 112), (:gl_max_panels, 116), (:max_iter, 120),
+        (:tol_func, 128), (:tol_sol, 136), (:report_level, 144),
+        (:interpolate_candidate_noise, 148))),
+    (BQIntegralReport, 112, (
+        (:mean, 0), (:variance, 8), (:std_dev, 16),
+        (:prior_integral_variance, 24), (:explained_variance, 32),
+        (:mean_shift_variance, 40), (:aleatoric_variance, 48),
+        (:epistemic_variance, 56), (:hyperparameter_variance, 64),
+        (:loo_calibration_scale, 72), (:tp_variance_scale, 80),
+        (:condition_number, 88), (:effective_nugget, 96),
+        (:quadrature_models, 104))),
+    (BQUncertainty, 80, (
+        (:mean, 0), (:variance, 8), (:gp_variance, 16),
+        (:observation_noise_variance, 24), (:hyperparameter_variance, 32),
+        (:numerical_abs_tolerance, 40), (:loo_predictive_scale, 48),
+        (:variance_model, 56), (:measure_mass, 64), (:quadrature_models, 72))),
+    (BQLooReport, 80, ((:summary, 0), (:z_score_count, 72))),
+    (BQFitReport, 56, (
+        (:objective, 0), (:log_determinant, 8), (:quadratic, 16),
+        (:signal_variance, 24), (:noise_variance, 32),
+        (:n_lengthscales, 40), (:optimizer_iterations, 44),
+        (:failed_trials, 48))),
     (NebReport, 120, (
         (:struct_size, 0), (:converged, 8), (:convergence_status, 12),
         (:gp_used, 16), (:max_energy_image, 20), (:oracle_calls, 24),
@@ -373,8 +619,30 @@ const _LAYOUT = (
         (:exact_energy_oracle_error, 128), (:exact_force_oracle_error, 136),
         (:exact_gram_bytes, 144), (:memory_cap_bytes, 152),
         (:full_gram_bytes, 160))),
+    (NoiseFloorReport, 40, (
+        (:sigma2_requested, 0), (:sigma2_floored, 8), (:certificate_gap, 16),
+        (:sigma2_interval, 24), (:floor_active, 32), (:certified, 36))),
     (LjParams, 24, (
         (:n_atoms, 0), (:epsilon, 8), (:sigma, 16))),
+    (DerivativeOptions, 40, (
+        (:struct_size, 0), (:energy_unit, 8), (:length_unit, 12),
+        (:project_rigid, 16), (:max_energy_std, 24), (:variance_step, 32))),
+    (DerivativeReport, 64, (
+        (:struct_size, 0), (:energy_unit, 8), (:length_unit, 12),
+        (:n_points, 16), (:projected, 20), (:max_energy_std, 24),
+        (:max_energy_std_point, 32), (:max_translation_residual, 40),
+        (:max_rotation_residual, 48), (:factor_appended, 56))),
+    (HtstOptions, 64, (
+        (:struct_size, 0), (:enabled, 8), (:mode, 12),
+        (:project_translation, 16), (:project_rotation, 20),
+        (:max_measured, 24), (:omega_scale, 32), (:tolerance, 40),
+        (:fd_step, 48), (:variance_step, 56))),
+    (HtstHalf, 80, (
+        (:struct_size, 0), (:status, 8), (:kind, 12), (:source, 16),
+        (:n_coords, 20), (:n_projected, 24), (:n_modes, 28),
+        (:n_negative, 32), (:oracle_calls, 36), (:n_measured, 40),
+        (:converged, 44), (:ln_sum, 48), (:ln_sum_std, 56),
+        (:imaginary_frequency, 64), (:omega_scale, 72))),
 )
 
 function check_layout()
@@ -392,7 +660,9 @@ end
 
 """A zero value of an isbits C struct."""
 function zero_struct(::Type{T}) where {T}
-    T(ntuple(i -> zero(fieldtype(T, i)), fieldcount(T))...)
+    field_zero(::Type{F}) where {F} =
+        hasmethod(zero, Tuple{Type{F}}) ? zero(F) : zero_struct(F)
+    T(ntuple(i -> field_zero(fieldtype(T, i)), fieldcount(T))...)
 end
 
 """Replace fields of an isbits C struct. Values are converted to the field types."""

@@ -1,0 +1,186 @@
+#+TITLE: Variational and Residual Enclosure of Bordered Posterior Variance
+#+OPTIONS: toc:nil num:nil
+
+* Statement of the Enclosure
+
+For a symmetric kernel matrix $K_{\mathrm{true}} \in \mathbb{R}^{n \times n}$,
+query column $k_* \in \mathbb{R}^n$, prior diagonal $k_0 \ge 0$, and noise
+variance $\sigma^2 \ge 0$, let $M_{\mathrm{true}} = K_{\mathrm{true}} + \sigma^2 I$.
+Whenever $M_{\mathrm{true}}$ is strictly positive definite with certified
+minimum eigenvalue $\lambda_{\min}(M_{\mathrm{true}}) \ge \mu_{\min} > 0$,
+the posterior Schur complement
+\[
+  s(K_{\mathrm{true}}) = k_0 - k_*^T M_{\mathrm{true}}^{-1} k_*
+\]
+is the exact minimum value of the strictly convex quadratic
+\[
+  q_{\mathrm{true}}(v) = k_0 + 2 k_*^T v + v^T M_{\mathrm{true}} v,
+\]
+attained at $v^* = -M_{\mathrm{true}}^{-1} k_*$.
+
+* Exact Upper and Lower Bounds
+
+For any trial vector $v = -x \in \mathbb{R}^n$, expanding $q_{\mathrm{true}}(v)$
+around $v^*$ with residual $r = k_* - M_{\mathrm{true}} x = M_{\mathrm{true}} (v - v^*)$
+gives the exact identity
+\[
+  q_{\mathrm{true}}(v) - s(K_{\mathrm{true}}) = r^T M_{\mathrm{true}}^{-1} r.
+\]
+Since $0 \prec \mu_{\min} I \preceq M_{\mathrm{true}}$, we have
+$0 \prec M_{\mathrm{true}}^{-1} \preceq \mu_{\min}^{-1} I$, and hence the
+two-sided enclosure
+\[
+  q_{\mathrm{true}}(v) - \frac{\|r\|_2^2}{\mu_{\min}}
+  \;\le\; s(K_{\mathrm{true}}) \;\le\; q_{\mathrm{true}}(v).
+\]
+
+* Extended-Precision Factor and Measured Backward Error
+
+On the kernel path ($K_{\mathrm{true}}$ represented by stored binary64 matrix
+$K$ with caller-supplied assembly bound $\|K_{\mathrm{true}} - K\|_2 \le \varepsilon_{\mathrm{asm}}$),
+working arithmetic is IEEE binary extended precision when =long double= has
+more than 53 significand bits. Where =long double= is binary64, the working
+type is a Dekker double-double. Its spacing at 1 is $2^{-105}$; Dekker
+addition and multiplication are faithful to two such units, so the enclosure
+uses unit roundoff $u = 2^{-104}$. A platform whose =double= is not IEEE
+binary64 cannot form either type and reports =certified = 0=. The factor is:
+
+1. Symmetrize $\hat{K} = \tfrac{1}{2}(K + K^T)$ in extended precision with
+   $\eta_{\mathrm{sym}} = \|\hat{K} - K\|_F$.
+2. Equilibrate $\tilde{K} = D^{-1} \hat{K} D^{-1}$ with $d_i = \sqrt{\hat{K}_{ii}}$,
+   measuring $\eta_{\mathrm{scale}} = \|\hat{K} - D \tilde{K} D\|_F$.
+3. Compute binary64 eigenpairs $(U, \tilde{\lambda})$ of $\tilde{K}$ and measure
+   their extended-precision residuals
+   $\eta_{\mathrm{es}} = \|\tilde{K} - U \tilde{\Lambda} U^T\|_F$ and
+   $\eta_{\mathrm{orth}} = \|I - U^T U\|_F$.
+4. Form $B = D U_+ \tilde{\Lambda}_+^{1/2}$ from all $\tilde{\lambda}_+ > 0$
+   and compute an extended-precision Householder QR factorization $B = Q R$,
+   measuring $\eta_{\mathrm{qr}} = \|B - Q R\|_F$ and
+   $\eta_Q = \|I_{r_k} - Q^T Q\|_F$.
+
+With $\hat{K}_Q = Q R R^T Q^T \succeq 0$, the matrix perturbation obeys
+\[
+  \|K_{\mathrm{true}} - \hat{K}_Q\|_2
+  \le \varepsilon_{\mathrm{asm}} + \eta_{\mathrm{sym}} + \eta_{\mathrm{scale}}
+    + d_{\max}^2 \bigl(\eta_{\mathrm{es}} + (1 + \eta_{\mathrm{orth}}) \tilde{\lambda}_{\min}^-\bigr)
+    + \eta_{\mathrm{qr}}\bigl(2\|B\|_F + \eta_{\mathrm{qr}}\bigr)
+    + \frac{t(2 - t)}{(1 - t)^2} \|\hat{B}\|_F^2
+  =: \varepsilon_K,
+\]
+with $t = \gamma_3$ the relative error of one entry of $\hat{B}$ (two products
+and a square root). The last term is the departure of the factor as formed in
+the working type from the product of its exact factors. Each residual norm
+$\eta$ is not the norm of the computed residual $M$ alone, which an exactly
+cancelling sum drives to $0$. It is
+$\|M\|_F + \gamma_m \|A\|_F$ with $A$ the entrywise sum of the absolute
+values of the terms of each entry and $m$ the operation depth of an entry in
+any summation order, rounded upward. The operations in the directed margin on
+$\varepsilon_K$ are counted by the deepest term: five additions combine the
+six contributions, and the norm of $B$ (one square per entry, the sums and the
+root) adds its depth to the sum with $\eta_{\mathrm{qr}}$ and the product.
+and the certified minimum eigenvalue of $M_{\mathrm{true}}$ is
+\[
+  \mu_{\min} = \sigma^2 + \lambda_{\min}^{\mathrm{cert}} - \varepsilon_K,
+\]
+where $\lambda_{\min}^{\mathrm{cert}} = \tilde{\lambda}_{\min} (1 - \eta_{\mathrm{orth}}) d_{\min}^2$
+when $r_k = n$ and $\tilde{\lambda}_{\min} > 0$, and $0$ otherwise. Calls with
+$\mu_{\min} \le 0$ throw =BorderedVarianceError=.
+
+The noise $\sigma^2$ entering $M_{\mathrm{true}}$ is the one the trained
+factor inverts: the caller's variance floored by the same condition floor the
+mean, log-determinant and leave-one-out routes use,
+$\sigma_f^2 = \max(\sigma^2, (s_{\max}^2 - \kappa s_{\min}^2)/(\kappa - 1))$
+with $\kappa = 1/(n\epsilon)$, evaluated as
+$(n\epsilon\, s_{\max}^2 - s_{\min}^2)/(1 - n\epsilon)$ with directed rounding
+(the products and the quotient up, the divisor and $s_{\min}^2$ down), so the
+stored floor is not below the exact value. A noise below the floor, such as the exact $0$
+of an analytic oracle, therefore names one posterior. Both endpoints are
+the enclosure of that same $\sigma_f^2$. A larger noise would raise the
+posterior variance, so a lower endpoint computed there does not bound the
+requested value. Calls with $\mu_{\min}(\sigma_f^2) \le 0$ throw.
+
+* Per-Query Evaluation and Outward Rounding
+
+Splitting $k_* = Q y_q + k_\perp$ (with reorthogonalized $Q^T k_\perp$) and
+solving $(R R^T + \sigma^2 I) \alpha = y_q$ gives
+$v = -Q \alpha - w_{\mathrm{lo}} k_\perp$. For $\sigma^2 > 0$ the factor
+$R_M$ is the upper triangle of a Householder QR of the stacked matrix
+$[R^T; \sigma I]$. For $\sigma^2 = 0$ it is the upper triangle of a
+Householder QR of $R^T$, which is the LQ factor of $R$:
+$R^T = Q R_M$ and $R_M^T R_M = R R^T$. The product $R^T R$ is a different
+matrix. The residual $\|R R^T + \sigma^2 I - R_M^T R_M\|_F$ is measured.
+
+The Neumaier-summed Schur estimate is
+$\hat{s} = k_0 - \|w_q\|_2^2 - w_{\mathrm{lo}} \|k_\perp\|_2^2$.
+Each error term is a round-to-nearest evaluation of a nonnegative
+expression of $k$ multiplications and additions. With unit roundoff $u$ and
+$\gamma_k = k u / (1 - k u)$ it is replaced by the next working number above
+$\hat{e}(1 + \gamma_{k+4})$, where the four extra operations form the scale.
+$\mu_{\min}$ is rounded the other way, by the next working number below
+$\hat{\mu}(1 - \gamma_{k+4})$. Then
+$E_{\mathrm{hi}} \ge |q_{\mathrm{true}}(v) - \hat{s}|$ and
+$E_{\mathrm{lo}} = E_{\mathrm{hi}} + \|r\|_2^2 / \mu_{\min}$.
+
+The variance entry point (=BorderedSchurSign::ClampNegative=) treats the
+inputs as a PSD bordered covariance, so $s(K_{\mathrm{true}}) \ge 0$. A
+negative $\hat{s} - E_{\mathrm{lo}}$ with $\hat{s} + E_{\mathrm{hi}} \ge 0$
+yields lower endpoint $0$; $\hat{s} + E_{\mathrm{hi}} < 0$ throws
+=BorderedVarianceError=. =BorderedSchurSign::PreserveSigned= reports the
+signed Schur value instead. Computed endpoints are then rounded outward to
+binary64 via =std::nextafter=, and again after calibration scaling.
+
+The certificate requires the stored kernel. A design-only factorization has
+no exact $K$ and is refused. =dropped_s2_max=, recorded by
+=recordDroppedSpectrum=, is the complement weight of the non-certified
+HS-SVD posterior. It is not an input of this enclosure.
+
+* Predicted Variance Is Never Negative
+
+A computed Schur diagonal $\hat{s} = k_0 - k_*^T M^{-1} k_*$ can fall below
+zero by cancellation when $k_*$ is nearly parallel to the range of $K$ and
+the nugget is zero or far below the kernel's rounding. The predicted
+variance of the HS-SVD paths passes every negative diagonal entry through
+=StableBasisND::floorCertifiedSchurDiagonal=, which encloses the same
+quantity with =BorderedSchurSign::PreserveSigned= and decides from the
+enclosure $[s_{\mathrm{lo}}, s_{\mathrm{hi}}]$:
+
+- $s_{\mathrm{lo}} \le 0 \le s_{\mathrm{hi}}$. The enclosure contains zero, so it
+  does not refute a true value of $0$, the negative value is roundoff and the
+  entry is set to $0$ (floored).
+- $s_{\mathrm{hi}} < 0$. The covariance is negative, not roundoff. The
+  entry becomes $+\infty$ and is counted as proven negative.
+- $s_{\mathrm{lo}} > 0$. The enclosure is wholly positive, so the true value
+  is at least $s_{\mathrm{lo}}$ and the binary64 cancellation fell below it.
+  This happens when the true value lies between the working-precision width
+  of the enclosure and the binary64 rounding of $k_0 - k_*^T M^{-1} k_*$. The
+  entry is set to $s_{\mathrm{lo}}$ and counted as raised.
+- No enclosure (a design-only factorization, or $M$ not certified positive
+  definite). The entry becomes $+\infty$ and is counted as uncertified.
+
+In every case a negative entry becomes the smallest nonnegative value its
+enclosure allows, or $+\infty$ when there is none, so no entry is left
+negative. A NaN or $-\infty$ entry has no enclosure and becomes $+\infty$,
+counted as uncertified.
+
+On the paths that rewrite training-row channels with the latent formula
+below, that formula runs first and the floor skips the channels it replaced,
+so the counts describe the entries that remain.
+
+A nonnegative entry is never touched. =StableBasisND::schurFloorTotals= counts
+the four outcomes, so a floor is observable. The latent variance of a
+training row, $\eta^2 - \eta^4 q$, is floored the same way, against the error
+bound of =StableBasisND::trainingRowLatentErrorBound=, which includes the
+departure of the retained row from unit norm. A NaN or $-\infty$ latent
+value, or a bound that is NaN, infinite or negative, certifies nothing: the
+entry becomes $+\infty$ and is counted as uncertified.
+
+Scaling to physical units is done outward in the working type. The scale
+$y^2 c$ is enclosed with one working step on each side, each endpoint takes
+the enclosing end of the scale and is rounded outward to binary64. The noise
+report uses the same enclosure with $c = 1$, not a binary64 $y \cdot y$, and
+decides =certified= from the scaled endpoints: its values are in the units of
+=gpr_model_get_sigma2=, and the LOO calibration $c$ rescales predicted
+variance, never the noise or the certificate gap. A scaled product beyond
+binary64 is bounded by $+\infty$ above
+and the largest finite value below. A NaN, or a double-double with a
+non-finite low limb, has no bound and raises an error.

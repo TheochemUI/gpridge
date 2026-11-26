@@ -116,9 +116,9 @@ and a Morse force field (=--gp-ff-prior-mean=).
 
 The likelihood noise variance is fixed unless =--gp-learn-noise true=, which
 fits it under the NLML objective only. The defaults are choices recorded in
-the source. =gprn= uses =gp_sigma2= = 1e-4 (=main_neb.cpp=), and a comment
-there ties that value to a force resolution of about 0.01 eV/Å root mean
-square. =gprd= uses =gp_sigma2= = 1e-5 (=gpr/ParameterDefaults.cpp=). Both add
+the source. =gprn= and =gprd= use =gp_sigma2= = 1e-4
+(=main_neb.cpp= and =gpr/ParameterDefaults.cpp=), and a comment ties that
+value to a force resolution of about 0.01 eV/Å root mean square. Both add
 a fixed relative nugget =jitter_sigma2= = 1e-4; the source comment states that
 outputs are standardised to unit signal variance, so this bounds the condition
 number of the kernel matrix near 1e4.
@@ -279,10 +279,11 @@ active set that the factorisation runs on.
   and always keeps the structural second-image probe.
 - *Adaptive influence prune* (=--gp-adaptive-prune=, default true). After every
   =--gp-adaptive-prune-growth= appends (default 5), =gprn= removes one row
-  if deleting it moves no band energy by as much as one likelihood standard
-  deviation. The influence is the exact block downdate of the posterior. Rows
-  within one kernel length of the band and the most recent rows are kept, and
-  the set never drops below 4 rows (=gpr/neb/Session.h=).
+  if deleting it moves neither the band energy nor a Cartesian force by as
+  much as one likelihood standard deviation. The influence is the worst
+  posterior shift over the energy and every force, from the exact block
+  downdate. Rows within one kernel length of the band and the most recent
+  rows are kept, and the set never drops below 4 rows (=gpr/neb/Session.h=).
 - *Row budget* (=--gp-adaptive-prune-max=, default 0, meaning unbounded). A
   comment in =Session.h= records that the one-sigma test removed no rows in the
   campaign logs it refers to while the set kept growing, which is why the

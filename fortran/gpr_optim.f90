@@ -24,11 +24,13 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_ERR_ORACLE       =  -9
   integer(c_int), parameter, public :: GPR_ERR_UNSUPPORTED  = -10
   integer(c_int), parameter, public :: GPR_ERR_ABI          = -11
+  integer(c_int), parameter, public :: GPR_ERR_OUT_OF_SUPPORT = -12
+  integer(c_int), parameter, public :: GPR_ERR_UNIT_MISMATCH = -13
   integer(c_int), parameter, public :: GPR_ERR_INTERNAL     = -99
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 13
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 23
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -50,6 +52,40 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_NEB_FORCE_TOLERANCE   = 1
   integer(c_int), parameter, public :: GPR_NEB_MODEL_NOISE_FLOOR = 2
 
+  ! Unit tags of the derivative primitives (gpr_energy_unit_t,
+  ! gpr_length_unit_t, ABI 1.20). Labels only; nothing is converted.
+  integer(c_int), parameter, public :: GPR_ENERGY_UNIT_NATIVE       = 0
+  integer(c_int), parameter, public :: GPR_ENERGY_UNIT_EV           = 1
+  integer(c_int), parameter, public :: GPR_ENERGY_UNIT_HARTREE      = 2
+  integer(c_int), parameter, public :: GPR_ENERGY_UNIT_KCAL_PER_MOL = 3
+  integer(c_int), parameter, public :: GPR_ENERGY_UNIT_KJ_PER_MOL   = 4
+  integer(c_int), parameter, public :: GPR_LENGTH_UNIT_NATIVE    = 0
+  integer(c_int), parameter, public :: GPR_LENGTH_UNIT_ANGSTROM  = 1
+  integer(c_int), parameter, public :: GPR_LENGTH_UNIT_BOHR      = 2
+  integer(c_int), parameter, public :: GPR_LENGTH_UNIT_NANOMETER = 3
+
+  ! Harmonic prefactors (gpr_htst_*_t, ABI 1.20)
+  integer(c_int), parameter, public :: GPR_HTST_REFINED   = 0
+  integer(c_int), parameter, public :: GPR_HTST_MEASURED  = 1
+  integer(c_int), parameter, public :: GPR_HTST_SURROGATE = 2
+  integer(c_int), parameter, public :: GPR_HTST_MINIMUM = 0
+  integer(c_int), parameter, public :: GPR_HTST_SADDLE  = 1
+  integer(c_int), parameter, public :: GPR_HTST_OK            = 0
+  integer(c_int), parameter, public :: GPR_HTST_NOT_CONVERGED = 1
+  integer(c_int), parameter, public :: GPR_HTST_WRONG_INDEX   = 2
+  integer(c_int), parameter, public :: GPR_HTST_UNAVAILABLE   = 3
+  integer(c_int), parameter, public :: GPR_HTST_SOURCE_REFINED     = 0
+  integer(c_int), parameter, public :: GPR_HTST_SOURCE_MEASURED    = 1
+  integer(c_int), parameter, public :: GPR_HTST_SOURCE_STENCIL     = 2
+  integer(c_int), parameter, public :: GPR_HTST_SOURCE_SURROGATE   = 3
+  integer(c_int), parameter, public :: GPR_HTST_SOURCE_CONDITIONED = 4
+  integer(c_int), parameter, public :: GPR_HTST_REACTANT   = 0
+  integer(c_int), parameter, public :: GPR_HTST_TRANSITION = 1
+  integer(c_int), parameter, public :: GPR_HTST_PRODUCT    = 2
+  !> sqrt(eV / (Angstrom^2 amu)) in rad/s.
+  real(c_double), parameter, public :: GPR_HTST_OMEGA_EV_ANGSTROM_AMU = &
+      9.82269385d13
+
   ! =====================================================================
   ! Enum values
   ! =====================================================================
@@ -61,6 +97,11 @@ module gpr_optim
   ! Optimization algorithms
   integer(c_int), parameter, public :: GPR_OPT_SCG        = 0
   integer(c_int), parameter, public :: GPR_OPT_FACTORIZED = 2
+
+  ! Posterior solver on ModelConfig%use_hssvd_backend. Zero keeps HS-SVD.
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_DEFAULT  = 0
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_HSSVD    = 1
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_CHOLESKY = 2
 
   ! NEB modes (gpr_neb_mode_t)
   integer(c_int), parameter, public :: GPR_NEB_STANDARD = 0
@@ -105,9 +146,144 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_DIST_RMSD       = 1
   integer(c_int), parameter, public :: GPR_DIST_EMD        = 2
 
+  ! Scalar GP / Bayesian quadrature (ABI 1.17)
+  integer(c_int), parameter, public :: GPR_BQ_KERNEL_SE                 = 0
+  integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN32_PRODUCT   = 1
+  integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN52_PRODUCT   = 2
+  integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN32_ISOTROPIC = 3
+  integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN52_ISOTROPIC = 4
+  integer(c_int), parameter, public :: GPR_BQ_HYPER_FIXED        = 0
+  integer(c_int), parameter, public :: GPR_BQ_HYPER_ML           = 1
+  integer(c_int), parameter, public :: GPR_BQ_HYPER_MAP          = 2
+  integer(c_int), parameter, public :: GPR_BQ_HYPER_TP_MARGINAL  = 3
+  integer(c_int), parameter, public :: GPR_BQ_HYPER_MARGINALIZED = 4
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_LEBESGUE_BOX = 0
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_UNIFORM_BOX = 1
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_GAUSSIAN = 2
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_FOLLOW_CONFIG = -1
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_NONE = 0
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_CONSTANT = 1
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_AFFINE = 2
+
+  type, public, bind(C) :: BQConfig
+    integer(c_int) :: dimension
+    integer(c_int) :: kernel
+    integer(c_int) :: ard
+    integer(c_int) :: hyper_mode
+    real(c_double) :: magn_sigma2
+    real(c_double) :: lengthscale
+    real(c_double) :: extra_sigma2
+    integer(c_int) :: optimize_extra_sigma2
+    real(c_double) :: jitter_sigma2
+    real(c_double) :: kappa_max
+    integer(c_int) :: use_prior_mean
+    real(c_double) :: ls_prior_mu
+    real(c_double) :: ls_prior_s2
+    real(c_double) :: ls_prior_nu
+    real(c_double) :: tp_hyperprior_a
+    real(c_double) :: tp_hyperprior_b
+    integer(c_int) :: quad_nodes
+    integer(c_int) :: gl_max_panels
+    integer(c_int) :: max_iter
+    real(c_double) :: tol_func
+    real(c_double) :: tol_sol
+    integer(c_int) :: report_level
+    integer(c_int) :: interpolate_candidate_noise
+  end type
+
+  type, public, bind(C) :: BQIntegralReport
+    real(c_double) :: mean
+    real(c_double) :: variance
+    real(c_double) :: std_dev
+    real(c_double) :: prior_integral_variance
+    real(c_double) :: explained_variance
+    real(c_double) :: mean_shift_variance
+    real(c_double) :: aleatoric_variance
+    real(c_double) :: epistemic_variance
+    real(c_double) :: hyperparameter_variance
+    real(c_double) :: loo_calibration_scale
+    real(c_double) :: tp_variance_scale
+    real(c_double) :: condition_number
+    real(c_double) :: effective_nugget
+    integer(c_int) :: quadrature_models
+  end type
+
+  type, public, bind(C) :: BQUncertainty
+    real(c_double) :: mean
+    real(c_double) :: variance
+    real(c_double) :: gp_variance
+    real(c_double) :: observation_noise_variance
+    real(c_double) :: hyperparameter_variance
+    real(c_double) :: numerical_abs_tolerance
+    real(c_double) :: loo_predictive_scale
+    real(c_double) :: variance_model
+    real(c_double) :: measure_mass
+    integer(c_int) :: quadrature_models
+  end type
+
+  !> gpr_fes_config_t (ABI 1.23). fes_config_defaults() fills it.
+  type, public, bind(C) :: FESConfig
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: kernel = 0
+    integer(c_int) :: ard = 0
+  end type
+
+  !> gpr_fes_rate_config_t (ABI 1.23). fes_rate_config_defaults() fills it;
+  !> beta must then be set.
+  type, public, bind(C) :: FESRateConfig
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: posterior_samples = 0
+    integer(c_int64_t) :: seed = 0
+    real(c_double) :: beta = 0.0_c_double
+    real(c_double) :: credible_mass = 0.0_c_double
+    real(c_double) :: saddle_tolerance = 0.0_c_double
+  end type
+
+  !> gpr_fes_rate_report_t (ABI 1.23).
+  type, public, bind(C) :: FESRateReport
+    integer(c_size_t) :: struct_size = 0
+    real(c_double) :: barrier_mean = 0.0_c_double
+    real(c_double) :: barrier_std = 0.0_c_double
+    real(c_double) :: barrier_lower = 0.0_c_double
+    real(c_double) :: barrier_upper = 0.0_c_double
+    real(c_double) :: prefactor_mean = 0.0_c_double
+    real(c_double) :: prefactor_std = 0.0_c_double
+    real(c_double) :: rate_mean = 0.0_c_double
+    real(c_double) :: rate_std = 0.0_c_double
+    real(c_double) :: rate_lower = 0.0_c_double
+    real(c_double) :: rate_upper = 0.0_c_double
+    integer(c_int) :: samples_requested = 0
+    integer(c_int) :: samples_accepted = 0
+    real(c_double) :: saddle_gradient_norm = 0.0_c_double
+  end type
+
   ! =====================================================================
   ! C API bindings (private)
   ! =====================================================================
+  public :: c_gpr_bq_config_defaults, c_gpr_bq_create, c_gpr_bq_destroy
+  public :: c_gpr_bq_reset, c_gpr_bq_dimension, c_gpr_bq_n_observations
+  public :: c_gpr_bq_n_lengthscales, c_gpr_bq_train_checked
+  public :: c_gpr_bq_train_bounded_checked
+  public :: c_gpr_bq_append_checked, c_gpr_bq_fit_hyperparameters_checked
+  public :: c_gpr_bq_get_lengthscales_checked, c_gpr_bq_set_lengthscales_checked
+  public :: c_gpr_bq_get_magn_sigma2, c_gpr_bq_set_magn_sigma2
+  public :: c_gpr_bq_get_extra_sigma2, c_gpr_bq_set_extra_sigma2
+  public :: c_gpr_bq_predict_batch_checked, c_gpr_bq_kernel_mean_checked
+  public :: c_gpr_bq_kernel_double_integral_checked, c_gpr_bq_integrate_checked
+  public :: c_gpr_bq_integrate_report_checked
+  public :: c_gpr_bq_integrate_measure_checked
+  public :: c_gpr_bq_integrate_uncertainty_checked
+  public :: c_gpr_bq_set_basis, c_gpr_bq_get_basis
+  public :: c_gpr_bq_integrate_cumulative_checked
+  public :: c_gpr_bq_sample_cumulative_checked
+  public :: c_gpr_bq_candidate_variance_reduction_checked
+  public :: c_gpr_bq_select_batch_candidates_checked
+  public :: c_gpr_bq_calibrate_loo_checked, c_gpr_bq_calibrate_loo_scores_checked
+  public :: c_gpr_fes_config_init, c_gpr_fes_rate_config_init
+  public :: c_gpr_fes_create, c_gpr_fes_destroy, c_gpr_fes_dimension
+  public :: c_gpr_fes_n_observations, c_gpr_fes_noise_from_weights_checked
+  public :: c_gpr_fes_train_checked, c_gpr_fes_predict_batch_checked
+  public :: c_gpr_fes_rate_path_checked
   interface
     ! Version
     type(c_ptr) function c_gpr_version() bind(C, name='gpr_version')
@@ -312,6 +488,20 @@ module gpr_optim
       real(c_double) :: out
     end function
 
+    integer(c_int) function c_gpr_model_set_hssvd_backend(model, enabled) &
+        bind(C, name='gpr_model_set_hssvd_backend')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int), value :: enabled
+    end function
+
+    integer(c_int) function c_gpr_model_get_hssvd_backend(model, out) &
+        bind(C, name='gpr_model_get_hssvd_backend')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int) :: out
+    end function
+
     ! No INTENT: an error leaves the caller buffer unchanged, and a long
     ! buffer keeps its unused tail. INTENT(OUT) would undefine both.
     integer(c_int) function c_gpr_model_get_alpha(model, out, n) &
@@ -437,6 +627,348 @@ module gpr_optim
       real(c_double), intent(out) :: G(*)
       type(c_ptr), value :: ud
     end subroutine
+
+    function c_gpr_bq_config_defaults() bind(C, name='gpr_bq_config_defaults') result(config)
+      import :: BQConfig
+      type(BQConfig) :: config
+    end function
+
+    type(c_ptr) function c_gpr_bq_create(config) bind(C, name='gpr_bq_create')
+      import :: c_ptr, BQConfig
+      type(BQConfig), intent(in) :: config
+    end function
+
+    subroutine c_gpr_bq_destroy(bq) bind(C, name='gpr_bq_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: bq
+    end subroutine
+
+    integer(c_int) function c_gpr_bq_reset(bq, config) bind(C, name='gpr_bq_reset')
+      import :: c_ptr, c_int, BQConfig
+      type(c_ptr), value :: bq
+      type(BQConfig), intent(in) :: config
+    end function
+
+    integer(c_int) function c_gpr_bq_dimension(bq) bind(C, name='gpr_bq_dimension')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+    end function
+
+    integer(c_int) function c_gpr_bq_n_observations(bq) bind(C, name='gpr_bq_n_observations')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+    end function
+
+    integer(c_int) function c_gpr_bq_n_lengthscales(bq) bind(C, name='gpr_bq_n_lengthscales')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+    end function
+
+    integer(c_int) function c_gpr_bq_train_checked(bq, X, X_len, y, y_len, noise, noise_len, n, d) &
+        bind(C, name='gpr_bq_train_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: X(*), y(*), noise(*)
+      integer(c_size_t), value :: X_len, y_len, noise_len
+      integer(c_int), value :: n, d
+    end function
+
+    integer(c_int) function c_gpr_bq_train_bounded_checked(bq, X, X_len, y, &
+        y_len, noise, noise_len, lower, lower_len, upper, upper_len, n, d) &
+        bind(C, name='gpr_bq_train_bounded_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: X(*), y(*), noise(*), lower(*), upper(*)
+      integer(c_size_t), value :: X_len, y_len, noise_len, lower_len, upper_len
+      integer(c_int), value :: n, d
+    end function
+
+    integer(c_int) function c_gpr_bq_append_checked(bq, X, X_len, y, y_len, noise, noise_len, n, d, refit) &
+        bind(C, name='gpr_bq_append_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: X(*), y(*), noise(*)
+      integer(c_size_t), value :: X_len, y_len, noise_len
+      integer(c_int), value :: n, d, refit
+    end function
+
+    integer(c_int) function c_gpr_bq_fit_hyperparameters_checked(bq, mode, report, ls, nls) &
+        bind(C, name='gpr_bq_fit_hyperparameters_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      integer(c_int), value :: mode
+      type(*) :: report
+      real(c_double) :: ls(*)
+      integer(c_size_t), value :: nls
+    end function
+
+    integer(c_int) function c_gpr_bq_get_lengthscales_checked(bq, out, n) &
+        bind(C, name='gpr_bq_get_lengthscales_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double) :: out(*)
+      integer(c_size_t), value :: n
+    end function
+
+    integer(c_int) function c_gpr_bq_set_lengthscales_checked(bq, values, n) &
+        bind(C, name='gpr_bq_set_lengthscales_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: values(*)
+      integer(c_size_t), value :: n
+    end function
+
+    integer(c_int) function c_gpr_bq_get_magn_sigma2(bq, out) bind(C, name='gpr_bq_get_magn_sigma2')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: bq
+      real(c_double) :: out
+    end function
+
+    integer(c_int) function c_gpr_bq_set_magn_sigma2(bq, value) bind(C, name='gpr_bq_set_magn_sigma2')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: bq
+      real(c_double), value :: value
+    end function
+
+    integer(c_int) function c_gpr_bq_get_extra_sigma2(bq, out) bind(C, name='gpr_bq_get_extra_sigma2')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: bq
+      real(c_double) :: out
+    end function
+
+    integer(c_int) function c_gpr_bq_set_extra_sigma2(bq, value) bind(C, name='gpr_bq_set_extra_sigma2')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: bq
+      real(c_double), value :: value
+    end function
+
+    integer(c_int) function c_gpr_bq_predict_batch_checked(bq, X, X_len, mean, mean_len, var, var_len, n, d) &
+        bind(C, name='gpr_bq_predict_batch_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: X(*)
+      real(c_double) :: mean(*), var(*)
+      integer(c_size_t), value :: X_len, mean_len, var_len
+      integer(c_int), value :: n, d
+    end function
+
+    integer(c_int) function c_gpr_bq_kernel_mean_checked(bq, lower, nl, upper, nu, X, nx, n, d, z, nz) &
+        bind(C, name='gpr_bq_kernel_mean_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*), X(*)
+      real(c_double) :: z(*)
+      integer(c_size_t), value :: nl, nu, nx, nz
+      integer(c_int), value :: n, d
+    end function
+
+    integer(c_int) function c_gpr_bq_kernel_double_integral_checked(bq, lower, nl, upper, nu, d, omega) &
+        bind(C, name='gpr_bq_kernel_double_integral_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*)
+      integer(c_size_t), value :: nl, nu
+      integer(c_int), value :: d
+      real(c_double) :: omega
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_checked(bq, lower, nl, upper, nu, d, mean, var) &
+        bind(C, name='gpr_bq_integrate_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*)
+      integer(c_size_t), value :: nl, nu
+      integer(c_int), value :: d
+      real(c_double) :: mean, var
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_report_checked(bq, lower, nl, upper, nu, d, report) &
+        bind(C, name='gpr_bq_integrate_report_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*)
+      integer(c_size_t), value :: nl, nu
+      integer(c_int), value :: d
+      type(*) :: report
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_measure_checked(bq, kind, &
+        lower, nl, upper, nu, mean, nm, cov, nc, d, mout, vout, mass) &
+        bind(C, name='gpr_bq_integrate_measure_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      integer(c_int), value :: kind, d
+      real(c_double), intent(in) :: lower(*), upper(*), mean(*), cov(*)
+      integer(c_size_t), value :: nl, nu, nm, nc
+      real(c_double) :: mout, vout, mass
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_uncertainty_checked(bq, kind, &
+        lower, nl, upper, nu, mean, nm, cov, nc, d, report) &
+        bind(C, name='gpr_bq_integrate_uncertainty_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      integer(c_int), value :: kind, d
+      real(c_double), intent(in) :: lower(*), upper(*), mean(*), cov(*)
+      integer(c_size_t), value :: nl, nu, nm, nc
+      type(*) :: report
+    end function
+
+    integer(c_int) function c_gpr_bq_set_basis(bq, basis) bind(C, name='gpr_bq_set_basis')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+      integer(c_int), value :: basis
+    end function
+
+    integer(c_int) function c_gpr_bq_get_basis(bq, basis) bind(C, name='gpr_bq_get_basis')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+      integer(c_int) :: basis
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_cumulative_checked(bq, lower, nl, upper, nu, nlim, d, mean, nm, cov, nc) &
+        bind(C, name='gpr_bq_integrate_cumulative_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*)
+      real(c_double) :: mean(*), cov(*)
+      integer(c_size_t), value :: nl, nu, nm, nc
+      integer(c_int), value :: nlim, d
+    end function
+
+    integer(c_int) function c_gpr_bq_sample_cumulative_checked(bq, lower, nl, upper, nu, nlim, d, ndraw, seed, draws, n) &
+        bind(C, name='gpr_bq_sample_cumulative_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, c_int64_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*)
+      integer(c_size_t), value :: nl, nu, n
+      integer(c_int), value :: nlim, d, ndraw
+      integer(c_int64_t), value :: seed
+      real(c_double) :: draws(*)
+    end function
+
+    integer(c_int) function c_gpr_bq_candidate_variance_reduction_checked( &
+        bq, lower, nl, upper, nu, X, nx, noise, nn, ncan, d, delta, nd) &
+        bind(C, name='gpr_bq_candidate_variance_reduction_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*), X(*), noise(*)
+      real(c_double) :: delta(*)
+      integer(c_size_t), value :: nl, nu, nx, nn, nd
+      integer(c_int), value :: ncan, d
+    end function
+
+    integer(c_int) function c_gpr_bq_select_batch_candidates_checked( &
+        bq, lower, nl, upper, nu, X, nx, noise, nn, ncan, d, batch, &
+        selected, ns, reduction, nr) &
+        bind(C, name='gpr_bq_select_batch_candidates_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: lower(*), upper(*), X(*), noise(*)
+      integer(c_int) :: selected(*)
+      real(c_double) :: reduction(*)
+      integer(c_size_t), value :: nl, nu, nx, nn, ns, nr
+      integer(c_int), value :: ncan, d, batch
+    end function
+
+    integer(c_int) function c_gpr_bq_calibrate_loo_checked(bq, probability, report) &
+        bind(C, name='gpr_bq_calibrate_loo_checked')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: bq
+      real(c_double), value :: probability
+      type(*) :: report
+    end function
+
+    integer(c_int) function c_gpr_bq_calibrate_loo_scores_checked(bq, probability, report, scores, n) &
+        bind(C, name='gpr_bq_calibrate_loo_scores_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), value :: probability
+      type(*) :: report
+      real(c_double) :: scores(*)
+      integer(c_size_t), value :: n
+    end function
+
+    integer(c_int) function c_gpr_fes_config_init(out, out_size) &
+        bind(C, name='gpr_fes_config_init')
+      import :: c_int, c_size_t, FESConfig
+      type(FESConfig), intent(inout) :: out
+      integer(c_size_t), value :: out_size
+    end function
+
+    integer(c_int) function c_gpr_fes_rate_config_init(out, out_size) &
+        bind(C, name='gpr_fes_rate_config_init')
+      import :: c_int, c_size_t, FESRateConfig
+      type(FESRateConfig), intent(inout) :: out
+      integer(c_size_t), value :: out_size
+    end function
+
+    subroutine c_gpr_fes_destroy(fes) bind(C, name='gpr_fes_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: fes
+    end subroutine
+
+    integer(c_int) function c_gpr_fes_dimension(fes) bind(C, name='gpr_fes_dimension')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: fes
+    end function
+
+    integer(c_int) function c_gpr_fes_n_observations(fes) &
+        bind(C, name='gpr_fes_n_observations')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: fes
+    end function
+
+    integer(c_int) function c_gpr_fes_noise_from_weights_checked(weights, &
+        weights_len, reference_variance, min_relative_weight, noise, &
+        noise_len, n_obs) bind(C, name='gpr_fes_noise_from_weights_checked')
+      import :: c_int, c_double, c_size_t
+      real(c_double), intent(in) :: weights(*)
+      integer(c_size_t), value :: weights_len
+      real(c_double), value :: reference_variance, min_relative_weight
+      real(c_double) :: noise(*)
+      integer(c_size_t), value :: noise_len
+      integer(c_int), value :: n_obs
+    end function
+
+    integer(c_int) function c_gpr_fes_train_checked(fes, s, s_len, F, F_len, &
+        F_noise, F_noise_len, grad, grad_len, grad_noise, grad_noise_len, &
+        present, present_len, n_obs, dimension) &
+        bind(C, name='gpr_fes_train_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: fes
+      real(c_double), intent(in) :: s(*), F(*)
+      integer(c_size_t), value :: s_len, F_len
+      type(c_ptr), value :: F_noise, grad, grad_noise, present
+      integer(c_size_t), value :: F_noise_len, grad_len, grad_noise_len
+      integer(c_size_t), value :: present_len
+      integer(c_int), value :: n_obs, dimension
+    end function
+
+    integer(c_int) function c_gpr_fes_predict_batch_checked(fes, s, s_len, &
+        F, F_len, grad, grad_len, var, var_len, n_queries, dimension) &
+        bind(C, name='gpr_fes_predict_batch_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: fes
+      real(c_double), intent(in) :: s(*)
+      real(c_double) :: F(*)
+      type(c_ptr), value :: grad, var
+      integer(c_size_t), value :: s_len, F_len, grad_len, var_len
+      integer(c_int), value :: n_queries, dimension
+    end function
+
+    integer(c_int) function c_gpr_fes_rate_path_checked(fes, path, path_len, &
+        n_path, dimension, reactant_index, product_index, diffusion, &
+        diffusion_len, config, report) &
+        bind(C, name='gpr_fes_rate_path_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, FESRateConfig, FESRateReport
+      type(c_ptr), value :: fes
+      real(c_double), intent(in) :: path(*), diffusion(*)
+      integer(c_size_t), value :: path_len, diffusion_len
+      integer(c_int), value :: n_path, dimension, reactant_index, product_index
+      type(FESRateConfig), intent(in) :: config
+      type(FESRateReport), intent(inout) :: report
+    end function
   end interface
 
   ! =====================================================================
@@ -446,8 +978,8 @@ module gpr_optim
   !> GP/TP model configuration (gpr_model_config_t). The initializers
   !> are gpr_model_config_defaults(), which ModelConfig() returns.
   type, public, bind(C) :: ModelConfig
-    real(c_double) :: sigma2 = 1.0d-8
-    real(c_double) :: jitter_sigma2 = 1.0d-5
+    real(c_double) :: sigma2 = 1.0d-4
+    real(c_double) :: jitter_sigma2 = 1.0d-4
     real(c_double) :: magn_sigma2 = 0.0d0
     real(c_double) :: const_sigma2 = 0.0d0
     real(c_double) :: prior_mu = 0.0d0
@@ -455,13 +987,14 @@ module gpr_optim
     real(c_double) :: prior_s2 = 1.0d0
     integer(c_int) :: optim_alg = 0  ! GPR_OPT_SCG
     integer(c_int) :: max_iter = 400
-    real(c_double) :: tol_func = 1.0d-4
-    real(c_double) :: tol_sol = 1.0d-4
+    real(c_double) :: tol_func = 1.0d-3
+    real(c_double) :: tol_sol = 1.0d-3
     integer(c_int) :: report_level = 0
     real(c_double) :: tp_hyperprior_a = 1.0d-20
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
+    integer(c_int) :: use_hssvd_backend = 1  ! GPR_HSSVD_BACKEND_HSSVD
   end type
 
   !> Result of a prior-free negative log marginal-likelihood fit (ABI 1.13).
@@ -488,21 +1021,39 @@ module gpr_optim
     real(c_double) :: mean_log_predictive_density
   end type
 
+  type, public, bind(C) :: BQLooReport
+    type(CalibrationReport) :: summary
+    integer(c_size_t) :: z_score_count
+  end type
+
+  !> Result of a Bayesian quadrature hyperparameter fit (ABI 1.17): the
+  !> MarginalLikelihoodReport fields plus the number of failed trial points.
+  type, public, bind(C) :: BQFitReport
+    real(c_double) :: objective
+    real(c_double) :: log_determinant
+    real(c_double) :: quadratic
+    real(c_double) :: signal_variance
+    real(c_double) :: noise_variance
+    integer(c_int) :: n_lengthscales
+    integer(c_int) :: optimizer_iterations
+    integer(c_int) :: failed_trials
+  end type
+
   !> NEB search configuration. Field order matches gpr_neb_config_t;
   !> the initializers are gpr_neb_config_defaults(), which NEBConfig()
   !> returns.
   type, public, bind(C) :: NEBConfig
-    integer(c_int) :: mode = 2  ! GPR_NEB_OIE
+    integer(c_int) :: mode = 4  ! GPR_NEB_GP_OIE
     real(c_double) :: conv_tol = 0.05d0
-    integer(c_int) :: max_outer_iter = 50
+    integer(c_int) :: max_outer_iter = 200
     integer(c_int) :: max_inner_iter = 100
     real(c_double) :: inner_step_size = 0.01d0
     real(c_double) :: spring_constant = 5.0d0
     integer(c_int) :: climbing_image = 1
     real(c_double) :: ci_activation_tol = 0.5d0
     integer(c_int) :: n_atoms = 0
-    integer(c_int) :: use_idpp = 1
-    integer(c_int) :: acquisition = 3  ! GPR_ACQ_THOMPSON
+    integer(c_int) :: use_idpp = 0
+    integer(c_int) :: acquisition = 7  ! GPR_ACQ_TPE
     real(c_double) :: ucb_kappa = 1.0d0
     integer(c_int) :: evals_per_iter = 1
     integer(c_int) :: use_triplet = 0
@@ -519,7 +1070,7 @@ module gpr_optim
     integer(c_int) :: max_inner_iter_gp = 0
     real(c_double) :: inner_conv_tol = 1.0d-3
     integer(c_int) :: trust_metric = 2  ! GPR_DIST_EMD
-    integer(c_int) :: use_adaptive_trust = 1
+    integer(c_int) :: use_adaptive_trust = 0
     real(c_double) :: trust_radius = 0.5d0
     real(c_double) :: trust_adaptive_A = 1.3d0
     real(c_double) :: trust_adaptive_floor = 0.25d0
@@ -543,6 +1094,9 @@ module gpr_optim
 
   !> Minimizer configuration (gpr_minimize_config_t). The initializers
   !> are gpr_minimize_config_defaults(), which MinimizeConfig() returns.
+  !> max_iter bounds outer surrogate-relaxation cycles (up to 200 inner
+  !> surrogate steps by default; override via
+  !> gpr_minimize_request_max_inner_steps).
   type, public, bind(C) :: MinimizeConfig
     real(c_double) :: trust_radius = 0.1d0
     real(c_double) :: conv_tol = 5.0d-3
@@ -586,7 +1140,7 @@ module gpr_optim
     integer(c_int) :: nprune_vals = 4
     real(c_double) :: prune_threshold = 0.5d0
     real(c_double) :: cell(9) = 0.0d0
-    real(c_double) :: gp_sigma2 = 1.0d-5
+    real(c_double) :: gp_sigma2 = 1.0d-4
     real(c_double) :: gp_jitter = 1.0d-4
     integer(c_int) :: gp_max_iter = 400
     integer(c_int) :: uncertainty_mode = 0  ! GPR_UQ_MAP
@@ -605,6 +1159,7 @@ module gpr_optim
     real(c_double) :: es_delta_explore = 0.35d0
     integer(c_int) :: es_half_life = 50
     integer(c_int) :: use_ff_prior_mean = 0
+    integer(c_int) :: vibrational_stencil = 0
   end type
 
   !> Outcome of a dimer search (gpr_dimer_report_t). Two fields are
@@ -663,6 +1218,73 @@ module gpr_optim
     integer(c_long) :: n_certificate_calls = 0
   end type
 
+  !> Options of the derivative primitives (gpr_derivative_options_t,
+  !> ABI 1.20). The wrappers set struct_size.
+  type, public, bind(C) :: DerivativeOptions
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: energy_unit = GPR_ENERGY_UNIT_NATIVE
+    integer(c_int) :: length_unit = GPR_LENGTH_UNIT_NATIVE
+    !> 1: project rigid translations and rotations.
+    integer(c_int) :: project_rigid = 0
+    !> Fail-closed posterior energy std; <= 0 disables the check.
+    real(c_double) :: max_energy_std = 0.0d0
+    !> Stencil step of the Hessian covariance; <= 0 means 1e-3.
+    real(c_double) :: variance_step = 0.0d0
+  end type
+
+  !> Report of one derivative call (gpr_derivative_report_t, ABI 1.20).
+  !> Written on success and on GPR_ERR_OUT_OF_SUPPORT.
+  type, public, bind(C) :: DerivativeReport
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: energy_unit = 0
+    integer(c_int) :: length_unit = 0
+    integer(c_int) :: n_points = 0
+    integer(c_int) :: projected = 0
+    real(c_double) :: max_energy_std = 0.0d0
+    !> 0-based point index of max_energy_std.
+    integer(c_int) :: max_energy_std_point = -1
+    real(c_double) :: max_translation_residual = -1.0d0
+    real(c_double) :: max_rotation_residual = -1.0d0
+    !> condition_fixed: 1 bordered factor, 0 refactored, else -1.
+    integer(c_int) :: factor_appended = -1
+  end type
+
+  !> Prefactor options (gpr_htst_options_t, ABI 1.20); start from
+  !> gpr_htst_options_defaults().
+  type, public, bind(C) :: HTSTOptions
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: enabled = 1
+    integer(c_int) :: mode = GPR_HTST_REFINED
+    integer(c_int) :: project_translation = 1
+    integer(c_int) :: project_rotation = 1
+    integer(c_int) :: max_measured = 0
+    real(c_double) :: omega_scale = 1.0d0
+    real(c_double) :: tolerance = 1.0d-3
+    real(c_double) :: fd_step = 1.0d-3
+    real(c_double) :: variance_step = 0.0d0
+  end type
+
+  !> One half of the prefactor (gpr_htst_half_t, ABI 1.20).
+  type, public, bind(C) :: HTSTHalf
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: status = GPR_HTST_UNAVAILABLE
+    integer(c_int) :: kind = GPR_HTST_MINIMUM
+    integer(c_int) :: source = GPR_HTST_SOURCE_REFINED
+    integer(c_int) :: n_coords = 0
+    integer(c_int) :: n_projected = 0
+    integer(c_int) :: n_modes = 0
+    integer(c_int) :: n_negative = 0
+    integer(c_int) :: oracle_calls = 0
+    integer(c_int) :: n_measured = 0
+    integer(c_int) :: converged = 0
+    real(c_double) :: ln_sum = 0.0d0
+    !> GP-variance estimate of the spread of ln_sum, never a certificate.
+    real(c_double) :: ln_sum_std = 0.0d0
+    real(c_double) :: imaginary_frequency = 0.0d0
+    !> omega_scale of ln_sum and the frequencies.
+    real(c_double) :: omega_scale = 0.0d0
+  end type
+
   !> Local-band knobs (gpr_local_band_config_t). The initializers are
   !> gpr_local_band_config_defaults(), which LocalBandConfig() returns.
   type, public, bind(C) :: LocalBandConfig
@@ -696,6 +1318,7 @@ module gpr_optim
     integer(c_int) :: sweep = 0
     integer(c_int) :: force_stop_certificate = 0
     real(c_double) :: certificate_step = 0.0d0
+    integer(c_int) :: vibrational_stencil = 0
   end type
 
   !> Initial path of a periodic band (gpr_periodic_band_initial_t).
@@ -778,6 +1401,17 @@ module gpr_optim
     integer(c_long_long) :: full_gram_bytes = 0
   end type
 
+  !> Condition-floored noise and certificate gap of a trained model
+  !> (gpr_noise_floor_report_t, ABI 1.14).
+  type, public, bind(C) :: NoiseFloorReport
+    real(c_double) :: sigma2_requested = 0.0d0
+    real(c_double) :: sigma2_floored = 0.0d0
+    real(c_double) :: certificate_gap = 0.0d0
+    real(c_double) :: sigma2_interval = 0.0d0
+    integer(c_int) :: floor_active = 0
+    integer(c_int) :: certified = 0
+  end type
+
   !> Lennard-Jones oracle adapter parameters (gpr_lj_params_t).
   type, public, bind(C) :: LJParams
     integer(c_int) :: n_atoms = 0
@@ -853,10 +1487,21 @@ module gpr_optim
       real(c_double), intent(out) :: energy
       type(c_ptr), value :: energy_noise_rms, force_noise_rms, box, user_data
     end subroutine
+
+    !> gpr_hvp_fn: Hessian-vector-product callback at a fixed point (ABI 1.20).
+    !> Writes H(positions) * vector into hv_out; non-finite entries signal failure.
+    subroutine gpr_hvp_interface(n_coords, positions, vector, hv_out, &
+        user_data) bind(C)
+      import :: c_int, c_double, c_ptr
+      integer(c_int), value :: n_coords
+      real(c_double), intent(in) :: positions(n_coords), vector(n_coords)
+      real(c_double), intent(out) :: hv_out(n_coords)
+      type(c_ptr), value :: user_data
+    end subroutine
   end interface
 
   public :: gpr_oracle_interface, gpr_force_interface
-  public :: gpr_force_with_uncertainty_interface
+  public :: gpr_force_with_uncertainty_interface, gpr_hvp_interface
 
   ! =====================================================================
   ! C API bindings added in ABI 1.1 (private)
@@ -978,6 +1623,18 @@ module gpr_optim
       real(c_double), value :: step
     end function
 
+    integer(c_int) function c_gpr_neb_request_sidpp(enable) &
+        bind(C, name='gpr_neb_request_sidpp')
+      import :: c_int
+      integer(c_int), value :: enable
+    end function
+
+    integer(c_int) function c_gpr_neb_request_vibrational_stencil(mode) &
+        bind(C, name='gpr_neb_request_vibrational_stencil')
+      import :: c_int
+      integer(c_int), value :: mode
+    end function
+
     type(c_ptr) function c_gpr_neb_search_local(oracle, user_data, atoms, &
         box, R_i, R_f, n_coords, n_images, config, local) &
         bind(C, name='gpr_neb_search_local')
@@ -1044,6 +1701,13 @@ module gpr_optim
       type(c_ptr), value :: r
       real(c_double), intent(out) :: out(*)
       integer(c_int), value :: n
+    end function
+
+    integer(c_int) function c_gpr_minimize_request_max_inner_steps( &
+        max_inner_steps) &
+        bind(C, name='gpr_minimize_request_max_inner_steps')
+      import :: c_int
+      integer(c_int), value :: max_inner_steps
     end function
 
     integer(c_int) function c_gpr_minimize(oracle, user_data, R_init, &
@@ -1145,6 +1809,30 @@ module gpr_optim
       integer(c_size_t), value :: R_len
       integer(c_int), value :: n_coords
       integer(c_int) :: supported
+    end function
+
+    integer(c_int) function c_gpr_model_predict_energy_variance_interval( &
+        model, R_q, n_queries, n_coords, lower, upper) &
+        bind(C, name='gpr_model_predict_energy_variance_interval')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      integer(c_int), value :: n_queries, n_coords
+      real(c_double) :: lower(*), upper(*)
+    end function
+
+    integer(c_int) function &
+        c_gpr_model_predict_energy_variance_interval_checked( &
+        model, R_q, R_len, n_queries, n_coords, lower, lower_len, upper, &
+        upper_len) &
+        bind(C, name='gpr_model_predict_energy_variance_interval_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      integer(c_size_t), value :: R_len
+      integer(c_int), value :: n_queries, n_coords
+      real(c_double) :: lower(*), upper(*)
+      integer(c_size_t), value :: lower_len, upper_len
     end function
 
     integer(c_int) function c_gpr_neb_result_max_energy_image(r) &
@@ -1266,6 +1954,13 @@ module gpr_optim
       type(c_ptr), value :: model
     end function
 
+    integer(c_int) function c_gpr_model_fit_restarts(model, out) &
+        bind(C, name='gpr_model_fit_restarts')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int) :: out
+    end function
+
     type(c_ptr) function c_gpr_model_fit_stop_reason(model) &
         bind(C, name='gpr_model_fit_stop_reason')
       import :: c_ptr
@@ -1325,11 +2020,32 @@ module gpr_optim
       real(c_double), value :: force_tol_fraction
     end function
 
+    integer(c_int) function c_gpr_model_get_noise_floor_report(model, out) &
+        bind(C, name='gpr_model_get_noise_floor_report')
+      import :: c_ptr, c_int, NoiseFloorReport
+      type(c_ptr), value :: model
+      type(NoiseFloorReport) :: out
+    end function
+
     integer(c_int) function c_gpr_model_get_rff_selection(model, out) &
         bind(C, name='gpr_model_get_rff_selection')
       import :: c_ptr, c_int, RFFSelection
       type(c_ptr), value :: model
       type(RFFSelection) :: out
+    end function
+
+    integer(c_int) function c_gpr_model_set_rigid_null_deflation(model, &
+        enabled) bind(C, name='gpr_model_set_rigid_null_deflation')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int), value :: enabled
+    end function
+
+    integer(c_int) function c_gpr_model_get_rigid_null_deflation(model, out) &
+        bind(C, name='gpr_model_get_rigid_null_deflation')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int) :: out
     end function
 
     type(c_ptr) function c_gpr_potential_from_force_with_uncertainty(fn, &
@@ -1496,6 +2212,327 @@ module gpr_optim
   end interface
 
   ! =====================================================================
+  ! C API bindings: posterior-mean derivatives and prefactors (ABI 1.20)
+  ! =====================================================================
+
+  interface
+    function c_gpr_derivative_options_defaults() result(o) &
+        bind(C, name='gpr_derivative_options_defaults')
+      import :: DerivativeOptions
+      type(DerivativeOptions) :: o
+    end function
+
+    integer(c_int) function c_gpr_model_mean_hessian_batch(model, options, &
+        R, n_points, n_coords, H, residuals, report) &
+        bind(C, name='gpr_model_mean_hessian_batch')
+      import :: c_ptr, c_int, c_double, DerivativeOptions, DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*)
+      integer(c_int), value :: n_points, n_coords
+      real(c_double) :: H(*)
+      type(c_ptr), value :: residuals
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_mean_hessian_batch_checked(model, &
+        options, R, R_len, n_points, n_coords, H, H_len, residuals, &
+        residuals_len, report) &
+        bind(C, name='gpr_model_mean_hessian_batch_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, DerivativeOptions, &
+          DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*)
+      integer(c_size_t), value :: R_len, H_len, residuals_len
+      integer(c_int), value :: n_points, n_coords
+      real(c_double) :: H(*)
+      type(c_ptr), value :: residuals
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_mean_hessian_action_batch(model, &
+        options, R, n_points, n_coords, V, n_vectors, Hv, report) &
+        bind(C, name='gpr_model_mean_hessian_action_batch')
+      import :: c_ptr, c_int, c_double, DerivativeOptions, DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*), V(*)
+      integer(c_int), value :: n_points, n_coords, n_vectors
+      real(c_double) :: Hv(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_mean_hessian_action_batch_checked( &
+        model, options, R, R_len, n_points, n_coords, V, V_len, n_vectors, &
+        Hv, Hv_len, report) &
+        bind(C, name='gpr_model_mean_hessian_action_batch_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, DerivativeOptions, &
+          DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*), V(*)
+      integer(c_size_t), value :: R_len, V_len, Hv_len
+      integer(c_int), value :: n_points, n_coords, n_vectors
+      real(c_double) :: Hv(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_hessian_bilinear_covariance(model, &
+        options, R, n_points, n_coords, V, n_left, W, n_right, cov, report) &
+        bind(C, name='gpr_model_hessian_bilinear_covariance')
+      import :: c_ptr, c_int, c_double, DerivativeOptions, DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*), V(*), W(*)
+      integer(c_int), value :: n_points, n_coords, n_left, n_right
+      real(c_double) :: cov(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_hessian_bilinear_covariance_checked( &
+        model, options, R, R_len, n_points, n_coords, V, V_len, n_left, W, &
+        W_len, n_right, cov, cov_len, report) &
+        bind(C, name='gpr_model_hessian_bilinear_covariance_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, DerivativeOptions, &
+          DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*), V(*), W(*)
+      integer(c_size_t), value :: R_len, V_len, W_len, cov_len
+      integer(c_int), value :: n_points, n_coords, n_left, n_right
+      real(c_double) :: cov(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_hessian_trace_variance(model, &
+        options, R, n_points, n_coords, A, var, report) &
+        bind(C, name='gpr_model_hessian_trace_variance')
+      import :: c_ptr, c_int, c_double, DerivativeOptions, DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*), A(*)
+      integer(c_int), value :: n_points, n_coords
+      real(c_double) :: var(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_hessian_trace_variance_checked( &
+        model, options, R, R_len, n_points, n_coords, A, A_len, var, &
+        var_len, report) &
+        bind(C, name='gpr_model_hessian_trace_variance_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, DerivativeOptions, &
+          DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*), A(*)
+      integer(c_size_t), value :: R_len, A_len, var_len
+      integer(c_int), value :: n_points, n_coords
+      real(c_double) :: var(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_posterior_variance_batch(model, &
+        options, R, n_points, n_coords, var_E, var_G, report) &
+        bind(C, name='gpr_model_posterior_variance_batch')
+      import :: c_ptr, c_int, c_double, DerivativeOptions, DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*)
+      integer(c_int), value :: n_points, n_coords
+      real(c_double) :: var_E(*), var_G(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_posterior_variance_batch_checked( &
+        model, options, R, R_len, n_points, n_coords, var_E, var_E_len, &
+        var_G, var_G_len, report) &
+        bind(C, name='gpr_model_posterior_variance_batch_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, DerivativeOptions, &
+          DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*)
+      integer(c_size_t), value :: R_len, var_E_len, var_G_len
+      integer(c_int), value :: n_points, n_coords
+      real(c_double) :: var_E(*), var_G(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_condition_fixed(model, options, &
+        R_new, E_new, G_new, n_new, R_query, n_query, n_coords, E, G, var_E, &
+        var_G, report) bind(C, name='gpr_model_condition_fixed')
+      import :: c_ptr, c_int, c_double, DerivativeOptions, DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R_new(*), E_new(*), G_new(*), R_query(*)
+      integer(c_int), value :: n_new, n_query, n_coords
+      real(c_double) :: E(*), G(*), var_E(*), var_G(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_condition_fixed_checked(model, &
+        options, R_new, R_new_len, E_new, E_new_len, G_new, G_new_len, &
+        n_new, R_query, R_query_len, n_query, n_coords, E, E_len, G, G_len, &
+        var_E, var_E_len, var_G, var_G_len, report) &
+        bind(C, name='gpr_model_condition_fixed_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, DerivativeOptions, &
+          DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R_new(*), E_new(*), G_new(*), R_query(*)
+      integer(c_size_t), value :: R_new_len, E_new_len, G_new_len, &
+          R_query_len, E_len, G_len, var_E_len, var_G_len
+      integer(c_int), value :: n_new, n_query, n_coords
+      real(c_double) :: E(*), G(*), var_E(*), var_G(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_condition_fixed_hessian(model, &
+        options, R_new, E_new, G_new, n_new, H_new, hvp, user_data, R_query, &
+        n_query, n_coords, E, G, var_E, var_G, report) &
+        bind(C, name='gpr_model_condition_fixed_hessian')
+      import :: c_ptr, c_funptr, c_int, c_double, DerivativeOptions, &
+          DerivativeReport
+      type(c_ptr), value :: model, H_new, user_data
+      type(c_funptr), value :: hvp
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R_new(*), E_new(*), G_new(*), R_query(*)
+      integer(c_int), value :: n_new, n_query, n_coords
+      real(c_double) :: E(*), G(*), var_E(*), var_G(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_condition_fixed_hessian_checked( &
+        model, options, R_new, R_new_len, E_new, E_new_len, G_new, &
+        G_new_len, n_new, H_new, H_new_len, hvp, user_data, R_query, &
+        R_query_len, n_query, n_coords, E, E_len, G, G_len, var_E, &
+        var_E_len, var_G, var_G_len, report) &
+        bind(C, name='gpr_model_condition_fixed_hessian_checked')
+      import :: c_ptr, c_funptr, c_int, c_double, c_size_t, &
+          DerivativeOptions, DerivativeReport
+      type(c_ptr), value :: model, H_new, user_data
+      type(c_funptr), value :: hvp
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R_new(*), E_new(*), G_new(*), R_query(*)
+      integer(c_size_t), value :: R_new_len, E_new_len, G_new_len, &
+          H_new_len, R_query_len, E_len, G_len, var_E_len, var_G_len
+      integer(c_int), value :: n_new, n_query, n_coords
+      real(c_double) :: E(*), G(*), var_E(*), var_G(*)
+      type(DerivativeReport) :: report
+    end function
+
+    function c_gpr_htst_options_defaults() result(o) &
+        bind(C, name='gpr_htst_options_defaults')
+      import :: HTSTOptions
+      type(HTSTOptions) :: o
+    end function
+
+    integer(c_int) function c_gpr_htst_half_from_hessian(options, masses, &
+        n_masses, H, x, n_coords, kind, frequencies, half) &
+        bind(C, name='gpr_htst_half_from_hessian')
+      import :: c_ptr, c_int, c_double, HTSTOptions, HTSTHalf
+      type(HTSTOptions), intent(in) :: options
+      type(c_ptr), value :: masses, frequencies
+      integer(c_int), value :: n_masses, n_coords, kind
+      real(c_double), intent(in) :: H(*), x(*)
+      type(HTSTHalf) :: half
+    end function
+
+    integer(c_int) function c_gpr_htst_half_from_hessian_checked(options, &
+        masses, masses_len, n_masses, H, H_len, x, x_len, n_coords, kind, &
+        frequencies, frequencies_len, half) &
+        bind(C, name='gpr_htst_half_from_hessian_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, HTSTOptions, HTSTHalf
+      type(HTSTOptions), intent(in) :: options
+      type(c_ptr), value :: masses, frequencies
+      integer(c_size_t), value :: masses_len, H_len, x_len, frequencies_len
+      integer(c_int), value :: n_masses, n_coords, kind
+      real(c_double), intent(in) :: H(*), x(*)
+      type(HTSTHalf) :: half
+    end function
+
+    integer(c_int) function c_gpr_htst_half(model, oracle, user_data, &
+        options, masses, n_masses, x, n_coords, kind, frequencies, measured, &
+        half) bind(C, name='gpr_htst_half')
+      import :: c_ptr, c_funptr, c_int, c_double, HTSTOptions, HTSTHalf
+      type(c_ptr), value :: model, user_data, masses, frequencies, measured
+      type(c_funptr), value :: oracle
+      type(HTSTOptions), intent(in) :: options
+      integer(c_int), value :: n_masses, n_coords, kind
+      real(c_double), intent(in) :: x(*)
+      type(HTSTHalf) :: half
+    end function
+
+    integer(c_int) function c_gpr_htst_half_checked(model, oracle, &
+        user_data, options, masses, masses_len, n_masses, x, x_len, &
+        n_coords, kind, frequencies, frequencies_len, measured, &
+        measured_len, half) bind(C, name='gpr_htst_half_checked')
+      import :: c_ptr, c_funptr, c_int, c_double, c_size_t, HTSTOptions, &
+          HTSTHalf
+      type(c_ptr), value :: model, user_data, masses, frequencies, measured
+      type(c_funptr), value :: oracle
+      type(HTSTOptions), intent(in) :: options
+      integer(c_size_t), value :: masses_len, x_len, frequencies_len, &
+          measured_len
+      integer(c_int), value :: n_masses, n_coords, kind
+      real(c_double), intent(in) :: x(*)
+      type(HTSTHalf) :: half
+    end function
+
+    integer(c_int) function c_gpr_htst_ln_prefactor(minimum, saddle, ln_nu, &
+        ln_nu_std) bind(C, name='gpr_htst_ln_prefactor')
+      import :: c_int, c_double, HTSTHalf
+      type(HTSTHalf), intent(in) :: minimum, saddle
+      real(c_double) :: ln_nu, ln_nu_std
+    end function
+
+    integer(c_int) function c_gpr_request_prefactor(options, masses, &
+        n_masses) bind(C, name='gpr_request_prefactor')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: options, masses
+      integer(c_int), value :: n_masses
+    end function
+
+    integer(c_int) function c_gpr_search_prefactor(point, half, &
+        frequencies, measured, n_coords) bind(C, name='gpr_search_prefactor')
+      import :: c_ptr, c_int, HTSTHalf
+      integer(c_int), value :: point, n_coords
+      type(HTSTHalf) :: half
+      type(c_ptr), value :: frequencies, measured
+    end function
+
+    integer(c_int) function c_gpr_search_prefactor_checked(point, half, &
+        frequencies, frequencies_len, measured, measured_len, n_coords) &
+        bind(C, name='gpr_search_prefactor_checked')
+      import :: c_ptr, c_int, c_size_t, HTSTHalf
+      integer(c_int), value :: point, n_coords
+      type(HTSTHalf) :: half
+      type(c_ptr), value :: frequencies, measured
+      integer(c_size_t), value :: frequencies_len, measured_len
+    end function
+
+    integer(c_int) function c_gpr_neb_result_prefactor(result, point, half, &
+        frequencies, measured, n_coords) &
+        bind(C, name='gpr_neb_result_prefactor')
+      import :: c_ptr, c_int, HTSTHalf
+      type(c_ptr), value :: result, frequencies, measured
+      integer(c_int), value :: point, n_coords
+      type(HTSTHalf) :: half
+    end function
+
+    integer(c_int) function c_gpr_neb_result_prefactor_checked(result, &
+        point, half, frequencies, frequencies_len, measured, measured_len, &
+        n_coords) bind(C, name='gpr_neb_result_prefactor_checked')
+      import :: c_ptr, c_int, c_size_t, HTSTHalf
+      type(c_ptr), value :: result, frequencies, measured
+      integer(c_int), value :: point, n_coords
+      integer(c_size_t), value :: frequencies_len, measured_len
+      type(HTSTHalf) :: half
+    end function
+  end interface
+
+  ! =====================================================================
   ! GP/TP model handle
   ! =====================================================================
 
@@ -1521,9 +2558,23 @@ module gpr_optim
     procedure :: prediction_supported => gpmodel_prediction_supported
     procedure :: prediction_factors => gpmodel_prediction_factors
     procedure :: fit_iterations => gpmodel_fit_iterations
+    procedure :: fit_restarts => gpmodel_fit_restarts
     procedure :: fit_stop_reason => gpmodel_fit_stop_reason
     procedure :: set_rff_features => gpmodel_set_rff_features
     procedure :: get_rff_selection => gpmodel_get_rff_selection
+    procedure :: set_rigid_null_deflation => gpmodel_set_rigid_null_deflation
+    procedure :: get_rigid_null_deflation => gpmodel_get_rigid_null_deflation
+    procedure :: predict_energy_variance_interval => &
+        gpmodel_predict_energy_variance_interval
+    procedure :: noise_floor_report => gpmodel_noise_floor_report
+    procedure :: mean_hessian_batch => gpmodel_mean_hessian_batch
+    procedure :: mean_hessian_action_batch => gpmodel_mean_hessian_action_batch
+    procedure :: hessian_bilinear_covariance => &
+        gpmodel_hessian_bilinear_covariance
+    procedure :: hessian_trace_variance => gpmodel_hessian_trace_variance
+    procedure :: posterior_variance_batch => gpmodel_posterior_variance_batch
+    procedure :: condition_fixed => gpmodel_condition_fixed
+    procedure :: condition_fixed_hessian => gpmodel_condition_fixed_hessian
     procedure :: model_type => gpmodel_model_type
     procedure :: n_lengthscales => gpmodel_n_lengthscales
     procedure :: get_lengthscales => gpmodel_get_lengthscales
@@ -1533,6 +2584,8 @@ module gpr_optim
     procedure :: get_sigma2 => gpmodel_get_sigma2
     procedure :: set_sigma2 => gpmodel_set_sigma2
     procedure :: get_jitter => gpmodel_get_jitter
+    procedure :: set_hssvd_backend => gpmodel_set_hssvd_backend
+    procedure :: get_hssvd_backend => gpmodel_get_hssvd_backend
     procedure :: get_alpha => gpmodel_get_alpha
     procedure :: n_observations => gpmodel_n_observations
     procedure :: tp_prefactor => gpmodel_tp_prefactor
@@ -1568,6 +2621,7 @@ module gpr_optim
     procedure :: energies => neb_energies
     procedure :: max_energy_image => neb_max_energy_image
     procedure :: report => neb_report
+    procedure :: prefactor => neb_prefactor
     procedure :: is_valid => neb_is_valid
     procedure :: release => neb_release
     procedure, private :: assign => neb_assign
@@ -1594,6 +2648,46 @@ module gpr_optim
     generic, public :: assignment(=) => assign
     final     :: pot_finalize
   end type
+
+  ! =====================================================================
+  ! Free-energy surrogate handle (ABI 1.23)
+  ! =====================================================================
+
+  !> Gaussian process over a free energy F(s) on collective variables.
+  !> Point arrays are s(dimension, n): one column per point.
+  type, public :: FESSurrogate
+    private
+    type(c_ptr) :: handle = c_null_ptr
+    integer, pointer :: references => null()
+  contains
+    procedure :: dimension => fes_dimension
+    procedure :: n_observations => fes_n_observations
+    procedure :: train => fes_train
+    procedure :: predict => fes_predict
+    procedure :: rate_path => fes_rate_path
+    procedure :: is_valid => fes_is_valid
+    procedure :: get_handle => fes_get_handle
+    procedure :: release => fes_release
+    procedure, private :: assign => fes_assign
+    generic, public :: assignment(=) => assign
+    final     :: fes_finalize
+  end type
+
+  interface FESSurrogate
+    module procedure fes_constructor
+  end interface
+
+  interface
+    type(c_ptr) function c_gpr_fes_create(dimension, model_config, fes_config, &
+        grad_noise_var, grad_noise_var_len) bind(C, name='gpr_fes_create')
+      import :: c_ptr, c_int, c_size_t, ModelConfig, FESConfig
+      integer(c_int), value :: dimension
+      type(ModelConfig), intent(in) :: model_config
+      type(FESConfig), intent(in) :: fes_config
+      type(c_ptr), value :: grad_noise_var
+      integer(c_size_t), value :: grad_noise_var_len
+    end function
+  end interface
 
   ! =====================================================================
   ! Public module procedures
@@ -1629,17 +2723,27 @@ module gpr_optim
 
   ! Searches
   public :: gpr_neb_search, gpr_dimer_search, gpr_minimize
+  public :: gpr_minimize_request_max_inner_steps
   public :: gpr_dimer_search_potential, gpr_dimer_search_raw
   public :: gpr_neb_search_potential
   public :: gpr_neb_search_local, gpr_neb_search_local_potential
   public :: gpr_neb_search_periodic, gpr_neb_search_periodic_potential
-  public :: gpr_neb_request_index_certificate
+  public :: gpr_neb_request_index_certificate, gpr_neb_request_sidpp
+  public :: gpr_neb_request_vibrational_stencil
   public :: gpr_neb_search_gp, gpr_neb_search_gp_potential, gpr_ocineb_search
   public :: gpr_atoms_config_defaults, gpr_atoms_simple
   public :: gpr_dimer_config_defaults, gpr_model_config_defaults
   public :: gpr_neb_config_defaults, gpr_minimize_config_defaults
   public :: gpr_ocineb_config_defaults, gpr_local_band_config_defaults
   public :: gpr_periodic_band_config_defaults
+  public :: fes_config_defaults, fes_rate_config_defaults
+  public :: fes_noise_from_weights
+
+  ! Posterior-mean derivatives and harmonic prefactors (ABI 1.20)
+  public :: gpr_derivative_options_defaults
+  public :: gpr_htst_options_defaults, gpr_htst_half_from_hessian
+  public :: gpr_htst_half, gpr_htst_ln_prefactor
+  public :: gpr_request_prefactor, gpr_search_prefactor
 
 contains
 
@@ -2007,6 +3111,34 @@ contains
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
+  !> Certified energy-variance intervals for n_queries contiguous points (ABI 1.14).
+  subroutine gpmodel_predict_energy_variance_interval(self, R_queries, &
+      n_queries, n_coords, lower, upper, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R_queries(:)
+    integer, intent(in) :: n_queries, n_coords
+    real(c_double), contiguous :: lower(:), upper(:)
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_predict_energy_variance_interval_checked(self%handle, &
+        R_queries, size(R_queries, kind=c_size_t), int(n_queries, c_int), &
+        int(n_coords, c_int), lower, size(lower, kind=c_size_t), upper, &
+        size(upper, kind=c_size_t))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Condition-floored noise and certificate gap of the trained model (ABI 1.14).
+  subroutine gpmodel_noise_floor_report(self, report, ierr)
+    class(GPModel), intent(in) :: self
+    type(NoiseFloorReport), intent(out) :: report
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_get_noise_floor_report(self%handle, report)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
   !> Report whether the model's own kernel-support rule admits R_query.
   subroutine gpmodel_prediction_supported(self, R_query, n_coords, supported, &
       ierr)
@@ -2080,12 +3212,28 @@ contains
     call report_status(rc, ierr)
   end subroutine
 
-  !> Optimizer iterations the last train ran, or -1 if missing.
+  !> Optimizer iterations the last train ran, or -1 if missing. With rgmin the
+  !> count is the SCG steps plus the L-BFGS fallback steps; with the builtin SCG
+  !> it is the SCG steps only.
   function gpmodel_fit_iterations(self) result(iters)
     class(GPModel), intent(in) :: self
     integer :: iters
     iters = int(c_gpr_model_fit_iterations(self%handle))
   end function
+
+  !> Restarts the last train needed: 1 after a restarted marginal-likelihood
+  !> fit, otherwise 0.
+  ! INTENT(INOUT) preserves the caller value when C rejects the handle.
+  subroutine gpmodel_fit_restarts(self, restarts, ierr)
+    class(GPModel), intent(in) :: self
+    integer, intent(inout) :: restarts
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, c_restarts
+
+    rc = c_gpr_model_fit_restarts(self%handle, c_restarts)
+    if (rc == GPR_SUCCESS) restarts = int(c_restarts)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
 
   !> Why the last train stopped ("tolerances", "gradient", "budget", ...).
   function gpmodel_fit_stop_reason(self) result(reason)
@@ -2118,9 +3266,40 @@ contains
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
+    selection = RFFSelection()
     rc = c_gpr_model_get_rff_selection(self%handle, selection)
-    if (present(ierr)) ierr = int(rc)
+    call report_status(rc, ierr)
   end subroutine
+
+  !> Enable or disable rigid-motion nullspace deflation on training
+  !> factorizations.
+  subroutine gpmodel_set_rigid_null_deflation(self, enabled, ierr)
+    class(GPModel), intent(inout) :: self
+    logical, intent(in) :: enabled
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, flag
+
+    if (enabled) then
+      flag = 1_c_int
+    else
+      flag = 0_c_int
+    end if
+    rc = c_gpr_model_set_rigid_null_deflation(self%handle, flag)
+    call report_status(rc, ierr)
+  end subroutine
+
+  !> Query whether rigid-motion nullspace deflation is enabled.
+  function gpmodel_get_rigid_null_deflation(self, ierr) result(enabled)
+    class(GPModel), intent(in) :: self
+    integer, intent(out), optional :: ierr
+    logical :: enabled
+    integer(c_int) :: rc, out_flag
+
+    out_flag = 0_c_int
+    rc = c_gpr_model_get_rigid_null_deflation(self%handle, out_flag)
+    enabled = (rc == GPR_SUCCESS .and. out_flag /= 0_c_int)
+    call report_status(rc, ierr)
+  end function
 
   !> GPR_MODEL_GP or GPR_MODEL_TP
   function gpmodel_model_type(self) result(model_type)
@@ -2210,6 +3389,32 @@ contains
     integer(c_int) :: rc
 
     rc = c_gpr_model_get_jitter(self%handle, val)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Select the HS-SVD stable-basis backend for the next training call.
+  subroutine gpmodel_set_hssvd_backend(self, enabled, ierr)
+    class(GPModel), intent(inout) :: self
+    logical, intent(in) :: enabled
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_set_hssvd_backend( &
+        self%handle, merge(GPR_HSSVD_BACKEND_HSSVD, &
+                           GPR_HSSVD_BACKEND_CHOLESKY, enabled))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Return whether the HS-SVD stable-basis backend is selected.
+  subroutine gpmodel_get_hssvd_backend(self, enabled, ierr)
+    class(GPModel), intent(in) :: self
+    logical, intent(out) :: enabled
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, value
+
+    value = 0_c_int
+    rc = c_gpr_model_get_hssvd_backend(self%handle, value)
+    enabled = value /= GPR_HSSVD_BACKEND_CHOLESKY
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
@@ -2846,7 +4051,8 @@ contains
     if (rc == GPR_SUCCESS) rc = GPR_ERR_INTERNAL
   end function
 
-  !> "slate", "scalapack", "kokkos", "cusolver", "stdpar" or "eigen".
+  !> "slate", "scalapack", "kokkos", "cusolver", "cholmod", "stdpar" or
+  !> "eigen".
   function gpr_backend_name() result(name)
     character(len=:), allocatable :: name
     name = from_c_string(c_gpr_backend_name())
@@ -3028,10 +4234,12 @@ contains
   ! Searches
   ! ===================================================================
 
-  !> NEB between R_initial and R_final with n_images intermediate images,
-  !> without a GP surrogate: config%mode selects standard, AIE or OIE
-  !> (the GP modes are refused; use gpr_neb_search_gp). On success result
-  !> holds the path.
+  !> NEB between R_initial and R_final with n_images intermediate images.
+  !> config%mode selects standard, AIE or OIE without a surrogate. A GP
+  !> mode runs when the coordinate length is three times an atom count,
+  !> with every atom moving and the library GP settings. Any other length
+  !> is refused; use gpr_neb_search_gp to pass atoms and a model. On
+  !> success result holds the path.
   subroutine gpr_neb_search(oracle, R_initial, R_final, n_images, config, &
       result, stat, errmsg, user_data)
     procedure(gpr_oracle_interface) :: oracle
@@ -3161,7 +4369,8 @@ contains
   end subroutine
 
   !> Ask the next band search on this thread for the index certificate.
-  !> step 0 keeps the library stencil step.
+  !> step 0 keeps the library stencil step. On the periodic band searches a
+  !> nonzero step takes precedence over LocalBandConfig%certificate_step.
   subroutine gpr_neb_request_index_certificate(enable, step, stat, errmsg)
     logical, intent(in) :: enable
     real(c_double), intent(in) :: step
@@ -3171,6 +4380,31 @@ contains
     flag = 0
     if (enable) flag = 1
     call report_status(c_gpr_neb_request_index_certificate(flag, step), &
+        stat, errmsg)
+  end subroutine
+
+  !> Select SIDPP (true) or classic IDPP (false) for the next NEB search
+  !> on this thread. SIDPP is the library default. The periodic band
+  !> searches take PeriodicBandConfig%initial alone, so the request has no
+  !> effect on them; they still consume it.
+  subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
+    logical, intent(in) :: enable
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    integer(c_int) :: flag
+    flag = 0
+    if (enable) flag = 1
+    call report_status(c_gpr_neb_request_sidpp(flag), stat, errmsg)
+  end subroutine
+
+  !> Stencil of the next non-local NEB search on this thread.
+  !> mode 0 measures every coordinate; mode 1 measures the vibrational
+  !> directions. A local or periodic band takes LocalBandConfig instead.
+  subroutine gpr_neb_request_vibrational_stencil(mode, stat, errmsg)
+    integer, intent(in) :: mode
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status(c_gpr_neb_request_vibrational_stencil(int(mode, c_int)), &
         stat, errmsg)
   end subroutine
 
@@ -3609,10 +4843,26 @@ contains
     call report_status(rc, stat, errmsg)
   end subroutine
 
+  !> Set the inner surrogate L-BFGS step cap (default 200, must be >= 1)
+  !> for the next gpr_minimize call on this thread. The request is
+  !> consumed by that call, including when validation rejects it.
+  subroutine gpr_minimize_request_max_inner_steps(max_inner_steps, stat, &
+      errmsg)
+    integer, intent(in) :: max_inner_steps
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status( &
+        c_gpr_minimize_request_max_inner_steps(int(max_inner_steps, c_int)), &
+        stat, errmsg)
+  end subroutine
+
   !> GP-accelerated minimization from R_init. R_final, E_final and G_final
-  !> are an oracle evaluation; converged is true when its gradient norm is
-  !> below conv_tol. The first failed oracle evaluation ends the run with
-  !> GPR_ERR_ORACLE.
+  !> are always an exact oracle evaluation at R_final (never a surrogate
+  !> prediction or an averaged near-coincident row); converged is true when
+  !> its gradient norm is below conv_tol. config%max_iter bounds outer
+  !> surrogate-relaxation cycles (up to 200 inner steps each by default,
+  !> or the cap set by gpr_minimize_request_max_inner_steps). The first
+  !> failed oracle evaluation ends the run with GPR_ERR_ORACLE.
   subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, &
       converged, n_oracle_calls, stat, errmsg, G_final, user_data)
     procedure(gpr_oracle_interface) :: oracle
@@ -3650,6 +4900,777 @@ contains
     n_oracle_calls = int(calls)
     if (present(G_final) .and. rc == GPR_SUCCESS) G_final = gradient
     call report_status(rc, stat, errmsg)
+  end subroutine
+
+  ! =====================================================================
+  ! Posterior-mean derivatives and harmonic prefactors (ABI 1.20)
+  ! =====================================================================
+
+  !> gpr_derivative_options_defaults() with struct_size set.
+  function gpr_derivative_options_defaults() result(options)
+    type(DerivativeOptions) :: options
+    options = c_gpr_derivative_options_defaults()
+    options%struct_size = c_sizeof(options)
+  end function
+
+  !> gpr_htst_options_defaults() with struct_size set.
+  function gpr_htst_options_defaults() result(options)
+    type(HTSTOptions) :: options
+    options = c_gpr_htst_options_defaults()
+    options%struct_size = c_sizeof(options)
+  end function
+
+  function derivative_options_or_defaults(options) result(o)
+    type(DerivativeOptions), intent(in), optional :: options
+    type(DerivativeOptions) :: o
+    if (present(options)) then
+      o = options
+    else
+      o = c_gpr_derivative_options_defaults()
+    end if
+    o%struct_size = c_sizeof(o)
+  end function
+
+  function htst_options_or_defaults(options) result(o)
+    type(HTSTOptions), intent(in), optional :: options
+    type(HTSTOptions) :: o
+    if (present(options)) then
+      o = options
+    else
+      o = c_gpr_htst_options_defaults()
+    end if
+    o%struct_size = c_sizeof(o)
+  end function
+
+  subroutine finish_derivative_report(local, rc, report, ierr)
+    type(DerivativeReport), intent(in) :: local
+    integer(c_int), intent(in) :: rc
+    type(DerivativeReport), intent(inout), optional :: report
+    integer, intent(out), optional :: ierr
+    if (present(report)) report = local
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Posterior-mean Hessians at n_points contiguous points: H_out holds
+  !> n_points row-major n_coords x n_coords blocks. residuals (6 per
+  !> point) receives the rigid-generator norms ||H g_k|| of the raw
+  !> Hessian.
+  subroutine gpmodel_mean_hessian_batch(self, R, n_points, n_coords, H_out, &
+      options, residuals, report, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R(:)
+    integer, intent(in) :: n_points, n_coords
+    real(c_double), contiguous :: H_out(:)
+    type(DerivativeOptions), intent(in), optional :: options
+    real(c_double), intent(inout), contiguous, optional, target :: &
+        residuals(:)
+    type(DerivativeReport), intent(inout), optional :: report
+    integer, intent(out), optional :: ierr
+    type(DerivativeReport) :: local
+    type(c_ptr) :: rptr
+    integer(c_size_t) :: rlen
+    integer(c_int) :: rc
+
+    local%struct_size = c_sizeof(local)
+    rptr = c_null_ptr
+    rlen = 0
+    if (present(residuals)) then
+      rptr = c_loc(residuals)
+      rlen = size(residuals, kind=c_size_t)
+    end if
+    rc = c_gpr_model_mean_hessian_batch_checked(self%handle, &
+        derivative_options_or_defaults(options), R, &
+        size(R, kind=c_size_t), int(n_points, c_int), &
+        int(n_coords, c_int), H_out, size(H_out, kind=c_size_t), rptr, &
+        rlen, local)
+    call finish_derivative_report(local, rc, report, ierr)
+  end subroutine
+
+  !> Posterior-mean Hessian actions: V holds n_vectors vectors per point
+  !> (point-major); Hv_out the same layout.
+  subroutine gpmodel_mean_hessian_action_batch(self, R, n_points, n_coords, &
+      V, n_vectors, Hv_out, options, report, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R(:), V(:)
+    integer, intent(in) :: n_points, n_coords, n_vectors
+    real(c_double), contiguous :: Hv_out(:)
+    type(DerivativeOptions), intent(in), optional :: options
+    type(DerivativeReport), intent(inout), optional :: report
+    integer, intent(out), optional :: ierr
+    type(DerivativeReport) :: local
+    integer(c_int) :: rc
+
+    local%struct_size = c_sizeof(local)
+    rc = c_gpr_model_mean_hessian_action_batch_checked(self%handle, &
+        derivative_options_or_defaults(options), R, &
+        size(R, kind=c_size_t), int(n_points, c_int), &
+        int(n_coords, c_int), V, size(V, kind=c_size_t), &
+        int(n_vectors, c_int), Hv_out, size(Hv_out, kind=c_size_t), local)
+    call finish_derivative_report(local, rc, report, ierr)
+  end subroutine
+
+  !> Posterior covariance of v_i^T H w_j, one (n_left*n_right)^2 block per
+  !> point. A probabilistic estimate, not a bound.
+  subroutine gpmodel_hessian_bilinear_covariance(self, R, n_points, &
+      n_coords, V, n_left, W, n_right, cov_out, options, report, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R(:), V(:), W(:)
+    integer, intent(in) :: n_points, n_coords, n_left, n_right
+    real(c_double), contiguous :: cov_out(:)
+    type(DerivativeOptions), intent(in), optional :: options
+    type(DerivativeReport), intent(inout), optional :: report
+    integer, intent(out), optional :: ierr
+    type(DerivativeReport) :: local
+    integer(c_int) :: rc
+
+    local%struct_size = c_sizeof(local)
+    rc = c_gpr_model_hessian_bilinear_covariance_checked(self%handle, &
+        derivative_options_or_defaults(options), R, &
+        size(R, kind=c_size_t), int(n_points, c_int), &
+        int(n_coords, c_int), V, size(V, kind=c_size_t), &
+        int(n_left, c_int), W, size(W, kind=c_size_t), &
+        int(n_right, c_int), cov_out, size(cov_out, kind=c_size_t), local)
+    call finish_derivative_report(local, rc, report, ierr)
+  end subroutine
+
+  !> Posterior variance of tr(A dH) for one symmetric A per point.
+  subroutine gpmodel_hessian_trace_variance(self, R, n_points, n_coords, A, &
+      var_out, options, report, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R(:), A(:)
+    integer, intent(in) :: n_points, n_coords
+    real(c_double), contiguous :: var_out(:)
+    type(DerivativeOptions), intent(in), optional :: options
+    type(DerivativeReport), intent(inout), optional :: report
+    integer, intent(out), optional :: ierr
+    type(DerivativeReport) :: local
+    integer(c_int) :: rc
+
+    local%struct_size = c_sizeof(local)
+    rc = c_gpr_model_hessian_trace_variance_checked(self%handle, &
+        derivative_options_or_defaults(options), R, &
+        size(R, kind=c_size_t), int(n_points, c_int), &
+        int(n_coords, c_int), A, size(A, kind=c_size_t), var_out, &
+        size(var_out, kind=c_size_t), local)
+    call finish_derivative_report(local, rc, report, ierr)
+  end subroutine
+
+  !> Posterior variance of the energy and of each gradient component.
+  subroutine gpmodel_posterior_variance_batch(self, R, n_points, n_coords, &
+      var_E, var_G, options, report, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R(:)
+    integer, intent(in) :: n_points, n_coords
+    real(c_double), contiguous :: var_E(:), var_G(:)
+    type(DerivativeOptions), intent(in), optional :: options
+    type(DerivativeReport), intent(inout), optional :: report
+    integer, intent(out), optional :: ierr
+    type(DerivativeReport) :: local
+    integer(c_int) :: rc
+
+    local%struct_size = c_sizeof(local)
+    rc = c_gpr_model_posterior_variance_batch_checked(self%handle, &
+        derivative_options_or_defaults(options), R, &
+        size(R, kind=c_size_t), int(n_points, c_int), &
+        int(n_coords, c_int), var_E, size(var_E, kind=c_size_t), var_G, &
+        size(var_G, kind=c_size_t), local)
+    call finish_derivative_report(local, rc, report, ierr)
+  end subroutine
+
+  !> Condition on n_new oracle rows at fixed hyperparameters, then predict
+  !> energy, gradient and their variances at n_query points. When H_new or
+  !> hvp is supplied, the fixed-point Hessian is validated and used in
+  !> subsequent Vineyard prefactor calculations at R_new.
+  subroutine gpmodel_condition_fixed(self, R_new, E_new, G_new, n_new, &
+      R_query, n_query, n_coords, E_out, G_out, var_E, var_G, options, &
+      report, ierr, H_new, hvp, user_data)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R_new(:), E_new(:), G_new(:)
+    real(c_double), intent(in), contiguous :: R_query(:)
+    integer, intent(in) :: n_new, n_query, n_coords
+    real(c_double), contiguous :: E_out(:), G_out(:), var_E(:), var_G(:)
+    type(DerivativeOptions), intent(in), optional :: options
+    type(DerivativeReport), intent(inout), optional :: report
+    integer, intent(out), optional :: ierr
+    real(c_double), intent(in), contiguous, optional, target :: H_new(:)
+    procedure(gpr_hvp_interface), optional :: hvp
+    type(c_ptr), intent(in), optional :: user_data
+    type(DerivativeReport) :: local
+    integer(c_int) :: rc
+
+    if (present(H_new) .or. present(hvp)) then
+      call gpmodel_condition_fixed_hessian(self, R_new, E_new, G_new, n_new, &
+          R_query, n_query, n_coords, E_out, G_out, var_E, var_G, H_new, &
+          hvp, user_data, options, report, ierr)
+      return
+    end if
+    local%struct_size = c_sizeof(local)
+    rc = c_gpr_model_condition_fixed_checked(self%handle, &
+        derivative_options_or_defaults(options), R_new, &
+        size(R_new, kind=c_size_t), E_new, size(E_new, kind=c_size_t), &
+        G_new, size(G_new, kind=c_size_t), int(n_new, c_int), R_query, &
+        size(R_query, kind=c_size_t), int(n_query, c_int), &
+        int(n_coords, c_int), E_out, size(E_out, kind=c_size_t), G_out, &
+        size(G_out, kind=c_size_t), var_E, size(var_E, kind=c_size_t), &
+        var_G, size(var_G, kind=c_size_t), local)
+    call finish_derivative_report(local, rc, report, ierr)
+  end subroutine
+
+  !> Condition on a fixed point with an optional exact Hessian H_new or
+  !> Hessian-vector-product callback hvp, then predict at n_query points.
+  subroutine gpmodel_condition_fixed_hessian(self, R_new, E_new, G_new, &
+      n_new, R_query, n_query, n_coords, E_out, G_out, var_E, var_G, H_new, &
+      hvp, user_data, options, report, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R_new(:), E_new(:), G_new(:)
+    real(c_double), intent(in), contiguous :: R_query(:)
+    integer, intent(in) :: n_new, n_query, n_coords
+    real(c_double), contiguous :: E_out(:), G_out(:), var_E(:), var_G(:)
+    real(c_double), intent(in), contiguous, optional, target :: H_new(:)
+    procedure(gpr_hvp_interface), optional :: hvp
+    type(c_ptr), intent(in), optional :: user_data
+    type(DerivativeOptions), intent(in), optional :: options
+    type(DerivativeReport), intent(inout), optional :: report
+    integer, intent(out), optional :: ierr
+    type(DerivativeReport) :: local
+    type(c_ptr) :: h_ptr, uptr
+    type(c_funptr) :: fptr
+    integer(c_size_t) :: h_len
+    integer(c_int) :: rc
+
+    h_ptr = c_null_ptr
+    h_len = 0
+    if (present(H_new)) then
+      h_ptr = c_loc(H_new)
+      h_len = size(H_new, kind=c_size_t)
+    end if
+    fptr = c_null_funptr
+    if (present(hvp)) fptr = c_funloc(hvp)
+    uptr = c_null_ptr
+    if (present(user_data)) uptr = user_data
+    local%struct_size = c_sizeof(local)
+    rc = c_gpr_model_condition_fixed_hessian_checked(self%handle, &
+        derivative_options_or_defaults(options), R_new, &
+        size(R_new, kind=c_size_t), E_new, size(E_new, kind=c_size_t), &
+        G_new, size(G_new, kind=c_size_t), int(n_new, c_int), h_ptr, &
+        h_len, fptr, uptr, R_query, size(R_query, kind=c_size_t), &
+        int(n_query, c_int), int(n_coords, c_int), E_out, &
+        size(E_out, kind=c_size_t), G_out, size(G_out, kind=c_size_t), &
+        var_E, size(var_E, kind=c_size_t), var_G, &
+        size(var_G, kind=c_size_t), local)
+    call finish_derivative_report(local, rc, report, ierr)
+  end subroutine
+
+  subroutine htst_output_pointers(frequencies, measured, fptr, flen, mptr, &
+      mlen)
+    real(c_double), intent(inout), contiguous, optional, target :: &
+        frequencies(:)
+    integer(c_int), intent(inout), contiguous, optional, target :: &
+        measured(:)
+    type(c_ptr), intent(out) :: fptr, mptr
+    integer(c_size_t), intent(out) :: flen, mlen
+    fptr = c_null_ptr
+    mptr = c_null_ptr
+    flen = 0
+    mlen = 0
+    if (present(frequencies)) then
+      fptr = c_loc(frequencies)
+      flen = size(frequencies, kind=c_size_t)
+    end if
+    if (present(measured)) then
+      mptr = c_loc(measured)
+      mlen = size(measured, kind=c_size_t)
+    end if
+  end subroutine
+
+  !> The half of a caller's row-major Hessian H at x. masses holds one
+  !> value per moving atom; absent means unit masses.
+  subroutine gpr_htst_half_from_hessian(H, x, kind, half, options, masses, &
+      frequencies, stat, errmsg)
+    real(c_double), intent(in), contiguous :: H(:), x(:)
+    integer, intent(in) :: kind
+    type(HTSTHalf), intent(inout) :: half
+    type(HTSTOptions), intent(in), optional :: options
+    real(c_double), intent(in), contiguous, optional, target :: masses(:)
+    real(c_double), intent(inout), contiguous, optional, target :: &
+        frequencies(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(c_ptr) :: mass_ptr, fptr, mptr
+    integer(c_size_t) :: mass_len, flen, mlen
+    integer(c_int) :: n_masses
+
+    mass_ptr = c_null_ptr
+    mass_len = 0
+    n_masses = 0
+    if (present(masses)) then
+      mass_ptr = c_loc(masses)
+      mass_len = size(masses, kind=c_size_t)
+      n_masses = int(size(masses), c_int)
+    end if
+    call htst_output_pointers(frequencies=frequencies, fptr=fptr, &
+        flen=flen, mptr=mptr, mlen=mlen)
+    half%struct_size = c_sizeof(half)
+    call report_status(c_gpr_htst_half_from_hessian_checked( &
+        htst_options_or_defaults(options), mass_ptr, mass_len, n_masses, &
+        H, size(H, kind=c_size_t), x, size(x, kind=c_size_t), &
+        int(size(x), c_int), int(kind, c_int), fptr, flen, half), stat, &
+        errmsg)
+  end subroutine
+
+  !> The half at x from a trained model and an oracle; the options' mode
+  !> says which of the two it needs. measured receives one flag per
+  !> frequency: 1 for an oracle-measured mode.
+  subroutine gpr_htst_half(x, kind, half, model, oracle, options, masses, &
+      frequencies, measured, stat, errmsg, user_data)
+    real(c_double), intent(in), contiguous :: x(:)
+    integer, intent(in) :: kind
+    type(HTSTHalf), intent(inout) :: half
+    class(GPModel), intent(in), optional :: model
+    procedure(gpr_oracle_interface), optional :: oracle
+    type(HTSTOptions), intent(in), optional :: options
+    real(c_double), intent(in), contiguous, optional, target :: masses(:)
+    real(c_double), intent(inout), contiguous, optional, target :: &
+        frequencies(:)
+    integer(c_int), intent(inout), contiguous, optional, target :: &
+        measured(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(c_ptr), intent(in), optional :: user_data
+    type(c_ptr) :: handle, ud, mass_ptr, fptr, mptr
+    type(c_funptr) :: fn
+    integer(c_size_t) :: mass_len, flen, mlen
+    integer(c_int) :: n_masses
+
+    handle = c_null_ptr
+    if (present(model)) handle = model%handle
+    fn = c_null_funptr
+    if (present(oracle)) fn = c_funloc(oracle)
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    mass_ptr = c_null_ptr
+    mass_len = 0
+    n_masses = 0
+    if (present(masses)) then
+      mass_ptr = c_loc(masses)
+      mass_len = size(masses, kind=c_size_t)
+      n_masses = int(size(masses), c_int)
+    end if
+    call htst_output_pointers(frequencies, measured, fptr, flen, mptr, mlen)
+    half%struct_size = c_sizeof(half)
+    call report_status(c_gpr_htst_half_checked(handle, fn, ud, &
+        htst_options_or_defaults(options), mass_ptr, mass_len, n_masses, &
+        x, size(x, kind=c_size_t), int(size(x), c_int), int(kind, c_int), &
+        fptr, flen, mptr, mlen, half), stat, errmsg)
+  end subroutine
+
+  !> ln nu = minimum%ln_sum - saddle%ln_sum and its GP-variance spread.
+  subroutine gpr_htst_ln_prefactor(minimum, saddle, ln_nu, ln_nu_std, stat, &
+      errmsg)
+    type(HTSTHalf), intent(in) :: minimum, saddle
+    real(c_double), intent(out) :: ln_nu
+    real(c_double), intent(out), optional :: ln_nu_std
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    real(c_double) :: spread
+
+    ln_nu = 0.0d0
+    spread = 0.0d0
+    call report_status(c_gpr_htst_ln_prefactor(minimum, saddle, ln_nu, &
+        spread), stat, errmsg)
+    if (present(ln_nu_std)) ln_nu_std = spread
+  end subroutine
+
+  !> Opt this thread's later searches into prefactor halves. Absent
+  !> options set enabled and the surrogate. Searches stay off until this call.
+  subroutine gpr_request_prefactor(options, masses, stat, errmsg)
+    type(HTSTOptions), intent(in), optional, target :: options
+    real(c_double), intent(in), contiguous, optional, target :: masses(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(HTSTOptions), target :: local
+    type(c_ptr) :: optr, mass_ptr
+    integer(c_int) :: n_masses
+
+    optr = c_null_ptr
+    if (present(options)) then
+      local = options
+      local%struct_size = c_sizeof(local)
+      optr = c_loc(local)
+    end if
+    mass_ptr = c_null_ptr
+    n_masses = 0
+    if (present(masses)) then
+      mass_ptr = c_loc(masses)
+      n_masses = int(size(masses), c_int)
+    end if
+    call report_status(c_gpr_request_prefactor(optr, mass_ptr, n_masses), &
+        stat, errmsg)
+  end subroutine
+
+  !> A half (GPR_HTST_REACTANT, TRANSITION or PRODUCT) of the last search
+  !> on this thread. n_coords is required with frequencies or measured.
+  subroutine gpr_search_prefactor(point, half, frequencies, measured, &
+      n_coords, stat, errmsg)
+    integer, intent(in) :: point
+    type(HTSTHalf), intent(inout) :: half
+    real(c_double), intent(inout), contiguous, optional, target :: &
+        frequencies(:)
+    integer(c_int), intent(inout), contiguous, optional, target :: &
+        measured(:)
+    integer, intent(in), optional :: n_coords
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(c_ptr) :: fptr, mptr
+    integer(c_size_t) :: flen, mlen
+    integer(c_int) :: n
+
+    call htst_output_pointers(frequencies, measured, fptr, flen, mptr, mlen)
+    n = 0
+    if (present(n_coords)) n = int(n_coords, c_int)
+    half%struct_size = c_sizeof(half)
+    call report_status(c_gpr_search_prefactor_checked(int(point, c_int), &
+        half, fptr, flen, mptr, mlen, n), stat, errmsg)
+  end subroutine
+
+  !> A half of this GP NEB result, as gpr_search_prefactor.
+  subroutine neb_prefactor(self, point, half, frequencies, measured, &
+      n_coords, stat, errmsg)
+    class(NEBResult), intent(in) :: self
+    integer, intent(in) :: point
+    type(HTSTHalf), intent(inout) :: half
+    real(c_double), intent(inout), contiguous, optional, target :: &
+        frequencies(:)
+    integer(c_int), intent(inout), contiguous, optional, target :: &
+        measured(:)
+    integer, intent(in), optional :: n_coords
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(c_ptr) :: fptr, mptr
+    integer(c_size_t) :: flen, mlen
+    integer(c_int) :: n
+
+    call htst_output_pointers(frequencies, measured, fptr, flen, mptr, mlen)
+    n = 0
+    if (present(n_coords)) n = int(n_coords, c_int)
+    half%struct_size = c_sizeof(half)
+    call report_status(c_gpr_neb_result_prefactor_checked(self%handle, &
+        int(point, c_int), half, fptr, flen, mptr, mlen, n), stat, errmsg)
+  end subroutine
+
+  ! ===================================================================
+  ! Free-energy surrogate (ABI 1.23)
+  ! ===================================================================
+
+  !> gpr_fes_config_init() of the loaded library.
+  function fes_config_defaults() result(config)
+    type(FESConfig) :: config
+    integer(c_int) :: rc
+    rc = c_gpr_fes_config_init(config, c_sizeof(config))
+    call report_status(rc)
+  end function
+
+  !> gpr_fes_rate_config_init() of the loaded library.
+  function fes_rate_config_defaults() result(config)
+    type(FESRateConfig) :: config
+    integer(c_int) :: rc
+    rc = c_gpr_fes_rate_config_init(config, c_sizeof(config))
+    call report_status(rc)
+  end function
+
+  !> Noise variances from relative sample weights; an approximation that
+  !> ignores correlation between samples (see the C reference). noise_var
+  !> has one entry per weight.
+  subroutine fes_noise_from_weights(weights, reference_variance, &
+      min_relative_weight, noise_var, stat, errmsg)
+    real(c_double), intent(in), contiguous :: weights(:)
+    real(c_double), intent(in) :: reference_variance, min_relative_weight
+    real(c_double), intent(inout) :: noise_var(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    integer(c_int) :: rc
+    real(c_double), allocatable :: out(:)
+
+    if (size(noise_var) /= size(weights)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'fes_noise_from_weights: noise_var needs one entry per weight')
+      return
+    end if
+    allocate(out(size(noise_var)))
+    rc = c_gpr_fes_noise_from_weights_checked(weights, &
+        int(size(weights), c_size_t), reference_variance, &
+        min_relative_weight, out, int(size(out), c_size_t), &
+        int(size(weights), c_int))
+    if (rc == GPR_SUCCESS) noise_var = out
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> Create a surrogate; absent configurations take the library defaults.
+  !> grad_noise_var(dimension) is added to each observed gradient component;
+  !> absent, the library divides the value noise by the squared spread of
+  !> the training points along each coordinate.
+  function fes_constructor(dimension, model_config, fes_config, &
+      grad_noise_var, stat, errmsg) result(self)
+    integer, intent(in) :: dimension
+    type(ModelConfig), intent(in), optional :: model_config
+    type(FESConfig), intent(in), optional :: fes_config
+    real(c_double), intent(in), optional :: grad_noise_var(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(FESSurrogate) :: self
+    type(ModelConfig) :: model
+    type(FESConfig) :: fes
+    real(c_double), allocatable, target :: noise(:)
+    type(c_ptr) :: noise_ptr
+    integer(c_size_t) :: noise_len
+    integer(c_int) :: rc
+
+    if (present(model_config)) then
+      model = model_config
+    else
+      model = c_gpr_model_config_defaults()
+    end if
+    if (present(fes_config)) then
+      fes = fes_config
+    else
+      rc = c_gpr_fes_config_init(fes, c_sizeof(fes))
+    end if
+    noise_ptr = c_null_ptr
+    noise_len = 0
+    if (present(grad_noise_var)) then
+      noise = grad_noise_var
+      noise_ptr = c_loc(noise)
+      noise_len = size(noise, kind=c_size_t)
+    end if
+    self%handle = c_gpr_fes_create(int(dimension, c_int), model, fes, &
+        noise_ptr, noise_len)
+    if (c_associated(self%handle)) then
+      allocate(self%references, source=1)
+      rc = GPR_SUCCESS
+    else
+      rc = failed_status()
+    end if
+    call report_status(rc, stat, errmsg)
+  end function
+
+  function fes_dimension(self) result(n)
+    class(FESSurrogate), intent(in) :: self
+    integer :: n
+    n = int(c_gpr_fes_dimension(self%handle))
+  end function
+
+  function fes_n_observations(self) result(n)
+    class(FESSurrogate), intent(in) :: self
+    integer :: n
+    n = int(c_gpr_fes_n_observations(self%handle))
+  end function
+
+  !> Train on F at the columns of s. grad_F and grad_noise_var must
+  !> have the shape of s (dimension x n). grad_present (n) is with them,
+  !> or all three are absent. Any other shape is rejected.
+  subroutine fes_train(self, s, F, F_noise_var, grad_F, grad_noise_var, &
+      grad_present, stat, errmsg)
+    class(FESSurrogate), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: s(:,:), F(:)
+    real(c_double), intent(in), optional :: F_noise_var(:)
+    real(c_double), intent(in), optional :: grad_F(:,:), grad_noise_var(:,:)
+    logical, intent(in), optional :: grad_present(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    real(c_double), allocatable, target :: noise(:), grad(:,:), grad_noise(:,:)
+    integer(c_int8_t), allocatable, target :: flags(:)
+    type(c_ptr) :: noise_ptr, grad_ptr, grad_noise_ptr, flags_ptr
+    integer(c_size_t) :: noise_len, grad_len, grad_noise_len, flags_len
+    integer(c_int) :: rc
+
+    noise_ptr = c_null_ptr
+    noise_len = 0
+    if (present(F_noise_var)) then
+      noise = F_noise_var
+      noise_ptr = c_loc(noise)
+      noise_len = size(noise, kind=c_size_t)
+    end if
+    grad_ptr = c_null_ptr
+    grad_noise_ptr = c_null_ptr
+    flags_ptr = c_null_ptr
+    grad_len = 0
+    grad_noise_len = 0
+    flags_len = 0
+    if (present(grad_F)) then
+      grad = grad_F
+      grad_ptr = c_loc(grad)
+      grad_len = size(grad, kind=c_size_t)
+    end if
+    if (present(grad_noise_var)) then
+      grad_noise = grad_noise_var
+      grad_noise_ptr = c_loc(grad_noise)
+      grad_noise_len = size(grad_noise, kind=c_size_t)
+    end if
+    if (present(grad_present)) then
+      allocate(flags(size(grad_present)))
+      flags = 0_c_int8_t
+      where (grad_present) flags = 1_c_int8_t
+      flags_ptr = c_loc(flags)
+      flags_len = size(flags, kind=c_size_t)
+    end if
+    if (size(s, 2) /= size(F)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'FESSurrogate%train: s needs one column per F')
+      return
+    end if
+    if (present(grad_F)) then
+      if (any(shape(grad_F) /= shape(s))) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'FESSurrogate%train: grad_F needs the shape of s')
+        return
+      end if
+    end if
+    if (present(grad_noise_var)) then
+      if (any(shape(grad_noise_var) /= shape(s))) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'FESSurrogate%train: grad_noise_var needs the shape of s')
+        return
+      end if
+    end if
+    rc = c_gpr_fes_train_checked(self%handle, s, size(s, kind=c_size_t), F, &
+        size(F, kind=c_size_t), noise_ptr, noise_len, grad_ptr, grad_len, &
+        grad_noise_ptr, grad_noise_len, flags_ptr, flags_len, &
+        int(size(F), c_int), int(size(s, 1), c_int))
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> Posterior mean F(n) at the n columns of s, with the mean gradient
+  !> grad_F(dimension, n) and the latent variance var_F(n) when present.
+  !> Outputs of any other shape are rejected unwritten.
+  subroutine fes_predict(self, s, F, grad_F, var_F, stat, errmsg)
+    class(FESSurrogate), intent(in) :: self
+    real(c_double), intent(in), contiguous :: s(:,:)
+    real(c_double), intent(inout) :: F(:)
+    real(c_double), intent(inout), optional :: grad_F(:,:), var_F(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    real(c_double), allocatable :: mean(:)
+    real(c_double), allocatable, target :: grad(:,:), var(:)
+    type(c_ptr) :: grad_ptr, var_ptr
+    integer(c_size_t) :: grad_len, var_len
+    integer(c_int) :: rc
+
+    if (size(F) /= size(s, 2)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'FESSurrogate%predict: F needs one entry per column of s')
+      return
+    end if
+    if (present(grad_F)) then
+      if (any(shape(grad_F) /= shape(s))) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'FESSurrogate%predict: grad_F needs the shape of s')
+        return
+      end if
+    end if
+    if (present(var_F)) then
+      if (size(var_F) /= size(s, 2)) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'FESSurrogate%predict: var_F needs one entry per column of s')
+        return
+      end if
+    end if
+    allocate(mean(size(F)))
+    grad_ptr = c_null_ptr
+    var_ptr = c_null_ptr
+    grad_len = 0
+    var_len = 0
+    if (present(grad_F)) then
+      allocate(grad(size(grad_F, 1), size(grad_F, 2)))
+      grad_ptr = c_loc(grad)
+      grad_len = size(grad, kind=c_size_t)
+    end if
+    if (present(var_F)) then
+      allocate(var(size(var_F)))
+      var_ptr = c_loc(var)
+      var_len = size(var, kind=c_size_t)
+    end if
+    rc = c_gpr_fes_predict_batch_checked(self%handle, s, &
+        size(s, kind=c_size_t), mean, size(mean, kind=c_size_t), grad_ptr, &
+        grad_len, var_ptr, var_len, int(size(s, 2), c_int), &
+        int(size(s, 1), c_int))
+    if (rc == GPR_SUCCESS) then
+      F = mean
+      if (present(grad_F)) grad_F = grad
+      if (present(var_F)) var_F = var
+    end if
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> Posterior-sampled Kramers rate along the columns of path. The indices
+  !> are 1-based; diffusion(dimension) is the diagonal of the diffusion
+  !> tensor.
+  subroutine fes_rate_path(self, path, reactant, product, diffusion, config, &
+      report, stat, errmsg)
+    class(FESSurrogate), intent(in) :: self
+    real(c_double), intent(in), contiguous :: path(:,:)
+    integer, intent(in) :: reactant, product
+    real(c_double), intent(in), contiguous :: diffusion(:)
+    type(FESRateConfig), intent(in) :: config
+    type(FESRateReport), intent(inout) :: report
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(FESRateReport) :: result
+    integer(c_int) :: rc
+
+    result%struct_size = c_sizeof(result)
+    rc = c_gpr_fes_rate_path_checked(self%handle, path, &
+        size(path, kind=c_size_t), int(size(path, 2), c_int), &
+        int(size(path, 1), c_int), int(reactant - 1, c_int), &
+        int(product - 1, c_int), diffusion, size(diffusion, kind=c_size_t), &
+        config, result)
+    if (rc == GPR_SUCCESS) report = result
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  function fes_is_valid(self) result(valid)
+    class(FESSurrogate), intent(in) :: self
+    logical :: valid
+    valid = c_associated(self%handle)
+  end function
+
+  function fes_get_handle(self) result(h)
+    class(FESSurrogate), intent(in) :: self
+    type(c_ptr) :: h
+    h = self%handle
+  end function
+
+  !> Assignment shares the handle; each wrapper releases its own reference.
+  impure elemental subroutine fes_assign(self, other)
+    class(FESSurrogate), intent(inout) :: self
+    type(FESSurrogate), intent(in) :: other
+    type(c_ptr) :: handle
+    integer, pointer :: references
+
+    if (associated(self%references, other%references)) return
+    handle = other%handle
+    references => other%references
+    if (associated(references)) references = references + 1
+    call self%release()
+    self%handle = handle
+    self%references => references
+  end subroutine
+
+  subroutine fes_release(self)
+    class(FESSurrogate), intent(inout) :: self
+    if (associated(self%references)) then
+      self%references = self%references - 1
+      if (self%references == 0) then
+        call c_gpr_fes_destroy(self%handle)
+        deallocate(self%references)
+      end if
+    end if
+    self%handle = c_null_ptr
+    nullify(self%references)
+  end subroutine
+
+  impure elemental subroutine fes_finalize(self)
+    type(FESSurrogate), intent(inout) :: self
+    call self%release()
   end subroutine
 
 end module gpr_optim

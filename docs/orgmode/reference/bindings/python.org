@@ -20,6 +20,8 @@ and has the signature and docstring of every class, method and function.
 
 Four pages show the package in use:
 
+- [[file:../../tutorials/gp_surface.org][Use a trained GP as a potential]] trains, inspects, minimizes, and compares
+  one GP through its position, ASE, and rgpot interfaces.
 - [[file:../../tutorials/first_gp_dimer.org][Python API: a first dimer search]] runs =GPDimer=, =GPNEB= and
   =GaussianProcess=.
 - [[file:../../tutorials/ase_functional_dimer.org][Python API: the functional dimer interface]] runs =run_dimer= and reads
@@ -39,7 +41,7 @@ Install the package as described in
 | =gpr_optim.dimer=               | =GPDimer=                                                             |
 | =gpr_optim.neb=                 | =GPNEB=, =GPLocalBand=, =search_local=                                |
 | =gpr_optim.session=             | =GPNEBSession=, =PreparedGPNEB=, =GPNEBSessionResult=, =map_acquisition= |
-| =gpr_optim.gp=                  | =GaussianProcess=, =Prediction=                                       |
+| =gpr_optim.gp=                  | =GaussianProcess=, =Prediction=, =TrainingSet=, =NoiseReport=, =FitDiagnostics= |
 | =gpr_optim.surrogate=           | =Surrogate=, the builder that configures the GP posterior             |
 | =gpr_optim.errors=              | =GPRidgeError= and its subclasses; imports nothing compiled            |
 | =gpr_optim.ase_bridge=          | Conversions between ASE =Atoms=, flat path matrices and the core objects |
@@ -155,9 +157,9 @@ whole force vector), ="l2"=, ="linf"= (the largest absolute component),
 or an object with =write=.
 
 If =gp= already holds observations, for example after a =GPNEB= run, the dimer
-starts from them. =GPDimer= fixes =sigma2= at 1e-7 and
-=jitter_sigma2= at 0 for the GP inside the search and refits =gp= on all
-observations when it finishes.
+starts from them. =GPDimer= uses the canonical =sigma2= and
+=jitter_sigma2= defaults (both 1e-4) for the GP inside the search and refits
+=gp= on all observations when it finishes.
 
 =run= stops before an oracle call that would exceed =max_oracle_calls=, so
 =oracle_calls= never ends above it. =converged= is True only when the true
@@ -173,7 +175,7 @@ the summary in =session.result=. =GPNEB= is a facade over the session that keeps
 the images as a list. Prefer the session when you compose steps or start from
 =pyeonclient= endpoints (=from_matters=). Both classes build the image list from two endpoints with
 =from_endpoints(reactant, product, n_intermediate)=. The path methods of
-=interpolate= and =from_endpoints= are ="linear"=, ="idpp"= (the default),
+=interpolate= and =from_endpoints= are ="linear"= (the default), ="idpp"=,
 ="idpp_collective"=, ="sidpp"= and ="sidpp_geodesic"=.
 
 The constructor options fall into groups. The generated reference gives the
@@ -198,15 +200,19 @@ are also accepted, and an unknown name raises =ValueError=. =model_profile= is
 
 =use_idpp= chooses the path method where the session builds the interior
 images: =interpolate= and =from_endpoints= (or =from_matters=) without an
-explicit =method= or =path_method= use ="idpp"= when =use_idpp= is true, the
-default, and ="linear"= when it is false. Naming an IDPP-family method
-(="idpp"=, ="idpp_collective"=, ="sidpp"=, ="sidpp_geodesic"=) together with
-=use_idpp=False= raises =ValueError=. The constructor searches the band in
-=images= as given, and =prepare= sets =GPNEBConfig.use_idpp= to =False=
-whatever the argument says.
+explicit =method= or =path_method= use ="idpp"= when =use_idpp= is true,
+and ="linear"= when it is false, the default. =interpolate("idpp")= uses
+IDPP even when =use_idpp= is false, and =interpolate("linear")= uses a
+linear path even when =use_idpp= is true. The constructor still treats an
+explicit =path_method= as a conflict with an explicit flag when the two
+disagree: an IDPP-family method (="idpp"=, ="idpp_collective"=, ="sidpp"=,
+="sidpp_geodesic"=) with =use_idpp=False=, or any other method with
+=use_idpp=True=, raises =ValueError=. The constructor searches the band
+in =images= as given, and =prepare= sets =GPNEBConfig.use_idpp= to
+=False= whatever the argument says.
 
 The run options of =run=, =prepare= and =compute= are =fmax= (eV/Å, default
-0.05), =steps= (outer iterations, default 500), the band stepper settings
+0.05), =steps= (outer iterations, default 200), the band stepper settings
 (=lbfgs_*=, =band_engine=, =max_inner_iter_gp=, =inner_conv_tol=), the
 reparametrisation settings (=oie_hook_reparam=, =reparam_period=,
 =reparam_tol=) and, for =prepare= and =compute=, =use_ocineb= (default True;
@@ -432,7 +438,7 @@ These keys control a dimer search:
 | =num_iter=           | 200        | Maximum inner iterations per relaxation phase                   |
 | =actdist_fro=        | 30.3       | Activation distance in Å for pairs of a moving and a frozen atom; a float or an integer, and reported as a float |
 | =es_dist_metric=, =es_threshold= | =DistanceMetricType.EMD=, 1.2 | Metric and threshold (Å for EMD) of the early-stopping trust test of a relaxation phase; the effective threshold is the smaller of =es_threshold= and a positive =disp_max= |
-| =max_iter=, =tolerance_func=, =tolerance_sol= | 400, 1e-4, 1e-4 | Iteration limit and tolerances of the hyperparameter optimiser |
+| =max_iter=, =tolerance_func=, =tolerance_sol= | 400, 1e-3, 1e-3 | Iteration limit and tolerances of the hyperparameter optimiser |
 | =report_level=       | 1          | Verbosity of the C++ report on standard error; 0 writes none of it |
 | =convergence_force_norm= | 0      | Norm that =T_dimer= is compared with: 0 L2, 1 L-infinity, 2 largest force on one atom |
 
@@ -442,7 +448,7 @@ whose message names the key, the expected type and the type given, for example
 =parameter 'T_dimer': expected float, got str=. A key that is not a string
 raises the same error. =convergence_force_norm= outside 0 to 2 is refused.
 =GPDimer(convergence_force_norm=...)= sets it. =GPDimer.run= sets =T_dimer= from =fmax=, =num_bigiter= from
-=steps=, =sigma2= to 1e-7 and =jitter_sigma2= to 0.
+=steps= and keeps the canonical =sigma2= and =jitter_sigma2= defaults.
 
 The presets change a few of these keys:
 
@@ -452,8 +458,8 @@ The presets change a few of these keys:
 | =num_bigiter=    | 300       | 3      | 20         |
 | =num_iter=       | 200       | 50     | 200        |
 | =max_iter=       | 400       | 100    | 800        |
-| =tolerance_func= | 1e-4      | 1e-3   | 1e-6       |
-| =tolerance_sol=  | 1e-4      | 1e-3   | 1e-6       |
+| =tolerance_func= | 1e-3      | 1e-3   | 1e-6       |
+| =tolerance_sol=  | 1e-3      | 1e-3   | 1e-6       |
 | =report_level=   | 1         | 0      | 1          |
 
 Every other key keeps its default in all three presets. The next block asserts
@@ -469,8 +475,8 @@ changed = {
     "num_bigiter":    (300,     3,     20),
     "num_iter":       (200,     50,    200),
     "max_iter":       (400,     100,   800),
-    "tolerance_func": (1e-4,    1e-3,  1e-6),
-    "tolerance_sol":  (1e-4,    1e-3,  1e-6),
+    "tolerance_func": (1e-3,    1e-3,  1e-6),
+    "tolerance_sol":  (1e-3,    1e-3,  1e-6),
     "report_level":   (1,       0,     1),
 }
 for key, (d, f, a) in changed.items():
@@ -538,10 +544,13 @@ the same class. These groups cover everything it exports:
 | GP model         | =GaussianProcessRegression=, =StudentTProcessRegression=, =GPModelProfile=, =UncertaintyMode=, =HyperparameterOptimizationMode=, =HyperparameterObjectiveMode=, =OptimizationAlgorithms=, =LinalgMode= |
 | Priors           | =PriorBase=, =PriorGaussian=, =PriorLogNormal=, =PriorLogUnif=, =PriorSqrtt=, =PriorT=, =PriorUnif= |
 | Band             | =NEBPath=, =Image=, =GPNEBConfig=, =GPNEBResult=, =OCINEBConfig=, =OCINEBResult=, =PeriodicBandDefaults=, =NEBMode=, =ConvergenceNorm=, =BandEngineKind=, =AcquisitionType= |
-| Other enumerations | =DistanceMetricType=, =DebugLevels=                                  |
+| Other enumerations | =DistanceMetricType=, =DebugLevels=, =_core.HssvdBackend=            |
 | Band functions   | =gp_neb=, =run_ocineb=, =neb_linear_path=, =neb_idpp_path=, =neb_idpp_collective_path=, =neb_sidpp_path=, =neb_sidpp_geodesic_path=, =periodic_band_defaults= |
 | Dimer functions  | =canonical_dimer_parameters=, =initialize_atoms_config=                |
 | Runtime          | The functions in the next section                                      |
+
+=_core.HssvdBackend= is not one of those re-exports. No public function or
+model config takes it.
 
 =gp_neb(oracle, initial, final_state, n_images, config=, gp_params=,
 atoms_config=)= takes flat coordinates of the reactant and the product and the
@@ -646,6 +655,9 @@ else:
     raise AssertionError("a NaN endpoint did not stop the band")
 
 gpr_optim.set_linalg_mode("library")
+assert gpr_optim.backend_name() in {
+    "eigen", "cholmod", "kokkos", "cusolver", "stdpar", "scalapack", "slate"
+}
 print(gpr_optim.linalg_mode(), gpr_optim.backend_name())
 gpr_optim.set_linalg_mode("reproducible")
 assert gpr_optim.linalg_mode() == "reproducible"
@@ -671,7 +683,7 @@ assert line.split()[-1] == "status=verified"
 InternalError - the oracle failed at image 3 of the initial band
 FloatingPointError: surface unavailable
 the oracle failed at a band endpoint (the given reactant or product): oracle returned a non-finite energy or force
-library eigen
+library <reason>
 refused: unknown Scheme II engine quad
 refused: linalg threads must be at least 1
 status=verified
@@ -692,13 +704,15 @@ exception that the same failure raised before the hierarchy existed, so an
 | =InvalidArgumentError= | -2       | =GPR_ERR_INVALID_ARG=  | =ValueError=          | yes: unknown parameter key, wrong array size, a rejected argument |
 | =NotTrainedError=      | -3       | =GPR_ERR_NOT_TRAINED=  | =ValueError=          | yes: =get_alpha()= on an untrained model |
 | =AllocationError=      | -4       | =GPR_ERR_ALLOC=        | =MemoryError=         | yes: =std::bad_alloc= |
-| =CholeskyError=        | -5       | =GPR_ERR_CHOLESKY=     | =RuntimeError=        | no; the C API reports it |
+| =CholeskyError=        | -5       | =GPR_ERR_CHOLESKY=     | =RuntimeError=        | yes: =predict_energy_variance_interval= on =std::domain_error=, =noise_floor_report= on =std::runtime_error= |
 | =OptimizerError=       | -6       | =GPR_ERR_OPTIMIZER=    | =RuntimeError=        | no; the C API reports it |
 | =NotConvergedError=    | -7       | =GPR_ERR_NOT_CONVERGED= | =RuntimeError=       | no; the C API reports it |
 | =SizeLimitError=       | -8       | =GPR_ERR_SIZE_LIMIT=   | =ValueError=          | yes: =std::length_error=, an LP64 index limit |
 | =OracleError=          | -9       | =GPR_ERR_ORACLE=       | =RuntimeError=        | no; a failing Python oracle gives =InternalError= |
 | =UnsupportedError=     | -10      | =GPR_ERR_UNSUPPORTED=  | =NotImplementedError= | no; the C API reports it |
 | =ABIError=             | -11      | =GPR_ERR_ABI=          | =RuntimeError=        | yes: =check_abi()= on mismatched stamps |
+| =OutOfSupportError=    | -12      | =GPR_ERR_OUT_OF_SUPPORT= | =ValueError=        | yes: a derivative query past =max_energy_std= |
+| =UnitMismatchError=    | -13      | =GPR_ERR_UNIT_MISMATCH= | =ValueError=         | yes: =htst_ln_prefactor= on halves with different =omega_scale= |
 | =InternalError=        | -99      | =GPR_ERR_INTERNAL=     | =RuntimeError=        | yes: any other =std::exception=, including a failed oracle |
 | =EngineError=          | 0        | =RGPOT_ENGINE_ERROR=   | =RuntimeError=        | yes: a failed =libgpr_engine= call in =gpr_optim.engine=; =code= holds the return value |
 
@@ -706,15 +720,20 @@ exception that the same failure raised before the hierarchy existed, so an
 =error_for_status(status)= returns the class for a =GPR_ERR_*= code and
 =InternalError= for an unknown code, as the C API reports it.
 
-The extension translates C++ exceptions with the rules that =gpr_optim_c.cpp=
-applies to C callers: =std::bad_alloc= becomes =AllocationError=,
-=std::length_error= becomes =SizeLimitError=, =std::invalid_argument= and
-=std::domain_error= become =InvalidArgumentError=, and any other
-=std::exception= becomes =InternalError=. =std::out_of_range=,
-=std::overflow_error= and =std::range_error= keep nanobind's =IndexError=,
-=OverflowError= and =ValueError=. A Python exception from an oracle is not
-passed through as it is: the search catches it and re-raises it as
-=InternalError= when the run stops. No error ends the interpreter.
+A C++ exception that leaves a binding and reaches the translator follows
+the common handler of =gpr_optim_c.cpp= (=status_from_exception=):
+=std::bad_alloc= becomes =AllocationError=, =std::length_error= becomes
+=SizeLimitError=, =std::invalid_argument= and =std::domain_error= become
+=InvalidArgumentError=, and any other =std::exception= becomes
+=InternalError=. Five C functions catch before that handler, as
+[[file:c.org][the C API page]] tables, and two methods here do the same.
+=predict_energy_variance_interval= catches =std::domain_error= and raises
+=CholeskyError=. =noise_floor_report= catches =std::runtime_error= and
+raises =CholeskyError=. =std::out_of_range=, =std::overflow_error= and
+=std::range_error= keep nanobind's =IndexError=, =OverflowError= and
+=ValueError=. A Python exception from an oracle is not passed through as
+it is: the search catches it and re-raises it as =InternalError= when the
+run stops. No error ends the interpreter.
 
 Two checks sit in the core. An image index outside =0 <= i < n_images= raises
 =IndexError= in =NEBPath.image=, =NEBPath.neb_force=, =NEBPath.tangent_at= and
@@ -750,6 +769,8 @@ table = [
     ("OracleError", -9, "GPR_ERR_ORACLE", RuntimeError),
     ("UnsupportedError", -10, "GPR_ERR_UNSUPPORTED", NotImplementedError),
     ("ABIError", -11, "GPR_ERR_ABI", RuntimeError),
+    ("OutOfSupportError", -12, "GPR_ERR_OUT_OF_SUPPORT", ValueError),
+    ("UnitMismatchError", -13, "GPR_ERR_UNIT_MISMATCH", ValueError),
     ("InternalError", -99, "GPR_ERR_INTERNAL", RuntimeError),
 ]
 for name, status, status_name, builtin in table:
@@ -805,17 +826,18 @@ reference reads its =_core= documentation from the stub file.
 
 * Free-threaded Python
 
-When meson builds against a free-threaded interpreter, nanobind compiles with
-=NB_FREE_THREADED= and would declare the module as safe to run without the GIL
-(the =Py_mod_gil= slot of =NB_MODULE=, in
-=subprojects/nanobind-2.10.2/include/nanobind/nb_defs.h=). =_core= does not
-make that declaration: =python/gpr_optim/nb_module_gil.h= removes it, so a
-free-threaded interpreter turns the GIL back on when it imports =_core=. The
-runtime configuration is process-wide and the search objects are not
+=_core= does not request nanobind's =NB_FREE_THREADED= build mode. Nanobind
+therefore does not declare =Py_MOD_GIL_NOT_USED= for the extension, including
+with nanobind 3 where that declaration is supplied by the compiled runtime
+rather than the =NB_MODULE= macro. A free-threaded CPython build enables the
+GIL when it imports =_core=.
+
+The runtime configuration is process-wide and the search objects are not
 internally synchronised, so the module cannot promise thread safety without
-the GIL. A test preprocesses an =NB_MODULE= with the header to check that the
-slot is gone; no wheel, CI job or test runs a free-threaded interpreter.
-Delete the header only together with real synchronisation and such a test.
+the GIL. The binding tests check the compiled module's nanobind build flag and,
+on a free-threaded interpreter, assert that the GIL is enabled after importing
+=_core=. Only add the free-threaded build mode after providing synchronization
+for the module's shared state and extending that runtime test.
 
 * Wheels
 

@@ -69,13 +69,17 @@ product = reactant.copy()
 product.positions[3] += [0.3, 0.4, -0.4]
 
 gp = GaussianProcess(uncertainty="map")
+search = production_baker_high_level_kwargs()
+# These nearby Cu4 endpoints define a relaxation, not a barrier: do not turn
+# an endpoint into a climbing image.
+search["climb"] = False
 sess = GPNEBSession.from_endpoints(
     reactant, product, n_intermediate=8,
     oracle=EMT(), gp=gp,
-    **production_baker_high_level_kwargs(),
+    **search,
 )
-# sess.interpolate("idpp")  # already done by from_endpoints when path_method set
-ok = sess.compute(fmax=0.05, steps=500)
+# sess.interpolate("idpp")  # already done: the board settings request IDPP
+ok = sess.compute(fmax=0.05, steps=500, inner_conv_tol=0.05)
 # sess.images updated; sess.result has barrier / oracle counters
 assert ok and sess.result.converged
 assert sess.result.oracle_calls == sess.result.oracle_calls_to_convergence

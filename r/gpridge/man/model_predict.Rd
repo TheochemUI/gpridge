@@ -4,12 +4,14 @@
 \alias{model_predict}
 \title{Predict energy and gradient}
 \usage{
-model_predict(model, query)
+model_predict(model, query, checked = TRUE)
 }
 \arguments{
 \item{model}{A trained `gpr_model`.}
 
 \item{query}{Numeric coordinates.}
+
+\item{checked}{Use extent-checked C entry point.}
 }
 \value{
 A list with `energy` and `gradient`.

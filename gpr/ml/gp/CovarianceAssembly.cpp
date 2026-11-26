@@ -1794,9 +1794,6 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind) const
 {
-#ifdef GPR_LINALG_KOKKOS
-    if (canUseDevicePosterior()) return nullptr;
-#endif
     if (sexpat_cov_func == nullptr || sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel()) {
         releaseFitGeometry();
@@ -1876,7 +1873,7 @@ void GaussianProcessRegression::applyKernelNugget(
 
 void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
-    bool serial_per_rank, bool include_constant)
+    bool serial_per_rank, bool include_constant, bool include_noise)
 {
     Index_t n = (Index_t)x.rows();
     Eigen::VectorXd uDdim;  // unique derivatives' dimensions
@@ -1904,10 +1901,9 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
             shared = &shared_geometry;
         }
     }
-    if (shared != nullptr &&
-        evaluateTrainingCovarianceMatrixFromGeometry(
-            *shared, x, x_ind, cov_matrix, serial_per_rank,
-            include_constant)) {
+    if (shared != nullptr && evaluateTrainingCovarianceMatrixFromGeometry(
+                                 *shared, x, x_ind, cov_matrix, serial_per_rank,
+                                 include_constant, include_noise)) {
         return;
     }
     ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
@@ -1940,7 +1936,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
             detail::addSeparatedConstantNugget(const_cov_fun.get(), x_ind,
                                                kernelNuggetCoefficient(n),
                                                cov_matrix);
-        cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
+        if (include_noise)
+            cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
     } else {
         // Public dense assembly contract: every rank receives the same
         // covariance matrix. The direct Cholesky path uses
@@ -1973,7 +1970,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
             detail::addSeparatedConstantNugget(const_cov_fun.get(), x_ind,
                                                kernelNuggetCoefficient(n),
                                                cov_matrix);
-        cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
+        if (include_noise)
+            cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
     }
 #else
     (void)serial_per_rank;
@@ -1992,7 +1990,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     gpr::assertMsg(lik_gaussian != nullptr,
                    "Object of Gausian likelihood is not allocated!");
 #endif
-    cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
+    if (include_noise)
+        cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
 #endif
 
     // log_man << "Training covariance matrix is " << cov_matrix.size() << "
@@ -2209,7 +2208,7 @@ GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
 bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     const TrainingKernelGeometry& geom, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix, bool serial_per_rank,
-    bool include_constant)
+    bool include_constant, bool include_noise)
 {
     ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
     const auto asm_t0 = std::chrono::steady_clock::now();
@@ -2303,7 +2302,8 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     if (std::getenv("GPR_GEOM_DEBUG"))
         std::fprintf(stderr, "[geom]   after sexpat rss_mb=%.0f\n",
                      PhaseTimers::residentMegabytes());
-    cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
+    if (include_noise)
+        cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
     if (std::getenv("GPR_GEOM_DEBUG"))
         std::fprintf(stderr, "[geom]   after lik rss_mb=%.0f\n",
                      PhaseTimers::residentMegabytes());
@@ -2323,7 +2323,8 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     if (!include_constant)
         detail::addSeparatedConstantNugget(
             const_cov_fun.get(), x_ind, kernelNuggetCoefficient(n), cov_matrix);
-    cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
+    if (include_noise)
+        cov_matrix.diagonal() += lik_gaussian->evaluateTrainingVariance(x);
 #endif
     is_training_cov_matrix_evaluated = true;
     ++training_geometry_apply_calls_for_testing_;
@@ -2336,12 +2337,14 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
 }
 
 bool GaussianProcessRegression::evaluateTrainingCovarianceInFactorOrder(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix)
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
+    bool include_noise)
 {
 #ifdef GPR_LINALG_SCALAPACK
     (void)x;
     (void)x_ind;
     (void)cov_matrix;
+    (void)include_noise;
     return false;
 #else
     if (!hasTrainingPermutation() || sexpat_cov_func == nullptr ||
@@ -2356,21 +2359,24 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceInFactorOrder(
             prepareTrainingKernelGeometry(x, x_ind, local_geometry))
             geom = &local_geometry;
     }
-    return geom != nullptr && evaluateTrainingCovarianceInFactorOrderFromGeometry(
-                                  *geom, x, x_ind, cov_matrix);
+    return geom != nullptr &&
+           evaluateTrainingCovarianceInFactorOrderFromGeometry(
+               *geom, x, x_ind, cov_matrix, include_noise);
 #endif
 }
 
 bool GaussianProcessRegression::
     evaluateTrainingCovarianceInFactorOrderFromGeometry(
         const TrainingKernelGeometry& geom, const EigenMatrix& x,
-        const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix)
+        const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
+        bool include_noise)
 {
 #ifdef GPR_LINALG_SCALAPACK
     (void)geom;
     (void)x;
     (void)x_ind;
     (void)cov_matrix;
+    (void)include_noise;
     return false;
 #else
     const Index_t n = static_cast<Index_t>(x.rows());
@@ -2411,10 +2417,12 @@ bool GaussianProcessRegression::
             }
         }
     }
-    const Eigen::VectorXd noise = lik_gaussian->evaluateTrainingVariance(x);
-    for (Eigen::Index row = 0; row < n; ++row) {
-        const auto at = placement[static_cast<std::size_t>(row)];
-        cov_matrix(at, at) += noise(row);
+    if (include_noise) {
+        const Eigen::VectorXd noise = lik_gaussian->evaluateTrainingVariance(x);
+        for (Eigen::Index row = 0; row < n; ++row) {
+            const auto at = placement[static_cast<std::size_t>(row)];
+            cov_matrix(at, at) += noise(row);
+        }
     }
     is_training_cov_matrix_evaluated = true;
     ++training_geometry_apply_calls_for_testing_;
@@ -2706,7 +2714,7 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
     const EigenMatrix& invC, const Eigen::VectorXd& b, double& trace_accum,
     double& quad_accum, bool transpose_field, bool accumulate_quad,
-    double diagonal_nugget)
+    double diagonal_nugget, EigenMatrix* trace_sink)
 {
     const EigenMatrix* trace_probe_W = hutch_trace_W_;
     const EigenMatrix* trace_probe_Z = hutch_trace_Z_;
@@ -2757,7 +2765,10 @@ void GaussianProcessRegression::accumulateBlockContribution(
     };
 
     auto contract_block = [&](const auto& field_block) {
-        if (hssvd_trace) {
+        if (trace_sink != nullptr) {
+            trace_sink->block(i_start, j_start, block_rows, block_cols) =
+                field_block;
+        } else if (hssvd_trace) {
             trace_accum += hssvd_trace_contrib(field_block);
         } else if (hutchinson) {
             trace_accum += trace_probe_contrib(field_block);
@@ -2858,6 +2869,77 @@ void GaussianProcessRegression::extractUniqueIndices(
     Eigen::Map<Eigen::VectorXd> map(unique_ind_loc.data(),
                                     unique_ind_loc.size());
     output_ind = map;
+}
+
+bool GaussianProcessRegression::tryDeflateFactorSignalCovariance(
+    const EigenMatrix& x_ordered, const Eigen::VectorXd& ind_ordered,
+    const Eigen::VectorXd& noise_ordered, double extra_uniform_noise,
+    EigenMatrix& signal_cov, const Eigen::VectorXd& constant_update,
+    Eigen::VectorXd& factor_constant, bool factor_order)
+{
+    const bool unsupported =
+        !supportsRigidNullDeflation() || sexpat_cov_func == nullptr ||
+        lik_gaussian == nullptr || sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel() || principled_nugget_;
+    const AtomsConfiguration& effective_conf =
+        (sexpat_cov_func != nullptr &&
+         sexpat_cov_func->getConfInfo().atoms_mov.type.size() > 0)
+            ? sexpat_cov_func->getConfInfo()
+            : atoms_config;
+
+    if (!detail::prepareRigidDeflationState(
+            use_rigid_null_deflation_, factor_order, effective_conf, x_ordered,
+            ind_ordered, noise_ordered, extra_uniform_noise, unsupported,
+            rigid_deflation_, rigid_deflation_diag_)) {
+        rigid_deflation_.reset();
+        if (report_level >= 2) {
+            log_man << "Rigid-null deflation skipped: reason="
+                    << rigid_deflation_diag_.reason
+                    << " full_rows=" << rigid_deflation_diag_.full_rows
+                    << ".\n";
+        }
+        return false;
+    }
+
+    if (!detail::verifySignalKernelRigidNullspace(signal_cov, rigid_deflation_,
+                                                  rigid_deflation_diag_)) {
+        rigid_deflation_.reset();
+        if (report_level >= 2) {
+            log_man << "Rigid-null deflation skipped: reason="
+                    << rigid_deflation_diag_.reason << " kr_rel="
+                    << rigid_deflation_diag_.kernel_relative_null_norm << ".\n";
+        }
+        return false;
+    }
+
+    signal_cov = rigid_deflation_.projectSymmetric(signal_cov);
+    if (factor_order) {
+        for (Eigen::Index i = 0; i < rigid_deflation_.num_geometries; ++i) {
+            const auto& blk =
+                rigid_deflation_.blocks[static_cast<std::size_t>(i)];
+            signal_cov(blk.deflated_row_offset, blk.deflated_row_offset) +=
+                noise_ordered(blk.full_row_offset) + extra_uniform_noise;
+            if (blk.deflated_grad_dim > 0) {
+                signal_cov.diagonal()
+                    .segment(blk.deflated_row_offset + 1, blk.deflated_grad_dim)
+                    .array() += blk.grad_noise_variance;
+            }
+        }
+        if (constant_update.size() == x_ordered.rows()) {
+            factor_constant = rigid_deflation_.projectVector(constant_update);
+        }
+    }
+    rigid_deflation_.active = true;
+    if (report_level >= 2) {
+        log_man << "Rigid-null deflation applied: reason="
+                << rigid_deflation_diag_.reason
+                << " rows=" << rigid_deflation_diag_.full_rows << "->"
+                << rigid_deflation_diag_.deflated_rows
+                << " rigid_modes=" << rigid_deflation_diag_.rigid_modes
+                << " kr_rel=" << rigid_deflation_diag_.kernel_relative_null_norm
+                << ".\n";
+    }
+    return true;
 }
 
 }  // namespace gpr

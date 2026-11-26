@@ -11,6 +11,8 @@ up.
 from __future__ import annotations
 
 import ast
+import hashlib
+import json
 import math
 import re
 from pathlib import Path
@@ -103,6 +105,16 @@ def test_introspection():
     lines = core.abi_report()
     assert lines and all(line.startswith("[startup] abi ") for line in lines)
     core.check_abi()
+
+
+def test_component_registry_is_self_identifying():
+    record = core.component_registry()
+    document = json.loads(record["canonical_json"])
+    assert document["components"] == record["components"]
+    assert document["sha256"] == record["sha256"]
+    digest = document.pop("sha256")
+    body = json.dumps(document, sort_keys=True, separators=(",", ":"))
+    assert hashlib.sha256(body.encode()).hexdigest() == digest
 
 
 def test_muller_brown_neb_through_python_oracle():

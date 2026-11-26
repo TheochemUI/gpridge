@@ -32,9 +32,22 @@ Header arguments on ``#+begin_src`` lines:
 ``:needs-option NAME``
     Run only when the meson build tree has the option NAME on (``use_capnp``,
     ``use_openmp``): a boolean that is true or a feature that is enabled.
+``:needs-hdf5``
+    Run only when the meson build has ``use_hdf5`` on. The gate that leaves
+    HDF5 off skips the block.
 ``:needs-bin NAME``
     Run only when the executable NAME is found (``gprn`` and ``gprd``
     resolve to the build tree).
+``:needs-build``
+    Run only when a build tree was passed. Without one the block is
+    skipped, including under ``--strict``. Use it for a page whose
+    later blocks read files or libraries that only a build produces.
+``:needs-install``
+    Run only when an installed prefix was passed (``--prefix``). Without
+    one the block is skipped, including under ``--strict``. Use it for the
+    R and Julia packages, which find the library through ``gpr_optim.pc``.
+    With a prefix, ``R_LIBS_USER`` names an R library in the scratch
+    directory, so a package installed by one block loads in the next.
 ``:file NAME``
     Write the block to NAME in the scratch directory instead of running it,
     so that a later block can read it. Used for TOML and other data files.
@@ -120,6 +133,7 @@ MD_SOURCES = [
     "README.md",
     "AGENTS.md",
     "docs/*.md",
+    "docs/design/*.md",
     "docs/dev/*.md",
     "docs/maintainer/*.md",
     "docs/irc-protocol/*.md",
@@ -127,7 +141,12 @@ MD_SOURCES = [
 # Pages that show a command from the repository root: the scratch directory
 # gets the repository's examples and input directories and the build tree
 # under their repository names.
-REPO_LAYOUT_PAGES = {"README.org", "README.md", "docs/configuration.md", "python/README.org"}
+REPO_LAYOUT_PAGES = {
+    "README.org",
+    "README.md",
+    "docs/configuration.md",
+    "python/README.org",
+}
 # Files that hold code or command lines and are not run, with the reason.
 # --coverage fails on a tracked org or Markdown file with fenced code that is
 # neither a source above nor named here.
@@ -145,6 +164,8 @@ EXCLUDED = {
     "UPSTREAM.md": "drafts of reports to toml++, vesin, rgpot and GCC; the examples "
     "exercise those projects, and nothing in the note has been filed",
     "CONTRIBUTING.md": "generated from CONTRIBUTING.org, which is a source",
+    "julia/GPRidge.jl/README.md": "package note on where the library is found; "
+    "the snippet is not a worked example",
 }
 SENTINEL = "__GPR_DOC_BLOCK_DONE__"
 
@@ -232,12 +253,12 @@ def build_option_on(build: Path | None, name: str) -> bool:
     if build is None:
         return False
     try:
-        options = json.loads((build / "meson-info" / "intro-buildoptions.json").read_text())
+        options = json.loads(
+            (build / "meson-info" / "intro-buildoptions.json").read_text()
+        )
     except (OSError, ValueError):
         return False
-    return any(
-        o["name"] == name and o["value"] in (True, "enabled") for o in options
-    )
+    return any(o["name"] == name and o["value"] in (True, "enabled") for o in options)
 
 
 def skip_reason(
@@ -247,6 +268,8 @@ def skip_reason(
     option = a.get("needs-option")
     if option and not build_option_on(build, option):
         return f"needs build option {option}"
+    if "needs-hdf5" in a and not build_option_on(build, "use_hdf5"):
+        return "needs hdf5"
     if a.get("eval", "").lower() in ("no", "never"):
         return f"eval no ({a.get('why', 'no reason')})"
     env_name = a.get("needs-env")
@@ -260,6 +283,8 @@ def skip_reason(
     binary = a.get("needs-bin") or FOREIGN_TOOL.get(block.kind)
     if binary and find_binary(binary, bindirs) is None:
         return f"needs binary {binary}"
+    if "needs-build" in a and build is None:
+        return "no build tree"
     return None
 
 
@@ -303,7 +328,9 @@ def build_cxx_flags(build: Path) -> list[str]:
     """Include paths and macros that the build gives the library sources,
     read from compile_commands.json. The public headers include subproject
     headers (minimage, rgpot, readcon), and a block that includes them needs
-    the same paths."""
+    the same paths. The -march flag is part of the layout: Eigen aligns
+    heap blocks by the instruction set, so a block that allocates a matrix
+    that the library frees must be compiled for the same one."""
     try:
         entries = json.loads((build / "compile_commands.json").read_text())
     except (OSError, ValueError):
@@ -329,7 +356,7 @@ def build_cxx_flags(build: Path) -> list[str]:
             continue
         if a.startswith("-I") and len(a) > 2:
             flags += ["-I", str((base / a[2:]).resolve())]
-        elif a.startswith("-D"):
+        elif a.startswith("-D") or a.startswith("-march="):
             flags.append(a)
         i += 1
     return flags
@@ -444,6 +471,9 @@ class Session:
         if engine is not None and not self.env.get("GPR_ENGINE_LIBRARY"):
             self.env["GPR_ENGINE_LIBRARY"] = str(engine)
         if self.pc_dir is not None:
+            r_library = workdir / "R-library"
+            r_library.mkdir()
+            self.env["R_LIBS_USER"] = str(r_library)
             self.env["PKG_CONFIG_PATH"] = (
                 f"{self.pc_dir}{os.pathsep}{self.env.get('PKG_CONFIG_PATH', '')}"
             )
@@ -564,9 +594,7 @@ class Session:
             (crate / "src" / "main.rs").write_text(b.body)
             manifest = self.workdir / "Cargo.toml"
             deps = manifest.read_text() if manifest.exists() else ""
-            deps = deps.replace(
-                "/path/to/gpridge", str(ROOT)
-            )
+            deps = deps.replace("/path/to/gpridge", str(ROOT))
             (crate / "Cargo.toml").write_text(
                 f'[package]\nname = "doc_block_{index}"\nversion = "0.0.0"\n'
                 f'edition = "2021"\n\n[workspace]\n\n{deps}'
@@ -575,14 +603,28 @@ class Session:
             if self.pc_dir is None and self.build is not None:
                 env["GPR_OPTIM_LIBDIR"] = str(self.build)
                 env["GPR_OPTIM_INCLUDE"] = str(ROOT)
-            cmd = ["cargo", "run", "--quiet", "--manifest-path", str(crate / "Cargo.toml")]
+            cmd = [
+                "cargo",
+                "run",
+                "--quiet",
+                "--manifest-path",
+                str(crate / "Cargo.toml"),
+            ]
             r = subprocess.run(
-                cmd, cwd=self.workdir, env=env, capture_output=True, text=True,
+                cmd,
+                cwd=self.workdir,
+                env=env,
+                capture_output=True,
+                text=True,
                 timeout=900,
             )
             return r.returncode == 0, r.stdout + r.stderr
         r = subprocess.run(
-            cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True,
+            cmd,
+            cwd=self.workdir,
+            env=self.env,
+            capture_output=True,
+            text=True,
             timeout=900,
         )
         return r.returncode == 0, r.stdout + r.stderr
@@ -613,7 +655,11 @@ class Session:
                 "-lm",
             ]
             if b.kind == "fortran":
-                flags = ["-J", str(self.workdir), str(ROOT / "fortran" / "gpr_optim.f90")]
+                flags = [
+                    "-J",
+                    str(self.workdir),
+                    str(ROOT / "fortran" / "gpr_optim.f90"),
+                ]
             else:
                 flags = shlex.split(self.pkg_config("--cflags"))
         else:
@@ -625,11 +671,23 @@ class Session:
                 "-Wl,--allow-shlib-undefined",
                 "-lm",
             ]
+            # The public headers instantiate the stdpar backend in a TBB build.
+            if "-DGPR_USE_STDPAR" in build_cxx_flags(libdir):
+                link.append("-ltbb")
             if b.kind == "c":
                 flags = ["-I", str(ROOT), "-I", str(ROOT / "gpr" / "capi")]
             elif b.kind == "cpp":
-                flags = ["-I", str(ROOT), "-I", str(ROOT / "include"), "-I", str(libdir)]
+                flags = [
+                    "-I",
+                    str(ROOT),
+                    "-I",
+                    str(ROOT / "include"),
+                    "-I",
+                    str(libdir),
+                ]
                 flags += build_cxx_flags(libdir)
+                if "-DGPR_USE_STDPAR" in flags:
+                    link.append("-ltbb")
             else:
                 flags = ["-I", str(ROOT / "fortran"), "-J", str(self.workdir)]
                 fsrc = ROOT / "fortran" / "gpr_optim.f90"
@@ -848,6 +906,7 @@ def run_page(
     session = Session(page, workdir, bindir, build, python, verbose, prefix)
     ran = skipped = failed = 0
     python_pending = False
+    native_pending = False
     span_output: list[str] = []
     span_complete = True
     last_output: str | None = None
@@ -884,6 +943,10 @@ def run_page(
                 python_pending = True
             elif reason is None and python_pending:
                 reason = "follows a python block; pytest runs the page end to end"
+            elif reason is None and "needs-install" in b.args and prefix is None:
+                reason = "needs an installed prefix"
+            elif reason is None and native_pending:
+                reason = "follows a native block; run the page with a build tree"
             uses_driver = b.kind == "shell" and re.search(r"\bgpr[nd]\b", b.body)
             if (
                 reason is None
@@ -900,12 +963,14 @@ def run_page(
                     break
             if (
                 reason is None
-                and b.kind in ("c", "cpp", "fortran")
+                and b.kind in ("c", "cpp", "fortran", "rust")
                 and build is None
                 and prefix is None
             ):
                 reason = "no build tree" if not strict else None
             if reason:
+                if reason in ("driver binary not built", "no build tree"):
+                    native_pending = True
                 skipped += 1
                 if b.kind != "file" and not reason.startswith("eval no"):
                     span_complete = False
@@ -984,14 +1049,25 @@ def all_pages() -> list[Path]:
 
 
 def tracked_documents() -> list[str]:
-    out = subprocess.run(
+    """Documents under version control; in an unpacked release archive,
+    which has no repository, every document of the tree."""
+    listed = subprocess.run(
         ["git", "ls-files", "*.org", "*.md"],
         cwd=ROOT,
         capture_output=True,
         text=True,
-        check=True,
-    ).stdout
-    return out.split()
+        check=False,
+    )
+    if listed.returncode == 0 and (ROOT / ".git").exists():
+        return listed.stdout.split()
+    skipped = {".git", "subprojects", "build", "builddir", ".pixi", "node_modules"}
+    found = []
+    for suffix in ("*.org", "*.md"):
+        for page in ROOT.rglob(suffix):
+            relative = page.relative_to(ROOT)
+            if skipped.isdisjoint(relative.parts[:-1]):
+                found.append(relative.as_posix())
+    return sorted(found)
 
 
 def excluded_reason(path: str) -> str | None:
@@ -1048,7 +1124,10 @@ def classify(block: Block) -> str:
     if (
         "needs-env" in a
         or "needs-option" in a
+        or "needs-hdf5" in a
         or "needs-bin" in a
+        or "needs-build" in a
+        or "needs-install" in a
         or "requires" in a
         or block.kind in FOREIGN_TOOL
     ):
@@ -1068,7 +1147,6 @@ def inventory(pages: list[Path], as_json: bool) -> int:
             else "markdown"
         )
         row = rows.setdefault(group, {})
-        executable = {b.line for b in blocks_of(page)}
         for b in blocks_of(page):
             key = f"{classify(b)}:{b.kind}"
             row[key] = row.get(key, 0) + 1
@@ -1148,7 +1226,7 @@ def main() -> int:
         "--prefix",
         type=Path,
         help="install root (a DESTDIR or prefix with lib/pkgconfig/gpr_optim.pc): "
-        "C, C++ and Fortran blocks compile and link against the installed library",
+        "C, C++, Fortran and Rust blocks compile and link against the installed library",
     )
     ap.add_argument(
         "--inventory",

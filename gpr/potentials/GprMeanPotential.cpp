@@ -5,7 +5,9 @@
 #include "GprMeanPotential.h"
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
+#include <utility>
 
 #include "gpr/neb/Session.h"
 #include "structures/Structures.h"
@@ -13,13 +15,34 @@
 namespace pot {
 
 GprMeanPotential::GprMeanPotential(gpr::GaussianProcessRegression& model)
-    : model_(&model)
+    : rgpot::Potential<GprMeanPotential>(rgpot::PotType::UNKNOWN),
+      model_(&model)
 {
 }
 
-GprMeanPotential::GprMeanPotential(gpr::neb::ActiveLearningSession& session)
-    : model_(&session.gp), session_(&session)
+GprMeanPotential::GprMeanPotential(
+    std::shared_ptr<gpr::GaussianProcessRegression> model)
+    : rgpot::Potential<GprMeanPotential>(rgpot::PotType::UNKNOWN)
 {
+    resetModel(std::move(model));
+}
+
+GprMeanPotential::GprMeanPotential(gpr::neb::ActiveLearningSession& session)
+    : rgpot::Potential<GprMeanPotential>(rgpot::PotType::UNKNOWN),
+      model_(&session.gp),
+      session_(&session)
+{
+}
+
+void GprMeanPotential::resetModel(
+    std::shared_ptr<gpr::GaussianProcessRegression> model)
+{
+    if (!model)
+        throw std::invalid_argument("GprMeanPotential::resetModel: null model");
+    owned_model_ = std::move(model);
+    model_ = owned_model_.get();
+    session_ = nullptr;
+    ++model_generation_;
 }
 
 gpr::GaussianProcessRegression& GprMeanPotential::model()
@@ -31,8 +54,57 @@ gpr::GaussianProcessRegression& GprMeanPotential::model()
 std::uint64_t GprMeanPotential::surfaceEpoch() const noexcept
 {
     if (session_ != nullptr) return session_->surfaceEpoch();
+    if (owned_model_ != nullptr) return model_generation_;
     if (model_ != nullptr) return model_->factorEpoch();
     return 0;
+}
+
+rgpot::PotCaps GprMeanPotential::caps() const noexcept
+{
+    return {.reentrancy = rgpot::Reentrancy::ProcessSerial, .periodic = true};
+}
+
+void GprMeanPotential::forceImpl(const rgpot::ForceInput& in,
+                                 rgpot::ForceOut* out) const
+{
+    if (in.nAtoms == 0 || in.pos == nullptr || out == nullptr ||
+        out->F == nullptr)
+        throw std::invalid_argument(
+            "GprMeanPotential::forceImpl: null input or output");
+    const_cast<GprMeanPotential*>(this)->force(
+        static_cast<long>(in.nAtoms), in.pos, in.atmnrs, out->F, &out->energy,
+        &out->variance, in.box);
+}
+
+void GprMeanPotential::hessianVectorImpl(const rgpot::ForceInput& in,
+                                         const double* direction,
+                                         double* action) const
+{
+    if (in.nAtoms == 0 || in.pos == nullptr || direction == nullptr ||
+        action == nullptr)
+        throw std::invalid_argument(
+            "GprMeanPotential::hessianVectorImpl: null input");
+    const auto n = static_cast<Eigen::Index>(3 * in.nAtoms);
+    gpr::Coord positions(1, n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        positions(0, i) = in.pos[i];
+    const Eigen::Map<const Eigen::VectorXd> vector(direction, n);
+    // The prepared operator owns an exact refusal. The dispatched product
+    // would replace that refusal with a finite-difference stencil. Energy
+    // and gradient acquire the global model first; the action does the
+    // same, so a parked or stale factor is not the answer.
+    std::optional<gpr::neb::ActiveLearningSession::ModelLease> lease;
+    auto& posterior = [this, &lease]() -> gpr::GaussianProcessRegression& {
+        if (session_ == nullptr)
+            return const_cast<GprMeanPotential*>(this)->model();
+        lease.emplace(session_->acquireGlobalModel());
+        return lease->gp();
+    }();
+    const auto apply = posterior.prepareMeanHessian(positions);
+    Eigen::VectorXd result;
+    if (!apply || !apply(vector, result) || result.size() != n)
+        throw std::runtime_error("GP Hessian action is unavailable");
+    std::copy_n(result.data(), n, action);
 }
 
 void GprMeanPotential::force(long N, const double* R, const int* /*atomicNrs*/,

@@ -23,7 +23,7 @@ checks that the result agrees. The values are in the units of that potential.
 =config.conv_tol= is the force tolerance, and 0.5 is loose for a surface whose
 energies run to a few hundred units.
 
-#+begin_src cpp :eval no :why needs-subproject-include-paths
+#+begin_src cpp :expect "converged 1 oracle_calls [0-9]+ counted [0-9]+ barrier 106\\."
 #include <cstdlib>
 #include <iostream>
 #include <utility>
@@ -63,21 +63,21 @@ int main()
 }
 #+end_src
 
-The program was compiled with the flags of the build tree and run on this
-repository's =builddir=. It printed the following and exited with status 0:
+The documentation test compiles the program with the include paths and
+macros that the build tree gives =gpr/neb/GPNEB.cpp=, read from
+=compile_commands.json=, and links it with =-lgpr_optim=. =GPNEB.h= includes
+headers of the subprojects (=minimage.h=, =linkcell=, =readcon-core=, =rgmin=
+and others), so a program of your own needs the same include flags; with an
+installed prefix the headers are =<gpr_optim/GPNEB.h>= and
+=<gpr_optim/AnalyticalPotentials.h>=. The program prints:
 
+#+DOC_OUTPUT:
 #+begin_example
 converged 1 oracle_calls 163 counted 163 barrier 106.035
 #+end_example
 
-The block is not run by the documentation test because =GPNEB.h= includes
-headers of the subprojects (=minimage.h=, =linkcell=, =readcon-core=, =rgmin=
-and others), and the runner's C++ command line does not pass those include
-directories. Take the include flags from =compile_commands.json= in your build
-directory, or use an installed prefix, where the headers are
-=<gpr_optim/GPNEB.h>= and =<gpr_optim/AnalyticalPotentials.h>=. Link with
-=-lgpr_optim=. =config.verbose= defaults to =true= and prints the progress
-report to standard output.
+=config.verbose= defaults to =true= and prints the progress report to
+standard output; the program turns it off.
 
 * Choose the mode
 
@@ -91,20 +91,28 @@ by default, and =gpNEB= throws =std::invalid_argument= when =config.mode= is
 =NEBMode::GP_AIE= or =NEBMode::GP_OIE= (the default) and =gp_setup= is empty,
 because there would be no GP to fit (=GPNEBConfig::gp_setup=,
 =gpr/neb/GPNEB.h=). Set =gp_setup=, or choose =NEBMode::Standard=, =AIE= or
-=OIE=, which run without a GP. =gprn= fills =gp_setup= from the loaded =.con= frame. A program that
-needs the GP modes behind a stable interface should call the C API:
-=gpr_neb_search_gp= runs =GPR_NEB_GP_AIE= and =GPR_NEB_GP_OIE=,
-=gpr_neb_search_local= runs =GPR_NEB_GP_LOCAL=, and =gpr_neb_search= refuses
-the GP modes. See [[file:../reference/bindings/c.org][C API]].
+=OIE=, which run without a GP. =gprn= fills =gp_setup= from the loaded =.con= frame.
+[[file:../tutorials/cpp_gpneb.org][C++: a GP-NEB band on a Lennard-Jones cluster]] fills it by hand and runs
+=GP_OIE=. A program that needs the GP modes behind a stable interface should
+call the C API:
+=gpr_neb_search_gp= runs =GPR_NEB_GP_AIE= and =GPR_NEB_GP_OIE=, and
+=gpr_neb_search_local= runs =GPR_NEB_GP_LOCAL=. =gpr_neb_search= accepts
+=GPR_NEB_GP_OIE= and =GPR_NEB_GP_AIE= when =n_coords= is a multiple of 3:
+it builds all-moving atoms with =gpr_atoms_create_simple= and calls
+=gpr_neb_search_gp=. Only =GPR_NEB_GP_LOCAL= returns
+=GPR_ERR_INVALID_ARG= from =gpr_neb_search= in that case. A GP mode
+whose =n_coords= is not a multiple of 3 returns =GPR_ERR_INVALID_ARG=
+as well. See [[file:../reference/bindings/c.org][C API]].
 
 * Set the start path
 
 By default =gpNEB= interpolates linearly between the endpoints. When
-=config.n_atoms= is greater than zero and =config.use_idpp= is =true= (its
-default), the interior images are then replaced by an IDPP interpolation of
-the =n_atoms= atoms (=NEBPath::initializeIDPP=). =config.use_sidpp= selects the
-sequential variant instead, and =config.sidpp_geodesic= selects its
-inverse-distance form (=GPNEBConfig= comments in =gpr/neb/GPNEB.h=). To start
+=config.n_atoms= is greater than zero and =config.use_idpp= is =true= (the
+default is =false=), the interior images are then replaced by an IDPP
+interpolation of the =n_atoms= atoms (=NEBPath::initializeIDPP=).
+=config.use_sidpp= selects the sequential variant instead, and
+=config.sidpp_geodesic= selects its inverse-distance form
+(=GPNEBConfig= comments in =gpr/neb/GPNEB.h=). To start
 from your own band, set =config.has_initial_path = true= and fill
 =config.initial_path= with one image per row, endpoints included.
 

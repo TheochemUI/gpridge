@@ -105,6 +105,12 @@ class GPDimer(ObservableDriver):
         report goes to standard error, and level 0 writes none of it. The
         one-shot diagnostics that the library prints with ``fprintf`` (the
         ``[hssvd]`` conditioning line) are not part of that report.
+    vibrational_stencil : {"full", "vibrational"}, default "full"
+        Coordinates the force-stop stencil displaces. ``"full"`` measures
+        every Cartesian coordinate. ``"vibrational"`` measures only the
+        vibrational directions and can call a borderline mode resolved
+        where ``"full"`` calls it unresolved. A lone atom is measured in
+        every coordinate either way.
     convergence_force_norm : {"l2", "linf", "max_force_on_atom"}, optional
         Norm of the midpoint force that ``fmax`` is compared with. The
         default ``None`` keeps the L2 norm of the whole force vector.
@@ -150,6 +156,7 @@ class GPDimer(ObservableDriver):
         logfile: Any = None,
         trajectory: Any = None,
         convergence_force_norm: Any = None,
+        vibrational_stencil: str = "full",
     ):
         self.atoms = atoms.copy()
         """Working copy of the start geometry. After :meth:`run` it holds the
@@ -163,6 +170,9 @@ class GPDimer(ObservableDriver):
         self.verbose = bool(verbose)
         self.model_profile = model_profile
         self.convergence_force_norm = _resolve_force_norm(convergence_force_norm)
+        self.vibrational_stencil = str(vibrational_stencil).lower()
+        if self.vibrational_stencil not in ("full", "vibrational"):
+            raise ValueError("vibrational_stencil must be full or vibrational")
 
         n_atoms = len(self.atoms)
         frozen = _frozen_indices(self.atoms)
@@ -273,14 +283,17 @@ class GPDimer(ObservableDriver):
         params = default_parameters()
         # default_parameters() leaves the dimer separation, the rotation and
         # translation methods and every tolerance at zero; the search needs
-        # the settings gprd runs with.
+        # the settings gprd runs with. The update also carries the published
+        # Student-t prior parameters (prior_mu = 0, prior_nu = 20,
+        # prior_s2 = 1), which initialize() copies onto the Student-t
+        # magnitude, Gaussian length-scale, and log-normal priors before
+        # data-bearing setHyperparameters() sets separate scales for
+        # Student-t (target_variance) and Gaussian (seed_length_scale_**2).
         params.update(canonical_dimer_parameters(1 if self.verbose else 0))
         params["T_dimer"] = float(fmax)
         if self.convergence_force_norm is not None:
             params["convergence_force_norm"] = self.convergence_force_norm
         params["num_bigiter"] = int(steps)
-        params["sigma2"] = 1e-7
-        params["jitter_sigma2"] = 0.0
 
         # The dimer's coordinates, observations and orientation cover the
         # moving atoms only; the potential still sees every atom.
@@ -329,6 +342,7 @@ class GPDimer(ObservableDriver):
             dimer.set_max_oracle_calls(int(max_oracle_calls))
         if max_wall_seconds is not None:
             dimer.set_max_wall_seconds(float(max_wall_seconds))
+        dimer.set_vibrational_stencil(self.vibrational_stencil)
 
         potential = PotentialWrapper(self._make_force_callback())
 
