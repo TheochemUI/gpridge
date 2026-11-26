@@ -211,6 +211,7 @@ struct CalibrationReport
     mean_log_predictive_density::Cdouble
 end
 
+"""Scalar GP and Bayesian quadrature configuration (ABI 1.17)."""
 struct BQConfig
     dimension::Cint
     kernel::Cint
@@ -237,6 +238,7 @@ struct BQConfig
     interpolate_candidate_noise::Cint
 end
 
+"""Posterior decomposition for a Bayesian quadrature integral."""
 struct BQIntegralReport
     mean::Cdouble
     variance::Cdouble
@@ -254,6 +256,10 @@ struct BQIntegralReport
     quadrature_models::Cint
 end
 
+"""
+Integral uncertainty split by source. `variance` is the historical report,
+including the leave-one-out factor.
+"""
 struct BQUncertainty
     mean::Cdouble
     variance::Cdouble
@@ -267,11 +273,13 @@ struct BQUncertainty
     quadrature_models::Cint
 end
 
+"""LOO summary plus the number of z-scores written separately."""
 struct BQLooReport
     summary::CalibrationReport
     z_score_count::Csize_t
 end
 
+"""Result of a Bayesian quadrature hyperparameter fit (ABI 1.17)."""
 struct BQFitReport
     objective::Cdouble
     log_determinant::Cdouble
