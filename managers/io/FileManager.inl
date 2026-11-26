@@ -13,6 +13,8 @@
 #ifndef MANAGERS_IO_FILEMANAGER_INL_
 #define MANAGERS_IO_FILEMANAGER_INL_
 
+#include <cstdlib>
+
 namespace gpr {
 namespace io {
 
