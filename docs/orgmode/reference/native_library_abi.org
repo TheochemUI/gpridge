@@ -73,7 +73,7 @@ loader of the pinned rgpot-core (=EnginePotential::load=) also reads the
 stamp. It accepts the same major and layout revision when the plugin minor
 is at most the host minor. A library without the symbol is served as 1.0,
 layout revision 1, without the later optional symbols. A newer minor, for
-example "engine ABI stamp 1.6 (layout 1) cannot serve host stamp 1.5 (layout
+example "engine ABI stamp 1.12 (layout 1) cannot serve host stamp 1.11 (layout
 1)", or a different major or layout, is refused.
 
 Every plugin built here (=libgpr_engine.so=, =libcpmd_engine.so=,
@@ -140,7 +140,7 @@ a later tree can print different ones.
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
-[startup] abi library=gpr_optim header=1/408/552 loaded=1/408/552 status=verified
+[startup] abi library=gpr_optim header=1/888/1032 loaded=1/888/1032 status=verified
 #+end_example
 
 * Mismatch messages
