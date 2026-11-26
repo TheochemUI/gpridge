@@ -1062,7 +1062,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "buy one force probe on mismatch. Default false."},
     {"GP model", "--secant-quadratic-mean <bool>",
      "Use the secant quadratic as the band GP mean, added to a ZBL or Morse "
-     "prior when that prior is on. Default false."},
+     "prior when that prior is on. With more than one intermediate image, "
+     "gpNEB turns this mean off and prints \"[secant-quadratic] mean disabled "
+     "across band images; consistency and curvature seeds remain enabled\"; "
+     "consistency checks and curvature seeds stay as requested. One "
+     "intermediate image keeps the requested mean. Default false."},
     {"GP model", "--secant-seed-curvature <bool>",
      "Seed the inner-relaxation scale, the climbing direction and dimer or "
      "P-RFO curvature from true-force secants. Saddle seeds reject bfgs, "
