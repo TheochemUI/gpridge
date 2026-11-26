@@ -3314,6 +3314,10 @@ private:
                        const Eigen::VectorXd& gradient, double energy,
                        optim::SecantAccounting accounting)
     {
+        // Keep the measurement even while the features are off. Re-enable
+        // replays this log, and the training rows alone have no image index.
+        secant_replay_.push_back(SecantReplaySample{
+            image_idx, positions, gradient, energy, accounting});
         if (!secant_config_.enabled()) return;
         // The global secant is the chronological true-force stream. The
         // quadratic mean refits it, residualized when a physical prior is
@@ -3332,8 +3336,6 @@ private:
                 image_secants_[slot], positions, gradient, energy,
                 secant_counts_, optim::SecantAccounting::AlreadyCounted);
         }
-        secant_replay_.push_back(SecantReplaySample{
-            image_idx, positions, gradient, energy, accounting});
     }
 
     void syncSecantQuadraticPrior()

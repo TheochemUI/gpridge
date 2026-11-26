@@ -631,6 +631,40 @@ TEST(GPNEBTest, ReconfigureReplaysPerImageSecantSeeds)
     EXPECT_EQ(session.secantCounts().pairs_accepted, accepted);
 }
 
+// Measurements taken while the secant features are off stay in the log.
+// Re-enable rebuilds the per-image seeds from them. Dropping those rows
+// would restore only the earlier log and lose the image that measured them.
+TEST(GPNEBTest, DisabledSecantKeepsMeasurementsUntilReenabled)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    for (int row = 0; row < 3; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    gpr::optim::SecantHessianConfig off;
+    session.setSecantHessianConfig(off);
+    EXPECT_EQ(session.globalSecantHessian().pairs(), 0u);
+    for (int row = 3; row < 5; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    EXPECT_EQ(session.globalSecantHessian().pairs(), 0u);
+
+    gpr::optim::SecantHessianConfig on;
+    on.method = gpr::optim::SecantHessianMethod::Bofill;
+    on.consistency_check = true;
+    session.setSecantHessianConfig(on);
+    EXPECT_EQ(pairsCounted(session.secantCounts()), 4);
+    EXPECT_EQ(session.globalSecantHessian().pairs(), 4u);
+    const auto* image = session.imageSecantHessian(1);
+    ASSERT_NE(image, nullptr);
+    EXPECT_EQ(image->pairs(), 4u);
+}
+
 TEST(GPNEBTest, SecantCountsOnePairPerMeasurementAcrossImages)
 {
     gpr::neb::ActiveLearningSession session;
