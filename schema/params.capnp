@@ -48,8 +48,14 @@ $Cxx.namespace("gpr::schema");
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
 # threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
-# 4, InputParameters.oraclePlugin.
-# 5, NebParams.vibrationalStencil and DimerParams.vibrationalStencil.
+# 4, InputParameters.oraclePlugin. A version 4 message that omits gpr.prior
+# still reads as zeros, as does every earlier version and a legacy
+# gprd_params message.
+# 5, NebParams.vibrationalStencil and DimerParams.vibrationalStencil,
+# and the canonical dimer defaults prior_nu=20 and prior_s2=1.
+# A message whose schemaVersion is at least 5 that omits gpr.prior reads
+# as those defaults. Nothing converts an older omitted prior, and GP
+# initialization rejects a non-positive nu or s2 by name.
 # 6, Uncertainty.stablePosteriorVariance.
 # =====================================================================
 
@@ -263,14 +269,18 @@ struct GprModel {
   useZblPriorMean @13 :Bool = false;    # --gp-zbl-prior-mean
   disableOutputNormalization @14 :Bool = false;  # --gp-no-output-norm
 
-  # Student-t hyperprior on the magnitude (params.prior_mu/nu/s2;
-  # gprn defaults mu=0, nu=20, s2=1).
+  # Published Student-t prior (params.prior_mu/nu/s2; defaults mu=0, nu=20,
+  # s2=1). Default lives on the struct pointer rather than on Prior.nu/s2 so
+  # existing binary messages serialized with zero primitive defaults are not
+  # XOR-corrupted. Readers apply this default only when schemaVersion is at
+  # least 5. An absent pointer on an older message,
+  # including version 4, stays zeros.
   struct Prior {
     mu @0 :Float64;
     nu @1 :Float64;
     s2 @2 :Float64;
   }
-  prior @3 :Prior;
+  prior @3 :Prior = (mu = 0.0, nu = 20.0, s2 = 1.0);
 }
 
 # HS-SVD stable-basis solver options. Maps to the --gp-hssvd* CLI

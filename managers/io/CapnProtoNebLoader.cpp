@@ -15,6 +15,11 @@ namespace gpr::io {
 
 namespace {
 
+// First schema whose omitted gpr.prior reads as the published defaults.
+// Version 5 publishes those defaults with the vibrational stencil. Version
+// 6 adds stablePosteriorVariance and does not move this threshold.
+constexpr uint16_t kPublishedPriorSchemaVersion = 5;
+
 gpr::neb::AcquisitionType mapAcquisition(gpr::schema::AcquisitionType a)
 {
     using S = gpr::schema::AcquisitionType;
@@ -412,10 +417,21 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     parameters.profile_gradient_split.value = gp.getProfileGradientSplit();
     parameters.log_training_geometry.value = gp.getLogTrainingGeometry();
     parameters.log_rank_block_cholesky.value = gp.getLogRankBlockCholesky();
-    const auto prior = gp.getPrior();
-    parameters.prior_mu.value = prior.getMu();
-    parameters.prior_nu.value = prior.getNu();
-    parameters.prior_s2.value = prior.getS2();
+    // Schema version 5 and later read an omitted prior as the published
+    // defaults. A writer from an earlier schema, including a version 4
+    // oraclePlugin message, that omitted it meant zeros, so that message
+    // keeps reading as zeros, which GP initialization rejects by name.
+    if (params.getSchemaVersion() < kPublishedPriorSchemaVersion &&
+        !gp.hasPrior()) {
+        parameters.prior_mu.value = 0.0;
+        parameters.prior_nu.value = 0.0;
+        parameters.prior_s2.value = 0.0;
+    } else {
+        const auto prior = gp.getPrior();
+        parameters.prior_mu.value = prior.getMu();
+        parameters.prior_nu.value = prior.getNu();
+        parameters.prior_s2.value = prior.getS2();
+    }
 
     const auto early = params.getEarlyStopping();
     parameters.es_dist_metric.value = mapDistanceMetric(early.getDistMetric());
