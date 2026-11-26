@@ -143,7 +143,7 @@ def test_julia_open_library_loads_the_needed_soname(tmp_path):
     script.write_text(
         "using Libdl\n"
         "include(ARGS[1])\n"
-        "println(resolve_rgpot(dirname(ENV[\"GPR_OPTIM_LIBRARY\"]), ENV[\"GPR_OPTIM_LIBRARY\"]))\n"
+        'println(resolve_rgpot(dirname(ENV["GPR_OPTIM_LIBRARY"]), ENV["GPR_OPTIM_LIBRARY"]))\n'
         "println(open_library())\n"
     )
     env = _pkg_env(pc_dir)
