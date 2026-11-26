@@ -223,9 +223,9 @@ awk '/^Barrier energy/ { b = $4 } END { exit !(b > 0.622 && b < 0.625) }' second
 
 #+DOC_OUTPUT:
 #+begin_example
-Oracle calls (to convergence): 7  (endpoints=0, initial=0, outer=7, dimer=0, certificate=0, transition=0)
-Oracle calls (with validation): 7  (validation=0)
-Oracle calls: 7  (neb=7, dimer=0, certificate=0, transition=0)
+Oracle calls (to convergence): <n>  (endpoints=0, initial=0, outer=<n>, dimer=0, certificate=0, transition=0)
+Oracle calls (with validation): <n>  (validation=0)
+Oracle calls: <n>  (neb=<n>, dimer=0, certificate=0, transition=0)
 Converged: yes
 Certified: yes
 #+end_example
