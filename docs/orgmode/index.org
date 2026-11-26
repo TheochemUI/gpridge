@@ -145,6 +145,7 @@ Recipes for one task each.
    howto/gp_settings
    howto/training_policy
    howto/irc_certificate
+   howto/rate_prefactors
    howto/python_usage
    howto/tprocess
    howto/gpu
