@@ -910,7 +910,7 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
     }
 }
 
-TEST(TomlConfigLoader, SchemaVersionBumpedToFiveAndBackwardCompatibleThroughV4)
+TEST(TomlConfigLoader, SchemaVersionBumpedToSixAndBackwardCompatibleThroughV4)
 {
     EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6u);
 
@@ -926,7 +926,7 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToFiveAndBackwardCompatibleThroughV4)
     EXPECT_FALSE(reader.getHsSvd().getPrincipledNugget());
 
     // Older messages (v3 and v4, before useRigidNullDeflation was claimed at
-    // v5) still load cleanly and default useRigidNullDeflation to false.
+    // v6) still load cleanly and default useRigidNullDeflation to false.
     for (const uint16_t older_version: {uint16_t{3}, uint16_t{4}}) {
         capnp::MallocMessageBuilder old_msg;
         auto old_root = old_msg.initRoot<gpr::schema::InputParameters>();
@@ -950,9 +950,9 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToFiveAndBackwardCompatibleThroughV4)
     // A v7 message (newer than currentSchemaVersion 6) must be rejected.
     {
         capnp::MallocMessageBuilder v6_msg;
-        auto v6_root = v6_msg.initRoot<gpr::schema::InputParameters>();
-        v6_root.setSchemaVersion(7u);
-        v6_root.getMethod().initNeb();
+        auto v7_root = v6_msg.initRoot<gpr::schema::InputParameters>();
+        v7_root.setSchemaVersion(7u);
+        v7_root.getMethod().initNeb();
         const auto words = capnp::messageToFlatArray(v6_msg);
         const auto bytes = words.asBytes();
         const auto v6_path = writeTempToml("");
