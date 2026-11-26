@@ -1811,6 +1811,10 @@ def set_library_serial(enabled: bool) -> None:
     """Select Eigen serial factor/solves (True) or OpenMP panel kernels (False)."""
     ...
 
+def build_info() -> dict[str, str]:
+    """Digest and SOURCE_DATE_EPOCH compiled from gpr_sbom_digest.h."""
+    ...
+
 def version_components() -> tuple[int, int, int]:
     """Return (major, minor, patch) of the loaded library."""
     ...
