@@ -521,21 +521,151 @@ static callback_context_t* potential_callback_context(SEXP pot)
     return (callback_context_t*)R_ExternalPtrAddr(ext);
 }
 
-static SEXP wrap_potential(gpr_potential_t p, callback_context_t* cb,
-                           SEXP fn_keep)
+#ifdef GPRIDGE_TESTING
+static int gpridge_test_potential_finalizations;
+static int gpridge_test_callback_finalizations;
+
+typedef enum {
+    GPRIDGE_TEST_UNWIND_NONE,
+    GPRIDGE_TEST_UNWIND_BEFORE_EXTERNAL_POINTERS,
+    GPRIDGE_TEST_UNWIND_AFTER_EXTERNAL_POINTERS
+} gpridge_test_unwind_t;
+
+static int owns_external_pointer(SEXP ext)
 {
+    return TYPEOF(ext) == EXTPTRSXP && R_ExternalPtrAddr(ext) != NULL;
+}
+#endif
+
+typedef struct {
+    gpr_potential_t p;
+    callback_context_t* cb;
+    SEXP fn_keep;
+    SEXP callback_ext;
+    SEXP ext;
+#ifdef GPRIDGE_TESTING
+    gpridge_test_unwind_t forced_unwind;
+#endif
+} potential_wrap_context_t;
+
+static void wrap_potential_cleanup(void* data, Rboolean jump)
+{
+    potential_wrap_context_t* context = (potential_wrap_context_t*)data;
+    if (jump) {
+#ifdef GPRIDGE_TESTING
+        if (context->forced_unwind != GPRIDGE_TEST_UNWIND_NONE) {
+            if (owns_external_pointer(context->ext))
+                ++gpridge_test_potential_finalizations;
+            if (owns_external_pointer(context->callback_ext))
+                ++gpridge_test_callback_finalizations;
+        }
+#endif
+        potential_finalizer(context->ext);
+        callback_context_finalizer(context->callback_ext);
+        context->ext = R_NilValue;
+        context->callback_ext = R_NilValue;
+    }
+    if (context->p != NULL) gpr_potential_destroy(context->p);
+    if (context->cb != NULL) R_Free(context->cb);
+}
+
+static SEXP wrap_potential_impl(void* data)
+{
+    potential_wrap_context_t* context = (potential_wrap_context_t*)data;
     SEXP callback_ext, ext, klass;
-    PROTECT(callback_ext =
-                R_MakeExternalPtr(cb, Rf_install("gpr_callback"), fn_keep));
+#ifdef GPRIDGE_TESTING
+    if (context->forced_unwind == GPRIDGE_TEST_UNWIND_BEFORE_EXTERNAL_POINTERS)
+        Rf_error("forced potential wrapper unwind");
+#endif
+    PROTECT(callback_ext = R_MakeExternalPtr(
+                context->cb, Rf_install("gpr_callback"), context->fn_keep));
+    context->callback_ext = callback_ext;
+    context->cb = NULL;
     R_RegisterCFinalizerEx(callback_ext, callback_context_finalizer, TRUE);
-    PROTECT(
-        ext = R_MakeExternalPtr(p, Rf_install("gpr_potential"), callback_ext));
+    PROTECT(ext = R_MakeExternalPtr(context->p, Rf_install("gpr_potential"),
+                                    callback_ext));
+    context->ext = ext;
+    context->p = NULL;
     R_RegisterCFinalizerEx(ext, potential_finalizer, TRUE);
+#ifdef GPRIDGE_TESTING
+    if (context->forced_unwind == GPRIDGE_TEST_UNWIND_AFTER_EXTERNAL_POINTERS)
+        Rf_error("forced potential wrapper unwind");
+#endif
     PROTECT(klass = Rf_mkString("gpr_potential"));
     Rf_setAttrib(ext, R_ClassSymbol, klass);
     UNPROTECT(3);
     return ext;
 }
+
+static SEXP wrap_potential_context(potential_wrap_context_t* context)
+{
+    return R_UnwindProtect(wrap_potential_impl, context, wrap_potential_cleanup,
+                           context, NULL);
+}
+
+static SEXP wrap_potential(gpr_potential_t p, callback_context_t* cb,
+                           SEXP fn_keep)
+{
+    potential_wrap_context_t context = {p,
+                                        cb,
+                                        fn_keep,
+                                        R_NilValue,
+                                        R_NilValue
+#ifdef GPRIDGE_TESTING
+                                        ,
+                                        GPRIDGE_TEST_UNWIND_NONE
+#endif
+    };
+    return wrap_potential_context(&context);
+}
+
+#ifdef GPRIDGE_TESTING
+static SEXP gpridge_test_potential_unwind_reset(void)
+{
+    gpridge_test_potential_finalizations = 0;
+    gpridge_test_callback_finalizations = 0;
+    return R_NilValue;
+}
+
+static SEXP gpridge_test_potential_unwind_counts(void)
+{
+    SEXP counts;
+    PROTECT(counts = Rf_allocVector(INTSXP, 2));
+    INTEGER(counts)[0] = gpridge_test_potential_finalizations;
+    INTEGER(counts)[1] = gpridge_test_callback_finalizations;
+    UNPROTECT(1);
+    return counts;
+}
+
+/* Compiled only for the R package's test build. It injects an R error before
+ * the external pointers exist, so the cleanup sees R_NilValue handles, or
+ * after both own their resources, exercising the unwind cleanup. */
+static SEXP gpridge_test_force_potential_unwind(SEXP fn,
+                                                SEXP after_external_pointers)
+{
+    gpr_potential_t pot;
+    callback_context_t* cb;
+    potential_wrap_context_t context = {
+        NULL, NULL, fn, R_NilValue, R_NilValue, GPRIDGE_TEST_UNWIND_NONE};
+    if (TYPEOF(after_external_pointers) != LGLSXP ||
+        Rf_length(after_external_pointers) != 1 ||
+        LOGICAL(after_external_pointers)[0] == NA_LOGICAL)
+        Rf_error("after_external_pointers must be TRUE or FALSE");
+    context.forced_unwind = LOGICAL(after_external_pointers)[0]
+                                ? GPRIDGE_TEST_UNWIND_AFTER_EXTERNAL_POINTERS
+                                : GPRIDGE_TEST_UNWIND_BEFORE_EXTERNAL_POINTERS;
+    cb = R_Calloc(1, callback_context_t);
+    context.cb = cb;
+    cb_reset(cb, fn);
+    pot = gpr_potential_from_force(force_cb, cb);
+    if (!pot) {
+        R_Free(cb);
+        gpr_r_error(gpr_last_status());
+    }
+    context.p = pot;
+    return wrap_potential_context(&context);
+}
+#endif
 
 static void require_real(SEXP x, int n, const char* what)
 {
@@ -4272,6 +4402,14 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_potential_force", (DL_FUNC)&gpridge_potential_force, 4},
     {"gpridge_potential_force_with_uncertainty",
      (DL_FUNC)&gpridge_potential_force_with_uncertainty, 4},
+#ifdef GPRIDGE_TESTING
+    {"gpridge_test_potential_unwind_reset",
+     (DL_FUNC)&gpridge_test_potential_unwind_reset, 0},
+    {"gpridge_test_potential_unwind_counts",
+     (DL_FUNC)&gpridge_test_potential_unwind_counts, 0},
+    {"gpridge_test_force_potential_unwind",
+     (DL_FUNC)&gpridge_test_force_potential_unwind, 2},
+#endif
     {"gpridge_muller_brown", (DL_FUNC)&gpridge_muller_brown, 1},
     {"gpridge_leps", (DL_FUNC)&gpridge_leps, 1},
     {"gpridge_lj", (DL_FUNC)&gpridge_lj, 4},
@@ -4281,6 +4419,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_neb_request_index_certificate",
      (DL_FUNC)&gpridge_neb_request_index_certificate, 2},
     {"gpridge_neb_request_sidpp", (DL_FUNC)&gpridge_neb_request_sidpp, 1},
+    {"gpridge_minimize_request_max_inner_steps",
+     (DL_FUNC)&gpridge_minimize_request_max_inner_steps, 1},
     {"gpridge_neb_search", (DL_FUNC)&gpridge_neb_search, 8},
     {"gpridge_neb_search_potential", (DL_FUNC)&gpridge_neb_search_potential,
      10},
@@ -4297,8 +4437,6 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_dimer_search_raw", (DL_FUNC)&gpridge_dimer_search_raw, 6},
     {"gpridge_dimer_search_potential", (DL_FUNC)&gpridge_dimer_search_potential,
      6},
-    {"gpridge_minimize_request_max_inner_steps",
-     (DL_FUNC)&gpridge_minimize_request_max_inner_steps, 1},
     {"gpridge_minimize", (DL_FUNC)&gpridge_minimize, 7},
     {NULL, NULL, 0}};
 

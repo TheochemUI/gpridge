@@ -181,6 +181,12 @@ jobs:
           done
           R CMD build r/gpridge
           R CMD check --as-cran gpridge_*.tar.gz
+          # The test build compiles the GPRIDGE_TESTING unwind hooks, which
+          # test-capi.R requires whenever GPRIDGE_TEST_CPPFLAGS asks for them.
+          mkdir -p check-testing
+          GPRIDGE_TEST_CPPFLAGS=-DGPRIDGE_TESTING \
+            R CMD check --no-manual --output=check-testing gpridge_*.tar.gz
+          grep -F -- '-DGPRIDGE_TESTING' check-testing/gpridge.Rcheck/00install.out
 
   julia-package:
     name: Julia package
