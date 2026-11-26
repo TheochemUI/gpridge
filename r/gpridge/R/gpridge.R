@@ -562,7 +562,15 @@ bq_predict <- function(bq, x) bq_call(bq, "predict", x = as.matrix(x))
 #' @param lower Numeric lower corner.
 #' @param upper Numeric upper corner.
 #' @param report Logical; request the full integral report.
-#' @return The value returned by `gpr_bq_integrate_checked`.
+#' @return For `report = FALSE`, a list with `mean` and `variance` from
+#'   `gpr_bq_integrate_checked`. For `report = TRUE`, a list of the
+#'   `gpr_bq_integral_report_t` fields from
+#'   `gpr_bq_integrate_report_checked`: `mean`, `variance`, `std_dev`,
+#'   `prior_integral_variance`, `explained_variance`,
+#'   `mean_shift_variance`, `aleatoric_variance`, `epistemic_variance`,
+#'   `hyperparameter_variance`, `loo_calibration_scale`,
+#'   `tp_variance_scale`, `condition_number`, `effective_nugget`, and
+#'   `quadrature_models`.
 #' @export
 bq_integrate <- function(bq, lower, upper, report = FALSE) {
   bq_call(bq, if (isTRUE(report)) "integrate_report" else "integrate",
