@@ -1154,6 +1154,31 @@ TEST_F(AtomicDimerTest, ReinitializedSearchUsesItsOwnForceTolerance)
     verifyCurvatureStateReset(false);
 }
 
+TEST_F(AtomicDimerTest, ExecuteRestoresTheCallersScgFallbackPolicy)
+{
+    initializeRecoveryCommunicator();
+    for (const bool prior: {true, false}) {
+        atmd::AtomicDimer search;
+        initializeDimerForFirstStepTrustTest(search, 0.2);
+        search.setRejectHigherIndexSurrogateConvergence(false);
+        auto* model = search.getGPRModel();
+        ASSERT_NE(model, nullptr);
+        model->setRequireScgFallbackImprovement(prior);
+        pot::PotentialWrapper potential([](long n, const double* R, const int*,
+                                           double* force, double* energy,
+                                           double*, const double*) {
+            const double displacement = R[5] - R[2] - 3.6;
+            *energy = -0.5 * displacement * displacement;
+            std::fill(force, force + 3 * n, 0.0);
+            force[2] = -displacement;
+            force[5] = displacement;
+        });
+        search.execute(potential);
+        EXPECT_EQ(model->requiresScgFallbackImprovement(), prior)
+            << "prior=" << prior;
+    }
+}
+
 void AtomicDimerTest::evaluateInitialMidpointForTest(
     gpr::Observation& midpoint, pot::PotentialWrapper& potential)
 {
