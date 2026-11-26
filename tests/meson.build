@@ -1341,6 +1341,10 @@ test_array = [  #
         'test_engine_potential',
         files('gpr/potentials/EnginePotentialTest.cpp'),
     ],
+    [
+        'test_engine_loader_abi',
+        files('gpr/potentials/EngineLoaderAbiTest.cpp'),
+    ],
 ]
 if linalg_backend == 'kokkos'
     test_array += [
@@ -2058,6 +2062,20 @@ fake_engine = shared_library(
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
+engine_abi_probe = shared_library(
+    'engine_abi_probe',
+    'gpr/potentials/EngineAbiProbe.cpp',
+    include_directories: gpr_optim_incdirs,
+    install: false,
+)
+engine_abi_legacy = shared_library(
+    'engine_abi_legacy',
+    'gpr/potentials/EngineAbiLegacy.cpp',
+    include_directories: gpr_optim_incdirs,
+    install: false,
+)
+test_env.set('GPR_ENGINE_PROBE_LIBRARY', engine_abi_probe.full_path())
+test_env.set('GPR_ENGINE_LEGACY_LIBRARY', engine_abi_legacy.full_path())
 engine_abi_stamp_test = executable(
     'test_engine_abi_stamp',
     'gpr/potentials/EngineAbiStampTest.cpp',
@@ -2153,6 +2171,8 @@ foreach test : test_array
         runtime_dependencies += libgpr_engine
     elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
         runtime_dependencies += fake_engine
+    elif test.get(0) == 'test_engine_loader_abi'
+        runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     elif test.get(0) == 'test_atomic_dimer'
         runtime_dependencies += escape_runtime_fixture
     elif test.get(0) == 'test_rgsaddle_client'
