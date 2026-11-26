@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 293 flags.
+The page lists 294 flags.
 
 ## Build and invoke
 
@@ -32,7 +32,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 - Type: `bool`, `int` (a C++ `int` or `long`), `float` (a C++ `double`), `string`, `path`, `choice` (one of the listed words) or `flag` (takes no value).
 - Default: the initialiser of the `CliArgs` member that the flag sets, checked against the `Default X` sentence of the help text. `unset` means the member has no initial value (`nullptr` or an empty string) and the driver derives the behaviour, as the description states. When `--config run.toml` is given, the file replaces these defaults before the command line is read, so a flag on the command line wins over the file.
 - Boolean flags take a value. `true`, `1`, `yes` and `on` mean true; `false`, `0`, `no` and `off` mean false. Any other value is an error. A bare `--flag` with no value is a parse error (`argument required for option`, exit status 1). Omitting a boolean flag keeps its default.
-- Flags that take no value: `--no-three-phase-picker`, `--no-seed-full-chain`, `--radius-only`, `--evict-frozen`, `--no-prune`, `--list-potentials`, `--no-trace-band-history`, `--verbose`, `--quiet`, `--dump-cli-args`, `--help`. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
+- Flags that take no value: `--no-three-phase-picker`, `--stable-posterior-variance`, `--no-seed-full-chain`, `--radius-only`, `--evict-frozen`, `--no-prune`, `--list-potentials`, `--no-trace-band-history`, `--verbose`, `--quiet`, `--dump-cli-args`, `--help`. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
 - An unrecognised flag is an error that exits with status 1.
 
 ## NEB core
@@ -193,6 +193,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--acquisition <name>` | string | `tpe` | One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade (or priority_cascade), tpe, psbax. Unknown values exit with an error. |
 | `--predict-sum <compensated\|scheme1\|scheme2\|kernel_float>` | choice | `compensated` | Predict product. compensated sums each TwoProductFMA expansion and rounds once, and is the default. scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme II, and kernel_float is the Scheme II product formed with kernel_float vectors. |
 | `--gp-variance-convention <latent\|predictive>` | choice | `latent` | Reported posterior variance: latent (nugget-free, every backend agrees) or predictive (classic get_variance.m, nugget included). |
+| `--stable-posterior-variance` | flag | `false` | Use cancellation-free posterior variances and the local spectral floor. TOML key uncertainty.stable_posterior_variance. |
 | `--uncertainty-mode <mode>` | string | `map` | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
 | `--hyperparameter-mode <mode>` | string | unset | One of map_lbfgs (or lbfgs, bb), scg, inla. A build that links rgmin also accepts rgmin_scg and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. When the flag is omitted the mode follows the model profile: scg for the classic profiles (chemgp, gprd_zbl); for every other profile rgmin:lbfgs in a build that links rgmin and inla in one that does not. |
 | `--rgsaddle-library <FILE>` | path | unset | Path to librgsaddle.so. When set, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported. Unset leaves the test off. |

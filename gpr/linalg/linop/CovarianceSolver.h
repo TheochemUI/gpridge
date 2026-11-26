@@ -38,13 +38,29 @@ public:
     virtual ~CovarianceSolver() = default;
 
     [[nodiscard]] virtual Eigen::Index order() const = 0;
-    [[nodiscard]] virtual Eigen::VectorXd solve(const Eigen::VectorXd& y) const = 0;
+    [[nodiscard]] virtual Eigen::VectorXd solve(
+        const Eigen::VectorXd& y) const = 0;
     [[nodiscard]] virtual double logDeterminant() const = 0;
     [[nodiscard]] virtual double inverseQuadratic(
         const Eigen::VectorXd& y) const = 0;
     /// diag(B^T K^{-1} B), the explained part of a posterior variance.
     [[nodiscard]] virtual Eigen::VectorXd quadraticDiagonal(
         const EigenMatrix& B) const = 0;
+    /**
+     * @brief Posterior variance diagonal diag(prior) - diag(B^T K^{-1} B).
+     *
+     * Dense Cholesky solvers evaluate the bordered pivots directly;
+     * approximate solvers may subtract their certified quadratic estimate
+     * from the prior.
+     *
+     * @param B Cross covariance between the training rows, in factor
+     *          order, and the query columns.
+     * @param prior Prior variance of each query column.
+     * @return One posterior variance per column of @p B.
+     * @throws std::invalid_argument if @p prior and @p B disagree.
+     */
+    [[nodiscard]] virtual Eigen::VectorXd posteriorVarianceDiagonal(
+        const EigenMatrix& B, const Eigen::VectorXd& prior) const;
 };
 
 /// Results of the dense backend for the factor they were computed from.
@@ -95,12 +111,36 @@ public:
     [[nodiscard]] EigenMatrix inverse() const;
 
     [[nodiscard]] Eigen::Index order() const override;
-    [[nodiscard]] Eigen::VectorXd solve(const Eigen::VectorXd& y) const override;
+    [[nodiscard]] Eigen::VectorXd solve(
+        const Eigen::VectorXd& y) const override;
     [[nodiscard]] double logDeterminant() const override;
     [[nodiscard]] double inverseQuadratic(
         const Eigen::VectorXd& y) const override;
     [[nodiscard]] Eigen::VectorXd quadraticDiagonal(
         const EigenMatrix& B) const override;
+    /**
+     * @brief Bordered Cholesky posterior variance diagonal.
+     *
+     * Reads the resident device factor when one is attached, else the host
+     * factor through the backend. With stable posterior variance enabled
+     * each pivot is an ExactSum reduction checked by
+     * requireStablePosteriorVariance.
+     *
+     * @throws StableVarianceError if a stable pivot is not finite or is
+     *         materially negative.
+     */
+    [[nodiscard]] Eigen::VectorXd posteriorVarianceDiagonal(
+        const EigenMatrix& B, const Eigen::VectorXd& prior) const override;
+
+    /**
+     * @brief Relative forward error of a Schur complement that this factor's
+     *        triangular solve produced (choleskySchurRelativeError).
+     *
+     * Reads the resident device factor when one is attached, else the host
+     * factor, else the cached distributed factor when the host factor is
+     * empty. Collective when the factor is distributed.
+     */
+    [[nodiscard]] double schurRelativeError() const;
 
 private:
     BackendContext& backend_;
@@ -136,7 +176,8 @@ public:
                                double flop_budget, std::uint64_t seed);
 
     [[nodiscard]] Eigen::Index order() const override;
-    [[nodiscard]] Eigen::VectorXd solve(const Eigen::VectorXd& y) const override;
+    [[nodiscard]] Eigen::VectorXd solve(
+        const Eigen::VectorXd& y) const override;
     [[nodiscard]] double logDeterminant() const override;
     [[nodiscard]] double inverseQuadratic(
         const Eigen::VectorXd& y) const override;
@@ -165,7 +206,10 @@ public:
         return probe_preconditioned_;
     }
     [[nodiscard]] double traceInverse() const;
-    [[nodiscard]] double flops() const noexcept { return flops_; }
+    [[nodiscard]] double flops() const noexcept
+    {
+        return flops_;
+    }
     [[nodiscard]] Eigen::Index probes() const noexcept
     {
         return probe_solutions_.cols();
@@ -174,7 +218,10 @@ public:
     {
         return preconditioner_.rank();
     }
-    [[nodiscard]] double noiseFloor() const noexcept { return noise_floor_; }
+    [[nodiscard]] double noiseFloor() const noexcept
+    {
+        return noise_floor_;
+    }
     /// Absolute residual each column is solved to: y^T K^{-1} y then errs by
     /// at most r^T K^{-1} r <= (r^T r) / min(s) = objective tolerance.
     [[nodiscard]] static double residualTolerance(double objective_tolerance,

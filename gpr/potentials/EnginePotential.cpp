@@ -578,8 +578,7 @@ int EnginePotential::taylorJet(long n_systems, long n_atoms,
         rangesOverlap(directions, coord_bytes, positions, coord_bytes) ||
         rangesOverlap(directions, coord_bytes, atomic_nrs, number_bytes) ||
         rangesOverlap(directions, coord_bytes, boxes, box_bytes)) {
-        err = library_ +
-              ": rgpot_engine_taylor_jet directions and output overlap";
+        err = library_ + ": rgpot_engine_taylor_jet inputs and output overlap";
         return RGPOT_ENGINE_ERR_INVALID;
     }
     RgpotEngineDerivativeReport raw{};

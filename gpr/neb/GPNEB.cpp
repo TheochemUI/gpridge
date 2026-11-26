@@ -8645,6 +8645,10 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setKappaMax(config.kappa_max);
     if (gpr::linalg::distributedFactorization() != config.linalg_mode)
         gpr::linalg::configureDistributedFactorization(config.linalg_mode);
+    if (gpr::linalg::stablePosteriorVarianceEnabled() !=
+        config.stable_posterior_variance)
+        gpr::linalg::configureStablePosteriorVariance(
+            config.stable_posterior_variance);
     if (config.scalapack_block_size > 0)
         gp.setScalapackBlockSize(config.scalapack_block_size);
     if (config.scalapack_nprow > 0)

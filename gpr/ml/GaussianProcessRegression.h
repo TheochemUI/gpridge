@@ -2626,6 +2626,12 @@ public:
     {
         return laplace_posterior_signature_builds_for_testing_;
     }
+    /// Multiplies the Cholesky factor of Laplace factor `index` by `scale`
+    /// on the rank that owns it, building the posterior first. A scale far
+    /// below 1 inflates the whitened cross covariance, so the stable
+    /// variance of that factor is negative and is refused. Returns whether
+    /// this rank owned and rescaled the factor.
+    bool scaleLaplaceFactorForTesting(std::size_t index, double scale);
     void setForceFactorOwnerLaplaceMeanForTesting(bool value) noexcept
     {
         force_factor_owner_laplace_mean_for_testing_ = value;
@@ -2800,6 +2806,32 @@ public:
     [[nodiscard]] double totalPosteriorNoiseVarianceForTesting() const noexcept
     {
         return totalPosteriorNoiseVariance();
+    }
+    /// The local HS-SVD posterior covariance of `positions` against a
+    /// caller-supplied prior block, as calculateObservationPosteriorCovariance
+    /// reaches it, so a test can pose a prior the model never forms.
+    [[nodiscard]] bool hssvdLocalPosteriorCovarianceForTesting(
+        const EigenMatrix& positions, const EigenMatrix& prior,
+        EigenMatrix& K_post);
+    [[nodiscard]] bool applyHssvdTrainingRowLatentVarianceForTesting(
+        const EigenMatrix& positions, Eigen::VectorXd& variance,
+        double total_sigma2) const
+    {
+        return applyHssvdTrainingRowLatentVariance(positions, variance,
+                                                   total_sigma2);
+    }
+    void applyHssvdTrainingRowLatentCovarianceForTesting(
+        const EigenMatrix& positions, EigenMatrix& covariance,
+        double total_sigma2) const
+    {
+        applyHssvdTrainingRowLatentCovariance(positions, covariance,
+                                              total_sigma2);
+    }
+    void setHssvdRetainedSpectrumForTesting(Eigen::MatrixXd psi,
+                                            Eigen::VectorXd singular_values)
+    {
+        hssvd_basis_.setRetainedSpectrumForTesting(std::move(psi),
+                                                   std::move(singular_values));
     }
     [[nodiscard]] double reportedVarianceCalibrationFactor() const noexcept
     {
@@ -2985,6 +3017,23 @@ public:
         const EigenMatrix& positions, EigenMatrix& Kstar) const
     {
         return assembleHssvdDualFullCrossCovariance(positions, Kstar, nullptr);
+    }
+    /// @brief The whitened panel L^{-1} K(X, x*) and prior diagonal that the
+    /// dense Cholesky marginal variance of @p positions reduces, built by the
+    /// same assembly and triangular solve as calculateVariance.
+    /// @return False without a dense training factor.
+    [[nodiscard]] bool denseVariancePanelForTesting(
+        const EigenMatrix& positions, EigenMatrix& whitened,
+        Eigen::VectorXd& prior) const;
+    /// @brief The dual-kernel cross covariance and prior diagonal that the
+    /// HS-SVD variance routes contract; @p energy_only selects the energy
+    /// columns the energy gate reads.
+    [[nodiscard]] bool assembleHssvdDualCrossCovarianceForTesting(
+        const EigenMatrix& positions, EigenMatrix& Kstar,
+        Eigen::VectorXd& prior_diag, bool energy_only) const
+    {
+        return assembleHssvdDualCrossCovariance(positions, Kstar, &prior_diag,
+                                                energy_only);
     }
     [[nodiscard]] bool assembleHssvdDualTrainingKernelForTesting(
         EigenMatrix& kernel) const
@@ -4519,6 +4568,7 @@ private:
         UncertaintyMode mode = UncertaintyMode::MAP;
         bool active = false;
         bool hssvd = false;
+        bool stable_variance = false;
         bool rff = false;
         bool precision = false;
         bool subset_footprint = false;
@@ -4820,7 +4870,10 @@ private:
     /// variance the caller's prior carries on top of the kernel (what
     /// priorFromKernelDiagonal adds to zero); a matched channel reports its
     /// latent variance plus that term, as the dense posterior does.
-    void applyHssvdTrainingRowLatentVariance(
+    /// Returns false when stable posterior variance is on and a matched
+    /// channel is non-finite or negative by more than the rounding allowance.
+    /// The flag-off path keeps the historical updates and returns true.
+    [[nodiscard]] bool applyHssvdTrainingRowLatentVariance(
         const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
         double total_sigma2, const Eigen::VectorXd* observation_noise = nullptr,
         std::vector<char>* replaced = nullptr) const;
