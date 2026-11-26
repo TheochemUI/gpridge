@@ -80,6 +80,13 @@ if rgmin_abi_floor_pytest_probe.returncode() == 0
         timeout: 60,
     )
 endif
+stable_basis_nd_env = environment(test_thread_env)
+stable_basis_nd_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+if mpmath_python.found()
+    stable_basis_nd_env.set('GPR_TEST_PYTHON', mpmath_python.full_path())
+    stable_basis_nd_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
+endif
+stable_basis_nd_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
 # Only the pentamer pins evaluate ASE's LennardJones. They are registered
 # when this interpreter has numpy and ase, so every other test configures
 # and runs without ASE.
@@ -110,6 +117,10 @@ if conda_prefix != ''
 endif
 if compiler_runtime_dir != ''
     test_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+    stable_basis_nd_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+endif
+if conda_prefix != ''
+    stable_basis_nd_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
 endif
 pair_directional_test = executable(
     'test_pair_local_directional',
@@ -373,6 +384,14 @@ foreach quantum_case : quantum_standalone
         timeout: 120,
     )
 endforeach
+
+exact_sum_pedantic = executable(
+    'test_exact_sum_pedantic',
+    'gpr/linalg/ExactSumPedanticTest.cpp',
+    include_directories: gpr_optim_incdirs,
+    cpp_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+)
+test('test_exact_sum_pedantic', exact_sum_pedantic, timeout: 30)
 
 public_dependency_consumer = executable(
     'test_public_dependency_consumer',
@@ -1361,6 +1380,14 @@ test_array = [  #
     ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
     ['test_linop_krylov', files('gpr/linalg/linop/KrylovTest.cpp')],
     [
+        'test_cholesky_schur_tolerance',
+        files('gpr/linalg/CholeskySchurToleranceTest.cpp'),
+    ],
+    [
+        'test_stable_variance_review',
+        files('gpr/linalg/StableVarianceReviewTest.cpp'),
+    ],
+    [
         'test_environment_kernel_work',
         files('gpr/covariance_functions/EnvironmentKernelWorkTest.cpp'),
     ],
@@ -1372,6 +1399,10 @@ test_array = [  #
     [
         'test_hssvd_cholesky_agreement',
         files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp'),
+    ],
+    [
+        'test_rigid_null_deflation',
+        files('gpr/ml/gp/RigidNullDeflationTest.cpp'),
     ],
     [
         'test_loo_objective_backend',
@@ -1386,6 +1417,10 @@ test_array = [  #
     [
         'test_engine_potential',
         files('gpr/potentials/EnginePotentialTest.cpp'),
+    ],
+    [
+        'test_engine_loader_abi',
+        files('gpr/potentials/EngineLoaderAbiTest.cpp'),
     ],
 ]
 if linalg_backend == 'kokkos'
@@ -2104,6 +2139,20 @@ fake_engine = shared_library(
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
+engine_abi_probe = shared_library(
+    'engine_abi_probe',
+    'gpr/potentials/EngineAbiProbe.cpp',
+    include_directories: gpr_optim_incdirs,
+    install: false,
+)
+engine_abi_legacy = shared_library(
+    'engine_abi_legacy',
+    'gpr/potentials/EngineAbiLegacy.cpp',
+    include_directories: gpr_optim_incdirs,
+    install: false,
+)
+test_env.set('GPR_ENGINE_PROBE_LIBRARY', engine_abi_probe.full_path())
+test_env.set('GPR_ENGINE_LEGACY_LIBRARY', engine_abi_legacy.full_path())
 engine_abi_stamp_test = executable(
     'test_engine_abi_stamp',
     'gpr/potentials/EngineAbiStampTest.cpp',
@@ -2232,6 +2281,8 @@ foreach test : test_array
         runtime_dependencies += libgpr_engine
     elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
         runtime_dependencies += fake_engine
+    elif test.get(0) == 'test_engine_loader_abi'
+        runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     elif test.get(0) == 'test_atomic_dimer'
         runtime_dependencies += escape_runtime_fixture
     elif test.get(0) == 'test_rgsaddle_client'
@@ -2322,6 +2373,7 @@ foreach test : test_array
             'test_rff_feature_selection',
             'test_hssvd_cholesky_agreement',
             'test_capi_harmonic_prefactor',
+            'test_cholesky_schur_tolerance',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [
@@ -2430,6 +2482,37 @@ foreach test : test_array
             env: test_env,
             timeout: 60,
         )
+        foreach ranks : ['1', '2']
+            test(
+                'test_stable_laplace_variance_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    test_executable,
+                    '--gtest_filter=*StableLaplaceVarianceRaisesOnEveryRank',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
+    endif
+    if test.get(0) == 'test_cholesky_schur_tolerance' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        foreach ranks : ['2', '3']
+            test(
+                'test_cholesky_schur_tolerance_np' + ranks,
+                mpiexec,
+                args: ['-np', ranks, '--oversubscribe', test_executable],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 120,
+            )
+        endforeach
     endif
     if test.get(0) == 'test_atomic_dimer' and linalg_backend in [
         'scalapack',
@@ -2980,8 +3063,9 @@ test(
 )
 
 # HS-SVD ND gates (#87/#88): Catch2 (Catch2WithMain provides main); pins the
-# production-regime kernel match (eps = 1/l + descriptor standardization) and
-# the randomized range finder reproducing the dense SVD factor.
+# production-regime kernel match (eps = 1/l + descriptor standardization), the
+# randomized range finder reproducing the dense SVD factor, and the stable
+# posterior variance oracles.
 catch2_dep = dependency(
     'Catch2',
     method: 'cmake',
@@ -3012,7 +3096,8 @@ if catch2_dep.found()
             link_language: 'cpp',
         ),
         workdir: meson.project_source_root(),
-        env: test_env,
+        env: stable_basis_nd_env,
+        timeout: 300,
     )
     test(
         'test_lowrank_solve',

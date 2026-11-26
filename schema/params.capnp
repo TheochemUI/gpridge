@@ -52,13 +52,15 @@ $Cxx.namespace("gpr::schema");
 # still reads as zeros, as does every earlier version and a legacy
 # gprd_params message.
 # 5, NebParams.vibrationalStencil and DimerParams.vibrationalStencil,
-# and the canonical dimer defaults prior_nu=20 and prior_s2=1.
-# Only a message whose schemaVersion is currentSchemaVersion that omits
-# gpr.prior reads as those defaults. Nothing converts an older omitted
-# prior, and GP initialization rejects a non-positive nu or s2 by name.
+# GprModel.useRigidNullDeflation, and the canonical dimer defaults
+# prior_nu=20 and prior_s2=1.
+# A message whose schemaVersion is at least 5 that omits gpr.prior reads
+# as those defaults. Nothing converts an older omitted prior, and GP
+# initialization rejects a non-positive nu or s2 by name.
+# 6, Uncertainty.stablePosteriorVariance.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 5;
+const currentSchemaVersion :UInt16 = 6;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -267,12 +269,13 @@ struct GprModel {
   logRankBlockCholesky @12 :Bool = false; # Deprecated compatibility field; ignored with a warning.
   useZblPriorMean @13 :Bool = false;    # --gp-zbl-prior-mean
   disableOutputNormalization @14 :Bool = false;  # --gp-no-output-norm
+  useRigidNullDeflation @15 :Bool = false;  # --gp-rigid-null-deflation
 
   # Published Student-t prior (params.prior_mu/nu/s2; defaults mu=0, nu=20,
   # s2=1). Default lives on the struct pointer rather than on Prior.nu/s2 so
   # existing binary messages serialized with zero primitive defaults are not
   # XOR-corrupted. Readers apply this default only when schemaVersion is at
-  # least currentSchemaVersion. An absent pointer on an older message,
+  # least 5. An absent pointer on an older message,
   # including version 4, stays zeros.
   struct Prior {
     mu @0 :Float64;
@@ -393,6 +396,9 @@ struct Uncertainty {
   # Relative per-image variance halt during inner relaxation
   # (--inner-unc-relative; 0 = off, the validated default).
   innerUncRelative @5 :Float64 = 0.0;      # --inner-unc-relative
+  # Schema version 6: cancellation-free posterior variance reductions for
+  # the whole process.
+  stablePosteriorVariance @7 :Bool = false; # --stable-posterior-variance
 }
 
 # ---------------------------------------------------------------------

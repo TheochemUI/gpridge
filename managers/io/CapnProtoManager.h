@@ -134,7 +134,8 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
  *         union not set to neb).
  */
 void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
-                             gpr::neb::GPNEBConfig& config);
+                             gpr::neb::GPNEBConfig& config,
+                             bool validate_rigid_deflation = true);
 
 /**
  * @brief Materialize a gpr::neb::OCINEBConfig (the --use-mmf / --mmf-*

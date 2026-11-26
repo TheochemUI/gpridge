@@ -95,6 +95,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~noise_sigma2~ | float | none | ~1e-4~ | Gaussian likelihood noise variance of the GP initialization. The hyperparameter optimizer keeps it fixed. It is applied when the key is present; without the key gprn uses ~1e-4~. |
 | ~no_output_norm~ | bool | ~--gp-no-output-norm~ | ~false~ | Disable output (energy/force target) normalization. |
 | ~zbl_prior_mean~ | bool | ~--gp-zbl-prior-mean~ | ~false~ | Use the switched ZBL residual prior mean. |
+| ~use_rigid_null_deflation~ | bool | ~--gp-rigid-null-deflation~ | ~false~ | Deflate per-geometry rigid-motion nullspace modes from the free-system kernel before factorization. Incompatible with ~--principled-nugget~ true (pass ~--principled-nugget~ false) and rejected on ScaLAPACK builds. |
 | ~profile_predict_mean~ | bool | ~--profile-predict-mean~ | ~false~ | Time-split the mean prediction path. |
 | ~profile_energy_split~ | bool | ~--profile-energy-split~ | ~false~ | Time-split the energy prediction path. |
 | ~profile_gradient_split~ | bool | ~--profile-gradient-split~ | ~false~ | Time-split the gradient prediction path. |
@@ -132,6 +133,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~accept_tau~ | float | ~--variance-accept-tau~ | ~0.0~ | Absolute variance-acceptance threshold. |
 | ~accept_tau_relative~ | float | ~--variance-accept-tau-relative~ | ~-1.0~ | Relative variance-acceptance threshold; negative keeps the OCINEBConfig default. |
 | ~inner_unc_relative~ | float | ~--inner-unc-relative~ | ~0.0~ | Relative variance halt threshold for inner relaxation. |
+| ~stable_posterior_variance~ | bool | ~--stable-posterior-variance~ | ~false~ | Use cancellation-free posterior variances and the local spectral floor. TOML key uncertainty.stable_posterior_variance. |
 
 * ~[acquisition]~
 

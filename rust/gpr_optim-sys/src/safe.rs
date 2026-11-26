@@ -1843,6 +1843,18 @@ impl Model {
         Ok(out)
     }
 
+    pub fn set_rigid_null_deflation(&mut self, enabled: bool) -> Result<()> {
+        check(unsafe {
+            raw::gpr_model_set_rigid_null_deflation(self.ptr, if enabled { 1 } else { 0 })
+        })
+    }
+
+    pub fn rigid_null_deflation(&self) -> Result<bool> {
+        let mut out: c_int = 0;
+        check(unsafe { raw::gpr_model_get_rigid_null_deflation(self.ptr, &mut out) })?;
+        Ok(out != 0)
+    }
+
     pub fn jitter(&self) -> Result<f64> {
         let mut out = 0.0f64;
         check(unsafe { raw::gpr_model_get_jitter(self.ptr, &mut out) })?;

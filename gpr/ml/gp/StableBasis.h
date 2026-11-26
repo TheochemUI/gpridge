@@ -37,10 +37,13 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "gpr/linalg/MpiContext.h"
+#include "gpr/ml/gp/ExtendedReal.h"
+#include "gpr/ml/gp/RigidNullDeflation.h"
 
 namespace gpr {
 namespace linalg {
@@ -177,6 +180,15 @@ double looVarianceCalibrationFactor(const Eigen::VectorXd& alpha,
 bool looCalibrationIsUnityFromCholeskyDiagonal(const Eigen::VectorXd& alpha,
                                                const Eigen::VectorXd& diagonal);
 
+/// @brief Project a rounded covariance onto the positive-semidefinite cone
+/// while preserving its nonnegative diagonal exactly.
+///
+/// Returns false for a non-square, non-finite or negative-diagonal input,
+/// when a correlation ratio is not finite, when a negative eigenvalue of
+/// that correlation exceeds the rounding tolerance, or when the correlation
+/// eigensolver fails. A smaller negative eigenvalue is projected away.
+[[nodiscard]] bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance);
+
 class StableBasisND {
 public:
     StableBasisND();
@@ -194,6 +206,15 @@ public:
     }
     /// Largest eigenvalue discarded by the last truncation (0 when none).
     [[nodiscard]] double droppedEigenvalueMax() const noexcept
+    {
+        return dropped_s2_max_;
+    }
+    /// @brief Largest signal eigenvalue represented by the discarded
+    /// covariance complement.
+    ///
+    /// A complement below the eigensolver's backward-error threshold is the
+    /// null space of the retained model and therefore has eigenvalue zero.
+    [[nodiscard]] double covarianceComplementEigenvalue() const noexcept
     {
         return dropped_s2_max_;
     }
@@ -382,6 +403,14 @@ public:
                                    double sv_rtol = 1e-13,
                                    double sv_abs_tol = 0.0,
                                    double sv_chop_tol = 0.0);
+    // Lift a deflated dual-kernel factorization back into full N-row
+    // observation space while keeping Sr_, rank_, and the deflated N_r x N_r
+    // bordered kernel K_r from the deflated solve, along with the orthogonal
+    // projector needed to project query cross-covariances for certification.
+    void liftFromDeflatedSubspace(Eigen::Index full_rows,
+                                  Eigen::MatrixXd lifted_psi,
+                                  const detail::RigidDeflationState& deflation,
+                                  double extra_assembly_error = 0.0);
     // Rank-block update of a dual-kernel HS-SVD factorization. The appended
     // kernel is K_+ = [[K_old, cross_old_new], [cross_old_new^T, new_kernel]],
     // where K_old is represented by old_basis. The update diagonalizes only the
@@ -453,6 +482,22 @@ public:
     // floating-point range residual as an independent noise-space target.
     Eigen::VectorXd noisyRangeSelfQuadratic(const Eigen::MatrixXd& rhs,
                                             double sigma2) const;
+    /// @brief Range-only posterior diagonal as a nonnegative eigenmode sum.
+    ///
+    /// The value is prior_j - z_j^T diag(1/(S^2+sigma2)) z_j with
+    /// z_j = Psi^T rhs_j, the contraction noisyRangeSelfQuadratic subtracts,
+    /// evaluated as the unresolved tail prior_j - |S^-1 z_j|^2 plus the
+    /// noise-damped terms sigma2/(S^2+sigma2) (S^-1 z_j)^2 in ExactSum.
+    /// signal_j is the variance of the diagonal that entered the sum and
+    /// sets the roundoff allowance of linalg::requireStablePosteriorVariance.
+    /// sigma2 is floored through varianceFlooredNoise. A shape mismatch or a
+    /// non-positive noise floor throws linalg::StableVarianceError. Callers
+    /// that replace training-row channels with their latent identity defer
+    /// the finite/nonnegative check until after that replacement.
+    Eigen::VectorXd stableRangePosteriorDiagonal(
+        const Eigen::MatrixXd& rhs, const Eigen::VectorXd& prior,
+        const Eigen::VectorXd& signal, double sigma2,
+        bool check_variance = true) const;
     /// Two-sided variational Schur variance intervals [lower, upper] for
     ///   s_j = prior_diag(j) - rhs_j^T (K + sigma2 I)^(-1) rhs_j.
     /// Requires a stored kernel and a strictly positive certified minimum
@@ -551,13 +596,20 @@ public:
     /// and counts as uncertified.
     static double floorLatentVariance(double latent, double error_bound,
                                       SchurFloorReport* report) noexcept;
+    [[nodiscard]] Eigen::Index borderedKernelOrder() const noexcept
+    {
+        return bordered_deflation_ ? bordered_deflation_->deflated_rows
+                                   : Psi_.rows();
+    }
+
     /// Whether this factorization retained the exact assembled kernel needed
     /// by noisyBorderedVarianceIntervals. Design-only factorizations are not
     /// eligible for certification.
     [[nodiscard]] bool supportsBorderedVarianceInterval() const noexcept
     {
-        return bordered_kernel_.rows() == Psi_.rows() &&
-               bordered_kernel_.cols() == Psi_.rows();
+        const Eigen::Index expected = borderedKernelOrder();
+        return bordered_kernel_.rows() == expected &&
+               bordered_kernel_.cols() == expected;
     }
     // Diagonal of (K + sigma2 I)^-1 in the HS-SVD observation basis:
     //   inv_diag_i = sigma2^-1 * (1 - sum_j Psi_ij^2 S_j^2/(S_j^2+sigma2)).
@@ -640,6 +692,12 @@ public:
                                                       double sigma2) const;
     // log det(K + sigma2 I) for the marginal likelihood.
     double logDetNoisy(double sigma2) const;
+    // Weights that, applied to a query's cross-covariance, give the posterior
+    // mean whose variance posteriorVarianceDiagonal reports. With the stable
+    // variance off, or a resolved discarded complement, they are alpha
+    // itself; with it on and a null complement they are alpha restricted to
+    // the retained basis.
+    Eigen::VectorXd posteriorMeanWeights(const Eigen::VectorXd& alpha) const;
     // Posterior mean energy / gradient at Xstar from alpha = solveNoisy(...).
     Eigen::VectorXd posteriorMeanEnergy(const Eigen::MatrixXd& Xstar,
                                         const Eigen::VectorXd& alpha) const;
@@ -649,12 +707,47 @@ public:
     //   var(x*) = k(x*,x*) - k*(x*)^T (K + sigma2 I)^{-1} k*(x*).
     Eigen::VectorXd posteriorVarianceEnergy(const Eigen::MatrixXd& Xstar,
                                             double sigma2) const;
+    /// @brief Cancellation-free posterior diagonal for arbitrary query
+    /// channels.
+    ///
+    /// Each entry is one ExactSum of the nonnegative unresolved tail and the
+    /// noise-damped retained and resolved-complement eigenmode terms, at the
+    /// noise varianceFlooredNoise(sigma2). A null complement leaves the
+    /// query's residual in the unresolved tail. An entry the rounded basis
+    /// cannot represent as nonnegative is NaN; callers reject it with
+    /// linalg::requireStablePosteriorVariance after any training-row
+    /// identity is applied. A shape mismatch or a non-positive noise floor
+    /// throws linalg::StableVarianceError.
+    Eigen::VectorXd posteriorVarianceDiagonal(const Eigen::MatrixXd& cross,
+                                              const Eigen::VectorXd& prior,
+                                              double sigma2) const;
+    /// @brief Joint posterior covariance from the same exact eigenmode sums.
+    ///
+    /// Off-diagonal entries share the diagonal's unresolved-tail and
+    /// noise-damped mode decomposition, so linear actions and covariance
+    /// blocks describe one posterior. The diagonal is posteriorVarianceDiagonal
+    /// and is not projected; stabilizePosteriorCovariance makes the matrix
+    /// positive semidefinite once the caller has validated it. Throws
+    /// linalg::StableVarianceError like posteriorVarianceDiagonal.
+    Eigen::MatrixXd posteriorCovariance(const Eigen::MatrixXd& cross,
+                                        const Eigen::MatrixXd& prior,
+                                        double sigma2) const;
+    /// @brief Variance of a linear action on a joint query covariance,
+    /// evaluated by the same nonnegative eigenmode decomposition.
+    ///
+    /// Returns NaN when the rounded basis cannot represent the action as
+    /// nonnegative and throws linalg::StableVarianceError on a shape
+    /// mismatch or a non-positive noise floor.
+    double posteriorVarianceAction(const Eigen::MatrixXd& cross,
+                                   const Eigen::MatrixXd& prior,
+                                   const Eigen::VectorXd& weights,
+                                   double sigma2) const;
     Eigen::VectorXd predictEnergyAffine(const Eigen::MatrixXd& Ustar,
                                         const Eigen::MatrixXd& residuals,
                                         const Eigen::VectorXd& b) const;
     // One row of A_E W. The standardized energy is this row dotted with b.
-    Eigen::VectorXd energyAffineDesignRow(const Eigen::MatrixXd& Ustar,
-                                          const Eigen::MatrixXd& residuals) const;
+    Eigen::VectorXd energyAffineDesignRow(
+        const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals) const;
     Eigen::MatrixXd predictGradientAffine(const Eigen::MatrixXd& Ustar,
                                           const Eigen::MatrixXd& residuals,
                                           const Eigen::MatrixXd& basis,
@@ -703,6 +796,17 @@ public:
     /// applies, exposed so external covariance assembly inverts the
     /// SAME regularized operator.
     [[nodiscard]] double conditionFlooredNoise(double sigma2) const;
+    /// @brief Variance-specific likelihood-noise floor for the retained
+    /// spectrum.
+    ///
+    /// With the stable posterior variance on, the floor resolves one squared
+    /// eigenvalue to eps*s2_max and does not grow with the observation count,
+    /// because the stable variances are nonnegative eigenmode sums reduced
+    /// exactly. Inverse, mean, log-determinant, LOO and the training-row
+    /// identity keep conditionFlooredNoise, the n*eps floor of their rounded
+    /// observation-space projector. With the option off this equals
+    /// conditionFlooredNoise.
+    [[nodiscard]] double varianceFlooredNoise(double sigma2) const;
     /// The condition floor of a descending singular spectrum, as
     /// conditionFlooredNoise computes it from the retained one.
     [[nodiscard]] static double conditionFlooredSigma2ForTesting(
@@ -748,6 +852,48 @@ public:
     /// succeed where the platform has neither an extended long double nor
     /// IEEE binary64 for the double-double fallback. Clears the factor cache.
     void assumeExtendedCertificationForTesting(bool available);
+    /// Install a caller-built retained basis and spectrum, so a test can
+    /// give the projection a basis whose columns have lost orthogonality.
+    /// Only the range variance reductions, which read Psi_ and Sr_, are
+    /// meaningful afterwards; every cached factorization is dropped.
+    void setRetainedSpectrumForTesting(Eigen::MatrixXd psi,
+                                       Eigen::VectorXd singular_values)
+    {
+        if (psi.cols() != singular_values.size())
+            throw std::invalid_argument(
+                "retained basis and spectrum must have the same rank");
+        Psi_ = std::move(psi);
+        Sr_ = std::move(singular_values);
+        rank_ = static_cast<int>(Sr_.size());
+        dropped_s2_max_ = 0.0;
+        noisy_eigvals_.resize(0);
+        clearBorderedCache();
+    }
+    // The design matrices that define the represented kernel, so that a test
+    // can build a dense reference posterior from the same finite feature map:
+    // K = A A^T, k* = A_E A^T, and k** = |A_E row|^2 (energy) or the exact
+    // span norm kself (affine).
+    Eigen::MatrixXd energyDesignForTesting(const Eigen::MatrixXd& Xstar) const
+    {
+        Eigen::MatrixXd energy;
+        std::vector<Eigen::MatrixXd> gradient;
+        designAt(Xstar, energy, gradient);
+        return energy;
+    }
+    Eigen::MatrixXd affineEnergyDesignForTesting(
+        const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
+        Eigen::VectorXd& kself) const
+    {
+        Eigen::MatrixXd energy;
+        AffinePriorDiagonal exact;
+        designAtAffineEnergy(Ustar, residuals, energy, &exact);
+        kself.resize(exact.size());
+        // The variance path keeps this diagonal unrounded. Callers that
+        // rebuild a reference in binary64 get an upper bound on it.
+        for (Eigen::Index i = 0; i < exact.size(); ++i)
+            kself(i) = gpr::extended::roundUpToDouble(exact(i));
+        return energy;
+    }
     /// Significand digits of the working type the design-variance
     /// accumulation runs in.
     [[nodiscard]] static int designVarianceWorkingDigitsForTesting() noexcept;
@@ -886,16 +1032,19 @@ private:
     // Stacked design rows A(Xstar) for energy + (enhanced) gradient prediction.
     void designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
                   std::vector<Eigen::MatrixXd>& A_g) const;
+    // Working-precision prior diagonal. Rounding it to binary64 before the
+    // design-variance comparison puts an on-span row below its design norm.
+    using AffinePriorDiagonal =
+        Eigen::Matrix<gpr::extended::WorkingReal, Eigen::Dynamic, 1>;
     void designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
                               const Eigen::MatrixXd& residuals,
                               Eigen::MatrixXd& A_E,
-                              Eigen::VectorXd* kself_exact = nullptr) const;
+                              AffinePriorDiagonal* kself_exact = nullptr) const;
     // RKHS-range predictive variance from an already-built energy design A_E
     // (shared by posteriorVarianceEnergy / posteriorVarianceEnergyAffine).
-    Eigen::VectorXd rangeVarianceFromDesign(const Eigen::MatrixXd& A_E,
-                                            const Eigen::VectorXd& kself_exact,
-                                            bool has_exact_kself,
-                                            double sigma2) const;
+    Eigen::VectorXd rangeVarianceFromDesign(
+        const Eigen::MatrixXd& A_E, const AffinePriorDiagonal& kself_exact,
+        bool has_exact_kself, double sigma2) const;
     // Set Psi_/Sr_/W_/rank_/A_train_ from the assembled design A via the
     // randomized range finder (HMT). sketch is the initial range dimension;
     // n_power subspace iterations sharpen the spectrum capture.
@@ -1000,6 +1149,7 @@ private:
     Eigen::MatrixXd cached_spectrum_evecs_;
     Eigen::MatrixXd bordered_kernel_;
     double bordered_assembly_error_ = 0.0;
+    std::shared_ptr<const detail::RigidDeflationState> bordered_deflation_;
     mutable BorderedCacheState bordered_cache_;
     double condition_number_ = 0.0;
 };
@@ -1010,9 +1160,8 @@ private:
 bool subtractStableBasisProjectedCrossCovariance(
     const StableBasisND& basis, const Eigen::MatrixXd& Kstar,
     const Eigen::MatrixXd& Kright, const Eigen::MatrixXd& prior,
-    double total_sigma2, Eigen::MatrixXd& K_post,
-    bool contracted_mean = false, Eigen::Index left_queries = 1,
-    Eigen::Index right_queries = 1);
+    double total_sigma2, Eigen::MatrixXd& K_post, bool contracted_mean = false,
+    Eigen::Index left_queries = 1, Eigen::Index right_queries = 1);
 
 }  // namespace gpr
 
