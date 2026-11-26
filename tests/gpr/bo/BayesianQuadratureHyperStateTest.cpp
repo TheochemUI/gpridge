@@ -349,3 +349,146 @@ TEST(BayesianQuadratureHyperState, ArdMarginalizedFitReportsItsOwnIterations)
             .optimizer_iterations;
     EXPECT_EQ(after_ml, alone);
 }
+
+TEST(BayesianQuadratureHyperState, SetLengthscalesPreservesConfiguredHyperMode)
+{
+    // 1D Marginalized model: pinning lengthscales updates the current
+    // posterior and is kept by append(refit=false), while append(refit=true)
+    // and setExtraNoiseVariance still use the configured Marginalized mode.
+    {
+        BayesianQuadratureConfig config;
+        config.dimension = 1;
+        config.hyper_mode = BayesianQuadratureHyperMode::Marginalized;
+        BayesianQuadratureModel model(config);
+        Eigen::MatrixXd points(5, 1);
+        points << 0.0, 0.25, 0.5, 0.75, 1.0;
+        Eigen::VectorXd values(5);
+        values << 0.1, 0.6, 0.9, 0.4, 0.2;
+        model.train(points, values, Eigen::VectorXd::Constant(5, 1e-4));
+
+        Eigen::VectorXd lower(1);
+        lower << 0.0;
+        Eigen::VectorXd upper(1);
+        upper << 1.0;
+        ASSERT_GT(model.integrateReport(lower, upper).quadrature_models, 1);
+
+        Eigen::VectorXd pinned(1);
+        pinned << 0.35;
+        model.setLengthscales(pinned);
+        EXPECT_DOUBLE_EQ(model.lengthscales()[0], 0.35);
+        EXPECT_EQ(model.integrateReport(lower, upper).quadrature_models, 1);
+
+        Eigen::MatrixXd extra_no_refit(1, 1);
+        extra_no_refit << 0.15;
+        Eigen::VectorXd val_no_refit(1);
+        val_no_refit << 0.4;
+        model.append(extra_no_refit, val_no_refit,
+                     Eigen::VectorXd::Constant(1, 1e-4), /*refit=*/false);
+        EXPECT_DOUBLE_EQ(model.lengthscales()[0], 0.35);
+        EXPECT_EQ(model.integrateReport(lower, upper).quadrature_models, 1);
+
+        Eigen::MatrixXd extra_refit(1, 1);
+        extra_refit << 0.85;
+        Eigen::VectorXd val_refit(1);
+        val_refit << 0.3;
+        model.append(extra_refit, val_refit, Eigen::VectorXd::Constant(1, 1e-4),
+                     /*refit=*/true);
+        EXPECT_GT(model.integrateReport(lower, upper).quadrature_models, 1);
+
+        model.setLengthscales(pinned);
+        EXPECT_EQ(model.integrateReport(lower, upper).quadrature_models, 1);
+        model.setExtraNoiseVariance(1e-3);
+        EXPECT_GT(model.integrateReport(lower, upper).quadrature_models, 1);
+    }
+
+    // 2D ARD MarginalLikelihood model: pinning lengthscales does not stick in
+    // Fixed mode when a later append requests a refit.
+    {
+        BayesianQuadratureModel model(
+            ardConfig(BayesianQuadratureHyperMode::MarginalLikelihood));
+        const Eigen::MatrixXd points = designPoints();
+        model.train(points, anisotropicValues(points),
+                    Eigen::VectorXd::Constant(points.rows(), 1e-6));
+        Eigen::VectorXd pinned(2);
+        pinned << 0.45, 0.9;
+        model.setLengthscales(pinned);
+
+        Eigen::MatrixXd next_point(1, 2);
+        next_point << 0.25, 0.55;
+        Eigen::VectorXd next_value = anisotropicValues(next_point);
+        model.append(next_point, next_value, Eigen::VectorXd::Constant(1, 1e-6),
+                     /*refit=*/false);
+        EXPECT_DOUBLE_EQ(model.lengthscales()[0], 0.45);
+        EXPECT_DOUBLE_EQ(model.lengthscales()[1], 0.9);
+
+        Eigen::MatrixXd refit_point(1, 2);
+        refit_point << 0.65, 0.35;
+        Eigen::VectorXd refit_value = anisotropicValues(refit_point);
+        model.append(refit_point, refit_value,
+                     Eigen::VectorXd::Constant(1, 1e-6), /*refit=*/true);
+        const Eigen::VectorXd refit_scales = model.lengthscales();
+        EXPECT_GT((refit_scales - pinned).norm(), 1e-3);
+    }
+
+    // Fixed mode keeps updated lengthscales and signal variance across refits.
+    {
+        BayesianQuadratureConfig config;
+        config.dimension = 1;
+        config.hyper_mode = BayesianQuadratureHyperMode::Fixed;
+        config.magn_sigma2 = 2.0;
+        config.lengthscale = 0.5;
+        BayesianQuadratureModel model(config);
+        Eigen::MatrixXd points(3, 1);
+        points << 0.1, 0.5, 0.9;
+        Eigen::VectorXd values(3);
+        values << 0.2, 1.0, 0.4;
+        model.train(points, values, Eigen::VectorXd::Constant(3, 1e-4));
+        Eigen::VectorXd updated(1);
+        updated << 0.25;
+        model.setLengthscales(updated);
+        model.setSignalVariance(3.0);
+        model.setExtraNoiseVariance(0.05);
+        EXPECT_DOUBLE_EQ(model.lengthscales()[0], 0.25);
+        EXPECT_DOUBLE_EQ(model.signalVariance(), 3.0);
+    }
+}
+
+TEST(BayesianQuadratureHyperState,
+     SetSignalVariancePreservesConfiguredHyperMode)
+{
+    BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = BayesianQuadratureHyperMode::Marginalized;
+    BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(5, 1);
+    points << 0.0, 0.25, 0.5, 0.75, 1.0;
+    Eigen::VectorXd values(5);
+    values << 0.1, 0.6, 0.9, 0.4, 0.2;
+    model.train(points, values, Eigen::VectorXd::Constant(5, 1e-4));
+
+    Eigen::VectorXd lower(1);
+    lower << 0.0;
+    Eigen::VectorXd upper(1);
+    upper << 1.0;
+    ASSERT_GT(model.integrateReport(lower, upper).quadrature_models, 1);
+
+    model.setSignalVariance(2.5);
+    EXPECT_DOUBLE_EQ(model.signalVariance(), 2.5);
+    EXPECT_EQ(model.integrateReport(lower, upper).quadrature_models, 1);
+
+    Eigen::MatrixXd extra(1, 1);
+    extra << 0.4;
+    Eigen::VectorXd val(1);
+    val << 0.8;
+    model.append(extra, val, Eigen::VectorXd::Constant(1, 1e-4),
+                 /*refit=*/false);
+    EXPECT_DOUBLE_EQ(model.signalVariance(), 2.5);
+
+    Eigen::MatrixXd extra2(1, 1);
+    extra2 << 0.6;
+    Eigen::VectorXd val2(1);
+    val2 << 0.7;
+    model.append(extra2, val2, Eigen::VectorXd::Constant(1, 1e-4),
+                 /*refit=*/true);
+    EXPECT_GT(model.integrateReport(lower, upper).quadrature_models, 1);
+}

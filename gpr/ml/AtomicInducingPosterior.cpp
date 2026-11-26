@@ -17,6 +17,7 @@
 #include "../linalg/CompensatedSum.h"
 #include "../linalg/KernelInverse.h"
 #include "../linalg/MpiCollectives.h"
+#include "../linalg/SerialEigenThreads.h"
 #include "JointObservation.h"
 
 namespace gpr {
@@ -25,6 +26,23 @@ using Matrix = EigenMatrix;
 using Vector = Eigen::VectorXd;
 
 using PriorSum = linalg::CompensatedSum;
+
+// Eigen's GEMM and LLT follow Eigen::nbThreads. A team larger than one
+// splits the product (Eigen's parallelize_gemm) and the sum is not the
+// serial sum. prior_trace - gram.trace() then falls below the tolerance in
+// nonnegativeVariance. The same team does not finish inside the suite
+// timeout when the machine is already saturated: the product waits on a
+// peer the runtime never scheduled. Products here stay on one thread,
+// which is the library product policy.
+//
+// The guard serializes every holder on one process-wide mutex. It must only
+// cover local arithmetic: a collective (MPI_Allreduce, the exact-sum
+// broadcast) entered under it would block while holding the mutex, and two
+// fits on different communicators, or two threads of one rank that reach
+// their collectives in a different order, would then wait on each other
+// through the mutex and the network. fit, evaluate and the statistics
+// reduction therefore take the guard around their local sections only.
+using SerialEigenProducts = linalg::ScopedSerialEigenThreads;
 
 // Keep the rounded product and its FMA residual separate until the complete
 // covariance channel is accumulated; signed Jacobian pairs can cancel exactly.
@@ -775,6 +793,7 @@ struct AtomicInducingPosterior::Impl {
         std::vector<linalg::ExactSum> exact(entry_count);
         std::exception_ptr failure;
         try {
+            [[maybe_unused]] const SerialEigenProducts serial_products;
             Vector precision =
                 Vector::Constant(d + 1, 1.0 / params.gradient_noise);
             precision(0) = 1.0 / params.energy_noise;
@@ -879,6 +898,7 @@ struct AtomicInducingPosterior::Impl {
         Whitening transform;
         std::exception_ptr failure;
         try {
+            [[maybe_unused]] const SerialEigenProducts serial_products;
             params = parse(theta);
             transform = whitening(params);
         } catch (...) {
@@ -886,6 +906,9 @@ struct AtomicInducingPosterior::Impl {
         }
         shareFailure(context(), failure);
         const auto sums = statistics(params, transform);
+        // Every collective of this evaluation is behind us; what follows is
+        // local to the rank.
+        [[maybe_unused]] const SerialEigenProducts serial_products;
         auto posterior = std::make_unique<SerialCholesky>();
         Matrix covariance = sums.gram;
         covariance.diagonal().array() += 1.0;
@@ -1153,10 +1176,16 @@ void AtomicInducingPosterior::calculatePotential(Observation& image) const
     impl_->validateQueries(image.R);
     image.E.resize(1, image.R.rows());
     image.G.resize(image.R.rows(), image.R.cols());
+    std::vector<Impl::Environment> environments;
+    environments.reserve(static_cast<std::size_t>(image.R.rows()));
+    for (Eigen::Index row = 0; row < image.R.rows(); ++row)
+        environments.push_back(impl_->query(image.R.row(row).transpose()));
+
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     for (Eigen::Index row = 0; row < image.R.rows(); ++row) {
-        const auto environment = impl_->query(image.R.row(row).transpose());
         const Matrix cross = Impl::whitenRows(
-            impl_->crossRows(environment, impl_->fitted_parameters, false)[0],
+            impl_->crossRows(environments[row], impl_->fitted_parameters,
+                             false)[0],
             impl_->inducing_lower);
         if (cross.cols() > std::numeric_limits<int>::max() ||
             cross.rows() > std::numeric_limits<int>::max())
@@ -1180,13 +1209,19 @@ void AtomicInducingPosterior::calculateVariance(Observation& image) const
     impl_->validateQueries(image.R);
     image.E.resize(1, image.R.rows());
     image.G.resize(image.R.rows(), image.R.cols());
+    std::vector<Impl::Environment> environments;
+    environments.reserve(static_cast<std::size_t>(image.R.rows()));
+    for (Eigen::Index row = 0; row < image.R.rows(); ++row)
+        environments.push_back(impl_->query(image.R.row(row).transpose()));
+
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     for (Eigen::Index row = 0; row < image.R.rows(); ++row) {
-        const auto environment = impl_->query(image.R.row(row).transpose());
         const Matrix cross = Impl::whitenRows(
-            impl_->crossRows(environment, impl_->fitted_parameters, false)[0],
+            impl_->crossRows(environments[row], impl_->fitted_parameters,
+                             false)[0],
             impl_->inducing_lower);
         const Vector prior = impl_->priorDiagonal(
-            environment, impl_->fitted_parameters, false)[0];
+            environments[row], impl_->fitted_parameters, false)[0];
         const Matrix correction =
             impl_->posterior_factor->solve_mat(cross.transpose()) -
             cross.transpose();
@@ -1204,15 +1239,20 @@ void AtomicInducingPosterior::calculateEnergyVariance(
 {
     impl_->validateQueries(positions);
     variance.resize(positions.rows());
+    std::vector<Impl::Environment> environments;
+    environments.reserve(static_cast<std::size_t>(positions.rows()));
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            impl_->queryValues(positions.row(row).transpose()));
+
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     for (Eigen::Index row = 0; row < positions.rows(); ++row) {
-        const auto environment =
-            impl_->queryValues(positions.row(row).transpose());
         const Matrix cross = Impl::whitenRows(
-            impl_->crossRows(environment, impl_->fitted_parameters, false,
+            impl_->crossRows(environments[row], impl_->fitted_parameters, false,
                              true)[0],
             impl_->inducing_lower);
         const double prior = impl_->priorDiagonal(
-            environment, impl_->fitted_parameters, false, true)[0](0);
+            environments[row], impl_->fitted_parameters, false, true)[0](0);
         const Matrix correction =
             impl_->posterior_factor->solve_mat(cross.transpose()) -
             cross.transpose();
@@ -1227,11 +1267,15 @@ void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
     impl_->validateQueries(positions);
     const Eigen::Index n = positions.rows(), d = impl_->dimensions();
     std::vector<Impl::Environment> environments;
+    environments.reserve(static_cast<std::size_t>(n));
+    for (Eigen::Index row = 0; row < n; ++row)
+        environments.push_back(impl_->query(positions.row(row).transpose()));
+
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     Matrix cross(n * (d + 1), impl_->basis.values.rows());
     for (Eigen::Index row = 0; row < n; ++row) {
-        environments.push_back(impl_->query(positions.row(row).transpose()));
         const Matrix block = Impl::whitenRows(
-            impl_->crossRows(environments.back(), impl_->fitted_parameters,
+            impl_->crossRows(environments[row], impl_->fitted_parameters,
                              false)[0],
             impl_->inducing_lower);
         for (Eigen::Index channel = 0; channel <= d; ++channel)
@@ -1268,20 +1312,24 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
     if (weights.size() != n * (d + 1) || !weights.allFinite())
         throw std::invalid_argument("invalid atomic functional weights");
     std::vector<Impl::Environment> environments;
+    environments.reserve(static_cast<std::size_t>(n));
+    for (Eigen::Index row = 0; row < n; ++row)
+        environments.push_back(impl_->query(positions.row(row).transpose()));
+
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     std::vector<std::vector<std::vector<PriorSum>>> projected;
     Vector inducing = Vector::Zero(impl_->basis.values.rows());
     for (Eigen::Index row = 0; row < n; ++row) {
-        environments.push_back(impl_->query(positions.row(row).transpose()));
         Vector local(d + 1);
         for (Eigen::Index channel = 0; channel <= d; ++channel)
             local(channel) = weights(channel * n + row);
         const Matrix cross = Impl::whitenRows(
-            impl_->crossRows(environments.back(), impl_->fitted_parameters,
+            impl_->crossRows(environments[row], impl_->fitted_parameters,
                              false)[0],
             impl_->inducing_lower);
         inducing.noalias() += cross.transpose() * local;
         projected.emplace_back();
-        const auto& environment = environments.back();
+        const auto& environment = environments[row];
         for (std::size_t atom = 0; atom < environment.jacobians.size();
              ++atom) {
             const auto& support = environment.support[atom];

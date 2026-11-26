@@ -199,7 +199,7 @@ inline DerivativeProvider makeAnalyticDerivativeProvider(
 struct FiniteDifferenceOptions {
     /** Optimal dimensionless central-difference step h_0 = cbrt(epsilon).
      *
-     * On characteristic coordinate scale s_i = max(|x_i|, scale_i), the
+     * On characteristic coordinate scale s_i = max(abs(x_i), scale_i), the
      * centered stencil (F(x + h_i e_i) - F(x - h_i e_i)) / (2 h_i) has Taylor
      * truncation remainder (h_i^2 / 6) d^3F/dx_i^3 ~ O((h_i / s_i)^2) and
      * IEEE-754 force evaluation/subtraction roundoff O(epsilon ||F|| / h_i).
@@ -310,7 +310,7 @@ inline bool coordinateCharacteristicScale(
     });
 }
 
-/** @brief Per-coordinate central-difference step h_i = h_0 * max(|x_i|,
+/** @brief Per-coordinate central-difference step h_i = h_0 * max(abs(x_i),
  * scale_i).
  *
  * @throws std::invalid_argument if position or an option is invalid, or if
@@ -350,8 +350,35 @@ inline bool finiteDifferenceCoordinateStep(
 }
 
 /** @brief Directional central-difference step
- * h = h_0 / max_i(|u_i| / max(|x_i|, scale_i)), where u is the normalized
- * direction.
+ * h = (h_0 / M) max(1, cbrt(||x||_2 M / 4)), where u is the normalized
+ * direction, M = max_i(abs(u_i) / max(abs(x_i), scale_i)) and h_0 is
+ * relativeStep.
+ *
+ * The base step h_0 / M moves the coordinate with the largest weight by
+ * h_0 max(abs(x_i), scale_i). It ignores the spacing of the floating-point
+ * numbers near x. The stencil F(x + h u) - F(x - h u) is formed from
+ * fl(x + h u) and fl(x - h u), which differ from x +- h u by at most
+ * (epsilon / 2) abs(x_i) per coordinate, so the displacement 2 h u carries an
+ * error r with ||r||_2 <= epsilon ||x||_2. Relative to ||2 h u||_2 = 2 h that
+ * is epsilon ||x||_2 / (2 h). It is a property of the whole vector, so it is
+ * bounded and continuous in u; a small component of u on a coordinate of
+ * order one does not enter it. The truncation error of the stencil is
+ * (h M)^2. Their sum
+ *   E(h) = (h M)^2 + epsilon ||x||_2 / (2 h)
+ * has E'(h) = 2 h M^2 - epsilon ||x||_2 / (2 h^2), which vanishes where
+ * 4 M^2 h^3 = epsilon ||x||_2, and E''(h) = 6 M^2 > 0 there, so the minimum is
+ *   h_r = cbrt(epsilon ||x||_2 / (4 M^2)).
+ * With the default h_0 = cbrt(epsilon) the base step is cbrt(epsilon) / M, and
+ * h_r / (cbrt(epsilon) / M) = cbrt(||x||_2 M / 4). The step is the base step
+ * times the larger of 1 and that ratio. At the default h_0 it equals
+ * max(cbrt(epsilon) / M, h_r). For another h_0 the whole step scales with
+ * h_0, so the steps h and 2 h of a Richardson comparison differ by exactly the
+ * factor 2 that it assumes.
+ * ||x||_2 M exceeds 4 only when the large coordinates carry little of the
+ * direction, the case in which the base step leaves the displacement of a
+ * large coordinate below the floating-point spacing and the stencil drops it.
+ *
+ * Position, direction and options are validated once per call.
  *
  * @throws std::invalid_argument if position, direction, or an option is
  * invalid, or if coordinateScales does not match position.
@@ -377,14 +404,19 @@ inline double finiteDifferenceDirectionStep(
     if (!detail::scaledDirectionUnit(direction, unit, direction_norm))
         throw std::invalid_argument(
             "direction must be non-zero and finite with finite norm");
+    const bool per_coordinate = options.coordinateScales.size() != 0;
     double inverse_step_scale = 0.0;
     for (Eigen::Index i = 0; i < position.size(); ++i) {
-        const double scale_i = coordinateCharacteristicScale(i, options);
+        const double scale_i = per_coordinate ? options.coordinateScales(i)
+                                              : options.coordinateScale;
         const double characteristic = std::max(std::abs(position(i)), scale_i);
         inverse_step_scale =
             std::max(inverse_step_scale, std::abs(unit(i)) / characteristic);
     }
-    return options.relativeStep / inverse_step_scale;
+    const double rounding_ratio =
+        std::cbrt(0.25 * position.stableNorm()) * std::cbrt(inverse_step_scale);
+    return options.relativeStep / inverse_step_scale *
+           std::max(1.0, rounding_ratio);
 }
 
 /** @brief Non-throwing directional step query.

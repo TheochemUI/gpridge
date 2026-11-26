@@ -52,6 +52,8 @@ __all__ = [
     "OracleError",
     "UnsupportedError",
     "ABIError",
+    "OutOfSupportError",
+    "UnitMismatchError",
     "InternalError",
     "EngineError",
     "status_name",
@@ -150,6 +152,23 @@ class ABIError(GPRidgeError, RuntimeError):
     status_name = "GPR_ERR_ABI"
 
 
+class OutOfSupportError(GPRidgeError, ValueError):
+    """``GPR_ERR_OUT_OF_SUPPORT``: a query's posterior energy standard
+    deviation exceeds the caller's ``max_energy_std``."""
+
+    status = -12
+    status_name = "GPR_ERR_OUT_OF_SUPPORT"
+
+
+class UnitMismatchError(GPRidgeError, ValueError):
+    """``GPR_ERR_UNIT_MISMATCH``: inputs that must share a unit were
+    computed in different ones, such as prefactor halves with different
+    ``omega_scale``."""
+
+    status = -13
+    status_name = "GPR_ERR_UNIT_MISMATCH"
+
+
 class InternalError(GPRidgeError, RuntimeError):
     """``GPR_ERR_INTERNAL``: any other failure inside the library."""
 
@@ -185,6 +204,8 @@ _BY_STATUS = {
         OracleError,
         UnsupportedError,
         ABIError,
+        OutOfSupportError,
+        UnitMismatchError,
         InternalError,
     )
 }

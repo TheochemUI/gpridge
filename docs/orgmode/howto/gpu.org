@@ -91,11 +91,11 @@ execution contract on that page is design intent.
 * Check what a build supports
 
 =gpr_optim.backend_name()= returns the linear-algebra backend that the
-library was compiled with: =eigen=, =kokkos=, =cusolver=, =stdpar=,
-=scalapack= or =slate= (=gpr_backend_name= in =gpr/capi/gpr_optim_c.cpp=).
-A cuSOLVER build reports =cusolver=. A =cholmod= build reports =eigen=,
-because that function has no CHOLMOD branch. The CUTLASS, stdpar-GPU and
-Scheme II libraries have no Python probe.
+library was compiled with: =eigen=, =cholmod=, =kokkos=, =cusolver=,
+=stdpar=, =scalapack= or =slate= (=gpr_backend_name= in
+=gpr/capi/gpr_optim_c.cpp=). A cuSOLVER build reports =cusolver=. A
+=cholmod= build reports =cholmod=. The CUTLASS, stdpar-GPU and Scheme II
+libraries have no Python probe.
 
 #+begin_src python
 import shutil
@@ -103,17 +103,19 @@ import shutil
 import gpr_optim
 
 backend = gpr_optim.backend_name()
-assert backend in {"eigen", "kokkos", "cusolver", "stdpar", "scalapack", "slate"}
+assert backend in {
+    "eigen", "cholmod", "kokkos", "cusolver", "stdpar", "scalapack", "slate"
+}
 print("linalg backend:", backend)
 print("nvidia-smi on PATH:", shutil.which("nvidia-smi") is not None)
 #+end_src
 
-The output depends on the build and the host. On the CPU build used for
-this page:
+The output depends on the build and the host. On a CPU host without
+=nvidia-smi=:
 
 #+DOC_OUTPUT:
 #+begin_example
-linalg backend: eigen
+linalg backend: <reason>
 nvidia-smi on PATH: False
 #+end_example
 

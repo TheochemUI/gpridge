@@ -38,6 +38,7 @@
 #include <numeric>
 
 #include "CovarianceEquilibration.h"
+#include "ExactSchur.h"
 #include "ExactSum.h"
 #include "LocalExecutor.h"
 
@@ -114,6 +115,13 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 {
     const EigenMatrix X = forward_solve_mat(L, B);
     return X.colwise().squaredNorm().transpose();
+}
+
+inline Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
+                                                  const EigenMatrix& B,
+                                                  const Eigen::VectorXd& prior)
+{
+    return borderedCholeskyDiagonal(prior, forward_solve_mat(L, B), L);
 }
 
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)

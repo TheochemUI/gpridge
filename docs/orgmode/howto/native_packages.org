@@ -169,16 +169,25 @@ searches and they do not rebuild the C++ library. They link the same installed
 =libgpr_optim= loads =librgpot= from the same directory, so that directory must
 be on =LD_LIBRARY_PATH= for both.
 
-#+begin_src bash :eval no :why needs-R-julia-and-an-installed-prefix
-gpr_libdir=$(pkg-config --variable=libdir gpr_optim)
+#+begin_src bash :needs-install :needs-bin Rscript :expect "gpridge ABI check passed"
+gpr_libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
 export LD_LIBRARY_PATH="$gpr_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-R CMD INSTALL r/gpridge
+R CMD build --no-build-vignettes --no-manual "$GPRIDGE_ROOT/r/gpridge"
+R CMD INSTALL --library="$R_LIBS_USER" gpridge_*.tar.gz
+Rscript -e 'library(gpridge); stopifnot(abi_check()); cat("gpridge ABI check passed\n")'
+#+end_src
 
+#+begin_src bash :needs-install :needs-bin julia :expect "GPRidge ABI check passed"
 # GPR_OPTIM_LIBRARY may name libgpr_optim directly. Otherwise Julia asks
 # pkg-config.
-julia --project=julia/GPRidge.jl -e 'using Pkg; Pkg.test()'
+julia --project="$GPRIDGE_ROOT/julia/GPRidge.jl" \
+    -e 'using GPRidge; abi_check(); println("GPRidge ABI check passed")'
 #+end_src
+
+=GPRIDGE_ROOT= is the source checkout and =R_LIBS_USER= the R library to
+install into. =julia --project=julia/GPRidge.jl -e 'using Pkg; Pkg.test()'=
+runs the Julia package tests.
 
 The R package's =configure= script runs =pkg-config --exists gpr_optim=, writes
 =src/Makevars= from the pkg-config flags, and links =librgpot= from the library
@@ -187,10 +196,10 @@ then from pkg-config (=julia/GPRidge.jl/src/library.jl=). A BinaryBuilder
 recipe for a future =GPRidge_jll= is =julia/GPRidge.jl/deps/build_tarballs.jl=;
 Yggdrasil has no =GPRidge= directory (probed 2026-11-17).
 
-Checked: by reading =r/gpridge/configure= and =julia/GPRidge.jl/src/library.jl=.
-R and Julia are not installed on the host that ran this page. The =r-package=
-and =julia-package= jobs of =native-registries.yml= run =R CMD check --as-cran=
-and =Pkg.test()= against an installed prefix.
+Checked: the two blocks above run in the installed-library step of
+=scripts/ci_docs_tests.sh= where =Rscript= and =julia= are on the =PATH=. The
+=r-package= and =julia-package= jobs of =native-registries.yml= run =R CMD
+check --as-cran= and =Pkg.test()= against an installed prefix.
 
 * Ownership and errors
 

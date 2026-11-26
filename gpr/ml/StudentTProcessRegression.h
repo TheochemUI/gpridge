@@ -40,6 +40,11 @@ public:
         return false;
     }
 
+    [[nodiscard]] bool supportsRigidNullDeflation() const noexcept override
+    {
+        return false;
+    }
+
     /**
      * @brief Set the inverse-gamma hyperprior parameters.
      *

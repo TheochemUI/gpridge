@@ -5,13 +5,21 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <future>
 #include <limits>
+#include <mutex>
 #include <numbers>
+#include <stdexcept>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "../../../gpr/linalg/LinalgThreads.h"
 #include "../../../gpr/ml/AtomicInducingPosterior.h"
@@ -1098,8 +1106,9 @@ TEST(AtomicInducingPosteriorTest, EigenThreadSettingsPreserveCompactArithmetic)
     expected.R = data.R;
     model.calculatePotential(expected);
     Eigen::setNbThreads(4);
+    const int expected_threads = Eigen::nbThreads();
     const auto threaded = model.evaluate(theta);
-    EXPECT_EQ(Eigen::nbThreads(), 4);
+    EXPECT_EQ(Eigen::nbThreads(), expected_threads);
     EXPECT_EQ(std::memcmp(&single.value, &threaded.value, sizeof(double)), 0);
     expectIdentical(single.gradient, threaded.gradient);
     ASSERT_TRUE(model.fit(theta));
@@ -1115,7 +1124,7 @@ TEST(AtomicInducingPosteriorTest, EigenThreadSettingsPreserveCompactArithmetic)
             AtomicInducingPosterior local;
             local.prepare(data, sparse, inducing);
             const auto out = local.evaluate(theta);
-            EXPECT_EQ(Eigen::nbThreads(), 4);
+            EXPECT_EQ(Eigen::nbThreads(), expected_threads);
             return out;
         }));
     }
@@ -1123,6 +1132,277 @@ TEST(AtomicInducingPosteriorTest, EigenThreadSettingsPreserveCompactArithmetic)
         const auto out = future.get();
         EXPECT_EQ(std::memcmp(&single.value, &out.value, sizeof(double)), 0);
         expectIdentical(single.gradient, out.gradient);
+    }
+}
+
+TEST(AtomicInducingPosteriorTest,
+     ConcurrentFitsRestoreEigenThreadsAndStayDeterministic)
+{
+    struct RestoreThreads {
+        int value = Eigen::nbThreads();
+        ~RestoreThreads()
+        {
+            Eigen::setNbThreads(value);
+        }
+    } restore;
+    constexpr Eigen::Index dimensions = 192, centers = 96, atoms = 12;
+    const auto sparse = [](const Vector& x) {
+        AtomicEnvironments result;
+        result.atomic_numbers.assign(atoms, 78);
+        result.values.resize(atoms, 1);
+        result.jacobians.assign(atoms, Matrix::Zero(dimensions, 1));
+        for (Eigen::Index atom = 0; atom < atoms; ++atom) {
+            result.values(atom, 0) = 2.0 * atom + x(3 * atom);
+            result.jacobians[atom](3 * atom, 0) = 1.0;
+        }
+        return result;
+    };
+    Observation data0;
+    data0.R.resize(3, dimensions);
+    data0.E.resize(1, 3);
+    data0.E << 0.0, 0.2, -0.1;
+    data0.G = Matrix::Zero(3, dimensions);
+    for (Eigen::Index row = 0; row < data0.R.rows(); ++row)
+        for (Eigen::Index coordinate = 0; coordinate < dimensions; ++coordinate)
+            data0.R(row, coordinate) = 0.01 * coordinate + 0.03 * row;
+    Observation data1 = data0;
+    data1.E << 0.1, -0.15, 0.25;
+    data1.R.array() += 0.02;
+
+    AtomicInducingPosterior::Basis inducing;
+    inducing.atomic_numbers.assign(centers, 78);
+    inducing.values = Vector::LinSpaced(centers, 0.0, 0.4 * (centers - 1));
+
+    AtomicInducingPosterior ref_model0;
+    ref_model0.prepare(data0, sparse, inducing);
+    const Vector theta0 =
+        ref_model0.initialParameters(1.3, {{78, 0.35}}, 0.17, 0.11);
+
+    AtomicInducingPosterior ref_model1;
+    ref_model1.prepare(data1, sparse, inducing);
+    const Vector theta1 =
+        ref_model1.initialParameters(1.1, {{78, 0.42}}, 0.13, 0.09);
+
+    Eigen::setNbThreads(1);
+    const auto ref_eval0 = ref_model0.evaluate(theta0);
+    ASSERT_TRUE(ref_model0.fit(theta0));
+    Observation ref_pot0;
+    ref_pot0.R = data0.R;
+    ref_model0.calculatePotential(ref_pot0);
+
+    const auto ref_eval1 = ref_model1.evaluate(theta1);
+    ASSERT_TRUE(ref_model1.fit(theta1));
+    Observation ref_pot1;
+    ref_pot1.R = data1.R;
+    ref_model1.calculatePotential(ref_pot1);
+
+    constexpr int kConfiguredThreads = 4;
+    constexpr int kRounds = 16;
+    Eigen::setNbThreads(kConfiguredThreads);
+    const int expected_threads = Eigen::nbThreads();
+#ifdef _OPENMP
+    ASSERT_EQ(expected_threads, kConfiguredThreads);
+#else
+    // Without OpenMP Eigen has no thread team to restrict, so this build has
+    // nothing for the guard to save or restore. State that, do not skip.
+    ASSERT_EQ(expected_threads, 1);
+#endif
+
+    std::mutex start_mutex;
+    std::condition_variable start_cv;
+    int arrived = 0;
+    int generation = 0;
+    auto sync_start = [&]() {
+        std::unique_lock<std::mutex> lock(start_mutex);
+        const int my_gen = generation;
+        if (++arrived == 2) {
+            arrived = 0;
+            ++generation;
+            start_cv.notify_all();
+        } else {
+            start_cv.wait(lock, [&]() { return generation != my_gen; });
+        }
+    };
+
+    for (int round = 0; round < kRounds; ++round) {
+        AtomicInducingPosterior::Objective eval0, eval1;
+        bool fit0 = false, fit1 = false;
+        Observation pot0, pot1;
+        pot0.R = data0.R;
+        pot1.R = data1.R;
+
+        std::thread t0([&]() {
+            AtomicInducingPosterior model;
+            model.prepare(data0, sparse, inducing);
+            sync_start();
+            eval0 = model.evaluate(theta0);
+            fit0 = model.fit(theta0);
+            if (fit0) model.calculatePotential(pot0);
+        });
+        std::thread t1([&]() {
+            AtomicInducingPosterior model;
+            model.prepare(data1, sparse, inducing);
+            sync_start();
+            eval1 = model.evaluate(theta1);
+            fit1 = model.fit(theta1);
+            if (fit1) model.calculatePotential(pot1);
+        });
+        t0.join();
+        t1.join();
+
+        EXPECT_EQ(Eigen::nbThreads(), expected_threads) << "round=" << round;
+        EXPECT_TRUE(fit0);
+        EXPECT_TRUE(fit1);
+        EXPECT_EQ(std::memcmp(&ref_eval0.value, &eval0.value, sizeof(double)),
+                  0);
+        EXPECT_EQ(std::memcmp(&ref_eval1.value, &eval1.value, sizeof(double)),
+                  0);
+        expectIdentical(eval0.gradient, ref_eval0.gradient);
+        expectIdentical(eval1.gradient, ref_eval1.gradient);
+        expectIdentical(pot0.E, ref_pot0.E);
+        expectIdentical(pot0.G, ref_pot0.G);
+        expectIdentical(pot1.E, ref_pot1.E);
+        expectIdentical(pot1.G, ref_pot1.G);
+    }
+}
+
+// Prediction descriptors run before the serial Eigen guard. These tests
+// control callback progress explicitly, which the randomized concurrent tests
+// above cannot do.
+namespace guard_probe {
+struct RestoreThreads {
+    int value = Eigen::nbThreads();
+    ~RestoreThreads()
+    {
+        Eigen::setNbThreads(value);
+    }
+};
+
+constexpr int kTeam = 4;
+
+// Eigen's thread count is a settable team only in an OpenMP build.
+void configureTeam()
+{
+    Eigen::setNbThreads(kTeam);
+#ifdef _OPENMP
+    ASSERT_EQ(Eigen::nbThreads(), kTeam);
+#else
+    ASSERT_EQ(Eigen::nbThreads(), 1)
+        << "Eigen runs one thread without OpenMP; there is no team for the "
+           "guard to save, restrict or restore in this build";
+#endif
+}
+
+int expectedRestoredThreads()
+{
+#ifdef _OPENMP
+    return kTeam;
+#else
+    return 1;
+#endif
+}
+
+AtomicInducingPosterior fitted(SpeciesEnvironmentKernel::Descriptor callback)
+{
+    AtomicInducingPosterior model;
+    model.prepare(observations(), std::move(callback), basis());
+    if (!model.fit(parameters(model))) throw std::runtime_error("fit failed");
+    return model;
+}
+
+Observation singleQuery()
+{
+    Observation image;
+    image.R = queryPositions().topRows(1);
+    return image;
+}
+}  // namespace guard_probe
+
+TEST(AtomicInducingPosteriorTest, DescriptorCallbackDoesNotHoldSerialEigenGuard)
+{
+    using namespace std::chrono_literals;
+    guard_probe::RestoreThreads restore;
+
+    std::atomic<bool> armed{false};
+    std::promise<bool> second_finished;
+    auto finished = second_finished.get_future();
+    std::thread second;
+    bool completed_before_timeout = false;
+    auto model_b = guard_probe::fitted(descriptor);
+    const auto probe = [&](const Vector& x) {
+        if (armed.exchange(false)) {
+            second = std::thread([&]() {
+                auto image = guard_probe::singleQuery();
+                model_b.calculatePotential(image);
+                second_finished.set_value(true);
+            });
+            completed_before_timeout =
+                finished.wait_for(3s) == std::future_status::ready;
+        }
+        return descriptor(x);
+    };
+    auto model_a = guard_probe::fitted(probe);
+
+    guard_probe::configureTeam();
+    if (::testing::Test::HasFatalFailure()) return;
+
+    auto image_a = guard_probe::singleQuery();
+    armed = true;
+    model_a.calculatePotential(image_a);
+    if (second.joinable()) second.join();
+
+    EXPECT_TRUE(completed_before_timeout)
+        << "a descriptor callback waited for a caller blocked by the serial "
+           "Eigen guard";
+    EXPECT_EQ(Eigen::nbThreads(), guard_probe::expectedRestoredThreads());
+}
+
+TEST(AtomicInducingPosteriorTest,
+     GuardIsReleasedAndThreadsRestoredWhenTheScopeUnwinds)
+{
+    using namespace std::chrono_literals;
+    guard_probe::RestoreThreads restore;
+
+    std::atomic<bool> armed{false};
+    std::atomic<int> threads_inside_throw{-1};
+    const auto probe = [&](const Vector& x) {
+        if (armed.load()) {
+            threads_inside_throw = Eigen::nbThreads();
+            throw std::runtime_error("descriptor failed under the guard");
+        }
+        return descriptor(x);
+    };
+    auto thrower = guard_probe::fitted(probe);
+    auto bystander = guard_probe::fitted(descriptor);
+
+    guard_probe::configureTeam();
+    if (::testing::Test::HasFatalFailure()) return;
+
+    auto image = guard_probe::singleQuery();
+    armed = true;
+    EXPECT_THROW(thrower.calculatePotential(image), std::runtime_error);
+    armed = false;
+    // Descriptors run outside the guard and see the configured thread team.
+    EXPECT_EQ(threads_inside_throw.load(),
+              guard_probe::expectedRestoredThreads());
+    EXPECT_EQ(Eigen::nbThreads(), guard_probe::expectedRestoredThreads());
+
+    // A different thread must be able to take the process-wide guard. If the
+    // unwind had left it held, this call would block for good.
+    std::promise<int> done;
+    auto result = done.get_future();
+    std::thread other([&]() {
+        auto query = guard_probe::singleQuery();
+        bystander.calculatePotential(query);
+        done.set_value(Eigen::nbThreads());
+    });
+    const bool released = result.wait_for(30s) == std::future_status::ready;
+    EXPECT_TRUE(released) << "the guard stayed held after an exception";
+    if (released) {
+        other.join();
+        EXPECT_EQ(result.get(), guard_probe::expectedRestoredThreads());
+    } else {
+        other.detach();
     }
 }
 

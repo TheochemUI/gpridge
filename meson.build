@@ -86,14 +86,71 @@ endif
 # The wheel sdist carries subprojects/cargo-home, which is gitignored.
 # scripts/vendor_sdist_deps.py fills it; this copies it into the archive.
 meson.add_dist_script('scripts/pack_cargo_home.py')
+meson.add_dist_script('scripts/dist_sbom.py')
 
-# Every Rust subproject uses the crate cache carried by a wheel sdist.
-if fs.is_dir(meson.current_source_dir() / 'subprojects' / 'cargo-home')
+# git archive of a wrap-git pin omits diff_files and patch_directory.
+# Those overlays add options such as linkcell:use_openmp. The unpacked
+# sdist already contains the subproject, so meson does not apply the wrap
+# again. This puts the overlays back before the tarball is packed.
+meson.add_dist_script('scripts/apply_wrap_overlays.py')
+
+# Every Cargo invocation stamps archive members from SOURCE_DATE_EPOCH.
+# The same wrapper points a wheel sdist at subprojects/cargo-home. Meson
+# refuses to override a program it has already found, so find_program('cargo')
+# cannot name the cargo to wrap. The wrapper runs the cargo and rustc of the
+# Rust toolchain Meson found ([binaries] rust, RUSTC, or PATH) and no others;
+# a toolchain without them is an error. Without a Rust compiler nothing is
+# overridden, and a subproject that needs cargo fails on its own lookup.
+if add_languages('rust', native: false, required: false)
+    _rust_sysroot = run_command(
+        meson.get_compiler('rust').cmd_array(),
+        '--print',
+        'sysroot',
+        check: true,
+    ).stdout().strip()
+    _cargo_path = find_program(
+        _rust_sysroot / 'bin' / 'cargo',
+        required: true,
+    ).full_path()
+    _rustc_path = find_program(
+        _rust_sysroot / 'bin' / 'rustc',
+        required: true,
+    ).full_path()
+    _source_root = meson.current_source_dir()
+    foreach _quoted : [_cargo_path, _rustc_path, _source_root]
+        if _quoted.contains('\'')
+            error(
+                'cargo_with_cache.sh.in quotes paths with \': @0@'.format(
+                    _quoted,
+                ),
+            )
+        endif
+    endforeach
     meson.override_find_program(
         'cargo',
-        find_program('scripts/cargo_with_cache.sh'),
+        find_program(
+            configure_file(
+                input: 'scripts/cargo_with_cache.sh.in',
+                output: 'cargo_with_cache.sh',
+                configuration: {
+                    'CARGO': _cargo_path,
+                    'RUSTC': _rustc_path,
+                    'SOURCE_ROOT': _source_root,
+                },
+            ),
+        ),
     )
 endif
+
+# The anneal pin's default header target writes include/anneal-core.h into
+# the wrap checkout. The parent compiles the build-tree header. This
+# wrapper keeps that one output out of the checkout; other cbindgen
+# invocations are unchanged. It has to be installed before the subproject
+# searches for cbindgen.
+meson.override_find_program(
+    'cbindgen',
+    find_program('scripts/cbindgen_outside_source.py'),
+)
 
 if get_option('with_fuzzers')
     if not get_option('with_tests')
@@ -216,9 +273,17 @@ eigen = dependency(
 )
 if eigen.found()
     eigen_dep = eigen
+    # A system Eigen3 is already on the consumer's include path.
+    eigen_consumer_cflags = ''
+    eigen_consumer_include = ''
 else
     eigen_proj = subproject('eigen')
     eigen_dep = eigen_proj.get_variable('eigen_dep')
+    # The wrap installs headers under includedir/eigen3. Consumers of the
+    # public C++ headers include <Eigen/Dense>, so the .pc file and the
+    # CMake package have to name that directory. A system Eigen3 does not.
+    eigen_consumer_cflags = '-I${includedir}/eigen3'
+    eigen_consumer_include = 'eigen3'
 endif
 
 gpr_optim_deps += eigen_dep
@@ -270,6 +335,11 @@ linkcell_dep = dependency(
         'with_tests=false',
         'with_examples=false',
         'with_gpulite=disabled',
+        # The fused k-nearest region links the compiler OpenMP runtime.
+        # Pass this project's switch so a use_openmp=false build does not
+        # inherit -fopenmp from libgomp. The oracle flag is a different
+        # carve-out and does not turn this region on.
+        'use_openmp=' + (get_option('use_openmp') ? 'true' : 'false'),
     ],
 )
 gpr_optim_deps += linkcell_dep
@@ -738,6 +808,7 @@ if get_option('gp_predict_via_pcg')
 endif
 
 gpr_optim_sources = files(
+    'gpr/bo/FreeEnergySurrogate.cpp',
     'gpr/bo/BayesianQuadrature.cpp',
     'gpr/quantum/GaussianSegments.cpp',
     'gpr/quantum/ArcTailNewton.cpp',
@@ -846,6 +917,7 @@ gpr_optim_sources = files(
     'gpr/ml/gp/BMA.cpp',
     'gpr/ml/gp/CovarianceAssembly.cpp',
     'gpr/ml/gp/Decompose.cpp',
+    'gpr/ml/gp/RigidNullDeflation.cpp',
     'gpr/ml/gp/EnergyGradient.cpp',
     'gpr/ml/gp/DevicePosterior.cpp',
     'gpr/ml/gp/KrylovObjective.cpp',
@@ -871,6 +943,7 @@ gpr_optim_sources = files(
     'gpr/ml/gp/SVGD.cpp',
     'gpr/ml/gp/Variance.cpp',
     'gpr/ml/NoiseGridSearch.cpp',
+    'gpr/ml/PosteriorDerivatives.cpp',
     'gpr/ml/SCG.cpp',
     'gpr/ml/BayesianModelAveraging.cpp',
     'gpr/ml/LaplaceINLA.cpp',
@@ -887,6 +960,7 @@ gpr_optim_sources = files(
     'gpr/ml/TrustRadius.cpp',
     'gpr/observation_models/LikGaussian.cpp',
     'gpr/optimization/GPMinimizer.cpp',
+    'gpr/optimization/HarmonicPrefactor.cpp',
     'gpr/optimization/LBFGS.cpp',
     'gpr/optimization/SketchedHessianH0.cpp',
     'gpr/prior/PriorGaussian.cpp',
@@ -1115,10 +1189,13 @@ if get_option('use_hdf5')
     # and system CMake configs, which can resolve to the distribution's
     # HDF5 while the compile includes come from the environment --
     # H5check_version then aborts at runtime on the version mismatch.
+    # The floor is HDF5 1.12.0, the first release with H5Fis_accessible
+    # (managers/io/H5Dump.cpp). The $CONDA_PREFIX library is not versioned.
     hdf5_dep = dependency(
         'hdf5',
         language: 'c',
         method: 'pkg-config',
+        version: '>=1.12',
         required: false,
     )
     if env_libdir != ''
@@ -1150,7 +1227,12 @@ if get_option('use_hdf5')
         endif
     endif
     if not hdf5_dep.found()
-        hdf5_dep = dependency('hdf5', language: 'c', required: true)
+        hdf5_dep = dependency(
+            'hdf5',
+            language: 'c',
+            version: '>=1.12',
+            required: true,
+        )
     endif
     gpr_optim_deps += hdf5_dep
     gpr_optim_sources += files('managers/io/H5Dump.cpp')
@@ -1262,9 +1344,9 @@ rgmin_opt = get_option('use_rgmin')
 if not rgmin_opt.disabled()
     rgmin_dep = dependency('rgmin', required: rgmin_opt.enabled())
     if rgmin_dep.found()
-        # The C ABI gpr_optim calls: major 1, minor 28 or newer (28 makes
-        # rgmin_solver_rebase reset the step scale and the acceptance
-        # window). Keep in step with GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h.
+        # The C ABI gpr_optim calls: major 1, minor 43 or newer (43 adds
+        # rgmin_lbfgs_pairs_push_rho). Keep in step with GPR_RGMIN_ABI_*
+        # in gpr/ml/RgminAbi.h.
         # The header is read through the dependency: its own include
         # directories for the subproject, the dependency for an installed
         # rgmin. gpr/ml/RgminAbi.h repeats the test at compile time for any
@@ -1292,7 +1374,7 @@ if not rgmin_opt.disabled()
                     'rgmin is provided by a parent project; its ABI is checked by static_assert at compile time',
                 )
                 rgmin_abi_major = '1'
-                rgmin_abi_minor = '28'
+                rgmin_abi_minor = '43'
             endif
         else
             rgmin_abi_major = rgmin_cpp.get_define(
@@ -1306,9 +1388,9 @@ if not rgmin_opt.disabled()
                 dependencies: rgmin_dep,
             )
         endif
-        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 28
+        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 43
             error(
-                'rgmin C ABI 1.28 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
+                'rgmin C ABI 1.43 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
                     rgmin_abi_major,
                     rgmin_abi_minor,
                 ),
@@ -1343,32 +1425,75 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
     if anneal_dep.found()
         gpr_optim_args += ['-DUSE_ANNEAL']
         anneal_project = subproject('anneal')
-        # The library compiles against include/anneal-core.h. Install copies
-        # the other cbindgen output, subprojects/anneal/anneal-core.h, which
-        # nothing else builds.
-        cinstall_targets += [
-            anneal_project.get_variable('anneal_header_build'),
-            anneal_project.get_variable('anneal_header_intree'),
-        ]
-        if get_option('default_library') == 'static' and anneal_dep.type_name() == 'internal'
-            # A static libgpr_optim is a thin archive, and ar refuses to
-            # absorb the cargo-built archive the dependency hands over as a
-            # source. The archive stays a link argument; the generated header
-            # joins the sources and the archive gates the library's link.
-            gpr_optim_sources += anneal_project.get_variable(
-                'anneal_header_intree',
-            )
-            openblas_uma_link_depends += [
-                anneal_project.get_variable('anneal_cargo'),
-            ]
-            gpr_optim_deps += anneal_dep.partial_dependency(
-                compile_args: true,
-                includes: true,
-                link_args: true,
-                links: true,
+        # cbindgen writes this header into the build tree. The pin also has
+        # a target that writes include/anneal-core.h into the git checkout.
+        # Nothing in this build depends on that target: a test build must
+        # leave the pin's tracked files untouched.
+        anneal_header = anneal_project.get_variable('anneal_header_build')
+        _anneal_raw = anneal_project.get_variable('anneal_cargo')
+        if host_machine.system() == 'linux' and anneal_dep.type_name() == 'internal'
+            # objcopy's default follows how binutils was built. -D makes the
+            # ar header deterministic even when that default stores the wall
+            # clock. The rewrite is a build output; the pin's script stays
+            # the upstream file.
+            anneal_archive = custom_target(
+                'anneal-deterministic-archive',
+                input: _anneal_raw,
+                output: 'libanneal_core.a',
+                command: [
+                    find_program('objcopy'),
+                    '--enable-deterministic-archives',
+                    '@INPUT@',
+                    '@OUTPUT@',
+                ],
+                build_by_default: true,
             )
         else
-            gpr_optim_deps += anneal_dep
+            anneal_archive = _anneal_raw
+        endif
+        cinstall_targets += anneal_header
+        openblas_uma_link_depends += anneal_archive
+        # includes keeps dlpack on the search path. sources stays off so
+        # the checkout header target is not built. link_args stays off so
+        # the link uses the sealed archive rather than the cargo output.
+        gpr_optim_deps += anneal_dep.partial_dependency(
+            compile_args: true,
+            includes: true,
+            link_args: false,
+            links: false,
+            sources: false,
+        )
+        # The partial above drops the archive path and, with it, the nested
+        # Rust system libraries. Restore the ones the pin's dependency adds.
+        if anneal_dep.type_name() == 'internal'
+            gpr_optim_deps += dependency('threads')
+            if host_machine.system() == 'linux'
+                gpr_optim_deps += [
+                    cpp_compiler.find_library('dl', required: true),
+                    cpp_compiler.find_library('m', required: true),
+                ]
+            elif host_machine.system() == 'windows'
+                gpr_optim_deps += [
+                    cpp_compiler.find_library('ws2_32', required: true),
+                    cpp_compiler.find_library('userenv', required: true),
+                    cpp_compiler.find_library('bcrypt', required: true),
+                    cpp_compiler.find_library('ntdll', required: true),
+                ]
+            endif
+        endif
+        if get_option('default_library') == 'static' and anneal_dep.type_name() == 'internal'
+            # A static libgpr_optim is a thin archive, and ar refuses to
+            # absorb the cargo-built archive handed over as a source. The
+            # archive stays a link argument; link_depends orders it.
+            gpr_optim_deps += declare_dependency(
+                sources: anneal_header,
+                link_args: [anneal_archive.full_path()],
+            )
+        else
+            gpr_optim_deps += declare_dependency(
+                sources: [anneal_header, anneal_archive],
+                link_args: [anneal_archive.full_path()],
+            )
         endif
         if get_option('with_tests')
             # The Cargo suite creates its own test threads and runs alone
@@ -1448,6 +1573,13 @@ if get_option('use_rgpot_nwchem')
         )
     endif
 endif
+# rgpot's use_openmp is a boolean: off builds its cell walk serially and
+# leaves no OpenMP flag or runtime on librgpot or its consumers.
+_rgpot_opts += [
+    'use_openmp=' + (
+        (get_option('use_openmp') or get_option('use_openmp_local_oracle')) ? 'true' : 'false'
+    ),
+]
 rgpot_engine_abi_stamp_source = files(
     'gpr/potentials/RgpotEngineAbiStamp.cc',
 )
@@ -1525,7 +1657,31 @@ if get_option('with_tests') and _rgpot_builds_potserv
     )
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+# rgpot_dep carries -fopenmp from the cell-walk OpenMP dependency. The
+# umbrella library links that runtime itself. When this project is not
+# using OpenMP, drop the compile flags and take rgpot_dep_no_openmp, which
+# keeps every non-OpenMP link argument. A missing variable is a configure
+# error. Do not fall back to link_args: false, which would also drop the
+# fast-list archive, -ldl, -pthread and the Fortran runtime, and do not
+# keep link_args from the OpenMP-bearing dependency.
+if not get_option('use_openmp') and not get_option('use_openmp_local_oracle')
+    rgpot_dep = declare_dependency(
+        dependencies: rgpot_proj.get_variable('rgpot_dep_no_openmp').partial_dependency(
+            compile_args: false,
+            includes: true,
+            link_args: true,
+            links: true,
+        ),
+        compile_args: rgpot_proj.get_variable('_args'),
+    )
+endif
 if get_option('do_install')
+    # R and Julia preload this filename. It is the subproject SONAME on
+    # Linux, not a suffix written into those packages.
+    rgpot_soname = ''
+    if host_machine.system() == 'darwin'
+        rgpot_soname = 'librgpot.dylib'
+    endif
     # rgpot-lj and the engines under engines/<name>/ are installed by
     # scripts/install_built_engines.py, and only when the build produced
     # them. They are not install targets here, and the consumer does not
@@ -1541,9 +1697,12 @@ if get_option('do_install')
         # disables the call that receives it, so get_variable takes no
         # disabler default.
         _rgpot_soversion = rgpot_proj.get_variable('rgpot_cxx_soversion', '')
+        if _rgpot_soversion != ''
+            rgpot_soname = 'librgpot.so.' + _rgpot_soversion
+        endif
         _rgpot_shipped = []
         foreach _candidate : [
-            ['rgpot', 'librgpot.so.' + _rgpot_soversion],
+            ['rgpot', rgpot_soname],
             ['rgpot_mpi_lib', 'librgpot_mpi.so.3'],
         ]
             _lib = rgpot_proj.get_variable(_candidate[0])
@@ -1552,7 +1711,7 @@ if get_option('do_install')
             endif
         endforeach
         foreach _shipped : _rgpot_shipped
-            if _rgpot_soversion != ''
+            if rgpot_soname != ''
                 cinstall_targets += custom_target(
                     _shipped[1].underscorify(),
                     input: _shipped[0],
@@ -1791,6 +1950,287 @@ libgpr_canonical_tiles = shared_library(
     install_rpath: gpr_wheel_rpath,
 )
 gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
+
+# Build provenance. The built-in generator always writes the primary build
+# SBOM; eb-stack adds a recipe-level companion when it is available.
+if get_option('with_python')
+    py = import('python').find_installation(pure: false)
+    # One nanobind: the package this interpreter imports. wrap_mode=forcefallback
+    # would otherwise compile _core against the vendored 2.10.2 headers while the
+    # GIL probe preprocesses a different import. A missing import is an error.
+    nb_resolved = run_command(
+        py,
+        files('python' / 'resolve_nanobind.py'),
+        check: true,
+    ).stdout().strip().split('\n')
+    if nb_resolved.length() != 7
+        error(
+            'nanobind resolution did not return version, includes, source, header hash, cmake dir, and source dir',
+        )
+    endif
+    nb_version = nb_resolved[0]
+    nb_include = nb_resolved[1]
+    nb_robin = nb_resolved[2]
+    nb_source = nb_resolved[3]
+    nb_header_sha = nb_resolved[4]
+    nb_cmake = nb_resolved[5]
+    nb_srcdir = nb_resolved[6]
+endif
+
+sbom_mode = get_option('sbom')
+sbom_enabled = sbom_mode != 'disabled'
+if get_option('with_python')
+    _sbom_python = py
+    _sbom_python_version = py.language_version()
+else
+    _sbom_python = find_program('python3')
+    _sbom_python_version = _sbom_python.version()
+endif
+if sbom_enabled
+    # The generator needs Python 3.11 (requires-python), and checks every
+    # license expression against the SPDX license list with the
+    # license-expression package.
+    _sbom_unavailable = ''
+    if not _sbom_python_version.version_compare('>=3.11')
+        _sbom_unavailable = '-Dsbom=@0@ needs Python 3.11 or newer; @1@ is @2@'.format(
+            sbom_mode,
+            _sbom_python.full_path(),
+            _sbom_python_version,
+        )
+    else
+        _sbom_licensing = run_command(
+            _sbom_python,
+            '-c',
+            'import license_expression',
+            check: false,
+        )
+        if _sbom_licensing.returncode() != 0
+            _sbom_unavailable = '-Dsbom=@0@ needs the license-expression Python package in @1@: @2@'.format(
+                sbom_mode,
+                _sbom_python.full_path(),
+                _sbom_licensing.stderr().strip(),
+            )
+        endif
+    endif
+    if _sbom_unavailable != ''
+        if sbom_mode == 'enabled'
+            error(_sbom_unavailable)
+        endif
+        message(_sbom_unavailable + '; building without the SBOM')
+        sbom_mode = 'disabled'
+        sbom_enabled = false
+    endif
+endif
+configure_file(
+    input: 'scripts/sbom-mode.txt.in',
+    output: 'sbom-mode.txt',
+    configuration: {'MODE': sbom_mode},
+)
+if sbom_enabled
+    sbom_inputs = files(
+        'scripts/gen_in_tree_sbom.py',
+        'meson.build',
+        'meson_options.txt',
+        'pyproject.toml',
+    )
+    if get_option('with_python')
+        sbom_inputs += files('python/resolve_nanobind.py')
+    endif
+    # libgpr_optim compiles the digest header this target writes, so the
+    # generator would otherwise race the libraries it hashes. depends: is
+    # the link_with / cargo target for each in-tree library. A missing
+    # file is an error in the generator; it does not hash a system copy.
+    # Each row is name@@subproject@@crate@@path. The generator reads every
+    # version and license from that subproject's own metadata (Meson project,
+    # wrap, Cargo manifest, or vendored source); none is written here.
+    sbom_library_targets = []
+    sbom_library_specs = []
+    sbom_library_targets += libgpr_canonical_tiles
+    sbom_library_specs += 'gpr_canonical_tiles@@@@@@' + libgpr_canonical_tiles.full_path()
+    _core_math_lib = core_math_project.get_variable('core_math_lib')
+    sbom_library_targets += _core_math_lib
+    sbom_library_specs += 'core-math@@core-math@@@@' + _core_math_lib.full_path()
+    if minimage_dep.type_name() == 'internal'
+        _minimage_lib = subproject('minimage').get_variable('minimage_cargo')[1]
+        sbom_library_targets += _minimage_lib
+        sbom_library_specs += 'minimage@@minimage@@minimage@@' + _minimage_lib.full_path()
+    endif
+    if linkcell_dep.type_name() == 'internal'
+        _linkcell_lib = subproject('linkcell').get_variable('linkcell_cargo')[1]
+        sbom_library_targets += _linkcell_lib
+        sbom_library_specs += 'linkcell@@linkcell@@linkcell@@' + _linkcell_lib.full_path()
+    endif
+    if get_option('use_readcon') and is_variable('readcon_proj')
+        _readcon_cargo = readcon_proj.get_variable('readcon_cargo')
+        _readcon_lib = get_option('default_library') == 'static' ? _readcon_cargo[1] : _readcon_cargo[0]
+        sbom_library_targets += _readcon_lib
+        sbom_library_specs += 'readcon-core@@readcon-core@@readcon-core@@' + _readcon_lib.full_path()
+    endif
+    if use_readcon_db and readcon_db_dep.type_name() == 'internal'
+        _readcon_db_cargo = subproject('readcon-db').get_variable(
+            'readcon_cargo',
+        )
+        _readcon_db_lib = get_option('default_library') == 'static' ? _readcon_db_cargo[1] : _readcon_db_cargo[0]
+        sbom_library_targets += _readcon_db_lib
+        sbom_library_specs += 'readcon-db@@readcon-db@@readcon-db@@' + _readcon_db_lib.full_path()
+    endif
+    if is_variable('rgmin_dep') and rgmin_dep.found() and rgmin_dep.type_name() == 'internal'
+        _rgmin_lib = subproject('rgmin').get_variable('rgmin_cargo')[1]
+        sbom_library_targets += _rgmin_lib
+        sbom_library_specs += 'rgmin@@rgmin@@rgmin@@' + _rgmin_lib.full_path()
+    endif
+    if is_variable('anneal_project')
+        _anneal_lib = anneal_archive
+        sbom_library_targets += _anneal_lib
+        sbom_library_specs += 'anneal-core@@anneal@@anneal-core@@' + _anneal_lib.full_path()
+    endif
+    _rgpot_lib = rgpot_proj.get_variable('rgpot')
+    sbom_library_targets += _rgpot_lib
+    sbom_library_specs += 'rgpot@@rgpot@@@@' + _rgpot_lib.full_path()
+    # Vendored vesin is an internal dependency. A system vesin has no
+    # in-tree archive and is hashed only if Meson recorded it as external.
+    # vesin_dep inherits rgpot's project version, so it is not vesin's.
+    _vesin_dep = rgpot_proj.get_variable('vesin_dep')
+    if _vesin_dep.type_name() == 'internal'
+        _vesin_lib = rgpot_proj.get_variable('vesin_int')
+        sbom_library_targets += _vesin_lib
+        sbom_library_specs += 'vesin@@rgpot@@@@' + _vesin_lib.full_path()
+    endif
+    sbom_in_tree_manifest = meson.project_build_root() / 'sbom-in-tree-libraries.json'
+    # Rewritten only when its bytes change; the generator's depfile lists it.
+    run_command(
+        _sbom_python,
+        files('scripts/sbom_manifest.py'),
+        sbom_in_tree_manifest,
+        sbom_library_specs,
+        check: true,
+    )
+    sbom_python_manifest = meson.project_build_root() / 'sbom-python-components.json'
+    sbom_extra_args = []
+    if get_option('with_python')
+        run_command(
+            _sbom_python,
+            files('scripts/sbom_manifest.py'),
+            '--python',
+            sbom_python_manifest,
+            nb_version,
+            nb_include,
+            nb_robin,
+            nb_source,
+            nb_header_sha,
+            check: true,
+        )
+        sbom_extra_args += ['--python-components', sbom_python_manifest]
+    else
+        run_command(
+            _sbom_python,
+            files('scripts/sbom_manifest.py'),
+            '--remove',
+            sbom_python_manifest,
+            check: true,
+        )
+    endif
+    gpr_sbom_gen = custom_target(
+        'gpridge-sbom',
+        input: sbom_inputs,
+        output: [
+            'gpridge.cdx.json',
+            'gpridge.spdx.json',
+            'gpridge.spdx3.json',
+            'gpridge.sbom.sha256',
+            'gpr_sbom_digest.h',
+        ],
+        depfile: 'gpridge-sbom.d',
+        depends: sbom_library_targets,
+        command: [
+            _sbom_python,
+            '@INPUT0@',
+            '--source-root',
+            meson.project_source_root(),
+            '--meson-info',
+            meson.project_build_root() / 'meson-info',
+            '--name',
+            'gpr_optim',
+            '--version',
+            meson.project_version(),
+            '--cdx',
+            '@OUTPUT0@',
+            '--spdx',
+            '@OUTPUT1@',
+            '--spdx3',
+            '@OUTPUT2@',
+            '--sha',
+            '@OUTPUT3@',
+            '--header',
+            '@OUTPUT4@',
+            '--depfile',
+            '@DEPFILE@',
+            '--in-tree-manifest',
+            sbom_in_tree_manifest,
+        ] + sbom_extra_args,
+        # A wheel (do_install=false) carries the copy in gpr_optim/sbom only.
+        install: get_option('do_install'),
+        install_dir: [
+            get_option('datadir') / 'gpridge' / 'sbom',
+            get_option('datadir') / 'gpridge' / 'sbom',
+            get_option('datadir') / 'gpridge' / 'sbom',
+            get_option('datadir') / 'gpridge' / 'sbom',
+            false,
+        ],
+        build_by_default: true,
+    )
+    gpr_sbom_digest_h = gpr_sbom_gen[4]
+
+    eb_stack = find_program('eb-stack', required: false)
+    eb_stack_package_inspect = false
+    if eb_stack.found()
+        eb_stack_package_inspect = run_command(
+            eb_stack,
+            'package',
+            'inspect',
+            '--help',
+            check: false,
+        ).returncode() == 0
+    endif
+    if eb_stack_package_inspect
+        custom_target(
+            'gpridge-recipe-sbom',
+            input: files(
+                'scripts/gen_recipe_sbom.py',
+                'packaging/spack/packages/gpridge/package.py',
+            ),
+            output: ['gpridge.recipe.cdx.json', 'gpridge.recipe.sbom.sha256'],
+            command: [
+                _sbom_python,
+                '@INPUT0@',
+                '--eb-stack',
+                eb_stack.full_path(),
+                '--source',
+                '@INPUT1@',
+                '--output',
+                '@OUTPUT0@',
+                '--sha',
+                '@OUTPUT1@',
+            ],
+            install: get_option('do_install'),
+            install_dir: [
+                get_option('datadir') / 'gpridge' / 'sbom',
+                get_option('datadir') / 'gpridge' / 'sbom',
+            ],
+            build_by_default: true,
+        )
+    endif
+else
+    sbom_header = configuration_data()
+    sbom_header.set_quoted('GPR_SBOM_SHA256', '')
+    sbom_header.set_quoted('GPR_SOURCE_DATE_EPOCH', '')
+    gpr_sbom_digest_h = configure_file(
+        input: 'scripts/gpr_sbom_digest.h.in',
+        output: 'gpr_sbom_digest.h',
+        configuration: sbom_header,
+    )
+endif
+gpr_optim_sources += gpr_sbom_digest_h
 
 libgpr_optim = library(
     'gpr_optim',
@@ -2363,6 +2803,7 @@ if get_option('do_install')
             get_option('b_sanitize'),
             '--requires=' + minimage_pc_requires,
             '--extra-libs=' + minimage_pc_libs,
+            '--extra-cflags=' + eigen_consumer_cflags,
             '--variable',
             'c_abi_major=' + c_abi_major,
             '--variable',
@@ -2379,6 +2820,8 @@ if get_option('do_install')
             'changelog_url=https://github.com/TheochemUI/gpridge/blob/main/CHANGELOG.md',
             '--variable',
             'paper_url=https://arxiv.org/abs/2611.20591',
+            '--variable',
+            'rgpot_soname=' + rgpot_soname,
             '--output',
             '@OUTPUT@',
         ],
@@ -2408,6 +2851,7 @@ if get_option('do_install')
             get_option('b_sanitize'),
             '--cxx-runtime',
             host_machine.system() == 'darwin' ? 'c++' : 'stdc++',
+            '--eigen-include=' + eigen_consumer_include,
             '--config',
             '@OUTPUT0@',
             '--version-file',
@@ -2418,6 +2862,12 @@ if get_option('do_install')
         build_by_default: true,
     )
 endif
+
+# libquadmath is linked only for targets that call it. __float128
+# arithmetic is a compiler builtin and is not on this list. The
+# introspection test reads the same names and rejects every other
+# -lquadmath, including the old name-comparison hits.
+quadmath_link_targets = []
 
 if get_option('with_tests')
     sanitizer_runtime_preload = []
@@ -2767,6 +3217,24 @@ if get_option('with_tests')
                 timeout: 60,
             )
         endif
+        capi_shutdown_probe = shared_library(
+            'capi_shutdown_probe',
+            'tests/gpr/CapiShutdownProbe.cpp',
+            install: false,
+            dependencies: [gpr_optim_dep],
+            link_with: [libgpr_optim],
+        )
+        test(
+            'test_capi_shutdown',
+            find_program('python3'),
+            args: [
+                meson.project_source_root() / 'tests/gpr/capi_shutdown.py',
+                '--probe',
+                capi_shutdown_probe,
+            ],
+            env: shutdown_env,
+            timeout: 60,
+        )
         # Every shell, C, C++, Fortran and Rust block of the documentation
         # (org pages, README, Markdown pages) runs as written against this
         # build, and every output listing is checked against what the block
@@ -2800,6 +3268,64 @@ if get_option('with_tests')
                 timeout: 900,
             )
         endforeach
+        training_policy_doc = (
+            meson.project_source_root() / 'docs/orgmode/howto/training_policy.org'
+        )
+        doc_py_runner = (
+            meson.project_source_root() / 'scripts/run_python_with_build_package.py'
+        )
+        if get_option('with_python')
+            test(
+                'docs_example_docs_orgmode_howto_training_policy_org',
+                py,
+                args: [
+                    doc_py_runner,
+                    '--build-dir',
+                    meson.project_build_root(),
+                    '--source-dir',
+                    meson.project_source_root(),
+                    '--require-extension',
+                    '--',
+                    '@PYTHON@',
+                    doc_runner,
+                    training_policy_doc,
+                    '--strict',
+                    '--python',
+                    '@PYTHON@',
+                    '--build-dir',
+                    meson.project_build_root(),
+                ],
+                env: test_env,
+                depends: [gprn, gprd, libgpr_optim, gpr_py_core],
+                suite: 'docs',
+                timeout: 300,
+            )
+        else
+            test(
+                'docs_example_docs_orgmode_howto_training_policy_org',
+                find_program('python3'),
+                args: [
+                    doc_py_runner,
+                    '--build-dir',
+                    meson.project_build_root(),
+                    '--source-dir',
+                    meson.project_source_root(),
+                    '--',
+                    '@PYTHON@',
+                    doc_runner,
+                    training_policy_doc,
+                    '--strict',
+                    '--python',
+                    '@PYTHON@',
+                    '--build-dir',
+                    meson.project_build_root(),
+                ],
+                env: test_env,
+                depends: [gprn, gprd, libgpr_optim],
+                suite: 'docs',
+                timeout: 300,
+            )
+        endif
         test(
             'docs_example_lint',
             find_program('python3'),
@@ -2954,6 +3480,7 @@ if get_option('do_install')
             'BayesianQuadrature.h',
             'BayesianQuadratureMoments.h',
             'ExpectedImprovement.h',
+            'FreeEnergySurrogate.h',
             'ParameterSearch.h',
             'ScalarGaussianProcess.h',
             'StationaryKernel.h',
@@ -2999,10 +3526,12 @@ if get_option('do_install')
             'CovarianceEquilibration.h',
             'CusolverBackend.h',
             'DenseFactorOperations.h',
+            'DenseFactorTrace.h',
             'DenseLLTInverse.h',
             'DistributedState.h',
             'EigenBackend.h',
             'EnvironmentGpuExecutor.h',
+            'ExactSchur.h',
             'ExactSum.h',
             'FixedOrderKernels.h',
             'TileProduct.h',
@@ -3055,6 +3584,7 @@ if get_option('do_install')
             'ParamOpt.h',
             'PermutationUtils.h',
             'PhaseTimers.h',
+            'PosteriorDerivatives.h',
             'RFFFeatureSelection.h',
             'RFFModel.h',
             'RgminAbi.h',
@@ -3070,7 +3600,9 @@ if get_option('do_install')
             'TrustRadius.h',
         ],
         'gpr/ml/gp': [
+            'ExtendedReal.h',
             'PairLocalKernel.h',
+            'RigidNullDeflation.h',
             'StableBasis.h',
         ],
         'gpr/ml/laplace': [
@@ -3101,10 +3633,14 @@ if get_option('do_install')
         'gpr/optimization': [
             'CoordinateResolution.h',
             'GPMinimizer.h',
+            'HarmonicPrefactor.h',
             'LBFGS.h',
             'RgminStep.h',
+            'SecantCurvature.h',
+            'SecantHessian.h',
             'SketchedHessianH0.h',
             'StencilIndex.h',
+            'VibrationalStencil.h',
         ],
         'gpr/policy': [
             'TrainingPolicy.h',

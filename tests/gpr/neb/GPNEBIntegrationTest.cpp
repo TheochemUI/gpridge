@@ -537,6 +537,60 @@ TEST(GPNEBTest, WallClockStopsWithinOneOracleCallAndReturnsMeasuredBand)
     EXPECT_TRUE(result.path->image(result.path->numImages() - 1).evaluated);
 }
 
+TEST(GPNEBTest, RefusedSecantConsistencyProbeIsAnOracleFailureNotAnError)
+{
+    using namespace gpr::neb;
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    int calls = 0;
+    int refused = 0;
+    ActiveLearningSession session;
+    // The probe is the first call after the two endpoints: the comparison of
+    // the Hessian action with the secant is what asks for it.
+    const auto oracle = [&](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        const Eigen::Vector3d separation =
+            positions.tail<3>() - positions.head<3>();
+        Eigen::VectorXd gradient(6);
+        gradient.head<3>() = -separation;
+        gradient.tail<3>() = separation;
+        if (calls == 3) {
+            ++refused;
+            return {std::numeric_limits<double>::quiet_NaN(), gradient};
+        }
+        return {0.5 * separation.squaredNorm(), gradient};
+    };
+    GPNEBConfig config;
+    config.mode = NEBMode::GP_OIE;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.use_idpp = false;
+    config.max_outer_iter = 2;
+    config.max_inner_iter_gp = 20;
+    config.climbing_image = false;
+    config.conv_tol = 1e-12;
+    config.verbose = false;
+    config.secant_hessian.method = gpr::optim::SecantHessianMethod::Bofill;
+    config.secant_hessian.consistency_check = true;
+    config.secant_hessian.consistency_relative_tolerance = 0.0;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    GPNEBResult result;
+    ASSERT_NO_THROW(
+        result = gpNEB(oracle, initial, final_state, 3, config, &session));
+
+    ASSERT_EQ(refused, 1);
+    EXPECT_GE(session.secantCounts().consistency_rejections, 1);
+    EXPECT_EQ(result.oracle_calls, calls)
+        << "the refused probe is an oracle call and is counted once";
+}
+
 TEST(GprnOracleTest, WallClockIsCheckedBeforeEveryPotentialCall)
 {
     int calls = 0;

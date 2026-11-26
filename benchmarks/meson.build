@@ -16,6 +16,7 @@ executable(
     'bench_training_product.cpp',
     dependencies: [gpr_optim_deps, gpr_optim_dep],
     cpp_args: gpr_optim_args,
+    link_args: 'bench_training_product' in quadmath_link_targets ? ['-lquadmath'] : [],
     link_language: 'cpp',
     install: false,
 )
@@ -33,6 +34,16 @@ executable(
     'bench_sexpatcf',
     'bench_sexpatcf.cpp',
     dependencies: [gbench_dep, gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_language: 'cpp',
+    install: false,
+)
+
+# Own main so one run is deterministic under callgrind; see the file header.
+executable(
+    'bench_mean_hessian',
+    'bench_mean_hessian.cpp',
+    dependencies: [gpr_optim_deps, gpr_optim_dep],
     cpp_args: gpr_optim_args,
     link_language: 'cpp',
     install: false,
@@ -153,3 +164,12 @@ if linalg_backend == 'kokkos'
         link_language: 'cpp', install: false,
     )
 endif
+
+executable(
+    'bench_radial_mean_derivatives',
+    'bench_radial_mean_derivatives.cpp',
+    dependencies: [gbench_dep, gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_language: 'cpp',
+    install: false,
+)

@@ -90,6 +90,9 @@ measures at a converged midpoint as the validation reads it: the mass-weighted
 Hessian on the vibrational complement, signed against the norm of its
 antisymmetric part, with every weak mode refined by four more gradients. A
 midpoint that this stencil shows to be a higher-order saddle is not reported.
+=--vibrational-stencil vibrational= measures only the vibrational
+directions. That resolution is the measured block and can call a
+borderline mode resolved where the full stencil leaves it unresolved.
 The refinement rows are retained. An order-one partitioned RFO search on the
 surrogate, or a measured walk when the surrogate pulls it back, leaves the
 point along the negative mode, and the dimer runs again from there. Refused
