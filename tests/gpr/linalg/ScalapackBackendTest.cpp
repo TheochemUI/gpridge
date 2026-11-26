@@ -608,13 +608,14 @@ TEST(ScalapackBackendTest, CachedFactorSchurErrorMatchesOneRank)
     configureLinalgThreads(1);
     configureTileThreads(1);
 
-    constexpr int n = 17;
+    // A smooth exponential kernel rounds to the same Schur bound under
+    // MPI_SUM. The residual of this Hilbert factor does not: the double
+    // reduction follows the rank tree, and exact_sum_bcast does not.
+    constexpr int n = 8;
     gpr::EigenMatrix covariance(n, n);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
-            covariance(i, j) =
-                std::exp(-0.13 * std::abs(i - j)) + (i == j ? 0.1 : 0.0);
-    }
+            covariance(i, j) = 1.0 / (1.0 + i + j);
     const auto relative_error = [&](MPI_Comm comm, bool* factored) {
         BackendContext context(std::make_shared<MpiCommunicator>(comm));
         auto& state = context.distributed();
