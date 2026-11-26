@@ -87,8 +87,8 @@ and reads a field only when the size the plugin writes covers that field, so
 =rgpot_engine_hvp= is called only when the symbol is present and
 =analytic_hvp= is set. =rgpot_engine_taylor_jet= is called only for an order
 the plugin's =jet_order= serves, and a non-finite position, direction or cell,
-or a negative report scale, is rejected. No input range may overlap the
-=order * n_coord= output. =rgpot_engine_set_cache= and
+or a negative report scale, is rejected. Inputs and output must not overlap.
+=rgpot_engine_set_cache= and
 =rgpot_engine_cache_counts= are used when the plugin exports them.
 =rgpot_engine_unload_policy= is honoured only when the stamp minor is 7 or
 later and the symbol returns =RGPOT_ENGINE_UNLOAD_SAFE=.
