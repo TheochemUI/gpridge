@@ -628,11 +628,12 @@ void populateUncertainty(const toml::table& root,
 {
     const auto* table = tableAt(root, "uncertainty");
     if (!table) return;
-    rejectUnknownKeys(*table,
-                      {"mode", "variance_arm", "rff_features",
-                       "rff_force_tol_fraction", "accept_tau",
-                       "accept_tau_relative", "inner_unc_relative"},
-                      "uncertainty");
+    rejectUnknownKeys(
+        *table,
+        {"mode", "variance_arm", "rff_features", "rff_force_tol_fraction",
+         "accept_tau", "accept_tau_relative", "inner_unc_relative",
+         "stable_posterior_variance"},
+        "uncertainty");
     auto options = params.getUncertainty();
     setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
         options.setMode(parseUncertaintyModeToml(value));
@@ -677,6 +678,9 @@ void populateUncertainty(const toml::table& root,
     setIfPresent<double>(*table, "inner_unc_relative", [&](const auto& value) {
         options.setInnerUncRelative(value);
     });
+    setIfPresent<bool>(
+        *table, "stable_posterior_variance",
+        [&](const auto& value) { options.setStablePosteriorVariance(value); });
 }
 
 void populateAcquisition(const toml::table& root,
@@ -865,9 +869,8 @@ void populateOracle(const toml::table& root,
 {
     const auto* oracle = tableAt(root, "oracle");
     if (!oracle) return;
-    rejectUnknownKeys(*oracle,
-                      {"potential", "parameters", "metatomic", "plugin"},
-                      "oracle");
+    rejectUnknownKeys(
+        *oracle, {"potential", "parameters", "metatomic", "plugin"}, "oracle");
     setIfPresent<std::string>(*oracle, "potential", [&](const auto& value) {
         params.setPotential(value.c_str());
     });
@@ -879,18 +882,15 @@ void populateOracle(const toml::table& root,
                           {"plugin_name", "library_path", "params_path"},
                           "oracle.plugin");
         auto fields = params.initOraclePlugin();
-        setIfPresent<std::string>(*plugin, "plugin_name",
-                                  [&](const auto& value) {
-                                      fields.setPluginName(value.c_str());
-                                  });
-        setIfPresent<std::string>(*plugin, "library_path",
-                                  [&](const auto& value) {
-                                      fields.setLibraryPath(value.c_str());
-                                  });
-        setIfPresent<std::string>(*plugin, "params_path",
-                                  [&](const auto& value) {
-                                      fields.setParamsPath(value.c_str());
-                                  });
+        setIfPresent<std::string>(
+            *plugin, "plugin_name",
+            [&](const auto& value) { fields.setPluginName(value.c_str()); });
+        setIfPresent<std::string>(
+            *plugin, "library_path",
+            [&](const auto& value) { fields.setLibraryPath(value.c_str()); });
+        setIfPresent<std::string>(
+            *plugin, "params_path",
+            [&](const auto& value) { fields.setParamsPath(value.c_str()); });
         if (fields.getLibraryPath().size() == 0)
             throw std::invalid_argument("oracle.plugin needs library_path");
     }

@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "CovarianceEquilibration.h"
+#include "ExactSchur.h"
 #include "KokkosDeviceOps.h"
 #include "KokkosFactor.h"
 #include "TeamFactor.h"
@@ -109,6 +110,13 @@ Eigen::VectorXd forward_solve_mat_colwise_squared_norm(const EigenMatrix& L,
 {
     const EigenMatrix X = forward_solve_mat(L, B);
     return X.colwise().squaredNorm().transpose();
+}
+
+Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
+                                           const EigenMatrix& B,
+                                           const Eigen::VectorXd& prior)
+{
+    return borderedCholeskyDiagonal(prior, forward_solve_mat(L, B), L);
 }
 
 EigenMatrix cholesky_inverse(const EigenMatrix& L)
@@ -443,6 +451,66 @@ double KokkosFactor::halfLogDeterminant() const
     Kokkos::deep_copy(host, Kokkos::subview(total_view, 0));
     state.stats.result_download_bytes += sizeof(double);
     return result;
+}
+
+double KokkosFactor::lowerFrobeniusNorm() const
+{
+    auto& state = *workspace_.impl_;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.rejectFinalized();
+    if (order_ <= 0) return 0.0;
+    const auto factor = state.factor;
+    const int n = order_;
+    double squares = 0.0;
+    Kokkos::parallel_reduce(
+        "gpr resident factor frobenius norm",
+        Kokkos::RangePolicy<detail::exec_space>(0, n),
+        KOKKOS_LAMBDA(const int row, double& sum) {
+            double partial = 0.0;
+            for (int column = 0; column <= row; ++column)
+                partial += factor(row, column) * factor(row, column);
+            sum += partial;
+        },
+        squares);
+    state.stats.result_download_bytes += sizeof(double);
+    return std::sqrt(squares);
+}
+
+double KokkosFactor::schurRelativeError() const
+{
+    if (order_ <= 0) return std::numeric_limits<double>::epsilon();
+    const double frobenius = lowerFrobeniusNorm();
+    // Same residual bound as upperInverseNorm1. The column-sum lift alone
+    // leaves out the triangular-solve error.
+    const EigenMatrix identity = EigenMatrix::Identity(order_, order_);
+    const EigenMatrix inverse_columns = forward(identity);
+    const double infinity = std::numeric_limits<double>::infinity();
+    double inverse_norm = infinity;
+    if (inverse_columns.rows() == order_ && inverse_columns.cols() == order_ &&
+        inverse_columns.allFinite()) {
+        EigenMatrix factor(order_, order_);
+        {
+            auto& state = *workspace_.impl_;
+            std::lock_guard<std::mutex> lock(state.mutex);
+            state.rejectFinalized();
+            detail::to_eigen(state.factor, factor);
+        }
+        factor.triangularView<Eigen::StrictlyUpper>().setZero();
+        if (factor.allFinite()) {
+            const double computed =
+                inverse_columns.cwiseAbs().colwise().sum().maxCoeff();
+            const EigenMatrix residual = identity - factor * inverse_columns;
+            const double residual_norm =
+                residual.allFinite()
+                    ? residual.cwiseAbs().colwise().sum().maxCoeff()
+                    : infinity;
+            const double factor_norm =
+                factor.cwiseAbs().colwise().sum().maxCoeff();
+            inverse_norm = upperInverseNorm1FromResidual(
+                computed, residual_norm, factor_norm, order_);
+        }
+    }
+    return choleskySchurRelativeError(order_, frobenius, inverse_norm);
 }
 
 EigenMatrix KokkosFactor::forward(const EigenMatrix& rhs) const

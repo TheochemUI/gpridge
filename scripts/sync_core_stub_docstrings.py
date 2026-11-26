@@ -22,9 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CPP = ROOT / "python" / "gpr_optim" / "_core.cpp"
 PYI = ROOT / "python" / "gpr_optim" / "_core.pyi"
 
-_CLASS_RE = re.compile(
-    r'nb::class_<[^>\n]*>\s*\(\s*m\s*,\s*"(\w+)"', re.M
-)
+_CLASS_RE = re.compile(r'nb::class_<[^>\n]*>\s*\(\s*m\s*,\s*"(\w+)"', re.M)
 _DEF_RE = re.compile(
     r'\.(?:def|def_static|def_prop_ro|def_prop_rw|def_ro|def_rw)\(\s*"'
 )
@@ -40,9 +38,7 @@ def _parse_string(src: str, i: int) -> tuple[str, int]:
         if char == "\\":
             nxt = src[i + 1]
             out.append(
-                {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "'": "'"}.get(
-                    nxt, nxt
-                )
+                {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "'": "'"}.get(nxt, nxt)
             )
             i += 2
             continue
@@ -247,9 +243,7 @@ def _render(doc: str, indent: int) -> str:
     return body + "\n" + (" " * indent) + '"""'
 
 
-def _stale(
-    cpp_doc: str, pyi_doc: str, keys: list[str]
-) -> bool:
+def _stale(cpp_doc: str, pyi_doc: str, keys: list[str]) -> bool:
     if not pyi_doc or not cpp_doc:
         return False
     if _normalize(pyi_doc) == _normalize(cpp_doc):

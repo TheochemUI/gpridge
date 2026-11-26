@@ -18,11 +18,9 @@ namespace gpr::io {
 namespace {
 
 // First schema whose omitted gpr.prior reads as the published defaults.
-// The number lives once, as currentSchemaVersion in schema/params.capnp.
-// Version 5 also adds the vibrational stencil fields. This alias follows
-// that constant.
-constexpr uint16_t kPublishedPriorSchemaVersion =
-    gpr::schema::CURRENT_SCHEMA_VERSION;
+// Version 5 publishes those defaults with the vibrational stencil. Version
+// 6 adds stablePosteriorVariance and does not move this threshold.
+constexpr uint16_t kPublishedPriorSchemaVersion = 5;
 
 gpr::neb::AcquisitionType mapAcquisition(gpr::schema::AcquisitionType a)
 {
@@ -432,10 +430,10 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
         params.getHsSvd().getPrincipledNugget());
     parameters.log_training_geometry.value = gp.getLogTrainingGeometry();
     parameters.log_rank_block_cholesky.value = gp.getLogRankBlockCholesky();
-    // currentSchemaVersion reads an omitted prior as the published defaults.
-    // A writer from an earlier schema, including a version 4 oraclePlugin
-    // message, that omitted it meant zeros, so that message keeps reading
-    // as zeros, which GP initialization rejects by name.
+    // Schema version 5 and later read an omitted prior as the published
+    // defaults. A writer from an earlier schema, including a version 4
+    // oraclePlugin message, that omitted it meant zeros, so that message
+    // keeps reading as zeros, which GP initialization rejects by name.
     if (params.getSchemaVersion() < kPublishedPriorSchemaVersion &&
         !gp.hasPrior()) {
         parameters.prior_mu.value = 0.0;
@@ -535,6 +533,7 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     config.rff_features = uncertainty.getRffFeatures();
     config.rff_force_tol_fraction = uncertainty.getRffForceTolFraction();
     config.inner_unc_relative = uncertainty.getInnerUncRelative();
+    config.stable_posterior_variance = uncertainty.getStablePosteriorVariance();
 
     // --- Shared GP conditioning blocks -----------------------------------
     auto hssvd = params.getHsSvd();
