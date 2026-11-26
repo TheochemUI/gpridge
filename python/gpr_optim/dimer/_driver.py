@@ -283,7 +283,12 @@ class GPDimer(ObservableDriver):
         params = default_parameters()
         # default_parameters() leaves the dimer separation, the rotation and
         # translation methods and every tolerance at zero; the search needs
-        # the settings gprd runs with.
+        # the settings gprd runs with. The update also carries the published
+        # Student-t prior parameters (prior_mu = 0, prior_nu = 20,
+        # prior_s2 = 1), which initialize() copies onto the Student-t
+        # magnitude, Gaussian length-scale, and log-normal priors before
+        # data-bearing setHyperparameters() sets separate scales for
+        # Student-t (target_variance) and Gaussian (seed_length_scale_**2).
         params.update(canonical_dimer_parameters(1 if self.verbose else 0))
         params["T_dimer"] = float(fmax)
         if self.convergence_force_norm is not None:

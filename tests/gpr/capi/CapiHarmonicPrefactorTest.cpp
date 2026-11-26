@@ -1592,6 +1592,44 @@ void expectRequestedHalves(gpr_neb_t neb, int n_coords)
     }
 }
 
+// A free atom has no vibrational complement. The surrogate half must store
+// that spectrum as Unavailable. Reducing the empty eigenvalue vector is
+// undefined and aborts before this outcome is stored.
+TEST(CapiHarmonicPrefactor, OneAtomSearchStoresEmptyVibrationalComplement)
+{
+    const double one_a[3] = {0.3, 0.0, 0.0};
+    const double one_b[3] = {-0.2, 0.0, 0.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.verbose = 0;
+    config.max_outer_iter = 1;
+    config.conv_tol = 1.0;
+    gpr_local_band_config_t local = gpr_local_band_config_defaults();
+    local.initial_sweep = 0;
+    local.inner_max = 1;
+    local.refit_iters = 0;
+    local.window = 4;
+    local.phase = 0;
+
+    ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
+    gpr_neb_t path =
+        gpr_neb_search_local(harmonicBowl, nullptr, nullptr, nullptr, one_a,
+                             one_b, 3, 1, &config, &local);
+    ASSERT_NE(path, nullptr) << gpr_last_error();
+    gpr_htst_half_t empty = freshHalf();
+    ASSERT_EQ(gpr_neb_result_prefactor(path, GPR_HTST_REACTANT, &empty, nullptr,
+                                       nullptr, 0),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(empty.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_EQ(empty.n_coords, 3);
+    EXPECT_EQ(empty.n_modes, 0);
+    EXPECT_EQ(empty.n_projected, 3);
+    EXPECT_NE(std::string(gpr_last_error()).find("no vibrational modes"),
+              std::string::npos)
+        << gpr_last_error();
+    gpr_neb_result_destroy(path);
+}
+
 TEST(CapiHarmonicPrefactor, LocalAndPeriodicNebReportRequestedHalves)
 {
     const double reactant[9] = {0.20, 0.00, 0.00, 0.00, 0.10,
