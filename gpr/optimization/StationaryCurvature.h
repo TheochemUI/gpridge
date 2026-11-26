@@ -134,7 +134,7 @@ inline StationaryCurvaturePosterior stationaryCurvaturePosterior(
         out.lower = -std::numeric_limits<double>::infinity();
         out.upper = std::numeric_limits<double>::infinity();
     }
-    // Solve c^2 - 2 |b| t = hypot(s_0, 2 s_b t) for t >= 0, where
+    // Solve c^2 - 2 abs(b) t = hypot(s_0, 2 s_b t) for t >= 0, where
     // s_0 is the discriminant spread at zero force. The cubic error shrinks
     // with the force being converged; using its value at the current force
     // can incorrectly declare every positive target unresolvable.

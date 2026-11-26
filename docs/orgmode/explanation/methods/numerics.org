@@ -31,9 +31,10 @@ spectrum at \(10^{-6}\) (=2937db94f=).
 *Status.* On develop, default in =gprn=, =gprd= and the C++ library
 (=23530462a=, =7b1169da7=, 2026-06-09). The Python =Surrogate= default is
 off. The paper campaign passes =--gp-hssvd false=
-(=docs/orgmode/howto/gp_settings.org=). The C API has no switch on develop. A
-switch, =gpr_model_set_hssvd_backend=, exists on =origin/feat/capi-hssvd-backend=
-(=909c3c085=, ABI 1.16). That commit is not an ancestor of develop.
+(=docs/orgmode/howto/gp_settings.org=). The C API selects the solver with
+=gpr_model_set_hssvd_backend= and the =use_hssvd_backend= field of
+=gpr_model_config_t= (ABI 1.19, #267). Zero keeps the HS-SVD default
+and =GPR_HSSVD_BACKEND_CHOLESKY= (2) selects Cholesky.
 
 *Use.* See [[file:../../howto/hssvd.org][Use the HS-SVD solver]]. The flags are
 =--gp-hssvd=, =--gp-hssvd-dual-chop-tol=, =--gp-hssvd-dual-lapack-rrr= and

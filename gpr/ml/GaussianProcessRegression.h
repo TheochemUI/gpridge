@@ -421,6 +421,12 @@ public:
         return initialized_;
     }
 
+    void setConditionedHessian(const Eigen::VectorXd& point,
+                               const Eigen::MatrixXd& hessian);
+    void clearConditionedHessians() noexcept;
+    [[nodiscard]] bool findConditionedHessian(
+        const Eigen::VectorXd& point, Eigen::MatrixXd& hessian_out) const;
+
     /// Select a coherent GP model family.
     ///
     /// CHEMGP / GPRD_ZBL restore classic joint energy-force configurations as
@@ -1252,6 +1258,12 @@ public:
     /// mean gradient.
     [[nodiscard]] bool calculateMeanHessian(const Coord& R,
                                             Eigen::MatrixXd& hessian);
+    /// The analytic part of prepareMeanHessian. Empty when this model's
+    /// mean has no analytic Hessian contraction; the returned action never
+    /// falls back to a stencil of the mean gradient. Unlike
+    /// prepareMeanHessian it also contracts the Cholesky weights of an
+    /// HS-SVD model whose stable basis was not built.
+    [[nodiscard]] MeanHessianAction prepareAnalyticMeanHessian(const Coord& R);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
@@ -3484,6 +3496,8 @@ public:
 
 private:
     friend class tests::GaussianProcessRegressionTest;
+    [[nodiscard]] MeanHessianAction prepareMeanHessianAction(
+        const Coord& R, bool analytic_only);
     void ensurePosteriorFactorForPrediction();
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;
@@ -3671,6 +3685,12 @@ public:
     [[nodiscard]] bool isDecomposedSuccessfully() const noexcept
     {
         return is_decomposed_succesfully;
+    }
+
+    /// The observations the current posterior is fitted on.
+    [[nodiscard]] const Observation& fittedObservations() const noexcept
+    {
+        return full_fit_observations_;
     }
 
     /**
@@ -4015,9 +4035,12 @@ private:
     bool residual_model_refit_ = false;
     std::vector<bool> active_refit_lengths_;
     /// The MAP Sexpat mean as a kernel expansion over the full training set,
-    /// or null when the fitted model is not that expansion.
+    /// or null when the fitted model is not that expansion. With
+    /// cholesky_under_hssvd, an HS-SVD model whose stable basis was not
+    /// built is expanded in its Cholesky weights.
     [[nodiscard]] std::shared_ptr<const KernelOperator> mapSexpatMeanKernel(
-        Eigen::Index dof, Eigen::VectorXd& weights);
+        Eigen::Index dof, Eigen::VectorXd& weights,
+        bool cholesky_under_hssvd = false);
     [[nodiscard]] bool canConditionActivePosterior(
         const Observation& full_observation) const;
     bool measureModeRefitTrust(const Observation& oracle, double& force_sd,
