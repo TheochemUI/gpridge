@@ -108,9 +108,9 @@ library without the symbol is served as 1.0, layout revision 1, without the
 later optional symbols. A newer minor, for example "engine ABI stamp 1.12
 (layout 1) cannot serve host stamp 1.11 (layout 1)", or a different major or
 layout, is refused. =gpr/potentials/EnginePotential.cpp= reads that stamp with
-the same rule. Minor 11 adds =rgpot_engine_set_cache=,
-=rgpot_engine_cache_counts=, =rgpot_engine_taylor_jet=,
-=rgpot_engine_unload_policy=, =RgpotEngineDerivativeReport= and the trailing
+the same rule. Minor 7 adds =rgpot_engine_unload_policy=. Minor 11 adds
+=rgpot_engine_set_cache=, =rgpot_engine_cache_counts=,
+=rgpot_engine_taylor_jet=, =RgpotEngineDerivativeReport= and the trailing
 =RgpotEngineCaps.jet_order= field. The host reads =jet_order= only when the
 plugin's caps size covers it, calls =rgpot_engine_hvp= only when
 =analytic_hvp= is set, and honours the unload policy only from minor 7.

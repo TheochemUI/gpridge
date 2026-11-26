@@ -321,8 +321,9 @@ EnginePotential::~EnginePotential()
     }
     // The handle outlives the potential deliberately: the engine's own
     // teardown runs inside destroy, and unloading first would pull the code
-    // out from under it.
-    if (handle_ != nullptr) dlclose(handle_);
+    // out from under it. Minor 7 then keeps the library mapped unless
+    // unloadSafe() reports RGPOT_ENGINE_UNLOAD_SAFE.
+    if (handle_ != nullptr && unloadSafe()) dlclose(handle_);
 }
 
 int EnginePotential::force(long n_atoms, const double* positions,
@@ -551,6 +552,11 @@ int EnginePotential::taylorJet(long n_systems, long n_atoms,
             return RGPOT_ENGINE_ERR_INVALID;
         }
     }
+    if (rangesOverlap(directions, jet_out, n_coord * sizeof(double))) {
+        err = library_ +
+              ": rgpot_engine_taylor_jet directions and output overlap";
+        return RGPOT_ENGINE_ERR_INVALID;
+    }
     RgpotEngineDerivativeReport raw{};
     const int status = reinterpret_cast<taylor_fn>(taylor_jet_)(
         static_cast<RgpotEnginePot*>(pot_), n_systems, n_atoms, positions,
@@ -618,7 +624,7 @@ int EnginePotential::cacheCounts(std::uint64_t& computed, std::uint64_t& served,
 std::string EnginePotential::lastError() const
 {
     if (last_error_ == nullptr || pot_ == nullptr) return {};
-    char buf[1024];
+    char buf[1024]{};
     const std::size_t length = reinterpret_cast<last_error_fn>(last_error_)(
         static_cast<const RgpotEnginePot*>(pot_), buf, sizeof buf);
     if (length == 0 || buf[0] == '\0') return {};
