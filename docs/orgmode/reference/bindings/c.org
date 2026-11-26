@@ -517,6 +517,8 @@ status.
 | =GPR_ERR_ORACLE=        | -9    | The oracle failed past the bound the search tolerates     |
 | =GPR_ERR_UNSUPPORTED=   | -10   | A feature, library, provider or CPU extension is missing  |
 | =GPR_ERR_ABI=           | -11   | Header and library ABI versions disagree                  |
+| =GPR_ERR_OUT_OF_SUPPORT= | -12  | A query's posterior energy std exceeds the caller's =max_energy_std= (ABI 1.20) |
+| =GPR_ERR_UNIT_MISMATCH= | -13   | Inputs that must share a unit were computed in different ones: =gpr_htst_ln_prefactor= halves with different =omega_scale= (ABI 1.20) |
 | =GPR_ERR_INTERNAL=      | -99   | Any other failure; the message names it                   |
 
 =GPR_ERR_NULL_HANDLE= is a direct return, never an exception mapping.
@@ -980,6 +982,49 @@ The Python class =GaussianProcess= and the C++ class
 =gpr::GaussianProcessRegression= expose the same model with more
 configuration than the C struct carries.
 
+** Posterior derivatives and harmonic prefactors
+
+ABI 1.20 adds batched derivatives of a trained model's posterior and the
+harmonic (Vineyard) rate prefactor built on them. The
+[[file:../../howto/rate_prefactors.org][rate prefactor how-to]] shows both in use.
+
+| Group                  | Functions |
+|------------------------+-----------|
+| Derivative options     | =gpr_derivative_options_defaults=, =gpr_derivative_options_t=, =gpr_derivative_report_t=, =gpr_energy_unit_t=, =gpr_length_unit_t= |
+| Mean derivatives       | =gpr_model_mean_hessian_batch=, =gpr_model_mean_hessian_action_batch= and their =_checked= forms =gpr_model_mean_hessian_batch_checked=, =gpr_model_mean_hessian_action_batch_checked= |
+| Uncertainty            | =gpr_model_hessian_bilinear_covariance=, =gpr_model_hessian_trace_variance=, =gpr_model_posterior_variance_batch=, =gpr_model_hessian_bilinear_covariance_checked=, =gpr_model_hessian_trace_variance_checked=, =gpr_model_posterior_variance_batch_checked= |
+| Refinement             | =gpr_model_condition_fixed=, =gpr_model_condition_fixed_checked=, =gpr_model_condition_fixed_hessian=, =gpr_model_condition_fixed_hessian_checked=, =gpr_hvp_fn= |
+| Prefactor halves       | =gpr_htst_options_defaults=, =gpr_htst_half_from_hessian=, =gpr_htst_half_from_hessian_checked=, =gpr_htst_half=, =gpr_htst_half_checked=, =gpr_htst_ln_prefactor= |
+| Prefactors of searches | =gpr_request_prefactor=, =gpr_search_prefactor=, =gpr_search_prefactor_checked=, =gpr_neb_result_prefactor=, =gpr_neb_result_prefactor_checked= |
+
+Rules that the functions share:
+
+- The units are those of the training data. =energy_unit= and
+  =length_unit= are tags the report echoes; nothing is converted and the
+  derivative primitives apply no mass weighting.
+- Hessians are raw unless =project_rigid= is set. The residuals of
+  =gpr_model_mean_hessian_batch= measure how far the raw Hessian is from
+  rigid invariance at each point.
+- Every failure is a typed status, never a NaN. =GPR_ERR_OUT_OF_SUPPORT=
+  (=-12=) means a point lies outside the training support by the caller's
+  =max_energy_std=; the report carries the largest posterior standard
+  deviation.
+- Variances and covariances are probabilistic estimates under the fitted
+  GP, not bounds. =ln_sum_std= is the root-sum-square, over the positive
+  modes with a component outside the oracle-measured directions, of
+  \(\sqrt{v_i} / (2\lambda_i)\): the standard deviation of \(\ln\nu_i\)
+  from the mode's diagonal curvature variance \(v_i\). Covariance between
+  modes is not included.
+- Searches do not compute prefactors until =gpr_request_prefactor= opts
+  this thread in. Set =enabled = 1=. =NULL= does so and requests the
+  surrogate, at no extra oracle call, for every NEB search
+  (=gpr_neb_search*=, including local and periodic bands) and
+  =gpr_minimize=. The NEB saddle half uses the index certificate's
+  measured stencil when =gpr_neb_request_index_certificate= is on. A later
+  call selects the refined or measured mode, or turns the halves off with
+  =enabled = 0=. A half that cannot be formed is stored with status
+  =GPR_HTST_UNAVAILABLE=. Nothing is dropped or replaced.
+
 ** Runtime configuration
 
 These are the =gprd= and =gprn= options of the same names, process-wide;
@@ -1111,6 +1156,7 @@ repository:
 | 1.17  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. |
 | 1.18  | =gpr_minimize_request_max_inner_steps= sets the inner surrogate L-BFGS step cap (default 200, must be >= 1) for the next =gpr_minimize= call on the calling thread without changing =gpr_minimize_config_t= layout. The call takes the request when it starts, so a =gpr_minimize= call made from an oracle callback does not inherit its caller's request, and a request made in a callback applies to the next call after it. |
 | 1.19  | =gpr_model_set_hssvd_backend= and =gpr_model_get_hssvd_backend= select and report the stable-basis HS-SVD posterior solver. =gpr_model_config_t= appends =use_hssvd_backend=. 0 leaves the library default (HS-SVD), 1 selects it, and 2 selects Cholesky; the setter rejects any other value. Because this struct has no size field, clients built with an older header must recompile before calling =gpr_model_init=. GP-NEB and OCINEB copy the choice onto =use_hssvd_solver=. |
+| 1.20  | Posterior derivatives and harmonic prefactor APIs. |
 | 1.21  | =gpr_model_set_rigid_null_deflation= and =gpr_model_get_rigid_null_deflation= expose opt-in rigid-motion nullspace deflation on initialized GP handles (toggling invalidates cached posterior factors). =gpr_model_config_t= and all existing struct layouts are unchanged. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
