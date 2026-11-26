@@ -59,7 +59,7 @@ Each environment adds one concern to the default one. Run a task with
 | =default=           | C++ build and tests with meson: library dependencies, meson, CMake, ninja, gtest, Catch2, gcovr.        |
 | =python=            | Python bindings (nanobind, meson-python), pytest, GCC 14, Nim. Tasks =build=, =test=, =test-coverage=, =bench=. |
 | =docs=              | Documentation: Emacs, Doxygen, doxyrest, Sphinx, lychee, towncrier, Cog.                                |
-| =analysis=          | Python 3.10 with ASE, h5py and matplotlib, for plotting and analysing run output.                       |
+| =analysis=          | Python 3.11 with ASE, h5py and matplotlib, for plotting and analysing run output.                       |
 | =scalapack=         | MPI and ScaLAPACK builds, Rust and libclang, GCC 14, the HPC benchmark and profiling tasks.             |
 | =cutlass=           | CUDA compiler and CUTLASS headers, for the optional CUTLASS GEMM path.                                  |
 | =scalapack-cutlass= | =scalapack= and =cutlass= together.                                                                     |

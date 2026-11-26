@@ -110,6 +110,9 @@ def main() -> int:
         # develop with the UMA-only build option, retains
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "cc16c45c7a9468d3a63ddd690628e58d092451be",
+        # develop with the rgconf schema and ORCACPot, retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "4a5a73212d650c73733c6b6751bc6d3d84675120",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(

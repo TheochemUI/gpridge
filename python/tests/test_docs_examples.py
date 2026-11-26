@@ -117,3 +117,35 @@ def test_termination_reason_table_lists_every_name_the_binding_returns():
     listed = set(re.findall(r"^\| =([a-z_]+)=", table, re.M))
     assert returned
     assert returned <= listed, sorted(returned - listed)
+
+
+def test_doxygen_header_comments_avoid_rst_substitutions():
+    """Doxygen comments rendered by doxyrest must not trigger reST substitutions."""
+    import re
+
+    dox_comment = re.compile(r"/\*\*[\s\S]*?\*/|/\*![\s\S]*?\*/|///[^\n]*|//![^\n]*")
+    inline_verbatim = re.compile(r"``[^`\n]*``|`[^`\n]*`|@f\$[^$]*@f\$")
+    markdown_table_row = re.compile(r"^[ \t*]*(?:\|[^\n|]+)+\|[ \t]*$", re.MULTILINE)
+    rst_substitution = re.compile(
+        r"""(?<![^\s\-:/'"<(\[{])\|(?!\|)(?:[^\s|\n]|[^\s|\n][^|\n]*[^\s|\n])\|(?!\|)(?=$|[\s\-.,:;!?\\/'"\)\]\}>^])"""
+    )
+
+    def _blank(match: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", match.group(0))
+
+    findings: list[str] = []
+    for header in sorted((ROOT / "gpr").rglob("*")):
+        if header.suffix not in (".h", ".hpp"):
+            continue
+        text = header.read_text(encoding="utf-8")
+        for comment in dox_comment.finditer(text):
+            cleaned = markdown_table_row.sub(_blank, inline_verbatim.sub(_blank, comment.group(0)))
+            for match in rst_substitution.finditer(cleaned):
+                line = text.count("\n", 0, comment.start() + match.start()) + 1
+                rel = header.relative_to(ROOT)
+                findings.append(f"{rel}:{line}: {match.group(0)}")
+
+    assert not findings, (
+        "Doxygen comments contain reST substitution syntax (write abs(...) or norm(...) instead): "
+        + ", ".join(findings)
+    )
