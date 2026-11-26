@@ -76,6 +76,7 @@ py.install_sources(
     'gpr_optim/build_info.py',
     'gpr_optim/engine.py',
     'gpr_optim/errors.py',
+    'gpr_optim/fes.py',
     'gpr_optim/_observers.py',
     'gpr_optim/_version.py',
     'gpr_optim/wheel_smoke.py',

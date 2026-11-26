@@ -1107,6 +1107,13 @@ inline double cachedFactorSchurRelativeError(
         inverse.allFinite()) {
         Eigen::MatrixXd product = Eigen::MatrixXd::Zero(m, m);
         Eigen::VectorXd column_abs = Eigen::VectorXd::Zero(m);
+        // Each lower-triangular entry is owned by one rank. Summing the
+        // rounded partials with MPI_Allreduce follows the reduction tree, so
+        // np=1 and np>1 can disagree. ExactSum records every product, and
+        // exact_sum_bcast sums those integers with MPI_Allreduce. The sum is
+        // exact only because integer addition is associative, so value()
+        // rounds once to the same bits on every rank and every rank count.
+        std::vector<ExactSum> column_sum(static_cast<std::size_t>(m));
         for (int j = 0; j < cols; ++j) {
             const int gj =
                 st.global_index_for_local(j, desc[5], col_coord, npcol);
@@ -1116,15 +1123,48 @@ inline double cachedFactorSchurRelativeError(
                 if (gi < gj) continue;
                 const double value = factor[static_cast<std::size_t>(i) +
                                             static_cast<std::size_t>(j) * lld];
-                column_abs(gj) += std::abs(value);
-                if (value != 0.0) product.row(gi) += value * inverse.row(gj);
+                column_sum[static_cast<std::size_t>(gj)].add(std::abs(value));
             }
         }
-        if (st.nprocs() > 1) {
-            MPI_Allreduce(MPI_IN_PLACE, product.data(), m * m, MPI_DOUBLE,
-                          MPI_SUM, st.world_comm());
-            MPI_Allreduce(MPI_IN_PLACE, column_abs.data(), m, MPI_DOUBLE,
-                          MPI_SUM, st.world_comm());
+        exact_sum_bcast(column_sum.data(), m, st);
+        for (int column = 0; column < m; ++column)
+            column_abs(column) =
+                column_sum[static_cast<std::size_t>(column)].value();
+        // One row-chunk of ExactSums is enough to hold the products. Every
+        // rank takes the same chunks, so the reductions stay aligned.
+        constexpr int kRowChunk = 4;
+        for (int row0 = 0; row0 < m; row0 += kRowChunk) {
+            const int nchunk = std::min(kRowChunk, m - row0);
+            const int count = nchunk * m;
+            std::vector<ExactSum> partial(static_cast<std::size_t>(count));
+            for (int j = 0; j < cols; ++j) {
+                const int gj =
+                    st.global_index_for_local(j, desc[5], col_coord, npcol);
+                for (int i = 0; i < rows; ++i) {
+                    const int gi =
+                        st.global_index_for_local(i, desc[4], row_coord, nprow);
+                    if (gi < gj || gi < row0 || gi >= row0 + nchunk) continue;
+                    const double value =
+                        factor[static_cast<std::size_t>(i) +
+                               static_cast<std::size_t>(j) * lld];
+                    if (value == 0.0) continue;
+                    ExactSum* const row =
+                        partial.data() + static_cast<std::size_t>(gi - row0) *
+                                             static_cast<std::size_t>(m);
+                    for (int k = 0; k < m; ++k)
+                        row[k].addProduct(value, inverse(gj, k));
+                }
+            }
+            exact_sum_bcast(partial.data(), count, st);
+            for (int r = 0; r < nchunk; ++r) {
+                for (int k = 0; k < m; ++k) {
+                    product(row0 + r, k) =
+                        partial[static_cast<std::size_t>(r) *
+                                    static_cast<std::size_t>(m) +
+                                static_cast<std::size_t>(k)]
+                            .value();
+                }
+            }
         }
         const double computed = inverse.cwiseAbs().colwise().sum().maxCoeff();
         const Eigen::MatrixXd residual = identity - product;

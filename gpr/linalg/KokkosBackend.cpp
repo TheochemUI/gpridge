@@ -494,6 +494,8 @@ double KokkosFactor::schurRelativeError() const
             std::lock_guard<std::mutex> lock(state.mutex);
             state.rejectFinalized();
             detail::to_eigen(state.factor, factor);
+            state.stats.result_download_bytes +=
+                detail::byte_count(factor.size());
         }
         factor.triangularView<Eigen::StrictlyUpper>().setZero();
         if (factor.allFinite()) {

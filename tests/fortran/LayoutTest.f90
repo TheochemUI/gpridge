@@ -96,6 +96,9 @@ program layout_test
   type(HTSTOptions), target :: htst_options
   type(HTSTOptions) :: library_htst
   type(HTSTHalf), target :: htst_half
+  type(FESConfig), target :: fes_config
+  type(FESRateConfig), target :: fes_rate_config
+  type(FESRateReport), target :: fes_rate_report
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
@@ -141,6 +144,14 @@ program layout_test
       offset_of(c_loc(htst_options), c_loc(htst_options%variance_step)))
   call compare('gpr_htst_half_t', 19_c_int, c_sizeof(htst_half), &
       offset_of(c_loc(htst_half), c_loc(htst_half%omega_scale)))
+  call compare('gpr_fes_config_t', 20_c_int, c_sizeof(fes_config), &
+      offset_of(c_loc(fes_config), c_loc(fes_config%ard)))
+  call compare('gpr_fes_rate_config_t', 21_c_int, c_sizeof(fes_rate_config), &
+      offset_of(c_loc(fes_rate_config), &
+      c_loc(fes_rate_config%saddle_tolerance)))
+  call compare('gpr_fes_rate_report_t', 22_c_int, c_sizeof(fes_rate_report), &
+      offset_of(c_loc(fes_rate_report), &
+      c_loc(fes_rate_report%saddle_gradient_norm)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.
