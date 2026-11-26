@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 20
+#define GPR_C_ABI_MINOR 21
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -792,6 +792,11 @@ typedef struct {
     int es_half_life;      /**< Adaptive threshold half-life in observations.
                               Default: 50 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
+    int vibrational_stencil; /**< 0 = full Cartesian stencil, 1 = vibrational
+                                  directions. Default: 0. Any other value is
+                                  rejected. Appended in ABI 1.21; callers
+                                  built against an older header must recompile
+                                  before passing this struct. */
 } gpr_dimer_config_t;
 
 /**
@@ -1016,6 +1021,15 @@ typedef struct {
     int force_stop_certificate; /**< 1: certify the stopped band. Default: 0 */
     double certificate_step;    /**< Stencil step. 0 selects the library step.
                                      Default: 0 */
+    int vibrational_stencil;    /**< 0 = full Cartesian stencil, 1 = vibrational
+                                     directions. Default: 0. Any other value is
+                                     rejected. Appended in ABI 1.21; callers
+                                     built against an older header must recompile
+                                     before passing this struct. The tail padding
+                                     of gpr_neb_config_t is not this field: that
+                                     struct stays 280 bytes, and the non-local
+                                     search takes the choice from
+                                     gpr_neb_request_vibrational_stencil. */
 } gpr_local_band_config_t;
 
 /** @brief Library defaults of every gpr_local_band_config_t field (ABI 1.6). */
@@ -1081,6 +1095,17 @@ int gpr_neb_request_index_certificate(int enable, double step);
  * still consume the request.
  */
 int gpr_neb_request_sidpp(int enable);
+
+/**
+ * @brief Choose the true-oracle Hessian stencil for the next non-local NEB
+ * search on this thread (ABI 1.21). mode 0 is full, every Cartesian
+ * coordinate, and mode 1 is vibrational. Any other value is
+ * GPR_ERR_INVALID_ARG. The request is consumed by that search. A local or
+ * periodic band takes the choice from gpr_local_band_config_t instead, and
+ * still consumes the request. gpr_neb_config_t is unchanged: its tail
+ * padding stays unread, so a caller built against ABI 1.14 keeps working.
+ */
+int gpr_neb_request_vibrational_stencil(int mode);
 
 /**
  * @brief Minimizer configuration.
@@ -2464,10 +2489,12 @@ int gpr_htst_half_from_hessian_checked(
  * @brief The half at x from a trained model and an oracle.
  *
  * The mode of options picks the Hessian: REFINED needs both, MEASURED
- * only the oracle (model may be NULL), SURROGATE only the model (oracle
- * may be NULL). measured_out, when non-NULL, receives n_coords flags in
- * the order of frequencies_out: 1 for a mode at least 99% inside the
- * oracle-measured directions. A failed oracle returns GPR_ERR_ORACLE.
+ * only the oracle (model may be NULL; when non-NULL and initialized, its
+ * geometry projection and mass rules apply as in REFINED and SURROGATE),
+ * SURROGATE only the model (oracle may be NULL). measured_out, when non-NULL,
+ * receives n_coords flags in the order of frequencies_out: 1 for a mode at
+ * least 99% inside the oracle-measured directions. A failed oracle returns
+ * GPR_ERR_ORACLE.
  */
 int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
                   const gpr_htst_options_t* options, const double* masses,

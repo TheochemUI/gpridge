@@ -114,6 +114,13 @@ struct Half {
 using GradientOracle =
     std::function<Eigen::VectorXd(const Eigen::VectorXd& position)>;
 
+/// Apply geometry-derived projection and mass rules from `atoms` to `options`:
+/// frozen atoms disable translation and rotation projection, a periodic MIC
+/// cell disables rotation projection while keeping translations, and empty
+/// `options.masses` inherits `atoms.atomic_masses`.
+Options geometryOptions(const Options& options, const AtomsConfiguration& atoms,
+                        Eigen::Index dof);
+
 /// The half of an exact Hessian in the units of its coordinates.
 Half fromHessian(const Eigen::MatrixXd& hessian, const Eigen::VectorXd& x,
                  Kind kind, const Options& options);

@@ -102,6 +102,8 @@ fields.
 |       1 | The schema before =schemaVersion=                                      |
 |       2 | =LinearAlgebra.mode=, =threads= and =trainingProductLibrary=           |
 |       3 | =InputParameters.potentialConfig=: the oracle's settings as an rgpot =PotentialConfig= |
+|       4 | =InputParameters.oraclePlugin=                                             |
+|       5 | =NebParams.vibrationalStencil= and =DimerParams.vibrationalStencil=: =full= or =vibrational= |
 
 * Evolution rules
 

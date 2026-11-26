@@ -165,7 +165,7 @@ void markUnavailable(Half& half, int calls, Eigen::Index measured_directions,
 /// deviation of ln nu_i from the mode's diagonal curvature variance var_i.
 /// Covariance between modes is not included.
 ///
-/// ln nu_i = ln|lambda_i| / 2 + ln(omega_scale / 2 pi) is summed in log
+/// ln nu_i = ln(abs(lambda_i)) / 2 + ln(omega_scale / 2 pi) is summed in log
 /// space, so no square root or product of scales overflows before the log.
 /// A half whose eigenvalues, frequencies or sums leave the normal double
 /// range is Unavailable: a subnormal eigenvalue or frequency has lost its
@@ -268,6 +268,8 @@ Eigen::VectorXd centralAction(const GradientOracle& oracle,
     return (plus - minus) / (2.0 * step);
 }
 
+}  // namespace
+
 /// Frozen atoms anchor the system, so neither translations nor rotations are
 /// projected. A periodic cell keeps translations and drops rotations. This
 /// is the rule physicalCurvatureBasis already uses. When options.masses is
@@ -294,8 +296,6 @@ Options geometryOptions(const Options& options, const AtomsConfiguration& atoms,
     }
     return out;
 }
-
-}  // namespace
 
 Half fromHessian(const Eigen::MatrixXd& hessian, const Eigen::VectorXd& x,
                  Kind kind, const Options& options)
@@ -405,7 +405,7 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
         if (!open.empty()) {
             const Eigen::Index count = static_cast<Eigen::Index>(open.size());
             // Unit query directions keep the variance in range for any mass
-            // scale; var(o^T H o) = |o|^4 var(u^T H u) for o = |o| u.
+            // scale; var(o^T H o) = norm(o)^4 var(u^T H u) for o = norm(o) u.
             Eigen::MatrixXd block(count, dof);
             Eigen::VectorXd norms(count);
             for (Eigen::Index k = 0; k < count; ++k) {
@@ -429,7 +429,7 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
             }
             const Eigen::VectorXd& diagonal = variance[0];
             // sqrt(var_i) / (2 lambda_i) in log space: neither the fourth
-            // power of |o| nor 1 / lambda_i^2 is formed.
+            // power of norm(o) nor 1 / lambda_i^2 is formed.
             Eigen::VectorXd terms = Eigen::VectorXd::Zero(count);
             for (Eigen::Index k = 0; k < count; ++k) {
                 const Eigen::Index i = open[static_cast<std::size_t>(k)];
