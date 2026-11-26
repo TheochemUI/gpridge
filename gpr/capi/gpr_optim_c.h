@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 21
+#define GPR_C_ABI_MINOR 22
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -2672,7 +2672,7 @@ int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out);
 
 /**
  * @brief Enable or disable rigid-motion nullspace deflation on training
- * factorizations (ABI 1.21).
+ * factorizations (ABI 1.22).
  *
  * `enabled` must be 0 (off, default) or 1 (on). Changing the flag invalidates
  * any cached posterior factorization on the model so the next prediction
@@ -2683,7 +2683,7 @@ int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out);
 int gpr_model_set_rigid_null_deflation(gpr_model_t model, int enabled);
 
 /**
- * @brief Query whether rigid-motion nullspace deflation is enabled (ABI 1.21).
+ * @brief Query whether rigid-motion nullspace deflation is enabled (ABI 1.22).
  *
  * Writes 1 to `*out` if enabled, 0 otherwise. Leaves `*out` untouched on
  * failure.
