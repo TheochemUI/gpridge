@@ -5,8 +5,11 @@
 #define GPR_LINALG_DENSE_FACTOR_OPERATIONS_H_
 
 #include <chrono>
+#include <limits>
 
 #include "../../backend/Macros.h"
+#include "DenseFactorTrace.h"
+#include "ExactSchur.h"
 #include "LinalgThreads.h"
 #include "TeamFactor.h"
 
@@ -14,10 +17,12 @@ namespace gpr::linalg {
 
 // Every operation uses the supplied physical factor. Factorization workspaces
 // have no role in solving a system or forming its inverse.
-// Under OpenMP the substitutions are the team kernels. A vector takes
-// Eigen's matrix-vector sweep and a matrix takes the blocked kernel, as in a
-// serial build, so a vector solve has the same bits in both builds. The
-// operation order on each entry matches a team of one.
+// A vector solve uses Eigen's triangular solve at every OpenMP team
+// size, including one thread, so those bits match a serial build. A
+// matrix substitution uses the fixed-order panel kernels only when the
+// team is larger than one. One configured thread keeps Eigen's solve,
+// which the oracle counts were measured on. The panel substitution does
+// not match that one-thread solve entry for entry.
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                      const Eigen::VectorXd& b)
 {
@@ -49,8 +54,7 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
         return x;
     }
     const auto solve_start = std::chrono::steady_clock::now();
-    Eigen::VectorXd x =
-        L.transpose().triangularView<Eigen::Upper>().solve(b);
+    Eigen::VectorXd x = L.transpose().triangularView<Eigen::Upper>().solve(b);
     teamAddSolveWall(std::chrono::duration<double>(
                          std::chrono::steady_clock::now() - solve_start)
                          .count());
@@ -64,7 +68,7 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
 inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
 #if defined(USE_OPENMP)
-    if (!librarySerialKernels()) {
+    if (teamPanelKernels()) {
         EigenMatrix X = B;
         teamSolveLower(L, true, X);
         return X;
@@ -84,7 +88,7 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
 #if defined(USE_OPENMP)
-    if (!librarySerialKernels()) {
+    if (teamPanelKernels()) {
         EigenMatrix X = B;
         teamSolveLower(L, false, X);
         return X;
@@ -108,11 +112,18 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     return X.colwise().squaredNorm().transpose();
 }
 
+inline Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
+                                                  const EigenMatrix& B,
+                                                  const Eigen::VectorXd& prior)
+{
+    return borderedCholeskyDiagonal(prior, forward_solve_mat(L, B), L);
+}
+
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
 #if defined(USE_OPENMP)
     EigenMatrix L_inv;
-    if (!librarySerialKernels()) {
+    if (teamPanelKernels()) {
         L_inv = EigenMatrix::Identity(L.rows(), L.cols());
         teamSolveLower(L, true, L_inv);
     } else {
@@ -130,7 +141,7 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 #endif
     EigenMatrix invC(L.rows(), L.cols());
 #if defined(USE_OPENMP)
-    if (!librarySerialKernels()) {
+    if (teamPanelKernels()) {
         // Row panels of B^T B. One thread uses a single dgemm. The panels
         // write the same bits, so the Gram does not follow the team.
         teamSymmetricGram(L_inv.data(), L_inv.outerStride(), invC.data(),

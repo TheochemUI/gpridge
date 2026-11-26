@@ -5946,6 +5946,41 @@ TEST(GPNEBTest, OieRecoveryGrowthProposalCannotBeReplacedByTpe)
     EXPECT_EQ(tpe.image_index, 2);
 }
 
+TEST(GPNEBTest, OieRecoveryGrowthOutranksCurrentChainRowWhileOwnerHoldsBand)
+{
+    using gpr::neb::detail::OieOracleSelectionArm;
+    std::vector<char> evaluated = {1, 1, 1, 1, 1, 0, 1};
+    std::vector<char> observed_current = {1, 1, 1, 1, 1, 0, 1};
+    std::vector<char> posterior_certified_current(7, 0);
+    std::vector<double> variances = {0.0, 0.0, 0.1, 0.1, 0.1, 0.5, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    for (const bool owner_allows_replaceable: {false, true}) {
+        const gpr::neb::detail::OieOracleTargetPlanner planner(
+            /*n_images=*/7, /*frozen_sweep=*/false, /*ci_active=*/true,
+            /*ci_idx=*/1, evaluated, observed_current,
+            posterior_certified_current, variances,
+            /*acquisition_noise_floor=*/0.0, /*local_recovery_image=*/1,
+            owner_allows_replaceable);
+        const auto fallback = planner.selectPriorityTarget(
+            rejected, /*variance_exceeded=*/false, /*max_var_idx=*/5,
+            /*current_chain_priority_idx=*/5);
+        ASSERT_EQ(fallback.image_index, 5);
+        ASSERT_EQ(fallback.arm, OieOracleSelectionArm::CurrentChainPriority);
+
+        const auto decision = planner.selectRecoveryModelGrowthTarget(
+            fallback, /*image_index=*/1);
+        if (owner_allows_replaceable) {
+            EXPECT_EQ(decision.image_index, 5);
+            EXPECT_EQ(decision.arm,
+                      OieOracleSelectionArm::CurrentChainPriority);
+        } else {
+            EXPECT_EQ(decision.image_index, 1);
+            EXPECT_EQ(decision.arm, OieOracleSelectionArm::RecoveryModelGrowth);
+        }
+    }
+}
+
 TEST(GPNEBTest, OieRecoveryStencilAnchorSurvivesBandRestart)
 {
     auto path = makeHarmonicBand(4);

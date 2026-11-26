@@ -171,6 +171,26 @@ TEST(KokkosPow2Scale, ScalbnRoundsSubnormalTiesToEven)
             << x;
 }
 
+// A device lambda may not be declared inside a member function with private
+// access, which the body of a TEST is; nvcc rejects it. The loop therefore
+// lives in a free function.
+void device_ilogb_scalbn(const Kokkos::View<double*>& dx,
+                         const Kokkos::View<int*>& dn,
+                         const Kokkos::View<int*>& dlog,
+                         const Kokkos::View<double*>& dscaled)
+{
+    const std::size_t count = dx.extent(0);
+    const std::size_t shift_count = dn.extent(0);
+    Kokkos::parallel_for(
+        "pow2 test", Kokkos::RangePolicy<>(0, count),
+        KOKKOS_LAMBDA(const std::size_t i) {
+            dlog(i) = pow2::ilogb(dx(i));
+            for (std::size_t k = 0; k < shift_count; ++k)
+                dscaled(i * shift_count + k) = pow2::scalbn(dx(i), dn(k));
+        });
+    Kokkos::fence();
+}
+
 TEST(KokkosPow2Scale, DeviceMatchesHost)
 {
     gpr::linalg::detail::ensure_kokkos();
@@ -190,14 +210,7 @@ TEST(KokkosPow2Scale, DeviceMatchesHost)
     Kokkos::View<int*> dn("pow2 test device shifts", ns.size());
     Kokkos::deep_copy(dn, hn);
     const std::size_t shift_count = ns.size();
-    Kokkos::parallel_for(
-        "pow2 test", Kokkos::RangePolicy<>(0, count),
-        KOKKOS_LAMBDA(const std::size_t i) {
-            dlog(i) = pow2::ilogb(dx(i));
-            for (std::size_t k = 0; k < shift_count; ++k)
-                dscaled(i * shift_count + k) = pow2::scalbn(dx(i), dn(k));
-        });
-    Kokkos::fence();
+    device_ilogb_scalbn(dx, dn, dlog, dscaled);
     auto hlog = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, dlog);
     auto hscaled =
         Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, dscaled);

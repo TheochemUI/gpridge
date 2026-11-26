@@ -9,6 +9,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <random>
 
@@ -135,19 +136,41 @@ int main()
         const double singular = basis.singularValues()(0);
         Eigen::MatrixXd prior(1, 1);
         prior(0, 0) = 1.0 / (singular * singular + noise);
+        const Eigen::MatrixXd cross = psi.col(0);
+        const Eigen::MatrixXd projected = psi.transpose() * cross;
+        Eigen::MatrixXd residual = cross - psi * projected;
+        residual.noalias() -= psi * (psi.transpose() * residual);
+        Eigen::MatrixXd legacy = prior;
+        legacy.noalias() -= projected.transpose() *
+                            (basis.singularValues().array().square() + noise)
+                                .inverse()
+                                .matrix()
+                                .asDiagonal() *
+                            projected;
+        const double complement = basis.covarianceComplementWeight(noise);
+        if (complement > 0.0)
+            legacy.noalias() -= complement * (residual.transpose() * residual);
         Eigen::MatrixXd posterior;
         const bool ran = psi.cols() >= 1 && psi.cols() < psi.rows() &&
                          gpr::subtractStableBasisProjectedCrossCovariance(
-                             basis, psi.col(0), psi.col(0), prior, sigma2,
-                             posterior);
+                             basis, cross, cross, prior, sigma2, posterior);
         const double ulp =
             std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
-        cancel_ok = ran && posterior(0, 0) < 0.0 &&
+        // An in-range query cancels. The squared norm of a basis column
+        // of n entries rounds to within about n eps / 2 of one, so the
+        // diagonal stays within n ulps of the prior. Preserve that
+        // negative result, and require it to match the legacy subtraction
+        // bit for bit.
+        const bool bitwise_legacy =
+            ran &&
+            std::memcmp(posterior.data(), legacy.data(), sizeof(double)) == 0;
+        cancel_ok = bitwise_legacy && posterior(0, 0) < 0.0 &&
                     posterior(0, 0) >= -static_cast<double>(psi.rows()) * ulp;
-        std::printf("[cancel] posterior=%.3e ulp=%.3e rank=%ld rows=%ld\n",
-                    ran ? posterior(0, 0) : -1.0, ulp,
-                    static_cast<long>(psi.cols()),
-                    static_cast<long>(psi.rows()));
+        std::printf(
+            "[cancel] posterior=%.3e legacy=%.3e bitwise=%d ulp=%.3e rank=%ld "
+            "rows=%ld\n",
+            ran ? posterior(0, 0) : -1.0, legacy(0, 0), bitwise_legacy ? 1 : 0,
+            ulp, static_cast<long>(psi.cols()), static_cast<long>(psi.rows()));
     }
     const bool ok = (condPsi < condK / 1e3) && (max_err_target < 1e-6) &&
                     (train_rmse < 1e-8) && eps_ok && cancel_ok;

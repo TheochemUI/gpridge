@@ -46,8 +46,10 @@
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/ml/PhaseTimers.h"
+#include "gpr/optimization/HarmonicPrefactor.h"
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "gpr/optimization/StencilIndex.h"
+#include "gpr/optimization/VibrationalStencil.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
 
 namespace gpr {
@@ -518,6 +520,9 @@ struct GPNEBConfig {
     /// Select analytic GP curvature independently of the covariance solver.
     /// An unset override retains the solver-based selection.
     std::optional<bool> dimer_analytic_curvature;
+    /// True-force secant curvature shared by the NEB, dimer and saddle
+    /// handoff. All consumers are disabled by default.
+    gpr::optim::SecantHessianConfig secant_hessian;
     bool has_initial_path = false;
     EigenMatrix initial_path;
     /// Spring rest lengths (one per segment of initial_path) a warm-started
@@ -698,6 +703,8 @@ struct GPNEBConfig {
     bool ls_seed_chemical_floor = false;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
+    // Opt-in rigid-motion nullspace deflation for free systems (default off).
+    bool use_rigid_null_deflation = false;
     // Refit on every retained row after a failed subset fit; false keeps the
     // subset estimator (GaussianProcessRegression::setSubsetFailureEscalation).
     bool subset_failure_escalation = true;
@@ -750,6 +757,9 @@ struct GPNEBConfig {
     // factorization (see gpr::linalg::configureDistributedFactorization).
     gpr::linalg::DistributedFactorization linalg_mode =
         gpr::linalg::DistributedFactorization::Reproducible;
+    // Cancellation-free posterior variance reductions; applied process-wide
+    // (see gpr::linalg::configureStablePosteriorVariance).
+    bool stable_posterior_variance = false;
     // Scale-free MAP stationarity gate for fixed-theta posterior refresh:
     // skip hyperparameter optimization when ||H^{-1} g_new|| is below this
     // tolerance at the current MAP parameters. Zero disables the gate.
@@ -811,6 +821,12 @@ struct GPNEBConfig {
     /// force stop and spends no further evaluation there; the index of the
     /// returned geometry is then a separate validation.
     bool force_stop_certificate = false;
+    /// Coordinates the true-oracle Hessian stencils displace. Full measures
+    /// every Cartesian coordinate. Vibrational measures only the vibrational
+    /// directions; its resolution can call a borderline mode resolved where
+    /// Full calls it unresolved.
+    gpr::optim::VibrationalStencil vibrational_stencil =
+        gpr::optim::VibrationalStencil::Full;
     /// Step of the climbing-image index certificate's central-difference
     /// stencil, the validation stencil's step.
     double ci_stencil_step = gpr::optim::defaultStencilStep();
@@ -1310,6 +1326,22 @@ struct OieRecoveryGrowthTrial {
 
 bool commitOieRecoveryGrowthTrial(NEBPath& path,
                                   const OieRecoveryGrowthTrial& trial);
+
+/// Record the measured observation of an accepted recovery-growth step as a
+/// current-chain row. A row the training set still holds came from the
+/// acquisition batch, which archived it and counted the draw: only its
+/// certificate is recorded, with or without a policy. Otherwise the row is
+/// appended. ~admitted_this_outer_step~ says the batch admitted the row and the
+/// outer step's retention then dropped it: it is appended without a second
+/// archive entry, and the policy is not asked a second time. A row the batch
+/// never admitted is a new oracle result: it is archived and the training set
+/// is retained under ~policy~. The session revision is marked so the refit
+/// does not ask in place of retention. Returns true when retention changed the
+/// training set.
+bool admitRecoveryGrowthObservation(
+    ActiveLearningSession& session, const policy::TrainingPolicy* policy,
+    int image_index, const Eigen::VectorXd& positions, double energy,
+    const Eigen::VectorXd& gradient, bool admitted_this_outer_step);
 
 [[nodiscard]] int resolveOieFixedImage(const GPNEBConfig& config,
                                        const NEBPath& path, int ci_image_idx,
@@ -3119,6 +3151,12 @@ public:
     {
         return active_images_;
     }
+    /// Number of requested geodesic retractions that failed and therefore
+    /// used the explicitly reported Cartesian trial.
+    [[nodiscard]] std::size_t geodesicRetractionFallbacks() const noexcept
+    {
+        return geodesic_retraction_fallbacks_;
+    }
 
 private:
     NEBPath& path_;
@@ -3128,6 +3166,7 @@ private:
     int fixed_image_index_ = -1;
     std::vector<char> active_images_;
     bool clean_ = false;
+    mutable std::size_t geodesic_retraction_fallbacks_ = 0;
 
     [[nodiscard]] bool imageIsActive(int image_idx) const;
     [[nodiscard]] bool hasFrozenContacts() const noexcept;
@@ -3464,7 +3503,37 @@ struct MeasuredBandProposalAssessment {
 [[nodiscard]] double gradientFidelityTrustRadius(const GPNEBConfig& config,
                                                  double radius,
                                                  double fidelity);
+
+/// Climb along the resolved negative mode of the climbing image's secant.
+/// Every other outcome clears the direction, so the climb follows the live
+/// path tangent.
+void installSecantClimbingDirection(NEBPath& path,
+                                    ActiveLearningSession* session,
+                                    const GPNEBConfig& config);
 }  // namespace detail
+
+/// Posterior factorizations of one GP-NEB or OCINEB search.
+/// hssvd counts stable-basis factorizations. cholesky counts dense
+/// training-covariance factorizations. Both stay zero until a search
+/// records them.
+struct PosteriorFactorizationCounts {
+    std::size_t hssvd = 0;
+    std::size_t cholesky = 0;
+};
+
+/// While one of these is alive, runGpOieNeb adds the band GP's new
+/// factorizations to counts. Nested scopes add to the innermost counts.
+class PosteriorFactorizationScope {
+public:
+    explicit PosteriorFactorizationScope(PosteriorFactorizationCounts& counts);
+    ~PosteriorFactorizationScope();
+    PosteriorFactorizationScope(const PosteriorFactorizationScope&) = delete;
+    PosteriorFactorizationScope& operator=(const PosteriorFactorizationScope&) =
+        delete;
+
+private:
+    PosteriorFactorizationCounts* previous_;
+};
 
 /// Push a GPNEBConfig onto a GP: profile first, then the explicit
 /// objective and every switch keyed on the effective objective.
@@ -3569,6 +3638,8 @@ struct GPNEBResult {
     /// The stencil was measured and did not resolve an index.
     bool force_stop_inconclusive = false;
     Eigen::MatrixXd force_stop_positions;
+    /// Orthonormal Cartesian directions of that stencil, one column each.
+    Eigen::MatrixXd force_stop_directions;
     Eigen::MatrixXd force_stop_gradients;
     Eigen::VectorXd force_stop_energies;
     /// Lowest Cartesian modes of the measured Hessian, lowest first.
@@ -3586,6 +3657,11 @@ struct GPNEBResult {
     double force_stop_negative_pair_upper = 0.0;
     bool force_stop_refinement_recorded = false;
     bool force_stop_refinement_higher_order = false;
+    /// Stable-basis factorizations of the band GP. Filled for a result
+    /// rebuilt from the C API. Zero for a result returned by gpNEB itself.
+    long hssvd_factorizations = 0;
+    /// Dense Cholesky factorizations of that GP's training covariance.
+    long cholesky_factorizations = 0;
     // Algorithmic cost: endpoints + initial design + outer-iter
     // acquisitions. Excludes validation pass.
     int oracle_calls_to_convergence() const
@@ -3593,6 +3669,10 @@ struct GPNEBResult {
         return oracle_calls_endpoints + oracle_calls_initial +
                oracle_calls_outer;
     }
+    /// Harmonic prefactor halves for reactant, transition and product.
+    /// Empty when this search did not compute that point. Owned by the
+    /// result, so a later search does not replace them.
+    std::array<std::optional<gpr::htst::Half>, 3> harmonic_halves{};
 };
 
 /**

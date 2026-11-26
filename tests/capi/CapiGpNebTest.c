@@ -409,6 +409,8 @@ int main(void)
             CHECK(calls < plain_calls);
             /* A pin, not a floor: the count is exact for the backend. */
             CHECK(calls == GPR_TEST_OCINEB_CALLS);
+            CHECK(report.callback_calls >= report.oracle_calls);
+            CHECK(state.calls < plain_calls);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);

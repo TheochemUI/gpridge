@@ -80,6 +80,10 @@
 #define GPR_FACTORY_CP2K 1
 #include "rgpot/CP2KPot/CP2KPot.hpp"
 #endif
+#if __has_include("rgpot/ORCACPot/ORCACPot.hpp")
+#define GPR_FACTORY_ORCA 1
+#include "rgpot/ORCACPot/ORCACPot.hpp"
+#endif
 #endif
 
 namespace pot {
@@ -599,6 +603,29 @@ const std::vector<Entry>& entries()
          "libcp2kc_rgpot.so; native CP2KParams"},
 #else
         {"cp2k", {}, {}, "rgpot CP2K frontend and Cap'n Proto"},
+#endif
+#ifdef GPR_FACTORY_ORCA
+        {"orca",
+         {},
+         [](const RgpotRequest&, Parameters& p) -> Instance {
+             // liborcac reads the whole PotentialConfig, so the orca arm
+             // goes over as written; it writes the ORCA input itself.
+             if (!p.configured())
+                 throw std::invalid_argument(
+                     "orca requires PotentialConfig.orca (method, basis, ...)");
+             rgpot::ORCACConfig c;
+             c.message = serializeConfig(p.root());
+             c.potential_config = true;
+             auto result = std::make_unique<rgpot::ORCACPot>(std::move(c));
+             if (!result->available())
+                 throw std::runtime_error(
+                     "ORCA unavailable: " + result->loadError() +
+                     "; set ORCAC_LIBRARY to liborcac.so");
+             return result;
+         },
+         "liborcac.so; PotentialConfig.orca"},
+#else
+        {"orca", {}, {}, "rgpot ORCA frontend and Cap'n Proto"},
 #endif
 #ifdef RGPOT_HAS_SKALA
         {"skala",

@@ -324,6 +324,9 @@ struct CellSnapshot {
     Eigen::MatrixXd prediction;
     Eigen::VectorXd spectral_alpha;
     Eigen::MatrixXd spectral_prediction;
+    Eigen::VectorXd pred_e;
+    Eigen::MatrixXd pred_g;
+    Eigen::VectorXd pred_var;
     std::string band_con;
     int oracle_calls = 0;
 };
@@ -382,6 +385,20 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
     snap.spectral_prediction.resize(query.R.rows(), 1 + query.G.cols());
     snap.spectral_prediction.col(0) = query.E.transpose();
     snap.spectral_prediction.rightCols(query.G.cols()) = query.G;
+    snap.pred_e =
+        Eigen::Map<const Eigen::VectorXd>(query.E.data(), query.E.size());
+    snap.pred_g = query.G;
+    {
+        gpr::Observation query_var = query;
+        gp.calculateVariance(query_var);
+        snap.pred_var.resize(query_var.E.size() + query_var.G.size());
+        snap.pred_var.head(query_var.E.size()) =
+            Eigen::Map<const Eigen::VectorXd>(query_var.E.data(),
+                                              query_var.E.size());
+        snap.pred_var.tail(query_var.G.size()) =
+            Eigen::Map<const Eigen::VectorXd>(query_var.G.data(),
+                                              query_var.G.size());
+    }
 
     constexpr int posterior_order = 130;
     gpr::EigenMatrix covariance(posterior_order, posterior_order);
@@ -933,6 +950,19 @@ TEST(
                     static_cast<std::size_t>(ref.spectral_prediction.size()),
                     "spectral prediction " + tag);
 
+                expectBitIdenticalBytes(
+                    got.pred_e.data(), ref.pred_e.data(),
+                    static_cast<std::size_t>(ref.pred_e.size()),
+                    "pred_e " + tag);
+                expectBitIdenticalBytes(
+                    got.pred_g.data(), ref.pred_g.data(),
+                    static_cast<std::size_t>(ref.pred_g.size()),
+                    "pred_g " + tag);
+                expectBitIdenticalBytes(
+                    got.pred_var.data(), ref.pred_var.data(),
+                    static_cast<std::size_t>(ref.pred_var.size()),
+                    "pred_var " + tag);
+
                 ASSERT_FALSE(got.band_con.empty()) << tag;
                 EXPECT_EQ(got.oracle_calls, ref.oracle_calls)
                     << "oracle call-count mismatch for " << tag;
@@ -987,6 +1017,9 @@ TEST(
                     write(got.prediction);
                     write(got.spectral_alpha);
                     write(got.spectral_prediction);
+                    write(got.pred_e);
+                    write(got.pred_g);
+                    write(got.pred_var);
                 }
             }
         }

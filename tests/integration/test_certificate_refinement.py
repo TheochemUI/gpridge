@@ -160,8 +160,8 @@ def test_driver_analysis_and_validator_agree_on_stored_probes(tmp_path, monkeypa
     assert refused["oracle_stencil"]["additional_oracle_calls"] == 0
 
     unknown = dict(stencil)
-    unknown["schema_version"] = 3
-    unknown_path = tmp_path / "schema3.json"
+    unknown["schema_version"] = 4
+    unknown_path = tmp_path / "schema4.json"
     unknown_path.write_text(json.dumps(unknown))
     with pytest.raises(ValueError, match="unsupported"):
         OracleStencilCalculator(unknown_path)

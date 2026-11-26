@@ -25,9 +25,13 @@ This matches the intended branch policy:
 
 What the model does not cover:
 
+- the opt-in =nlml_hessian_vector= mode, which takes the =finite_difference=
+  path, logged, for an objective without the exact NLML Hessian-vector
+  product or when that product fails
 - correctness of the exact-curvature algebra itself
 - floating-point behavior
-- performance claims
+- performance claims; the one measured cost of =nlml_hessian_vector= is
+  stated at the end of this note, as a single example
 - full SCG convergence
 
 Those are covered elsewhere:
@@ -59,3 +63,20 @@ Apalache package path below is the system-wide default:
 
 Apalache currently ignores the fairness annotation in the spec, so the useful
 checked results here are the typed model plus the listed safety invariants.
+
+* One measured cost of =nlml_hessian_vector=
+
+This is one measured example, not a benchmark claim. On the case the gate
+measured, the =bench_scg_curvature= fixture (the =SCGTest= case: 14
+training rows, a magnitude and two length scales), the gate reported
+about 103 µs for one =evaluateNlmlHessianVector= call against about 16 µs
+for one =evaluateDirectionalCurvature= call, and an SCG fit of 5.7 ms with
+=curvature_mode= =nlml_hessian_vector= against 2.2 ms with the exact
+directional curvature. A call of the product assembles the directional
+kernel derivative for the direction and the derivatives for each
+coordinate and contracts them with the cached inverse, so it does more
+work than the scalar curvature, and on this case a fit costs more with it.
+The mode is opt-in for that reason. The figures come from one run on one
+case; they say nothing about other kernels, training sizes, machines or
+compilers. =bench/scg-curvature-spec.md= describes how the benchmark runner
+measures the arms.

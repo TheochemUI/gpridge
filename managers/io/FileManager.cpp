@@ -12,6 +12,8 @@
 
 #include "FileManager.h"
 
+#include <cstdlib>
+
 #include "../../data_types/EigenHelpers.h"
 #ifdef USE_READCON
 #include "readcon-core.h"

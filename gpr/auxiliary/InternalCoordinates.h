@@ -6,6 +6,7 @@
 #define GPR_AUXILIARY_INTERNALCOORDINATES_H_
 
 #include <Eigen/Dense>
+#include <Eigen/SparseQR>
 #include <array>
 #include <memory>
 #include <stdexcept>
@@ -22,6 +23,29 @@ namespace geometry {
 class UndefinedInternalCoordinate : public std::invalid_argument {
 public:
     using std::invalid_argument::invalid_argument;
+};
+
+/// The internal-coordinate retraction could not be formed or solved.
+/// Callers must not substitute the Cartesian trial: the failure is the
+/// result.
+class InternalCoordinateRetractionFailed : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+enum class RetractionStatus {
+    /// An accepted Gauss-Newton step whose residual improved, a constraint
+    /// residual already within tolerance, or least-squares stationarity of
+    /// a usable Jacobian. A step that is only below coordinate roundoff is
+    /// not a retraction.
+    Retracted,
+    /// A valence-angle target lies outside [0, pi]. The Cartesian trial is
+    /// retained and the residual is infinite: the target has no inverse.
+    AngleDomain,
+    /// No internal-coordinate step was produced. An undefined primitive
+    /// gradient, including a valence angle on its collinear cone, is a
+    /// failure rather than a retracted geometry.
+    Failed,
 };
 
 enum class PrimitiveKind {
@@ -153,27 +177,55 @@ public:
         const Eigen::VectorXd& positions) const;
     [[nodiscard]] Eigen::MatrixXd jacobian(
         const Eigen::VectorXd& positions) const;
+    /// Derivative of jacobian(positions) along a Cartesian direction, exact
+    /// by forward-over-forward AutoDiff of each primitive. Throws
+    /// UndefinedInternalCoordinate where a primitive has no curvature,
+    /// including a valence angle at collinearity.
+    [[nodiscard]] Eigen::MatrixXd directionalJacobian(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& direction) const;
     [[nodiscard]] Eigen::MatrixXd activeJacobian(
         const Eigen::VectorXd& positions) const;
     [[nodiscard]] Eigen::VectorXd activeStep(
         const Eigen::VectorXd& full_step) const;
-    /// Outcome of a linearized retraction: the retracted positions, the
-    /// Gauss-Newton iterations taken, and the final internal-coordinate
-    /// residual norm. An angle target outside [0, pi] retains the Cartesian
-    /// trial and reports an infinite residual because the target has no
-    /// inverse.
+    /// Primitive changes B * direction without forming the dense Wilson
+    /// matrix. Rows are the primitive order of this set.
+    [[nodiscard]] Eigen::VectorXd linearizedChange(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& direction) const;
+    /// Outcome of a linearized retraction. ~Failed~ leaves ~positions~
+    /// empty: that is not a Cartesian substitute for the retraction.
+    /// ~AngleDomain~ retains the Cartesian trial and sets ~residual~ to
+    /// infinity because a valence target outside [0, pi] has no inverse.
     struct RetractionReport {
         Eigen::VectorXd positions;
         int iterations = 0;
+        /// Sparse Wilson rows harvested: the anchor pass, each iteration,
+        /// and the gradient recheck of an accepted geometry.
+        std::size_t wilson_rows_evaluated = 0;
         double residual = 0.0;
+        /// Rank of the anchor Wilson row space at the chart's singular-value
+        /// cutoff. Zero when that factorisation was not formed. Corrections
+        /// are drawn from the rows of this space that the retraction can
+        /// resolve.
+        Eigen::Index anchor_rank = 0;
+        RetractionStatus status = RetractionStatus::Failed;
     };
     /// Gauss-Newton retraction onto the linearized internal-coordinate
-    /// target. The iteration stops at least-squares stationarity: a step
-    /// below the coordinate resolution, or a residual decrease below the
-    /// residual resolution, both in units of machine epsilon. Redundant
-    /// primitives make the linearized target inconsistent, so the residual
-    /// floor is generally far above epsilon and only stationarity ends the
-    /// iteration.
+    /// target. Retracted requires an accepted step whose residual improved,
+    /// a constraint residual within tolerance, or least-squares stationarity
+    /// of a usable Jacobian. A correction below the coordinate resolution
+    /// does not succeed on its own. That resolution is the spread of the
+    /// involved atoms about their centroid, so a translation of the molecule
+    /// does not change it. An undefined primitive gradient fails the
+    /// retraction. Redundant primitives make the linearized target
+    /// inconsistent, so the residual floor is generally far above epsilon
+    /// and stationarity of a usable Jacobian ends the iteration. The anchor
+    /// row space comes from the chart's sparse QR and compact-R SVD. A wide
+    /// Wilson matrix refines the unresolved tail of B^T B with that SVD,
+    /// because a left-looking QR of the Gabriel complex does not fit the
+    /// retraction budget. Rows below the dense retraction's relative cutoff
+    /// stay in the reported rank and are not inverted.
     [[nodiscard]] RetractionReport retractLinearizedReport(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& cartesian_step) const;
@@ -181,7 +233,13 @@ public:
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& cartesian_step) const
     {
-        return retractLinearizedReport(positions, cartesian_step).positions;
+        const RetractionReport report =
+            retractLinearizedReport(positions, cartesian_step);
+        if (report.status == RetractionStatus::Failed) {
+            throw InternalCoordinateRetractionFailed(
+                "internal coordinate retraction failed");
+        }
+        return report.positions;
     }
 
 private:
@@ -210,8 +268,9 @@ private:
     const Eigen::VectorXd& internal_trust_per_primitive = {});
 
 /// MaxInternalStep, then Gauss-Newton retraction onto the linearized
-/// internal-coordinate target. A broken or empty chart returns the
-/// (possibly scaled) Cartesian trial.
+/// internal-coordinate target. A valence target outside the angle chart
+/// returns the scaled Cartesian trial. Any other failure throws
+/// ~InternalCoordinateRetractionFailed~.
 [[nodiscard]] Eigen::VectorXd retractRestrictedStep(
     const InternalCoordinateSet& coordinates, const Eigen::VectorXd& positions,
     const Eigen::VectorXd& cartesian_step,
@@ -237,6 +296,23 @@ public:
         const Eigen::VectorXd& positions) const = 0;
     [[nodiscard]] virtual Eigen::MatrixXd jacobian(
         const Eigen::VectorXd& positions) const = 0;
+    /// False when directionalJacobian is the empty default. A Hessian that
+    /// needs this derivative refuses; it does not difference the Jacobian.
+    [[nodiscard]] virtual bool providesDirectionalJacobian() const noexcept
+    {
+        return false;
+    }
+    /// Exact derivative of jacobian(positions) along direction. A chart
+    /// without second derivatives returns an empty matrix, and consumers
+    /// that need its curvature refuse rather than difference the Jacobian.
+    [[nodiscard]] virtual Eigen::MatrixXd directionalJacobian(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& direction) const
+    {
+        (void)positions;
+        (void)direction;
+        return Eigen::MatrixXd{};
+    }
 };
 
 /// Affine coordinates z = N^T (x - anchor), with orthonormal N spanning ker A.
@@ -267,6 +343,13 @@ public:
         const Eigen::VectorXd& positions) const override;
     [[nodiscard]] Eigen::MatrixXd jacobian(
         const Eigen::VectorXd& positions) const override;
+    [[nodiscard]] bool providesDirectionalJacobian() const noexcept override
+    {
+        return true;
+    }
+    [[nodiscard]] Eigen::MatrixXd directionalJacobian(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& direction) const override;
 
 private:
     void validatePositions(const Eigen::VectorXd& positions) const;
@@ -323,12 +406,30 @@ public:
         const Eigen::VectorXd& positions) const override;
     [[nodiscard]] Eigen::MatrixXd jacobian(
         const Eigen::VectorXd& positions) const override;
+    [[nodiscard]] bool providesDirectionalJacobian() const noexcept override
+    {
+        return true;
+    }
+    /// Applies the anchor's compact QR coordinate map to
+    /// D_direction B(positions); throws UndefinedInternalCoordinate where a
+    /// primitive has no curvature.
+    [[nodiscard]] Eigen::MatrixXd directionalJacobian(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& direction) const override;
 
 private:
+    using SparseWilsonMatrix = Eigen::SparseMatrix<double>;
+    using SparseWilsonQr =
+        Eigen::SparseQR<SparseWilsonMatrix, Eigen::COLAMDOrdering<int>>;
+
     std::shared_ptr<const InternalCoordinateSet> internal_coordinates_;
     Eigen::VectorXd anchor_positions_;
     Eigen::VectorXd anchor_internal_values_;
-    Eigen::MatrixXd normal_operator_;
+    SparseWilsonQr anchor_qr_;
+    Eigen::Index compact_qr_rows_ = 0;
+    /// S^-1 U_R^T from the compact R factor's SVD. Applying the sparse QR
+    /// factor's Q^T first gives S^-1 U^T without forming B^T or a Gram matrix.
+    Eigen::MatrixXd inverse_r_left_;
     Eigen::MatrixXd tangent_basis_;
     Eigen::MatrixXd tangent_projector_;
 };

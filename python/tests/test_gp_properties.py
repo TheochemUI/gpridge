@@ -175,18 +175,21 @@ def test_energy_gradient_matches_central_difference(distance, rows):
     # dropped. h^2/length^2 = eps^(2/3) is far below 1, and doubling
     # that estimate covers the omitted h^4 term.
     truncation = 2.0 * abs(coarse - fine) / 3.0
-    energy_plus = energy_at(half)
-    energy_minus = energy_at(-half)
-    # Near a stationary point the two predicted energies can both be tiny
-    # although their kernel-weight dot products contain terms on the fitted
-    # signal scale. The forward-error bound for the subtraction must use
-    # that pre-cancellation scale, not only the rounded outputs.
+    plus_energy = energy_at(half)
+    minus_energy = energy_at(-half)
+    # Near a stationary point the two predicted energies can cancel while
+    # the kernel-weight products still sit on the fitted signal scale. The
+    # prediction tolerance covers the Cholesky solve. The unit-roundoff term
+    # covers subtraction at that pre-cancellation scale.
     signal_scale = np.sqrt(max(float(model._gp.get_magn_sigma2()), 0.0))
+    prediction_error = _prediction_tolerance(
+        model, max(abs(plus_energy), abs(minus_energy), signal_scale)
+    )
     roundoff = (
         _UNIT_ROUNDOFF
-        * (abs(energy_plus) + abs(energy_minus) + 2.0 * signal_scale)
-        / half
-    )
+        * (abs(plus_energy) + abs(minus_energy) + 2.0 * signal_scale)
+        + 2.0 * prediction_error
+    ) / half
     # predict returns ASE forces. The energy derivative is their negative.
     analytic = -float(forces[0, 0])
     assert abs(analytic - fine) <= truncation + roundoff

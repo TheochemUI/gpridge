@@ -7,6 +7,7 @@
 // dense one within its own error bounds, the cost-model plan, and the exact
 // result cache of the dense backend.
 
+#include <algorithm>
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -22,6 +23,7 @@ class ProbeGP : public gpr::GaussianProcessRegression {
 public:
     using gpr::GaussianProcessRegression::backend;
     using gpr::GaussianProcessRegression::C;
+    using gpr::GaussianProcessRegression::currentThetaIncludesLikelihoodNoise;
     using gpr::GaussianProcessRegression::evaluateGradientWithGeometry;
     using gpr::GaussianProcessRegression::L;
     using gpr::GaussianProcessRegression::trainingSolver;
@@ -116,6 +118,15 @@ void buildFixture(Fixture& f, double noise, double tolerance)
     f.w << -0.3, 0.2;
 }
 
+// The same data with the likelihood noise as a third hyperparameter: a theta
+// longer than the covariance parameters carries log(noise) at its end.
+void buildLearnedNoiseFixture(Fixture& f, double noise, double tolerance)
+{
+    buildFixture(f, noise, tolerance);
+    f.w.conservativeResize(3);
+    f.w(2) = std::log(noise);
+}
+
 struct Evaluation {
     double energy = 0.0;
     Eigen::VectorXd gradient;
@@ -193,8 +204,12 @@ TEST(ObjectiveBackend, DenseObjectiveIsItsFactorsLogDetAndQuadratic)
     EXPECT_LE((factor - f.gp.L).cwiseAbs().maxCoeff(),
               1e3 * std::numeric_limits<double>::epsilon() *
                   f.gp.C.diagonal().maxCoeff());
-    EXPECT_EQ(f.gp.trainingSolver().halfLogDeterminant(),
-              backend.log_det_cholesky(f.gp.L));
+    // The same sum of logarithms; a device reduces it in another order.
+    const double half_log_det = backend.log_det_cholesky(f.gp.L);
+    EXPECT_NEAR(f.gp.trainingSolver().halfLogDeterminant(), half_log_det,
+                static_cast<double>(f.y.size()) *
+                    std::numeric_limits<double>::epsilon() *
+                    std::max(1.0, std::abs(half_log_det)));
 #endif
 }
 
@@ -285,19 +300,15 @@ TEST(ObjectiveBackend, PlanFollowsNoiseAndToleranceAtOneOrder)
 #endif
 }
 
-TEST(ObjectiveBackend, RepeatedGradientAtOneFactorFormsTheInverseOnce)
+TEST(ObjectiveBackend, RepeatedGradientAtOneFactorDoesNotReplicateTheInverse)
 {
     Fixture f;
     buildFixture(f, 1e-3, 1e-3);
     f.gp.setObjectiveBackendForTesting(
         gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
     const Evaluation first = evaluate(f);
-#ifdef GPR_LINALG_SCALAPACK
+    // The dense gradient solves against dK and does not replicate K^{-1}.
     EXPECT_EQ(f.gp.gradientReplicatedInverseEntriesForTesting(), 0U);
-#else
-    EXPECT_EQ(f.gp.gradientReplicatedInverseEntriesForTesting(),
-              static_cast<std::size_t>(f.y.size() * f.y.size()));
-#endif
     const auto after_first = inverseBuilds(f.gp);
     Eigen::VectorXd again;
     f.gp.evaluateGradientWithGeometry(f.x, f.x_ind, f.y, again, &f.geom);
@@ -305,5 +316,58 @@ TEST(ObjectiveBackend, RepeatedGradientAtOneFactorFormsTheInverseOnce)
     EXPECT_TRUE((again.array() == first.gradient.array()).all());
     f.w(1) += 0.1;
     (void)evaluate(f);
+#ifdef GPR_LINALG_SCALAPACK
     EXPECT_EQ(inverseBuilds(f.gp), after_first + 1);
+#else
+    EXPECT_EQ(inverseBuilds(f.gp), after_first);
+#endif
+}
+
+TEST(ObjectiveBackend,
+     KrylovLearnedNoiseGradientAgreesWithDenseAndFiniteDifference)
+{
+    constexpr double tolerance = 1e-2;
+    constexpr double noise = 1e-2;
+    Fixture dense, krylov;
+    buildLearnedNoiseFixture(dense, noise, tolerance);
+    buildLearnedNoiseFixture(krylov, noise, tolerance);
+    dense.gp.setObjectiveBackendForTesting(
+        gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
+    krylov.gp.setObjectiveBackendForTesting(
+        gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, 8);
+    const Evaluation reference = evaluate(dense);
+    const Evaluation e = evaluate(krylov);
+#ifdef GPR_LINALG_SCALAPACK
+    ASSERT_EQ(krylov.gp.lastObjectiveBackend(),
+              gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
+#else
+    ASSERT_EQ(krylov.gp.lastObjectiveBackend(),
+              gpr::GaussianProcessRegression::ObjectiveBackend::Krylov);
+#endif
+    ASSERT_TRUE(krylov.gp.currentThetaIncludesLikelihoodNoise());
+    ASSERT_EQ(reference.gradient.size(), 3);
+    ASSERT_EQ(e.gradient.size(), 3) << "the learned-noise component is missing";
+    ASSERT_TRUE(std::isfinite(e.energy));
+    EXPECT_NEAR(e.energy, reference.energy, 5.0 * tolerance);
+    for (Eigen::Index j = 0; j < e.gradient.size(); ++j)
+        EXPECT_NEAR(e.gradient(j), reference.gradient(j),
+                    1e-2 * std::abs(reference.gradient(j)) + 5.0 * tolerance)
+            << j;
+
+    // The dense component is the derivative of the dense objective with
+    // respect to log(noise); the Krylov component estimates the same number.
+    const auto dense_energy_at = [&](const Eigen::VectorXd& w) {
+        return dense.gp.evaluateEnergyFromGeometry(w, dense.geom, dense.x,
+                                                   dense.x_ind, dense.y);
+    };
+    constexpr double h = 1e-5;
+    Eigen::VectorXd wp = dense.w, wm = dense.w;
+    wp(2) += h;
+    wm(2) -= h;
+    const double finite_difference =
+        (dense_energy_at(wp) - dense_energy_at(wm)) / (2.0 * h);
+    EXPECT_NEAR(reference.gradient(2), finite_difference,
+                1e-6 * std::max(1.0, std::abs(finite_difference)));
+    EXPECT_NEAR(e.gradient(2), finite_difference,
+                1e-2 * std::abs(finite_difference) + 5.0 * tolerance);
 }
