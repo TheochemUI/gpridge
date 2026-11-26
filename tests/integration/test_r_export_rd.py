@@ -15,7 +15,7 @@ PKG = ROOT / "r" / "gpridge"
 
 def _exports() -> list[str]:
     text = (PKG / "NAMESPACE").read_text(encoding="utf-8")
-    return re.findall(r"^export\(([^)]+)\)", text, re.M)
+    return re.findall(r"^export\(([^)]+)\)", text, re.MULTILINE)
 
 
 def _rd_text() -> dict[str, str]:
@@ -246,7 +246,7 @@ def _last_statement(body: str) -> str:
 def _returns_value(name: str, source: str | None = None) -> bool:
     """A trailing ``invisible(NULL)`` is a side effect. Anything else is a value."""
     source = _r_source() if source is None else source
-    open_at, close_at, body_end = _function_span(source, name)
+    _open_at, close_at, body_end = _function_span(source, name)
     cursor = close_at + 1
     while cursor < len(source) and source[cursor] in " \t\r\n":
         cursor += 1
@@ -268,9 +268,7 @@ def test_exported_rd_arguments_match_formals_and_values():
         documented = _argument_names(text)
         expected = _formals(name, source)
         if documented != expected:
-            problems.append(
-                f"{name}: arguments {documented} != formals {expected}"
-            )
+            problems.append(f"{name}: arguments {documented} != formals {expected}")
         if _returns_value(name, source) and not _section(text, "value").strip():
             problems.append(f"{name}: value")
     assert not problems, "\n".join(problems)
