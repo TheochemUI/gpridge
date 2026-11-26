@@ -73,7 +73,7 @@ loader of the pinned rgpot-core (=EnginePotential::load=) also reads the
 stamp. It accepts the same major and layout revision when the plugin minor
 is at most the host minor. A library without the symbol is served as 1.0,
 layout revision 1, without the later optional symbols. A newer minor, for
-example "engine ABI stamp 1.6 (layout 1) cannot serve host stamp 1.5 (layout
+example "engine ABI stamp 1.12 (layout 1) cannot serve host stamp 1.11 (layout
 1)", or a different major or layout, is refused.
 
 Every plugin built here (=libgpr_engine.so=, =libcpmd_engine.so=,

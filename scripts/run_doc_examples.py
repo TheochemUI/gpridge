@@ -42,6 +42,12 @@ Header arguments on ``#+begin_src`` lines:
     Run only when a build tree was passed. Without one the block is
     skipped, including under ``--strict``. Use it for a page whose
     later blocks read files or libraries that only a build produces.
+``:needs-install``
+    Run only when an installed prefix was passed (``--prefix``). Without
+    one the block is skipped, including under ``--strict``. Use it for the
+    R and Julia packages, which find the library through ``gpr_optim.pc``.
+    With a prefix, ``R_LIBS_USER`` names an R library in the scratch
+    directory, so a package installed by one block loads in the next.
 ``:file NAME``
     Write the block to NAME in the scratch directory instead of running it,
     so that a later block can read it. Used for TOML and other data files.
@@ -464,6 +470,9 @@ class Session:
         if engine is not None and not self.env.get("GPR_ENGINE_LIBRARY"):
             self.env["GPR_ENGINE_LIBRARY"] = str(engine)
         if self.pc_dir is not None:
+            r_library = workdir / "R-library"
+            r_library.mkdir()
+            self.env["R_LIBS_USER"] = str(r_library)
             self.env["PKG_CONFIG_PATH"] = (
                 f"{self.pc_dir}{os.pathsep}{self.env.get('PKG_CONFIG_PATH', '')}"
             )
@@ -933,6 +942,8 @@ def run_page(
                 python_pending = True
             elif reason is None and python_pending:
                 reason = "follows a python block; pytest runs the page end to end"
+            elif reason is None and "needs-install" in b.args and prefix is None:
+                reason = "needs an installed prefix"
             elif reason is None and native_pending:
                 reason = "follows a native block; run the page with a build tree"
             uses_driver = b.kind == "shell" and re.search(r"\bgpr[nd]\b", b.body)
@@ -1115,6 +1126,7 @@ def classify(block: Block) -> str:
         or "needs-hdf5" in a
         or "needs-bin" in a
         or "needs-build" in a
+        or "needs-install" in a
         or "requires" in a
         or block.kind in FOREIGN_TOOL
     ):
