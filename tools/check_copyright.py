@@ -46,6 +46,9 @@ SKIP_DIRS = {
     # Generated API HTML. A docs build in this tree is not source.
     "doxygen-html",
     "doxyYoda",
+    # The rgmin-disabled CI job builds in this directory. It holds the
+    # same installed copies and wrap sources as a build* tree.
+    "norgmin",
 }
 
 
