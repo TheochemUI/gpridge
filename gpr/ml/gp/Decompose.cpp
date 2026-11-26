@@ -1153,11 +1153,14 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
         else if (zblPriorMeanActive())
             hessian_vector += priors::ZBLPriorMean::applyHessianPairs(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        if (secantQuadraticPriorActive())
+            hessian_vector += secantQuadraticHessian() * direction;
         return hessian_vector.allFinite();
     };
     if (hssvd_dual_kernel_ ||
         (!use_hssvd_backend_ && descriptor_predictor_ready_)) {
-        // The prepared descriptor operator includes the physical prior Hessian.
+        // The prepared descriptor operator includes the physical prior and
+        // secant quadratic Hessians.
         return calculateMeanHessianVectorHssvdDual(R, direction,
                                                    hessian_vector);
     }
@@ -1390,18 +1393,15 @@ bool GaussianProcessRegression::buildHssvdDualLocalModelFromSelection(
             hssvd_train_jtil_[static_cast<std::size_t>(src)]);
     }
     model.predict_weights = weights.alpha;
-    model.force_jacobian_weights = Eigen::MatrixXd::Zero(nlocal, dfeat);
-    for (Eigen::Index i = 0; i < nlocal; ++i) {
-        const Eigen::MatrixXd& Ji =
-            model.train_jtil[static_cast<std::size_t>(i)];
+    for (const auto& Ji: model.train_jtil)
         if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
-        Eigen::RowVectorXd gi = Eigen::RowVectorXd::Zero(dfeat);
-        for (Eigen::Index c = 0; c < dof; ++c) {
-            const double wG = model.predict_weights(nlocal + c * nlocal + i);
-            gi.noalias() += wG * Ji.col(c).transpose();
-        }
-        model.force_jacobian_weights.row(i) = gi;
-    }
+    SexpatCF::PreparedAlphaK alpha_k;
+    if (!sexpat_cov_func->prepareAlphaK(model.train_x.topRows(nlocal),
+                                        model.predict_weights.head(nlocal),
+                                        model.predict_weights, alpha_k))
+        return false;
+    model.force_jacobian_weights = descriptorForceJacobianWeights(
+        alpha_k, model.train_jtil, model.predict_weights);
     model.config_count = nlocal;
     model.observation_count = local_y.size();
     model.condition_number = model.basis.conditionNumber();
@@ -1512,6 +1512,8 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
         prepared.prior_hessian_pairs = ff_prior_mean_->hessianPairs(R.row(0));
     else if (zblPriorMeanActive())
         prepared.prior_hessian_pairs = zbl_prior_mean_->hessianPairs(R.row(0));
+    if (secantQuadraticPriorActive())
+        prepared.secant_quadratic_hessian = secantQuadraticHessian();
     prepared.valid = true;
     return true;
 }
@@ -1721,6 +1723,12 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
     if (!prepared.prior_hessian_pairs.empty())
         hessian_block += priors::applyPriorHessianPairs(
             prepared.prior_hessian_pairs, directions);
+    if (prepared.secant_quadratic_hessian.size() > 0) {
+        if (prepared.secant_quadratic_hessian.rows() != directions.rows() ||
+            prepared.secant_quadratic_hessian.cols() != directions.rows())
+            return false;
+        hessian_block += prepared.secant_quadratic_hessian * directions;
+    }
     return hessian_block.allFinite();
 }
 

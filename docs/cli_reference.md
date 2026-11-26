@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 288 flags.
+The page lists 294 flags.
 
 ## Build and invoke
 
@@ -203,6 +203,12 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--hyperparameter-objective <mode>` | string | `nlml` | One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset. |
 | `--trust-metric <metric>` | string | `emd` | One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth Mover's Distance, the production certificate). |
 | `--seed-full-chain <bool>` | bool | `false` | Seed GP training data from the full initial chain rather than only the endpoints. |
+| `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the band relaxation, the climbing image and a climbing-image dimer. The summary always prints the secant counters. |
+| `--secant-hessian-consistency <bool>` | bool | `false` | Compare the band GP's Hessian action with the true-force secant and buy one force probe on mismatch. |
+| `--secant-quadratic-mean <bool>` | bool | `false` | Use the secant quadratic as the band GP mean, added to a ZBL or Morse prior when that prior is on. With more than one intermediate image, gpNEB turns this mean off and prints "[secant-quadratic] mean disabled across band images; consistency and curvature seeds remain enabled"; consistency checks and curvature seeds stay as requested. One intermediate image keeps the requested mean. |
+| `--secant-seed-curvature <bool>` | bool | `false` | Seed the inner-relaxation scale, the climbing direction and dimer or P-RFO curvature from true-force secants. Saddle seeds reject bfgs, which retains only positive curvature and can erase the negative mode. |
+| `--secant-consistency-tolerance <fraction>` | float | `0.25` | Relative directional mismatch threshold. |
+| `--secant-fd-step <angstrom>` | float | `1.0e-3` | One-sided true-force HVP displacement. |
 | `--no-seed-full-chain` | flag | off | Force `--seed-full-chain` off without taking a value. |
 | `--gp-model-profile <profile>` | string | `extended` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error. |
 | `--gp-zbl-prior-mean <bool>` | bool | `false` | Use the switched ZBL residual prior mean. |

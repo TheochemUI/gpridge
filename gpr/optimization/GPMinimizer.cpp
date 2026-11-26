@@ -6,9 +6,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <iostream>
 #include <limits>
 #include <random>
+#include <stdexcept>
+#include <type_traits>
 
 #include "../auxiliary/AdditionalFunctionality.h"
 #include "../ml/GaussianProcessRegression.h"
@@ -155,18 +160,63 @@ std::vector<Eigen::VectorXd> trainingPositions(const Observation& obs)
     return rows;
 }
 
+void refuseStaleMinimizationConfig(const MinimizationConfig& config)
+{
+    struct Prefix {
+        std::uint32_t abi_version;
+        std::uint32_t reserved;
+        std::uint32_t config_bytes;
+        std::uint32_t result_bytes;
+    };
+    static_assert(std::is_standard_layout_v<MinimizationConfig>);
+    static_assert(sizeof(Prefix) == 16);
+    static_assert(offsetof(MinimizationConfig, abi_version) == 0);
+    static_assert(offsetof(MinimizationConfig, reserved) == 4);
+    static_assert(offsetof(MinimizationConfig, config_bytes) == 8);
+    static_assert(offsetof(MinimizationConfig, result_bytes) == 12);
+    static_assert(offsetof(MinimizationConfig, trust_radius) == 16);
+    Prefix prefix{};
+    std::memcpy(&prefix, &config, sizeof(prefix));
+    const auto expected = compiledMinimizationLayout();
+    if (prefix.abi_version == expected.version &&
+        prefix.config_bytes == expected.config_bytes &&
+        prefix.result_bytes == expected.result_bytes)
+        return;
+    throw std::runtime_error(
+        "MinimizationConfig layout mismatch: caller reported version " +
+        std::to_string(prefix.abi_version) + " (" +
+        std::to_string(prefix.config_bytes) + " config bytes, " +
+        std::to_string(prefix.result_bytes) +
+        " result bytes) but this libgpr_optim has version " +
+        std::to_string(expected.version) + " (" +
+        std::to_string(expected.config_bytes) + " config bytes, " +
+        std::to_string(expected.result_bytes) + " result bytes)");
+}
+
 }  // namespace
+
+MinimizationLayoutStamp libraryMinimizationLayout()
+{
+    return compiledMinimizationLayout();
+}
 
 MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const AtomsConfiguration& atoms_config,
                                const MinimizationConfig& config,
                                const policy::TrainingPolicy* policy)
 {
+    refuseStaleMinimizationConfig(config);
     if (config.max_inner_steps < 1) {
         throw std::invalid_argument(
             "MinimizationConfig::max_inner_steps must be >= 1");
     }
-
+    // Direct BFGS maintains positive definiteness for positive-curvature
+    // secants. SR1 and Bofill deliberately retain indefinite curvature, so
+    // they cannot safely initialise a minimization Newton solve.
+    if (config.secant.seed_curvature &&
+        config.secant.method != SecantHessianMethod::BFGS)
+        throw std::invalid_argument(
+            "minimization secant curvature seed requires the BFGS method");
     const int d = static_cast<int>(x_init.size());
     MinimizationResult result;
     result.x_final = x_init;
@@ -200,6 +250,17 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     bool has_fitted_gp = false;
     bool has_conditioned_gp = false;
     Eigen::Index seeded_row_count = 0;
+    SecantHessian secant(config.secant.method);
+    std::size_t checked_secant_pairs = 0;
+    std::size_t prior_secant_pairs = 0;
+    SecantNewtonFactor newton_factor;
+    std::size_t newton_factor_pairs = 0;
+    // A secant Newton step moves no atom farther than one trusted step.
+    double seed_bound = std::numeric_limits<double>::infinity();
+    if (config.max_move > 0.0 && std::isfinite(config.max_move))
+        seed_bound = config.max_move;
+    if (config.trust_radius > 0.0 && std::isfinite(config.trust_radius))
+        seed_bound = std::min(seed_bound, config.trust_radius);
 
     // Every attempted evaluation counts toward max_oracle_calls, finite or
     // not, and no evaluation is started once the budget is spent.
@@ -209,7 +270,22 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     };
     const auto measure = [&](const Eigen::VectorXd& x) {
         ++result.oracle_calls;
-        return oracle(x);
+        auto measured = oracle(x);
+        // A non-finite energy is still an observation. The secant then drops
+        // its reference energy instead of keeping the previous geometry's.
+        if (config.secant.enabled() && measured.second.size() == x.size() &&
+            measured.second.allFinite()) {
+            const bool had_reference =
+                secant.referencePosition().size() == x.size();
+            const bool moved =
+                had_reference &&
+                !(secant.referencePosition().array() == x.array()).all();
+            const bool updated =
+                secant.observe(x, measured.second, measured.first);
+            if (moved && !updated) ++result.secant_update_failures;
+            result.secant_pairs = static_cast<int>(secant.pairs());
+        }
+        return measured;
     };
     const auto allow_call =
         [&](policy::OracleRole role, const Eigen::VectorXd& x, double variance,
@@ -384,6 +460,31 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         session.publishPolicyProgress(
             result.total_iterations, result.oracle_calls, hyperparameter_refits,
             static_cast<int>(session.training_obs.R.rows()));
+        // The GP is conditioned on the residual of the latest secant
+        // quadratic, which moves with every accepted pair.
+        bool secant_prior_moved = false;
+        if (config.secant.quadratic_prior_mean && secant.available() &&
+            prior_secant_pairs != secant.pairs()) {
+            // referenceEnergy() throws when the accepted geometry had a
+            // non-finite oracle energy. Refuse that pair here, with the
+            // reason, instead of aborting inside the accessor.
+            if (!secant.hasReferenceEnergy())
+                throw std::runtime_error(
+                    "secant quadratic prior mean requires a finite oracle "
+                    "energy at the reference geometry");
+            session.gp.setSecantQuadraticPrior(
+                secant.referencePosition(), secant.referenceGradient(),
+                secant.hessian(), secant.referenceEnergy());
+            prior_secant_pairs = secant.pairs();
+            secant_prior_moved = true;
+        }
+        if (!session.hyperparametersNeedRefit() && secant_prior_moved) {
+            session.conditionGPOnTrainingData();
+            has_conditioned_gp = true;
+#ifdef USE_RGMIN
+            gp_stepper.forget();
+#endif
+        }
         if (session.hyperparametersNeedRefit()) {
             session.gp.setOptimizationSubsetHistory(config.fps_history);
             const Eigen::Index current_rows = session.training_obs.R.rows();
@@ -402,6 +503,83 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 #ifdef USE_RGMIN
             gp_stepper.forget();
 #endif
+        }
+
+        // Compare the posterior Hessian action with the latest true-gradient
+        // secant. A disagreement buys exactly one forward force probe along
+        // that visited direction; the next outer conditions the posterior on
+        // the resulting row.
+        if (config.secant.consistency_check && secant.available() &&
+            secant.pairs() > checked_secant_pairs) {
+            const Eigen::VectorXd direction =
+                secant.lastDirection().normalized();
+            Coord at_reference(1, d);
+            at_reference.row(0) = secant.referencePosition().transpose();
+            Eigen::VectorXd posterior_action;
+            if (!session.gp.calculateMeanHessianVectorDispatched(
+                    at_reference, direction, posterior_action)) {
+                throw std::runtime_error(
+                    "secant consistency requested but GP Hessian action "
+                    "is unavailable");
+            }
+            const SecantConsistency consistency = secant.consistency(
+                posterior_action, config.secant.consistency_relative_tolerance);
+            if (!consistency.available)
+                throw std::runtime_error(
+                    "secant consistency requested but comparison is invalid");
+            result.last_secant_relative_error = consistency.relative_error;
+            checked_secant_pairs = secant.pairs();
+            if (!consistency.trusted &&
+                result.finite_difference_hvp_calls == 0 && budget_allows()) {
+                if (!(config.secant.finite_difference_step > 0.0) ||
+                    !std::isfinite(config.secant.finite_difference_step))
+                    throw std::invalid_argument(
+                        "secant finite-difference step must be positive");
+                const Eigen::VectorXd probe =
+                    secant.referencePosition() +
+                    config.secant.finite_difference_step *
+                        consistency.direction;
+                const double variance = energyVarianceAt(session.gp, probe);
+                const double probe_distance =
+                    minTrainingAtomDistance(session.training_obs, probe);
+                const bool probe_within_trust =
+                    config.trust_radius > 0.0 &&
+                    std::isfinite(config.trust_radius) &&
+                    probe_distance < config.trust_radius;
+                if (allow_call(policy::OracleRole::TrustExit, probe, variance,
+                               probe_distance, probe_within_trust, false)) {
+                    auto [probe_energy, probe_gradient] = measure(probe);
+                    if (!std::isfinite(probe_energy) ||
+                        probe_gradient.size() != d ||
+                        !probe_gradient.allFinite())
+                        break;
+                    raw_oracle_obs.push_back(
+                        {probe, probe_energy, probe_gradient});
+                    admit(probe, probe_energy, probe_gradient, true);
+                    retain_admitted();
+                    result.energy_trajectory.push_back(probe_energy);
+                    ++result.finite_difference_hvp_calls;
+#ifdef USE_RGMIN
+                    gp_stepper.forget();
+#endif
+                    if (probe_energy <= best_observed_energy) {
+                        best_observed_energy = probe_energy;
+                        best_observed_x = probe;
+                        best_observed_g = probe_gradient;
+                        x_curr = probe;
+                    } else {
+                        x_curr = best_observed_x;
+                    }
+                    if (probe_gradient.norm() < config.conv_tol) {
+                        result.converged = true;
+                        result.x_final = probe;
+                        result.e_final = probe_energy;
+                        result.g_final = probe_gradient;
+                        break;
+                    }
+                    continue;
+                }
+            }
         }
 
         const double trust_boundary_tol =
@@ -464,6 +642,37 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             }
 
             Eigen::VectorXd x_trial = x_inner;
+            bool secant_step = false;
+            if (config.secant.seed_curvature && secant.available()) {
+                if (newton_factor_pairs != secant.pairs()) {
+                    newton_factor = secantNewtonFactor(secant);
+                    newton_factor_pairs = secant.pairs();
+                }
+                SecantSeedStatus status = newton_factor.status;
+                Eigen::VectorXd seed_step;
+                if (status == SecantSeedStatus::Seeded) {
+                    seed_step = newton_factor.factor.solve(-g_pred);
+                    const double reach = maxAtomDisplacement(seed_step);
+                    if (!seed_step.allFinite() || !std::isfinite(reach))
+                        status = SecantSeedStatus::NoResolvedCurvature;
+                    else if (reach > seed_bound)
+                        seed_step *= seed_bound / reach;
+                }
+                if (status == SecantSeedStatus::Seeded) {
+                    x_trial += seed_step;
+                    secant_step = true;
+                    ++result.secant_curvature_seed_steps;
+                } else {
+                    if (config.verbose &&
+                        (result.secant_curvature_seed_refusals == 0 ||
+                         status != result.last_secant_seed_status))
+                        std::cout << "[secant-seed] minimization keeps the "
+                                     "surrogate step: "
+                                  << secantSeedStatusName(status) << "\n";
+                    ++result.secant_curvature_seed_refusals;
+                }
+                result.last_secant_seed_status = status;
+            }
 #ifdef USE_RGMIN
             double empty_scale = 1.0;
             const double g_atom_max = maxAtomDisplacement(g_pred);
@@ -475,8 +684,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 g_atom_max > probe_cap) {
                 empty_scale = probe_cap / g_atom_max;
             }
-            if (!gp_stepper.step(x_trial, g_pred, 0.0, empty_scale,
-                                 step_objective)) {
+            if (!secant_step && !gp_stepper.step(x_trial, g_pred, 0.0,
+                                                 empty_scale, step_objective)) {
                 inner_stopped = true;
                 break;
             }
@@ -488,7 +697,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             clipAtomMaxMove(step, config.max_move);
             Eigen::VectorXd x_next = x_inner + step;
 #else
-            Eigen::VectorXd step = -g_pred;
+            Eigen::VectorXd step = secant_step
+                                       ? Eigen::VectorXd(x_trial - x_inner)
+                                       : Eigen::VectorXd(-g_pred);
             if (!step.allFinite()) {
                 inner_stopped = true;
                 break;

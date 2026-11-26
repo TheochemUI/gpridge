@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp`.
 It reads one CON geometry with `--pos`.
-The page lists 138 options.
+The page lists 144 options.
 
 ## Build and invoke
 
@@ -111,6 +111,12 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-output-scale-floor [<BOOL>]` | bool | `false` | Floor the output standardization scale at the energy the gradient data imply. |
 | `--gp-zbl-prior-mean [<BOOL>]` | bool | `false` | Use the switched ZBL residual prior mean. |
 | `--gp-ff-prior-mean [<BOOL>]` | bool | `false` | Teng Morse force-field prior. |
+| `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the dimer and the measured P-RFO walk. One of bfgs, sr1, bofill. Default bofill. The summary always prints the secant counters. |
+| `--secant-hessian-consistency [<BOOL>]` | bool | `false` | Compare the GP Hessian action with the true-force secant and buy one force probe when they disagree. Default false. |
+| `--secant-quadratic-mean [<BOOL>]` | bool | `false` | Use the accepted secant quadratic as the GP prior mean, added to a ZBL or Morse prior when that prior is on. Default false. |
+| `--secant-seed-curvature [<BOOL>]` | bool | `false` | Seed the dimer orientation, the measured P-RFO Hessian and the surrogate index probe from the true-force secant. Saddle seeds reject bfgs because its positive-only updates can erase the negative mode. Default false. |
+| `--secant-consistency-tolerance <FRACTION>` | float | `0.25` | Relative directional mismatch that still trusts the GP curvature. Default 0.25. |
+| `--secant-fd-step <ANGSTROM>` | float | `1e-3` | One-sided true-force displacement bought when the GP curvature is untrusted. Default 0.001. |
 | `--gp-pair-cutoff <ANGSTROM>` | float | `0.0` | Sexpat cutoff radius; zero keeps unbounded pairs. |
 | `--gp-pair-cutoff-width <ANGSTROM>` | float | `0.0` | C2 shell width; zero selects min(1 A, cutoff / 5). |
 | `--gp-learn-noise [<BOOL>]` | bool | `false` | Learn the likelihood noise under the NLML objective. |

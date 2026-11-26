@@ -36,6 +36,7 @@
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/dimer/Dimer.h"
 #include "gpr/linalg/ExactSchur.h"
+#include "gpr/neb/OCINEBController.h"
 #include "gpr/optimization/ConsistentForceModel.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
 #include "gpr/optimization/RestrictedPartitionedRfo.h"
@@ -1185,6 +1186,24 @@ void AtomicDimerTest::evaluateInitialMidpointForTest(
     dimer.evaluateAccurateEnergyAndForceAtMidPoint(midpoint, potential);
 }
 
+void AtomicDimerTest::purchaseSecantConsistencyForTest(
+    const gpr::Coord& reference, pot::PotentialWrapper& potential)
+{
+    dimer.secant_hessian_ =
+        gpr::optim::SecantHessian(gpr::optim::SecantHessianMethod::SR1);
+    const Eigen::Index dof = reference.cols();
+    Eigen::VectorXd first = reference.row(0).transpose();
+    Eigen::VectorXd second = first;
+    second(0) += 0.1;
+    const Eigen::VectorXd zero = Eigen::VectorXd::Zero(dof);
+    Eigen::VectorXd changed = zero;
+    changed(0) = 1.0;
+    EXPECT_FALSE(dimer.secant_hessian_.observe(first, zero, 0.0));
+    EXPECT_TRUE(dimer.secant_hessian_.observe(second, changed, 0.05));
+    dimer.secant_pairs_checked_ = 0;
+    dimer.purchaseSecantConsistency(potential);
+}
+
 #ifdef USE_RGMIN
 void AtomicDimerTest::verifyInitialRotationResidualFit()
 {
@@ -1405,6 +1424,231 @@ TEST_F(AtomicDimerTest, InvalidSuppliedMidpointUsesTheOracleMeasurement)
         EXPECT_TRUE(
             midpoint.G.isApprox(gpr::Coord::Constant(1, 9, -0.25), 0.0));
     }
+}
+
+namespace {
+
+gpr::optim::SecantHessianConfig dimerSecantConfig(bool seed_curvature)
+{
+    gpr::optim::SecantHessianConfig config;
+    config.method = gpr::optim::SecantHessianMethod::Bofill;
+    config.consistency_check = !seed_curvature;
+    config.seed_curvature = seed_curvature;
+    return config;
+}
+
+int pairsCounted(const atmd::AtomicDimer& dimer)
+{
+    const auto ledger = dimer.secantLedger();
+    return ledger.pairs_accepted + ledger.pairs_rejected;
+}
+
+}  // namespace
+
+TEST_F(AtomicDimerTest, SuppliedMidpointAddsNoSecantPairToTheLedger)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0, 0, 0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Observation seed;
+    seed.R = reference;
+    seed.E = gpr::FieldMatrixd::Constant(1, 1, 4.0);
+    seed.G = gpr::Coord::Constant(1, 9, 0.2);
+    gpr::Observation observations = seed;
+    auto second = seed;
+    second.R(0, 3) += 0.1;
+    second.E(0, 0) = 8.0;
+    second.G(0, 3) = 0.9;
+    observations.append(second);
+    initializeTriatomicDimerForHssvdTest(dimer, reference, nullptr,
+                                         &observations, &seed);
+    dimer.setSecantHessianConfig(dimerSecantConfig(false));
+    const int replayed = pairsCounted(dimer);
+    ASSERT_EQ(replayed, 1) << "the archive's second row pairs with its first";
+    int calls = 0;
+    pot::PotentialWrapper potential([&](long n, const double*, const int*,
+                                        double* force, double* energy, double*,
+                                        const double*) {
+        ++calls;
+        *energy = 9.0;
+        std::fill(force, force + 3 * n, 0.25);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    evaluateInitialMidpointForTest(midpoint, potential);
+    EXPECT_EQ(calls, 0) << "the supplied measurement is used as it is";
+    EXPECT_EQ(pairsCounted(dimer), replayed)
+        << "whoever supplied the midpoint measured and counted it";
+}
+
+TEST_F(AtomicDimerTest, SecantConsistencyProbeRespectsExhaustedOracleBudget)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    int calls = 0;
+    pot::PotentialWrapper potential([&](long n, const double*, const int*,
+                                        double* force, double* energy, double*,
+                                        const double*) {
+        ++calls;
+        *energy = 0.0;
+        std::fill(force, force + 3 * n, 0.0);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    evaluateInitialMidpointForTest(midpoint, potential);
+    ASSERT_EQ(calls, 1);
+
+    auto config = dimerSecantConfig(false);
+    config.consistency_relative_tolerance = 0.0;
+    dimer.setSecantHessianConfig(config);
+    dimer.setMaxOracleCalls(1);
+    purchaseSecantConsistencyForTest(reference, potential);
+
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(dimer.secantLedger().hvp_calls, 0);
+}
+
+TEST_F(AtomicDimerTest, MeasuredMidpointAddsOneSecantPairToTheLedger)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0, 0, 0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Observation seed;
+    seed.R = reference;
+    seed.E = gpr::FieldMatrixd::Constant(1, 1, 4.0);
+    seed.G = gpr::Coord::Constant(1, 9, 0.2);
+    gpr::Observation observations = seed;
+    auto second = seed;
+    second.R(0, 3) += 0.1;
+    second.E(0, 0) = 8.0;
+    second.G(0, 3) = 0.9;
+    observations.append(second);
+    initializeTriatomicDimerForHssvdTest(dimer, reference, nullptr,
+                                         &observations, nullptr);
+    dimer.setSecantHessianConfig(dimerSecantConfig(false));
+    const int replayed = pairsCounted(dimer);
+    int calls = 0;
+    pot::PotentialWrapper potential([&](long n, const double*, const int*,
+                                        double* force, double* energy, double*,
+                                        const double*) {
+        ++calls;
+        *energy = 9.0;
+        std::fill(force, force + 3 * n, 0.25);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    evaluateInitialMidpointForTest(midpoint, potential);
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(pairsCounted(dimer), replayed + 1);
+}
+
+TEST_F(AtomicDimerTest, SecantSeedKeepsTheOrientationBeforeAnyPairIsAccepted)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0, 0, 0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.setSecantHessianConfig(dimerSecantConfig(true));
+    ASSERT_FALSE(dimer.secantHessian().available());
+    gpr::Coord orient(1, 9);
+    orient << 0, 0, 0, 0.6, 0.8, 0, 0, 0, 0;
+    orient *= 2.5;
+    const gpr::Coord before = orient;
+    EXPECT_NO_THROW(seedOrientationFromSecantForTest(orient));
+    EXPECT_TRUE(orient.isApprox(before, 0.0));
+}
+
+TEST_F(AtomicDimerTest, UnresolvedSecantModeKeepsTheOrientationAndItsLength)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0, 0, 0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Observation archive;
+    archive.R.resize(3, 9);
+    archive.E.resize(3, 1);
+    archive.G.resize(3, 9);
+    archive.G.setZero();
+    for (int row = 0; row < 3; ++row) {
+        archive.R.row(row) = reference;
+        archive.R(row, 3) += 0.1 * row;
+        const double x = archive.R(row, 3) - 1.0;
+        archive.E(row, 0) = 2.0 * x * x;
+        archive.G(row, 3) = 4.0 * x;
+    }
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    seedArchiveForTest(archive, 3);
+    dimer.setSecantHessianConfig(dimerSecantConfig(true));
+    ASSERT_TRUE(dimer.secantHessian().available());
+    gpr::Coord orient(1, 9);
+    orient << 0, 0, 0, 0.6, 0.8, 0, 0, 0, 0;
+    orient *= 2.5;
+    const gpr::Coord before = orient;
+    seedOrientationFromSecantForTest(orient);
+    EXPECT_NEAR(orient.row(0).norm(), 2.5, 1.0e-14);
+    EXPECT_TRUE(orient.isApprox(before, 1.0e-14)) << orient;
+}
+
+TEST_F(AtomicDimerTest, ResolvedSecantModeSeedsTheOrientationAtItsLength)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0, 0, 0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Observation archive;
+    archive.R.resize(3, 9);
+    archive.E.resize(3, 1);
+    archive.G.resize(3, 9);
+    archive.G.setZero();
+    for (int row = 0; row < 3; ++row) {
+        archive.R.row(row) = reference;
+        archive.R(row, 3) += 0.1 * row;
+        const double x = archive.R(row, 3) - 0.4;
+        archive.E(row, 0) = -x * x;
+        archive.G(row, 3) = -2.0 * x;
+    }
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    seedArchiveForTest(archive, 3);
+    dimer.setSecantHessianConfig(dimerSecantConfig(true));
+    ASSERT_TRUE(dimer.secantHessian().available());
+    gpr::Coord orient(1, 9);
+    orient << 0, 0, 0, 0.6, 0.8, 0, 0, 0, 0;
+    orient *= 2.5;
+    seedOrientationFromSecantForTest(orient);
+    gpr::Coord expected = gpr::Coord::Zero(1, 9);
+    expected(0, 3) = 2.5;
+    EXPECT_TRUE(orient.isApprox(expected, 1.0e-12)) << orient;
+}
+
+// An OCI-NEB burst seeds its dimer from the climbing image's own secant. The
+// dimer replays the band's rows into a secant of its own, and that one may
+// resolve a different mode; it must not replace the image's seed.
+TEST_F(AtomicDimerTest, BurstDimerKeepsTheOrientationItsCallerSeeded)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0, 0, 0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Observation archive;
+    archive.R.resize(3, 9);
+    archive.E.resize(3, 1);
+    archive.G.resize(3, 9);
+    archive.G.setZero();
+    for (int row = 0; row < 3; ++row) {
+        archive.R.row(row) = reference;
+        archive.R(row, 3) += 0.1 * row;
+        const double x = archive.R(row, 3) - 0.4;
+        archive.E(row, 0) = -x * x;
+        archive.G(row, 3) = -2.0 * x;
+    }
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    seedArchiveForTest(archive, 3);
+    gpr::neb::detail::configureBurstDimerSecant(dimer,
+                                                dimerSecantConfig(true));
+    ASSERT_TRUE(dimer.secantHessian().available());
+    ASSERT_EQ(gpr::optim::secantSeedDirection(dimer.secantHessian(),
+                                              Eigen::VectorXd::Unit(9, 4))
+                  .status,
+              gpr::optim::SecantSeedStatus::Seeded)
+        << "the replayed secant resolves a mode it could seed";
+    gpr::Coord orient(1, 9);
+    orient << 0, 0, 0, 0.6, 0.8, 0, 0, 0, 0;
+    orient *= 2.5;
+    const gpr::Coord before = orient;
+    seedOrientationFromSecantForTest(orient);
+    EXPECT_TRUE(orient.isApprox(before, 0.0)) << orient;
 }
 
 TEST(DimerPhaseBudgetTest, NonpositiveLimitIsConditionDriven)
@@ -4160,6 +4404,36 @@ TEST_F(AtomicDimerTest, ReferenceConnectedSelectionFallsBackWithoutNegativeMode)
 
     EXPECT_EQ(atmd::selectHssvdModeIndex(
                   eigenvalues, eigenvectors, reference,
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              0);
+}
+
+// Residual dots of an unresolved connection are eigensolver noise. The larger
+// of two 1e-13 overlaps must not choose the mode; the canonical signed vector
+// does, so OpenBLAS, Eigen and the reference LAPACK take the same step.
+TEST_F(AtomicDimerTest, ReferenceConnectedSelectionIgnoresResidualOverlap)
+{
+    Eigen::VectorXd eigenvalues(4);
+    eigenvalues << -2.0, -0.4, -0.1, 0.05;
+    Eigen::MatrixXd eigenvectors = Eigen::MatrixXd::Zero(4, 4);
+    eigenvectors.col(0) << 1.0, 0.0, 0.0, 1.0e-13;
+    eigenvectors.col(1) << 0.0, 1.0, 0.0, 4.0e-13;
+    eigenvectors.col(2) << 0.0, 0.0, 1.0, 1.0e-14;
+    eigenvectors.col(3) << 0.0, 0.0, 0.0, 1.0;
+    for (Eigen::Index i = 0; i < eigenvectors.cols(); ++i)
+        eigenvectors.col(i).normalize();
+    const Eigen::VectorXd reference = eigenvectors.col(3);
+
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, reference,
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              2);
+
+    Eigen::VectorXd connected = reference;
+    connected += 1.0e-4 * eigenvectors.col(0);
+    connected.normalize();
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, connected,
                   atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
               0);
 }

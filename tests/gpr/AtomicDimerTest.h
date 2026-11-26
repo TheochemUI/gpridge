@@ -138,6 +138,12 @@ public:
     void verifyCurvatureStateReset(bool clear);
     void evaluateInitialMidpointForTest(gpr::Observation& midpoint,
                                         pot::PotentialWrapper& potential);
+    void purchaseSecantConsistencyForTest(const gpr::Coord& reference,
+                                          pot::PotentialWrapper& potential);
+    void seedOrientationFromSecantForTest(gpr::Coord& orient) const
+    {
+        dimer.seedOrientationFromSecant(orient);
+    }
     void verifyInitialRotationResidualFit();
     void verifyMeasuredForceRescueIsObserved();
     void verifyOracleKeepsSurrogateEndpoint();
