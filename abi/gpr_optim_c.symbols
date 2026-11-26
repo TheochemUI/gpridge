@@ -1,7 +1,7 @@
 # Functions of the gpr_optim C API (gpr/capi/gpr_optim_c.h), checked by
 # scripts/check_c_abi.py. An addition is recorded here with a minor bump;
 # a removal or a changed signature is a major bump.
-abi 1.22
+abi 1.23
 gpr_abi_check
 gpr_abi_version
 gpr_atoms_config_defaults
@@ -51,6 +51,16 @@ gpr_dimer_config_defaults
 gpr_dimer_search
 gpr_dimer_search_potential
 gpr_dimer_search_report
+gpr_fes_config_init
+gpr_fes_create
+gpr_fes_destroy
+gpr_fes_dimension
+gpr_fes_n_observations
+gpr_fes_noise_from_weights_checked
+gpr_fes_predict_batch_checked
+gpr_fes_rate_config_init
+gpr_fes_rate_path_checked
+gpr_fes_train_checked
 gpr_htst_half
 gpr_htst_half_checked
 gpr_htst_half_from_hessian

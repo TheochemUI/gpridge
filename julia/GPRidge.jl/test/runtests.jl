@@ -725,6 +725,89 @@ end
     @test occursin("boom in pot", err_pot.message)
 end
 
+fes_well(s) = (s[:, 1] .^ 2 .- 1) .^ 2 .+ s[:, 2] .^ 2
+fes_well_gradient(s) = hcat(4 .* s[:, 1] .* (s[:, 1] .^ 2 .- 1), 2 .* s[:, 2])
+
+@testset "free-energy surrogate on the double well" begin
+    config = fes_config_defaults()
+    @test config.struct_size == sizeof(FESConfig)
+    @test config.ard == 0
+    s = hcat(vec([x for x in -1.5:0.5:1.5, y in -1.0:0.5:1.0]),
+             vec([y for x in -1.5:0.5:1.5, y in -1.0:0.5:1.0]))
+    fes = FreeEnergySurrogate(2)
+    @test fes_dimension(fes) == 2
+    @test fes_n_observations(fes) == 0
+    @test bq_status(() -> fes_predict(fes, s)) == Int(GPR_ERR_NOT_TRAINED)
+    fes_train!(fes, s, fes_well(s); F_noise_var=fill(1e-6, size(s, 1)),
+               grad_F=fes_well_gradient(s), grad_noise_var=fill(1e-6, size(s)),
+               grad_present=trues(size(s, 1)))
+    @test fes_n_observations(fes) == 35
+    @test bq_status(() -> fes_train!(fes, s, fes_well(s);
+                                     grad_F=fes_well_gradient(s))) ==
+          Int(GPR_ERR_INVALID_ARG)
+    @test fes_n_observations(fes) == 35
+    # A transposed gradient holds as many entries as the right one.
+    @test_throws ArgumentError fes_train!(fes, s, fes_well(s);
+        grad_F=permutedims(fes_well_gradient(s)), grad_noise_var=fill(1e-6, size(s)),
+        grad_present=trues(size(s, 1)))
+    @test_throws ArgumentError fes_train!(fes, s, fes_well(s);
+        grad_F=fes_well_gradient(s), grad_noise_var=fill(1e-6, (size(s, 2), size(s, 1))),
+        grad_present=trues(size(s, 1)))
+    @test_throws ArgumentError fes_train!(fes, s, fes_well(s);
+        grad_F=fes_well_gradient(s), grad_noise_var=fill(1e-6, size(s)),
+        grad_present=trues(size(s, 1) + 1))
+    @test fes_n_observations(fes) == 35
+
+    query = [-0.7 0.2; 0.3 -0.4]
+    prediction = fes_predict(fes, query; gradient=true, variance=true)
+    @test maximum(abs.(prediction.mean .- fes_well(query))) < 2e-2
+    @test size(prediction.gradient) == (2, 2)
+    @test maximum(abs.(prediction.gradient .- fes_well_gradient(query))) < 5e-2
+    @test all(0 .<= prediction.variance .< 1e-3)
+    @test fes_predict(fes, query).gradient === nothing
+
+    defaults = fes_rate_config_defaults()
+    @test defaults.posterior_samples == 2048
+    @test defaults.saddle_tolerance == 1e-6
+    rate = FESRateConfig(sizeof(FESRateConfig), 256, UInt64(17), 4.0,
+                         defaults.credible_mass, defaults.saddle_tolerance)
+    path = hcat(collect(range(-1.0, 1.0; length=9)), zeros(9))
+    report = fes_rate_path(fes, path, 1, 9, [1.0, 1.0], rate)
+    @test report.samples_requested == 256
+    @test report.samples_accepted >= 231
+    @test abs(report.barrier_mean - 1.0) < 0.05
+    @test report.rate_lower <= report.rate_mean <= report.rate_upper
+    @test report.saddle_gradient_norm <= rate.saddle_tolerance
+    @test fes_rate_path(fes, path, 1, 9, [1.0, 1.0], rate) == report
+    uphill = [-1.0 0.0; -1.0 0.4; -1.0 0.8]
+    @test bq_status(() -> fes_rate_path(fes, uphill, 1, 3, [1.0, 1.0], rate)) ==
+          Int(GPR_ERR_NOT_CONVERGED)
+    @test bq_status(() -> fes_rate_path(fes, path, 0, 9, [1.0, 1.0], rate)) ==
+          Int(GPR_ERR_INVALID_ARG)
+    @test bq_status(() -> fes_rate_path(fes, path, 1, 9, [1.0], rate)) ==
+          Int(GPR_ERR_INVALID_ARG)
+    anisotropic = fes_rate_path(fes, path, 1, 9, [3.0, 0.25], rate)
+    @test isapprox(anisotropic.rate_mean, 3 * report.rate_mean; rtol=1e-3)
+    @test fes_noise_from_weights([4.0, 2.0, 1.0], 0.01, 0.1) ≈ [0.01, 0.02, 0.04]
+    finalize(fes)
+    @test_throws ErrorException fes_dimension(fes)
+end
+
+@testset "free-energy gradient noise per variable" begin
+    @test bq_status(() -> FreeEnergySurrogate(2; grad_noise_var=[1e-4, 1e-4, 1e-4])) ==
+          Int(GPR_ERR_INVALID_ARG)
+    s = hcat(vec([x for x in -1.5:0.5:1.5, y in -1.0:0.5:1.0]),
+             vec([y for x in -1.5:0.5:1.5, y in -1.0:0.5:1.0]))
+    means = map(([1e-6, 1e2], nothing)) do noise
+        fes = FreeEnergySurrogate(2; grad_noise_var=noise)
+        fes_train!(fes, s, fes_well(s); F_noise_var=fill(1e-6, size(s, 1)),
+                   grad_F=fes_well_gradient(s), grad_noise_var=fill(1e-6, size(s)),
+                   grad_present=trues(size(s, 1)))
+        fes_predict(fes, [0.3 0.55]).mean[1]
+    end
+    @test means[1] != means[2]
+end
+
 @testset "oracle callback errors outrank a later C status" begin
     atoms = atoms_simple(2)
     start = [0.0, 0.0, 0.0, 2.7, 0.0, 0.0]
