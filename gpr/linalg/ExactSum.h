@@ -78,14 +78,50 @@ public:
                      left.negative != right.negative);
     }
 
-    /// Adds the exact product a * b * c: a * b is split into a rounded product
-    /// and its exact residual, each of which is multiplied by c exactly.
+    /// Adds the exact product a * b * c. The three integer significands are
+    /// multiplied in full. A rounded a * b that overflows is infinite, and the
+    /// TwoProduct residual is then not a binary64, so the product is not
+    /// formed in binary64 first.
     void addTripleProduct(double a, double b, double c) noexcept
     {
-        const double ab = a * b;
-        const double residual = std::fma(a, b, -ab);
-        addProduct(ab, c);
-        addProduct(residual, c);
+        const Factor left = factorOf(a);
+        const Factor middle = factorOf(b);
+        const Factor right = factorOf(c);
+        if (left.nonfinite || middle.nonfinite || right.nonfinite) {
+            nonfinite_ += a * b * c;
+            return;
+        }
+        const ExactWide product = left.significand * middle.significand;
+        ExactWide low_magnitude =
+            (product & static_cast<ExactWide>(~std::uint64_t{0})) *
+            right.significand;
+        ExactWide high_magnitude = (product >> 64) * right.significand;
+        int low_bit = left.lsb + middle.lsb + right.lsb - kDoubleShift;
+        int high_bit = low_bit + 64;
+        const bool negative =
+            (left.negative != middle.negative) != right.negative;
+        const auto align = [](ExactWide& magnitude, int& bit) noexcept {
+            if (magnitude == 0) return true;
+            if (bit < 0) {
+                if (bit <= -128) {
+                    magnitude = 0;
+                    bit = 0;
+                    return true;
+                }
+                magnitude >>= -bit;
+                bit = 0;
+            }
+            const int digit = bit >> 5;
+            return digit >= 0 && digit + 4 < kLimbs;
+        };
+        if (!align(low_magnitude, low_bit) ||
+            !align(high_magnitude, high_bit)) {
+            nonfinite_ += negative ? -std::numeric_limits<double>::infinity()
+                                   : std::numeric_limits<double>::infinity();
+            return;
+        }
+        addMagnitude(low_magnitude, low_bit, negative);
+        addMagnitude(high_magnitude, high_bit, negative);
     }
 
     /// Replaces the digits with canonical digits received from message
