@@ -236,7 +236,10 @@ template <typename Solve, typename SolveTranspose>
  * Let L be the computed factor of order m, K + dK = L L^T its backward
  * error, w = L^-1 b the exact solve and w^ the rounded one, and
  * nu = ||L||_F ||L^-1||_1, which bounds kappa_2(L) / sqrt(m) because
- * ||L||_2 <= ||L||_F and ||L^-1||_2 <= sqrt(m) ||L^-1||_1. With
+ * ||L||_2 <= ||L||_F and ||L^-1||_2 <= sqrt(m) ||L^-1||_1.
+ * inverse_norm1 is an upper bound on ||L^-1||_1. A lower bound makes nu,
+ * and this allowance, a lower bound on the forward error, so a pivot whose
+ * negativity is real roundoff is rejected. With
  * u = eps / 2 and gamma_k = k u / (1 - k u):
  *
  *  - substitution solves (L + dL) w^ = b with |dL| <= gamma_m |L|
@@ -275,7 +278,65 @@ template <typename Solve, typename SolveTranspose>
     return std::isfinite(bound) && bound < 1.0 ? bound : infinity;
 }
 
+/// @brief Upper bound on ||L^-1||_1 from a computed inverse's 1-norm.
+///
+/// Column sums of a computed inverse can round down, so the value passed to
+/// choleskySchurRelativeError is lifted by the unit roundoff of an
+/// order-length sum. This is not estimateLowerInverseNorm1: that function is
+/// a lower bound and is not an error bound.
+[[nodiscard]] inline double upperInverseNorm1FromComputed(
+    double computed_norm, Eigen::Index order) noexcept
+{
+    const double infinity = std::numeric_limits<double>::infinity();
+    if (order <= 0) return 0.0;
+    if (!std::isfinite(computed_norm) || !(computed_norm >= 0.0))
+        return infinity;
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double unit = static_cast<double>(order) * eps;
+    if (!(unit < 1.0)) return infinity;
+    const double upper = computed_norm / (1.0 - unit);
+    return std::isfinite(upper) ? upper : infinity;
+}
+
+/// @brief Upper bound on ||L^-1||_1 for an explicit lower-triangular factor.
+///
+/// Y solves L Y = I. When ||I - L Y||_1 < 1,
+/// ||L^-1||_1 <= ||Y||_1 / (1 - ||I - L Y||_1) (Higham). The residual norm
+/// is enlarged by the rounding of I - L Y, and the result is then lifted by
+/// upperInverseNorm1FromComputed. A singular or non-finite solve is infinite.
+template <typename Derived>
+[[nodiscard]] double upperInverseNorm1(const Eigen::MatrixBase<Derived>& factor)
+{
+    const double infinity = std::numeric_limits<double>::infinity();
+    const Eigen::Index order = factor.rows();
+    if (order <= 0) return 0.0;
+    if (factor.cols() != order) return infinity;
+    Eigen::MatrixXd lower = factor.derived().template cast<double>();
+    lower.triangularView<Eigen::StrictlyUpper>().setZero();
+    const Eigen::MatrixXd identity = Eigen::MatrixXd::Identity(order, order);
+    const Eigen::MatrixXd inverse =
+        lower.triangularView<Eigen::Lower>().solve(identity);
+    if (!inverse.allFinite()) return infinity;
+    const double norm = inverse.cwiseAbs().colwise().sum().maxCoeff();
+    if (!std::isfinite(norm)) return infinity;
+    const Eigen::MatrixXd residual = identity - lower * inverse;
+    if (!residual.allFinite()) return infinity;
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double m = static_cast<double>(order);
+    const double unit = m * eps;
+    if (!(unit < 1.0)) return infinity;
+    const double gamma = unit / (1.0 - unit);
+    const double factor_norm = lower.cwiseAbs().colwise().sum().maxCoeff();
+    const double theta = residual.cwiseAbs().colwise().sum().maxCoeff() +
+                         gamma * (1.0 + factor_norm * norm);
+    if (!std::isfinite(theta) || !(theta < 1.0)) return infinity;
+    return upperInverseNorm1FromComputed(norm / (1.0 - theta), order);
+}
+
 /// @brief choleskySchurRelativeError of a dense lower Cholesky factor.
+///
+/// The inverse norm is upperInverseNorm1, an upper bound. The Hager estimate
+/// is a lower bound and is not used here.
 template <typename Derived>
 [[nodiscard]] double denseCholeskySchurRelativeError(
     const Eigen::MatrixBase<Derived>& factor)
@@ -283,18 +344,8 @@ template <typename Derived>
     if (factor.rows() != factor.cols() || factor.rows() == 0)
         return std::numeric_limits<double>::infinity();
     const Eigen::MatrixXd lower = factor.derived().template cast<double>();
-    const double inverse_norm1 = estimateLowerInverseNorm1(
-        lower.rows(),
-        [&](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-            return lower.template triangularView<Eigen::Lower>().solve(v);
-        },
-        [&](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-            return lower.transpose()
-                .template triangularView<Eigen::Upper>()
-                .solve(v);
-        });
     return choleskySchurRelativeError(lower.rows(), lower.norm(),
-                                      inverse_norm1);
+                                      upperInverseNorm1(lower));
 }
 
 /// Schur relative error of a variance-subset factor.

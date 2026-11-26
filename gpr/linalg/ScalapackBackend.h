@@ -1062,9 +1062,10 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 
 /// Relative forward error of a Schur complement formed from the cached
 /// distributed factor (choleskySchurRelativeError). ||L||_F is summed over
-/// the lower triangle of the local blocks and ||L^-1||_1 is estimated with
-/// the cached triangular solve, so the factor is never gathered. Every rank
-/// receives the same value, and every rank must call it.
+/// the lower triangle of the local blocks. ||L^-1||_1 is the 1-norm of the
+/// inverse computed by one cached triangular solve, not the Hager lower
+/// bound: a lower bound is not an error bound. The factor itself is never
+/// gathered. Every rank receives the same value, and every rank must call it.
 inline double cachedFactorSchurRelativeError(
     int m, DistributedState& st = DistributedState::instance())
 {
@@ -1092,20 +1093,17 @@ inline double cachedFactorSchurRelativeError(
     exact_sum_bcast(square.data(), 1, st);
     const double frobenius = std::sqrt(square[0].value());
 
-    const auto solve = [&](bool transpose) {
-        return [&st, m,
-                transpose](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-            const EigenMatrix rhs = v;
-            int descriptor[9];
-            std::vector<double> buffer = st.scatter(rhs, m, 1, descriptor);
-            cached_trsm_left_lower(m, 1, buffer.data(), descriptor, transpose,
-                                   "bordered_cholesky_conditioning", st);
-            return st.gather(buffer.data(), descriptor, m, 1).col(0);
-        };
-    };
-    const double inverse_norm1 =
-        estimateLowerInverseNorm1(m, solve(false), solve(true));
-    return choleskySchurRelativeError(m, frobenius, inverse_norm1);
+    const EigenMatrix identity = EigenMatrix::Identity(m, m);
+    int descriptor[9];
+    std::vector<double> buffer = st.scatter(identity, m, m, descriptor);
+    cached_trsm_left_lower(m, m, buffer.data(), descriptor, false,
+                           "bordered_cholesky_conditioning", st);
+    const EigenMatrix inverse = st.gather(buffer.data(), descriptor, m, m);
+    double computed = std::numeric_limits<double>::infinity();
+    if (inverse.rows() == m && inverse.cols() == m && inverse.allFinite())
+        computed = inverse.cwiseAbs().colwise().sum().maxCoeff();
+    return choleskySchurRelativeError(
+        m, frobenius, upperInverseNorm1FromComputed(computed, m));
 }
 
 /// requireStablePosteriorVariance over a Schur diagonal formed from the
