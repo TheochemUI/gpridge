@@ -30,7 +30,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 21
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 22
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -1912,6 +1912,20 @@ module gpr_optim
       type(RFFSelection) :: out
     end function
 
+    integer(c_int) function c_gpr_model_set_rigid_null_deflation(model, &
+        enabled) bind(C, name='gpr_model_set_rigid_null_deflation')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int), value :: enabled
+    end function
+
+    integer(c_int) function c_gpr_model_get_rigid_null_deflation(model, out) &
+        bind(C, name='gpr_model_get_rigid_null_deflation')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int) :: out
+    end function
+
     type(c_ptr) function c_gpr_potential_from_force_with_uncertainty(fn, &
         user_data) bind(C, name='gpr_potential_from_force_with_uncertainty')
       import :: c_ptr, c_funptr
@@ -2426,6 +2440,8 @@ module gpr_optim
     procedure :: fit_stop_reason => gpmodel_fit_stop_reason
     procedure :: set_rff_features => gpmodel_set_rff_features
     procedure :: get_rff_selection => gpmodel_get_rff_selection
+    procedure :: set_rigid_null_deflation => gpmodel_set_rigid_null_deflation
+    procedure :: get_rigid_null_deflation => gpmodel_get_rigid_null_deflation
     procedure :: predict_energy_variance_interval => &
         gpmodel_predict_energy_variance_interval
     procedure :: noise_floor_report => gpmodel_noise_floor_report
@@ -3090,6 +3106,36 @@ contains
     rc = c_gpr_model_get_rff_selection(self%handle, selection)
     call report_status(rc, ierr)
   end subroutine
+
+  !> Enable or disable rigid-motion nullspace deflation on training
+  !> factorizations.
+  subroutine gpmodel_set_rigid_null_deflation(self, enabled, ierr)
+    class(GPModel), intent(inout) :: self
+    logical, intent(in) :: enabled
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, flag
+
+    if (enabled) then
+      flag = 1_c_int
+    else
+      flag = 0_c_int
+    end if
+    rc = c_gpr_model_set_rigid_null_deflation(self%handle, flag)
+    call report_status(rc, ierr)
+  end subroutine
+
+  !> Query whether rigid-motion nullspace deflation is enabled.
+  function gpmodel_get_rigid_null_deflation(self, ierr) result(enabled)
+    class(GPModel), intent(in) :: self
+    integer, intent(out), optional :: ierr
+    logical :: enabled
+    integer(c_int) :: rc, out_flag
+
+    out_flag = 0_c_int
+    rc = c_gpr_model_get_rigid_null_deflation(self%handle, out_flag)
+    enabled = (rc == GPR_SUCCESS .and. out_flag /= 0_c_int)
+    call report_status(rc, ierr)
+  end function
 
   !> GPR_MODEL_GP or GPR_MODEL_TP
   function gpmodel_model_type(self) result(model_type)

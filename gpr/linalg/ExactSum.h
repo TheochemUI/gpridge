@@ -35,9 +35,10 @@ class ExactSum {
 public:
     /// Digits of 32 bits; digit k has weight 2^(32 k - 2148). Bit 0 is the
     /// product of two minimum subnormals. A product of two maximum finite
-    /// doubles sits below 2^2048, and a long sum of those products stays
-    /// below 2^2080. Two spare digits absorb carries into the sign.
-    static constexpr int kLimbs = 136;
+    /// doubles sits below 2^2048. A product of three sits below 2^3072, and
+    /// a long sum of those products stays below 2^3104. Digits above that
+    /// window absorb carries and the sign.
+    static constexpr int kLimbs = 169;
     /// Bit 0 has weight 2^-kOrigin.
     static constexpr int kOrigin = 2148;
     /// A finite double's least bit lies this many bits above bit 0.
@@ -78,14 +79,58 @@ public:
                      left.negative != right.negative);
     }
 
-    /// Adds the exact product a * b * c: a * b is split into a rounded product
-    /// and its exact residual, each of which is multiplied by c exactly.
+    /// Adds the exact product a * b * c. The three integer significands are
+    /// multiplied in full. A rounded a * b that overflows is infinite, and the
+    /// TwoProduct residual is then not a binary64, so the product is not
+    /// formed in binary64 first.
     void addTripleProduct(double a, double b, double c) noexcept
     {
-        const double ab = a * b;
-        const double residual = std::fma(a, b, -ab);
-        addProduct(ab, c);
-        addProduct(residual, c);
+        const Factor left = factorOf(a);
+        const Factor middle = factorOf(b);
+        const Factor right = factorOf(c);
+        if (left.nonfinite || middle.nonfinite || right.nonfinite) {
+            nonfinite_ += a * b * c;
+            return;
+        }
+        const ExactWide product = left.significand * middle.significand;
+        ExactWide low_magnitude =
+            (product & static_cast<ExactWide>(~std::uint64_t{0})) *
+            right.significand;
+        ExactWide high_magnitude = (product >> 64) * right.significand;
+        int low_bit = left.lsb + middle.lsb + right.lsb - kDoubleShift;
+        int high_bit = low_bit + 64;
+        const bool negative =
+            (left.negative != middle.negative) != right.negative;
+        // Bits below the origin are not stored. A nonzero residue stays as a
+        // sticky bit at the origin so a later rounding still sees it. The
+        // limb window holds every finite triple product, so a product that
+        // still does not fit is the only one reported as infinite here.
+        const auto align = [](ExactWide& magnitude, int& bit) noexcept {
+            if (magnitude == 0) return true;
+            if (bit < 0) {
+                const int drop = -bit;
+                bool sticky = true;
+                if (drop < 128) {
+                    sticky = (magnitude & ((ExactWide{1} << drop) - 1)) != 0;
+                    magnitude >>= drop;
+                } else {
+                    magnitude = 0;
+                }
+                if (sticky) magnitude |= ExactWide{1};
+                bit = 0;
+                if (magnitude == 0) return true;
+            }
+            const int digit = bit >> 5;
+            return digit >= 0 && digit + 4 < kLimbs;
+        };
+        if (!align(low_magnitude, low_bit) ||
+            !align(high_magnitude, high_bit)) {
+            nonfinite_ += negative ? -std::numeric_limits<double>::infinity()
+                                   : std::numeric_limits<double>::infinity();
+            return;
+        }
+        addMagnitude(low_magnitude, low_bit, negative);
+        addMagnitude(high_magnitude, high_bit, negative);
     }
 
     /// Replaces the digits with canonical digits received from message
@@ -167,30 +212,51 @@ public:
                     (index & 31)) &
                    1u;
         };
-        std::uint64_t mantissa = 0;
-        long scale = 0;
-        if (msb <= 52) {
-            for (long i = msb; i >= 0; --i)
-                mantissa = (mantissa << 1) | bit(i);
-            scale = -kOrigin;
-        } else {
-            for (long i = msb; i > msb - 53; --i)
-                mantissa = (mantissa << 1) | bit(i);
-            const std::uint64_t round_bit = bit(msb - 53);
-            bool sticky = false;
-            for (long i = msb - 54; i >= 0 && !sticky; --i)
-                sticky = bit(i) != 0;
-            if (round_bit && (sticky || (mantissa & 1u))) ++mantissa;
-            scale = msb - 52 - kOrigin;
+        // A subnormal double has quantum 2^-1074. Rounding to a 53-bit
+        // significand and then again inside ldexp is one ulp low, so the
+        // quantum decision is made once, ties to even.
+        constexpr long kSubnormalLimit = kOrigin - 1022;
+        if (msb < kSubnormalLimit) {
+            std::uint64_t quantum = 0;
+            if (msb >= kDoubleShift) {
+                for (long i = msb; i >= kDoubleShift; --i)
+                    quantum = (quantum << 1) | bit(i);
+                const std::uint64_t round_bit = bit(kDoubleShift - 1);
+                bool sticky = false;
+                for (long i = kDoubleShift - 2; i >= 0 && !sticky; --i)
+                    sticky = bit(i) != 0;
+                if (round_bit && (sticky || (quantum & 1u))) ++quantum;
+            } else if (msb == kDoubleShift - 1) {
+                bool sticky = false;
+                for (long i = msb - 1; i >= 0 && !sticky; --i)
+                    sticky = bit(i) != 0;
+                if (sticky) quantum = 1;
+            }
+            const double magnitude =
+                std::ldexp(static_cast<double>(quantum), -kDoubleShift);
+            return negative ? -magnitude : magnitude;
         }
+        std::uint64_t mantissa = 0;
+        for (long i = msb; i > msb - 53; --i)
+            mantissa = (mantissa << 1) | bit(i);
+        const std::uint64_t round_bit = bit(msb - 53);
+        bool sticky = false;
+        for (long i = msb - 54; i >= 0 && !sticky; --i)
+            sticky = bit(i) != 0;
+        if (round_bit && (sticky || (mantissa & 1u))) ++mantissa;
+        const long scale = msb - 52 - kOrigin;
         const double magnitude =
             std::ldexp(static_cast<double>(mantissa), static_cast<int>(scale));
         return negative ? -magnitude : magnitude;
     }
 
 private:
+    // The widest integer the compiler offers is a GNU extension; __extension__
+    // keeps -Wpedantic quiet for every includer of this header.
+    __extension__ typedef unsigned __int128 ExactWide;
+
     struct Factor {
-        unsigned __int128 significand = 0;
+        ExactWide significand = 0;
         int lsb = 0;
         bool negative = false;
         bool nonfinite = false;
@@ -217,8 +283,7 @@ private:
     }
 
     /// Adds an integer whose least bit has weight 2^(bit - kOrigin).
-    void addMagnitude(unsigned __int128 magnitude, int bit,
-                      bool negative) noexcept
+    void addMagnitude(ExactWide magnitude, int bit, bool negative) noexcept
     {
         if (magnitude == 0) return;
         std::uint32_t piece[4];

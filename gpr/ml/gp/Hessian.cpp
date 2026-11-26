@@ -70,6 +70,16 @@ bool composeChartDirection(const std::vector<EigenMatrix>& terms,
 
 }  // namespace
 
+std::pair<double, double> GaussianProcessRegression::rigidNoiseDerivatives(
+    const Eigen::VectorXd& direction) const
+{
+    const double noise = likelihoodNoiseVariance();
+    if (direction.size() <= covarianceParameterCount() || !(noise > 0.0))
+        return {0.0, 0.0};
+    const double noise_direction = direction(direction.size() - 1);
+    return {noise * noise_direction, noise * noise_direction * noise_direction};
+}
+
 bool GaussianProcessRegression::evaluateDirectionalCurvature(
     const Eigen::VectorXd& x_ind, const EigenMatrix& x,
     const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
@@ -286,7 +296,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
     const bool factor_ready = hasTrainingCholeskyFactor(y.rows());
-    if (b.rows() != y.rows() || !factor_ready) {
+    if (b.rows() != activeFactorOrder(y.rows()) || !factor_ready) {
         // Distributed Cholesky leaves the dense member empty. Ownership
         // and order distinguish its live factor from a consumed or foreign
         // factor before the triangular solves.
@@ -307,13 +317,29 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     } else
 #endif
         alpha = trainingSolver().unwhiten(b);
-    EigenMatrix solve_first =
-        trainingSolver().solveColumns(first);
+    // The deflated objective is block diagonal in [T, U]: the factor carries
+    // T^T C T and the rigid block is the noise alone. Contract the projected
+    // derivatives against the factor and add the rigid block in closed form.
+    const bool deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
+    double rigid_curvature = 0.0;
+    if (deflated) {
+        if (alpha.size() != rigid_deflation_.deflated_rows) return false;
+        if (rigid_deflation_.a_rigid.size() != y.rows()) {
+            rigid_deflation_.updateTargetStats(
+                hasTrainingPermutation() ? permuteTrainingVector(y) : y);
+        }
+        first = rigid_deflation_.projectSymmetric(first);
+        second = rigid_deflation_.projectSymmetric(second);
+        const auto [noise_first, noise_second] =
+            rigidNoiseDerivatives(direction);
+        rigid_curvature = rigid_deflation_.rigidCurvature(
+            noise_first, noise_first, noise_second);
+    }
+    const EigenMatrix solve_first = trainingSolver().solveColumns(first);
     const double trace_adad =
         backend().trace_product(solve_first, solve_first.transpose());
     const Eigen::VectorXd v = first * alpha;
-    const Eigen::VectorXd z =
-        trainingSolver().solve(v);
+    const Eigen::VectorXd z = trainingSolver().solve(v);
 
     double trace_ae = 0.0;
     if (use_solve_based_trace) {
@@ -321,15 +347,14 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         trace_ae = backend().trace_inverse_times_symmetric(L, second);
 #endif
     } else {
-        EigenMatrix invC = trainingSolver().inverse();
-        trace_ae = backend().trace_product(invC, second);
+        trace_ae = backend().trace_product(trainingSolver().inverse(), second);
     }
 
     const double quad = v.dot(z);
     const double alpha_e_alpha = alpha.dot(second * alpha);
 
     curvature = 0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
-                prior_curvature;
+                rigid_curvature + prior_curvature;
     return std::isfinite(curvature);
 }
 
@@ -385,9 +410,10 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
     }
     if (!hasTrainingCholeskyFactor(y.rows())) return false;
 #ifdef GPR_LINALG_KOKKOS
-    if (!hasDevicePosterior() && b.rows() != y.rows()) return false;
+    if (!hasDevicePosterior() && b.rows() != activeFactorOrder(y.rows()))
+        return false;
 #else
-    if (b.rows() != y.rows()) return false;
+    if (b.rows() != activeFactorOrder(y.rows())) return false;
 #endif
 
     Eigen::VectorXd alpha;
@@ -398,9 +424,18 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
     } else
 #endif
         alpha = trainingSolver().unwhiten(b);
-    EigenMatrix inverse = trainingSolver().inverse();
-    if (alpha.size() != y.rows() || !alpha.allFinite() ||
-        inverse.rows() != y.rows() || inverse.cols() != y.rows() ||
+    const EigenMatrix inverse = trainingSolver().inverse();
+    // As in evaluateDirectionalCurvature: contract the projected derivatives
+    // against the deflated factor and add the noise-only rigid block in
+    // closed form.
+    const bool deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
+    const Eigen::Index order = activeFactorOrder(y.rows());
+    if (deflated && rigid_deflation_.a_rigid.size() != y.rows()) {
+        rigid_deflation_.updateTargetStats(
+            hasTrainingPermutation() ? permuteTrainingVector(y) : y);
+    }
+    if (alpha.size() != order || !alpha.allFinite() ||
+        inverse.rows() != order || inverse.cols() != order ||
         !inverse.allFinite()) {
         return false;
     }
@@ -411,6 +446,7 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
         if (permute) {
             matrix = gpr::permuteSymmetricMatrix(matrix, training_permutation_);
         }
+        if (deflated) matrix = rigid_deflation_.projectSymmetric(matrix);
     };
 
     // beta = K^{-1} (D alpha) is the one triangular pair. The inverse above
@@ -427,6 +463,8 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
             trainingSolver().solve(directional * alpha);
         if (beta.size() != alpha.size() || !beta.allFinite()) return false;
         const EigenMatrix metric = (inverse * directional) * inverse;
+        const auto [noise_first, noise_second] =
+            rigidNoiseDerivatives(direction);
         for (Eigen::Index i = 0; i < p; ++i) {
             const Eigen::VectorXd axis = Eigen::VectorXd::Unit(p, i);
             EigenMatrix kernel_i;
@@ -443,6 +481,15 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
             factor_frame(mixed);
             data(i) = detail::nlmlHessianVectorComponent(
                 inverse, alpha, beta, metric, kernel_i, mixed);
+            if (deflated) {
+                const auto [axis_first, axis_second] =
+                    rigidNoiseDerivatives(axis);
+                const double sum_second =
+                    rigidNoiseDerivatives(direction + axis).second;
+                data(i) += rigid_deflation_.rigidCurvature(
+                    noise_first, axis_first,
+                    0.5 * (sum_second - noise_second - axis_second));
+            }
         }
         return data.allFinite();
     };
@@ -704,9 +751,11 @@ bool GaussianProcessRegression::assembleHessianInDirections(
 
     Eigen::VectorXd alpha;
     EigenMatrix invC;
+    // The deflated objective is contracted as in evaluateDirectionalCurvature.
+    bool deflated = false;
     if (!use_hssvd_curvature) {
         const bool factor_ready = hasTrainingCholeskyFactor(y.rows());
-        if (b.rows() != y.rows() || !factor_ready) {
+        if (b.rows() != activeFactorOrder(y.rows()) || !factor_ready) {
             // Every polarization probe uses the same owned training factor.
             if (!factor_ready && x.rows() > 0) {
                 (void)decomposeCovarianceMatrix(x, x_ind);
@@ -723,12 +772,18 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         } else
 #endif
             alpha = trainingSolver().unwhiten(b);
+        deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
+        if (deflated && rigid_deflation_.a_rigid.size() != y.rows()) {
+            rigid_deflation_.updateTargetStats(
+                hasTrainingPermutation() ? permuteTrainingVector(y) : y);
+        }
         // The trace tr(C^-1 C_dd) is linear in the second derivative.
         // One inverse of the common training factor serves every direction;
         // solving against each C_dd repeats cubic work for the same operator.
         invC = trainingSolver().inverse();
-        if (invC.rows() != y.size() || invC.cols() != y.size() ||
-            !invC.allFinite())
+        const Eigen::Index order = activeFactorOrder(y.rows());
+        if (alpha.size() != order || invC.rows() != order ||
+            invC.cols() != order || !invC.allFinite())
             return false;
     }
     Eigen::VectorXd uDdim;
@@ -764,17 +819,24 @@ bool GaussianProcessRegression::assembleHessianInDirections(
             first = gpr::permuteSymmetricMatrix(first, training_permutation_);
             second = gpr::permuteSymmetricMatrix(second, training_permutation_);
         }
+        double rigid_curvature = 0.0;
+        if (deflated) {
+            first = rigid_deflation_.projectSymmetric(first);
+            second = rigid_deflation_.projectSymmetric(second);
+            const auto [noise_first, noise_second] =
+                rigidNoiseDerivatives(direction);
+            rigid_curvature = rigid_deflation_.rigidCurvature(
+                noise_first, noise_first, noise_second);
+        }
 
         const double prior_curvature =
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
-        const EigenMatrix solve_first =
-            trainingSolver().solveColumns(first);
+        const EigenMatrix solve_first = trainingSolver().solveColumns(first);
         const double trace_adad =
             backend().trace_product(solve_first, solve_first.transpose());
         const Eigen::VectorXd v = first * alpha;
-        const Eigen::VectorXd z =
-            trainingSolver().solve(v);
+        const Eigen::VectorXd z = trainingSolver().solve(v);
 
         const double trace_ae = backend().trace_product(invC, second);
 
@@ -783,7 +845,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
 
         const double curvature =
             0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
-            prior_curvature;
+            rigid_curvature + prior_curvature;
         return std::isfinite(curvature)
                    ? curvature
                    : std::numeric_limits<double>::quiet_NaN();

@@ -36,6 +36,8 @@ A list with `converged`, `convergence_status`, `n_images`,
 }
 \description{
 `oracle` is `function(positions)` and returns a list with numeric
-`energy` and `gradient`. `mode = "gp_oie"` or `"gp_aie"` is refused by
-the C entry `gpr_neb_search`; that failure is a `gpridge_error`.
+`energy` and `gradient`. `mode = "gp_oie"` or `"gp_aie"` runs when the
+coordinate length is three times an atom count. A length that is not a
+multiple of three is refused by `gpr_neb_search`; that failure is a
+`gpridge_error`.
 }

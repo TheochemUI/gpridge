@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -20,9 +21,12 @@
 #include <vector>
 
 #include "../ml/gp/BorderedCertificateEnvelope.h"
+#include "../ml/gp/MpmathPosteriorVariance.h"
 #include "../ml/gp/MpmathSpectrumFloor.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpr_optim_testing.h"
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 
@@ -162,6 +166,22 @@ TEST(CapiLifecycle, VersionCallable)
 }
 
 namespace {
+
+class StablePosteriorVarianceScope {
+public:
+    explicit StablePosteriorVarianceScope(bool enabled)
+        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
+    {
+        gpr::linalg::configureStablePosteriorVariance(enabled);
+    }
+    ~StablePosteriorVarianceScope()
+    {
+        gpr::linalg::configureStablePosteriorVariance(previous_);
+    }
+
+private:
+    bool previous_;
+};
 
 class CapiModelState : public ::testing::TestWithParam<gpr_model_type_t> {
 protected:
@@ -1847,4 +1867,143 @@ TEST(CapiIntervalFloor, SupraGapNoiseCertifies)
         EXPECT_LE(lo[q], hi[q]);
         EXPECT_GE(hi[q], point);
     }
+}
+
+// The C API variance of a sub-floor model on its dense Cholesky posterior,
+// at and next to the training geometries where the variance cancels the
+// prior. Every energy and gradient channel of every query must be
+// nonnegative and match an 80-digit reference. With a serial host factor
+// the reference is prior - ||W||^2 of the panel W = L^{-1} k the handle
+// reduces, clamped to zero inside the four-ulp allowance, so the bound is
+// the final rounding and calibration scale, 4 eps of the variance; a
+// rounded sum of squares subtracted from the prior is off by eps of the
+// prior. A distributed or device factor solves in another order; there the
+// reference is the Schur complement of the gathered factor and the bound is
+// the forward-solve rounding (n + 2) eps (prior + ||L^{-1} k||^2).
+TEST(CapiIntervalFloor, StablePosteriorVarianceMatchesMpmathAtEveryQuery)
+{
+    LjSubFloor trained = trainLjSubFloor();
+    ASSERT_EQ(gpr::capi::testing::setHssvdBackend(trained.model,
+                                                  GPR_HSSVD_BACKEND_CHOLESKY),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    gpr::GaussianProcessRegression* native =
+        gpr::capi::testing::nativeModel(trained.model);
+    ASSERT_NE(native, nullptr);
+    ASSERT_FALSE(native->getHssvdBackend());
+    // The oracle is the latent posterior; the predictive convention would
+    // add the likelihood noise to every reported channel.
+    native->setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    // Condition every query on the full training factor, the panel the
+    // reference reduces, rather than on a nearest-configuration subset.
+    native->setVarianceSubsetConfigurations(0);
+    native->setVarianceSubsetFootprint(false);
+
+    constexpr int n_coords = LjSubFloor::n_coords;
+    constexpr int channels = n_coords + 1;
+    std::vector<std::array<double, n_coords>> queries;
+    for (int i = 0; i < LjSubFloor::n_obs; ++i) {
+        std::array<double, n_coords> at{};
+        std::copy_n(trained.R + i * n_coords, n_coords, at.begin());
+        queries.push_back(at);
+        auto near = at;
+        near[3] += 1.0e-9;
+        queries.push_back(near);
+        near = at;
+        near[4] -= 1.0e-6;
+        queries.push_back(near);
+    }
+    for (int q = 0; q < 2; ++q) {
+        std::array<double, n_coords> query{};
+        std::copy_n(trained.queries + q * n_coords, n_coords, query.begin());
+        queries.push_back(query);
+    }
+
+    gpr::EigenMatrix positions(static_cast<Eigen::Index>(queries.size()),
+                               n_coords);
+    for (std::size_t q = 0; q < queries.size(); ++q)
+        for (int c = 0; c < n_coords; ++c)
+            positions(static_cast<Eigen::Index>(q), c) = queries[q][c];
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double scale = native->outputScale() * native->outputScale() *
+                         native->reportedVarianceCalibrationFactor();
+    Eigen::VectorXd expected, allowance;
+#if !defined(GPR_LINALG_SCALAPACK) && !defined(GPR_LINALG_KOKKOS)
+    // The handle predicts one geometry per call, so each query's panel is
+    // whitened on its own, as the handle does.
+    const Eigen::Index n_rows = positions.rows() * channels;
+    expected.resize(n_rows);
+    for (Eigen::Index q = 0; q < positions.rows(); ++q) {
+        gpr::EigenMatrix whitened;
+        Eigen::VectorXd prior;
+        ASSERT_TRUE(native->denseVariancePanelForTesting(positions.row(q),
+                                                         whitened, prior));
+        ASSERT_EQ(prior.size(), channels);
+        const Eigen::VectorXd reference = mpmathCholeskyPosteriorVariance(
+            gpr::EigenMatrix::Identity(whitened.rows(), whitened.rows()),
+            whitened, prior);
+        for (int c = 0; c < channels; ++c) {
+            double value = reference(c);
+            ASSERT_TRUE(
+                gpr::linalg::acceptStablePosteriorVariance(value, prior(c)))
+                << "query " << q << " channel " << c << " reference "
+                << reference(c);
+            expected(c * positions.rows() + q) = scale * value;
+        }
+    }
+    allowance = 4.0 * eps * expected.cwiseAbs();
+#else
+    gpr::EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, query_rows, query_indices);
+#ifdef GPR_LINALG_SCALAPACK
+    const gpr::EigenMatrix factor = native->wholeRankCachedCholeskyFactor();
+#else
+    const gpr::EigenMatrix factor = native->getL();
+#endif
+    const gpr::EigenMatrix cross = native->trainingCrossCovarianceInFactorRows(
+        query_rows, query_indices, /*serial_per_rank=*/true);
+    gpr::EigenMatrix prior_matrix;
+    native->evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                     query_indices, prior_matrix,
+                                     /*serial_per_rank=*/true);
+    const Eigen::VectorXd prior = prior_matrix.diagonal();
+    ASSERT_EQ(factor.rows(), cross.rows());
+    expected = scale * mpmathCholeskyPosteriorVariance(factor, cross, prior);
+    const Eigen::VectorXd explained = factor.triangularView<Eigen::Lower>()
+                                          .solve(cross)
+                                          .colwise()
+                                          .squaredNorm()
+                                          .transpose();
+    const double n = static_cast<double>(factor.rows());
+    allowance = scale * (n + 2.0) * eps * (prior + explained);
+#endif
+    const Eigen::Index n_query = positions.rows();
+
+    const StablePosteriorVarianceScope gate(true);
+    int checked = 0;
+    for (Eigen::Index q = 0; q < n_query; ++q) {
+        double energy = -1.0;
+        double gradient[n_coords];
+        std::fill_n(gradient, n_coords, -1.0);
+        ASSERT_EQ(
+            gpr_model_predict_variance(
+                trained.model, queries[static_cast<std::size_t>(q)].data(),
+                &energy, gradient, n_coords),
+            GPR_SUCCESS)
+            << gpr_last_error();
+        for (int c = 0; c < channels; ++c) {
+            // Query rows are channel-major: channel c of query q.
+            const Eigen::Index row = c * n_query + q;
+            const double actual = c == 0 ? energy : gradient[c - 1];
+            EXPECT_GE(actual, 0.0) << "query " << q << " channel " << c;
+            EXPECT_LE(std::abs(actual - expected(row)), allowance(row))
+                << "query " << q << " channel " << c << " actual " << actual
+                << " reference " << expected(row);
+            ++checked;
+        }
+    }
+    EXPECT_EQ(checked, static_cast<int>(n_query) * channels);
 }

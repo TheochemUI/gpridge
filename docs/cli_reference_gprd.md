@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp`.
 It reads one CON geometry with `--pos`.
-The page lists 137 options.
+The page lists 145 options.
 
 ## Build and invoke
 
@@ -98,6 +98,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-ls-seed-chemical-floor <BOOL>` | bool | `false` | Seed each pair-type length scale no shorter than the descriptor scale of its covalent radii; a supplied-seed cluster of rows spans far less than one length scale and its spread seeds a collapsed kernel. |
 | `--gp-prior-mean-statistic <mean\|max>` | choice | `mean` | Statistic of the residual training energies the GP reverts to away from its data. |
 | `--gp-variance-convention <NAME>` | string | `latent` | Reported posterior variance: latent (nugget-free, every backend agrees) or predictive (classic, nugget included); default latent. |
+| `--stable-posterior-variance` | flag | `off` | Use cancellation-free posterior variances and the local spectral floor. |
 | `--gp-model-profile <NAME>` | string | `extended` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error. |
 | `--gp-hssvd [<BOOL>]` | bool | `true` | Use the HS-SVD stable-basis GP solver. A bare flag means true; the shared boolean vocabulary selects true or false. |
 | `--gp-hssvd-objective-contractions [<BOOL>]` | bool | `true` | Use HS-SVD contractions in the hyperparameter objective. |
@@ -109,7 +110,14 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-no-output-norm [<BOOL>]` | bool | `false` | Disable output (energy/force target) normalization. |
 | `--gp-output-scale-floor [<BOOL>]` | bool | `false` | Floor the output standardization scale at the energy the gradient data imply. |
 | `--gp-zbl-prior-mean [<BOOL>]` | bool | `false` | Use the switched ZBL residual prior mean. |
+| `--gp-rigid-null-deflation [<BOOL>]` | bool | `false` | Deflate rigid-motion nullspace modes from free-system training kernels (default=false; requires `--principled-nugget` false; unsupported on ScaLAPACK). |
 | `--gp-ff-prior-mean [<BOOL>]` | bool | `false` | Teng Morse force-field prior. |
+| `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the dimer and the measured P-RFO walk. One of bfgs, sr1, bofill. Default bofill. The summary always prints the secant counters. |
+| `--secant-hessian-consistency [<BOOL>]` | bool | `false` | Compare the GP Hessian action with the true-force secant and buy one force probe when they disagree. Default false. |
+| `--secant-quadratic-mean [<BOOL>]` | bool | `false` | Use the accepted secant quadratic as the GP prior mean, added to a ZBL or Morse prior when that prior is on. Default false. |
+| `--secant-seed-curvature [<BOOL>]` | bool | `false` | Seed the dimer orientation, the measured P-RFO Hessian and the surrogate index probe from the true-force secant. Saddle seeds reject bfgs because its positive-only updates can erase the negative mode. Default false. |
+| `--secant-consistency-tolerance <FRACTION>` | float | `0.25` | Relative directional mismatch that still trusts the GP curvature. Default 0.25. |
+| `--secant-fd-step <ANGSTROM>` | float | `1e-3` | One-sided true-force displacement bought when the GP curvature is untrusted. Default 0.001. |
 | `--gp-pair-cutoff <ANGSTROM>` | float | `0.0` | Sexpat cutoff radius; zero keeps unbounded pairs. |
 | `--gp-pair-cutoff-width <ANGSTROM>` | float | `0.0` | C2 shell width; zero selects min(1 A, cutoff / 5). |
 | `--gp-learn-noise [<BOOL>]` | bool | `false` | Learn the likelihood noise under the NLML objective. |
