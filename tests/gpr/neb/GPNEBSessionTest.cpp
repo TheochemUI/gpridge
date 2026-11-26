@@ -728,6 +728,74 @@ TEST(GPNEBTest, ReconfigureSeedsEveryTrainingRowPastTheReplayCap)
     EXPECT_EQ(image->pairs(), seeded);
 }
 
+// Admitted training rows stay in the replay log. Dedup rejects and
+// repeated draws are not training rows, and non-training notes stay
+// inside the 256 cap, so the log is at most the admitted rows plus 256.
+TEST(GPNEBTest, SecantReplayStaysWithinAdmittedRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        params.sigma2.value = 1.0;
+        params.magnSigma2.value = 1.0;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    session.initialise();
+    auto& covariance = session.gp.getSexpAtCovarianceFunction();
+    covariance.setMagnSigma2(1.0);
+    covariance.setLengthScale(2.0);
+    session.setResolutionDedup(true);
+    gpr::optim::SecantHessianConfig config;
+    config.method = gpr::optim::SecantHessianMethod::Bofill;
+    config.consistency_check = true;
+    session.setSecantHessianConfig(config);
+    const double floor_d = session.observationResolutionFloor();
+    ASSERT_GT(floor_d, 0.0);
+    const double step = 20.0 * floor_d;
+    const double nudge = 0.2 * floor_d;
+
+    constexpr int kRows = 257;
+    std::vector<Eigen::VectorXd> admitted;
+    std::vector<Eigen::VectorXd> rejected;
+    admitted.reserve(static_cast<std::size_t>(kRows));
+    rejected.reserve(static_cast<std::size_t>(kRows));
+    for (int row = 0; row < kRows; ++row) {
+        const double x = step * static_cast<double>(row + 1);
+        const Eigen::VectorXd position = secantProbePosition(x);
+        admitted.push_back(position);
+        if (row % 2 == 0) {
+            session.appendObservation(position, 0.5 * x * x,
+                                      secantProbeGradient(x));
+            session.appendObservation(position, 0.25 * x * x,
+                                      secantProbeGradient(0.5 * x));
+        } else {
+            session.appendObservation(1, position, 0.5 * x * x,
+                                      secantProbeGradient(x));
+            session.appendObservation(1, position, 0.25 * x * x,
+                                      secantProbeGradient(0.5 * x));
+        }
+        const Eigen::VectorXd near = secantProbePosition(x + nudge);
+        rejected.push_back(near);
+        session.appendObservation(near, 0.1, secantProbeGradient(0.05));
+        const double note = 4000.0 + 0.25 * static_cast<double>(row);
+        session.noteTrueForceSecant(0, secantProbePosition(note),
+                                    0.5 * note * note,
+                                    secantProbeGradient(note));
+    }
+
+    ASSERT_EQ(session.training_obs.R.rows(), kRows);
+    ASSERT_EQ(session.resolutionDedupRejected(), kRows);
+    const auto rows = static_cast<std::size_t>(session.training_obs.R.rows());
+    EXPECT_LE(session.secantReplaySize(), rows + 256);
+    EXPECT_EQ(session.secantReplayTrainingRows(), rows);
+    for (const Eigen::VectorXd& position: admitted)
+        EXPECT_TRUE(session.secantReplayHoldsTrainingRow(position));
+    for (const Eigen::VectorXd& position: rejected)
+        EXPECT_FALSE(session.secantReplayHoldsTrainingRow(position));
+}
+
 TEST(GPNEBTest, SecantCountsOnePairPerMeasurementAcrossImages)
 {
     gpr::neb::ActiveLearningSession session;
