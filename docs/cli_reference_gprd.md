@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp`.
 It reads one CON geometry with `--pos`.
-The page lists 142 options.
+The page lists 143 options.
 
 ## Build and invoke
 
@@ -66,6 +66,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--dimer-project-rotations <BOOL>` | bool | `true` | Exclude molecular rigid rotations from measured dimer orientation searches; default true. |
 | `--dimer-energy-floor <EV>` | float | unset | Absolute energy of the higher search endpoint; a measured partitioned-RFO refinement that steps below it is abandoned for the order-one restart. |
 | `--force-stop-certificate <BOOL>` | bool | `false` | Certify the midpoint whose true force is under tolerance: measure one Cartesian stencil, accept a first-order saddle and leave a higher-order point along its extra negative mode; false keeps the dimer's own stencil at the force stop, which refuses a point without exactly one negative mode but does not refine or leave it; default false, implied by `--oracle-stencil`. |
+| `--vibrational-stencil <full\|vibrational>` | choice | `full` | Full (default) displaces every Cartesian coordinate of a true-oracle Hessian stencil; vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. |
 | `--dimer-index-recovery <BOOL>` | bool | `true` | Measure the Hessian index at a force-converged point inside the search and leave a higher-index point; false retains force and dimer-mode convergence without transverse index checks; default true. |
 | `--dimer-index-frequency-resolution <CM-1>` | float | `0.0` | Wavenumber below which the in-search index test treats a mode as flat; default 0, the stencil error alone. |
 | `--weak-mode-continuations <COUNT>` | int | `3` | Continuations along the softest weak mode from a midpoint whose weak modes the complete stencil cannot certify positive; default 3; 0 returns it at once. |

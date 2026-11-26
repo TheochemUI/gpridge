@@ -46,6 +46,7 @@
 #include "optimization/CoordinateResolution.h"
 #include "optimization/SecantCurvature.h"
 #include "optimization/StencilIndex.h"
+#include "optimization/VibrationalStencil.h"
 #ifdef USE_RGMIN
 #include "optimization/RgminStep.h"
 #endif
@@ -767,6 +768,18 @@ public:
     void setForceStopCertificateStep(double step) noexcept
     {
         force_stop_certificate_step_ = step;
+    }
+    /// Full measures every coordinate of the force-stop stencil.
+    /// Vibrational measures vibrationalStencilDirections. Both displace
+    /// every coordinate of a lone atom.
+    void setVibrationalStencil(gpr::optim::VibrationalStencil mode) noexcept
+    {
+        vibrational_stencil_ = mode;
+    }
+    [[nodiscard]] gpr::optim::VibrationalStencil vibrationalStencil()
+        const noexcept
+    {
+        return vibrational_stencil_;
     }
     [[nodiscard]] double forceStopCertificateStep() const noexcept
     {
@@ -2578,6 +2591,8 @@ private:
     gpr::Index_t max_oracle_calls_ = 0;
     std::shared_ptr<const gpr::WallClockLimit> wall_clock_limit_;
     double force_stop_certificate_step_ = gpr::optim::defaultStencilStep();
+    gpr::optim::VibrationalStencil vibrational_stencil_ =
+        gpr::optim::VibrationalStencil::Full;
     bool force_stop_certified_ = false;
     int force_stop_certificate_calls_ = 0;
     gpr::Observation budget_stop_midpoint_;

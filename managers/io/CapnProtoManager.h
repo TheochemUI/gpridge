@@ -73,6 +73,8 @@ struct NebDriverConfig {
     std::string training_product_library;
     /// IRC saddle step: "measured" or "model".
     std::string irc_saddle_hessian = "measured";
+    /// Oracle stencil: "full" or "vibrational".
+    std::string vibrational_stencil = "full";
 };
 
 /**

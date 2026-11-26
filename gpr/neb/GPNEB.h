@@ -49,6 +49,7 @@
 #include "gpr/optimization/HarmonicPrefactor.h"
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "gpr/optimization/StencilIndex.h"
+#include "gpr/optimization/VibrationalStencil.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
 
 namespace gpr {
@@ -815,6 +816,12 @@ struct GPNEBConfig {
     /// force stop and spends no further evaluation there; the index of the
     /// returned geometry is then a separate validation.
     bool force_stop_certificate = false;
+    /// Coordinates the true-oracle Hessian stencils displace. Full measures
+    /// every Cartesian coordinate. Vibrational measures only the vibrational
+    /// directions; its resolution can call a borderline mode resolved where
+    /// Full calls it unresolved.
+    gpr::optim::VibrationalStencil vibrational_stencil =
+        gpr::optim::VibrationalStencil::Full;
     /// Step of the climbing-image index certificate's central-difference
     /// stencil, the validation stencil's step.
     double ci_stencil_step = gpr::optim::defaultStencilStep();
@@ -3626,6 +3633,8 @@ struct GPNEBResult {
     /// The stencil was measured and did not resolve an index.
     bool force_stop_inconclusive = false;
     Eigen::MatrixXd force_stop_positions;
+    /// Orthonormal Cartesian directions of that stencil, one column each.
+    Eigen::MatrixXd force_stop_directions;
     Eigen::MatrixXd force_stop_gradients;
     Eigen::VectorXd force_stop_energies;
     /// Lowest Cartesian modes of the measured Hessian, lowest first.

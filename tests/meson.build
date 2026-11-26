@@ -1018,6 +1018,10 @@ test_array = [  #
         files('gpr/neb/VibrationalIndexPathTest.cpp'),
     ],
     [
+        'test_vibrational_stencil_count',
+        files('gpr/neb/VibrationalStencilCountTest.cpp'),
+    ],
+    [
         'test_stencil_index',
         files(
             'gpr/optimization/StencilIndexTest.cpp',
@@ -3301,6 +3305,14 @@ if python_for_checks.found()
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'test_vendor_sdist_deps.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_sdist_wrap_overlays',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'python' / 'tests' / 'test_sdist_wrap_overlays.py',
         ],
         workdir: meson.project_source_root(),
     )
