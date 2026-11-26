@@ -755,12 +755,11 @@ version_components <- function() .Call("gpridge_version_components", PACKAGE = "
 #' @return The value returned by `gpr_abi_version`.
 #' @export
 abi_version <- function() .Call("gpridge_abi_version", PACKAGE = "gpridge")
-#' GPR_SUCCESS when the loaded library implements the ABI a caller was
-#' compiled against (same major, library minor at least header_minor);
-#' GPR_ERR_ABI with both versions in gpr_last_error() otherwise.
+#' TRUE when the loaded library implements the requested ABI (same major,
+#' library minor at least `minor`). Otherwise raises `gpridge_error`.
 #' @param major ABI major version.
 #' @param minor ABI minor version.
-#' @return The value returned by `gpr_abi_check`.
+#' @return `TRUE`.
 #' @export
 abi_check_version <- function(major, minor) {
   .Call("gpridge_abi_check_version", as.integer(major), as.integer(minor), PACKAGE = "gpridge")
@@ -769,10 +768,12 @@ abi_check_version <- function(major, minor) {
 #' @return The value returned by `gpr_last_error`.
 #' @export
 last_error <- function() .Call("gpridge_last_error", PACKAGE = "gpridge")
-#' Copy the thread-local error message into buf (capacity bytes, always
-#' terminated when capacity > 0).
-#' @param capacity Buffer capacity.
-#' @return The value returned by `gpr_last_error_copy`.
+#' Copy of the thread-local error message.
+#' @param capacity Bytes available for the copy. A non-positive value returns
+#'   the length and an empty string.
+#' @return A list with `length`, the message length without the terminator,
+#'   and `text`, the copied message. `length` at least `capacity` means
+#'   `text` was truncated.
 #' @export
 last_error_copy <- function(capacity = 256L) {
   .Call("gpridge_last_error_copy", as.integer(capacity), PACKAGE = "gpridge")
@@ -782,14 +783,14 @@ last_error_copy <- function(capacity = 256L) {
 #' @return The value returned by `gpr_last_status`.
 #' @export
 last_status <- function() .Call("gpridge_last_status", PACKAGE = "gpridge")
-#' Returns 1 if the compiled linalg backend requires MPI to be initialised
-#' before any GPR call (for example ScaLAPACK), 0 otherwise.
-#' @return The value returned by `gpr_backend_requires_mpi`.
+#' TRUE when the compiled linalg backend requires MPI to be initialised
+#' before any GPR call (for example ScaLAPACK).
+#' @return A logical.
 #' @export
 backend_requires_mpi <- function() .Call("gpridge_backend_requires_mpi", PACKAGE = "gpridge")
-#' Returns 1 if MPI_Init has been called on this process (queries
+#' TRUE when MPI_Init has been called on this process (queries
 #' MPI_Initialized).
-#' @return The value returned by `gpr_mpi_initialized`.
+#' @return A logical.
 #' @export
 mpi_initialized <- function() .Call("gpridge_mpi_initialized", PACKAGE = "gpridge")
 #' Returns the MPI rank in MPI_COMM_WORLD on this process, or 0 if MPI is not
@@ -824,7 +825,8 @@ set_linalg_threads <- function(threads) {
   .Call("gpridge_set_linalg_threads", as.integer(threads), PACKAGE = "gpridge")
   invisible(NULL)
 }
-#' Nonzero selects Eigen's factor and triangular solves for the next train.
+#' A true value selects Eigen's factor and triangular solves for the next
+#' train.
 #' @param enabled Logical switch.
 #' @return `NULL`, invisibly.
 #' @export
@@ -844,8 +846,8 @@ set_training_product <- function(spec) {
   .Call("gpridge_set_training_product", as.character(spec), PACKAGE = "gpridge")
   invisible(NULL)
 }
-#' 1 when a Scheme II engine or a product library is selected, else 0.
-#' @return The value returned by `gpr_training_product_configured`.
+#' TRUE when a Scheme II engine or a product library is selected.
+#' @return A logical.
 #' @export
 training_product_configured <- function() {
   .Call("gpridge_training_product_configured", PACKAGE = "gpridge")
@@ -1133,9 +1135,9 @@ model_set_hssvd_backend <- function(model, enabled) {
   .Call("gpridge_model_set_hssvd_backend", model, enabled, PACKAGE = "gpridge")
   invisible(model)
 }
-#' Get the selected solver, a gpr_hssvd_backend_t (ABI 1.19).
+#' TRUE unless the selected posterior solver is Cholesky (ABI 1.19).
 #' @param model A `gpr_model` handle.
-#' @return The value returned by `gpr_model_get_hssvd_backend`.
+#' @return A logical.
 #' @export
 model_hssvd_backend <- function(model) {
   .Call("gpridge_model_hssvd_backend", model, PACKAGE = "gpridge")
@@ -1169,12 +1171,12 @@ potential_from_force <- function(force) {
 potential_from_force_with_uncertainty <- function(force) {
   .Call("gpridge_potential_from_force_with_uncertainty", .safe_force(force), PACKAGE = "gpridge")
 }
-#' Evaluate energy and forces. energy_noise_rms may be NULL.
+#' Evaluate energy, forces, and the energy-noise RMS.
 #' @param pot A potential handle.
 #' @param positions Numeric positions.
 #' @param atomic_numbers Integer atomic numbers.
 #' @param box Numeric cell matrix of length 9.
-#' @return The value returned by `gpr_potential_force`.
+#' @return A list with `energy`, `forces`, and `energy_noise_rms`.
 #' @export
 potential_force <- function(pot, positions, atomic_numbers, box = NULL) {
   .Call("gpridge_potential_force", pot, as.numeric(positions),
@@ -1199,25 +1201,25 @@ potential_force_with_uncertainty <- function(pot, positions, atomic_numbers, box
 #' @return A list with `energy` and `gradient` from `gpr_potential_leps`.
 #' @export
 leps <- function(r) .Call("gpridge_leps", as.numeric(r), PACKAGE = "gpridge")
-#' Oracle adapter for LJ. user_data must point to gpr_lj_params_t.
+#' Oracle adapter for the Lennard-Jones potential.
 #' @param x Numeric coordinates or design matrix.
 #' @param n_atoms Number of atoms.
 #' @param epsilon Lennard-Jones energy scale.
 #' @param sigma Lennard-Jones length scale.
-#' @return The value returned by `gpr_oracle_lj`.
+#' @return A list with `energy` and `gradient`.
 #' @export
 oracle_lj <- function(x, n_atoms, epsilon = 1, sigma = 1) {
   .Call("gpridge_oracle_lj", as.numeric(x), as.integer(n_atoms),
         as.numeric(epsilon), as.numeric(sigma), PACKAGE = "gpridge")
 }
-#' Oracle adapter for Muller-Brown. user_data ignored.
+#' Oracle adapter for Muller-Brown.
 #' @param xy Numeric coordinates.
-#' @return The value returned by `gpr_oracle_muller_brown`.
+#' @return A list with `energy` and `gradient`.
 #' @export
 oracle_muller_brown <- function(xy) .Call("gpridge_oracle_muller_brown", as.numeric(xy), PACKAGE = "gpridge")
-#' Oracle adapter for LEPS. user_data ignored.
+#' Oracle adapter for LEPS.
 #' @param r Numeric coordinates.
-#' @return The value returned by `gpr_oracle_leps`.
+#' @return A list with `energy` and `gradient`.
 #' @export
 oracle_leps <- function(r) .Call("gpridge_oracle_leps", as.numeric(r), PACKAGE = "gpridge")
 
@@ -1240,6 +1242,15 @@ neb_request_sidpp <- function(enable) {
   .Call("gpridge_neb_request_sidpp", isTRUE(enable), PACKAGE = "gpridge")
   invisible(NULL)
 }
+#' Choose the true-oracle Hessian stencil for the next non-local NEB search
+#' on this thread (ABI 1.21).
+#'
+#' `mode` 0 is full, every Cartesian coordinate, and `mode` 1 is vibrational.
+#' Any other value raises `gpridge_error`. The request is consumed by that
+#' search. A local or periodic band takes the choice from its band config
+#' instead, and still consumes the request.
+#' @param mode `0` for the full stencil or `1` for the vibrational stencil.
+#' @return `NULL`, invisibly.
 #' @export
 neb_request_vibrational_stencil <- function(mode) {
   .Call("gpridge_neb_request_vibrational_stencil", as.integer(mode), PACKAGE = "gpridge")

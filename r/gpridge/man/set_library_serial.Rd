@@ -2,7 +2,8 @@
 % Please edit documentation in R/gpridge.R
 \name{set_library_serial}
 \alias{set_library_serial}
-\title{Nonzero selects Eigen's factor and triangular solves for the next train.}
+\title{A true value selects Eigen's factor and triangular solves for the next
+train.}
 \usage{
 set_library_serial(enabled)
 }
@@ -13,5 +14,6 @@ set_library_serial(enabled)
 `NULL`, invisibly.
 }
 \description{
-Nonzero selects Eigen's factor and triangular solves for the next train.
+A true value selects Eigen's factor and triangular solves for the next
+train.
 }

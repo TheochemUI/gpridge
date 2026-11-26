@@ -2,9 +2,8 @@
 % Please edit documentation in R/gpridge.R
 \name{abi_check_version}
 \alias{abi_check_version}
-\title{GPR_SUCCESS when the loaded library implements the ABI a caller was
-compiled against (same major, library minor at least header_minor);
-GPR_ERR_ABI with both versions in gpr_last_error() otherwise.}
+\title{TRUE when the loaded library implements the requested ABI (same major,
+library minor at least `minor`). Otherwise raises `gpridge_error`.}
 \usage{
 abi_check_version(major, minor)
 }
@@ -14,10 +13,9 @@ abi_check_version(major, minor)
 \item{minor}{ABI minor version.}
 }
 \value{
-The value returned by `gpr_abi_check`.
+`TRUE`.
 }
 \description{
-GPR_SUCCESS when the loaded library implements the ABI a caller was
-compiled against (same major, library minor at least header_minor);
-GPR_ERR_ABI with both versions in gpr_last_error() otherwise.
+TRUE when the loaded library implements the requested ABI (same major,
+library minor at least `minor`). Otherwise raises `gpridge_error`.
 }

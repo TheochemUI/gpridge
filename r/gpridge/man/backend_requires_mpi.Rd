@@ -2,15 +2,15 @@
 % Please edit documentation in R/gpridge.R
 \name{backend_requires_mpi}
 \alias{backend_requires_mpi}
-\title{Returns 1 if the compiled linalg backend requires MPI to be initialised
-before any GPR call (for example ScaLAPACK), 0 otherwise.}
+\title{TRUE when the compiled linalg backend requires MPI to be initialised
+before any GPR call (for example ScaLAPACK).}
 \usage{
 backend_requires_mpi()
 }
 \value{
-The value returned by `gpr_backend_requires_mpi`.
+A logical.
 }
 \description{
-Returns 1 if the compiled linalg backend requires MPI to be initialised
-before any GPR call (for example ScaLAPACK), 0 otherwise.
+TRUE when the compiled linalg backend requires MPI to be initialised
+before any GPR call (for example ScaLAPACK).
 }

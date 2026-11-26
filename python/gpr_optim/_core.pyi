@@ -237,7 +237,10 @@ class BayesianQuadrature:
         """Append n_new observations to a trained model."""
         ...
     def fit_hyperparameters(self, mode: BQHyperMode) -> dict[str, Any]:
-        """objectivelog_determinantquadraticsignal_variancenoise_variancen_lengthscalesoptimizer_iterationsfailed_trialslengthscales"""
+        """Re-infer the hyperparameters of a trained model with the given
+        treatment, which then becomes the configured treatment, and return the
+        fit report plus fitted length scales.
+        """
         ...
     def predict(self, x: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Posterior mean and variance at n_queries points."""
@@ -245,7 +248,7 @@ class BayesianQuadrature:
     def kernel_mean(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
                     x: NDArray[np.float64]) -> NDArray[np.float64]:
         """Kernel mean z_i = integral over the box [lower, upper] of k(x, X_i)
-        dx, at the training points or at explicit points.
+        dx at each row of x.
         """
         ...
     def kernel_double_integral(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> float:
@@ -308,7 +311,10 @@ class BayesianQuadrature:
         """
         ...
     def calibrate_loo(self, nominal_probability: float) -> dict[str, Any]:
-        """componentsnominal_probabilityempirical_coveragecalibrated_coverageposterior_variance_scalecalibration_scalemean_standardized_residualrms_standardized_residualmean_log_predictive_density"""
+        """Closed-form leave-one-out calibration summary at the given central
+        probability in (0, 1). It makes no oracle call and does not change the
+        model.
+        """
         ...
     def calibrate_loo_scores(self, nominal_probability: float) -> tuple[float, list[float]]:
         """As gpr_bq_calibrate_loo_checked, and also write every standardized
@@ -661,7 +667,7 @@ class RgpotGPSurface:
         atomic_numbers: NDArray[np.int32],
         box: NDArray[np.float64],
     ) -> dict[str, Any]:
-        """energyforcesvariance"""
+        """Evaluate the rgpot surface and return energy, forces and variance."""
         ...
     def surface_epoch(self) -> int:
         """surfaceEpoch() is the model's factor epoch so a host cache key cannot
@@ -950,9 +956,8 @@ class GaussianProcessRegression:
     def train_marginal_likelihood(
         self, observations: Observation
     ) -> dict[str, Any]:
-        """objectivelog_determinantquadraticsignal_variancenoise_variancen_lengthscalesoptimizer_iterationslengthscalesFit
-        by prior-free Gaussian marginal likelihood and return the fit report
-        plus fitted length scales.
+        """Fit by prior-free Gaussian marginal likelihood and return the fit
+        report plus fitted length scales.
         """
         ...
     def append_fixed(
@@ -965,14 +970,10 @@ class GaussianProcessRegression:
     def calibrate_forces(
         self, held_out: Observation, nominal_probability: float
     ) -> dict[str, Any]:
-        """componentsnominal_probabilityempirical_coveragecalibrated_coverageposterior_variance_scalecalibration_scalemean_standardized_residualrms_standardized_residualmean_log_predictive_densityEvaluate
-        held-out force residual calibration.
-        """
+        """Evaluate held-out force residual calibration."""
         ...
     def calibrate_loo(self, nominal_probability: float) -> dict[str, Any]:
-        """componentsnominal_probabilityempirical_coveragecalibrated_coverageposterior_variance_scalecalibration_scalemean_standardized_residualrms_standardized_residualmean_log_predictive_densityEvaluate
-        closed-form leave-one-out calibration on fitted channels.
-        """
+        """Evaluate closed-form leave-one-out calibration on fitted channels."""
         ...
     def update(
         self,

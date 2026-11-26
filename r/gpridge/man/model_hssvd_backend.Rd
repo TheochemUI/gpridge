@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{model_hssvd_backend}
 \alias{model_hssvd_backend}
-\title{Get the selected solver, a gpr_hssvd_backend_t (ABI 1.19).}
+\title{TRUE unless the selected posterior solver is Cholesky (ABI 1.19).}
 \usage{
 model_hssvd_backend(model)
 }
@@ -10,8 +10,8 @@ model_hssvd_backend(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-The value returned by `gpr_model_get_hssvd_backend`.
+A logical.
 }
 \description{
-Get the selected solver, a gpr_hssvd_backend_t (ABI 1.19).
+TRUE unless the selected posterior solver is Cholesky (ABI 1.19).
 }

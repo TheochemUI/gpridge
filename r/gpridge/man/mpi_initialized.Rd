@@ -2,15 +2,15 @@
 % Please edit documentation in R/gpridge.R
 \name{mpi_initialized}
 \alias{mpi_initialized}
-\title{Returns 1 if MPI_Init has been called on this process (queries
+\title{TRUE when MPI_Init has been called on this process (queries
 MPI_Initialized).}
 \usage{
 mpi_initialized()
 }
 \value{
-The value returned by `gpr_mpi_initialized`.
+A logical.
 }
 \description{
-Returns 1 if MPI_Init has been called on this process (queries
+TRUE when MPI_Init has been called on this process (queries
 MPI_Initialized).
 }

@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{oracle_muller_brown}
 \alias{oracle_muller_brown}
-\title{Oracle adapter for Muller-Brown. user_data ignored.}
+\title{Oracle adapter for Muller-Brown.}
 \usage{
 oracle_muller_brown(xy)
 }
@@ -10,8 +10,8 @@ oracle_muller_brown(xy)
 \item{xy}{Numeric coordinates.}
 }
 \value{
-The value returned by `gpr_oracle_muller_brown`.
+A list with `energy` and `gradient`.
 }
 \description{
-Oracle adapter for Muller-Brown. user_data ignored.
+Oracle adapter for Muller-Brown.
 }

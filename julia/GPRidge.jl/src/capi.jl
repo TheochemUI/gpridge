@@ -349,8 +349,9 @@ last_error_message() = unsafe_string(ccall((:gpr_last_error_message, lib[]), Ptr
 last_error() = unsafe_string(ccall((:gpr_last_error, lib[]), Ptr{Cchar}, ()))
 
 """
-Copy the thread-local error message into buf (capacity bytes, always
-terminated when capacity > 0).
+Copy of the thread-local error message. Returns `(length, text)`, the
+message length without the terminator and the copied text. A capacity of
+0 returns the length and an empty string.
 """
 function last_error_copy(capacity::Integer)
     cap = Csize_t(max(0, Int(capacity)))
@@ -441,7 +442,7 @@ function set_linalg_threads(threads::Integer)
     return nothing
 end
 
-"""Nonzero selects Eigen's factor and triangular solves for the next train."""
+"""True selects Eigen's factor and triangular solves for the next train."""
 function set_library_serial(enabled::Bool)
     check(ccall((:gpr_set_library_serial, lib[]), Cint, (Cint,), Cint(enabled ? 1 : 0)))
     return nothing
@@ -459,7 +460,7 @@ function set_training_product(spec::AbstractString)
     return nothing
 end
 
-"""1 when a Scheme II engine or a product library is selected, else 0."""
+"""True when a Scheme II engine or a product library is selected."""
 training_product_configured() = ccall((:gpr_training_product_configured, lib[]), Cint, ()) != 0
 
 """
@@ -663,7 +664,7 @@ atoms_n_moving(atoms::Atoms) =
 atoms_n_pairtypes(atoms::Atoms) =
     Int(ccall((:gpr_atoms_n_pairtypes, lib[]), Cint, (Ptr{Cvoid},), handle(atoms)))
 
-"""Create a GP or TP model. Returns NULL on failure."""
+"""Create a GP or TP model. Failure raises `GPRidgeError`."""
 function model_create(type::Integer=GPR_MODEL_GP)
     ptr = ccall((:gpr_model_create, lib[]), Ptr{Cvoid}, (Cint,), Cint(type))
     return Model(ptr)
@@ -841,8 +842,8 @@ function _bq_bounds(lower, upper)
 end
 
 """
-Kernel mean z_i = integral over the box [lower, upper] of k(x, X_i) dx, at
-the training points or at explicit points.
+Kernel mean z_i = integral over the box [lower, upper] of k(x, X_i) dx
+at the rows of `X`.
 """
 function bq_kernel_mean(bq::BayesianQuadrature, lower, upper, X::AbstractMatrix{<:Real})
     lo, hi, d = _bq_bounds(lower, upper); flat, n, xd = row_major(X)
@@ -1501,7 +1502,7 @@ function model_set_hssvd_backend(model::Model, selection::Integer)
     return model
 end
 
-"""Get the selected solver, a gpr_hssvd_backend_t (ABI 1.19)."""
+"""True unless the selected posterior solver is Cholesky (ABI 1.19)."""
 function model_hssvd_backend(model::Model)
     out = Ref{Cint}(0)
     check(ccall((:gpr_model_get_hssvd_backend, lib[]), Cint,
@@ -1531,7 +1532,7 @@ function model_n_observations(model::Model)
     return Int(n)
 end
 
-"""Number of kernel lengthscale parameters."""
+"""Kernel length scales of the model, as a vector."""
 function model_lengthscales(model::Model)
     n = ccall((:gpr_model_n_lengthscales, lib[]), Cint, (Ptr{Cvoid},), handle(model))
     n < 0 && throw_status(ccall((:gpr_last_status, lib[]), Cint, ()))
@@ -1590,7 +1591,7 @@ function leps(r::AbstractVector{<:Real})
     return (energy=energy[], gradient=gradient)
 end
 
-"""Oracle adapter for LJ. user_data must point to gpr_lj_params_t."""
+"""Oracle adapter for the Lennard-Jones potential."""
 function oracle_lj(positions::AbstractVector{<:Real}; n_atoms::Integer, epsilon::Real=1.0, sigma::Real=1.0)
     point = Vector{Float64}(positions)
     energy = Ref{Cdouble}(0.0)
@@ -1605,7 +1606,7 @@ function oracle_lj(positions::AbstractVector{<:Real}; n_atoms::Integer, epsilon:
     return (energy=energy[], gradient=gradient)
 end
 
-"""Oracle adapter for Muller-Brown. user_data ignored."""
+"""Oracle adapter for Muller-Brown."""
 function oracle_muller_brown(positions::AbstractVector{<:Real})
     point = Vector{Float64}(positions)
     energy = Ref{Cdouble}(0.0)
@@ -1616,7 +1617,7 @@ function oracle_muller_brown(positions::AbstractVector{<:Real})
     return (energy=energy[], gradient=gradient)
 end
 
-"""Oracle adapter for LEPS. user_data ignored."""
+"""Oracle adapter for LEPS."""
 function oracle_leps(positions::AbstractVector{<:Real})
     point = Vector{Float64}(positions)
     energy = Ref{Cdouble}(0.0)
@@ -1825,7 +1826,7 @@ function potential_from_force_with_uncertainty(fn)
     return Potential(ptr, cb)
 end
 
-"""Evaluate energy and forces. energy_noise_rms may be NULL."""
+"""Evaluate energy, forces, and the energy-noise RMS."""
 function potential_force(pot::Potential, positions::AbstractVector{<:Real},
                          atomic_numbers::AbstractVector{<:Integer},
                          box::AbstractVector{<:Real}=zeros(9))

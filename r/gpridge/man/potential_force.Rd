@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{potential_force}
 \alias{potential_force}
-\title{Evaluate energy and forces. energy_noise_rms may be NULL.}
+\title{Evaluate energy, forces, and the energy-noise RMS.}
 \usage{
 potential_force(pot, positions, atomic_numbers, box = NULL)
 }
@@ -16,8 +16,8 @@ potential_force(pot, positions, atomic_numbers, box = NULL)
 \item{box}{Numeric cell matrix of length 9.}
 }
 \value{
-The value returned by `gpr_potential_force`.
+A list with `energy`, `forces`, and `energy_noise_rms`.
 }
 \description{
-Evaluate energy and forces. energy_noise_rms may be NULL.
+Evaluate energy, forces, and the energy-noise RMS.
 }
