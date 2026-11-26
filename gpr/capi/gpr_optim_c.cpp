@@ -3908,8 +3908,8 @@ int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
         return bad;
     const bool needs_model = parsed.mode != GPR_HTST_MEASURED;
     // A mode that uses the model reports a dead or untrained model before
-    // the oracle requirement. MEASURED has no model, so a missing oracle
-    // there is still "needs an oracle".
+    // the oracle requirement. MEASURED still needs an oracle; a model, when
+    // present, supplies geometry and must match x when masses are supplied.
     if (needs_model) {
         if (const int live = guard_model(__func__, model)) return live;
         if (!model->trained || model->model == nullptr)
@@ -3919,6 +3919,9 @@ int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
                         "gpr_htst_half: n_coords mismatch with training");
     } else if (model != nullptr) {
         if (const int live = guard_model(__func__, model)) return live;
+        if (n_masses > 0 && model->n_coords > 0 && n_coords != model->n_coords)
+            return fail(GPR_ERR_INVALID_ARG,
+                        "gpr_htst_half: n_coords mismatch with training");
     }
     const Eigen::VectorXd point =
         Eigen::Map<const Eigen::VectorXd>(x, n_coords);
