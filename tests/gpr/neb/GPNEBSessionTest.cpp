@@ -574,6 +574,63 @@ TEST(GPNEBTest, SecantCountsOnePairPerMeasurementWhateverTheImage)
         << "the image stream still follows every measurement";
 }
 
+// Reconfigure rebuilds the secants from the measurement log. The per-image
+// warm-start seeds have to come back with that log; replaying only the global
+// stream leaves the climbing image with an empty Hessian.
+TEST(GPNEBTest, ReconfigureReplaysPerImageSecantSeeds)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    for (int image = 0; image < 2; ++image) {
+        for (int row = 0; row < 3; ++row) {
+            const double x = 0.1 * (row + 1);
+            const double slope = image == 0 ? x : -2.0 * x;
+            session.appendObservation(image, secantProbePosition(x),
+                                      0.5 * slope * x,
+                                      secantProbeGradient(slope));
+        }
+    }
+    // A row the dimer already counted must stay out of the session ledger
+    // when the measurement log is replayed.
+    const int accepted_before_replayed = session.secantCounts().pairs_accepted;
+    session.appendObservation(0, secantProbePosition(0.4), 0.08,
+                              secantProbeGradient(0.4),
+                              gpr::neb::ObservationRetention::AlreadyRecorded,
+                              gpr::optim::SecantAccounting::AlreadyCounted);
+    EXPECT_EQ(session.secantCounts().pairs_accepted, accepted_before_replayed);
+
+    const auto* image0 = session.imageSecantHessian(0);
+    const auto* image1 = session.imageSecantHessian(1);
+    ASSERT_NE(image0, nullptr);
+    ASSERT_NE(image1, nullptr);
+    ASSERT_TRUE(image0->available());
+    ASSERT_TRUE(image1->available());
+    const Eigen::MatrixXd hessian0 = image0->hessian();
+    const Eigen::MatrixXd hessian1 = image1->hessian();
+    ASSERT_FALSE(hessian0.isApprox(hessian1, 1.0e-8));
+    const auto pairs0 = image0->pairs();
+    const auto pairs1 = image1->pairs();
+    const auto global_pairs = session.globalSecantHessian().pairs();
+    const int accepted = session.secantCounts().pairs_accepted;
+
+    gpr::optim::SecantHessianConfig again;
+    again.method = gpr::optim::SecantHessianMethod::Bofill;
+    again.consistency_check = true;
+    session.setSecantHessianConfig(again);
+
+    const auto* replay0 = session.imageSecantHessian(0);
+    const auto* replay1 = session.imageSecantHessian(1);
+    ASSERT_NE(replay0, nullptr);
+    ASSERT_NE(replay1, nullptr);
+    EXPECT_EQ(replay0->pairs(), pairs0);
+    EXPECT_EQ(replay1->pairs(), pairs1);
+    EXPECT_TRUE(replay0->hessian().isApprox(hessian0, 0.0));
+    EXPECT_TRUE(replay1->hessian().isApprox(hessian1, 0.0));
+    EXPECT_EQ(session.globalSecantHessian().pairs(), global_pairs);
+    EXPECT_EQ(session.secantCounts().pairs_accepted, accepted);
+}
+
 TEST(GPNEBTest, SecantCountsOnePairPerMeasurementAcrossImages)
 {
     gpr::neb::ActiveLearningSession session;
