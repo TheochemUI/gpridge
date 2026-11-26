@@ -35,7 +35,10 @@ enum {
     LAYOUT_DERIVATIVE_OPTIONS = 16,
     LAYOUT_DERIVATIVE_REPORT = 17,
     LAYOUT_HTST_OPTIONS = 18,
-    LAYOUT_HTST_HALF = 19
+    LAYOUT_HTST_HALF = 19,
+    LAYOUT_FES_CONFIG = 20,
+    LAYOUT_FES_RATE_CONFIG = 21,
+    LAYOUT_FES_RATE_REPORT = 22
 };
 
 size_t gpr_layout_sizeof(int which);
@@ -84,6 +87,12 @@ size_t gpr_layout_sizeof(int which)
             return sizeof(gpr_htst_options_t);
         case LAYOUT_HTST_HALF:
             return sizeof(gpr_htst_half_t);
+        case LAYOUT_FES_CONFIG:
+            return sizeof(gpr_fes_config_t);
+        case LAYOUT_FES_RATE_CONFIG:
+            return sizeof(gpr_fes_rate_config_t);
+        case LAYOUT_FES_RATE_REPORT:
+            return sizeof(gpr_fes_rate_report_t);
         default:
             return 0;
     }
@@ -134,6 +143,12 @@ size_t gpr_layout_last_offset(int which)
             return offsetof(gpr_htst_options_t, variance_step);
         case LAYOUT_HTST_HALF:
             return offsetof(gpr_htst_half_t, omega_scale);
+        case LAYOUT_FES_CONFIG:
+            return offsetof(gpr_fes_config_t, ard);
+        case LAYOUT_FES_RATE_CONFIG:
+            return offsetof(gpr_fes_rate_config_t, saddle_tolerance);
+        case LAYOUT_FES_RATE_REPORT:
+            return offsetof(gpr_fes_rate_report_t, saddle_gradient_norm);
         default:
             return 0;
     }

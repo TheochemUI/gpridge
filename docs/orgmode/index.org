@@ -152,6 +152,7 @@ Recipes for one task each.
    howto/rate_prefactors
    howto/python_usage
    howto/tprocess
+   howto/free_energy_surrogate
    howto/gpu
 
 .. toctree::

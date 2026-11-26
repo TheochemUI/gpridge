@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Cholesky>
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
@@ -375,4 +376,20 @@ TEST(KokkosFactor, PosteriorVarianceDiagonalReadsTheResidentFactor)
         EXPECT_LT((prior - norms - variance).cwiseAbs().maxCoeff(), 1e-12);
     }
     gpr::linalg::configureStablePosteriorVariance(previous);
+}
+
+TEST(KokkosFactor, SchurRelativeErrorCountsTheFactorDownload)
+{
+    const gpr::EigenMatrix factor_matrix = factorOf(covarianceA());
+    gpr::linalg::KokkosFactor factor(factor_matrix);
+    factor.resetTransferStats();
+    const double relative = factor.schurRelativeError();
+    EXPECT_TRUE(std::isfinite(relative));
+    EXPECT_GT(relative, 0.0);
+    const std::size_t matrix_bytes = bytes(factor_matrix);
+    // ||L||_F comes back as one double, the inverse columns as one matrix,
+    // and the factor itself as another. The factor copy used to be omitted.
+    EXPECT_EQ(factor.transferStats().result_download_bytes,
+              sizeof(double) + 2U * matrix_bytes);
+    EXPECT_EQ(factor.transferStats().factor_uploads, 0U);
 }

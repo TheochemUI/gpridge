@@ -245,6 +245,9 @@ def check_fortran(spec: dict) -> dict:
         "gpr_derivative_report_t": "DerivativeReport",
         "gpr_htst_options_t": "HTSTOptions",
         "gpr_htst_half_t": "HTSTHalf",
+        "gpr_fes_config_t": "FESConfig",
+        "gpr_fes_rate_config_t": "FESRateConfig",
+        "gpr_fes_rate_report_t": "FESRateReport",
     }
     matched_fields = 0
     total_fields = sum(len(v) for v in spec["structs"].values())
@@ -420,6 +423,9 @@ def check_julia(spec: dict) -> dict:
         "gpr_derivative_report_t": "DerivativeReport",
         "gpr_htst_options_t": "HtstOptions",
         "gpr_htst_half_t": "HtstHalf",
+        "gpr_fes_config_t": "FESConfig",
+        "gpr_fes_rate_config_t": "FESRateConfig",
+        "gpr_fes_rate_report_t": "FESRateReport",
     }
     matched_fields = 0
     total_fields = sum(len(v) for v in spec["structs"].values())
@@ -817,6 +823,18 @@ def check_python(spec: dict) -> dict:
         "gpr_bq_calibrate_loo_checked": ("core_cls", "_core", "BayesianQuadrature.calibrate_loo", ("nominal_probability",), "dict[", ()),
         "gpr_bq_calibrate_loo_scores_checked": ("core_cls", "_core", "BayesianQuadrature.calibrate_loo_scores", ("nominal_probability",), "tuple[", ()),
     })
+    contracts.update({
+        "gpr_fes_config_init": ("core_cls", "_core", "FESConfig.__init__", (), "None", ()),
+        "gpr_fes_create": ("core_cls", "_core", "FreeEnergySurrogate.__init__", ("dimension", "config", "grad_noise_var"), "None", ()),
+        "gpr_fes_destroy": ("core_cls", "_core", "FreeEnergySurrogate.__init__", (), "None", ()),
+        "gpr_fes_dimension": ("core_cls", "_core", "FreeEnergySurrogate.dimension", (), "int", ()),
+        "gpr_fes_n_observations": ("core_cls", "_core", "FreeEnergySurrogate.n_observations", (), "int", ()),
+        "gpr_fes_noise_from_weights_checked": ("core_fn", "_core", "fes_noise_from_weights", ("weights", "reference_variance", "min_relative_weight"), "NDArray", ()),
+        "gpr_fes_train_checked": ("core_cls", "_core", "FreeEnergySurrogate.train", ("s", "F", "F_noise_var", "grad_F", "grad_noise_var", "grad_present"), "None", ()),
+        "gpr_fes_predict_batch_checked": ("core_cls", "_core", "FreeEnergySurrogate.predict", ("s", "with_gradient", "with_variance"), "tuple[", ()),
+        "gpr_fes_rate_config_init": ("core_cls", "_core", "FESRateConfig.__init__", (), "None", ()),
+        "gpr_fes_rate_path_checked": ("core_cls", "_core", "FreeEnergySurrogate.rate_path", ("path", "reactant_index", "product_index", "diffusion", "config"), "FESRateReport", ()),
+    })
 
     missing_funcs: list[str] = []
     for fn in spec["functions"]:
@@ -1114,6 +1132,9 @@ def check_python(spec: dict) -> dict:
         ("gpr_derivative_report_t", "DerivativeReport", set(spec["structs"].get("gpr_derivative_report_t", []))),
         ("gpr_htst_options_t", "HtstOptions", set(spec["structs"].get("gpr_htst_options_t", []))),
         ("gpr_htst_half_t", "HtstHalf", set(spec["structs"].get("gpr_htst_half_t", []))),
+        ("gpr_fes_config_t", "FESConfig", set(spec["structs"].get("gpr_fes_config_t", []))),
+        ("gpr_fes_rate_config_t", "FESRateConfig", set(spec["structs"].get("gpr_fes_rate_config_t", []))),
+        ("gpr_fes_rate_report_t", "FESRateReport", set(spec["structs"].get("gpr_fes_rate_report_t", []))),
     ]
     checked_structs = 0
     for c_struct, py_cls, fields in struct_field_checks:

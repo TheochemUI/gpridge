@@ -283,9 +283,9 @@ test_that("a dimer search converges to the bond maximum", {
   expect_gt(result$n_force_calls, 0)
 })
 
-test_that("ABI 1.22 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
+test_that("ABI 1.23 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 22L)
+  expect_identical(consts$GPR_C_ABI_MINOR, 23L)
   expect_identical(minimize_config_defaults()$n_initial_perturb, 4L)
   expect_null(minimize_request_max_inner_steps(5L))
   expect_error(minimize_request_max_inner_steps(0L), "max_inner_steps")
@@ -1294,4 +1294,123 @@ test_that("searches report their halves without extra oracle calls", {
   err <- tryCatch(search_prefactor(consts$GPR_HTST_REACTANT),
                   gpridge_error = function(e) e)
   expect_identical(err$status, consts$GPR_ERR_UNSUPPORTED)
+})
+
+fes_well <- function(s) (s[, 1]^2 - 1)^2 + s[, 2]^2
+fes_well_gradient <- function(s) cbind(4 * s[, 1] * (s[, 1]^2 - 1), 2 * s[, 2])
+fes_trained_well <- function() {
+  s <- as.matrix(expand.grid(seq(-1.5, 1.5, by = 0.5), seq(-1, 1, by = 0.5)))
+  fes <- fes_create(2L)
+  fes_train(
+    fes, s, fes_well(s),
+    F_noise_var = rep(1e-6, nrow(s)),
+    grad_F = fes_well_gradient(s),
+    grad_noise_var = matrix(1e-6, nrow(s), 2),
+    grad_present = rep(TRUE, nrow(s))
+  )
+  fes
+}
+
+test_that("the free-energy surrogate predicts the double well", {
+  config <- fes_config_defaults()
+  expect_identical(config$ard, 0L)
+  expect_identical(config$kernel, gpr_constants()$GPR_BQ_KERNEL_SE)
+  fes <- fes_trained_well()
+  expect_identical(fes_dimension(fes), 2L)
+  expect_identical(fes_n_observations(fes), 35L)
+
+  query <- rbind(c(-0.7, 0.2), c(0.3, -0.4))
+  prediction <- fes_predict(fes, query, gradient = TRUE, variance = TRUE)
+  expect_lt(max(abs(prediction$mean - fes_well(query))), 2e-2)
+  expect_identical(dim(prediction$gradient), c(2L, 2L))
+  expect_lt(max(abs(prediction$gradient - fes_well_gradient(query))), 5e-2)
+  expect_true(all(prediction$variance >= 0 & prediction$variance < 1e-3))
+  expect_null(fes_predict(fes, query)$gradient)
+
+  err <- tryCatch(
+    fes_train(fes, query, c(1, 2), grad_F = query),
+    gpridge_error = function(e) e
+  )
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  expect_identical(fes_n_observations(fes), 35L)
+})
+
+test_that("free-energy gradient arrays must have the shape of the points", {
+  s <- as.matrix(expand.grid(seq(-1.5, 1.5, by = 0.5), seq(-1, 1, by = 0.5)))
+  fes <- fes_trained_well()
+  noise <- matrix(1e-6, nrow(s), 2)
+  flags <- rep(TRUE, nrow(s))
+  # A transposed gradient holds as many entries as the right one.
+  expect_error(
+    fes_train(fes, s, fes_well(s), grad_F = t(fes_well_gradient(s)),
+              grad_noise_var = noise, grad_present = flags),
+    "grad_F must be a 35 x 2 matrix"
+  )
+  expect_error(
+    fes_train(fes, s, fes_well(s), grad_F = fes_well_gradient(s),
+              grad_noise_var = t(noise), grad_present = flags),
+    "grad_noise_var must be a 35 x 2 matrix"
+  )
+  expect_error(
+    fes_train(fes, s, fes_well(s), grad_F = fes_well_gradient(s),
+              grad_noise_var = noise, grad_present = c(flags, TRUE)),
+    "grad_present must hold one flag per row"
+  )
+  expect_identical(fes_n_observations(fes), 35L)
+})
+
+test_that("the free-energy rate is seeded and needs a saddle", {
+  fes <- fes_trained_well()
+  defaults <- fes_rate_config_defaults()
+  expect_identical(defaults$posterior_samples, 2048L)
+  path <- cbind(seq(-1, 1, length.out = 9), 0)
+  config <- list(posterior_samples = 256L, seed = 17, beta = 4)
+  report <- fes_rate_path(fes, path, 1L, 9L, c(1, 1), config)
+  expect_identical(report$samples_requested, 256L)
+  expect_gte(report$samples_accepted, 231L)
+  expect_lt(abs(report$barrier_mean - 1), 0.05)
+  expect_lte(report$rate_lower, report$rate_mean)
+  expect_gte(report$rate_upper, report$rate_mean)
+  expect_identical(defaults$saddle_tolerance, 1e-6)
+  expect_lte(report$saddle_gradient_norm, defaults$saddle_tolerance)
+  expect_identical(fes_rate_path(fes, path, 1L, 9L, c(1, 1), config), report)
+
+  uphill <- rbind(c(-1, 0), c(-1, 0.4), c(-1, 0.8))
+  err <- tryCatch(
+    fes_rate_path(fes, uphill, 1L, 3L, c(1, 1), config),
+    gpridge_error = function(e) e
+  )
+  expect_identical(err$status_name, "GPR_ERR_NOT_CONVERGED")
+  err <- tryCatch(
+    fes_rate_path(fes, path, 0L, 9L, c(1, 1), config),
+    gpridge_error = function(e) e
+  )
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  err <- tryCatch(
+    fes_rate_path(fes, path, 1L, 9L, 1, config),
+    gpridge_error = function(e) e
+  )
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  anisotropic <- fes_rate_path(fes, path, 1L, 9L, c(3, 0.25), config)
+  expect_equal(anisotropic$rate_mean, 3 * report$rate_mean, tolerance = 1e-3)
+  expect_equal(fes_noise_from_weights(c(4, 2, 1), 0.01, 0.1),
+               c(0.01, 0.02, 0.04))
+})
+
+test_that("the free-energy surrogate takes one gradient noise per variable", {
+  err <- tryCatch(fes_create(2L, grad_noise_var = c(1e-4, 1e-4, 1e-4)),
+                  gpridge_error = function(e) e)
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  s <- as.matrix(expand.grid(seq(-1.5, 1.5, by = 0.5), seq(-1, 1, by = 0.5)))
+  loose <- fes_create(2L, grad_noise_var = c(1e-6, 1e2))
+  fes_train(
+    loose, s, fes_well(s),
+    F_noise_var = rep(1e-6, nrow(s)),
+    grad_F = fes_well_gradient(s),
+    grad_noise_var = matrix(1e-6, nrow(s), 2),
+    grad_present = rep(TRUE, nrow(s))
+  )
+  query <- rbind(c(0.3, 0.55))
+  expect_false(fes_predict(loose, query)$mean ==
+                 fes_predict(fes_trained_well(), query)$mean)
 })
