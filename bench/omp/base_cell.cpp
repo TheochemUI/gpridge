@@ -7,6 +7,7 @@ extern "C" int openblas_get_num_threads();
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <vector>
