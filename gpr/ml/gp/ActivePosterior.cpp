@@ -3057,12 +3057,6 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         return finish(hessian_vector);
     }
 
-    // Mixture means are not the MAP product of the primal HS-SVD basis.
-    if (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
-        uncertainty_mode_ == UncertaintyMode::SVGD ||
-        uncertainty_mode_ == UncertaintyMode::BMA)
-        return false;
-
     // A dual HS-SVD model and the MAP kernel expansion share one mean. The
     // spectral contraction takes precedence, as in calculateMeanHessian,
     // unless a MAP test kernel overrides it.
@@ -3074,9 +3068,8 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
     if (Eigen::VectorXd weights;
         auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
         if (!mean_is_exact(*kernel)) return false;
-        bool all_exact = false;
         auto prepare = makeRefusalAwareKernelMeanHessian(
-            kernel, full_fit_observations_.R, weights, &all_exact);
+            kernel, full_fit_observations_.R, weights);
         bool refused = false;
         const auto action = prepare(position, refused);
         Eigen::VectorXd hessian_vector;
