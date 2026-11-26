@@ -1355,6 +1355,10 @@ test_array = [  #
         files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp'),
     ],
     [
+        'test_rigid_null_deflation',
+        files('gpr/ml/gp/RigidNullDeflationTest.cpp'),
+    ],
+    [
         'test_loo_objective_backend',
         files('gpr/ml/gp/LooObjectiveBackendTest.cpp'),
     ],

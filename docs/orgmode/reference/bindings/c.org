@@ -921,6 +921,7 @@ Tier 2 is the model of the second example. The functions group as follows.
 | Derivatives      | =gpr_model_predict_hessian=, =gpr_model_predict_hessian_action= (ABI 1.8) |
 | Kernel support   | =gpr_model_prediction_supported= (ABI 1.12) |
 | Random features  | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= (ABI 1.9): a fixed count, off, or automatic selection, and the report of the last selection |
+| Rigid-null deflation | =gpr_model_set_rigid_null_deflation=, =gpr_model_get_rigid_null_deflation= (ABI 1.22): opt-in rigid-motion nullspace projection on free-system training factorizations |
 | Prediction parts | =gpr_model_prediction_factors=: the kernel row, the weights and the scale of one energy prediction |
 | Hyperparameters  | =gpr_model_n_lengthscales=, =gpr_model_get_lengthscales=, =gpr_model_set_lengthscales=, =gpr_model_get_magn_sigma2=, =gpr_model_set_magn_sigma2=, =gpr_model_get_sigma2=, =gpr_model_set_sigma2=, =gpr_model_get_jitter=, =gpr_model_set_hssvd_backend=, =gpr_model_get_hssvd_backend=, =gpr_model_get_alpha=, =gpr_model_n_observations=, =gpr_model_tp_prefactor= |
 | Timing           | =gpr_train_phase_reset=, =gpr_train_phase_read=, =gpr_train_phase_read_leaves=, =gpr_set_library_serial= |
@@ -1157,10 +1158,11 @@ repository:
 | 1.19  | =gpr_model_set_hssvd_backend= and =gpr_model_get_hssvd_backend= select and report the stable-basis HS-SVD posterior solver. =gpr_model_config_t= appends =use_hssvd_backend=. 0 leaves the library default (HS-SVD), 1 selects it, and 2 selects Cholesky; the setter rejects any other value. Because this struct has no size field, clients built with an older header must recompile before calling =gpr_model_init=. GP-NEB and OCINEB copy the choice onto =use_hssvd_solver=. |
 | 1.20  | Posterior derivatives and harmonic prefactor APIs. |
 | 1.21  | =gpr_neb_request_vibrational_stencil= chooses the true-oracle Hessian stencil of the next non-local NEB search on the calling thread: 0 is every Cartesian coordinate and 1 is the vibrational directions. =gpr_neb_config_t= stays 280 bytes and its tail padding stays unread, so a caller built against ABI 1.14 keeps working. =gpr_local_band_config_t= and =gpr_dimer_config_t= append =vibrational_stencil=. Neither struct is size-versioned, so callers built against an older header must recompile before passing them. The minor follows 1.20. |
+| 1.22  | =gpr_model_set_rigid_null_deflation= and =gpr_model_get_rigid_null_deflation= expose opt-in rigid-motion nullspace deflation on initialized GP handles (toggling invalidates cached posterior factors). =gpr_model_config_t= and all existing struct layouts are unchanged. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 21. The R package and the Rust crate check the
+The Julia package pins minor 22. The R package and the Rust crate check the
 library against the header version they were built with.
 
 Contract fix in ABI 1.17 (without a minor bump): every =*_destroy= function

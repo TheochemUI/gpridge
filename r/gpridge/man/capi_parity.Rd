@@ -1,8 +1,8 @@
 \name{capi_parity}
 \alias{capi_parity}
-\title{Additional C API ABI 1.21 wrappers}
+\title{Additional C API ABI 1.22 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.21) of libgpr_optim, including
+Wrappers exposing the full C API (ABI 1.22) of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
@@ -51,9 +51,11 @@ with rgmin, and the SCG steps only with the builtin SCG.
 \code{\link{model_prediction_factors}}
 \code{\link{model_prediction_supported}}
 \code{\link{model_rff_selection}}
+\code{\link{model_rigid_null_deflation}}
 \code{\link{model_set_lengthscales}}
 \code{\link{model_set_magn_sigma2}}
 \code{\link{model_set_rff_features}}
+\code{\link{model_set_rigid_null_deflation}}
 \code{\link{model_set_sigma2}}
 \code{\link{model_sigma2}}
 \code{\link{model_tp_prefactor}}

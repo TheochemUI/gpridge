@@ -4,7 +4,7 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.20).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.22).
  */
 
 #ifndef GPR_OPTIM_HPP
@@ -1481,6 +1481,18 @@ public:
         RffSelection out{};
         check(gpr_model_get_rff_selection(handle_, &out));
         return out;
+    }
+
+    void set_rigid_null_deflation(bool enabled)
+    {
+        check(gpr_model_set_rigid_null_deflation(handle_, enabled ? 1 : 0));
+    }
+
+    [[nodiscard]] bool rigid_null_deflation() const
+    {
+        int out = 0;
+        check(gpr_model_get_rigid_null_deflation(handle_, &out));
+        return out != 0;
     }
 
     [[nodiscard]] double jitter() const

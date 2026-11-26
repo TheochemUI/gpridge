@@ -4,9 +4,11 @@
 
 // Reader adapters share the same mappings for binary and TOML configuration.
 
+#include <iostream>
+
 #include "CapnProtoManager.h"
 #include "UnifiedConfigMessage.h"
-#include <iostream>
+#include "gpr/ml/gp/RigidNullDeflation.h"
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/OCINEBController.h"
@@ -183,7 +185,8 @@ gpr::schema::NebParams::Reader requireNeb(
 }
 
 void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
-                        gpr::neb::GPNEBConfig& config)
+                        gpr::neb::GPNEBConfig& config,
+                        bool validate_rigid_deflation = true)
 {
     auto neb = requireNeb(params, "loadNebConfigFromCapnp");
 
@@ -270,6 +273,12 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.use_hssvd_solver = hssvd.getUseSolver();
     config.principled_nugget = hssvd.getPrincipledNugget();
     config.kappa_max = hssvd.getKappaMax();
+    config.use_rigid_null_deflation =
+        params.getGpr().getUseRigidNullDeflation();
+    if (validate_rigid_deflation) {
+        gpr::detail::validateRigidNullDeflationConfiguration(
+            config.use_rigid_null_deflation, config.principled_nugget);
+    }
     config.use_ls_prior =
         params.getOptimizer().getLengthScalePriors().getLengthScalePrior();
     config.vibrational_stencil =
@@ -415,6 +424,10 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     parameters.profile_predict_mean.value = gp.getProfilePredictMean();
     parameters.profile_energy_split.value = gp.getProfileEnergySplit();
     parameters.profile_gradient_split.value = gp.getProfileGradientSplit();
+    parameters.use_rigid_null_deflation.value = gp.getUseRigidNullDeflation();
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        parameters.use_rigid_null_deflation.value,
+        params.getHsSvd().getPrincipledNugget());
     parameters.log_training_geometry.value = gp.getLogTrainingGeometry();
     parameters.log_rank_block_cholesky.value = gp.getLogRankBlockCholesky();
     // Schema version 5 and later read an omitted prior as the published
@@ -508,9 +521,10 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 }
 
 void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
-                             gpr::neb::GPNEBConfig& config)
+                             gpr::neb::GPNEBConfig& config,
+                             bool validate_rigid_deflation)
 {
-    applyCoreNebConfig(params, config);
+    applyCoreNebConfig(params, config, validate_rigid_deflation);
 
     // --- Uncertainty / variance arm ----------------------------------------
     auto uncertainty = params.getUncertainty();
@@ -551,6 +565,7 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     config.disable_output_normalization =
         gpr_model.getDisableOutputNormalization();
     config.use_zbl_prior_mean = gpr_model.getUseZblPriorMean();
+    config.use_rigid_null_deflation = gpr_model.getUseRigidNullDeflation();
 
     auto linalg = params.getLinearAlgebra();
     config.scalapack_block_size = linalg.getScalapackBlockSize();

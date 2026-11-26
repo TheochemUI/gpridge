@@ -1147,6 +1147,14 @@ class GaussianProcessRegression:
     def get_hssvd_backend(self) -> bool:
         """Return whether the HS-SVD stable-basis backend is enabled."""
         ...
+    def set_rigid_null_deflation(self, enabled: bool) -> None:
+        """Enable or disable rigid-motion nullspace deflation on training
+        factorizations.
+        """
+        ...
+    def rigid_null_deflation_enabled(self) -> bool:
+        """Return whether rigid-motion nullspace deflation is enabled."""
+        ...
     def set_disable_output_normalization(self, enabled: bool) -> None:
         """Disable output target normalization for stable-basis runs."""
         ...
@@ -1485,6 +1493,7 @@ class GPNEBConfig:
     scalefree_tau: float
     use_ls_prior: bool
     principled_nugget: bool
+    use_rigid_null_deflation: bool
     kappa_max: float
     convergence_force_norm: ConvergenceNorm | None
     spring_constant_min: float

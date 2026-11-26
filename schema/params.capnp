@@ -52,7 +52,8 @@ $Cxx.namespace("gpr::schema");
 # still reads as zeros, as does every earlier version and a legacy
 # gprd_params message.
 # 5, NebParams.vibrationalStencil and DimerParams.vibrationalStencil,
-# and the canonical dimer defaults prior_nu=20 and prior_s2=1.
+# GprModel.useRigidNullDeflation, and the canonical dimer defaults
+# prior_nu=20 and prior_s2=1.
 # A message whose schemaVersion is at least 5 that omits gpr.prior reads
 # as those defaults. Nothing converts an older omitted prior, and GP
 # initialization rejects a non-positive nu or s2 by name.
@@ -268,6 +269,7 @@ struct GprModel {
   logRankBlockCholesky @12 :Bool = false; # Deprecated compatibility field; ignored with a warning.
   useZblPriorMean @13 :Bool = false;    # --gp-zbl-prior-mean
   disableOutputNormalization @14 :Bool = false;  # --gp-no-output-norm
+  useRigidNullDeflation @15 :Bool = false;  # --gp-rigid-null-deflation
 
   # Published Student-t prior (params.prior_mu/nu/s2; defaults mu=0, nu=20,
   # s2=1). Default lives on the struct pointer rather than on Prior.nu/s2 so

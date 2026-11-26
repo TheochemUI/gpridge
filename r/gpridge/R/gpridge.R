@@ -1,7 +1,7 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpr_optim` C library. The solvers stay in that
-#' library. The exported wrappers cover C ABI 1.21. A failed library call
+#' library. The exported wrappers cover C ABI 1.22. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
@@ -627,7 +627,7 @@ bq_set_basis <- function(bq, basis) {
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 21L,
+    GPR_C_ABI_MINOR = 22L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -1083,6 +1083,23 @@ model_set_rff_features <- function(model, n_features, force_tol_fraction = 0) {
 #' @return The value returned by `gpr_model_get_rff_selection`.
 #' @export
 model_rff_selection <- function(model) .Call("gpridge_model_rff_selection", model, PACKAGE = "gpridge")
+#' Enable or disable rigid-motion nullspace deflation on training factorizations (ABI 1.22).
+#' @param model A `gpr_model` handle.
+#' @param enabled Logical switch.
+#' @return `model`, invisibly.
+#' @export
+model_set_rigid_null_deflation <- function(model, enabled) {
+  .Call("gpridge_model_set_rigid_null_deflation", model, as.logical(enabled),
+        PACKAGE = "gpridge")
+  invisible(model)
+}
+#' Return whether rigid-motion nullspace deflation is enabled (ABI 1.22).
+#' @param model A `gpr_model` handle.
+#' @return A logical.
+#' @export
+model_rigid_null_deflation <- function(model) {
+  .Call("gpridge_model_rigid_null_deflation", model, PACKAGE = "gpridge")
+}
 #' Number of kernel lengthscale parameters.
 #' @param model A `gpr_model` handle.
 #' @return The value returned by `gpr_model_n_lengthscales`.
