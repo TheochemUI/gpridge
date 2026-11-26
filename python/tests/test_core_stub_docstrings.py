@@ -26,7 +26,9 @@ def public_names(tree: ast.AST) -> list[tuple[str, ast.AST]]:
 
 def test_core_stub_public_names_have_docstrings():
     tree = ast.parse(STUB.read_text(encoding="utf-8"))
-    missing = [name for name, node in public_names(tree) if ast.get_docstring(node) is None]
+    missing = [
+        name for name, node in public_names(tree) if ast.get_docstring(node) is None
+    ]
     assert not missing, (
         f"{len(missing)} public _core.pyi names have no docstring:\n"
         + "\n".join(missing)

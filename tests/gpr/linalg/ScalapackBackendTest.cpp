@@ -1560,6 +1560,41 @@ TEST(ScalapackBackendTest,
     }
 }
 
+TEST(ScalapackBackendTest, EmptyTrainingPosteriorDiagonalIsThePrior)
+{
+    gpr::linalg::BackendContext workspace;
+    auto& state = workspace.distributed();
+    state.configure(4, 0);
+    state.initialize();
+    const gpr::EigenMatrix no_factor;
+    const int queries = 3;
+    Eigen::VectorXd prior(queries);
+    prior << 2.5, 0.75, 1.0e-3;
+    int descriptor[9]{};
+
+    // With no observation the posterior is the prior. The diagonal must be
+    // written, not left as the caller's default-constructed vector.
+    Eigen::VectorXd diagonal;
+    const gpr::EigenMatrix gram =
+        workspace.forward_solve_mat_bilinear_distributed(
+            no_factor, {}, descriptor, 0, queries, &prior, &diagonal);
+    EXPECT_EQ(gram.rows(), queries);
+    EXPECT_EQ(gram.cols(), queries);
+    EXPECT_EQ(gram.squaredNorm(), 0.0);
+    ASSERT_EQ(diagonal.size(), queries);
+    EXPECT_EQ((diagonal - prior).squaredNorm(), 0.0);
+
+    // The diagonal-only stable entry point returns the prior as well.
+    const bool previous = gpr::linalg::stablePosteriorVarianceEnabled();
+    gpr::linalg::configureStablePosteriorVariance(true);
+    const Eigen::VectorXd only =
+        workspace.bordered_cholesky_diagonal_distributed(
+            no_factor, {}, descriptor, 0, queries, prior);
+    gpr::linalg::configureStablePosteriorVariance(previous);
+    ASSERT_EQ(only.size(), queries);
+    EXPECT_EQ((only - prior).squaredNorm(), 0.0);
+}
+
 TEST(ScalapackBackendTest, NarrowSolveMatchesDenseAcrossFactorReplacements)
 {
     gpr::linalg::BackendContext workspace;

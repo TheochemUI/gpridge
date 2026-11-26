@@ -41,9 +41,11 @@
 #include "../../../gpr/prior/PriorMeanHessian.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
 #include "gp/BorderedCertificateEnvelope.h"
+#include "gp/MpmathPosteriorVariance.h"
 #include "gp/MpmathSpectrumFloor.h"
 #include "gpr/StartupReport.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/ml/PhaseTimers.h"
 #include "gpr/ml/gp/TiedLengthScaleObjective.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -808,6 +810,25 @@ Eigen::VectorXd observationChannels(const gpr::Observation& observation)
     return channels;
 }
 
+class StablePosteriorVarianceScope {
+public:
+    explicit StablePosteriorVarianceScope(bool enabled)
+        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
+    {
+        gpr::linalg::configureStablePosteriorVariance(enabled);
+    }
+    ~StablePosteriorVarianceScope()
+    {
+        gpr::linalg::configureStablePosteriorVariance(previous_);
+    }
+    StablePosteriorVarianceScope(const StablePosteriorVarianceScope&) = delete;
+    StablePosteriorVarianceScope& operator=(
+        const StablePosteriorVarianceScope&) = delete;
+
+private:
+    bool previous_;
+};
+
 }  // namespace
 
 GaussianProcessRegressionTest::GaussianProcessRegressionTest()
@@ -924,6 +945,31 @@ bool GaussianProcessRegressionTest::prepareHssvdLocalMeanForTesting(
         local.train_x.topRows(local.config_count),
         local.predict_weights.head(local.config_count), local.predict_weights,
         local_mean);
+}
+
+void GaussianProcessRegressionTest::backgroundPosteriorCovariance(
+    gpr::GaussianProcessRegression& model, const gpr::EigenMatrix& positions,
+    gpr::EigenMatrix& covariance)
+{
+    model.calculateBackgroundObservationPosteriorCovariance(positions,
+                                                            covariance, false);
+}
+
+void GaussianProcessRegressionTest::backgroundMarginalAndCrossCovariance(
+    gpr::GaussianProcessRegression& model, const gpr::EigenMatrix& left,
+    const gpr::EigenMatrix& right, gpr::EigenMatrix& diagonal,
+    gpr::EigenMatrix& cross)
+{
+    model.calculateBackgroundObservationMarginalAndCrossCovariance(
+        left, right, diagonal, cross);
+}
+
+double GaussianProcessRegressionTest::backgroundFunctionalVariance(
+    gpr::GaussianProcessRegression& model, const gpr::EigenMatrix& positions,
+    const Eigen::VectorXd& weights)
+{
+    return model.calculateBackgroundObservationFunctionalVariance(positions,
+                                                                  weights);
 }
 
 TEST_F(GaussianProcessRegressionTest, DiagonalMarginalsMatchFullJointPosterior)
@@ -16128,6 +16174,77 @@ TEST(ActivePosteriorTest,
     }
 }
 
+TEST(ActivePosteriorTest, BackgroundBlocksRejectNonConvertibleOutputScale)
+{
+    Observation full;
+    full.R.resize(6, 6);
+    full.E.resize(6, 1);
+    full.G = Coord::Zero(6, 6);
+    for (Eigen::Index i = 0; i < 6; ++i) {
+        const double distance = 0.8 + 0.13 * i;
+        full.R.row(i) = h2ZblPositions(distance);
+        full.E(i, 0) = std::pow(distance - 1.0, 2);
+        full.G(i, 0) = -2.0 * (distance - 1.0);
+        full.G(i, 3) = -full.G(i, 0);
+    }
+    Observation background;
+    background.R = full.R.topRows(3);
+    background.E = full.E.topRows(3);
+    background.G = full.G.topRows(3);
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setPrincipledNugget(true);
+    model.setKappaMax(10000.0);
+    model.updateModelWithFullData(background);
+    ASSERT_TRUE(model.isDecomposedSuccessfully());
+    model.setVarianceSubsetConfigurationIds({0, 2});
+    const double saved_scale = model.outputScale();
+    // The squared scale 1e-340 is subnormal, so it does not convert units.
+    const double tiny_scale = 1.0e-170;
+
+    // Conditioning forms the background covariance of the added rows.
+    model.setOutputScaleForTesting(tiny_scale);
+    EXPECT_THROW((void)model.conditionActivePosterior(full, nullptr),
+                 std::domain_error);
+    model.setOutputScaleForTesting(saved_scale);
+    ASSERT_TRUE(model.conditionActivePosterior(full, nullptr));
+
+    // The active posterior reads the background covariance at the conditioned
+    // geometry, the subset marginal-and-cross moments of a single query and
+    // the background functional without a checked entry point in front.
+    model.setOutputScaleForTesting(tiny_scale);
+    const gpr::EigenMatrix query = h2ZblPositions(1.07);
+    gpr::EigenMatrix covariance, diagonal, cross;
+    EXPECT_THROW(GaussianProcessRegressionTest::backgroundPosteriorCovariance(
+                     model, full.R, covariance),
+                 std::domain_error);
+    EXPECT_THROW(
+        GaussianProcessRegressionTest::backgroundMarginalAndCrossCovariance(
+            model, query, full.R, diagonal, cross),
+        std::domain_error);
+    const Eigen::VectorXd weights = Eigen::VectorXd::Ones(7);
+    EXPECT_THROW(
+        (void)GaussianProcessRegressionTest::backgroundFunctionalVariance(
+            model, query, weights),
+        std::domain_error);
+
+    model.setOutputScaleForTesting(saved_scale);
+    GaussianProcessRegressionTest::backgroundMarginalAndCrossCovariance(
+        model, query, full.R, diagonal, cross);
+    EXPECT_TRUE(diagonal.allFinite());
+    EXPECT_TRUE(cross.allFinite());
+    Observation restored;
+    restored.R = query;
+    model.setVarianceConvention(
+        GaussianProcessRegression::VarianceConvention::Latent);
+    ASSERT_NO_THROW(model.calculateVarianceDispatched(restored));
+    Eigen::VectorXd variance;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(restored,
+                                                                      variance);
+    ASSERT_GT(variance.size(), 0);
+    EXPECT_TRUE(variance.allFinite());
+}
+
 TEST(ActivePosteriorTest, MarginalQueryAvoidsResidualJointSelfMatrices)
 {
     class CountedCorrection final : public KernelOperator {
@@ -20774,6 +20891,299 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+// A factor L = 2 I makes the forward solve L^{-1} B = B / 2 exact, so the
+// only rounding left is the reduction. Each column's whitened entries have
+// squares that need more than 53 bits, and its prior is chosen so that the
+// exact Schur complement is a known dyadic value. Subtracting a rounded sum
+// of squares from the prior returns 2^-52 (times the column scale) where the
+// exact pivot is about 3 * 2^-54, a third off.
+TEST(StablePosteriorVarianceOracle, BorderedReductionReturnsTheExactPivot)
+{
+    const double u26 = std::ldexp(1.0, -26);
+    const double u27 = std::ldexp(1.0, -27);
+    const double u52 = std::ldexp(1.0, -52);
+    const double base_prior = 1.0 + u26 + u52;
+
+    Eigen::VectorXd prior(4);
+    EigenMatrix whitened = EigenMatrix::Zero(3, 4);
+    Eigen::VectorXd exact(4);
+    // (1 + 2^-27)^2 = 1 + 2^-26 + 2^-54.
+    prior(0) = base_prior;
+    whitened(0, 0) = 1.0 + u27;
+    exact(0) = 3.0 * std::ldexp(1.0, -54);
+    prior(1) = base_prior;
+    whitened(0, 1) = 1.0 + u27;
+    whitened(1, 1) = std::ldexp(1.0, -30);
+    exact(1) = 191.0 * std::ldexp(1.0, -60);
+    prior(2) = 4.0 * base_prior;
+    whitened(0, 2) = 2.0 * (1.0 + u27);
+    exact(2) = 3.0 * std::ldexp(1.0, -52);
+    prior(3) = base_prior;
+    whitened(0, 3) = 1.0 + u27;
+    whitened(1, 3) = std::ldexp(1.0, -30);
+    whitened(2, 3) = std::ldexp(1.0, -31);
+    exact(3) = 763.0 * std::ldexp(1.0, -62);
+
+    {
+        const StablePosteriorVarianceScope gate(false);
+        const Eigen::VectorXd legacy =
+            linalg::borderedCholeskyDiagonal(prior, whitened);
+        for (Eigen::Index j = 0; j < prior.size(); ++j) {
+            EXPECT_NE(legacy(j), exact(j)) << "column " << j;
+            EXPECT_GE(std::abs(legacy(j) - exact(j)), 0.25 * exact(j))
+                << "column " << j;
+        }
+    }
+
+    const StablePosteriorVarianceScope gate(true);
+    const Eigen::VectorXd direct =
+        linalg::borderedCholeskyDiagonal(prior, whitened);
+    const EigenMatrix factor = 2.0 * EigenMatrix::Identity(3, 3);
+    const EigenMatrix cross = 2.0 * whitened;
+    linalg::BackendContext execution;
+    const Eigen::VectorXd backend_pivots =
+        execution.bordered_cholesky_diagonal(factor, cross, prior);
+    const linalg::linop::DenseCholeskySolver solver(execution, factor);
+    const Eigen::VectorXd solver_pivots =
+        solver.posteriorVarianceDiagonal(cross, prior);
+    ASSERT_EQ(direct.size(), prior.size());
+    ASSERT_EQ(backend_pivots.size(), prior.size());
+    ASSERT_EQ(solver_pivots.size(), prior.size());
+    for (Eigen::Index j = 0; j < prior.size(); ++j) {
+        EXPECT_EQ(direct(j), exact(j)) << "column " << j;
+        EXPECT_EQ(backend_pivots(j), exact(j)) << "column " << j;
+        EXPECT_EQ(solver_pivots(j), exact(j)) << "column " << j;
+    }
+}
+
+// Dense Cholesky posterior at and next to the training geometries, where
+// the variance cancels the prior to about 5e-13 of it. With a serial host
+// factor the reference is the 80-digit prior - ||W||^2 of the very panel
+// W = L^{-1} k the variance reduces, so the only error left is the final
+// rounding and the calibration scale: 4 eps of the variance. A rounded sum
+// of squares subtracted from the prior is off by eps of the prior, about
+// 1e3 times that bound. A distributed or device factor solves in another
+// order, so there the reference is the Schur complement of the gathered
+// factor and the bound is the forward-solve rounding
+// (n + 2) eps (prior + ||L^{-1} k||^2).
+TEST_F(GaussianProcessRegressionTest,
+       StablePosteriorVarianceDenseMatchesMpmathAtEveryQuery)
+{
+    const Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    const Eigen::Index dof = training.R.cols();
+    EigenMatrix queries(6, dof);
+    queries.row(0) = training.R.row(0);
+    queries.row(1) = training.R.row(1);
+    queries.row(2) = training.R.row(0);
+    queries.row(2).array() += 1.0e-9;
+    queries.row(3) = training.R.row(1);
+    queries.row(3).array() += 1.0e-7;
+    queries.row(4) = training.R.row(0);
+    queries.row(4)(0) -= 1.0e-5;
+    queries.row(5) = 0.5 * (training.R.row(0) + training.R.row(1));
+
+    EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        queries, query_rows, query_indices);
+    const Eigen::Index channels = dof + 1;
+    const double eps = std::numeric_limits<double>::epsilon();
+
+    int checked = 0;
+    // Noise levels the double factor resolves: below about 1e-14 the exact
+    // Schur complement of the rounded factor is itself negative by several
+    // ulps, and the stable reduction rejects it.
+    for (const double sigma2: {1.0e-12, 1.0e-10, 1.0e-8}) {
+        configureLikelihoodNoiseFloorModel(*this, training, conf_info, true,
+                                           sigma2, sigma2);
+        this->setHssvdBackend(false);
+        this->setVarianceSubsetConfigurations(0);
+        this->setVarianceSubsetFootprint(false);
+        this->setVarianceConvention(VarianceConvention::Latent);
+        this->updateModelWithFullData(training);
+        ASSERT_TRUE(this->is_decomposed_succesfully);
+
+        EigenMatrix whitened;
+        Eigen::VectorXd panel_prior;
+        const bool exact_panel =
+            serialFactorPlacement &&
+            this->denseVariancePanelForTesting(queries, whitened, panel_prior);
+        Eigen::VectorXd reference, allowance;
+        const double scale = this->outputScale() * this->outputScale() *
+                             this->reportedVarianceCalibrationFactor();
+        if (exact_panel) {
+            reference = mpmathCholeskyPosteriorVariance(
+                EigenMatrix::Identity(whitened.rows(), whitened.rows()),
+                whitened, panel_prior);
+            allowance = 4.0 * eps * scale * reference.cwiseAbs();
+        } else {
+            const EigenMatrix factor = conditioningFactor(*this, this->getL());
+            const EigenMatrix cross = this->trainingCrossCovarianceInFactorRows(
+                query_rows, query_indices, /*serial_per_rank=*/true);
+            EigenMatrix prior_matrix;
+            this->evaluateCovarianceMatrix(query_rows, query_rows,
+                                           query_indices, query_indices,
+                                           prior_matrix,
+                                           /*serial_per_rank=*/true);
+            const Eigen::VectorXd prior = prior_matrix.diagonal();
+            ASSERT_EQ(factor.rows(), cross.rows());
+            reference = mpmathCholeskyPosteriorVariance(factor, cross, prior);
+            const Eigen::VectorXd explained =
+                factor.triangularView<Eigen::Lower>()
+                    .solve(cross)
+                    .colwise()
+                    .squaredNorm()
+                    .transpose();
+            const double n = static_cast<double>(factor.rows());
+            allowance = scale * (n + 2.0) * eps * (prior + explained);
+        }
+        ASSERT_EQ(reference.size(), queries.rows() * channels);
+
+        Observation predicted;
+        predicted.R = queries;
+        {
+            const StablePosteriorVarianceScope gate(true);
+            this->calculateVarianceDispatched(predicted);
+        }
+        Eigen::VectorXd actual;
+        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+            predicted, actual);
+        ASSERT_EQ(actual.size(), queries.rows() * channels);
+        ASSERT_EQ(actual.size(), reference.size());
+        for (Eigen::Index j = 0; j < actual.size(); ++j) {
+            EXPECT_GT(reference(j), 0.0) << "sigma2=" << sigma2 << " row " << j;
+            EXPECT_GE(actual(j), 0.0) << "sigma2=" << sigma2 << " row " << j;
+            EXPECT_LE(std::abs(actual(j) - scale * reference(j)), allowance(j))
+                << "sigma2=" << sigma2 << " row " << j << " actual "
+                << actual(j) << " reference " << scale * reference(j);
+            ++checked;
+        }
+    }
+    EXPECT_EQ(checked, 3 * 6 * channels);
+}
+
+// Dense Cholesky functional variance at the training geometries for noise
+// levels below the ones the factor resolves, where the Schur complement of
+// the rounded factor is negative by several ulps. The default reduction
+// returns those negative values, so each query below is in the cancelling
+// regime. With the stable option the functional is the bordered pivot: it is
+// finite and nonnegative, or it is refused, and never a negative variance.
+TEST_F(GaussianProcessRegressionTest,
+       StableFunctionalVarianceIsNeverNegativeWhereTheDefaultIs)
+{
+    const Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    const Eigen::Index dof = training.R.cols();
+    EigenMatrix queries(3, dof);
+    queries.row(0) = training.R.row(0);
+    queries.row(1) = training.R.row(1);
+    queries.row(2) = training.R.row(0);
+    queries.row(2).array() += 1.0e-9;
+    const Eigen::Index weights_size = queries.rows() * (dof + 1);
+
+    std::vector<Eigen::VectorXd> functionals;
+    for (Eigen::Index j = 0; j < weights_size; ++j)
+        functionals.push_back(Eigen::VectorXd::Unit(weights_size, j));
+    Eigen::VectorXd stencil = Eigen::VectorXd::Zero(weights_size);
+    stencil(0) = 1.0;
+    stencil(2) = -1.0;
+    functionals.push_back(stencil);
+
+    int default_negative = 0;
+    int stable_refused = 0;
+    int stable_checked = 0;
+    for (const double sigma2: {1.0e-18, 1.0e-16, 1.0e-15}) {
+        configureLikelihoodNoiseFloorModel(*this, training, conf_info, true,
+                                           sigma2, sigma2);
+        this->setHssvdBackend(false);
+        this->setVarianceSubsetConfigurations(0);
+        this->setVarianceSubsetFootprint(false);
+        this->setVarianceConvention(VarianceConvention::Latent);
+        this->updateModelWithFullData(training);
+        ASSERT_TRUE(this->is_decomposed_succesfully);
+        for (std::size_t f = 0; f < functionals.size(); ++f) {
+            SCOPED_TRACE(testing::Message()
+                         << "sigma2=" << sigma2 << " functional " << f);
+            {
+                const StablePosteriorVarianceScope gate(false);
+                const double value =
+                    this->calculateObservationFunctionalVariance(
+                        queries, functionals[f]);
+                if (value < 0.0) ++default_negative;
+            }
+            const StablePosteriorVarianceScope gate(true);
+            try {
+                const double value =
+                    this->calculateObservationFunctionalVariance(
+                        queries, functionals[f]);
+                EXPECT_TRUE(std::isfinite(value));
+                EXPECT_GE(value, 0.0);
+                ++stable_checked;
+            } catch (const linalg::StableVarianceError&) {
+                ++stable_refused;
+            }
+        }
+    }
+    EXPECT_GT(default_negative, 0) << "no query reached the cancelling regime";
+    EXPECT_EQ(stable_checked + stable_refused,
+              3 * static_cast<int>(functionals.size()));
+}
+
+namespace {
+
+void configureNearCancellationHssvdModel(
+    GaussianProcessRegressionTest& model, const gpr::EigenMatrix& x1,
+    const gpr::AtomsConfiguration& conf_info)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix rows = x1.topRows(2);
+    gpr::AtomsConfiguration local_conf = conf_info;
+    local_conf.atoms_mov.positions = rows.topRows(1);
+    model.initialize(params, local_conf);
+    model.setHssvdBackend(true);
+    model.setHssvdDualLapackRrr(true);
+    model.setDisableOutputNormalization(true);
+    model.setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = 1.0e-4;
+    model.setParameters(setup);
+    model.getLikGaussian().setSigma2(1.0e-4);
+    model.getConstantCovarianceFunction().setConstSigma2(1.0);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.05;
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    model.getSexpAtCovarianceFunction().setConfInfo(local_conf);
+    gpr::Observation observation_all;
+    observation_all.R.resize(3, rows.cols());
+    observation_all.R.row(0) = rows.row(0);
+    observation_all.R.row(1) = rows.row(1);
+    observation_all.R.row(2) = rows.row(0);
+    observation_all.R(2, 0) += 1.0e-9;
+    observation_all.E.resize(1, 3);
+    observation_all.E << 0.0, 3.7e-4, 2.2e-11;
+    observation_all.G = gpr::EigenMatrix::Zero(3, rows.cols());
+    observation_all.G(0, 0) = 2.2e-2;
+    observation_all.G(1, 0) = 2.1e-2;
+    observation_all.G(2, 0) = 2.2e-2;
+    model.updateModelWithFullData(observation_all);
+}
+
+// Queries next to, but not on, the training geometries, so no query takes
+// the coincident training-row identity.
+gpr::EigenMatrix nearCancellationHssvdQueries(const gpr::EigenMatrix& x1)
+{
+    gpr::EigenMatrix query(4, x1.cols());
+    query.row(0) = x1.row(0);
+    query(0, 0) += 1.0e-7;
+    query.row(1) = x1.row(1);
+    query(1, 1) -= 1.0e-6;
+    query.row(2) = x1.row(1);
+    query(2, 0) += 0.05;
+    query.row(3) = 0.5 * (x1.row(0) + x1.row(1));
+    return query;
+}
+
 namespace {
 
 struct CancellationVariance {
@@ -20928,6 +21338,407 @@ Eigen::Index zeroEntries(const Eigen::MatrixXd& values)
     for (Eigen::Index i = 0; i < values.size(); ++i)
         if (values.data()[i] == 0.0) ++count;
     return count;
+}
+
+}  // namespace
+
+// HS-SVD stable reductions contract the assembled dual cross covariance
+// against the kernel eigenbasis. The reference is the 80-digit range Schur
+// complement of the same basis, noise floor, cross covariance and prior. The
+// bound is the rounding of the projection Psi^T k, gamma_n times the
+// represented energy. Every reference is far above that bound, so a zero
+// variance, such as the one a design-coordinate reduction on this
+// kernel-factorized basis returned, fails.
+TEST_F(GaussianProcessRegressionTest,
+       StablePosteriorVarianceHssvdEnergyGateMatchesMpmath)
+{
+    configureNearCancellationHssvdModel(*this, x1, conf_info);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->hssvdDualKernelActiveForTesting());
+    Observation query;
+    query.R = nearCancellationHssvdQueries(x1);
+    const Eigen::Index n_query = query.R.rows();
+
+    EigenMatrix Kstar;
+    Eigen::VectorXd prior;
+    ASSERT_TRUE(this->assembleHssvdDualCrossCovarianceForTesting(
+        query.R, Kstar, prior, /*energy_only=*/true));
+    const StableBasisND& basis = this->hssvdBasisForTesting();
+    ASSERT_EQ(Kstar.rows(), basis.numObs());
+    ASSERT_EQ(Kstar.cols(), n_query);
+    double sigma2 = 0.0;
+    {
+        const StablePosteriorVarianceScope gate(true);
+        sigma2 = basis.varianceFlooredNoise(this->getLikGaussian().getSigma2() +
+                                            this->getJitterSigma2());
+    }
+    const Eigen::VectorXd reference =
+        mpmathRangePosteriorVariance(basis.leftSingularVectors(),
+                                     basis.singularValues(), sigma2, Kstar,
+                                     prior) *
+        this->hssvdVarianceCalibrationFactorForTesting();
+    const double n = static_cast<double>(basis.numObs());
+    const double eps = std::numeric_limits<double>::epsilon();
+
+    Eigen::RowVectorXd energy;
+    {
+        const StablePosteriorVarianceScope gate(true);
+        ASSERT_TRUE(this->tryGateEnergyVariance(query, energy));
+    }
+    ASSERT_EQ(energy.size(), n_query);
+    for (Eigen::Index j = 0; j < n_query; ++j) {
+        const double bound = 4.0 * (n + 2.0) * eps * prior(j) *
+                             this->hssvdVarianceCalibrationFactorForTesting();
+        EXPECT_GT(reference(j), 4.0 * bound) << "query " << j;
+        EXPECT_GT(energy(j), 0.0) << "query " << j;
+        EXPECT_LE(std::abs(energy(j) - reference(j)), bound)
+            << "query " << j << " actual " << energy(j) << " reference "
+            << reference(j);
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       StablePosteriorVarianceHssvdJointMatchesMpmath)
+{
+    configureNearCancellationHssvdModel(*this, x1, conf_info);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->hssvdDualKernelActiveForTesting());
+    gpr::Observation query;
+    query.R = nearCancellationHssvdQueries(x1);
+
+    EigenMatrix Kstar;
+    Eigen::VectorXd prior;
+    ASSERT_TRUE(this->assembleHssvdDualCrossCovarianceForTesting(
+        query.R, Kstar, prior, /*energy_only=*/false));
+    const StableBasisND& basis = this->hssvdBasisForTesting();
+    ASSERT_EQ(Kstar.rows(), basis.numObs());
+    ASSERT_EQ(Kstar.cols(), query.R.rows() * (query.R.cols() + 1));
+    double sigma2 = 0.0;
+    {
+        const StablePosteriorVarianceScope gate(true);
+        sigma2 = basis.varianceFlooredNoise(this->getLikGaussian().getSigma2() +
+                                            this->getJitterSigma2());
+    }
+    const double calibration = this->hssvdVarianceCalibrationFactorForTesting();
+    const Eigen::VectorXd reference =
+        mpmathRangePosteriorVariance(basis.leftSingularVectors(),
+                                     basis.singularValues(), sigma2, Kstar,
+                                     prior) *
+        calibration;
+    const double n = static_cast<double>(basis.numObs());
+    const double eps = std::numeric_limits<double>::epsilon();
+
+    {
+        const StablePosteriorVarianceScope gate(true);
+        this->calculateVariance(query);
+    }
+    Eigen::VectorXd actual;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(query,
+                                                                      actual);
+    ASSERT_EQ(actual.size(), reference.size());
+    int positive = 0;
+    for (Eigen::Index j = 0; j < actual.size(); ++j) {
+        const double bound = 4.0 * (n + 2.0) * eps * prior(j) * calibration;
+        EXPECT_GE(actual(j), 0.0) << "channel " << j;
+        EXPECT_LE(std::abs(actual(j) - reference(j)), bound)
+            << "channel " << j << " actual " << actual(j) << " reference "
+            << reference(j);
+        if (reference(j) > 4.0 * bound) {
+            EXPECT_GT(actual(j), 0.0) << "channel " << j;
+            ++positive;
+        }
+    }
+    EXPECT_GE(positive, static_cast<int>(query.R.rows()));
+}
+
+// A signed stencil over the joint channels of the near-cancellation
+// queries. The stable functional variance is the nonnegative eigenmode sum
+// of the contracted action. Its reference is the 80-digit posterior of
+// K* w against w^T K** w at the variance noise floor for the represented
+// kernel Psi S^2 Psi^T + delta (I - Psi Psi^T), delta the discarded
+// complement eigenvalue; the bound is the rounding of the basis projection,
+// (n + 2) eps (prior + represented energy).
+TEST_F(GaussianProcessRegressionTest,
+       StablePosteriorVarianceHssvdFunctionalMatchesMpmath)
+{
+    configureNearCancellationHssvdModel(*this, x1, conf_info);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->hssvdDualKernelActiveForTesting());
+    const EigenMatrix positions = nearCancellationHssvdQueries(x1);
+    const Eigen::Index channels = positions.cols() + 1;
+    const Eigen::Index n_query = positions.rows();
+    Eigen::VectorXd weights = Eigen::VectorXd::Zero(n_query * channels);
+    for (Eigen::Index q = 0; q < n_query; ++q) {
+        weights(q) = (q % 2 == 0) ? 1.0 : -0.75;
+        for (Eigen::Index c = 1; c < channels; ++c)
+            weights(c * n_query + q) = 0.125 * static_cast<double>(c % 3) -
+                                       0.0625 * static_cast<double>(q);
+    }
+
+    const StableBasisND& basis = this->hssvdBasisForTesting();
+    const double complement = basis.droppedEigenvalueMax();
+    ASSERT_GT(complement, 0.0);
+    const Eigen::MatrixXd& psi = basis.leftSingularVectors();
+    const Eigen::Index rank = psi.cols();
+    const Eigen::Index nobs = psi.rows();
+    ASSERT_LT(rank, nobs);
+    Eigen::MatrixXd span(nobs, rank + nobs);
+    span << psi, Eigen::MatrixXd::Identity(nobs, nobs);
+    const Eigen::MatrixXd orthonormal =
+        Eigen::HouseholderQR<Eigen::MatrixXd>(span).householderQ() *
+        Eigen::MatrixXd::Identity(nobs, nobs);
+    Eigen::MatrixXd represented_basis(nobs, nobs);
+    represented_basis << psi, orthonormal.rightCols(nobs - rank);
+    Eigen::VectorXd represented_singular(nobs);
+    represented_singular << basis.singularValues(),
+        Eigen::VectorXd::Constant(nobs - rank, std::sqrt(complement));
+    EigenMatrix Kstar;
+    ASSERT_TRUE(
+        this->assembleHssvdDualFullCrossCovarianceForTesting(positions, Kstar));
+    ASSERT_EQ(Kstar.rows(), basis.numObs());
+    ASSERT_EQ(Kstar.cols(), weights.size());
+    EigenMatrix rows, prior;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, rows, indices);
+    this->evaluateCovarianceMatrix(rows, rows, indices, indices, prior,
+                                   /*serial_per_rank=*/true);
+    EigenMatrix action(Kstar.rows(), 1);
+    for (Eigen::Index row = 0; row < Kstar.rows(); ++row) {
+        linalg::ExactSum value;
+        for (Eigen::Index column = 0; column < Kstar.cols(); ++column)
+            value.addProduct(Kstar(row, column), weights(column));
+        action(row, 0) = value.value();
+    }
+    linalg::ExactSum prior_action;
+    for (Eigen::Index column = 0; column < prior.cols(); ++column)
+        for (Eigen::Index row = 0; row < prior.rows(); ++row)
+            prior_action.addTripleProduct(weights(row), prior(row, column),
+                                          weights(column));
+    const Eigen::VectorXd prior_w =
+        Eigen::VectorXd::Constant(1, prior_action.value());
+
+    double sigma2 = 0.0;
+    double functional = -1.0;
+    {
+        const StablePosteriorVarianceScope gate(true);
+        sigma2 = basis.varianceFlooredNoise(this->getLikGaussian().getSigma2() +
+                                            this->getJitterSigma2());
+        functional =
+            this->calculateObservationFunctionalVariance(positions, weights);
+    }
+    const double scale = this->outputScale() * this->outputScale();
+    const double reference =
+        scale * mpmathRangePosteriorVariance(represented_basis,
+                                             represented_singular, sigma2,
+                                             action, prior_w)(0);
+    const double range_energy =
+        (represented_singular.cwiseInverse().asDiagonal() *
+         (represented_basis.transpose() * action))
+            .squaredNorm();
+    const double n = static_cast<double>(basis.numObs());
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double bound =
+        scale * (n + 2.0) * eps * (std::abs(prior_w(0)) + range_energy);
+    EXPECT_GT(reference, 4.0 * bound);
+    EXPECT_GT(functional, 0.0);
+    EXPECT_LE(std::abs(functional - reference), bound)
+        << "functional " << functional << " reference " << reference;
+}
+
+// The posterior cross covariance between two different query sets is not a
+// variance: its diagonal pairs channel j of one set with channel j of the
+// other and may be negative. The stable option must not apply the
+// variance check to it; it is the same projected reduction with the option
+// on and off.
+TEST_F(GaussianProcessRegressionTest,
+       StablePosteriorVarianceHssvdCrossCovarianceKeepsItsSign)
+{
+    configureNearCancellationHssvdModel(*this, x1, conf_info);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->hssvdDualKernelActiveForTesting());
+    const EigenMatrix left = nearCancellationHssvdQueries(x1);
+    const EigenMatrix right = left.colwise().reverse();
+    EigenMatrix legacy, stable;
+    this->calculateBackgroundObservationPosteriorCrossCovariance(left, right,
+                                                                 legacy);
+    {
+        const StablePosteriorVarianceScope gate(true);
+        ASSERT_NO_THROW(
+            this->calculateBackgroundObservationPosteriorCrossCovariance(
+                left, right, stable));
+    }
+    ASSERT_EQ(stable.rows(), legacy.rows());
+    ASSERT_EQ(stable.cols(), legacy.cols());
+    ASSERT_EQ(legacy.rows(), legacy.cols());
+    const double allowance =
+        static_cast<double>(linalg::kStablePosteriorVarianceRoundoffUlps) *
+        std::numeric_limits<double>::epsilon() *
+        legacy.diagonal().cwiseAbs().maxCoeff();
+    EXPECT_LT(legacy.diagonal().minCoeff(), -allowance);
+    for (Eigen::Index column = 0; column < legacy.cols(); ++column)
+        for (Eigen::Index row = 0; row < legacy.rows(); ++row)
+            EXPECT_EQ(stable(row, column), legacy(row, column))
+                << "row " << row << " column " << column;
+}
+
+TEST(StablePosteriorVariancePolicy, ClampsOnlyWithinFourSignalUlps)
+{
+    const double sigma2 = 1.0;
+    const double allowance =
+        static_cast<double>(gpr::linalg::kStablePosteriorVarianceRoundoffUlps) *
+        std::numeric_limits<double>::epsilon() * sigma2;
+
+    double boundary = -allowance;
+    EXPECT_TRUE(gpr::linalg::acceptStablePosteriorVariance(boundary, sigma2));
+    EXPECT_EQ(boundary, 0.0);
+
+    double inside = std::nextafter(-allowance, 0.0);
+    EXPECT_TRUE(gpr::linalg::acceptStablePosteriorVariance(inside, sigma2));
+    EXPECT_EQ(inside, 0.0);
+
+    double outside =
+        std::nextafter(-allowance, -std::numeric_limits<double>::infinity());
+    const double outside_kept = outside;
+    EXPECT_FALSE(gpr::linalg::acceptStablePosteriorVariance(outside, sigma2));
+    EXPECT_EQ(outside, outside_kept);
+
+    double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(gpr::linalg::acceptStablePosteriorVariance(nan, sigma2));
+    double positive_infinity = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(
+        gpr::linalg::acceptStablePosteriorVariance(positive_infinity, sigma2));
+    double negative_infinity = -std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(
+        gpr::linalg::acceptStablePosteriorVariance(negative_infinity, sigma2));
+
+    double positive = 0.25;
+    EXPECT_TRUE(gpr::linalg::acceptStablePosteriorVariance(positive, sigma2));
+    EXPECT_EQ(positive, 0.25);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       DefaultOffPosteriorCovarianceDiagonalMatchesDevelopBitwise)
+{
+    ASSERT_FALSE(linalg::stablePosteriorVarianceEnabled());
+
+    const Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    const Eigen::Index dof = training.R.cols();
+    const Eigen::Index repeat = dof + 1;
+    const Eigen::Index ntrain = training.R.rows();
+
+    EigenMatrix queries(4, dof);
+    queries.row(0) = training.R.row(0);
+    queries.row(1) = training.R.row(1);
+    queries.row(2) = training.R.row(0);
+    queries.row(2).array() += 1.0e-9;
+    queries.row(3) = training.R.row(1);
+    queries.row(3).array() += 1.0e-7;
+
+    EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        queries, query_rows, query_indices);
+
+    int total_entries = 0;
+    int expected_negatives = 0;
+    int actual_negatives = 0;
+    int mismatches = 0;
+    std::ostringstream diff_report;
+
+    for (const double sigma2: {1.0e-28, 1.0e-20, 1.0e-16, 1.0e-12, 1.0e-8}) {
+        for (const int subset: {0, 1}) {
+            configureLikelihoodNoiseFloorModel(*this, training, conf_info, true,
+                                               sigma2, sigma2);
+            this->setHssvdBackend(false);
+            this->setVarianceSubsetConfigurations(subset);
+            this->setVarianceSubsetFootprint(false);
+            this->updateModelWithFullData(training);
+            ASSERT_TRUE(this->is_decomposed_succesfully);
+
+            EigenMatrix actual;
+            this->calculateObservationPosteriorCovariance(queries, actual);
+
+            EigenMatrix prior;
+            this->evaluateCovarianceMatrix(query_rows, query_rows,
+                                           query_indices, query_indices, prior,
+                                           /*serial_per_rank=*/true);
+
+            EigenMatrix solved;
+            if (subset == 0) {
+                EigenMatrix cross;
+                this->evaluateCovarianceMatrix(
+                    this->getRMatrix(), query_rows, this->getRIndices(),
+                    query_indices, cross, /*serial_per_rank=*/false);
+                if constexpr (serialFactorPlacement)
+                    solved = this->trainingSolver().whitenColumns(
+                        this->permuteTrainingRows(cross));
+                else
+                    solved = conditioningFactor(*this, this->getL())
+                                 .triangularView<Eigen::Lower>()
+                                 .solve(this->permuteTrainingRows(cross));
+            } else {
+                EigenMatrix local_x(repeat, this->getRMatrix().cols());
+                Eigen::VectorXd local_ind(repeat);
+                for (Eigen::Index block = 0; block < repeat; ++block) {
+                    const Eigen::Index src = block * ntrain;
+                    local_x.row(block) = this->getRMatrix().row(src);
+                    local_ind(block) = this->getRIndices()(src);
+                }
+                EigenMatrix local_kernel;
+                this->evaluateTrainingCovarianceMatrix(
+                    local_x, local_ind, local_kernel, /*serial_per_rank=*/true);
+                linalg::BackendContext subset_backend;
+                EigenMatrix subset_factor;
+                ASSERT_TRUE(
+                    subset_backend.cholesky(local_kernel, subset_factor));
+                EigenMatrix cross;
+                this->evaluateCovarianceMatrix(local_x, query_rows, local_ind,
+                                               query_indices, cross,
+                                               /*serial_per_rank=*/true);
+                solved = subset_backend.forward_solve_mat(subset_factor, cross);
+            }
+
+            EigenMatrix expected = prior - solved.transpose() * solved;
+            expected = 0.5 * (expected + expected.transpose()).eval();
+
+            ASSERT_EQ(actual.rows(), expected.rows());
+            ASSERT_EQ(actual.cols(), expected.cols());
+            for (Eigen::Index i = 0; i < actual.rows(); ++i) {
+                const double act = actual(i, i);
+                const double exp = expected(i, i);
+                ++total_entries;
+                if (exp < 0.0) ++expected_negatives;
+                if (act < 0.0) ++actual_negatives;
+                // A distributed factor solves in another order, so only the
+                // serial host reduction can be compared bit for bit.
+                const bool same =
+                    serialFactorPlacement
+                        ? std::memcmp(&act, &exp, sizeof(double)) == 0
+                        : std::abs(act - exp) <=
+                              64.0 * std::numeric_limits<double>::epsilon() *
+                                  std::max(1.0, std::abs(prior(i, i)));
+                if (!same) {
+                    ++mismatches;
+                    char line[160];
+                    std::snprintf(line, sizeof(line),
+                                  "s2=%.0e sub=%d i=%lld expected=%a "
+                                  "actual=%a\n",
+                                  sigma2, subset, static_cast<long long>(i),
+                                  exp, act);
+                    diff_report << line;
+                }
+            }
+        }
+    }
+
+    EXPECT_GT(expected_negatives, 0);
+    EXPECT_EQ(mismatches, 0)
+        << "default-off diagonal differed on " << mismatches << "/"
+        << total_entries
+        << " entries (expected_negatives=" << expected_negatives
+        << ", actual_negatives=" << actual_negatives << "):\n"
+        << diff_report.str();
 }
 
 }  // namespace
@@ -21410,6 +22221,188 @@ TEST_F(HssvdVarianceCancellationTest,
         std::domain_error);
 
     this->setOutputScaleForTesting(saved_scale);
+}
+
+TEST_F(HssvdVarianceCancellationTest,
+       StableLocalPosteriorCovarianceKeepsTheRefusalMarker)
+{
+    const CancellationVariance trained =
+        this->predict(1.0e-4, 0.0, 1.0e-3, 0.05, 1.0e-3, 1.0);
+    ASSERT_TRUE(trained.built);
+    this->setHssvdLocalPosteriorActiveSetSize(2);
+
+    gpr::EigenMatrix query(1, this->R_matrix.cols() - 1);
+    query = this->R_matrix.row(0).head(this->R_matrix.cols() - 1);
+    query(0, 0) += 0.05;
+    // A zero prior under a nonzero cross covariance has a negative Schur
+    // complement on every channel the training data explains.
+    const Eigen::Index channels = query.rows() * (query.cols() + 1);
+    const gpr::EigenMatrix zero_prior =
+        gpr::EigenMatrix::Zero(channels, channels);
+    const double inf = std::numeric_limits<double>::infinity();
+    const auto floor_events = [] {
+        const auto totals = gpr::StableBasisND::schurFloorTotals();
+        return totals.floored + totals.proven_negative + totals.uncertified +
+               totals.raised;
+    };
+
+    {
+        const StablePosteriorVarianceScope stable(true);
+        gpr::StableBasisND::resetSchurFloorTotals();
+        gpr::EigenMatrix K_post;
+        ASSERT_TRUE(this->hssvdLocalPosteriorCovarianceForTesting(
+            query, zero_prior, K_post));
+        ASSERT_EQ(K_post.rows(), channels);
+        ASSERT_EQ(K_post.cols(), channels);
+        const Eigen::ArrayXd diagonal = K_post.diagonal().array();
+        EXPECT_TRUE(diagonal.isNaN().any());
+        EXPECT_FALSE((diagonal == inf).any());
+        EXPECT_EQ(floor_events(), 0);
+    }
+    {
+        const StablePosteriorVarianceScope legacy(false);
+        gpr::StableBasisND::resetSchurFloorTotals();
+        gpr::EigenMatrix K_post;
+        ASSERT_TRUE(this->hssvdLocalPosteriorCovarianceForTesting(
+            query, zero_prior, K_post));
+        ASSERT_EQ(K_post.rows(), channels);
+        const Eigen::ArrayXd diagonal = K_post.diagonal().array();
+        EXPECT_FALSE(diagonal.isNaN().any());
+        EXPECT_TRUE((diagonal >= 0.0).all());
+        EXPECT_GT(floor_events(), 0);
+    }
+    gpr::StableBasisND::resetSchurFloorTotals();
+}
+
+// The local HS-SVD covariance is a projection. Two copies of one query make
+// the exact posterior singular, and the rounded projection can keep a
+// negative eigenvalue while every marginal variance stays nonnegative. The
+// public covariance has to apply the same PSD projection the global path
+// applies, and it has to keep those marginal variances.
+TEST_F(HssvdVarianceCancellationTest,
+       StableLocalHsSvdPosteriorCovarianceIsPositiveSemidefinite)
+{
+    const CancellationVariance trained = this->predict(1.0e-4, 0.0, 1.0e-3);
+    ASSERT_TRUE(trained.built);
+    this->setOutputScaleForTesting(1.0);
+    this->setHssvdLocalPosteriorActiveSetSize(2);
+    const Eigen::Index dof = this->R_matrix.cols() - 1;
+    ASSERT_GT(dof, 0);
+
+    const StablePosteriorVarianceScope stable(true);
+    // Identical queries are a singular posterior. A separation far below
+    // the length scale is the same matrix up to rounding, which is where
+    // the projection leaves a negative eigenvalue.
+    const double offsets[] = {0.0,    1.0e-16, 1.0e-14, 1.0e-12, 1.0e-10,
+                              1.0e-8, 1.0e-6,  1.0e-4,  5.0e-2};
+    bool found = false;
+    for (const double offset: offsets) {
+        gpr::EigenMatrix positions(2, dof);
+        positions.row(0) = this->R_matrix.row(0).head(dof);
+        positions.row(1) = positions.row(0);
+        positions(1, 0) += offset;
+
+        gpr::EigenMatrix query_rows;
+        Eigen::VectorXd query_indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            positions, query_rows, query_indices);
+        gpr::EigenMatrix prior;
+        this->evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                       query_indices, prior,
+                                       /*serial_per_rank=*/true);
+        gpr::EigenMatrix raw;
+        ASSERT_TRUE(this->hssvdLocalPosteriorCovarianceForTesting(positions,
+                                                                  prior, raw));
+        ASSERT_GT(this->hssvdLastLocalPosteriorConfigCountForTesting(), 0);
+        raw = 0.5 * (raw + raw.transpose()).eval();
+        if (!raw.allFinite() || (raw.diagonal().array() < 0.0).any()) continue;
+        const double min_eigenvalue =
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
+                raw, Eigen::EigenvaluesOnly)
+                .eigenvalues()
+                .minCoeff();
+        if (!(min_eigenvalue < 0.0)) continue;
+
+        found = true;
+        // The rounded projection is indefinite. The public matrix has to be
+        // that same matrix after the PSD projection, including its marginal
+        // variances, not the indefinite projection.
+        EXPECT_LT(min_eigenvalue, 0.0);
+        gpr::EigenMatrix expected = raw;
+        ASSERT_TRUE(gpr::stabilizePosteriorCovariance(expected));
+        EXPECT_EQ((expected.diagonal() - raw.diagonal()).norm(), 0.0);
+        // The correlation is projected onto the positive-semidefinite cone
+        // and scaled back by the marginal standard deviations. That result
+        // is positive semidefinite in exact arithmetic. The symmetric
+        // eigensolver residual grows with the matrix order and with the
+        // largest absolute entry, so the bound is
+        // rows * epsilon * max(1, max |entry|) rather than a fixed cutoff.
+        const double stabilized_scale = expected.cwiseAbs().maxCoeff();
+        const double psd_tol = static_cast<double>(expected.rows()) *
+                               std::numeric_limits<double>::epsilon() *
+                               std::max(1.0, stabilized_scale);
+        const double stabilized_min =
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
+                expected, Eigen::EigenvaluesOnly)
+                .eigenvalues()
+                .minCoeff();
+        EXPECT_GE(stabilized_min, -psd_tol);
+
+        gpr::EigenMatrix posterior;
+        ASSERT_NO_THROW(this->calculateObservationPosteriorCovariance(
+            positions, posterior));
+        ASSERT_EQ(posterior.rows(), raw.rows());
+        ASSERT_EQ(posterior.cols(), raw.cols());
+        EXPECT_EQ((posterior - expected).norm(), 0.0);
+        EXPECT_EQ((posterior.diagonal() - raw.diagonal()).norm(), 0.0);
+        break;
+    }
+    ASSERT_TRUE(found)
+        << "no duplicated local HS-SVD query had a negative eigenvalue with "
+           "a nonnegative diagonal";
+}
+
+// The covariance form of the training-row identity must agree with the
+// diagonal form on the stable path. A retained row of unit norm cannot
+// produce a negative latent variance, so the basis here is replaced by one
+// whose rows are 1e3 long: sigma2 (1 - sigma2 q) is then negative by orders of
+// magnitude more than rounding. The diagonal form refuses it; the covariance
+// form used to subtract in binary64, floor the result to 0 through the
+// certificate and return a variance of 0 without a word.
+TEST_F(HssvdVarianceCancellationTest,
+       StableTrainingRowLatentCovarianceRefusesWhatTheDiagonalFormRefuses)
+{
+    const CancellationVariance built =
+        this->predict(1.0e-4, 0.0, 0.0, 0.05, 1.0e-3, 1.0, false, true);
+    ASSERT_TRUE(built.built);
+    const gpr::EigenMatrix positions = this->x1.topRows(2);
+    const Eigen::Index channels = positions.rows() * (positions.cols() + 1);
+    const Eigen::Index rows = this->hssvdBasisForTesting().numObs();
+    ASSERT_GT(rows, 0);
+    this->setHssvdRetainedSpectrumForTesting(
+        1.0e3 * Eigen::MatrixXd::Identity(rows, rows),
+        Eigen::VectorXd::Ones(rows));
+    const double sigma2 = 1.0e-4;
+
+    {
+        const StablePosteriorVarianceScope stable(true);
+        Eigen::VectorXd variance = Eigen::VectorXd::Zero(channels);
+        EXPECT_FALSE(this->applyHssvdTrainingRowLatentVarianceForTesting(
+            positions, variance, sigma2));
+        gpr::EigenMatrix covariance =
+            gpr::EigenMatrix::Zero(channels, channels);
+        EXPECT_THROW(this->applyHssvdTrainingRowLatentCovarianceForTesting(
+                         positions, covariance, sigma2),
+                     gpr::linalg::StableVarianceError);
+    }
+    {
+        const StablePosteriorVarianceScope off(false);
+        gpr::EigenMatrix covariance =
+            gpr::EigenMatrix::Zero(channels, channels);
+        EXPECT_NO_THROW(this->applyHssvdTrainingRowLatentCovarianceForTesting(
+            positions, covariance, sigma2))
+            << "the default path keeps its certified floor";
+    }
 }
 
 TEST_F(HssvdVarianceCancellationTest,

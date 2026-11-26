@@ -253,6 +253,8 @@ void setUpProblemFromCon(
         gpr::io::UnifiedConfigMessage config(
             config_file, gpr::io::UnifiedConfigMethod::Dimer);
         gpr::io::applyDimerConfigFromCapnp(config.reader(), parameters);
+        if (config.reader().getUncertainty().getStablePosteriorVariance())
+            gpr::linalg::configureStablePosteriorVariance(true);
     }
 #else
     if (config_file) {
@@ -613,6 +615,7 @@ struct CliArgs {
     std::string environment_gpu_library;
     std::string training_product_library;
     std::string variance_convention = "latent";  // --gp-variance-convention
+    bool stable_posterior_variance = false;      // --stable-posterior-variance
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode
                                       // scg|inla|map_lbfgs|rgmin_scg
@@ -1133,6 +1136,10 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.variance_convention = std::string(value);
                    }));
+    parser.add(Option("--stable-posterior-variance")
+                   .help("use cancellation-free posterior variances and the "
+                         "local spectral floor; default off")
+                   .handler([&]() { args.stable_posterior_variance = true; }));
     parser.add(
         Option("--linalg-threads")
             .argName("N")
@@ -1839,8 +1846,8 @@ CliArgs parseCli(int argc, char** argv)
                         : "full";
             }
         } catch (const std::exception& error) {
-            std::cerr << "--config " << args.config_file << ": "
-                      << error.what() << "\n";
+            std::cerr << "--config " << args.config_file << ": " << error.what()
+                      << "\n";
             std::exit(1);
         }
         if (!args.potential_set && !oracle.potential.empty()) {
@@ -3625,6 +3632,8 @@ static int runGprd(int argc, char** argv)
     pot::resetOracleEvaluations();
 
     auto cli = parseCli(argc, argv);
+    gpr::linalg::configureStablePosteriorVariance(
+        cli.stable_posterior_variance);
     gpr::abi::requireAllOrExit();
     if (shouldReportProcessStatus()) {
         for (const auto& line: gpr::abi::reportLines())
