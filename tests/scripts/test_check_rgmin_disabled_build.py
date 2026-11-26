@@ -107,3 +107,125 @@ def test_unreached_guarded_file_fails_the_check(tmp_path, monkeypatch):
         {"tu.o": [used]},
     )
     assert code == 1
+
+
+def test_unbuilt_object_is_built_then_checked(tmp_path, monkeypatch):
+    root = tmp_path / "src"
+    build = tmp_path / "build"
+    root.mkdir()
+    build.mkdir()
+    header = root / "used.hpp"
+    header.write_text("#ifdef USE_RGMIN\n#endif\n")
+    compile_commands(root, ["missing.o"])
+    (build / "compile_commands.json").write_text(
+        (root / "compile_commands.json").read_text()
+    )
+    reached = header.resolve()
+    calls = {"deps": 0, "built": []}
+
+    def deps(_ninja, _builddir):
+        calls["deps"] += 1
+        if calls["deps"] == 1:
+            return {}
+        return {"missing.o": [reached]}
+
+    def run(command, **kwargs):
+        if "-C" in command and "-t" not in command:
+            calls["built"].append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    checker = load_checker()
+    monkeypatch.setattr(checker, "guarded_files", lambda _root: {reached})
+    monkeypatch.setattr(checker, "ninja_deps", deps)
+    monkeypatch.setattr(checker.subprocess, "run", run)
+    monkeypatch.setattr(
+        sys, "argv", ["check_rgmin_disabled_build.py", str(root), str(build)]
+    )
+    assert checker.main() == 0
+    assert calls["deps"] == 2
+    assert calls["built"] and calls["built"][0][-1] == "missing.o"
+
+
+def test_built_object_without_a_dep_record_fails(tmp_path, monkeypatch):
+    root = tmp_path / "src"
+    build = tmp_path / "build"
+    root.mkdir()
+    build.mkdir()
+    (build / "present.o").write_bytes(b"")
+    header = root / "used.hpp"
+    header.write_text("#ifdef USE_RGMIN\n#endif\n")
+    compile_commands(root, ["present.o"])
+    (build / "compile_commands.json").write_text(
+        (root / "compile_commands.json").read_text()
+    )
+    built = []
+
+    def run(command, **kwargs):
+        if "-C" in command and "-t" not in command:
+            built.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    checker = load_checker()
+    monkeypatch.setattr(checker, "guarded_files", lambda _root: {header.resolve()})
+    monkeypatch.setattr(checker, "ninja_deps", lambda _ninja, _builddir: {})
+    monkeypatch.setattr(checker.subprocess, "run", run)
+    monkeypatch.setattr(
+        sys, "argv", ["check_rgmin_disabled_build.py", str(root), str(build)]
+    )
+    assert checker.main() == 1
+    assert built == []
+
+
+def _graph_run(listing: str):
+    def run(command, **kwargs):
+        if "-t" in command and "targets" in command:
+            return subprocess.CompletedProcess(command, 0, listing, "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    return run
+
+
+def test_unrecorded_object_fails_while_rgmin_is_in_the_graph(tmp_path, monkeypatch):
+    root = tmp_path / "src"
+    build = tmp_path / "build"
+    root.mkdir()
+    build.mkdir()
+    compile_commands(root, ["missing.o"])
+    (build / "compile_commands.json").write_text(
+        (root / "compile_commands.json").read_text()
+    )
+    checker = load_checker()
+    monkeypatch.setattr(checker, "guarded_files", lambda _root: set())
+    monkeypatch.setattr(checker, "ninja_deps", lambda _ninja, _builddir: {})
+    monkeypatch.setattr(
+        checker.subprocess,
+        "run",
+        _graph_run("subprojects/rgmin/librgmin.a: CUSTOM_COMMAND\n"),
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["check_rgmin_disabled_build.py", str(root), str(build)]
+    )
+    assert checker.main() == 1
+
+
+def test_unrecorded_object_passes_when_the_graph_has_no_rgmin(tmp_path, monkeypatch):
+    root = tmp_path / "src"
+    build = tmp_path / "build"
+    root.mkdir()
+    build.mkdir()
+    compile_commands(root, ["missing.o"])
+    (build / "compile_commands.json").write_text(
+        (root / "compile_commands.json").read_text()
+    )
+    checker = load_checker()
+    monkeypatch.setattr(checker, "guarded_files", lambda _root: set())
+    monkeypatch.setattr(checker, "ninja_deps", lambda _ninja, _builddir: {})
+    monkeypatch.setattr(
+        checker.subprocess,
+        "run",
+        _graph_run("tests/test_gpr: cpp_LINKER\n"),
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["check_rgmin_disabled_build.py", str(root), str(build)]
+    )
+    assert checker.main() == 0
