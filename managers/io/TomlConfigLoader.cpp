@@ -155,6 +155,15 @@ void setIfPresent(const toml::table& table, std::string_view key, Setter setter)
     setter(*value);
 }
 
+gpr::schema::VibrationalStencil parseVibrationalStencilToml(
+    const std::string& value)
+{
+    if (value == "full") return gpr::schema::VibrationalStencil::FULL;
+    if (value == "vibrational")
+        return gpr::schema::VibrationalStencil::VIBRATIONAL;
+    throw std::invalid_argument("Unknown band.vibrational_stencil: " + value);
+}
+
 gpr::schema::NebMode parseNebModeToml(const std::string& s)
 {
     if (s == "standard") return gpr::schema::NebMode::STANDARD;
@@ -279,6 +288,7 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
                        "reparam_tol",
                        "eon_inner_mode",
                        "irc_saddle_hessian",
+                       "vibrational_stencil",
                        "lbfgs",
                        "mmf"},
                       "band");
@@ -296,6 +306,10 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
             else
                 throw std::invalid_argument(
                     "Unknown band.irc_saddle_hessian: " + value);
+        });
+    setIfPresent<std::string>(
+        *band, "vibrational_stencil", [&](const auto& value) {
+            neb.setVibrationalStencil(parseVibrationalStencilToml(value));
         });
     setIfPresent<double>(*band, "converged_force", [&](const auto& value) {
         neb.setConvergedForce(value);

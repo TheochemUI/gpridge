@@ -971,6 +971,11 @@ neb_request_sidpp <- function(enable) {
   invisible(NULL)
 }
 #' @export
+neb_request_vibrational_stencil <- function(mode) {
+  .Call("gpridge_neb_request_vibrational_stencil", as.integer(mode), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+#' @export
 neb_search_potential <- function(pot, atomic_numbers, box, reactant, product, n_images,
                                  mode = NULL, max_outer_iter = NULL, conv_tol = NULL,
                                  verbose = NULL) {

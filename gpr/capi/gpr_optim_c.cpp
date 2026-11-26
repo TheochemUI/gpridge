@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <initializer_list>
@@ -78,12 +79,18 @@ struct NebRequest {
     bool enable = false;
     double step = 0.0;
     int use_sidpp = -1;
+    int vibrational_stencil = -1;
 };
 static thread_local NebRequest g_neb_request;
 
 void gpr::capi::detail::clear_sidpp_request() noexcept
 {
     g_neb_request.use_sidpp = -1;
+}
+
+void gpr::capi::detail::clear_vibrational_stencil_request() noexcept
+{
+    g_neb_request.vibrational_stencil = -1;
 }
 
 using gpr::capi::detail::NebRequestScope;
@@ -953,6 +960,7 @@ static gpr_dimer_config_t dimer_config_from_parameters(
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
     c.report_level = p.report_level.value;
+    c.vibrational_stencil = 0;
     return c;
 }
 
@@ -1064,6 +1072,11 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     return c;
 }
 
+static gpr::optim::VibrationalStencil vibrational_stencil_from_config(int value)
+{
+    return gpr::optim::vibrationalStencilFromInt(value);
+}
+
 static void apply_local_band_config(const gpr_local_band_config_t& local,
                                     gpr::neb::GPNEBConfig& cfg)
 {
@@ -1099,6 +1112,8 @@ static void apply_local_band_config(const gpr_local_band_config_t& local,
     if (local.force_stop_certificate != 0) cfg.force_stop_certificate = true;
     if (std::isfinite(local.certificate_step) && local.certificate_step > 0.0)
         cfg.ci_stencil_step = local.certificate_step;
+    cfg.vibrational_stencil =
+        vibrational_stencil_from_config(local.vibrational_stencil);
 }
 
 gpr_local_band_config_t gpr_local_band_config_defaults(void)
@@ -1135,6 +1150,7 @@ gpr_local_band_config_t gpr_local_band_config_defaults(void)
     c.sweep = native.gp_local_sweep ? 1 : 0;
     c.force_stop_certificate = native.force_stop_certificate ? 1 : 0;
     c.certificate_step = 0.0;
+    c.vibrational_stencil = static_cast<int>(native.vibrational_stencil);
     return c;
 }
 
@@ -1172,6 +1188,16 @@ int gpr_neb_request_sidpp(int enable)
         return fail(GPR_ERR_INVALID_ARG,
                     "use_sidpp must be 0 (classic IDPP) or 1 (SIDPP)");
     g_neb_request.use_sidpp = enable;
+    clear_error();
+    return GPR_SUCCESS;
+}
+
+int gpr_neb_request_vibrational_stencil(int mode)
+{
+    if (mode != 0 && mode != 1)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "vibrational_stencil must be 0 (full) or 1 (vibrational)");
+    g_neb_request.vibrational_stencil = mode;
     clear_error();
     return GPR_SUCCESS;
 }
@@ -3916,6 +3942,8 @@ int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
         if (n_coords != model->n_coords)
             return fail(GPR_ERR_INVALID_ARG,
                         "gpr_htst_half: n_coords mismatch with training");
+    } else if (model != nullptr) {
+        if (const int live = guard_model(__func__, model)) return live;
     }
     const Eigen::VectorXd point =
         Eigen::Map<const Eigen::VectorXd>(x, n_coords);
@@ -3939,8 +3967,18 @@ int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
         oracle ? c_gradient_oracle(oracle, user_data, n_coords, failed)
                : htst::GradientOracle{};
     const htst::Half core = run_search(failed, [&] {
-        if (parsed.mode == GPR_HTST_MEASURED)
-            return htst::measured(gradient, point, core_kind, core_options);
+        if (parsed.mode == GPR_HTST_MEASURED) {
+            htst::Options measured_options = core_options;
+            if (model != nullptr && model->initialized) {
+                std::lock_guard<std::mutex> lock(model->derivative_mutex);
+                const gpr::AtomsConfiguration& atoms =
+                    model->model != nullptr ? model->model->getAtomsConfig()
+                                            : model->atoms_config;
+                measured_options =
+                    htst::geometryOptions(core_options, atoms, point.size());
+            }
+            return htst::measured(gradient, point, core_kind, measured_options);
+        }
         std::unique_lock<std::mutex> lock(model->derivative_mutex);
         if (parsed.mode == GPR_HTST_SURROGATE)
             return htst::surrogate(*model->model, point, core_kind,
@@ -4708,6 +4746,9 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
     // displacement; 0 keeps the library step.
     if (std::isfinite(report.certificate_step) && report.certificate_step > 0.0)
         dimer.setForceStopCertificateStep(report.certificate_step);
+    if (config != nullptr)
+        dimer.setVibrationalStencil(
+            vibrational_stencil_from_config(config->vibrational_stencil));
 
     dimer.execute(wrapper);
     const int certificate_calls = dimer.getForceStopCertificateCalls();
@@ -4971,10 +5012,18 @@ static void apply_sidpp_request(gpr::neb::GPNEBConfig& neb_cfg)
         neb_cfg.use_sidpp = g_neb_request.use_sidpp != 0;
 }
 
+static void apply_vibrational_request(gpr::neb::GPNEBConfig& neb_cfg)
+{
+    if (g_neb_request.vibrational_stencil < 0) return;
+    neb_cfg.vibrational_stencil =
+        vibrational_stencil_from_config(g_neb_request.vibrational_stencil);
+}
+
 static void consume_neb_request(gpr::neb::GPNEBConfig& neb_cfg)
 {
     apply_certificate_request(neb_cfg);
     apply_sidpp_request(neb_cfg);
+    apply_vibrational_request(neb_cfg);
     g_neb_request = {};
 }
 
@@ -5619,7 +5668,8 @@ static gpr_neb_t run_periodic_band(
     apply_local_band_config(knobs, neb_cfg);
     /* band.initial alone chooses the initializer, so the SIDPP request is
      * dropped unread. The certificate request goes last so that its step
-     * wins over knobs.certificate_step. */
+     * wins over knobs.certificate_step. The local struct owns the stencil,
+     * so a pending vibrational-stencil request is dropped unread. */
     apply_certificate_request(neb_cfg);
     g_neb_request = {};
     return run_configured_local_band(std::move(full_oracle), atoms, box,
