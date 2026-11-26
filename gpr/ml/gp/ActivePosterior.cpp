@@ -17,6 +17,8 @@
 #include "../../covariance_functions/ConditionedKernel.h"
 #include "../../covariance_functions/KernelOperator.h"
 #include "../../covariance_functions/SpeciesEnvironmentKernel.h"
+#include "../../linalg/ExactSchur.h"
+#include "../../linalg/ExactSum.h"
 #ifdef GPR_USE_FEATOMIC
 #include "../../covariance_functions/FeatomicEnvironmentDescriptor.h"
 #endif
@@ -820,8 +822,8 @@ SpeciesEnvironmentKernel::LengthScales environmentMotionScales(
 #endif
 
 void subtractCholeskyCross(linalg::BackendContext& execution,
-                            const EigenMatrix& factor, const EigenMatrix& left,
-                            const EigenMatrix& right, EigenMatrix& covariance)
+                           const EigenMatrix& factor, const EigenMatrix& left,
+                           const EigenMatrix& right, EigenMatrix& covariance)
 {
     if (right.cols() < left.cols()) {
         EigenMatrix solved = execution.forward_solve_mat(factor, right);
@@ -2775,13 +2777,21 @@ GaussianProcessRegression::prepareMeanHessianAction(const Coord& R,
             ffPriorMeanActive()    ? ff_prior_mean_->hessianPairs(R.row(0))
             : zblPriorMeanActive() ? zbl_prior_mean_->hessianPairs(R.row(0))
                                    : std::vector<priors::PriorHessianPair>{};
-        if (!prior_pairs.empty())
-            step = [mean = std::move(step), prior_pairs](
+        const Eigen::MatrixXd secant_hessian = secantQuadraticPriorActive()
+                                                   ? secantQuadraticHessian()
+                                                   : Eigen::MatrixXd();
+        if (!prior_pairs.empty() || secant_hessian.size() > 0)
+            step = [mean = std::move(step), prior_pairs, secant_hessian](
                        const Eigen::VectorXd& direction,
                        Eigen::VectorXd& action, bool& exact_refusal) {
                 if (!mean(direction, action, exact_refusal)) return false;
-                action +=
-                    priors::applyPriorHessianPairs(prior_pairs, direction);
+                if (!prior_pairs.empty())
+                    action +=
+                        priors::applyPriorHessianPairs(prior_pairs, direction);
+                if (secant_hessian.size() > 0) {
+                    if (secant_hessian.cols() != direction.size()) return false;
+                    action += secant_hessian * direction;
+                }
                 return action.allFinite();
             };
     }
@@ -2888,6 +2898,14 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
             else if (zblPriorMeanActive())
                 priors::addPriorHessianPairs(
                     zbl_prior_mean_->hessianPairs(R.row(0)), hessian);
+            if (secantQuadraticPriorActive()) {
+                const Eigen::MatrixXd& secant = secantQuadraticHessian();
+                if (secant.rows() != dof || secant.cols() != dof) {
+                    hessian.resize(0, 0);
+                    return false;
+                }
+                hessian += secant;
+            }
             if (hessian.allFinite()) return true;
         }
         hessian.resize(0, 0);
@@ -2940,6 +2958,146 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
     return false;
 }
 
+bool GaussianProcessRegression::calculateExactDirectionalCurvature(
+    const Coord& R, const Eigen::VectorXd& direction, double& curvature)
+{
+    curvature = std::numeric_limits<double>::quiet_NaN();
+    if (atomic_environment_model_ || R.rows() != 1 || R.cols() == 0 ||
+        direction.size() != R.cols() || !R.allFinite() ||
+        !direction.allFinite())
+        return false;
+    // Laplace, SVGD, and BMA predictive means are factor mixtures. The
+    // HS-SVD and MAP kernel contractions below differentiate the MAP mean
+    // only, so they are not this mean's curvature.
+    if (!active_posterior_ && (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
+                               uncertainty_mode_ == UncertaintyMode::SVGD ||
+                               uncertainty_mode_ == UncertaintyMode::BMA))
+        return false;
+
+    const Eigen::VectorXd position = R.row(0).transpose();
+    // The caller already holds the contraction. Rebuilding the dense matrix
+    // here would replace an exact action with a second assembly.
+    auto finish = [&](const Eigen::VectorXd& hessian_vector) {
+        if (hessian_vector.size() != direction.size() ||
+            !hessian_vector.allFinite())
+            return false;
+        const double value = direction.dot(hessian_vector);
+        if (!std::isfinite(value)) return false;
+        curvature = value;
+        return true;
+    };
+    auto add_prior = [&](Eigen::VectorXd& hessian_vector) {
+        if (ffPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                ff_prior_mean_->hessianPairs(R.row(0)), direction);
+        else if (zblPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+    };
+
+    const auto mean_is_exact = [](const KernelOperator& kernel) {
+        return kernel.meanCurvature() == KernelOperator::MeanCurvature::Exact;
+    };
+    // Ownership is the kernel's meanCurvature, not whether
+    // prepareMeanHessian is non-empty. A pullback with a directional
+    // Jacobian is Exact, and ConditionedKernel reports its child, so
+    // conditioned geodesic heat is Exact too. Inverse-distance Sexpat has
+    // no assembled chart or heat operator and reports Exact itself.
+    const auto background_is_exact = [&] {
+        if (!sexpat_cov_func) return false;
+        if (const auto kernel = sexpat_cov_func->assembledOperator())
+            return mean_is_exact(*kernel);
+        const Sexpat inverse_distance(*sexpat_cov_func);
+        return mean_is_exact(inverse_distance);
+    };
+
+    // An active posterior owns the mean. A residual or background that is
+    // not Exact cannot be replaced by a stencil here.
+    if (active_posterior_) {
+        if (active_posterior_->mean_weights.size() == 0) return false;
+        requireActivePosteriorBackground();
+        const auto& state = *active_posterior_;
+        if (!state.background_hessian_refusal || !background_is_exact() ||
+            (state.kernel && (!state.residual_hessian_refusal ||
+                              !mean_is_exact(*state.kernel))))
+            return false;
+        // One direction, one action. The stored matrix functions walk every
+        // Cartesian axis and are the dense assembly this query does not make.
+        bool refused = false;
+        const auto background =
+            state.background_hessian_refusal(position, refused);
+        const auto residual =
+            state.kernel ? state.residual_hessian_refusal(position, refused)
+                         : RefusalAwareHessianAction{};
+        if (refused || !background || (state.kernel && !residual)) return false;
+        Eigen::VectorXd hessian_vector;
+        if (!background(direction, hessian_vector, refused) || refused ||
+            hessian_vector.size() != direction.size())
+            return false;
+        if (residual) {
+            Eigen::VectorXd term;
+            if (!residual(direction, term, refused) || refused ||
+                term.size() != direction.size())
+                return false;
+            hessian_vector += term;
+        }
+        add_prior(hessian_vector);
+        return finish(hessian_vector);
+    }
+
+    // Chart and geodesic means are not the inverse-distance Sexpat Hessian.
+    // Exactness is the assembled operator's meanCurvature. A query the
+    // operator refuses stays refused; it is not replaced by a stencil.
+    if (sexpat_cov_func && (sexpat_cov_func->usesManifoldChart() ||
+                            sexpat_cov_func->usesGeodesicHeatKernel())) {
+        if (!is_decomposed_succesfully ||
+            uncertainty_mode_ != UncertaintyMode::MAP ||
+            R_matrix.rows() != a.size() || R_matrix.cols() < R.cols() ||
+            a.size() == 0 || a.size() % (R.cols() + 1) != 0)
+            return false;
+        const Eigen::Index count = a.size() / (R.cols() + 1);
+        const Coord training = R_matrix.topRows(count).leftCols(R.cols());
+        const Eigen::VectorXd weights = y_scale_ * unpermuteTrainingVector(a);
+        const auto kernel = sexpat_cov_func->assembledOperator();
+        if (!kernel || !mean_is_exact(*kernel)) return false;
+        Eigen::VectorXd hessian_vector;
+        bool applied = false;
+        try {
+            applied = kernel->meanHessianVector(training, weights, position,
+                                                direction, hessian_vector);
+        } catch (const geometry::UndefinedInternalCoordinate&) {
+            return false;
+        }
+        if (!applied) return false;
+        add_prior(hessian_vector);
+        return finish(hessian_vector);
+    }
+
+    // A dual HS-SVD model and the MAP kernel expansion share one mean. The
+    // spectral contraction takes precedence, as in calculateMeanHessian,
+    // unless a MAP test kernel overrides it.
+    if (!optimizer_state_->mean_hessian.map_kernel_overrides_hssvd) {
+        Eigen::VectorXd hessian_vector;
+        if (calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
+            return finish(hessian_vector);
+    }
+    if (Eigen::VectorXd weights;
+        auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
+        if (!mean_is_exact(*kernel)) return false;
+        auto prepare = makeRefusalAwareKernelMeanHessian(
+            kernel, full_fit_observations_.R, weights);
+        bool refused = false;
+        const auto action = prepare(position, refused);
+        Eigen::VectorXd hessian_vector;
+        if (refused || !action || !action(direction, hessian_vector, refused) ||
+            refused || hessian_vector.size() != direction.size())
+            return false;
+        add_prior(hessian_vector);
+        return finish(hessian_vector);
+    }
+    return false;
+}
+
 bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector)
@@ -2972,6 +3130,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         else if (zblPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        if (secantQuadraticPriorActive())
+            hessian_vector += secantQuadraticHessian() * direction;
         return hessian_vector.allFinite();
     }
     // Laplace, SVGD, and BMA predictive means are factor mixtures, including
@@ -3038,6 +3198,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                     else if (zblPriorMeanActive())
                         hessian_vector += priors::applyPriorHessianPairs(
                             zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+                    if (secantQuadraticPriorActive())
+                        hessian_vector += secantQuadraticHessian() * direction;
                     if (!hessian_vector.allFinite()) {
                         hessian_vector.resize(0);
                         return false;
@@ -3074,6 +3236,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         else if (zblPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        if (secantQuadraticPriorActive())
+            hessian_vector += secantQuadraticHessian() * direction;
         return hessian_vector.allFinite();
     }
     if (!atomic_environment_model_ && active_posterior_ &&
@@ -3124,6 +3288,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             else if (zblPriorMeanActive())
                 hessian_vector += priors::applyPriorHessianPairs(
                     zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+            if (secantQuadraticPriorActive())
+                hessian_vector += secantQuadraticHessian() * direction;
             if (hessian_vector.allFinite()) return true;
         }
         // An exact term that misses or returns false refuses the composed
@@ -3368,6 +3534,8 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
         makeKernelCrossCovariance(state.kernel, candidate_position);
     EigenMatrix target_candidate(target_queries.size() * dimensions, channels);
     double target_variance = 0.0;
+    linalg::ExactSum stable_target_variance;
+    linalg::ExactSum stable_target_signal;
     Eigen::Index first = 0;
     for (const Eigen::Index target: target_queries) {
         const Coord target_position = positions.middleRows(target, 1);
@@ -3377,9 +3545,19 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
             candidate_cross(target_position).bottomRows(dimensions);
         for (Eigen::Index channel = 1; channel < channels; ++channel) {
             const Eigen::Index source = channel * count + target;
-            target_variance += background(source, source) +
-                               residual_self(channel, channel) -
-                               whitened.col(source).squaredNorm();
+            if (linalg::stablePosteriorVarianceEnabled()) {
+                stable_target_variance.add(background(source, source));
+                stable_target_variance.add(residual_self(channel, channel));
+                stable_target_signal.add(background(source, source));
+                stable_target_signal.add(residual_self(channel, channel));
+                for (Eigen::Index row = 0; row < whitened.rows(); ++row)
+                    stable_target_variance.addProduct(-whitened(row, source),
+                                                      whitened(row, source));
+            } else {
+                target_variance += background(source, source) +
+                                   residual_self(channel, channel) -
+                                   whitened.col(source).squaredNorm();
+            }
             target_candidate.row(first + channel - 1).noalias() -=
                 whitened.col(source).transpose() * candidate_whitened;
             for (Eigen::Index column = 0; column < channels; ++column)
@@ -3387,6 +3565,17 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
                     background(source, column * count + candidate_query);
         }
         first += dimensions;
+    }
+    if (linalg::stablePosteriorVarianceEnabled()) {
+        target_variance = stable_target_variance.value();
+        // The reduction subtracts squares of the active posterior's solve, so
+        // the allowance is that factor's, asked for only if the value is
+        // negative.
+        if (!linalg::acceptStablePosteriorVariance(
+                target_variance, stable_target_signal.value(),
+                target_variance < 0.0 ? state.posterior.schurRelativeError()
+                                      : 0.0))
+            return std::nullopt;
     }
     return jointObservationVarianceReduction(std::move(candidate),
                                              target_candidate, target_variance,
@@ -3477,14 +3666,28 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         training_energy.cols() != n || !training_energy.allFinite() ||
         !hasTrainingCholeskyFactor(training_energy.rows()))
         return false;
-    Eigen::VectorXd variance =
-        prior_diag - trainingSolver().quadraticDiagonal(training_energy);
+    const bool deflated_active =
+        rigid_deflation_.isActiveForFullOrder(training_energy.rows());
+    const EigenMatrix energy_proj =
+        deflated_active ? rigid_deflation_.projectRows(training_energy)
+                        : training_energy;
+    Eigen::VectorXd variance;
+    if (linalg::stablePosteriorVarianceEnabled())
+        variance =
+            trainingSolver().posteriorVarianceDiagonal(energy_proj, prior_diag);
+    else
+        variance = prior_diag - trainingSolver().quadraticDiagonal(energy_proj);
     if (variance.size() != n || !variance.allFinite()) return false;
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const double scale = std::max(1.0, std::abs(prior_diag(i)));
-        const double roundoff = std::numeric_limits<double>::epsilon() * scale;
-        if (variance(i) < 0.0 && std::abs(variance(i)) <= roundoff)
-            variance(i) = 0.0;
+    // The stable variance came from a conditioned Schur diagonal, which has
+    // already been checked against the factor's allowance and clamped.
+    if (!linalg::stablePosteriorVarianceEnabled()) {
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const double scale = std::max(1.0, std::abs(prior_diag(i)));
+            const double roundoff =
+                std::numeric_limits<double>::epsilon() * scale;
+            if (variance(i) < 0.0 && std::abs(variance(i)) <= roundoff)
+                variance(i) = 0.0;
+        }
     }
     variance *= outputVarianceScaleSquared();
 
@@ -3508,8 +3711,14 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
 #ifdef GPR_LINALG_KOKKOS
     materializeDeviceFactor();
 #endif
-    subtractCholeskyCross(backend(), L, training_energy, training_active,
-                          cross);
+    if (deflated_active) {
+        const EigenMatrix active_proj =
+            rigid_deflation_.projectRows(training_active);
+        subtractCholeskyCross(backend(), L, energy_proj, active_proj, cross);
+    } else {
+        subtractCholeskyCross(backend(), L, training_energy, training_active,
+                              cross);
+    }
     cross *= outputVarianceScaleSquared();
 
     if (state.kernel) {

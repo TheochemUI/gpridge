@@ -4,7 +4,7 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.20).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.23).
  */
 
 #ifndef GPR_OPTIM_HPP
@@ -242,6 +242,9 @@ using BqConfig = gpr_bq_config_t;
 using BqIntegralReport = gpr_bq_integral_report_t;
 using BqLooReport = gpr_bq_loo_report_t;
 using BqFitReport = gpr_bq_fit_report_t;
+using FesConfig = gpr_fes_config_t;
+using FesRateConfig = gpr_fes_rate_config_t;
+using FesRateReport = gpr_fes_rate_report_t;
 using DimerReport = gpr_dimer_report_t;
 using NebReport = gpr_neb_report_t;
 using OcinebConfig = gpr_ocineb_config_t;
@@ -813,6 +816,174 @@ private:
 
     gpr_bq_t handle_ = nullptr;
     bool owns_ = false;
+};
+
+[[nodiscard]] inline FesConfig fes_config_defaults()
+{
+    FesConfig config{};
+    check(gpr_fes_config_init(&config, sizeof(config)));
+    return config;
+}
+
+[[nodiscard]] inline FesRateConfig fes_rate_config_defaults()
+{
+    FesRateConfig config{};
+    check(gpr_fes_rate_config_init(&config, sizeof(config)));
+    return config;
+}
+
+/// Noise variances from relative sample weights; see
+/// gpr_fes_noise_from_weights_checked for the approximation it makes.
+[[nodiscard]] inline std::vector<double> fes_noise_from_weights(
+    const std::vector<double>& weights, double reference_variance,
+    double min_relative_weight)
+{
+    std::vector<double> noise(weights.size());
+    check(gpr_fes_noise_from_weights_checked(
+        weights.data(), weights.size(), reference_variance, min_relative_weight,
+        noise.data(), noise.size(), static_cast<int>(weights.size())));
+    return noise;
+}
+
+/// Owner of a gpr_fes_t. Arrays are row-major, one row per point.
+class FreeEnergySurrogate {
+public:
+    FreeEnergySurrogate() = default;
+    FreeEnergySurrogate(gpr_fes_t h, adopt_t) noexcept : handle_(h) { }
+    ~FreeEnergySurrogate()
+    {
+        reset();
+    }
+
+    FreeEnergySurrogate(const FreeEnergySurrogate&) = delete;
+    FreeEnergySurrogate& operator=(const FreeEnergySurrogate&) = delete;
+    FreeEnergySurrogate(FreeEnergySurrogate&& other) noexcept
+        : handle_(other.handle_)
+    {
+        other.handle_ = nullptr;
+    }
+    FreeEnergySurrogate& operator=(FreeEnergySurrogate&& other) noexcept
+    {
+        if (this != &other) {
+            reset();
+            handle_ = other.handle_;
+            other.handle_ = nullptr;
+        }
+        return *this;
+    }
+
+    [[nodiscard]] static FreeEnergySurrogate create(
+        int dimension,
+        const ModelConfig& model_config = model_config_defaults(),
+        const FesConfig& config = fes_config_defaults(),
+        const std::vector<double>& grad_noise_var = {})
+    {
+        gpr_fes_t h = gpr_fes_create(dimension, &model_config, &config,
+                                     optional_data(grad_noise_var),
+                                     grad_noise_var.size());
+        if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
+        return FreeEnergySurrogate(h, adopt);
+    }
+
+    void reset() noexcept
+    {
+        if (handle_) gpr_fes_destroy(handle_);
+        handle_ = nullptr;
+    }
+
+    [[nodiscard]] gpr_fes_t handle() const noexcept
+    {
+        return handle_;
+    }
+    [[nodiscard]] explicit operator bool() const noexcept
+    {
+        return handle_ != nullptr;
+    }
+
+    [[nodiscard]] int dimension() const
+    {
+        return gpr_fes_dimension(require_handle());
+    }
+    [[nodiscard]] int n_observations() const
+    {
+        return gpr_fes_n_observations(require_handle());
+    }
+
+    /// Values only when grad_F is empty; otherwise grad_F, grad_noise_var
+    /// and grad_present are all given.
+    void train(const std::vector<double>& s, const std::vector<double>& F,
+               const std::vector<double>& F_noise_var,
+               const std::vector<double>& grad_F,
+               const std::vector<double>& grad_noise_var,
+               const std::vector<std::uint8_t>& grad_present, int n_obs)
+    {
+        check(gpr_fes_train_checked(
+            require_handle(), s.data(), s.size(), F.data(), F.size(),
+            optional_data(F_noise_var), F_noise_var.size(),
+            optional_data(grad_F), grad_F.size(), optional_data(grad_noise_var),
+            grad_noise_var.size(),
+            grad_present.empty() ? nullptr : grad_present.data(),
+            grad_present.size(), n_obs, dimension()));
+    }
+
+    struct Prediction {
+        std::vector<double> F;
+        std::vector<double> grad_F;
+        std::vector<double> var_F;
+    };
+
+    [[nodiscard]] Prediction predict(const std::vector<double>& s_query,
+                                     int n_queries, bool with_gradient,
+                                     bool with_variance) const
+    {
+        const int d = dimension();
+        Prediction out;
+        out.F.resize(static_cast<std::size_t>(n_queries));
+        if (with_gradient) {
+            out.grad_F.resize(static_cast<std::size_t>(n_queries) *
+                              static_cast<std::size_t>(d));
+        }
+        if (with_variance) out.var_F.resize(out.F.size());
+        check(gpr_fes_predict_batch_checked(
+            require_handle(), s_query.data(), s_query.size(), out.F.data(),
+            out.F.size(), with_gradient ? out.grad_F.data() : nullptr,
+            out.grad_F.size(), with_variance ? out.var_F.data() : nullptr,
+            out.var_F.size(), n_queries, d));
+        return out;
+    }
+
+    [[nodiscard]] FesRateReport rate_path(const std::vector<double>& path,
+                                          int n_path, int reactant_index,
+                                          int product_index,
+                                          const std::vector<double>& diffusion,
+                                          const FesRateConfig& config) const
+    {
+        FesRateReport report{};
+        report.struct_size = sizeof(report);
+        check(gpr_fes_rate_path_checked(
+            require_handle(), path.data(), path.size(), n_path, dimension(),
+            reactant_index, product_index, diffusion.data(), diffusion.size(),
+            &config, &report));
+        return report;
+    }
+
+private:
+    template <class T>
+    static const T* optional_data(const std::vector<T>& values)
+    {
+        return values.empty() ? nullptr : values.data();
+    }
+
+    gpr_fes_t require_handle() const
+    {
+        if (!handle_) {
+            throw Error(GPR_ERR_NULL_HANDLE,
+                        "FreeEnergySurrogate wrapper holds no handle");
+        }
+        return handle_;
+    }
+
+    gpr_fes_t handle_ = nullptr;
 };
 
 class Atoms {
@@ -1483,6 +1654,18 @@ public:
         return out;
     }
 
+    void set_rigid_null_deflation(bool enabled)
+    {
+        check(gpr_model_set_rigid_null_deflation(handle_, enabled ? 1 : 0));
+    }
+
+    [[nodiscard]] bool rigid_null_deflation() const
+    {
+        int out = 0;
+        check(gpr_model_get_rigid_null_deflation(handle_, &out));
+        return out != 0;
+    }
+
     [[nodiscard]] double jitter() const
     {
         double out = 0.0;
@@ -1995,6 +2178,11 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
 inline void neb_request_sidpp(bool enable)
 {
     check(gpr_neb_request_sidpp(enable ? 1 : 0));
+}
+
+inline void neb_request_vibrational_stencil(int mode)
+{
+    check(gpr_neb_request_vibrational_stencil(mode));
 }
 
 inline void minimize_request_max_inner_steps(int max_inner_steps)

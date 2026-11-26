@@ -267,6 +267,20 @@ RefusalAwareHessianPreparation makeRefusalAwareKernelMeanHessian(
             };
         };
     }
+    // Refused is the kernel's answer. A subclass that still prepares a
+    // Hessian does not turn that answer into a product.
+    if (kernel->meanCurvature() == KernelOperator::MeanCurvature::Refused) {
+        if (all_exact != nullptr) *all_exact = false;
+        if (has_exact_or_refusal != nullptr) *has_exact_or_refusal = true;
+        const Eigen::Index dof = training.cols();
+        return [dof](const Eigen::VectorXd& position,
+                     bool& exact_refusal) -> RefusalAwareHessianAction {
+            (void)position;
+            (void)dof;
+            exact_refusal = true;
+            return {};
+        };
+    }
     if (auto prepare = kernel->prepareMeanHessian(training, weights)) {
         if (all_exact != nullptr) *all_exact = true;
         if (has_exact_or_refusal != nullptr) *has_exact_or_refusal = true;

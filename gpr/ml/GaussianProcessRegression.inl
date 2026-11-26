@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <stdexcept>
 #include <type_traits>
 
@@ -566,8 +567,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     const EigenMatrix& invC, CovFunc& cov_func, FieldMatrixd& gdata,
     FieldMatrixd& gprior, bool serial_per_rank,
     const TrainingKernelGeometry* training_geom,
-    const EigenMatrix* trace_factor)
+    const EigenMatrix* trace_factor,
+    const detail::RigidDeflationState* deflation_override)
 {
+    const detail::RigidDeflationState& active_deflation =
+        deflation_override != nullptr ? *deflation_override : rigid_deflation_;
     ScopedPhaseTimer gradient_timer(PhaseTimers::gradient_seconds);
     ++PhaseTimers::gradient_count;
     const double diagonal_nugget = kernelNuggetCoefficient(x.rows());
@@ -2135,10 +2139,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         {
             const bool accumulate_quad_blocks = alpha_k_quadratic.empty();
             bool dense_pair_local_done = false;
+            const Eigen::Index expected_trace_rows =
+                active_deflation.activeOrderFor(
+                    static_cast<Eigen::Index>(Ddim_rows));
             const bool solve_trace =
                 trace_factor != nullptr &&
-                trace_factor->rows() == static_cast<Eigen::Index>(Ddim_rows) &&
-                trace_factor->cols() == static_cast<Eigen::Index>(Ddim_rows) &&
+                trace_factor->rows() == expected_trace_rows &&
+                trace_factor->cols() == expected_trace_rows &&
                 hutch_trace_W_ == nullptr && hssvd_trace_basis_ == nullptr;
             if (!solve_trace && hutch_trace_W_ == nullptr &&
                 hssvd_trace_basis_ == nullptr &&
@@ -2315,8 +2322,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             ScopedPhaseTimer inverse_timer(
                                 PhaseTimers::gradient_inverse_seconds);
                             for (Index_t elt = 0; elt < n_hp; ++elt)
-                                Cdl[elt] += traceInverseProduct(*trace_factor,
-                                                                solved_dk[elt]);
+                                Cdl[elt] += traceInverseProduct(
+                                    *trace_factor, solved_dk[elt],
+                                    &active_deflation);
                         }
 #ifndef GPR_LINALG_CHOLMOD
                         else {
@@ -2533,8 +2541,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 ScopedPhaseTimer inverse_timer(
                     PhaseTimers::gradient_inverse_seconds);
                 for (Index_t elt = 0; elt < n_hp; ++elt)
-                    Cdl[elt] +=
-                        traceInverseProduct(*trace_factor, dk_trace[elt]);
+                    Cdl[elt] += traceInverseProduct(
+                        *trace_factor, dk_trace[elt], &active_deflation);
             }
         }
 
@@ -2986,6 +2994,8 @@ inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
     jitter_sigma2 = parameters.jitter_sigma2;
     optimization_alg = parameters.optimization_alg;
     use_ls_prior_ = parameters.ls_prior;
+    detail::validateRigidNullDeflationConfiguration(
+        use_rigid_null_deflation_, parameters.principled_nugget);
     principled_nugget_ = parameters.principled_nugget;
     kappa_max_ = parameters.kappa_max;
     scg_opt_settings.map_prior_weight_mode = parameters.map_prior_weight_mode;

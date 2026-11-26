@@ -96,13 +96,16 @@ program layout_test
   type(HTSTOptions), target :: htst_options
   type(HTSTOptions) :: library_htst
   type(HTSTHalf), target :: htst_half
+  type(FESConfig), target :: fes_config
+  type(FESRateConfig), target :: fes_rate_config
+  type(FESRateReport), target :: fes_rate_report
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
   call compare('gpr_model_config_t', 1_c_int, c_sizeof(model), &
       offset_of(c_loc(model), c_loc(model%use_hssvd_backend)))
   call compare('gpr_dimer_config_t', 2_c_int, c_sizeof(dimer), &
-      offset_of(c_loc(dimer), c_loc(dimer%use_ff_prior_mean)))
+      offset_of(c_loc(dimer), c_loc(dimer%vibrational_stencil)))
   call compare('gpr_neb_config_t', 3_c_int, c_sizeof(neb), &
       offset_of(c_loc(neb), c_loc(neb%use_ff_prior_mean)))
   call compare('gpr_minimize_config_t', 4_c_int, c_sizeof(minimize), &
@@ -114,7 +117,7 @@ program layout_test
   call compare('gpr_ocineb_config_t', 7_c_int, c_sizeof(oci), &
       offset_of(c_loc(oci), c_loc(oci%max_burst_displacement)))
   call compare('gpr_local_band_config_t', 8_c_int, c_sizeof(local), &
-      offset_of(c_loc(local), c_loc(local%certificate_step)))
+      offset_of(c_loc(local), c_loc(local%vibrational_stencil)))
   call compare('gpr_periodic_band_config_t', 9_c_int, c_sizeof(periodic), &
       offset_of(c_loc(periodic), c_loc(periodic%convergence_norm)))
   call compare('gpr_rff_selection_t', 10_c_int, c_sizeof(rff_sel), &
@@ -141,6 +144,14 @@ program layout_test
       offset_of(c_loc(htst_options), c_loc(htst_options%variance_step)))
   call compare('gpr_htst_half_t', 19_c_int, c_sizeof(htst_half), &
       offset_of(c_loc(htst_half), c_loc(htst_half%omega_scale)))
+  call compare('gpr_fes_config_t', 20_c_int, c_sizeof(fes_config), &
+      offset_of(c_loc(fes_config), c_loc(fes_config%ard)))
+  call compare('gpr_fes_rate_config_t', 21_c_int, c_sizeof(fes_rate_config), &
+      offset_of(c_loc(fes_rate_config), &
+      c_loc(fes_rate_config%saddle_tolerance)))
+  call compare('gpr_fes_rate_report_t', 22_c_int, c_sizeof(fes_rate_report), &
+      offset_of(c_loc(fes_rate_report), &
+      c_loc(fes_rate_report%saddle_gradient_norm)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.

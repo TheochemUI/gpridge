@@ -88,6 +88,12 @@ endif
 meson.add_dist_script('scripts/pack_cargo_home.py')
 meson.add_dist_script('scripts/dist_sbom.py')
 
+# git archive of a wrap-git pin omits diff_files and patch_directory.
+# Those overlays add options such as linkcell:use_openmp. The unpacked
+# sdist already contains the subproject, so meson does not apply the wrap
+# again. This puts the overlays back before the tarball is packed.
+meson.add_dist_script('scripts/apply_wrap_overlays.py')
+
 # Every Cargo invocation stamps archive members from SOURCE_DATE_EPOCH.
 # The same wrapper points a wheel sdist at subprojects/cargo-home. Meson
 # refuses to override a program it has already found, so find_program('cargo')
@@ -802,6 +808,7 @@ if get_option('gp_predict_via_pcg')
 endif
 
 gpr_optim_sources = files(
+    'gpr/bo/FreeEnergySurrogate.cpp',
     'gpr/bo/BayesianQuadrature.cpp',
     'gpr/quantum/GaussianSegments.cpp',
     'gpr/quantum/ArcTailNewton.cpp',
@@ -910,6 +917,7 @@ gpr_optim_sources = files(
     'gpr/ml/gp/BMA.cpp',
     'gpr/ml/gp/CovarianceAssembly.cpp',
     'gpr/ml/gp/Decompose.cpp',
+    'gpr/ml/gp/RigidNullDeflation.cpp',
     'gpr/ml/gp/EnergyGradient.cpp',
     'gpr/ml/gp/DevicePosterior.cpp',
     'gpr/ml/gp/KrylovObjective.cpp',
@@ -1181,10 +1189,13 @@ if get_option('use_hdf5')
     # and system CMake configs, which can resolve to the distribution's
     # HDF5 while the compile includes come from the environment --
     # H5check_version then aborts at runtime on the version mismatch.
+    # The floor is HDF5 1.12.0, the first release with H5Fis_accessible
+    # (managers/io/H5Dump.cpp). The $CONDA_PREFIX library is not versioned.
     hdf5_dep = dependency(
         'hdf5',
         language: 'c',
         method: 'pkg-config',
+        version: '>=1.12',
         required: false,
     )
     if env_libdir != ''
@@ -1216,7 +1227,12 @@ if get_option('use_hdf5')
         endif
     endif
     if not hdf5_dep.found()
-        hdf5_dep = dependency('hdf5', language: 'c', required: true)
+        hdf5_dep = dependency(
+            'hdf5',
+            language: 'c',
+            version: '>=1.12',
+            required: true,
+        )
     endif
     gpr_optim_deps += hdf5_dep
     gpr_optim_sources += files('managers/io/H5Dump.cpp')
@@ -1660,6 +1676,12 @@ if not get_option('use_openmp') and not get_option('use_openmp_local_oracle')
     )
 endif
 if get_option('do_install')
+    # R and Julia preload this filename. It is the subproject SONAME on
+    # Linux, not a suffix written into those packages.
+    rgpot_soname = ''
+    if host_machine.system() == 'darwin'
+        rgpot_soname = 'librgpot.dylib'
+    endif
     # rgpot-lj and the engines under engines/<name>/ are installed by
     # scripts/install_built_engines.py, and only when the build produced
     # them. They are not install targets here, and the consumer does not
@@ -1675,9 +1697,12 @@ if get_option('do_install')
         # disables the call that receives it, so get_variable takes no
         # disabler default.
         _rgpot_soversion = rgpot_proj.get_variable('rgpot_cxx_soversion', '')
+        if _rgpot_soversion != ''
+            rgpot_soname = 'librgpot.so.' + _rgpot_soversion
+        endif
         _rgpot_shipped = []
         foreach _candidate : [
-            ['rgpot', 'librgpot.so.' + _rgpot_soversion],
+            ['rgpot', rgpot_soname],
             ['rgpot_mpi_lib', 'librgpot_mpi.so.3'],
         ]
             _lib = rgpot_proj.get_variable(_candidate[0])
@@ -1686,7 +1711,7 @@ if get_option('do_install')
             endif
         endforeach
         foreach _shipped : _rgpot_shipped
-            if _rgpot_soversion != ''
+            if rgpot_soname != ''
                 cinstall_targets += custom_target(
                     _shipped[1].underscorify(),
                     input: _shipped[0],
@@ -2767,6 +2792,8 @@ if get_option('do_install')
             'changelog_url=https://github.com/TheochemUI/gpridge/blob/main/CHANGELOG.md',
             '--variable',
             'paper_url=https://arxiv.org/abs/2611.20591',
+            '--variable',
+            'rgpot_soname=' + rgpot_soname,
             '--output',
             '@OUTPUT@',
         ],
@@ -3285,6 +3312,7 @@ if get_option('do_install')
             'BayesianQuadrature.h',
             'BayesianQuadratureMoments.h',
             'ExpectedImprovement.h',
+            'FreeEnergySurrogate.h',
             'ParameterSearch.h',
             'ScalarGaussianProcess.h',
             'StationaryKernel.h',
@@ -3335,6 +3363,7 @@ if get_option('do_install')
             'DistributedState.h',
             'EigenBackend.h',
             'EnvironmentGpuExecutor.h',
+            'ExactSchur.h',
             'ExactSum.h',
             'FixedOrderKernels.h',
             'TileProduct.h',
@@ -3403,7 +3432,9 @@ if get_option('do_install')
             'TrustRadius.h',
         ],
         'gpr/ml/gp': [
+            'ExtendedReal.h',
             'PairLocalKernel.h',
+            'RigidNullDeflation.h',
             'StableBasis.h',
         ],
         'gpr/ml/laplace': [
@@ -3437,8 +3468,11 @@ if get_option('do_install')
             'HarmonicPrefactor.h',
             'LBFGS.h',
             'RgminStep.h',
+            'SecantCurvature.h',
+            'SecantHessian.h',
             'SketchedHessianH0.h',
             'StencilIndex.h',
+            'VibrationalStencil.h',
         ],
         'gpr/policy': [
             'TrainingPolicy.h',

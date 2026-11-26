@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 20
+#define GPR_C_ABI_MINOR 23
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -122,7 +122,8 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * gpr_mpi_world_rank, gpr_omp_max_threads, gpr_atoms_n_moving,
  * gpr_model_n_observations, gpr_neb_result_converged, gpr_neb_result_n_images
  * and similar) do not return these codes; their comments say what they
- * return. GPR_ERR_NOT_CONVERGED is reserved: no function returns it.
+ * return. GPR_ERR_NOT_CONVERGED comes back only from
+ * gpr_fes_rate_path_checked, when the saddle search fails.
  * GPR_ERR_CHOLESKY comes back from gpr_model_predict_energy_variance_interval,
  * gpr_model_predict_energy_variance_interval_checked and
  * gpr_model_get_noise_floor_report when the factor or Schur certificate
@@ -142,6 +143,17 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * eigensolver failure or failed hyperparameter inference. The common handler
  * below maps both, and the model keeps its previous state.
  *
+ * gpr_fes_train_checked returns GPR_ERR_CHOLESKY when the training
+ * covariance does not factor at the fitted hyperparameters
+ * (gpr::bo::FreeEnergyCholeskyError) and GPR_ERR_OPTIMIZER when the fit
+ * diverges (gpr::bo::FreeEnergyInferenceError). gpr_fes_rate_path_checked
+ * returns GPR_ERR_NOT_CONVERGED when it finds no index-one saddle of the
+ * posterior mean on the path (gpr::bo::FreeEnergySaddleNotFoundError) and
+ * GPR_ERR_UNSUPPORTED when the barrier at that saddle is not positive or
+ * too few posterior draws are accepted
+ * (gpr::bo::FreeEnergyRateUnsupportedError). The common handler maps all
+ * four, and the surrogate keeps its previous state.
+ *
  * Nine functions catch before the common handler below.
  * gpr_model_predict_energy_variance_interval maps std::domain_error to
  * GPR_ERR_CHOLESKY and any other std::exception to GPR_ERR_INTERNAL.
@@ -153,7 +165,8 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * any std::exception to GPR_ERR_UNSUPPORTED except std::invalid_argument,
  * std::length_error and std::bad_alloc, which it passes to the handler.
  * gpr_check_model_package does the same except that it passes only
- * std::bad_alloc. No other exception maps to GPR_ERR_UNSUPPORTED, and none
+ * std::bad_alloc. No exception other than these and
+ * gpr::bo::FreeEnergyRateUnsupportedError maps to GPR_ERR_UNSUPPORTED, and none
  * maps to GPR_ERR_NULL_HANDLE, GPR_ERR_NOT_TRAINED or GPR_ERR_ABI.
  *
  * GPR_ERR_NULL_HANDLE is not "a pointer argument was NULL". guard_model
@@ -183,7 +196,11 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * GPR_ERR_SIZE_LIMIT; std::invalid_argument and std::domain_error ->
  * GPR_ERR_INVALID_ARG; gpr::bo::BayesianQuadratureCholeskyError ->
  * GPR_ERR_CHOLESKY; any other gpr::bo::BayesianQuadratureInferenceError ->
- * GPR_ERR_OPTIMIZER; any other std::exception -> GPR_ERR_ORACLE after an
+ * GPR_ERR_OPTIMIZER; gpr::bo::FreeEnergyCholeskyError -> GPR_ERR_CHOLESKY;
+ * gpr::bo::FreeEnergyInferenceError -> GPR_ERR_OPTIMIZER;
+ * gpr::bo::FreeEnergyRateUnsupportedError -> GPR_ERR_UNSUPPORTED;
+ * gpr::bo::FreeEnergySaddleNotFoundError -> GPR_ERR_NOT_CONVERGED; any other
+ * std::exception -> GPR_ERR_ORACLE after an
  * oracle callback failed in the call, else GPR_ERR_INTERNAL; anything else ->
  * GPR_ERR_INTERNAL.
  */
@@ -359,6 +376,7 @@ typedef enum {
  */
 typedef struct gpr_model_s* gpr_model_t;
 typedef struct gpr_bq_s* gpr_bq_t;
+typedef struct gpr_fes_s* gpr_fes_t; /**< ABI 1.23 */
 typedef struct gpr_atoms_s* gpr_atoms_t;
 typedef struct gpr_neb_s* gpr_neb_t;
 typedef struct gpr_potential_s* gpr_potential_t;
@@ -792,6 +810,11 @@ typedef struct {
     int es_half_life;      /**< Adaptive threshold half-life in observations.
                               Default: 50 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
+    int vibrational_stencil; /**< 0 = full Cartesian stencil, 1 = vibrational
+                                  directions. Default: 0. Any other value is
+                                  rejected. Appended in ABI 1.21; callers
+                                  built against an older header must recompile
+                                  before passing this struct. */
 } gpr_dimer_config_t;
 
 /**
@@ -1016,6 +1039,15 @@ typedef struct {
     int force_stop_certificate; /**< 1: certify the stopped band. Default: 0 */
     double certificate_step;    /**< Stencil step. 0 selects the library step.
                                      Default: 0 */
+    int vibrational_stencil;    /**< 0 = full Cartesian stencil, 1 = vibrational
+                                     directions. Default: 0. Any other value is
+                                     rejected. Appended in ABI 1.21; callers
+                                     built against an older header must recompile
+                                     before passing this struct. The tail padding
+                                     of gpr_neb_config_t is not this field: that
+                                     struct stays 280 bytes, and the non-local
+                                     search takes the choice from
+                                     gpr_neb_request_vibrational_stencil. */
 } gpr_local_band_config_t;
 
 /** @brief Library defaults of every gpr_local_band_config_t field (ABI 1.6). */
@@ -1081,6 +1113,17 @@ int gpr_neb_request_index_certificate(int enable, double step);
  * still consume the request.
  */
 int gpr_neb_request_sidpp(int enable);
+
+/**
+ * @brief Choose the true-oracle Hessian stencil for the next non-local NEB
+ * search on this thread (ABI 1.21). mode 0 is full, every Cartesian
+ * coordinate, and mode 1 is vibrational. Any other value is
+ * GPR_ERR_INVALID_ARG. The request is consumed by that search. A local or
+ * periodic band takes the choice from gpr_local_band_config_t instead, and
+ * still consumes the request. gpr_neb_config_t is unchanged: its tail
+ * padding stays unread, so a caller built against ABI 1.14 keeps working.
+ */
+int gpr_neb_request_vibrational_stencil(int mode);
 
 /**
  * @brief Minimizer configuration.
@@ -2464,10 +2507,12 @@ int gpr_htst_half_from_hessian_checked(
  * @brief The half at x from a trained model and an oracle.
  *
  * The mode of options picks the Hessian: REFINED needs both, MEASURED
- * only the oracle (model may be NULL), SURROGATE only the model (oracle
- * may be NULL). measured_out, when non-NULL, receives n_coords flags in
- * the order of frequencies_out: 1 for a mode at least 99% inside the
- * oracle-measured directions. A failed oracle returns GPR_ERR_ORACLE.
+ * only the oracle (model may be NULL; when non-NULL and initialized, its
+ * geometry projection and mass rules apply as in REFINED and SURROGATE),
+ * SURROGATE only the model (oracle may be NULL). measured_out, when non-NULL,
+ * receives n_coords flags in the order of frequencies_out: 1 for a mode at
+ * least 99% inside the oracle-measured directions. A failed oracle returns
+ * GPR_ERR_ORACLE.
  */
 int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
                   const gpr_htst_options_t* options, const double* masses,
@@ -2565,6 +2610,300 @@ int gpr_neb_result_prefactor_checked(gpr_neb_t result, int point,
 /** @} */
 
 /* ======================================================================
+ * Section 6e: Free-energy surrogate on collective variables (ABI 1.23)
+ * ====================================================================== */
+
+/**
+ * @defgroup gpr_capi_fes Free-energy surrogate (ABI 1.23)
+ * @ingroup gpr_capi
+ *
+ * A gpr_fes_t holds a Gaussian process over a free energy F(s) on a
+ * `dimension`-dimensional collective-variable space. It observes F at
+ * points s, each with its own noise variance, and optionally the gradient
+ * of F at some of those points. The prior is the squared-exponential
+ * kernel of the scaled distance (one length scale, or one per coordinate
+ * when ard is set) around a constant mean equal to the arithmetic mean of
+ * the observed F. F must be a free energy: a bias potential, or a biased
+ * histogram that has not been reweighted, is not one.
+ *
+ * Ownership. gpr_fes_create returns a handle that the caller owns until it
+ * passes it to gpr_fes_destroy. Every pointer argument is read or written
+ * during the call and stays with the caller; the library copies what it
+ * keeps, including both configurations. Arrays are row-major, one row per
+ * point, and every length counts elements, not bytes.
+ *
+ * Single writer. A gpr_fes_t has one writer at a time: gpr_fes_train_checked
+ * and gpr_fes_destroy must not overlap any other call on the same handle.
+ * A destroyed handle is refused: a second gpr_fes_destroy sets
+ * GPR_ERR_INVALID_ARG in gpr_last_status(), and any other call returns
+ * GPR_ERR_NULL_HANDLE (the query functions return 0).
+ *
+ * Failure. Every function that returns int returns GPR_SUCCESS (0) or a
+ * negative status and leaves its outputs unwritten on failure. A train call
+ * that fails keeps the previous posterior. GPR_ERR_CHOLESKY means the
+ * training covariance does not factor at the fitted hyperparameters;
+ * GPR_ERR_OPTIMIZER means hyperparameter inference diverged.
+ *
+ * Size-prefixed structures. gpr_fes_config_t, gpr_fes_rate_config_t and
+ * gpr_fes_rate_report_t begin with struct_size. An init function writes the
+ * first min(out_size, sizeof) bytes of the defaults and sets struct_size to
+ * that count; a call reads or writes only the first struct_size bytes, so a
+ * caller compiled against an older, shorter structure keeps working when
+ * fields are appended. Fields past struct_size take their defaults.
+ * @{
+ */
+
+/** @brief Free-energy surrogate configuration (ABI 1.23). */
+typedef struct {
+    size_t struct_size;
+    /** Kernel family; only GPR_BQ_KERNEL_SE is supported. */
+    gpr_bq_kernel_t kernel;
+    /** 1 for one length scale per coordinate, 0 for one shared scale. */
+    int ard;
+} gpr_fes_config_t;
+
+/**
+ * @brief Write the default gpr_fes_config_t (squared exponential, shared
+ * length scale) into the first min(out_size, sizeof) bytes of out.
+ * @return GPR_SUCCESS, or GPR_ERR_INVALID_ARG for a NULL out or an out_size
+ *         smaller than struct_size.
+ */
+int gpr_fes_config_init(gpr_fes_config_t* out, size_t out_size);
+
+/**
+ * @brief Create an untrained free-energy surrogate.
+ * @param model_config Copied; NULL selects gpr_model_config_defaults().
+ *        sigma2 and jitter_sigma2 are added to the noise variance of every
+ *        F observation, in the unit of F squared, and never to a gradient
+ *        observation; magn_sigma2 > 0 fixes the signal variance and 0
+ *        fits it; max_iter, tol_func, tol_sol and report_level (in [0, 255])
+ *        drive the SCG fit of the signal variance and length scales, which
+ *        minimises the negative log marginal likelihood plus a MAP penalty:
+ *        a half-Cauchy prior on the signal standard deviation, a
+ *        half-Student-t prior on each length scale over the standard
+ *        deviation of the points along its coordinates, and a log barrier
+ *        below a data-set ceiling on a fitted signal variance, the priors
+ *        and barrier weighted by min(1e-4 + 1e-3 n, 0.5) for n training
+ *        rows. max_iter 0 keeps the initial values: length scales at the
+ *        standard deviation of the points along each coordinate (with ard)
+ *        or the root mean of their variances (without), and the signal
+ *        variance at the larger of the variance of F and the mean squared
+ *        gradient component times its squared length scale. optim_alg
+ *        must be GPR_OPT_SCG. const_sigma2, use_zbl_prior_mean and
+ *        use_ff_prior_mean must be zero. prior_mu, prior_nu, prior_s2 and
+ *        the tp_hyperprior fields are not read: the prior mean is the mean
+ *        of the observed F.
+ * @param fes_config Copied; NULL selects gpr_fes_config_init().
+ * @param grad_noise_var dimension non-negative variances, copied; entry k
+ *        is added to component k of every observed gradient, in the unit of
+ *        F squared per unit of coordinate k squared. NULL with length 0
+ *        selects (sigma2 + jitter_sigma2) / spread_k^2 at each train, with
+ *        spread_k the standard deviation of the training points along k, so
+ *        rescaling a coordinate rescales its gradient noise with it.
+ * @return A new handle owned by the caller, or NULL with the status in
+ *         gpr_last_status(): GPR_ERR_INVALID_ARG for a non-positive
+ *         dimension, an invalid field or a grad_noise_var whose length is
+ *         not dimension or that holds a negative or non-finite entry,
+ *         GPR_ERR_UNSUPPORTED for a kernel other than GPR_BQ_KERNEL_SE or a
+ *         model option the surrogate does not implement.
+ */
+gpr_fes_t gpr_fes_create(int dimension, const gpr_model_config_t* model_config,
+                         const gpr_fes_config_t* fes_config,
+                         const double* grad_noise_var,
+                         size_t grad_noise_var_len);
+
+/**
+ * @brief Destroy a handle from gpr_fes_create. Destroying NULL or a live
+ * handle clears gpr_last_status(); a destroyed handle is not touched and
+ * sets GPR_ERR_INVALID_ARG.
+ */
+void gpr_fes_destroy(gpr_fes_t fes);
+
+/** @brief Collective-variable dimension, or 0 for NULL or a dead handle. */
+int gpr_fes_dimension(gpr_fes_t fes);
+
+/** @brief Number of training points, or 0 before training, for NULL or for
+ *  a dead handle. */
+int gpr_fes_n_observations(gpr_fes_t fes);
+
+/**
+ * @brief Noise variances from relative sample weights:
+ * noise[i] = reference_variance * max(w) / max(w[i], min_relative_weight *
+ * max(w)). The result is unchanged when every weight is scaled by the same
+ * factor, and min_relative_weight caps the largest noise at
+ * reference_variance / min_relative_weight.
+ *
+ * This is an approximation: it treats the variance of each F estimate as
+ * inversely proportional to its weight (a histogram count, an effective
+ * sample size or a reweighting factor). It ignores correlation between
+ * samples and between neighbouring bins; use estimated variances when the
+ * estimator provides them.
+ *
+ * @param weights n_obs positive finite weights.
+ * @param reference_variance Noise variance at the largest weight; positive.
+ * @param min_relative_weight In (0, 1].
+ * @param noise_var_out n_obs variances, written only on success.
+ * @return GPR_SUCCESS, or GPR_ERR_INVALID_ARG for an invalid argument or a
+ *         variance that overflows a double.
+ */
+int gpr_fes_noise_from_weights_checked(const double* weights,
+                                       size_t weights_len,
+                                       double reference_variance,
+                                       double min_relative_weight,
+                                       double* noise_var_out,
+                                       size_t noise_var_len, int n_obs);
+
+/**
+ * @brief Replace the training data and fit the hyperparameters.
+ *
+ * @param s n_obs x dimension collective-variable points.
+ * @param F n_obs free energies.
+ * @param F_noise_var n_obs non-negative noise variances of F, or NULL with
+ *        length 0 for zero.
+ * @param grad_F n_obs x dimension gradients of F.
+ * @param grad_noise_var n_obs x dimension non-negative gradient noise
+ *        variances.
+ * @param grad_present n_obs flags, 1 where the row's gradient is observed
+ *        and 0 where it is not; the gradient entries of a 0 row are not
+ *        read. grad_F, grad_noise_var and grad_present are all NULL with
+ *        length 0 (values only) or all given.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a short
+ *         buffer, a dimension that differs from the handle, a non-finite
+ *         value, a negative variance, a flag other than 0 or 1, points with
+ *         no spread, points with no spread along a coordinate when
+ *         gradients are observed and gpr_fes_create took no grad_noise_var,
+ *         or constant data with a fitted signal variance;
+ *         GPR_ERR_CHOLESKY; GPR_ERR_OPTIMIZER. On failure the handle keeps
+ *         its previous posterior.
+ */
+int gpr_fes_train_checked(gpr_fes_t fes, const double* s, size_t s_len,
+                          const double* F, size_t F_len,
+                          const double* F_noise_var, size_t F_noise_var_len,
+                          const double* grad_F, size_t grad_F_len,
+                          const double* grad_noise_var,
+                          size_t grad_noise_var_len,
+                          const uint8_t* grad_present, size_t grad_present_len,
+                          int n_obs, int dimension);
+
+/**
+ * @brief Posterior mean of F at each query point, with its gradient and the
+ * latent posterior variance of F when requested.
+ *
+ * @param s_query n_queries x dimension points.
+ * @param F_out n_queries means.
+ * @param grad_F_out n_queries x dimension gradients of the mean, or NULL
+ *        with length 0.
+ * @param var_F_out n_queries variances of the latent F (no observation
+ *        noise), or NULL with length 0.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED;
+ *         GPR_ERR_INVALID_ARG for a short buffer, a dimension that differs
+ *         from the handle or a non-finite query.
+ */
+int gpr_fes_predict_batch_checked(gpr_fes_t fes, const double* s_query,
+                                  size_t s_query_len, double* F_out,
+                                  size_t F_len, double* grad_F_out,
+                                  size_t grad_F_len, double* var_F_out,
+                                  size_t var_F_len, int n_queries,
+                                  int dimension);
+
+/** @brief Posterior-sampled Kramers rate configuration (ABI 1.23). */
+typedef struct {
+    size_t struct_size;
+    /** Joint posterior draws; at least 2. Default 2048. */
+    int posterior_samples;
+    /** Seed of the reproducible normal stream. Default 0. */
+    uint64_t seed;
+    /** Inverse temperature 1 / kT in the inverse units of F; positive.
+     *  Default 0, which the rate call rejects. */
+    double beta;
+    /** Probability inside the equal-tailed intervals; in (0, 1). Default
+     *  0.95. */
+    double credible_mass;
+    /** The saddle search stops when abs(l .* grad F) <= saddle_tolerance *
+     *  sqrt(signal variance), with grad F the gradient of the posterior mean
+     *  and l the length scales; positive. Default 1e-6. */
+    double saddle_tolerance;
+} gpr_fes_rate_config_t;
+
+/** @brief Summary of the accepted posterior rate draws (ABI 1.23). */
+typedef struct {
+    size_t struct_size;
+    double barrier_mean;
+    double barrier_std;
+    double barrier_lower;
+    double barrier_upper;
+    double prefactor_mean;
+    double prefactor_std;
+    double rate_mean;
+    double rate_std;
+    double rate_lower;
+    double rate_upper;
+    int samples_requested;
+    int samples_accepted;
+    /** abs(l .* grad F) / sqrt(signal variance) of the posterior mean at the
+     *  saddle; at most saddle_tolerance. */
+    double saddle_gradient_norm;
+} gpr_fes_rate_report_t;
+
+/**
+ * @brief Write the default gpr_fes_rate_config_t into the first
+ * min(out_size, sizeof) bytes of out.
+ * @return GPR_SUCCESS, or GPR_ERR_INVALID_ARG for a NULL out or an out_size
+ *         smaller than struct_size.
+ */
+int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size);
+
+/**
+ * @brief Overdamped Kramers-Langer rate from path point reactant_index to
+ * product_index, with its uncertainty from joint posterior function draws.
+ *
+ * The saddle is the stationary point of the posterior mean of F with one
+ * negative Hessian eigenvalue. The search starts at the interior path point
+ * with the highest mean and takes eigenvector-following Newton steps, uphill
+ * along the lowest Hessian mode and downhill along the others, until the
+ * gradient meets saddle_tolerance. The saddle must lie within one length
+ * scale of the path between reactant and product and not beyond either end.
+ *
+ * Each draw samples F and its Hessian at the reactant and at the saddle
+ * jointly from the posterior. Its barrier is F(saddle) - F(reactant) and its
+ * rate is
+ * k = abs(kappa) / (2 pi) sqrt(det H_reactant / abs(det H_saddle))
+ * exp(-beta barrier), with kappa the negative eigenvalue of beta D H_saddle
+ * and D = diag(diffusion). A
+ * draw counts only when its barrier is positive, H_reactant is positive
+ * definite and H_saddle has exactly one negative eigenvalue. Means, sample
+ * standard deviations and
+ * equal-tailed credible_mass intervals (type-7 quantiles) are over the
+ * accepted draws; the barrier interval and covariance therefore include the
+ * correlation between F at the two points.
+ *
+ * @param path n_path x dimension points, n_path >= 3.
+ * @param diffusion dimension positive diagonal entries of the diffusion
+ *        tensor; entry k in the squared unit of coordinate k per time.
+ * @param config Read up to config->struct_size; required.
+ * @param report Written up to min(report->struct_size, sizeof) only on
+ *        success, with struct_size set to that count.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED;
+ *         GPR_ERR_INVALID_ARG for a short path, out-of-range or adjacent
+ *         indices, a diffusion whose length is not dimension or that holds
+ *         an entry that is not positive and finite, or an invalid
+ *         configuration; GPR_ERR_NOT_CONVERGED when
+ *         the search finds no index-one saddle on the path within its step
+ *         limit; GPR_ERR_UNSUPPORTED when the mean barrier at the saddle is
+ *         not positive, when fewer than 90% of the draws are accepted, or
+ *         for a surrogate whose posterior is not an exact squared-exponential
+ *         Gaussian process.
+ */
+int gpr_fes_rate_path_checked(gpr_fes_t fes, const double* path,
+                              size_t path_len, int n_path, int dimension,
+                              int reactant_index, int product_index,
+                              const double* diffusion, size_t diffusion_len,
+                              const gpr_fes_rate_config_t* config,
+                              gpr_fes_rate_report_t* report);
+
+/** @} */
+
+/* ======================================================================
  * Section 7: Hyperparameter Access (Tier 2)
  * ====================================================================== */
 
@@ -2642,6 +2981,26 @@ int gpr_model_set_rff_features(gpr_model_t model, int n_features,
 /** @brief Copy the stored selection. Before a train this is the empty report.
  */
 int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out);
+
+/**
+ * @brief Enable or disable rigid-motion nullspace deflation on training
+ * factorizations (ABI 1.22).
+ *
+ * `enabled` must be 0 (off, default) or 1 (on). Changing the flag invalidates
+ * any cached posterior factorization on the model so the next prediction
+ * requires re-training. Returns GPR_ERR_INVALID_ARG for an uninitialised
+ * model, a Student-t model with `enabled != 0`, or a value other than 0 or 1.
+ * Returns GPR_ERR_UNSUPPORTED on ScaLAPACK builds when `enabled != 0`.
+ */
+int gpr_model_set_rigid_null_deflation(gpr_model_t model, int enabled);
+
+/**
+ * @brief Query whether rigid-motion nullspace deflation is enabled (ABI 1.22).
+ *
+ * Writes 1 to `*out` if enabled, 0 otherwise. Leaves `*out` untouched on
+ * failure.
+ */
+int gpr_model_get_rigid_null_deflation(gpr_model_t model, int* out);
 
 /** @brief Get the initialized model's numerical diagonal jitter variance. */
 int gpr_model_get_jitter(gpr_model_t model, double* out);

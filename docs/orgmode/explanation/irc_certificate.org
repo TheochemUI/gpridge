@@ -58,7 +58,14 @@ The index check measures the Hessian \(H\) of the oracle by central
 differences of the gradient with step \(h\) (0.01 Angstrom by default,
 =--oracle-stencil-step=), which costs two gradient calls per Cartesian
 coordinate. It restricts \(H\) to the vibrational complement of rigid
-translation and rotation, in mass-weighted coordinates.
+translation and rotation, in mass-weighted coordinates. The resolution
+includes the asymmetry of the rigid columns.
+=--vibrational-stencil vibrational= displaces only that complement:
+\(2(3N-6)\) calls for \(N\) free atoms, \(2(3N-5)\) for a linear molecule
+and \(2(3N-3)\) in a periodic cell. Its resolution is the measured block
+and can call a borderline mode resolved where the full stencil leaves it
+unresolved. A stencil along every coordinate is still written as schema 1;
+the vibrational directions are schema 3.
 
 The finite-difference matrix is not exactly symmetric, and its asymmetry
 measures the error of the stencil. Let \(A=\tfrac12(\tilde H-\tilde H^\top)\)
