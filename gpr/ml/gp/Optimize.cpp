@@ -951,6 +951,11 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
     Eigen::Index report_rows = b.size();
     double log_determinant = 2.0 * trainingSolver().halfLogDeterminant();
     double quadratic = b.squaredNorm();
+    if (rigid_deflation_.isActiveForFullOrder(R_matrix.rows())) {
+        report_rows = R_matrix.rows();
+        log_determinant += rigid_deflation_.rigid_logdet_only;
+        quadratic += rigid_deflation_.rigid_quad_term;
+    }
 #ifdef GPR_LINALG_KOKKOS
     if (hasDevicePosterior()) {
         const auto parts = device_posterior_->objectiveParts();
@@ -4617,13 +4622,28 @@ bool GaussianProcessRegression::observationBandInfluence(
     if (removal_norm != nullptr) *removal_norm = influence;
     if (excluded.minCoeff() != 0) return true;
     const auto whiten = [&](EigenMatrix rhs) -> EigenMatrix {
-        if (reuse_factor)
-            return trainingSolver().whitenColumns(permuteTrainingRows(rhs));
+        if (reuse_factor) {
+            EigenMatrix rhs_perm = permuteTrainingRows(rhs);
+            if (rigid_deflation_.isActiveForFullOrder(rhs_perm.rows()))
+                rhs_perm = rigid_deflation_.projectRows(rhs_perm);
+            return trainingSolver().whitenColumns(rhs_perm);
+        }
         rhs = observation_major * rhs;
         local_lower.template triangularView<Eigen::Lower>().solveInPlace(rhs);
         return rhs;
     };
     const auto solve = [&](const EigenMatrix& rhs) -> EigenMatrix {
+        if (reuse_factor && rigid_deflation_.isActiveForFullOrder(rhs.rows())) {
+            EigenMatrix rhs_perm = permuteTrainingRows(rhs);
+            EigenMatrix rhs_proj = rigid_deflation_.projectRows(rhs_perm);
+            EigenMatrix solved_r = trainingSolver().solveColumns(rhs_proj);
+            EigenMatrix result =
+                rigid_deflation_.liftSolvedColumns(rhs_perm, solved_r);
+            if (hasTrainingPermutation())
+                result =
+                    gpr::unpermuteMatrixRows(result, training_permutation_);
+            return result;
+        }
         EigenMatrix result = whiten(rhs);
         if (reuse_factor) {
             result = trainingSolver().unwhitenColumns(result);
@@ -4708,6 +4728,20 @@ bool GaussianProcessRegression::observationBandInfluence(
                 .solveInPlace(block_whitened);
         }
         gram.noalias() = block_whitened.transpose() * block_whitened;
+        if (reuse_factor && rigid_deflation_.isActiveForFullOrder(order)) {
+            const EigenMatrix cols_perm = permuteTrainingRows(columns);
+            for (Eigen::Index i = 0; i < rigid_deflation_.num_geometries; ++i) {
+                const auto& blk =
+                    rigid_deflation_.blocks[static_cast<std::size_t>(i)];
+                if (blk.rigid_modes <= 0) continue;
+                const auto g_block = cols_perm.middleRows(
+                    blk.full_row_offset + 1, blk.full_grad_dim);
+                if (g_block.isZero(0.0)) continue;
+                const EigenMatrix r_proj = blk.R.transpose() * g_block;
+                gram.noalias() += (1.0 / blk.grad_noise_variance) *
+                                  (r_proj.transpose() * r_proj);
+            }
+        }
         const Eigen::LDLT<EigenMatrix> gram_solver(gram);
         if (gram_solver.info() != Eigen::Success) {
             // Undecidable: never prune on a failed downdate.

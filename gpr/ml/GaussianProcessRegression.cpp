@@ -515,15 +515,40 @@ Eigen::VectorXd GaussianProcessRegression::packInlaHyperparameters() const
     return packed;
 }
 
+void GaussianProcessRegression::setRigidNullDeflation(bool enabled)
+{
+    detail::validateRigidNullDeflationConfiguration(enabled,
+                                                    principled_nugget_);
+    if (enabled == use_rigid_null_deflation_) return;
+    use_rigid_null_deflation_ = enabled;
+    invalidateTrainingFactorCache();
+    clearHssvdBasisState();
+    hssvd_basis_ = StableBasisND{};
+    rigid_deflation_diag_ = RigidDeflationDiagnostic{};
+    active_posterior_.reset();
+    ++laplace_model_revision_;
+}
+
+void GaussianProcessRegression::setPrincipledNugget(bool use)
+{
+    detail::validateRigidNullDeflationConfiguration(use_rigid_null_deflation_,
+                                                    use);
+    principled_nugget_ = use;
+}
+
 void GaussianProcessRegression::appendLikelihoodNoiseGradient(
     const Eigen::VectorXd& alpha, const EigenMatrix& invC,
     const EigenMatrix& L_factor, const bool use_solve_based_trace,
-    FieldMatrixd& gdata, FieldMatrixd& gprior) const
+    FieldMatrixd& gdata, FieldMatrixd& gprior,
+    const detail::RigidDeflationState* deflation_override) const
 {
     if (!theta_includes_likelihood_noise_ || alpha.size() == 0) return;
 
-        // A dense factor takes the rank-local Eigen trace below, so this
-        // flag only selects the collective cache trace.
+    const detail::RigidDeflationState& active_deflation =
+        deflation_override != nullptr ? *deflation_override : rigid_deflation_;
+
+    // A dense factor takes the rank-local Eigen trace below, so this
+    // flag only selects the collective cache trace.
 #if !defined(GPR_LINALG_SCALAPACK)
     (void)use_solve_based_trace;
 #endif
@@ -551,6 +576,12 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
                hutch_trace_W_->cols() > 0) {
         trace_inv = (hutch_trace_W_->array() * hutch_trace_Z_->array()).sum() /
                     static_cast<double>(hutch_trace_W_->cols());
+    } else if (active_deflation.isActiveForFullOrder(alpha.size()) &&
+               L_factor.rows() == active_deflation.deflated_rows &&
+               L_factor.cols() == active_deflation.deflated_rows &&
+               L_factor.size() != 0) {
+        trace_inv = linalg::dense_factor_inverse_trace(L_factor) +
+                    active_deflation.rigid_inv_trace;
     } else if (L_factor.rows() == alpha.size() &&
                L_factor.cols() == alpha.size() && L_factor.size() != 0) {
         // A dense factor is rank-local. Eigen's triangular solve does
@@ -577,7 +608,11 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
     }
     if (!std::isfinite(trace_inv)) return;
 
-    appendScalarColumn(gdata, 0.5 * noise * (trace_inv - alpha.squaredNorm()));
+    const double alpha_sq =
+        active_deflation.isActiveForFullOrder(alpha.size())
+            ? (alpha.squaredNorm() + active_deflation.rigid_alpha_sq_norm)
+            : alpha.squaredNorm();
+    appendScalarColumn(gdata, 0.5 * noise * (trace_inv - alpha_sq));
     appendScalarColumn(gprior, 0.0);
 }
 
@@ -1178,6 +1213,11 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     laplace_skip_scg_threshold_ = parameters.laplace_skip_scg_threshold.value;
     use_training_geometry_handle_ =
         parameters.use_training_geometry_handle.value;
+    detail::validateRigidNullDeflationConfiguration(
+        parameters.use_rigid_null_deflation.value, principled_nugget_);
+    use_rigid_null_deflation_ = parameters.use_rigid_null_deflation.value;
+    rigid_deflation_.reset();
+    rigid_deflation_diag_ = RigidDeflationDiagnostic{};
     profile_predict_mean_ = parameters.profile_predict_mean.value;
     profile_energy_split_ = parameters.profile_energy_split.value;
     profile_gradient_split_ = parameters.profile_gradient_split.value;

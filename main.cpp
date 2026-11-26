@@ -654,7 +654,8 @@ struct CliArgs {
     bool disable_output_norm = false;  // --gp-no-output-norm
     bool output_scale_floor = false;   // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
-    bool use_ff_prior_mean = false;    // --gp-ff-prior-mean
+    bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
+    bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
     bool learn_noise = false;          // --gp-learn-noise (NLML only)
     double robust_nu = 0.0;            // --gp-robust-nu (0 = Gaussian)
     // Two-sided log-Gaussian length-scale prior. The band path enables this
@@ -1669,6 +1670,16 @@ CliArgs parseCli(int argc, char** argv)
                        args.use_zbl_prior_mean =
                            !v || parseCliBool("--gp-zbl-prior-mean", *v);
                    }));
+    parser.add(
+        Option("--gp-rigid-null-deflation")
+            .argName("[BOOL]")
+            .help("deflate rigid-motion nullspace modes from free-system "
+                  "training kernels [true|false] (default=false; requires "
+                  "--principled-nugget false; unsupported on ScaLAPACK)")
+            .handler([&](std::optional<std::string_view> v) {
+                args.use_rigid_null_deflation =
+                    !v || parseCliBool("--gp-rigid-null-deflation", *v);
+            }));
     parser.add(Option("--gp-ff-prior-mean")
                    .argName("[BOOL]")
                    .help("gp-ff-prior-mean [true|false] (bare=true); Teng "
@@ -1881,6 +1892,8 @@ CliArgs parseCli(int argc, char** argv)
          args.gp_fit_check_gradient) &&
         args.gp_fit_only.empty())
         throw std::invalid_argument("fit policy flags require --gp-fit-only");
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        args.use_rigid_null_deflation, args.principled_nugget);
     return args;
 }
 
@@ -2105,6 +2118,11 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     gp->setOutputScaleFloor(cli.output_scale_floor);
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        cli.use_rigid_null_deflation, cli.principled_nugget);
+    if (!cli.principled_nugget) gp->setPrincipledNugget(false);
+    if (!cli.use_rigid_null_deflation) gp->setRigidNullDeflation(false);
+    gp->setRigidNullDeflation(cli.use_rigid_null_deflation);
     gp->setUseFFPriorMean(cli.use_ff_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);
     gp->setUseLogNormalMagnPrior(cli.lognormal_magn_prior);

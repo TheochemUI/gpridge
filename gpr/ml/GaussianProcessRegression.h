@@ -52,6 +52,7 @@
 #include "RFFFeatureSelection.h"
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "gp/PairLocalKernel.h"
+#include "gp/RigidNullDeflation.h"
 #include "gpr/Enums.h"
 #include "gpr/linalg/BackendContext.h"
 #include "gpr/linalg/linop/CovarianceSolver.h"
@@ -688,7 +689,8 @@ public:
                                           const Eigen::VectorXd& x_ind,
                                           EigenMatrix& cov_matrix,
                                           bool serial_per_rank = false,
-                                          bool include_constant = true);
+                                          bool include_constant = true,
+                                          bool include_noise = true);
 
     // Build the lengthscale-invariant geometric content of the per-block
     // training-cov assembly. Stored once; the inner hyperparameter sweep
@@ -724,7 +726,8 @@ public:
     [[nodiscard]] bool evaluateTrainingCovarianceMatrixFromGeometry(
         const TrainingKernelGeometry& geom, const EigenMatrix& x,
         const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
-        bool serial_per_rank = false, bool include_constant = true);
+        bool serial_per_rank = false, bool include_constant = true,
+        bool include_noise = true);
 
     /// Latent energy-gradient covariance for an independent active correction.
     /// The supplied log parameters use the correction's output units. Inactive
@@ -846,10 +849,11 @@ public:
     /// geometry or no tiled permutation; @p cov_matrix is then unspecified.
     [[nodiscard]] bool evaluateTrainingCovarianceInFactorOrder(
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-        EigenMatrix& cov_matrix);
+        EigenMatrix& cov_matrix, bool include_noise = true);
     [[nodiscard]] bool evaluateTrainingCovarianceInFactorOrderFromGeometry(
         const TrainingKernelGeometry& geom, const EigenMatrix& x,
-        const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix);
+        const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
+        bool include_noise = true);
     [[nodiscard]] std::size_t factorOrderAssembliesForTesting() const noexcept
     {
         return factor_order_assemblies_for_testing_;
@@ -1547,6 +1551,28 @@ public:
     {
         return use_hssvd_backend_;
     }
+    /**
+     * @brief Opt-in rigid-motion nullspace deflation for free systems.
+     *
+     * Default false. When true, projects each free geometry's gradient block
+     * onto the orthonormal complement of its rigid motions before Dense or
+     * HS-SVD factorization and adds the exact closed-form decoupled noise
+     * contribution back to the NLML objective and noise gradient. On free
+     * 2-atom Lennard-Jones marginal-likelihood fits, removing the null rigid
+     * modes eliminates ~4e-11 rounding drift at step 0 and shifts rgmin
+     * SCG+L-BFGS iteration counts (e.g. 28 -> 33, or 38 -> 49 across
+     * max_iter=15 restarts).
+     */
+    void setRigidNullDeflation(bool enabled);
+    [[nodiscard]] bool rigidNullDeflationEnabled() const noexcept
+    {
+        return use_rigid_null_deflation_;
+    }
+    [[nodiscard]] const RigidDeflationDiagnostic& rigidDeflationDiagnostic()
+        const noexcept
+    {
+        return rigid_deflation_diag_;
+    }
     [[nodiscard]] bool hasReusableHssvdPosterior() const noexcept
     {
         return !active_posterior_ && hasMaterializedHssvdBackground();
@@ -1901,10 +1927,7 @@ public:
     {
         use_pair_local_directional_tiles_ = enabled;
     }
-    void setPrincipledNugget(bool use) noexcept
-    {
-        principled_nugget_ = use;
-    }
+    void setPrincipledNugget(bool use);
     [[nodiscard]] bool getPrincipledNugget() const noexcept
     {
         return principled_nugget_;
@@ -3469,6 +3492,11 @@ protected:
     /// posterior alpha in the caller's index space.
     [[nodiscard]] Eigen::VectorXd unpermuteTrainingVector(
         const Eigen::VectorXd& input) const;
+    /// First and second derivatives of the learned likelihood noise variance
+    /// along @p direction: the rigid-block covariance derivatives of the
+    /// rigid-null deflated objective, whose rigid block is noise alone.
+    [[nodiscard]] std::pair<double, double> rigidNoiseDerivatives(
+        const Eigen::VectorXd& direction) const;
 
     /**
      * @brief Evaluate the energy function (un-normalized negative log marginal
@@ -3564,12 +3592,11 @@ private:
     void ensurePosteriorFactorForPrediction();
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;
-    void appendLikelihoodNoiseGradient(const Eigen::VectorXd& alpha,
-                                       const EigenMatrix& invC,
-                                       const EigenMatrix& L_factor,
-                                       bool use_solve_based_trace,
-                                       FieldMatrixd& gdata,
-                                       FieldMatrixd& gprior) const;
+    void appendLikelihoodNoiseGradient(
+        const Eigen::VectorXd& alpha, const EigenMatrix& invC,
+        const EigenMatrix& L_factor, bool use_solve_based_trace,
+        FieldMatrixd& gdata, FieldMatrixd& gprior,
+        const detail::RigidDeflationState* deflation_override = nullptr) const;
 
     /**
      * @brief Calculate gradient with respect to covariance function.
@@ -3584,7 +3611,8 @@ private:
         [[maybe_unused]] const EigenMatrix& invC, CovFunc& cov_func,
         FieldMatrixd& gdata, FieldMatrixd& gprior, bool serial_per_rank = false,
         const TrainingKernelGeometry* training_geom = nullptr,
-        const EigenMatrix* trace_factor = nullptr);
+        const EigenMatrix* trace_factor = nullptr,
+        const detail::RigidDeflationState* deflation_override = nullptr);
 
     /// Complete matrices are replicated; disjoint contributions require a sum.
     enum class CovarianceAssemblyOwnership { Complete, Disjoint };
@@ -3830,7 +3858,8 @@ public:
 
     /// tr(K^{-1} A) through the training factor. A is in observation order.
     [[nodiscard]] double traceInverseProduct(
-        const EigenMatrix& factor, const EigenMatrix& observation_order) const;
+        const EigenMatrix& factor, const EigenMatrix& observation_order,
+        const detail::RigidDeflationState* deflation_override = nullptr) const;
 
     /**
      * @brief Remove column from the dense matrix.
@@ -5487,6 +5516,24 @@ protected:
     [[nodiscard]] const Eigen::VectorXd& trainingInverseDiagonalInFactorLayout()
         const;
     [[nodiscard]] Eigen::VectorXd trainingCholeskyDiagonal() const;
+    [[nodiscard]] virtual bool supportsRigidNullDeflation() const noexcept
+    {
+        return true;
+    }
+    [[nodiscard]] Eigen::Index activeFactorOrder(
+        Eigen::Index full_rows) const noexcept
+    {
+        return rigid_deflation_.activeOrderFor(full_rows);
+    }
+    bool tryDeflateFactorSignalCovariance(
+        const EigenMatrix& x_ordered, const Eigen::VectorXd& ind_ordered,
+        const Eigen::VectorXd& noise_ordered, double extra_uniform_noise,
+        EigenMatrix& signal_cov, const Eigen::VectorXd& constant_update,
+        Eigen::VectorXd& factor_constant, bool factor_order = true);
+    bool use_rigid_null_deflation_ = false;
+    bool serial_factor_rigid_deflation_enabled_ = false;
+    detail::RigidDeflationState rigid_deflation_;
+    RigidDeflationDiagnostic rigid_deflation_diag_;
 };
 
 } /* namespace gpr */

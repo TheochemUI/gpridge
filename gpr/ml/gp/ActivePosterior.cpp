@@ -3666,13 +3666,17 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         training_energy.cols() != n || !training_energy.allFinite() ||
         !hasTrainingCholeskyFactor(training_energy.rows()))
         return false;
+    const bool deflated_active =
+        rigid_deflation_.isActiveForFullOrder(training_energy.rows());
+    const EigenMatrix energy_proj =
+        deflated_active ? rigid_deflation_.projectRows(training_energy)
+                        : training_energy;
     Eigen::VectorXd variance;
     if (linalg::stablePosteriorVarianceEnabled())
-        variance = trainingSolver().posteriorVarianceDiagonal(training_energy,
-                                                              prior_diag);
-    else
         variance =
-            prior_diag - trainingSolver().quadraticDiagonal(training_energy);
+            trainingSolver().posteriorVarianceDiagonal(energy_proj, prior_diag);
+    else
+        variance = prior_diag - trainingSolver().quadraticDiagonal(energy_proj);
     if (variance.size() != n || !variance.allFinite()) return false;
     // The stable variance came from a conditioned Schur diagonal, which has
     // already been checked against the factor's allowance and clamped.
@@ -3707,8 +3711,14 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
 #ifdef GPR_LINALG_KOKKOS
     materializeDeviceFactor();
 #endif
-    subtractCholeskyCross(backend(), L, training_energy, training_active,
-                          cross);
+    if (deflated_active) {
+        const EigenMatrix active_proj =
+            rigid_deflation_.projectRows(training_active);
+        subtractCholeskyCross(backend(), L, energy_proj, active_proj, cross);
+    } else {
+        subtractCholeskyCross(backend(), L, training_energy, training_active,
+                              cross);
+    }
     cross *= outputVarianceScaleSquared();
 
     if (state.kernel) {

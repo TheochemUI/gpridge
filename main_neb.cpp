@@ -537,7 +537,8 @@ struct CliArgs {
     bool disable_output_norm = false;    // --gp-no-output-norm
     bool output_scale_floor = false;     // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;     // --gp-zbl-prior-mean
-    bool use_ff_prior_mean = false;      // --gp-ff-prior-mean
+    bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
+    bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
     bool gp_learn_noise = false;         // --gp-learn-noise (NLML only)
     double gp_robust_nu = 0.0;           // --gp-robust-nu (0 = Gaussian)
     bool gp_fit_step_stop = true;        // --gp-fit-step-stop
@@ -1114,6 +1115,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-no-output-norm <bool>",
      "Disable output (energy/force target) normalization. Default "
      "false."},
+    {"GP model", "--gp-rigid-null-deflation <bool>",
+     "Deflate per-geometry rigid-motion nullspace modes from the free-system "
+     "kernel before factorization. Incompatible with --principled-nugget true "
+     "(pass --principled-nugget false) and rejected on ScaLAPACK builds. "
+     "Default false."},
     {"GP model", "--gp-virtual-obs <bool>",
      "Enable conditioning-only virtual observations at internal-trust "
      "clip points. Default false."},
@@ -1777,7 +1783,8 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     }
 
     gpr::neb::GPNEBConfig neb_cfg;
-    gpr::io::applyNebConfigFromCapnp(params, neb_cfg);
+    gpr::io::applyNebConfigFromCapnp(params, neb_cfg,
+                                     /*validate_rigid_deflation=*/false);
     gpr::neb::OCINEBConfig oci_cfg;
     gpr::io::applyOciConfigFromCapnp(params, oci_cfg);
     gpr::io::MetatomicConfigFields meta_cfg;
@@ -1886,6 +1893,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.profile_energy_split = params.getGpr().getProfileEnergySplit();
     a.profile_gradient_split = params.getGpr().getProfileGradientSplit();
     a.use_zbl_prior_mean = neb_cfg.use_zbl_prior_mean;
+    a.use_rigid_null_deflation = neb_cfg.use_rigid_null_deflation;
     a.scalapack_block_size = neb_cfg.scalapack_block_size;
     a.scalapack_nprow = neb_cfg.scalapack_nprow;
     a.linalg_mode = neb_cfg.linalg_mode;
@@ -2366,6 +2374,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-pair-cutoff", a.gp_pair_cutoff);
     doubleOpt("--gp-pair-cutoff-width", a.gp_pair_cutoff_width);
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
+    boolOpt("--gp-rigid-null-deflation", a.use_rigid_null_deflation);
     boolOpt("--gp-ff-prior-mean", a.use_ff_prior_mean);
     boolOpt("--gp-learn-noise", a.gp_learn_noise);
     doubleOpt("--gp-robust-nu", a.gp_robust_nu);
@@ -2600,6 +2609,8 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << "--max-wall-seconds must be finite and nonnegative\n";
         std::exit(1);
     }
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        a.use_rigid_null_deflation, a.principled_nugget);
     if (!a.dump_cli_args && (!a.reactant_file || !a.product_file)) {
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
@@ -2818,6 +2829,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("disable_output_norm", bstr(a.disable_output_norm));
     add("output_scale_floor", bstr(a.output_scale_floor));
     add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
+    add("use_rigid_null_deflation", bstr(a.use_rigid_null_deflation));
     add("use_ff_prior_mean", bstr(a.use_ff_prior_mean));
     add("gp_learn_noise", bstr(a.gp_learn_noise));
     add("gp_robust_nu", dstr(a.gp_robust_nu));
@@ -3186,15 +3198,17 @@ makeGpSetup(
     bool reactive_types = false, bool gp_nonperiodic = false,
     std::function<void(gpr::InputParameters&)> configure_parameters = {},
     double frozen_activation_distance = 0.0, int nn_frozen = 0,
-    bool nn_auto = true, bool evict_frozen = false)
+    bool nn_auto = true, bool evict_frozen = false,
+    bool use_rigid_null_deflation = false)
 {
     return [reactant_path, environment_types_path, use_prune,
             scalapack_block_size, scalapack_nprow, profile_predict_mean,
             profile_energy_split, profile_gradient_split, gp_opt_tol,
             gp_report_level, product_path, reactive_types, gp_nonperiodic,
             configure_parameters = std::move(configure_parameters),
-            frozen_activation_distance, nn_frozen, nn_auto, evict_frozen](
-               gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
+            frozen_activation_distance, nn_frozen, nn_auto, evict_frozen,
+            use_rigid_null_deflation](gpr::InputParameters& params,
+                                      gpr::AtomsConfiguration& atoms) {
         ::gpr::readcon_abi::requireCompatibleLibrary();
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -3302,6 +3316,7 @@ makeGpSetup(
         params.profile_predict_mean.value = profile_predict_mean;
         params.profile_energy_split.value = profile_energy_split;
         params.profile_gradient_split.value = profile_gradient_split;
+        params.use_rigid_null_deflation.value = use_rigid_null_deflation;
         if (configure_parameters) configure_parameters(params);
     };
 }
@@ -4065,6 +4080,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.disable_output_normalization = cli.disable_output_norm;
     config.output_scale_floor = cli.output_scale_floor;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
+    config.use_rigid_null_deflation = cli.use_rigid_null_deflation;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
     config.stable_posterior_variance = cli.stable_posterior_variance;
     config.learn_likelihood_noise = cli.gp_learn_noise;
@@ -5015,7 +5031,8 @@ static int runGprn(int argc, char** argv)
             cli.profile_gradient_split, cli.gp_opt_tol, cli.gp_report_level,
             cli.product_file, cli.gp_reactive_types, cli.gp_nonperiodic,
             std::move(configure_parameters), cli.gp_frozen_activation_distance,
-            cli.nn_frozen, cli.nn_auto, cli.evict_frozen);
+            cli.nn_frozen, cli.nn_auto, cli.evict_frozen,
+            cli.use_rigid_null_deflation);
     }
 
     // Per-image atom-id tracking (readcon spec-v3 column 5). Every

@@ -158,6 +158,10 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
     a = trainingSolver().unwhiten(b);
+    if (rigid_deflation_.isActiveForFullOrder(R_matrix.rows()) &&
+        a.size() == rigid_deflation_.deflated_rows) {
+        a = rigid_deflation_.liftVectorZeroRigid(a);
+    }
 }
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction(
@@ -173,7 +177,14 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction(
 #endif
     if (use_precision_) {
         const EigenMatrix precision = trainingSolver().inverse();
-        a.noalias() = precision * permuteTrainingVector(y);
+        const Eigen::VectorXd y_perm = permuteTrainingVector(y);
+        if (rigid_deflation_.isActiveForFullOrder(y_perm.size())) {
+            rigid_deflation_.updateTargetStats(y_perm);
+            a = rigid_deflation_.liftVectorZeroRigid(
+                precision * rigid_deflation_.projectVector(y_perm));
+        } else {
+            a.noalias() = precision * y_perm;
+        }
     } else {
         calculatePosteriorMeanPrediction();
     }
@@ -419,6 +430,16 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     // Both vectors share the factor's training permutation; the median is
     // independent of that ordering.
     if (a.size() >= 2 && hasTrainingCholeskyFactor(a.size())) {
+        if (rigid_deflation_.isActiveForFullOrder(a.size())) {
+            const Eigen::VectorXd a_full = a + rigid_deflation_.a_rigid;
+            const Eigen::VectorXd& inverse_diagonal =
+                trainingInverseDiagonalInFactorLayout();
+            if (inverse_diagonal.size() == a_full.size()) {
+                hssvd_variance_calibration_factor_ =
+                    looVarianceCalibrationFactor(a_full, inverse_diagonal);
+            }
+            return;
+        }
         if (training_inverse_diagonal_.size() != a.size()) {
             int unit_calibration = looCalibrationIsUnityFromCholeskyDiagonal(
                 a, trainingCholeskyDiagonal());
@@ -523,8 +544,13 @@ GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
             inverse_factor.colwise().squaredNorm().transpose();
     }
 #else
-    training_inverse_diagonal_ = trainingSolver().quadraticDiagonal(
-        EigenMatrix::Identity(a.size(), a.size()));
+    if (rigid_deflation_.isActiveForFullOrder(a.size())) {
+        training_inverse_diagonal_ =
+            rigid_deflation_.fullInverseDiagonalFromFactor(L);
+    } else {
+        training_inverse_diagonal_ = trainingSolver().quadraticDiagonal(
+            EigenMatrix::Identity(a.size(), a.size()));
+    }
 #endif
     ++inverse_diagonal_builds_for_testing_;
     return training_inverse_diagonal_;
@@ -669,7 +695,12 @@ void GaussianProcessRegression::calculateMeanPrediction(
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
     const Eigen::VectorXd y_perm = permuteTrainingVector(y);
-    b = trainingSolver().whiten(y_perm);
+    if (rigid_deflation_.isActiveForFullOrder(y_perm.size())) {
+        rigid_deflation_.updateTargetStats(y_perm);
+        b = trainingSolver().whiten(rigid_deflation_.projectVector(y_perm));
+    } else {
+        b = trainingSolver().whiten(y_perm);
+    }
 }
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
@@ -1137,7 +1168,9 @@ GaussianProcessRegression::calibrateLeaveOneOut(
         inverse_diagonal =
             hssvd_basis_.noisyInverseDiagonal(total_noise_variance);
     } else if (a.size() > 0 && hasTrainingCholeskyFactor(a.size())) {
-        weights = a;
+        weights = rigid_deflation_.isActiveForFullOrder(a.size())
+                      ? (a + rigid_deflation_.a_rigid).eval()
+                      : a;
         inverse_diagonal = trainingInverseDiagonalInFactorLayout();
     } else {
         throw std::runtime_error(

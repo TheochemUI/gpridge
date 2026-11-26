@@ -709,6 +709,8 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.log_training_geometry.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "log_rank_block_cholesky") {
       p.log_rank_block_cholesky.value = cast_param<bool>(key, val_obj, "bool");
+    } else if (key == "use_rigid_null_deflation") {
+      p.use_rigid_null_deflation.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "amsgrad") {
       p.amsgrad.value = cast_param<bool>(key, val_obj, "bool");
     }
@@ -3187,6 +3189,21 @@ NB_MODULE(_core, m) {
       .def("get_hssvd_backend",
            &gpr::GaussianProcessRegression::getHssvdBackend,
            "Return whether the HS-SVD stable-basis backend is enabled.")
+      .def(
+          "set_rigid_null_deflation",
+          [](gpr::GaussianProcessRegression &gp, bool enabled) {
+            try {
+              gp.setRigidNullDeflation(enabled);
+            } catch (const std::invalid_argument &e) {
+              raise_gpridge("InvalidArgumentError", e.what());
+            }
+          },
+          "enabled"_a,
+          "Enable or disable rigid-motion nullspace deflation on training "
+          "factorizations.")
+      .def("rigid_null_deflation_enabled",
+           &gpr::GaussianProcessRegression::rigidNullDeflationEnabled,
+           "Return whether rigid-motion nullspace deflation is enabled.")
       .def("set_disable_output_normalization",
            &gpr::GaussianProcessRegression::setDisableOutputNormalization,
            "enabled"_a,
@@ -3858,6 +3875,8 @@ NB_MODULE(_core, m) {
       .def_rw("gp_tol_divisor", &gpr::neb::GPNEBConfig::gp_tol_divisor)
       .def_rw("inner_unc_relative", &gpr::neb::GPNEBConfig::inner_unc_relative)
       .def_rw("trust_metric", &gpr::neb::GPNEBConfig::trust_metric)
+      .def_rw("use_rigid_null_deflation",
+              &gpr::neb::GPNEBConfig::use_rigid_null_deflation)
       .def_rw("use_adaptive_trust", &gpr::neb::GPNEBConfig::use_adaptive_trust)
       .def_rw("trust_radius", &gpr::neb::GPNEBConfig::trust_radius)
       .def_rw("trust_adaptive_A", &gpr::neb::GPNEBConfig::trust_adaptive_A)

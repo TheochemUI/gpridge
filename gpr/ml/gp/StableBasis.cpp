@@ -1536,6 +1536,30 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
     }
 }
 
+void StableBasisND::liftFromDeflatedSubspace(
+    Eigen::Index full_rows, Eigen::MatrixXd lifted_psi,
+    const detail::RigidDeflationState& deflation, double extra_assembly_error)
+{
+    M_ = static_cast<int>(full_rows);
+    Psi_ = std::move(lifted_psi);
+    const Eigen::Index expected_deflated = deflation.deflated_rows;
+    const bool has_deflated_bordered =
+        deflation.active && deflation.full_rows == full_rows &&
+        bordered_kernel_.rows() == expected_deflated &&
+        bordered_kernel_.cols() == expected_deflated;
+    clearBorderedCache();
+    if (has_deflated_bordered) {
+        if (extra_assembly_error > 0.0 && std::isfinite(extra_assembly_error)) {
+            bordered_assembly_error_ += extra_assembly_error;
+        }
+        bordered_deflation_ =
+            std::make_shared<detail::RigidDeflationState>(deflation);
+    } else {
+        bordered_kernel_.resize(0, 0);
+        bordered_assembly_error_ = 0.0;
+    }
+}
+
 bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
                                           const Eigen::MatrixXd& cross_old_new,
                                           const Eigen::MatrixXd& new_kernel,
@@ -3162,6 +3186,7 @@ struct StableBasisND::BorderedRmCache {
 
 void StableBasisND::clearBorderedCache() noexcept
 {
+    bordered_deflation_.reset();
     std::lock_guard<std::mutex> lock(bordered_cache_.mutex);
     bordered_cache_.factor.reset();
     bordered_cache_.error.clear();
@@ -3205,7 +3230,7 @@ void StableBasisND::buildBorderedFactorLocked() const
     if (!bordered_cache_.factor) {
         try {
             auto factor = std::make_shared<BorderedFactorCache>();
-            const Eigen::Index n = Psi_.rows();
+            const Eigen::Index n = borderedKernelOrder();
             factor->n = n;
             if (bordered_kernel_.rows() == n && bordered_kernel_.cols() == n) {
                 factor->is_kernel_path = true;
@@ -3707,9 +3732,17 @@ StableBasisND::noisyBorderedVarianceIntervals(const Eigen::MatrixXd& rhs,
     const Extended w_lo =
         (sigma2 > 0.0) ? (Extended(1) / sigma2_ext) : Extended(0);
 
+    Eigen::MatrixXd rhs_projected;
+    const Eigen::MatrixXd* rhs_effective = &rhs;
+    if (bordered_deflation_) {
+        rhs_projected = bordered_deflation_->projectRows(rhs);
+        rhs_effective = &rhs_projected;
+    }
+
     for (Eigen::Index column = 0; column < rhs.cols(); ++column) {
         const Extended prior = static_cast<Extended>(prior_diag(column));
-        const ExtendedVector k_vec = rhs.col(column).cast<Extended>();
+        const ExtendedVector k_vec =
+            rhs_effective->col(column).cast<Extended>();
         const Extended k_norm = k_vec.norm();
 
         ExtendedVector y_q(rk), w_q(rk), alpha(rk);

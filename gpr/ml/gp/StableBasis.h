@@ -43,6 +43,7 @@
 
 #include "gpr/linalg/MpiContext.h"
 #include "gpr/ml/gp/ExtendedReal.h"
+#include "gpr/ml/gp/RigidNullDeflation.h"
 
 namespace gpr {
 namespace linalg {
@@ -402,6 +403,14 @@ public:
                                    double sv_rtol = 1e-13,
                                    double sv_abs_tol = 0.0,
                                    double sv_chop_tol = 0.0);
+    // Lift a deflated dual-kernel factorization back into full N-row
+    // observation space while keeping Sr_, rank_, and the deflated N_r x N_r
+    // bordered kernel K_r from the deflated solve, along with the orthogonal
+    // projector needed to project query cross-covariances for certification.
+    void liftFromDeflatedSubspace(Eigen::Index full_rows,
+                                  Eigen::MatrixXd lifted_psi,
+                                  const detail::RigidDeflationState& deflation,
+                                  double extra_assembly_error = 0.0);
     // Rank-block update of a dual-kernel HS-SVD factorization. The appended
     // kernel is K_+ = [[K_old, cross_old_new], [cross_old_new^T, new_kernel]],
     // where K_old is represented by old_basis. The update diagonalizes only the
@@ -587,13 +596,20 @@ public:
     /// and counts as uncertified.
     static double floorLatentVariance(double latent, double error_bound,
                                       SchurFloorReport* report) noexcept;
+    [[nodiscard]] Eigen::Index borderedKernelOrder() const noexcept
+    {
+        return bordered_deflation_ ? bordered_deflation_->deflated_rows
+                                   : Psi_.rows();
+    }
+
     /// Whether this factorization retained the exact assembled kernel needed
     /// by noisyBorderedVarianceIntervals. Design-only factorizations are not
     /// eligible for certification.
     [[nodiscard]] bool supportsBorderedVarianceInterval() const noexcept
     {
-        return bordered_kernel_.rows() == Psi_.rows() &&
-               bordered_kernel_.cols() == Psi_.rows();
+        const Eigen::Index expected = borderedKernelOrder();
+        return bordered_kernel_.rows() == expected &&
+               bordered_kernel_.cols() == expected;
     }
     // Diagonal of (K + sigma2 I)^-1 in the HS-SVD observation basis:
     //   inv_diag_i = sigma2^-1 * (1 - sum_j Psi_ij^2 S_j^2/(S_j^2+sigma2)).
@@ -1133,6 +1149,7 @@ private:
     Eigen::MatrixXd cached_spectrum_evecs_;
     Eigen::MatrixXd bordered_kernel_;
     double bordered_assembly_error_ = 0.0;
+    std::shared_ptr<const detail::RigidDeflationState> bordered_deflation_;
     mutable BorderedCacheState bordered_cache_;
     double condition_number_ = 0.0;
 };

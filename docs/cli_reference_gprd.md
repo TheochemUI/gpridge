@@ -110,6 +110,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-no-output-norm [<BOOL>]` | bool | `false` | Disable output (energy/force target) normalization. |
 | `--gp-output-scale-floor [<BOOL>]` | bool | `false` | Floor the output standardization scale at the energy the gradient data imply. |
 | `--gp-zbl-prior-mean [<BOOL>]` | bool | `false` | Use the switched ZBL residual prior mean. |
+| `--gp-rigid-null-deflation [<BOOL>]` | bool | `false` | Deflate rigid-motion nullspace modes from free-system training kernels (default=false; requires `--principled-nugget` false; unsupported on ScaLAPACK). |
 | `--gp-ff-prior-mean [<BOOL>]` | bool | `false` | Teng Morse force-field prior. |
 | `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the dimer and the measured P-RFO walk. One of bfgs, sr1, bofill. Default bofill. The summary always prints the secant counters. |
 | `--secant-hessian-consistency [<BOOL>]` | bool | `false` | Compare the GP Hessian action with the true-force secant and buy one force probe when they disagree. Default false. |
