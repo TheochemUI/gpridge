@@ -1797,19 +1797,19 @@ class OCINEBResult:
         ...
     @property
     def band_midpoint_evaluated(self) -> bool:
-        """Surrogate midpoint check of the returned band (certifyBandMidpoints)."""
+        """Whether certifyBandMidpoints evaluated the returned band."""
         ...
     @property
     def band_midpoint_holds(self) -> bool:
-        """Whether the surrogate midpoint check of the returned band holds."""
+        """Whether each segment midpoint energy upper bound is at most the climbing-image energy."""
         ...
     @property
     def band_midpoint_excess(self) -> float:
-        """Surrogate midpoint check of the returned band (certifyBandMidpoints)."""
+        """Mean E_mid - E_ci (eV) on the segment with the highest energy upper bound."""
         ...
     @property
     def band_midpoint_segment(self) -> int:
-        """Surrogate midpoint check of the returned band (certifyBandMidpoints)."""
+        """Index of the segment with the highest energy upper bound, or -1 when none."""
         ...
     @property
     def ci_index_certified(self) -> bool:
