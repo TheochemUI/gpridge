@@ -103,7 +103,8 @@ fields.
 |       2 | =LinearAlgebra.mode=, =threads= and =trainingProductLibrary=           |
 |       3 | =InputParameters.potentialConfig=: the oracle's settings as an rgpot =PotentialConfig= |
 |       4 | =InputParameters.oraclePlugin=. A version 4 message that omits =gpr.prior= still reads as zeros, as does every older message and a legacy =gprd_params= message |
-|       5 | Canonical dimer defaults publish =prior.nu = 20= and =prior.s2 = 1=. Only a version 5 message that omits =gpr.prior= reads as those values. =currentSchemaVersion= is the one line to edit if another change claims version 5 first. GP initialization rejects a non-positive nu or s2 |
+|       5 | =NebParams.vibrationalStencil= and =DimerParams.vibrationalStencil=: =full= or =vibrational=. An omitted =gpr.prior= still reads as zeros |
+|       6 | Canonical dimer defaults publish =prior.nu = 20= and =prior.s2 = 1=. Only a version 6 message that omits =gpr.prior= reads as those values. GP initialization rejects a non-positive nu or s2 |
 
 * Evolution rules
 
