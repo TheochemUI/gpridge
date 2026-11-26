@@ -1,0 +1,1 @@
+The R and Julia packages load the installed librgpot SONAME from pkg-config and from the library itself. Julia package tests run on 1.10 and 1.11. The wheel-metadata policy test takes its version from meson.build.
