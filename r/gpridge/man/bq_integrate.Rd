@@ -16,7 +16,15 @@ bq_integrate(bq, lower, upper, report = FALSE)
 \item{report}{Logical; request the full integral report.}
 }
 \value{
-The value returned by `gpr_bq_integrate_checked`.
+For `report = FALSE`, a list with `mean` and `variance` from
+  `gpr_bq_integrate_checked`. For `report = TRUE`, a list of the
+  `gpr_bq_integral_report_t` fields from
+  `gpr_bq_integrate_report_checked`: `mean`, `variance`, `std_dev`,
+  `prior_integral_variance`, `explained_variance`,
+  `mean_shift_variance`, `aleatoric_variance`, `epistemic_variance`,
+  `hyperparameter_variance`, `loo_calibration_scale`,
+  `tp_variance_scale`, `condition_number`, `effective_nugget`, and
+  `quadrature_models`.
 }
 \description{
 Integrate the scalar GP over a box
