@@ -2538,14 +2538,14 @@ NB_MODULE(_core, m) {
       .value("SADDLE", htst::Kind::Saddle);
 
   nb::enum_<htst::Status>(m, "HtstStatus", nb::is_arithmetic(),
-                        "Outcome of a half (ABI 1.20).")
+                          "Outcome of a half (ABI 1.20).")
       .value("OK", htst::Status::Ok)
       .value("NOT_CONVERGED", htst::Status::NotConverged)
       .value("WRONG_INDEX", htst::Status::WrongIndex)
       .value("UNAVAILABLE", htst::Status::Unavailable);
 
   nb::enum_<htst::Source>(m, "HtstSource", nb::is_arithmetic(),
-                        "Where a half's Hessian came from (ABI 1.20).")
+                          "Where a half's Hessian came from (ABI 1.20).")
       .value("REFINED", htst::Source::Refined)
       .value("MEASURED", htst::Source::Measured)
       .value("STENCIL", htst::Source::Stencil)
