@@ -117,6 +117,7 @@ static void test_hssvd_backend(void)
     /* {0} is DEFAULT, which keeps the library HS-SVD selection. */
     {
         gpr_model_config_t zero = {0};
+        zero.prior_s2 = 1.0;
         CHECK(zero.use_hssvd_backend == GPR_HSSVD_BACKEND_DEFAULT);
         CHECK(zero.optim_alg == GPR_OPT_SCG);
         CHECK(gpr_model_init(model, &zero, atoms) == GPR_SUCCESS);

@@ -43,6 +43,7 @@
 #include "gpr/linalg/MpiContext.h"
 #include "gpr/linalg/ProbeExecutor.h"
 #include "gpr/prior/CovalentBondPrior.h"
+#include "gpr/prior/PriorScale.h"
 #include "laplace/ScopedKernelState.h"
 #include "laplace/SliceSampler.h"
 #include "laplace/SteinVariational.h"
@@ -929,6 +930,15 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     configureFFPriorMean(this->atoms_config);
     fps_options.history = parameters.fps_history.value;
     fps_options.metric = parameters.fps_metric.value;
+    // Classic joint [E, F] profiles evaluate PriorSqrtt, which divides by nu,
+    // and both profiles read s2 for prior scales.
+    if (usesClassicJointEnergyForcePrior(model_profile_) &&
+        (!sexpat_cov_func || !sexpat_cov_func->useLogNormalMagnPrior())) {
+        requirePositiveFinitePriorParameter("prior", "nu",
+                                            parameters.prior_nu.value);
+    }
+    requirePositiveFinitePriorParameter("prior", "s2",
+                                        parameters.prior_s2.value);
     PriorBase prior_parameters;
 
     use_precision_ = parameters.use_precision.value;
@@ -1032,6 +1042,11 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
 
 void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
 {
+    if (usesClassicJointEnergyForcePrior(profile) && initialized_ &&
+        sexpat_cov_func && !sexpat_cov_func->useLogNormalMagnPrior()) {
+        requirePositiveFinitePriorParameter(
+            "prior", "nu", sexpat_cov_func->getPriorParametersSqrtt().getNu());
+    }
     if (atomic_environment_model_ && model_profile_ != profile)
         invalidateLikelihoodNoiseDependentState();
     model_profile_ = profile;
@@ -1184,6 +1199,14 @@ void GaussianProcessRegression::setHyperparameters(
     const bool needs_output_statistics = true;
     const bool needs_prior_scale_update =
         sexpat_cov_func != nullptr && !fixed_chart;
+
+    // Every later use of the kernel assumes it is allocated. Reject a
+    // missing one before the first dereference, including the classic
+    // nu check below.
+    if (sexpat_cov_func == nullptr) {
+        throw std::invalid_argument(
+            "Sexpat covariance function is not allocated");
+    }
 
 #ifndef NDEBUG
     gpr::assertMsg(const_cov_fun != nullptr,
@@ -1518,6 +1541,21 @@ void GaussianProcessRegression::setHyperparameters(
         // (setHierarchicalAnchorMask), the others keep what they had.
         applyPopulationPrior(conf_info, ls_k,
                              use_ls_prior ? ls_prior_s2_log : 0.0);
+    }
+
+    // nu is the configured degrees of freedom of the classic Student-t
+    // prior, not a data-seeded hyperparameter. The magnitude density
+    // divides by it whenever that prior is active, including when this
+    // call does not rescale s2. Only a classic profile evaluates that
+    // density, so a non-positive nu is rejected there rather than
+    // replaced. An extended model, and a classic model on the log-normal
+    // magnitude prior, keeps its unused prior untouched. The covariance
+    // function was rejected above when missing, before this dereference.
+    if (usesClassicJointEnergyForcePrior(model_profile_) &&
+        !sexpat_cov_func->useLogNormalMagnPrior()) {
+        requirePositiveFinitePriorParameter(
+            "Student-t prior", "nu",
+            sexpat_cov_func->getPriorParametersSqrtt().getNu());
     }
 
     if (update_sqrt_prior && std::isfinite(target_variance) &&

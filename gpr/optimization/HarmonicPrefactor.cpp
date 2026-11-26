@@ -376,7 +376,9 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
     for (int round = 0;; ++round) {
         const Spectrum s = spectrum(corrected, x, options);
         const Eigen::Index modes = s.eigenvalues.size();
-        if (!s.finite || !s.eigenvalues.allFinite()) {
+        // No vibrational complement leaves an empty spectrum. summarize
+        // reports that; reducing the empty vector is undefined.
+        if (modes == 0 || !s.finite || !s.eigenvalues.allFinite()) {
             half = summarize(s, x, kind, options, 0.0);
             half.n_measured = static_cast<int>(S.cols());
             half.oracle_calls = calls;
