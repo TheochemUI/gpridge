@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 294 flags.
+The page lists 295 flags.
 
 ## Build and invoke
 

@@ -486,6 +486,21 @@ test(
     timeout: 300,
 )
 
+fortran_fes_test = executable(
+    'test_fortran_free_energy_surrogate',
+    files('../fortran/gpr_optim.f90', 'fortran/FreeEnergySurrogateTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test(
+    'test_fortran_free_energy_surrogate',
+    fortran_fes_test,
+    env: test_env,
+    timeout: 300,
+)
+
 # The C API from strict C99: the header must compile as C without warnings,
 # and a real search runs through C callbacks.
 add_languages('c', required: true)
@@ -955,6 +970,21 @@ if host_machine.system() == 'linux'
         cpp_args: test_args,
     )
     test('test_likelihood_storage', likelihood_storage_test, env: test_env)
+    # Interposes the glibc malloc, so it is linked alone.
+    free_energy_train_guarantee_test = executable(
+        'test_free_energy_train_guarantee',
+        'gpr/bo/FreeEnergyTrainGuaranteeTest.cpp',
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test(
+        'test_free_energy_train_guarantee',
+        free_energy_train_guarantee_test,
+        env: test_env,
+        timeout: 300,
+    )
     environment_runtime_fixture = shared_library(
         'environment_runtime_fixture',
         'gpr/linalg/EnvironmentRuntimeFixture.cpp',
@@ -1176,6 +1206,7 @@ test_array = [  #
     ['test_capi_bq', files('gpr/capi/CapiBqTest.cpp')],
     ['test_capi_bq_coverage', files('gpr/capi/CapiBqCoverageTest.cpp')],
     ['test_capi_bq_wrapper', files('gpr/capi/CapiBqWrapperTest.cpp')],
+    ['test_capi_fes', files('gpr/capi/CapiFesTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_hssvd_neb', files('gpr/capi/CapiHssvdNebTest.cpp')],
@@ -1281,6 +1312,11 @@ test_array = [  #
         'test_bayesian_quadrature_hyper_state',
         files('gpr/bo/BayesianQuadratureHyperStateTest.cpp'),
     ],
+    [
+        'test_free_energy_surrogate',
+        files('gpr/bo/FreeEnergySurrogateTest.cpp'),
+    ],
+    ['test_free_energy_rate', files('gpr/bo/FreeEnergyRateTest.cpp')],
     ['test_radial_derivative', files('gpr/bo/RadialDerivativeTest.cpp')],
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
@@ -2286,6 +2322,10 @@ foreach test : test_array
             'test_team_kernel_threads',
             'test_rff_feature_selection',
             'test_hssvd_cholesky_agreement',
+            # 25 to 71 s each under the ASan and UBSan job.
+            'test_free_energy_surrogate',
+            'test_free_energy_rate',
+            'test_capi_fes',
             'test_capi_harmonic_prefactor',
             'test_cholesky_schur_tolerance',
         ] ? 300 : 30,

@@ -7,6 +7,7 @@
 #include <Rinternals.h>
 #include <gpr/capi/gpr_optim_c.h>
 #include <limits.h>
+#include <math.h>
 #include <string.h>
 
 /* The C API returns this context through its user-data pointer. An R error is
@@ -4301,6 +4302,308 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
     Rf_error("unknown Bayesian quadrature operation '%s'", op);
 }
 
+/* ---- Free-energy surrogate (ABI 1.23) ---------------------------------- */
+
+static gpr_fes_t as_fes(SEXP ext)
+{
+    if (TYPEOF(ext) != EXTPTRSXP ||
+        R_ExternalPtrTag(ext) != Rf_install("gpr_fes") ||
+        R_ExternalPtrAddr(ext) == NULL)
+        Rf_error("expected a live gpr_fes handle");
+    return (gpr_fes_t)R_ExternalPtrAddr(ext);
+}
+
+static void fes_finalizer(SEXP ext)
+{
+    gpr_fes_t p =
+        TYPEOF(ext) == EXTPTRSXP ? (gpr_fes_t)R_ExternalPtrAddr(ext) : NULL;
+    if (p) {
+        gpr_fes_destroy(p);
+        R_ClearExternalPtr(ext);
+    }
+}
+
+#define FES_INT(target, list, name)                   \
+    do {                                              \
+        SEXP v = list_elt(list, name);                \
+        if (v != R_NilValue) target = require_int(v); \
+    } while (0)
+#define FES_DBL(target, list, name)                      \
+    do {                                                 \
+        SEXP v = list_elt(list, name);                   \
+        if (v != R_NilValue) target = require_double(v); \
+    } while (0)
+
+static void fes_model_config_update(gpr_model_config_t* c, SEXP x)
+{
+    FES_DBL(c->sigma2, x, "sigma2");
+    FES_DBL(c->jitter_sigma2, x, "jitter_sigma2");
+    FES_DBL(c->magn_sigma2, x, "magn_sigma2");
+    FES_DBL(c->const_sigma2, x, "const_sigma2");
+    FES_DBL(c->prior_mu, x, "prior_mu");
+    FES_DBL(c->prior_nu, x, "prior_nu");
+    FES_DBL(c->prior_s2, x, "prior_s2");
+    {
+        SEXP v = list_elt(x, "optim_alg");
+        if (v != R_NilValue) c->optim_alg = (gpr_optim_alg_t)require_int(v);
+    }
+    FES_INT(c->max_iter, x, "max_iter");
+    FES_DBL(c->tol_func, x, "tol_func");
+    FES_DBL(c->tol_sol, x, "tol_sol");
+    FES_INT(c->report_level, x, "report_level");
+    FES_DBL(c->tp_hyperprior_a, x, "tp_hyperprior_a");
+    FES_DBL(c->tp_hyperprior_b, x, "tp_hyperprior_b");
+    FES_INT(c->use_zbl_prior_mean, x, "use_zbl_prior_mean");
+    FES_INT(c->use_ff_prior_mean, x, "use_ff_prior_mean");
+}
+
+static SEXP gpridge_fes_config_defaults(void)
+{
+    gpr_fes_config_t c;
+    const char* names[] = {"struct_size", "kernel", "ard"};
+    SEXP e[3], out;
+    int status = gpr_fes_config_init(&c, sizeof c);
+    if (status) gpr_r_error(status);
+    PROTECT(e[0] = scalar_real((double)c.struct_size));
+    PROTECT(e[1] = scalar_int((int)c.kernel));
+    PROTECT(e[2] = scalar_int(c.ard));
+    PROTECT(out = named_list(names, e, 3));
+    UNPROTECT(4);
+    return out;
+}
+
+static void fes_rate_config_update(gpr_fes_rate_config_t* c, SEXP x)
+{
+    SEXP seed = list_elt(x, "seed");
+    FES_INT(c->posterior_samples, x, "posterior_samples");
+    if (seed != R_NilValue) {
+        double v = require_double(seed);
+        if (v < 0 || v > 9007199254740992.0 || v != floor(v))
+            Rf_error("seed must be an integer in [0, 2^53]");
+        c->seed = (uint64_t)v;
+    }
+    FES_DBL(c->beta, x, "beta");
+    FES_DBL(c->credible_mass, x, "credible_mass");
+    FES_DBL(c->saddle_tolerance, x, "saddle_tolerance");
+}
+
+static SEXP gpridge_fes_rate_config_defaults(void)
+{
+    gpr_fes_rate_config_t c;
+    const char* names[] = {"struct_size",   "posterior_samples", "seed", "beta",
+                           "credible_mass", "saddle_tolerance"};
+    SEXP e[6], out;
+    int status = gpr_fes_rate_config_init(&c, sizeof c);
+    if (status) gpr_r_error(status);
+    PROTECT(e[0] = scalar_real((double)c.struct_size));
+    PROTECT(e[1] = scalar_int(c.posterior_samples));
+    PROTECT(e[2] = scalar_real((double)c.seed));
+    PROTECT(e[3] = scalar_real(c.beta));
+    PROTECT(e[4] = scalar_real(c.credible_mass));
+    PROTECT(e[5] = scalar_real(c.saddle_tolerance));
+    PROTECT(out = named_list(names, e, 6));
+    UNPROTECT(7);
+    return out;
+}
+
+#undef FES_INT
+#undef FES_DBL
+
+static SEXP gpridge_fes_create(SEXP dimension, SEXP model, SEXP config,
+                               SEXP grad_noise_var)
+{
+    gpr_model_config_t m = gpr_model_config_defaults();
+    gpr_fes_config_t c;
+    gpr_fes_t p;
+    SEXP ext, klass, v;
+    const double* noise = NULL;
+    size_t noise_len = 0;
+    int status = gpr_fes_config_init(&c, sizeof c);
+    if (status) gpr_r_error(status);
+    fes_model_config_update(&m, model);
+    if ((v = list_elt(config, "kernel")) != R_NilValue)
+        c.kernel = (gpr_bq_kernel_t)require_int(v);
+    if ((v = list_elt(config, "ard")) != R_NilValue) c.ard = require_int(v);
+    if (grad_noise_var != R_NilValue) {
+        if (TYPEOF(grad_noise_var) != REALSXP)
+            Rf_error("grad_noise_var must be numeric");
+        noise = REAL(grad_noise_var);
+        noise_len = (size_t)Rf_length(grad_noise_var);
+    }
+    p = gpr_fes_create(require_int(dimension), &m, &c, noise, noise_len);
+    if (!p) gpr_r_error(gpr_last_status());
+    PROTECT(ext = R_MakeExternalPtr(p, Rf_install("gpr_fes"), R_NilValue));
+    R_RegisterCFinalizerEx(ext, fes_finalizer, TRUE);
+    PROTECT(klass = Rf_mkString("gpr_fes"));
+    Rf_setAttrib(ext, R_ClassSymbol, klass);
+    UNPROTECT(2);
+    return ext;
+}
+
+static SEXP gpridge_fes_dimension(SEXP ext)
+{
+    return scalar_int(gpr_fes_dimension(as_fes(ext)));
+}
+
+static SEXP gpridge_fes_n_observations(SEXP ext)
+{
+    return scalar_int(gpr_fes_n_observations(as_fes(ext)));
+}
+
+static SEXP gpridge_fes_noise_from_weights(SEXP weights, SEXP reference,
+                                           SEXP min_relative)
+{
+    SEXP out;
+    int status, n;
+    if (TYPEOF(weights) != REALSXP) Rf_error("weights must be numeric");
+    n = Rf_length(weights);
+    PROTECT(out = Rf_allocVector(REALSXP, n));
+    status = gpr_fes_noise_from_weights_checked(
+        REAL(weights), (size_t)n, Rf_asReal(reference), Rf_asReal(min_relative),
+        REAL(out), (size_t)n, n);
+    if (status) gpr_r_error(status);
+    UNPROTECT(1);
+    return out;
+}
+
+static double* fes_rows(SEXP x, const char* what, int* n, int* d)
+{
+    double* rows;
+    if (!Rf_isMatrix(x) || TYPEOF(x) != REALSXP)
+        Rf_error("%s must be a numeric matrix", what);
+    *n = Rf_nrows(x);
+    *d = Rf_ncols(x);
+    rows = (double*)R_alloc((size_t)*n * (size_t)*d, sizeof(double));
+    copy_rows(REAL(x), *n, *d, rows);
+    return rows;
+}
+
+static SEXP gpridge_fes_train(SEXP ext, SEXP s, SEXP F, SEXP F_noise_var,
+                              SEXP grad_F, SEXP grad_noise_var,
+                              SEXP grad_present)
+{
+    gpr_fes_t fes = as_fes(ext);
+    int n, d, gn, gd, i, status;
+    double* points = fes_rows(s, "s", &n, &d);
+    const double *noise = NULL, *grad = NULL, *grad_noise = NULL;
+    uint8_t* flags = NULL;
+    size_t noise_len = 0, grad_len = 0, grad_noise_len = 0, flags_len = 0;
+    if (TYPEOF(F) != REALSXP) Rf_error("F must be numeric");
+    if (F_noise_var != R_NilValue) {
+        if (TYPEOF(F_noise_var) != REALSXP)
+            Rf_error("F_noise_var must be numeric");
+        noise = REAL(F_noise_var);
+        noise_len = (size_t)Rf_length(F_noise_var);
+    }
+    if (grad_F != R_NilValue) {
+        grad = fes_rows(grad_F, "grad_F", &gn, &gd);
+        if (gn != n || gd != d)
+            Rf_error("grad_F must be a %d x %d matrix like s, not %d x %d", n,
+                     d, gn, gd);
+        grad_len = (size_t)gn * (size_t)gd;
+    }
+    if (grad_noise_var != R_NilValue) {
+        grad_noise = fes_rows(grad_noise_var, "grad_noise_var", &gn, &gd);
+        if (gn != n || gd != d)
+            Rf_error(
+                "grad_noise_var must be a %d x %d matrix like s, not %d x %d",
+                n, d, gn, gd);
+        grad_noise_len = (size_t)gn * (size_t)gd;
+    }
+    if (grad_present != R_NilValue) {
+        if (TYPEOF(grad_present) != LGLSXP)
+            Rf_error("grad_present must be logical");
+        if (Rf_length(grad_present) != n)
+            Rf_error("grad_present must hold one flag per row of s");
+        flags_len = (size_t)Rf_length(grad_present);
+        flags = (uint8_t*)R_alloc(flags_len > 0 ? flags_len : 1, 1);
+        for (i = 0; i < (int)flags_len; ++i) {
+            if (LOGICAL(grad_present)[i] == NA_LOGICAL)
+                Rf_error("grad_present must not contain NA");
+            flags[i] = LOGICAL(grad_present)[i] ? 1 : 0;
+        }
+    }
+    status = gpr_fes_train_checked(fes, points, (size_t)n * (size_t)d, REAL(F),
+                                   (size_t)Rf_length(F), noise, noise_len, grad,
+                                   grad_len, grad_noise, grad_noise_len, flags,
+                                   flags_len, n, d);
+    if (status) gpr_r_error(status);
+    return ext;
+}
+
+static SEXP gpridge_fes_predict(SEXP ext, SEXP s, SEXP gradient, SEXP variance)
+{
+    gpr_fes_t fes = as_fes(ext);
+    int n, d, i, j, status;
+    const int want_grad = Rf_asLogical(gradient) == 1;
+    const int want_var = Rf_asLogical(variance) == 1;
+    double* points = fes_rows(s, "s", &n, &d);
+    double* grad_rows = NULL;
+    const char* names[] = {"mean", "gradient", "variance"};
+    SEXP e[3], out;
+    PROTECT(e[0] = Rf_allocVector(REALSXP, n));
+    PROTECT(e[1] = want_grad ? Rf_allocMatrix(REALSXP, n, d) : R_NilValue);
+    PROTECT(e[2] = want_var ? Rf_allocVector(REALSXP, n) : R_NilValue);
+    if (want_grad)
+        grad_rows = (double*)R_alloc((size_t)n * (size_t)d, sizeof(double));
+    status = gpr_fes_predict_batch_checked(
+        fes, points, (size_t)n * (size_t)d, REAL(e[0]), (size_t)n, grad_rows,
+        want_grad ? (size_t)n * (size_t)d : 0, want_var ? REAL(e[2]) : NULL,
+        want_var ? (size_t)n : 0, n, d);
+    if (status) gpr_r_error(status);
+    if (want_grad)
+        for (i = 0; i < n; ++i)
+            for (j = 0; j < d; ++j)
+                REAL(e[1])[i + j * n] = grad_rows[i * d + j];
+    PROTECT(out = named_list(names, e, 3));
+    UNPROTECT(4);
+    return out;
+}
+
+static SEXP gpridge_fes_rate_path(SEXP ext, SEXP path, SEXP reactant,
+                                  SEXP product, SEXP diffusion, SEXP config)
+{
+    gpr_fes_t fes = as_fes(ext);
+    gpr_fes_rate_config_t c;
+    gpr_fes_rate_report_t r;
+    int n, d, status;
+    double* rows = fes_rows(path, "path", &n, &d);
+    const char* names[] = {
+        "barrier_mean",        "barrier_std",       "barrier_lower",
+        "barrier_upper",       "prefactor_mean",    "prefactor_std",
+        "rate_mean",           "rate_std",          "rate_lower",
+        "rate_upper",          "samples_requested", "samples_accepted",
+        "saddle_gradient_norm"};
+    SEXP e[13], out;
+    if (TYPEOF(diffusion) != REALSXP) Rf_error("diffusion must be numeric");
+    status = gpr_fes_rate_config_init(&c, sizeof c);
+    if (status) gpr_r_error(status);
+    fes_rate_config_update(&c, config);
+    memset(&r, 0, sizeof r);
+    r.struct_size = sizeof r;
+    status = gpr_fes_rate_path_checked(
+        fes, rows, (size_t)n * (size_t)d, n, d, require_int(reactant) - 1,
+        require_int(product) - 1, REAL(diffusion), (size_t)Rf_length(diffusion),
+        &c, &r);
+    if (status) gpr_r_error(status);
+    PROTECT(e[0] = scalar_real(r.barrier_mean));
+    PROTECT(e[1] = scalar_real(r.barrier_std));
+    PROTECT(e[2] = scalar_real(r.barrier_lower));
+    PROTECT(e[3] = scalar_real(r.barrier_upper));
+    PROTECT(e[4] = scalar_real(r.prefactor_mean));
+    PROTECT(e[5] = scalar_real(r.prefactor_std));
+    PROTECT(e[6] = scalar_real(r.rate_mean));
+    PROTECT(e[7] = scalar_real(r.rate_std));
+    PROTECT(e[8] = scalar_real(r.rate_lower));
+    PROTECT(e[9] = scalar_real(r.rate_upper));
+    PROTECT(e[10] = scalar_int(r.samples_requested));
+    PROTECT(e[11] = scalar_int(r.samples_accepted));
+    PROTECT(e[12] = scalar_real(r.saddle_gradient_norm));
+    PROTECT(out = named_list(names, e, 13));
+    UNPROTECT(14);
+    return out;
+}
+
 static const R_CallMethodDef CallEntries[] = {
     {"gpridge_derivative_options_defaults",
      (DL_FUNC)&gpridge_derivative_options_defaults, 0},
@@ -4372,6 +4675,17 @@ static const R_CallMethodDef CallEntries[] = {
      0},
     {"gpridge_bq_create", (DL_FUNC)&gpridge_bq_create, 1},
     {"gpridge_bq_call", (DL_FUNC)&gpridge_bq_call, 3},
+    {"gpridge_fes_config_defaults", (DL_FUNC)&gpridge_fes_config_defaults, 0},
+    {"gpridge_fes_rate_config_defaults",
+     (DL_FUNC)&gpridge_fes_rate_config_defaults, 0},
+    {"gpridge_fes_create", (DL_FUNC)&gpridge_fes_create, 4},
+    {"gpridge_fes_dimension", (DL_FUNC)&gpridge_fes_dimension, 1},
+    {"gpridge_fes_n_observations", (DL_FUNC)&gpridge_fes_n_observations, 1},
+    {"gpridge_fes_noise_from_weights", (DL_FUNC)&gpridge_fes_noise_from_weights,
+     3},
+    {"gpridge_fes_train", (DL_FUNC)&gpridge_fes_train, 7},
+    {"gpridge_fes_predict", (DL_FUNC)&gpridge_fes_predict, 4},
+    {"gpridge_fes_rate_path", (DL_FUNC)&gpridge_fes_rate_path, 6},
     {"gpridge_atoms_simple", (DL_FUNC)&gpridge_atoms_simple, 1},
     {"gpridge_atoms_create", (DL_FUNC)&gpridge_atoms_create, 6},
     {"gpridge_atoms_n_moving", (DL_FUNC)&gpridge_atoms_n_moving, 1},
