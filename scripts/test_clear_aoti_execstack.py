@@ -116,6 +116,9 @@ def main() -> int:
         # Merged rgpot#430 carries the Metatomic variance fix and retains
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "fdf862ace9d504f438132c8745a30d214d00e8bf",
+        # develop with the rgconf schema and ORCACPot, retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "4a5a73212d650c73733c6b6751bc6d3d84675120",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(

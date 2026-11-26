@@ -119,8 +119,7 @@ struct GPRSetup {
     // Condition-number cap for the principled nugget. 0 (or <=1) means use
     // detail::principledKappaMaxDefault(). Was env GPR_KAPPA_MAX.
     double kappa_max;
-    // MAP hyperparameter prior weight mode (full default = weight 1; annealed
-    // ties it to the signal-variance barrier strength).
+    // MAP hyperparameter prior weight mode (annealed default; full = weight 1).
     // Applied to ScgOptimizationSettings when setParameters(GPRSetup) runs.
     MapPriorWeightMode map_prior_weight_mode;
     // When true, MAP optimizers use PriorSqrtt/PriorT|Gaussian params from
@@ -143,7 +142,7 @@ struct GPRSetup {
         ls_prior = false;
         principled_nugget = false;
         kappa_max = 0.;
-        map_prior_weight_mode = MapPriorWeightMode::Full;
+        map_prior_weight_mode = MapPriorWeightMode::Annealed;
         map_use_configured_priors = false;
     }
 };
@@ -252,7 +251,7 @@ struct ScgOptimizationSettings {
     double tail_lower_barrier;
     ScgCurvatureMode curvature_mode;
     GPModelProfile model_profile;
-    /// Full (default) or annealed prior weight; see MapPriorWeightMode.
+    /// Annealed (default) or full prior weight; see MapPriorWeightMode.
     MapPriorWeightMode map_prior_weight_mode;
     /// When true, MAP objective uses configured PriorSqrtt params on magnSigma2
     /// instead of the half-Cauchy default (from setPriorParametersSqrtt).
@@ -295,7 +294,7 @@ struct ScgOptimizationSettings {
         curvature_mode = ScgCurvatureMode::EXACT;
         stationarity_step_stop = false;
         model_profile = GPModelProfile::EXTENDED;
-        map_prior_weight_mode = MapPriorWeightMode::Full;
+        map_prior_weight_mode = MapPriorWeightMode::Annealed;
         map_use_configured_magn_prior = false;
         map_use_lognormal_magn_prior = false;
         map_magn_prior_mu = 0.;
@@ -625,6 +624,8 @@ struct InputParameters {
         "laplace_skip_scg_threshold", 0.0};
     KeyValuePair<bool> use_training_geometry_handle = {
         "use_training_geometry_handle", true};
+    KeyValuePair<bool> use_rigid_null_deflation = {"use_rigid_null_deflation",
+                                                   false};
     KeyValuePair<bool> profile_predict_mean = {"profile_predict_mean", false};
     KeyValuePair<bool> profile_energy_split = {"profile_energy_split", false};
     KeyValuePair<bool> profile_gradient_split = {"profile_gradient_split",
@@ -637,9 +638,16 @@ struct InputParameters {
     KeyValuePair<int> scalapack_nprow = {"scalapack_nprow", 0};
     KeyValuePair<std::string> cutlass_plugin_path = {"cutlass_plugin_path", ""};
 
+    // Zero is not a sentinel. PriorSqrtt and PriorT divide by nu and s2,
+    // and initialize rejects a non-positive value. initialize() copies this
+    // (prior_mu, prior_nu, prior_s2) triple onto the Student-t magnitude,
+    // Gaussian length-scale, and log-normal priors as their initial
+    // parameters; data-bearing setHyperparameters() then overwrites
+    // Student-t s2 with target_variance and Gaussian s2 with
+    // seed_length_scale_^2 rather than keeping a single shared scale.
     KeyValuePair<double> prior_mu = {"prior_mu", 0.};
-    KeyValuePair<double> prior_nu = {"prior_nu", 0.};
-    KeyValuePair<double> prior_s2 = {"prior_s2", 0.};
+    KeyValuePair<double> prior_nu = {"prior_nu", 20.};
+    KeyValuePair<double> prior_s2 = {"prior_s2", 1.};
 
     KeyValuePair<DistanceMetricType> es_dist_metric = {"es_dist_metric",
                                                        DistanceMetricType::EMD};
@@ -791,6 +799,8 @@ struct InputParameters {
         log_man << nprune_vals.key << " : " << nprune_vals.value << "\n";
         log_man << prune_threshold.key << " : " << prune_threshold.value
                 << "\n";
+        log_man << use_rigid_null_deflation.key << " : "
+                << use_rigid_null_deflation.value << "\n";
     }
 };
 

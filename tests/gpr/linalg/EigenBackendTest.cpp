@@ -6,6 +6,7 @@
 
 #include <cmath>
 
+#include "../../../gpr/capi/gpr_optim_c.h"
 #include "../../../gpr/linalg/Backend.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"
@@ -65,6 +66,32 @@ TEST(EigenBackendTest, CholeskyPD)
             EXPECT_NEAR(reconstructed(i, j), C(i, j), 1e-12);
         }
     }
+}
+
+TEST(EigenBackendTest, BackendNameMatchesCompileBackend)
+{
+#ifdef GPR_LINALG_SLATE
+    EXPECT_STREQ(gpr_backend_name(), "slate");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 1);
+#elif defined(GPR_LINALG_SCALAPACK)
+    EXPECT_STREQ(gpr_backend_name(), "scalapack");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 1);
+#elif defined(GPR_LINALG_KOKKOS)
+    EXPECT_STREQ(gpr_backend_name(), "kokkos");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#elif defined(GPR_LINALG_CUSOLVER)
+    EXPECT_STREQ(gpr_backend_name(), "cusolver");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#elif defined(GPR_LINALG_CHOLMOD)
+    EXPECT_STREQ(gpr_backend_name(), "cholmod");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#elif defined(GPR_LINALG_STDPAR)
+    EXPECT_STREQ(gpr_backend_name(), "stdpar");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#else
+    EXPECT_STREQ(gpr_backend_name(), "eigen");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#endif
 }
 
 TEST(EigenBackendTest, CholeskyReadsTheSelectedLowerTriangle)
@@ -226,6 +253,33 @@ TEST(EigenBackendTest, CholeskyInverse)
             EXPECT_NEAR(I(i, j), expected, 1e-12);
         }
     }
+}
+
+TEST(EigenBackendTest, RankLocalDenseFactorTraceUsesEigen)
+{
+    // The SVGD particle gradient holds a dense LLT on this rank.
+    // trace_solve_product and dense_factor_inverse_trace solve that
+    // factor with Eigen. They must not call the backend solve: under
+    // ScaLAPACK that solve scatters the factor into the distributed
+    // cache.
+    const gpr::EigenMatrix covariance = make_spd_3x3();
+    const Eigen::LLT<gpr::EigenMatrix> factor(covariance);
+    ASSERT_EQ(factor.info(), Eigen::Success);
+    const gpr::EigenMatrix lower = factor.matrixL();
+    ASSERT_GT(lower.size(), 0);
+    gpr::EigenMatrix derivative(3, 3);
+    derivative << 0.4, 0.1, 0.0, 0.1, -0.2, 0.05, 0.0, 0.05, 0.3;
+
+    const double traced = gpr::linalg::trace_solve_product(lower, derivative);
+    const double reference = (covariance.inverse() * derivative).trace();
+    EXPECT_NEAR(traced, reference, 1e-10);
+
+    const double inverse_trace = gpr::linalg::dense_factor_inverse_trace(lower);
+    EXPECT_NEAR(inverse_trace, covariance.inverse().trace(), 1e-10);
+    const gpr::EigenMatrix identity = gpr::EigenMatrix::Identity(3, 3);
+    EXPECT_DOUBLE_EQ(
+        inverse_trace,
+        lower.triangularView<Eigen::Lower>().solve(identity).squaredNorm());
 }
 
 TEST(EigenBackendTest, TraceProduct)

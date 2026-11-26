@@ -1,0 +1,1 @@
+A climbing-image walk that has stopped above the force tolerance keeps its dimer handoff until the dimer is leased. A fixed-point grant is no longer dropped while the information gate is still waiting for training growth.

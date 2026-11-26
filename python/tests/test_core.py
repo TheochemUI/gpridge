@@ -304,6 +304,14 @@ class TestDefaultParameters:
         params = gpr_optim.default_parameters()
         assert params["laplace_skip_scg_threshold"] == 0.0
         assert params["use_training_geometry_handle"] is True
+        assert params["use_rigid_null_deflation"] is False
+        assert gpr_optim.default_gpr_parameters()["use_rigid_null_deflation"] is False
+        gp = gpr_optim._core.GaussianProcessRegression()
+        assert gp.rigid_null_deflation_enabled() is False
+        gp.set_rigid_null_deflation(True)
+        assert gp.rigid_null_deflation_enabled() is True
+        gp.set_rigid_null_deflation(False)
+        assert gp.rigid_null_deflation_enabled() is False
         assert params["profile_predict_mean"] is False
         assert params["profile_energy_split"] is False
         assert params["profile_gradient_split"] is False

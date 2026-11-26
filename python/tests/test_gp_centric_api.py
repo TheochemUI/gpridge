@@ -1416,12 +1416,17 @@ def test_gpdimer_run_propagates_core_convergence(monkeypatch):
     from gpr_optim.dimer import GPDimer
     from gpr_optim.gp import GaussianProcess
 
+    seen = []
+
     class _ConvergedCoreDimer:
         def initialize(self, params, init_obs, init_middle, orient, cfg):
             self.init_middle = init_middle
 
         def get_gpr_model(self):
             return None
+
+        def set_vibrational_stencil(self, mode):
+            seen.append(mode)
 
         def execute(self, potential):
             return None
@@ -1447,6 +1452,7 @@ def test_gpdimer_run_propagates_core_convergence(monkeypatch):
     dimer = GPDimer(atoms, oracle=object(), gp=GaussianProcess())
 
     assert dimer.run(fmax=0.1, steps=2) is True
+    assert seen == ["full"]
     assert dimer.converged is True
     assert dimer.oracle_calls == 4
     assert dimer.outer_iterations == 2
@@ -1501,6 +1507,8 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
         def set_model_profile(self, value):
             internal_calls.append(("model_profile", value))
 
+    seen = []
+
     class _CoreDimer:
         def initialize(self, params, init_obs, init_middle, orient, cfg):
             assert init_obs.R.shape == (1, 6)
@@ -1509,6 +1517,9 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
 
         def get_gpr_model(self):
             return FakeInternalGP()
+
+        def set_vibrational_stencil(self, mode):
+            seen.append(mode)
 
         def execute(self, potential):
             return None
@@ -1548,6 +1559,7 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
     dimer = GPDimer(atoms, oracle=object(), gp=gp)
 
     assert dimer.run(fmax=0.1, steps=1) is False
+    assert seen == ["full"]
     assert ("delta", True) in internal_calls
     assert ("delta_uh_min_diag", gp.chain.delta_uh_min_diag) in internal_calls
     assert ("delta_max_ratio", gp.chain.delta_max_ratio) in internal_calls
@@ -1570,12 +1582,17 @@ def test_gpdimer_run_rejects_wrong_final_coordinate_width(monkeypatch):
     from gpr_optim.dimer import GPDimer
     from gpr_optim.gp import GaussianProcess
 
+    seen = []
+
     class _BadCoreDimer:
         def initialize(self, params, init_obs, init_middle, orient, cfg):
             return None
 
         def get_gpr_model(self):
             return None
+
+        def set_vibrational_stencil(self, mode):
+            seen.append(mode)
 
         def execute(self, potential):
             return None
@@ -1590,3 +1607,4 @@ def test_gpdimer_run_rejects_wrong_final_coordinate_width(monkeypatch):
 
     with pytest.raises(RuntimeError, match="final coordinate vector"):
         dimer.run(fmax=0.1, steps=1)
+    assert seen == ["full"]

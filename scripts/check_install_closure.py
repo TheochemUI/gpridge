@@ -29,9 +29,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEARCH = [".", "include"]
 INCLUDE_RE = re.compile(r'#include\s+"([^"]+)"')
-INSTALL_SHIMS_RE = re.compile(
-    r"\binstall_subdir\s*\(\s*['\"]include/gpr_optim['\"]"
-)
+INSTALL_SHIMS_RE = re.compile(r"\binstall_subdir\s*\(\s*['\"]include/gpr_optim['\"]")
 
 
 def resolve(inc: str, includer_dir: str) -> str | None:

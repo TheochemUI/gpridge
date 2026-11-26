@@ -12,9 +12,11 @@
 /// is asked for. rgpot's own loader (EnginePotential::load in rgpot-core)
 /// also reads a fifth symbol, rgpot_engine_abi_stamp, and accepts the
 /// same major and layout revision when the plugin minor is at most its
-/// own RGPOT_ENGINE_ABI_MINOR. It reads a library without the symbol as
-/// {1, 0, 1} and refuses it. This test still requires the loaded stamp
-/// to equal the header macros.
+/// own RGPOT_ENGINE_ABI_MINOR. A library without the symbol is served as
+/// {1, 0, 1} without the later optional symbols. A newer minor (for
+/// example "engine ABI stamp 1.12 (layout 1) cannot serve host stamp 1.11
+/// (layout 1)") or a different major or layout is refused. This test
+/// still requires the loaded stamp to equal the header macros.
 ///
 /// Those contracts live in other repositories, so nothing here fails when
 /// they break. These pin them from this side: a change that drops a symbol,
@@ -108,14 +110,17 @@ TEST_F(GprEngineLoaderContract, ReportsTheAbiVersionEonCompilesAgainst)
            "refuses the library on a mismatch";
 }
 
-TEST_F(GprEngineLoaderContract, ReportsTheAbiStampTheRgpotLoaderRequires)
+TEST_F(GprEngineLoaderContract, ReportsTheAbiStampOfThePinnedHeader)
 {
     using stamp_fn = RgpotEngineAbiStamp (*)();
     auto stamp_of =
         reinterpret_cast<stamp_fn>(dlsym(handle_, "rgpot_engine_abi_stamp"));
     ASSERT_NE(stamp_of, nullptr)
-        << "rgpot's loader reads a library without rgpot_engine_abi_stamp as "
-           "{1, 0, 1} and refuses it";
+        << "rgpot's loader serves a library without rgpot_engine_abi_stamp "
+           "as {1, 0, 1} without the later optional symbols; a newer minor "
+           "(for example \"engine ABI stamp 1.12 (layout 1) cannot serve "
+           "host stamp 1.11 (layout 1)\") or a different major or layout "
+           "is refused";
     const RgpotEngineAbiStamp stamp = stamp_of();
     EXPECT_EQ(stamp.abi_major, RGPOT_ENGINE_ABI_VERSION);
     EXPECT_EQ(stamp.abi_minor, RGPOT_ENGINE_ABI_MINOR);

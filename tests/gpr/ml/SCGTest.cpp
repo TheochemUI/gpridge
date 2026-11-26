@@ -1259,6 +1259,46 @@ TEST_F(SCGTest, RgminScgNoIterationLimitConverges)
     EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
 }
 
+TEST_F(SCGTest, RgminScgReportsItsStepsWhenAStopRequestFollowsTheRun)
+{
+    // A stop request raised once the minimizer has returned takes the early
+    // return after the run, with every step already taken. Those steps are
+    // the fit's work and must be reported. rgmin fills its report on
+    // success only, so a run that ends in an error status reports none.
+    auto run = [](int stop_after_polls, int& polls) {
+        ScgFixtureData data;
+        setupScgFixture(data);
+        data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+        data.settings.common.tolerance_func = 1e-8;
+        data.settings.common.tolerance_sol = 1e-8;
+        data.settings.common.max_iter = 0;
+        data.settings.common.report_level = 0;
+        data.settings.common.stop_requested = [&polls, stop_after_polls] {
+            return ++polls > stop_after_polls;
+        };
+        funcmin::RgminScg optimizer;
+        optimizer.setAlgorithmSettings(data.settings);
+        optimizer.optimize(
+            data.x, data.x_ind, data.y, data.w,
+            &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+            data.model, 0.0);
+        return std::make_pair(optimizer.failedOptim,
+                              optimizer.completedIterations);
+    };
+
+    int free_polls = 0;
+    const auto free_run = run(std::numeric_limits<int>::max(), free_polls);
+    ASSERT_FALSE(free_run.first);
+    // rgmin SCG on this fixture takes 54 steps; the objective polls the stop
+    // request once per evaluation and the optimizer once after the run.
+    EXPECT_EQ(free_run.second, 54);
+
+    int stopped_polls = 0;
+    const auto stopped_run = run(free_polls - 1, stopped_polls);
+    EXPECT_TRUE(stopped_run.first);
+    EXPECT_EQ(stopped_run.second, 54);
+}
+
 TEST_F(SCGTest, ClassicGpFitIsStationaryForTheModelPrior)
 {
     for (const auto profile:
