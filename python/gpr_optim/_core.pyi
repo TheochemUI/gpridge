@@ -633,6 +633,127 @@ class BayesianModelAveraging:
     def total_models(self) -> int: ...
     def weights(self) -> list[float]: ...
 
+# ---------- Posterior derivatives and harmonic prefactors ----------
+
+class EnergyUnit(IntEnum):
+    """Energy unit tag of a model's training data (no conversion)."""
+
+    NATIVE = 0
+    EV = 1
+    HARTREE = 2
+    KCAL_PER_MOL = 3
+    KJ_PER_MOL = 4
+
+class LengthUnit(IntEnum):
+    """Length unit tag of a model's training data (no conversion)."""
+
+    NATIVE = 0
+    ANGSTROM = 1
+    BOHR = 2
+    NANOMETER = 3
+
+class DerivativeStatus(Enum):
+    OK = 0
+    INVALID_ARGUMENT = 1
+    NOT_TRAINED = 2
+    UNSUPPORTED = 3
+    OUT_OF_SUPPORT = 4
+
+class DerivativeOptions:
+    """Options of the batched posterior-derivative primitives."""
+
+    struct_size: int
+    energy_unit: EnergyUnit
+    length_unit: LengthUnit
+    project_rigid: bool
+    max_energy_std: float
+    variance_step: float
+    def __init__(self) -> None: ...
+
+class DerivativeReport:
+    """Report of a posterior-derivative call. Variances are probabilistic
+    estimates, never certificates."""
+
+    struct_size: int
+    status: DerivativeStatus
+    message: str
+    energy_unit: EnergyUnit
+    length_unit: LengthUnit
+    n_points: int
+    projected: bool
+    max_energy_std: float
+    max_energy_std_point: int
+    max_translation_residual: float
+    max_rotation_residual: float
+    factor_appended: int
+    def ok(self) -> bool: ...
+
+class HtstMode(IntEnum):
+    REFINED = 0
+    MEASURED = 1
+    SURROGATE = 2
+
+class HtstKind(IntEnum):
+    MINIMUM = 0
+    SADDLE = 1
+
+class HtstStatus(IntEnum):
+    OK = 0
+    NOT_CONVERGED = 1
+    WRONG_INDEX = 2
+    UNAVAILABLE = 3
+
+class HtstSource(IntEnum):
+    REFINED = 0
+    MEASURED = 1
+    STENCIL = 2
+    SURROGATE = 3
+    CONDITIONED = 4
+
+class HtstPoint(IntEnum):
+    REACTANT = 0
+    TRANSITION = 1
+    PRODUCT = 2
+
+class HtstOptions:
+    """Harmonic prefactor options (gpr_htst_options_t)."""
+
+    struct_size: int
+    enabled: bool
+    mode: HtstMode
+    project_translation: bool
+    project_rotation: bool
+    max_measured: int
+    omega_scale: float
+    tolerance: float
+    fd_step: float
+    variance_step: float
+    def __init__(self) -> None: ...
+
+class HtstHalf:
+    """One side of ln nu = ln_sum(minimum) - ln_sum(saddle)."""
+
+    struct_size: int
+    status: HtstStatus
+    kind: HtstKind
+    source: HtstSource
+    n_coords: int
+    n_projected: int
+    n_modes: int
+    n_negative: int
+    oracle_calls: int
+    n_measured: int
+    converged: bool
+    ln_sum: float
+    ln_sum_std: float
+    imaginary_frequency: float
+    omega_scale: float
+    frequencies: NDArray[np.float64]
+    measured: list[int]
+    message: str
+
+HTST_OMEGA_EV_ANGSTROM_AMU: float
+
 class GaussianProcessRegression:
     """Low-level GP regression class. Most users want gpr_optim.GaussianProcess
     instead, which wraps this with an ASE-friendly interface."""
@@ -831,6 +952,61 @@ class GaussianProcessRegression:
     @property
     def failed_optimizer(self) -> bool: ...
     def get_num_potential_calls(self) -> int: ...
+    def mean_hessian_batch(
+        self,
+        points: NDArray[np.float64],
+        options: DerivativeOptions = ...,
+        residuals: bool = False,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64] | None, DerivativeReport]:
+        """Exact posterior-mean Hessians (B, d, d) at the rows of points."""
+        ...
+    def mean_hessian_action_batch(
+        self,
+        points: NDArray[np.float64],
+        vectors: NDArray[np.float64],
+        options: DerivativeOptions = ...,
+    ) -> tuple[NDArray[np.float64], DerivativeReport]:
+        """Posterior-mean Hessian actions for vectors of shape (B, k, d)."""
+        ...
+    def hessian_bilinear_covariance(
+        self,
+        points: NDArray[np.float64],
+        left: NDArray[np.float64],
+        right: NDArray[np.float64],
+        options: DerivativeOptions = ...,
+    ) -> tuple[NDArray[np.float64], DerivativeReport]:
+        """Posterior covariance of v_i^T H w_j per point (an estimate)."""
+        ...
+    def hessian_trace_variance(
+        self,
+        points: NDArray[np.float64],
+        weights: NDArray[np.float64],
+        options: DerivativeOptions = ...,
+    ) -> tuple[NDArray[np.float64], DerivativeReport]:
+        """Posterior variance of tr(A dH) per point (an estimate)."""
+        ...
+    def posterior_variance_batch(
+        self, points: NDArray[np.float64], options: DerivativeOptions = ...
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], DerivativeReport]:
+        """Posterior energy and gradient variance at the rows of points."""
+        ...
+    def condition_fixed(
+        self,
+        training: Observation,
+        added: Observation,
+        queries: NDArray[np.float64],
+        options: DerivativeOptions = ...,
+        hessian: NDArray[np.float64] | None = None,
+        hvp: Callable[[NDArray[np.float64]], NDArray[np.float64]] | None = None,
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        DerivativeReport,
+    ]:
+        """Condition on added at fixed hyperparameters, predict at queries."""
+        ...
 
 class StudentTProcessRegression(GaussianProcessRegression):
     """Student-t process variant with heavier-tailed observation noise."""
@@ -1141,6 +1317,12 @@ class GPNEBResult:
         """Flat positions of image ``i`` in Angstrom; the reactant is 0.
 
         Raises ``IndexError`` unless ``0 <= i < len(image_energies())``."""
+        ...
+    def prefactor(self, point: HtstPoint) -> HtstHalf:
+        """The HTST half this search computed at ``point``.
+
+        Raises ``UnsupportedError`` when this search did not compute that
+        point. A later search does not replace it."""
         ...
 
 class OCINEBResult:
@@ -1685,6 +1867,10 @@ def set_library_serial(enabled: bool) -> None:
     """Select Eigen serial factor/solves (True) or OpenMP panel kernels (False)."""
     ...
 
+def build_info() -> dict[str, str]:
+    """Digest and SOURCE_DATE_EPOCH compiled from gpr_sbom_digest.h."""
+    ...
+
 def version_components() -> tuple[int, int, int]:
     """Return (major, minor, patch) of the loaded library."""
     ...
@@ -1757,3 +1943,43 @@ def initialize_atoms_config(
     Populates atoms_mov, atoms_froz_inactive, pairtype, etc. after the
     caller has set positions / is_frozen / id / atomic_nrs.
     """
+
+def htst_half_from_hessian(
+    hessian: NDArray[np.float64],
+    x: NDArray[np.float64],
+    kind: HtstKind,
+    options: HtstOptions = ...,
+    masses: NDArray[np.float64] | None = None,
+) -> HtstHalf:
+    """HTST half of a caller-supplied Hessian (source MEASURED)."""
+    ...
+
+def htst_half(
+    x: NDArray[np.float64],
+    kind: HtstKind,
+    model: GaussianProcessRegression | None = None,
+    oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]]
+    | None = None,
+    options: HtstOptions = ...,
+    masses: NDArray[np.float64] | None = None,
+) -> HtstHalf:
+    """HTST half at x: REFINED, MEASURED or SURROGATE per options.mode."""
+    ...
+
+def htst_ln_prefactor(minimum: HtstHalf, saddle: HtstHalf) -> tuple[float, float]:
+    """(ln nu, std) = ln_sum(minimum) - ln_sum(saddle)."""
+    ...
+
+def request_prefactor(
+    options: HtstOptions | None = None,
+    masses: NDArray[np.float64] | None = None,
+) -> None:
+    """Opt this thread's later searches into prefactor halves.
+
+    Searches stay off until this call. None sets enabled = 1 and SURROGATE.
+    """
+    ...
+
+def search_prefactor(point: HtstPoint) -> HtstHalf:
+    """The HTST half of this thread's last search at point."""
+    ...

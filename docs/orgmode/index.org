@@ -145,6 +145,7 @@ Recipes for one task each.
    howto/gp_settings
    howto/training_policy
    howto/irc_certificate
+   howto/rate_prefactors
    howto/python_usage
    howto/tprocess
    howto/free_energy_surrogate
@@ -158,6 +159,7 @@ Recipes for one task each.
    howto/hpc
    howto/determinism
    howto/reproducing
+   howto/sbom
    howto/profiling
 
 .. toctree::
