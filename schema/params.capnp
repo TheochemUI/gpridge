@@ -51,13 +51,12 @@ $Cxx.namespace("gpr::schema");
 # 4, InputParameters.oraclePlugin. A version 4 message that omits gpr.prior
 # still reads as zeros, as does every earlier version and a legacy
 # gprd_params message.
-# 5, NebParams.vibrationalStencil and DimerParams.vibrationalStencil,
-# GprModel.useRigidNullDeflation, and the canonical dimer defaults
-# prior_nu=20 and prior_s2=1.
+# 5, NebParams.vibrationalStencil and DimerParams.vibrationalStencil, and
+# the canonical dimer defaults prior_nu=20 and prior_s2=1.
 # A message whose schemaVersion is at least 5 that omits gpr.prior reads
 # as those defaults. Nothing converts an older omitted prior, and GP
 # initialization rejects a non-positive nu or s2 by name.
-# 6, Uncertainty.stablePosteriorVariance.
+# 6, Uncertainty.stablePosteriorVariance and GprModel.useRigidNullDeflation.
 # =====================================================================
 
 const currentSchemaVersion :UInt16 = 6;
