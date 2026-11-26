@@ -5359,8 +5359,14 @@ NB_MODULE(_core, m) {
             !oracle.is_none() ? python_gradient(nb::cast<nb::callable>(oracle))
                               : htst::GradientOracle{};
         const htst::Options core = options.core(masses);
-        if (options.mode == htst::Mode::Measured)
-          return padded(htst::measured(gradient, x, kind, core), x.size());
+        if (options.mode == htst::Mode::Measured) {
+          const htst::Options measured_options =
+              model != nullptr ? htst::geometryOptions(
+                                     core, model->getAtomsConfig(), x.size())
+                               : core;
+          return padded(htst::measured(gradient, x, kind, measured_options),
+                        x.size());
+        }
         if (options.mode == htst::Mode::Surrogate)
           return padded(htst::surrogate(*model, x, kind, core), x.size());
         return padded(htst::refined(*model, gradient, x, kind, core), x.size());

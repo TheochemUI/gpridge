@@ -2464,10 +2464,12 @@ int gpr_htst_half_from_hessian_checked(
  * @brief The half at x from a trained model and an oracle.
  *
  * The mode of options picks the Hessian: REFINED needs both, MEASURED
- * only the oracle (model may be NULL), SURROGATE only the model (oracle
- * may be NULL). measured_out, when non-NULL, receives n_coords flags in
- * the order of frequencies_out: 1 for a mode at least 99% inside the
- * oracle-measured directions. A failed oracle returns GPR_ERR_ORACLE.
+ * only the oracle (model may be NULL; when non-NULL and initialized, its
+ * geometry projection and mass rules apply as in REFINED and SURROGATE),
+ * SURROGATE only the model (oracle may be NULL). measured_out, when non-NULL,
+ * receives n_coords flags in the order of frequencies_out: 1 for a mode at
+ * least 99% inside the oracle-measured directions. A failed oracle returns
+ * GPR_ERR_ORACLE.
  */
 int gpr_htst_half(gpr_model_t model, gpr_oracle_fn oracle, void* user_data,
                   const gpr_htst_options_t* options, const double* masses,
