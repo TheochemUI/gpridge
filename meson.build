@@ -2954,13 +2954,14 @@ if get_option('with_tests')
         build_rpath: gprn_rpath,
     )
     # AnnealStageIsCompiledByDefault asserts the anneal stage was compiled.
-    # -Duse_anneal=disabled is a real configuration (it is how a build
-    # without rgmin configures), so the assertion is not part of that suite.
+    # get_option('use_anneal').enabled() is false for auto as well as
+    # disabled, and auto still compiles the stage when rgmin is present.
+    # The suite follows -DUSE_ANNEAL, the define this binary is built with.
     # CanonicalArgvIsThePublicationBand applies the publication command,
     # which names --hyperparameter-mode rgmin:lbfgs. That solver is absent
     # when rgmin is disabled.
     gprn_cli_exclude = []
-    if not get_option('use_anneal').enabled()
+    if not gpr_optim_args.contains('-DUSE_ANNEAL')
         gprn_cli_exclude += ['GprnCliTest.AnnealStageIsCompiledByDefault']
     endif
     if not gpr_optim_args.contains('-DUSE_RGMIN')
