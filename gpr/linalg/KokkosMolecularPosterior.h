@@ -59,7 +59,8 @@ public:
                              const std::vector<int>& type_group,
                              const std::vector<int>& group_slot);
     void predict(const EigenMatrix& rows, const Eigen::VectorXd& channels,
-                 Eigen::VectorXd* mean, Eigen::VectorXd* variance);
+                 Eigen::VectorXd* mean, Eigen::VectorXd* variance,
+                 bool stable_variance = false);
     void setTargets(const Eigen::VectorXd& targets);
     bool valid() const noexcept;
     Eigen::Index order() const noexcept;

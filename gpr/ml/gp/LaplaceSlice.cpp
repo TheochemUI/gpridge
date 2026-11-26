@@ -1014,7 +1014,8 @@ bool GaussianProcessRegression::ensureLaplaceDeltaCache()
     }
     const bool factor_ready =
         hasTrainingCholeskyFactor(energy_and_gradient.size());
-    if (b.size() != energy_and_gradient.size() || !factor_ready) {
+    if (b.size() != activeFactorOrder(energy_and_gradient.size()) ||
+        !factor_ready) {
         // The MAP factor can live in the owned distributed solve slot.
         // Reconstruct it only when that factor is absent or belongs to
         // another model.

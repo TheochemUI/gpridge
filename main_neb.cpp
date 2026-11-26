@@ -383,6 +383,12 @@ struct CliArgs {
     bool seed_full_chain = false;           // --seed-full-chain
     int evals_per_iter = 1;                 // --oie-evals
     unsigned int seed = 42;                 // --seed
+    std::string secant_hessian_method = "bofill";
+    bool secant_hessian_consistency = false;
+    bool secant_quadratic_mean = false;
+    bool secant_seed_curvature = false;
+    double secant_consistency_tolerance = 0.25;
+    double secant_fd_step = 1.0e-3;
     const char* output = "gpr_neb_out.h5";  // --output
     const char* con_output = nullptr;       // --write-con neb.con (multi-
                                             // frame readcon spec-v3 path
@@ -493,6 +499,7 @@ struct CliArgs {
     // it uses with gprd.
     const char* uncertainty_mode = nullptr;      // --uncertainty-mode
     std::string variance_convention = "latent";  // --gp-variance-convention
+    bool stable_posterior_variance = false;      // --stable-posterior-variance
     const char* hyperparameter_mode = nullptr;   // --hyperparameter-mode
     const char* rgsaddle_library = nullptr;      // --rgsaddle-library
     const char* index_test = nullptr;            // --index-test dimer|lanczos
@@ -530,7 +537,8 @@ struct CliArgs {
     bool disable_output_norm = false;    // --gp-no-output-norm
     bool output_scale_floor = false;     // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;     // --gp-zbl-prior-mean
-    bool use_ff_prior_mean = false;      // --gp-ff-prior-mean
+    bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
+    bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
     bool gp_learn_noise = false;         // --gp-learn-noise (NLML only)
     double gp_robust_nu = 0.0;           // --gp-robust-nu (0 = Gaussian)
     bool gp_fit_step_stop = true;        // --gp-fit-step-stop
@@ -1019,6 +1027,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Reported posterior variance: latent (nugget-free, every backend agrees) "
      "or "
      "predictive (classic get_variance.m, nugget included). Default latent."},
+    {"GP model", "--stable-posterior-variance",
+     "Use cancellation-free posterior variances and the local spectral floor. "
+     "TOML key uncertainty.stable_posterior_variance. Default false."},
     {"GP model", "--uncertainty-mode <mode>",
      "One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, "
      "bma. Default map when unset. Unknown non-null values exit with an "
@@ -1054,6 +1065,29 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--seed-full-chain <bool>",
      "Seed GP training data from the full initial chain rather than "
      "only the endpoints. Default false."},
+    {"GP model", "--secant-hessian-method <bfgs|sr1|bofill>",
+     "True-gradient secant update for the band relaxation, the climbing "
+     "image and a climbing-image dimer. Default bofill. The summary always "
+     "prints the secant counters."},
+    {"GP model", "--secant-hessian-consistency <bool>",
+     "Compare the band GP's Hessian action with the true-force secant and "
+     "buy one force probe on mismatch. Default false."},
+    {"GP model", "--secant-quadratic-mean <bool>",
+     "Use the secant quadratic as the band GP mean, added to a ZBL or Morse "
+     "prior when that prior is on. With more than one intermediate image, "
+     "gpNEB turns this mean off and prints \"[secant-quadratic] mean disabled "
+     "across band images; consistency and curvature seeds remain enabled\"; "
+     "consistency checks and curvature seeds stay as requested. One "
+     "intermediate image keeps the requested mean. Default false."},
+    {"GP model", "--secant-seed-curvature <bool>",
+     "Seed the inner-relaxation scale, the climbing direction and dimer or "
+     "P-RFO curvature from true-force secants. Saddle seeds reject bfgs, "
+     "which retains only positive curvature and can erase the negative mode. "
+     "Default false."},
+    {"GP model", "--secant-consistency-tolerance <fraction>",
+     "Relative directional mismatch threshold. Default 0.25."},
+    {"GP model", "--secant-fd-step <angstrom>",
+     "One-sided true-force HVP displacement. Default 0.001."},
     {"GP model", "--no-seed-full-chain",
      "Force --seed-full-chain off without taking a value."},
     {"GP model", "--gp-model-profile <profile>",
@@ -1081,6 +1115,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-no-output-norm <bool>",
      "Disable output (energy/force target) normalization. Default "
      "false."},
+    {"GP model", "--gp-rigid-null-deflation <bool>",
+     "Deflate per-geometry rigid-motion nullspace modes from the free-system "
+     "kernel before factorization. Incompatible with --principled-nugget true "
+     "(pass --principled-nugget false) and rejected on ScaLAPACK builds. "
+     "Default false."},
     {"GP model", "--gp-virtual-obs <bool>",
      "Enable conditioning-only virtual observations at internal-trust "
      "clip points. Default false."},
@@ -1744,7 +1783,8 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     }
 
     gpr::neb::GPNEBConfig neb_cfg;
-    gpr::io::applyNebConfigFromCapnp(params, neb_cfg);
+    gpr::io::applyNebConfigFromCapnp(params, neb_cfg,
+                                     /*validate_rigid_deflation=*/false);
     gpr::neb::OCINEBConfig oci_cfg;
     gpr::io::applyOciConfigFromCapnp(params, oci_cfg);
     gpr::io::MetatomicConfigFields meta_cfg;
@@ -1835,6 +1875,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.use_delta_method = neb_cfg.use_delta_method;
     a.rff_features = neb_cfg.rff_features;
     a.rff_force_tol_fraction = neb_cfg.rff_force_tol_fraction;
+    a.stable_posterior_variance = neb_cfg.stable_posterior_variance;
     a.use_hssvd_solver = neb_cfg.use_hssvd_solver;
     a.use_hssvd_objective_contractions =
         neb_cfg.use_hssvd_objective_contractions;
@@ -1852,6 +1893,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.profile_energy_split = params.getGpr().getProfileEnergySplit();
     a.profile_gradient_split = params.getGpr().getProfileGradientSplit();
     a.use_zbl_prior_mean = neb_cfg.use_zbl_prior_mean;
+    a.use_rigid_null_deflation = neb_cfg.use_rigid_null_deflation;
     a.scalapack_block_size = neb_cfg.scalapack_block_size;
     a.scalapack_nprow = neb_cfg.scalapack_nprow;
     a.linalg_mode = neb_cfg.linalg_mode;
@@ -2288,6 +2330,9 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     strOpt("--gp-variance-convention", a.variance_convention);
+    parser.add(Option("--stable-posterior-variance").handler([&a]() {
+        a.stable_posterior_variance = true;
+    }));
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
     cstrOpt("--index-test", a.index_test);
@@ -2297,6 +2342,12 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--trust-metric", a.trust_metric);
     boolOpt("--seed-full-chain", a.seed_full_chain);
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
+    strOpt("--secant-hessian-method", a.secant_hessian_method);
+    boolOpt("--secant-hessian-consistency", a.secant_hessian_consistency);
+    boolOpt("--secant-quadratic-mean", a.secant_quadratic_mean);
+    boolOpt("--secant-seed-curvature", a.secant_seed_curvature);
+    doubleOpt("--secant-consistency-tolerance", a.secant_consistency_tolerance);
+    doubleOpt("--secant-fd-step", a.secant_fd_step);
     strOpt("--gp-model-profile", a.model_profile);
     boolOpt("--gp-nonperiodic", a.gp_nonperiodic);
     boolOpt("--gp-seed-con-forces", a.gp_seed_con_forces);
@@ -2323,6 +2374,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-pair-cutoff", a.gp_pair_cutoff);
     doubleOpt("--gp-pair-cutoff-width", a.gp_pair_cutoff_width);
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
+    boolOpt("--gp-rigid-null-deflation", a.use_rigid_null_deflation);
     boolOpt("--gp-ff-prior-mean", a.use_ff_prior_mean);
     boolOpt("--gp-learn-noise", a.gp_learn_noise);
     doubleOpt("--gp-robust-nu", a.gp_robust_nu);
@@ -2557,6 +2609,8 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << "--max-wall-seconds must be finite and nonnegative\n";
         std::exit(1);
     }
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        a.use_rigid_null_deflation, a.principled_nugget);
     if (!a.dump_cli_args && (!a.reactant_file || !a.product_file)) {
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
@@ -2690,6 +2744,12 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("acquisition", std::string(magic_enum::enum_name(a.acquisition)));
     add("use_three_phase_picker", bstr(a.use_three_phase_picker));
     add("seed_full_chain", bstr(a.seed_full_chain));
+    add("secant_hessian_method", a.secant_hessian_method);
+    add("secant_hessian_consistency", bstr(a.secant_hessian_consistency));
+    add("secant_quadratic_mean", bstr(a.secant_quadratic_mean));
+    add("secant_seed_curvature", bstr(a.secant_seed_curvature));
+    add("secant_consistency_tolerance", dstr(a.secant_consistency_tolerance));
+    add("secant_fd_step", dstr(a.secant_fd_step));
     add("evals_per_iter", std::to_string(a.evals_per_iter));
     add("seed", std::to_string(a.seed));
     add("linalg_threads", std::to_string(a.linalg_threads));
@@ -2739,6 +2799,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
     add("variance_convention", a.variance_convention);
+    add("stable_posterior_variance", bstr(a.stable_posterior_variance));
     add("hyperparameter_mode", cstr(a.hyperparameter_mode));
     add("rgsaddle_library", cstr(a.rgsaddle_library));
     add("index_test", cstr(a.index_test));
@@ -2768,6 +2829,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("disable_output_norm", bstr(a.disable_output_norm));
     add("output_scale_floor", bstr(a.output_scale_floor));
     add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
+    add("use_rigid_null_deflation", bstr(a.use_rigid_null_deflation));
     add("use_ff_prior_mean", bstr(a.use_ff_prior_mean));
     add("gp_learn_noise", bstr(a.gp_learn_noise));
     add("gp_robust_nu", dstr(a.gp_robust_nu));
@@ -3136,15 +3198,17 @@ makeGpSetup(
     bool reactive_types = false, bool gp_nonperiodic = false,
     std::function<void(gpr::InputParameters&)> configure_parameters = {},
     double frozen_activation_distance = 0.0, int nn_frozen = 0,
-    bool nn_auto = true, bool evict_frozen = false)
+    bool nn_auto = true, bool evict_frozen = false,
+    bool use_rigid_null_deflation = false)
 {
     return [reactant_path, environment_types_path, use_prune,
             scalapack_block_size, scalapack_nprow, profile_predict_mean,
             profile_energy_split, profile_gradient_split, gp_opt_tol,
             gp_report_level, product_path, reactive_types, gp_nonperiodic,
             configure_parameters = std::move(configure_parameters),
-            frozen_activation_distance, nn_frozen, nn_auto, evict_frozen](
-               gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
+            frozen_activation_distance, nn_frozen, nn_auto, evict_frozen,
+            use_rigid_null_deflation](gpr::InputParameters& params,
+                                      gpr::AtomsConfiguration& atoms) {
         ::gpr::readcon_abi::requireCompatibleLibrary();
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -3252,6 +3316,7 @@ makeGpSetup(
         params.profile_predict_mean.value = profile_predict_mean;
         params.profile_energy_split.value = profile_energy_split;
         params.profile_gradient_split.value = profile_gradient_split;
+        params.use_rigid_null_deflation.value = use_rigid_null_deflation;
         if (configure_parameters) configure_parameters(params);
     };
 }
@@ -3906,6 +3971,28 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_three_phase_picker = cli.use_three_phase_picker;
     config.imspe_refit_skip_relative_tol = cli.imspe_refit_skip_relative_tol;
     config.seed_full_chain = cli.seed_full_chain;
+    if (cli.secant_hessian_method == "bfgs")
+        config.secant_hessian.method = gpr::optim::SecantHessianMethod::BFGS;
+    else if (cli.secant_hessian_method == "sr1")
+        config.secant_hessian.method = gpr::optim::SecantHessianMethod::SR1;
+    else if (cli.secant_hessian_method == "bofill")
+        config.secant_hessian.method = gpr::optim::SecantHessianMethod::Bofill;
+    else
+        throw std::invalid_argument(
+            "--secant-hessian-method requires bfgs, sr1, or bofill");
+    if (!std::isfinite(cli.secant_consistency_tolerance) ||
+        cli.secant_consistency_tolerance < 0.0)
+        throw std::invalid_argument(
+            "--secant-consistency-tolerance must be finite and nonnegative");
+    if (!std::isfinite(cli.secant_fd_step) || !(cli.secant_fd_step > 0.0))
+        throw std::invalid_argument(
+            "--secant-fd-step must be finite and positive");
+    config.secant_hessian.consistency_check = cli.secant_hessian_consistency;
+    config.secant_hessian.quadratic_prior_mean = cli.secant_quadratic_mean;
+    config.secant_hessian.seed_curvature = cli.secant_seed_curvature;
+    config.secant_hessian.consistency_relative_tolerance =
+        cli.secant_consistency_tolerance;
+    config.secant_hessian.finite_difference_step = cli.secant_fd_step;
     config.evals_per_iter = cli.evals_per_iter;
     config.record_band_trace = cli.trace_band_history;
     config.record_band_trace_geometry =
@@ -3993,7 +4080,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.disable_output_normalization = cli.disable_output_norm;
     config.output_scale_floor = cli.output_scale_floor;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
+    config.use_rigid_null_deflation = cli.use_rigid_null_deflation;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
+    config.stable_posterior_variance = cli.stable_posterior_variance;
     config.learn_likelihood_noise = cli.gp_learn_noise;
     config.robust_nu = cli.gp_robust_nu;
     config.fit_step_stop = cli.gp_fit_step_stop;
@@ -4239,6 +4328,8 @@ static int runGprn(int argc, char** argv)
     pot::resetOracleEvaluations();
 
     auto cli = parseCli(argc, argv);
+    gpr::linalg::configureStablePosteriorVariance(
+        cli.stable_posterior_variance);
     gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     gpr::linalg::configureTileThreads(cli.linalg_threads);
@@ -4940,7 +5031,8 @@ static int runGprn(int argc, char** argv)
             cli.profile_gradient_split, cli.gp_opt_tol, cli.gp_report_level,
             cli.product_file, cli.gp_reactive_types, cli.gp_nonperiodic,
             std::move(configure_parameters), cli.gp_frozen_activation_distance,
-            cli.nn_frozen, cli.nn_auto, cli.evict_frozen);
+            cli.nn_frozen, cli.nn_auto, cli.evict_frozen,
+            cli.use_rigid_null_deflation);
     }
 
     // Per-image atom-id tracking (readcon spec-v3 column 5). Every
@@ -5644,6 +5736,9 @@ static int runGprn(int argc, char** argv)
                   << ", dimer=" << oracle_summary.dimer
                   << ", certificate=" << oracle_summary.certificate
                   << ", transition=" << oracle_summary.transition << ")\n";
+        gpr::optim::writeSecantCurvatureCounts(
+            std::cout, session_owner ? session_owner->secantCounts()
+                                     : gpr::optim::SecantCurvatureCounts{});
         // Both stages, both directions. Dimer refinement moves the saddle
         // and overwrites the band's pair, so the band's own is reported
         // from the copy taken before that. Each stage's forward minus

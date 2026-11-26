@@ -6,6 +6,7 @@
 #define GPR_POTENTIALS_ENGINEPOTENTIAL_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -45,9 +46,42 @@ private:
 /// links the backend; which library is dlopened selects it, and its
 /// configuration travels as the engine's own capnp params message.
 ///
-/// One instance owns one engine handle. The ABI makes no thread-safety
-/// statement, so a handle serves one thread; a host that calls the oracle
-/// from several threads opens one instance per thread.
+/// Compatibility identity of a loaded plugin. A library that does not export
+/// `rgpot_engine_abi_stamp` is minor 0, layout revision 1.
+struct EngineAbiStamp {
+    unsigned short major = 1;
+    unsigned short minor = 0;
+    unsigned short layout = 1;
+};
+
+/// Capabilities the plugin wrote into `RgpotEngineCaps`. A field the plugin's
+/// size prefix does not cover stays zero, so `jet_order` of a struct that
+/// ends at `analytic_hvp` is zero.
+struct EngineCaps {
+    int reentrancy = 0;
+    int per_image_instances = 0;
+    int batched = 0;
+    int periodic = 0;
+    int stress = 0;
+    int group_collective = 0;
+    int orbital_selection = 0;
+    int orbital_copy = 0;
+    int analytic_hvp = 0;
+    int jet_order = 0;
+};
+
+/// Roundoff report of `rgpot_engine_taylor_jet`. `tracked` is zero when the
+/// engine does not count its arithmetic, and then the other fields are zero.
+struct EngineDerivativeReport {
+    int tracked = 0;
+    long long operations = 0;
+    double scale = 0;
+};
+
+/// One instance owns one engine handle. `caps().reentrancy` says whether the
+/// plugin allows concurrent calls on that handle. This host still uses one
+/// handle from one thread; a caller that evaluates from several threads opens
+/// one instance per thread.
 class EnginePotential {
 public:
     /// @param library  path or soname handed to dlopen (RTLD_LOCAL).
@@ -90,6 +124,51 @@ public:
     /// the engine exports no hint entry point.
     int hint(const std::vector<unsigned char>& message, std::string& err);
 
+    /// The stamp the plugin reported, or {1, 0, 1} when it exports none.
+    [[nodiscard]] EngineAbiStamp abiStamp() const noexcept
+    {
+        return stamp_;
+    }
+
+    /// `rgpot_engine_caps`. Returns 3 when the plugin exports no caps symbol.
+    /// `jet_order` is zero when the written size ends before that field.
+    int caps(EngineCaps& out, std::string& err);
+
+    /// Analytic Hessian-vector product. Returns 3 when the plugin does not
+    /// export `rgpot_engine_hvp` or `rgpot_engine_caps`, or when `analytic_hvp`
+    /// is clear. A negative status marks the handle dead.
+    int hvp(long n_atoms, const double* positions, const int* atomic_nrs,
+            const double* direction, double* hv_out, const double* box,
+            std::string& err);
+
+    /// Directional derivatives of the gradient up to `order`, one uniform
+    /// batch. Returns 3 when the plugin exports no jet or caps symbol, or
+    /// when `order` exceeds `jet_order`. A non-finite position, direction or
+    /// cell, an order below 1, and a negative or non-finite report scale are
+    /// status 1 and do not replace `report`. No input range may overlap the
+    /// `order * n_coord` output.
+    int taylorJet(long n_systems, long n_atoms, const double* positions,
+                  const int* atomic_nrs, const double* directions, long order,
+                  double* jet_out, EngineDerivativeReport* report,
+                  const double* boxes, std::string& err);
+
+    /// Attach a persistent result cache, or detach it when `path` is null.
+    /// Returns 3 when the plugin exports no `rgpot_engine_set_cache`.
+    int setCache(const char* path, std::string& err);
+
+    /// Kernel-computed and cache-served counts since the cache was attached.
+    /// Returns 3 when the plugin exports no query, or when none is attached.
+    int cacheCounts(std::uint64_t& computed, std::uint64_t& served,
+                    std::string& err);
+
+    /// Text of `rgpot_engine_last_error`, or empty when the plugin exports
+    /// none or there is no message.
+    [[nodiscard]] std::string lastError() const;
+
+    /// True only when the stamp minor is at least 7 and
+    /// `rgpot_engine_unload_policy` returns `RGPOT_ENGINE_UNLOAD_SAFE`.
+    [[nodiscard]] bool unloadSafe() const;
+
     [[nodiscard]] int abiVersion() const noexcept
     {
         return abi_version_;
@@ -117,6 +196,10 @@ public:
 private:
     EnginePotential() = default;
 
+    /// Records a negative status as fatal and copies `rgpot_engine_last_error`
+    /// into `err` when the status is nonzero.
+    int noteCall(int status, const char* operation, std::string& err);
+
     void* handle_ = nullptr;
     void* pot_ = nullptr;
     void* force_ = nullptr;
@@ -126,6 +209,14 @@ private:
     void* destroy_ = nullptr;
     void* model_state_ = nullptr;
     void* hint_ = nullptr;
+    void* caps_ = nullptr;
+    void* hvp_ = nullptr;
+    void* taylor_jet_ = nullptr;
+    void* set_cache_ = nullptr;
+    void* cache_counts_ = nullptr;
+    void* unload_policy_ = nullptr;
+    void* last_error_ = nullptr;
+    EngineAbiStamp stamp_{};
     int abi_version_ = 0;
     bool dead_ = false;
     std::string library_;

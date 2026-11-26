@@ -520,6 +520,9 @@ struct GPNEBConfig {
     /// Select analytic GP curvature independently of the covariance solver.
     /// An unset override retains the solver-based selection.
     std::optional<bool> dimer_analytic_curvature;
+    /// True-force secant curvature shared by the NEB, dimer and saddle
+    /// handoff. All consumers are disabled by default.
+    gpr::optim::SecantHessianConfig secant_hessian;
     bool has_initial_path = false;
     EigenMatrix initial_path;
     /// Spring rest lengths (one per segment of initial_path) a warm-started
@@ -700,6 +703,8 @@ struct GPNEBConfig {
     bool ls_seed_chemical_floor = false;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
+    // Opt-in rigid-motion nullspace deflation for free systems (default off).
+    bool use_rigid_null_deflation = false;
     // Refit on every retained row after a failed subset fit; false keeps the
     // subset estimator (GaussianProcessRegression::setSubsetFailureEscalation).
     bool subset_failure_escalation = true;
@@ -752,6 +757,9 @@ struct GPNEBConfig {
     // factorization (see gpr::linalg::configureDistributedFactorization).
     gpr::linalg::DistributedFactorization linalg_mode =
         gpr::linalg::DistributedFactorization::Reproducible;
+    // Cancellation-free posterior variance reductions; applied process-wide
+    // (see gpr::linalg::configureStablePosteriorVariance).
+    bool stable_posterior_variance = false;
     // Scale-free MAP stationarity gate for fixed-theta posterior refresh:
     // skip hyperparameter optimization when ||H^{-1} g_new|| is below this
     // tolerance at the current MAP parameters. Zero disables the gate.
@@ -3495,6 +3503,13 @@ struct MeasuredBandProposalAssessment {
 [[nodiscard]] double gradientFidelityTrustRadius(const GPNEBConfig& config,
                                                  double radius,
                                                  double fidelity);
+
+/// Climb along the resolved negative mode of the climbing image's secant.
+/// Every other outcome clears the direction, so the climb follows the live
+/// path tangent.
+void installSecantClimbingDirection(NEBPath& path,
+                                    ActiveLearningSession* session,
+                                    const GPNEBConfig& config);
 }  // namespace detail
 
 /// Posterior factorizations of one GP-NEB or OCINEB search.

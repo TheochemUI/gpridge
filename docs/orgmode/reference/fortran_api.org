@@ -708,6 +708,8 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%fit_stop_reason~ | ~gpmodel_fit_stop_reason~ |
 | ~%set_rff_features~ | ~gpmodel_set_rff_features~ |
 | ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
+| ~%set_rigid_null_deflation~ | ~gpmodel_set_rigid_null_deflation~ |
+| ~%get_rigid_null_deflation~ | ~gpmodel_get_rigid_null_deflation~ |
 | ~%predict_energy_variance_interval~ | ~gpmodel_predict_energy_variance_interval~ |
 | ~%noise_floor_report~ | ~gpmodel_noise_floor_report~ |
 | ~%mean_hessian_batch~ | ~gpmodel_mean_hessian_batch~ |
@@ -985,6 +987,28 @@ subroutine gpmodel_get_rff_selection(self, selection, ierr)
   class(GPModel), intent(in) :: self
   type(RFFSelection), intent(out) :: selection
   integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%set_rigid_null_deflation~
+
+Enable or disable rigid-motion nullspace deflation on training factorizations.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_rigid_null_deflation(self, enabled, ierr)
+  class(GPModel), intent(inout) :: self
+  logical, intent(in) :: enabled
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%get_rigid_null_deflation~
+
+Query whether rigid-motion nullspace deflation is enabled.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpmodel_get_rigid_null_deflation(self, ierr) result(enabled)
+  class(GPModel), intent(in) :: self
+  integer, intent(out), optional :: ierr
+  logical :: enabled
 #+end_src
 
 *** ~%predict_energy_variance_interval~

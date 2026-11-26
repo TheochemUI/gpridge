@@ -52,6 +52,7 @@
 #include "RFFFeatureSelection.h"
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "gp/PairLocalKernel.h"
+#include "gp/RigidNullDeflation.h"
 #include "gpr/Enums.h"
 #include "gpr/linalg/BackendContext.h"
 #include "gpr/linalg/linop/CovarianceSolver.h"
@@ -688,7 +689,8 @@ public:
                                           const Eigen::VectorXd& x_ind,
                                           EigenMatrix& cov_matrix,
                                           bool serial_per_rank = false,
-                                          bool include_constant = true);
+                                          bool include_constant = true,
+                                          bool include_noise = true);
 
     // Build the lengthscale-invariant geometric content of the per-block
     // training-cov assembly. Stored once; the inner hyperparameter sweep
@@ -724,7 +726,8 @@ public:
     [[nodiscard]] bool evaluateTrainingCovarianceMatrixFromGeometry(
         const TrainingKernelGeometry& geom, const EigenMatrix& x,
         const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
-        bool serial_per_rank = false, bool include_constant = true);
+        bool serial_per_rank = false, bool include_constant = true,
+        bool include_noise = true);
 
     /// Latent energy-gradient covariance for an independent active correction.
     /// The supplied log parameters use the correction's output units. Inactive
@@ -846,10 +849,11 @@ public:
     /// geometry or no tiled permutation; @p cov_matrix is then unspecified.
     [[nodiscard]] bool evaluateTrainingCovarianceInFactorOrder(
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-        EigenMatrix& cov_matrix);
+        EigenMatrix& cov_matrix, bool include_noise = true);
     [[nodiscard]] bool evaluateTrainingCovarianceInFactorOrderFromGeometry(
         const TrainingKernelGeometry& geom, const EigenMatrix& x,
-        const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix);
+        const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
+        bool include_noise = true);
     [[nodiscard]] std::size_t factorOrderAssembliesForTesting() const noexcept
     {
         return factor_order_assemblies_for_testing_;
@@ -1202,6 +1206,9 @@ public:
         Eigen::VectorXd force_residual_dots;
         Eigen::VectorXd length_scales;
         std::vector<priors::PriorHessianPair> prior_hessian_pairs;
+        /// Hessian of the secant quadratic mean installed when this was
+        /// prepared. Empty when that mean is off.
+        Eigen::MatrixXd secant_quadratic_hessian;
         double energy_kernel_weight_sum = 0.0;
         double force_kernel_residual_dot_sum = 0.0;
         double y_scale = 1.0;
@@ -1543,6 +1550,28 @@ public:
     [[nodiscard]] bool getHssvdBackend() const noexcept
     {
         return use_hssvd_backend_;
+    }
+    /**
+     * @brief Opt-in rigid-motion nullspace deflation for free systems.
+     *
+     * Default false. When true, projects each free geometry's gradient block
+     * onto the orthonormal complement of its rigid motions before Dense or
+     * HS-SVD factorization and adds the exact closed-form decoupled noise
+     * contribution back to the NLML objective and noise gradient. On free
+     * 2-atom Lennard-Jones marginal-likelihood fits, removing the null rigid
+     * modes eliminates ~4e-11 rounding drift at step 0 and shifts rgmin
+     * SCG+L-BFGS iteration counts (e.g. 28 -> 33, or 38 -> 49 across
+     * max_iter=15 restarts).
+     */
+    void setRigidNullDeflation(bool enabled);
+    [[nodiscard]] bool rigidNullDeflationEnabled() const noexcept
+    {
+        return use_rigid_null_deflation_;
+    }
+    [[nodiscard]] const RigidDeflationDiagnostic& rigidDeflationDiagnostic()
+        const noexcept
+    {
+        return rigid_deflation_diag_;
     }
     [[nodiscard]] bool hasReusableHssvdPosterior() const noexcept
     {
@@ -1898,10 +1927,7 @@ public:
     {
         use_pair_local_directional_tiles_ = enabled;
     }
-    void setPrincipledNugget(bool use) noexcept
-    {
-        principled_nugget_ = use;
-    }
+    void setPrincipledNugget(bool use);
     [[nodiscard]] bool getPrincipledNugget() const noexcept
     {
         return principled_nugget_;
@@ -1935,6 +1961,49 @@ public:
     {
         use_ff_prior_mean_ = use;
         configureFFPriorMean(atoms_config);
+    }
+    /// Quadratic mean carried by an accepted true-force secant. When a ZBL or
+    /// Morse prior is already active the quadratic is the residual of that
+    /// prior, and the two add: m(x) = m_prior(x) + q(x).
+    void setSecantQuadraticPrior(const Eigen::VectorXd& position,
+                                 const Eigen::VectorXd& gradient,
+                                 const Eigen::MatrixXd& hessian,
+                                 double reference_energy);
+    void clearSecantQuadraticPrior() noexcept;
+    struct SecantQuadraticPriorState {
+        bool active = false;
+        Eigen::VectorXd position;
+        Eigen::VectorXd gradient;
+        Eigen::MatrixXd hessian;
+        double energy = 0.0;
+    };
+    [[nodiscard]] SecantQuadraticPriorState retainSecantQuadraticPrior() const;
+    /// Reinstall a retained quadratic. The use counter is a running tally of
+    /// what this model evaluated, not part of the quadratic, so it keeps
+    /// every use made while another quadratic was installed.
+    void restoreSecantQuadraticPrior(const SecantQuadraticPriorState& state);
+    /// True when the ZBL or Morse prior mean is the one evaluation uses.
+    [[nodiscard]] bool physicalPriorMeanActive() const noexcept
+    {
+        return priorMeanActive();
+    }
+    /// Exact energy and Cartesian gradient of that prior. False when neither
+    /// prior is active.
+    bool samplePhysicalPriorMean(const Eigen::VectorXd& position,
+                                 double& energy,
+                                 Eigen::VectorXd& gradient) const;
+    [[nodiscard]] const Eigen::MatrixXd& secantQuadraticHessian() const;
+    /// H_prior(x) v + H_q v, with either term absent when that mean is off.
+    void addLayeredPriorHessianAction(const Eigen::VectorXd& position,
+                                      const Eigen::VectorXd& direction,
+                                      Eigen::VectorXd& action) const;
+    [[nodiscard]] int secantQuadraticPriorUses() const noexcept
+    {
+        return secant_quadratic_prior_uses_;
+    }
+    [[nodiscard]] bool secantQuadraticPriorActive() const noexcept
+    {
+        return secant_quadratic_prior_active_;
     }
     [[nodiscard]] bool getUseFFPriorMean() const noexcept
     {
@@ -2580,6 +2649,12 @@ public:
     {
         return laplace_posterior_signature_builds_for_testing_;
     }
+    /// Multiplies the Cholesky factor of Laplace factor `index` by `scale`
+    /// on the rank that owns it, building the posterior first. A scale far
+    /// below 1 inflates the whitened cross covariance, so the stable
+    /// variance of that factor is negative and is refused. Returns whether
+    /// this rank owned and rescaled the factor.
+    bool scaleLaplaceFactorForTesting(std::size_t index, double scale);
     void setForceFactorOwnerLaplaceMeanForTesting(bool value) noexcept
     {
         force_factor_owner_laplace_mean_for_testing_ = value;
@@ -2754,6 +2829,32 @@ public:
     [[nodiscard]] double totalPosteriorNoiseVarianceForTesting() const noexcept
     {
         return totalPosteriorNoiseVariance();
+    }
+    /// The local HS-SVD posterior covariance of `positions` against a
+    /// caller-supplied prior block, as calculateObservationPosteriorCovariance
+    /// reaches it, so a test can pose a prior the model never forms.
+    [[nodiscard]] bool hssvdLocalPosteriorCovarianceForTesting(
+        const EigenMatrix& positions, const EigenMatrix& prior,
+        EigenMatrix& K_post);
+    [[nodiscard]] bool applyHssvdTrainingRowLatentVarianceForTesting(
+        const EigenMatrix& positions, Eigen::VectorXd& variance,
+        double total_sigma2) const
+    {
+        return applyHssvdTrainingRowLatentVariance(positions, variance,
+                                                   total_sigma2);
+    }
+    void applyHssvdTrainingRowLatentCovarianceForTesting(
+        const EigenMatrix& positions, EigenMatrix& covariance,
+        double total_sigma2) const
+    {
+        applyHssvdTrainingRowLatentCovariance(positions, covariance,
+                                              total_sigma2);
+    }
+    void setHssvdRetainedSpectrumForTesting(Eigen::MatrixXd psi,
+                                            Eigen::VectorXd singular_values)
+    {
+        hssvd_basis_.setRetainedSpectrumForTesting(std::move(psi),
+                                                   std::move(singular_values));
     }
     [[nodiscard]] double reportedVarianceCalibrationFactor() const noexcept
     {
@@ -2939,6 +3040,23 @@ public:
         const EigenMatrix& positions, EigenMatrix& Kstar) const
     {
         return assembleHssvdDualFullCrossCovariance(positions, Kstar, nullptr);
+    }
+    /// @brief The whitened panel L^{-1} K(X, x*) and prior diagonal that the
+    /// dense Cholesky marginal variance of @p positions reduces, built by the
+    /// same assembly and triangular solve as calculateVariance.
+    /// @return False without a dense training factor.
+    [[nodiscard]] bool denseVariancePanelForTesting(
+        const EigenMatrix& positions, EigenMatrix& whitened,
+        Eigen::VectorXd& prior) const;
+    /// @brief The dual-kernel cross covariance and prior diagonal that the
+    /// HS-SVD variance routes contract; @p energy_only selects the energy
+    /// columns the energy gate reads.
+    [[nodiscard]] bool assembleHssvdDualCrossCovarianceForTesting(
+        const EigenMatrix& positions, EigenMatrix& Kstar,
+        Eigen::VectorXd& prior_diag, bool energy_only) const
+    {
+        return assembleHssvdDualCrossCovariance(positions, Kstar, &prior_diag,
+                                                energy_only);
     }
     [[nodiscard]] bool assembleHssvdDualTrainingKernelForTesting(
         EigenMatrix& kernel) const
@@ -3374,6 +3492,11 @@ protected:
     /// posterior alpha in the caller's index space.
     [[nodiscard]] Eigen::VectorXd unpermuteTrainingVector(
         const Eigen::VectorXd& input) const;
+    /// First and second derivatives of the learned likelihood noise variance
+    /// along @p direction: the rigid-block covariance derivatives of the
+    /// rigid-null deflated objective, whose rigid block is noise alone.
+    [[nodiscard]] std::pair<double, double> rigidNoiseDerivatives(
+        const Eigen::VectorXd& direction) const;
 
     /**
      * @brief Evaluate the energy function (un-normalized negative log marginal
@@ -3469,12 +3592,11 @@ private:
     void ensurePosteriorFactorForPrediction();
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;
-    void appendLikelihoodNoiseGradient(const Eigen::VectorXd& alpha,
-                                       const EigenMatrix& invC,
-                                       const EigenMatrix& L_factor,
-                                       bool use_solve_based_trace,
-                                       FieldMatrixd& gdata,
-                                       FieldMatrixd& gprior) const;
+    void appendLikelihoodNoiseGradient(
+        const Eigen::VectorXd& alpha, const EigenMatrix& invC,
+        const EigenMatrix& L_factor, bool use_solve_based_trace,
+        FieldMatrixd& gdata, FieldMatrixd& gprior,
+        const detail::RigidDeflationState* deflation_override = nullptr) const;
 
     /**
      * @brief Calculate gradient with respect to covariance function.
@@ -3489,7 +3611,8 @@ private:
         [[maybe_unused]] const EigenMatrix& invC, CovFunc& cov_func,
         FieldMatrixd& gdata, FieldMatrixd& gprior, bool serial_per_rank = false,
         const TrainingKernelGeometry* training_geom = nullptr,
-        const EigenMatrix* trace_factor = nullptr);
+        const EigenMatrix* trace_factor = nullptr,
+        const detail::RigidDeflationState* deflation_override = nullptr);
 
     /// Complete matrices are replicated; disjoint contributions require a sum.
     enum class CovarianceAssemblyOwnership { Complete, Disjoint };
@@ -3735,7 +3858,8 @@ public:
 
     /// tr(K^{-1} A) through the training factor. A is in observation order.
     [[nodiscard]] double traceInverseProduct(
-        const EigenMatrix& factor, const EigenMatrix& observation_order) const;
+        const EigenMatrix& factor, const EigenMatrix& observation_order,
+        const detail::RigidDeflationState* deflation_override = nullptr) const;
 
     /**
      * @brief Remove column from the dense matrix.
@@ -4354,9 +4478,13 @@ private:
         /// Output standardization changes the targets the objective sees
         /// without changing the parameter dimension.
         bool disable_output_normalization = false;
-        /// A ZBL prior mean subtracts a configuration-dependent energy
-        /// before the same parameter vector is fitted.
+        /// A ZBL or Morse prior mean, or the secant quadratic, subtracts a
+        /// configuration-dependent energy before the same parameter vector
+        /// is fitted. Morse wins over ZBL at evaluation, so only the prior
+        /// evaluation uses is recorded.
         bool zbl_prior_mean = false;
+        bool ff_prior_mean = false;
+        bool secant_quadratic_prior = false;
         /// Tied length scales share a coordinate until evidence releases
         /// them. The release set is the objective; the dimension is not.
         bool length_scale_ties = false;
@@ -4469,6 +4597,7 @@ private:
         UncertaintyMode mode = UncertaintyMode::MAP;
         bool active = false;
         bool hssvd = false;
+        bool stable_variance = false;
         bool rff = false;
         bool precision = false;
         bool subset_footprint = false;
@@ -4638,6 +4767,17 @@ private:
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
     bool use_ff_prior_mean_ = false;
     std::unique_ptr<priors::MorsePriorMean> ff_prior_mean_;
+    bool secant_quadratic_prior_active_ = false;
+    Eigen::VectorXd secant_reference_position_;
+    Eigen::VectorXd secant_reference_gradient_;
+    Eigen::MatrixXd secant_hessian_;
+    double secant_reference_energy_ = 0.0;
+    mutable int secant_quadratic_prior_uses_ = 0;
+    void applySecantQuadraticPrior(const Coord& positions,
+                                   Eigen::Index energy_count,
+                                   Eigen::VectorXd& targets) const;
+    void addSecantQuadraticPrior(Observation& observation) const;
+    void addPhysicalPriorToObservation(Observation& observation) const;
     void configureZBLPriorMean(const AtomsConfiguration& conf_info);
     void configureFFPriorMean(const AtomsConfiguration& conf_info);
     [[nodiscard]] bool zblPriorMeanActive() const noexcept
@@ -4721,6 +4861,13 @@ private:
     void predictPotentialHssvd(Observation& image1);
     void predictPotentialHssvdDual(Observation& image1);
     void refreshHssvdDualForceJacobianWeights();
+    /// Per-training sum_c w_ic Jtil_ic in standardized descriptor
+    /// coordinates, contracted pairwise from `alpha_k` when it was prepared
+    /// for the same training rows and weights.
+    [[nodiscard]] Eigen::MatrixXd descriptorForceJacobianWeights(
+        const SexpatCF::PreparedAlphaK& alpha_k,
+        const std::vector<Eigen::MatrixXd>& train_jtil,
+        const Eigen::VectorXd& predict_weights) const;
     /// Cross covariance of query configurations against every joint training
     /// row in the dual (descriptor) kernel. With energy_only the query side
     /// carries one column per configuration instead of (dof + 1).
@@ -4752,7 +4899,10 @@ private:
     /// variance the caller's prior carries on top of the kernel (what
     /// priorFromKernelDiagonal adds to zero); a matched channel reports its
     /// latent variance plus that term, as the dense posterior does.
-    void applyHssvdTrainingRowLatentVariance(
+    /// Returns false when stable posterior variance is on and a matched
+    /// channel is non-finite or negative by more than the rounding allowance.
+    /// The flag-off path keeps the historical updates and returns true.
+    [[nodiscard]] bool applyHssvdTrainingRowLatentVariance(
         const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
         double total_sigma2, const Eigen::VectorXd* observation_noise = nullptr,
         std::vector<char>* replaced = nullptr) const;
@@ -5366,6 +5516,24 @@ protected:
     [[nodiscard]] const Eigen::VectorXd& trainingInverseDiagonalInFactorLayout()
         const;
     [[nodiscard]] Eigen::VectorXd trainingCholeskyDiagonal() const;
+    [[nodiscard]] virtual bool supportsRigidNullDeflation() const noexcept
+    {
+        return true;
+    }
+    [[nodiscard]] Eigen::Index activeFactorOrder(
+        Eigen::Index full_rows) const noexcept
+    {
+        return rigid_deflation_.activeOrderFor(full_rows);
+    }
+    bool tryDeflateFactorSignalCovariance(
+        const EigenMatrix& x_ordered, const Eigen::VectorXd& ind_ordered,
+        const Eigen::VectorXd& noise_ordered, double extra_uniform_noise,
+        EigenMatrix& signal_cov, const Eigen::VectorXd& constant_update,
+        Eigen::VectorXd& factor_constant, bool factor_order = true);
+    bool use_rigid_null_deflation_ = false;
+    bool serial_factor_rigid_deflation_enabled_ = false;
+    detail::RigidDeflationState rigid_deflation_;
+    RigidDeflationDiagnostic rigid_deflation_diag_;
 };
 
 } /* namespace gpr */

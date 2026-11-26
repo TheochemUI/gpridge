@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "gpr_optim.hpp"
+#include "gpr_optim_testing.h"
 #include "gpr_optim_version.h"
 #include "gpr_sbom_digest.h"
 
@@ -4674,6 +4675,46 @@ int gpr_model_set_rff_features(gpr_model_t model, int n_features,
     GPR_CATCH
 }
 
+int gpr_model_set_rigid_null_deflation(gpr_model_t model, int enabled)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (enabled != 0 && enabled != 1) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "rigid_null_deflation enabled must be 0 or 1");
+    }
+    if (model->type == GPR_MODEL_TP && enabled != 0) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "rigid_null_deflation is only supported for GP models");
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (enabled != 0) {
+        return fail(
+            GPR_ERR_UNSUPPORTED,
+            "rigid_null_deflation is not supported on ScaLAPACK builds");
+    }
+#endif
+    const bool enable_flag = enabled != 0;
+    const bool was_enabled = model->model->rigidNullDeflationEnabled();
+    model->model->setRigidNullDeflation(enable_flag);
+    if (enable_flag != was_enabled) {
+        model->trained = false;
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_get_rigid_null_deflation(gpr_model_t model, int* out)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *out = model->model->rigidNullDeflationEnabled() ? 1 : 0;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out)
 {
     GPR_TRY
@@ -6945,6 +6986,38 @@ int gpr_check_model_package(const char* path)
     GPR_CATCH
 }
 }  // extern "C"
+
+namespace gpr::capi::testing {
+
+gpr::GaussianProcessRegression* nativeModel(gpr_model_t model) noexcept
+{
+    if (!model || !handle_is_live(live_handles().models, model) ||
+        model->type != GPR_MODEL_GP || !model->initialized)
+        return nullptr;
+    return model->model.get();
+}
+
+int setHssvdBackend(gpr_model_t model, gpr_hssvd_backend_t selection)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (selection != GPR_HSSVD_BACKEND_DEFAULT &&
+        selection != GPR_HSSVD_BACKEND_HSSVD &&
+        selection != GPR_HSSVD_BACKEND_CHOLESKY)
+        return fail(GPR_ERR_INVALID_ARG, "invalid HS-SVD backend selection");
+    model->hssvd_backend = selection;
+    model->model->setHssvdBackend(selection != GPR_HSSVD_BACKEND_CHOLESKY);
+    model->model->updateModelWithFullData(model->training_data);
+    if (!model->model->isDecomposedSuccessfully())
+        return fail(GPR_ERR_CHOLESKY,
+                    "conditioning on the training data failed after the "
+                    "posterior backend changed");
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+}  // namespace gpr::capi::testing
 
 namespace gpr::capi {
 
