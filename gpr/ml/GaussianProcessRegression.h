@@ -2549,6 +2549,11 @@ public:
     {
         return scg_stalled_;
     }
+    /// A dimer search sets this so an L-BFGS recovery that does not lower
+    /// the MAP objective is discarded and the SCG point is kept. A flat
+    /// ridge otherwise moves the hyperparameters without a better fit.
+    void setRequireScgFallbackImprovement(bool enabled) noexcept;
+    [[nodiscard]] bool requiresScgFallbackImprovement() const noexcept;
     [[nodiscard]] bool lastScgHitIterationBudgetForTesting() const noexcept
     {
         return last_scg_exhausted_iteration_budget_;
@@ -3641,6 +3646,12 @@ public:
     {
         return failedOptimizer;
     }
+
+    /// Lifetime count of refits that kept the input theta because the
+    /// marginal likelihood there was non-finite. The stop reason names the
+    /// same event.
+    [[nodiscard]] std::size_t nonfiniteMarginalLikelihoodRejections()
+        const noexcept;
 
     /// True after the most recent covariance factorization succeeded.
     /// Dest INLA lives in a free helper, so it cannot read the
