@@ -192,8 +192,10 @@ accepted True features <positive integer> fit 45 holdout 15
 - A fixed count is not a safe default. A two-atom example in
   [[file:gp_settings.org][GP settings]] shows 64 features raising the force error from 1.2 to 27 meV/A.
 - Automatic selection does not support the atomic-environment model, the
-  Student-t process, the Morse force-field prior, manifold or geodesic-heat
-  kernels or a corrected-noise diagonal. Those combinations are refused.
+  Student-t process, manifold or geodesic-heat kernels or a corrected-noise
+  diagonal. Those combinations are refused. The ZBL and Morse prior means and
+  the secant quadratic mean are all fitted as residuals, in the features and
+  in the exact validation copy alike.
 - The Hessian-vector product of an RFF-backed model is the exact
   cosine-feature curvature. =MeanHessianVectorIsExactAndMakesNoPredictions=
   checks it against a Richardson difference and a frozen potential-call count.

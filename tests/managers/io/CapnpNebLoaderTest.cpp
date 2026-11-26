@@ -283,3 +283,51 @@ TEST(CapnpNebLoader, BinaryOverridesKeepCliOwnedSelections)
     EXPECT_DOUBLE_EQ(oci.dimer_variance_tau_abs, 0.125);
     std::remove(path.c_str());
 }
+
+TEST(CapnpNebLoader, RejectsRigidNullDeflationWithPrincipledNugget)
+{
+    // Default principledNugget in schema/params.capnp is true.
+    capnp::MallocMessageBuilder bad_neb;
+    auto bad_params = bad_neb.initRoot<gpr::schema::InputParameters>();
+    bad_params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
+    bad_params.getMethod().initNeb();
+    bad_params.initGpr().setUseRigidNullDeflation(true);
+    const auto bad_path = writeTempMessage(bad_neb);
+
+    gpr::neb::GPNEBConfig cfg;
+    EXPECT_THROW(gpr::io::loadNebConfigFromCapnp(bad_path, cfg),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::io::applyNebConfigFromCapnp(bad_params.asReader(), cfg),
+                 std::invalid_argument);
+    std::remove(bad_path.c_str());
+
+    // Explicitly disabling principledNugget allows rigid-null deflation.
+    capnp::MallocMessageBuilder ok_neb;
+    auto ok_params = ok_neb.initRoot<gpr::schema::InputParameters>();
+    ok_params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
+    ok_params.getMethod().initNeb();
+    ok_params.initGpr().setUseRigidNullDeflation(true);
+    ok_params.initHsSvd().setPrincipledNugget(false);
+    const auto ok_path = writeTempMessage(ok_neb);
+
+    gpr::neb::GPNEBConfig ok_cfg;
+    ASSERT_NO_THROW(gpr::io::loadNebConfigFromCapnp(ok_path, ok_cfg));
+    EXPECT_TRUE(ok_cfg.use_rigid_null_deflation);
+    EXPECT_FALSE(ok_cfg.principled_nugget);
+    std::remove(ok_path.c_str());
+
+    // Dimer projection also rejects the conflicting pair.
+    capnp::MallocMessageBuilder bad_dimer;
+    auto dimer_params = bad_dimer.initRoot<gpr::schema::InputParameters>();
+    dimer_params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
+    dimer_params.getMethod().initDimer();
+    dimer_params.initGpr().setUseRigidNullDeflation(true);
+    gpr::InputParameters dimer_out;
+    EXPECT_THROW(
+        gpr::io::applyDimerConfigFromCapnp(dimer_params.asReader(), dimer_out),
+        std::invalid_argument);
+    dimer_params.initHsSvd().setPrincipledNugget(false);
+    ASSERT_NO_THROW(
+        gpr::io::applyDimerConfigFromCapnp(dimer_params.asReader(), dimer_out));
+    EXPECT_TRUE(dimer_out.use_rigid_null_deflation.value);
+}

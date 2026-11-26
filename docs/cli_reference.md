@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 286 flags.
+The page lists 295 flags.
 
 ## Build and invoke
 
@@ -32,7 +32,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 - Type: `bool`, `int` (a C++ `int` or `long`), `float` (a C++ `double`), `string`, `path`, `choice` (one of the listed words) or `flag` (takes no value).
 - Default: the initialiser of the `CliArgs` member that the flag sets, checked against the `Default X` sentence of the help text. `unset` means the member has no initial value (`nullptr` or an empty string) and the driver derives the behaviour, as the description states. When `--config run.toml` is given, the file replaces these defaults before the command line is read, so a flag on the command line wins over the file.
 - Boolean flags take a value. `true`, `1`, `yes` and `on` mean true; `false`, `0`, `no` and `off` mean false. Any other value is an error. A bare `--flag` with no value is a parse error (`argument required for option`, exit status 1). Omitting a boolean flag keeps its default.
-- Flags that take no value: `--no-three-phase-picker`, `--no-seed-full-chain`, `--radius-only`, `--evict-frozen`, `--no-prune`, `--list-potentials`, `--no-trace-band-history`, `--verbose`, `--quiet`, `--dump-cli-args`, `--help`. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
+- Flags that take no value: `--no-three-phase-picker`, `--stable-posterior-variance`, `--no-seed-full-chain`, `--radius-only`, `--evict-frozen`, `--no-prune`, `--list-potentials`, `--no-trace-band-history`, `--verbose`, `--quiet`, `--dump-cli-args`, `--help`. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
 - An unrecognised flag is an error that exits with status 1.
 
 ## NEB core
@@ -100,6 +100,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | --- | --- | --- | --- |
 | `--ci-index-certificate <bool>` | bool | `false` | Additional true-PES first-order-saddle certificate on the converged climbing image. Measure the lowest curvatures and leave a higher-index stationary point along its offending mode. |
 | `--force-stop-certificate <bool>` | bool | `false` | Certify the stopped climbing image: once its true force is under tolerance, measure one Cartesian stencil, accept a first-order saddle and leave a higher-order point along its extra negative mode. With false the search returns at the force stop and the index is a separate validation. Default false; `--oracle-stencil` implies true. |
+| `--vibrational-stencil <full\|vibrational>` | choice | `full` | Coordinates a true-oracle Hessian stencil displaces. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. TOML: [band] vibrational_stencil. |
 | `--band-midpoint-certificate <bool>` | bool | `false` | Additional path-resolution certificate: relax segment midpoints and measure suspected ridges above the climbing image. |
 | `--band-leak-bound <bool>` | bool | `false` | Require the measured chord-discretization leak to meet the force tolerance. |
 | `--irc-certificate <bool>` | bool | `true` | Walk both ways from the converged saddle and compare the ends with the reactant and the product. Off prints ball=skipped graph=skipped and does not run the walk. |
@@ -192,6 +193,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--acquisition <name>` | string | `tpe` | One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade (or priority_cascade), tpe, psbax. Unknown values exit with an error. |
 | `--predict-sum <compensated\|scheme1\|scheme2\|kernel_float>` | choice | `compensated` | Predict product. compensated sums each TwoProductFMA expansion and rounds once, and is the default. scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme II, and kernel_float is the Scheme II product formed with kernel_float vectors. |
 | `--gp-variance-convention <latent\|predictive>` | choice | `latent` | Reported posterior variance: latent (nugget-free, every backend agrees) or predictive (classic get_variance.m, nugget included). |
+| `--stable-posterior-variance` | flag | `false` | Use cancellation-free posterior variances and the local spectral floor. TOML key uncertainty.stable_posterior_variance. |
 | `--uncertainty-mode <mode>` | string | `map` | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
 | `--hyperparameter-mode <mode>` | string | unset | One of map_lbfgs (or lbfgs, bb), scg, inla. A build that links rgmin also accepts rgmin_scg and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. When the flag is omitted the mode follows the model profile: scg for the classic profiles (chemgp, gprd_zbl); for every other profile rgmin:lbfgs in a build that links rgmin and inla in one that does not. |
 | `--rgsaddle-library <FILE>` | path | unset | Path to librgsaddle.so. When set, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported. Unset leaves the test off. |
@@ -201,6 +203,12 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--hyperparameter-objective <mode>` | string | `nlml` | One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset. |
 | `--trust-metric <metric>` | string | `emd` | One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth Mover's Distance, the production certificate). |
 | `--seed-full-chain <bool>` | bool | `false` | Seed GP training data from the full initial chain rather than only the endpoints. |
+| `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the band relaxation, the climbing image and a climbing-image dimer. The summary always prints the secant counters. |
+| `--secant-hessian-consistency <bool>` | bool | `false` | Compare the band GP's Hessian action with the true-force secant and buy one force probe on mismatch. |
+| `--secant-quadratic-mean <bool>` | bool | `false` | Use the secant quadratic as the band GP mean, added to a ZBL or Morse prior when that prior is on. With more than one intermediate image, gpNEB turns this mean off and prints "[secant-quadratic] mean disabled across band images; consistency and curvature seeds remain enabled"; consistency checks and curvature seeds stay as requested. One intermediate image keeps the requested mean. |
+| `--secant-seed-curvature <bool>` | bool | `false` | Seed the inner-relaxation scale, the climbing direction and dimer or P-RFO curvature from true-force secants. Saddle seeds reject bfgs, which retains only positive curvature and can erase the negative mode. |
+| `--secant-consistency-tolerance <fraction>` | float | `0.25` | Relative directional mismatch threshold. |
+| `--secant-fd-step <angstrom>` | float | `1.0e-3` | One-sided true-force HVP displacement. |
 | `--no-seed-full-chain` | flag | off | Force `--seed-full-chain` off without taking a value. |
 | `--gp-model-profile <profile>` | string | `extended` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error. |
 | `--gp-zbl-prior-mean <bool>` | bool | `false` | Use the switched ZBL residual prior mean. |
@@ -210,6 +218,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-learn-noise <bool>` | bool | `false` | Learn the likelihood noise as a hyperparameter (NLML objective only). |
 | `--gp-output-scale-floor <bool>` | bool | `false` | Floor the output standardization scale at the energy the gradient data imply, so a near-flat energy target does not amplify the standardized gradients. Raises a collapsing scale only. |
 | `--gp-no-output-norm <bool>` | bool | `false` | Disable output (energy/force target) normalization. |
+| `--gp-rigid-null-deflation <bool>` | bool | `false` | Deflate per-geometry rigid-motion nullspace modes from the free-system kernel before factorization. Incompatible with `--principled-nugget` true (pass `--principled-nugget` false) and rejected on ScaLAPACK builds. |
 | `--gp-virtual-obs <bool>` | bool | `false` | Enable conditioning-only virtual observations at internal-trust clip points. |
 | `--gp-virtual-obs-noise <sigma>` | float | `0.04` | Heteroscedastic noise tag for virtual observations. |
 | `--gp-drift-budget <bool>` | bool | `true` | Anchored cumulative drift budget in the inner loop; false leaves the kernel-support bound and per-step certifier as the only inner trust gates. |
@@ -380,10 +389,11 @@ When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-
 ### Cartesian validation stencil
 
 `--oracle-stencil` and `--oracle-stencil-step` are accepted by both drivers.
-The stencil is a central-difference measurement set of `6N + 1` Cartesian positions for `N` atoms (the centre is reused when it was already measured), with each position evaluated by the oracle and shared out over the MPI ranks.
+The default stencil is a central-difference measurement set of `6N + 1` Cartesian positions for `N` atoms (the centre is reused when it was already measured), with each position evaluated by the oracle and shared out over the MPI ranks. The resolution is the spectral norm of the antisymmetric part of the full mass-weighted Hessian, rigid columns included.
+`--vibrational-stencil vibrational`, and `[band] vibrational_stencil = "vibrational"`, displaces only the vibrational directions: `2(3N - 6) + 1` positions for `N` free atoms, `3N - 5` directions for a linear molecule, `3N - 3` in a periodic cell, and, when atoms are frozen, every moving coordinate in `gprn` and every coordinate in `gprd`. That resolution is the measured block and can call a borderline mode resolved where the full stencil leaves it unresolved. A lone atom is measured in every coordinate either way.
 In `gprn`, its calls count towards `Oracle calls (with validation)` and are excluded from `Oracle calls (to convergence)`.
 In `gprd`, the `Cartesian validation stencil` line reports the validation calls and wall time separately from `Oracle calls (dimer total)`.
-The JSON file keeps the unprojected gradients in eV/Angstrom.
+The JSON file keeps the unprojected gradients in eV/Angstrom. The vibrational stencil writes schema 3, which adds `directions`, one Cartesian row per displaced direction. A stencil along every coordinate is still written as schema 1, and readers accept schemas 1, 2 and 3.
 `scripts/validate_saddle.py --oracle-stencil FILE` reads the file without loading a model or making further oracle calls; the stencil supplies the geometry, species and cell, and `--displacement` must equal `--oracle-stencil-step`.
 Basin descents with `--irc-step` need a live model because they request positions outside the measured stencil.
 
