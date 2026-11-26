@@ -1098,12 +1098,17 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
 {
+    // The spectral weights differentiate the MAP mean. A Laplace, SVGD, or
+    // BMA mean is a factor mixture with its own derivative dispatch.
+    const bool map_mean = uncertainty_mode_ == UncertaintyMode::MAP ||
+                          uncertainty_mode_ == UncertaintyMode::EB ||
+                          uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE;
     const bool feature_mean =
         rff_model_.isBuilt() &&
         (rff_replaces_exact_ ||
          (uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
           rff_features_ > 0));
-    if (active_posterior_ || feature_mean || !sexpat_cov_func ||
+    if (!map_mean || active_posterior_ || feature_mean || !sexpat_cov_func ||
         sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel())
         return false;
@@ -1123,6 +1128,13 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
         return calculateMeanHessianVectorHssvdDual(R, direction,
                                                    hessian_vector);
     }
+
+    // The primal product below is the MAP mean. A mixture mean is not that
+    // product, and the call does not substitute one.
+    if (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
+        uncertainty_mode_ == UncertaintyMode::SVGD ||
+        uncertainty_mode_ == UncertaintyMode::BMA)
+        return false;
 
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || hssvd_p_.size() == 0 ||
         hssvd_mean_feat_.size() == 0 || R.rows() != 1 ||
