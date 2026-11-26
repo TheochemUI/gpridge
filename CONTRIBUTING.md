@@ -85,7 +85,7 @@ Each environment adds one concern to the default one. Run a task with
 
 <tr>
 <td class="org-left"><code>analysis</code></td>
-<td class="org-left">Python 3.10 with ASE, h5py and matplotlib, for plotting and analysing run output.</td>
+<td class="org-left">Python 3.11 with ASE, h5py and matplotlib, for plotting and analysing run output.</td>
 </tr>
 
 <tr>
