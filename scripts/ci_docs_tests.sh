@@ -14,8 +14,9 @@
 #      explained in EXCLUDED)
 #   2. meson test --suite docs: shell, C, C++, Fortran and Rust blocks and
 #      the output listings against the build tree
-#   3. meson install into a scratch DESTDIR, then the C, Fortran and Rust
-#      pages again, linked against the installed library through pkg-config
+#   3. meson install into a scratch DESTDIR, then the C, Fortran, Rust, R
+#      and Julia pages again, against the installed library through
+#      pkg-config (R and Julia blocks run where Rscript and julia exist)
 #   4. pytest python/tests/test_docs_examples.py: the Python blocks, and the
 #      docstring examples of the package
 set -euo pipefail
@@ -56,7 +57,11 @@ fi
 echo "== installed library"
 meson install -C "$build" --no-rebuild --destdir "$destdir" >/dev/null
 installed_pages=$(
-    "$python" scripts/run_doc_examples.py --list --kinds c,fortran,rust
+    {
+        "$python" scripts/run_doc_examples.py --list --kinds c,fortran,rust,r,julia
+        "$python" scripts/run_doc_examples.py --list --kinds shell \
+            | xargs grep -l -- ":needs-install" || true
+    } | sort -u
 )
 # shellcheck disable=SC2086
 "$python" scripts/run_doc_examples.py --build-dir "$build" \

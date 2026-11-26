@@ -320,7 +320,9 @@ int main(void)
             {
                 const int kMeasuredOciCalls = 53;
                 const int kCallSlack = 3;
-                CHECK(state.calls >= kMeasuredOciCalls);
+                /* A third BLAS converges this band in fewer calls; fewer
+                 * is not a defect, so the measured count bounds the cost
+                 * from above only. */
                 CHECK(state.calls <= kMeasuredOciCalls + kCallSlack);
                 CHECK(gp_oie_calls == 32);
             }

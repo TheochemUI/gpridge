@@ -27,6 +27,24 @@ def _meson_version() -> str:
     return found[0]
 
 
+def _installed_version() -> str:
+    """Version meson-python records from the project table."""
+    try:
+        return metadata.version("gpr_optim")
+    except metadata.PackageNotFoundError as exc:
+        imported = Path(getattr(gpr_optim, "__file__", "")).resolve()
+        source = (ROOT / "python" / "gpr_optim" / "__init__.py").resolve()
+        where = f"gpr_optim was imported from {imported}."
+        if imported == source:
+            where += (
+                " That is the source tree, which has no dist-info, so pytest "
+                "imported the checkout instead of an installed package."
+            )
+        pytest.fail(
+            f"importlib.metadata found no gpr_optim distribution ({exc}). {where}"
+        )
+
+
 def test_version_matches_meson_and_the_installed_metadata():
     import tomllib
 
@@ -37,7 +55,7 @@ def test_version_matches_meson_and_the_installed_metadata():
     assert project.get("dynamic") == ["version"]
     assert "version" not in project
     assert gpr_optim.__version__ == version
-    assert metadata.version("gpr_optim") == version
+    assert _installed_version() == version
     assert "__version__" in gpr_optim.__all__
 
 

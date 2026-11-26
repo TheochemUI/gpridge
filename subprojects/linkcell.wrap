@@ -1,7 +1,11 @@
 [wrap-git]
 url = https://github.com/d-SEAMS/linkcell.git
-revision = f345776edab1259a6cd6401da4ed1ca5d75ccb03
+revision = 36ae8eb7ec071bcbaa2f70990c9ebe418169a5a1
 depth = 1
+# The pin always links the compiler OpenMP runtime on Linux and macOS.
+# This patch links it only when use_openmp is on, and skips the fused
+# region otherwise so a static archive does not reference it.
+diff_files = linkcell/openmp-dependency.patch
 
 [provide]
 linkcell = linkcell_dep

@@ -51,6 +51,7 @@ changed. The model itself is described in
 | Robust rows                | =--gp-robust-nu NU= (both)                               | none                              | none                          | 0 (Gaussian likelihood)                 |
 | Length-scale prior         | =--ls-prior BOOL= (both)                                 | =[gp] ls_prior=                   | none                          | true                                    |
 | ZBL prior mean             | =--gp-zbl-prior-mean BOOL= (both)                        | =[gp] zbl_prior_mean=             | none                          | false                                   |
+| Rigid-null deflation       | =--gp-rigid-null-deflation BOOL= (both)                  | =[gp] use_rigid_null_deflation=   | =gpr_params= =use_rigid_null_deflation= | false                          |
 | Prior-mean statistic       | =--gp-prior-mean-statistic STAT= (both)                  | none                              | none                          | =mean=                                  |
 | Adaptive pruning           | =--gp-adaptive-prune BOOL= (=gprn=)                      | none                              | none                          | true                                    |
 | Training-set ceiling       | =--gp-adaptive-prune-max N= (=gprn=)                     | none                              | none                          | 0 (unbounded)                           |
@@ -64,6 +65,28 @@ numbers. Print that dict to see them. In Python, =uncertainty="laplace"=
 selects the Laplace-slice arm with PSIS on, which is what
 =--uncertainty-mode laplace-slice --use-psis-laplace true= does on the
 command line.
+
+When =use_rigid_null_deflation= is enabled on free systems with uniform
+per-row gradient noise, each geometry's 6 (5 linear, 4 for 1D-periodic MIC,
+3 for 2D/3D-periodic MIC) zero-covariance rigid-motion modes are projected out
+before factorization and accounted for in closed form in the NLML objective. Because removing those
+null modes eliminates ~4e-11 rounding drift at step 0, =rgmin= marginal-likelihood
+line searches can take a different number of iterations (for example shifting
+a free 2-atom Lennard-Jones fit from 28 to 33 iterations, or 38 to 49 across
+a =max_iter=15= restart), and sub-floor noise training (e.g. =sigma2=1e-28=,
+=jitter_sigma2=0=) becomes strictly positive definite and certifies where the
+undeflated frame fails. Keeping the knob opt-in (=false= by default) preserves
+the baseline optimization trajectories.
+
+Rigid-null deflation cannot be combined with =principled_nugget=true= (the CLI
+and TOML default): Marchildon-Zingg's diagonal nugget =eta * diag(K)= is
+orientation-dependent, so =B^T diag(K) R != 0= and the rigid and internal
+subspaces no longer decouple. Enabling =use_rigid_null_deflation= while
+=principled_nugget= is enabled is rejected with an error; pass
+=--principled-nugget false= (or =[gp] principled_nugget = false=) explicitly.
+The ScaLAPACK distributed backend does not implement rigid-null deflation and
+likewise rejects =use_rigid_null_deflation=true= with an error rather than
+falling back silently.
 
 * Settings of the paper's molecular runs
 
@@ -426,8 +449,8 @@ rows times \(1 + 3 N_{\mathrm{atoms}}\).
 The kernel order is the row count times \(1 + 3 N_{\mathrm{atoms}}\), and
 the solve is cubic in it.
 
-- =--gp-adaptive-prune true= (default) drops rows whose removal moves no
-  band energy by one likelihood standard deviation.
+- =--gp-adaptive-prune true= (default) drops rows whose removal moves neither
+  the band energy nor a Cartesian force by one likelihood standard deviation.
 - =--gp-adaptive-prune-max N= is a hard ceiling on the number of rows,
   enforced at prune points. 0 (default) leaves it unbounded. Rows within
   one kernel length of the live band are kept. The paper's runs use 128.

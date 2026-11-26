@@ -31,6 +31,7 @@
 #include "managers/io/ReadconDbAbi.h"
 #endif
 #include "OptimAbi.h"
+#include "optimization/GPMinimizer.h"
 #include "potentials/RgpotAbi.h"
 
 namespace gpr::abi {
@@ -121,6 +122,7 @@ struct LibraryStatus {
 inline void requireAll()
 {
     optim_abi::requireResultLayout();
+    optim::requireMinimizationLayout();
 #ifdef USE_RGMIN
     rgmin_abi::requireCompatibleLibrary();
 #endif

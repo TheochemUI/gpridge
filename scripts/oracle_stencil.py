@@ -20,10 +20,13 @@ class OracleStencilCalculator(Calculator):
         self.path = Path(path).resolve(strict=True)
         data = json.loads(self.path.read_text())
         version = data["schema_version"]
-        if version not in (1, 2) or data["complete"] is not True:
+        if version not in (1, 2, 3) or data["complete"] is not True:
             raise ValueError("unsupported or incomplete Cartesian oracle stencil")
-        # Schema 1 is a central stencil. It carries no refinement evidence,
-        # so a soft mode under the antisymmetry tolerance stays unresolved.
+        # Schema 1 is a central stencil along the Cartesian axes. It carries
+        # no refinement evidence, so a soft mode under the antisymmetry
+        # tolerance stays unresolved. Schema 2 adds the refinement block.
+        # Schema 3 is a central stencil along the stored orthonormal
+        # directions, one row each, and may carry the refinement block.
         self.schema_version = int(version)
         self.displacement = float(data["displacement_A"])
         self.wall_s = float(data["wall_s"])
@@ -33,7 +36,24 @@ class OracleStencilCalculator(Calculator):
         self.energies = np.asarray(data["energies_eV"], dtype=float)
         self.gradients = np.asarray(data["gradients_eV_per_A"], dtype=float)
         dimension = 3 * self.numbers.size
-        count = 2 * dimension + 1
+        if self.schema_version == 3:
+            self.directions = np.asarray(data["directions"], dtype=float)
+            if (
+                self.directions.ndim != 2
+                or self.directions.shape[1] != dimension
+                or not 0 < self.directions.shape[0] <= dimension
+                or not np.isfinite(self.directions).all()
+                or not np.allclose(
+                    self.directions @ self.directions.T,
+                    np.eye(self.directions.shape[0]),
+                    rtol=0,
+                    atol=1e-10,
+                )
+            ):
+                raise ValueError("stencil directions are not orthonormal rows")
+        else:
+            self.directions = np.eye(dimension)
+        count = 2 * self.directions.shape[0] + 1
         self.measurement_count = count
         self.center_reused = data.get("center_reused", False)
         self.recorded_oracle_calls = data["oracle_calls"]
@@ -64,15 +84,15 @@ class OracleStencilCalculator(Calculator):
         if self.displacement <= 4 * self._tolerance:
             raise ValueError("Cartesian stencil displacement is not resolvable")
         expected = np.repeat(self.positions[:1], count, axis=0)
-        for coordinate in range(dimension):
-            expected[2 * coordinate + 1, coordinate] += self.displacement
-            expected[2 * coordinate + 2, coordinate] -= self.displacement
+        for k, direction in enumerate(self.directions):
+            expected[2 * k + 1] += self.displacement * direction
+            expected[2 * k + 2] -= self.displacement * direction
         if not np.allclose(self.positions, expected, rtol=0, atol=self._tolerance):
             raise ValueError("measurements do not form a complete Cartesian stencil")
         self.oracle_calls = 0
         self._used = set()
         self.refinement = None
-        if self.schema_version == 2 and "refinement" in data:
+        if self.schema_version in (2, 3) and "refinement" in data:
             block = data["refinement"]
             positions = np.asarray(block["positions_A"], dtype=float)
             gradients = np.asarray(block["gradients_eV_per_A"], dtype=float)

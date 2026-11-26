@@ -59,6 +59,15 @@ def _exercise(donor: Path, root: Path) -> None:
         dependencies = _run(["patchelf", "--print-needed", str(target)])
         assert dependencies.returncode == 0, dependencies
         assert "libopenblas" not in dependencies.stdout, dependencies.stdout
+    # Outside a conda environment the build passes an empty runtime
+    # directory: the copy keeps the donor's run path, after $ORIGIN, as an
+    # RPATH and not a RUNPATH.
+    proc = _run([sys.executable, str(SCRIPT), str(source), str(target), ""])
+    assert proc.returncode == 0, proc
+    search = _run(["patchelf", "--print-rpath", str(target)])
+    assert search.stdout.strip() == f"$ORIGIN:{foreign}", search.stdout
+    dynamic = _run(["readelf", "-d", str(target)])
+    assert "(RPATH)" in dynamic.stdout and "(RUNPATH)" not in dynamic.stdout, dynamic.stdout
 
 
 def main() -> int:
