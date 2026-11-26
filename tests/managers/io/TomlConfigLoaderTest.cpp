@@ -1123,4 +1123,137 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
     }
 }
 
+TEST(TomlConfigLoader, SchemaVersionBumpedToSixAndBackwardCompatibleThroughV4)
+{
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6u);
+
+    const auto path = writeTempToml(
+        "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = false\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+    const auto reader =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+    EXPECT_EQ(reader.getSchemaVersion(), 6u);
+    EXPECT_TRUE(reader.getGpr().getUseRigidNullDeflation());
+    EXPECT_FALSE(reader.getHsSvd().getPrincipledNugget());
+
+    // Older messages (v3 and v4, before useRigidNullDeflation was claimed at
+    // v6) still load cleanly and default useRigidNullDeflation to false.
+    for (const uint16_t older_version: {uint16_t{3}, uint16_t{4}}) {
+        capnp::MallocMessageBuilder old_msg;
+        auto old_root = old_msg.initRoot<gpr::schema::InputParameters>();
+        old_root.setSchemaVersion(older_version);
+        old_root.getMethod().initNeb();
+        const auto words = capnp::messageToFlatArray(old_msg);
+        const auto bytes = words.asBytes();
+        const auto old_path = writeTempToml("");
+        {
+            std::ofstream out(old_path, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(bytes.begin()),
+                      bytes.size());
+            ASSERT_TRUE(out);
+        }
+        gpr::io::UnifiedConfigMessage loaded(old_path);
+        std::remove(old_path.c_str());
+        EXPECT_EQ(loaded.reader().getSchemaVersion(), older_version);
+        EXPECT_FALSE(loaded.reader().getGpr().getUseRigidNullDeflation());
+    }
+
+    // A v7 message (newer than currentSchemaVersion 6) must be rejected.
+    {
+        capnp::MallocMessageBuilder v6_msg;
+        auto v7_root = v6_msg.initRoot<gpr::schema::InputParameters>();
+        v7_root.setSchemaVersion(7u);
+        v7_root.getMethod().initNeb();
+        const auto words = capnp::messageToFlatArray(v6_msg);
+        const auto bytes = words.asBytes();
+        const auto v6_path = writeTempToml("");
+        {
+            std::ofstream out(v6_path, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(bytes.begin()),
+                      bytes.size());
+            ASSERT_TRUE(out);
+        }
+        EXPECT_THROW(gpr::io::UnifiedConfigMessage{v6_path},
+                     std::runtime_error);
+        std::remove(v6_path.c_str());
+    }
+}
+
+TEST(TomlConfigLoader, RejectsRigidNullDeflationWithPrincipledNugget)
+{
+    // TOML parsing preserves use_rigid_null_deflation and principled_nugget so
+    // CLI overrides can still disable --principled-nugget before validation;
+    // materializing an un-overridden conflicting config must fail loudly.
+    for (const std::string bad_text:
+         {"[gp]\nuse_rigid_null_deflation = true\n",
+          "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = "
+          "true\n"}) {
+        const auto bad_path = writeTempToml(bad_text);
+        capnp::MallocMessageBuilder bad_message;
+        ASSERT_NO_THROW(
+            gpr::io::loadInputParametersFromToml(bad_path, bad_message))
+            << bad_text;
+        std::remove(bad_path.c_str());
+        const auto reader =
+            bad_message.getRoot<gpr::schema::InputParameters>().asReader();
+        EXPECT_TRUE(reader.getGpr().getUseRigidNullDeflation());
+        EXPECT_TRUE(reader.getHsSvd().getPrincipledNugget());
+        gpr::neb::GPNEBConfig bad_neb;
+        EXPECT_THROW(gpr::io::applyNebConfigFromCapnp(reader, bad_neb),
+                     std::invalid_argument)
+            << bad_text;
+        ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(
+            reader, bad_neb, /*validate_rigid_deflation=*/false));
+        EXPECT_TRUE(bad_neb.use_rigid_null_deflation);
+        EXPECT_TRUE(bad_neb.principled_nugget);
+    }
+
+    const auto ok_path = writeTempToml(
+        "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = false\n");
+    capnp::MallocMessageBuilder ok_message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(ok_path, ok_message));
+    std::remove(ok_path.c_str());
+    gpr::neb::GPNEBConfig neb;
+    ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(
+        ok_message.getRoot<gpr::schema::InputParameters>(), neb));
+    EXPECT_TRUE(neb.use_rigid_null_deflation);
+    EXPECT_FALSE(neb.principled_nugget);
+}
+
+TEST(TomlConfigLoader, CopiesStablePosteriorVarianceIntoGpnebConfig)
+{
+    {
+        capnp::MallocMessageBuilder message;
+        const auto path = writeTempToml("[uncertainty]\nmode = \"map\"\n");
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        gpr::neb::GPNEBConfig neb;
+        neb.stable_posterior_variance = true;
+        gpr::io::applyNebConfigFromCapnp(
+            message.getRoot<gpr::schema::InputParameters>(), neb);
+        EXPECT_FALSE(neb.stable_posterior_variance);
+    }
+    {
+        capnp::MallocMessageBuilder message;
+        const auto path =
+            writeTempToml("[uncertainty]\nstable_posterior_variance = true\n");
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        const auto root =
+            message.getRoot<gpr::schema::InputParameters>().asReader();
+        EXPECT_TRUE(root.getUncertainty().getStablePosteriorVariance());
+        gpr::neb::GPNEBConfig neb;
+        gpr::io::applyNebConfigFromCapnp(root, neb);
+        EXPECT_TRUE(neb.stable_posterior_variance);
+    }
+    const auto bad_path =
+        writeTempToml("[uncertainty]\nstable_posterior_variance = 1.5\n");
+    capnp::MallocMessageBuilder bad_message;
+    EXPECT_ANY_THROW(
+        gpr::io::loadInputParametersFromToml(bad_path, bad_message));
+    std::remove(bad_path.c_str());
+}
+
 }  // namespace

@@ -19,6 +19,7 @@
 
 #include "../../../backend/DistributionFunctions.h"
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "CalibrationBounds.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
@@ -40,6 +41,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -156,6 +158,10 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
     a = trainingSolver().unwhiten(b);
+    if (rigid_deflation_.isActiveForFullOrder(R_matrix.rows()) &&
+        a.size() == rigid_deflation_.deflated_rows) {
+        a = rigid_deflation_.liftVectorZeroRigid(a);
+    }
 }
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction(
@@ -171,7 +177,14 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction(
 #endif
     if (use_precision_) {
         const EigenMatrix precision = trainingSolver().inverse();
-        a.noalias() = precision * permuteTrainingVector(y);
+        const Eigen::VectorXd y_perm = permuteTrainingVector(y);
+        if (rigid_deflation_.isActiveForFullOrder(y_perm.size())) {
+            rigid_deflation_.updateTargetStats(y_perm);
+            a = rigid_deflation_.liftVectorZeroRigid(
+                precision * rigid_deflation_.projectVector(y_perm));
+        } else {
+            a.noalias() = precision * y_perm;
+        }
     } else {
         calculatePosteriorMeanPrediction();
     }
@@ -417,6 +430,16 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     // Both vectors share the factor's training permutation; the median is
     // independent of that ordering.
     if (a.size() >= 2 && hasTrainingCholeskyFactor(a.size())) {
+        if (rigid_deflation_.isActiveForFullOrder(a.size())) {
+            const Eigen::VectorXd a_full = a + rigid_deflation_.a_rigid;
+            const Eigen::VectorXd& inverse_diagonal =
+                trainingInverseDiagonalInFactorLayout();
+            if (inverse_diagonal.size() == a_full.size()) {
+                hssvd_variance_calibration_factor_ =
+                    looVarianceCalibrationFactor(a_full, inverse_diagonal);
+            }
+            return;
+        }
         if (training_inverse_diagonal_.size() != a.size()) {
             int unit_calibration = looCalibrationIsUnityFromCholeskyDiagonal(
                 a, trainingCholeskyDiagonal());
@@ -521,8 +544,13 @@ GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
             inverse_factor.colwise().squaredNorm().transpose();
     }
 #else
-    training_inverse_diagonal_ = trainingSolver().quadraticDiagonal(
-        EigenMatrix::Identity(a.size(), a.size()));
+    if (rigid_deflation_.isActiveForFullOrder(a.size())) {
+        training_inverse_diagonal_ =
+            rigid_deflation_.fullInverseDiagonalFromFactor(L);
+    } else {
+        training_inverse_diagonal_ = trainingSolver().quadraticDiagonal(
+            EigenMatrix::Identity(a.size(), a.size()));
+    }
 #endif
     ++inverse_diagonal_builds_for_testing_;
     return training_inverse_diagonal_;
@@ -560,22 +588,8 @@ void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
     const Eigen::Index dof = total_weights / ntrain - 1;
     if (dof <= 0) return;
 
-    hssvd_dual_force_jacobian_weights_ = Eigen::MatrixXd::Zero(ntrain, dfeat);
-    for (Eigen::Index i = 0; i < ntrain; ++i) {
-        const Eigen::MatrixXd& Ji =
-            hssvd_train_jtil_[static_cast<std::size_t>(i)];
-        if (Ji.rows() != dfeat || Ji.cols() != dof) {
-            hssvd_dual_force_jacobian_weights_.resize(0, 0);
-            return;
-        }
-        Eigen::RowVectorXd gi = Eigen::RowVectorXd::Zero(dfeat);
-        for (Eigen::Index c = 0; c < dof; ++c) {
-            const double wG =
-                hssvd_dual_predict_weights_(ntrain + c * ntrain + i);
-            gi.noalias() += wG * Ji.col(c).transpose();
-        }
-        hssvd_dual_force_jacobian_weights_.row(i) = gi;
-    }
+    for (const auto& Ji: hssvd_train_jtil_)
+        if (Ji.rows() != dfeat || Ji.cols() != dof) return;
 
     if (sexpat_cov_func != nullptr &&
         full_cartesian_training_dimension_ == dof &&
@@ -589,6 +603,82 @@ void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
             hssvd_dual_alpha_k_prepared_ = std::move(prepared);
         }
     }
+
+    hssvd_dual_force_jacobian_weights_ = descriptorForceJacobianWeights(
+        hssvd_dual_alpha_k_prepared_, hssvd_train_jtil_,
+        hssvd_dual_predict_weights_);
+}
+
+Eigen::MatrixXd GaussianProcessRegression::descriptorForceJacobianWeights(
+    const SexpatCF::PreparedAlphaK& alpha_k,
+    const std::vector<Eigen::MatrixXd>& train_jtil,
+    const Eigen::VectorXd& predict_weights) const
+{
+    const Eigen::Index ntrain = static_cast<Eigen::Index>(train_jtil.size());
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    Eigen::MatrixXd weights = Eigen::MatrixXd::Zero(ntrain, dfeat);
+    if (ntrain <= 0 || predict_weights.size() % ntrain != 0) return weights;
+    const Eigen::Index dof = predict_weights.size() / ntrain - 1;
+
+    // Each inverse-distance feature row is +du/dx_a on atom a and -du/dx_a
+    // on a moving partner b, so its weight is (w_a - w_b) . du/dx_a / l_k.
+    // The predictor contracts that difference with a compensated sum; a
+    // plain J^T w here cancels the translation part of large weights only
+    // to rounding, and the Hessian would no longer differentiate the mean.
+    if (alpha_k.valid && alpha_k.num_train == ntrain) {
+        if (alpha_k.cutoff_rows.empty() &&
+            static_cast<Eigen::Index>(alpha_k.pairs.size()) == dfeat &&
+            static_cast<Eigen::Index>(alpha_k.c_p_train.size()) ==
+                ntrain * dfeat) {
+            for (Eigen::Index i = 0; i < ntrain; ++i)
+                for (Eigen::Index k = 0; k < dfeat; ++k)
+                    weights(i, k) = alpha_k.c_p_train[static_cast<std::size_t>(
+                                        i * dfeat + k)] /
+                                    hssvd_l_feat_(k);
+            return weights;
+        }
+        if (static_cast<Eigen::Index>(alpha_k.cutoff_rows.size()) == ntrain &&
+            static_cast<Eigen::Index>(alpha_k.cutoff_gradient_weights.size()) ==
+                ntrain) {
+            // Cutoff rows hold only the pairs present at each geometry; an
+            // absent pair is a zero row of the dense Jacobian.
+            const auto keys = InverseDistanceDescriptor::featurePairs(
+                sexpat_cov_func->getConfInfo(),
+                sexpat_cov_func->farFieldRadius());
+            if (static_cast<Eigen::Index>(keys.size()) != dfeat)
+                throw std::logic_error(
+                    "descriptor pair vocabulary does not match its length "
+                    "scales");
+            std::map<std::pair<Eigen::Index, Eigen::Index>, Eigen::Index>
+                feature;
+            for (Eigen::Index k = 0; k < dfeat; ++k)
+                feature.emplace(keys[static_cast<std::size_t>(k)], k);
+            for (Eigen::Index i = 0; i < ntrain; ++i) {
+                const auto& row =
+                    alpha_k.cutoff_rows[static_cast<std::size_t>(i)];
+                const auto& contracted =
+                    alpha_k
+                        .cutoff_gradient_weights[static_cast<std::size_t>(i)];
+                for (std::size_t j = 0; j < row.size(); ++j) {
+                    const Eigen::Index k =
+                        feature.at({row[j].first, row[j].second});
+                    weights(i, k) = contracted[j] / hssvd_l_feat_(k);
+                }
+            }
+            return weights;
+        }
+    }
+
+    for (Eigen::Index i = 0; i < ntrain; ++i) {
+        const Eigen::MatrixXd& Ji = train_jtil[static_cast<std::size_t>(i)];
+        Eigen::RowVectorXd gi = Eigen::RowVectorXd::Zero(dfeat);
+        for (Eigen::Index c = 0; c < dof; ++c) {
+            const double wG = predict_weights(ntrain + c * ntrain + i);
+            gi.noalias() += wG * Ji.col(c).transpose();
+        }
+        weights.row(i) = gi;
+    }
+    return weights;
 }
 
 void GaussianProcessRegression::calculateMeanPrediction(
@@ -605,7 +695,12 @@ void GaussianProcessRegression::calculateMeanPrediction(
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
     const Eigen::VectorXd y_perm = permuteTrainingVector(y);
-    b = trainingSolver().whiten(y_perm);
+    if (rigid_deflation_.isActiveForFullOrder(y_perm.size())) {
+        rigid_deflation_.updateTargetStats(y_perm);
+        b = trainingSolver().whiten(rigid_deflation_.projectVector(y_perm));
+    } else {
+        b = trainingSolver().whiten(y_perm);
+    }
 }
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
@@ -1073,7 +1168,9 @@ GaussianProcessRegression::calibrateLeaveOneOut(
         inverse_diagonal =
             hssvd_basis_.noisyInverseDiagonal(total_noise_variance);
     } else if (a.size() > 0 && hasTrainingCholeskyFactor(a.size())) {
-        weights = a;
+        weights = rigid_deflation_.isActiveForFullOrder(a.size())
+                      ? (a + rigid_deflation_.a_rigid).eval()
+                      : a;
         inverse_diagonal = trainingInverseDiagonalInFactorLayout();
     } else {
         throw std::runtime_error(

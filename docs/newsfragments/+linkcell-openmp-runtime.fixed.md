@@ -1,0 +1,1 @@
+The linkcell wrap moves to d-SEAMS/linkcell `f345776` (crate 0.4.3), so a Clang build links one OpenMP runtime instead of two. Clang builds now need LLVM's `libomp` and `omp.h` at configure time. The Spack linkcell recipe follows the new pin.

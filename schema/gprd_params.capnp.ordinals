@@ -115,3 +115,4 @@ ScgCurvatureMode.finiteDifference @1
 TranslationParams.maxStepLength @1 Float64
 TranslationParams.rotremThresh @2 Float64
 TranslationParams.stepLength @0 Float64
+ScgCurvatureMode.nlmlHessianVector @2

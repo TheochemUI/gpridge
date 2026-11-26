@@ -179,6 +179,94 @@ struct PhaseTotals {
     double band_drift_seconds = 0.0;
 };
 
+/// Process-wide account of where the GP posterior lived during a run of a
+/// Kokkos build. A fit either conditions the device posterior or, when the
+/// model is outside what that posterior supports, falls back to the host
+/// factor; `host_fallbacks` counts the latter, so a run whose GP never
+/// reached the device shows it. Bytes are what crossed the host boundary:
+/// coordinates, targets and noise in; predictions, scalar derivatives and
+/// any downloaded factor or coefficient vector out. A factor or coefficient
+/// download means a consumer read host storage, which ends residency for
+/// that fit. Static, like PhaseTimers, so model copies cannot lose a count.
+struct DeviceResidency {
+    static inline std::atomic_size_t conditions = 0;
+    static inline std::atomic_size_t host_fallbacks = 0;
+    static inline std::atomic_size_t factorizations = 0;
+    static inline std::atomic_size_t appends = 0;
+    static inline std::atomic_size_t reuses = 0;
+    static inline std::atomic_size_t gradients = 0;
+    static inline std::atomic_size_t predictions = 0;
+    static inline std::atomic_size_t input_bytes = 0;
+    static inline std::atomic_size_t output_bytes = 0;
+    static inline std::atomic_size_t factor_downloads = 0;
+    static inline std::atomic_size_t factor_download_bytes = 0;
+    static inline std::atomic_size_t coefficient_downloads = 0;
+    static inline std::atomic_size_t coefficient_download_bytes = 0;
+
+    /// Why a fit fell back: the model properties the device posterior does
+    /// not support. A fit counts once under each property it has.
+    enum Reason {
+        NoPairKernel,
+        NoConstantKernel,
+        NonGaussianLikelihood,
+        EnvironmentModel,
+        StableBasis,
+        ResidualCorrection,
+        ManifoldChart,
+        GeodesicHeatKernel,
+        ObjectiveNotNlml,
+        LengthScalesNotPerPairType,
+        ReasonCount
+    };
+    static inline std::atomic_size_t fallback_reasons[ReasonCount] = {};
+    static constexpr const char* reason_names[ReasonCount] = {
+        "no pair kernel",
+        "no constant kernel",
+        "non-Gaussian likelihood",
+        "environment model",
+        "stable-basis (HS-SVD) backend",
+        "residual correction",
+        "manifold chart",
+        "geodesic heat kernel",
+        "objective other than NLML",
+        "length scales not one per pair type",
+    };
+
+    /// One line for the drivers' closing report.
+    static std::string report(const char* execution)
+    {
+        return std::string("Device posterior: execution ") + execution +
+               ", device fits " + std::to_string(conditions.load()) +
+               " (factorizations " + std::to_string(factorizations.load()) +
+               ", appends " + std::to_string(appends.load()) + ", reuses " +
+               std::to_string(reuses.load()) + "), host fallbacks " +
+               std::to_string(host_fallbacks.load()) + ", gradients " +
+               std::to_string(gradients.load()) + ", predictions " +
+               std::to_string(predictions.load()) + ", bytes to device " +
+               std::to_string(input_bytes.load()) + ", bytes to host " +
+               std::to_string(output_bytes.load()) + ", factor downloads " +
+               std::to_string(factor_downloads.load()) + " (" +
+               std::to_string(factor_download_bytes.load()) +
+               " bytes), coefficient downloads " +
+               std::to_string(coefficient_downloads.load()) + " (" +
+               std::to_string(coefficient_download_bytes.load()) + " bytes)" +
+               fallbackReasons();
+    }
+
+    /// The properties behind the fallbacks, or nothing when there were none.
+    static std::string fallbackReasons()
+    {
+        std::string text;
+        for (int r = 0; r < ReasonCount; ++r) {
+            const std::size_t count = fallback_reasons[r].load();
+            if (count == 0) continue;
+            text += text.empty() ? "; fallback reasons: " : ", ";
+            text += std::string(reason_names[r]) + " " + std::to_string(count);
+        }
+        return text;
+    }
+};
+
 /// Process-wide wall-time accumulators for the GP model phases that
 /// dominate an outer iteration: training-kernel assembly, stable-basis
 /// factorization, and hyperparameter-objective evaluations. The outer

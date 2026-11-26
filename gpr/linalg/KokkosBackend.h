@@ -51,6 +51,9 @@ EigenMatrix forward_solve_mat(const EigenMatrix& factor,
 EigenMatrix back_solve_mat(const EigenMatrix& factor, const EigenMatrix& rhs);
 Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const EigenMatrix& factor, const EigenMatrix& rhs);
+Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& factor,
+                                           const EigenMatrix& rhs,
+                                           const Eigen::VectorXd& prior);
 EigenMatrix cholesky_inverse(const EigenMatrix& factor);
 double trace_product(const EigenMatrix& first, const EigenMatrix& second);
 double log_det_cholesky(const EigenMatrix& factor);
@@ -136,6 +139,14 @@ public:
     [[nodiscard]] KokkosTransferStats transferStats() const;
     void resetTransferStats();
     double halfLogDeterminant() const;
+    /// ||L||_F over the lower triangle, reduced on the device.
+    double lowerFrobeniusNorm() const;
+    /// choleskySchurRelativeError of this factor. ||L||_F is reduced on the
+    /// device. ||L^-1||_1 is upperInverseNorm1FromResidual around the
+    /// computed inverse, the same residual bound as the dense path. A
+    /// nonpositive order returns machine epsilon, matching
+    /// choleskySchurRelativeError.
+    double schurRelativeError() const;
 
 private:
     friend class KokkosMolecularPosterior;

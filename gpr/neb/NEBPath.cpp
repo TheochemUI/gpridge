@@ -954,6 +954,11 @@ void NEBPath::computeNEBForces()
                 f, tau, force_variance_[static_cast<std::size_t>(i)]);
         };
 
+        if (images_[i].is_climbing &&
+            climbing_curvature_direction_.size() == tau.size() &&
+            climbing_curvature_direction_.allFinite()) {
+            tau = climbing_curvature_direction_;
+        }
         if (images_[i].is_climbing) {
             // Climbing image: invert parallel component
             // F_CI = -grad + 2*(grad . tau)*tau

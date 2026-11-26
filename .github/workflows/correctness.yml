@@ -54,6 +54,9 @@ jobs:
         run: |
           meson compile -C build-sanitize \
             test_kernel_properties \
+            test_free_energy_surrogate \
+            test_free_energy_rate \
+            test_capi_fes \
             test_capnp_neb_loader \
             test_rgpot_factory \
             fuzz_toml_config \
@@ -63,6 +66,9 @@ jobs:
         run: |
           meson test -C build-sanitize --no-rebuild --print-errorlogs \
             test_kernel_properties \
+            test_free_energy_surrogate \
+            test_free_energy_rate \
+            test_capi_fes \
             test_capnp_neb_loader \
             test_rgpot_factory
 

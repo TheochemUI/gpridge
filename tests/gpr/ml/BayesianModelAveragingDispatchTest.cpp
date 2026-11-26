@@ -18,6 +18,9 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#ifdef USE_OPENMP
+#include <omp.h>
+#endif
 
 #include "../../../backend/Macros.h"
 #include "../../../data_types/EigenHelpers.h"
@@ -220,6 +223,59 @@ TEST_F(BMADispatchTest, BMAMeanAgreesWithLaplaceWithinCalibratedBand)
             << " (sigma_lap = " << sigma << ").";
     }
 }
+
+#ifdef USE_OPENMP
+// BayesianModelAveraging::fit builds each grid point's kernel from an OpenMP
+// loop. A team of threads must give the grid, the prediction and the mixture
+// Hessian that a single thread gives.
+TEST_F(BMADispatchTest, ThreadedGridMatchesSerialGrid)
+{
+    struct Result {
+        Observation mean;
+        Observation variance;
+        Eigen::VectorXd hessian_vector;
+        bool hessian_ok = false;
+    };
+    const int saved_threads = omp_get_max_threads();
+    const auto run = [&](int threads) {
+        omp_set_num_threads(threads);
+        BmaFixture data;
+        setupBmaFixture(data);
+        data.model.setUncertaintyMode(UncertaintyMode::BMA);
+        Result result;
+        result.mean.R = data.x.topRows(3);
+        result.variance = result.mean;
+        data.model.calculatePotentialBMA(result.mean);
+        data.model.calculateVarianceBMA(result.variance);
+        const Coord at = data.x.topRows(1);
+        const Eigen::VectorXd direction = data.x.row(1).transpose();
+        result.hessian_ok = data.model.calculateMeanHessianVectorDispatched(
+            at, direction, result.hessian_vector);
+        return result;
+    };
+
+    int team = 0;
+    omp_set_num_threads(4);
+#pragma omp parallel
+#pragma omp single
+    team = omp_get_num_threads();
+    ASSERT_GT(team, 1);
+
+    const Result serial = run(1);
+    const Result threaded = run(4);
+    omp_set_num_threads(saved_threads);
+
+    ASSERT_TRUE(serial.hessian_ok);
+    ASSERT_TRUE(threaded.hessian_ok);
+    ASSERT_TRUE(serial.mean.E.allFinite());
+    ASSERT_TRUE(serial.hessian_vector.allFinite());
+    EXPECT_EQ(threaded.mean.E, serial.mean.E);
+    EXPECT_EQ(threaded.mean.G, serial.mean.G);
+    EXPECT_EQ(threaded.variance.E, serial.variance.E);
+    EXPECT_EQ(threaded.variance.G, serial.variance.G);
+    EXPECT_EQ(threaded.hessian_vector, serial.hessian_vector);
+}
+#endif
 
 }  // namespace tests
 }  // namespace gpr

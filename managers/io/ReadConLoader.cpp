@@ -242,8 +242,8 @@ std::array<double, 9> cellMatrixFromLengthsAndAngles(
     // An angle that compares equal to 90 is an exact zero cosine, so
     // the 25 A Baker box stays the diagonal cellIsVacuumBox recognises.
     mi_cell box{};
-    if (mi_cell_from_con_box_exact(cell.data(), angles.data(), &box) != 0) {
-        const char* msg = mi_last_error();
+    if (minimage_cell_from_con_box_exact(cell.data(), angles.data(), &box) != 0) {
+        const char* msg = minimage_last_error();
         throw std::invalid_argument(msg ? std::string(msg)
                                         : "minimage: con box failed");
     }
@@ -276,6 +276,16 @@ static void requireUsableFrame(const readcon::CFrame& frame, const char* role)
         throw std::invalid_argument(
             std::string(role) + " declares atoms but the atom pointer is null");
     }
+}
+
+template <class To, class From>
+static To checkedNarrow(From value, const char* field)
+{
+    if (value > static_cast<From>(std::numeric_limits<To>::max())) {
+        throw std::invalid_argument(std::string(field) +
+                                    " is out of range for this build");
+    }
+    return static_cast<To>(value);
 }
 
 void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
@@ -321,9 +331,9 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
               frame.atoms[i].fixed_z))
             ++n_partially_fixed;
         atoms_config.id(0, i) =
-            static_cast<gpr::Index_t>(frame.atoms[i].atom_id);
-        atoms_config.atomicNrs(0, i) =
-            static_cast<gpr::Index_t>(frame.atoms[i].atomic_number);
+            checkedNarrow<gpr::Index_t>(frame.atoms[i].atom_id, "atom_id");
+        atoms_config.atomicNrs(0, i) = checkedNarrow<gpr::Index_t>(
+            frame.atoms[i].atomic_number, "atomic_number");
         atoms_config.atomic_masses(i) = frame.atoms[i].mass;
         atoms_config.type(0, i) = element_types[static_cast<std::size_t>(i)];
     }
@@ -355,8 +365,8 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
             std::vector<gpr::Index_t> types(static_cast<std::size_t>(n_atoms));
             Eigen::VectorXd x_react(3 * n_atoms), x_prod(3 * n_atoms);
             for (int i = 0; i < n_atoms; ++i) {
-                Z[static_cast<std::size_t>(i)] =
-                    static_cast<int>(frame.atoms[i].atomic_number);
+                Z[static_cast<std::size_t>(i)] = checkedNarrow<int>(
+                    frame.atoms[i].atomic_number, "atomic_number");
                 same_elements =
                     same_elements && product->atoms[i].atomic_number ==
                                          frame.atoms[i].atomic_number;
