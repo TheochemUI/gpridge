@@ -369,7 +369,9 @@ bool GaussianProcessRegression::applyCurvatureConditioningToHessianMatrix(
     Eigen::MatrixXd eg_mat;
     auto mat_fn = makeKernelMeanHessianMatrix(
         op, train_R, state.y_scale * state.delta_alpha_eg);
-    if (!mat_fn || !mat_fn(R.row(0).transpose(), eg_mat) ||
+    if (!mat_fn ||
+        mat_fn(R.row(0).transpose(), eg_mat) !=
+            KernelOperator::MeanHessianStatus::Computed ||
         eg_mat.rows() != dof || eg_mat.cols() != dof)
         return false;
     hessian += eg_mat;

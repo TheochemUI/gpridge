@@ -59,6 +59,7 @@
 #include "optimization/PhysicalCurvatureBasis.h"
 #include "optimization/RestrictedPartitionedRfo.h"
 #include "optimization/RichardsonCurvature.h"
+#include "optimization/SecantHessian.h"
 #include "optimization/SmoothedCurvatureSpectrum.h"
 #include "optimization/SpectralResidualStep.h"
 #include "optimization/SpectralTrustRegion.h"
@@ -358,8 +359,16 @@ Eigen::Index selectHssvdModeIndex(const Eigen::VectorXd& eigenvalues,
         return lowest_index;
     }
 
+    // A dot product inside the square root of epsilon is the eigensolver's
+    // residual, not a connection. OpenBLAS, the reference LAPACK and Eigen
+    // leave different residuals, so the larger of two 1e-13 overlaps is not
+    // a direction. Treating it as one makes a saddle search take a different
+    // mode, and a different number of oracle calls, after a basis change.
+    const double resolved_overlap =
+        std::sqrt(std::numeric_limits<double>::epsilon()) * reference.norm();
     Eigen::Index selected_index = -1;
     double selected_overlap = -1.0;
+    bool saw_negative = false;
     for (Eigen::Index i = 0; i < eigenvalues.size(); ++i) {
         // A curvature inside the eigensolver's backward error is not a
         // negative mode. OpenBLAS and the reference LAPACK flip that sign.
@@ -368,7 +377,9 @@ Eigen::Index selectHssvdModeIndex(const Eigen::VectorXd& eigenvalues,
             !eigenvectors.col(i).allFinite()) {
             continue;
         }
+        saw_negative = true;
         const double overlap = std::abs(eigenvectors.col(i).dot(reference));
+        if (!(overlap > resolved_overlap)) continue;
         if (selected_index < 0 || overlap > selected_overlap ||
             (overlap == selected_overlap &&
              eigenvalues(i) < eigenvalues(selected_index))) {
@@ -376,7 +387,26 @@ Eigen::Index selectHssvdModeIndex(const Eigen::VectorXd& eigenvalues,
             selected_overlap = overlap;
         }
     }
-    return selected_index >= 0 ? selected_index : lowest_index;
+    if (selected_index >= 0) return selected_index;
+    // The reference does not meet a negative mode. Residual dots still
+    // differ across eigensolvers, so the canonical signed vector, the same
+    // order canonicalizeEigenpairs uses for an unresolved cluster, picks
+    // the mode instead.
+    if (saw_negative) {
+        Eigen::Index canonical = -1;
+        for (Eigen::Index i = 0; i < eigenvalues.size(); ++i) {
+            if (!gpr::linalg::curvatureIsNegative(eigenvalues(i), scale,
+                                                  eigenvalues.size()) ||
+                !eigenvectors.col(i).allFinite())
+                continue;
+            if (canonical < 0 ||
+                gpr::linalg::signedEigenvectorLess(eigenvectors.col(i),
+                                                   eigenvectors.col(canonical)))
+                canonical = i;
+        }
+        if (canonical >= 0) return canonical;
+    }
+    return lowest_index;
 }
 
 const gpr::Coord& selectHssvdModeReference(
@@ -658,6 +688,7 @@ void AtomicDimer::clear()
     gp_mode_calls_ = 0;
     gp_fixed_theta_refresh_seconds_ = 0.0;
     use_hssvd_analytic_curvature_ = false;
+    inexact_curvature_logged_ = false;
     accurate_potential_calls_ = 0;
     gp_optimize_calls_ = 0;
     gp_predict_calls_ = 0;
@@ -755,10 +786,12 @@ void AtomicDimer::synchronizeObservedData()
         // A broadcast preserves the root's evidence and fitted state. Only
         // a training-data mutation invalidates the posterior it supports.
         std::uint64_t revisions[] = {all_obs_revision_,
-                                     optimized_all_obs_revision_};
-        MPI_Bcast(revisions, 2, MPI_UINT64_T, 0, MPI_COMM_WORLD);
+                                     optimized_all_obs_revision_,
+                                     policy_retained_all_obs_revision_};
+        MPI_Bcast(revisions, 3, MPI_UINT64_T, 0, MPI_COMM_WORLD);
         all_obs_revision_ = revisions[0];
         optimized_all_obs_revision_ = revisions[1];
+        policy_retained_all_obs_revision_ = revisions[2];
     }
 #endif
 }
@@ -779,8 +812,205 @@ void AtomicDimer::updateVarianceSubsetFootprint(const std::vector<bool>& pool,
     gpr_model->setVarianceSubsetConfigurationIds(std::move(ids));
 }
 
+void AtomicDimer::setSecantHessianConfig(
+    const gpr::optim::SecantHessianConfig& config)
+{
+    // BFGS only accepts positive-curvature pairs. Replacing a saddle model
+    // with that positive-only range can erase its measured negative mode.
+    if (config.seed_curvature &&
+        config.method == gpr::optim::SecantHessianMethod::BFGS)
+        throw std::invalid_argument(
+            "saddle secant curvature seed does not support the BFGS method");
+    secant_config_ = config;
+    secant_hessian_ = gpr::optim::SecantHessian(config.method);
+    secant_force_samples_.clear();
+    secant_counts_ = {};
+    secant_pairs_checked_ = 0;
+    if (gpr_model != nullptr && !config.quadratic_prior_mean)
+        gpr_model->clearSecantQuadraticPrior();
+    if (!config.enabled()) return;
+    for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row) {
+        if (row >= all_obs.E.rows() || all_obs.E.cols() < 1 ||
+            row >= all_obs.G.rows() || all_obs.G.cols() != all_obs.R.cols())
+            throw std::logic_error(
+                "secant replay is missing a retained true force");
+        gpr::optim::recordSecantObservation(
+            secant_hessian_, all_obs.R.row(row).transpose(),
+            all_obs.G.row(row).transpose(), all_obs.E(row, 0), secant_counts_);
+        rememberSecantForceSample(all_obs.R.row(row).transpose(),
+                                  all_obs.G.row(row).transpose(),
+                                  all_obs.E(row, 0));
+    }
+}
+
+gpr::optim::SecantCurvatureCounts AtomicDimer::secantCounts() const
+{
+    gpr::optim::SecantCurvatureCounts counts = secant_counts_;
+    if (gpr_model != nullptr)
+        counts.quadratic_mean_uses += gpr_model->secantQuadraticPriorUses();
+    return counts;
+}
+
+void AtomicDimer::syncSecantQuadraticPrior()
+{
+    if (!secant_config_.quadratic_prior_mean || gpr_model == nullptr) return;
+    if (!secant_hessian_.available() || !secant_hessian_.hasReferenceEnergy()) {
+        gpr_model->clearSecantQuadraticPrior();
+        return;
+    }
+    if (gpr_model->physicalPriorMeanActive()) {
+        if (secant_force_samples_.empty())
+            throw std::logic_error(
+                "secant quadratic mean has no true-force stream to "
+                "residualize");
+        const gpr::optim::SecantHessian residual =
+            gpr::optim::secantFittedToResidual(
+                secant_config_.method, secant_force_samples_,
+                [&](const Eigen::VectorXd& position, double& energy,
+                    Eigen::VectorXd& gradient) {
+                    if (!gpr_model->samplePhysicalPriorMean(position, energy,
+                                                            gradient))
+                        throw std::logic_error(
+                            "secant quadratic mean lost its physical prior");
+                });
+        if (!residual.available() || !residual.hasReferenceEnergy()) {
+            gpr_model->clearSecantQuadraticPrior();
+            return;
+        }
+        gpr_model->setSecantQuadraticPrior(
+            residual.referencePosition(), residual.referenceGradient(),
+            residual.hessian(), residual.referenceEnergy());
+        return;
+    }
+    gpr_model->setSecantQuadraticPrior(secant_hessian_.referencePosition(),
+                                       secant_hessian_.referenceGradient(),
+                                       secant_hessian_.hessian(),
+                                       secant_hessian_.referenceEnergy());
+}
+
+void AtomicDimer::rememberSecantForceSample(const Eigen::VectorXd& position,
+                                            const Eigen::VectorXd& gradient,
+                                            double energy)
+{
+    if (!secant_config_.quadratic_prior_mean) return;
+    gpr::optim::SecantForceSample sample;
+    sample.position = position;
+    sample.gradient = gradient;
+    sample.energy = energy;
+    secant_force_samples_.push_back(std::move(sample));
+}
+
+Eigen::VectorXd AtomicDimer::secantQuadraticHessianAction(
+    const Eigen::VectorXd& direction) const
+{
+    if (gpr_model == nullptr || !gpr_model->secantQuadraticPriorActive())
+        return Eigen::VectorXd::Zero(direction.size());
+    return gpr_model->secantQuadraticHessian() * direction;
+}
+
+void AtomicDimer::recordTrueForceSecant(const gpr::Observation& observation,
+                                        gpr::optim::SecantAccounting accounting)
+{
+    if (!secant_config_.enabled()) return;
+    for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+        if (row >= observation.E.rows() || observation.E.cols() < 1 ||
+            row >= observation.G.rows() ||
+            observation.G.cols() != observation.R.cols())
+            throw std::logic_error(
+                "secant observation is missing a true force");
+        gpr::optim::recordSecantObservation(
+            secant_hessian_, observation.R.row(row).transpose(),
+            observation.G.row(row).transpose(), observation.E(row, 0),
+            secant_counts_, accounting);
+        rememberSecantForceSample(observation.R.row(row).transpose(),
+                                  observation.G.row(row).transpose(),
+                                  observation.E(row, 0));
+    }
+}
+
+void AtomicDimer::purchaseSecantConsistency(pot::PotentialWrapper& potential)
+{
+    if (!secant_config_.consistency_check || secant_probe_in_progress_) return;
+    if (!secant_hessian_.available() ||
+        secant_hessian_.pairs() <= secant_pairs_checked_ ||
+        gpr_model == nullptr)
+        return;
+    const double length = secant_hessian_.lastDirection().norm();
+    if (!(length > 0.0) || !std::isfinite(length))
+        throw std::runtime_error(
+            "secant consistency requested but the latest step is degenerate");
+    const Eigen::VectorXd direction = secant_hessian_.lastDirection() / length;
+    gpr::Coord at_reference(1, direction.size());
+    at_reference.row(0) = secant_hessian_.referencePosition().transpose();
+    Eigen::VectorXd posterior_action;
+    if (!gpr_model->isDecomposedSuccessfully() &&
+        !gpr_model->hasActivePosterior())
+        return;
+    if (!gpr_model->calculateMeanHessianVectorDispatched(
+            at_reference, direction, posterior_action))
+        throw std::runtime_error(
+            "secant consistency requested but GP Hessian action is "
+            "unavailable");
+    const gpr::optim::SecantConsistency consistency =
+        secant_hessian_.consistency(
+            posterior_action, secant_config_.consistency_relative_tolerance);
+    if (!consistency.available)
+        throw std::runtime_error(
+            "secant consistency requested but comparison is invalid");
+    secant_pairs_checked_ = secant_hessian_.pairs();
+    if (consistency.trusted) return;
+    ++secant_counts_.consistency_rejections;
+    if (secant_counts_.hvp_calls != 0) return;
+    if (!(secant_config_.finite_difference_step > 0.0) ||
+        !std::isfinite(secant_config_.finite_difference_step))
+        throw std::invalid_argument(
+            "secant finite-difference step must be positive");
+    if (oracleBudgetSpent()) return;
+    gpr::Observation probe;
+    probe.R.resize(1, direction.size());
+    probe.R.row(0) =
+        (secant_hessian_.referencePosition() +
+         secant_config_.finite_difference_step * consistency.direction)
+            .transpose();
+    secant_probe_in_progress_ = true;
+    AccurateObservationResult measured{false, false};
+    try {
+        // This displacement is an explicitly purchased directional probe.
+        // EMD deduplication is for archive rows and must not erase the HVP.
+        measured = evaluateAccurateObservation(probe, potential,
+                                               /*apply_emd_dedup=*/false);
+    } catch (...) {
+        secant_probe_in_progress_ = false;
+        throw;
+    }
+    secant_probe_in_progress_ = false;
+    if (!measured.measured || !probe.E.allFinite() || !probe.G.allFinite())
+        return;
+    ++secant_counts_.hvp_calls;
+    if (!measured.appended) return;
+    optimizeGPRModel();
+}
+
+void AtomicDimer::seedOrientationFromSecant(gpr::Coord& orient) const
+{
+    if (!secant_orientation_seed_) return;
+    const bool has_orientation = orient.rows() >= 1 && orient.cols() > 0;
+    const Eigen::VectorXd current =
+        has_orientation ? Eigen::VectorXd(orient.row(0).transpose())
+                        : Eigen::VectorXd();
+    const gpr::optim::SecantSeed seed =
+        gpr::optim::secantSeedDirection(secant_hessian_, current);
+    if (seed.status != gpr::optim::SecantSeedStatus::Seeded) {
+        std::cout << "[secant-seed] orientation keeps its direction: "
+                  << gpr::optim::secantSeedStatusName(seed.status) << "\n";
+        return;
+    }
+    orient.row(0) = (seed.direction * current.norm()).transpose();
+}
+
 void AtomicDimer::optimizeGPRModel()
 {
+    syncSecantQuadraticPrior();
 #ifdef USE_RGMIN
     // The previous fit's curvature pairs are the opening Hessian when the
     // new rows stay inside the trust. Measured contradictions drop the
@@ -871,29 +1101,30 @@ bool AtomicDimer::policySuppressesAccurateCall(const gpr::Observation& obs,
     state.positions = positions.data();
     state.n_coords = static_cast<int>(positions.size());
     state.gp = gpr_model;
-    return !training_policy_->should_call_oracle(state);
+    return !gpr::policy::consensusShouldCallOracle(*training_policy_, state);
 }
 
 bool AtomicDimer::policyRetainObservations()
 {
     if (training_policy_ == nullptr || all_obs.R.rows() == 0) return false;
+    if (policy_retained_owner_ == training_policy_ &&
+        policy_retained_all_obs_revision_ == all_obs_revision_) {
+        return false;
+    }
     const int n = static_cast<int>(all_obs.R.rows());
     std::vector<Eigen::VectorXd> rows;
     rows.reserve(static_cast<std::size_t>(n));
     for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row)
         rows.emplace_back(all_obs.R.row(row).transpose());
-    const std::vector<int> keep = training_policy_->retain_training_rows(rows);
-    if (gpr::policy::indexListIsIdentity(keep, n)) return false;
-    std::vector<int> accepted;
-    accepted.reserve(keep.size());
-    std::vector<char> seen(static_cast<std::size_t>(n), 0);
-    for (const int index: keep) {
-        if (index < 0 || index >= n) continue;
-        if (seen[static_cast<std::size_t>(index)] != 0) continue;
-        seen[static_cast<std::size_t>(index)] = 1;
-        accepted.push_back(index);
+    const std::vector<int> keep =
+        gpr::policy::consensusRetainTrainingRows(*training_policy_, rows);
+    const std::vector<int> accepted =
+        gpr::policy::canonicalizeRetainedIndices(keep, n);
+    if (gpr::policy::indexListIsIdentity(accepted, n)) {
+        policy_retained_owner_ = training_policy_;
+        policy_retained_all_obs_revision_ = all_obs_revision_;
+        return false;
     }
-    if (gpr::policy::indexListIsIdentity(accepted, n)) return false;
     gpr::Observation next;
     const Eigen::Index kept = static_cast<Eigen::Index>(accepted.size());
     const Eigen::Index dof = all_obs.R.cols();
@@ -925,6 +1156,8 @@ bool AtomicDimer::policyRetainObservations()
     N_obs_init = contiguous ? new_init : 0;
     all_obs = std::move(next);
     markObservedDataChanged();
+    policy_retained_owner_ = training_policy_;
+    policy_retained_all_obs_revision_ = all_obs_revision_;
     return true;
 }
 
@@ -933,6 +1166,7 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
                                 const gpr::Coord& mode,
                                 bool measured_trial_rejected)
 {
+    syncSecantQuadraticPrior();
     const bool pruned =
         training_policy_ != nullptr && policyRetainObservations();
     // A prune drops rows the current factor still describes. Rebuild at
@@ -940,8 +1174,7 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
     // measurement batch: it is not an index into all_obs.
     if (pruned && gpr_model != nullptr && all_obs.R.rows() > 0 &&
         gpr_model->hasBeenOptimized()) {
-        const Eigen::VectorXd theta = gpr_model->packInlaHyperparameters();
-        if (theta.size() > 0) gpr_model->setParameters(theta);
+        gpr_model->invalidateTrainingFactorCache();
         gpr_model->updateModelWithFullData(all_obs);
         optimized_all_obs_revision_ = all_obs_revision_;
     }
@@ -984,8 +1217,9 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
     const Eigen::VectorXd theta_before = gpr_model->fittedKernelParameters();
     const double noise_before = gpr_model->likelihoodNoiseVariance();
     // Null path: reseed, then the stationarity refresh, then optimize.
-    // A policy snapshots theta first so a freeze can put that theta back
-    // onto a factor of the rows that remain.
+    // A policy consults should_retrain_hyperparameters before reseeding so a
+    // freeze keeps the existing theta and output transform intact and can
+    // either extend or rebuild the factor according to should_rebuild_factor.
     if (training_policy_ == nullptr) {
         gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
                                       reinitialize, reinitialize);
@@ -996,34 +1230,48 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             !refreshGPRModelFixedThetaIfObjectiveStationary();
         if (engine_optimizes) optimizeGPRModel();
     } else {
-        const Eigen::VectorXd policy_theta =
-            gpr_model->packInlaHyperparameters();
-        const double policy_noise = gpr_model->likelihoodNoiseVariance();
-        gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
-                                      reinitialize, reinitialize);
-        const bool engine_optimizes =
-            measured_trial_rejected ||
-            gpr_model->hasPendingActivePosteriorRefit() ||
-            gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
-            !refreshGPRModelFixedThetaIfObjectiveStationary();
-        if (engine_optimizes) {
-            gpr::policy::SearchState state;
-            state.kind = gpr::policy::SearchKind::Dimer;
-            state.oracle_calls = static_cast<int>(getNumEvaluations());
-            state.training_size = static_cast<int>(all_obs.R.rows());
-            state.hyperparameter_refits = static_cast<int>(gp_optimize_calls_);
-            state.engine_would_retrain = true;
-            state.engine_would_rebuild_factor = true;
-            state.gp = gpr_model;
-            if (training_policy_->should_retrain_hyperparameters(state)) {
-                optimizeGPRModel();
-            } else if (all_obs.R.rows() > 0) {
-                if (policy_theta.size() > 0)
-                    gpr_model->setParameters(policy_theta);
-                if (policy_noise > 0.0) {
-                    (void)gpr_model->setLikelihoodNoiseVariance(policy_noise,
-                                                                &all_obs);
-                } else {
+        const bool unseeded = !gpr_model->isDecomposedSuccessfully() &&
+                              !gpr_model->hasBeenOptimized();
+        if (unseeded && all_obs.R.rows() > 0) {
+            gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
+                                          reinitialize, reinitialize);
+        }
+        gpr::policy::SearchState state;
+        state.kind = gpr::policy::SearchKind::Dimer;
+        state.oracle_calls = static_cast<int>(getNumEvaluations());
+        state.training_size = static_cast<int>(all_obs.R.rows());
+        state.hyperparameter_refits = static_cast<int>(gp_optimize_calls_);
+        state.engine_would_retrain = true;
+        state.engine_would_rebuild_factor = true;
+        state.gp = gpr_model;
+        if (gpr::policy::consensusShouldRetrainHyperparameters(
+                *training_policy_, state)) {
+            if (!unseeded) {
+                gpr_model->setHyperparameters(all_obs, atoms_config,
+                                              reinitialize, reinitialize,
+                                              reinitialize);
+            }
+            const bool engine_optimizes =
+                measured_trial_rejected ||
+                gpr_model->hasPendingActivePosteriorRefit() ||
+                gpr_model->hasPendingResidualModelRefit() ||
+                !restricted_refit ||
+                !refreshGPRModelFixedThetaIfObjectiveStationary();
+            if (engine_optimizes) optimizeGPRModel();
+        } else {
+            const bool rebuild = gpr::policy::consensusShouldRebuildFactor(
+                *training_policy_, state);
+            gpr_model->clearModeRefitHint();
+            if (all_obs.R.rows() == 0) {
+                gpr_model->invalidateTrainingFactorCache();
+            } else {
+                const bool own_model = !uses_external_gp_;
+                if (!rebuild && own_model && !gpr_model->hasActivePosterior() &&
+                    gpr_model->trainingFactorAppendable(all_obs.R.rows())) {
+                    gpr_model->updateModelWithFullData(all_obs);
+                    ++fixed_theta_refresh_calls_;
+                } else if (!pruned || !gpr_model->isDecomposedSuccessfully()) {
+                    if (rebuild) gpr_model->invalidateTrainingFactorCache();
                     gpr_model->updateModelWithFullData(all_obs);
                 }
                 markGPRModelOptimizedForObservedData();
@@ -2693,10 +2941,10 @@ Eigen::MatrixXd AtomicDimer::gpMeanHessianAtMidpoint()
     gpr::Coord R(1, dof);
     R.row(0) = origin.transpose();
     Eigen::MatrixXd hessian;
-    if (gpr_model->predictMeanHessian(R, hessian) && hessian.rows() == dof &&
-        hessian.cols() == dof && hessian.allFinite())
-        return 0.5 * (hessian + hessian.transpose());
-    return {};
+    if (!gpr_model->calculateMeanHessian(R, hessian) || hessian.rows() != dof ||
+        hessian.cols() != dof || !hessian.allFinite())
+        return {};
+    return 0.5 * (hessian + hessian.transpose());
 }
 
 bool AtomicDimer::refineSaddleFromMeasuredHessian(
@@ -2743,6 +2991,16 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // current geometry, so the rotation a long walk accumulates against a
     // basis fixed at the start does not appear as a flat mode.
     Eigen::MatrixXd model = cartesian_model.cwiseProduct(inverse_mass_weight);
+    if (secant_config_.seed_curvature) {
+        const gpr::optim::SecantSeedStatus seeded =
+            gpr::optim::seedHessianFromSecant(
+                model, secant_hessian_, inverse_mass_weight,
+                gpr::optim::SecantSeedSupport::WholeHessian);
+        if (seeded != gpr::optim::SecantSeedStatus::Seeded)
+            std::cout << "[secant-seed] measured walk keeps the surrogate "
+                         "Hessian: "
+                      << gpr::optim::secantSeedStatusName(seeded) << "\n";
+    }
     // Probes stay out of the training set; every rank uses the root's
     // measurement, so every rank takes the same steps.
     const auto probe = [&](const Eigen::VectorXd& position,
@@ -2825,27 +3083,11 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     bool refresh_due = false;
     bool measured_here = false;
     Eigen::VectorXd lowest;
-    // Symmetric secant update (Murtagh-Sargent and Powell-symmetric-Broyden,
-    // weighted by the angle between the residual and the step) that makes
-    // a model map ~s~ onto the measured gradient change ~y~.
-    const auto secant = [](Eigen::MatrixXd& matrix, const Eigen::VectorXd& s,
-                           const Eigen::VectorXd& y) {
-        const Eigen::VectorXd residual = y - matrix * s;
-        const double rs = residual.dot(s);
-        const double ss = s.squaredNorm();
-        const double rr = residual.squaredNorm();
-        if (!(ss > 0.0) || !(rr > 0.0)) return;
-        const double phi = rs * rs / (rr * ss);
-        Eigen::MatrixXd update =
-            (1.0 - phi) *
-            ((residual * s.transpose() + s * residual.transpose()) / ss -
-             rs / (ss * ss) * s * s.transpose());
-        if (std::abs(rs) > 0.0)
-            update += phi * residual * residual.transpose() / rs;
-        if (update.allFinite()) matrix += 0.5 * (update + update.transpose());
-    };
     const auto bofill = [&](const Eigen::VectorXd& s,
-                            const Eigen::VectorXd& y) { secant(model, s, y); };
+                            const Eigen::VectorXd& y) {
+        (void)gpr::optim::SecantHessian::update(
+            model, gpr::optim::SecantHessianMethod::Bofill, s, y);
+    };
     // Each trial is one oracle call, as each outer iteration of the dimer
     // is; the walk takes the dimer's outer-iteration limit and its oracle
     // budget.
@@ -5963,9 +6205,9 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
             std::abs(norm_product - alignment) <= orientation_tol)
             cached_hssvd_curvature = hssvd_ritz_curvature;
     }
-    curvature = calculateCurvature(
-        orient, approx_obs, use_hssvd_analytic_curvature_ && hssvd_mode_ready,
-        cached_hssvd_curvature);
+    curvature =
+        calculateCurvature(orient, approx_obs, use_hssvd_analytic_curvature_,
+                           cached_hssvd_curvature);
 
     return curvature;
 }
@@ -5977,8 +6219,10 @@ double AtomicDimer::performRotationAndTranslationPure(
 {
     const double curvature =
         performSurrogateRotation(middle_point, approx_obs, orient, rot_info);
-    translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
-                   R_new);
+    // The caller ends the relaxation phase on a non-finite curvature.
+    if (std::isfinite(curvature))
+        translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
+                       R_new);
 
     return curvature;
 }
@@ -6308,16 +6552,26 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
         calls += static_cast<int>(getNumEvaluations() - before);
         return ok;
     };
+    const bool periodic = gpr::geometry::cellIsMicLattice(atoms_config.cell);
     gpr::neb::VibrationalIndexMeasurement latest;
     const auto measure = [&]() {
         gpr::optim::ForceStopMeasurement measured;
         const Eigen::VectorXd center = getFinalCoordOfMidPoint();
+        const Eigen::MatrixXd directions = gpr::optim::stencilDirectionsForMode(
+            vibrational_stencil_, center, masses, periodic, anchored);
+        const Eigen::Index count = directions.cols();
+        // The removed rigid columns are rebuilt about the center gradient.
+        // The midpoint already holds it unless it was never evaluated.
+        const bool center_held =
+            count == dof || (middle_point_final.G.rows() == 1 &&
+                             middle_point_final.G.cols() == dof &&
+                             middle_point_final.G.allFinite());
         gpr::Observation probes;
-        probes.R = center.transpose().replicate(2 * dof, 1);
-        for (Eigen::Index j = 0; j < dof; ++j) {
-            probes.R(2 * j, j) += step;
-            probes.R(2 * j + 1, j) -= step;
-        }
+        probes.R.resize(2 * count + (center_held ? 0 : 1), dof);
+        probes.R.topRows(2 * count) =
+            gpr::optim::centralDifferencePoints(center, step, directions)
+                .transpose();
+        if (!center_held) probes.R.row(2 * count) = center.transpose();
         const gpr::Index_t before = getNumEvaluations();
         std::string failure;
         const bool ok = acquireAccurateProbe(probes, potential,
@@ -6330,13 +6584,28 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
             return measured;
         }
         broadcastObservation(probes);
-        Eigen::MatrixXd columns(dof, dof);
-        for (Eigen::Index j = 0; j < dof; ++j)
-            columns.col(j) =
-                (probes.G.row(2 * j) - probes.G.row(2 * j + 1)).transpose() /
+        Eigen::MatrixXd actions(dof, count);
+        for (Eigen::Index k = 0; k < count; ++k)
+            actions.col(k) =
+                (probes.G.row(2 * k) - probes.G.row(2 * k + 1)).transpose() /
                 (2.0 * step);
-        latest = gpr::neb::indexFromCartesianColumns(
-            columns, center, masses, step, nullptr, nullptr, anchored);
+        const Eigen::VectorXd center_gradient =
+            center_held && count < dof
+                ? Eigen::VectorXd(middle_point_final.G.row(0).transpose())
+                : (center_held
+                       ? Eigen::VectorXd()
+                       : Eigen::VectorXd(probes.G.row(2 * count).transpose()));
+        const Eigen::MatrixXd columns =
+            gpr::optim::hessianColumnsFromDirections(center, center_gradient,
+                                                     directions, actions);
+        if (columns.rows() != dof) {
+            log_man << "Force-stop certificate: Hessian columns cannot be "
+                       "formed\n";
+            return measured;
+        }
+        latest = gpr::neb::indexFromCartesianColumns(columns, center, masses,
+                                                     step, nullptr, nullptr,
+                                                     anchored, &directions);
         log_man << "Force-stop certificate: " << latest.negative
                 << " negative, " << latest.unresolved << " unresolved, "
                 << latest.positive << " positive modes (resolution "
@@ -6516,6 +6785,11 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     bool observations_changed = (E_zero_level.array() != 0.0).any();
     problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
     problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
+    // A supplied midpoint was measured, and counted, by whoever supplied it.
+    recordTrueForceSecant(middle_point,
+                          supplied_measurement
+                              ? gpr::optim::SecantAccounting::AlreadyCounted
+                              : gpr::optim::SecantAccounting::Count);
 
     bool retained_seed = false;
     if (all_obs.R.cols() == middle_point.R.cols() &&
@@ -6954,7 +7228,8 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row)
             current.emplace_back(all_obs.R.row(row).transpose());
         const std::vector<int> indices =
-            training_policy_->select_training_points(candidates, current);
+            gpr::policy::consensusSelectTrainingPoints(*training_policy_,
+                                                       candidates, current);
         if (!gpr::policy::indexListIsIdentity(
                 indices, static_cast<int>(candidates.size()))) {
             if (indices.empty()) return false;
@@ -7323,6 +7598,7 @@ bool AtomicDimer::evaluateAccurateProbe(
     if (raw_observation != nullptr) *raw_observation = obs;
     aux::ProblemSetUp problem_setup;
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    recordTrueForceSecant(obs);
     return obs.E.allFinite() && obs.G.allFinite();
 }
 
@@ -7425,6 +7701,7 @@ AtomicDimer::AccurateObservationResult AtomicDimer::evaluateAccurateObservation(
         ++accurate_potential_calls_;
     }
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    recordTrueForceSecant(obs);
     if (!apply_emd_dedup) {
         // Structural companion probe (image 1): always appended.
         retainStructuralObservation(obs);
@@ -7635,6 +7912,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     gpr::Index_t num_es1 = 0;
     double curvature = 0.;
 
+    if (secant_config_.consistency_check) purchaseSecantConsistency(potential);
+    if (secant_config_.seed_curvature) seedOrientationFromSecant(orient);
     orient_init_gpr = orient;
     gpr::Coord alignment_reference = orient_init_gpr;
     converged_above_energy_ceiling_ = false;
@@ -7993,6 +8272,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             !hasOptimizedCurrentObservedData()) {
             refitGPRModel(reinitialize_hyperparameters, refit_oracle_midpoint,
                           orient, measured_trial_refit_pending);
+            if (secant_config_.consistency_check)
+                purchaseSecantConsistency(potential);
             measured_trial_refit_pending = false;
         } else if (profile_phase_timing_) {
             log_man << "GP optimize skipped: observation data unchanged.\n";
@@ -8672,11 +8953,43 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     }
     totalIterations = outer_iter + 1;
 
+    // A requested comparison that the search never formed is not a result.
+    // Deferral while the posterior is still missing is retried here; a model
+    // that still cannot act with its Hessian throws rather than returning.
+    if (secant_config_.consistency_check && secant_hessian_.available() &&
+        secant_pairs_checked_ == 0) {
+        purchaseSecantConsistency(potential);
+        if (secant_pairs_checked_ == 0)
+            throw std::runtime_error(
+                "secant consistency requested but GP Hessian action is "
+                "unavailable");
+    }
+
     return {curvature, orient};
 }
 
 void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
 {
+    struct RequireImprovingFallback {
+        gpr::GaussianProcessRegression* model = nullptr;
+        bool prior = false;
+        explicit RequireImprovingFallback(gpr::GaussianProcessRegression* gp)
+            : model(gp)
+        {
+            if (model == nullptr) return;
+            prior = model->requiresScgFallbackImprovement();
+            model->setRequireScgFallbackImprovement(true);
+        }
+        ~RequireImprovingFallback()
+        {
+            if (model != nullptr)
+                model->setRequireScgFallbackImprovement(prior);
+        }
+        RequireImprovingFallback(const RequireImprovingFallback&) = delete;
+        RequireImprovingFallback& operator=(const RequireImprovingFallback&) =
+            delete;
+    } require_improving_fallback(gpr_model);
+
     gpr::Observation middle_point;
 
     gpr::FieldMatrixd E_gp;
@@ -8716,6 +9029,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     best_measured_rotation_residual_ = std::numeric_limits<double>::infinity();
     best_measured_orientation_.resize(0, 0);
     latest_mode_curvature_ = 0.0;
+    inexact_curvature_logged_ = false;
     phase_history_.clear();
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;

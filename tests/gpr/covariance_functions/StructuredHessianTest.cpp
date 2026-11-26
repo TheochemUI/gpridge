@@ -176,7 +176,8 @@ SexpatHessianPaths cancellingPairHessianPaths(bool with_frozen, double W,
         paths.from_vector.col(j) = col;
     }
     EXPECT_TRUE(block_action(Eigen::MatrixXd::Identity(dof, dof), paths.block));
-    EXPECT_TRUE(mat_fn(query, paths.matrix));
+    EXPECT_EQ(mat_fn(query, paths.matrix),
+              gpr::KernelOperator::MeanHessianStatus::Computed);
     return paths;
 }
 
@@ -251,7 +252,8 @@ TEST(StructuredHessianTest, SexpatBlockAndMatrixMatchVectorAction)
             H_from_vec.col(j) = col;
         }
         Eigen::MatrixXd H_direct;
-        ASSERT_TRUE(mat_fn(query, H_direct));
+        ASSERT_EQ(mat_fn(query, H_direct),
+                  gpr::KernelOperator::MeanHessianStatus::Computed);
         EXPECT_NEAR((H_direct - H_direct.transpose()).norm(), 0.0, 1.0e-12);
         EXPECT_NEAR((H_direct - H_from_vec).norm(), 0.0,
                     1.0e-10 * std::max(1.0, H_from_vec.norm()));
@@ -315,7 +317,8 @@ TEST(StructuredHessianTest, SexpatOperatorsAcceptEmptyTraining)
         ASSERT_TRUE(vec_action(dirs.col(0), hv));
         EXPECT_EQ(hv.cwiseAbs().maxCoeff(), 0.0);
         Eigen::MatrixXd H;
-        ASSERT_TRUE(mat_fn(query, H));
+        ASSERT_EQ(mat_fn(query, H),
+                  gpr::KernelOperator::MeanHessianStatus::Computed);
         EXPECT_EQ(H.rows(), dof);
         EXPECT_EQ(H.cols(), dof);
         EXPECT_EQ(H.cwiseAbs().maxCoeff(), 0.0);

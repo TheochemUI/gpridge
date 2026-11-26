@@ -144,7 +144,8 @@ TEST(Matern52Test, MeanHessianMatchesFiniteDifferenceIncludingZeroSeparation)
     for (const Eigen::Vector2d& query:
          {Eigen::Vector2d(0.25, -0.05), Eigen::Vector2d(0.1, -0.2)}) {
         Eigen::MatrixXd H_analytic;
-        ASSERT_TRUE(prepare_matrix(query, H_analytic));
+        ASSERT_EQ(prepare_matrix(query, H_analytic),
+                  gpr::KernelOperator::MeanHessianStatus::Computed);
         ASSERT_EQ(H_analytic.rows(), 2);
         ASSERT_EQ(H_analytic.cols(), 2);
         EXPECT_NEAR((H_analytic - H_analytic.transpose()).norm(), 0.0, 1.0e-13);
@@ -207,7 +208,8 @@ TEST(Matern52Test, NonAffineActionsUseTheSymmetricAssembledHessian)
     query(0) += 0.02;
     query(4) -= 0.01;
     Eigen::MatrixXd hessian;
-    ASSERT_TRUE(prepare_matrix(query, hessian));
+    ASSERT_EQ(prepare_matrix(query, hessian),
+              gpr::KernelOperator::MeanHessianStatus::Computed);
 
     Eigen::MatrixXd directions(training.cols(), 2);
     directions.col(0) = Eigen::VectorXd::LinSpaced(training.cols(), -0.3, 0.5);

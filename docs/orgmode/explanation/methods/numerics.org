@@ -31,9 +31,10 @@ spectrum at \(10^{-6}\) (=2937db94f=).
 *Status.* On develop, default in =gprn=, =gprd= and the C++ library
 (=23530462a=, =7b1169da7=, 2026-06-09). The Python =Surrogate= default is
 off. The paper campaign passes =--gp-hssvd false=
-(=docs/orgmode/howto/gp_settings.org=). The C API has no switch on develop. A
-switch, =gpr_model_set_hssvd_backend=, exists on =origin/feat/capi-hssvd-backend=
-(=909c3c085=, ABI 1.16). That commit is not an ancestor of develop.
+(=docs/orgmode/howto/gp_settings.org=). The C API selects the solver with
+=gpr_model_set_hssvd_backend= and the =use_hssvd_backend= field of
+=gpr_model_config_t= (ABI 1.19, #267). Zero keeps the HS-SVD default
+and =GPR_HSSVD_BACKEND_CHOLESKY= (2) selects Cholesky.
 
 *Use.* See [[file:../../howto/hssvd.org][Use the HS-SVD solver]]. The flags are
 =--gp-hssvd=, =--gp-hssvd-dual-chop-tol=, =--gp-hssvd-dual-lapack-rrr= and
@@ -304,9 +305,8 @@ test files and not in the design note
     \]
     It bounds the analytic-minus-finite-difference Hessian. The action has its
     own Richardson comparison and uses
-    \(32(\lVert A(h)-A(2h)\rVert_2/3 +
-    \varepsilon\lVert F(q)\rVert_2\lVert v\rVert_2/h)\), where \(h\) is the
-    directional step.
+    \(32(\lVert A(h)-A(2h)\rVert_2/3 + \varepsilon\lVert F(q)\rVert_2\lVert v\rVert_2/h)\),
+    where \(h\) is the directional step.
   - The factor 256 builds =algebra_tolerance=
     as \(256\,\varepsilon\lVert Hv\rVert_2\), where \(Hv\) is =first=, the
     analytic Hessian action on =direction=. It bounds
@@ -327,13 +327,24 @@ isolated and periodic cases (=docs/orgmode/explanation/line_integral_instanton.o
 
 ** Posterior-mean Hessian in the C API
 
-On develop, default. =gpr_model_predict_hessian=,
+On develop, default. =gpr_model_predict_hessian= takes the dense
+posterior-mean Hessian from the first available source. An active posterior
+whose terms are all exact assembles their matrices. Otherwise a MAP, EB or
+Laplace-slice model with a prepared HS-SVD descriptor operator applies it to
+the identity, before any exact MAP kernel is consulted; a failed apply returns
+=GPR_ERR_UNSUPPORTED= and is not replaced. Without that operator, the matrix
+is assembled from the columns of the prepared kernel action. For an
+inverse-distance squared-exponential model, each column uses the
+extended-precision contraction and pair-local radial blocks.
 =gpr_model_predict_hessian_action= (ABI 1.8) and
-=gpr_model_predict_hessian_action_checked= (ABI 1.12) call the same
-mean-Hessian operator. A model with random features or with a composed prior
-mean uses a fourth-order central difference of the posterior gradient
-instead of the analytic operator. Whether that path is accurate for a model
-with random features has no test.
+=gpr_model_predict_hessian_action_checked= (ABI 1.12) apply the prepared
+operator to one vector. A kernel that prepares an exact Hessian and then
+refuses it returns =GPR_ERR_UNSUPPORTED= rather than a finite-difference
+stencil. A random-feature mean uses the exact cosine-feature Hessian-vector
+product. =MeanHessianVectorIsExactAndMakesNoPredictions= checks that product
+against a Richardson difference and a frozen potential-call count. A mean
+with no analytic contraction still uses a fourth-order central difference
+of the posterior gradient.
 
 The ledger describes a branch with HVP variance, curvature mean and variance
 and a surface-functional variance (ABI 1.3 and 1.4, ledger 2026-11-12 and

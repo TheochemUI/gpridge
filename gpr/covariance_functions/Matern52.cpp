@@ -386,7 +386,8 @@ KernelOperator::MeanHessianMatrixFunction Matern52::prepareMeanHessianMatrix(
     const double ls = length_scale_;
     return [chart, sf2, ls, basis = std::move(basis), dof](
                const Eigen::VectorXd& position, Eigen::MatrixXd& hessian) {
-        if (position.size() != dof || !position.allFinite()) return false;
+        if (position.size() != dof || !position.allFinite())
+            return MeanHessianStatus::Refused;
         Matern52PreparedHessian state;
         buildMatern52PreparedHessian(*chart, sf2, ls, basis->train_q,
                                      basis->train_b, basis->energy_weights,
@@ -410,7 +411,8 @@ KernelOperator::MeanHessianMatrixFunction Matern52::prepareMeanHessianMatrix(
             hessian.noalias() +=
                 nonAffineChartHessian(*chart, position, state.gradient_q, dof);
         hessian = 0.5 * (hessian + hessian.transpose()).eval();
-        return hessian.allFinite();
+        return hessian.allFinite() ? MeanHessianStatus::Computed
+                                   : MeanHessianStatus::Refused;
     };
 }
 

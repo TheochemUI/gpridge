@@ -49,7 +49,6 @@ void fillDenseCutoffDescriptor(const Coord& positions,
     if (positions.rows() != 1)
         throw std::invalid_argument("a descriptor requires one geometry row");
     const Eigen::Index moving = configuration.atoms_mov.type.size();
-    const Eigen::Index frozen = configuration.atoms_froz_active.type.size();
     const Eigen::Index size =
         InverseDistanceDescriptor::featureDimension(configuration);
     if (values) *values = Eigen::VectorXd::Zero(size);
@@ -94,16 +93,9 @@ void fillDenseCutoffDescriptor(const Coord& positions,
     };
     // Dense callers retain the complete pair vocabulary; sparse assembly
     // never allocates rows for absent pairs.
-    for (Eigen::Index j = 0; j < moving; ++j)
-        for (Eigen::Index i = j + 1; i < moving; ++i)
-            if (is_active_pairtype(configuration,
-                                   moving_pairtype(configuration, i, j)))
-                append(j, i);
-    for (Eigen::Index j = 0; j < moving; ++j)
-        for (Eigen::Index i = 0; i < frozen; ++i)
-            if (is_active_pairtype(configuration,
-                                   frozen_pairtype(configuration, i, j)))
-                append(j, moving + i);
+    for (const auto& [first, second]:
+         InverseDistanceDescriptor::featurePairs(configuration, 0.0))
+        append(first, second);
 }
 
 void validateFarRadius(double far_radius)
@@ -178,6 +170,38 @@ std::vector<int> InverseDistanceDescriptor::featurePairtypes(
     for (const auto& feature: rows.front())
         types.push_back(static_cast<int>(feature.type));
     return types;
+}
+
+std::vector<std::pair<Eigen::Index, Eigen::Index>>
+InverseDistanceDescriptor::featurePairs(const AtomsConfiguration& configuration,
+                                        double far_radius)
+{
+    validateFarRadius(far_radius);
+    std::vector<std::pair<Eigen::Index, Eigen::Index>> pairs;
+    if (far_radius > 0.0) {
+        if (configuration.atoms_mov.positions.rows() != 1)
+            throw std::invalid_argument(
+                "far-field descriptor requires one fixed reference geometry");
+        const auto rows = radialPairFeatures(configuration.atoms_mov.positions,
+                                             configuration, far_radius);
+        pairs.reserve(rows.front().size());
+        for (const auto& feature: rows.front())
+            pairs.emplace_back(feature.first, feature.second);
+        return pairs;
+    }
+    const Eigen::Index moving = configuration.atoms_mov.type.size();
+    const Eigen::Index frozen = configuration.atoms_froz_active.type.size();
+    for (Eigen::Index j = 0; j < moving; ++j)
+        for (Eigen::Index i = j + 1; i < moving; ++i)
+            if (is_active_pairtype(configuration,
+                                   moving_pairtype(configuration, i, j)))
+                pairs.emplace_back(j, i);
+    for (Eigen::Index j = 0; j < moving; ++j)
+        for (Eigen::Index i = 0; i < frozen; ++i)
+            if (is_active_pairtype(configuration,
+                                   frozen_pairtype(configuration, i, j)))
+                pairs.emplace_back(j, moving + i);
+    return pairs;
 }
 
 void InverseDistanceDescriptor::compute(const Coord& x,

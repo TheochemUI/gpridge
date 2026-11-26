@@ -738,3 +738,176 @@ TEST(CapiBqCoverage, CumulativeOutputsAreRowMajorAndMatchTheModel)
     }
     gpr_bq_destroy(bq);
 }
+
+TEST(CapiBqCoverage, CheckedIntegrateChecksHandleBeforeNullOutputs)
+{
+    const double lower = 0.0;
+    const double upper = 1.0;
+    double mean = 0.0;
+    double variance = 0.0;
+    double mass = 0.0;
+
+    // NULL handle beats NULL output pointers.
+    EXPECT_EQ(gpr_bq_integrate_checked(nullptr, &lower, 1, &upper, 1, 1,
+                                       nullptr, nullptr),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_bq_integrate_measure_checked(
+                  nullptr, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, nullptr, nullptr, nullptr),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_bq_integrate_uncertainty_checked(
+                  nullptr, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, nullptr),
+              GPR_ERR_NULL_HANDLE);
+
+    // Destroyed handle beats NULL output pointers.
+    gpr_bq_t dead = gpr_bq_create(nullptr);
+    ASSERT_NE(dead, nullptr);
+    gpr_bq_destroy(dead);
+    EXPECT_EQ(gpr_bq_integrate_checked(dead, &lower, 1, &upper, 1, 1, nullptr,
+                                       nullptr),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_bq_integrate_measure_checked(
+                  dead, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, nullptr, nullptr, nullptr),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_bq_integrate_uncertainty_checked(
+                  dead, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, nullptr),
+              GPR_ERR_NULL_HANDLE);
+
+    // Live untrained handle reports NOT_TRAINED before NULL output pointers.
+    gpr_bq_t untrained = gpr_bq_create(nullptr);
+    ASSERT_NE(untrained, nullptr);
+    EXPECT_EQ(gpr_bq_integrate_checked(untrained, &lower, 1, &upper, 1, 1,
+                                       nullptr, nullptr),
+              GPR_ERR_NOT_TRAINED);
+    EXPECT_EQ(gpr_bq_integrate_measure_checked(
+                  untrained, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, nullptr, nullptr, nullptr),
+              GPR_ERR_NOT_TRAINED);
+    EXPECT_EQ(gpr_bq_integrate_uncertainty_checked(
+                  untrained, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, nullptr),
+              GPR_ERR_NOT_TRAINED);
+    gpr_bq_destroy(untrained);
+
+    // Live trained handle reports INVALID_ARG for NULL output pointers.
+    gpr_bq_t trained = trainedScenario();
+    EXPECT_EQ(gpr_bq_integrate_checked(trained, &lower, 1, &upper, 1, 1,
+                                       nullptr, &variance),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_bq_integrate_checked(trained, &lower, 1, &upper, 1, 1, &mean,
+                                       nullptr),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_bq_integrate_measure_checked(
+                  trained, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, nullptr, &variance, &mass),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_bq_integrate_measure_checked(
+                  trained, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, &mean, nullptr, &mass),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_bq_integrate_measure_checked(
+                  trained, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, &mean, &variance, nullptr),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_bq_integrate_uncertainty_checked(
+                  trained, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, nullptr),
+              GPR_ERR_INVALID_ARG);
+    gpr_bq_destroy(trained);
+}
+
+TEST(CapiBqCoverage, CheckedIntegrateErrorsNamePublicEntryPoint)
+{
+    const double lower = 0.0;
+    const double upper = 1.0;
+    double mean = 0.0;
+    double variance = 0.0;
+    double mass = 0.0;
+    gpr_bq_uncertainty_t uncertainty{};
+
+    // Measure integration failures must name gpr_bq_integrate_measure_checked.
+    EXPECT_EQ(gpr_bq_integrate_measure_checked(
+                  nullptr, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, &mean, &variance, &mass),
+              GPR_ERR_NULL_HANDLE);
+    std::string err = gpr_last_error();
+    EXPECT_NE(err.find("gpr_bq_integrate_measure_checked"), std::string::npos)
+        << err;
+    EXPECT_EQ(err.find("bq_measure_report"), std::string::npos) << err;
+
+    // Uncertainty integration failures must name
+    // gpr_bq_integrate_uncertainty_checked.
+    EXPECT_EQ(gpr_bq_integrate_uncertainty_checked(
+                  nullptr, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, &uncertainty),
+              GPR_ERR_NULL_HANDLE);
+    err = gpr_last_error();
+    EXPECT_NE(err.find("gpr_bq_integrate_uncertainty_checked"),
+              std::string::npos)
+        << err;
+    EXPECT_EQ(err.find("bq_measure_report"), std::string::npos) << err;
+
+    // Box integration failures must name gpr_bq_integrate_checked.
+    EXPECT_EQ(gpr_bq_integrate_checked(nullptr, &lower, 1, &upper, 1, 1, &mean,
+                                       &variance),
+              GPR_ERR_NULL_HANDLE);
+    err = gpr_last_error();
+    EXPECT_NE(err.find("gpr_bq_integrate_checked"), std::string::npos) << err;
+    EXPECT_EQ(err.find("gpr_bq_integrate_report_checked"), std::string::npos)
+        << err;
+
+    // Untrained handle, invalid kind, and short extent on trained handle.
+    gpr_bq_t untrained = gpr_bq_create(nullptr);
+    ASSERT_NE(untrained, nullptr);
+    EXPECT_EQ(gpr_bq_integrate_measure_checked(
+                  untrained, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, &mean, &variance, &mass),
+              GPR_ERR_NOT_TRAINED);
+    err = gpr_last_error();
+    EXPECT_NE(err.find("gpr_bq_integrate_measure_checked"), std::string::npos)
+        << err;
+    EXPECT_EQ(err.find("bq_measure_report"), std::string::npos) << err;
+
+    EXPECT_EQ(gpr_bq_integrate_uncertainty_checked(
+                  untrained, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 1, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, &uncertainty),
+              GPR_ERR_NOT_TRAINED);
+    err = gpr_last_error();
+    EXPECT_NE(err.find("gpr_bq_integrate_uncertainty_checked"),
+              std::string::npos)
+        << err;
+    EXPECT_EQ(err.find("bq_measure_report"), std::string::npos) << err;
+    gpr_bq_destroy(untrained);
+
+    gpr_bq_t trained = trainedScenario();
+    EXPECT_EQ(gpr_bq_integrate_measure_checked(trained, 99, &lower, 1, &upper,
+                                               1, nullptr, 0, nullptr, 0, 1,
+                                               &mean, &variance, &mass),
+              GPR_ERR_INVALID_ARG);
+    err = gpr_last_error();
+    EXPECT_NE(err.find("gpr_bq_integrate_measure_checked"), std::string::npos)
+        << err;
+    EXPECT_EQ(err.find("bq_measure_report"), std::string::npos) << err;
+
+    EXPECT_EQ(gpr_bq_integrate_uncertainty_checked(
+                  trained, GPR_BQ_MEASURE_LEBESGUE_BOX, &lower, 0, &upper, 1,
+                  nullptr, 0, nullptr, 0, 1, &uncertainty),
+              GPR_ERR_INVALID_ARG);
+    err = gpr_last_error();
+    EXPECT_NE(err.find("gpr_bq_integrate_uncertainty_checked"),
+              std::string::npos)
+        << err;
+    EXPECT_EQ(err.find("bq_measure_report"), std::string::npos) << err;
+
+    EXPECT_EQ(gpr_bq_integrate_checked(trained, &lower, 0, &upper, 1, 1, &mean,
+                                       &variance),
+              GPR_ERR_INVALID_ARG);
+    err = gpr_last_error();
+    EXPECT_NE(err.find("gpr_bq_integrate_checked"), std::string::npos) << err;
+    EXPECT_EQ(err.find("gpr_bq_integrate_report_checked"), std::string::npos)
+        << err;
+    gpr_bq_destroy(trained);
+}

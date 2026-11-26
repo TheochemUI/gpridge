@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -20,9 +21,12 @@
 #include <vector>
 
 #include "../ml/gp/BorderedCertificateEnvelope.h"
+#include "../ml/gp/MpmathPosteriorVariance.h"
 #include "../ml/gp/MpmathSpectrumFloor.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpr_optim_testing.h"
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 
@@ -163,6 +167,22 @@ TEST(CapiLifecycle, VersionCallable)
 
 namespace {
 
+class StablePosteriorVarianceScope {
+public:
+    explicit StablePosteriorVarianceScope(bool enabled)
+        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
+    {
+        gpr::linalg::configureStablePosteriorVariance(enabled);
+    }
+    ~StablePosteriorVarianceScope()
+    {
+        gpr::linalg::configureStablePosteriorVariance(previous_);
+    }
+
+private:
+    bool previous_;
+};
+
 class CapiModelState : public ::testing::TestWithParam<gpr_model_type_t> {
 protected:
     void SetUp() override
@@ -279,6 +299,72 @@ TEST_P(CapiModelState, JitterMatchesInitializationAndTraining)
     EXPECT_DOUBLE_EQ(jitter, config.jitter_sigma2);
 }
 
+TEST_P(CapiModelState, HssvdBackendDefaultsAndCholeskyOptInTrains)
+{
+    int enabled = -1;
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_HSSVD);
+
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_DEFAULT),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_DEFAULT);
+    ASSERT_NO_FATAL_FAILURE(train());
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_DEFAULT);
+
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_CHOLESKY),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+    for (const int invalid: {-1, 3, 7}) {
+        SCOPED_TRACE(invalid);
+        EXPECT_EQ(gpr_model_set_hssvd_backend(model, invalid),
+                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+        EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+    }
+
+    config.use_hssvd_backend = GPR_HSSVD_BACKEND_HSSVD;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_HSSVD);
+}
+
+TEST(CapiModelStateValidation, ZeroInitKeepsTheHssvdDefault)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(atoms, nullptr);
+    ASSERT_NE(model, nullptr);
+
+    gpr_model_config_t zero{};
+    zero.prior_s2 = 1.0;
+    EXPECT_EQ(zero.use_hssvd_backend, GPR_HSSVD_BACKEND_DEFAULT);
+    ASSERT_EQ(gpr_model_init(model, &zero, atoms), GPR_SUCCESS);
+    int enabled = 0;
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_DEFAULT);
+
+    zero.use_hssvd_backend = GPR_HSSVD_BACKEND_CHOLESKY;
+    ASSERT_EQ(gpr_model_init(model, &zero, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+
+    for (const int invalid: {-1, 3, 7}) {
+        SCOPED_TRACE(invalid);
+        zero.use_hssvd_backend = invalid;
+        EXPECT_EQ(gpr_model_init(model, &zero, atoms), GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+        EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+    }
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 TEST_P(CapiModelState, AlphaMatchesNativePosteriorAndChecksCapacity)
 {
     double untouched = 12345;
@@ -344,6 +430,84 @@ TEST(CapiModelStateValidation, InvalidHandlesAndUninitializedJitterDoNotWrite)
     gpr_model_destroy(model);
 }
 
+TEST(CapiModelStateValidation, HssvdBackendRejectsInvalidAndUninitializedModels)
+{
+    int enabled = 12345;
+    EXPECT_EQ(gpr_model_set_hssvd_backend(nullptr, 0), GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_model_get_hssvd_backend(nullptr, &enabled),
+              GPR_ERR_NULL_HANDLE);
+    auto model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(gpr_model_set_hssvd_backend(model, 0), GPR_ERR_INVALID_ARG);
+    EXPECT_STREQ(gpr_last_error(),
+                 "model not initialized; call gpr_model_init first");
+    EXPECT_EQ(gpr_model_get_hssvd_backend(model, &enabled),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_STREQ(gpr_last_error(),
+                 "model not initialized; call gpr_model_init first");
+    EXPECT_EQ(gpr_model_get_hssvd_backend(model, nullptr), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(enabled, 12345);
+    gpr_model_destroy(model);
+}
+
+void countingZeroOracle(int n_coords, const double*, double* energy,
+                        double* gradient, void* user_data)
+{
+    ++*static_cast<int*>(user_data);
+    *energy = 0.0;
+    std::fill(gradient, gradient + n_coords, 0.0);
+}
+
+void countingZeroForce(long n_atoms, const double*, const int*, double* forces,
+                       double* energy, double*, const double*, void* user_data)
+{
+    ++*static_cast<int*>(user_data);
+    *energy = 0.0;
+    std::fill(forces, forces + 3 * n_atoms, 0.0);
+}
+
+TEST(CapiModelStateValidation, GpNebSearchesRefuseHssvdBackendOutsideTheEnum)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    int potential_calls = 0;
+    gpr_potential_t potential =
+        gpr_potential_from_force(countingZeroForce, &potential_calls);
+    ASSERT_NE(potential, nullptr);
+    const double initial[6] = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
+    const double final_state[6] = {0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_GP_OIE;
+    const gpr_ocineb_config_t oci = gpr_ocineb_config_defaults();
+    gpr_model_config_t model = gpr_model_config_defaults();
+    const auto expectRefused = [](gpr_neb_t result) {
+        EXPECT_EQ(result, nullptr);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        EXPECT_NE(std::string(gpr_last_error()).find("use_hssvd_backend"),
+                  std::string::npos)
+            << gpr_last_error();
+        gpr_neb_result_destroy(result);
+    };
+    for (const int invalid: {-1, 3, 7}) {
+        SCOPED_TRACE(invalid);
+        model.use_hssvd_backend = invalid;
+        int oracle_calls = 0;
+        expectRefused(gpr_neb_search_gp(countingZeroOracle, &oracle_calls,
+                                        atoms, &model, initial, final_state, 6,
+                                        3, &config));
+        expectRefused(gpr_ocineb_search(countingZeroOracle, &oracle_calls,
+                                        atoms, &model, initial, final_state, 6,
+                                        3, &config, &oci));
+        expectRefused(gpr_neb_search_gp_potential(potential, atoms, nullptr,
+                                                  &model, initial, final_state,
+                                                  6, 3, &config));
+        EXPECT_EQ(oracle_calls, 0);
+    }
+    EXPECT_EQ(potential_calls, 0);
+    gpr_potential_destroy(potential);
+    gpr_atoms_destroy(atoms);
+}
+
 }  // namespace
 
 TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
@@ -353,9 +517,6 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     constexpr double nominal_probability = 0.95;
     constexpr double central_normal_95_quantile = 1.959963984540054;
     constexpr double comparison_tolerance = 1.0e-12;
-    // Independent Eigen LLT accumulation differs from the production
-    // compensated factorization by a few parts per billion on this matrix.
-    constexpr double dense_evidence_relative_tolerance = 1.0e-8;
     const double distances[n_train + 2] = {0.95, 1.05, 1.2, 1.4, 1.7, 1.3, 3.0};
     double positions[(n_train + 2) * n_coords] = {};
     double energies[n_train + 2] = {};
@@ -492,6 +653,19 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     targets /= native_model.outputScale();
     const Eigen::LLT<Eigen::MatrixXd> dense_factor(covariance);
     ASSERT_EQ(dense_factor.info(), Eigen::Success);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigenvalues(covariance);
+    ASSERT_EQ(eigenvalues.info(), Eigen::Success);
+    const double lambda_min = eigenvalues.eigenvalues().minCoeff();
+    const double lambda_max = eigenvalues.eigenvalues().maxCoeff();
+    ASSERT_GT(lambda_min, 0.0);
+    const double condition_number = lambda_max / lambda_min;
+    // This is intentionally ill-conditioned enough to exercise the dense
+    // reference, but remains below the fixture's calibrated condition bound.
+    ASSERT_LT(condition_number, 1.0e9);
+    // The independent dense LLT reference is stable to a few parts per
+    // billion here. Keep the production comparison tight enough to reject an
+    // evidence regression rather than scaling its allowance with cond(K).
+    constexpr double dense_evidence_relative_tolerance = 1.0e-8;
     const double dense_log_determinant =
         2.0 *
         dense_factor.matrixL().toDenseMatrix().diagonal().array().log().sum();
@@ -502,12 +676,37 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
                dense_log_determinant + dense_quadratic) +
         static_cast<double>(targets.size()) *
             std::log(native_model.outputScale());
+    const double dense_evidence_error_bound =
+        dense_evidence_relative_tolerance *
+        std::max(1.0, std::abs(fit.objective));
     EXPECT_NEAR(native_fit.objective, dense_evidence,
                 dense_evidence_relative_tolerance *
                     std::max(1.0, std::abs(native_fit.objective)));
     EXPECT_NEAR(fit.objective, dense_evidence,
                 dense_evidence_relative_tolerance *
                     std::max(1.0, std::abs(fit.objective)));
+    // Drive the production evidence calculation with a small relative jitter
+    // perturbation and confirm the resulting shift exceeds the comparison
+    // bound.
+    {
+        gpr_model_t perturbed_model = gpr_model_create(GPR_MODEL_GP);
+        ASSERT_NE(perturbed_model, nullptr);
+        gpr_model_config_t perturbed_config = config;
+        perturbed_config.jitter_sigma2 = config.jitter_sigma2 * (1.0 + 1.2e-3);
+        ASSERT_EQ(gpr_model_init(perturbed_model, &perturbed_config, atoms),
+                  GPR_SUCCESS);
+        gpr_marginal_likelihood_report_t perturbed_fit;
+        double perturbed_lengthscale = -1.0;
+        ASSERT_EQ(gpr_model_train_marginal_likelihood_checked(
+                      perturbed_model, positions, n_train * n_coords, energies,
+                      n_train, gradients, n_train * n_coords, n_train, n_coords,
+                      &perturbed_fit, &perturbed_lengthscale, 1),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_GT(std::abs(perturbed_fit.objective - dense_evidence),
+                  dense_evidence_error_bound);
+        gpr_model_destroy(perturbed_model);
+    }
 
     gpr_calibration_report_t loo;
     std::memset(&loo, 0xa5, sizeof loo);
@@ -571,9 +770,24 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
                 dense_evidence_relative_tolerance);
     EXPECT_NEAR(loo.calibration_scale, brute_force_loo_rms,
                 dense_evidence_relative_tolerance);
+    // This 35-by-35 kernel has cond_2(K) = 4.612e8. CHOLMOD selects the
+    // simplicial factor (flops/nnz(L) is under the supernodal switch) and
+    // the release build measures ||K-LL^T||_2/||K||_2 = 9.80e-17, one ulp,
+    // so the normwise solves move by at most 4.52e-8. With z_rms = 0.420
+    // the mean log density, whose magnitude is 3.260, moves by at most
+    // 4.52e-8 * (0.5 + 1.5 z_rms^2) = 3.46e-8. Scaling 1e-8 by
+    // max(1, |mean|) allows 3.26e-8 on that magnitude; 1.07e-8 covers the
+    // whole bound (3.49e-8) and the observed 1.79e-8 gap. Counting every
+    // elimination, n^2*eps*cond_2 = 1.25e-4, overstates a one-ulp residual
+    // and is not the tolerance. Eigen keeps the absolute 1e-8.
+#ifdef GPR_LINALG_CHOLMOD
+    const double loo_log_density_tolerance =
+        1.07e-8 * std::max(1.0, std::abs(loo.mean_log_predictive_density));
+#else
+    const double loo_log_density_tolerance = dense_evidence_relative_tolerance;
+#endif
     EXPECT_NEAR(loo.mean_log_predictive_density,
-                loo_log_density_sum / loo_count,
-                dense_evidence_relative_tolerance);
+                loo_log_density_sum / loo_count, loo_log_density_tolerance);
     EXPECT_DOUBLE_EQ(loo.empirical_coverage,
                      static_cast<double>(loo_covered) / loo_count);
     EXPECT_DOUBLE_EQ(loo.calibrated_coverage,
@@ -676,6 +890,48 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     gpr_atoms_destroy(atoms);
 }
 
+TEST(CapiEvidenceCalibrationApi, CholeskyBackendAppendsAfterPlainTraining)
+{
+    // gpr_model_train on the default HS-SVD backend keeps no Cholesky factor
+    // to extend; selecting the Cholesky backend before training lets later
+    // rows join at the fitted hyperparameters.
+    constexpr int n_coords = 6;
+    constexpr int n_train = 5;
+    const double distances[n_train + 1] = {0.95, 1.05, 1.2, 1.4, 1.7, 1.3};
+    double positions[(n_train + 1) * n_coords] = {};
+    double energies[n_train + 1] = {};
+    double gradients[(n_train + 1) * n_coords] = {};
+    for (int row = 0; row < n_train + 1; ++row) {
+        positions[row * n_coords + 3] = distances[row];
+        gpr_potential_lj(positions + row * n_coords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * n_coords);
+    }
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(atoms, nullptr);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_CHOLESKY),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_train(model, positions, energies, gradients, n_train,
+                              n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    const int fit_iterations = gpr_model_fit_iterations(model);
+    ASSERT_EQ(
+        gpr_model_append_fixed_checked(
+            model, positions + n_train * n_coords, n_coords, energies + n_train,
+            1, gradients + n_train * n_coords, n_coords, 1, n_coords),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(gpr_model_n_observations(model), n_train + 1);
+    EXPECT_EQ(gpr_model_fit_iterations(model), fit_iterations);
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 TEST(CapiEvidenceCalibrationApi,
      MarginalLikelihoodConvergesAfterMapTrainUnderDefaultNoise)
 {
@@ -684,16 +940,15 @@ TEST(CapiEvidenceCalibrationApi,
 #ifdef USE_RGMIN
     // Rgmin SCG hands a stalled step to L-BFGS, and the reported count is
     // the SCG steps plus that fallback. Pass 0 follows MAP and set_sigma2.
-    // Pass 1 follows gpr_model_init, which writes the configured variances
-    // (const_sigma2 defaults to 0) onto a model that still holds the
-    // previous output scale. That is initialization, and the two starts
-    // take different numbers of steps.
+    // Pass 1 follows gpr_model_init, which rebuilds the model: it fits from
+    // the library defaults like a fresh one, so both passes take the same
+    // number of steps.
     constexpr int expected_map_iterations = 18;
-    constexpr int expected_ml_iterations[2] = {28, 32};
+    constexpr int expected_ml_iterations[2] = {28, 28};
 #else
     // Builtin SCG has no fallback, so these are its own steps.
     constexpr int expected_map_iterations = 14;
-    constexpr int expected_ml_iterations[2] = {18, 22};
+    constexpr int expected_ml_iterations[2] = {18, 18};
 #endif
     double positions[n_train * n_coords] = {};
     double energies[n_train] = {};
@@ -843,6 +1098,473 @@ TEST(CapiEvidenceCalibrationApi, MarginalLikelihoodRestartKeepsThePriorState)
         EXPECT_EQ(fit.iterations, model.lastFitIterations());
         expect_prior_free(model.getSexpAtCovarianceFunction());
     }
+}
+
+namespace {
+
+struct ReinitFit {
+    gpr_marginal_likelihood_report_t report = {};
+    double lengthscale = -1.0;
+    double magn_sigma2 = -1.0;
+    double sigma2 = -1.0;
+    double jitter = -1.0;
+    int fit_iterations = -1;
+};
+
+constexpr int kReinitCoords = 6;
+constexpr int kReinitTrain = 5;
+
+void fitMarginalLikelihoodOf(gpr_model_t model, const double* positions,
+                             const double* energies, const double* gradients,
+                             ReinitFit& out)
+{
+    ASSERT_EQ(
+        gpr_model_train_marginal_likelihood_checked(
+            model, positions, kReinitTrain * kReinitCoords, energies,
+            kReinitTrain, gradients, kReinitTrain * kReinitCoords, kReinitTrain,
+            kReinitCoords, &out.report, &out.lengthscale, 1),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_get_magn_sigma2(model, &out.magn_sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_sigma2(model, &out.sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_jitter(model, &out.jitter), GPR_SUCCESS);
+    out.fit_iterations = gpr_model_fit_iterations(model);
+}
+
+}  // namespace
+
+// gpr_model_init leaves the model untrained and in the state of a model that
+// was just created and initialised with the same configuration: a fit on it
+// reproduces the fit of a fresh model bit for bit, whatever the model held
+// before.
+TEST(CapiEvidenceCalibrationApi, ReinitialisedModelFitsLikeAFreshModel)
+{
+#ifdef USE_RGMIN
+    // rgmin: the SCG steps plus the L-BFGS fallback steps.
+    constexpr int expected_ml_iterations = 28;
+#else
+    // Builtin SCG (-Duse_rgmin=disabled): SCG steps only.
+    constexpr int expected_ml_iterations = 18;
+#endif
+    double positions[kReinitTrain * kReinitCoords] = {};
+    double energies[kReinitTrain] = {};
+    double gradients[kReinitTrain * kReinitCoords] = {};
+    for (int row = 0; row < kReinitTrain; ++row) {
+        positions[row * kReinitCoords + 3] = 1.0 + 0.12 * row;
+        positions[row * kReinitCoords + 4] = 0.04 * row;
+        gpr_potential_lj(positions + row * kReinitCoords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * kReinitCoords);
+    }
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 25;
+    config.report_level = 0;
+
+    gpr_model_t fresh = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(fresh, nullptr);
+    ASSERT_EQ(gpr_model_init(fresh, &config, atoms), GPR_SUCCESS);
+    ReinitFit expected;
+    ASSERT_NO_FATAL_FAILURE(fitMarginalLikelihoodOf(fresh, positions, energies,
+                                                    gradients, expected));
+    EXPECT_EQ(expected.report.optimizer_iterations, expected_ml_iterations);
+    EXPECT_EQ(expected.fit_iterations, expected_ml_iterations);
+
+    gpr_model_t reused = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(reused, nullptr);
+    ASSERT_EQ(gpr_model_init(reused, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(reused, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_set_sigma2(reused, 3.0e-3), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_init(reused, &config, atoms), GPR_SUCCESS);
+
+    EXPECT_EQ(gpr_model_n_observations(reused), 0);
+    double lengthscale = -1.0;
+    double magn_sigma2 = -1.0;
+    double sigma2 = -1.0;
+    ASSERT_EQ(gpr_model_n_lengthscales(reused), 1);
+    ASSERT_EQ(gpr_model_get_lengthscales(reused, &lengthscale), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_magn_sigma2(reused, &magn_sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_sigma2(reused, &sigma2), GPR_SUCCESS);
+    EXPECT_EQ(lengthscale, 1.0);
+    EXPECT_EQ(magn_sigma2, config.magn_sigma2);
+    EXPECT_EQ(sigma2, config.sigma2);
+
+    ReinitFit actual;
+    ASSERT_NO_FATAL_FAILURE(fitMarginalLikelihoodOf(reused, positions, energies,
+                                                    gradients, actual));
+    EXPECT_EQ(actual.report.optimizer_iterations,
+              expected.report.optimizer_iterations);
+    EXPECT_EQ(actual.fit_iterations, expected.fit_iterations);
+    EXPECT_EQ(actual.report.objective, expected.report.objective);
+    EXPECT_EQ(actual.report.log_determinant, expected.report.log_determinant);
+    EXPECT_EQ(actual.report.quadratic, expected.report.quadratic);
+    EXPECT_EQ(actual.report.signal_variance, expected.report.signal_variance);
+    EXPECT_EQ(actual.report.noise_variance, expected.report.noise_variance);
+    EXPECT_EQ(actual.lengthscale, expected.lengthscale);
+    EXPECT_EQ(actual.magn_sigma2, expected.magn_sigma2);
+    EXPECT_EQ(actual.sigma2, expected.sigma2);
+    EXPECT_EQ(actual.jitter, expected.jitter);
+
+    gpr_model_destroy(reused);
+    gpr_model_destroy(fresh);
+    gpr_atoms_destroy(atoms);
+}
+
+namespace {
+
+constexpr int kReinitQueries = 2;
+
+struct TrainedState {
+    gpr_model_type_t type = GPR_MODEL_GP;
+    int n_observations = -1;
+    std::vector<double> lengthscales;
+    double magn_sigma2 = -1.0;
+    double sigma2 = -1.0;
+    double jitter = -1.0;
+    double tp_prefactor = -1.0;
+    int fit_iterations = -1;
+    std::string fit_stop_reason;
+    std::vector<double> alpha;
+    gpr_calibration_report_t loo = {};
+    double energy[kReinitQueries] = {};
+    double gradient[kReinitQueries * kReinitCoords] = {};
+    double energy_variance[kReinitQueries] = {};
+    double gradient_variance[kReinitQueries * kReinitCoords] = {};
+};
+
+void readTrainedState(gpr_model_t model, const double* queries,
+                      TrainedState& out)
+{
+    out.type = gpr_model_type(model);
+    out.n_observations = gpr_model_n_observations(model);
+    const int n_lengthscales = gpr_model_n_lengthscales(model);
+    ASSERT_GT(n_lengthscales, 0);
+    out.lengthscales.assign(n_lengthscales, -1.0);
+    ASSERT_EQ(gpr_model_get_lengthscales(model, out.lengthscales.data()),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_magn_sigma2(model, &out.magn_sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_sigma2(model, &out.sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_jitter(model, &out.jitter), GPR_SUCCESS);
+    if (out.type == GPR_MODEL_TP) {
+        ASSERT_EQ(gpr_model_tp_prefactor(model, &out.tp_prefactor), GPR_SUCCESS)
+            << gpr_last_error();
+    } else {
+        ASSERT_EQ(gpr_model_calibrate_loo_checked(model, 0.95, &out.loo),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+    }
+    out.fit_iterations = gpr_model_fit_iterations(model);
+    out.fit_stop_reason = gpr_model_fit_stop_reason(model);
+    out.alpha.assign(
+        static_cast<std::size_t>(out.n_observations) * (kReinitCoords + 1),
+        -1.0);
+    ASSERT_EQ(gpr_model_get_alpha(model, out.alpha.data(),
+                                  static_cast<int>(out.alpha.size())),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    for (int q = 0; q < kReinitQueries; ++q) {
+        ASSERT_EQ(gpr_model_predict_full(
+                      model, queries + q * kReinitCoords, out.energy + q,
+                      out.gradient + q * kReinitCoords, out.energy_variance + q,
+                      out.gradient_variance + q * kReinitCoords, kReinitCoords),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+    }
+}
+
+void expectTrainedStateEqual(const TrainedState& actual,
+                             const TrainedState& expected)
+{
+    EXPECT_EQ(actual.type, expected.type);
+    EXPECT_EQ(actual.n_observations, expected.n_observations);
+    EXPECT_EQ(actual.lengthscales, expected.lengthscales);
+    EXPECT_EQ(actual.magn_sigma2, expected.magn_sigma2);
+    EXPECT_EQ(actual.sigma2, expected.sigma2);
+    EXPECT_EQ(actual.jitter, expected.jitter);
+    EXPECT_EQ(actual.tp_prefactor, expected.tp_prefactor);
+    EXPECT_EQ(actual.fit_iterations, expected.fit_iterations);
+    EXPECT_EQ(actual.fit_stop_reason, expected.fit_stop_reason);
+    EXPECT_EQ(actual.alpha, expected.alpha);
+    EXPECT_EQ(std::memcmp(&actual.loo, &expected.loo, sizeof actual.loo), 0);
+    EXPECT_EQ(std::memcmp(actual.energy, expected.energy, sizeof actual.energy),
+              0);
+    EXPECT_EQ(
+        std::memcmp(actual.gradient, expected.gradient, sizeof actual.gradient),
+        0);
+    EXPECT_EQ(std::memcmp(actual.energy_variance, expected.energy_variance,
+                          sizeof actual.energy_variance),
+              0);
+    EXPECT_EQ(std::memcmp(actual.gradient_variance, expected.gradient_variance,
+                          sizeof actual.gradient_variance),
+              0);
+}
+
+}  // namespace
+
+// gpr_model_init on GPR_MODEL_TP reconstructs the Student-t subtype and
+// restores tp_hyperprior_a and tp_hyperprior_b, so a re-initialized TP model
+// reproduces a fresh TP model bit for bit on state, prefactor, and predictions,
+// while differing measurably from a TP with different hyperpriors.
+TEST(CapiEvidenceCalibrationApi, ReinitialisedTpModelFitsLikeAFreshModel)
+{
+    double positions[kReinitTrain * kReinitCoords] = {};
+    double energies[kReinitTrain] = {};
+    double gradients[kReinitTrain * kReinitCoords] = {};
+    for (int row = 0; row < kReinitTrain; ++row) {
+        positions[row * kReinitCoords + 3] = 1.0 + 0.12 * row;
+        positions[row * kReinitCoords + 4] = 0.04 * row;
+        gpr_potential_lj(positions + row * kReinitCoords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * kReinitCoords);
+    }
+    const double queries[kReinitQueries * kReinitCoords] = {
+        0.0, 0.0, 0.0, 1.07, 0.03, 0.0, 0.0, 0.0, 0.0, 1.5, 0.1, 0.02};
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 25;
+    config.report_level = 0;
+    config.tp_hyperprior_a = 3.5;
+    config.tp_hyperprior_b = 2.5;
+
+    gpr_model_config_t flat_config = config;
+    flat_config.tp_hyperprior_a = 1e-20;
+    flat_config.tp_hyperprior_b = 1e-20;
+
+    gpr_model_t fresh = gpr_model_create(GPR_MODEL_TP);
+    ASSERT_NE(fresh, nullptr);
+    ASSERT_EQ(gpr_model_init(fresh, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(fresh, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    TrainedState expected;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(fresh, queries, expected));
+    EXPECT_EQ(expected.type, GPR_MODEL_TP);
+    EXPECT_GT(expected.tp_prefactor, 0.0);
+    EXPECT_TRUE(std::isfinite(expected.tp_prefactor));
+
+    gpr_model_t flat_tp = gpr_model_create(GPR_MODEL_TP);
+    ASSERT_NE(flat_tp, nullptr);
+    ASSERT_EQ(gpr_model_init(flat_tp, &flat_config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(flat_tp, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    TrainedState flat_state;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(flat_tp, queries, flat_state));
+    EXPECT_NE(expected.tp_prefactor, flat_state.tp_prefactor);
+    EXPECT_NE(expected.energy_variance[0], flat_state.energy_variance[0]);
+
+    gpr_model_t gp = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(gp, nullptr);
+    ASSERT_EQ(gpr_model_init(gp, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(gp, positions, energies, gradients, kReinitTrain,
+                              kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    double gp_prefactor = -1.0;
+    EXPECT_EQ(gpr_model_tp_prefactor(gp, &gp_prefactor), GPR_ERR_INVALID_ARG);
+    EXPECT_DOUBLE_EQ(gp_prefactor, -1.0);
+    TrainedState gp_state;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(gp, queries, gp_state));
+    EXPECT_NE(expected.energy_variance[0], gp_state.energy_variance[0]);
+
+    gpr_model_t reused = gpr_model_create(GPR_MODEL_TP);
+    ASSERT_NE(reused, nullptr);
+    ASSERT_EQ(gpr_model_init(reused, &flat_config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(reused, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_set_sigma2(reused, 3.0e-3), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_init(reused, &config, atoms), GPR_SUCCESS);
+
+    EXPECT_EQ(gpr_model_type(reused), GPR_MODEL_TP);
+    EXPECT_EQ(gpr_model_n_observations(reused), 0);
+    double sentinel = -1.0;
+    EXPECT_EQ(gpr_model_tp_prefactor(reused, &sentinel), GPR_ERR_NOT_TRAINED);
+    EXPECT_DOUBLE_EQ(sentinel, -1.0);
+    EXPECT_EQ(gpr_model_get_alpha(reused, &sentinel, 1), GPR_ERR_NOT_TRAINED);
+    EXPECT_DOUBLE_EQ(sentinel, -1.0);
+    double lengthscale = -1.0;
+    double magn_sigma2 = -1.0;
+    double sigma2 = -1.0;
+    double jitter = -1.0;
+    ASSERT_EQ(gpr_model_n_lengthscales(reused), 1);
+    ASSERT_EQ(gpr_model_get_lengthscales(reused, &lengthscale), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_magn_sigma2(reused, &magn_sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_sigma2(reused, &sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_jitter(reused, &jitter), GPR_SUCCESS);
+    EXPECT_EQ(lengthscale, 1.0);
+    EXPECT_EQ(magn_sigma2, config.magn_sigma2);
+    EXPECT_EQ(sigma2, config.sigma2);
+    EXPECT_EQ(jitter, config.jitter_sigma2);
+
+    ASSERT_EQ(gpr_model_train(reused, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    TrainedState actual;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(reused, queries, actual));
+    expectTrainedStateEqual(actual, expected);
+    EXPECT_NE(actual.tp_prefactor, flat_state.tp_prefactor);
+    EXPECT_NE(actual.energy_variance[0], flat_state.energy_variance[0]);
+
+    gpr_model_destroy(reused);
+    gpr_model_destroy(gp);
+    gpr_model_destroy(flat_tp);
+    gpr_model_destroy(fresh);
+    gpr_atoms_destroy(atoms);
+}
+
+// A gpr_model_init that fails leaves a trained TP model as it was: its
+// subtype, observations, hyperparameters, prefactor, and predictions survive.
+TEST(CapiEvidenceCalibrationApi, FailedTpReinitialisationKeepsTrainedModel)
+{
+    double positions[kReinitTrain * kReinitCoords] = {};
+    double energies[kReinitTrain] = {};
+    double gradients[kReinitTrain * kReinitCoords] = {};
+    for (int row = 0; row < kReinitTrain; ++row) {
+        positions[row * kReinitCoords + 3] = 1.0 + 0.12 * row;
+        positions[row * kReinitCoords + 4] = 0.04 * row;
+        gpr_potential_lj(positions + row * kReinitCoords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * kReinitCoords);
+    }
+    const double queries[kReinitQueries * kReinitCoords] = {
+        0.0, 0.0, 0.0, 1.07, 0.03, 0.0, 0.0, 0.0, 0.0, 1.5, 0.1, 0.02};
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_TP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 25;
+    config.report_level = 0;
+    config.tp_hyperprior_a = 3.5;
+    config.tp_hyperprior_b = 2.5;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(model, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    TrainedState before;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(model, queries, before));
+    ASSERT_EQ(before.type, GPR_MODEL_TP);
+    ASSERT_EQ(before.n_observations, kReinitTrain);
+    ASSERT_GT(before.fit_iterations, 0);
+    ASSERT_GT(before.tp_prefactor, 0.0);
+
+    gpr_model_config_t refused = config;
+    refused.sigma2 = 3.0e-3;
+    refused.jitter_sigma2 = 2.5e-4;
+    refused.magn_sigma2 = 4.0;
+    refused.tp_hyperprior_a = 0.25;
+    refused.tp_hyperprior_b = 0.5;
+    refused.max_iter = 1;
+    refused.optim_alg = GPR_OPT_FACTORIZED;
+    EXPECT_EQ(gpr_model_init(model, &refused, atoms), GPR_ERR_INVALID_ARG);
+    EXPECT_STRNE(gpr_last_error(), "");
+    refused.optim_alg = GPR_OPT_SCG;
+    EXPECT_EQ(gpr_model_init(model, nullptr, atoms), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_init(model, &refused, nullptr), GPR_ERR_INVALID_ARG);
+    gpr_atoms_t retired = gpr_atoms_create_simple(2);
+    ASSERT_NE(retired, nullptr);
+    gpr_atoms_destroy(retired);
+    EXPECT_EQ(gpr_model_init(model, &refused, retired), GPR_ERR_NULL_HANDLE);
+
+    TrainedState after;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(model, queries, after));
+    expectTrainedStateEqual(after, before);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
+// A gpr_model_init that fails leaves a trained model as it was: its
+// observations, hyperparameters, fit diagnostics and predictions survive.
+// Every read below is a pure function of the stored posterior evaluated by
+// the same code path in the same process, so the comparisons are bitwise.
+TEST(CapiEvidenceCalibrationApi, FailedReinitialisationKeepsTrainedModel)
+{
+    double positions[kReinitTrain * kReinitCoords] = {};
+    double energies[kReinitTrain] = {};
+    double gradients[kReinitTrain * kReinitCoords] = {};
+    for (int row = 0; row < kReinitTrain; ++row) {
+        positions[row * kReinitCoords + 3] = 1.0 + 0.12 * row;
+        positions[row * kReinitCoords + 4] = 0.04 * row;
+        gpr_potential_lj(positions + row * kReinitCoords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * kReinitCoords);
+    }
+    const double queries[kReinitQueries * kReinitCoords] = {
+        0.0, 0.0, 0.0, 1.07, 0.03, 0.0, 0.0, 0.0, 0.0, 1.5, 0.1, 0.02};
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 25;
+    config.report_level = 0;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(model, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    TrainedState before;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(model, queries, before));
+    ASSERT_EQ(before.n_observations, kReinitTrain);
+    ASSERT_GT(before.fit_iterations, 0);
+    ASSERT_NE(before.lengthscales[0], 1.0);
+
+    // Each refused configuration differs from the trained one in every
+    // setting a re-init would apply, so applying any of it before the
+    // refusal shows up in the hyperparameters read afterwards.
+    gpr_model_config_t refused = config;
+    refused.sigma2 = 3.0e-3;
+    refused.jitter_sigma2 = 2.5e-4;
+    refused.magn_sigma2 = 4.0;
+    refused.max_iter = 1;
+    refused.optim_alg = GPR_OPT_FACTORIZED;
+    EXPECT_EQ(gpr_model_init(model, &refused, atoms), GPR_ERR_INVALID_ARG);
+    EXPECT_STRNE(gpr_last_error(), "");
+    refused.optim_alg = GPR_OPT_SCG;
+    EXPECT_EQ(gpr_model_init(model, nullptr, atoms), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_init(model, &refused, nullptr), GPR_ERR_INVALID_ARG);
+    gpr_atoms_t retired = gpr_atoms_create_simple(2);
+    ASSERT_NE(retired, nullptr);
+    gpr_atoms_destroy(retired);
+    EXPECT_EQ(gpr_model_init(model, &refused, retired), GPR_ERR_NULL_HANDLE);
+
+    TrainedState after;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(model, queries, after));
+    EXPECT_EQ(after.n_observations, before.n_observations);
+    EXPECT_EQ(after.lengthscales, before.lengthscales);
+    EXPECT_EQ(after.magn_sigma2, before.magn_sigma2);
+    EXPECT_EQ(after.sigma2, before.sigma2);
+    EXPECT_EQ(after.jitter, before.jitter);
+    EXPECT_EQ(after.fit_iterations, before.fit_iterations);
+    EXPECT_EQ(after.fit_stop_reason, before.fit_stop_reason);
+    EXPECT_EQ(after.alpha, before.alpha);
+    EXPECT_EQ(std::memcmp(&after.loo, &before.loo, sizeof after.loo), 0);
+    EXPECT_EQ(std::memcmp(after.energy, before.energy, sizeof after.energy), 0);
+    EXPECT_EQ(
+        std::memcmp(after.gradient, before.gradient, sizeof after.gradient), 0);
+    EXPECT_EQ(std::memcmp(after.energy_variance, before.energy_variance,
+                          sizeof after.energy_variance),
+              0);
+    EXPECT_EQ(std::memcmp(after.gradient_variance, before.gradient_variance,
+                          sizeof after.gradient_variance),
+              0);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
 }
 
 // A dimer config that skipped gpr_dimer_config_defaults() has a zero
@@ -1145,4 +1867,143 @@ TEST(CapiIntervalFloor, SupraGapNoiseCertifies)
         EXPECT_LE(lo[q], hi[q]);
         EXPECT_GE(hi[q], point);
     }
+}
+
+// The C API variance of a sub-floor model on its dense Cholesky posterior,
+// at and next to the training geometries where the variance cancels the
+// prior. Every energy and gradient channel of every query must be
+// nonnegative and match an 80-digit reference. With a serial host factor
+// the reference is prior - ||W||^2 of the panel W = L^{-1} k the handle
+// reduces, clamped to zero inside the four-ulp allowance, so the bound is
+// the final rounding and calibration scale, 4 eps of the variance; a
+// rounded sum of squares subtracted from the prior is off by eps of the
+// prior. A distributed or device factor solves in another order; there the
+// reference is the Schur complement of the gathered factor and the bound is
+// the forward-solve rounding (n + 2) eps (prior + ||L^{-1} k||^2).
+TEST(CapiIntervalFloor, StablePosteriorVarianceMatchesMpmathAtEveryQuery)
+{
+    LjSubFloor trained = trainLjSubFloor();
+    ASSERT_EQ(gpr::capi::testing::setHssvdBackend(trained.model,
+                                                  GPR_HSSVD_BACKEND_CHOLESKY),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    gpr::GaussianProcessRegression* native =
+        gpr::capi::testing::nativeModel(trained.model);
+    ASSERT_NE(native, nullptr);
+    ASSERT_FALSE(native->getHssvdBackend());
+    // The oracle is the latent posterior; the predictive convention would
+    // add the likelihood noise to every reported channel.
+    native->setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    // Condition every query on the full training factor, the panel the
+    // reference reduces, rather than on a nearest-configuration subset.
+    native->setVarianceSubsetConfigurations(0);
+    native->setVarianceSubsetFootprint(false);
+
+    constexpr int n_coords = LjSubFloor::n_coords;
+    constexpr int channels = n_coords + 1;
+    std::vector<std::array<double, n_coords>> queries;
+    for (int i = 0; i < LjSubFloor::n_obs; ++i) {
+        std::array<double, n_coords> at{};
+        std::copy_n(trained.R + i * n_coords, n_coords, at.begin());
+        queries.push_back(at);
+        auto near = at;
+        near[3] += 1.0e-9;
+        queries.push_back(near);
+        near = at;
+        near[4] -= 1.0e-6;
+        queries.push_back(near);
+    }
+    for (int q = 0; q < 2; ++q) {
+        std::array<double, n_coords> query{};
+        std::copy_n(trained.queries + q * n_coords, n_coords, query.begin());
+        queries.push_back(query);
+    }
+
+    gpr::EigenMatrix positions(static_cast<Eigen::Index>(queries.size()),
+                               n_coords);
+    for (std::size_t q = 0; q < queries.size(); ++q)
+        for (int c = 0; c < n_coords; ++c)
+            positions(static_cast<Eigen::Index>(q), c) = queries[q][c];
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double scale = native->outputScale() * native->outputScale() *
+                         native->reportedVarianceCalibrationFactor();
+    Eigen::VectorXd expected, allowance;
+#if !defined(GPR_LINALG_SCALAPACK) && !defined(GPR_LINALG_KOKKOS)
+    // The handle predicts one geometry per call, so each query's panel is
+    // whitened on its own, as the handle does.
+    const Eigen::Index n_rows = positions.rows() * channels;
+    expected.resize(n_rows);
+    for (Eigen::Index q = 0; q < positions.rows(); ++q) {
+        gpr::EigenMatrix whitened;
+        Eigen::VectorXd prior;
+        ASSERT_TRUE(native->denseVariancePanelForTesting(positions.row(q),
+                                                         whitened, prior));
+        ASSERT_EQ(prior.size(), channels);
+        const Eigen::VectorXd reference = mpmathCholeskyPosteriorVariance(
+            gpr::EigenMatrix::Identity(whitened.rows(), whitened.rows()),
+            whitened, prior);
+        for (int c = 0; c < channels; ++c) {
+            double value = reference(c);
+            ASSERT_TRUE(
+                gpr::linalg::acceptStablePosteriorVariance(value, prior(c)))
+                << "query " << q << " channel " << c << " reference "
+                << reference(c);
+            expected(c * positions.rows() + q) = scale * value;
+        }
+    }
+    allowance = 4.0 * eps * expected.cwiseAbs();
+#else
+    gpr::EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, query_rows, query_indices);
+#ifdef GPR_LINALG_SCALAPACK
+    const gpr::EigenMatrix factor = native->wholeRankCachedCholeskyFactor();
+#else
+    const gpr::EigenMatrix factor = native->getL();
+#endif
+    const gpr::EigenMatrix cross = native->trainingCrossCovarianceInFactorRows(
+        query_rows, query_indices, /*serial_per_rank=*/true);
+    gpr::EigenMatrix prior_matrix;
+    native->evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                     query_indices, prior_matrix,
+                                     /*serial_per_rank=*/true);
+    const Eigen::VectorXd prior = prior_matrix.diagonal();
+    ASSERT_EQ(factor.rows(), cross.rows());
+    expected = scale * mpmathCholeskyPosteriorVariance(factor, cross, prior);
+    const Eigen::VectorXd explained = factor.triangularView<Eigen::Lower>()
+                                          .solve(cross)
+                                          .colwise()
+                                          .squaredNorm()
+                                          .transpose();
+    const double n = static_cast<double>(factor.rows());
+    allowance = scale * (n + 2.0) * eps * (prior + explained);
+#endif
+    const Eigen::Index n_query = positions.rows();
+
+    const StablePosteriorVarianceScope gate(true);
+    int checked = 0;
+    for (Eigen::Index q = 0; q < n_query; ++q) {
+        double energy = -1.0;
+        double gradient[n_coords];
+        std::fill_n(gradient, n_coords, -1.0);
+        ASSERT_EQ(
+            gpr_model_predict_variance(
+                trained.model, queries[static_cast<std::size_t>(q)].data(),
+                &energy, gradient, n_coords),
+            GPR_SUCCESS)
+            << gpr_last_error();
+        for (int c = 0; c < channels; ++c) {
+            // Query rows are channel-major: channel c of query q.
+            const Eigen::Index row = c * n_query + q;
+            const double actual = c == 0 ? energy : gradient[c - 1];
+            EXPECT_GE(actual, 0.0) << "query " << q << " channel " << c;
+            EXPECT_LE(std::abs(actual - expected(row)), allowance(row))
+                << "query " << q << " channel " << c << " actual " << actual
+                << " reference " << expected(row);
+            ++checked;
+        }
+    }
+    EXPECT_EQ(checked, static_cast<int>(n_query) * channels);
 }

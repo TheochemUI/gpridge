@@ -15,7 +15,7 @@
 namespace gpr {
 namespace priors {
 
-/// Pair term of a prior Hessian: block acts on x_first - x_second. A
+/// @brief Pair term of a prior Hessian: block acts on x_first - x_second. A
 /// negative second is a fixed partner, so the block acts on x_first alone.
 struct PriorHessianPair {
     Eigen::Index first;
@@ -23,7 +23,7 @@ struct PriorHessianPair {
     Eigen::Matrix3d block;
 };
 
-/// Apply physical prior curvature without forming a dense Hessian.
+/// @brief Apply physical prior curvature without forming a dense Hessian.
 template <typename Derived>
 [[nodiscard]] inline Eigen::MatrixXd applyPriorHessianPairs(
     const std::vector<PriorHessianPair>& pairs,
@@ -58,6 +58,13 @@ inline void addPriorHessianPairsMatrix(
             hessian.block<3, 3>(pair.second, pair.second) += pair.block;
         }
     }
+}
+
+/// @brief Add the same pair blocks to a dense Cartesian Hessian.
+inline void addPriorHessianPairs(const std::vector<PriorHessianPair>& pairs,
+                                 Eigen::MatrixXd& hessian)
+{
+    addPriorHessianPairsMatrix(pairs, hessian);
 }
 
 }  // namespace priors

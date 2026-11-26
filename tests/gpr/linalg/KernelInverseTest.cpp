@@ -19,8 +19,12 @@
 #include <Eigen/Cholesky>
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
+#include <cstring>
+#include <mutex>
 #include <random>
 #include <stdexcept>
+#include <thread>
 
 #include "../../../gpr/linalg/CusolverInverse.h"
 #include "../../../gpr/linalg/DenseLLTInverse.h"
@@ -183,6 +187,120 @@ TEST(DenseLLTInverseTest, ThrowsBeforeFactorise)
     EXPECT_THROW({ (void)op.log_det(); }, std::logic_error);
     EXPECT_THROW({ (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
                  std::logic_error);
+}
+
+TEST(DenseLLTInverseTest, ConcurrentOpsRestoreEigenThreadsAndStayDeterministic)
+{
+    struct RestoreThreads {
+        int value = Eigen::nbThreads();
+        ~RestoreThreads()
+        {
+            Eigen::setNbThreads(value);
+        }
+    } restore;
+
+    const auto K0 = makeFixture(kFixtureN);
+    auto K1 = makeFixture(kFixtureN);
+    K1.diagonal().array() += 0.35;
+    const Eigen::VectorXd b0 = makeRhsVector(kFixtureN, 7);
+    const Eigen::VectorXd b1 = makeRhsVector(kFixtureN, 17);
+    const gpr::EigenMatrix B0 = makeRhsMatrix(kFixtureN, 8, 11);
+    const gpr::EigenMatrix B1 = makeRhsMatrix(kFixtureN, 8, 21);
+    gpr::EigenMatrix A0 = makeRhsMatrix(kFixtureN, kFixtureN, 13);
+    A0 = 0.5 * (A0 + A0.transpose());
+    gpr::EigenMatrix A1 = makeRhsMatrix(kFixtureN, kFixtureN, 23);
+    A1 = 0.5 * (A1 + A1.transpose());
+
+    Eigen::setNbThreads(1);
+    gpr::linalg::DenseLLTInverse ref0, ref1;
+    ASSERT_TRUE(ref0.factorise(K0));
+    ASSERT_TRUE(ref1.factorise(K1));
+    const Eigen::VectorXd ref_x0 = ref0.solve(b0);
+    const Eigen::VectorXd ref_x1 = ref1.solve(b1);
+    const gpr::EigenMatrix ref_X0 = ref0.solve_mat(B0);
+    const gpr::EigenMatrix ref_X1 = ref1.solve_mat(B1);
+    const double ref_tr0 = ref0.trace_inv_times(A0);
+    const double ref_tr1 = ref1.trace_inv_times(A1);
+
+    constexpr int kConfiguredThreads = 4;
+    constexpr int kRounds = 16;
+    Eigen::setNbThreads(kConfiguredThreads);
+    const int expected_threads = Eigen::nbThreads();
+#ifdef _OPENMP
+    ASSERT_EQ(expected_threads, kConfiguredThreads);
+#else
+    // Without OpenMP Eigen has no thread team to restrict, so this build has
+    // nothing for the guard to save or restore. State that, do not skip.
+    ASSERT_EQ(expected_threads, 1);
+#endif
+
+    std::mutex start_mutex;
+    std::condition_variable start_cv;
+    int arrived = 0;
+    int generation = 0;
+    auto sync_start = [&]() {
+        std::unique_lock<std::mutex> lock(start_mutex);
+        const int my_gen = generation;
+        if (++arrived == 2) {
+            arrived = 0;
+            ++generation;
+            start_cv.notify_all();
+        } else {
+            start_cv.wait(lock, [&]() { return generation != my_gen; });
+        }
+    };
+
+    for (int round = 0; round < kRounds; ++round) {
+        bool ok0 = false, ok1 = false;
+        Eigen::VectorXd x0, x1;
+        gpr::EigenMatrix X0, X1;
+        double tr0 = 0.0, tr1 = 0.0;
+
+        std::thread t0([&]() {
+            sync_start();
+            gpr::linalg::DenseLLTInverse op;
+            ok0 = op.factorise(K0);
+            if (ok0) {
+                x0 = op.solve(b0);
+                X0 = op.solve_mat(B0);
+                tr0 = op.trace_inv_times(A0);
+            }
+        });
+        std::thread t1([&]() {
+            sync_start();
+            gpr::linalg::DenseLLTInverse op;
+            ok1 = op.factorise(K1);
+            if (ok1) {
+                x1 = op.solve(b1);
+                X1 = op.solve_mat(B1);
+                tr1 = op.trace_inv_times(A1);
+            }
+        });
+        t0.join();
+        t1.join();
+
+        EXPECT_EQ(Eigen::nbThreads(), expected_threads) << "round=" << round;
+        ASSERT_TRUE(ok0);
+        ASSERT_TRUE(ok1);
+        EXPECT_EQ(std::memcmp(
+                      x0.data(), ref_x0.data(),
+                      static_cast<std::size_t>(ref_x0.size()) * sizeof(double)),
+                  0);
+        EXPECT_EQ(std::memcmp(
+                      x1.data(), ref_x1.data(),
+                      static_cast<std::size_t>(ref_x1.size()) * sizeof(double)),
+                  0);
+        EXPECT_EQ(std::memcmp(
+                      X0.data(), ref_X0.data(),
+                      static_cast<std::size_t>(ref_X0.size()) * sizeof(double)),
+                  0);
+        EXPECT_EQ(std::memcmp(
+                      X1.data(), ref_X1.data(),
+                      static_cast<std::size_t>(ref_X1.size()) * sizeof(double)),
+                  0);
+        EXPECT_EQ(std::memcmp(&tr0, &ref_tr0, sizeof(double)), 0);
+        EXPECT_EQ(std::memcmp(&tr1, &ref_tr1, sizeof(double)), 0);
+    }
 }
 
 // CusolverInverse routes K^{-1} through the compile-time linalg backend

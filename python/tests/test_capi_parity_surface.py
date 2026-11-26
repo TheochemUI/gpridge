@@ -53,6 +53,36 @@ from gpr_optim import (
 )
 from gpr_optim.errors import InvalidArgumentError, NotTrainedError, OracleError
 
+# Optimizer iterations of the five-row Lennard-Jones fits, selected by the
+# fit's stop reason, which names the optimizer configuration:
+#   "library"    rgmin: SCG steps plus the L-BFGS fallback steps.
+#   "tolerances" builtin SCG (-Duse_rgmin=disabled): SCG steps only.
+# "map" and "marginal_likelihood" are the max_iter=25 fits of the C-core
+# model (MAP, then marginal likelihood after it); "high_level" is the
+# GaussianProcess.fit() of the hssvd chain at the same max_iter. The binding
+# has no build query. Any other stop reason fails, so neither pair is
+# accepted for the other optimizer.
+_FIT_BY_STOP_REASON = {
+    "library": {
+        "backend": "rgmin",
+        "map": 18,
+        "marginal_likelihood": 28,
+        "high_level": 17,
+    },
+    "tolerances": {
+        "backend": "builtin",
+        "map": 14,
+        "marginal_likelihood": 18,
+        "high_level": 13,
+    },
+}
+
+
+def _fit_pins(gp):
+    reason = gp.fit_stop_reason()
+    assert reason in _FIT_BY_STOP_REASON, f"unpinned stop reason {reason!r}"
+    return _FIT_BY_STOP_REASON[reason]
+
 
 def _lj_atoms(bond: float):
     from ase import Atoms
@@ -136,6 +166,10 @@ def test_introspection_timing_and_analytic_potentials():
 
 def test_core_gp_hvp_support_factors_sigma2_and_errors():
     gp_core = gpr_optim.GaussianProcessRegression()
+    assert gp_core.get_hssvd_backend()
+    gp_core.set_hssvd_backend(False)
+    assert not gp_core.get_hssvd_backend()
+    gp_core.set_hssvd_backend(True)
     with pytest.raises(NotTrainedError):
         gp_core.predict_hessian(np.zeros(6))
     with pytest.raises(NotTrainedError):
@@ -184,15 +218,14 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
         ml_gp.train_marginal_likelihood(malformed)
     assert ml_gp.get_magn_sigma2() == pytest.approx(magn_sigma2_before_bad_fit)
 
-    map_iters = ml_gp.fit_iterations()
-    # Rgmin reports SCG steps plus the L-BFGS fallback (18, then 28).
-    # Builtin SCG reports its own steps (14, then 18).
-    assert map_iters in (18, 14)
-    expected_ml_iters = 28 if map_iters == 18 else 18
+    # Pins follow the stop reason: rgmin "library" 18 MAP and 28 marginal
+    # likelihood, builtin SCG "tolerances" 14 and 18.
+    pins = _fit_pins(ml_gp)
+    assert ml_gp.fit_iterations() == pins["map"]
     ml_report = ml_gp.train_marginal_likelihood(obs)
     assert ml_report["n_lengthscales"] >= 1
-    assert ml_report["optimizer_iterations"] == expected_ml_iters
-    assert ml_gp.fit_iterations() == expected_ml_iters
+    assert ml_report["optimizer_iterations"] == pins["marginal_likelihood"]
+    assert ml_gp.fit_iterations() == pins["marginal_likelihood"]
     assert ml_gp.fit_restarts() == 0
     assert np.isfinite(ml_gp.get_magn_sigma2())
     assert ml_gp.get_magn_sigma2() != pytest.approx(magn_sigma2_before_bad_fit)
@@ -221,8 +254,8 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     gp_core.set_hyperparameters(obs, cfg)
     gp_core.optimize(obs)
     assert gp_core.n_lengthscales() >= 1
-    assert gp_core.fit_iterations() in (18, 14)
-    assert gp_core.fit_stop_reason()
+    # MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
+    assert gp_core.fit_iterations() == _fit_pins(gp_core)["map"]
 
     q0 = np.array([0.0, 0.0, 0.0, 1.2, 0.02, 0.0])
     v = np.array([0.1, -0.2, 0.3, 0.7, -0.4, 0.2])
@@ -297,8 +330,11 @@ def test_high_level_gaussian_process_hvp_support_and_rff():
         gp.observe(_lj_atoms(b))
     gp.fit()
 
-    assert gp.fit_iterations >= 0
-    assert gp.fit_stop_reason
+    # High-level fit pin by stop reason: rgmin "library" 17, builtin SCG
+    # "tolerances" 13.
+    reason = gp.fit_stop_reason
+    assert reason in _FIT_BY_STOP_REASON, f"unpinned stop reason {reason!r}"
+    assert gp.fit_iterations == _FIT_BY_STOP_REASON[reason]["high_level"]
     assert gp.prediction_supported(_lj_atoms(1.2)) is True
     assert gp.prediction_supported(_lj_atoms(25.0)) is False
 
@@ -671,8 +707,14 @@ def test_marginal_likelihood_optimizer_restarts():
     probe_gp.initialize(params, cfg)
     probe_gp.set_hyperparameters(obs, cfg)
     probe_gp.optimize(obs)
-    map_iters = probe_gp.fit_iterations()
-    assert map_iters in (18, 14)
+    # The probe's stop reason names the optimizer. A restart of the same
+    # five-row fit at max_iter 15 then takes 38 steps with rgmin ("library")
+    # and 23 with the builtin SCG ("tolerances").
+    probe_reason = probe_gp.fit_stop_reason()
+    assert probe_reason in _FIT_BY_STOP_REASON, (
+        f"unpinned stop reason {probe_reason!r}"
+    )
+    assert probe_gp.fit_iterations() == _FIT_BY_STOP_REASON[probe_reason]["map"]
     assert probe_gp.fit_restarts() == 0
 
     # Fifteen iterations stop the first start short of convergence; the
@@ -683,7 +725,8 @@ def test_marginal_likelihood_optimizer_restarts():
     restart_report = restart_gp.train_marginal_likelihood(obs)
     assert restart_gp.fit_restarts() == 1
     assert restart_report["optimizer_iterations"] == restart_gp.fit_iterations()
-    assert restart_report["optimizer_iterations"] == {18: 38, 14: 23}[map_iters]
+    restart_iterations = {"library": 38, "tolerances": 23}
+    assert restart_report["optimizer_iterations"] == restart_iterations[probe_reason]
     assert "optimizer_restarts" not in restart_report
 
     restart_gp.set_hyperparameters(obs, cfg)

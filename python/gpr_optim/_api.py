@@ -41,10 +41,18 @@ def default_parameters():
 
     The dimer keys (separation, rotation and translation methods,
     tolerances, phase limits) carry the values ``gprd`` runs with, from
-    :func:`gpr_optim._core.canonical_dimer_parameters`; the remaining keys
-    are neutral placeholders that a search fills in (coordinates, cell,
-    GP hyperparameters). Modify the returned dict and pass it to
-    :func:`run_dimer`.
+    :func:`gpr_optim._core.canonical_dimer_parameters`. ``prior_mu``,
+    ``prior_nu``, and ``prior_s2`` default to the published Student-t values
+    (0, 20, and 1), both in the literal dict and in that update. Zero is not
+    a sentinel: the densities divide by ``prior_nu`` and ``prior_s2``.
+    ``initialize()`` copies this initial triple onto the Student-t magnitude,
+    Gaussian length-scale, and log-normal priors; during data-bearing
+    hyperparameter fitting, ``setHyperparameters()`` overwrites Student-t
+    ``s2`` with ``target_variance`` and Gaussian ``s2`` with
+    ``seed_length_scale_**2`` so the scales do not remain shared.
+    The remaining keys are neutral placeholders that a search fills in
+    (coordinates, cell, GP hyperparameters). Modify the returned dict and
+    pass it to :func:`run_dimer`.
 
     The keys correspond directly to the ``InputParameters`` struct fields
     in the C++ code.  Array-valued parameters (``R_init``, ``G_init``,
@@ -113,6 +121,7 @@ def default_parameters():
             "use_alpha_k_laplace_mean": True,
             "laplace_skip_scg_threshold": 0.0,
             "use_training_geometry_handle": True,
+            "use_rigid_null_deflation": False,
             "profile_predict_mean": False,
             "profile_energy_split": False,
             "profile_gradient_split": False,
@@ -123,8 +132,8 @@ def default_parameters():
             "scalapack_nprow": 0,
             "cutlass_plugin_path": "",
             "prior_mu": 0.0,
-            "prior_nu": 0.0,
-            "prior_s2": 0.0,
+            "prior_nu": 20.0,
+            "prior_s2": 1.0,
             "es_dist_metric": DistanceMetricType.EMD,
             "es_threshold": 1.2,
             "es_use_adaptive_threshold": False,
@@ -228,6 +237,7 @@ def default_gpr_parameters():
         "use_alpha_k_laplace_mean": True,
         "laplace_skip_scg_threshold": 0.0,
         "use_training_geometry_handle": True,
+        "use_rigid_null_deflation": False,
         "profile_predict_mean": False,
         "profile_energy_split": False,
         "profile_gradient_split": False,

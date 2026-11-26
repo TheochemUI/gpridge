@@ -148,12 +148,12 @@ public:
     }
 
 private:
-    // EMD Lipschitz rate of a displacement: max_T (1/|T|) sum_{i in T}
+    // EMD Lipschitz rate of a displacement: max_T (1/size(T)) sum_{i in T}
     // ||step_i||, grouped by atoms_config_.atoms_mov.type the same way
     // Distance::dist_emd groups its cost matrix. Falls back to the whole
     // step's Euclidean norm when the type index does not line up with the
-    // step size: by Cauchy-Schwarz, (1/|T|) sum_{i in T} ||step_i|| <=
-    // ||step_T||_2 <= ||step||_2 for any |T| >= 1, so the whole-vector norm
+    // step size: by Cauchy-Schwarz, (1/size(T)) sum_{i in T} ||step_i|| <=
+    // ||step_T||_2 <= ||step||_2 for any size(T) >= 1, so the whole-vector norm
     // is always a valid, if looser, upper bound.
     double emdLipschitzRate(const Eigen::VectorXd& step) const;
 

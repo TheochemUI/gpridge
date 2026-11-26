@@ -136,6 +136,17 @@ public:
     /// Convenience single-geometry full analytic Hessian matrix (D x D).
     [[nodiscard]] bool calculateMeanHessian(const Coord& R,
                                             Eigen::MatrixXd& hessian) const;
+    /**
+     * @brief Exact Hessian of the predicted energy at x applied to v.
+     *
+     * Differentiates calculatePotential's mean twice: the cosine features
+     * through the descriptor Jacobian, plus the descriptor curvature along
+     * v weighted by the feature gradient. False before build() or for a
+     * shape mismatch.
+     */
+    [[nodiscard]] bool meanHessianVector(const Eigen::VectorXd& x,
+                                         const Eigen::VectorXd& v,
+                                         Eigen::VectorXd& action) const;
 
     bool isBuilt() const
     {

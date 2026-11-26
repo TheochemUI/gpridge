@@ -1,13 +1,15 @@
 """The environment executor header works beside backend implementation details."""
 
-import os
 from pathlib import Path
-import shlex
 import subprocess
+import sys
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from cxx_compiler import cxx_command  # noqa: E402
 SOURCE = r"""
 namespace gpr::linalg::detail {}
 #include "gpr/linalg/EnvironmentGpuExecutor.h"
@@ -21,7 +23,7 @@ static_assert(std::is_same_v<decltype(&Executor::assemble), Signature>);
 
 class EnvironmentGpuHeaderTest(unittest.TestCase):
     def test_backend_details_do_not_hide_the_environment_batch(self):
-        compiler = shlex.split(os.environ.get("CXX", "c++"))
+        compiler = cxx_command()
         result = subprocess.run(
             [
                 *compiler,
