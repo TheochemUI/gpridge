@@ -7,7 +7,8 @@
 \title{Gaussian process saddle searches}
 \description{
 Calls the installed `libgpr_optim` C library. The solvers stay in that
-library. A failed library call raises a condition of class
+library. The exported wrappers cover C ABI 1.21. A failed library call
+raises a condition of class
 `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 and whose `status` and `status_name` elements are the C status.
 }
@@ -18,11 +19,21 @@ loader. Put the directory reported by
 `LD_LIBRARY_PATH` before loading this package. `configure` finds the
 headers and the library through pkg-config (`PKG_CONFIG_PATH`).
 }
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://theochemui.github.io/gpridge/}
+  \item \url{https://github.com/TheochemUI/gpridge}
+  \item Report bugs at \url{https://github.com/TheochemUI/gpridge/issues}
+}
+
+}
 \author{
 \strong{Maintainer}: Rohit Goswami \email{rgoswami@ieee.org} (\href{https://orcid.org/0000-0002-2393-8056}{ORCID})
 
 Authors:
 \itemize{
+  \item Rohit Goswami \email{rgoswami@ieee.org} (\href{https://orcid.org/0000-0002-2393-8056}{ORCID})
   \item Maxim Masterov
   \item Satish Kamath
 }
@@ -30,15 +41,6 @@ Authors:
 Other contributors:
 \itemize{
   \item gpridge developers [copyright holder]
-}
-
-}
-\seealso{
-Useful links:
-\itemize{
-  \item \url{https://theochemui.github.io/gpridge/}
-  \item \url{https://github.com/TheochemUI/gpridge}
-  \item Report bugs at \url{https://github.com/TheochemUI/gpridge/issues}
 }
 
 }
