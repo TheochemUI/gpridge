@@ -141,10 +141,10 @@ public:
     double halfLogDeterminant() const;
     /// ||L||_F over the lower triangle, reduced on the device.
     double lowerFrobeniusNorm() const;
-    /// choleskySchurRelativeError of this factor: ||L||_F on the device and
-    /// ||L^-1||_1 from the computed inverse (an upper bound, not the Hager
-    /// lower bound), so no host copy of the factor is read. Zero when the
-    /// order is zero.
+    /// choleskySchurRelativeError of this factor. ||L||_F is reduced on the
+    /// device. ||L^-1||_1 is upperInverseNorm1FromResidual around the
+    /// computed inverse, the same residual bound as the dense path. Zero
+    /// when the order is zero.
     double schurRelativeError() const;
 
 private:

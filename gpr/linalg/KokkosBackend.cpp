@@ -480,16 +480,37 @@ double KokkosFactor::schurRelativeError() const
 {
     if (order_ <= 0) return std::numeric_limits<double>::epsilon();
     const double frobenius = lowerFrobeniusNorm();
-    // ||L^-1||_1 is the 1-norm of the computed inverse, not the Hager lower
-    // bound. A lower bound is not an error bound.
+    // Same residual bound as upperInverseNorm1. The column-sum lift alone
+    // leaves out the triangular-solve error.
     const EigenMatrix identity = EigenMatrix::Identity(order_, order_);
     const EigenMatrix inverse_columns = forward(identity);
-    double computed = std::numeric_limits<double>::infinity();
+    const double infinity = std::numeric_limits<double>::infinity();
+    double inverse_norm = infinity;
     if (inverse_columns.rows() == order_ && inverse_columns.cols() == order_ &&
-        inverse_columns.allFinite())
-        computed = inverse_columns.cwiseAbs().colwise().sum().maxCoeff();
-    return choleskySchurRelativeError(
-        order_, frobenius, upperInverseNorm1FromComputed(computed, order_));
+        inverse_columns.allFinite()) {
+        EigenMatrix factor(order_, order_);
+        {
+            auto& state = *workspace_.impl_;
+            std::lock_guard<std::mutex> lock(state.mutex);
+            state.rejectFinalized();
+            detail::to_eigen(state.factor, factor);
+        }
+        factor.triangularView<Eigen::StrictlyUpper>().setZero();
+        if (factor.allFinite()) {
+            const double computed =
+                inverse_columns.cwiseAbs().colwise().sum().maxCoeff();
+            const EigenMatrix residual = identity - factor * inverse_columns;
+            const double residual_norm =
+                residual.allFinite()
+                    ? residual.cwiseAbs().colwise().sum().maxCoeff()
+                    : infinity;
+            const double factor_norm =
+                factor.cwiseAbs().colwise().sum().maxCoeff();
+            inverse_norm = upperInverseNorm1FromResidual(
+                computed, residual_norm, factor_norm, order_);
+        }
+    }
+    return choleskySchurRelativeError(order_, frobenius, inverse_norm);
 }
 
 EigenMatrix KokkosFactor::forward(const EigenMatrix& rhs) const

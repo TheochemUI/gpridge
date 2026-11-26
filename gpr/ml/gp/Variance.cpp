@@ -1481,8 +1481,7 @@ void GaussianProcessRegression::
         if ((used_global_hssvd || used_local) && !diagonal_only &&
             !stabilizePosteriorCovariance(K_post))
             throw linalg::StableVarianceError(
-                "stable posterior covariance could not be made positive "
-                "semidefinite");
+                "stable posterior covariance is not positive semidefinite");
     }
     K_post *= variance_scale2;
 }

@@ -1062,10 +1062,12 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 
 /// Relative forward error of a Schur complement formed from the cached
 /// distributed factor (choleskySchurRelativeError). ||L||_F is summed over
-/// the lower triangle of the local blocks. ||L^-1||_1 is the 1-norm of the
-/// inverse computed by one cached triangular solve, not the Hager lower
-/// bound: a lower bound is not an error bound. The factor itself is never
-/// gathered. Every rank receives the same value, and every rank must call it.
+/// the lower triangle of the local blocks. ||L^-1||_1 is
+/// upperInverseNorm1FromResidual: the 1-norm of the inverse from one cached
+/// triangular solve, corrected by the residual of that solve. A column-sum
+/// lift alone leaves out the triangular-solve error and is not a
+/// certificate. The factor itself is never gathered. Every rank receives the
+/// same value, and every rank must call it.
 inline double cachedFactorSchurRelativeError(
     int m, DistributedState& st = DistributedState::instance())
 {
@@ -1099,11 +1101,42 @@ inline double cachedFactorSchurRelativeError(
     cached_trsm_left_lower(m, m, buffer.data(), descriptor, false,
                            "bordered_cholesky_conditioning", st);
     const EigenMatrix inverse = st.gather(buffer.data(), descriptor, m, m);
-    double computed = std::numeric_limits<double>::infinity();
-    if (inverse.rows() == m && inverse.cols() == m && inverse.allFinite())
-        computed = inverse.cwiseAbs().colwise().sum().maxCoeff();
-    return choleskySchurRelativeError(
-        m, frobenius, upperInverseNorm1FromComputed(computed, m));
+    const double infinity = std::numeric_limits<double>::infinity();
+    double inverse_norm = infinity;
+    if (m > 0 && inverse.rows() == m && inverse.cols() == m &&
+        inverse.allFinite()) {
+        Eigen::MatrixXd product = Eigen::MatrixXd::Zero(m, m);
+        Eigen::VectorXd column_abs = Eigen::VectorXd::Zero(m);
+        for (int j = 0; j < cols; ++j) {
+            const int gj =
+                st.global_index_for_local(j, desc[5], col_coord, npcol);
+            for (int i = 0; i < rows; ++i) {
+                const int gi =
+                    st.global_index_for_local(i, desc[4], row_coord, nprow);
+                if (gi < gj) continue;
+                const double value = factor[static_cast<std::size_t>(i) +
+                                            static_cast<std::size_t>(j) * lld];
+                column_abs(gj) += std::abs(value);
+                if (value != 0.0) product.row(gi) += value * inverse.row(gj);
+            }
+        }
+        if (st.nprocs() > 1) {
+            MPI_Allreduce(MPI_IN_PLACE, product.data(), m * m, MPI_DOUBLE,
+                          MPI_SUM, st.world_comm());
+            MPI_Allreduce(MPI_IN_PLACE, column_abs.data(), m, MPI_DOUBLE,
+                          MPI_SUM, st.world_comm());
+        }
+        const double computed = inverse.cwiseAbs().colwise().sum().maxCoeff();
+        const Eigen::MatrixXd residual = identity - product;
+        const double residual_norm =
+            residual.allFinite()
+                ? residual.cwiseAbs().colwise().sum().maxCoeff()
+                : infinity;
+        const double factor_norm = column_abs.maxCoeff();
+        inverse_norm = upperInverseNorm1FromResidual(computed, residual_norm,
+                                                     factor_norm, m);
+    }
+    return choleskySchurRelativeError(m, frobenius, inverse_norm);
 }
 
 /// requireStablePosteriorVariance over a Schur diagonal formed from the
