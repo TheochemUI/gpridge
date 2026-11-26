@@ -4,10 +4,15 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Cholesky>
+#include <cmath>
 #include <cstddef>
+#include <memory>
 #include <stdexcept>
 
+#include "gpr/linalg/BackendContext.h"
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/linalg/KokkosBackend.h"
+#include "gpr/linalg/linop/CovarianceSolver.h"
 
 namespace {
 
@@ -336,4 +341,55 @@ TEST(KokkosFactor, EmptyFactorHasDefinedResultsWithoutTransfers)
     expectStatsEqual(factor.transferStats(), {});
     EXPECT_THROW(gpr::linalg::KokkosFactor(gpr::EigenMatrix::Zero(2, 3)),
                  std::invalid_argument);
+}
+
+TEST(KokkosFactor, PosteriorVarianceDiagonalReadsTheResidentFactor)
+{
+    const gpr::EigenMatrix covariance = covarianceA();
+    const gpr::EigenMatrix host_factor = factorOf(covariance);
+    const std::shared_ptr<const gpr::linalg::KokkosFactor> resident =
+        std::make_shared<const gpr::linalg::KokkosFactor>(host_factor);
+    gpr::linalg::BackendContext backend;
+    // The solver holds no host factor: every operation, the variance
+    // included, has to go through the resident one, as whiten and solve do.
+    const gpr::EigenMatrix no_host_factor;
+    const gpr::linalg::linop::DenseCholeskySolver solver(
+        backend, no_host_factor, nullptr, resident);
+
+    const gpr::EigenMatrix cross = fixedRhs();
+    Eigen::VectorXd prior(cross.cols());
+    prior << 9.0, 7.5;
+    const gpr::EigenMatrix whitened =
+        host_factor.triangularView<Eigen::Lower>().solve(cross);
+    const Eigen::VectorXd expected =
+        prior - whitened.colwise().squaredNorm().transpose();
+
+    const bool previous = gpr::linalg::stablePosteriorVarianceEnabled();
+    for (const bool stable: {false, true}) {
+        SCOPED_TRACE(stable);
+        gpr::linalg::configureStablePosteriorVariance(stable);
+        const Eigen::VectorXd variance =
+            solver.posteriorVarianceDiagonal(cross, prior);
+        ASSERT_EQ(variance.size(), prior.size());
+        EXPECT_LT((variance - expected).cwiseAbs().maxCoeff(), 1e-12);
+        const Eigen::VectorXd norms = solver.quadraticDiagonal(cross);
+        EXPECT_LT((prior - norms - variance).cwiseAbs().maxCoeff(), 1e-12);
+    }
+    gpr::linalg::configureStablePosteriorVariance(previous);
+}
+
+TEST(KokkosFactor, SchurRelativeErrorCountsTheFactorDownload)
+{
+    const gpr::EigenMatrix factor_matrix = factorOf(covarianceA());
+    gpr::linalg::KokkosFactor factor(factor_matrix);
+    factor.resetTransferStats();
+    const double relative = factor.schurRelativeError();
+    EXPECT_TRUE(std::isfinite(relative));
+    EXPECT_GT(relative, 0.0);
+    const std::size_t matrix_bytes = bytes(factor_matrix);
+    // ||L||_F comes back as one double, the inverse columns as one matrix,
+    // and the factor itself as another. The factor copy used to be omitted.
+    EXPECT_EQ(factor.transferStats().result_download_bytes,
+              sizeof(double) + 2U * matrix_bytes);
+    EXPECT_EQ(factor.transferStats().factor_uploads, 0U);
 }

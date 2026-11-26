@@ -346,7 +346,7 @@ python3 check_energies.py
 #+DOC_OUTPUT:
 #+begin_example
 reactant  stored -9.103849  direct -9.103849 eV
-climbing  stored -8.480612  direct -8.480612 eV
+climbing  stored -8.48061  direct -8.48061 eV
 product   stored -9.103849  direct -9.103849 eV
 #+end_example
 

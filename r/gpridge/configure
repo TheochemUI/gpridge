@@ -17,22 +17,59 @@ fi
 cflags=$("$PKG_CONFIG" --define-prefix --cflags gpr_optim)
 libs=$("$PKG_CONFIG" --define-prefix --libs gpr_optim)
 libdir=$("$PKG_CONFIG" --define-prefix --variable=libdir gpr_optim)
+test_cppflags=${GPRIDGE_TEST_CPPFLAGS:-}
 
-# libgpr_optim needs librgpot from the same directory. Link it directly and
-# record that directory so both load without an extra linker path.
+# libgpr_optim needs librgpot from the same directory. The SONAME is the
+# rgpot_soname variable of gpr_optim.pc, else the DT_NEEDED entry of the
+# installed library, else the single versioned file in that directory.
 rgpot=""
-for name in librgpot.so.6 librgpot.so librgpot.dylib; do
-    if [ -f "${libdir}/${name}" ]; then
-        rgpot="${libdir}/${name}"
-        break
+soname=$("$PKG_CONFIG" --define-prefix --variable=rgpot_soname gpr_optim 2>/dev/null || true)
+if [ -n "$soname" ] && [ -f "${libdir}/${soname}" ]; then
+    rgpot="${libdir}/${soname}"
+fi
+if [ -z "$rgpot" ]; then
+    for gprname in libgpr_optim.so libgpr_optim.dylib; do
+        gprlib="${libdir}/${gprname}"
+        [ -f "$gprlib" ] || continue
+        needed=""
+        if command -v patchelf >/dev/null 2>&1; then
+            needed=$(patchelf --print-needed "$gprlib" 2>/dev/null | sed -n '/^librgpot\.so/ { p; q; }' || true)
+        fi
+        if [ -z "$needed" ] && command -v readelf >/dev/null 2>&1; then
+            needed=$(readelf -d "$gprlib" 2>/dev/null | sed -n 's/.*Shared library: \[\(librgpot\.so[^]]*\)\].*/\1/p' | head -n 1 || true)
+        fi
+        if [ -n "$needed" ] && [ -f "${libdir}/${needed}" ]; then
+            rgpot="${libdir}/${needed}"
+            break
+        fi
+    done
+fi
+if [ -z "$rgpot" ]; then
+    found=""
+    count=0
+    for candidate in "${libdir}"/librgpot.so.[0-9]*; do
+        [ -f "$candidate" ] || continue
+        found=$candidate
+        count=$((count + 1))
+    done
+    if [ "$count" -eq 1 ]; then
+        rgpot=$found
     fi
-done
+fi
+if [ -z "$rgpot" ]; then
+    for name in librgpot.so librgpot.dylib; do
+        if [ -f "${libdir}/${name}" ]; then
+            rgpot="${libdir}/${name}"
+            break
+        fi
+    done
+fi
 if [ -n "$rgpot" ]; then
     libs="${libs} ${rgpot} -Wl,-rpath,${libdir}"
 fi
 
 {
-    printf 'PKG_CPPFLAGS = %s\n' "$cflags"
+    printf 'PKG_CPPFLAGS = %s %s\n' "$cflags" "$test_cppflags"
     printf 'PKG_LIBS = %s\n' "$libs"
 } > src/Makevars
 

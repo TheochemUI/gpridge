@@ -15,11 +15,14 @@
 #include <cmath>
 
 #include "../numerics/PortableMath.h"
+#include "PriorScale.h"
 
 namespace gpr {
 
 double PriorGaussian::calculateLogPrior(const FieldMatrixd& x)
 {
+    requirePositiveFinitePriorParameter("Gaussian prior", "s2", s2);
+    requireFinitePriorParameter("Gaussian prior", "mu", mu);
     double lp = 0.;
     double log_2_pi = numerics::log(2 * M_PI);
     double s2_rec = 1. / s2;
@@ -47,6 +50,8 @@ double PriorGaussian::calculateLogPrior(const FieldMatrixd& x)
 
 FieldMatrixd PriorGaussian::calculateLogPriorGradient(const FieldMatrixd& x)
 {
+    requirePositiveFinitePriorParameter("Gaussian prior", "s2", s2);
+    requireFinitePriorParameter("Gaussian prior", "mu", mu);
     FieldMatrixd lpg;
 
     lpg.resize(x.rows(), x.cols());

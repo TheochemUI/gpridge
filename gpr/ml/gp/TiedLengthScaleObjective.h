@@ -116,6 +116,39 @@ public:
             return false;
         }
     }
+
+    [[nodiscard]] bool exactNlmlHessianVectorAvailable() const
+    {
+        if constexpr (requires(const Inner& o) {
+                          o.exactNlmlHessianVectorAvailable();
+                      }) {
+            return inner.exactNlmlHessianVectorAvailable();
+        } else {
+            return false;
+        }
+    }
+
+    bool evaluateNlmlHessianVector(const Eigen::VectorXd& x_ind,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& y,
+                                   const Eigen::VectorXd& direction,
+                                   Eigen::VectorXd& product)
+    {
+        if constexpr (requires(Inner& o) {
+                          o.evaluateNlmlHessianVector(x_ind, x, y, direction,
+                                                      product);
+                      }) {
+            // A leader step moves every member. The reduced product is
+            // J^T (H J v), which is what the tied gradient's derivative is.
+            const bool ok = inner.evaluateNlmlHessianVector(
+                x_ind, x, y, tied(direction), product);
+            if (!ok) return false;
+            gp.reduceTiedLengthScaleGradient(product);
+            return product.size() == direction.size() && product.allFinite();
+        } else {
+            return false;
+        }
+    }
 };
 
 }  // namespace detail

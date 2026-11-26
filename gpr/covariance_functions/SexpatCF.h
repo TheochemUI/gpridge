@@ -80,6 +80,25 @@ public:
 
     using AlphaKPairInfo = Sexpat::AlphaKPairInfo;
     using PreparedAlphaK = Sexpat::PreparedAlphaK;
+    using HessianPrecision = Sexpat::HessianPrecision;
+
+    void setHessianPrecision(HessianPrecision precision) noexcept
+    {
+        hessian_precision_ = precision;
+    }
+    [[nodiscard]] HessianPrecision hessianPrecision() const noexcept
+    {
+        return hessian_precision_;
+    }
+    void setUseLongDoubleHessian(bool enabled) noexcept
+    {
+        hessian_precision_ =
+            enabled ? HessianPrecision::LongDouble : HessianPrecision::Double;
+    }
+    [[nodiscard]] bool useLongDoubleHessian() const noexcept
+    {
+        return hessian_precision_ == HessianPrecision::LongDouble;
+    }
 
     [[nodiscard]] bool meanHessianVector(const Coord& training,
                                          const Eigen::VectorXd& weights,
@@ -800,6 +819,50 @@ public:
     {
         return use_hierarchical_prior_;
     }
+    [[nodiscard]] bool hasPcLengthScalePrior() const noexcept
+    {
+        return use_pc_lengthscale_prior_;
+    }
+
+    /// Every prior the kernel places on its magnitude and length scales.
+    struct PriorState {
+        PriorBase gaussian;
+        PriorBase sqrtt;
+        PriorBase lognormal;
+        bool use_lognormal_magn = false;
+        bool use_hierarchical = false;
+        Eigen::VectorXd length_prior_weight;
+        Eigen::VectorXd hierarchical_mu_log;
+        double hierarchical_s2_log = 0.0;
+        Eigen::VectorXd hierarchical_s2_log_per;
+        std::vector<char> hierarchical_anchor;
+        bool use_pc_lengthscale = false;
+        Eigen::VectorXd pc_lambda;
+    };
+    [[nodiscard]] PriorState priorState() const
+    {
+        return {prior_parameters_gaussian,  prior_parameters_sqrtt,
+                prior_parameters_lognormal, use_lognormal_magn_prior_,
+                use_hierarchical_prior_,    length_prior_weight_,
+                hierarchical_mu_log_,       hierarchical_s2_log_,
+                hierarchical_s2_log_per_,   hierarchical_anchor_,
+                use_pc_lengthscale_prior_,  pc_lambda_};
+    }
+    void restorePriorState(PriorState state)
+    {
+        prior_parameters_gaussian.setParameters(state.gaussian);
+        prior_parameters_sqrtt.setParameters(state.sqrtt);
+        prior_parameters_lognormal.setParameters(state.lognormal);
+        use_lognormal_magn_prior_ = state.use_lognormal_magn;
+        use_hierarchical_prior_ = state.use_hierarchical;
+        length_prior_weight_ = std::move(state.length_prior_weight);
+        hierarchical_mu_log_ = std::move(state.hierarchical_mu_log);
+        hierarchical_s2_log_ = state.hierarchical_s2_log;
+        hierarchical_s2_log_per_ = std::move(state.hierarchical_s2_log_per);
+        hierarchical_anchor_ = std::move(state.hierarchical_anchor);
+        use_pc_lengthscale_prior_ = state.use_pc_lengthscale;
+        pc_lambda_ = std::move(state.pc_lambda);
+    }
 
     /**
      * @brief Combine parameters of the covariance function into one Eigen
@@ -866,6 +929,7 @@ private:
     std::shared_ptr<const GeodesicHeatEnergyForceKernel> geodesic_heat_kernel_;
     mutable std::size_t manifold_geometry_rows_evaluated_for_testing_ = 0;
     mutable bool compose_operators_ = true;
+    HessianPrecision hessian_precision_ = HessianPrecision::Double;
 
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
