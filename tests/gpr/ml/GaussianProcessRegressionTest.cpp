@@ -21157,6 +21157,22 @@ TEST_F(HssvdVarianceCancellationTest,
         gpr::EigenMatrix expected = raw;
         ASSERT_TRUE(gpr::stabilizePosteriorCovariance(expected));
         EXPECT_EQ((expected.diagonal() - raw.diagonal()).norm(), 0.0);
+        // The correlation is projected onto the positive-semidefinite cone
+        // and scaled back by the marginal standard deviations. That result
+        // is positive semidefinite in exact arithmetic. The symmetric
+        // eigensolver residual grows with the matrix order and with the
+        // largest absolute entry, so the bound is
+        // rows * epsilon * max(1, max |entry|) rather than a fixed cutoff.
+        const double stabilized_scale = expected.cwiseAbs().maxCoeff();
+        const double psd_tol = static_cast<double>(expected.rows()) *
+                               std::numeric_limits<double>::epsilon() *
+                               std::max(1.0, stabilized_scale);
+        const double stabilized_min =
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
+                expected, Eigen::EigenvaluesOnly)
+                .eigenvalues()
+                .minCoeff();
+        EXPECT_GE(stabilized_min, -psd_tol);
 
         gpr::EigenMatrix posterior;
         ASSERT_NO_THROW(this->calculateObservationPosteriorCovariance(
