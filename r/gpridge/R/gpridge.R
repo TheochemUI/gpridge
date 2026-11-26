@@ -580,7 +580,7 @@ bq_set_basis <- function(bq, basis) {
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 20L,
+    GPR_C_ABI_MINOR = 21L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -958,6 +958,11 @@ neb_request_index_certificate <- function(enable, step = 0) {
 #' @export
 neb_request_sidpp <- function(enable) {
   .Call("gpridge_neb_request_sidpp", isTRUE(enable), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+#' @export
+neb_request_vibrational_stencil <- function(mode) {
+  .Call("gpridge_neb_request_vibrational_stencil", as.integer(mode), PACKAGE = "gpridge")
   invisible(NULL)
 }
 #' @export

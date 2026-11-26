@@ -3020,4 +3020,31 @@ TEST(CapiHarmonicPrefactor, MeasuredWithModelMatchesRefinedGeometryRules)
     EXPECT_NEAR(per_measured.ln_sum, per_refined.ln_sum, 1e-6);
 }
 
+TEST(CapiHarmonicPrefactor, MeasuredMassesRejectModelCoordinateMismatch)
+{
+    // Caller masses plus a trained model whose length is not x must fail
+    // on the same path as a refined n_coords mismatch, with no half.
+    const std::vector<double> trained_x = {0.2, -0.1, 0.4};
+    Model trained;
+    ASSERT_NO_FATAL_FAILURE(trainBowl(trained, 1, trained_x));
+    gpr_htst_options_t measured = withMode(GPR_HTST_MEASURED);
+    const double masses_two[2] = {2.0, 3.0};
+    const double x6[6] = {0.2, -0.1, 0.4, 1.0, 0.2, -0.3};
+    gpr_htst_half_t rejected = freshHalf();
+    EXPECT_EQ(gpr_htst_half(trained.model, harmonicBowl, nullptr, &measured,
+                            masses_two, 2, x6, 6, GPR_HTST_MINIMUM, nullptr,
+                            nullptr, &rejected),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("n_coords mismatch"),
+              std::string::npos);
+
+    const double mass_one[1] = {2.0};
+    gpr_htst_half_t accepted = freshHalf();
+    EXPECT_EQ(gpr_htst_half(trained.model, harmonicBowl, nullptr, &measured,
+                            mass_one, 1, trained_x.data(), 3, GPR_HTST_MINIMUM,
+                            nullptr, nullptr, &accepted),
+              GPR_SUCCESS)
+        << gpr_last_error();
+}
+
 }  // namespace

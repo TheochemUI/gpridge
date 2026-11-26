@@ -164,7 +164,11 @@ depends on the stepper; the line
 stencil. =stencil.json= holds
 =positions_A=, =energies_eV= and =gradients_eV_per_A=, one entry for the
 centre and each displaced point (31 entries). The block asserts that the
-file is complete and has them.
+file is complete and has them. =--vibrational-stencil vibrational= on this
+periodic cell measures 12 directions: 24 stencil calls, 25 energies and 41
+oracle calls in all, and the file then carries those =directions=. That
+resolution can call a borderline mode resolved where this full stencil
+leaves it unresolved.
 
 Launch the same command under MPI with the binary from the previous
 section. Open MPI's launcher is =mpirun=; =mpiexec= is the standard name.

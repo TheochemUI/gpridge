@@ -175,9 +175,13 @@ UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path,
     if (isTomlConfigPath(path)) {
         toml_message_ = std::make_unique<capnp::MallocMessageBuilder>();
         loadInputParametersFromToml(path, *toml_message_);
-        if (toml_method == UnifiedConfigMethod::Dimer)
-            initializeDimerDefaults(
-                toml_message_->getRoot<gpr::schema::InputParameters>());
+        if (toml_method == UnifiedConfigMethod::Dimer) {
+            auto root = toml_message_->getRoot<gpr::schema::InputParameters>();
+            const auto stencil =
+                root.getMethod().getNeb().getVibrationalStencil();
+            initializeDimerDefaults(root);
+            root.getMethod().getDimer().setVibrationalStencil(stencil);
+        }
         return;
     }
 

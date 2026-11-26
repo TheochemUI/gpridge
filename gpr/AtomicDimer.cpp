@@ -658,6 +658,7 @@ void AtomicDimer::clear()
     gp_mode_calls_ = 0;
     gp_fixed_theta_refresh_seconds_ = 0.0;
     use_hssvd_analytic_curvature_ = false;
+    inexact_curvature_logged_ = false;
     accurate_potential_calls_ = 0;
     gp_optimize_calls_ = 0;
     gp_predict_calls_ = 0;
@@ -5980,9 +5981,9 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
             std::abs(norm_product - alignment) <= orientation_tol)
             cached_hssvd_curvature = hssvd_ritz_curvature;
     }
-    curvature = calculateCurvature(
-        orient, approx_obs, use_hssvd_analytic_curvature_ && hssvd_mode_ready,
-        cached_hssvd_curvature);
+    curvature =
+        calculateCurvature(orient, approx_obs, use_hssvd_analytic_curvature_,
+                           cached_hssvd_curvature);
 
     return curvature;
 }
@@ -5994,8 +5995,10 @@ double AtomicDimer::performRotationAndTranslationPure(
 {
     const double curvature =
         performSurrogateRotation(middle_point, approx_obs, orient, rot_info);
-    translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
-                   R_new);
+    // The caller ends the relaxation phase on a non-finite curvature.
+    if (std::isfinite(curvature))
+        translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
+                       R_new);
 
     return curvature;
 }
@@ -6319,16 +6322,26 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
         calls += static_cast<int>(getNumEvaluations() - before);
         return ok;
     };
+    const bool periodic = gpr::geometry::cellIsMicLattice(atoms_config.cell);
     gpr::neb::VibrationalIndexMeasurement latest;
     const auto measure = [&]() {
         gpr::optim::ForceStopMeasurement measured;
         const Eigen::VectorXd center = getFinalCoordOfMidPoint();
+        const Eigen::MatrixXd directions = gpr::optim::stencilDirectionsForMode(
+            vibrational_stencil_, center, masses, periodic, anchored);
+        const Eigen::Index count = directions.cols();
+        // The removed rigid columns are rebuilt about the center gradient.
+        // The midpoint already holds it unless it was never evaluated.
+        const bool center_held =
+            count == dof || (middle_point_final.G.rows() == 1 &&
+                             middle_point_final.G.cols() == dof &&
+                             middle_point_final.G.allFinite());
         gpr::Observation probes;
-        probes.R = center.transpose().replicate(2 * dof, 1);
-        for (Eigen::Index j = 0; j < dof; ++j) {
-            probes.R(2 * j, j) += step;
-            probes.R(2 * j + 1, j) -= step;
-        }
+        probes.R.resize(2 * count + (center_held ? 0 : 1), dof);
+        probes.R.topRows(2 * count) =
+            gpr::optim::centralDifferencePoints(center, step, directions)
+                .transpose();
+        if (!center_held) probes.R.row(2 * count) = center.transpose();
         const gpr::Index_t before = getNumEvaluations();
         std::string failure;
         const bool ok = acquireAccurateProbe(probes, potential,
@@ -6341,13 +6354,28 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
             return measured;
         }
         broadcastObservation(probes);
-        Eigen::MatrixXd columns(dof, dof);
-        for (Eigen::Index j = 0; j < dof; ++j)
-            columns.col(j) =
-                (probes.G.row(2 * j) - probes.G.row(2 * j + 1)).transpose() /
+        Eigen::MatrixXd actions(dof, count);
+        for (Eigen::Index k = 0; k < count; ++k)
+            actions.col(k) =
+                (probes.G.row(2 * k) - probes.G.row(2 * k + 1)).transpose() /
                 (2.0 * step);
-        latest = gpr::neb::indexFromCartesianColumns(
-            columns, center, masses, step, nullptr, nullptr, anchored);
+        const Eigen::VectorXd center_gradient =
+            center_held && count < dof
+                ? Eigen::VectorXd(middle_point_final.G.row(0).transpose())
+                : (center_held
+                       ? Eigen::VectorXd()
+                       : Eigen::VectorXd(probes.G.row(2 * count).transpose()));
+        const Eigen::MatrixXd columns =
+            gpr::optim::hessianColumnsFromDirections(center, center_gradient,
+                                                     directions, actions);
+        if (columns.rows() != dof) {
+            log_man << "Force-stop certificate: Hessian columns cannot be "
+                       "formed\n";
+            return measured;
+        }
+        latest = gpr::neb::indexFromCartesianColumns(columns, center, masses,
+                                                     step, nullptr, nullptr,
+                                                     anchored, &directions);
         log_man << "Force-stop certificate: " << latest.negative
                 << " negative, " << latest.unresolved << " unresolved, "
                 << latest.positive << " positive modes (resolution "
@@ -8728,6 +8756,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     best_measured_rotation_residual_ = std::numeric_limits<double>::infinity();
     best_measured_orientation_.resize(0, 0);
     latest_mode_curvature_ = 0.0;
+    inexact_curvature_logged_ = false;
     phase_history_.clear();
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
