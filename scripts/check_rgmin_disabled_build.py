@@ -349,13 +349,24 @@ def main() -> int:
                 failures += 1
                 print(f"FAIL {source.relative_to(root)}", file=sys.stderr)
                 print(proc.stderr, file=sys.stderr)
-    unreached = sorted(guarded - covered)
+    # A guarded translation unit this configuration never compiled is not
+    # a hole. Meson leaves DimerPentamerCallsTest.cpp out when numpy and
+    # ase are missing; the check still has to prove every file the build
+    # did compile. A header no configured translation unit reaches still
+    # fails.
+    configured = {source for _entry, _arguments, source in entries}
+    optional = {
+        path
+        for path in guarded - covered
+        if path.suffix.lower() in SOURCE_SUFFIXES and path not in configured
+    }
+    unreached = sorted((guarded - covered) - optional)
     for path in unreached:
         print(f"not compiled by this build: {path.relative_to(root)}")
     print(
         f"{len(selected) - failures}/{len(selected)} translation units "
         f"compile without {', '.join(MACROS)}; "
-        f"{len(covered)}/{len(guarded)} guarded files reached"
+        f"{len(covered)}/{len(guarded) - len(optional)} guarded files reached"
     )
     return check_status(failures, len(unreached))
 
