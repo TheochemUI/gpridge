@@ -2566,9 +2566,27 @@ if get_option('with_tests')
         link_language: 'cpp',
         build_rpath: gprn_rpath,
     )
+    # AnnealStageIsCompiledByDefault asserts the anneal stage was compiled.
+    # -Duse_anneal=disabled is a real configuration (it is how a build
+    # without rgmin configures), so the assertion is not part of that suite.
+    # CanonicalArgvIsThePublicationBand applies the publication command,
+    # which names --hyperparameter-mode rgmin:lbfgs. That solver is absent
+    # when rgmin is disabled.
+    gprn_cli_exclude = []
+    if not get_option('use_anneal').enabled()
+        gprn_cli_exclude += ['GprnCliTest.AnnealStageIsCompiledByDefault']
+    endif
+    if not gpr_optim_args.contains('-DUSE_RGMIN')
+        gprn_cli_exclude += ['GprnCliTest.CanonicalArgvIsThePublicationBand']
+    endif
+    gprn_cli_args = []
+    if gprn_cli_exclude.length() > 0
+        gprn_cli_args = ['--gtest_filter=-' + ':'.join(gprn_cli_exclude)]
+    endif
     test(
         'test_gprn_cli',
         gprn_cli_test,
+        args: gprn_cli_args,
         workdir: meson.project_source_root(),
         env: test_env,
     )
@@ -2577,6 +2595,15 @@ if get_option('with_tests')
     if get_option('use_readcon')
         gprn_lj_env = test_env
         gprn_lj_env.set('GPRN_BIN', gprn.full_path())
+        # DocumentationPentamerCertifiesReferenceTrajectory pins the rgmin
+        # search's oracle count and barrier. The other cases converge
+        # without that stepper.
+        gprn_lj_args = []
+        if not gpr_optim_args.contains('-DUSE_RGMIN')
+            gprn_lj_args = [
+                '--gtest_filter=-GprnLennardJones.DocumentationPentamerCertifiesReferenceTrajectory',
+            ]
+        endif
         test(
             'test_gprn_lennard_jones',
             executable(
@@ -2586,6 +2613,7 @@ if get_option('with_tests')
                 override_options: ['cpp_std=c++20'],
                 link_language: 'cpp',
             ),
+            args: gprn_lj_args,
             workdir: meson.project_source_root(),
             env: gprn_lj_env,
             depends: [gprn],
