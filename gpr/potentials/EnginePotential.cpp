@@ -106,12 +106,21 @@ int firstNonFinite(const double* values, std::size_t count)
     return -1;
 }
 
-bool rangesOverlap(const void* left, const void* right, std::size_t bytes)
+bool rangesOverlap(const void* left, std::size_t left_bytes, const void* right,
+                   std::size_t right_bytes)
 {
-    if (left == nullptr || right == nullptr || bytes == 0) return false;
+    if (left == nullptr || right == nullptr || left_bytes == 0 ||
+        right_bytes == 0) {
+        return false;
+    }
     const auto* a = static_cast<const unsigned char*>(left);
     const auto* b = static_cast<const unsigned char*>(right);
-    return a < b + bytes && b < a + bytes;
+    return a < b + right_bytes && b < a + left_bytes;
+}
+
+bool rangesOverlap(const void* left, const void* right, std::size_t bytes)
+{
+    return rangesOverlap(left, bytes, right, bytes);
 }
 
 /// Directory of the libtorch_cpu the loader brought in with @p handle,
@@ -552,7 +561,23 @@ int EnginePotential::taylorJet(long n_systems, long n_atoms,
             return RGPOT_ENGINE_ERR_INVALID;
         }
     }
-    if (rangesOverlap(directions, jet_out, n_coord * sizeof(double))) {
+    // jet_out is order blocks of n_coord. A later block still aliases.
+    const std::size_t coord_bytes = n_coord * sizeof(double);
+    const std::size_t jet_bytes = static_cast<std::size_t>(order) * coord_bytes;
+    const std::size_t number_bytes =
+        atomic_nrs == nullptr ? 0
+                              : static_cast<std::size_t>(n_atoms) * sizeof(int);
+    const std::size_t box_bytes =
+        boxes == nullptr
+            ? 0
+            : static_cast<std::size_t>(n_systems) * 9 * sizeof(double);
+    if (rangesOverlap(positions, coord_bytes, jet_out, jet_bytes) ||
+        rangesOverlap(directions, coord_bytes, jet_out, jet_bytes) ||
+        rangesOverlap(atomic_nrs, number_bytes, jet_out, jet_bytes) ||
+        rangesOverlap(boxes, box_bytes, jet_out, jet_bytes) ||
+        rangesOverlap(directions, coord_bytes, positions, coord_bytes) ||
+        rangesOverlap(directions, coord_bytes, atomic_nrs, number_bytes) ||
+        rangesOverlap(directions, coord_bytes, boxes, box_bytes)) {
         err = library_ +
               ": rgpot_engine_taylor_jet directions and output overlap";
         return RGPOT_ENGINE_ERR_INVALID;
