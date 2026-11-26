@@ -15,11 +15,15 @@
 #include <cmath>
 
 #include "../numerics/PortableMath.h"
+#include "PriorScale.h"
 
 namespace gpr {
 
 double PriorT::calculateLogPrior(const FieldMatrixd& x)
 {
+    requirePositiveFinitePriorParameter("Student-t prior", "nu", nu);
+    requirePositiveFinitePriorParameter("Student-t prior", "s2", s2);
+    requireFinitePriorParameter("Student-t prior", "mu", mu);
     double lp = 0.;
     double nu_rec = 1. / nu;
     double s2_rec = 1. / s2;
@@ -40,6 +44,9 @@ double PriorT::calculateLogPrior(const FieldMatrixd& x)
 
 FieldMatrixd PriorT::calculateLogPriorGradient(const FieldMatrixd& x)
 {
+    requirePositiveFinitePriorParameter("Student-t prior", "nu", nu);
+    requirePositiveFinitePriorParameter("Student-t prior", "s2", s2);
+    requireFinitePriorParameter("Student-t prior", "mu", mu);
     FieldMatrixd lpg;
 
     lpg.resize(x.rows(), x.cols());
