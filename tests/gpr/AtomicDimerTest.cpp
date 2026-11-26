@@ -4888,25 +4888,48 @@ public:
     }
 };
 
-// Refuses the mean curvature at every query, as a chart without a
-// directional Jacobian does.
-class RefusedCurvatureSexpat final : public gpr::Sexpat {
+// The identity chart without a directional Jacobian. Its pullback refuses
+// the mean curvature.
+class ChartWithoutCurvature final : public gpr::geometry::CoordinateChart {
 public:
-    using gpr::Sexpat::Sexpat;
-
-    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    explicit ChartWithoutCurvature(Eigen::Index dof)
+        : anchor_(Eigen::VectorXd::Zero(dof)),
+          basis_(Eigen::MatrixXd::Identity(dof, dof)),
+          projector_(basis_)
     {
-        return MeanCurvature::Refused;
+    }
+    [[nodiscard]] Eigen::Index rank() const noexcept override
+    {
+        return anchor_.size();
+    }
+    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept override
+    {
+        return anchor_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept override
+    {
+        return basis_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector()
+        const noexcept override
+    {
+        return projector_;
+    }
+    [[nodiscard]] Eigen::VectorXd coordinates(
+        const Eigen::VectorXd& positions) const override
+    {
+        return positions - anchor_;
+    }
+    [[nodiscard]] Eigen::MatrixXd jacobian(
+        const Eigen::VectorXd&) const override
+    {
+        return basis_;
     }
 
-    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
-        const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
-    {
-        return [](const Eigen::VectorXd&) -> HessianAction {
-            return
-                [](const Eigen::VectorXd&, Eigen::VectorXd&) { return false; };
-        };
-    }
+private:
+    Eigen::VectorXd anchor_;
+    Eigen::MatrixXd basis_;
+    Eigen::MatrixXd projector_;
 };
 
 std::size_t countOccurrences(const std::string& text, const std::string& word)
@@ -5014,12 +5037,14 @@ void AtomicDimerTest::verifyRefusedCurvatureSkipsTranslation()
     for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
         appendHarmonicBondObservation(observed_data, z);
     setObservedDataAndFitGPR(observed_data);
-    const auto refused = std::make_shared<RefusedCurvatureSexpat>(
-        gp->getSexpAtCovarianceFunction());
+    const auto refused = std::make_shared<gpr::Pullback>(
+        std::make_shared<ChartWithoutCurvature>(6), 1.0, 0.7);
     ASSERT_EQ(refused->meanCurvature(),
               gpr::KernelOperator::MeanCurvature::Refused);
-    gp->setMapMeanKernelForTesting(refused);
-    gp->setMapMeanKernelOverridesHssvdForTesting(true);
+    gpr::Observation extended = observed_data;
+    appendHarmonicBondObservation(extended, 3.4);
+    ASSERT_TRUE(gp->conditionActivePosterior(extended, refused));
+    ASSERT_FALSE(gp->hasReusableHssvdPosterior());
 
     gpr::Observation middle_point;
     appendHarmonicBondObservation(middle_point, 3.3);
