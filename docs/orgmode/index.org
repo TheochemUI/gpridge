@@ -158,6 +158,7 @@ Recipes for one task each.
    howto/hpc
    howto/determinism
    howto/reproducing
+   howto/sbom
    howto/profiling
 
 .. toctree::
