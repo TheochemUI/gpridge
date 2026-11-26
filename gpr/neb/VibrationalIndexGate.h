@@ -278,9 +278,10 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
 /// Cartesian geometry to its Cartesian gradient. Two evaluations per
 /// stencil direction, and one at the center when the directions are not
 /// the coordinate axes and `center_gradient` is not supplied: the removed
-/// rigid columns are rebuilt about it. `stencil` Full displaces every
-/// coordinate. Vibrational uses gpr::optim::vibrationalStencilDirections:
-/// frozen atoms, when flagged, are not displaced. `periodic` keeps the
+/// rigid columns are rebuilt about it. Full measures all 3 coordinates
+/// for N=1, and measureVibrationalIndex(frozen, Full) probes all 3N.
+/// Vibrational uses gpr::optim::vibrationalStencilDirections: frozen
+/// atoms, when flagged, are not displaced. `periodic` keeps the
 /// rotations, which are not symmetries of a cell: a free molecule measures
 /// 3N-6 directions (3N-5 when linear) and a periodic cell measures 3N-3.
 template <typename Force>

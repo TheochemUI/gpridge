@@ -51,6 +51,7 @@
 \alias{neb_config_defaults}
 \alias{neb_request_index_certificate}
 \alias{neb_request_sidpp}
+\alias{neb_request_vibrational_stencil}
 \alias{neb_search_gp}
 \alias{neb_search_gp_potential}
 \alias{neb_search_local_potential}
@@ -76,9 +77,9 @@
 \alias{train_phase_reset}
 \alias{training_product_configured}
 \alias{version_components}
-\title{Additional C API ABI 1.19 wrappers}
+\title{Additional C API ABI 1.23 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.19) of libgpr_optim, including
+Wrappers exposing the full C API (ABI 1.23) of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
@@ -151,6 +152,7 @@ oracle_muller_brown(xy)
 oracle_leps(r)
 neb_request_index_certificate(enable, step = 0)
 neb_request_sidpp(enable)
+neb_request_vibrational_stencil(mode)
 neb_search_potential(pot, atomic_numbers, box, reactant, product, n_images, mode = NULL, max_outer_iter = NULL, conv_tol = NULL, verbose = NULL)
 neb_search_gp(oracle, atoms, reactant, product, n_images, mode = "gp_oie", max_outer_iter = NULL, conv_tol = NULL, verbose = NULL)
 neb_search_gp_potential(pot, atoms, reactant, product, n_images, box = NULL, mode = "gp_oie", max_outer_iter = NULL, conv_tol = NULL, verbose = NULL)

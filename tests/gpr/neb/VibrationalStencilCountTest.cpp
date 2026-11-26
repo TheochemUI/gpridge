@@ -4,11 +4,13 @@
 
 // The default true-oracle Hessian stencil displaces every Cartesian
 // coordinate: 2 * 3N calls when the center gradient is already known, and
-// the resolution is that of the full stencil. The vibrational stencil is
-// opt-in. It displaces 2 (3N-6) directions, 2 (3N-5) for a linear
-// molecule, and only the moving coordinates when an atom is frozen. Its
-// resolution is the measured block and can call a borderline mode resolved
-// where the full stencil leaves it unresolved.
+// the resolution is that of the full stencil. Full measures all 3
+// coordinates for N=1, and measureVibrationalIndex(frozen, Full) probes
+// all 3N. The vibrational stencil is opt-in. It displaces 2 (3N-6)
+// directions, 2 (3N-5) for a linear molecule, and only the moving
+// coordinates when an atom is frozen. Its resolution is the measured
+// block and can call a borderline mode resolved where the full stencil
+// leaves it unresolved.
 #include <gtest/gtest.h>
 
 #include <array>
