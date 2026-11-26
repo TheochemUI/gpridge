@@ -365,6 +365,33 @@ struct ActiveLearningSession {
                       /*training_row=*/false);
     }
 
+    /// Samples kept so reconfigure can rebuild per-image secant seeds.
+    [[nodiscard]] std::size_t secantReplaySize() const noexcept
+    {
+        return secant_replay_.size();
+    }
+
+    /// Replay samples that record an admitted training row.
+    [[nodiscard]] std::size_t secantReplayTrainingRows() const noexcept
+    {
+        std::size_t count = 0;
+        for (const SecantReplaySample& sample: secant_replay_)
+            if (sample.training_row) ++count;
+        return count;
+    }
+
+    /// True when an admitted-row sample still holds ~position~.
+    [[nodiscard]] bool secantReplayHoldsTrainingRow(
+        const Eigen::VectorXd& position) const
+    {
+        for (const SecantReplaySample& sample: secant_replay_) {
+            if (!sample.training_row) continue;
+            if (detail::positionsCoincide(sample.position, position))
+                return true;
+        }
+        return false;
+    }
+
     [[nodiscard]] optim::SecantCurvatureCounts secantCounts() const
     {
         optim::SecantCurvatureCounts counts = secant_counts_;
@@ -1470,7 +1497,6 @@ struct ActiveLearningSession {
                            optim::SecantAccounting secant_accounting =
                                optim::SecantAccounting::Count)
     {
-        observeSecant(-1, positions, gradient, energy, secant_accounting);
 #ifdef USE_READCON_DB
         // Every acquisition reaches the ledger, merged draws included.
         if (observation_archive_ &&
@@ -1481,6 +1507,10 @@ struct ActiveLearningSession {
 #endif
         const int existing = detail::findPositionRow(training_obs, positions);
         if (existing >= 0) {
+            // The geometry is already a training row. This draw updates
+            // that row; it is another true-force note, not a second seed.
+            observeSecant(-1, positions, gradient, energy, secant_accounting,
+                          /*training_row=*/false);
             mergeRepeatedObservation(existing, energy, gradient);
             return;
         }
@@ -1494,10 +1524,16 @@ struct ActiveLearningSession {
             const double floor_d = observationResolutionFloor();
             if (floor_d > 0.0 && training_obs.R.rows() > 0 &&
                 nearestTrainingDistance(positions) < floor_d) {
+                // Declined rows never enter ~training_obs~, so they must
+                // not be exempt from the replay cap.
+                observeSecant(-1, positions, gradient, energy,
+                              secant_accounting, /*training_row=*/false);
                 ++resolution_dedup_rejected_;
                 return;
             }
         }
+        observeSecant(-1, positions, gradient, energy, secant_accounting,
+                      /*training_row=*/true);
         detail::appendObservationRow(training_obs, positions, energy, gradient);
         syncTrainingMultiplicity();
         retireVirtualObservationsNear(positions);
@@ -1735,8 +1771,6 @@ struct ActiveLearningSession {
                            optim::SecantAccounting secant_accounting =
                                optim::SecantAccounting::Count)
     {
-        observeSecant(image_idx, positions, gradient, energy,
-                      secant_accounting);
 #ifdef USE_READCON_DB
         if (observation_archive_ &&
             retention == ObservationRetention::RecordAcquisition)
@@ -1746,7 +1780,12 @@ struct ActiveLearningSession {
 #endif
         int global_row_index =
             detail::findPositionIndex(training_obs, positions);
-        if (global_row_index < 0) {
+        const bool appended = global_row_index < 0;
+        // A merged draw keeps the admitting sample's image index. The new
+        // image is a true-force note and stays under the non-training cap.
+        observeSecant(image_idx, positions, gradient, energy, secant_accounting,
+                      /*training_row=*/appended);
+        if (appended) {
             global_row_index = static_cast<int>(training_obs.R.rows());
             detail::appendObservationRow(training_obs, positions, energy,
                                          gradient);
@@ -3365,7 +3404,9 @@ private:
         // replays this log, and the training rows alone have no image index.
         secant_replay_.push_back(SecantReplaySample{
             image_idx, positions, gradient, energy, accounting, training_row});
-        trimSecantReplayToCap();
+        // Training-row samples are outside the cap, so only a
+        // non-training note can make the log too long.
+        if (!training_row) trimSecantReplayToCap();
         if (!secant_config_.enabled()) return;
         // The global secant is the chronological true-force stream. The
         // quadratic mean refits it, residualized when a physical prior is
