@@ -1,7 +1,7 @@
 # Functions of the gpr_optim C API (gpr/capi/gpr_optim_c.h), checked by
 # scripts/check_c_abi.py. An addition is recorded here with a minor bump;
 # a removal or a changed signature is a major bump.
-abi 1.22
+abi 1.23
 gpr_abi_check
 gpr_abi_version
 gpr_atoms_config_defaults
@@ -155,6 +155,7 @@ gpr_neb_result_oracle_calls
 gpr_neb_result_outer_iterations
 gpr_neb_request_index_certificate
 gpr_neb_request_sidpp
+gpr_neb_request_vibrational_stencil
 gpr_neb_result_prefactor
 gpr_neb_result_prefactor_checked
 gpr_neb_result_report

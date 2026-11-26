@@ -3455,6 +3455,7 @@ if get_option('do_install')
             'RgminStep.h',
             'SketchedHessianH0.h',
             'StencilIndex.h',
+            'VibrationalStencil.h',
         ],
         'gpr/policy': [
             'TrainingPolicy.h',

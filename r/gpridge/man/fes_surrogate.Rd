@@ -8,7 +8,7 @@
 \alias{fes_train}
 \alias{fes_predict}
 \alias{fes_rate_path}
-\title{Free-energy surrogate on collective variables (ABI 1.22)}
+\title{Free-energy surrogate on collective variables (ABI 1.23)}
 \description{
 A Gaussian process over a free energy F(s) on collective variables, trained
 on free energies with per-point noise variances and optional gradients. It

@@ -728,6 +728,7 @@ def check_python(spec: dict) -> dict:
         "gpr_periodic_band_config_defaults": ("core_cls", "_core", "PeriodicBandConfig.__init__", (), "None", ()),
         "gpr_neb_request_index_certificate": ("core_fn", "_core", "neb_request_index_certificate", ("enable", "step"), "None", ("InvalidArgumentError",)),
         "gpr_neb_request_sidpp": ("core_fn", "_core", "neb_request_sidpp", ("enable",), "None", ()),
+        "gpr_neb_request_vibrational_stencil": ("core_fn", "_core", "neb_request_vibrational_stencil", ("mode",), "None", ()),
         "gpr_neb_search": ("core_fn", "_core", "gp_neb", ("oracle", "initial", "final_state", "n_images", "config"), "GPNEBResult", ()),
         "gpr_neb_search_potential": ("core_fn", "_core", "neb_search_potential", ("potential", "atomic_numbers", "box", "initial", "final_state", "n_images", "config"), "GPNEBResult", ()),
         "gpr_neb_search_gp": ("core_fn", "_core", "gp_neb", ("oracle", "initial", "final_state", "n_images", "config", "gp_params", "atoms_config"), "GPNEBResult", ()),
@@ -1224,6 +1225,7 @@ def check_python(spec: dict) -> dict:
             "es_delta_explore": "default_parameters",
             "es_half_life": "default_parameters",
             "use_ff_prior_mean": "set_use_ff_prior_mean",
+            "vibrational_stencil": "set_vibrational_stencil",
         },
         "gpr_neb_config_t": {f: f for f in spec["structs"].get("gpr_neb_config_t", [])} | {
             "use_zbl_prior_mean": "set_use_zbl_prior_mean",

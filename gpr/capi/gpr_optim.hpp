@@ -4,7 +4,7 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.22).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.23).
  */
 
 #ifndef GPR_OPTIM_HPP
@@ -2166,6 +2166,11 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
 inline void neb_request_sidpp(bool enable)
 {
     check(gpr_neb_request_sidpp(enable ? 1 : 0));
+}
+
+inline void neb_request_vibrational_stencil(int mode)
+{
+    check(gpr_neb_request_vibrational_stencil(mode));
 }
 
 inline void minimize_request_max_inner_steps(int max_inner_steps)
