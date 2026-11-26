@@ -699,6 +699,35 @@ TEST(GPNEBTest, SecantReplayFollowsPrunedTrainingRows)
     EXPECT_LT(session.globalSecantHessian().pairs(), 300u);
 }
 
+// More than kMaxSecantReplaySamples training rows. Reconfigure must
+// seed every retained row: the cap evicts only non-training notes, and
+// the training_obs fallback is the other way those rows enter.
+TEST(GPNEBTest, ReconfigureSeedsEveryTrainingRowPastTheReplayCap)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    constexpr int kRows = 257;
+    for (int row = 0; row < kRows; ++row) {
+        const double x = 0.05 * static_cast<double>(row + 1);
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    ASSERT_EQ(session.training_obs.R.rows(), kRows);
+    const auto seeded = session.globalSecantHessian().pairs();
+    ASSERT_EQ(seeded, static_cast<std::size_t>(kRows - 1));
+
+    gpr::optim::SecantHessianConfig again;
+    again.method = gpr::optim::SecantHessianMethod::Bofill;
+    again.consistency_check = true;
+    session.setSecantHessianConfig(again);
+
+    EXPECT_EQ(session.globalSecantHessian().pairs(), seeded);
+    const auto* image = session.imageSecantHessian(1);
+    ASSERT_NE(image, nullptr);
+    EXPECT_EQ(image->pairs(), seeded);
+}
+
 TEST(GPNEBTest, SecantCountsOnePairPerMeasurementAcrossImages)
 {
     gpr::neb::ActiveLearningSession session;

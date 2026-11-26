@@ -3318,11 +3318,26 @@ struct ActiveLearningSession {
 private:
     void trimSecantReplayToCap()
     {
-        if (secant_replay_.size() <= kMaxSecantReplaySamples) return;
-        const auto extra = static_cast<std::ptrdiff_t>(secant_replay_.size() -
-                                                       kMaxSecantReplaySamples);
-        secant_replay_.erase(secant_replay_.begin(),
-                             secant_replay_.begin() + extra);
+        // The cap applies to true-force notes that never entered
+        // ~training_obs~. A training-row sample is the reconfigure seed
+        // for that retained row, image index included, so dropping it
+        // would rebuild from a suffix and skip the training_obs fallback.
+        std::size_t non_training = 0;
+        for (const SecantReplaySample& sample: secant_replay_)
+            if (!sample.training_row) ++non_training;
+        if (non_training <= kMaxSecantReplaySamples) return;
+        const std::size_t drop = non_training - kMaxSecantReplaySamples;
+        std::vector<SecantReplaySample> kept;
+        kept.reserve(secant_replay_.size() - drop);
+        std::size_t dropped = 0;
+        for (SecantReplaySample& sample: secant_replay_) {
+            if (!sample.training_row && dropped < drop) {
+                ++dropped;
+                continue;
+            }
+            kept.push_back(std::move(sample));
+        }
+        secant_replay_.swap(kept);
     }
 
     // Drop replay samples whose training geometry has been pruned. A
@@ -3447,9 +3462,10 @@ private:
     optim::SecantHessian global_secant_;
     std::vector<optim::SecantForceSample> secant_force_samples_;
     std::vector<optim::SecantHessian> image_secants_;
-    // Newest measurements only. Training-row samples are also dropped
-    // when their geometry leaves ~training_obs~, so the log stays in
-    // step with the retained rows and cannot grow without bound.
+    // Cap on true-force notes that never entered ~training_obs~.
+    // Training-row samples are exempt: they carry the image index the
+    // training matrix does not, and ~discardPrunedSecantReplay~ drops
+    // one whose geometry has left the retained rows.
     static constexpr std::size_t kMaxSecantReplaySamples = 256;
     std::vector<SecantReplaySample> secant_replay_;
     optim::SecantCurvatureCounts secant_counts_;
