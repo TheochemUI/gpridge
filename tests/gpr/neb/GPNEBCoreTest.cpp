@@ -2231,6 +2231,22 @@ TEST(GPNEBTest, NarrowClimbingForceReachesTheFinalTolerance)
 #endif
 }
 
+TEST(GPNEBTest, CurvatureCapKeepsTheTrustAboveTwoElectronVoltsPerAngstrom)
+{
+    using gpr::neb::detail::CurvatureStepCap;
+    // Extended LJ pentamer, outer 4: a saturated 0.1 A step at 11 eV/A
+    // is not the order-1 limit cycle. Shrinking to 1/kappa (0.006 A)
+    // moves the barrier off 0.623237 eV.
+    CurvatureStepCap pentamer;
+    pentamer.observe(0.1, 0.1, 11.0785);
+    EXPECT_DOUBLE_EQ(pentamer.resolve(0.1, 164.327, 11.0785), 0.1);
+
+    // Muller-Brown handoff: F about 1.2, so 1/kappa is the next cap.
+    CurvatureStepCap handoff;
+    handoff.observe(0.1, 0.1, 1.18971);
+    EXPECT_DOUBLE_EQ(handoff.resolve(0.1, 18.3234, 1.18971), 1.0 / 18.3234);
+}
+
 TEST(GPNEBTest, MeasuredForceErrorLeavesRoomForOracleConvergence)
 {
     gpr::neb::GPNEBConfig config;
