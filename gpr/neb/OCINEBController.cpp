@@ -5302,7 +5302,7 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                 indexGateVarianceThreshold(session.gp.getSigma2()), move,
                 gpr::optim::stencilStepOrDefault(neb_config.ci_stencil_step),
                 &oracle, &neb_config.batch_oracle,
-                neb_config.oracle_batch_chunk);
+                neb_config.oracle_batch_chunk, neb_config.vibrational_stencil);
             applyVibrationalIndexDecision(result.neb_result, decision, budget);
             if (result.neb_result.index_continue) {
                 GPNEBConfig warm = neb_config;

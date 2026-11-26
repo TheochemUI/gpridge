@@ -18414,7 +18414,8 @@ GPNEBResult runGpOieNeb(
                 config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move
                                             : config.ci_stencil_step,
                 gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
-                &oracle, &config.batch_oracle, config.oracle_batch_chunk);
+                &oracle, &config.batch_oracle, config.oracle_batch_chunk,
+                config.vibrational_stencil);
             applyVibrationalIndexDecision(result, decision, budget);
         }
     } else {
@@ -21277,7 +21278,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     session != nullptr ? &session->gp : nullptr,
                     path.image(image).posterior_variance, threshold, move,
                     gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
-                    &oracle, &cfg.batch_oracle, config.oracle_batch_chunk);
+                    &oracle, &cfg.batch_oracle, config.oracle_batch_chunk,
+                    config.vibrational_stencil);
                 applyVibrationalIndexDecision(result, decision, budget);
             }
         }
