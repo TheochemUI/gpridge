@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{oracle_leps}
 \alias{oracle_leps}
-\title{Oracle adapter for LEPS. user_data ignored.}
+\title{Oracle adapter for LEPS.}
 \usage{
 oracle_leps(r)
 }
@@ -10,8 +10,8 @@ oracle_leps(r)
 \item{r}{Numeric coordinates.}
 }
 \value{
-The value returned by `gpr_oracle_leps`.
+A list with `energy` and `gradient`.
 }
 \description{
-Oracle adapter for LEPS. user_data ignored.
+Oracle adapter for LEPS.
 }

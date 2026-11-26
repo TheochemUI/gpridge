@@ -1867,7 +1867,9 @@ NB_MODULE(_core, m) {
             result["variance"] = variance;
             return result;
           },
-          "positions"_a, "atomic_numbers"_a, "box"_a)
+          "positions"_a, "atomic_numbers"_a, "box"_a,
+          "Evaluate the rgpot surface and return energy, forces and "
+          "variance.")
       .def("surface_epoch", &pot::GprMeanPotential::surfaceEpoch,
            "surfaceEpoch() is the model's factor epoch so a host cache key "
            "cannot reuse a stale PES.");
@@ -5958,7 +5960,10 @@ NB_MODULE(_core, m) {
             out["lengthscales"] = scales;
             return out;
           },
-          "mode"_a)
+          "mode"_a,
+          "Re-infer the hyperparameters of a trained model with the given "
+          "treatment, which then becomes the configured treatment, and "
+          "return the fit report plus fitted length scales.")
       .def_prop_rw(
           "lengthscales",
           [](PyBayesianQuadrature &self) {
@@ -6020,7 +6025,7 @@ NB_MODULE(_core, m) {
           },
           "lower"_a, "upper"_a, "x"_a,
           "Kernel mean z_i = integral over the box [lower, upper] of k(x, X_i) "
-          "dx, at the training points or at explicit points.")
+          "dx at each row of x.")
       .def(
           "kernel_double_integral",
           [](PyBayesianQuadrature &self, const Eigen::VectorXd &lower,
@@ -6237,7 +6242,10 @@ NB_MODULE(_core, m) {
                 report.mean_log_predictive_density;
             return out;
           },
-          "nominal_probability"_a)
+          "nominal_probability"_a,
+          "Closed-form leave-one-out calibration summary at the given central "
+          "probability in (0, 1). It makes no oracle call and does not change "
+          "the model.")
       .def(
           "calibrate_loo_scores",
           [](PyBayesianQuadrature &self, double probability) {

@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{oracle_lj}
 \alias{oracle_lj}
-\title{Oracle adapter for LJ. user_data must point to gpr_lj_params_t.}
+\title{Oracle adapter for the Lennard-Jones potential.}
 \usage{
 oracle_lj(x, n_atoms, epsilon = 1, sigma = 1)
 }
@@ -16,8 +16,8 @@ oracle_lj(x, n_atoms, epsilon = 1, sigma = 1)
 \item{sigma}{Lennard-Jones length scale.}
 }
 \value{
-The value returned by `gpr_oracle_lj`.
+A list with `energy` and `gradient`.
 }
 \description{
-Oracle adapter for LJ. user_data must point to gpr_lj_params_t.
+Oracle adapter for the Lennard-Jones potential.
 }
