@@ -48,10 +48,13 @@ $Cxx.namespace("gpr::schema");
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
 # threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
-# 4, InputParameters.oraclePlugin; 5, Uncertainty.stablePosteriorVariance.
+# 4, InputParameters.oraclePlugin.
+# 5, NebParams.vibrationalStencil and DimerParams.vibrationalStencil.
+# 6 is reserved for the dimer prior defaults and is not defined in this tree.
+# 7, Uncertainty.stablePosteriorVariance.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 5;
+const currentSchemaVersion :UInt16 = 7;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -153,6 +156,15 @@ enum NebMode {
 enum IrcSaddleHessian {
   measured @0;  # --irc-saddle-hessian measured
   model @1;     # --irc-saddle-hessian model
+}
+
+# Coordinates a true-oracle Hessian stencil displaces.
+# full measures every Cartesian coordinate. vibrational measures only
+# the vibrational directions and can call a borderline mode resolved
+# where full calls it unresolved.
+enum VibrationalStencil {
+  full @0;          # --vibrational-stencil full
+  vibrational @1;   # --vibrational-stencil vibrational
 }
 
 # Acquisition strategy for image selection. Maps to
@@ -373,7 +385,7 @@ struct Uncertainty {
   # Relative per-image variance halt during inner relaxation
   # (--inner-unc-relative; 0 = off, the validated default).
   innerUncRelative @5 :Float64 = 0.0;      # --inner-unc-relative
-  # Schema version 5: cancellation-free posterior variance reductions for
+  # Schema version 7: cancellation-free posterior variance reductions for
   # the whole process.
   stablePosteriorVariance @7 :Bool = false; # --stable-posterior-variance
 }
@@ -475,6 +487,10 @@ struct DimerParams {
   orientInit @12 :List(Float64);
   orientStart @13 :List(Float64);
   displacedPositions @14 :List(Float64);
+
+  # Oracle Hessian stencil. Default full reproduces the stencil that
+  # measures every Cartesian coordinate.
+  vibrationalStencil @15 :VibrationalStencil = full; # --vibrational-stencil
 }
 
 # L-BFGS controls for the NEB inner relaxation. Maps to the
@@ -600,6 +616,9 @@ struct NebParams {
 
   # Saddle step of the IRC certificate. Default measured.
   ircSaddleHessian @40 :IrcSaddleHessian = measured; # --irc-saddle-hessian
+
+  # Oracle Hessian stencil. Default full.
+  vibrationalStencil @41 :VibrationalStencil = full; # --vibrational-stencil
 }
 
 # Presence for optional GP initialization overrides. The value fields remain

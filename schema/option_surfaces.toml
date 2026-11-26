@@ -204,6 +204,15 @@ cli = "`--irc-saddle-hessian`"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
+key = "band.vibrational_stencil"
+type = "string: `full`, `vibrational`"
+default = "`full`"
+doc = "Coordinates a true-oracle Hessian stencil displaces. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. TOML: [band] vibrational_stencil."
+capnp = "NebParams.vibrationalStencil"
+cli = "`--vibrational-stencil`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
 key = "band.lbfgs.angle_reset"
 type = "bool"
 default = "`true`"

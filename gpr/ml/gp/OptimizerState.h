@@ -34,6 +34,11 @@ struct GaussianProcessRegression::OptimizerState {
         mutable std::size_t dispatched_map_hessian_actions = 0;
     };
     MeanHessianTesting mean_hessian;
+    struct ConditionedHessianEntry {
+        Eigen::VectorXd point;
+        Eigen::MatrixXd hessian;
+    };
+    std::vector<ConditionedHessianEntry> conditioned_hessians;
 };
 
 }  // namespace gpr

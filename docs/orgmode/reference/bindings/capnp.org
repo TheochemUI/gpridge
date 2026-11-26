@@ -102,8 +102,10 @@ fields.
 |       1 | The schema before =schemaVersion=                                      |
 |       2 | =LinearAlgebra.mode=, =threads= and =trainingProductLibrary=           |
 |       3 | =InputParameters.potentialConfig=: the oracle's settings as an rgpot =PotentialConfig= |
-|       4 | =InputParameters.oraclePlugin=: an engine plugin named in configuration |
-|       5 | =Uncertainty.stablePosteriorVariance=: the process-wide =--stable-posterior-variance= switch |
+|       4 | =InputParameters.oraclePlugin=                                             |
+|       5 | =NebParams.vibrationalStencil= and =DimerParams.vibrationalStencil=: =full= or =vibrational= |
+|       6 | Reserved for the dimer prior defaults. Not defined in this tree           |
+|       7 | =Uncertainty.stablePosteriorVariance=: the process-wide =--stable-posterior-variance= switch |
 
 * Evolution rules
 
