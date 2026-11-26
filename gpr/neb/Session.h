@@ -244,7 +244,10 @@ struct ActiveLearningSession {
     gpr::Observation training_obs;
 
     /// Configure true-gradient secants independently of GP row retention.
-    /// Changing the method starts a new ordered measurement history.
+    /// Changing the method rebuilds the global stream and every per-image
+    /// stream from the measurements already consumed. Rows retained before
+    /// any secant existed have no image index, so they enter the global
+    /// stream only.
     void setSecantHessianConfig(const optim::SecantHessianConfig& config)
     {
         // A BFGS seed carries only positive curvature and could replace the
@@ -254,6 +257,8 @@ struct ActiveLearningSession {
             throw std::invalid_argument(
                 "saddle secant curvature seed does not support the BFGS "
                 "method");
+        std::vector<SecantReplaySample> replay;
+        replay.swap(secant_replay_);
         secant_config_ = config;
         global_secant_ = optim::SecantHessian(config.method);
         image_secants_.clear();
@@ -261,23 +266,29 @@ struct ActiveLearningSession {
         secant_counts_ = {};
         secant_pairs_checked_ = 0;
         if (!config.quadratic_prior_mean) gp.clearSecantQuadraticPrior();
-        // Rows already retained were measured before this configuration
-        // existed. Replay them in acquisition order so the first fit sees
-        // the same true-force secant later acquisitions extend.
-        if (!config.enabled()) return;
+        // Keep the log while the features are off so a later enable can
+        // restore the per-image warm-start seeds.
+        if (!config.enabled()) {
+            secant_replay_.swap(replay);
+            return;
+        }
+        if (!replay.empty()) {
+            for (const SecantReplaySample& sample: replay)
+                observeSecant(sample.image_idx, sample.position,
+                              sample.gradient, sample.energy,
+                              sample.accounting);
+            return;
+        }
         for (Eigen::Index row = 0; row < training_obs.R.rows(); ++row) {
             if (row >= training_obs.E.rows() || training_obs.E.cols() < 1 ||
                 row >= training_obs.G.rows() ||
                 training_obs.G.cols() != training_obs.R.cols())
                 throw std::logic_error(
                     "secant replay is missing a retained true force");
-            optim::recordSecantObservation(
-                global_secant_, training_obs.R.row(row).transpose(),
-                training_obs.G.row(row).transpose(), training_obs.E(row, 0),
-                secant_counts_);
-            rememberSecantForceSample(training_obs.R.row(row).transpose(),
-                                      training_obs.G.row(row).transpose(),
-                                      training_obs.E(row, 0));
+            observeSecant(-1, training_obs.R.row(row).transpose(),
+                          training_obs.G.row(row).transpose(),
+                          training_obs.E(row, 0),
+                          optim::SecantAccounting::Count);
         }
     }
 
@@ -3313,13 +3324,16 @@ private:
         optim::recordSecantObservation(global_secant_, positions, gradient,
                                        energy, secant_counts_, accounting);
         rememberSecantForceSample(positions, gradient, energy);
-        if (image_idx < 0) return;
-        const auto slot = static_cast<std::size_t>(image_idx);
-        while (image_secants_.size() <= slot)
-            image_secants_.emplace_back(secant_config_.method);
-        optim::recordSecantObservation(image_secants_[slot], positions,
-                                       gradient, energy, secant_counts_,
-                                       optim::SecantAccounting::AlreadyCounted);
+        if (image_idx >= 0) {
+            const auto slot = static_cast<std::size_t>(image_idx);
+            while (image_secants_.size() <= slot)
+                image_secants_.emplace_back(secant_config_.method);
+            optim::recordSecantObservation(
+                image_secants_[slot], positions, gradient, energy,
+                secant_counts_, optim::SecantAccounting::AlreadyCounted);
+        }
+        secant_replay_.push_back(SecantReplaySample{
+            image_idx, positions, gradient, energy, accounting});
     }
 
     void syncSecantQuadraticPrior()
@@ -3381,10 +3395,22 @@ private:
         return gp.secantQuadraticHessian() * direction;
     }
 
+    // One consumed true-force geometry, including the image that owned it.
+    // Training rows do not store that index, so reconfigure replays this log
+    // rather than the merged training matrix.
+    struct SecantReplaySample {
+        int image_idx = -1;
+        Eigen::VectorXd position;
+        Eigen::VectorXd gradient;
+        double energy = 0.0;
+        optim::SecantAccounting accounting = optim::SecantAccounting::Count;
+    };
+
     optim::SecantHessianConfig secant_config_;
     optim::SecantHessian global_secant_;
     std::vector<optim::SecantForceSample> secant_force_samples_;
     std::vector<optim::SecantHessian> image_secants_;
+    std::vector<SecantReplaySample> secant_replay_;
     optim::SecantCurvatureCounts secant_counts_;
     std::size_t secant_pairs_checked_ = 0;
 
