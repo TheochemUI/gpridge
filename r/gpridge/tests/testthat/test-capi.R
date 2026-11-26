@@ -87,6 +87,18 @@ test_that("use_hssvd_backend reaches the C API as a gpr_hssvd_backend_t", {
   expect_true(model_hssvd_backend(model))
 })
 
+test_that("model_config_defaults lists every gpr_model_config_t field", {
+  cfg <- model_config_defaults()
+  expect_identical(names(cfg), c(
+    "sigma2", "jitter_sigma2", "magn_sigma2", "const_sigma2", "prior_mu",
+    "prior_nu", "prior_s2", "optim_alg", "max_iter", "tol_func", "tol_sol",
+    "report_level", "tp_hyperprior_a", "tp_hyperprior_b",
+    "use_zbl_prior_mean", "use_ff_prior_mean", "use_hssvd_backend"
+  ))
+  expect_identical(cfg$use_hssvd_backend,
+                   gpr_constants()$GPR_HSSVD_BACKEND_HSSVD)
+})
+
 test_that("a GP mode on a length that is not three times an atom count is the C refusal", {
   err <- tryCatch(
     neb_search(
@@ -511,6 +523,85 @@ test_that("callback failures propagate GPR_ERR_ORACLE", {
   expect_match(conditionMessage(err_pot), "boom in pot")
 })
 
+test_that("potential construction keeps its callback on ordinary return", {
+  pot <- potential_from_force(function(pos, z) {
+    list(energy = sum(pos * pos) / 2, forces = -pos)
+  })
+  result <- potential_force(
+    pot, c(0, 0, 0, 2.7, 0, 0), c(29L, 29L)
+  )
+  expect_identical(result$energy, 2.7^2 / 2)
+  expect_identical(result$forces, c(0, 0, 0, -2.7, 0, 0))
+})
+
+# The unwind hooks exist only when configure saw GPRIDGE_TEST_CPPFLAGS with
+# -DGPRIDGE_TESTING. A build that asked for them must have them.
+skip_unless_unwind_hooks <- function() {
+  hooks <- c(
+    "gpridge_test_potential_unwind_reset",
+    "gpridge_test_potential_unwind_counts",
+    "gpridge_test_force_potential_unwind"
+  )
+  available <- vapply(hooks, is.loaded, logical(1),
+                      PACKAGE = "gpridge", type = "Call")
+  if (grepl("-DGPRIDGE_TESTING", Sys.getenv("GPRIDGE_TEST_CPPFLAGS"),
+            fixed = TRUE)) {
+    expect_true(all(available),
+                label = "unwind hooks in a GPRIDGE_TESTING build")
+  }
+  skip_if_not(all(available), "gpridge was built without GPRIDGE_TESTING")
+}
+
+test_that("potential construction frees both handles on an R unwind", {
+  skip_unless_unwind_hooks()
+  .Call("gpridge_test_potential_unwind_reset", PACKAGE = "gpridge")
+  expect_error(
+    .Call(
+      "gpridge_test_force_potential_unwind",
+      function(pos, z) list(energy = 0, forces = -pos),
+      TRUE,
+      PACKAGE = "gpridge"
+    ),
+    "forced potential wrapper unwind"
+  )
+  expect_identical(
+    .Call("gpridge_test_potential_unwind_counts", PACKAGE = "gpridge"),
+    c(1L, 1L)
+  )
+  gc()
+  expect_identical(
+    .Call("gpridge_test_potential_unwind_counts", PACKAGE = "gpridge"),
+    c(1L, 1L)
+  )
+})
+
+test_that("an R unwind before the external pointers exist skips non-externalptr handles", {
+  skip_unless_unwind_hooks()
+  .Call("gpridge_test_potential_unwind_reset", PACKAGE = "gpridge")
+  expect_error(
+    .Call(
+      "gpridge_test_force_potential_unwind",
+      function(pos, z) list(energy = 0, forces = -pos),
+      FALSE,
+      PACKAGE = "gpridge"
+    ),
+    "forced potential wrapper unwind"
+  )
+  expect_identical(
+    .Call("gpridge_test_potential_unwind_counts", PACKAGE = "gpridge"),
+    c(0L, 0L)
+  )
+  expect_error(
+    .Call(
+      "gpridge_test_force_potential_unwind",
+      function(pos, z) list(energy = 0, forces = -pos),
+      NA,
+      PACKAGE = "gpridge"
+    ),
+    "after_external_pointers must be TRUE or FALSE"
+  )
+})
+
 test_that("a callback error stays GPR_ERR_ORACLE over a later C status", {
   consts <- gpr_constants()
   atoms <- atoms_simple(2L)
@@ -641,7 +732,7 @@ test_that("callback status must be a non-missing logical scalar", {
     )
     expect_s3_class(err, "gpridge_error")
     expect_identical(err$status, gpr_constants()$GPR_ERR_ORACLE)
-  expect_match(conditionMessage(err), "exactly one non-missing logical")
+    expect_match(conditionMessage(err), "exactly one non-missing logical")
   }
   expect_bad_status(logical())
   expect_bad_status(c(TRUE, FALSE))
