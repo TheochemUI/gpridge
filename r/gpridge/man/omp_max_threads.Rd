@@ -2,13 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{omp_max_threads}
 \alias{omp_max_threads}
-\title{Returns the OpenMP thread budget for this process (omp_get_max_threads).}
+\title{OpenMP thread count}
 \usage{
 omp_max_threads()
 }
 \value{
-The value returned by `gpr_omp_max_threads`.
+The maximum OpenMP threads the library will use.
 }
 \description{
-Returns the OpenMP thread budget for this process (omp_get_max_threads).
+OpenMP thread count
 }

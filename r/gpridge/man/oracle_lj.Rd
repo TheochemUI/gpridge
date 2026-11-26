@@ -2,22 +2,22 @@
 % Please edit documentation in R/gpridge.R
 \name{oracle_lj}
 \alias{oracle_lj}
-\title{Oracle adapter for the Lennard-Jones potential.}
+\title{Lennard-Jones oracle}
 \usage{
 oracle_lj(x, n_atoms, epsilon = 1, sigma = 1)
 }
 \arguments{
-\item{x}{Numeric coordinates or design matrix.}
+\item{x}{Numeric coordinates, length `3 * n_atoms`.}
 
 \item{n_atoms}{Number of atoms.}
 
-\item{epsilon}{Lennard-Jones energy scale.}
+\item{epsilon}{Well depth.}
 
-\item{sigma}{Lennard-Jones length scale.}
+\item{sigma}{Zero-crossing distance.}
 }
 \value{
 A list with `energy` and `gradient`.
 }
 \description{
-Oracle adapter for the Lennard-Jones potential.
+Lennard-Jones oracle
 }

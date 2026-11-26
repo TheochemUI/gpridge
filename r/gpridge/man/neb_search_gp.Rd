@@ -2,8 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{neb_search_gp}
 \alias{neb_search_gp}
-\title{GP-accelerated NEB (ABI 1.2): the band relaxes on a GP surrogate of the
-oracle and the oracle evaluates the images the acquisition selects.}
+\title{GP-accelerated nudged elastic band}
 \usage{
 neb_search_gp(
   oracle,
@@ -18,28 +17,21 @@ neb_search_gp(
 )
 }
 \arguments{
-\item{oracle}{Energy and gradient callback.}
+\item{oracle}{R function of the positions, as for [neb_search()].}
 
 \item{atoms}{A `gpr_atoms` handle.}
 
-\item{reactant}{Numeric reactant coordinates.}
+\item{reactant, product}{Numeric endpoints of equal length.}
 
-\item{product}{Numeric product coordinates.}
+\item{n_images}{Intermediate images, not counting the endpoints.}
 
-\item{n_images}{Number of images.}
+\item{mode}{A NEB mode. The default is `"gp_oie"`.}
 
-\item{mode}{Mode name or integer code.}
-
-\item{max_outer_iter}{Outer iteration budget.}
-
-\item{conv_tol}{Force convergence threshold.}
-
-\item{verbose}{Logical or integer verbosity.}
+\item{max_outer_iter, conv_tol, verbose}{`NULL` keeps the library default.}
 }
 \value{
-The value returned by `gpr_neb_search_gp`.
+The same list as [neb_search()].
 }
 \description{
-GP-accelerated NEB (ABI 1.2): the band relaxes on a GP surrogate of the
-oracle and the oracle evaluates the images the acquisition selects.
+GP-accelerated nudged elastic band
 }

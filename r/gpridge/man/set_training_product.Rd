@@ -2,24 +2,19 @@
 % Please edit documentation in R/gpridge.R
 \name{set_training_product}
 \alias{set_training_product}
-\title{Select the product the training matrices use. NULL or "" selects the native
-backend; "scheme2:fp64[...]" or "scheme2:int8[...]" an in-process Scheme II
-engine (options :moduli=N :bits=B :provider=mkl|onednn|builtin
-:library=PATH, :provider=cuda for the device engine); any other string is
-the path of a library implementing gpr_training_product_*_v1.}
+\title{Select the training matrix product}
 \usage{
 set_training_product(spec)
 }
 \arguments{
-\item{spec}{Training-product specification.}
+\item{spec}{Product specification, or `""` for the native backend.}
 }
 \value{
 `NULL`, invisibly.
 }
 \description{
-Select the product the training matrices use. NULL or "" selects the native
-backend; "scheme2:fp64[...]" or "scheme2:int8[...]" an in-process Scheme II
-engine (options :moduli=N :bits=B :provider=mkl|onednn|builtin
-:library=PATH, :provider=cuda for the device engine); any other string is
-the path of a library implementing gpr_training_product_*_v1.
+An empty string selects the native backend. A `scheme2:` specification
+selects an in-process Scheme II engine. Any other string is the path of
+a library implementing the training-product ABI. A refused specification
+leaves the previous selection in place.
 }

@@ -2,22 +2,21 @@
 % Please edit documentation in R/gpridge.R
 \name{model_predict_energy_variance_interval}
 \alias{model_predict_energy_variance_interval}
-\title{Certified energy-variance enclosure [lower, upper] for each query (ABI
-1.14).}
+\title{Predict energy-variance intervals}
 \usage{
 model_predict_energy_variance_interval(model, queries, checked = TRUE)
 }
 \arguments{
-\item{model}{A `gpr_model` handle.}
+\item{model}{A trained `gpr_model`.}
 
-\item{queries}{Numeric query positions, one row per query.}
+\item{queries}{Numeric matrix, one query per row.}
 
-\item{checked}{Whether to use the extent-checked C entry point.}
+\item{checked}{Use the extent-checked C entry point.}
 }
 \value{
-The value returned by `gpr_model_predict_energy_variance_interval`.
+A list with numeric vectors `lower` and `upper`, one entry per
+  query.
 }
 \description{
-Certified energy-variance enclosure [lower, upper] for each query (ABI
-1.14).
+Predict energy-variance intervals
 }

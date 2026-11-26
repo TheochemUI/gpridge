@@ -2,8 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{train_phase_reset}
 \alias{train_phase_reset}
-\title{Zero the train-phase walls. The next train or predict accumulates into a
-fresh sample.}
+\title{Reset train-phase timers}
 \usage{
 train_phase_reset()
 }
@@ -11,6 +10,5 @@ train_phase_reset()
 `NULL`, invisibly.
 }
 \description{
-Zero the train-phase walls. The next train or predict accumulates into a
-fresh sample.
+Reset train-phase timers
 }

@@ -2,13 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{neb_config_defaults}
 \alias{neb_config_defaults}
-\title{Library defaults of every gpr_neb_config_t field.}
+\title{Default NEB configuration}
 \usage{
 neb_config_defaults()
 }
 \value{
-The value returned by `gpr_neb_config_defaults`.
+A named list of `gpr_neb_config_t` fields at their library defaults.
 }
 \description{
-Library defaults of every gpr_neb_config_t field.
+Default NEB configuration
 }

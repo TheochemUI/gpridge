@@ -34,13 +34,11 @@ model_condition_fixed(
 \item{hessian}{Square numeric matrix at the fixed point, or `NULL`.}
 
 \item{hvp}{`function(vector)` returning the Hessian-vector product, or `NULL`.}
-
 }
 \value{
 The value returned by `gpr_model_condition_fixed`.
 }
 \description{
-Condition on new rows at fixed hyperparameters and predict (ABI 1.20).
-
-A supplied `hessian` or `hvp` is forwarded to `model_condition_fixed_hessian`.
+A supplied `hessian` or `hvp` is forwarded to
+`model_condition_fixed_hessian`.
 }

@@ -2,16 +2,16 @@
 % Please edit documentation in R/gpridge.R
 \name{oracle_muller_brown}
 \alias{oracle_muller_brown}
-\title{Oracle adapter for Muller-Brown.}
+\title{Muller-Brown oracle}
 \usage{
 oracle_muller_brown(xy)
 }
 \arguments{
-\item{xy}{Numeric coordinates.}
+\item{xy}{Numeric coordinates of length 2.}
 }
 \value{
 A list with `energy` and `gradient`.
 }
 \description{
-Oracle adapter for Muller-Brown.
+Muller-Brown oracle
 }

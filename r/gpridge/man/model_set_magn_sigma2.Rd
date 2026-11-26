@@ -2,18 +2,18 @@
 % Please edit documentation in R/gpridge.R
 \name{model_set_magn_sigma2}
 \alias{model_set_magn_sigma2}
-\title{Set signal variance.}
+\title{Set the signal variance}
 \usage{
 model_set_magn_sigma2(model, value)
 }
 \arguments{
 \item{model}{A `gpr_model` handle.}
 
-\item{value}{Numeric value.}
+\item{value}{Positive `magnSigma2`.}
 }
 \value{
 `model`, invisibly.
 }
 \description{
-Set signal variance.
+Set the signal variance
 }

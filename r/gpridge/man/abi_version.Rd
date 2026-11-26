@@ -2,13 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{abi_version}
 \alias{abi_version}
-\title{ABI version of the loaded library.}
+\title{C ABI version}
 \usage{
 abi_version()
 }
 \value{
-The value returned by `gpr_abi_version`.
+A list with integer `major` and `minor`.
 }
 \description{
-ABI version of the loaded library.
+C ABI version
 }

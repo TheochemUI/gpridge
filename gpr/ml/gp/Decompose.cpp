@@ -683,9 +683,11 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         hssvd_dual_kernel_ = true;
         hssvd_basis_valid_ = true;
         if (report_level >= 2) {
+            // factorizeKernel clears the Mercer multi-index, so numBasis()
+            // is 0 here and would be read as the retained rank. This path
+            // has no Mercer basis; rank is the eigenbasis size.
             log_man << "HS-SVD stable basis: dual kernel factorize done rank="
-                    << hssvd_basis_.rank()
-                    << " basis=" << hssvd_basis_.numBasis()
+                    << hssvd_basis_.rank() << " basis=none"
                     << " cond=" << hssvd_basis_.conditionNumber()
                     << " sv_abs_tol=" << hssvd_sv_abs_tol
                     << " sv_chop_tol=" << hssvd_dual_chop_tol_

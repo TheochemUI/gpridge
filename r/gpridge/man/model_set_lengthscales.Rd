@@ -2,18 +2,18 @@
 % Please edit documentation in R/gpridge.R
 \name{model_set_lengthscales}
 \alias{model_set_lengthscales}
-\title{Set lengthscale values.}
+\title{Set kernel length scales}
 \usage{
 model_set_lengthscales(model, values)
 }
 \arguments{
 \item{model}{A `gpr_model` handle.}
 
-\item{values}{Numeric values.}
+\item{values}{Numeric length scales, one per `model_n_lengthscales()`.}
 }
 \value{
 `model`, invisibly.
 }
 \description{
-Set lengthscale values.
+Set kernel length scales
 }

@@ -2,16 +2,16 @@
 % Please edit documentation in R/gpridge.R
 \name{set_linalg_threads}
 \alias{set_linalg_threads}
-\title{Dense linear-algebra thread count (>= 1).}
+\title{Set the dense linear algebra thread count}
 \usage{
 set_linalg_threads(threads)
 }
 \arguments{
-\item{threads}{Thread count.}
+\item{threads}{A positive integer thread count.}
 }
 \value{
 `NULL`, invisibly.
 }
 \description{
-Dense linear-algebra thread count (>= 1).
+Set the dense linear algebra thread count
 }

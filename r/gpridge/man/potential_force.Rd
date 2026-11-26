@@ -2,22 +2,22 @@
 % Please edit documentation in R/gpridge.R
 \name{potential_force}
 \alias{potential_force}
-\title{Evaluate energy, forces, and the energy-noise RMS.}
+\title{Energy and forces from a potential}
 \usage{
 potential_force(pot, positions, atomic_numbers, box = NULL)
 }
 \arguments{
 \item{pot}{A potential handle.}
 
-\item{positions}{Numeric positions.}
+\item{positions}{Numeric coordinates, length `3 *` the atom count.}
 
 \item{atomic_numbers}{Integer atomic numbers.}
 
-\item{box}{Numeric cell matrix of length 9.}
+\item{box}{Nine cell entries, row-major, or `NULL`.}
 }
 \value{
 A list with `energy`, `forces`, and `energy_noise_rms`.
 }
 \description{
-Evaluate energy, forces, and the energy-noise RMS.
+Energy and forces from a potential
 }

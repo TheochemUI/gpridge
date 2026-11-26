@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{model_sigma2}
 \alias{model_sigma2}
-\title{Get physical output-noise variance (sigma2).}
+\title{Observation noise variance}
 \usage{
 model_sigma2(model)
 }
@@ -10,8 +10,8 @@ model_sigma2(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-The value returned by `gpr_model_get_sigma2`.
+The noise variance `sigma2`.
 }
 \description{
-Get physical output-noise variance (sigma2).
+Observation noise variance
 }

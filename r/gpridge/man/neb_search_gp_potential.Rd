@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{neb_search_gp_potential}
 \alias{neb_search_gp_potential}
-\title{gpr_neb_search_gp over a PotentialWrapper handle (ABI 1.2).}
+\title{GP-accelerated band on a potential}
 \usage{
 neb_search_gp_potential(
   pot,
@@ -22,25 +22,19 @@ neb_search_gp_potential(
 
 \item{atoms}{A `gpr_atoms` handle.}
 
-\item{reactant}{Numeric reactant coordinates.}
+\item{reactant, product}{Numeric endpoints of equal length.}
 
-\item{product}{Numeric product coordinates.}
+\item{n_images}{Intermediate images, not counting the endpoints.}
 
-\item{n_images}{Number of images.}
+\item{box}{Nine cell entries, row-major, or `NULL`.}
 
-\item{box}{Numeric cell matrix of length 9.}
+\item{mode}{A NEB mode. The default is `"gp_oie"`.}
 
-\item{mode}{Mode name or integer code.}
-
-\item{max_outer_iter}{Outer iteration budget.}
-
-\item{conv_tol}{Force convergence threshold.}
-
-\item{verbose}{Logical or integer verbosity.}
+\item{max_outer_iter, conv_tol, verbose}{`NULL` keeps the library default.}
 }
 \value{
-The value returned by `gpr_neb_search_gp_potential`.
+The same list as [neb_search()].
 }
 \description{
-gpr_neb_search_gp over a PotentialWrapper handle (ABI 1.2).
+GP-accelerated band on a potential
 }

@@ -14,21 +14,20 @@ bq_integrate_measure(
 )
 }
 \arguments{
-\item{bq}{A `gpr_bq` handle.}
+\item{bq}{A trained `gpr_bq` handle.}
 
-\item{kind}{Integer integration-measure code.}
+\item{kind}{A `GPR_BQ_MEASURE_*` value from `gpr_constants()`.}
 
-\item{lower}{Numeric lower corner.}
+\item{lower, upper}{Numeric box bounds. Empty for a Gaussian measure.}
 
-\item{upper}{Numeric upper corner.}
-
-\item{mean}{Numeric Gaussian mean.}
-
-\item{covariance}{Numeric Gaussian covariance.}
+\item{mean, covariance}{Gaussian mean and covariance, column-major.
+Empty for a box measure.}
 }
 \value{
-The value returned by `gpr_bq_integrate_measure_checked`.
+A list with `mean`, `variance`, and `measure_mass`.
 }
 \description{
-Integrate under a Lebesgue box, a uniform box, or a Gaussian measure
+`kind` selects a Lebesgue box (`GPR_BQ_MEASURE_LEBESGUE_BOX`, `0L`), a
+uniform box (`GPR_BQ_MEASURE_UNIFORM_BOX`, `1L`), or a Gaussian measure
+(`GPR_BQ_MEASURE_GAUSSIAN`, `2L`).
 }

@@ -2,13 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{atoms_config_defaults}
 \alias{atoms_config_defaults}
-\title{Default atoms configuration.}
+\title{Default atoms configuration}
 \usage{
 atoms_config_defaults()
 }
 \value{
-The value returned by `gpr_atoms_config_defaults`.
+A named list of `gpr_atoms_config_t` fields at their library defaults.
 }
 \description{
-Default atoms configuration.
+Default atoms configuration
 }

@@ -2,8 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{model_noise_floor_report}
 \alias{model_noise_floor_report}
-\title{Report the condition-floored noise and certificate gap of a trained model
-(ABI 1.14).}
+\title{Noise-floor report}
 \usage{
 model_noise_floor_report(model)
 }
@@ -11,9 +10,9 @@ model_noise_floor_report(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-The value returned by `gpr_model_get_noise_floor_report`.
+A list with `sigma2_requested`, `sigma2_floored`,
+  `certificate_gap`, `sigma2_interval`, `floor_active`, and `certified`.
 }
 \description{
-Report the condition-floored noise and certificate gap of a trained model
-(ABI 1.14).
+Noise-floor report
 }

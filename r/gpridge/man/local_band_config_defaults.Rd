@@ -2,13 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{local_band_config_defaults}
 \alias{local_band_config_defaults}
-\title{Library defaults of every gpr_local_band_config_t field (ABI 1.6).}
+\title{Default local-band configuration}
 \usage{
 local_band_config_defaults()
 }
 \value{
-The value returned by `gpr_local_band_config_defaults`.
+A named list of `gpr_local_band_config_t` fields at their library defaults.
 }
 \description{
-Library defaults of every gpr_local_band_config_t field (ABI 1.6).
+Default local-band configuration
 }

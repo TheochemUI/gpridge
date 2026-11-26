@@ -7,12 +7,13 @@
 bq_predict(bq, x)
 }
 \arguments{
-\item{bq}{A `gpr_bq` handle.}
+\item{bq}{A trained `gpr_bq` handle.}
 
-\item{x}{Numeric coordinates or design matrix.}
+\item{x}{Numeric matrix of query inputs, one row per query.}
 }
 \value{
-The value returned by `gpr_bq_predict_batch_checked`.
+A list with numeric vectors `mean` and `variance`, one entry per
+  row of `x`.
 }
 \description{
 Predict scalar GP means and variances

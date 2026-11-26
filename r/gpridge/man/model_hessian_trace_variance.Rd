@@ -22,13 +22,10 @@ model_hessian_trace_variance(
 \item{options}{A list from `derivative_options_defaults()`, or `NULL`.}
 
 \item{checked}{Use the extent-checked C entry point.}
-
 }
 \value{
 The value returned by `gpr_model_hessian_trace_variance`.
 }
 \description{
-Posterior variance of `tr(A dH)` per point (ABI 1.20).
-
 A probabilistic estimate, never a certificate.
 }

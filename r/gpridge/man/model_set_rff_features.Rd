@@ -2,21 +2,21 @@
 % Please edit documentation in R/gpridge.R
 \name{model_set_rff_features}
 \alias{model_set_rff_features}
-\title{Set the random-feature count or turn held-out selection on (ABI 1.9).}
+\title{Set the random Fourier feature count}
 \usage{
 model_set_rff_features(model, n_features, force_tol_fraction = 0)
 }
 \arguments{
 \item{model}{A `gpr_model` handle.}
 
-\item{n_features}{Random-feature count.}
+\item{n_features}{Number of random Fourier features.}
 
-\item{force_tol_fraction}{Force-tolerance fraction used by automatic
-selection.}
+\item{force_tol_fraction}{Fraction of the force tolerance used by the
+feature selection.}
 }
 \value{
 `model`, invisibly.
 }
 \description{
-Set the random-feature count or turn held-out selection on (ABI 1.9).
+Set the random Fourier feature count
 }

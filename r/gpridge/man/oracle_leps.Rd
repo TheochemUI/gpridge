@@ -2,16 +2,16 @@
 % Please edit documentation in R/gpridge.R
 \name{oracle_leps}
 \alias{oracle_leps}
-\title{Oracle adapter for LEPS.}
+\title{LEPS oracle}
 \usage{
 oracle_leps(r)
 }
 \arguments{
-\item{r}{Numeric coordinates.}
+\item{r}{Numeric coordinates of length 2.}
 }
 \value{
 A list with `energy` and `gradient`.
 }
 \description{
-Oracle adapter for LEPS.
+LEPS oracle
 }
