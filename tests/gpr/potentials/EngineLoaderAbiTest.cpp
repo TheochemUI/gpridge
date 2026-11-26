@@ -303,6 +303,28 @@ TEST(EngineLoaderAbi, TaylorJetRejectsOverlap)
     EXPECT_EQ(report.tracked, -1);
 }
 
+TEST(EngineLoaderAbi, TaylorJetRejectsLaterBlockOverlap)
+{
+    ASSERT_FALSE(probePath().empty());
+    std::string err;
+    auto engine = openAt(probePath(), err);
+    ASSERT_NE(engine, nullptr) << err;
+    // n_coord is 3. Order 2 lays the second block at offset n_coord.
+    constexpr int n_coord = 3;
+    double jet[2 * n_coord] = {0, 0, 0, 1, 0, 0};
+    const double* directions = jet + n_coord;
+    pot::EngineDerivativeReport report{-1, -1, -1};
+    const double positions[n_coord] = {0, 0, 0};
+    EXPECT_EQ(engine->taylorJet(1, 1, positions, nullptr, directions, 2, jet,
+                                &report, nullptr, err),
+              RGPOT_ENGINE_ERR_INVALID)
+        << err;
+    EXPECT_NE(err.find("overlap"), std::string::npos) << err;
+    EXPECT_DOUBLE_EQ(jet[0], 0);
+    EXPECT_DOUBLE_EQ(directions[0], 1);
+    EXPECT_EQ(report.tracked, -1);
+}
+
 TEST(EngineLoaderAbi, UnloadPolicyNeedsMinor7)
 {
     ASSERT_FALSE(probePath().empty());
