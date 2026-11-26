@@ -144,8 +144,9 @@ public:
     /// Directional derivatives of the gradient up to `order`, one uniform
     /// batch. Returns 3 when the plugin exports no jet or caps symbol, or
     /// when `order` exceeds `jet_order`. A non-finite position, direction or
-    /// cell, an order below 1, and a negative or non-finite report scale are
-    /// status 1 and do not replace `report`.
+    /// cell, an order below 1, overlapping directions and output, and a
+    /// negative or non-finite report scale are status 1 and do not replace
+    /// `report`.
     int taylorJet(long n_systems, long n_atoms, const double* positions,
                   const int* atomic_nrs, const double* directions, long order,
                   double* jet_out, EngineDerivativeReport* report,

@@ -9,9 +9,11 @@
 // the plugin did not write; these cases refuse that.
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <limits>
 #include <memory>
 #include <string>
@@ -254,6 +256,51 @@ TEST(EngineLoaderAbi, CacheCountsFollowAttachment)
     EXPECT_EQ(engine->cacheCounts(computed, served, err),
               RGPOT_ENGINE_ERR_UNSUPPORTED)
         << err;
+}
+
+TEST(EngineLoaderAbi, ResidentPolicyIsNotUnloaded)
+{
+    ASSERT_FALSE(probePath().empty());
+    const auto source = std::filesystem::path(probePath());
+    const auto copy =
+        source.parent_path() /
+        ("engine_abi_probe_resident_" + std::to_string(::getpid()) + ".so");
+    const std::string mark = copy.string() + ".unloaded";
+    std::error_code copy_error;
+    std::filesystem::remove(mark, copy_error);
+    std::filesystem::copy_file(
+        source, copy, std::filesystem::copy_options::overwrite_existing,
+        copy_error);
+    ASSERT_FALSE(copy_error) << copy_error.message();
+    EnvVar policy("GPR_ENGINE_PROBE_UNLOAD", "0");
+    EnvVar marker("GPR_ENGINE_PROBE_UNLOAD_MARK", mark.c_str());
+    {
+        std::string err;
+        auto engine = openAt(copy.string(), err);
+        ASSERT_NE(engine, nullptr) << err;
+        EXPECT_FALSE(engine->unloadSafe());
+    }
+    EXPECT_FALSE(std::filesystem::exists(mark));
+    std::filesystem::remove(copy, copy_error);
+    std::filesystem::remove(mark, copy_error);
+}
+
+TEST(EngineLoaderAbi, TaylorJetRejectsOverlap)
+{
+    ASSERT_FALSE(probePath().empty());
+    std::string err;
+    auto engine = openAt(probePath(), err);
+    ASSERT_NE(engine, nullptr) << err;
+    double shared[3] = {1, 0, 0};
+    pot::EngineDerivativeReport report{-1, -1, -1};
+    const double positions[3] = {0, 0, 0};
+    EXPECT_EQ(engine->taylorJet(1, 1, positions, nullptr, shared, 1, shared,
+                                &report, nullptr, err),
+              RGPOT_ENGINE_ERR_INVALID)
+        << err;
+    EXPECT_NE(err.find("overlap"), std::string::npos) << err;
+    EXPECT_DOUBLE_EQ(shared[0], 1);
+    EXPECT_EQ(report.tracked, -1);
 }
 
 TEST(EngineLoaderAbi, UnloadPolicyNeedsMinor7)

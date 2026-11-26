@@ -7,6 +7,9 @@
 // stamp, a short caps struct, an unavailable runtime and a negative jet scale.
 
 #define RGPOT_ENGINE_BUILD
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -43,6 +46,21 @@ double envDouble(const char* name, double fallback)
 unsigned short envShort(const char* name, unsigned short fallback)
 {
     return static_cast<unsigned short>(envInt(name, fallback));
+}
+
+// Writes one byte when dlclose drops the last reference. The host test for a
+// resident unload policy leaves GPR_ENGINE_PROBE_UNLOAD_MARK set and expects
+// this file to stay absent.
+__attribute__((destructor)) void noteProbeUnload()
+{
+    const char* path = std::getenv("GPR_ENGINE_PROBE_UNLOAD_MARK");
+    if (path == nullptr || path[0] == '\0') return;
+    const int fd =
+        ::open(path, O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    const char mark = '1';
+    (void)::write(fd, &mark, 1);
+    ::close(fd);
 }
 
 }  // namespace
