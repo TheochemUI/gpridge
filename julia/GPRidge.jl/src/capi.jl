@@ -1,7 +1,7 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 19
-@doc "C API constant `GPR_C_ABI_MINOR`, value 19." GPR_C_ABI_MINOR
+const GPR_C_ABI_MINOR = 20
+@doc "C API constant `GPR_C_ABI_MINOR`, value 20." GPR_C_ABI_MINOR
 
 # Status codes
 """C API constant `GPR_SUCCESS`, value 0."""
@@ -28,6 +28,8 @@ const GPR_ERR_ORACLE = Cint(-9)
 const GPR_ERR_UNSUPPORTED = Cint(-10)
 """ABI 1.1: header and library disagree."""
 const GPR_ERR_ABI = Cint(-11)
+const GPR_ERR_OUT_OF_SUPPORT = Cint(-12)
+const GPR_ERR_UNIT_MISMATCH = Cint(-13)
 """C API constant `GPR_ERR_INTERNAL`, value -99."""
 const GPR_ERR_INTERNAL = Cint(-99)
 
@@ -222,6 +224,38 @@ const GPR_NEB_NOT_CONVERGED = Cint(0)
 const GPR_NEB_FORCE_TOLERANCE = Cint(1)
 """Force at the resolution of the model."""
 const GPR_NEB_MODEL_NOISE_FLOOR = Cint(2)
+
+# Unit tags of the derivative primitives (ABI 1.20); labels only
+const GPR_ENERGY_UNIT_NATIVE = Cint(0)
+const GPR_ENERGY_UNIT_EV = Cint(1)
+const GPR_ENERGY_UNIT_HARTREE = Cint(2)
+const GPR_ENERGY_UNIT_KCAL_PER_MOL = Cint(3)
+const GPR_ENERGY_UNIT_KJ_PER_MOL = Cint(4)
+const GPR_LENGTH_UNIT_NATIVE = Cint(0)
+const GPR_LENGTH_UNIT_ANGSTROM = Cint(1)
+const GPR_LENGTH_UNIT_BOHR = Cint(2)
+const GPR_LENGTH_UNIT_NANOMETER = Cint(3)
+
+# Harmonic prefactors (gpr_htst_*_t, ABI 1.20)
+const GPR_HTST_REFINED = Cint(0)
+const GPR_HTST_MEASURED = Cint(1)
+const GPR_HTST_SURROGATE = Cint(2)
+const GPR_HTST_MINIMUM = Cint(0)
+const GPR_HTST_SADDLE = Cint(1)
+const GPR_HTST_OK = Cint(0)
+const GPR_HTST_NOT_CONVERGED = Cint(1)
+const GPR_HTST_WRONG_INDEX = Cint(2)
+const GPR_HTST_UNAVAILABLE = Cint(3)
+const GPR_HTST_SOURCE_REFINED = Cint(0)
+const GPR_HTST_SOURCE_MEASURED = Cint(1)
+const GPR_HTST_SOURCE_STENCIL = Cint(2)
+const GPR_HTST_SOURCE_SURROGATE = Cint(3)
+const GPR_HTST_SOURCE_CONDITIONED = Cint(4)
+const GPR_HTST_REACTANT = Cint(0)
+const GPR_HTST_TRANSITION = Cint(1)
+const GPR_HTST_PRODUCT = Cint(2)
+"""sqrt(eV / (Angstrom^2 amu)) in rad/s, for `HtstOptions.omega_scale`."""
+const GPR_HTST_OMEGA_EV_ANGSTROM_AMU = 9.82269385e13
 
 const DIMER_STOP_NAMES = (
     "unspecified",
@@ -1618,6 +1652,31 @@ function oracle_trampoline(n::Cint, x::Ptr{Cdouble}, energy::Ptr{Cdouble},
     return
 end
 
+function hvp_trampoline(n::Cint, positions_ptr::Ptr{Cdouble}, vector_ptr::Ptr{Cdouble},
+                        hv_out::Ptr{Cdouble}, user_data::Ptr{Cvoid})::Cvoid
+    cb = unsafe_pointer_to_objref(user_data)::Callback
+    n_i = Int(n)
+    if cb.failed || n_i <= 0
+        for i in 1:max(0, n_i)
+            unsafe_store!(hv_out, NaN, i)
+        end
+        return
+    end
+    direction = Vector{Float64}(undef, n_i)
+    unsafe_copyto!(pointer(direction), vector_ptr, n_i)
+    try
+        column = Vector{Float64}(vec(cb.fn(direction)))
+        length(column) == n_i || error("the hvp length does not match the direction")
+        unsafe_copyto!(hv_out, pointer(column), n_i)
+    catch err
+        _fail!(cb, err)
+        for i in 1:n_i
+            unsafe_store!(hv_out, NaN, i)
+        end
+    end
+    return
+end
+
 function force_trampoline(n_atoms::Clong, positions_ptr::Ptr{Cdouble}, numbers_ptr::Ptr{Cint},
                           forces_ptr::Ptr{Cdouble}, energy::Ptr{Cdouble},
                           variance::Ptr{Cdouble}, box::Ptr{Cdouble},
@@ -1837,6 +1896,7 @@ function _consume_neb(path::Ptr{Cvoid}, n_coords::Int)
         res_max_img = Int(ccall((:gpr_neb_result_max_energy_image, lib[]), Cint, (Ptr{Cvoid},), path))
         e0 = Ref{Cdouble}(0.0)
         check(ccall((:gpr_neb_result_image_energy, lib[]), Cint, (Ptr{Cvoid}, Cint, Ptr{Cdouble}), path, Cint(0), e0))
+        prefactor = _neb_prefactor_halves(path, n_coords)
         return (
             converged=filled.converged != 0 && res_conv,
             convergence_status=res_status,
@@ -1861,6 +1921,7 @@ function _consume_neb(path::Ptr{Cvoid}, n_coords::Int)
             certified=filled.certified != 0,
             outer_iterations=res_iters,
             image0_energy=e0[],
+            prefactor=prefactor,
         )
     finally
         ccall((:gpr_neb_result_destroy, lib[]), Cvoid, (Ptr{Cvoid},), path)
@@ -2334,4 +2395,501 @@ function dimer_search_potential(pot::Potential, atoms::Atoms, positions, orienta
     check(status)
     return (positions=saddle, energy=energy[], orientation=orient_out,
             curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))
+end
+
+# ---------------------------------------------------------------------------
+# Posterior-mean derivatives and harmonic prefactors (ABI 1.20)
+#
+# Points, vectors and gradients are matrices with one row per point. Hessians
+# are raw and in the model's native units; `project_rigid` projects rigid
+# motions. Unit tags are labels: nothing is converted or mass weighted.
+# Variances are probabilistic estimates, never certificates.
+# ---------------------------------------------------------------------------
+
+"""Defaults of `gpr_derivative_options_t` with `struct_size` set."""
+function derivative_options_defaults()
+    ccall((:gpr_derivative_options_defaults, lib[]), DerivativeOptions, ())
+end
+
+"""Defaults of `gpr_htst_options_t` with `struct_size` set."""
+function htst_options_defaults()
+    ccall((:gpr_htst_options_defaults, lib[]), HtstOptions, ())
+end
+
+_sized(x::T) where {T} = with(x; struct_size=sizeof(T))
+_derivative_report() = Ref(with(zero_struct(DerivativeReport);
+                                struct_size=sizeof(DerivativeReport)))
+_htst_half() = Ref(with(zero_struct(HtstHalf); struct_size=sizeof(HtstHalf)))
+
+_point_rows(x::AbstractVector) = (Vector{Float64}(x), 1, length(x))
+_point_rows(x::AbstractMatrix) = row_major(x)
+
+function _rows_matrix(flat::Vector{Float64}, nrow::Integer, ncol::Integer)
+    permutedims(reshape(flat, Int(ncol), Int(nrow)))
+end
+
+function _square_blocks(flat::Vector{Float64}, n_blocks::Integer, n::Integer)
+    [_rows_matrix(flat[(b - 1) * n * n + 1:b * n * n], n, n) for b in 1:n_blocks]
+end
+
+function _blocks_per_point(n_rows::Integer, n_points::Integer, what::AbstractString)
+    n_rows % n_points == 0 ||
+        throw(ArgumentError("$(what) must hold the same number of vectors per point"))
+    return n_rows ÷ n_points
+end
+
+"""
+Posterior-mean Hessians at the rows of `points`.
+
+Returns `(hessians, residuals, report)`: one symmetric `d x d` matrix per
+point, the `n_points x 6` rigid-generator norms `||H g_k||` of the raw
+Hessian when `residuals=true` (else `nothing`), and the `DerivativeReport`.
+A point outside `max_energy_std` raises `GPRidgeError` with status
+`GPR_ERR_OUT_OF_SUPPORT`.
+"""
+function model_mean_hessian_batch(model::Model, points;
+                                  options::DerivativeOptions=derivative_options_defaults(),
+                                  residuals::Bool=false, checked::Bool=true)
+    r, n_points, n_coords = _point_rows(points)
+    h = Vector{Float64}(undef, n_points * n_coords * n_coords)
+    res = residuals ? Vector{Float64}(undef, n_points * 6) : nothing
+    res_ptr = res === nothing ? Ptr{Cdouble}(0) : pointer(res)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r h res opts report begin
+        if checked
+            ccall((:gpr_model_mean_hessian_batch_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
+                  h, Csize_t(length(h)), res_ptr,
+                  Csize_t(res === nothing ? 0 : length(res)), report)
+        else
+            ccall((:gpr_model_mean_hessian_batch, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Cint(n_points), Cint(n_coords), h, res_ptr, report)
+        end
+    end
+    check(status)
+    return (hessians=_square_blocks(h, n_points, n_coords),
+            residuals=res === nothing ? nothing : _rows_matrix(res, n_points, 6),
+            report=report[])
+end
+
+"""
+Posterior-mean Hessian actions. `vectors` has `n_points * k` rows, the `k`
+vectors of each point together; the result has the same shape.
+"""
+function model_mean_hessian_action_batch(model::Model, points, vectors;
+                                         options::DerivativeOptions=derivative_options_defaults(),
+                                         checked::Bool=true)
+    r, n_points, n_coords = _point_rows(points)
+    v, n_rows, n_cols = _point_rows(vectors)
+    n_cols == n_coords || throw(ArgumentError("vectors must have $(n_coords) columns"))
+    k = _blocks_per_point(n_rows, n_points, "vectors")
+    hv = Vector{Float64}(undef, length(v))
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r v hv opts report begin
+        if checked
+            ccall((:gpr_model_mean_hessian_action_batch_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
+                  v, Csize_t(length(v)), Cint(k), hv, Csize_t(length(hv)), report)
+        else
+            ccall((:gpr_model_mean_hessian_action_batch, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
+                   Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Cint(n_points), Cint(n_coords), v, Cint(k), hv, report)
+        end
+    end
+    check(status)
+    return _rows_matrix(hv, n_rows, n_coords)
+end
+
+"""
+Posterior covariance of `v_i' H w_j`: one `(nl*nr) x (nl*nr)` matrix per
+point over the pairs `(i - 1) * nr + j`.
+"""
+function model_hessian_bilinear_covariance(model::Model, points, left, right;
+                                           options::DerivativeOptions=derivative_options_defaults(),
+                                           checked::Bool=true)
+    r, n_points, n_coords = _point_rows(points)
+    v, n_lr, n_lc = _point_rows(left)
+    w, n_rr, n_rc = _point_rows(right)
+    (n_lc == n_coords && n_rc == n_coords) ||
+        throw(ArgumentError("left and right must have $(n_coords) columns"))
+    nl = _blocks_per_point(n_lr, n_points, "left")
+    nr = _blocks_per_point(n_rr, n_points, "right")
+    m = nl * nr
+    cov = Vector{Float64}(undef, n_points * m * m)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r v w cov opts report begin
+        if checked
+            ccall((:gpr_model_hessian_bilinear_covariance_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Csize_t, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
+                  v, Csize_t(length(v)), Cint(nl), w, Csize_t(length(w)), Cint(nr),
+                  cov, Csize_t(length(cov)), report)
+        else
+            ccall((:gpr_model_hessian_bilinear_covariance, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
+                   Ptr{Cdouble}, Cint, Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Cint(n_points), Cint(n_coords), v, Cint(nl),
+                  w, Cint(nr), cov, report)
+        end
+    end
+    check(status)
+    return _square_blocks(cov, n_points, m)
+end
+
+"""Posterior variance of `tr(A dH)` for one symmetric matrix per point."""
+function model_hessian_trace_variance(model::Model, points, matrices;
+                                      options::DerivativeOptions=derivative_options_defaults(),
+                                      checked::Bool=true)
+    r, n_points, n_coords = _point_rows(points)
+    mats = matrices isa AbstractMatrix ? [matrices] : collect(matrices)
+    length(mats) == n_points ||
+        throw(ArgumentError("matrices must hold one matrix per point"))
+    a = Float64[]
+    for m in mats
+        size(m) == (n_coords, n_coords) ||
+            throw(ArgumentError("each matrix must be $(n_coords) x $(n_coords)"))
+        append!(a, vec(permutedims(Matrix{Float64}(m))))
+    end
+    out = Vector{Float64}(undef, n_points)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r a out opts report begin
+        if checked
+            ccall((:gpr_model_hessian_trace_variance_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
+                  a, Csize_t(length(a)), out, Csize_t(n_points), report)
+        else
+            ccall((:gpr_model_hessian_trace_variance, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Cint(n_points), Cint(n_coords), a, out, report)
+        end
+    end
+    check(status)
+    return out
+end
+
+"""Posterior variance of the energy and of each gradient component per point."""
+function model_posterior_variance_batch(model::Model, points;
+                                        options::DerivativeOptions=derivative_options_defaults(),
+                                        checked::Bool=true)
+    r, n_points, n_coords = _point_rows(points)
+    var_e = Vector{Float64}(undef, n_points)
+    var_g = Vector{Float64}(undef, n_points * n_coords)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r var_e var_g opts report begin
+        if checked
+            ccall((:gpr_model_posterior_variance_batch_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
+                  var_e, Csize_t(n_points), var_g, Csize_t(length(var_g)), report)
+        else
+            ccall((:gpr_model_posterior_variance_batch, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Cint(n_points), Cint(n_coords), var_e, var_g, report)
+        end
+    end
+    check(status)
+    return (energy_variance=var_e, gradient_variance=_rows_matrix(var_g, n_points, n_coords))
+end
+
+"""
+Condition on new oracle rows with the hyperparameters fixed, then predict
+at `queries`. Equal to a fresh fit at those hyperparameters to roundoff.
+"""
+function model_condition_fixed(model::Model, positions, energies::AbstractVector{<:Real},
+                               gradients, queries;
+                               hessian=nothing, hvp=nothing,
+                               options::DerivativeOptions=derivative_options_defaults(),
+                               checked::Bool=true)
+    if hessian !== nothing || hvp !== nothing
+        return model_condition_fixed_hessian(model, positions, energies, gradients, queries;
+                                             hessian, hvp, options, checked)
+    end
+    r_new, n_new, n_coords = _point_rows(positions)
+    g_new, n_gr, n_gc = _point_rows(gradients)
+    r_q, n_query, n_qc = _point_rows(queries)
+    (n_gr == n_new && n_gc == n_coords && n_qc == n_coords) ||
+        throw(ArgumentError("gradients and queries must match positions"))
+    e_new = Vector{Float64}(energies)
+    length(e_new) == n_new || throw(ArgumentError("one energy per new row"))
+    e = Vector{Float64}(undef, n_query)
+    g = Vector{Float64}(undef, n_query * n_coords)
+    var_e = Vector{Float64}(undef, n_query)
+    var_g = Vector{Float64}(undef, n_query * n_coords)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r_new e_new g_new r_q e g var_e var_g opts report begin
+        if checked
+            ccall((:gpr_model_condition_fixed_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                   Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r_new, Csize_t(length(r_new)), e_new,
+                  Csize_t(n_new), g_new, Csize_t(length(g_new)), Cint(n_new),
+                  r_q, Csize_t(length(r_q)), Cint(n_query), Cint(n_coords),
+                  e, Csize_t(n_query), g, Csize_t(length(g)), var_e, Csize_t(n_query),
+                  var_g, Csize_t(length(var_g)), report)
+        else
+            ccall((:gpr_model_condition_fixed, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Ptr{Cdouble},
+                   Ptr{Cdouble}, Cint, Ptr{Cdouble}, Cint, Cint, Ptr{Cdouble},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r_new, e_new, g_new, Cint(n_new), r_q,
+                  Cint(n_query), Cint(n_coords), e, g, var_e, var_g, report)
+        end
+    end
+    check(status)
+    return (energy=e, gradient=_rows_matrix(g, n_query, n_coords), energy_variance=var_e,
+            gradient_variance=_rows_matrix(var_g, n_query, n_coords), report=report[])
+end
+
+"""
+Condition on a fixed point with an optional exact `hessian` or `hvp(direction)`
+callback, then predict at `queries`. When recorded, `htst_half` at `positions`
+uses the exact Hessian in the Vineyard prefactor instead of GP curvature.
+"""
+function model_condition_fixed_hessian(model::Model, positions,
+                                       energies::AbstractVector{<:Real},
+                                       gradients, queries;
+                                       hessian=nothing, hvp=nothing,
+                                       options::DerivativeOptions=derivative_options_defaults(),
+                                       checked::Bool=true)
+    r_new, n_new, n_coords = _point_rows(positions)
+    g_new, n_gr, n_gc = _point_rows(gradients)
+    r_q, n_query, n_qc = _point_rows(queries)
+    (n_gr == n_new && n_gc == n_coords && n_qc == n_coords) ||
+        throw(ArgumentError("gradients and queries must match positions"))
+    e_new = Vector{Float64}(energies)
+    length(e_new) == n_new || throw(ArgumentError("one energy per new row"))
+    h_flat = if hessian === nothing
+        Float64[]
+    else
+        size(hessian) == (n_coords, n_coords) ||
+            throw(ArgumentError("hessian must be $(n_coords) x $(n_coords)"))
+        vec(permutedims(Matrix{Float64}(hessian)))
+    end
+    e = Vector{Float64}(undef, n_query)
+    g = Vector{Float64}(undef, n_query * n_coords)
+    var_e = Vector{Float64}(undef, n_query)
+    var_g = Vector{Float64}(undef, n_query * n_coords)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    cb = Callback(hvp)
+    fn = hvp === nothing ? C_NULL : hvp_c[]
+    status = GC.@preserve r_new e_new g_new h_flat r_q e g var_e var_g opts report cb begin
+        h_ptr = hessian === nothing ? Ptr{Cdouble}(0) : pointer(h_flat)
+        ud = hvp === nothing ? C_NULL : pointer_from_objref(cb)
+        if checked
+            ccall((:gpr_model_condition_fixed_hessian_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid},
+                   Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r_new, Csize_t(length(r_new)), e_new,
+                  Csize_t(n_new), g_new, Csize_t(length(g_new)), Cint(n_new),
+                  h_ptr, Csize_t(length(h_flat)), fn, ud,
+                  r_q, Csize_t(length(r_q)), Cint(n_query), Cint(n_coords),
+                  e, Csize_t(n_query), g, Csize_t(length(g)), var_e, Csize_t(n_query),
+                  var_g, Csize_t(length(var_g)), report)
+        else
+            ccall((:gpr_model_condition_fixed_hessian, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Ptr{Cdouble},
+                   Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{Cvoid}, Ptr{Cvoid},
+                   Ptr{Cdouble}, Cint, Cint, Ptr{Cdouble}, Ptr{Cdouble},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r_new, e_new, g_new, Cint(n_new),
+                  h_ptr, fn, ud, r_q, Cint(n_query), Cint(n_coords),
+                  e, g, var_e, var_g, report)
+        end
+    end
+    cb.failed && _throw_callback_error(cb)
+    check(status)
+    return (energy=e, gradient=_rows_matrix(g, n_query, n_coords), energy_variance=var_e,
+            gradient_variance=_rows_matrix(var_g, n_query, n_coords), report=report[])
+end
+
+_masses(::Nothing) = Float64[]
+_masses(m::AbstractVector{<:Real}) = Vector{Float64}(m)
+_mass_ptr(m::Vector{Float64}) = isempty(m) ? Ptr{Cdouble}(0) : pointer(m)
+
+"""
+The half of a caller's Hessian at `x`: `(half, frequencies)`. `masses` holds
+one value per moving atom (`nothing`: unit masses).
+"""
+function htst_half_from_hessian(hessian::AbstractMatrix{<:Real}, x::AbstractVector{<:Real},
+                                kind::Integer; options::HtstOptions=htst_options_defaults(),
+                                masses=nothing, checked::Bool=true)
+    xc = Vector{Float64}(x)
+    n = length(xc)
+    size(hessian) == (n, n) || throw(ArgumentError("hessian must be $(n) x $(n)"))
+    h = vec(permutedims(Matrix{Float64}(hessian)))
+    m = _masses(masses)
+    freq = Vector{Float64}(undef, n)
+    opts = Ref(_sized(options))
+    half = _htst_half()
+    status = GC.@preserve xc h m freq opts half begin
+        if checked
+            ccall((:gpr_htst_half_from_hessian_checked, lib[]), Cint,
+                  (Ptr{HtstOptions}, Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Csize_t,
+                   Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble}, Csize_t, Ptr{HtstHalf}),
+                  opts, _mass_ptr(m), Csize_t(length(m)), Cint(length(m)), h,
+                  Csize_t(length(h)), xc, Csize_t(n), Cint(n), Cint(kind), freq,
+                  Csize_t(n), half)
+        else
+            ccall((:gpr_htst_half_from_hessian, lib[]), Cint,
+                  (Ptr{HtstOptions}, Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{Cdouble}, Cint,
+                   Cint, Ptr{Cdouble}, Ptr{HtstHalf}),
+                  opts, _mass_ptr(m), Cint(length(m)), h, xc, Cint(n), Cint(kind), freq, half)
+        end
+    end
+    check(status)
+    return (half=half[], frequencies=freq)
+end
+
+"""
+The half at `x` from a trained `model` and an `oracle(positions) ->
+(energy, gradient)`; the options' mode says which of the two it needs.
+Returns `(half, frequencies, measured)`.
+"""
+function htst_half(x::AbstractVector{<:Real}, kind::Integer; model=nothing, oracle=nothing,
+                   options::HtstOptions=htst_options_defaults(), masses=nothing,
+                   checked::Bool=true)
+    xc = Vector{Float64}(x)
+    n = length(xc)
+    m = _masses(masses)
+    freq = Vector{Float64}(undef, n)
+    meas = Vector{Cint}(undef, n)
+    opts = Ref(_sized(options))
+    half = _htst_half()
+    mh = model === nothing ? C_NULL : handle(model::Model)
+    cb = Callback(oracle)
+    fn = oracle === nothing ? C_NULL : oracle_c[]
+    status = GC.@preserve xc m freq meas opts half cb begin
+        ud = oracle === nothing ? C_NULL : pointer_from_objref(cb)
+        if checked
+            ccall((:gpr_htst_half_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{HtstOptions}, Ptr{Cdouble},
+                   Csize_t, Cint, Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble},
+                   Csize_t, Ptr{Cint}, Csize_t, Ptr{HtstHalf}),
+                  mh, fn, ud, opts, _mass_ptr(m), Csize_t(length(m)), Cint(length(m)),
+                  xc, Csize_t(n), Cint(n), Cint(kind), freq, Csize_t(n), meas,
+                  Csize_t(n), half)
+        else
+            ccall((:gpr_htst_half, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{HtstOptions}, Ptr{Cdouble},
+                   Cint, Ptr{Cdouble}, Cint, Cint, Ptr{Cdouble}, Ptr{Cint}, Ptr{HtstHalf}),
+                  mh, fn, ud, opts, _mass_ptr(m), Cint(length(m)), xc, Cint(n),
+                  Cint(kind), freq, meas, half)
+        end
+    end
+    cb.failed && _throw_callback_error(cb)
+    check(status)
+    return (half=half[], frequencies=freq, measured=meas .!= 0)
+end
+
+"""
+`ln nu = minimum.ln_sum - saddle.ln_sum` and its GP-variance spread. Halves
+computed with different `omega_scale` throw `GPR_ERR_UNIT_MISMATCH`.
+"""
+function htst_ln_prefactor(minimum::HtstHalf, saddle::HtstHalf)
+    lo = Ref(minimum)
+    hi = Ref(saddle)
+    ln_nu = Ref{Cdouble}(0.0)
+    ln_nu_std = Ref{Cdouble}(0.0)
+    check(ccall((:gpr_htst_ln_prefactor, lib[]), Cint,
+                (Ptr{HtstHalf}, Ptr{HtstHalf}, Ptr{Cdouble}, Ptr{Cdouble}),
+                lo, hi, ln_nu, ln_nu_std))
+    return (ln_nu=ln_nu[], ln_nu_std=ln_nu_std[])
+end
+
+"""
+Opt the searches that follow on this thread into prefactor halves.
+Searches stay off until this call. `nothing` sets enabled and SURROGATE,
+which adds no oracle call.
+"""
+function request_prefactor(options::Union{Nothing,HtstOptions}=nothing; masses=nothing)
+    m = _masses(masses)
+    opts = options === nothing ? nothing : Ref(_sized(options))
+    status = GC.@preserve m opts begin
+        ptr = opts === nothing ? Ptr{HtstOptions}(0) :
+              Base.unsafe_convert(Ptr{HtstOptions}, opts)
+        ccall((:gpr_request_prefactor, lib[]), Cint,
+              (Ptr{HtstOptions}, Ptr{Cdouble}, Cint), ptr, _mass_ptr(m), Cint(length(m)))
+    end
+    check(status)
+    return nothing
+end
+
+"""
+A half (`GPR_HTST_REACTANT`, `GPR_HTST_TRANSITION`, `GPR_HTST_PRODUCT`) of
+the last search on this thread: `(half, frequencies, measured)`, the last
+two `nothing` without `n_coords`.
+"""
+function search_prefactor(point::Integer; n_coords=nothing, checked::Bool=true)
+    n = n_coords === nothing ? 0 : Int(n_coords)
+    freq = n_coords === nothing ? nothing : Vector{Float64}(undef, n)
+    meas = n_coords === nothing ? nothing : Vector{Cint}(undef, n)
+    half = _htst_half()
+    status = GC.@preserve freq meas half begin
+        fp = freq === nothing ? Ptr{Cdouble}(0) : pointer(freq)
+        mp = meas === nothing ? Ptr{Cint}(0) : pointer(meas)
+        if checked
+            ccall((:gpr_search_prefactor_checked, lib[]), Cint,
+                  (Cint, Ptr{HtstHalf}, Ptr{Cdouble}, Csize_t, Ptr{Cint}, Csize_t, Cint),
+                  Cint(point), half, fp, Csize_t(n), mp, Csize_t(n), Cint(n))
+        else
+            ccall((:gpr_search_prefactor, lib[]), Cint,
+                  (Cint, Ptr{HtstHalf}, Ptr{Cdouble}, Ptr{Cint}, Cint),
+                  Cint(point), half, fp, mp, Cint(n))
+        end
+    end
+    check(status)
+    return (half=half[], frequencies=freq, measured=meas === nothing ? nothing : meas .!= 0)
+end
+
+# The three halves of a GP NEB result; `nothing` for a point it did not compute.
+function _neb_prefactor_halves(path::Ptr{Cvoid}, n_coords::Int)
+    function one(point)
+        half = _htst_half()
+        status = ccall((:gpr_neb_result_prefactor, lib[]), Cint,
+                       (Ptr{Cvoid}, Cint, Ptr{HtstHalf}, Ptr{Cdouble}, Ptr{Cint}, Cint),
+                       path, Cint(point), half, Ptr{Cdouble}(0), Ptr{Cint}(0), Cint(0))
+        Int(status) == 0 || return nothing
+        # The probe reports the half's own length. Frozen atoms make it
+        # shorter than the caller's full coordinate count.
+        m = Int(half[].n_coords)
+        m > 0 || return nothing
+        freq = Vector{Float64}(undef, m)
+        meas = Vector{Cint}(undef, m)
+        check(ccall((:gpr_neb_result_prefactor_checked, lib[]), Cint,
+                    (Ptr{Cvoid}, Cint, Ptr{HtstHalf}, Ptr{Cdouble}, Csize_t, Ptr{Cint},
+                     Csize_t, Cint),
+                    path, Cint(point), half, freq, Csize_t(m), meas,
+                    Csize_t(m), Cint(m)))
+        return (half=half[], frequencies=freq, measured=meas .!= 0)
+    end
+    return (reactant=one(GPR_HTST_REACTANT), transition=one(GPR_HTST_TRANSITION),
+            product=one(GPR_HTST_PRODUCT))
 end
