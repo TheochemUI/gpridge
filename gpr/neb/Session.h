@@ -264,9 +264,10 @@ struct ActiveLearningSession {
     /// is still above the final tolerance: a curvature-cap limit cycle
     /// that the band stall ended, or a fixed point whose granted MMF
     /// burst the adaptive bar would otherwise refuse. The next OCINEB
-    /// hook leases the dimer on this image and clears the flag. A walk
-    /// that is still descending does not set it, and the 0.1 eV/A
-    /// handoff bar is unchanged for that walk.
+    /// hook keeps the flag until the dimer lease is taken, or until the
+    /// certified handoff declines it. A closed information gate does not
+    /// clear it. A walk that is still descending does not set it, and
+    /// the 0.1 eV/A handoff bar is unchanged for that walk.
     bool stagnation_handoff = false;
 
     /// Latest max per-image chain energy variance from the GP-NEB
