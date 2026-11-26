@@ -1110,7 +1110,8 @@ inline double cachedFactorSchurRelativeError(
         // Each lower-triangular entry is owned by one rank. Summing the
         // rounded partials with MPI_Allreduce follows the reduction tree, so
         // np=1 and np>1 can disagree. ExactSum records every product, and
-        // exact_sum_bcast adds those integers in rank order, so value()
+        // exact_sum_bcast sums those integers with MPI_Allreduce. The sum is
+        // exact only because integer addition is associative, so value()
         // rounds once to the same bits on every rank and every rank count.
         std::vector<ExactSum> column_sum(static_cast<std::size_t>(m));
         for (int j = 0; j < cols; ++j) {
