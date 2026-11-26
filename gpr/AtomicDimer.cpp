@@ -658,6 +658,7 @@ void AtomicDimer::clear()
     gp_mode_calls_ = 0;
     gp_fixed_theta_refresh_seconds_ = 0.0;
     use_hssvd_analytic_curvature_ = false;
+    inexact_curvature_logged_ = false;
     accurate_potential_calls_ = 0;
     gp_optimize_calls_ = 0;
     gp_predict_calls_ = 0;
@@ -5980,9 +5981,9 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
             std::abs(norm_product - alignment) <= orientation_tol)
             cached_hssvd_curvature = hssvd_ritz_curvature;
     }
-    curvature = calculateCurvature(
-        orient, approx_obs, use_hssvd_analytic_curvature_ && hssvd_mode_ready,
-        cached_hssvd_curvature);
+    curvature =
+        calculateCurvature(orient, approx_obs, use_hssvd_analytic_curvature_,
+                           cached_hssvd_curvature);
 
     return curvature;
 }
@@ -5994,8 +5995,10 @@ double AtomicDimer::performRotationAndTranslationPure(
 {
     const double curvature =
         performSurrogateRotation(middle_point, approx_obs, orient, rot_info);
-    translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
-                   R_new);
+    // The caller ends the relaxation phase on a non-finite curvature.
+    if (std::isfinite(curvature))
+        translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
+                       R_new);
 
     return curvature;
 }
@@ -8753,6 +8756,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     best_measured_rotation_residual_ = std::numeric_limits<double>::infinity();
     best_measured_orientation_.resize(0, 0);
     latest_mode_curvature_ = 0.0;
+    inexact_curvature_logged_ = false;
     phase_history_.clear();
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
