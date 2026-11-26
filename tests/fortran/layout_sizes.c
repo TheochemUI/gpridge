@@ -32,9 +32,13 @@ enum {
     LAYOUT_CALIBRATION_REPORT = 13,
     LAYOUT_NOISE_FLOOR = 14,
     LAYOUT_BQ_FIT_REPORT = 15,
-    LAYOUT_FES_CONFIG = 16,
-    LAYOUT_FES_RATE_CONFIG = 17,
-    LAYOUT_FES_RATE_REPORT = 18
+    LAYOUT_DERIVATIVE_OPTIONS = 16,
+    LAYOUT_DERIVATIVE_REPORT = 17,
+    LAYOUT_HTST_OPTIONS = 18,
+    LAYOUT_HTST_HALF = 19,
+    LAYOUT_FES_CONFIG = 20,
+    LAYOUT_FES_RATE_CONFIG = 21,
+    LAYOUT_FES_RATE_REPORT = 22
 };
 
 size_t gpr_layout_sizeof(int which);
@@ -75,6 +79,14 @@ size_t gpr_layout_sizeof(int which)
             return sizeof(gpr_noise_floor_report_t);
         case LAYOUT_BQ_FIT_REPORT:
             return sizeof(gpr_bq_fit_report_t);
+        case LAYOUT_DERIVATIVE_OPTIONS:
+            return sizeof(gpr_derivative_options_t);
+        case LAYOUT_DERIVATIVE_REPORT:
+            return sizeof(gpr_derivative_report_t);
+        case LAYOUT_HTST_OPTIONS:
+            return sizeof(gpr_htst_options_t);
+        case LAYOUT_HTST_HALF:
+            return sizeof(gpr_htst_half_t);
         case LAYOUT_FES_CONFIG:
             return sizeof(gpr_fes_config_t);
         case LAYOUT_FES_RATE_CONFIG:
@@ -123,6 +135,14 @@ size_t gpr_layout_last_offset(int which)
             return offsetof(gpr_noise_floor_report_t, certified);
         case LAYOUT_BQ_FIT_REPORT:
             return offsetof(gpr_bq_fit_report_t, failed_trials);
+        case LAYOUT_DERIVATIVE_OPTIONS:
+            return offsetof(gpr_derivative_options_t, variance_step);
+        case LAYOUT_DERIVATIVE_REPORT:
+            return offsetof(gpr_derivative_report_t, factor_appended);
+        case LAYOUT_HTST_OPTIONS:
+            return offsetof(gpr_htst_options_t, variance_step);
+        case LAYOUT_HTST_HALF:
+            return offsetof(gpr_htst_half_t, omega_scale);
         case LAYOUT_FES_CONFIG:
             return offsetof(gpr_fes_config_t, ard);
         case LAYOUT_FES_RATE_CONFIG:

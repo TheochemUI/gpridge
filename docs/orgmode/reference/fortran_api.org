@@ -397,6 +397,83 @@ integer(c_int) :: index = 0
 integer(c_long) :: n_certificate_calls = 0
 #+end_src
 
+** ~DerivativeOptions~
+
+Options of the derivative primitives (gpr_derivative_options_t, ABI 1.20). The wrappers set struct_size.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: energy_unit = GPR_ENERGY_UNIT_NATIVE
+integer(c_int) :: length_unit = GPR_LENGTH_UNIT_NATIVE
+integer(c_int) :: project_rigid = 0
+real(c_double) :: max_energy_std = 0.0d0
+real(c_double) :: variance_step = 0.0d0
+#+end_src
+
+** ~DerivativeReport~
+
+Report of one derivative call (gpr_derivative_report_t, ABI 1.20). Written on success and on GPR_ERR_OUT_OF_SUPPORT.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: energy_unit = 0
+integer(c_int) :: length_unit = 0
+integer(c_int) :: n_points = 0
+integer(c_int) :: projected = 0
+real(c_double) :: max_energy_std = 0.0d0
+integer(c_int) :: max_energy_std_point = -1
+real(c_double) :: max_translation_residual = -1.0d0
+real(c_double) :: max_rotation_residual = -1.0d0
+integer(c_int) :: factor_appended = -1
+#+end_src
+
+** ~HTSTOptions~
+
+Prefactor options (gpr_htst_options_t, ABI 1.20); start from gpr_htst_options_defaults().
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: enabled = 1
+integer(c_int) :: mode = GPR_HTST_REFINED
+integer(c_int) :: project_translation = 1
+integer(c_int) :: project_rotation = 1
+integer(c_int) :: max_measured = 0
+real(c_double) :: omega_scale = 1.0d0
+real(c_double) :: tolerance = 1.0d-3
+real(c_double) :: fd_step = 1.0d-3
+real(c_double) :: variance_step = 0.0d0
+#+end_src
+
+** ~HTSTHalf~
+
+One half of the prefactor (gpr_htst_half_t, ABI 1.20).
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: status = GPR_HTST_UNAVAILABLE
+integer(c_int) :: kind = GPR_HTST_MINIMUM
+integer(c_int) :: source = GPR_HTST_SOURCE_REFINED
+integer(c_int) :: n_coords = 0
+integer(c_int) :: n_projected = 0
+integer(c_int) :: n_modes = 0
+integer(c_int) :: n_negative = 0
+integer(c_int) :: oracle_calls = 0
+integer(c_int) :: n_measured = 0
+integer(c_int) :: converged = 0
+real(c_double) :: ln_sum = 0.0d0
+real(c_double) :: ln_sum_std = 0.0d0
+real(c_double) :: imaginary_frequency = 0.0d0
+real(c_double) :: omega_scale = 0.0d0
+#+end_src
+
 ** ~LocalBandConfig~
 
 Local-band knobs (gpr_local_band_config_t). The initializers are gpr_local_band_config_defaults(), which LocalBandConfig() returns.
@@ -631,6 +708,13 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
 | ~%predict_energy_variance_interval~ | ~gpmodel_predict_energy_variance_interval~ |
 | ~%noise_floor_report~ | ~gpmodel_noise_floor_report~ |
+| ~%mean_hessian_batch~ | ~gpmodel_mean_hessian_batch~ |
+| ~%mean_hessian_action_batch~ | ~gpmodel_mean_hessian_action_batch~ |
+| ~%hessian_bilinear_covariance~ | ~gpmodel_hessian_bilinear_covariance~ |
+| ~%hessian_trace_variance~ | ~gpmodel_hessian_trace_variance~ |
+| ~%posterior_variance_batch~ | ~gpmodel_posterior_variance_batch~ |
+| ~%condition_fixed~ | ~gpmodel_condition_fixed~ |
+| ~%condition_fixed_hessian~ | ~gpmodel_condition_fixed_hessian~ |
 | ~%model_type~ | ~gpmodel_model_type~ |
 | ~%n_lengthscales~ | ~gpmodel_n_lengthscales~ |
 | ~%get_lengthscales~ | ~gpmodel_get_lengthscales~ |
@@ -925,6 +1009,120 @@ subroutine gpmodel_noise_floor_report(self, report, ierr)
   integer, intent(out), optional :: ierr
 #+end_src
 
+*** ~%mean_hessian_batch~
+
+Posterior-mean Hessians at n_points contiguous points: H_out holds n_points row-major n_coords x n_coords blocks. residuals (6 per point) receives the rigid-generator norms //H g_k// of the raw Hessian.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_mean_hessian_batch(self, R, n_points, n_coords, H_out, options, residuals, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:)
+  integer, intent(in) :: n_points, n_coords
+  real(c_double), contiguous :: H_out(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  real(c_double), intent(inout), contiguous, optional, target :: residuals(:)
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%mean_hessian_action_batch~
+
+Posterior-mean Hessian actions: V holds n_vectors vectors per point (point-major); Hv_out the same layout.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_mean_hessian_action_batch(self, R, n_points, n_coords, V, n_vectors, Hv_out, options, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:), V(:)
+  integer, intent(in) :: n_points, n_coords, n_vectors
+  real(c_double), contiguous :: Hv_out(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%hessian_bilinear_covariance~
+
+Posterior covariance of v_i^T H w_j, one (n_left*n_right)^2 block per point. A probabilistic estimate, not a bound.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_hessian_bilinear_covariance(self, R, n_points, n_coords, V, n_left, W, n_right, cov_out, options, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:), V(:), W(:)
+  integer, intent(in) :: n_points, n_coords, n_left, n_right
+  real(c_double), contiguous :: cov_out(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%hessian_trace_variance~
+
+Posterior variance of tr(A dH) for one symmetric A per point.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_hessian_trace_variance(self, R, n_points, n_coords, A, var_out, options, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:), A(:)
+  integer, intent(in) :: n_points, n_coords
+  real(c_double), contiguous :: var_out(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%posterior_variance_batch~
+
+Posterior variance of the energy and of each gradient component.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_posterior_variance_batch(self, R, n_points, n_coords, var_E, var_G, options, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:)
+  integer, intent(in) :: n_points, n_coords
+  real(c_double), contiguous :: var_E(:), var_G(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%condition_fixed~
+
+Condition on n_new oracle rows at fixed hyperparameters, then predict energy, gradient and their variances at n_query points. When H_new or hvp is supplied, the fixed-point Hessian is validated and used in subsequent Vineyard prefactor calculations at R_new.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_condition_fixed(self, R_new, E_new, G_new, n_new, R_query, n_query, n_coords, E_out, G_out, var_E, var_G, options, report, ierr, H_new, hvp, user_data)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R_new(:), E_new(:), G_new(:)
+  real(c_double), intent(in), contiguous :: R_query(:)
+  integer, intent(in) :: n_new, n_query, n_coords
+  real(c_double), contiguous :: E_out(:), G_out(:), var_E(:), var_G(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+  real(c_double), intent(in), contiguous, optional, target :: H_new(:)
+  procedure(gpr_hvp_interface), optional :: hvp
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+*** ~%condition_fixed_hessian~
+
+Condition on a fixed point with an optional exact Hessian H_new or Hessian-vector-product callback hvp, then predict at n_query points.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_condition_fixed_hessian(self, R_new, E_new, G_new, n_new, R_query, n_query, n_coords, E_out, G_out, var_E, var_G, H_new, hvp, user_data, options, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R_new(:), E_new(:), G_new(:)
+  real(c_double), intent(in), contiguous :: R_query(:)
+  integer, intent(in) :: n_new, n_query, n_coords
+  real(c_double), contiguous :: E_out(:), G_out(:), var_E(:), var_G(:)
+  real(c_double), intent(in), contiguous, optional, target :: H_new(:)
+  procedure(gpr_hvp_interface), optional :: hvp
+  type(c_ptr), intent(in), optional :: user_data
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
 *** ~%model_type~
 
 GPR_MODEL_GP or GPR_MODEL_TP
@@ -1109,6 +1307,7 @@ NEB result (wraps opaque C handle with path data).
 | ~%energies~ | ~neb_energies~ |
 | ~%max_energy_image~ | ~neb_max_energy_image~ |
 | ~%report~ | ~neb_report~ |
+| ~%prefactor~ | ~neb_prefactor~ |
 | ~%is_valid~ | ~neb_is_valid~ |
 | ~%release~ | ~neb_release~ |
 
@@ -1212,6 +1411,22 @@ Fill report (gpr_neb_report_t) from the result.
 subroutine neb_report(self, report, stat, errmsg)
   class(NEBResult), intent(in) :: self
   type(NEBReport), intent(inout) :: report
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+*** ~%prefactor~
+
+A half of this GP NEB result, as gpr_search_prefactor.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine neb_prefactor(self, point, half, frequencies, measured, n_coords, stat, errmsg)
+  class(NEBResult), intent(in) :: self
+  integer, intent(in) :: point
+  type(HTSTHalf), intent(inout) :: half
+  real(c_double), intent(inout), contiguous, optional, target :: frequencies(:)
+  integer(c_int), intent(inout), contiguous, optional, target :: measured(:)
+  integer, intent(in), optional :: n_coords
   integer, intent(out), optional :: stat
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
@@ -1441,6 +1656,18 @@ subroutine gpr_force_with_uncertainty_interface(n_atoms, positions, &
   real(c_double), intent(out) :: forces(3 * n_atoms)
   real(c_double), intent(out) :: energy
   type(c_ptr), value :: energy_noise_rms, force_noise_rms, box, user_data
+end subroutine
+#+end_src
+
+** ~gpr_hvp_interface~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_hvp_interface(n_coords, positions, vector, hv_out, &
+    user_data) bind(C)
+  integer(c_int), value :: n_coords
+  real(c_double), intent(in) :: positions(n_coords), vector(n_coords)
+  real(c_double), intent(out) :: hv_out(n_coords)
+  type(c_ptr), value :: user_data
 end subroutine
 #+end_src
 
@@ -2557,6 +2784,100 @@ subroutine fes_noise_from_weights(weights, reference_variance, min_relative_weig
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
 
+** ~gpr_derivative_options_defaults~
+
+gpr_derivative_options_defaults() with struct_size set.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_derivative_options_defaults() result(options)
+  type(DerivativeOptions) :: options
+#+end_src
+
+** ~gpr_htst_options_defaults~
+
+gpr_htst_options_defaults() with struct_size set.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_htst_options_defaults() result(options)
+  type(HTSTOptions) :: options
+#+end_src
+
+** ~gpr_htst_half_from_hessian~
+
+The half of a caller's row-major Hessian H at x. masses holds one value per moving atom; absent means unit masses.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_htst_half_from_hessian(H, x, kind, half, options, masses, frequencies, stat, errmsg)
+  real(c_double), intent(in), contiguous :: H(:), x(:)
+  integer, intent(in) :: kind
+  type(HTSTHalf), intent(inout) :: half
+  type(HTSTOptions), intent(in), optional :: options
+  real(c_double), intent(in), contiguous, optional, target :: masses(:)
+  real(c_double), intent(inout), contiguous, optional, target :: frequencies(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_htst_half~
+
+The half at x from a trained model and an oracle; the options' mode says which of the two it needs. measured receives one flag per frequency: 1 for an oracle-measured mode.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_htst_half(x, kind, half, model, oracle, options, masses, frequencies, measured, stat, errmsg, user_data)
+  real(c_double), intent(in), contiguous :: x(:)
+  integer, intent(in) :: kind
+  type(HTSTHalf), intent(inout) :: half
+  class(GPModel), intent(in), optional :: model
+  procedure(gpr_oracle_interface), optional :: oracle
+  type(HTSTOptions), intent(in), optional :: options
+  real(c_double), intent(in), contiguous, optional, target :: masses(:)
+  real(c_double), intent(inout), contiguous, optional, target :: frequencies(:)
+  integer(c_int), intent(inout), contiguous, optional, target :: measured(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_htst_ln_prefactor~
+
+ln nu = minimum%ln_sum - saddle%ln_sum and its GP-variance spread.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_htst_ln_prefactor(minimum, saddle, ln_nu, ln_nu_std, stat, errmsg)
+  type(HTSTHalf), intent(in) :: minimum, saddle
+  real(c_double), intent(out) :: ln_nu
+  real(c_double), intent(out), optional :: ln_nu_std
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_request_prefactor~
+
+Opt this thread's later searches into prefactor halves. Absent options set enabled and the surrogate. Searches stay off until this call.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_request_prefactor(options, masses, stat, errmsg)
+  type(HTSTOptions), intent(in), optional, target :: options
+  real(c_double), intent(in), contiguous, optional, target :: masses(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_search_prefactor~
+
+A half (GPR_HTST_REACTANT, TRANSITION or PRODUCT) of the last search on this thread. n_coords is required with frequencies or measured.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, stat, errmsg)
+  integer, intent(in) :: point
+  type(HTSTHalf), intent(inout) :: half
+  real(c_double), intent(inout), contiguous, optional, target :: frequencies(:)
+  integer(c_int), intent(inout), contiguous, optional, target :: measured(:)
+  integer, intent(in), optional :: n_coords
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
 * Named constants
 
 ** Error codes
@@ -2575,6 +2896,8 @@ subroutine fes_noise_from_weights(weights, reference_variance, min_relative_weig
 | ~GPR_ERR_ORACLE~ | -9 |
 | ~GPR_ERR_UNSUPPORTED~ | -10 |
 | ~GPR_ERR_ABI~ | -11 |
+| ~GPR_ERR_OUT_OF_SUPPORT~ | -12 |
+| ~GPR_ERR_UNIT_MISMATCH~ | -13 |
 | ~GPR_ERR_INTERNAL~ | -99 |
 
 ** C ABI version this module was written against (gpr_optim_c.h)
@@ -2609,6 +2932,42 @@ subroutine fes_noise_from_weights(weights, reference_variance, min_relative_weig
 | ~GPR_NEB_NOT_CONVERGED~ | 0 |
 | ~GPR_NEB_FORCE_TOLERANCE~ | 1 |
 | ~GPR_NEB_MODEL_NOISE_FLOOR~ | 2 |
+
+** Unit tags of the derivative primitives (gpr_energy_unit_t, gpr_length_unit_t, ABI 1.20). Labels only; nothing is converted
+
+| Name | Value |
+|------+-------|
+| ~GPR_ENERGY_UNIT_NATIVE~ | 0 |
+| ~GPR_ENERGY_UNIT_EV~ | 1 |
+| ~GPR_ENERGY_UNIT_HARTREE~ | 2 |
+| ~GPR_ENERGY_UNIT_KCAL_PER_MOL~ | 3 |
+| ~GPR_ENERGY_UNIT_KJ_PER_MOL~ | 4 |
+| ~GPR_LENGTH_UNIT_NATIVE~ | 0 |
+| ~GPR_LENGTH_UNIT_ANGSTROM~ | 1 |
+| ~GPR_LENGTH_UNIT_BOHR~ | 2 |
+| ~GPR_LENGTH_UNIT_NANOMETER~ | 3 |
+
+** Harmonic prefactors (gpr_htst_*_t, ABI 1.20)
+
+| Name | Value |
+|------+-------|
+| ~GPR_HTST_REFINED~ | 0 |
+| ~GPR_HTST_MEASURED~ | 1 |
+| ~GPR_HTST_SURROGATE~ | 2 |
+| ~GPR_HTST_MINIMUM~ | 0 |
+| ~GPR_HTST_SADDLE~ | 1 |
+| ~GPR_HTST_OK~ | 0 |
+| ~GPR_HTST_NOT_CONVERGED~ | 1 |
+| ~GPR_HTST_WRONG_INDEX~ | 2 |
+| ~GPR_HTST_UNAVAILABLE~ | 3 |
+| ~GPR_HTST_SOURCE_REFINED~ | 0 |
+| ~GPR_HTST_SOURCE_MEASURED~ | 1 |
+| ~GPR_HTST_SOURCE_STENCIL~ | 2 |
+| ~GPR_HTST_SOURCE_SURROGATE~ | 3 |
+| ~GPR_HTST_SOURCE_CONDITIONED~ | 4 |
+| ~GPR_HTST_REACTANT~ | 0 |
+| ~GPR_HTST_TRANSITION~ | 1 |
+| ~GPR_HTST_PRODUCT~ | 2 |
 
 ** Model type enumerators
 
