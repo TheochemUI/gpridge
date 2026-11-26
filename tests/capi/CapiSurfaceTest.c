@@ -588,7 +588,7 @@ static void test_model_hessian(void)
         }
         gpr_model_destroy(rff_model);
 
-        /* Rigid-null deflation getter/setter (ABI 1.21): default off, rejects
+        /* Rigid-null deflation getter/setter (ABI 1.22): default off, rejects
          * invalid arguments and TP models, invalidates a trained handle when
          * toggled, and produces matching predictions once re-trained. */
         {

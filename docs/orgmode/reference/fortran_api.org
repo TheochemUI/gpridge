@@ -2665,7 +2665,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 21 |
+| ~GPR_C_ABI_MINOR~ | 22 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
