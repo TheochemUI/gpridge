@@ -75,6 +75,7 @@ GprModel.skipScgThreshold @6 Float64
 GprModel.useAlphaKLaplaceMean @5 Bool
 GprModel.useAlphaKPredictMean @4 Bool
 GprModel.useTrainingGeometryHandle @7 Bool
+GprModel.useRigidNullDeflation @15 Bool
 GprModel.useZblPriorMean @13 Bool
 HsSvd.dualChopTol @2 Float64
 HsSvd.dualLapackRrr @4 Bool
@@ -285,4 +286,15 @@ VarianceArm.psisRandom @1
 IrcSaddleHessian.measured @0
 IrcSaddleHessian.model @1
 NebParams.ircSaddleHessian @40 IrcSaddleHessian
+VibrationalStencil.full @0
+VibrationalStencil.vibrational @1
+NebParams.vibrationalStencil @41 VibrationalStencil
+DimerParams.vibrationalStencil @15 VibrationalStencil
 Uncertainty.rffForceTolFraction @6 Float64
+ScgCurvatureMode.nlmlHessianVector @2
+InputParameters.oraclePlugin @26 OraclePlugin
+OraclePlugin.libraryPath @1 Text
+OraclePlugin.opaquePayload @3 Data
+OraclePlugin.paramsPath @2 Text
+OraclePlugin.pluginName @0 Text
+Uncertainty.stablePosteriorVariance @7 Bool

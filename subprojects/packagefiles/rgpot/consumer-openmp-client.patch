@@ -1,0 +1,14 @@
+diff --git a/meson.build b/meson.build
+index f239a523..c3c43299 100644
+--- a/meson.build
++++ b/meson.build
+@@ -1151,6 +1151,9 @@ if get_option('with_rpc_client_only')
+         compile_args: _args,
+         dependencies: _deps + [ptlrpc_dep, fastnlist_dep],
+     )
++    # Client-only builds skip the cell-walk library, so this dependency has
++    # no OpenMP edge. Keep the name defined for consumers that select it.
++    rgpot_dep_no_openmp = rgpot_dep
+ endif
+
+ # Engine drivers link the umbrella. A client-only build has no LJPot.

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <vector>
 
 #include "../../backend/Macros.h"
 #include "KokkosBackend.h"
@@ -49,8 +50,17 @@ public:
     std::array<double, 2> objectiveParts();
     Eigen::VectorXd downloadInverseDiagonal();
     Eigen::VectorXd gradient(double differentiable_noise = 0.0);
+    /// The same gradient with the pair types of one length scale contracted
+    /// together. `type_group[t]` is the group of pair type t, groups
+    /// numbered from zero; the caller holds the lengths of a group equal.
+    /// `group_slot[g]` is the pair type whose entry receives the derivative
+    /// of group g, or -1 to drop it; every other length entry is zero.
+    Eigen::VectorXd gradient(double differentiable_noise,
+                             const std::vector<int>& type_group,
+                             const std::vector<int>& group_slot);
     void predict(const EigenMatrix& rows, const Eigen::VectorXd& channels,
-                 Eigen::VectorXd* mean, Eigen::VectorXd* variance);
+                 Eigen::VectorXd* mean, Eigen::VectorXd* variance,
+                 bool stable_variance = false);
     void setTargets(const Eigen::VectorXd& targets);
     bool valid() const noexcept;
     Eigen::Index order() const noexcept;

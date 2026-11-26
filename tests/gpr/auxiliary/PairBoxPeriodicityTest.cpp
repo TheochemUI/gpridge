@@ -66,7 +66,7 @@ TEST(PairBoxPeriodicity, FullCellIsTheMiCellPathBitForBit)
     const PairBox masked(cell, {true, true, true});
     EXPECT_EQ(box.periodicAxes(), (std::array<bool, 3>{true, true, true}));
     mi_cell raw{};
-    ASSERT_EQ(mi_cell_from_ase(cell, nullptr, &raw), 0);
+    ASSERT_EQ(minimage_cell_from_ase(cell, nullptr, &raw), 0);
     const double p[3] = {0.1, 0.2, 0.3};
     for (const auto& q: {std::array<double, 3>{7.9, 6.5, -8.2},
                          std::array<double, 3>{-9.0, 11.0, 30.0},
@@ -76,7 +76,7 @@ TEST(PairBoxPeriodicity, FullCellIsTheMiCellPathBitForBit)
         double c[3];
         box.displacement(p, q.data(), a);
         masked.displacement(p, q.data(), b);
-        ASSERT_EQ(mi_displacement_euclidean(&raw, p, q.data(), c), 0);
+        ASSERT_EQ(minimage_displacement_euclidean(&raw, p, q.data(), c), 0);
         EXPECT_EQ(std::memcmp(a, c, sizeof a), 0);
         EXPECT_EQ(std::memcmp(b, c, sizeof b), 0);
     }
@@ -128,7 +128,7 @@ TEST(PairBoxPeriodicity, UniqueImageRadiusIsHalfTheRowSpacing)
 // The orthorhombic wrap PairSplineModel used to apply itself:
 // component -= round(component / edge) * edge. minimage is that wrap
 // off an exact half-edge. At a negative half-edge, std::round leaves
-// the positive image and mi_displacement_euclidean keeps the negative
+// the positive image and minimage_displacement_euclidean keeps the negative
 // one; the squared length is the same.
 void roundWrap(const double edge[3], const double p[3], const double q[3],
                double dr[3])
@@ -151,7 +151,7 @@ TEST(PairBoxPeriodicity, ReadmeOrthorhombicDistance)
     const double p[3] = {0.2, 0.0, 0.0};
     const double q[3] = {9.4, 0.0, 0.0};
     double out = 0.0;
-    ASSERT_EQ(mi_dist2(&box, p, q, &out), 0);
+    ASSERT_EQ(minimage_dist2(&box, p, q, &out), 0);
     EXPECT_NEAR(out, 0.64, 1e-12);
     const double cell[9] = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
     const PairBox wrapped(cell);

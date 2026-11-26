@@ -14,6 +14,13 @@ from gpr_optim import PotentialWrapper, default_gpr_parameters
 from gpr_optim.gp import GaussianProcess
 
 
+# Iterations of the four-row fit of fitted_surface (max_iter=0), selected by the
+# stop reason that names the optimizer configuration: "library" is rgmin (SCG
+# steps plus the L-BFGS fallback steps), "tolerances" is the builtin SCG
+# (-Duse_rgmin=disabled, SCG steps only).
+SURFACE_FIT_ITERATIONS = {"library": 15, "tolerances": 11}
+
+
 def fitted_surface() -> GaussianProcess:
     template = Atoms(
         "Ar2",
@@ -83,8 +90,11 @@ def test_surface_inspection_returns_owned_training_data_and_reports():
         report.fitted_likelihood_variance
         + report.numerical_jitter_variance
     )
-    assert model.fit_diagnostics.iterations >= 0
-    assert model.fit_diagnostics.stop_reason
+    diagnostics = model.fit_diagnostics
+    assert diagnostics.stop_reason in SURFACE_FIT_ITERATIONS, (
+        f"unpinned stop reason {diagnostics.stop_reason!r}"
+    )
+    assert diagnostics.iterations == SURFACE_FIT_ITERATIONS[diagnostics.stop_reason]
 
 
 def test_surface_forces_are_the_negative_energy_derivative():

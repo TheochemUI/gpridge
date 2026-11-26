@@ -15,8 +15,8 @@ revision.
 
 | Place | Crate | Status |
 | --- | --- | --- |
-| `gpr/auxiliary/MinImage.h:PairBox::displacement` | minimage `mi_displacement_euclidean`, `mi_displacement_euclidean_pbc` | Replaced. A zero cell stays the Cartesian difference and does not call `mi_*`. |
-| `gpr/auxiliary/MinImage.h:uniqueImageRadius` | minimage `mi_unique_image_radius` | Replaced. The 25 Å vacuum box still returns zero before the call: that gate is the Baker convention. |
+| `gpr/auxiliary/MinImage.h:PairBox::displacement` | minimage `minimage_displacement_euclidean`, `minimage_displacement_euclidean_pbc` | Replaced. A zero cell stays the Cartesian difference and does not call `mi_*`. |
+| `gpr/auxiliary/MinImage.h:uniqueImageRadius` | minimage `minimage_unique_image_radius` | Replaced. The 25 Å vacuum box still returns zero before the call: that gate is the Baker convention. |
 | `gpr/auxiliary/MinImage.h:cellIsVacuumBox`, `cellIsMicLattice`, `zeroOpenAxes` | minimage | Kept. The 25 Å Baker vacuum box is an oracle convention, not a lattice. Open axes are zero rows because that is how every distance consumer reads a periodicity mask. |
 | `gpr/auxiliary/Distance.cpp:inverseDistancesToPoint`, `inverseDistancesBetween`, `dist_at`, `dist_at_vec` | minimage via `PairBox` | Replaced. |
 | `gpr/auxiliary/Distance.cpp:mindist_interatomic` | minimage via `PairBox`; linkcell `knearest` | Kept for the search. Distances are `mi_*`. `lc_knearest` has no periodicity mask and counts a periodic image of the source atom, which this minimum does not. |
@@ -31,7 +31,7 @@ revision.
 | `gpr/covariance_functions/AdditivePairKernel.cpp` | minimage via `PairBox` | Replaced. |
 | `gpr/ml/gp/PairLocalKernel.cpp` | minimage via `PairBox` | Replaced. |
 | `gpr/auxiliary/IRAAlign.cpp` | minimage via `PairBox` | Replaced for the displacement. The alignment is not a minimage job. |
-| `managers/io/ReadConLoader.cpp:cellMatrixFromLengthsAndAngles` | minimage `mi_cell_from_con_box_exact` | Replaced. An angle that compares equal to 90 degrees is an exact zero cosine, so the 25 Å Baker box stays a diagonal. |
+| `managers/io/ReadConLoader.cpp:cellMatrixFromLengthsAndAngles` | minimage `minimage_cell_from_con_box_exact` | Replaced. An angle that compares equal to 90 degrees is an exact zero cosine, so the 25 Å Baker box stays a diagonal. |
 | `managers/io/ReadConLoader.cpp:loadAtomsConfigurationFromFrame` | readcon-core | Replaced. Positions, masses, ids, and the cell come from `CFrame`. |
 | `main.cpp` and `main_neb.cpp:loadCon` | readcon-core `rkr_read_first_frame` | Replaced. There is no second CON parser. |
 | `main_neb.cpp` CON writers | readcon-core `rkr_writer_extend` | Replaced. |
@@ -56,7 +56,7 @@ that wrap in `PairBoxPeriodicity.OrthorhombicRoundAgreesOffTheHalfEdge`
 (absolute difference at most 1e-14) and against an integer-image search
 in `PairBoxPeriodicity.TriclinicTiltedAndSmallCellsMatchEnumeration`.
 `ReadConLoaderTest.TriclinicLengthsMatchMinimageAndTheOldExpansion`
-requires the CON matrix to match `mi_cell_from_con_box_exact` bit for bit
+requires the CON matrix to match `minimage_cell_from_con_box_exact` bit for bit
 and the previous expansion within 1e-14, for the 4×5×6 Å, 90/100/110
 degree box. The pinned minimage is `78246fa3` (`subprojects/minimage.wrap`).
 

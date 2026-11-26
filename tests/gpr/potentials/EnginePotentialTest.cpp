@@ -17,7 +17,11 @@
 #include <vector>
 
 #include "gpr/auxiliary/Sha256.h"
+#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/potentials/EnginePotential.h"
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 namespace {
 
@@ -55,6 +59,17 @@ TEST(EnginePotential, CudaDeviceRefusesAnEngineWithoutTorch)
                                              err, /*torch_cuda=*/true);
     EXPECT_EQ(engine, nullptr);
     EXPECT_NE(err.find("loads no libtorch_cpu"), std::string::npos) << err;
+}
+
+TEST(EnginePotential, MissingStampIsMinorZeroLayoutOne)
+{
+    auto engine = openFake(1.0);
+    ASSERT_NE(engine, nullptr);
+    const pot::EngineAbiStamp stamp = engine->abiStamp();
+    EXPECT_EQ(stamp.major, 1);
+    EXPECT_EQ(stamp.minor, 0);
+    EXPECT_EQ(stamp.layout, 1);
+    EXPECT_FALSE(engine->unloadSafe());
 }
 
 TEST(EnginePotential, EvaluatesEnergyForcesAndVariance)
@@ -170,6 +185,32 @@ TEST(EnginePotential, ModelStateCountsEvaluationsAndHintsAreAccepted)
     EXPECT_NE(engine->hint({}, err), 0);
     EXPECT_NE(err.find("empty hint"), std::string::npos) << err;
 }
+
+#ifdef _OPENMP
+TEST(EnginePotential, ForceAndBatchIsolateOracleOpenMpTeamFromLinalgThreads)
+{
+    ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
+    auto engine = openFake(999.0);
+    ASSERT_NE(engine, nullptr);
+    const int saved_linalg = gpr::linalg::configuredLinalgThreads();
+    gpr::linalg::configureLinalgThreads(4);
+    ASSERT_EQ(omp_get_max_threads(), 4);
+
+    const double x[6] = {1.0, 0.0, 0.0, 0.0, 2.0, 0.0};
+    double f[6] = {};
+    double e = 0.0, observed_omp = 0.0;
+    ASSERT_EQ(engine->force(2, x, kZ, kBox.data(), f, &e, &observed_omp), 0);
+    EXPECT_DOUBLE_EQ(observed_omp, 1.0);
+    EXPECT_EQ(omp_get_max_threads(), 4);
+
+    double fb[6] = {}, eb[1] = {}, vb[1] = {};
+    ASSERT_EQ(engine->forceBatch(1, 2, x, kZ, kBox.data(), fb, eb, vb), 0);
+    EXPECT_DOUBLE_EQ(vb[0], 1.0);
+    EXPECT_EQ(omp_get_max_threads(), 4);
+
+    gpr::linalg::configureLinalgThreads(saved_linalg);
+}
+#endif
 
 TEST(Sha256, MatchesTheFipsVectors)
 {

@@ -4,8 +4,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <span>
+#include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "../auxiliary/MinImage.h"
 #include "../linalg/CompensatedSum.h"
@@ -195,29 +198,604 @@ KernelOperator::MeanHessianFunction Sexpat::prepareMeanHessianVector(
         };
 }
 
-KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
-    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+namespace {
+
+using LongVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+using LongMatrix = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+using LongVector3 = Eigen::Matrix<long double, 3, 1>;
+using LongMatrix3 = Eigen::Matrix<long double, 3, 3>;
+
+constexpr Eigen::Index kHessianBlock = 8;
+using HessianPacket = Eigen::Array<double, kHessianBlock, 1>;
+
+// Branchless Knuth TwoSum / Ogita-Rump-Oishi Sum2 compensation over SIMD lanes.
+struct PacketTwoSum {
+    HessianPacket sum = HessianPacket::Zero();
+    HessianPacket err = HessianPacket::Zero();
+
+    inline void add(const HessianPacket& value) noexcept
+    {
+        const HessianPacket s = sum + value;
+        const HessianPacket v = s - sum;
+        err += (sum - (s - v)) + (value - v);
+        sum = s;
+    }
+
+    [[nodiscard]] inline HessianPacket value() const noexcept
+    {
+        return sum + err;
+    }
+};
+
+struct CutoffTrainPair {
+    Eigen::Index first = 0;
+    Eigen::Index second = 0;
+    Eigen::Index type = 0;
+    double value = 0.0;
+    double contraction = 0.0;
+};
+
+template <typename LeftRow, typename Function>
+void forEachPairUnion(const LeftRow& left, const CutoffPairFeatures& right,
+                      Function&& function)
+{
+    std::size_t i = 0, j = 0;
+    while (i < left.size() || j < right.size()) {
+        if (j == right.size() ||
+            (i < left.size() &&
+             std::make_pair(left[i].first, left[i].second) <
+                 std::make_pair(right[j].first, right[j].second))) {
+            function(&left[i++], nullptr);
+        } else if (i == left.size() ||
+                   std::make_pair(right[j].first, right[j].second) <
+                       std::make_pair(left[i].first, left[i].second)) {
+            function(nullptr, &right[j++]);
+        } else {
+            function(&left[i++], &right[j++]);
+        }
+    }
+}
+
+[[nodiscard]] bool validSexpatHessianInputs(const SexpatCF& source,
+                                            const Eigen::MatrixXd& training,
+                                            const Eigen::VectorXd& weights)
 {
     const Eigen::Index n = training.rows(), dof = training.cols();
-    if (dof <= 0 || dof != 3 * primitive_->conf_info.atoms_mov.type.size() ||
-        weights.size() != n * (dof + 1) || !training.allFinite() ||
-        !weights.allFinite())
-        return {};
-    auto primitive = std::make_shared<SexpatCF>(*primitive_);
-    primitive->clearDistanceCache();
-    struct Basis {
-        std::vector<CutoffPairFeatures> rows;
-        std::vector<std::vector<long double>> gradient_weights;
-        Eigen::VectorXd energy_weights;
+    const auto& conf = source.getConfInfo();
+    const auto& lengths = source.getAtomisticLengthScaleRef();
+    return n >= 0 && dof > 0 && dof == 3 * conf.atoms_mov.type.size() &&
+           weights.size() == n * (dof + 1) && training.allFinite() &&
+           weights.allFinite() && lengths.size() > 0 &&
+           (lengths.size() == 1 || lengths.size() == conf.n_pt) &&
+           (lengths.array() > 0.0).all() && lengths.allFinite() &&
+           std::isfinite(source.getMagnSigma2()) &&
+           source.getMagnSigma2() >= 0.0 &&
+           std::isfinite(source.farFieldRadius()) &&
+           source.farFieldRadius() >= 0.0 &&
+           !(source.farFieldRadius() > 0.0 && conf.pair_cutoff > 0.0);
+}
+
+// k = sigma^2 exp(-d) vanishes identically at sigma^2 = 0, so its Hessian is
+// exactly zero for every length scale and coefficient.
+Sexpat::MeanHessianMatrixFunction zeroSexpatMeanHessianMatrix(Eigen::Index dof)
+{
+    return [dof](const Eigen::VectorXd& position, Eigen::MatrixXd& hessian) {
+        if (position.size() != dof || !position.allFinite()) return false;
+        hessian = Eigen::MatrixXd::Zero(dof, dof);
+        return true;
     };
-    auto basis = std::make_shared<Basis>();
-    basis->rows = radialPairFeatures(training, primitive->conf_info,
+}
+
+KernelOperator::MeanHessianPreparation zeroSexpatMeanHessian(Eigen::Index dof)
+{
+    return
+        [dof](
+            const Eigen::VectorXd& position) -> KernelOperator::HessianAction {
+            if (position.size() != dof || !position.allFinite()) return {};
+            return [dof](const Eigen::VectorXd& direction,
+                         Eigen::VectorXd& action) {
+                if (direction.size() != dof || !direction.allFinite())
+                    return false;
+                action = Eigen::VectorXd::Zero(dof);
+                return true;
+            };
+        };
+}
+
+struct SexpatMeanBasisDouble {
+    std::shared_ptr<const SexpatCF> primitive;
+    Eigen::VectorXd energy_weights;
+    std::vector<double> inverse_lengths;
+    Eigen::Index n = 0;
+    Eigen::Index dof = 0;
+    bool fixed_vocabulary = false;
+    Eigen::Index num_pairs = 0;
+    std::vector<Eigen::Index> pair_first;
+    std::vector<Eigen::Index> pair_second;
+    std::vector<Eigen::Index> pair_type;
+    std::vector<double> packed_values;
+    std::vector<double> packed_contractions;
+    std::vector<std::vector<CutoffTrainPair>> cutoff_rows;
+};
+
+struct SexpatMeanHessianDouble {
+    CutoffPairFeatures pairs;
+    std::vector<Eigen::Matrix3d> local;
+    Eigen::MatrixXd u, v;
+    Eigen::VectorXd kernel, weighted_scalar;
+    bool translation_invariant = true;
+};
+
+struct SexpatMeanBasisLong {
+    std::shared_ptr<const SexpatCF> primitive;
+    std::vector<CutoffPairFeatures> rows;
+    std::vector<std::vector<long double>> gradient_weights;
+    Eigen::VectorXd energy_weights;
+    Eigen::Index n = 0;
+    Eigen::Index dof = 0;
+};
+
+// H = sum_i k_i(s_i u_i u_i^T + v_i u_i^T + u_i v_i^T) + sparse radial
+// blocks. The query forms the exponentials and pair contractions once.
+struct SexpatMeanHessianLong {
+    CutoffPairFeatures pairs;
+    std::vector<LongMatrix3> local;
+    LongMatrix u, v;
+    LongVector kernel, weighted_scalar;
+    bool translation_invariant = true;
+};
+
+std::shared_ptr<const SexpatMeanBasisDouble> prepareSexpatMeanBasisDouble(
+    const SexpatCF& source, const Eigen::MatrixXd& training,
+    const Eigen::VectorXd& weights)
+{
+    if (!validSexpatHessianInputs(source, training, weights)) return nullptr;
+    const Eigen::Index n = training.rows(), dof = training.cols();
+    auto primitive = std::make_shared<SexpatCF>(source);
+    primitive->clearDistanceCache();
+    auto basis = std::make_shared<SexpatMeanBasisDouble>();
+    basis->n = n;
+    basis->dof = dof;
+    basis->energy_weights = weights.head(n);
+    const auto& conf = primitive->getConfInfo();
+    const auto& lengths = primitive->getAtomisticLengthScaleRef();
+    // Every pair term carries 2 / l^2, so l^2 and 2 / l^2 must both be normal
+    // binary64; the long double path has the wider exponent range.
+    basis->inverse_lengths.resize(static_cast<std::size_t>(lengths.size()));
+    for (Eigen::Index t = 0; t < lengths.size(); ++t) {
+        const double square = lengths.data()[t] * lengths.data()[t];
+        const double inverse = 1.0 / square;
+        if (!std::isnormal(square) || !std::isnormal(2.0 * inverse))
+            throw std::range_error(
+                "Sexpat double Hessian: inverse squared length scale is not "
+                "representable in binary64; use HessianPrecision::LongDouble");
+        basis->inverse_lengths[static_cast<std::size_t>(t)] = inverse;
+    }
+    const auto representable = [](double contraction) {
+        if (!std::isfinite(contraction))
+            throw std::range_error(
+                "Sexpat double Hessian: gradient-weight contraction is not "
+                "representable in binary64; use HessianPrecision::LongDouble");
+        return contraction;
+    };
+    const auto rows =
+        radialPairFeatures(training, conf, primitive->farFieldRadius());
+    for (Eigen::Index i = 0; i < n; ++i) {
+        for (const auto& pair: rows[i]) {
+            if (pair.type < 0 ||
+                (lengths.size() != 1 && pair.type >= lengths.size()))
+                return nullptr;
+        }
+    }
+    if (conf.pair_cutoff == 0.0 && n > 0) {
+        const Eigen::Index P = static_cast<Eigen::Index>(rows[0].size());
+        for (Eigen::Index i = 1; i < n; ++i) {
+            if (static_cast<Eigen::Index>(rows[i].size()) != P) return nullptr;
+            for (Eigen::Index p = 0; p < P; ++p) {
+                if (rows[i][p].first != rows[0][p].first ||
+                    rows[i][p].second != rows[0][p].second ||
+                    rows[i][p].type != rows[0][p].type)
+                    return nullptr;
+            }
+        }
+        basis->fixed_vocabulary = true;
+        basis->num_pairs = P;
+        basis->pair_first.resize(P);
+        basis->pair_second.resize(P);
+        basis->pair_type.resize(P);
+        for (Eigen::Index p = 0; p < P; ++p) {
+            basis->pair_first[p] = rows[0][p].first;
+            basis->pair_second[p] = rows[0][p].second;
+            basis->pair_type[p] = rows[0][p].type;
+        }
+        const Eigen::Index n_blocks = (n + kHessianBlock - 1) / kHessianBlock;
+        basis->packed_values.assign(
+            static_cast<std::size_t>(n_blocks * P * kHessianBlock), 0.0);
+        basis->packed_contractions.assign(
+            static_cast<std::size_t>(n_blocks * P * kHessianBlock), 0.0);
+        for (Eigen::Index b_idx = 0; b_idx < n_blocks; ++b_idx) {
+            const Eigen::Index i0 = b_idx * kHessianBlock;
+            const Eigen::Index count = std::min(kHessianBlock, n - i0);
+            for (Eigen::Index p = 0; p < P; ++p) {
+                const std::size_t offset =
+                    static_cast<std::size_t>((b_idx * P + p) * kHessianBlock);
+                for (Eigen::Index k = 0; k < count; ++k) {
+                    const Eigen::Index i = i0 + k;
+                    const auto& pair = rows[i][p];
+                    linalg::CompensatedSum contraction;
+                    for (Eigen::Index d = 0; d < 3; ++d) {
+                        const double first =
+                            weights((3 * pair.first + d + 1) * n + i);
+                        const double second =
+                            pair.second < dof / 3
+                                ? weights((3 * pair.second + d + 1) * n + i)
+                                : 0.0;
+                        contraction.add((first - second) * pair.gradient(d));
+                    }
+                    basis->packed_values[offset + k] = pair.value;
+                    basis->packed_contractions[offset + k] =
+                        representable(contraction.value());
+                }
+            }
+        }
+    } else {
+        basis->fixed_vocabulary = false;
+        basis->cutoff_rows.resize(n);
+        for (Eigen::Index i = 0; i < n; ++i) {
+            auto& dst = basis->cutoff_rows[i];
+            dst.reserve(rows[i].size());
+            for (const auto& pair: rows[i]) {
+                linalg::CompensatedSum contraction;
+                for (Eigen::Index d = 0; d < 3; ++d) {
+                    const double first =
+                        weights((3 * pair.first + d + 1) * n + i);
+                    const double second =
+                        pair.second < dof / 3
+                            ? weights((3 * pair.second + d + 1) * n + i)
+                            : 0.0;
+                    contraction.add((first - second) * pair.gradient(d));
+                }
+                dst.push_back({pair.first, pair.second, pair.type, pair.value,
+                               representable(contraction.value())});
+            }
+        }
+    }
+    basis->primitive = std::move(primitive);
+    return basis;
+}
+
+std::shared_ptr<const SexpatMeanHessianDouble> prepareSexpatMeanHessianDouble(
+    const SexpatMeanBasisDouble& basis, const Eigen::VectorXd& position)
+{
+    const Eigen::Index n = basis.n, dof = basis.dof;
+    if (position.size() != dof || !position.allFinite()) return nullptr;
+    const SexpatCF& primitive = *basis.primitive;
+    const Coord query_position = position.transpose();
+    auto hessian = std::make_shared<SexpatMeanHessianDouble>();
+    hessian->pairs = radialPairFeatures(query_position, primitive.getConfInfo(),
+                                        primitive.farFieldRadius())
+                         .front();
+    const auto& query = hessian->pairs;
+    const auto& lengths = primitive.getAtomisticLengthScaleRef();
+    for (const auto& pair: query) {
+        if (pair.type < 0 ||
+            (lengths.size() != 1 && pair.type >= lengths.size()))
+            return nullptr;
+    }
+    const auto inverse_length = [&](Eigen::Index type) -> double {
+        return basis.inverse_lengths[static_cast<std::size_t>(
+            lengths.size() == 1 ? 0 : type)];
+    };
+
+    if (basis.fixed_vocabulary) {
+        const Eigen::Index P = basis.num_pairs;
+        if (static_cast<Eigen::Index>(query.size()) != P) return nullptr;
+        std::vector<double> inv_p(P), q_val(P);
+        std::vector<Eigen::Vector3d> two_inv_grad(P);
+        std::vector<Eigen::Index> first3(P), second3(P);
+        for (Eigen::Index p = 0; p < P; ++p) {
+            if (query[p].first != basis.pair_first[p] ||
+                query[p].second != basis.pair_second[p] ||
+                query[p].type != basis.pair_type[p])
+                return nullptr;
+            inv_p[p] = inverse_length(query[p].type);
+            q_val[p] = query[p].value;
+            two_inv_grad[p] = (2.0 * inv_p[p]) * query[p].gradient;
+            first3[p] = 3 * query[p].first;
+            second3[p] = query[p].second < dof / 3 ? 3 * query[p].second : -1;
+        }
+
+        hessian->u.resize(n, dof);
+        hessian->v.resize(n, dof);
+        hessian->kernel.resize(n);
+        hessian->weighted_scalar.resize(n);
+        std::vector<PacketTwoSum> grad_coeff_pkt(P);
+        PacketTwoSum scalar_sum_pkt;
+        Eigen::Matrix<double, kHessianBlock, Eigen::Dynamic, Eigen::ColMajor>
+            u_blk(kHessianBlock, dof);
+        Eigen::Matrix<double, kHessianBlock, Eigen::Dynamic, Eigen::ColMajor>
+            v_blk(kHessianBlock, dof);
+
+        const Eigen::Index n_blocks = (n + kHessianBlock - 1) / kHessianBlock;
+        for (Eigen::Index b_idx = 0; b_idx < n_blocks; ++b_idx) {
+            const Eigen::Index i0 = b_idx * kHessianBlock;
+            const Eigen::Index count = std::min(kHessianBlock, n - i0);
+            u_blk.setZero();
+            v_blk.setZero();
+
+            PacketTwoSum dist_comp, scalar_comp;
+            for (Eigen::Index k = 0; k < count; ++k)
+                scalar_comp.sum(k) = basis.energy_weights(i0 + k);
+
+            const double* __restrict__ val_base =
+                basis.packed_values.data() +
+                static_cast<std::size_t>(b_idx * P * kHessianBlock);
+            const double* __restrict__ c_base =
+                basis.packed_contractions.data() +
+                static_cast<std::size_t>(b_idx * P * kHessianBlock);
+
+            for (Eigen::Index p = 0; p < P; ++p) {
+                const double inv = inv_p[p];
+                const HessianPacket t_val = Eigen::Map<const HessianPacket>(
+                    val_base + p * kHessianBlock);
+                const HessianPacket c =
+                    Eigen::Map<const HessianPacket>(c_base + p * kHessianBlock);
+                const HessianPacket delta = t_val - q_val[p];
+                dist_comp.add((inv * delta) * delta);
+                scalar_comp.add((-2.0 * inv) * (delta * c));
+
+                const Eigen::Vector3d& g = two_inv_grad[p];
+                const Eigen::Index a = first3[p];
+                const Eigen::Index b = second3[p];
+                double* __restrict__ ua = u_blk.col(a).data();
+                double* __restrict__ va = v_blk.col(a).data();
+                if (b >= 0) {
+                    double* __restrict__ ub = u_blk.col(b).data();
+                    double* __restrict__ vb = v_blk.col(b).data();
+                    for (int d = 0; d < 3; ++d) {
+                        const HessianPacket u_term = delta * g(d);
+                        const HessianPacket v_term = c * g(d);
+                        Eigen::Map<HessianPacket>(ua + d * kHessianBlock) +=
+                            u_term;
+                        Eigen::Map<HessianPacket>(ub + d * kHessianBlock) -=
+                            u_term;
+                        Eigen::Map<HessianPacket>(va + d * kHessianBlock) +=
+                            v_term;
+                        Eigen::Map<HessianPacket>(vb + d * kHessianBlock) -=
+                            v_term;
+                    }
+                } else {
+                    for (int d = 0; d < 3; ++d) {
+                        const HessianPacket u_term = delta * g(d);
+                        const HessianPacket v_term = c * g(d);
+                        Eigen::Map<HessianPacket>(ua + d * kHessianBlock) +=
+                            u_term;
+                        Eigen::Map<HessianPacket>(va + d * kHessianBlock) +=
+                            v_term;
+                    }
+                }
+            }
+
+            const HessianPacket dist = dist_comp.value();
+            const HessianPacket scalar = scalar_comp.value();
+            HessianPacket kern = HessianPacket::Zero();
+            HessianPacket w_scalar = HessianPacket::Zero();
+            for (Eigen::Index k = 0; k < count; ++k) {
+                kern(k) = primitive.getMagnSigma2() * numerics::exp(-dist(k));
+                w_scalar(k) = kern(k) * scalar(k);
+            }
+            scalar_sum_pkt.add(w_scalar);
+
+            for (Eigen::Index p = 0; p < P; ++p) {
+                const HessianPacket t_val = Eigen::Map<const HessianPacket>(
+                    val_base + p * kHessianBlock);
+                const HessianPacket c =
+                    Eigen::Map<const HessianPacket>(c_base + p * kHessianBlock);
+                const HessianPacket delta = t_val - q_val[p];
+                const HessianPacket term =
+                    (2.0 * inv_p[p]) * (w_scalar * delta + kern * c);
+                grad_coeff_pkt[p].add(term);
+            }
+
+            if (count == kHessianBlock) {
+                hessian->kernel.segment<kHessianBlock>(i0) = kern.matrix();
+                hessian->weighted_scalar.segment<kHessianBlock>(i0) =
+                    w_scalar.matrix();
+                for (Eigen::Index d = 0; d < dof; ++d) {
+                    hessian->u.col(d).segment<kHessianBlock>(i0) = u_blk.col(d);
+                    hessian->v.col(d).segment<kHessianBlock>(i0) = v_blk.col(d);
+                }
+            } else {
+                hessian->kernel.segment(i0, count) = kern.head(count).matrix();
+                hessian->weighted_scalar.segment(i0, count) =
+                    w_scalar.head(count).matrix();
+                for (Eigen::Index d = 0; d < dof; ++d) {
+                    hessian->u.col(d).segment(i0, count) =
+                        u_blk.col(d).head(count);
+                    hessian->v.col(d).segment(i0, count) =
+                        v_blk.col(d).head(count);
+                }
+            }
+        }
+
+        linalg::CompensatedSum scalar_sum_red;
+        for (Eigen::Index k = 0; k < kHessianBlock; ++k) {
+            scalar_sum_red.add(scalar_sum_pkt.sum(k));
+            scalar_sum_red.add(scalar_sum_pkt.err(k));
+        }
+        const double scalar_sum = scalar_sum_red.value();
+
+        hessian->local.reserve(P);
+        for (Eigen::Index p = 0; p < P; ++p) {
+            linalg::CompensatedSum gc_red;
+            for (Eigen::Index k = 0; k < kHessianBlock; ++k) {
+                gc_red.add(grad_coeff_pkt[p].sum(k));
+                gc_red.add(grad_coeff_pkt[p].err(k));
+            }
+            const double gc = gc_red.value();
+            const auto& pair = query[p];
+            hessian->local.push_back(gc * pair.hessian -
+                                     (2.0 * scalar_sum * inv_p[p]) *
+                                         pair.gradient *
+                                         pair.gradient.transpose());
+            hessian->translation_invariant =
+                hessian->translation_invariant && pair.second < dof / 3;
+        }
+        return hessian;
+    }
+
+    std::vector<linalg::CompensatedSum> gradient_coeff(query.size());
+    hessian->u = Eigen::MatrixXd::Zero(n, dof);
+    hessian->v = Eigen::MatrixXd::Zero(n, dof);
+    hessian->kernel.resize(n);
+    hessian->weighted_scalar.resize(n);
+    linalg::CompensatedSum scalar_sum;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const auto& row = basis.cutoff_rows[i];
+        linalg::CompensatedSum distance;
+        linalg::CompensatedSum scalar;
+        scalar.add(basis.energy_weights(i));
+        forEachPairUnion(
+            row, query,
+            [&](const CutoffTrainPair* a, const CutoffPairFeature* b) {
+                const double inverse = inverse_length(a ? a->type : b->type);
+                const double delta =
+                    (a ? a->value : 0.0) - (b ? b->value : 0.0);
+                const double c = a ? a->contraction : 0.0;
+                distance.add(inverse * delta * delta);
+                scalar.add(-2.0 * inverse * delta * c);
+                if (!b) return;
+                const Eigen::Vector3d u = (2.0 * inverse * delta) * b->gradient;
+                const Eigen::Vector3d v = (2.0 * inverse * c) * b->gradient;
+                hessian->u.block<1, 3>(i, 3 * b->first) += u.transpose();
+                hessian->v.block<1, 3>(i, 3 * b->first) += v.transpose();
+                if (b->second < dof / 3) {
+                    hessian->u.block<1, 3>(i, 3 * b->second) -= u.transpose();
+                    hessian->v.block<1, 3>(i, 3 * b->second) -= v.transpose();
+                }
+            });
+        const double dist_val = distance.value();
+        const double scalar_val = scalar.value();
+        const double kernel =
+            primitive.getMagnSigma2() * numerics::exp(-dist_val);
+        hessian->kernel(i) = kernel;
+        hessian->weighted_scalar(i) = kernel * scalar_val;
+        scalar_sum.add(kernel * scalar_val);
+        forEachPairUnion(
+            row, query,
+            [&](const CutoffTrainPair* a, const CutoffPairFeature* b) {
+                if (!b) return;
+                const auto p = static_cast<std::size_t>(b - query.data());
+                const double inverse = inverse_length(b->type);
+                const double delta = (a ? a->value : 0.0) - b->value;
+                const double c = a ? a->contraction : 0.0;
+                const double factor = 2.0 * inverse * kernel;
+                gradient_coeff[p].add(factor * (delta * scalar_val + c));
+            });
+    }
+    const double total_scalar = scalar_sum.value();
+    hessian->local.reserve(query.size());
+    for (std::size_t p = 0; p < query.size(); ++p) {
+        const auto& pair = query[p];
+        hessian->local.push_back(
+            gradient_coeff[p].value() * pair.hessian -
+            (2.0 * total_scalar * inverse_length(pair.type)) * pair.gradient *
+                pair.gradient.transpose());
+        hessian->translation_invariant =
+            hessian->translation_invariant && pair.second < dof / 3;
+    }
+    return hessian;
+}
+
+bool applySexpatMeanHessianDouble(const SexpatMeanHessianDouble& hessian,
+                                  Eigen::Index dof,
+                                  const Eigen::VectorXd& direction,
+                                  Eigen::VectorXd& action)
+{
+    if (direction.size() != dof || !direction.allFinite()) return false;
+    Eigen::VectorXd velocity = direction;
+    // Relative velocities preserve the exact translation nullspace
+    // even when fitted Hermite coefficients strongly cancel.
+    if (hessian.translation_invariant) {
+        const Eigen::Vector3d reference = velocity.head<3>();
+        for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
+            velocity.segment<3>(3 * atom) -= reference;
+    }
+    const Eigen::VectorXd ud = hessian.u * velocity;
+    const Eigen::VectorXd vd = hessian.v * velocity;
+    const Eigen::VectorXd left = (hessian.weighted_scalar.array() * ud.array() +
+                                  hessian.kernel.array() * vd.array())
+                                     .matrix();
+    const Eigen::VectorXd right =
+        (hessian.kernel.array() * ud.array()).matrix();
+    action.noalias() = hessian.u.transpose() * left;
+    action.noalias() += hessian.v.transpose() * right;
+    for (std::size_t p = 0; p < hessian.pairs.size(); ++p) {
+        const auto& pair = hessian.pairs[p];
+        Eigen::Vector3d relative = velocity.segment<3>(3 * pair.first);
+        if (pair.second < dof / 3)
+            relative -= velocity.segment<3>(3 * pair.second);
+        const Eigen::Vector3d contribution = hessian.local[p] * relative;
+        action.segment<3>(3 * pair.first) += contribution;
+        if (pair.second < dof / 3)
+            action.segment<3>(3 * pair.second) -= contribution;
+    }
+    return action.allFinite();
+}
+
+bool assembleSexpatMeanHessianDouble(const SexpatMeanHessianDouble& hessian,
+                                     Eigen::Index dof, Eigen::MatrixXd& result)
+{
+    const Eigen::MatrixXd left =
+        hessian.weighted_scalar.asDiagonal() * hessian.u +
+        hessian.kernel.asDiagonal() * hessian.v;
+    result.noalias() = hessian.u.transpose() * left;
+    result.noalias() +=
+        hessian.v.transpose() * (hessian.kernel.asDiagonal() * hessian.u);
+    for (std::size_t p = 0; p < hessian.pairs.size(); ++p) {
+        const auto& pair = hessian.pairs[p];
+        const Eigen::Matrix3d& block = hessian.local[p];
+        const Eigen::Index a = 3 * pair.first, b = 3 * pair.second;
+        result.block<3, 3>(a, a) += block;
+        if (pair.second < dof / 3) {
+            result.block<3, 3>(a, b) -= block;
+            result.block<3, 3>(b, a) -= block;
+            result.block<3, 3>(b, b) += block;
+        }
+    }
+    // The action applies H to velocities relative to the first atom; the
+    // dense columns are H (I - E_0) for the same exact translation nullspace.
+    if (hessian.translation_invariant) {
+        Eigen::MatrixXd translation = Eigen::MatrixXd::Zero(dof, 3);
+        for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
+            translation += result.middleCols(3 * atom, 3);
+        result.leftCols(3) -= translation;
+    }
+    return result.allFinite();
+}
+
+std::shared_ptr<const SexpatMeanBasisLong> prepareSexpatMeanBasisLong(
+    const SexpatCF& source, const Eigen::MatrixXd& training,
+    const Eigen::VectorXd& weights)
+{
+    if (!validSexpatHessianInputs(source, training, weights)) return nullptr;
+    const Eigen::Index n = training.rows(), dof = training.cols();
+    auto primitive = std::make_shared<SexpatCF>(source);
+    primitive->clearDistanceCache();
+    auto basis = std::make_shared<SexpatMeanBasisLong>();
+    basis->n = n;
+    basis->dof = dof;
+    basis->rows = radialPairFeatures(training, primitive->getConfInfo(),
                                      primitive->farFieldRadius());
+    const auto& lengths = primitive->getAtomisticLengthScaleRef();
     basis->energy_weights = weights.head(n);
     basis->gradient_weights.resize(n);
     for (Eigen::Index i = 0; i < n; ++i) {
         auto& contractions = basis->gradient_weights[i];
         for (const auto& pair: basis->rows[i]) {
+            if (pair.type < 0 ||
+                (lengths.size() != 1 && pair.type >= lengths.size()))
+                return nullptr;
             long double contraction = 0.0L;
             for (Eigen::Index d = 0; d < 3; ++d) {
                 const long double first =
@@ -231,136 +809,247 @@ KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
             contractions.push_back(contraction);
         }
     }
-    using Vector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
-    using Matrix = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
-    using Vector3 = Eigen::Matrix<long double, 3, 1>;
-    using Matrix3 = Eigen::Matrix<long double, 3, 3>;
-    struct Hessian {
-        CutoffPairFeatures pairs;
-        std::vector<Matrix3> local;
-        Matrix u, v;
-        Vector kernel, weighted_scalar;
-        bool translation_invariant = true;
+    basis->primitive = std::move(primitive);
+    return basis;
+}
+
+std::shared_ptr<const SexpatMeanHessianLong> prepareSexpatMeanHessianLong(
+    const SexpatMeanBasisLong& basis, const Eigen::VectorXd& position)
+{
+    const Eigen::Index n = basis.n, dof = basis.dof;
+    if (position.size() != dof || !position.allFinite()) return nullptr;
+    const SexpatCF& primitive = *basis.primitive;
+    const Coord query_position = position.transpose();
+    auto hessian = std::make_shared<SexpatMeanHessianLong>();
+    hessian->pairs = radialPairFeatures(query_position, primitive.getConfInfo(),
+                                        primitive.farFieldRadius())
+                         .front();
+    const auto& query = hessian->pairs;
+    // The energy and gradient kernel contracts with the atomistic pair
+    // length. getLengthScaleRef() is the chart length once a manifold
+    // chart is fitted, and that scale is not this kernel.
+    const auto& lengths = primitive.getAtomisticLengthScaleRef();
+    for (const auto& pair: query) {
+        if (pair.type < 0 ||
+            (lengths.size() != 1 && pair.type >= lengths.size()))
+            return nullptr;
+    }
+    std::vector<long double> gradient_coeff(query.size(), 0.0L);
+    hessian->u = LongMatrix::Zero(n, dof);
+    hessian->v = LongMatrix::Zero(n, dof);
+    hessian->kernel.resize(n);
+    hessian->weighted_scalar.resize(n);
+    long double scalar_sum = 0.0L;
+    const auto inverse_length = [&](Eigen::Index type) -> long double {
+        const long double length =
+            lengths.data()[lengths.size() == 1 ? 0 : type];
+        return 1.0L / (length * length);
     };
-    return [primitive = std::shared_ptr<const SexpatCF>(std::move(primitive)),
-            basis = std::shared_ptr<const Basis>(std::move(basis)), n,
-            dof](const Eigen::VectorXd& position) -> HessianAction {
-        if (position.size() != dof || !position.allFinite()) return {};
-        const Coord query_position = position.transpose();
-        auto hessian = std::make_shared<Hessian>();
-        hessian->pairs =
-            radialPairFeatures(query_position, primitive->conf_info,
-                               primitive->farFieldRadius())
-                .front();
-        const auto& query = hessian->pairs;
-        const auto& lengths = primitive->lengthScale;
-        std::vector<long double> gradient_coeff(query.size(), 0.0L);
-        hessian->u = Matrix::Zero(n, dof);
-        hessian->v = Matrix::Zero(n, dof);
-        hessian->kernel.resize(n);
-        hessian->weighted_scalar.resize(n);
-        long double scalar_sum = 0.0L;
-        const auto inverse_length = [&](Eigen::Index type) -> long double {
-            if (lengths.size() != 1 && type >= lengths.size()) return 0.0L;
-            const long double length =
-                lengths.data()[lengths.size() == 1 ? 0 : type];
-            return 1.0L / (length * length);
-        };
-        for (Eigen::Index i = 0; i < n; ++i) {
-            const auto& row = basis->rows[i];
-            const auto& contractions = basis->gradient_weights[i];
-            long double distance = 0.0L, scalar = basis->energy_weights(i);
-            forEachCutoffPair(
-                row, query,
-                [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
-                    const long double inverse =
-                        inverse_length(a ? a->type : b->type);
-                    const long double delta =
-                        (a ? a->value : 0.0L) - (b ? b->value : 0.0L);
-                    const long double c =
-                        a ? contractions[a - row.data()] : 0.0L;
-                    distance += inverse * delta * delta;
-                    scalar -= 2.0L * inverse * delta * c;
-                    if (!b) return;
-                    const Vector3 u = (2.0L * inverse * delta) *
-                                      b->gradient.cast<long double>();
-                    const Vector3 v =
-                        (2.0L * inverse * c) * b->gradient.cast<long double>();
-                    hessian->u.block<1, 3>(i, 3 * b->first) += u.transpose();
-                    hessian->v.block<1, 3>(i, 3 * b->first) += v.transpose();
-                    if (b->second < dof / 3) {
-                        hessian->u.block<1, 3>(i, 3 * b->second) -=
-                            u.transpose();
-                        hessian->v.block<1, 3>(i, 3 * b->second) -=
-                            v.transpose();
-                    }
-                });
-            const long double kernel =
-                primitive->magnSigma2 * numerics::exp(-distance);
-            hessian->kernel(i) = kernel;
-            hessian->weighted_scalar(i) = kernel * scalar;
-            scalar_sum += kernel * scalar;
-            forEachCutoffPair(
-                row, query,
-                [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
-                    if (!b) return;
-                    const auto p = b - query.data();
-                    const long double inverse = inverse_length(b->type);
-                    const long double delta = (a ? a->value : 0.0L) - b->value;
-                    const long double c =
-                        a ? contractions[a - row.data()] : 0.0L;
-                    const long double factor = 2.0L * inverse * kernel;
-                    gradient_coeff[p] += factor * (delta * scalar + c);
-                });
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const auto& row = basis.rows[i];
+        const auto& contractions = basis.gradient_weights[i];
+        long double distance = 0.0L, scalar = basis.energy_weights(i);
+        forEachCutoffPair(
+            row, query,
+            [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
+                const long double inverse =
+                    inverse_length(a ? a->type : b->type);
+                const long double delta =
+                    (a ? a->value : 0.0L) - (b ? b->value : 0.0L);
+                const long double c = a ? contractions[a - row.data()] : 0.0L;
+                distance += inverse * delta * delta;
+                scalar -= 2.0L * inverse * delta * c;
+                if (!b) return;
+                const LongVector3 u =
+                    (2.0L * inverse * delta) * b->gradient.cast<long double>();
+                const LongVector3 v =
+                    (2.0L * inverse * c) * b->gradient.cast<long double>();
+                hessian->u.block<1, 3>(i, 3 * b->first) += u.transpose();
+                hessian->v.block<1, 3>(i, 3 * b->first) += v.transpose();
+                if (b->second < dof / 3) {
+                    hessian->u.block<1, 3>(i, 3 * b->second) -= u.transpose();
+                    hessian->v.block<1, 3>(i, 3 * b->second) -= v.transpose();
+                }
+            });
+        const long double kernel =
+            primitive.getMagnSigma2() * numerics::exp(-distance);
+        hessian->kernel(i) = kernel;
+        hessian->weighted_scalar(i) = kernel * scalar;
+        scalar_sum += kernel * scalar;
+        forEachCutoffPair(
+            row, query,
+            [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
+                if (!b) return;
+                const auto p = b - query.data();
+                const long double inverse = inverse_length(b->type);
+                const long double delta = (a ? a->value : 0.0L) - b->value;
+                const long double c = a ? contractions[a - row.data()] : 0.0L;
+                const long double factor = 2.0L * inverse * kernel;
+                gradient_coeff[p] += factor * (delta * scalar + c);
+            });
+    }
+    for (std::size_t p = 0; p < query.size(); ++p) {
+        const auto& pair = query[p];
+        hessian->local.push_back(
+            gradient_coeff[p] * pair.hessian.cast<long double>() -
+            (2.0L * scalar_sum * inverse_length(pair.type)) *
+                pair.gradient.cast<long double>() *
+                pair.gradient.cast<long double>().transpose());
+        hessian->translation_invariant =
+            hessian->translation_invariant && pair.second < dof / 3;
+    }
+    return hessian;
+}
+
+bool applySexpatMeanHessianLong(const SexpatMeanHessianLong& hessian,
+                                Eigen::Index dof,
+                                const Eigen::VectorXd& direction,
+                                Eigen::VectorXd& action)
+{
+    if (direction.size() != dof || !direction.allFinite()) return false;
+    LongVector velocity = direction.cast<long double>();
+    // Relative velocities preserve the exact translation nullspace
+    // even when fitted Hermite coefficients strongly cancel.
+    if (hessian.translation_invariant) {
+        const LongVector3 reference = velocity.head<3>();
+        for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
+            velocity.segment<3>(3 * atom) -= reference;
+    }
+    const LongVector ud = hessian.u * velocity;
+    const LongVector vd = hessian.v * velocity;
+    const LongVector left = (hessian.weighted_scalar.array() * ud.array() +
+                             hessian.kernel.array() * vd.array())
+                                .matrix();
+    const LongVector right = (hessian.kernel.array() * ud.array()).matrix();
+    LongVector result =
+        hessian.u.transpose() * left + hessian.v.transpose() * right;
+    for (std::size_t p = 0; p < hessian.pairs.size(); ++p) {
+        const auto& pair = hessian.pairs[p];
+        LongVector3 relative = velocity.segment<3>(3 * pair.first);
+        if (pair.second < dof / 3)
+            relative -= velocity.segment<3>(3 * pair.second);
+        const LongVector3 contribution = hessian.local[p] * relative;
+        result.segment<3>(3 * pair.first) += contribution;
+        if (pair.second < dof / 3)
+            result.segment<3>(3 * pair.second) -= contribution;
+    }
+    action = result.cast<double>();
+    return action.allFinite();
+}
+
+bool assembleSexpatMeanHessianLong(const SexpatMeanHessianLong& hessian,
+                                   Eigen::Index dof, Eigen::MatrixXd& result)
+{
+    const Eigen::MatrixXd u = hessian.u.cast<double>();
+    const Eigen::MatrixXd v = hessian.v.cast<double>();
+    const Eigen::VectorXd kernel = hessian.kernel.cast<double>();
+    const Eigen::VectorXd scalar = hessian.weighted_scalar.cast<double>();
+    const Eigen::MatrixXd left =
+        scalar.asDiagonal() * u + kernel.asDiagonal() * v;
+    result.noalias() = u.transpose() * left;
+    result.noalias() += v.transpose() * (kernel.asDiagonal() * u);
+    for (std::size_t p = 0; p < hessian.pairs.size(); ++p) {
+        const auto& pair = hessian.pairs[p];
+        const Eigen::Matrix3d block = hessian.local[p].cast<double>();
+        const Eigen::Index a = 3 * pair.first, b = 3 * pair.second;
+        result.block<3, 3>(a, a) += block;
+        if (pair.second < dof / 3) {
+            result.block<3, 3>(a, b) -= block;
+            result.block<3, 3>(b, a) -= block;
+            result.block<3, 3>(b, b) += block;
         }
-        for (std::size_t p = 0; p < query.size(); ++p) {
-            const auto& pair = query[p];
-            hessian->local.push_back(
-                gradient_coeff[p] * pair.hessian.cast<long double>() -
-                (2.0L * scalar_sum * inverse_length(pair.type)) *
-                    pair.gradient.cast<long double>() *
-                    pair.gradient.cast<long double>().transpose());
-            hessian->translation_invariant =
-                hessian->translation_invariant && pair.second < dof / 3;
-        }
-        // H = sum_i k_i(s_i u_i u_i^T + v_i u_i^T + u_i v_i^T)
-        //     + sparse radial blocks. The query preparation forms the
-        // exponentials and pair contractions once for this linear operator.
-        return [hessian = std::shared_ptr<const Hessian>(std::move(hessian)),
-                dof](const Eigen::VectorXd& direction,
-                     Eigen::VectorXd& action) {
-            if (direction.size() != dof || !direction.allFinite()) return false;
-            Vector velocity = direction.cast<long double>();
-            // Relative velocities preserve the exact translation nullspace
-            // even when fitted Hermite coefficients strongly cancel.
-            if (hessian->translation_invariant) {
-                const Vector3 reference = velocity.head<3>();
-                for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
-                    velocity.segment<3>(3 * atom) -= reference;
-            }
-            const Vector ud = hessian->u * velocity;
-            const Vector vd = hessian->v * velocity;
-            const Vector left = (hessian->weighted_scalar.array() * ud.array() +
-                                 hessian->kernel.array() * vd.array())
-                                    .matrix();
-            const Vector right =
-                (hessian->kernel.array() * ud.array()).matrix();
-            Vector result =
-                hessian->u.transpose() * left + hessian->v.transpose() * right;
-            for (std::size_t p = 0; p < hessian->pairs.size(); ++p) {
-                const auto& pair = hessian->pairs[p];
-                Vector3 relative = velocity.segment<3>(3 * pair.first);
-                if (pair.second < dof / 3)
-                    relative -= velocity.segment<3>(3 * pair.second);
-                const Vector3 contribution = hessian->local[p] * relative;
-                result.segment<3>(3 * pair.first) += contribution;
-                if (pair.second < dof / 3)
-                    result.segment<3>(3 * pair.second) -= contribution;
-            }
-            action = result.cast<double>();
-            return action.allFinite();
+    }
+    // The action applies H to velocities relative to the first atom; the
+    // dense columns are H (I - E_0) for the same exact translation nullspace.
+    if (hessian.translation_invariant) {
+        Eigen::MatrixXd translation = Eigen::MatrixXd::Zero(dof, 3);
+        for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
+            translation += result.middleCols(3 * atom, 3);
+        result.leftCols(3) -= translation;
+    }
+    return result.allFinite();
+}
+
+}  // namespace
+
+Sexpat::MeanHessianMatrixFunction Sexpat::prepareMeanHessianMatrix(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    if (hessian_precision_ != HessianPrecision::Double &&
+        hessian_precision_ != HessianPrecision::LongDouble)
+        return {};
+    if (primitive_->getMagnSigma2() == 0.0)
+        return validSexpatHessianInputs(*primitive_, training, weights)
+                   ? zeroSexpatMeanHessianMatrix(training.cols())
+                   : MeanHessianMatrixFunction{};
+    if (hessian_precision_ == HessianPrecision::Double) {
+        auto basis =
+            prepareSexpatMeanBasisDouble(*primitive_, training, weights);
+        if (!basis) return {};
+        return [basis = std::move(basis)](const Eigen::VectorXd& position,
+                                          Eigen::MatrixXd& hessian) {
+            const auto prepared =
+                prepareSexpatMeanHessianDouble(*basis, position);
+            return prepared && assembleSexpatMeanHessianDouble(
+                                   *prepared, basis->dof, hessian);
         };
-    };
+    }
+    if (hessian_precision_ == HessianPrecision::LongDouble) {
+        auto basis = prepareSexpatMeanBasisLong(*primitive_, training, weights);
+        if (!basis) return {};
+        return [basis = std::move(basis)](const Eigen::VectorXd& position,
+                                          Eigen::MatrixXd& hessian) {
+            const auto prepared =
+                prepareSexpatMeanHessianLong(*basis, position);
+            return prepared && assembleSexpatMeanHessianLong(
+                                   *prepared, basis->dof, hessian);
+        };
+    }
+    return {};
+}
+
+KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    if (hessian_precision_ != HessianPrecision::Double &&
+        hessian_precision_ != HessianPrecision::LongDouble)
+        return {};
+    if (primitive_->getMagnSigma2() == 0.0)
+        return validSexpatHessianInputs(*primitive_, training, weights)
+                   ? zeroSexpatMeanHessian(training.cols())
+                   : MeanHessianPreparation{};
+    if (hessian_precision_ == HessianPrecision::Double) {
+        auto basis =
+            prepareSexpatMeanBasisDouble(*primitive_, training, weights);
+        if (!basis) return {};
+        return [basis = std::move(basis)](
+                   const Eigen::VectorXd& position) -> HessianAction {
+            auto hessian = prepareSexpatMeanHessianDouble(*basis, position);
+            if (!hessian) return {};
+            return
+                [hessian = std::move(hessian), dof = basis->dof](
+                    const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+                    return applySexpatMeanHessianDouble(*hessian, dof,
+                                                        direction, action);
+                };
+        };
+    }
+    if (hessian_precision_ == HessianPrecision::LongDouble) {
+        auto basis = prepareSexpatMeanBasisLong(*primitive_, training, weights);
+        if (!basis) return {};
+        return [basis = std::move(basis)](
+                   const Eigen::VectorXd& position) -> HessianAction {
+            auto hessian = prepareSexpatMeanHessianLong(*basis, position);
+            if (!hessian) return {};
+            return
+                [hessian = std::move(hessian), dof = basis->dof](
+                    const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+                    return applySexpatMeanHessianLong(*hessian, dof, direction,
+                                                      action);
+                };
+        };
+    }
+    return {};
 }
 
 KernelOperator::MeanFunction Sexpat::prepareMean(
