@@ -2831,4 +2831,147 @@ TEST(CapiHarmonicPrefactor, RefinedOracleRunsWithoutTheModelLock)
     EXPECT_EQ(probe.other.get(), GPR_SUCCESS);
 }
 
+TEST(CapiHarmonicPrefactor, MeasuredWithModelMatchesRefinedGeometryRules)
+{
+    // 1. C API MEASURED with an anchored (frozen-atom) model applies the same
+    //    geometry projection rules as REFINED (n_projected == 0, n_modes == 3),
+    //    while model == nullptr keeps the caller's projection flags.
+    const std::vector<double> x0 = {0.2, -0.1, 0.4};
+    const int frozen_flags[2] = {0, 1};
+    const double ref_positions[6] = {0.2, -0.1, 0.4, 2.0, 0.0, 0.0};
+    gpr_atoms_config_t acfg = gpr_atoms_config_defaults();
+    acfg.n_atoms_total = 2;
+    acfg.is_frozen = frozen_flags;
+    acfg.positions = ref_positions;
+
+    Model anchored;
+    anchored.atoms = gpr_atoms_create(&acfg);
+    ASSERT_NE(anchored.atoms, nullptr) << gpr_last_error();
+    gpr_model_config_t mcfg = gpr_model_config_defaults();
+    mcfg.max_iter = 30;
+    anchored.model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_EQ(gpr_model_init(anchored.model, &mcfg, anchored.atoms),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    const int n_train = 5;
+    std::vector<double> R, E, G(static_cast<std::size_t>(n_train) * 3);
+    for (int i = 0; i < n_train; ++i) {
+        std::vector<double> pt = x0;
+        if (i > 0)
+            for (int k = 0; k < 3; ++k)
+                pt[k] += 0.05 * std::sin(1.0 + 0.7 * i * (k + 1));
+        double e = 0.0;
+        harmonicBowl(3, pt.data(), &e,
+                     G.data() + static_cast<std::size_t>(i) * 3, nullptr);
+        R.insert(R.end(), pt.begin(), pt.end());
+        E.push_back(e);
+    }
+    ASSERT_EQ(gpr_model_train(anchored.model, R.data(), E.data(), G.data(),
+                              n_train, 3),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    gpr_htst_options_t refined_opts = gpr_htst_options_defaults();
+    gpr_htst_options_t measured_opts = withMode(GPR_HTST_MEASURED);
+    ASSERT_EQ(measured_opts.project_translation, 1);
+    ASSERT_EQ(measured_opts.project_rotation, 1);
+
+    gpr_htst_half_t half_refined = freshHalf();
+    ASSERT_EQ(gpr_htst_half(anchored.model, harmonicBowl, nullptr,
+                            &refined_opts, nullptr, 0, x0.data(), 3,
+                            GPR_HTST_MINIMUM, nullptr, nullptr, &half_refined),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    gpr_htst_half_t half_measured = freshHalf();
+    ASSERT_EQ(gpr_htst_half(anchored.model, harmonicBowl, nullptr,
+                            &measured_opts, nullptr, 0, x0.data(), 3,
+                            GPR_HTST_MINIMUM, nullptr, nullptr, &half_measured),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(half_refined.status, GPR_HTST_OK);
+    EXPECT_EQ(half_measured.status, GPR_HTST_OK);
+    EXPECT_EQ(half_refined.n_projected, 0);
+    EXPECT_EQ(half_measured.n_projected, 0);
+    EXPECT_EQ(half_refined.n_modes, 3);
+    EXPECT_EQ(half_measured.n_modes, 3);
+    EXPECT_NEAR(half_measured.ln_sum, half_refined.ln_sum, 1e-6);
+
+    gpr_htst_half_t no_model = freshHalf();
+    ASSERT_EQ(gpr_htst_half(nullptr, harmonicBowl, nullptr, &measured_opts,
+                            nullptr, 0, x0.data(), 3, GPR_HTST_MINIMUM, nullptr,
+                            nullptr, &no_model),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(no_model.n_projected, 3);
+    EXPECT_EQ(no_model.n_modes, 0);
+
+    // 2. Non-null dead handle in MEASURED mode is rejected cleanly.
+    gpr_model_t dead = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(dead, nullptr);
+    gpr_model_destroy(dead);
+    gpr_htst_half_t dead_half = freshHalf();
+    EXPECT_EQ(gpr_htst_half(dead, harmonicBowl, nullptr, &measured_opts,
+                            nullptr, 0, x0.data(), 3, GPR_HTST_MINIMUM, nullptr,
+                            nullptr, &dead_half),
+              GPR_ERR_NULL_HANDLE);
+
+    // 3. Periodic MIC cell drops rotation projection while keeping translations
+    //    for both refined() and measured() via geometryOptions().
+    gpr::AtomsConfiguration periodic_cfg;
+    periodic_cfg.n_pt = 1;
+    periodic_cfg.pairtype.resize(1, 1);
+    periodic_cfg.pairtype.setZero();
+    periodic_cfg.atoms_mov.type.resize(1, 3);
+    periodic_cfg.atoms_mov.type.setZero();
+    periodic_cfg.is_frozen.resize(1, 3);
+    periodic_cfg.is_frozen.setConstant(MOVING_ATOM);
+    periodic_cfg.atomicNrs.resize(1, 3);
+    periodic_cfg.atomicNrs.setOnes();
+    periodic_cfg.id.resize(1, 3);
+    periodic_cfg.id << 0, 1, 2;
+    periodic_cfg.cell[0] = periodic_cfg.cell[4] = periodic_cfg.cell[8] = 20.0;
+
+    Eigen::VectorXd x_per(9);
+    x_per << 0.0, 0.0, 0.0, 1.5, 0.1, 0.0, 0.1, 1.4, 0.2;
+    const auto bowl_grad = [](const Eigen::VectorXd& p) -> Eigen::VectorXd {
+        return p;
+    };
+    gpr::Observation obs;
+    obs.R.resize(5, 9);
+    obs.E.resize(5, 1);
+    obs.G.resize(5, 9);
+    for (int i = 0; i < 5; ++i) {
+        Eigen::VectorXd pt = x_per;
+        if (i > 0)
+            for (int k = 0; k < 9; ++k)
+                pt(k) += 0.05 * std::sin(1.0 + 0.7 * i * (k + 1));
+        obs.R.row(i) = pt.transpose();
+        obs.E(i, 0) = 0.5 * pt.squaredNorm();
+        obs.G.row(i) = pt.transpose();
+    }
+    gpr::InputParameters params = gpr::htst::searchParameters();
+    params.max_iter.value = 30;
+    gpr::GaussianProcessRegression gp_per;
+    gp_per.initialize(params, periodic_cfg);
+    gp_per.setUseZBLPriorMean(false);
+    gp_per.setUseFFPriorMean(false);
+    gp_per.setHyperparameters(obs, periodic_cfg);
+    gp_per.optimize(obs);
+
+    const gpr::htst::Options defaults{};
+    const gpr::htst::Half per_refined = gpr::htst::refined(
+        gp_per, bowl_grad, x_per, gpr::htst::Kind::Minimum, defaults);
+    const gpr::htst::Half per_measured = gpr::htst::measured(
+        bowl_grad, x_per, gpr::htst::Kind::Minimum,
+        gpr::htst::geometryOptions(defaults, gp_per.getAtomsConfig(),
+                                   x_per.size()));
+    EXPECT_EQ(per_refined.status, gpr::htst::Status::Ok);
+    EXPECT_EQ(per_measured.status, gpr::htst::Status::Ok);
+    EXPECT_EQ(per_refined.n_projected, 3);
+    EXPECT_EQ(per_measured.n_projected, 3);
+    EXPECT_EQ(per_refined.n_modes, 6);
+    EXPECT_EQ(per_measured.n_modes, 6);
+    EXPECT_NEAR(per_measured.ln_sum, per_refined.ln_sum, 1e-6);
+}
+
 }  // namespace

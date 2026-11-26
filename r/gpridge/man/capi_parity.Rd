@@ -53,6 +53,7 @@
 \alias{neb_config_defaults}
 \alias{neb_request_index_certificate}
 \alias{neb_request_sidpp}
+\alias{neb_request_vibrational_stencil}
 \alias{neb_search_gp}
 \alias{neb_search_gp_potential}
 \alias{neb_search_local_potential}
@@ -155,6 +156,7 @@ oracle_muller_brown(xy)
 oracle_leps(r)
 neb_request_index_certificate(enable, step = 0)
 neb_request_sidpp(enable)
+neb_request_vibrational_stencil(mode)
 neb_search_potential(pot, atomic_numbers, box, reactant, product, n_images, mode = NULL, max_outer_iter = NULL, conv_tol = NULL, verbose = NULL)
 neb_search_gp(oracle, atoms, reactant, product, n_images, mode = "gp_oie", max_outer_iter = NULL, conv_tol = NULL, verbose = NULL)
 neb_search_gp_potential(pot, atoms, reactant, product, n_images, box = NULL, mode = "gp_oie", max_outer_iter = NULL, conv_tol = NULL, verbose = NULL)

@@ -295,6 +295,7 @@ real(c_double) :: es_t_min = 0.15d0
 real(c_double) :: es_delta_explore = 0.35d0
 integer(c_int) :: es_half_life = 50
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: vibrational_stencil = 0
 #+end_src
 
 ** ~DimerReport~
@@ -461,6 +462,7 @@ integer(c_int) :: cycles = 2
 integer(c_int) :: sweep = 0
 integer(c_int) :: force_stop_certificate = 0
 real(c_double) :: certificate_step = 0.0d0
+integer(c_int) :: vibrational_stencil = 0
 #+end_src
 
 ** ~PeriodicBandConfig~
@@ -2393,6 +2395,17 @@ Select SIDPP (true) or classic IDPP (false) for the next NEB search on this thre
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
   logical, intent(in) :: enable
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_neb_request_vibrational_stencil~
+
+Stencil of the next non-local NEB search on this thread. mode 0 measures every coordinate; mode 1 measures the vibrational directions. A local or periodic band takes LocalBandConfig instead.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_neb_request_vibrational_stencil(mode, stat, errmsg)
+  integer, intent(in) :: mode
   integer, intent(out), optional :: stat
   character(len=*), intent(inout), optional :: errmsg
 #+end_src

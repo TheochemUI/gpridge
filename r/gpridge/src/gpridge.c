@@ -1100,7 +1100,7 @@ static SEXP gpridge_ocineb_config_defaults(void)
 static SEXP gpridge_local_band_config_defaults(void)
 {
     gpr_local_band_config_t c = gpr_local_band_config_defaults();
-    const char* names[30] = {"fraction",
+    const char* names[31] = {"fraction",
                              "radius",
                              "window",
                              "trust",
@@ -1129,8 +1129,9 @@ static SEXP gpridge_local_band_config_defaults(void)
                              "cycles",
                              "sweep",
                              "force_stop_certificate",
-                             "certificate_step"};
-    SEXP elts[30], out;
+                             "certificate_step",
+                             "vibrational_stencil"};
+    SEXP elts[31], out;
     PROTECT(elts[0] = scalar_real(c.fraction));
     PROTECT(elts[1] = scalar_real(c.radius));
     PROTECT(elts[2] = scalar_int(c.window));
@@ -1161,8 +1162,9 @@ static SEXP gpridge_local_band_config_defaults(void)
     PROTECT(elts[27] = scalar_int(c.sweep));
     PROTECT(elts[28] = scalar_int(c.force_stop_certificate));
     PROTECT(elts[29] = scalar_real(c.certificate_step));
-    PROTECT(out = named_list(names, elts, 30));
-    UNPROTECT(31);
+    PROTECT(elts[30] = scalar_int(c.vibrational_stencil));
+    PROTECT(out = named_list(names, elts, 31));
+    UNPROTECT(32);
     return out;
 }
 
@@ -1190,7 +1192,7 @@ static SEXP gpridge_periodic_band_config_defaults(void)
 static SEXP gpridge_dimer_config_defaults(void)
 {
     gpr_dimer_config_t c = gpr_dimer_config_defaults();
-    const char* names[43] = {"dimer_sep",
+    const char* names[44] = {"dimer_sep",
                              "T_dimer",
                              "conv_norm",
                              "T_anglerot_init",
@@ -1232,8 +1234,9 @@ static SEXP gpridge_dimer_config_defaults(void)
                              "es_t_min",
                              "es_delta_explore",
                              "es_half_life",
-                             "use_ff_prior_mean"};
-    SEXP elts[43], out;
+                             "use_ff_prior_mean",
+                             "vibrational_stencil"};
+    SEXP elts[44], out;
     PROTECT(elts[0] = scalar_real(c.dimer_sep));
     PROTECT(elts[1] = scalar_real(c.T_dimer));
     PROTECT(elts[2] = scalar_int((int)c.conv_norm));
@@ -1278,8 +1281,9 @@ static SEXP gpridge_dimer_config_defaults(void)
     PROTECT(elts[40] = scalar_real(c.es_delta_explore));
     PROTECT(elts[41] = scalar_int(c.es_half_life));
     PROTECT(elts[42] = scalar_int(c.use_ff_prior_mean));
-    PROTECT(out = named_list(names, elts, 43));
-    UNPROTECT(44);
+    PROTECT(elts[43] = scalar_int(c.vibrational_stencil));
+    PROTECT(out = named_list(names, elts, 44));
+    UNPROTECT(45);
     return out;
 }
 
@@ -3519,6 +3523,13 @@ static SEXP gpridge_neb_request_sidpp(SEXP enable)
     return R_NilValue;
 }
 
+static SEXP gpridge_neb_request_vibrational_stencil(SEXP mode)
+{
+    int status = gpr_neb_request_vibrational_stencil(require_int(mode));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
 static SEXP gpridge_neb_search_potential(SEXP pot, SEXP atomic_numbers,
                                          SEXP box, SEXP reactant, SEXP product,
                                          SEXP n_images, SEXP mode,
@@ -4443,6 +4454,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_neb_request_index_certificate",
      (DL_FUNC)&gpridge_neb_request_index_certificate, 2},
     {"gpridge_neb_request_sidpp", (DL_FUNC)&gpridge_neb_request_sidpp, 1},
+    {"gpridge_neb_request_vibrational_stencil",
+     (DL_FUNC)&gpridge_neb_request_vibrational_stencil, 1},
     {"gpridge_minimize_request_max_inner_steps",
      (DL_FUNC)&gpridge_minimize_request_max_inner_steps, 1},
     {"gpridge_neb_search", (DL_FUNC)&gpridge_neb_search, 8},

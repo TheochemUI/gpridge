@@ -1828,6 +1828,12 @@ function neb_request_sidpp(enable::Bool)
     return nothing
 end
 
+function neb_request_vibrational_stencil(mode::Integer)
+    check(ccall((:gpr_neb_request_vibrational_stencil, lib[]), Cint, (Cint,),
+                Cint(mode)))
+    return nothing
+end
+
 function neb_search_potential(pot::Potential, atomic_numbers::AbstractVector{<:Integer},
                               box::AbstractVector{<:Real}, reactant, product;
                               n_images::Integer, mode=nothing, max_outer_iter=nothing,

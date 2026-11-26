@@ -147,6 +147,7 @@ gpr_neb_result_oracle_calls
 gpr_neb_result_outer_iterations
 gpr_neb_request_index_certificate
 gpr_neb_request_sidpp
+gpr_neb_request_vibrational_stencil
 gpr_neb_result_prefactor
 gpr_neb_result_prefactor_checked
 gpr_neb_result_report

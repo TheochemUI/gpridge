@@ -286,6 +286,10 @@ VarianceArm.psisRandom @1
 IrcSaddleHessian.measured @0
 IrcSaddleHessian.model @1
 NebParams.ircSaddleHessian @40 IrcSaddleHessian
+VibrationalStencil.full @0
+VibrationalStencil.vibrational @1
+NebParams.vibrationalStencil @41 VibrationalStencil
+DimerParams.vibrationalStencil @15 VibrationalStencil
 Uncertainty.rffForceTolFraction @6 Float64
 ScgCurvatureMode.nlmlHessianVector @2
 InputParameters.oraclePlugin @26 OraclePlugin

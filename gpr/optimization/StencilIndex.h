@@ -68,9 +68,18 @@ inline Eigen::MatrixXd vibrationalComplement(const Eigen::VectorXd& positions,
 }
 /// `columns` holds the Cartesian Hessian actions: column j is the central
 /// difference of the gradient along Cartesian coordinate j.
-inline StencilIndex analyzeStencilIndex(const Eigen::MatrixXd& columns,
-                                        const Eigen::VectorXd& positions,
-                                        const Eigen::VectorXd& masses)
+/// `measured`, when it has fewer orthonormal Cartesian columns than there are
+/// coordinates, names the directions the stencil displaced along; the other
+/// columns of `columns` were rebuilt, not measured. The resolution is then
+/// the antisymmetric norm of the mass-weighted block on the image sqrt(M)
+/// `measured`, which reads only the measured columns. The spectrum is the
+/// vibrational complement's when the image contains it (a free molecule,
+/// whose image it is, or a periodic cell, whose image adds the rotations),
+/// and otherwise the image's own block (the moving coordinates of a
+/// geometry with frozen atoms). Either block reads only measured columns.
+inline StencilIndex analyzeStencilIndex(
+    const Eigen::MatrixXd& columns, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& masses, const Eigen::MatrixXd* measured = nullptr)
 {
     StencilIndex out;
     const Eigen::Index dof = positions.size();
@@ -88,8 +97,33 @@ inline StencilIndex analyzeStencilIndex(const Eigen::MatrixXd& columns,
                          ? Eigen::JacobiSVD<Eigen::MatrixXd>(antisymmetric)
                                .singularValues()(0)
                          : 0.0;
-    const Eigen::MatrixXd vibrational =
-        vibrationalComplement(positions, masses);
+    const bool reduced = measured != nullptr && measured->rows() == dof &&
+                         measured->cols() > 0 && measured->cols() < dof &&
+                         measured->allFinite();
+    Eigen::MatrixXd vibrational;
+    if (reduced) {
+        Eigen::VectorXd root(dof);
+        for (Eigen::Index k = 0; k < dof; ++k)
+            root(k) = std::sqrt(masses(k / 3));
+        const Eigen::HouseholderQR<Eigen::MatrixXd> qr(root.asDiagonal() *
+                                                       *measured);
+        const Eigen::MatrixXd image =
+            qr.householderQ() *
+            Eigen::MatrixXd::Identity(dof, measured->cols());
+        const Eigen::MatrixXd block = image.transpose() * antisymmetric * image;
+        out.resolution =
+            Eigen::JacobiSVD<Eigen::MatrixXd>(block).singularValues()(0);
+        // A periodic stencil also measures the rotations, which are not
+        // symmetries there; the spectrum still leaves them out, as it does
+        // for a complete stencil. Directions that do not span the
+        // complement (frozen atoms, other masses) keep their own image.
+        vibrational = vibrationalComplement(positions, masses);
+        const double outside =
+            (vibrational - image * (image.transpose() * vibrational)).norm();
+        if (vibrational.cols() == 0 || !(outside <= 1e-8)) vibrational = image;
+    } else {
+        vibrational = vibrationalComplement(positions, masses);
+    }
     const Eigen::MatrixXd projected =
         vibrational.transpose() * out.hessian * vibrational;
     // A molecule whose rigid motions already span every coordinate has an
@@ -503,14 +537,16 @@ struct MeasuredIndexDecision {
     double resolution = std::numeric_limits<double>::quiet_NaN();
 };
 
+/// `measured` is analyzeStencilIndex's.
 template <typename Gradients>
-MeasuredIndexDecision decideMeasuredIndex(const Eigen::MatrixXd& columns,
-                                          const Eigen::VectorXd& positions,
-                                          const Eigen::VectorXd& masses,
-                                          double step, const Gradients& gradients)
+MeasuredIndexDecision decideMeasuredIndex(
+    const Eigen::MatrixXd& columns, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& masses, double step, const Gradients& gradients,
+    const Eigen::MatrixXd* measured = nullptr)
 {
     MeasuredIndexDecision out;
-    const StencilIndex index = analyzeStencilIndex(columns, positions, masses);
+    const StencilIndex index =
+        analyzeStencilIndex(columns, positions, masses, measured);
     if (!index.valid) return out;
     out.resolution = index.resolution;
     for (Eigen::Index i = 0; i < index.curvatures.size(); ++i) {
@@ -1165,12 +1201,14 @@ inline Eigen::Index forceStopHeldColumn(const Eigen::MatrixXd& held,
 }
 
 /// Lowest Cartesian modes of a measured Hessian, lowest curvature first.
-inline Eigen::MatrixXd forceStopLowestModes(const Eigen::MatrixXd& columns,
-                                            const Eigen::VectorXd& positions,
-                                            const Eigen::VectorXd& masses,
-                                            Eigen::Index count)
+/// `measured` is analyzeStencilIndex's.
+inline Eigen::MatrixXd forceStopLowestModes(
+    const Eigen::MatrixXd& columns, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& masses, Eigen::Index count,
+    const Eigen::MatrixXd* measured = nullptr)
 {
-    const StencilIndex index = analyzeStencilIndex(columns, positions, masses);
+    const StencilIndex index =
+        analyzeStencilIndex(columns, positions, masses, measured);
     if (!index.valid || index.modes.cols() == 0 || count <= 0) return {};
     const Eigen::Index n = std::min(count, index.modes.cols());
     Eigen::VectorXd root(positions.size());
