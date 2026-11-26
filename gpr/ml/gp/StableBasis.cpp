@@ -4319,11 +4319,14 @@ bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
         return std::sqrt(left) * std::sqrt(right);
     };
 
-    // Correctly rounded pair reductions can still leave a tiny negative
-    // eigenvalue when the exact posterior is singular. Project the associated
-    // correlation matrix onto the PSD cone and renormalize it to unit
-    // diagonal. The congruence by sqrt(diagonal) then preserves both PSD and
-    // the cancellation-free marginal variances.
+    // Finiteness and positive-semidefiniteness are decided before any clamp.
+    // Clamping an overflowing ratio to +/-1, or dropping a large negative
+    // eigenvalue, hides an input that is not a covariance. A negative
+    // eigenvalue inside the rounding tolerance is the rounding of a singular
+    // posterior; only that one is projected onto the PSD cone. The tolerance
+    // is the normwise residual of an order-n symmetric eigenproblem,
+    // n^2 eps max(1, max |R_ij|). The congruence by sqrt(diagonal) then
+    // preserves the cancellation-free marginal variances.
     Eigen::MatrixXd correlation =
         Eigen::MatrixXd::Identity(covariance.rows(), covariance.cols());
     for (Eigen::Index column = 0; column < covariance.cols(); ++column) {
@@ -4331,18 +4334,29 @@ bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
             const double scale =
                 geometric_mean(diagonal(row), diagonal(column));
             if (!std::isfinite(scale)) return false;
-            const double value =
-                scale > 0.0
-                    ? std::clamp(covariance(row, column) / scale, -1.0, 1.0)
-                    : 0.0;
-            if (!std::isfinite(value)) return false;
+            double value = 0.0;
+            if (!(scale > 0.0)) {
+                if (covariance(row, column) != 0.0) return false;
+            } else {
+                value = covariance(row, column) / scale;
+                if (!std::isfinite(value)) return false;
+            }
             correlation(row, column) = value;
             correlation(column, row) = value;
         }
     }
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(correlation);
     if (solver.info() != Eigen::Success) return false;
-    const Eigen::VectorXd eigenvalues = solver.eigenvalues().cwiseMax(0.0);
+    const Eigen::VectorXd raw_eigenvalues = solver.eigenvalues();
+    if (!raw_eigenvalues.allFinite()) return false;
+    const double entry_scale = std::max(1.0, correlation.cwiseAbs().maxCoeff());
+    const double rows = static_cast<double>(correlation.rows());
+    const double tolerance =
+        rows * rows * std::numeric_limits<double>::epsilon() * entry_scale;
+    if (!std::isfinite(tolerance) ||
+        !(raw_eigenvalues.minCoeff() >= -tolerance))
+        return false;
+    const Eigen::VectorXd eigenvalues = raw_eigenvalues.cwiseMax(0.0);
     correlation = solver.eigenvectors() * eigenvalues.asDiagonal() *
                   solver.eigenvectors().transpose();
     const Eigen::VectorXd norm =

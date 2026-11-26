@@ -298,12 +298,38 @@ template <typename Solve, typename SolveTranspose>
     return std::isfinite(upper) ? upper : infinity;
 }
 
+/// @brief Upper bound on ||L^-1||_1 from a computed triangular solve.
+///
+/// `computed_norm` is ||Y||_1 for Y solving L Y = I, `residual_norm` is
+/// ||I - L Y||_1, and `factor_abs_norm` is ||L||_1. The residual is enlarged
+/// by the rounding of I - L Y (Higham), and the result is lifted by
+/// upperInverseNorm1FromComputed. A column-sum lift alone is not a
+/// certificate: it leaves out the triangular-solve error. A non-finite
+/// argument or a residual bound of 1 or more is infinite.
+[[nodiscard]] inline double upperInverseNorm1FromResidual(
+    double computed_norm, double residual_norm, double factor_abs_norm,
+    Eigen::Index order) noexcept
+{
+    const double infinity = std::numeric_limits<double>::infinity();
+    if (order <= 0) return 0.0;
+    if (!std::isfinite(computed_norm) || !(computed_norm >= 0.0) ||
+        !std::isfinite(residual_norm) || !(residual_norm >= 0.0) ||
+        !std::isfinite(factor_abs_norm) || !(factor_abs_norm >= 0.0))
+        return infinity;
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double unit = static_cast<double>(order) * eps;
+    if (!(unit < 1.0)) return infinity;
+    const double gamma = unit / (1.0 - unit);
+    const double theta =
+        residual_norm + gamma * (1.0 + factor_abs_norm * computed_norm);
+    if (!std::isfinite(theta) || !(theta < 1.0)) return infinity;
+    return upperInverseNorm1FromComputed(computed_norm / (1.0 - theta), order);
+}
+
 /// @brief Upper bound on ||L^-1||_1 for an explicit lower-triangular factor.
 ///
-/// Y solves L Y = I. When ||I - L Y||_1 < 1,
-/// ||L^-1||_1 <= ||Y||_1 / (1 - ||I - L Y||_1) (Higham). The residual norm
-/// is enlarged by the rounding of I - L Y, and the result is then lifted by
-/// upperInverseNorm1FromComputed. A singular or non-finite solve is infinite.
+/// Y solves L Y = I. The bound is upperInverseNorm1FromResidual. A singular
+/// or non-finite solve is infinite.
 template <typename Derived>
 [[nodiscard]] double upperInverseNorm1(const Eigen::MatrixBase<Derived>& factor)
 {
@@ -318,19 +344,13 @@ template <typename Derived>
         lower.triangularView<Eigen::Lower>().solve(identity);
     if (!inverse.allFinite()) return infinity;
     const double norm = inverse.cwiseAbs().colwise().sum().maxCoeff();
-    if (!std::isfinite(norm)) return infinity;
     const Eigen::MatrixXd residual = identity - lower * inverse;
-    if (!residual.allFinite()) return infinity;
-    const double eps = std::numeric_limits<double>::epsilon();
-    const double m = static_cast<double>(order);
-    const double unit = m * eps;
-    if (!(unit < 1.0)) return infinity;
-    const double gamma = unit / (1.0 - unit);
+    const double residual_norm =
+        residual.allFinite() ? residual.cwiseAbs().colwise().sum().maxCoeff()
+                             : infinity;
     const double factor_norm = lower.cwiseAbs().colwise().sum().maxCoeff();
-    const double theta = residual.cwiseAbs().colwise().sum().maxCoeff() +
-                         gamma * (1.0 + factor_norm * norm);
-    if (!std::isfinite(theta) || !(theta < 1.0)) return infinity;
-    return upperInverseNorm1FromComputed(norm / (1.0 - theta), order);
+    return upperInverseNorm1FromResidual(norm, residual_norm, factor_norm,
+                                         order);
 }
 
 /// @brief choleskySchurRelativeError of a dense lower Cholesky factor.

@@ -183,7 +183,9 @@ bool looCalibrationIsUnityFromCholeskyDiagonal(const Eigen::VectorXd& alpha,
 /// while preserving its nonnegative diagonal exactly.
 ///
 /// Returns false for a non-square, non-finite or negative-diagonal input,
-/// or when the correlation eigensolver fails.
+/// when a correlation ratio is not finite, when a negative eigenvalue of
+/// that correlation exceeds the rounding tolerance, or when the correlation
+/// eigensolver fails. A smaller negative eigenvalue is projected away.
 [[nodiscard]] bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance);
 
 class StableBasisND {
