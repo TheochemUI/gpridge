@@ -2798,7 +2798,7 @@ GaussianProcessRegression::prepareMeanHessianAction(const Coord& R,
     // An analytic-only action never reaches the stencil of the mean gradient.
     if (analytic_only && !step) return {};
     if (step && (exact || analytic_only))
-        return [dof = R.cols(), step = std::move(step)](
+        return [this, R, dof = R.cols(), step = std::move(step)](
                    const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
             bool exact_refusal = false;
             if (direction.size() != dof || !direction.allFinite() ||
@@ -2806,7 +2806,14 @@ GaussianProcessRegression::prepareMeanHessianAction(const Coord& R,
                 action.resize(0);
                 return false;
             }
-            return true;
+            // The kernel action is the unconditioned mean. Curvature
+            // observations update every successful preparation, as they do
+            // the dense matrix.
+            if (hasCurvatureObservations() &&
+                !applyCurvatureConditioningToHessianVector(R, direction,
+                                                           action))
+                return false;
+            return action.allFinite();
         };
     return [this, R, step = std::move(step)](const Eigen::VectorXd& direction,
                                              Eigen::VectorXd& action) {
@@ -2817,7 +2824,13 @@ GaussianProcessRegression::prepareMeanHessianAction(const Coord& R,
             action.resize(0);
             return false;
         }
-        if (step && step(direction, action, exact_refusal)) return true;
+        if (step && step(direction, action, exact_refusal)) {
+            if (hasCurvatureObservations() &&
+                !applyCurvatureConditioningToHessianVector(R, direction,
+                                                           action))
+                return false;
+            return action.allFinite();
+        }
         // Refusal of an exact term is final. A generic term that misses
         // still falls through to the stencil.
         if (exact_refusal) {
@@ -3151,13 +3164,24 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
                             : unpermuteTrainingVector(a));
         if (positions.rows() > 0 && positions.cols() == dof &&
             weights.size() == positions.rows() * (dof + 1)) {
-            auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
-            primitive->clearDistanceCache();
-            auto kernel = primitive->assembledOperator();
-            if (!kernel)
-                kernel = std::make_shared<Sexpat>(std::move(primitive));
-            auto block_action = makeKernelMeanHessianBlock(
-                kernel, positions, weights)(R.row(0).transpose());
+            std::shared_ptr<const KernelOperator> kernel;
+            if (optimizer_state_->mean_hessian.map_kernel) {
+                kernel = optimizer_state_->mean_hessian.map_kernel;
+            } else {
+                auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
+                primitive->clearDistanceCache();
+                kernel = primitive->assembledOperator();
+                if (!kernel)
+                    kernel = std::make_shared<Sexpat>(std::move(primitive));
+            }
+            // A kernel that reports Refused owns the block. Its structured
+            // assembly is not a substitute, and the action path below refuses.
+            auto block_action =
+                kernel->meanCurvature() ==
+                        KernelOperator::MeanCurvature::Refused
+                    ? KernelOperator::HessianBlockAction{}
+                    : makeKernelMeanHessianBlock(kernel, positions,
+                                                 weights)(R.row(0).transpose());
             Eigen::MatrixXd curvature_hessian;
             if (block_action && hasCurvatureObservations()) {
                 curvature_hessian = Eigen::MatrixXd::Zero(dof, dof);
@@ -3264,13 +3288,21 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
                             : unpermuteTrainingVector(a));
         if (positions.rows() > 0 && positions.cols() == dof &&
             weights.size() == positions.rows() * (dof + 1)) {
-            auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
-            primitive->clearDistanceCache();
-            auto kernel = primitive->assembledOperator();
-            if (!kernel)
-                kernel = std::make_shared<Sexpat>(std::move(primitive));
+            std::shared_ptr<const KernelOperator> kernel;
+            if (optimizer_state_->mean_hessian.map_kernel) {
+                kernel = optimizer_state_->mean_hessian.map_kernel;
+            } else {
+                auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
+                primitive->clearDistanceCache();
+                kernel = primitive->assembledOperator();
+                if (!kernel)
+                    kernel = std::make_shared<Sexpat>(std::move(primitive));
+            }
             auto matrix_fn =
-                makeKernelMeanHessianMatrix(kernel, positions, weights);
+                kernel->meanCurvature() ==
+                        KernelOperator::MeanCurvature::Refused
+                    ? KernelOperator::MeanHessianMatrixFunction{}
+                    : makeKernelMeanHessianMatrix(kernel, positions, weights);
             if (matrix_fn &&
                 matrix_fn(R.row(0).transpose(), hessian) ==
                     KernelOperator::MeanHessianStatus::Computed &&

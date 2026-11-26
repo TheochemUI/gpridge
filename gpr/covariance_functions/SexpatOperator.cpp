@@ -402,7 +402,8 @@ std::shared_ptr<const SexpatMeanBasisDouble> prepareSexpatMeanBasisDouble(
         for (const auto& pair: rows[i]) {
             if (pair.type < 0 ||
                 (lengths.size() != 1 && pair.type >= lengths.size()))
-                return nullptr;
+                throw std::invalid_argument(
+                    "Sexpat mean Hessian lengthscale missing for pair type");
         }
     }
     if (conf.pair_cutoff == 0.0 && n > 0) {
@@ -813,7 +814,8 @@ std::shared_ptr<const SexpatMeanBasisLong> prepareSexpatMeanBasisLong(
         for (const auto& pair: basis->rows[i]) {
             if (pair.type < 0 ||
                 (lengths.size() != 1 && pair.type >= lengths.size()))
-                return nullptr;
+                throw std::invalid_argument(
+                    "Sexpat mean Hessian lengthscale missing for pair type");
             long double contraction = 0.0L;
             for (Eigen::Index d = 0; d < 3; ++d) {
                 const long double first =
@@ -993,43 +995,31 @@ bool assembleSexpatMeanHessianLong(const SexpatMeanHessianLong& hessian,
 Sexpat::MeanHessianMatrixFunction Sexpat::prepareMeanHessianMatrix(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
-    if (hessian_precision_ != HessianPrecision::Double &&
-        hessian_precision_ != HessianPrecision::LongDouble)
-        return {};
-    if (primitive_->getMagnSigma2() == 0.0)
-        return validSexpatHessianInputs(*primitive_, training, weights)
-                   ? zeroSexpatMeanHessianMatrix(training.cols())
-                   : MeanHessianMatrixFunction{};
-    if (hessian_precision_ == HessianPrecision::Double) {
-        auto basis =
-            prepareSexpatMeanBasisDouble(*primitive_, training, weights);
-        if (!basis) return {};
-        return [basis = std::move(basis)](const Eigen::VectorXd& position,
-                                          Eigen::MatrixXd& hessian) {
-            const auto prepared =
-                prepareSexpatMeanHessianDouble(*basis, position);
-            using Status = KernelOperator::MeanHessianStatus;
-            return prepared && assembleSexpatMeanHessianDouble(
-                                   *prepared, basis->dof, hessian)
-                       ? Status::Computed
-                       : Status::Refused;
-        };
-    }
-    if (hessian_precision_ == HessianPrecision::LongDouble) {
-        auto basis = prepareSexpatMeanBasisLong(*primitive_, training, weights);
-        if (!basis) return {};
-        return [basis = std::move(basis)](const Eigen::VectorXd& position,
-                                          Eigen::MatrixXd& hessian) {
-            const auto prepared =
-                prepareSexpatMeanHessianLong(*basis, position);
-            using Status = KernelOperator::MeanHessianStatus;
-            return prepared && assembleSexpatMeanHessianLong(
-                                   *prepared, basis->dof, hessian)
-                       ? Status::Computed
-                       : Status::Refused;
-        };
-    }
-    return {};
+    // The matrix is the action on the identity, so an override of the action
+    // (including a refusal) is the matrix, and the two agree on cancellation.
+    auto prepare = prepareMeanHessian(training, weights);
+    if (!prepare) return {};
+    const Eigen::Index dof = training.cols();
+    return [prepare = std::move(prepare), dof](const Eigen::VectorXd& position,
+                                               Eigen::MatrixXd& hessian) {
+        using Status = KernelOperator::MeanHessianStatus;
+        hessian.resize(0, 0);
+        if (position.size() != dof || !position.allFinite())
+            return Status::Refused;
+        auto action = prepare(position);
+        if (!action) return Status::Refused;
+        Eigen::MatrixXd result(dof, dof);
+        Eigen::VectorXd column;
+        for (Eigen::Index column_index = 0; column_index < dof;
+             ++column_index) {
+            if (!action(Eigen::VectorXd::Unit(dof, column_index), column) ||
+                column.size() != dof || !column.allFinite())
+                return Status::Refused;
+            result.col(column_index) = column;
+        }
+        hessian = std::move(result);
+        return Status::Computed;
+    };
 }
 
 KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
@@ -1038,6 +1028,8 @@ KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
     if (hessian_precision_ != HessianPrecision::Double &&
         hessian_precision_ != HessianPrecision::LongDouble)
         return {};
+    validateHessianPairTypeLengthScales(primitive_->getConfInfo(),
+                                        primitive_->lengthScale);
     if (primitive_->getMagnSigma2() == 0.0)
         return validSexpatHessianInputs(*primitive_, training, weights)
                    ? zeroSexpatMeanHessian(training.cols())
@@ -1079,25 +1071,29 @@ KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
 KernelOperator::MeanHessianBlockPreparation Sexpat::prepareMeanHessianBlock(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
-    auto matrix_fn = prepareMeanHessianMatrix(training, weights);
-    if (!matrix_fn) return {};
+    auto prepare = prepareMeanHessian(training, weights);
+    if (!prepare) return {};
     const Eigen::Index dof = training.cols();
-    return [matrix_fn, dof](const Eigen::VectorXd& position)
-               -> KernelOperator::HessianBlockAction {
+    return [prepare = std::move(prepare),
+            dof](const Eigen::VectorXd& position) -> HessianBlockAction {
         if (position.size() != dof || !position.allFinite()) return {};
-        return [matrix_fn, position, dof](const Eigen::MatrixXd& directions,
-                                          Eigen::MatrixXd& actions) {
+        auto action = prepare(position);
+        if (!action) return {};
+        return [action = std::move(action), dof](
+                   const Eigen::MatrixXd& directions,
+                   Eigen::MatrixXd& actions) {
             if (directions.rows() != dof || directions.cols() <= 0 ||
                 !directions.allFinite())
                 return false;
-            Eigen::MatrixXd hessian;
-            if (matrix_fn(position, hessian) !=
-                    KernelOperator::MeanHessianStatus::Computed ||
-                hessian.rows() != dof || hessian.cols() != dof ||
-                !hessian.allFinite())
-                return false;
-            actions.noalias() = hessian * directions;
-            return actions.allFinite();
+            actions.resize(dof, directions.cols());
+            Eigen::VectorXd column;
+            for (Eigen::Index c = 0; c < directions.cols(); ++c) {
+                if (!action(directions.col(c), column) ||
+                    column.size() != dof || !column.allFinite())
+                    return false;
+                actions.col(c) = column;
+            }
+            return true;
         };
     };
 }

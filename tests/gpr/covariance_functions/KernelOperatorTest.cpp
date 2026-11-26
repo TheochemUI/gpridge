@@ -1699,10 +1699,28 @@ TEST(KernelOperatorTest, MeanHessianPreparationNeedsAPreparationInEveryKernel)
         std::make_shared<gpr::Pullback>(makeWaterChart(), 1.3, 0.5);
     const auto refused = std::make_shared<gpr::Pullback>(
         std::make_shared<FlatChart>(), 1.3, 0.5);
-    const auto matern = std::make_shared<gpr::Matern52>(
-        std::make_shared<gpr::geometry::AffineCoordinateChart>(
-            waterAnchor(), Eigen::MatrixXd(0, 9)),
-        1.0, 0.5);
+    // Matern 5/2 now prepares an analytic mean Hessian. This kernel is the
+    // summand that still has none, so a sum containing it prepares nothing.
+    class PlainKernel final : public gpr::KernelOperator {
+    public:
+        Eigen::MatrixXd covarianceBlock(
+            const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
+            Eigen::Index left_channel,
+            Eigen::Index right_channel) const override
+        {
+            Eigen::MatrixXd block =
+                Eigen::MatrixXd::Zero(left.rows(), right.rows());
+            if (left_channel >= 0 || right_channel >= 0 ||
+                left.cols() != right.cols())
+                return block;
+            for (Eigen::Index i = 0; i < left.rows(); ++i)
+                for (Eigen::Index j = 0; j < right.rows(); ++j)
+                    block(i, j) =
+                        std::exp(-(left.row(i) - right.row(j)).squaredNorm());
+            return block;
+        }
+    };
+    const auto matern = std::make_shared<PlainKernel>();
     gpr::SexpatCF primitive;
     primitive.setConfInfo(makeTriatomicConfiguration());
     primitive.setMagnSigma2(1.3);
@@ -1778,10 +1796,26 @@ TEST(KernelOperatorTest, DenseMeanHessianSeparatesRefusalFromAGenericMiss)
     primitive.setMagnSigma2(1.3);
     primitive.setLengthScale(0.5);
     const auto sexpat = std::make_shared<gpr::Sexpat>(primitive);
-    const auto matern = std::make_shared<gpr::Matern52>(
-        std::make_shared<gpr::geometry::AffineCoordinateChart>(
-            waterAnchor(), Eigen::MatrixXd(0, 9)),
-        1.0, 0.5);
+    class PlainKernel final : public gpr::KernelOperator {
+    public:
+        Eigen::MatrixXd covarianceBlock(
+            const Eigen::MatrixXd& left, const Eigen::MatrixXd& right,
+            Eigen::Index left_channel,
+            Eigen::Index right_channel) const override
+        {
+            Eigen::MatrixXd block =
+                Eigen::MatrixXd::Zero(left.rows(), right.rows());
+            if (left_channel >= 0 || right_channel >= 0 ||
+                left.cols() != right.cols())
+                return block;
+            for (Eigen::Index i = 0; i < left.rows(); ++i)
+                for (Eigen::Index j = 0; j < right.rows(); ++j)
+                    block(i, j) =
+                        std::exp(-(left.row(i) - right.row(j)).squaredNorm());
+            return block;
+        }
+    };
+    const auto matern = std::make_shared<PlainKernel>();
     const auto refusing = std::make_shared<RefusingKernel>();
     ASSERT_EQ(matern->meanCurvature(),
               gpr::KernelOperator::MeanCurvature::Unknown);

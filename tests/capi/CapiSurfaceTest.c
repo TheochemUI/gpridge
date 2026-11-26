@@ -1218,7 +1218,7 @@ static void test_model_hessian_refusal(void)
     memcpy(nan_query, good_query, sizeof(nan_query));
     nan_query[4] = NAN;
     CHECK(gpr_model_predict_hessian(model, nan_query, h, N_COORDS) ==
-          GPR_ERR_UNSUPPORTED);
+          GPR_ERR_INVALID_ARG);
     for (i = 0; i < N_COORDS * N_COORDS; ++i)
         CHECK(h[i] == sentinel);
 

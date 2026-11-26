@@ -629,17 +629,26 @@ KernelOperator::MeanHessianMatrixFunction Sum::prepareMeanHessianMatrix(
     using Status = MeanHessianStatus;
     return [terms = std::move(terms), dof = training.cols()](
                const Eigen::VectorXd& position, Eigen::MatrixXd& hessian) {
+        hessian.resize(0, 0);
         if (position.size() != dof || !position.allFinite())
             return Status::Refused;
         ExtendedMatrix result = ExtendedMatrix::Zero(dof, dof);
+        bool unavailable = false;
         for (const auto& evaluate: terms) {
             Eigen::MatrixXd term;
             const Status status = evaluate(position, term);
+            // A refusal anywhere is the sum's answer. An unavailable term
+            // is remembered so it is not hidden by a later exact term.
+            if (status == Status::Refused) return Status::Refused;
             if (status != Status::Computed || term.rows() != dof ||
-                term.cols() != dof)
-                return status == Status::Computed ? Status::Refused : status;
+                term.cols() != dof) {
+                if (status == Status::Computed) return Status::Refused;
+                unavailable = true;
+                continue;
+            }
             result += term.cast<long double>();
         }
+        if (unavailable) return Status::Unavailable;
         hessian = result.cast<double>();
         hessian = 0.5 * (hessian + hessian.transpose()).eval();
         return hessian.allFinite() ? Status::Computed : Status::Refused;

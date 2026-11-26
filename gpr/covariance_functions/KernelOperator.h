@@ -62,25 +62,6 @@ public:
         return {};
     }
 
-    /// Own fitted mean coefficients and construct a batched block Hessian
-    /// operator H(x) * Q (dof x K) at each requested geometry. An empty
-    /// preparation falls back to column-wise prepareMeanHessian.
-    [[nodiscard]] virtual MeanHessianBlockPreparation prepareMeanHessianBlock(
-        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
-    {
-        return {};
-    }
-
-    /// Own fitted mean coefficients and directly assemble the (dof x dof)
-    /// mean Hessian H(x) using rank/sparse kernel structure. It agrees with
-    /// the block action on the identity and is symmetric up to rounding.
-    /// An empty function falls back to applying the block action to Identity.
-    [[nodiscard]] virtual MeanHessianMatrixFunction prepareMeanHessianMatrix(
-        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
-    {
-        return {};
-    }
-
     /// Immutable observation functionals for a fixed right operand. Query
     /// geometries are evaluated afresh; an empty function requests fallback.
     [[nodiscard]] virtual CrossCovarianceFunction prepareCrossCovariance(
@@ -129,6 +110,26 @@ public:
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const;
+
+    /// Covariance between one channel at each set of geometry rows.
+    /// Own fitted mean coefficients and construct a batched block Hessian
+    /// operator H(x) * Q (dof x K) at each requested geometry. An empty
+    /// preparation falls back to column-wise prepareMeanHessian.
+    [[nodiscard]] virtual MeanHessianBlockPreparation prepareMeanHessianBlock(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
+    {
+        return {};
+    }
+
+    /// Own fitted mean coefficients and directly assemble the (dof x dof)
+    /// mean Hessian H(x) using rank/sparse kernel structure. It agrees with
+    /// the block action on the identity and is symmetric up to rounding.
+    /// An empty function falls back to applying the block action to Identity.
+    [[nodiscard]] virtual MeanHessianMatrixFunction prepareMeanHessianMatrix(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
+    {
+        return {};
+    }
 
     /// Covariance between one channel at each set of geometry rows.
     [[nodiscard]] virtual Eigen::MatrixXd covarianceBlock(
