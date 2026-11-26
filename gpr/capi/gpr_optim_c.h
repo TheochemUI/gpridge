@@ -2792,7 +2792,7 @@ typedef struct {
     /** Probability inside the equal-tailed intervals; in (0, 1). Default
      *  0.95. */
     double credible_mass;
-    /** The saddle search stops when |l .* grad F| <= saddle_tolerance *
+    /** The saddle search stops when abs(l .* grad F) <= saddle_tolerance *
      *  sqrt(signal variance), with grad F the gradient of the posterior mean
      *  and l the length scales; positive. Default 1e-6. */
     double saddle_tolerance;
@@ -2813,7 +2813,7 @@ typedef struct {
     double rate_upper;
     int samples_requested;
     int samples_accepted;
-    /** |l .* grad F| / sqrt(signal variance) of the posterior mean at the
+    /** abs(l .* grad F) / sqrt(signal variance) of the posterior mean at the
      *  saddle; at most saddle_tolerance. */
     double saddle_gradient_norm;
 } gpr_fes_rate_report_t;
@@ -2840,7 +2840,7 @@ int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size);
  * Each draw samples F and its Hessian at the reactant and at the saddle
  * jointly from the posterior. Its barrier is F(saddle) - F(reactant) and its
  * rate is
- * k = |kappa| / (2 pi) sqrt(det H_reactant / |det H_saddle|)
+ * k = abs(kappa) / (2 pi) sqrt(det H_reactant / abs(det H_saddle))
  * exp(-beta barrier), with kappa the negative eigenvalue of beta D H_saddle
  * and D = diag(diffusion). A
  * draw counts only when its barrier is positive, H_reactant is positive
