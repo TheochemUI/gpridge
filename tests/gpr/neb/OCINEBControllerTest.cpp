@@ -5683,3 +5683,51 @@ TEST(OCINEBControllerTest, NoiseFloorOpeningPreservesRejectedActionEvidence)
     EXPECT_FALSE(controller.rejectedMmfSeedReplay(position, current, 13));
     EXPECT_TRUE(controller.rejectedMmfSeedReplay(position, rejected, 13));
 }
+
+TEST(OCINEBControllerTest,
+     FixedPointHandoffLeasesDimerWhenInformationGateIsClosed)
+{
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using gpr::neb::detail::MmfInformationGate;
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    gpr::neb::OCINEBController controller(cfg);
+    controller.noteMmfRejectSurrogateSnapshot(Fingerprint::global(40));
+    ASSERT_EQ(controller.diagnostics().info_gate,
+              MmfInformationGate::AwaitingFirstTrainingGrowth);
+
+    // A granted fixed-point handoff leases the dimer. The closed
+    // information gate must not reject that grant before the certified
+    // handoff decides, which would drop it.
+    EXPECT_TRUE(controller.shouldTrigger(
+        /*convForce=*/0.2, /*ci_active=*/true, /*climbingImage=*/1,
+        /*numImages=*/5, /*ci_posterior_confident=*/false,
+        /*trap_detected=*/false, /*ntrain_now=*/40,
+        /*ci_is_energy_maximum=*/false,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/false,
+        /*rejected_seed_replay=*/false,
+        /*current_chain_certificate=*/false,
+        /*current_saddle_stencil_certificate=*/false,
+        /*rejected_seed_position_matches=*/false,
+        /*stagnation_handoff=*/true));
+    EXPECT_EQ(controller.diagnostics().info_gate,
+              MmfInformationGate::AwaitingFirstTrainingGrowth);
+
+    // Residual already inside the force tolerance: the certified path
+    // declines and does not lease.
+    EXPECT_FALSE(controller.shouldTrigger(
+        /*convForce=*/0.01, /*ci_active=*/true, /*climbingImage=*/1,
+        /*numImages=*/5, /*ci_posterior_confident=*/false,
+        /*trap_detected=*/false, /*ntrain_now=*/40,
+        /*ci_is_energy_maximum=*/false,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/false,
+        /*rejected_seed_replay=*/false,
+        /*current_chain_certificate=*/false,
+        /*current_saddle_stencil_certificate=*/false,
+        /*rejected_seed_position_matches=*/false,
+        /*stagnation_handoff=*/true));
+}
