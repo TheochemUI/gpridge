@@ -10,6 +10,11 @@ of the macros and, for each guarded header, one translation unit that
 includes it (from the ninja dependency log). A guarded file that no compiled
 translation unit reaches fails the check. The full disabled build in CI
 covers a file this syntax check never sees.
+
+An object in compile_commands with no valid ninja dep record was not built.
+The check builds that object and then requires the same record it requires
+of every object that was already built. A built object that still has no
+record fails the check: without the record its includes are unproved.
 """
 
 from __future__ import annotations
@@ -79,6 +84,113 @@ def ninja_deps(ninja: str, builddir: Path) -> dict[str, list[Path]]:
         elif current is not None:
             current.append((builddir / line.strip()).resolve())
     return deps
+
+
+def output_file(builddir: Path, output: str) -> Path:
+    path = Path(output)
+    return path if path.is_absolute() else builddir / path
+
+
+def dep_headers(
+    deps: dict[str, list[Path]], builddir: Path, output: str
+) -> list[Path] | None:
+    """Return the dep-log headers for one object, or None when unrecorded.
+
+    Ninja stores the path it compiled. compile_commands may name that path
+    relative to the build directory or as an absolute path.
+    """
+    path = output_file(builddir, output)
+    keys = [output, str(path)]
+    try:
+        keys.append(str(path.resolve().relative_to(builddir.resolve())))
+        keys.append(str(path.resolve()))
+    except (OSError, ValueError):
+        pass
+    for key in keys:
+        got = deps.get(key)
+        if got is not None:
+            return got
+    return None
+
+
+def ninja_target(builddir: Path, output: str) -> str:
+    path = output_file(builddir, output)
+    try:
+        return str(path.resolve().relative_to(builddir.resolve()))
+    except (OSError, ValueError):
+        return output
+
+
+def rgmin_graph_products(ninja: str, builddir: Path) -> list[str]:
+    """Rgmin libraries and other rgmin build outputs in the ninja graph.
+
+    Source phonies (the wrap's meson.build, Cargo.lock) are not products.
+    A library is librgmin.a or librgmin.so. Anything else under
+    subprojects/rgmin/ that ninja knows how to build is a target.
+    """
+    out = subprocess.run(
+        [ninja, "-C", str(builddir), "-t", "targets", "all"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    products = []
+    library = re.compile(r"(^|/)librgmin\.(?:a|so)(?:\.\d+)*$")
+    for line in out.splitlines():
+        name, _, rule = line.partition(":")
+        name = name.strip()
+        rule = rule.strip()
+        if library.search(name):
+            products.append(name)
+            continue
+        if rule == "phony" or "/subprojects/rgmin/" not in f"/{name}":
+            continue
+        if name.endswith(
+            (
+                "meson.build",
+                "meson_options.txt",
+                "Cargo.toml",
+                "Cargo.lock",
+            )
+        ):
+            continue
+        products.append(name)
+    return products
+
+
+def classify_entries(
+    entries: list[tuple],
+    deps: dict[str, list[Path]],
+    builddir: Path,
+    guarded: set[Path],
+) -> tuple[list, set[Path], list, list[str], list[str]]:
+    """Split compile commands by whether their object was built.
+
+    A missing dep record on an object that exists is unproved: the check
+    cannot say what that built artifact includes. A missing record on an
+    object that does not exist means the default target never built it.
+    """
+    selected: list = []
+    covered: set[Path] = set()
+    includers: list = []
+    missing_built: list[str] = []
+    unbuilt: list[str] = []
+    for entry, arguments, source in entries:
+        output = arguments[arguments.index("-o") + 1]
+        headers = dep_headers(deps, builddir, output)
+        if headers is None:
+            if output_file(builddir, output).is_file():
+                missing_built.append(output)
+            else:
+                unbuilt.append(output)
+            continue
+        reached = {source, *headers} & guarded
+        if source in guarded:
+            selected.append((entry, arguments, source))
+            covered |= reached
+        elif reached:
+            includers.append((len(headers), source, (entry, arguments, reached)))
+    return selected, covered, includers, missing_built, unbuilt
 
 
 def includer_sort_key(item: tuple[int, Path, tuple]) -> tuple[int, str, str]:
@@ -160,27 +272,55 @@ def main() -> int:
 
     guarded = guarded_files(root)
     deps = ninja_deps(args.ninja, builddir)
-    selected = []
-    covered: set[Path] = set()
-    includers: list[tuple[int, Path, tuple]] = []
-    missing_deps = []
-    for entry, arguments, source in entries:
-        output = arguments[arguments.index("-o") + 1]
-        headers = deps.get(output)
-        if headers is None:
-            missing_deps.append(output)
-            continue
-        reached = {source, *headers} & guarded
-        if source in guarded:
-            selected.append((entry, arguments, source))
-            covered |= reached
-        elif reached:
-            includers.append((len(headers), source, (entry, arguments, reached)))
-    if missing_deps:
+    selected, covered, includers, missing_built, unbuilt = classify_entries(
+        entries, deps, builddir, guarded
+    )
+    if unbuilt:
+        # The default target left these unbuilt, so the dep log has no
+        # record. Build them and require the record. Skipping them would
+        # leave their includes, and any rgmin library they link, unproved.
+        targets = [ninja_target(builddir, output) for output in unbuilt]
+        built = subprocess.run(
+            [args.ninja, "-C", str(builddir), *targets],
+            check=False,
+        )
+        if built.returncode != 0:
+            print(
+                "failed to build "
+                f"{len(targets)} object(s) with no ninja dependency record, "
+                f"e.g. {targets[0]}",
+                file=sys.stderr,
+            )
+            return 1
+        deps = ninja_deps(args.ninja, builddir)
+        pending = [
+            item for item in entries if item[1][item[1].index("-o") + 1] in set(unbuilt)
+        ]
+        sel2, cov2, inc2, missing2, unbuilt2 = classify_entries(
+            pending, deps, builddir, guarded
+        )
+        selected.extend(sel2)
+        covered |= cov2
+        includers.extend(inc2)
+        missing_built.extend(missing2)
+        unbuilt = unbuilt2
+    if unbuilt:
+        # Dep records are required only for objects that were built. What
+        # was never built is still a hole unless the graph has no rgmin
+        # target or library at all: then those objects cannot link one.
+        products = rgmin_graph_products(args.ninja, builddir)
+        if products:
+            print(
+                "the build graph still has an rgmin target or library, "
+                f"e.g. {products[0]}, and {len(unbuilt)} object(s) have no "
+                f"dependency record, e.g. {unbuilt[0]}",
+                file=sys.stderr,
+            )
+            return 1
+    if missing_built:
         print(
             "the ninja dependency log has no valid record for "
-            f"{len(missing_deps)} object(s), e.g. {missing_deps[0]}: build "
-            "the tree before this check",
+            f"{len(missing_built)} built object(s), e.g. {missing_built[0]}",
             file=sys.stderr,
         )
         return 1
