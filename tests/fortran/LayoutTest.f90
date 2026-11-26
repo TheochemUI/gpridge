@@ -147,10 +147,11 @@ program layout_test
   call compare('gpr_fes_config_t', 20_c_int, c_sizeof(fes_config), &
       offset_of(c_loc(fes_config), c_loc(fes_config%ard)))
   call compare('gpr_fes_rate_config_t', 21_c_int, c_sizeof(fes_rate_config), &
-      offset_of(c_loc(fes_rate_config), c_loc(fes_rate_config%credible_mass)))
+      offset_of(c_loc(fes_rate_config), &
+      c_loc(fes_rate_config%saddle_tolerance)))
   call compare('gpr_fes_rate_report_t', 22_c_int, c_sizeof(fes_rate_report), &
       offset_of(c_loc(fes_rate_report), &
-      c_loc(fes_rate_report%samples_accepted)))
+      c_loc(fes_rate_report%saddle_gradient_norm)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.

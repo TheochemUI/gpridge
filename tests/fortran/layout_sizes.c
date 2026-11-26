@@ -146,9 +146,9 @@ size_t gpr_layout_last_offset(int which)
         case LAYOUT_FES_CONFIG:
             return offsetof(gpr_fes_config_t, ard);
         case LAYOUT_FES_RATE_CONFIG:
-            return offsetof(gpr_fes_rate_config_t, credible_mass);
+            return offsetof(gpr_fes_rate_config_t, saddle_tolerance);
         case LAYOUT_FES_RATE_REPORT:
-            return offsetof(gpr_fes_rate_report_t, samples_accepted);
+            return offsetof(gpr_fes_rate_report_t, saddle_gradient_norm);
         default:
             return 0;
     }

@@ -587,8 +587,8 @@ status.
 | =GPR_ERR_INVALID_ARG=   | -2    | A pointer, size or value is out of range                  |
 | =GPR_ERR_NOT_TRAINED=   | -3    | The model has no training data                            |
 | =GPR_ERR_ALLOC=         | -4    | Memory allocation failed                                  |
-| =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed, or a =gpr_bq_*= call could not factor its covariance (=gpr::bo::BayesianQuadratureCholeskyError=) |
-| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or returned a non-finite objective or a wrong number of length scales (=gpr_model_train_marginal_likelihood_checked=), or a =gpr_bq_*= call failed in hyperparameter inference (=gpr::bo::BayesianQuadratureInferenceError=) |
+| =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed, or a =gpr_bq_*= call could not factor its covariance (=gpr::bo::BayesianQuadratureCholeskyError=), or =gpr_fes_train_checked= could not factor its covariance (=gpr::bo::FreeEnergyCholeskyError=) |
+| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or returned a non-finite objective or a wrong number of length scales (=gpr_model_train_marginal_likelihood_checked=), or a =gpr_bq_*= call failed in hyperparameter inference (=gpr::bo::BayesianQuadratureInferenceError=), or =gpr_fes_train_checked= failed in hyperparameter inference (=gpr::bo::FreeEnergyInferenceError=) |
 | =GPR_ERR_NOT_CONVERGED= | -7    | =gpr_fes_rate_path_checked= found no index-one saddle of the posterior mean on the path (=gpr::bo::FreeEnergySaddleNotFoundError=) |
 | =GPR_ERR_SIZE_LIMIT=    | -8    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)  |
 | =GPR_ERR_ORACLE=        | -9    | The oracle failed past the bound the search tolerates     |
