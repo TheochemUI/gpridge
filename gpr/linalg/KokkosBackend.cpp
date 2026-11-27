@@ -265,7 +265,7 @@ bool cholesky(const EigenMatrix& C, EigenMatrix& L)
         return true;
     }
 #if defined(USE_OPENMP)
-    if (!librarySerialKernels()) {
+    if (teamPanelKernels()) {
         EigenMatrix lower = EigenMatrix::NullaryExpr(
             C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
                 return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
@@ -296,7 +296,7 @@ EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     requireKokkosRuntime();
     if (!kokkosHostExecutionMemory()) return deviceTriangularSolve(L, B, false);
 #if defined(USE_OPENMP)
-    if (!librarySerialKernels()) {
+    if (teamPanelKernels()) {
         EigenMatrix X = B;
         teamSolveLower(L, true, X);
         return X;
@@ -315,7 +315,7 @@ EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     requireKokkosRuntime();
     if (!kokkosHostExecutionMemory()) return deviceTriangularSolve(L, B, true);
 #if defined(USE_OPENMP)
-    if (!librarySerialKernels()) {
+    if (teamPanelKernels()) {
         EigenMatrix X = B;
         teamSolveLower(L, false, X);
         return X;
@@ -338,7 +338,7 @@ Eigen::VectorXd forward_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
         return forward_solve_mat(L, rhs).col(0);
     }
 #if defined(USE_OPENMP)
-    if (!librarySerialKernels()) {
+    if (teamPanelKernels()) {
         Eigen::VectorXd x = b;
         teamSolveLowerVector(L, true, x);
         return x;
@@ -359,7 +359,7 @@ Eigen::VectorXd back_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
         return back_solve_mat(L, rhs).col(0);
     }
 #if defined(USE_OPENMP)
-    if (!librarySerialKernels()) {
+    if (teamPanelKernels()) {
         Eigen::VectorXd x = b;
         teamSolveLowerVector(L, false, x);
         return x;
@@ -393,7 +393,7 @@ EigenMatrix cholesky_inverse(const EigenMatrix& L)
     detail::kokkosSolverExtent(static_cast<std::size_t>(L.rows()));
     EigenMatrix L_inv;
 #if defined(USE_OPENMP)
-    if (!librarySerialKernels()) {
+    if (teamPanelKernels()) {
         L_inv = EigenMatrix::Identity(L.rows(), L.cols());
         teamSolveLower(L, true, L_inv);
         EigenMatrix invC(L.rows(), L.cols());
