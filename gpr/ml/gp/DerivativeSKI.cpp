@@ -58,8 +58,15 @@ UniformGrid::UniformGrid(double lo, double hi, Eigen::Index m)
     m_ = m;
     // Two cells of padding at each end so an interior input keeps four
     // neighbours; a degenerate span still yields a usable unit spacing.
+    // Those cells leave m - 5 steps between the endpoints. Zero steps cannot
+    // cover a positive span: the quotient is Inf and indexOf is NaN.
     const double span = hi - lo;
-    h_ = (span > 0.0) ? span / static_cast<double>(m - 5) : 1.0;
+    const Eigen::Index steps = m - 5;
+    if (span > 0.0 && steps == 0) {
+        throw std::invalid_argument(
+            "SKI grid needs an interior interval to span a positive range");
+    }
+    h_ = (span > 0.0) ? span / static_cast<double>(steps) : 1.0;
     origin_ = lo - 2.0 * h_;
 }
 
