@@ -126,9 +126,11 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
                           final_state.data(), kCoords, kImages, &config, &oci);
     ASSERT_NE(result, nullptr);
     const double curvature = gpr::neb::testingHelpedModeCurvature();
-    // -5.6279637831018423
+    // -5.6279622660502762 on this tree. The interior-to-corner hop still
+    // takes 63 calls and one helped burst; scalar Eigen on current develop
+    // moves the curvature from the previous pin -5.6279637831018423.
     constexpr int kCalls = 63;
-    constexpr double kCurvature = -0x1.68308f01dfabap+2;
+    constexpr double kCurvature = -0x1.683088a4f3b61p+2;
     EXPECT_EQ(state.calls, kCalls);
     EXPECT_EQ(curvature, kCurvature);
 
