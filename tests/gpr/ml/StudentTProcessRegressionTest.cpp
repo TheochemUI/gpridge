@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -287,6 +288,83 @@ TEST_F(StudentTProcessRegressionTest, LocalVariancePrefactorUsesSuppliedSolve)
 
 namespace {
 
+// Ten collinear Lennard-Jones pairs, as docs/orgmode/howto/tprocess.org fits.
+// Rows are the energies followed by the six derivative channels.
+void collinearChain(EigenMatrix& x, Eigen::VectorXd& x_ind, Eigen::VectorXd& y)
+{
+    constexpr int n_obs = 10;
+    constexpr int n_coords = 6;
+    constexpr double first_separation = 1.0;
+    constexpr double separation_step = 0.08;
+    const int rows = n_obs * (n_coords + 1);
+    x.resize(rows, n_coords);
+    x_ind.resize(rows);
+    y = Eigen::VectorXd::Zero(rows);
+    for (int channel = 0; channel <= n_coords; ++channel) {
+        for (int i = 0; i < n_obs; ++i) {
+            const double d = first_separation + separation_step * i;
+            const double inv6 = std::pow(d, -6);
+            const double slope = 4.0 * (-12.0 * inv6 * inv6 + 6.0 * inv6) / d;
+            const int row = channel * n_obs + i;
+            x.row(row).setZero();
+            x(row, 3) = d;
+            x_ind(row) = channel;
+            if (channel == 0)
+                y(row) = 4.0 * (inv6 * inv6 - inv6);
+            else if (channel == 1)
+                y(row) = -slope;
+            else if (channel == 4)
+                y(row) = slope;
+        }
+    }
+}
+
+template <class Model>
+void expectGradientMatchesObjective(Model& model, const EigenMatrix& x,
+                                    const Eigen::VectorXd& x_ind,
+                                    const Eigen::VectorXd& y)
+{
+    constexpr double fd_step = 1e-5;
+    constexpr double relative_tolerance = 1e-3;
+    Eigen::VectorXd w(2);
+    w << 2.0, -2.3;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    EnergyAndGradient analytic(energy, gradient);
+    model.evaluateEnergyAndGradient(w, x, x_ind, y, analytic);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), w.size());
+    for (int j = 0; j < w.size(); ++j) {
+        Eigen::VectorXd plus = w;
+        Eigen::VectorXd minus = w;
+        plus(j) += fd_step;
+        minus(j) -= fd_step;
+        double energy_plus = 0.0, energy_minus = 0.0;
+        Eigen::VectorXd gradient_plus, gradient_minus;
+        EnergyAndGradient e_plus(energy_plus, gradient_plus);
+        EnergyAndGradient e_minus(energy_minus, gradient_minus);
+        model.evaluateEnergyAndGradient(plus, x, x_ind, y, e_plus);
+        model.evaluateEnergyAndGradient(minus, x, x_ind, y, e_minus);
+        const double fd = (energy_plus - energy_minus) / (2.0 * fd_step);
+        EXPECT_NEAR(gradient(j), fd,
+                    relative_tolerance * std::max(1.0, std::abs(fd)))
+            << "theta[" << j << "]";
+    }
+}
+
+template <class Model>
+void configureChainModel(Model& model, const AtomsConfiguration& conf_info)
+{
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 1);
+    model.getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    GPRSetup gpr_params;
+    gpr_params.sigma2 = 1e-8;
+    gpr_params.jitter_sigma2 = 1e-5;
+    model.setParameters(gpr_params);
+    model.getLikGaussian().setSigma2(1e-8);
+}
+
 AtomsConfiguration makeTwoAtomPairConfig()
 {
     AtomsConfiguration cfg;
@@ -361,6 +439,157 @@ Observation makeLjQueryObservation()
 }
 
 }  // namespace
+
+TEST_F(StudentTProcessRegressionTest,
+       GaussianObjectiveGradientMatchesItsFiniteDifference)
+{
+    EigenMatrix chain_x;
+    Eigen::VectorXd chain_ind, chain_y;
+    collinearChain(chain_x, chain_ind, chain_y);
+    GaussianProcessRegression gp;
+    configureChainModel(gp, conf_info);
+    expectGradientMatchesObjective(gp, chain_x, chain_ind, chain_y);
+}
+
+TEST_F(StudentTProcessRegressionTest,
+       ObjectiveGradientMatchesItsFiniteDifference)
+{
+    EigenMatrix chain_x;
+    Eigen::VectorXd chain_ind, chain_y;
+    collinearChain(chain_x, chain_ind, chain_y);
+    configureChainModel(*this, conf_info);
+    this->setHyperpriorParameters(1.0, 1.0);
+    expectGradientMatchesObjective(*this, chain_x, chain_ind, chain_y);
+}
+
+TEST_F(StudentTProcessRegressionTest,
+       RefitTargetsRefreshHyperparameterDataTermScale)
+{
+    EigenMatrix chain_x;
+    Eigen::VectorXd chain_ind, chain_y;
+    collinearChain(chain_x, chain_ind, chain_y);
+    configureChainModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    this->setHyperpriorParameters(1.0, 1.0);
+
+    Eigen::VectorXd w(2);
+    w << 2.0, -2.3;
+    this->setParameters(w);
+    const double initial = this->evaluateEnergy(chain_x, chain_ind, chain_y);
+    ASSERT_TRUE(std::isfinite(initial));
+
+    // Refit replaces the posterior weights. The data-term scale has to be
+    // this training vector's quadratic form, not the one cached above.
+    const Eigen::VectorXd y_refit = 3.0 * chain_y;
+    this->setParameters(w);
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(chain_x, chain_ind));
+    this->calculateMeanPrediction(y_refit);
+
+    Eigen::VectorXd gradient;
+    this->evaluateGradient(chain_x, chain_ind, y_refit, gradient);
+    ASSERT_EQ(gradient.size(), w.size());
+    ASSERT_TRUE(gradient.allFinite());
+
+    constexpr double fd_step = 1e-5;
+    constexpr double relative_tolerance = 1e-3;
+    for (int j = 0; j < w.size(); ++j) {
+        Eigen::VectorXd plus = w;
+        Eigen::VectorXd minus = w;
+        plus(j) += fd_step;
+        minus(j) -= fd_step;
+        this->setParameters(plus);
+        const double energy_plus =
+            this->evaluateEnergy(chain_x, chain_ind, y_refit);
+        this->setParameters(minus);
+        const double energy_minus =
+            this->evaluateEnergy(chain_x, chain_ind, y_refit);
+        ASSERT_TRUE(std::isfinite(energy_plus));
+        ASSERT_TRUE(std::isfinite(energy_minus));
+        const double fd = (energy_plus - energy_minus) / (2.0 * fd_step);
+        EXPECT_NEAR(gradient(j), fd,
+                    relative_tolerance * std::max(1.0, std::abs(fd)))
+            << "theta[" << j << "]";
+    }
+}
+
+TEST_F(StudentTProcessRegressionTest,
+       DevicePosteriorObjectiveGradientMatchesItsFiniteDifference)
+{
+    EigenMatrix chain_x;
+    Eigen::VectorXd chain_ind, chain_y;
+    collinearChain(chain_x, chain_ind, chain_y);
+
+    StudentTProcessRegression host_reference;
+    configureChainModel(host_reference, conf_info);
+    host_reference.setHyperpriorParameters(1.0, 1.0);
+
+    Eigen::VectorXd w(2);
+    w << 2.0, -2.3;
+    double host_energy = 0.0;
+    Eigen::VectorXd host_gradient;
+    EnergyAndGradient host_eval(host_energy, host_gradient);
+    host_reference.evaluateEnergyAndGradient(w, chain_x, chain_ind, chain_y,
+                                             host_eval);
+
+    configureChainModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    this->setHyperpriorParameters(1.0, 1.0);
+
+    double device_energy = 0.0;
+    Eigen::VectorXd device_gradient;
+    EnergyAndGradient device_eval(device_energy, device_gradient);
+    this->evaluateEnergyAndGradient(w, chain_x, chain_ind, chain_y,
+                                    device_eval);
+#ifdef GPR_LINALG_KOKKOS
+    EXPECT_TRUE(this->hasDevicePosterior());
+#endif
+    ASSERT_TRUE(std::isfinite(device_energy));
+    ASSERT_EQ(device_gradient.size(), host_gradient.size());
+    EXPECT_NEAR(device_energy, host_energy,
+                1e-6 * std::max(1.0, std::abs(host_energy)));
+    for (int j = 0; j < host_gradient.size(); ++j) {
+        EXPECT_NEAR(device_gradient(j), host_gradient(j),
+                    1e-5 * std::max(1.0, std::abs(host_gradient(j))))
+            << "theta[" << j << "]";
+    }
+    EXPECT_NEAR(
+        this->getTPPrefactor(), host_reference.getTPPrefactor(),
+        1e-6 * std::max(1.0, std::abs(host_reference.getTPPrefactor())));
+
+    expectGradientMatchesObjective(*this, chain_x, chain_ind, chain_y);
+
+    // Verify refreshVariancePrefactor works even when the device posterior
+    // clears host b.
+    this->refreshVariancePrefactor(chain_y);
+    EXPECT_NEAR(
+        this->getTPPrefactor(), host_reference.getTPPrefactor(),
+        1e-6 * std::max(1.0, std::abs(host_reference.getTPPrefactor())));
+}
+
+TEST_F(StudentTProcessRegressionTest,
+       GaussianHessianOraclesRefuseStudentTObjective)
+{
+    EigenMatrix chain_x;
+    Eigen::VectorXd chain_ind, chain_y;
+    collinearChain(chain_x, chain_ind, chain_y);
+    configureChainModel(*this, conf_info);
+    this->setHyperpriorParameters(1.0, 1.0);
+    Eigen::VectorXd w(2);
+    w << 2.0, -2.3;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    EnergyAndGradient eval(energy, gradient);
+    this->evaluateEnergyAndGradient(w, chain_x, chain_ind, chain_y, eval);
+
+    double curvature = 0.0;
+    const Eigen::VectorXd direction = Eigen::VectorXd::Ones(2);
+    EXPECT_FALSE(this->evaluateDirectionalCurvature(chain_ind, chain_x, chain_y,
+                                                    direction, curvature));
+    Eigen::MatrixXd H;
+    EXPECT_FALSE(this->assembleExactHessian(chain_ind, chain_x, chain_y, 2, H));
+    EXPECT_FALSE(this->assembleExactHessianLocalDense(chain_ind, chain_x,
+                                                      chain_y, 2, H));
+}
 
 TEST_F(StudentTProcessRegressionTest,
        ReinitializePreservesSubtypeHyperpriorsStateAndPredictions)

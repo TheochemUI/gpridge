@@ -154,6 +154,14 @@ void teamSolveLower(const double* lower, std::int64_t lda, bool lower_factor,
                                      cols, team.run(), team.context());
 }
 
+void teamSolveLowerVector(const double* lower, std::int64_t lda,
+                          bool lower_factor, double* rhs, std::int64_t n)
+{
+    if (n <= 0 || lower == nullptr || rhs == nullptr) return;
+    KernelWall wall(KernelWall::Kind::Solve);
+    portable_tiles::solveVectorGeneral(lower, lda, lower_factor, rhs, n);
+}
+
 void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
                        std::int64_t ldc, std::int64_t n)
 {

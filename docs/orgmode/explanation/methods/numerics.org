@@ -15,7 +15,7 @@ providers and the quantum-path library. The entry form is the one on the
 *What it is.* The Hilbert-Schmidt SVD of Fasshauer and McCourt expands the
 Gaussian kernel in its Mercer eigenfunctions, \(K=A A^{T}\) with
 \(A=\Phi\,\mathrm{diag}(\sqrt\lambda)\). A thin SVD \(A=USV^{T}\) gives the
-stable basis \(\Psi=AVS^{-1}\), which is orthonormal at the nodes. The
+stable basis \(\Psi=AVS^{-1}\), which is orthonormal at the nodes. The nearest orthonormal polar factor of those columns is computed only in =StableBasisND::factorize=; the dual-kernel path and =factorizeGPCartesian= keep the SVD factor. The
 Mercer tail with \(S_i\le\mathrm{sv\_rtol}\,S_0\) is dropped. The
 gradient-enhanced kernel stacks energy and gradient rows, so one SVD
 conditions the whole joint system (=gpr/ml/gp/StableBasis.h=, =3935d3973=).
@@ -25,7 +25,7 @@ With this basis
 
 and \(\log\det(K+\sigma^{2}I)=\sum_i\log(S_i^{2}+\sigma^{2})+(n-r)\log\sigma^{2}\)
 (=34930aee1=). The production route is the dual form. It eigendecomposes the
-\(n_{\mathrm{obs}}\times n_{\mathrm{obs}}\) kernel with LAPACK RRR and chops the
+\(n_{\mathrm{obs}}\times n_{\mathrm{obs}}\) kernel with Eigen's self-adjoint solver on the host and chops the
 spectrum at \(10^{-6}\) (=2937db94f=).
 
 *Status.* On develop, default in =gprn=, =gprd= and the C++ library
@@ -338,13 +338,23 @@ inverse-distance squared-exponential model, each column uses the
 extended-precision contraction and pair-local radial blocks.
 =gpr_model_predict_hessian_action= (ABI 1.8) and
 =gpr_model_predict_hessian_action_checked= (ABI 1.12) apply the prepared
-operator to one vector. A kernel that prepares an exact Hessian and then
-refuses it returns =GPR_ERR_UNSUPPORTED= rather than a finite-difference
-stencil. A random-feature mean uses the exact cosine-feature Hessian-vector
-product. =MeanHessianVectorIsExactAndMakesNoPredictions= checks that product
-against a Richardson difference and a frozen potential-call count. A mean
-with no analytic contraction still uses a fourth-order central difference
-of the posterior gradient.
+operator to one vector. On the HS-SVD and descriptor-predictor path,
+=prepareMeanHessianVectorHssvd= precomputes weighted 3 by 3 Cartesian
+pair-Hessian blocks (=InverseDistanceDescriptor::computeWeightedHessianPairs=)
+once per query geometry so repeated Hessian-vector and Hessian-block actions
+(=applyMeanHessianBlockHssvd=) contract the descriptor pullback curvature in
+\(O(d_{\mathrm{feat}})\) per direction without rebuilding dense
+\(d_{\mathrm{feat}}\times 3N_{\mathrm{mov}}\) directional Hessian matrices.
+In the kernel operator layer, =AdditivePairKernel=, =Pullback= and =Matern52=
+implement =prepareMeanHessian= and =prepareMeanHessianVector= (with analytic
+=prepareMean= and =meanHessianVector= on =Matern52=). A kernel that prepares
+an exact Hessian and then refuses it returns =GPR_ERR_UNSUPPORTED= rather
+than a finite-difference stencil. A random-feature mean uses the exact
+cosine-feature Hessian-vector product.
+=MeanHessianVectorIsExactAndMakesNoPredictions= checks that product against
+a Richardson difference and a frozen potential-call count. A mean with no
+analytic contraction still uses a fourth-order central difference of the
+posterior gradient.
 
 The ledger describes a branch with HVP variance, curvature mean and variance
 and a surface-functional variance (ABI 1.3 and 1.4, ledger 2026-11-12 and

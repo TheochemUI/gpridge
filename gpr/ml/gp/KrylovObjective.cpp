@@ -146,9 +146,10 @@ std::optional<double> GaussianProcessRegression::evaluateKrylovObjective(
     krylov_objective_.solver = solver;
     krylov_objective_.theta = objectiveParameterStamp();
     krylov_objective_.y = y;
+    const double quadratic = solver->inverseQuadratic(y_factor);
+    recordHyperparameterDataTerm(static_cast<double>(n), quadratic);
     return 0.5 * static_cast<double>(n) * numerics::log(2.0 * M_PI) +
-           0.5 * solver->logDeterminant() +
-           0.5 * solver->inverseQuadratic(y_factor);
+           0.5 * solver->logDeterminant() + 0.5 * quadratic;
 }
 
 void GaussianProcessRegression::evaluateKrylovGradient(
@@ -156,7 +157,10 @@ void GaussianProcessRegression::evaluateKrylovGradient(
     Eigen::VectorXd& gradient, const TrainingKernelGeometry* training_geom)
 {
     const auto& solver = *krylov_objective_.solver;
-    const Eigen::VectorXd alpha = unpermuteTrainingVector(solver.weights());
+    Eigen::VectorXd alpha = unpermuteTrainingVector(solver.weights());
+    if (const double data_term_scale = hyperparameterDataTermScale();
+        data_term_scale != 1.0)
+        alpha *= std::sqrt(data_term_scale);
     EigenMatrix W = solver.probeSolutions();
     EigenMatrix Z = solver.probePreconditioned();
     if (hasTrainingPermutation()) {

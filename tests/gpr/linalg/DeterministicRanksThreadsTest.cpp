@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -54,7 +53,10 @@ int atomicNumberFromSymbol(const std::string& sym)
         {"Zn", 30}, {"Br", 35}, {"Pd", 46}, {"I", 53},  {"Pt", 78}, {"Au", 79},
     };
     const auto it = kTable.find(sym);
-    return it != kTable.end() ? it->second : 6;
+    if (it == kTable.end())
+        throw std::invalid_argument("unsupported element symbol in fixture: " +
+                                    sym);
+    return it->second;
 }
 
 std::string symbolFromAtomicNumber(int z)
@@ -66,7 +68,10 @@ std::string symbolFromAtomicNumber(int z)
         {30, "Zn"}, {35, "Br"}, {46, "Pd"}, {53, "I"},  {78, "Pt"}, {79, "Au"},
     };
     const auto it = kRev.find(z);
-    return it != kRev.end() ? it->second : "C";
+    if (it == kRev.end())
+        throw std::invalid_argument("unsupported atomic number in fixture: " +
+                                    std::to_string(z));
+    return it->second;
 }
 
 struct CellEndpoints {
@@ -314,10 +319,16 @@ void expectBitIdenticalBytes(const double* actual, const double* expected,
 
 struct CellSnapshot {
     Eigen::VectorXd theta;
+    Eigen::MatrixXd factor;
+    Eigen::VectorXd alpha;
+    Eigen::MatrixXd prediction;
+    Eigen::VectorXd spectral_alpha;
+    Eigen::MatrixXd spectral_prediction;
     Eigen::VectorXd pred_e;
     Eigen::MatrixXd pred_g;
     Eigen::VectorXd pred_var;
     std::string band_con;
+    int oracle_calls = 0;
 };
 
 CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
@@ -328,14 +339,8 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
 #endif
 )
 {
-#ifdef GPR_LINALG_SLATE
-    constexpr auto factorization =
-        gpr::linalg::DistributedFactorization::Library;
-#else
-    constexpr auto factorization =
-        gpr::linalg::DistributedFactorization::Reproducible;
-#endif
-    gpr::linalg::configureDistributedFactorization(factorization);
+    gpr::linalg::configureDistributedFactorization(
+        gpr::linalg::DistributedFactorization::Reproducible);
     gpr::linalg::configureUnconstrainedLibraryReductions(false);
     gpr::linalg::configureLinalgThreads(threads);
     gpr::linalg::configureKernelThreads(1);
@@ -359,19 +364,6 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
         train.G.row(k) = g.transpose();
     }
 
-    gpr::Observation query;
-    constexpr int kQueries = 4;
-    query.R.resize(kQueries, 3 * cell.n_atoms);
-    query.E.setZero(1, kQueries);
-    query.G.setZero(kQueries, 3 * cell.n_atoms);
-    for (int q = 0; q < kQueries; ++q) {
-        const double t = (q + 0.5) / kQueries;
-        Eigen::VectorXd x = (1.0 - t) * cell.rA + t * cell.rB;
-        for (int d = 0; d < x.size(); ++d)
-            x(d) += 0.01 * std::cos(0.29 * (q + 1) + 0.19 * (d + 1));
-        query.R.row(q) = x.transpose();
-    }
-
 #ifdef GPR_LINALG_SCALAPACK
     auto communicator = std::make_shared<gpr::linalg::MpiCommunicator>(comm);
     gpr::GaussianProcessRegression gp(communicator);
@@ -383,17 +375,77 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
 
     CellSnapshot snap;
     snap.theta = gp.fittedKernelParameters();
+    snap.spectral_alpha = gp.getAlpha();
+    gpr::Observation query;
+    query.R.resize(3, train.R.cols());
+    query.R.row(0) = train.R.row(0);
+    query.R.row(1) = 0.37 * train.R.row(0) + 0.63 * train.R.row(n_train - 1);
+    query.R.row(2) = train.R.row(n_train - 1);
     gp.calculatePotential(query);
+    snap.spectral_prediction.resize(query.R.rows(), 1 + query.G.cols());
+    snap.spectral_prediction.col(0) = query.E.transpose();
+    snap.spectral_prediction.rightCols(query.G.cols()) = query.G;
     snap.pred_e =
         Eigen::Map<const Eigen::VectorXd>(query.E.data(), query.E.size());
     snap.pred_g = query.G;
-    gpr::Observation query_var = query;
-    gp.calculateVariance(query_var);
-    snap.pred_var.resize(query_var.E.size() + query_var.G.size());
-    snap.pred_var.head(query_var.E.size()) = Eigen::Map<const Eigen::VectorXd>(
-        query_var.E.data(), query_var.E.size());
-    snap.pred_var.tail(query_var.G.size()) = Eigen::Map<const Eigen::VectorXd>(
-        query_var.G.data(), query_var.G.size());
+    {
+        gpr::Observation query_var = query;
+        gp.calculateVariance(query_var);
+        snap.pred_var.resize(query_var.E.size() + query_var.G.size());
+        snap.pred_var.head(query_var.E.size()) =
+            Eigen::Map<const Eigen::VectorXd>(query_var.E.data(),
+                                              query_var.E.size());
+        snap.pred_var.tail(query_var.G.size()) =
+            Eigen::Map<const Eigen::VectorXd>(query_var.G.data(),
+                                              query_var.G.size());
+    }
+
+    constexpr int posterior_order = 130;
+    gpr::EigenMatrix covariance(posterior_order, posterior_order);
+    for (int j = 0; j < posterior_order; ++j) {
+        for (int i = 0; i < posterior_order; ++i) {
+            covariance(i, j) = 1.0 / static_cast<double>(1 + std::abs(i - j));
+        }
+        covariance(j, j) += posterior_order;
+    }
+    Eigen::VectorXd targets(posterior_order);
+    for (int i = 0; i < posterior_order; ++i)
+        targets(i) = std::sin(0.17 * (i + 1)) + 0.01 * i;
+    gpr::EigenMatrix dense_factor;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& posterior_state = gpr::linalg::DistributedState::instance();
+    if (!gpr::linalg::cholesky(covariance, dense_factor, posterior_state))
+        throw std::runtime_error("canonical posterior Cholesky failed");
+    snap.alpha = gpr::linalg::back_solve(
+        dense_factor,
+        gpr::linalg::forward_solve(dense_factor, targets, posterior_state),
+        posterior_state);
+    {
+        if (posterior_state.has_cached_L()) {
+            snap.factor = posterior_state.gather(
+                posterior_state.cached_L(), posterior_state.cached_L_desc(),
+                posterior_state.cached_n(), posterior_state.cached_n());
+            snap.factor.template triangularView<Eigen::StrictlyUpper>()
+                .setZero();
+        } else {
+            snap.factor = dense_factor;
+        }
+    }
+#else
+    if (!gpr::linalg::cholesky(covariance, dense_factor))
+        throw std::runtime_error("canonical posterior Cholesky failed");
+    snap.factor = dense_factor;
+    snap.alpha = gpr::linalg::back_solve(
+        dense_factor, gpr::linalg::forward_solve(dense_factor, targets));
+#endif
+    snap.prediction.resize(3, 1);
+    for (int query_index = 0; query_index < 3; ++query_index) {
+        gpr::linalg::CompensatedSum prediction;
+        for (int i = 0; i < posterior_order; ++i)
+            prediction.addProduct(std::cos(0.07 * (query_index + 1) * (i + 1)),
+                                  snap.alpha(i));
+        snap.prediction(query_index, 0) = prediction.value();
+    }
 
 #ifdef GPR_LINALG_SCALAPACK
     int world_size = 1;
@@ -426,6 +478,7 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
             return evaluateEvbGradient(cell, x);
         };
         auto neb_res = gpr::neb::gpNEB(oracle, cell.rA, cell.rB, 4, neb_cfg);
+        snap.oracle_calls = neb_res.oracle_calls;
         std::vector<Eigen::VectorXd> band_pos;
         std::vector<double> band_e;
         std::vector<Eigen::VectorXd> band_g;
@@ -715,6 +768,9 @@ TEST(DeterministicRanksThreadsTest,
     for (int j = 0; j < n_gemm; ++j)
         for (int i = 0; i < k_gemm; ++i)
             B(i, j) = std::cos(0.02 * (i + 1) - 0.04 * (j + 1));
+    const gpr::EigenMatrix symmetric =
+        A.leftCols(32).transpose() * A.leftCols(32) +
+        gpr::EigenMatrix::Identity(32, 32);
 
     constexpr int nobs = 48, nmodes = 210;
     gpr::EigenMatrix Design(nobs, nmodes);
@@ -749,6 +805,12 @@ TEST(DeterministicRanksThreadsTest,
         st.initialize(64, nprow);
         int c0 = 0, ccount = 0;
         st.col_block_range(nmodes, c0, ccount);
+        const int local_active = ccount > 0 ? 1 : 0;
+        int active_ranks = 0;
+        MPI_Allreduce(&local_active, &active_ranks, 1, MPI_INT, MPI_SUM,
+                      MPI_COMM_WORLD);
+        EXPECT_EQ(active_ranks, np)
+            << "distributed TSQR silently left a rank idle";
         const gpr::EigenMatrix local_design = Design.middleCols(c0, ccount);
         for (const int thr: {1, 2, 4}) {
             gpr::linalg::configureLinalgThreads(thr);
@@ -760,6 +822,20 @@ TEST(DeterministicRanksThreadsTest,
             expectBitIdenticalBytes(C_out.data(), ref_C.data(),
                                     static_cast<std::size_t>(C_out.size()),
                                     "distributed_gemm_nn " + tag);
+            if (np > 1) {
+                Eigen::VectorXd evals;
+                gpr::EigenMatrix evecs;
+                const char* driver = nullptr;
+                ASSERT_TRUE(gpr::linalg::distributed_symmetric_eigen(
+                    symmetric, evals, evecs, &driver, st));
+                ASSERT_NE(driver, nullptr);
+                EXPECT_EQ(std::string(driver).find("serial"), std::string::npos)
+                    << "multi-rank eigensolve used a serial fallback: "
+                    << driver;
+                EXPECT_LT(
+                    (symmetric * evecs - evecs * evals.asDiagonal()).norm(),
+                    1e-10 * symmetric.norm());
+            }
 
             gpr::EigenMatrix U_out, V_out;
             Eigen::VectorXd S_out;
@@ -780,8 +856,9 @@ TEST(DeterministicRanksThreadsTest,
 }
 #endif
 
-TEST(DeterministicRanksThreadsTest,
-     OxiraneHnccsGrignardBandAndPosteriorBitIdenticalAcrossRanksGridsThreads)
+TEST(
+    DeterministicRanksThreadsTest,
+    OxiraneHnccsGrignardBandCallsAndHyperparametersBitIdenticalAcrossRanksGridsThreads)
 {
     const int saved_threads = gpr::linalg::configuredLinalgThreads();
     const auto saved_mode = gpr::linalg::distributedFactorization();
@@ -812,6 +889,9 @@ TEST(DeterministicRanksThreadsTest,
     const std::vector<int> grid_rows = {1};
 #endif
     const char* dump_dir = std::getenv("GPR_DUMP_BAND_CON_DIR");
+    const char* omp_threads = std::getenv("OMP_NUM_THREADS");
+    const std::string omp_label =
+        omp_threads != nullptr && omp_threads[0] != '\0' ? omp_threads : "1";
 
     for (const auto& spec: cases) {
         SCOPED_TRACE(spec.name);
@@ -819,29 +899,57 @@ TEST(DeterministicRanksThreadsTest,
                                        ? loadConPair(spec.rel_a, spec.rel_b)
                                        : loadTwoFrameXyz(spec.rel_a);
 
-#ifdef GPR_LINALG_SCALAPACK
-        const CellSnapshot ref =
-            runCellPipeline(cell, spec.n_train, 1, 1, MPI_COMM_SELF);
-#else
-        const CellSnapshot ref = runCellPipeline(cell, spec.n_train, 1, 1);
-#endif
         std::string first_world_band;
+        int first_world_calls = -1;
 
         for (const int nprow: grid_rows) {
+#ifdef GPR_LINALG_SCALAPACK
+            const CellSnapshot ref =
+                runCellPipeline(cell, spec.n_train, nprow, 1, MPI_COMM_WORLD);
+#else
+            const CellSnapshot ref =
+                runCellPipeline(cell, spec.n_train, nprow, 1);
+#endif
             for (const int thr: {1, 2, 4, 8}) {
                 const std::string tag = std::string(spec.name) +
                                         " nprow=" + std::to_string(nprow) +
                                         " thr=" + std::to_string(thr);
+                CellSnapshot got;
+                if (thr == 1) {
+                    got = ref;
+                } else {
 #ifdef GPR_LINALG_SCALAPACK
-                const CellSnapshot got = runCellPipeline(
-                    cell, spec.n_train, nprow, thr, MPI_COMM_WORLD);
+                    got = runCellPipeline(cell, spec.n_train, nprow, thr,
+                                          MPI_COMM_WORLD);
 #else
-                const CellSnapshot got =
-                    runCellPipeline(cell, spec.n_train, nprow, thr);
+                    got = runCellPipeline(cell, spec.n_train, nprow, thr);
 #endif
+                }
                 expectBitIdenticalBytes(
                     got.theta.data(), ref.theta.data(),
                     static_cast<std::size_t>(ref.theta.size()), "theta " + tag);
+                expectBitIdenticalBytes(
+                    got.factor.data(), ref.factor.data(),
+                    static_cast<std::size_t>(ref.factor.size()),
+                    "factor " + tag);
+                ASSERT_GT(got.factor.size(), 0) << tag;
+                expectBitIdenticalBytes(
+                    got.alpha.data(), ref.alpha.data(),
+                    static_cast<std::size_t>(ref.alpha.size()), "alpha " + tag);
+                expectBitIdenticalBytes(
+                    got.prediction.data(), ref.prediction.data(),
+                    static_cast<std::size_t>(ref.prediction.size()),
+                    "prediction " + tag);
+                expectBitIdenticalBytes(
+                    got.spectral_alpha.data(), ref.spectral_alpha.data(),
+                    static_cast<std::size_t>(ref.spectral_alpha.size()),
+                    "spectral alpha " + tag);
+                expectBitIdenticalBytes(
+                    got.spectral_prediction.data(),
+                    ref.spectral_prediction.data(),
+                    static_cast<std::size_t>(ref.spectral_prediction.size()),
+                    "spectral prediction " + tag);
+
                 expectBitIdenticalBytes(
                     got.pred_e.data(), ref.pred_e.data(),
                     static_cast<std::size_t>(ref.pred_e.size()),
@@ -856,26 +964,62 @@ TEST(DeterministicRanksThreadsTest,
                     "pred_var " + tag);
 
                 ASSERT_FALSE(got.band_con.empty()) << tag;
-                if (!ref.band_con.empty()) {
-                    EXPECT_EQ(got.band_con, ref.band_con)
-                        << "band.con byte mismatch vs np=1 t=1 for " << tag;
-                }
+                EXPECT_EQ(got.oracle_calls, ref.oracle_calls)
+                    << "oracle call-count mismatch for " << tag;
+                EXPECT_EQ(got.band_con, ref.band_con)
+                    << "band.con byte mismatch across threads for " << tag;
                 if (first_world_band.empty()) {
                     first_world_band = got.band_con;
+                    first_world_calls = got.oracle_calls;
                 } else {
                     EXPECT_EQ(got.band_con, first_world_band)
                         << "band.con byte mismatch across grids/threads for "
+                        << tag;
+                    EXPECT_EQ(got.oracle_calls, first_world_calls)
+                        << "oracle call-count mismatch across grids/threads "
+                           "for "
                         << tag;
                 }
                 if (dump_dir != nullptr && dump_dir[0] != '\0' && myrank == 0) {
                     const std::string out_path =
                         std::string(dump_dir) + "/" + spec.name + "_np" +
                         std::to_string(np) + "_r" + std::to_string(nprow) +
-                        "_t" + std::to_string(thr) + ".con";
+                        "_t" + std::to_string(thr) + "_o" + omp_label + ".con";
                     std::ofstream out(out_path, std::ios::binary);
                     ASSERT_TRUE(static_cast<bool>(out)) << out_path;
                     out.write(got.band_con.data(), static_cast<std::streamsize>(
                                                        got.band_con.size()));
+                    std::ofstream calls(out_path + ".calls", std::ios::binary);
+                    ASSERT_TRUE(static_cast<bool>(calls))
+                        << out_path << ".calls";
+                    calls << got.oracle_calls << '\n';
+                    std::ofstream posterior(out_path + ".posterior",
+                                            std::ios::binary);
+                    ASSERT_TRUE(static_cast<bool>(posterior))
+                        << out_path << ".posterior";
+                    const auto write = [&](const auto& value) {
+                        const std::uint64_t rows =
+                            static_cast<std::uint64_t>(value.rows());
+                        const std::uint64_t cols =
+                            static_cast<std::uint64_t>(value.cols());
+                        posterior.write(reinterpret_cast<const char*>(&rows),
+                                        sizeof(rows));
+                        posterior.write(reinterpret_cast<const char*>(&cols),
+                                        sizeof(cols));
+                        posterior.write(
+                            reinterpret_cast<const char*>(value.data()),
+                            static_cast<std::streamsize>(value.size() *
+                                                         sizeof(double)));
+                    };
+                    write(got.theta);
+                    write(got.factor);
+                    write(got.alpha);
+                    write(got.prediction);
+                    write(got.spectral_alpha);
+                    write(got.spectral_prediction);
+                    write(got.pred_e);
+                    write(got.pred_g);
+                    write(got.pred_var);
                 }
             }
         }

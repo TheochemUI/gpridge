@@ -152,14 +152,16 @@ The run on the machine that produced this page printed
 #+DOC_OUTPUT:
 #+begin_example
 Cartesian validation stencil: calls=30 wall_s=<s> complete=1
-Oracle calls: 47  (neb=47, dimer=0, certificate=0, transition=0)
-Barrier energy (eV): 0.623237  (forward: E_saddle - E_reactant)
+Oracle calls: <n>  (neb=<n>, dimer=0, certificate=0, transition=0)
+Barrier energy (eV): <s>  (forward: E_saddle - E_reactant)
 Converged: yes
 Certified: yes
 #+end_example
 
-The 47 calls are the 17 of the search and the 30 of the stencil; the line
-=Oracle calls (to convergence):= keeps the 17 apart. =stencil.json= holds
+The listed total is the search plus the 30 stencil calls. The search's share
+depends on the stepper; the line
+=Oracle calls (to convergence):= keeps that search count apart from the
+stencil. =stencil.json= holds
 =positions_A=, =energies_eV= and =gradients_eV_per_A=, one entry for the
 centre and each displaced point (31 entries). The block asserts that the
 file is complete and has them. =--vibrational-stencil vibrational= on this
@@ -207,7 +209,7 @@ investigate, and keep both logs.
 
 | Flag | Default | Effect |
 |------+---------+--------|
-| =--linalg-mode MODE= | =reproducible= | =reproducible= factors, solves and inverts with the tile-ordered kernels of this repository, designed to give the same bits at every rank and thread count. =library= calls the ScaLAPACK or SLATE routines; its rounding follows the process grid and the BLAS. |
+| =--linalg-mode MODE= | =reproducible= | =reproducible= factors, solves and inverts with the tile-ordered kernels of this repository, designed to give the same bits at every rank and thread count. Each rank then computes the HS-SVD kernel eigensolve and its basis product whole, with Eigen's self-adjoint solver. =library= calls the ScaLAPACK or SLATE routines. The host eigensolve stays on that same solver. Across ranks, ScaLAPACK =pdsyev= runs from order 1 when unconstrained reductions are enabled, and the basis product is distributed from order 512. Library rounding follows the process grid and the BLAS. |
 | =--linalg-threads N= | 1 | Threads per rank. Eigen and BLAS products stay on one thread in both modes. The count sets the thread team of the kernel and Hessian assembly in a build with parallel STL, and under =reproducible= it also runs independent tiles of the factorization and the solves in parallel. |
 | =--kernel-threads N= | 1 | Independent kernel-block threads per rank. Needs a build with parallel STL (TBB, the =use_stdpar= option) and =--linalg-threads 1=. |
 | =--oracle-batch-chunk K= | 0 | With 0, each rank evaluates all the points it owns in one call. With K, a step is cut into contiguous chunks of K points, and a chunk is the unit of ownership and of the batch call. Set K to the batch size that an engine was traced at when its batched forward depends on the batch composition. |

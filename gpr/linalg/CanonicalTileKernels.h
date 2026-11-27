@@ -69,11 +69,27 @@ GPR_TILE_API void solveLeftGeneral(const double* factor,
                                    std::ptrdiff_t order, std::ptrdiff_t columns,
                                    ParallelItems run = nullptr,
                                    void* run_context = nullptr);
+/// Solves for one right-hand side held as a vector. Eigen picks its
+/// triangular-solve kernel from the compile-time shape of the right-hand
+/// side: a vector runs the matrix-vector sweep, a one-column matrix runs the
+/// blocked matrix kernel, and the two round differently.
+GPR_TILE_API void solveVectorGeneral(const double* factor,
+                                     std::ptrdiff_t factor_stride,
+                                     bool lower_factor, double* rhs,
+                                     std::ptrdiff_t order);
 GPR_TILE_API void assignTransposeGram(const double* b, std::ptrdiff_t b_stride,
                                       double* c, std::ptrdiff_t c_stride,
                                       std::ptrdiff_t order,
                                       ParallelItems run = nullptr,
                                       void* run_context = nullptr);
+GPR_TILE_API void addMatrixProduct(double* out, std::ptrdiff_t out_stride,
+                                   const double* left,
+                                   std::ptrdiff_t left_stride,
+                                   const double* right,
+                                   std::ptrdiff_t right_stride,
+                                   std::ptrdiff_t rows, std::ptrdiff_t columns,
+                                   std::ptrdiff_t depth, double scale,
+                                   bool transpose_left, bool transpose_right);
 
 template <bool TransposeRight = false, class Target, class Left, class Right>
 inline void subtractProduct(Target&& out, const Left& left, const Right& right)

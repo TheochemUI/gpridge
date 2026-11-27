@@ -30,6 +30,13 @@ def _find_gprn() -> Path | None:
             return cand
         raise AssertionError(f"GPRN_BIN is not executable: {cand}")
 
+    build_dir = os.environ.get("GPRIDGE_BUILD_DIR")
+    if build_dir:
+        cand = Path(build_dir) / "gprn"
+        if cand.exists() and os.access(cand, os.X_OK):
+            return cand
+        raise AssertionError(f"GPRIDGE_BUILD_DIR has no executable gprn: {cand}")
+
     candidates = [
         repo / "bld-gprn" / "gprn",
         repo / "bld-neb-tests" / "gprn",
@@ -38,8 +45,6 @@ def _find_gprn() -> Path | None:
         repo / "build" / "gprn",
         repo / "build-debug" / "gprn",
     ]
-    candidates.extend(sorted(repo.glob("bld*/gprn")))
-    candidates.extend(sorted(repo.glob("build*/gprn")))
     for cand in candidates:
         if cand.exists() and os.access(cand, os.X_OK):
             return cand
@@ -311,6 +316,114 @@ def test_gprn_gp_oie_can_seed_full_chain_explicitly(tmp_path: Path) -> None:
 
     total, endpoints, initial, outer = _oracle_call_breakdown(proc.stdout)
     assert (total, endpoints, initial, outer) == (7, 2, 5, 0)
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+@pytest.mark.parametrize("nebmode", ["gp_oie", "standard", "gp_local"])
+def test_gprn_max_iterations_zero_setup_only_exits_zero(
+    tmp_path: Path, nebmode: str
+) -> None:
+    """--max-iterations 0 builds the band without relaxing and exits 0."""
+    con_out = tmp_path / "band.con"
+    proc, _ = _run_gprn(
+        tmp_path,
+        [
+            "--nebmode",
+            nebmode,
+            "--idpp",
+            "true",
+            "--gp-observation-archive",
+            "off",
+            "--write-con",
+            str(con_out),
+        ],
+        timeout=120,
+        max_iterations="0",
+    )
+    assert proc.returncode == 0, (
+        "expected exit 0 for --max-iterations 0:\n"
+        f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+    )
+    assert (
+        "setup only (max-iterations 0): band built, not relaxed" in proc.stdout
+    ), proc.stdout
+    assert "Converged: no" not in proc.stdout, proc.stdout
+    assert "Converged: yes" not in proc.stdout, proc.stdout
+    assert con_out.exists() and con_out.stat().st_size > 0
+    assert "Endpoint connectivity: skipped" in proc.stdout, proc.stdout
+    assert "\nIRC time: 0s\n" in proc.stdout, proc.stdout
+    assert not list(tmp_path.rglob("irc_certificate.txt"))
+    saddle_oracled = "Saddle oracled: yes" in proc.stdout
+    assert saddle_oracled or "Saddle oracled: no" in proc.stdout, proc.stdout
+    assert (
+        "setup only; saddle image not evaluated" in proc.stdout
+    ) == (not saddle_oracled), proc.stdout
+    breakdown = re.search(
+        r"\(endpoints=(\d+), initial=(\d+), outer=(\d+), dimer=(\d+), "
+        r"certificate=(\d+), transition=(\d+)\)",
+        proc.stdout,
+    )
+    assert breakdown, proc.stdout
+    endpoints, initial, outer, dimer, certificate, transition = map(
+        int, breakdown.groups()
+    )
+    assert (outer, dimer, certificate, transition) == (0, 0, 0, 0), proc.stdout
+    total = re.search(r"\nOracle calls: (\d+)  \(neb=", proc.stdout)
+    assert total and int(total.group(1)) == endpoints + initial, proc.stdout
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_negative_max_iterations_is_rejected(tmp_path: Path) -> None:
+    proc, _ = _run_gprn(tmp_path, [], timeout=60, max_iterations="-1")
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert "--max-iterations must be nonnegative" in proc.stderr, proc.stderr
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_nonzero_max_iterations_unconverged_exits_two(
+    tmp_path: Path,
+) -> None:
+    """A nonzero --max-iterations run that fails to converge still exits 2."""
+    reactant, product = _write_endpoints(tmp_path)
+    out_h5 = tmp_path / "gpr_neb_out.h5"
+    cmd = [
+        str(GPRN),
+        "--reactant",
+        str(reactant),
+        "--product",
+        str(product),
+        "--nimages",
+        "5",
+        "--potential",
+        "lj",
+        "--nebmode",
+        "gp_oie",
+        "--max-iterations",
+        "1",
+        "--converged-force",
+        "1e-9",
+        "--gp-observation-archive",
+        "off",
+        "--output",
+        str(out_h5),
+    ]
+    proc = subprocess.run(
+        cmd,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=_gprn_env(),
+    )
+    assert proc.returncode == 2, (
+        "expected exit 2 for unconverged nonzero run:\n"
+        f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+    )
+    assert "Converged: no" in proc.stdout, proc.stdout
+    assert (
+        "setup only (max-iterations 0): band built, not relaxed"
+        not in proc.stdout
+    ), proc.stdout
 
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")

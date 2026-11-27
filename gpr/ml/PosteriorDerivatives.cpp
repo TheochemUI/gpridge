@@ -260,7 +260,21 @@ Eigen::MatrixXd stencilCovariance(GaussianProcessRegression& gp,
     if (joint.rows() != joint_dim || joint.cols() != joint_dim)
         throw std::runtime_error("posterior covariance has the wrong shape");
     const LongMatrix& w = stencil.weights;
-    const LongMatrix product = w * joint.cast<long double>() * w.transpose();
+    // w J w^T. A blocked product folds sibling rows into one panel. Scalar
+    // Eigen's summation order replaces packet order, so that panel sum
+    // depends on how many rows share it and a one-row stencil no longer
+    // matches the same row inside a taller product. One matrix-vector
+    // product per row has a single summation tree: the entry follows that
+    // row alone, and negating the row negates the entry.
+    const LongMatrix joint_ld = joint.cast<long double>();
+    const Eigen::Index rows = w.rows();
+    LongMatrix product(rows, rows);
+    for (Eigen::Index col = 0; col < rows; ++col) {
+        const Eigen::Matrix<long double, Eigen::Dynamic, 1> weighted =
+            joint_ld * w.row(col).transpose();
+        for (Eigen::Index row = 0; row < rows; ++row)
+            product(row, col) = w.row(row).dot(weighted);
+    }
     Eigen::MatrixXd covariance(product.rows(), product.cols());
     for (Eigen::Index i = 0; i < product.rows(); ++i)
         for (Eigen::Index j = 0; j < product.cols(); ++j)

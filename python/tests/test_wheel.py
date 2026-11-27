@@ -41,6 +41,7 @@ def _require_installed_gpr_optim():
         pytest.skip("gpr_optim is not installed")
 
 
+@pytest.mark.installed_distribution
 def test_instanton_imports_from_the_installed_package(tmp_path):
     _require_installed_gpr_optim()
     script = """

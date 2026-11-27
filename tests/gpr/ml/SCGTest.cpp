@@ -1289,14 +1289,17 @@ TEST_F(SCGTest, RgminScgReportsItsStepsWhenAStopRequestFollowsTheRun)
     int free_polls = 0;
     const auto free_run = run(std::numeric_limits<int>::max(), free_polls);
     ASSERT_FALSE(free_run.first);
-    // rgmin SCG on this fixture takes 54 steps; the objective polls the stop
-    // request once per evaluation and the optimizer once after the run.
-    EXPECT_EQ(free_run.second, 54);
+    // Scalar Eigen's summation order replaces packet order in the
+    // finite-difference curvature products, so this fixture takes 58 steps
+    // where packet order took 54. The run still succeeds. The objective
+    // polls the stop request once per evaluation and the optimizer once
+    // after the run.
+    EXPECT_EQ(free_run.second, 58);
 
     int stopped_polls = 0;
     const auto stopped_run = run(free_polls - 1, stopped_polls);
     EXPECT_TRUE(stopped_run.first);
-    EXPECT_EQ(stopped_run.second, 54);
+    EXPECT_EQ(stopped_run.second, 58);
 }
 
 TEST_F(SCGTest, ClassicGpFitIsStationaryForTheModelPrior)
@@ -3372,6 +3375,11 @@ TEST_F(SCGTest, inlaRgRfoUsesFiniteUnsquashedLogBox)
 }
 #endif
 
+// In-tree NLML product checks and the rgmin parity checks share this
+// final-parameter tolerance. Later iterates drift on the fixture's flat
+// middle component (the fixture pin itself moved 8e-4 there).
+constexpr double kRgminExactFinalTol = 2e-4;
+
 #ifdef USE_RGMIN
 namespace {
 struct ThrowingRgminObjective {
@@ -3480,12 +3488,9 @@ TEST_F(SCGTest, RgminGradientCallbackContainsObjectiveExceptions)
 // at the same point; SCG.inl is one evaluate_penalized.
 // FD shares the algorithm and stays inside 1e-10. EXACT prices the
 // step with GPR's analytic curvature; dest dots are ndarray, in-tree
-// dots are Eigen. The first six visits stay inside 1e-8; later
-// iterates drift on the flat middle component (the fixture pin
-// itself moved 8e-4 there).
+// dots are Eigen. The first six visits stay inside 1e-8.
 constexpr double kRgminFdVisitTol = 1e-10;
 constexpr double kRgminExactVisitTol = 1e-8;
-constexpr double kRgminExactFinalTol = 2e-4;
 
 struct NlmlVisit {
     Eigen::VectorXd w;

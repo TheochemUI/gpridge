@@ -440,6 +440,11 @@ bool oracleContextRequestsAdaptiveSo3(const NEBOracleEvaluationContext& context)
 
 namespace detail {
 
+std::ostream& bandLog()
+{
+    return neb_log();
+}
+
 std::vector<Eigen::Index> selectLocalPolishDofs(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
     double fraction, double radius)
@@ -977,7 +982,23 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
 
 double forwardBarrierEnergy(const NEBPath& path, int saddle_image)
 {
+    // highestEnergyImageIndex is -1 when the band has no finite interior
+    // energy. Indexing that image is out of range; the barrier is unknown.
+    if (path.numImages() < 1 || saddle_image < 0 ||
+        saddle_image >= path.numImages()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
     return path.image(saddle_image).energy - path.image(0).energy;
+}
+
+static double reverseBarrierEnergy(const NEBPath& path, int saddle_image)
+{
+    if (path.numImages() < 2 || saddle_image < 0 ||
+        saddle_image >= path.numImages()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return path.image(saddle_image).energy -
+           path.image(path.numImages() - 1).energy;
 }
 
 void throwIfOracleSessionRestartRequested(
@@ -7177,7 +7198,8 @@ bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
 
     const double configured_move = max_move;
     const double used_move = curvature_cap_.resolve(
-        configured_move, lastCurvatureScale(), objective.maxMotion(f));
+        configured_move, lastCurvatureScale(), objective.maxMotion(f),
+        options_.newton_agreement);
     const Eigen::VectorXd dr =
         getStep(objective, used_move, f, r, initial_inverse_curvature);
     curvature_cap_.observe(objective.maxMotion(dr), configured_move,
@@ -7619,6 +7641,7 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     options.auto_scale = false;
     options.angle_reset = config.lbfgs_angle_reset;
     options.distance_reset = config.lbfgs_distance_reset;
+    options.newton_agreement = config.lbfgs_newton_agreement;
 
     NEBBandObjectiveGeodesicOptions geodesic;
     geodesic.enabled = config.sidpp_geodesic && config.geodesic_retraction;
@@ -10198,6 +10221,7 @@ GPNEBResult runGpOieNeb(
     band_options.auto_scale = config.lbfgs_auto_scale;
     band_options.angle_reset = config.lbfgs_angle_reset;
     band_options.distance_reset = config.lbfgs_distance_reset;
+    band_options.newton_agreement = config.lbfgs_newton_agreement;
     band_options.sketch_history = config.lbfgs_sketch_history;
     band_options.sketch_seed = config.lbfgs_sketch_seed;
     band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
@@ -18395,8 +18419,8 @@ GPNEBResult runGpOieNeb(
     // under PET-MAD-s, validated via scripts/validate_saddle.py).
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
-    result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
-                                    path.image(path.numImages() - 1).energy;
+    result.reverse_barrier_energy =
+        detail::reverseBarrierEnergy(path, result.max_energy_image);
     (void)wallClockReached();
     if (config.channel_survey && result.converged &&
         !channel_survey_initial_band.empty()) {
@@ -20019,13 +20043,43 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     }
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
-    result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
-                                    path.image(n_images - 1).energy;
+    result.reverse_barrier_energy =
+        detail::reverseBarrierEnergy(path, result.max_energy_image);
     result.path = std::move(path_ptr);
     if (result.stop_reason == GPNEBStopReason::Unspecified)
         result.stop_reason = result.converged ? GPNEBStopReason::Converged
                                               : GPNEBStopReason::IterationBudget;
     return std::move(result);
+}
+
+}  // namespace
+
+namespace {
+
+/// The endpoint symmetry the band trains with, refused before any oracle
+/// call. The session takes it once the endpoints are rows, so their images,
+/// which land on the other endpoint, are refused instead of duplicated.
+EndpointSymmetry bandEndpointSymmetry(const GPNEBConfig& config,
+                                      const NEBPath& path,
+                                      const ActiveLearningSession* session)
+{
+    if (session == nullptr || !isGpOieMode(config.mode))
+        throw std::invalid_argument(
+            "GPNEBConfig: symmetry_permutation trains the session GP and "
+            "needs a session and mode GP_OIE or GP_AIE");
+    if (config.frozen_positions.size() > 0 ||
+        std::any_of(config.cell.begin(), config.cell.end(),
+                    [](double v) { return v != 0.0; }) ||
+        std::any_of(config.moving_atoms.begin(), config.moving_atoms.end(),
+                    [](char moving) { return moving == 0; }))
+        throw std::invalid_argument(
+            "GPNEBConfig: symmetry_permutation needs an isolated molecule "
+            "with every atom moving; fixed atoms or a periodic cell break "
+            "the rigid-motion invariance it relies on");
+    return requireEndpointSymmetry(config.symmetry_permutation,
+                                   path.image(0).positions,
+                                   path.image(path.numImages() - 1).positions,
+                                   config.atomic_numbers, config.trust_radius);
 }
 
 }  // namespace
@@ -20108,6 +20162,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   config.mode != NEBMode::OIE);
     path.alignMolecularFrames();
     (void)detail::publishOracleSessionPathCheckpoint(config, path);
+    EndpointSymmetry endpoint_symmetry;
+    if (!config.symmetry_permutation.empty())
+        endpoint_symmetry = bandEndpointSymmetry(config, path, session);
 
     result.oracle_calls = 0;
     std::mt19937 rng(config.seed);
@@ -20176,6 +20233,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.oracle_calls_endpoints += 2;
         }
     }
+    if (!endpoint_symmetry.empty())
+        session->setEndpointSymmetry(std::move(endpoint_symmetry));
 
     const bool uses_one_image_eval =
         config.mode == NEBMode::OIE || config.mode == NEBMode::GP_OIE;
@@ -20312,6 +20371,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         if (result.converged ||
             result.stop_reason == GPNEBStopReason::WallClockLimit)
             return result;
+        // A zero outer budget asks for the initial band only; the retries
+        // below would relax it, so hand it back as built.
+        if (config.max_outer_iter == 0) return result;
         // The surrogate stopped above the force tolerance. Its springs
         // followed only the atoms that move between the endpoints, so a
         // substrate atom the pair model says is loaded by that motion was
@@ -20372,6 +20434,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     ndl_band_options.auto_scale = config.lbfgs_auto_scale;
     ndl_band_options.angle_reset = config.lbfgs_angle_reset;
     ndl_band_options.distance_reset = config.lbfgs_distance_reset;
+    ndl_band_options.newton_agreement = config.lbfgs_newton_agreement;
     ndl_band_options.sketch_history = config.lbfgs_sketch_history;
     ndl_band_options.sketch_seed = config.lbfgs_sketch_seed;
     ndl_band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
@@ -21195,8 +21258,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     }
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
-    result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
-                                    path.image(path.numImages() - 1).energy;
+    result.reverse_barrier_energy =
+        detail::reverseBarrierEnergy(path, result.max_energy_image);
     result.path = std::move(path_ptr);
     if (result.stop_reason == GPNEBStopReason::Unspecified)
         result.stop_reason = result.converged ? GPNEBStopReason::Converged

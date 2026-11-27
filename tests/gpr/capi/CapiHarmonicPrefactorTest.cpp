@@ -1072,6 +1072,11 @@ Minimized minimize(Counted& oracle, gpr_atoms_t atoms,
     return out;
 }
 
+// MinimizerComputesItsHalfByDefault pins rgmin L-BFGS convergence and the
+// refined call counts of that minimum. It is not built when USE_RGMIN is
+// off. The builtin steepest descent still stores a surrogate half, or a
+// stated reason it could not.
+#ifdef USE_RGMIN
 TEST(CapiHarmonicPrefactor, MinimizerComputesItsHalfByDefault)
 {
     Counted oracle;
@@ -1142,29 +1147,118 @@ TEST(CapiHarmonicPrefactor, MinimizerComputesItsHalfByDefault)
     EXPECT_EQ(refined.oracle_calls, 30);
     gpr_atoms_destroy(atoms);
 }
+#else
+TEST(CapiHarmonicPrefactor, MinimizerReportsSurrogateHalfWithoutRgmin)
+{
+    Counted oracle;
+    oracle.lj_atoms = 7;
+    oracle.epsilon = kLjEpsilon;
+    oracle.sigma = kLjSigma;
+    gpr_atoms_t atoms = gpr_atoms_create_simple(7);
+    ASSERT_NE(atoms, nullptr);
+    ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
 
-/// Monotone Barzilai-Borwein descent of the oracle to a gradient norm of
-/// 1e-9.
+    const Minimized plain = minimize(oracle, atoms, pentagonalBipyramid());
+    EXPECT_EQ(plain.callback_calls, plain.n_oracle_calls);
+    gpr_htst_half_t surrogate = freshHalf();
+    ASSERT_EQ(gpr_search_prefactor(GPR_HTST_REACTANT, &surrogate, nullptr,
+                                   nullptr, 0),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(surrogate.kind, GPR_HTST_MINIMUM);
+    EXPECT_EQ(surrogate.source, GPR_HTST_SOURCE_SURROGATE);
+    EXPECT_EQ(surrogate.oracle_calls, 0);
+    EXPECT_EQ(surrogate.n_coords, 21);
+    if (surrogate.status == GPR_HTST_UNAVAILABLE) {
+        EXPECT_FALSE(std::string(gpr_last_error()).empty());
+    } else {
+        EXPECT_TRUE(surrogate.status == GPR_HTST_OK ||
+                    surrogate.status == GPR_HTST_NOT_CONVERGED ||
+                    surrogate.status == GPR_HTST_WRONG_INDEX);
+    }
+    gpr_atoms_destroy(atoms);
+}
+#endif
+
+/// Descent of the oracle to a gradient norm of 1e-9 at a local minimum.
+///
+/// Barzilai–Borwein sizes its step with s·y. Scalar Eigen's summation
+/// order replaces packet order in that dot, and the walk stops on a saddle
+/// (negative Cartesian curvature, eight real modes). Steps are accepted
+/// only when the oracle energy falls. A negative eigenvector is followed
+/// when the gradient stall is a saddle, so the walk still reaches the
+/// minimum the tolerance below requires.
 std::vector<double> relax(Counted& oracle, std::vector<double> x)
 {
     const int d = static_cast<int>(x.size());
     Eigen::Map<Eigen::VectorXd> xv(x.data(), d);
     Eigen::VectorXd g(d), trial_g(d), trial(d);
-    double e = 0.0, trial_e = 0.0, step = 1e-3;
+    double e = 0.0, trial_e = 0.0, step = 1e-2;
     countedOracle(d, x.data(), &e, g.data(), &oracle);
-    for (int it = 0; it < 100000 && g.norm() >= 1e-9; ++it) {
-        trial = xv - step * g;
-        countedOracle(d, trial.data(), &trial_e, trial_g.data(), &oracle);
-        if (!(trial_e <= e)) {
-            step *= 0.5;
-            continue;
+
+    auto descend = [&]() {
+        for (int it = 0; it < 100000 && g.norm() >= 1e-9; ++it) {
+            trial = xv - step * g;
+            countedOracle(d, trial.data(), &trial_e, trial_g.data(), &oracle);
+            if (!(trial_e <= e)) {
+                step *= 0.5;
+                if (step < 1e-18) return;
+                continue;
+            }
+            xv = trial;
+            g = trial_g;
+            e = trial_e;
+            if (step < 0.5) step *= 1.5;
         }
-        const Eigen::VectorXd s = trial - xv, y = trial_g - g;
-        xv = trial;
-        g = trial_g;
-        e = trial_e;
-        const double sy = s.dot(y);
-        step = sy > 0.0 ? s.squaredNorm() / sy : 2.0 * step;
+    };
+    // Most negative Cartesian curvature below the rigid-mode floor, or an
+    // empty vector when every eigenvalue is a minimum's.
+    auto soft_mode = [&]() {
+        const double h = 1e-5;
+        Eigen::MatrixXd hessian(d, d);
+        for (int j = 0; j < d; ++j) {
+            Eigen::VectorXd plus = xv, minus = xv, gp(d), gm(d);
+            double ep = 0.0, em = 0.0;
+            plus(j) += h;
+            minus(j) -= h;
+            countedOracle(d, plus.data(), &ep, gp.data(), &oracle);
+            countedOracle(d, minus.data(), &em, gm.data(), &oracle);
+            hessian.col(j) = (gp - gm) / (2.0 * h);
+        }
+        hessian = 0.5 * (hessian + hessian.transpose());
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(hessian);
+        if (solver.info() != Eigen::Success || solver.eigenvalues()(0) >= -1e-6)
+            return Eigen::VectorXd();
+        return Eigen::VectorXd(solver.eigenvectors().col(0));
+    };
+
+    for (int round = 0; round < 6; ++round) {
+        descend();
+        const Eigen::VectorXd mode = soft_mode();
+        if (mode.size() == 0) break;
+        double best_e = e;
+        Eigen::VectorXd best_x = xv, best_g = g;
+        bool left = false;
+        for (const double sign: {1.0, -1.0}) {
+            double length = 1e-1;
+            for (int k = 0; k < 16; ++k) {
+                trial = xv + sign * length * mode;
+                countedOracle(d, trial.data(), &trial_e, trial_g.data(),
+                              &oracle);
+                if (trial_e < best_e) {
+                    best_e = trial_e;
+                    best_x = trial;
+                    best_g = trial_g;
+                    left = true;
+                }
+                length *= 0.5;
+            }
+        }
+        if (!left) break;
+        xv = best_x;
+        g = best_g;
+        e = best_e;
+        step = 1e-2;
     }
     EXPECT_LT(g.norm(), 1e-9);
     return x;
@@ -1353,13 +1447,22 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
                           reactant.data(), product.data(), 9, 5, &config);
     ASSERT_NE(neb, nullptr) << gpr_last_error();
     EXPECT_EQ(oracle.calls, gpr_neb_result_oracle_calls(neb));
-    // Eighteen: oracle call 15 is the rgmin L-BFGS force at which
+#ifdef USE_RGMIN
+    // RgLbfgs. Eighteen: oracle call 15 is the rgmin L-BFGS force at which
     // CurvatureStepCap sees a saturated 0.1 Å step that did not lower
-    // the residual (kappa about 18.32 /Å², force motion about 1.19).
+    // the residual (kappa about 18.32 eV/A^2, force motion about 1.19).
     // The next cap is 1/kappa, about 0.0546 Å, and that shorter step
     // needs one more true-force evaluation. With the cap disabled this
-    // search stops at 17.
+    // search stops at 17. InternalLbfgs takes a different number of
+    // potential evaluations, so this count is not built when USE_RGMIN
+    // is off.
     EXPECT_EQ(oracle.calls, 18);
+#else
+    // InternalLbfgs (-Duse_rgmin=disabled). The count of 18 belongs to
+    // the rgmin stepper and is not built here. The result still records
+    // every callback, and the three halves are read below.
+    EXPECT_GT(gpr_neb_result_oracle_calls(neb), 0);
+#endif
     std::printf("[htst] neb calls %d\n", oracle.calls);
     gpr_htst_half_t halves[3];
     for (int point = 0; point < 3; ++point) {
