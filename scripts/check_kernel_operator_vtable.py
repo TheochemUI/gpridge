@@ -16,8 +16,12 @@ def main() -> int:
     class_body = header.split("class KernelOperator {", 1)[1].split(
         "};\n\n/// Owning fitted mean", 1
     )[0]
+    # The stable prefix ends at the block Hessian. A duplicated covariance
+    # sentence used to sit on this boundary; the sentence that documents
+    # covarianceBlock remains with that method.
     stable_prefix = class_body.split(
-        "/// Covariance between one channel at each set of geometry rows.", 1
+        "/// Own fitted mean coefficients and construct a batched block Hessian",
+        1,
     )[0]
     virtuals = re.findall(r"\bvirtual\s+[^;(]+(?:\([^;]*\))", stable_prefix)
     expected = [
