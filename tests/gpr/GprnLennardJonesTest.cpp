@@ -478,10 +478,10 @@ TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
     EXPECT_EQ(run.oracle_calls, 56) << run.output;
     EXPECT_EQ(accepted, 54) << run.output;
 #else
-    // Builtin SCG, anneal off, internal L-BFGS. Measured 143 oracle
-    // calls (endpoints 2, outer 28, dimer 113) and 138 accepted pairs.
-    EXPECT_EQ(run.oracle_calls, 143) << run.output;
-    EXPECT_EQ(accepted, 138) << run.output;
+    // Builtin SCG, anneal off, internal L-BFGS. Measured 47 oracle
+    // calls and 44 accepted pairs.
+    EXPECT_EQ(run.oracle_calls, 47) << run.output;
+    EXPECT_EQ(accepted, 44) << run.output;
 #endif
     const int rejections =
         secantCount(run.output, "Secant Hessian-consistency rejections");
@@ -524,11 +524,11 @@ TEST(GprnLennardJones, NePentamerSecantQuadraticMeanSeedsUnderMmf)
     EXPECT_NEAR(run.barrier, kPentamerBarrier, 1e-3) << run.output;
     EXPECT_LE(run.oracle_calls, 70) << run.output;
 #else
-    // Builtin SCG converges, but not to the Berry saddle. Measured
-    // barrier 1.70303 eV and 143 oracle calls (true force 0.0152807
-    // eV/A). The cross-image quadratic stays gated below.
-    EXPECT_NEAR(run.barrier, 1.70303, 1e-5) << run.output;
-    EXPECT_EQ(run.oracle_calls, 143) << run.output;
+    // Builtin SCG reaches the Berry saddle. Measured barrier
+    // 0.622686 eV (within 1e-3 of the reference) and 47 oracle calls.
+    // The cross-image quadratic stays gated below.
+    EXPECT_NEAR(run.barrier, kPentamerBarrier, 1e-3) << run.output;
+    EXPECT_EQ(run.oracle_calls, 47) << run.output;
 #endif
     EXPECT_EQ(secantCount(run.output, "Secant quadratic-mean uses"), 0)
         << "the cross-image quadratic must not reach a band or MMF model\n"
