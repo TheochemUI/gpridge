@@ -1635,6 +1635,15 @@ TEST(KernelOperatorTest, MeanCurvatureReportsAChartThroughItsWrappers)
     EXPECT_EQ(exact->meanCurvature(), Curvature::Exact);
     EXPECT_EQ(refused->meanCurvature(), Curvature::Refused);
     EXPECT_EQ(unknown->meanCurvature(), Curvature::Unknown);
+    const auto matern = std::make_shared<gpr::Matern52>(
+        std::make_shared<gpr::geometry::AffineCoordinateChart>(
+            waterAnchor(), Eigen::MatrixXd(0, 9)),
+        1.0, 0.5);
+    const auto flat_matern = std::make_shared<gpr::Matern52>(
+        std::make_shared<FlatChart>(), 1.0, 0.5);
+    EXPECT_EQ(matern->meanCurvature(), Curvature::Exact);
+    EXPECT_FALSE(flat_matern->chart().providesDirectionalJacobian());
+    EXPECT_EQ(flat_matern->meanCurvature(), Curvature::Refused);
     EXPECT_EQ(gpr::Sexpat(std::make_shared<gpr::SexpatCF>()).meanCurvature(),
               Curvature::Exact);
 
@@ -1643,6 +1652,7 @@ TEST(KernelOperatorTest, MeanCurvatureReportsAChartThroughItsWrappers)
             return std::make_shared<gpr::Sum>(std::move(summands));
         };
     EXPECT_EQ(sum({exact, exact})->meanCurvature(), Curvature::Exact);
+    EXPECT_EQ(sum({flat_matern, exact})->meanCurvature(), Curvature::Refused);
     EXPECT_EQ(sum({exact, unknown})->meanCurvature(), Curvature::Unknown);
     EXPECT_EQ(sum({exact, refused, unknown})->meanCurvature(),
               Curvature::Refused);
@@ -1718,14 +1728,15 @@ TEST(KernelOperatorTest, MeanHessianPreparationNeedsAPreparationInEveryKernel)
     using Prepared = std::pair<bool, bool>;
     const Prepared both(true, true), neither(false, false);
     EXPECT_EQ(prepares(*sum({sexpat, sexpat})), both);
-    // A summand with no preparation of its own leaves the sum with none, so
-    // the posterior probes the sum instead of trusting a stand-in.
-    EXPECT_EQ(prepares(*sum({sexpat, exact})), neither);
-    EXPECT_EQ(prepares(*sum({exact, exact})), neither);
-    EXPECT_EQ(prepares(*sum({sexpat, matern})), neither);
-    EXPECT_EQ(prepares(*sum({exact, matern})), neither);
-    EXPECT_EQ(prepares(*sum({matern, matern})), neither);
-    EXPECT_EQ(prepares(*sum({matern})), neither);
+    // Pullback and Matern52 prepare the same product as meanHessianVector.
+    // A chart that cannot supply curvature prepares nothing, so a sum that
+    // includes it prepares nothing and the posterior probes the sum.
+    EXPECT_EQ(prepares(*sum({sexpat, exact})), both);
+    EXPECT_EQ(prepares(*sum({exact, exact})), both);
+    EXPECT_EQ(prepares(*sum({sexpat, matern})), both);
+    EXPECT_EQ(prepares(*sum({exact, matern})), both);
+    EXPECT_EQ(prepares(*sum({matern, matern})), both);
+    EXPECT_EQ(prepares(*sum({matern})), both);
     EXPECT_EQ(prepares(*sum({refused, sexpat})), neither);
     EXPECT_EQ(sum({refused, sexpat})->meanCurvature(),
               gpr::KernelOperator::MeanCurvature::Refused);
@@ -1733,13 +1744,11 @@ TEST(KernelOperatorTest, MeanHessianPreparationNeedsAPreparationInEveryKernel)
     EXPECT_EQ(prepares(gpr::ConditionedKernel(sum({sexpat, sexpat}), training,
                                               noise)),
               both);
-    EXPECT_EQ(prepares(gpr::ConditionedKernel(exact, training, noise)),
-              neither);
-    EXPECT_EQ(prepares(gpr::ConditionedKernel(matern, training, noise)),
-              neither);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(exact, training, noise)), both);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(matern, training, noise)), both);
     EXPECT_EQ(prepares(gpr::ConditionedKernel(sum({sexpat, matern}), training,
                                               noise)),
-              neither);
+              both);
 }
 
 // The dense helper keeps a refusal apart from a generic miss. An exact term
@@ -1767,6 +1776,16 @@ TEST(KernelOperatorTest, DenseMeanHessianSeparatesRefusalFromAGenericMiss)
             return left * right.transpose();
         }
     };
+    class GenericKernel final : public gpr::KernelOperator {
+    public:
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index,
+                                        Eigen::Index) const override
+        {
+            return Eigen::MatrixXd::Zero(left.rows(), right.rows());
+        }
+    };
     gpr::SexpatCF primitive;
     primitive.setConfInfo(makeTriatomicConfiguration());
     primitive.setMagnSigma2(1.3);
@@ -1777,8 +1796,9 @@ TEST(KernelOperatorTest, DenseMeanHessianSeparatesRefusalFromAGenericMiss)
             waterAnchor(), Eigen::MatrixXd(0, 9)),
         1.0, 0.5);
     const auto refusing = std::make_shared<RefusingKernel>();
+    const auto generic = std::make_shared<GenericKernel>();
     ASSERT_EQ(matern->meanCurvature(),
-              gpr::KernelOperator::MeanCurvature::Unknown);
+              gpr::KernelOperator::MeanCurvature::Exact);
     const auto sum =
         [](std::vector<std::shared_ptr<const gpr::KernelOperator>> summands) {
             return std::make_shared<gpr::Sum>(std::move(summands));
@@ -1804,11 +1824,17 @@ TEST(KernelOperatorTest, DenseMeanHessianSeparatesRefusalFromAGenericMiss)
     };
     EXPECT_EQ(status(sexpat), Status::Computed);
     EXPECT_EQ(status(sum({sexpat, sexpat})), Status::Computed);
-    EXPECT_EQ(status(matern), Status::Unavailable);
-    EXPECT_EQ(status(sum({sexpat, matern})), Status::Unavailable);
-    EXPECT_EQ(status(sum({matern, sexpat})), Status::Unavailable);
+    EXPECT_EQ(status(matern), Status::Computed);
+    EXPECT_EQ(status(sum({sexpat, matern})), Status::Computed);
+    EXPECT_EQ(status(sum({matern, sexpat})), Status::Computed);
     EXPECT_EQ(status(std::make_shared<gpr::ConditionedKernel>(
                   sum({sexpat, matern}), training, noise)),
+              Status::Computed);
+    EXPECT_EQ(status(generic), Status::Unavailable);
+    EXPECT_EQ(status(sum({sexpat, generic})), Status::Unavailable);
+    EXPECT_EQ(status(sum({generic, sexpat})), Status::Unavailable);
+    EXPECT_EQ(status(std::make_shared<gpr::ConditionedKernel>(
+                  sum({sexpat, generic}), training, noise)),
               Status::Unavailable);
     EXPECT_EQ(status(refusing), Status::Refused);
     EXPECT_EQ(status(sum({refusing, matern})), Status::Refused);
