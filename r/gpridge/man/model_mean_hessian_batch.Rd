@@ -22,7 +22,6 @@ model_mean_hessian_batch(
 \item{residuals}{Return the six rigid-generator norms per point.}
 
 \item{checked}{Use the extent-checked C entry point.}
-
 }
 \value{
 The value returned by `gpr_model_mean_hessian_batch`.

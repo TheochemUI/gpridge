@@ -2,18 +2,16 @@
 % Please edit documentation in R/gpridge.R
 \name{minimize_request_max_inner_steps}
 \alias{minimize_request_max_inner_steps}
-\title{Set the inner surrogate L-BFGS step cap for the next gpr_minimize call on
-this thread (ABI 1.18).}
+\title{Cap inner steps of the next minimization}
 \usage{
 minimize_request_max_inner_steps(max_inner_steps)
 }
 \arguments{
-\item{max_inner_steps}{Argument `max_inner_steps`.}
+\item{max_inner_steps}{Positive inner-step budget.}
 }
 \value{
 `NULL`, invisibly.
 }
 \description{
-Set the inner surrogate L-BFGS step cap for the next gpr_minimize call on
-this thread (ABI 1.18).
+Cap inner steps of the next minimization
 }

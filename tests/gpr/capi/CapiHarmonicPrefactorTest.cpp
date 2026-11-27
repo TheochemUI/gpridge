@@ -1391,11 +1391,17 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
     ASSERT_NE(neb, nullptr) << gpr_last_error();
     EXPECT_EQ(oracle.calls, gpr_neb_result_oracle_calls(neb));
 #ifdef USE_RGMIN
-    // RgLbfgs. InternalLbfgs takes a different number of potential
-    // evaluations, so this count is not built when USE_RGMIN is off.
-    EXPECT_EQ(oracle.calls, 17);
+    // RgLbfgs. Eighteen: oracle call 15 is the rgmin L-BFGS force at which
+    // CurvatureStepCap sees a saturated 0.1 Å step that did not lower
+    // the residual (kappa about 18.32 /Å², force motion about 1.19).
+    // The next cap is 1/kappa, about 0.0546 Å, and that shorter step
+    // needs one more true-force evaluation. With the cap disabled this
+    // search stops at 17. InternalLbfgs takes a different number of
+    // potential evaluations, so this count is not built when USE_RGMIN
+    // is off.
+    EXPECT_EQ(oracle.calls, 18);
 #else
-    // InternalLbfgs (-Duse_rgmin=disabled). The count of 17 belongs to
+    // InternalLbfgs (-Duse_rgmin=disabled). The count of 18 belongs to
     // the rgmin stepper and is not built here. The result still records
     // every callback, and the three halves are read below.
     EXPECT_GT(gpr_neb_result_oracle_calls(neb), 0);

@@ -2,9 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{minimize}
 \alias{minimize}
-\title{GP-accelerated geometry minimization. The GP-predicted gradient only
-proposes a stop; converged is set when an actual oracle evaluation at that
-exact position has gradient norm below conv_tol.}
+\title{Minimize an oracle}
 \usage{
 minimize(
   oracle,
@@ -17,25 +15,19 @@ minimize(
 )
 }
 \arguments{
-\item{oracle}{Energy and gradient callback.}
+\item{oracle}{R function of the positions. It returns a list with numeric
+`energy` and `gradient`.}
 
-\item{x_init}{Argument `x_init`.}
+\item{x_init}{Numeric initial coordinates.}
 
 \item{atoms}{A `gpr_atoms` handle.}
 
-\item{conv_tol}{Force convergence threshold.}
-
-\item{max_iter}{Iteration budget.}
-
-\item{max_oracle_calls}{Argument `max_oracle_calls`.}
-
-\item{verbose}{Logical or integer verbosity.}
+\item{conv_tol, max_iter, max_oracle_calls, verbose}{`NULL` keeps the library default.}
 }
 \value{
-The value returned by `gpr_minimize`.
+A list with `x_final`, `e_final`, `g_final`, `converged`, and
+  `oracle_calls`.
 }
 \description{
-GP-accelerated geometry minimization. The GP-predicted gradient only
-proposes a stop; converged is set when an actual oracle evaluation at that
-exact position has gradient norm below conv_tol.
+Minimize an oracle
 }

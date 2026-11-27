@@ -2,15 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{mpi_world_size}
 \alias{mpi_world_size}
-\title{Returns the MPI size of MPI_COMM_WORLD on this process, or 1 if MPI is not
-initialised / not compiled in.}
+\title{MPI world size}
 \usage{
 mpi_world_size()
 }
 \value{
-The value returned by `gpr_mpi_world_size`.
+The size of `MPI_COMM_WORLD`, or `1` when MPI is not in use.
 }
 \description{
-Returns the MPI size of MPI_COMM_WORLD on this process, or 1 if MPI is not
-initialised / not compiled in.
+MPI world size
 }

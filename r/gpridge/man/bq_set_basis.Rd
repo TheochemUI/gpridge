@@ -9,11 +9,12 @@ bq_set_basis(bq, basis)
 \arguments{
 \item{bq}{A `gpr_bq` handle.}
 
-\item{basis}{Integer Bayes-Sard basis code.}
+\item{basis}{A `GPR_BQ_BASIS_*` value from `gpr_constants()`.}
 }
 \value{
 `bq`, invisibly.
 }
 \description{
-Select a Bayes-Sard basis
+`basis` is `GPR_BQ_BASIS_FOLLOW_CONFIG` (`-1L`), `GPR_BQ_BASIS_NONE`
+(`0L`), `GPR_BQ_BASIS_CONSTANT` (`1L`), or `GPR_BQ_BASIS_AFFINE` (`2L`).
 }

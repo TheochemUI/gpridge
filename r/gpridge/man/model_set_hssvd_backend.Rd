@@ -2,18 +2,20 @@
 % Please edit documentation in R/gpridge.R
 \name{model_set_hssvd_backend}
 \alias{model_set_hssvd_backend}
-\title{Select the posterior solver for the next train (ABI 1.19).}
+\title{Select the posterior solver}
 \usage{
 model_set_hssvd_backend(model, enabled)
 }
 \arguments{
 \item{model}{A `gpr_model` handle.}
 
-\item{enabled}{Logical switch.}
+\item{enabled}{A `GPR_HSSVD_BACKEND_*` value. `0` means the default.
+Anything outside `0` through `2` is refused. `TRUE` selects HS-SVD
+and `FALSE` selects Cholesky.}
 }
 \value{
 `model`, invisibly.
 }
 \description{
-Select the posterior solver for the next train (ABI 1.19).
+Passes `enabled` through to `gpr_model_set_hssvd_backend`.
 }

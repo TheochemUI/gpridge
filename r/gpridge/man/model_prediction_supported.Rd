@@ -2,20 +2,20 @@
 % Please edit documentation in R/gpridge.R
 \name{model_prediction_supported}
 \alias{model_prediction_supported}
-\title{Whether the trained prediction kernel supports a query (ABI 1.12).}
+\title{Whether a query is inside the kernel support}
 \usage{
 model_prediction_supported(model, query, checked = TRUE)
 }
 \arguments{
-\item{model}{A `gpr_model` handle.}
+\item{model}{A trained `gpr_model`.}
 
-\item{query}{Numeric query position.}
+\item{query}{Numeric coordinates.}
 
-\item{checked}{Whether to use the extent-checked C entry point.}
+\item{checked}{Use the extent-checked C entry point.}
 }
 \value{
-The value returned by `gpr_model_prediction_supported`.
+`TRUE` when the query is supported.
 }
 \description{
-Whether the trained prediction kernel supports a query (ABI 1.12).
+Whether a query is inside the kernel support
 }

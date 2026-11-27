@@ -2,8 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{ocineb_search}
 \alias{ocineb_search}
-\title{GP-NEB with interleaved dimer bursts on the climbing image (ABI 1.2), the
-band-to-dimer handover of gprn.}
+\title{OCINEB search}
 \usage{
 ocineb_search(
   oracle,
@@ -19,30 +18,23 @@ ocineb_search(
 )
 }
 \arguments{
-\item{oracle}{Energy and gradient callback.}
+\item{oracle}{R function of the positions, as for [neb_search()].}
 
 \item{atoms}{A `gpr_atoms` handle.}
 
-\item{reactant}{Numeric reactant coordinates.}
+\item{reactant, product}{Numeric endpoints of equal length.}
 
-\item{product}{Numeric product coordinates.}
+\item{n_images}{Intermediate images, not counting the endpoints.}
 
-\item{n_images}{Number of images.}
+\item{mode}{A NEB mode. The default is `"gp_oie"`.}
 
-\item{mode}{Mode name or integer code.}
+\item{max_outer_iter, conv_tol, verbose}{`NULL` keeps the library default.}
 
-\item{max_outer_iter}{Outer iteration budget.}
-
-\item{conv_tol}{Force convergence threshold.}
-
-\item{verbose}{Logical or integer verbosity.}
-
-\item{use_mmf}{Argument `use_mmf`.}
+\item{use_mmf}{MMF bursts. `NULL` keeps the library default.}
 }
 \value{
-The value returned by `gpr_ocineb_search`.
+The same list as [neb_search()].
 }
 \description{
-GP-NEB with interleaved dimer bursts on the climbing image (ABI 1.2), the
-band-to-dimer handover of gprn.
+OCINEB search
 }

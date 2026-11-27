@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{dimer_search_raw}
 \alias{dimer_search_raw}
-\title{GP-accelerated dimer saddle point search.}
+\title{Dimer search through the raw C entry point}
 \usage{
 dimer_search_raw(
   force,
@@ -14,21 +14,20 @@ dimer_search_raw(
 )
 }
 \arguments{
-\item{force}{Force callback.}
+\item{force}{R force function, as for [dimer_search()].}
 
 \item{atoms}{A `gpr_atoms` handle.}
 
-\item{positions}{Numeric positions.}
+\item{positions, orientation}{Numeric vectors of equal length.}
 
-\item{orientation}{Numeric dimer orientation.}
+\item{force_tol}{Force convergence threshold. `NULL` keeps the library default.}
 
-\item{force_tol}{Force convergence threshold.}
-
-\item{report_level}{Integer report level.}
+\item{report_level}{`0` silent through `2` verbose, or `NULL`.}
 }
 \value{
-The value returned by `gpr_dimer_search`.
+A list with `positions`, `energy`, `orientation`, `curvature`,
+  `n_force_calls`, and `n_gp_calls`.
 }
 \description{
-GP-accelerated dimer saddle point search.
+Dimer search through the raw C entry point
 }

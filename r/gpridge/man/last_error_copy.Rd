@@ -2,19 +2,17 @@
 % Please edit documentation in R/gpridge.R
 \name{last_error_copy}
 \alias{last_error_copy}
-\title{Copy of the thread-local error message.}
+\title{Copy the last C error}
 \usage{
 last_error_copy(capacity = 256L)
 }
 \arguments{
-\item{capacity}{Bytes available for the copy. A non-positive value returns
-the length and an empty string.}
+\item{capacity}{Buffer size in bytes. A non-positive value reports the
+required length and an empty `text`.}
 }
 \value{
-A list with `length`, the message length without the terminator, and
-`text`, the copied message. `length` at least `capacity` means `text` was
-truncated.
+A list with `length` and `text`.
 }
 \description{
-Copy of the thread-local error message.
+Copy the last C error
 }

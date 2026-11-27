@@ -2,18 +2,18 @@
 % Please edit documentation in R/gpridge.R
 \name{model_alpha}
 \alias{model_alpha}
-\title{Get posterior mean weights (alpha vector). Size = n_obs * (1 + n_coords).}
+\title{Posterior weights}
 \usage{
 model_alpha(model, capacity)
 }
 \arguments{
-\item{model}{A `gpr_model` handle.}
+\item{model}{A trained `gpr_model`.}
 
-\item{capacity}{Buffer capacity.}
+\item{capacity}{Positive length of the weight buffer, in doubles.}
 }
 \value{
-The value returned by `gpr_model_get_alpha`.
+A numeric vector of posterior weights.
 }
 \description{
-Get posterior mean weights (alpha vector). Size = n_obs * (1 + n_coords).
+Posterior weights
 }

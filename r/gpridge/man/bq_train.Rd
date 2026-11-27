@@ -9,15 +9,17 @@ bq_train(bq, x, y, noise_var)
 \arguments{
 \item{bq}{A `gpr_bq` handle.}
 
-\item{x}{Numeric coordinates or design matrix.}
+\item{x}{Numeric matrix of training inputs, one row per observation.}
 
-\item{y}{Numeric observations.}
+\item{y}{Numeric training outputs, one per row of `x`.}
 
-\item{noise_var}{Numeric observation-noise variances.}
+\item{noise_var}{Numeric vector. It takes `nrow(x)` values, one per
+observation. Any other length is an error and leaves the model unchanged.}
 }
 \value{
 `bq`, invisibly.
 }
 \description{
-Train a Bayesian quadrature model
+Fits the scalar GP on `(x, y)` with the given observation noise and
+installs the posterior. This is the `train` operation of `bq_call()`.
 }

@@ -25,6 +25,9 @@
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
+#ifdef USE_RGMIN
+#include "../../../gpr/neb/RgLbfgsEngine.h"
+#endif
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
 #include "BandObjectiveHelpers.h"
@@ -2160,7 +2163,89 @@ TEST(GPNEBTest, LimitBandMotionClipsCartesianNormNotMass)
     EXPECT_GT(std::abs(limited(0) - step(0) / kHeavyMass), 1e-3);
 }
 
+// Climbing force of a narrow barrier, F = dE/dq with
+// E = h exp(-q^2 / (2 w^2)). The default 0.1 A trust cap limit-cycles
+// across the top (residual above the 0.1 eV/A band-to-dimer handoff)
+// because a saturated step is longer than 1/kappa. The curvature cap
+// lands the walk on the barrier and under the final force tolerance.
+class NarrowClimbForce final : public gpr::neb::detail::GlobalLBFGSObjective {
+public:
+    explicit NarrowClimbForce(double q0) : q_(q0) { }
+    Eigen::VectorXd positions() const override
+    {
+        Eigen::VectorXd p(3);
+        p << q_, 0.0, 0.0;
+        return p;
+    }
+    Eigen::VectorXd force() const override
+    {
+        constexpr double height = 0.2;
+        constexpr double width = 0.05;
+        const double energy =
+            height * std::exp(-0.5 * q_ * q_ / (width * width));
+        Eigen::VectorXd f(3);
+        f << -q_ / (width * width) * energy, 0.0, 0.0;
+        return f;
+    }
+    void setPositions(const Eigen::VectorXd& p) override
+    {
+        q_ = p(0);
+    }
+    bool refresh(bool) override
+    {
+        return true;
+    }
+    Eigen::Index imageDof() const override
+    {
+        return 3;
+    }
+
+private:
+    double q_ = 0.0;
+};
+
+template <typename Optimizer>
+double narrowClimbResidual(Optimizer& optimizer)
+{
+    NarrowClimbForce objective(0.12);
+    for (int step = 0; step < 60; ++step) {
+        if (!optimizer.step(objective, 0.1)) break;
+    }
+    return objective.force().norm();
+}
+
 }  // namespace
+
+TEST(GPNEBTest, NarrowClimbingForceReachesTheFinalTolerance)
+{
+    constexpr double kFinalTolerance = 0.0514221;
+    gpr::neb::detail::GlobalLBFGSOptimizer host;
+    const double host_force = narrowClimbResidual(host);
+    EXPECT_LT(host_force, kFinalTolerance) << host_force;
+
+#ifdef USE_RGMIN
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    gpr::neb::detail::RgLbfgsEngine rgmin_engine(options);
+    const double rgmin_force = narrowClimbResidual(rgmin_engine);
+    EXPECT_LT(rgmin_force, kFinalTolerance) << rgmin_force;
+#endif
+}
+
+TEST(GPNEBTest, CurvatureCapKeepsTheTrustAboveTwoElectronVoltsPerAngstrom)
+{
+    using gpr::neb::detail::CurvatureStepCap;
+    // Extended LJ pentamer, outer 4: a saturated 0.1 A step at 11 eV/A
+    // is not the order-1 limit cycle. Shrinking to 1/kappa (0.006 A)
+    // moves the barrier off 0.623237 eV.
+    CurvatureStepCap pentamer;
+    pentamer.observe(0.1, 0.1, 11.0785);
+    EXPECT_DOUBLE_EQ(pentamer.resolve(0.1, 164.327, 11.0785), 0.1);
+
+    // Muller-Brown handoff: F about 1.2, so 1/kappa is the next cap.
+    CurvatureStepCap handoff;
+    handoff.observe(0.1, 0.1, 1.18971);
+    EXPECT_DOUBLE_EQ(handoff.resolve(0.1, 18.3234, 1.18971), 1.0 / 18.3234);
+}
 
 TEST(GPNEBTest, MeasuredForceErrorLeavesRoomForOracleConvergence)
 {

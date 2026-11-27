@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{model_hssvd_backend}
 \alias{model_hssvd_backend}
-\title{TRUE unless the selected posterior solver is Cholesky (ABI 1.19).}
+\title{Whether the stored solver is not Cholesky}
 \usage{
 model_hssvd_backend(model)
 }
@@ -10,8 +10,9 @@ model_hssvd_backend(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-A logical.
+`TRUE` unless the stored backend is `GPR_HSSVD_BACKEND_CHOLESKY`.
+  `GPR_HSSVD_BACKEND_DEFAULT` (`0`) is not Cholesky, so it reports `TRUE`.
 }
 \description{
-TRUE unless the selected posterior solver is Cholesky (ABI 1.19).
+Whether the stored solver is not Cholesky
 }

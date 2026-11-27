@@ -2,13 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{version_components}
 \alias{version_components}
-\title{Version components.}
+\title{Library version components}
 \usage{
 version_components()
 }
 \value{
-The value returned by `gpr_version_components`.
+A list with integer `major`, `minor`, and `patch`.
 }
 \description{
-Version components.
+Library version components
 }

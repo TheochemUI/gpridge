@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{dimer_search_potential}
 \alias{dimer_search_potential}
-\title{Same as gpr_dimer_search, but takes a PotentialWrapper handle.}
+\title{Dimer search on a potential}
 \usage{
 dimer_search_potential(
   pot,
@@ -18,17 +18,16 @@ dimer_search_potential(
 
 \item{atoms}{A `gpr_atoms` handle.}
 
-\item{positions}{Numeric positions.}
+\item{positions, orientation}{Numeric vectors of equal length.}
 
-\item{orientation}{Numeric dimer orientation.}
+\item{force_tol}{Force convergence threshold. `NULL` keeps the library default.}
 
-\item{force_tol}{Force convergence threshold.}
-
-\item{report_level}{Integer report level.}
+\item{report_level}{`0` silent through `2` verbose, or `NULL`.}
 }
 \value{
-The value returned by `gpr_dimer_search_potential`.
+A list with `positions`, `energy`, `orientation`, `curvature`,
+  `n_force_calls`, and `n_gp_calls`.
 }
 \description{
-Same as gpr_dimer_search, but takes a PotentialWrapper handle.
+Dimer search on a potential
 }

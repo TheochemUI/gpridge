@@ -2,20 +2,18 @@
 % Please edit documentation in R/gpridge.R
 \name{neb_request_index_certificate}
 \alias{neb_request_index_certificate}
-\title{Ask the next NEB search on this thread to certify the stopped band (ABI
-1.6).}
+\title{Request an index certificate on the next NEB search}
 \usage{
 neb_request_index_certificate(enable, step = 0)
 }
 \arguments{
-\item{enable}{Logical switch.}
+\item{enable}{`TRUE` requests the certificate.}
 
-\item{step}{Certificate step.}
+\item{step}{Certificate step. The default is `0`.}
 }
 \value{
 `NULL`, invisibly.
 }
 \description{
-Ask the next NEB search on this thread to certify the stopped band (ABI
-1.6).
+Request an index certificate on the next NEB search
 }

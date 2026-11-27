@@ -2,24 +2,24 @@
 % Please edit documentation in R/gpridge.R
 \name{model_predict_batch}
 \alias{model_predict_batch}
-\title{Batch prediction at multiple query points. var_E_out and var_G_out may be
-NULL to skip variance.}
+\title{Predict a batch of queries}
 \usage{
 model_predict_batch(model, queries, with_variance = TRUE, checked = TRUE)
 }
 \arguments{
-\item{model}{A `gpr_model` handle.}
+\item{model}{A trained `gpr_model`.}
 
-\item{queries}{Numeric query positions, one row per query.}
+\item{queries}{Numeric matrix, one query per row.}
 
-\item{with_variance}{Logical; include predictive variance.}
+\item{with_variance}{`TRUE` also returns energy and gradient variances.}
 
-\item{checked}{Whether to use the extent-checked C entry point.}
+\item{checked}{Use the extent-checked C entry point.}
 }
 \value{
-The value returned by `gpr_model_predict_batch`.
+A list with `energies`, `gradients`, `variances`, and
+  `gradient_variances`. The variance entries are `NULL` when
+  `with_variance` is `FALSE`.
 }
 \description{
-Batch prediction at multiple query points. var_E_out and var_G_out may be
-NULL to skip variance.
+Predict a batch of queries
 }

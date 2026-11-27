@@ -2,18 +2,16 @@
 % Please edit documentation in R/gpridge.R
 \name{potential_from_force}
 \alias{potential_from_force}
-\title{Wrap a plain force callback (the gpr_dimer_search signature) as a potential
-handle (ABI 1.1).}
+\title{Potential from an R force function}
 \usage{
 potential_from_force(force)
 }
 \arguments{
-\item{force}{Force callback.}
+\item{force}{R force function, as for [dimer_search()].}
 }
 \value{
-The value returned by `gpr_potential_from_force`.
+A potential handle.
 }
 \description{
-Wrap a plain force callback (the gpr_dimer_search signature) as a potential
-handle (ABI 1.1).
+Potential from an R force function
 }

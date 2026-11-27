@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{model_rff_selection}
 \alias{model_rff_selection}
-\title{Copy the stored selection. Before a train this is the empty report.}
+\title{Random Fourier feature selection}
 \usage{
 model_rff_selection(model)
 }
@@ -10,8 +10,9 @@ model_rff_selection(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-The value returned by `gpr_model_get_rff_selection`.
+A named list with `accepted`, `deferred`, `automatic`, `features`,
+  the fit tolerances, and the gram sizes.
 }
 \description{
-Copy the stored selection. Before a train this is the empty report.
+Random Fourier feature selection
 }

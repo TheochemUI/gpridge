@@ -2,18 +2,17 @@
 % Please edit documentation in R/gpridge.R
 \name{set_library_serial}
 \alias{set_library_serial}
-\title{A true value selects Eigen's factor and triangular solves for the next
-train.}
+\title{Choose serial or panel factorizations}
 \usage{
 set_library_serial(enabled)
 }
 \arguments{
-\item{enabled}{Logical switch.}
+\item{enabled}{`TRUE` selects Eigen's factor and triangular solves for
+the next train. `FALSE` selects the OpenMP panel kernels.}
 }
 \value{
 `NULL`, invisibly.
 }
 \description{
-A true value selects Eigen's factor and triangular solves for the next
-train.
+Choose serial or panel factorizations
 }

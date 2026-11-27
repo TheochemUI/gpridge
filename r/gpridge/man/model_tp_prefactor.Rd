@@ -2,16 +2,16 @@
 % Please edit documentation in R/gpridge.R
 \name{model_tp_prefactor}
 \alias{model_tp_prefactor}
-\title{TP-specific: get signal variance prefactor (valid after training).}
+\title{Student-t prefactor}
 \usage{
 model_tp_prefactor(model)
 }
 \arguments{
-\item{model}{A `gpr_model` handle.}
+\item{model}{A TP `gpr_model`.}
 }
 \value{
-The value returned by `gpr_model_tp_prefactor`.
+The numeric prefactor.
 }
 \description{
-TP-specific: get signal variance prefactor (valid after training).
+Student-t prefactor
 }

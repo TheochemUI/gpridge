@@ -544,10 +544,13 @@ the same class. These groups cover everything it exports:
 | GP model         | =GaussianProcessRegression=, =StudentTProcessRegression=, =GPModelProfile=, =UncertaintyMode=, =HyperparameterOptimizationMode=, =HyperparameterObjectiveMode=, =OptimizationAlgorithms=, =LinalgMode= |
 | Priors           | =PriorBase=, =PriorGaussian=, =PriorLogNormal=, =PriorLogUnif=, =PriorSqrtt=, =PriorT=, =PriorUnif= |
 | Band             | =NEBPath=, =Image=, =GPNEBConfig=, =GPNEBResult=, =OCINEBConfig=, =OCINEBResult=, =PeriodicBandDefaults=, =NEBMode=, =ConvergenceNorm=, =BandEngineKind=, =AcquisitionType= |
-| Other enumerations | =DistanceMetricType=, =DebugLevels=, =HssvdBackend=                  |
+| Other enumerations | =DistanceMetricType=, =DebugLevels=, =_core.HssvdBackend=            |
 | Band functions   | =gp_neb=, =run_ocineb=, =neb_linear_path=, =neb_idpp_path=, =neb_idpp_collective_path=, =neb_sidpp_path=, =neb_sidpp_geodesic_path=, =periodic_band_defaults= |
 | Dimer functions  | =canonical_dimer_parameters=, =initialize_atoms_config=                |
 | Runtime          | The functions in the next section                                      |
+
+=_core.HssvdBackend= is not one of those re-exports. No public function or
+model config takes it.
 
 =gp_neb(oracle, initial, final_state, n_images, config=, gp_params=,
 atoms_config=)= takes flat coordinates of the reactant and the product and the

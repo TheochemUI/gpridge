@@ -2,15 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{backend_requires_mpi}
 \alias{backend_requires_mpi}
-\title{TRUE when the compiled linalg backend requires MPI to be initialised
-before any GPR call (for example ScaLAPACK).}
+\title{Whether the linear algebra backend needs MPI}
 \usage{
 backend_requires_mpi()
 }
 \value{
-A logical.
+`TRUE` when the compiled backend requires MPI.
 }
 \description{
-TRUE when the compiled linalg backend requires MPI to be initialised
-before any GPR call (for example ScaLAPACK).
+Whether the linear algebra backend needs MPI
 }
