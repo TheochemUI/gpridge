@@ -67,11 +67,11 @@ struct StringRun {
     std::vector<StringNode> nodes;
     int interior_budget = 0;
     /// The contact domain GP-OIE builds for an acquisition.
-    gpr::geometry::ElementPairContactFloor contact;
+    gpr::geometry::ElementPairContactFloor contact{};
     bool refused = false;
     int contact_declines = 0;
     int energy_declines = 0;
-    std::mt19937 rng;
+    std::mt19937 rng{};
 };
 
 [[noreturn]] void stringError(const std::string& message)
