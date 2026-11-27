@@ -6,7 +6,9 @@
 
 #include <Eigen/Eigenvalues>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -656,7 +658,8 @@ TEST(ManifoldEnergyForceKernelTest, DirectContractionsPreserveDenseDerivatives)
                              .array() *
                          kernel.covarianceBlock(left, right, a, b).array())
                             .sum();
-            for (int threads: {1, 3}) {
+            std::optional<std::uint64_t> reference_bits;
+            for (int threads: {1, 2, 4, 8}) {
                 if (threads > 1 &&
                     !gpr::linalg::LocalExecutor::parallelAvailable()) {
                     EXPECT_THROW(
@@ -665,11 +668,18 @@ TEST(ManifoldEnergyForceKernelTest, DirectContractionsPreserveDenseDerivatives)
                             gpr::linalg::LocalExecutor(threads)),
                         std::invalid_argument);
                 } else {
-                    EXPECT_NEAR(
+                    const double actual =
                         kernel.contractJointEnergyGradientCrossCovariance(
                             left, right, weight, context,
-                            gpr::linalg::LocalExecutor(threads)),
-                        expected, 5e-13 * (1.0 + std::abs(expected)));
+                            gpr::linalg::LocalExecutor(threads));
+                    EXPECT_NEAR(actual, expected,
+                                5e-13 * (1.0 + std::abs(expected)));
+                    const auto bits = std::bit_cast<std::uint64_t>(actual);
+                    if (reference_bits.has_value())
+                        EXPECT_EQ(bits, *reference_bits)
+                            << threads << " contraction threads";
+                    else
+                        reference_bits = bits;
                 }
             }
         }
@@ -744,6 +754,16 @@ TEST(ManifoldEnergyForceKernelTest, PreparedContractionsReuseChartGeometry)
     Kernel kernel(chart, 1.3, 0.8), reference(source_chart, 1.3, 0.8);
     const auto contract = kernel.prepareJointContraction(
         positions, context, gpr::linalg::LocalExecutor(1));
+    std::vector<Kernel::JointContraction> threaded_contracts;
+    const std::vector<int> contraction_threads =
+        gpr::linalg::LocalExecutor::parallelAvailable()
+            ? std::vector<int>{1, 2, 4, 8}
+            : std::vector<int>{1};
+    for (const int threads: contraction_threads) {
+        Kernel threaded(source_chart, 1.3, 0.8);
+        threaded_contracts.push_back(threaded.prepareJointContraction(
+            positions, context, gpr::linalg::LocalExecutor(threads)));
+    }
     EXPECT_EQ(chart->coordinate_calls, 3);
     EXPECT_EQ(chart->jacobian_calls, 3);
     kernel.setLengthScale(1.7);
@@ -763,8 +783,15 @@ TEST(ManifoldEnergyForceKernelTest, PreparedContractionsReuseChartGeometry)
                 selected.middleRows(channel * count, count) =
                     joint.middleRows(channel * 3 + first, count);
             const double expected = (weight.array() * selected.array()).sum();
-            EXPECT_NEAR(contract(first, weight, mode), expected,
-                        5e-13 * (1.0 + std::abs(expected)));
+            const double actual = contract(first, weight, mode);
+            EXPECT_NEAR(actual, expected, 5e-13 * (1.0 + std::abs(expected)));
+            const auto expected_bits = std::bit_cast<std::uint64_t>(actual);
+            for (std::size_t i = 0; i < threaded_contracts.size(); ++i) {
+                EXPECT_EQ(std::bit_cast<std::uint64_t>(
+                              threaded_contracts[i](first, weight, mode)),
+                          expected_bits)
+                    << contraction_threads[i] << " prepared threads";
+            }
         }
     }
     EXPECT_EQ(chart->coordinate_calls, 3);

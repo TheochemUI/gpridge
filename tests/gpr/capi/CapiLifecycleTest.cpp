@@ -974,6 +974,9 @@ TEST(CapiEvidenceCalibrationApi,
               GPR_SUCCESS)
         << gpr_last_error();
     EXPECT_EQ(gpr_model_fit_iterations(model), expected_map_iterations);
+#ifdef USE_RGMIN
+    EXPECT_STREQ(gpr_model_fit_stop_reason(model), "library");
+#endif
     ASSERT_EQ(gpr_model_set_sigma2(model, 1.0e-4), GPR_SUCCESS);
 
     for (int pass = 0; pass < 2; ++pass) {
@@ -998,6 +1001,9 @@ TEST(CapiEvidenceCalibrationApi,
                     static_cast<double>(expected_ml_iterations[pass]), 3.0);
         EXPECT_EQ(gpr_model_fit_iterations(model),
                   static_cast<int>(fit.optimizer_iterations));
+#ifdef USE_RGMIN
+        EXPECT_STREQ(gpr_model_fit_stop_reason(model), "library");
+#endif
         int restarts = -1;
         EXPECT_EQ(gpr_model_fit_restarts(model, &restarts), GPR_SUCCESS);
         EXPECT_EQ(restarts, 0);
@@ -1598,7 +1604,9 @@ TEST(CapiLifecycle, DimerSearchRefusesAZeroSeparation)
 
 // Lennard-Jones geometries trained below the condition floor. The C model
 // and a native model share the simple two-atom configuration, so the
-// native kernel is the one the report's floor and eps_K describe.
+// native kernel is the one the report's floor and eps_K describe. At a
+// spacing of 0.1 the floored noise is 0.55 of the certificate gap, so the
+// refusal does not ride on rounding.
 struct LjSubFloor {
     gpr_atoms_t atoms = nullptr;
     gpr_model_t model = nullptr;
@@ -1633,7 +1641,7 @@ LjSubFloor trainLjSubFloor()
     double G[n_obs * n_coords];
     for (int i = 0; i < n_obs; ++i) {
         double* x = R + i * n_coords;
-        x[3] = 1.0 + 0.15 * i;
+        x[3] = 1.0 + 0.1 * i;
         x[4] = 0.05 * i;
         if (gpr_potential_lj(x, 2, 1.0, 1.0, &E[i], G + i * n_coords) !=
             GPR_SUCCESS) {

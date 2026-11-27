@@ -73,6 +73,13 @@ void teamSolveLower(const double* lower, std::int64_t lda, bool lower_factor,
                     double* rhs, std::int64_t ldb, std::int64_t n,
                     std::int64_t cols);
 
+/// The solve above for one right-hand side held as a vector. It runs
+/// Eigen's matrix-vector triangular sweep, the kernel a serial build runs
+/// on a vector, so a vector solve has the same bits in every build. A
+/// one-column matrix goes to teamSolveLower and its blocked matrix kernel.
+void teamSolveLowerVector(const double* lower, std::int64_t lda,
+                          bool lower_factor, double* rhs, std::int64_t n);
+
 inline bool teamCholeskyLower(Eigen::Ref<Eigen::MatrixXd> lower)
 {
     if (lower.rows() != lower.cols()) return false;
@@ -84,6 +91,14 @@ inline void teamSolveLower(const Eigen::Ref<const Eigen::MatrixXd>& lower,
 {
     teamSolveLower(lower.data(), lower.outerStride(), lower_factor, rhs.data(),
                    rhs.outerStride(), lower.rows(), rhs.cols());
+}
+
+inline void teamSolveLowerVector(const Eigen::Ref<const Eigen::MatrixXd>& lower,
+                                 bool lower_factor,
+                                 Eigen::Ref<Eigen::VectorXd> rhs)
+{
+    teamSolveLowerVector(lower.data(), lower.outerStride(), lower_factor,
+                         rhs.data(), lower.rows());
 }
 
 }  // namespace gpr::linalg

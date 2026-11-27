@@ -13,10 +13,14 @@ namespace linalg {
 /// Reproducible runs the tile-ordered kernels: every product inside a tile
 /// runs on one thread in a fixed order, so the results carry the same bits
 /// at every rank and thread count. Library calls the ScaLAPACK (or SLATE)
-/// routines. In-process Eigen and BLAS products stay on one thread in both
-/// selections: a threaded reduction changes the summation order, and that
-/// changes band and saddle oracle counts between thread counts and between
-/// OpenBLAS and a reference LAPACK.
+/// routines. The selection also picks the HS-SVD kernel eigensolve in
+/// StableBasis.cpp: Eigen's self-adjoint solver on the host under both
+/// selections. Library adds cuSOLVER at one rank when a GPU is present, and
+/// pdsyev from order kMinDistributedSymmetricEigenOrder (1) across ranks when
+/// unconstrained reductions are enabled. In-process Eigen and BLAS
+/// products stay on one thread in both selections: a threaded reduction
+/// changes the summation order, and that changes band and saddle oracle
+/// counts between thread counts and between OpenBLAS and a reference LAPACK.
 enum class DistributedFactorization { Reproducible, Library };
 
 /// Process-wide selection; Reproducible unless configured otherwise.
@@ -52,20 +56,17 @@ parseDistributedFactorization(std::string_view name) noexcept;
 /// Keeping the call inside the library reaches private static BLAS symbols
 /// without exposing them to an oracle's BLAS runtime. The count is a
 /// process-wide run parameter; set it before constructing models. Eigen
-/// and BLAS products run on one thread under both selections, because
-/// their blocking follows the thread count and would change the rounding
-/// of a product. The GP factor, the triangular solve and the
-/// hyperparameter gradient use Eigen's own blocked kernels, so the
-/// OpenBLAS microkernel is not part of that sum. The count is the OpenMP
-/// team of the kernel and Hessian assembly, and under Reproducible it is
-/// also spent on independent tiles. The OpenMP runtime receives the same
-/// count, so `OMP_NUM_THREADS` does not fight the team.
+/// and BLAS search products keep one fixed reduction order; canonical tiles
+/// and panels spend the requested budget in parallel without changing their
+/// inner product order. The count is also the OpenMP team of kernel and
+/// Hessian assembly. The OpenMP runtime receives the same count, so
+/// `OMP_NUM_THREADS` does not fight the team.
 void configureLinalgThreads(int threads);
 
-/// Thread count of the Eigen and BLAS products alone, leaving the
-/// configured count (configuredLinalgThreads) unchanged. Products stay on
-/// one thread: the argument is accepted and ignored, so a caller that
-/// restores "the configured count" cannot turn a threaded reduction back on.
+/// Thread count of Eigen and BLAS products alone, leaving
+/// configuredLinalgThreads() unchanged. This low-level control honours its
+/// argument; callers that require invariant reductions explicitly select one
+/// thread per independently scheduled tile.
 void configureProductThreads(int threads);
 
 /// Threads one rank devotes to independent tile products of the canonical
