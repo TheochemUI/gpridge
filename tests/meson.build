@@ -1265,6 +1265,10 @@ test_array = [  #
     ['test_rg_fire_engine', files('gpr/neb/RgFireEngineTest.cpp')],
     ['test_rgsaddle_client', files('gpr/neb/RgsaddleClientTest.cpp')],
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
+    [
+        'test_dimer_moving_species',
+        files('gpr/DimerMovingSpeciesTest.cpp'),
+    ],
     ['test_rg_eon_neb_engine', files('gpr/neb/RgEonNebEngineTest.cpp')],
     ['test_active_gp', files('gpr/potentials/ActiveGPTest.cpp')],
     [
