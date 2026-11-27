@@ -249,6 +249,14 @@ public:
     void verifyExecuteRejectsIncorrectAtoms();
     void verifyRefinementRejectsInaccurateTrialBelowFloor();
     void verifyFailedRetractionRejectsCartesianTrial();
+    bool rotateDimerForTest(const double stop_criteria, gpr::Coord& orient,
+                            gpr::LBFGSInfo& rot_info,
+                            gpr::Observation& middle_point,
+                            gpr::Observation& approx_obs)
+    {
+        return dimer.rotateDimer(stop_criteria, orient, rot_info, middle_point,
+                                 approx_obs);
+    }
 
     atmd::AtomicDimer dimer;
 

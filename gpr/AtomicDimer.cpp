@@ -4269,9 +4269,18 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
     }
 
     if (!used_analytic_hessian) {
-        dimer.rotate(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
-                     stop_criteria, false, all_obs, gpr_model, rot_info, orient,
-                     curv_dummy, observed);
+        const dimer::Dimer::RotationStepResult rotation =
+            dimer.rotate(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
+                         stop_criteria, false, all_obs, gpr_model, rot_info,
+                         orient, curv_dummy, observed);
+        if (rotation == dimer::Dimer::RotationStepResult::EvaluationFailed) {
+            // A refused image or mode evaluation is not a converged angle.
+            // Leave the axis where the caller put it and keep rotating.
+            orient = orient_old;
+            log_man << "Dimer rotation evaluation failed; the orientation "
+                       "is unchanged.\n";
+            return false;
+        }
 #ifdef USE_RGMIN
         endpoint_is_measured = dimer.usesRgminRotation();
 #endif

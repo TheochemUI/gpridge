@@ -132,14 +132,16 @@ public:
      * @param Curv Estimate for the curvature along the direction of the dimer
      * after the rotation (0 if estim_Curv = 0 or no rotation).
      * @param image1 Observation of the new observed location.
+     * @return Converged, Updated, or EvaluationFailed. A failed image
+     * evaluation leaves the orientation unchanged.
      */
-    void rotate(const gpr::Coord& R, const gpr::Coord& orient,
-                const gpr::Coord& G01, const uint8_t potential,
-                const double T_anglerot, const bool estim_Curv,
-                const gpr::Observation& all_obs,
-                gpr::GaussianProcessRegression* gpr_model,
-                gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new, double& Curv,
-                gpr::Observation& image1);
+    RotationStepResult rotate(const gpr::Coord& R, const gpr::Coord& orient,
+                              const gpr::Coord& G01, const uint8_t potential,
+                              const double T_anglerot, const bool estim_Curv,
+                              const gpr::Observation& all_obs,
+                              gpr::GaussianProcessRegression* gpr_model,
+                              gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new,
+                              double& Curv, gpr::Observation& image1);
 
     RotationStepResult rotateWithImage1Evaluator(
         const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,

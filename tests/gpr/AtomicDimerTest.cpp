@@ -1663,6 +1663,38 @@ TEST(DimerPhaseBudgetTest, PositiveLimitStopsAtRequestedPhase)
     EXPECT_FALSE(atmd::dimerPhaseBudgetAllows(/*phase=*/19, /*limit=*/19));
 }
 
+TEST_F(AtomicDimerTest, FailedRotationIsNotRotationalConvergence)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation middle;
+    middle.R.resize(1, 6);
+    middle.R << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    middle.G = gpr::Coord::Zero(1, 6);
+    middle.E = gpr::FieldMatrixd::Zero(1, 1);
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    const gpr::Coord orient_before = orient;
+
+    // A non-finite image gradient is a refused rotation. The midpoint copy
+    // stays in place, so a zero angle must not count as convergence.
+    gpr::Observation approx;
+    approx.R.resize(2, 6);
+    approx.R.row(0) = middle.R.row(0);
+    approx.R.row(1) = middle.R.row(0);
+    approx.G =
+        gpr::Coord::Constant(2, 6, std::numeric_limits<double>::quiet_NaN());
+    approx.E = gpr::FieldMatrixd::Zero(1, 2);
+
+    gpr::LBFGSInfo rot_info;
+    EXPECT_FALSE(rotateDimerForTest(1e-2, orient, rot_info, middle, approx));
+    EXPECT_TRUE(orient.isApprox(orient_before, 0.0));
+}
+
 TEST_F(AtomicDimerTest, FinalStateMatrixLogRequiresDebugOutput)
 {
     EXPECT_FALSE(atmd::shouldLogDimerFinalState(DEBUG_L0));

@@ -234,13 +234,12 @@ void Dimer::translateDimerForPosCurv(
     R = R + orient_search * param_trans.step_length;
 }
 
-void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
-                   const gpr::Coord& G01, const uint8_t potential,
-                   const double T_anglerot, const bool estim_Curv,
-                   [[maybe_unused]] const gpr::Observation& all_obs,
-                   gpr::GaussianProcessRegression* gpr_model,
-                   gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new,
-                   double& Curv, gpr::Observation& image1)
+Dimer::RotationStepResult Dimer::rotate(
+    const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+    const uint8_t potential, const double T_anglerot, const bool estim_Curv,
+    [[maybe_unused]] const gpr::Observation& all_obs,
+    gpr::GaussianProcessRegression* gpr_model, gpr::LBFGSInfo& rotinfo,
+    gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
 {
     auto image1_evaluator = [&](gpr::Observation& candidate) {
         calculatePotential(potential, gpr_model, candidate);
@@ -248,9 +247,9 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
                candidate.G.allFinite() && candidate.E.rows() >= 1 &&
                candidate.E.cols() >= 1 && candidate.E.allFinite();
     };
-    (void)rotateWithImage1Evaluator(R, orient, G01, T_anglerot, estim_Curv,
-                                    image1_evaluator, rotinfo, orient_new, Curv,
-                                    image1);
+    return rotateWithImage1Evaluator(R, orient, G01, T_anglerot, estim_Curv,
+                                     image1_evaluator, rotinfo, orient_new,
+                                     Curv, image1);
 }
 
 Dimer::RotationStepResult Dimer::rotateWithHessian(
