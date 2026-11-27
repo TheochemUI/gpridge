@@ -3184,6 +3184,7 @@ contains
     rc = c_gpr_model_predict_hessian_checked(self%handle, &
         R_query, size(R_query, kind=c_size_t), &
         H_out, size(H_out, kind=c_size_t), int(n_coords, c_int))
+    if (rc /= GPR_SUCCESS) H_out = 0.0_c_double
     call report_status(rc, ierr)
   end subroutine
 
