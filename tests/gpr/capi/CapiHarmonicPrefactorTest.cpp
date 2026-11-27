@@ -1200,7 +1200,7 @@ std::vector<double> relax(Counted& oracle, std::vector<double> x)
         for (int it = 0; it < 100000 && g.norm() >= 1e-9; ++it) {
             trial = xv - step * g;
             countedOracle(d, trial.data(), &trial_e, trial_g.data(), &oracle);
-            if (!(trial_e <= e)) {
+            if (!(trial_e < e)) {
                 step *= 0.5;
                 if (step < 1e-18) return;
                 continue;

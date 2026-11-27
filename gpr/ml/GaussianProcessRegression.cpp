@@ -1755,25 +1755,16 @@ void GaussianProcessRegression::setHyperparameters(
                 std::sort(ad.begin(), ad.end());
                 const double mad = med(ad);
                 const double robust_var = (1.4826 * mad) * (1.4826 * mad);
-                // A one-ulp tie is the same energy written twice. Its MAD is
-                // that ulp, and the plain variance of the distinct rows
-                // anchors the prior. A wider MAD is two geometries that
-                // evaluated apart. Replacing it whenever it sits under the
-                // likelihood noise centres magnSigma2 on the outlier and the
-                // length scales on the descriptor standard deviation: the
-                // OCI-NEB search then stops with no helped curvature. That
-                // robust centre stays.
-                const double energy_ulp = std::abs(
-                    std::nextafter(e_median,
-                                   std::numeric_limits<double>::infinity()) -
-                    e_median);
-                const bool one_ulp_tie = !(mad > energy_ulp);
+                // When more than half the energies tie, as the two
+                // symmetry-equivalent endpoints of a three-row band do, the
+                // MAD is their round-off. A robust spread inside the
+                // likelihood noise does not resolve the signal, so the plain
+                // variance anchors it.
                 const double noise_variance =
                     std::isfinite(physical_likelihood_variance)
                         ? std::max(physical_likelihood_variance, 0.0)
                         : 0.0;
-                if (std::isfinite(robust_var) && robust_var > 0.0 &&
-                    (robust_var > noise_variance || !one_ulp_tie)) {
+                if (std::isfinite(robust_var) && robust_var > noise_variance) {
                     signal_var = robust_var;
                 } else {
                     double e_mean = 0.0;

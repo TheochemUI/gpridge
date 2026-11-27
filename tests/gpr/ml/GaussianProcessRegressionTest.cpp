@@ -4054,13 +4054,13 @@ TEST_F(GaussianProcessRegressionTest,
        TiedEnergiesAnchorTheSignalVariancePriorOnTheirVariance)
 {
     // Two of three energies one ulp apart, as the symmetry-equivalent
-    // endpoints of a band and one more row are: that MAD is the ulp, so
-    // the hierarchical prior centres the log signal variance on the
-    // variance of the energies. A wider MAD that still sits under the
-    // likelihood noise is two geometries that evaluated apart, and the
-    // robust centre stays. A spread the MAD resolves keeps that robust
-    // centre and ignores the high-energy row. The prior needs motion in
-    // every pair type, so all atoms share one type.
+    // endpoints of a band and one more row are: their MAD lies inside the
+    // likelihood noise, so the hierarchical prior centres the log signal
+    // variance on the variance of the energies. A wider MAD that still
+    // sits under the likelihood noise does not resolve the signal either,
+    // so the same variance anchors it. A spread the MAD resolves keeps
+    // the robust centre and ignores the high-energy row. The prior needs
+    // motion in every pair type, so all atoms share one type.
     gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     cfg.atoms_mov.type.setZero();
     cfg.atoms_froz_active.type.setZero();
@@ -4120,7 +4120,9 @@ TEST_F(GaussianProcessRegressionTest,
     const auto [wide_mad, wide_robust] = robust_spread(wide);
     const double wide_median = 1.0 + 1e-8;
     const double wide_ulp = std::abs(
-        std::nextafter(wide_median, std::numeric_limits<double>::infinity()) -
+        std::nextafter(wide_median,
+                       std::copysign(std::numeric_limits<double>::infinity(),
+                                     wide_median)) -
         wide_median);
     double wide_mean = 0.0;
     for (const double e: wide)
@@ -4130,12 +4132,12 @@ TEST_F(GaussianProcessRegressionTest,
     for (const double e: wide)
         wide_variance += (e - wide_mean) * (e - wide_mean);
     wide_variance /= static_cast<double>(wide.size());
-    // Wider than one ulp, still under the likelihood noise, and not the
-    // plain variance: the old replacement would centre on that variance.
+    // Wider than one ulp and still under the likelihood noise. The floor
+    // anchors the prior on the variance of the energies.
     EXPECT_GT(wide_mad, wide_ulp);
     EXPECT_LT(wide_robust, 1.0e-4);
     EXPECT_GT(std::abs(std::log(wide_variance) - std::log(wide_robust)), 0.1);
-    EXPECT_NEAR(prior_centre(wide), std::log(wide_robust), 1e-12);
+    EXPECT_NEAR(prior_centre(wide), std::log(wide_variance), 1e-12);
 
     const double robust_sigma = 1.4826 * 0.1;
     EXPECT_NEAR(prior_centre({0.0, 0.1, 0.2, 0.3, 10.0}),
