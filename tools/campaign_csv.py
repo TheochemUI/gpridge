@@ -18,6 +18,7 @@ import argparse
 import csv
 import importlib.util
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -71,6 +72,18 @@ def grab(text: str, pattern: str) -> str:
     if not match:
         raise ValueError(f"missing {pattern}")
     return match.group(1)
+
+
+def decided_barrier(token: str) -> str:
+    """Keep a finite printed token. nan, inf, and -inf are canonical."""
+    value = float(token)
+    if math.isnan(value):
+        return "nan"
+    if value == math.inf:
+        return "inf"
+    if value == -math.inf:
+        return "-inf"
+    return token
 
 
 def cpu_count(spec: str) -> int:
@@ -197,7 +210,9 @@ def row_from_log(path: Path) -> dict:
         "calls_total": grab(text, r"Oracle calls \(to convergence\):\s*(\d+)"),
         "search_s": grab(text, rf"Search time:\s*{NUMBER}s"),
         "irc_s": grab(text, rf"IRC time:\s*{NUMBER}s"),
-        "barrier_eV": grab(text, rf"Barrier energy \(eV\):\s*{NUMBER}"),
+        "barrier_eV": decided_barrier(
+            grab(text, rf"Barrier energy \(eV\):\s*{NUMBER}")
+        ),
         "true_force_printed": grab(text, rf"True force \(eV/A\):\s*{NUMBER}"),
         "true_force_independent": climbing_force(con_path_for(path, argv)),
         "curvature": curvature,

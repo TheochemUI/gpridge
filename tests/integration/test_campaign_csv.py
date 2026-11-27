@@ -113,11 +113,21 @@ def test_printed_nan_barrier_is_nan(tmp_path):
     assert math.isnan(float(row["barrier_eV"]))
 
 
-@pytest.mark.parametrize("barrier", ["inf", "infinity"])
-def test_printed_inf_barrier_is_inf(tmp_path, barrier):
+@pytest.mark.parametrize(
+    ("barrier", "expected"),
+    [
+        ("inf", "inf"),
+        ("-inf", "-inf"),
+        ("infinity", "inf"),
+        ("-Infinity", "-inf"),
+        ("9e-05", "9e-05"),
+        ("-1e-05", "-1e-05"),
+    ],
+)
+def test_printed_barrier_token_is_decided(tmp_path, barrier, expected):
     log = write_run(tmp_path / "run", barrier=barrier)
     row = campaign.row_from_log(log)
-    assert math.isinf(float(row["barrier_eV"]))
+    assert row["barrier_eV"] == expected
 
 
 def test_invalid_run_preserves_existing_output(tmp_path, monkeypatch, capsys):

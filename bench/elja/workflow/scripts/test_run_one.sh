@@ -614,11 +614,15 @@ if grep -q 'negative_barrier' "$NAN_JSON"; then
     exit 1
 fi
 
-# The reverse barrier is the same iostream token. A decimal-only read
-# drops 2, 0, 9e-05, 1e-05, -2, and -9e-05, and it keeps 1.2345 from
-# 1.2345e-05 and -1.5 from -1.5e-05. The nonnegative check prints that
-# token, so a negative forward records it even when the reverse is
-# nonnegative.
+# The reverse barrier uses the forward reader. A decimal-only read makes
+# 2, 0, 9e-05, -2, and -1e-05 null, so the nonnegative check skips them.
+# 9e-05 and -1e-05 must stay those tokens and must not become the saddle
+# total. Every literal below is checked even when an earlier one missed.
+LITERAL_MISSES=0
+miss() {
+    echo "$1" >&2
+    LITERAL_MISSES=1
+}
 run_printed_reverse() {
     local forward=$1
     local reverse=$2
@@ -651,20 +655,16 @@ assert_reverse_token() {
     local body
     body=$(cat "$json")
     if ! grep -q "\"endpoint_eV\":${forward}," "$json"; then
-        echo "forward ${forward} missing: ${body}" >&2
-        exit 1
+        miss "forward ${forward} missing: ${body}"
     fi
     if ! grep -q "\"rc\":${rc}" "$json"; then
-        echo "rc ${rc} missing: ${body}" >&2
-        exit 1
+        miss "rc ${rc} missing: ${body}"
     fi
     if ! grep -Fq "reverse_eV=${reverse}\"" "$json"; then
-        echo "reverse ${reverse} missing: ${body}" >&2
-        exit 1
+        miss "reverse ${reverse} missing: ${body}"
     fi
     if grep -q '4182.89' "$json"; then
-        echo "reverse barrier substituted the saddle energy: ${body}" >&2
-        exit 1
+        miss "reverse barrier substituted the saddle energy: ${body}"
     fi
 }
 
@@ -701,20 +701,16 @@ assert_forward2_rejected() {
     local body
     body=$(cat "$json")
     if ! grep -q '"endpoint_eV":2,' "$json"; then
-        echo "forward 2 missing: ${body}" >&2
-        exit 1
+        miss "forward 2 missing: ${body}"
     fi
     if ! grep -Eq '"rc":(125|[1-9][0-9]*)' "$json"; then
-        echo "nonzero rc missing for reverse ${reverse}: ${body}" >&2
-        exit 1
+        miss "nonzero rc missing for reverse ${reverse}: ${body}"
     fi
     if ! grep -Fq "negative_barrier forward_eV=2 reverse_eV=${reverse}\"" "$json"; then
-        echo "reverse ${reverse} was not rejected: ${body}" >&2
-        exit 1
+        miss "reverse ${reverse} was not rejected: ${body}"
     fi
     if grep -q '4182.89' "$json"; then
-        echo "reverse ${reverse} substituted the saddle energy: ${body}" >&2
-        exit 1
+        miss "reverse ${reverse} substituted the saddle energy: ${body}"
     fi
 }
 
@@ -733,25 +729,57 @@ assert_forward2_nonfinite() {
     local body
     body=$(cat "$json")
     if ! grep -q '"endpoint_eV":2,' "$json"; then
-        echo "forward 2 missing for reverse ${spelling}: ${body}" >&2
-        exit 1
+        miss "forward 2 missing for reverse ${spelling}: ${body}"
     fi
     if ! grep -q '"rc":0,' "$json"; then
-        echo "reverse ${spelling} changed rc: ${body}" >&2
-        exit 1
+        miss "reverse ${spelling} changed rc: ${body}"
     fi
     if grep -q 'negative_barrier' "$json"; then
-        echo "reverse ${spelling} rejected: ${body}" >&2
-        exit 1
+        miss "reverse ${spelling} rejected: ${body}"
     fi
     if grep -q '4182.89' "$json"; then
-        echo "reverse ${spelling} substituted the saddle energy: ${body}" >&2
-        exit 1
+        miss "reverse ${spelling} substituted the saddle energy: ${body}"
     fi
 }
+
+assert_printed_kept() {
+    local json=$1
+    local endpoint=$2
+    local rc=$3
+    local label=$4
+    local body
+    body=$(cat "$json")
+    if ! grep -q "\"endpoint_eV\":${endpoint}," "$json"; then
+        miss "${label}: endpoint ${endpoint} missing: ${body}"
+    fi
+    if ! grep -q "\"rc\":${rc}," "$json"; then
+        miss "${label}: rc ${rc} missing: ${body}"
+    fi
+    if grep -q '4182.89' "$json"; then
+        miss "${label}: substituted the saddle energy: ${body}"
+    fi
+}
+
+# Forward 9e-05 and -1e-05 stay those tokens. The saddle total must not
+# stand in for either of them.
+KEEP_TINY=$(run_printed_barrier 9e-05 keep-9e-05)
+assert_printed_kept "$KEEP_TINY" 9e-05 0 "forward 9e-05"
+KEEP_NEG=$(run_printed_barrier -1e-05 keep-neg1e)
+assert_printed_kept "$KEEP_NEG" -1e-05 125 "forward -1e-05"
+
+# Same pair on the two lines: forward kept, reverse not skipped.
+BOTH=$(run_printed_reverse 9e-05 -1e-05 both-exponents)
+assert_reverse_token "$BOTH" 9e-05 -1e-05 125
 
 FWD2_INF=$(run_printed_reverse 2 inf fwd2-inf)
 assert_forward2_nonfinite "$FWD2_INF" inf
 
+FWD2_NEGINF=$(run_printed_reverse 2 -inf fwd2-neginf)
+assert_forward2_nonfinite "$FWD2_NEGINF" -inf
+
 FWD2_NAN=$(run_printed_reverse 2 nan fwd2-nan)
 assert_forward2_nonfinite "$FWD2_NAN" nan
+
+if [[ "$LITERAL_MISSES" -ne 0 ]]; then
+    exit 1
+fi
