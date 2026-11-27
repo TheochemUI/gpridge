@@ -25,6 +25,7 @@
 
 #include "gpr/auxiliary/ForceNorm.h"
 #include "gpr/ml/gp/RigidNullDeflation.h"
+#include "gpr/neb/GPNEB.h"
 #include "schema/params.capnp.h"
 
 namespace gpr::io {
@@ -432,8 +433,10 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
             options.setSketchH0Eps(value);
         });
         setIfPresent<double>(
-            *table, "newton_agreement",
-            [&](const auto& value) { options.setNewtonAgreement(value); });
+            *table, "newton_agreement", [&](const auto& value) {
+                gpr::neb::GPNEBConfig::requireLbfgsNewtonAgreement(value);
+                options.setNewtonAgreement(value);
+            });
     }
     if (const auto* table = tableAt(*band, "mmf")) {
         rejectUnknownKeys(
