@@ -184,7 +184,11 @@ RGPOT_ENGINE_API int rgpot_engine_prediction_supported_checked(
  * Extent-checked posterior energy and gradient variance query at nSystems
  * geometries. positions_len and var_gradient_len must each be at least
  * nSystems * n_coords (for residual sessions) or nSystems * 3 * nAtoms, and
- * var_energy_len at least nSystems. Returns 0 on success.
+ * var_energy_len at least nSystems.
+ * Surrogate-phase rgpot_engine_force and rgpot_engine_force_batch write this
+ * energy variance into their variance slot, so a host does not treat the GP
+ * as exact. Oracle phases write 0: those evaluations are the true potential.
+ * The gradient variance is only available here. Returns 0 on success.
  */
 RGPOT_ENGINE_API int rgpot_engine_predict_variance_checked(
     RgpotEnginePot *pot, long nSystems, long nAtoms, const double *positions,

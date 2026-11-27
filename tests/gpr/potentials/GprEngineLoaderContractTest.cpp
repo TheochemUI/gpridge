@@ -1378,6 +1378,163 @@ HillOutcome runHillPhase(const std::string& path, int hill_policy)
 
 }  // namespace
 
+namespace {
+
+TEST_F(GprEngineLoaderContract, SurrogateForceReportsPredictiveVariance)
+{
+    using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
+                                          std::size_t);
+    using destroy_fn = void (*)(RgpotEnginePot*);
+    using hint_fn = int (*)(RgpotEnginePot*, const void*, std::size_t, char*,
+                            std::size_t);
+    using force_fn = int (*)(RgpotEnginePot*, long, const double*, const int*,
+                             double*, double*, double*, const double*,
+                             rgpot_engine_coord_transform, void*);
+    using batch_fn = int (*)(RgpotEnginePot*, long, long, const double*,
+                             const int*, double*, double*, double*,
+                             const double*, rgpot_engine_coord_transform,
+                             void*);
+    using var_fn = int (*)(RgpotEnginePot*, long, long, const double*,
+                           std::size_t, const int*, double*, std::size_t,
+                           double*, std::size_t, const double*);
+    using cb_fn = int (*)(RgpotEnginePot*, const RgpotEngineCallbacks*);
+    using err_fn = std::size_t (*)(const RgpotEnginePot*, char*, std::size_t);
+
+    auto create =
+        reinterpret_cast<create_fn>(dlsym(suite_handle_, "rgpot_engine_create"));
+    auto destroy = reinterpret_cast<destroy_fn>(
+        dlsym(suite_handle_, "rgpot_engine_destroy"));
+    auto hint =
+        reinterpret_cast<hint_fn>(dlsym(suite_handle_, "rgpot_engine_hint"));
+    auto force =
+        reinterpret_cast<force_fn>(dlsym(suite_handle_, "rgpot_engine_force"));
+    auto batch = reinterpret_cast<batch_fn>(
+        dlsym(suite_handle_, "rgpot_engine_force_batch"));
+    auto variance = reinterpret_cast<var_fn>(
+        dlsym(suite_handle_, "rgpot_engine_predict_variance_checked"));
+    auto set_callbacks = reinterpret_cast<cb_fn>(
+        dlsym(suite_handle_, "rgpot_engine_set_callbacks"));
+    auto last_error = reinterpret_cast<err_fn>(
+        dlsym(suite_handle_, "rgpot_engine_last_error"));
+    ASSERT_NE(create, nullptr);
+    ASSERT_NE(destroy, nullptr);
+    ASSERT_NE(hint, nullptr);
+    ASSERT_NE(force, nullptr);
+    ASSERT_NE(batch, nullptr);
+    ASSERT_NE(variance, nullptr);
+    ASSERT_NE(set_callbacks, nullptr);
+    ASSERT_NE(last_error, nullptr);
+
+    struct Guard {
+        destroy_fn destroy = nullptr;
+        RgpotEnginePot* pot = nullptr;
+        err_fn last_error = nullptr;
+        ~Guard()
+        {
+            if (pot != nullptr && destroy != nullptr) destroy(pot);
+        }
+        std::string error() const
+        {
+            char buf[256] = {0};
+            if (pot != nullptr && last_error != nullptr) {
+                last_error(pot, buf, sizeof buf);
+            }
+            return buf;
+        }
+    } guard{destroy, nullptr, last_error};
+
+    const std::size_t d = 6;
+    const std::vector<double> x_ts = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    std::vector<double> h_ts(d * d, 0.0);
+    for (std::size_t i = 0; i < d; ++i) {
+        h_ts[i * d + i] = static_cast<double>(i + 1);
+    }
+    const auto cfg = buildResidualConfig(2, x_ts, 0.0, h_ts, RGPOT_GPR_HILL_GP);
+    char buf[256] = {0};
+    guard.pot = create(cfg.data(), cfg.size(), buf, sizeof buf);
+    ASSERT_NE(guard.pot, nullptr) << buf;
+
+    int calls = 0;
+    RgpotEngineCallbacks cb{};
+    cb.ctx = &calls;
+    cb.oracle = ljOracle;
+    ASSERT_EQ(set_callbacks(guard.pot, &cb), RGPOT_ENGINE_OK);
+
+    const int z[2] = {1, 1};
+    for (int i = 0; i < 4; ++i) {
+        const double bond = 1.0 + 0.15 * static_cast<double>(i);
+        const double lat = 0.05 * static_cast<double>(i);
+        const std::vector<double> x = {0.0, 0.0, 0.0, bond, lat, 0.0};
+        std::vector<double> f(d, 0.0);
+        double energy = 0.0;
+        double reported = -1.0;
+        ASSERT_EQ(force(guard.pot, 2, x.data(), z, f.data(), &energy, &reported,
+                        nullptr, nullptr, nullptr),
+                  RGPOT_ENGINE_OK)
+            << guard.error();
+        EXPECT_DOUBLE_EQ(reported, 0.0);
+    }
+    const std::vector<double> x_batch = {0.0, 0.0, 0.0, 1.25, 0.1,  0.0,
+                                         0.0, 0.0, 0.0, 1.35, 0.03, 0.0};
+    std::vector<double> f_batch(2 * d, 0.0);
+    double e_batch[2] = {0.0, 0.0};
+    double v_batch[2] = {-1.0, -1.0};
+    ASSERT_EQ(batch(guard.pot, 2, 2, x_batch.data(), z, f_batch.data(), e_batch,
+                    v_batch, nullptr, nullptr, nullptr),
+              RGPOT_ENGINE_OK)
+        << guard.error();
+    EXPECT_DOUBLE_EQ(v_batch[0], 0.0);
+    EXPECT_DOUBLE_EQ(v_batch[1], 0.0);
+    EXPECT_EQ(calls, 6);
+
+    const auto phase = phaseHint(RGPOT_GPR_PHASE_SURROGATE);
+    ASSERT_EQ(hint(guard.pot, phase.data(), phase.size(), buf, sizeof buf),
+              RGPOT_ENGINE_OK)
+        << buf;
+
+    const std::vector<double> query = {0.0, 0.0, 0.0, 1.7, 0.25, 0.0};
+    std::vector<double> f_surr(d, 0.0);
+    double e_surr = 0.0;
+    double reported = -1.0;
+    ASSERT_EQ(force(guard.pot, 2, query.data(), z, f_surr.data(), &e_surr,
+                    &reported, nullptr, nullptr, nullptr),
+              RGPOT_ENGINE_OK)
+        << guard.error();
+    double checked = -1.0;
+    std::vector<double> checked_g(d, -1.0);
+    ASSERT_EQ(variance(guard.pot, 1, 2, query.data(), query.size(), z, &checked,
+                       1, checked_g.data(), checked_g.size(), nullptr),
+              RGPOT_ENGINE_OK)
+        << guard.error();
+    EXPECT_TRUE(std::isfinite(reported));
+    EXPECT_GT(reported, 0.0);
+    EXPECT_DOUBLE_EQ(reported, checked);
+
+    const std::vector<double> queries = {0.0, 0.0, 0.0, 1.65, 0.22, 0.0,
+                                         0.0, 0.0, 0.0, 0.95, -0.2, 0.0};
+    std::vector<double> f_many(2 * d, 0.0);
+    double e_many[2] = {0.0, 0.0};
+    double v_many[2] = {-1.0, -1.0};
+    ASSERT_EQ(batch(guard.pot, 2, 2, queries.data(), z, f_many.data(), e_many,
+                    v_many, nullptr, nullptr, nullptr),
+              RGPOT_ENGINE_OK)
+        << guard.error();
+    double checked_e[2] = {-1.0, -1.0};
+    std::vector<double> checked_bg(2 * d, -1.0);
+    ASSERT_EQ(variance(guard.pot, 2, 2, queries.data(), queries.size(), z,
+                       checked_e, 2, checked_bg.data(), checked_bg.size(),
+                       nullptr),
+              RGPOT_ENGINE_OK)
+        << guard.error();
+    EXPECT_GT(v_many[0], 0.0);
+    EXPECT_GT(v_many[1], 0.0);
+    EXPECT_DOUBLE_EQ(v_many[0], checked_e[0]);
+    EXPECT_DOUBLE_EQ(v_many[1], checked_e[1]);
+    EXPECT_EQ(calls, 6);
+}
+
+}  // namespace
+
 TEST(GprEngineResidualPrior, HillPhaseFollowsTheHillPolicy)
 {
     const std::string path = enginePath();
