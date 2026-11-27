@@ -5,16 +5,16 @@ index d9ffde3..f1de718 100644
 @@ -7,6 +7,9 @@
  #include "slate/internal/Memory.hh"
  #include "slate/Exception.hh"
-
+ 
 +#include <cstdlib>
 +#include <new>
 +
  namespace slate {
-
+ 
  int Memory::num_devices_;
 @@ -120,8 +123,16 @@ void* Memory::alloc(int device, size_t size, blas::Queue* queue)
      void* block;
-
+ 
      if (device == HostNum) {
 -        //block = malloc(size);
 -        block = new char[size];
