@@ -230,6 +230,9 @@ program neb_sidpp_test
   call check_close(linf, sidpp_vs_idpp_linf, 1.0d-9, 'gp sidpp vs idpp linf')
   call check_close(l2, sidpp_vs_idpp_l2, 1.0d-9, 'gp sidpp vs idpp l2')
 
+  ! gfortran does not free a main-program allocatable at exit.
+  deallocate(lin_e, idpp_e, sidpp_e, def_e)
+
   print '(a)', 'NebSidppTest: all checks passed'
 
 contains
