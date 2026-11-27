@@ -272,7 +272,11 @@ ParsedNpy parseNpy(const std::vector<unsigned char>& bytes,
     std::size_t count = 1;
     for (const auto dim: parsed.shape) {
         if (dim < 0) throw std::runtime_error(name + " has a negative shape");
-        count *= static_cast<std::size_t>(dim);
+        const auto wide = static_cast<std::size_t>(dim);
+        if (wide != 0 &&
+            count > std::numeric_limits<std::size_t>::max() / wide)
+            throw std::runtime_error(name + " shape overflows");
+        count *= wide;
     }
     const std::size_t width = parsed.descr == "<f8" || parsed.descr == "<i8"
                                   ? 8
@@ -624,12 +628,32 @@ int seedSession(neb::ActiveLearningSession& session,
                 Eigen::Index expected_cols)
 {
     const auto& observations = state.observations;
-    Eigen::Index width = expected_cols;
-    if (observations.R.rows() > 0 && session.training_obs.R.rows() > 0 &&
-        observations.R.cols() != session.training_obs.R.cols() &&
-        (expected_cols < 0 || observations.R.cols() == expected_cols))
-        width = session.training_obs.R.cols();
-    refuseNonFiniteSeedRows(observations, width);
+    // Each row is checked against the session's expected width. The stored
+    // matrix width is not that number: a concatenated seed keeps the first
+    // block's column count.
+    const Eigen::Index session_cols = session.training_obs.R.rows() > 0
+                                          ? session.training_obs.R.cols()
+                                          : Eigen::Index(-1);
+    for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
+        const Eigen::Index row_cols = observations.R.row(row).size();
+        const Eigen::Index grad_cols =
+            row < observations.G.rows() ? observations.G.row(row).size()
+                                        : Eigen::Index(-1);
+        const Eigen::Index want =
+            expected_cols >= 0 ? expected_cols : session_cols;
+        if (want >= 0 && (row_cols != want || grad_cols != want))
+            throw std::runtime_error(
+                "gp-state.npz coordinates do not match this search (" +
+                std::to_string(row_cols) + " columns, this search has " +
+                std::to_string(want) + ")");
+        if (expected_cols >= 0 && session_cols >= 0 &&
+            row_cols != session_cols)
+            throw std::runtime_error(
+                "gp-state.npz coordinates do not match this search (" +
+                std::to_string(row_cols) + " columns, this search has " +
+                std::to_string(session_cols) + ")");
+    }
+    refuseNonFiniteSeedRows(observations, -1);
     const int kept = static_cast<int>(observations.R.rows());
     for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
         const Eigen::VectorXd positions = observations.R.row(row).transpose();

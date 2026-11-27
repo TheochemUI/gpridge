@@ -1761,6 +1761,15 @@ gpr::io::TrainedGpState pythonGpSeed(nb::object gp, nb::object init_data,
     const auto extra = gpr::io::observationState(observations);
     if (extra.observations.R.rows() == 0)
       return;
+    if (state.observations.R.rows() > 0 &&
+        (extra.observations.R.cols() != state.observations.R.cols() ||
+         extra.observations.G.cols() != state.observations.G.cols())) {
+      throw std::runtime_error(
+          "gp-state.npz coordinates do not match this search (" +
+          std::to_string(extra.observations.R.cols()) +
+          " columns, this search has " +
+          std::to_string(state.observations.R.cols()) + ")");
+    }
     if (state.observations.R.size() == 0)
       state.observations = extra.observations;
     else
