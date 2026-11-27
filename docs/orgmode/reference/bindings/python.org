@@ -543,7 +543,7 @@ the same class. These groups cover everything it exports:
 | Dimer            | =AtomicDimer=, =AtomsConfiguration=, =Observation=, =PotentialWrapper=, =FrozenAndMovingAtoms= |
 | GP model         | =GaussianProcessRegression=, =StudentTProcessRegression=, =GPModelProfile=, =UncertaintyMode=, =HyperparameterOptimizationMode=, =HyperparameterObjectiveMode=, =OptimizationAlgorithms=, =LinalgMode= |
 | Priors           | =PriorBase=, =PriorGaussian=, =PriorLogNormal=, =PriorLogUnif=, =PriorSqrtt=, =PriorT=, =PriorUnif= |
-| Band             | =NEBPath=, =Image=, =GPNEBConfig=, =GPNEBResult=, =OCINEBConfig=, =OCINEBResult=, =PeriodicBandDefaults=, =NEBMode=, =ConvergenceNorm=, =BandEngineKind=, =AcquisitionType= |
+| Band             | =NEBPath=, =Image=, =GPNEBConfig=, =GPNEBResult=, =OCINEBConfig=, =OCINEBResult=, =PeriodicBandDefaults=, =NEBMode=, =StringStyle=, =GPNEBStopReason=, =ConvergenceNorm=, =BandEngineKind=, =AcquisitionType= |
 | Other enumerations | =DistanceMetricType=, =DebugLevels=, =_core.HssvdBackend=            |
 | Band functions   | =gp_neb=, =run_ocineb=, =neb_linear_path=, =neb_idpp_path=, =neb_idpp_collective_path=, =neb_sidpp_path=, =neb_sidpp_geodesic_path=, =periodic_band_defaults= |
 | Dimer functions  | =canonical_dimer_parameters=, =initialize_atoms_config=                |
@@ -738,7 +738,7 @@ run stops. No error ends the interpreter.
 Two checks sit in the core. An image index outside =0 <= i < n_images= raises
 =IndexError= in =NEBPath.image=, =NEBPath.neb_force=, =NEBPath.tangent_at= and
 =GPNEBResult.image_positions=; the unchecked read used to return garbage or
-end the process. =gp_neb= with a GP mode (=GP_AIE= or =GP_OIE=, and =GP_OIE=
+end the process. =gp_neb= with a GP mode (=GP_AIE=, =GP_OIE= or =GP_STRING=, and =GP_OIE=
 is the =GPNEBConfig= default) and no =gp_setup= raises =InvalidArgumentError=:
 a GP mode builds its Gaussian process through that callback, and without it
 there is nothing to fit. The classes =GPNEB=, =GPNEBSession= and

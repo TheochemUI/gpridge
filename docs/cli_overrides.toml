@@ -516,7 +516,7 @@ verify = ["main.cpp::Option(\"--actdist-fro\")", "gpr/AtomicDimer.h::Activation 
 # ---------------------------------------------------------------------------
 
 [config.key."band.mode"]
-meaning = "Band method; the `--nebmode` row of the {doc}`gprn reference </reference/cli_reference_gprn>` describes each value. The loader does not accept `gp_local`; pass `--nebmode gp_local` on the command line."
+meaning = "Band method; the `--nebmode` row of the {doc}`gprn reference </reference/cli_reference_gprn>` describes each value. The loader does not accept `gp_local` or `gp_string`; pass `--nebmode gp_local` or `--nebmode gp_string` on the command line."
 reason = "The TOML loader and the --nebmode flag accept different value sets."
 verify = ["managers/io/TomlConfigLoader.cpp::if (s == \"gp_oie\") return gpr::schema::NebMode::GP_OIE;"]
 absent = ["managers/io/TomlConfigLoader.cpp::\"gp_local\""]

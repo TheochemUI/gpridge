@@ -89,6 +89,11 @@ class NEBMode(IntEnum):
     GP_STRING = 6
 
 class StringStyle(IntEnum):
+    """How a seeded GP string schedules measured interior nodes.
+
+    Freezing gives every active node a turn. Growing is API compatibility
+    and relaxes the seeded chain outside-in.
+    """
     Freezing = 0
     Growing = 1
 
