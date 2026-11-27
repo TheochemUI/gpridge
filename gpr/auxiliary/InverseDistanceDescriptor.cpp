@@ -696,4 +696,133 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
     }
 }
 
+void InverseDistanceDescriptor::computeWeightedHessianPairs(
+    const Coord& x, const AtomsConfiguration& conf_info,
+    const Eigen::VectorXd& feature_weights,
+    std::vector<priors::PriorHessianPair>& hessian_pairs, double far_radius)
+{
+    validateFarRadius(far_radius);
+    if (x.rows() != 1)
+        throw std::invalid_argument("a descriptor requires one geometry row");
+    const Eigen::Index moving = conf_info.atoms_mov.type.size();
+    const Eigen::Index frozen = conf_info.atoms_froz_active.type.size();
+    if (x.cols() != 3 * moving || !x.allFinite() ||
+        !feature_weights.allFinite())
+        throw std::invalid_argument(
+            "descriptor Hessian feature weights or coordinates are invalid");
+
+    if (far_radius > 0.0) {
+        const auto rows = radialPairFeatures(x, conf_info, far_radius);
+        const auto& features = rows.front();
+        if (feature_weights.size() !=
+            static_cast<Eigen::Index>(features.size()))
+            throw std::invalid_argument(
+                "descriptor Hessian feature weights have incompatible "
+                "dimensions");
+        hessian_pairs.clear();
+        hessian_pairs.reserve(features.size());
+        for (Eigen::Index index = 0;
+             index < static_cast<Eigen::Index>(features.size()); ++index) {
+            const double weight = feature_weights(index);
+            const auto& feature = features[static_cast<std::size_t>(index)];
+            if (weight == 0.0 || feature.hessian.isZero(0.0)) continue;
+            hessian_pairs.push_back(
+                {3 * feature.first,
+                 feature.second < moving ? 3 * feature.second : -1,
+                 weight * feature.hessian});
+        }
+        return;
+    }
+
+    const Eigen::Index size = featureDimension(conf_info);
+    if (feature_weights.size() != size)
+        throw std::invalid_argument(
+            "descriptor Hessian feature weights have incompatible dimensions");
+
+    if (conf_info.pair_cutoff > 0.0) {
+        const auto rows = cutoffPairFeatures(x, conf_info);
+        std::map<std::pair<Eigen::Index, Eigen::Index>,
+                 const CutoffPairFeature*>
+            pairs;
+        for (const auto& pair: rows.front())
+            pairs[{pair.first, pair.second}] = &pair;
+        hessian_pairs.clear();
+        hessian_pairs.reserve(rows.front().size());
+        Eigen::Index index = 0;
+        const auto append = [&](Eigen::Index first, Eigen::Index second) {
+            const auto found = pairs.find({first, second});
+            if (found != pairs.end()) {
+                const double weight = feature_weights(index);
+                if (weight != 0.0) {
+                    const auto& pair = *found->second;
+                    hessian_pairs.push_back({3 * first,
+                                             second < moving ? 3 * second : -1,
+                                             weight * pair.hessian});
+                }
+            }
+            ++index;
+        };
+        for (Eigen::Index j = 0; j < moving; ++j)
+            for (Eigen::Index i = j + 1; i < moving; ++i)
+                if (is_active_pairtype(conf_info,
+                                       moving_pairtype(conf_info, i, j)))
+                    append(j, i);
+        for (Eigen::Index j = 0; j < moving; ++j)
+            for (Eigen::Index i = 0; i < frozen; ++i)
+                if (is_active_pairtype(conf_info,
+                                       frozen_pairtype(conf_info, i, j)))
+                    append(j, moving + i);
+        return;
+    }
+
+    const geometry::PairBox box(conf_info.cell);
+    hessian_pairs.clear();
+    hessian_pairs.reserve(static_cast<std::size_t>(size));
+    Eigen::Index f = 0;
+
+    for (Eigen::Index j = 0; j < moving - 1; ++j) {
+        const Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
+        for (Eigen::Index i = j + 1; i < moving; ++i) {
+            if (!is_active_pairtype(conf_info,
+                                    moving_pairtype(conf_info, i, j)))
+                continue;
+            const double weight = feature_weights(f++);
+            if (weight == 0.0) continue;
+            const Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
+            const Eigen::Vector3d delta = box.displacement(xi, xj);
+            const double r = delta.norm();
+            const double inv_r = 1.0 / r;
+            const double inv_r3 = inv_r * inv_r * inv_r;
+            const double inv_r5 = inv_r3 * inv_r * inv_r;
+            const Eigen::Matrix3d pair_hessian =
+                3.0 * inv_r5 * (delta * delta.transpose()) -
+                inv_r3 * Eigen::Matrix3d::Identity();
+            hessian_pairs.push_back({3 * j, 3 * i, weight * pair_hessian});
+        }
+    }
+
+    for (Eigen::Index j = 0; j < moving; ++j) {
+        const Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
+        for (Eigen::Index i = 0; i < frozen; ++i) {
+            if (!is_active_pairtype(conf_info,
+                                    frozen_pairtype(conf_info, i, j)))
+                continue;
+            const double weight = feature_weights(f++);
+            if (weight == 0.0) continue;
+            const Eigen::Vector3d fi =
+                coord::at(conf_info.atoms_froz_active.positions, 0,
+                          static_cast<Index_t>(i));
+            const Eigen::Vector3d delta = box.displacement(fi, xj);
+            const double r = delta.norm();
+            const double inv_r = 1.0 / r;
+            const double inv_r3 = inv_r * inv_r * inv_r;
+            const double inv_r5 = inv_r3 * inv_r * inv_r;
+            const Eigen::Matrix3d pair_hessian =
+                3.0 * inv_r5 * (delta * delta.transpose()) -
+                inv_r3 * Eigen::Matrix3d::Identity();
+            hessian_pairs.push_back({3 * j, -1, weight * pair_hessian});
+        }
+    }
+}
+
 }  // namespace gpr

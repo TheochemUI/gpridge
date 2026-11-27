@@ -235,7 +235,10 @@ the whole set. It is not a rank-one update. The arrays have the same layout
 as for =train=: with =n_new = 1=, =R_new= and =G_new= each hold
 \(n_{\mathrm{coords}}\) values and =E_new= holds one.
 
-#+begin_src fortran :needs-bin gfortran :expect "now 7 observations"
+The reproduction check below is the reference optimizer's posterior. A build
+without rgmin does not run this program.
+
+#+begin_src fortran :needs-option use_rgmin :needs-bin gfortran :expect "now 7 observations"
 program hyperparameters_and_update
   use gpr_optim
   use, intrinsic :: iso_c_binding, only: c_double
@@ -314,6 +317,7 @@ program hyperparameters_and_update
   if (var_after >= var_before) error stop "variance should drop at the new point"
   if (abs(e_pred - e_new(1)) > 1.0d-3) error stop "model must reproduce the new point"
 
+  deallocate(lengthscale, alpha, too_short)
   call model%release()
   call atoms%release()
 end program hyperparameters_and_update
@@ -343,6 +347,10 @@ values but do not recompute the posterior of a trained model.
 The variance at the new point drops from the value before the update
 because the model now holds an observation there. It does not fall to
 zero: the model keeps the noise and jitter terms.
+
+Fortran does not free the allocatable arrays of a main program when it ends,
+so the program deallocates them. A leak checker such as AddressSanitizer
+reports them otherwise.
 
 * Next steps
 

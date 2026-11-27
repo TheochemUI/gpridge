@@ -156,6 +156,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     PhaseTimers::objective_rows += x.rows();
     PhaseTimers::objective_channels += y.size();
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+        hyperparameterEnergyIsGaussian() &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
         // The block geometry does not depend on theta: one build serves
         // every evaluation of the fit (16_oxirane: 31 evaluations per
@@ -375,6 +376,7 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
         return evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
     }
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+        hyperparameterEnergyIsGaussian() &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
         if (const TrainingKernelGeometry* geom = fitGeometryFor(x, x_ind)) {
             const double energy =
@@ -953,6 +955,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     // Drive the gradient trace from the cached Cholesky factor.
                     hssvd_objective_trace_via_cholesky_ = true;
                     b = b_obj;
+                    recordHyperparameterDataTerm(static_cast<double>(y.size()),
+                                                 quad);
                     is_training_cov_matrix_evaluated = true;
 #ifdef GPR_LINALG_SCALAPACK
                     if (chol_ok) {
@@ -2136,6 +2140,10 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         alpha = gpr::unpermuteVector(alpha, training_permutation_);
 #endif
     }
+
+    if (const double data_term_scale = hyperparameterDataTermScale();
+        data_term_scale != 1.0)
+        alpha *= std::sqrt(data_term_scale);
 
     // Gradient with respect to covariance function parameters
     extractUniqueIndices(x_ind, uDdim);

@@ -26,6 +26,7 @@
 #include "../../linalg/CusolverEigh.h"
 #include "../../linalg/ExactSchur.h"
 #include "../../linalg/ExactSum.h"
+#include "../../linalg/LinalgThreads.h"
 #include "../../linalg/TeamEigen.h"
 #include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
@@ -459,6 +460,15 @@ bool hostSymmetricEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
 namespace {
 // Every rank owns the replicated dual-kernel solve. Sharing one visible GPU
 // across ranks adds CUDA-context contention without distributing the work.
+/// Reproducible mode stays on the host Eigen solver at every rank count.
+/// Library mode uses that same self-adjoint solver on the host. cuSOLVER
+/// and pdsyev each round by their own blocking.
+bool reproducibleBasis() noexcept
+{
+    return linalg::distributedFactorization() ==
+           linalg::DistributedFactorization::Reproducible;
+}
+
 bool gpuEighUsableInProcess(const linalg::MpiContext& process_group) noexcept
 {
     return detail::useGpuEigensolverForProcessCount(process_group.nprocs);
@@ -467,7 +477,8 @@ bool gpuEighUsableInProcess(const linalg::MpiContext& process_group) noexcept
 linalg::CusolverEighLib* availableGpuEigensolver(
     const linalg::MpiContext& process_group)
 {
-    if (!gpuEighUsableInProcess(process_group)) return nullptr;
+    if (reproducibleBasis() || !gpuEighUsableInProcess(process_group))
+        return nullptr;
     auto& cusolver = linalg::CusolverEighLib::instance();
     return cusolver.available() ? &cusolver : nullptr;
 }
@@ -508,7 +519,8 @@ bool dispatchAllEigenpairs(linalg::BackendContext& context,
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = context.distributed();
     st.initialize();
-    if (linalg::unconstrainedLibraryReductions() && st.nprocs() > 1 &&
+    if (!reproducibleBasis() && linalg::unconstrainedLibraryReductions() &&
+        st.nprocs() > 1 &&
         sym.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
         context.distributed_symmetric_eigen(sym, evals_asc, evecs_asc,
                                             driver_name)) {
@@ -531,6 +543,13 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
                                           eigen_start)
                 .count();
     };
+    if (reproducibleBasis()) {
+        const bool solved = hostSymmetricEigenpairs(sym, evals, evecs);
+        if (solved && driver_name != nullptr)
+            *driver_name = "eigen_selfadjoint";
+        note_eigen();
+        return solved;
+    }
     auto* cusolver = availableGpuEigensolver(process_group);
     if (cusolver && cusolver->allEigenpairs(sym, evals, evecs)) {
         if (driver_name != nullptr) *driver_name = "cusolver_syevd";
@@ -552,6 +571,12 @@ bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
                          Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
                          const char** driver_name = nullptr)
 {
+    if (reproducibleBasis()) {
+        const bool valid =
+            hostSymmetricEigenpairsAbove(sym, min_eval, evals, evecs);
+        if (valid && driver_name != nullptr) *driver_name = "eigen_selfadjoint";
+        return valid;
+    }
     auto* cusolver = availableGpuEigensolver(process_group);
     if (cusolver) {
         Eigen::VectorXd all_evals;
@@ -1725,8 +1750,9 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
 #ifdef GPR_LINALG_SCALAPACK
         auto& state = backend().distributed();
         state.initialize();
-        if (state.nprocs() > 1 && std::min({P.rows(), P.cols(), Zr.cols()}) >=
-                                      gpr::linalg::kMinDistributedGemmOrder) {
+        if (!reproducibleBasis() && state.nprocs() > 1 &&
+            std::min({P.rows(), P.cols(), Zr.cols()}) >=
+                gpr::linalg::kMinDistributedGemmOrder) {
             multiplied = backend().distributed_gemm_nn(P, Zr, Psi_);
         }
 #endif
@@ -2128,6 +2154,25 @@ void StableBasisND::factorize(const Eigen::MatrixXd& X,
     // amplifies. W_ is still kept for the prediction path (predictEnergy = A_E
     // W b).
     Psi_ = svd.matrixU().leftCols(rank_);
+    // Thin U is orthonormal only to a few ulps. Off-diagonal gram entries,
+    // divided by a small retained singular value, push an in-range
+    // cancellation past the local roundoff. The nearest orthonormal factor
+    // of those columns, applied to W as well, leaves the diagonal at the
+    // column-norm residue and keeps A W aligned with Psi.
+    if (rank_ > 0) {
+        const Eigen::MatrixXd gram = Psi_.transpose() * Psi_;
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> gram_solver(gram);
+        if (gram_solver.info() == Eigen::Success &&
+            gram_solver.eigenvalues()(0) > 0.0) {
+            const Eigen::VectorXd inv_sqrt =
+                gram_solver.eigenvalues().cwiseSqrt().cwiseInverse();
+            const Eigen::MatrixXd polar =
+                gram_solver.eigenvectors() * inv_sqrt.asDiagonal() *
+                gram_solver.eigenvectors().transpose();
+            Psi_ = Psi_ * polar;
+            W_ = W_ * polar;
+        }
+    }
     A_train_ =
         A;  // retained for the noisy-GP cross-covariance k*(x*) = A(x*) A^T
     condition_number_ = rank_ > 0 ? 1.0 : 0.0;

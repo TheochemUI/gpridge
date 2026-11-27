@@ -82,4 +82,6 @@ program fortran_periodic_band
       report%n_certificate_calls, ' certified ', report%certified, &
       ' barrier ', report%barrier
   if (report%n_certificate_calls /= 0 .or. report%certified /= 0) error stop 1
+  if (allocated(energies)) deallocate(energies)
+  call path%release()
 end program fortran_periodic_band

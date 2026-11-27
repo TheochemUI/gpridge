@@ -253,6 +253,9 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.lbfgs_sketch_seed = lbfgs.getSketchSeed();
     config.lbfgs_sketch_h0_rank = lbfgs.getSketchH0Rank();
     config.lbfgs_sketch_h0_eps = lbfgs.getSketchH0Eps();
+    gpr::neb::GPNEBConfig::requireLbfgsNewtonAgreement(
+        lbfgs.getNewtonAgreement());
+    config.lbfgs_newton_agreement = lbfgs.getNewtonAgreement();
 
     // --- Trust-region / certifier block (NebTrust) ------------------------
     auto trust = neb.getTrust();

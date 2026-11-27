@@ -12,8 +12,8 @@
  * functions, distance computation, Cholesky, optimizer, dimer integration).
  *
  * Supports two optimization modes:
- * - SCG (gradient-based): overrides evaluateEnergy/evaluateGradient with
- *   the TP log marginal likelihood formulas.
+ * - SCG (gradient-based): overrides evaluateEnergy and scales the data term of
+ *   the shared gradient with the TP log marginal likelihood weight.
  * - Factorized (eigendecomp + noise grid search): uses FactorizedLikelihood
  *   and NoiseGridSearch to decouple noise from kernel hyperparameters.
  *
@@ -89,15 +89,19 @@ protected:
                           const Eigen::VectorXd& y) override;
 
     /**
-     * @brief Evaluate the gradient of the Student-t negative log posterior.
-     * @param x Training input vectors
-     * @param x_ind Per-row observation type or derivative-channel indices
-     * @param y Observed target values aligned with the rows of x
-     * @param gradient Output gradient with respect to the GP parameters
+     * @brief Weight of the data term in the Student-t gradient.
+     *
+     * The gradient is the Gaussian one with the quadratic term scaled by
+     * (a + n/2) / (b + S/2); the base class applies it on the shared
+     * assembly, so the geometry and permutation handling are the Gaussian's.
      */
-    void evaluateGradient(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-                          const Eigen::VectorXd& y,
-                          Eigen::VectorXd& gradient) override;
+    double hyperparameterDataTermScale() const override;
+    void recordHyperparameterDataTerm(double rows, double quadratic) override;
+
+    bool hyperparameterEnergyIsGaussian() const override
+    {
+        return false;
+    }
 
     void refreshVariancePrefactor(const Eigen::VectorXd& y_train) override;
     double localVariancePrefactor(
@@ -110,6 +114,8 @@ private:
     double hp_a_ = 1e-20;
     double hp_b_ = 1e-20;
     double tp_prefactor_ = 1.0;
+    double data_rows_ = 0.0;
+    double data_quadratic_ = 0.0;
 };
 
 }  // namespace gpr

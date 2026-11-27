@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 296 flags.
+The page lists 298 flags.
 
 ## Build and invoke
 
@@ -50,7 +50,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--ci-activation-factor <f>` | float | `0.8` | Relative force factor that arms CI activation (eOn ci_after_rel). |
 | `--converged-force <eV/A>` | float | `0.05` | Force convergence criterion for the whole band. |
 | `--convergence-force-norm <norm>` | string | `auto` | Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. |
-| `--max-iterations <N>` | int | `200` | Maximum outer NEB iterations. |
+| `--max-iterations <N>` | int | `200` | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |
 | `--spring-constant <k_max>` | float | `5.0` | NEB spring constant ceiling. Default 5.0 (eOn). |
 | `--spring-constant-min <k_min>` | float | `-1.0` | Spring constant floor for the variable-spring taper; negative derives 0.1\*k_max. |
 | `--neb-max-inner-iter <N>` | int | `0` | Cap on inner GP relaxation steps per outer iteration; nonpositive uses condition-driven relaxation. |
@@ -88,7 +88,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--linalg-threads <N>` | int | `1` | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
-| `--linalg-mode <reproducible\|library>` | choice | `reproducible` | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. In-process Eigen and BLAS products remain single-threaded in both modes. |
+| `--linalg-mode <reproducible\|library>` | choice | `reproducible` | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's self-adjoint solver on the host in both modes. Library mode uses cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained reductions are enabled. In-process Eigen and BLAS products remain single-threaded in both modes. |
 | `--oracle-batch-chunk <K>` | int | `0` | Oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K. |
 | `--kernel-threads <N>` | int | `1` | Independent kernel-block threads per MPI rank. Requires linalg-threads 1. |
 | `--environment-gpu-library <PATH>` | path | unset | stdpar GPU library for environment GP fitting and prediction. |
@@ -149,6 +149,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--neb-lbfgs-sketch-seed <N>` | int | `1` | RNG seed for the sketched Hessian. |
 | `--neb-lbfgs-sketch-h0-rank <N>` | int | `0` | Sketched H0 rank; 0 uses a scalar H0. |
 | `--neb-lbfgs-sketch-h0-eps <eps>` | float | `1e-3` | Sketched H0 regularization. |
+| `--neb-lbfgs-newton-agreement <eV/A>` | float | `2.0` | Force residual above which a 1/kappa step undershoots the Newton step and the configured band trust is kept. |
 
 ## OCINEB / MMF burst
 
@@ -231,6 +232,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-outer-budget-per-image <bool>` | bool | `false` | Multiply `--max-iterations` by the number of images in the band, endpoints included, to get the outer-iteration budget. The acquisition measures roughly one image per outer iteration, so covering a band of n images once takes about n outer iterations, and an absolute budget gives a longer band fewer iterations per image. Default false, which reads `--max-iterations` as an absolute count. |
 | `--gp-refit-cadence <n>` | int | `5` | Training-set appends between full hyperparameter refits. The refit takes a large share of an outer iteration and is cubic in the kernel order, so raising this trades hyperparameter freshness for wall time without dropping any observation. |
 | `--gp-resolution-dedup <bool>` | bool | `true` | Admit an acquisition as a training row only when it is farther from every existing row than the model can resolve, d = l sqrt(noise/magn)/2. The dimer path already bounds itself this way. Costs no information: every acquisition reaches the observation archive before this decision and per-image models re-select archived rows, so what is bounded is the active set the factorisation runs on. |
+| `--gp-endpoint-symmetry <bool>` | bool | `false` | Train on the symmetry image of every oracle row for a degenerate rearrangement, whose product is the reactant with like atoms relabelled and rigidly moved. IRA finds the relabelling; the run refuses to start when it maps either endpoint farther than `--trust-radius` from the other, or when the frame has fixed atoms or a periodic cell (pass `--gp-nonperiodic` true for a cluster in a .con box). Only the OIE and AIE modes accept it. The image row is exact for a potential invariant under relabelling and rigid (including improper) motion. |
 | `--gp-adaptive-prune-max <n>` | int | `0` | Hard ceiling on training observations, enforced at prune points by dropping least-influential rows until the count is under it. Default 0, which leaves the set unbounded. The Baker publication argv in `bench/baselines/h2h_classic_uma.py` passes 128. The kernel order is this count times `(1 + 3 natoms)`. Rows within one kernel length of the live band are kept. |
 | `--gp-chem-hyper <bool>` | bool | `false` | Chemistry-constrained factorized hyperparameter refits: pairtype lengthscale ratios from descriptor spreads, global scale + noise + prefactor per refit on a few eigendecompositions. |
 | `--gp-hssvd <bool>` | bool | `true` | Use the HS-SVD stable-basis solver. |
@@ -274,7 +276,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-hssvd-objective-contractions <bool>` | bool | `true` | Use HS-SVD contractions in the hyperparameter objective. |
 | `--gp-hssvd-dual-chop-tol <tol>` | float | `1e-6` | Spectrum-rank truncation tolerance for the dual HS-SVD basis. |
 | `--gp-hssvd-dual-randomized-sketch <N>` | int | `0` | Randomized sketch size for the dual eigendecomposition; 0 disables sketching. |
-| `--gp-hssvd-dual-lapack-rrr <bool>` | bool | `true` | Use LAPACK RRR for the dual eigendecomposition (production default). |
+| `--gp-hssvd-dual-lapack-rrr <bool>` | bool | `true` | Dual eigendecomposition with the arrowhead border and the value-range cut. The host solver is Eigen's self-adjoint solver; cuSOLVER is used at one rank when a GPU is present. The flag name is historical. |
 | `--gp-hssvd-local-active-set-size <N>` | int | `0` | Local active-set size for per-image HS-SVD; 0 uses the default. |
 | `--gp-hssvd-local-posterior-active-set-size <N>` | int | `0` | Local posterior active-set size; 0 uses the default. |
 | `--neb-per-image-min-train <N>` | int | `3` | Minimum training points before a per-image local GP activates. |
@@ -361,7 +363,7 @@ A compiled backend can still need an external calculator library or a model file
 `--potential-config` takes a Cap'n Proto `PotentialConfig` message; a TOML file carries the same message under `[oracle]`, see {doc}`/reference/config_keys`.
 Both drivers default `--potential` to the built-in Lennard-Jones oracle (`lj`). Production calculations should still pass the potential explicitly.
 
-When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-rrr` to `false` after parsing, because `libnwchemc` exports LAPACK symbols that clash with the dual-RRR eigensolve.
+When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-rrr` to `false` after parsing. The host eigensolver is Eigen's self-adjoint solver on either setting of that flag.
 
 ## Output / report
 

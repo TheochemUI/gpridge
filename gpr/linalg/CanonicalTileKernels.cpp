@@ -14,6 +14,13 @@
     defined(EIGEN_USE_MKL_ALL)
 #error "Canonical tile kernels require private, compiled Eigen arithmetic"
 #endif
+#ifdef EIGEN_VECTORIZE
+#error "Canonical tile kernels require scalar Eigen (EIGEN_DONT_VECTORIZE)"
+#endif
+
+#if defined(_OPENMP) || !defined(EIGEN_DONT_PARALLELIZE)
+#error "Canonical tile kernels must compile without Eigen OpenMP dispatch"
+#endif
 
 namespace gpr::linalg::portable_tiles {
 namespace {
@@ -353,6 +360,21 @@ void solveLeftGeneral(const double* factor, std::ptrdiff_t factor_stride,
                      result, items);
 }
 
+void solveVectorGeneral(const double* factor, std::ptrdiff_t factor_stride,
+                        bool lower_factor, double* rhs, std::ptrdiff_t order)
+{
+    if (order <= 0 || factor == nullptr || rhs == nullptr) return;
+    using Stride = Eigen::OuterStride<>;
+    const Eigen::Map<const Eigen::MatrixXd, 0, Stride> triangular(
+        factor, order, order, Stride(factor_stride));
+    Eigen::Map<Eigen::VectorXd> result(rhs, order);
+    if (lower_factor)
+        triangular.triangularView<Eigen::Lower>().solveInPlace(result);
+    else
+        triangular.transpose().triangularView<Eigen::Upper>().solveInPlace(
+            result);
+}
+
 void assignTransposeGram(const double* b, std::ptrdiff_t b_stride, double* c,
                          std::ptrdiff_t c_stride, std::ptrdiff_t order,
                          ParallelItems run, void* run_context)
@@ -386,6 +408,47 @@ void solveRightUpper(const double* factor, double* rhs, std::ptrdiff_t rows,
     Eigen::Map<Eigen::MatrixXd, Eigen::Aligned64> result(rhs, rows, order);
     diagonal.triangularView<Eigen::Upper>().solveInPlace<Eigen::OnTheRight>(
         result);
+}
+
+void addMatrixProduct(double* out, std::ptrdiff_t out_stride,
+                      const double* left, std::ptrdiff_t left_stride,
+                      const double* right, std::ptrdiff_t right_stride,
+                      std::ptrdiff_t rows, std::ptrdiff_t columns,
+                      std::ptrdiff_t depth, double scale, bool transpose_left,
+                      bool transpose_right)
+{
+    if (rows <= 0 || columns <= 0 || depth <= 0 || scale == 0.0 ||
+        out == nullptr || left == nullptr || right == nullptr)
+        return;
+    using Stride = Eigen::OuterStride<>;
+    using ConstMap = Eigen::Map<const Eigen::MatrixXd, 0, Stride>;
+    Eigen::Map<Eigen::MatrixXd, 0, Stride> result(out, rows, columns,
+                                                  Stride(out_stride));
+    const auto accumulate = [&](const auto& product) {
+        if (scale == 1.0)
+            result.noalias() += product;
+        else if (scale == -1.0)
+            result.noalias() -= product;
+        else
+            result.noalias() += scale * product;
+    };
+    if (transpose_left && transpose_right) {
+        const ConstMap a(left, depth, rows, Stride(left_stride));
+        const ConstMap b(right, columns, depth, Stride(right_stride));
+        accumulate(a.transpose() * b.transpose());
+    } else if (transpose_left) {
+        const ConstMap a(left, depth, rows, Stride(left_stride));
+        const ConstMap b(right, depth, columns, Stride(right_stride));
+        accumulate(a.transpose() * b);
+    } else if (transpose_right) {
+        const ConstMap a(left, rows, depth, Stride(left_stride));
+        const ConstMap b(right, columns, depth, Stride(right_stride));
+        accumulate(a * b.transpose());
+    } else {
+        const ConstMap a(left, rows, depth, Stride(left_stride));
+        const ConstMap b(right, depth, columns, Stride(right_stride));
+        accumulate(a * b);
+    }
 }
 
 }  // namespace gpr::linalg::portable_tiles
