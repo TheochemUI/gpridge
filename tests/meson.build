@@ -2881,6 +2881,27 @@ if get_option('with_python')
         env: test_env,
         timeout: 180,
     )
+    test(
+        'test_seed_refusal_python',
+        py,
+        args: [
+            py_meson_runner,
+            '--build-dir',
+            meson.project_build_root(),
+            '--source-dir',
+            meson.project_source_root(),
+            '--require-extension',
+            '--',
+            '@PYTHON@',
+            '-m',
+            'pytest',
+            meson.project_source_root() / 'python/tests/test_seed_refusal.py',
+        ],
+        depends: [libgpr_optim, gpr_py_core],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 180,
+    )
 else
     py3_prog = find_program('python3', required: false)
     if py3_prog.found()

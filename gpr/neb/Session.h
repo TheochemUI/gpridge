@@ -1262,17 +1262,19 @@ struct ActiveLearningSession {
 
     /// Install a warm-start kernel after the search has applied its model
     /// profile and pair cutoff. initialise() leaves the GP on the profile
-    /// default, so the saved kernel would not match yet.
+    /// default, so the saved kernel would not match yet. False when this
+    /// search had no seed or the seed hook refused to install the kernel.
     bool applySeededModel()
     {
         if (!after_initialise_) return false;
-        after_initialise_(gp, atoms_config, training_obs);
+        const bool installed =
+            after_initialise_(gp, atoms_config, training_obs);
         after_initialise_ = nullptr;
-        return true;
+        return installed;
     }
 
     using AfterInitialise =
-        std::function<void(GaussianProcessRegression&,
+        std::function<bool(GaussianProcessRegression&,
                            const AtomsConfiguration&, const Observation&)>;
 
     /// Runs from applySeededModel(), after the search profile and the pair

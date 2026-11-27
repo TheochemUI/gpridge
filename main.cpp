@@ -508,12 +508,7 @@ void setUpProblemFromCon(
 
     if (gp_state_path && *gp_state_path) {
         const auto state = gpr::io::loadTrainedGpState(gp_state_path);
-        if (state.observations.R.rows() > 0 &&
-            state.observations.R.cols() != R_init.cols())
-            throw std::runtime_error(
-                "gp-state.npz coordinates do not match the moving atoms "
-                "of this search");
-        gpr::io::refuseNonFiniteSeedRows(state.observations);
+        gpr::io::refuseNonFiniteSeedRows(state.observations, R_init.cols());
         const Eigen::Index first = init_observations.R.rows();
         init_observations.append(state.observations);
         dimer_seed.prior = static_cast<int>(init_observations.R.rows() - first);
