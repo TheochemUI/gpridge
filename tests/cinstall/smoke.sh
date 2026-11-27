@@ -533,6 +533,13 @@ if command -v rustc >/dev/null 2>&1; then
     for flag in $libs -Wl,-rpath,"$libdir" $rpath_link; do
         rust_link="$rust_link -C link-arg=$flag"
     done
+    # A sanitized C++ library references the C++ UBSan vptr symbols.
+    # rustc's default linker does not pull that runtime in.
+    case "$libs" in
+        *sanitize*)
+            rust_link="$rust_link -C linker=$cxx -C link-arg=-fsanitize-link-c++-runtime -C link-arg=-lstdc++"
+            ;;
+    esac
     # shellcheck disable=SC2086
     rustc --edition 2021 $rust_link -o "$out/rust_consumer" "$out/consumer.rs"
     if [ "$(run_built "$out/rust_consumer")" != "$version" ]; then
@@ -610,6 +617,12 @@ fi
 if [ -n "$flags" ]; then
     set -- "$@" -DCMAKE_C_FLAGS="$flags"
 fi
+case "$libs" in
+    *sanitize*)
+        # The C driver does not link the C++ UBSan vptr runtime.
+        set -- "$@" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize-link-c++-runtime -lstdc++"
+        ;;
+esac
 cmake "$@"
 if [ -n "$launcher" ] &&
     ! grep -qx "CMAKE_C_COMPILER_LAUNCHER:[A-Z]*=$launcher" \
