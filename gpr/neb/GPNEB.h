@@ -2107,7 +2107,8 @@ struct OieBandPosteriorReadiness {
                                           int saddle_image);
 
 /// Reverse barrier relative to the product endpoint.
-/// NaN when ~saddle_image~ is outside the band.
+/// NaN when the path has fewer than two images, or when ~saddle_image~
+/// is outside the band.
 [[nodiscard]] double reverseBarrierEnergy(const NEBPath& path,
                                           int saddle_image);
 
@@ -3728,13 +3729,15 @@ struct GPNEBResult {
     /// `max_energy_image`. Quiet NaN until that geometry has a row.
     double returned_true_force = std::numeric_limits<double>::quiet_NaN();
     // Forward barrier: E_saddle - E_reactant (image[0]).
+    // Quiet NaN when no saddle image exists.
     double barrier_energy = 0.0;
     // Reverse barrier: E_saddle - E_product (image[N-1]). For
     // exothermic reactions this is the larger number (the barrier the
     // product must climb to reach the saddle); for endothermic, it's
     // the smaller. Reported together with barrier_energy so the kinetic
     // picture (rate in either direction) is fully visible without
-    // recomputing from the path.
+    // recomputing from the path. Quiet NaN when the path has fewer than
+    // two images or no saddle image exists.
     double reverse_barrier_energy = 0.0;
     // The band's own saddle, retained when dimer refinement later
     // overwrites barrier_energy / reverse_barrier_energy with the

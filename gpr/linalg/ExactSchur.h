@@ -242,10 +242,10 @@ template <typename Solve, typename SolveTranspose>
  * negativity is real roundoff is rejected. With
  * u = eps / 2 and gamma_k = k u / (1 - k u):
  *
- *  - substitution solves (L + dL) w^ = b with |dL| <= gamma_m |L|
+ *  - substitution solves (L + dL) w^ = b with abs(dL) <= gamma_m abs(L)
  *    (Higham, Accuracy and Stability, Thm 8.5), so
  *    ||w^ - w||_2 <= a ||w^||_2 with a = gamma_m m nu;
- *  - Cholesky has |dK| <= gamma_{m+1} |L||L^T| (Thm 10.3), which moves
+ *  - Cholesky has abs(dK) <= gamma_{m+1} |L||L^T| (Thm 10.3), which moves
  *    b^T K^-1 b by at most b_f ||w||^2 with b_f = gamma_{m+1} m^2 nu^2.
  *
  * A valid Schur complement has ||w||^2 <= prior, so the computed one

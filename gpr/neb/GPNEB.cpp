@@ -982,9 +982,10 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
 
 double forwardBarrierEnergy(const NEBPath& path, int saddle_image)
 {
-    // highestEnergyImageIndex is -1 when no interior energy is finite.
-    // Indexing that sentinel is out of range.
-    if (saddle_image < 0 || saddle_image >= path.numImages()) {
+    // highestEnergyImageIndex is -1 when the band has no finite interior
+    // energy. Indexing that image is out of range; the barrier is unknown.
+    if (path.numImages() < 1 || saddle_image < 0 ||
+        saddle_image >= path.numImages()) {
         return std::numeric_limits<double>::quiet_NaN();
     }
     return path.image(saddle_image).energy - path.image(0).energy;
@@ -992,7 +993,8 @@ double forwardBarrierEnergy(const NEBPath& path, int saddle_image)
 
 double reverseBarrierEnergy(const NEBPath& path, int saddle_image)
 {
-    if (saddle_image < 0 || saddle_image >= path.numImages()) {
+    if (path.numImages() < 2 || saddle_image < 0 ||
+        saddle_image >= path.numImages()) {
         return std::numeric_limits<double>::quiet_NaN();
     }
     return path.image(saddle_image).energy -

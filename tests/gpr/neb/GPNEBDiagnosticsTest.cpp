@@ -258,6 +258,19 @@ TEST(GPNEBDiagnosticsTest, ForwardBarrierWithoutInteriorEnergyIsNotANumber)
         gpr::neb::detail::reverseBarrierEnergy(unevaluated, saddle)));
 }
 
+// An in-range index on a one-image path has no distinct product endpoint.
+// reverseBarrierEnergy is quiet NaN.
+TEST(GPNEBDiagnosticsTest, ReverseBarrierOnAOneImagePathIsNotANumber)
+{
+    const Eigen::VectorXd reactant = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd product = Eigen::VectorXd::Ones(1);
+    gpr::neb::NEBPath path(reactant, product, /*n_images=*/-1);
+    path.image(0).energy = 3.0;
+    EXPECT_EQ(path.numImages(), 1);
+    EXPECT_EQ(path.highestEnergyImageIndex(), -1);
+    EXPECT_TRUE(std::isnan(gpr::neb::detail::reverseBarrierEnergy(path, 0)));
+}
+
 TEST(GPNEBDiagnosticsTest, MeasuredForceSummaryExcludesPredictionsAndEndpoints)
 {
     const Eigen::Vector2d reactant(0.0, 0.0);
