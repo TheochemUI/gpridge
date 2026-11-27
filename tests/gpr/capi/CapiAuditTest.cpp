@@ -162,3 +162,57 @@ TEST(CapiAudit, BandCertificateIsSeparateFromTheSearch)
     EXPECT_EQ(second.certified, 0);
     gpr_neb_result_destroy(quiet);
 }
+
+TEST(CapiAudit, NebImageReadersRequireTheFullImage)
+{
+    const double reactant[3] = {0.4, 0.0, 0.0};
+    const double product[3] = {-0.1, 0.0, 0.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_STANDARD;
+    config.verbose = 0;
+    config.max_outer_iter = 4;
+    config.conv_tol = 10.0;
+
+    gpr_neb_t path =
+        gpr_neb_search(bowl, nullptr, reactant, product, 3, 1, &config);
+    ASSERT_NE(path, nullptr) << gpr_last_error_message();
+    const int n_images = gpr_neb_result_n_images(path);
+    ASSERT_EQ(n_images, 3);
+
+    double positions[6];
+    for (double& value: positions)
+        value = 7.5;
+    EXPECT_EQ(gpr_neb_result_image_positions(path, 0, positions, 2),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_neb_result_image_positions(path, 0, positions, 4),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_neb_result_image_positions(path, 0, positions, -1),
+              GPR_ERR_INVALID_ARG);
+    for (double value: positions)
+        EXPECT_DOUBLE_EQ(value, 7.5);
+
+    ASSERT_EQ(gpr_neb_result_image_positions(path, 0, positions, 3),
+              GPR_SUCCESS);
+    EXPECT_DOUBLE_EQ(positions[0], reactant[0]);
+    EXPECT_DOUBLE_EQ(positions[1], reactant[1]);
+    EXPECT_DOUBLE_EQ(positions[2], reactant[2]);
+
+    double energies[5];
+    for (double& value: energies)
+        value = -3.0;
+    EXPECT_EQ(gpr_neb_result_all_energies(path, energies, n_images - 1),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_neb_result_all_energies(path, energies, n_images + 1),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_neb_result_all_energies(path, energies, -1),
+              GPR_ERR_INVALID_ARG);
+    for (double value: energies)
+        EXPECT_DOUBLE_EQ(value, -3.0);
+
+    ASSERT_EQ(gpr_neb_result_all_energies(path, energies, n_images),
+              GPR_SUCCESS);
+    double interior = 0.0;
+    ASSERT_EQ(gpr_neb_result_image_energy(path, 1, &interior), GPR_SUCCESS);
+    EXPECT_DOUBLE_EQ(energies[1], interior);
+    gpr_neb_result_destroy(path);
+}

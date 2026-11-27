@@ -119,8 +119,10 @@ contains
     do it = 1, 40000
       x(3 * n_frozen + 1:) = adatom
       call system_energy(x, e, g)
-      if (sum(g(3 * n_frozen + 1:)**2) < 1.0d-20) exit
+      ! Step, then test, as CapiGpNebTest.c does: both tests start their
+      ! bands from the same hollow.
       adatom = adatom - 0.004d0 * g(3 * n_frozen + 1:)
+      if (sum(g(3 * n_frozen + 1:)**2) < 1.0d-20) exit
     end do
   end subroutine
 
@@ -130,7 +132,8 @@ program gp_neb_test
   use, intrinsic :: iso_c_binding
   use gpr_optim
   use gp_neb_test_callbacks
-  use gp_neb_call_contract, only: expected_backend_name
+  use gp_neb_call_contract, only: expected_backend_name, &
+      expected_gp_oie_calls, expected_ocineb_calls
   implicit none
 
   integer, parameter :: n_images = 5
@@ -149,10 +152,19 @@ program gp_neb_test
   real(c_double) :: e1, g1(6), ve1, vg1(6), be(2), bg(12), bve(2), bvg(12)
   logical :: frozen(n_atoms)
   character(len=256) :: message
-  integer :: plain_calls, stat, major, minor, patch
+  integer :: plain_calls, plain_band_calls, stat, major, minor, patch
 
   ! Version, ABI, status and introspection.
   call gpr_check_abi()
+
+  ! The pins hold for the reproducible mode. Select it instead of relying
+  ! on the default. Selecting a mode reapplies the configured thread count,
+  ! so the count of OMP_NUM_THREADS is configured after it.
+  call gpr_set_linalg_mode('reproducible', stat, message)
+  if (stat /= GPR_SUCCESS) error stop 'reproducible mode'
+  if (gpr_linalg_mode() /= 'reproducible') error stop 'linalg mode name'
+  call gpr_set_linalg_threads(omp_threads(), stat, message)
+  if (stat /= GPR_SUCCESS) error stop 'linalg threads'
   if (gpr_backend_name() /= expected_backend_name) error stop 'backend selection'
   call gpr_version_components(major, minor, patch)
   if (gpr_version_string() /= int_string(major) // '.' // int_string(minor) &
@@ -291,12 +303,17 @@ program gp_neb_test
   call moving_atom_force(saddle, plain_force)
   if (report%gp_used /= 0) error stop 'plain NEB reports a GP'
   if (report%callback_calls /= plain_calls) error stop 'plain call count'
+  ! Every rank's evaluations. Under MPI the ranks share out the images,
+  ! and the callbacks of one rank are that rank's share.
+  plain_band_calls = int(report%oracle_calls)
+  if (gpr_mpi_world_size() == 1 .and. plain_band_calls /= plain_calls) &
+      error stop 'plain band call count'
   if (report%converged /= 1) error stop 'plain band not converged'
   if (report%convergence_status /= GPR_NEB_FORCE_TOLERANCE) &
       error stop 'plain band missed the force threshold'
   if (plain_force > plain_config%conv_tol) error stop 'plain force threshold'
   print '(a, f8.4, a, i0, a)', 'plain CI-NEB barrier ', plain_barrier, &
-      ' after ', plain_calls, ' oracle calls'
+      ' after ', plain_band_calls, ' oracle calls'
 
   frozen = .true.
   frozen(n_atoms) = .false.
@@ -314,15 +331,13 @@ program gp_neb_test
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message)
   if (stat /= GPR_SUCCESS) error stop 'GP NEB failed'
-  ! clang 18 and GCC 13.3.0 both take 13 calls here.
-  call check_gp_band('GP-OIE NEB', 13)
+  call check_gp_band('GP-OIE NEB', expected_gp_oie_calls)
 
   oracle_calls = 0
   call gpr_ocineb_search(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message, oci=OCINEBConfig())
   if (stat /= GPR_SUCCESS) error stop 'OCINEB failed'
-  ! The same two compilers both take 27 calls on the OCINEB band.
-  call check_gp_band('OCINEB', 27)
+  call check_gp_band('OCINEB', expected_ocineb_calls)
 
   ! GP entry points refuse a non-GP mode and a short coordinate array.
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
@@ -333,6 +348,7 @@ program gp_neb_test
   if (stat /= GPR_ERR_INVALID_ARG) error stop 'GP NEB accepted short arrays'
   if (path%is_valid()) error stop 'failed GP NEB returned a path'
 
+  deallocate(plain_energies)
   print '(a)', 'fortran GP NEB test passed'
 
 contains
@@ -350,25 +366,25 @@ contains
     force = norm2(g(3 * n_frozen + 1:))
   end subroutine
 
-  subroutine check_gp_band(label, measured_calls)
+  subroutine check_gp_band(label, expected_calls)
     character(len=*), intent(in) :: label
-    integer, intent(in) :: measured_calls
+    integer, intent(in) :: expected_calls
     real(c_double) :: x(3 * n_atoms), adatom(3), force, energy_tol
     real(c_double) :: e_saddle, identity_tol
     real(c_double), allocatable :: energies(:)
+    integer :: calls
     ! The barrier is a difference of two stored energies. Two units in
     ! the last place of each operand cover that rounding.
     integer, parameter :: barrier_difference_ulps = 4
-    ! clang 18 and GCC 13.3.0 agree on this band, so the floor is the
-    ! measured count. Three calls is the slack. A floor below the
-    ! measured count is only for a configuration that actually moves.
-    integer, parameter :: call_slack = 3
 
     call path%report(report, stat)
     if (stat /= GPR_SUCCESS) error stop 'report failed'
+    ! Every rank's evaluations, band and dimer bursts together. The
+    ! callbacks of one rank are that rank's share.
+    calls = int(report%oracle_calls + report%dimer_oracle_calls)
     print '(2a, f8.4, a, i0, a, i0, a, i0, a)', label, ': barrier ', &
-        report%barrier, ' after ', oracle_calls, ' oracle calls (measured ', &
-        measured_calls, ', plain ', plain_calls, ')'
+        report%barrier, ' after ', calls, ' oracle calls (expected ', &
+        expected_calls, ', plain ', plain_band_calls, ')'
     print '(a, i0, a, i0, a, i0, a)', '  ', report%hyperparameter_refits, &
         ' refits, ', report%mmf_bursts, ' bursts, ', &
         report%dimer_oracle_calls, ' dimer calls'
@@ -380,10 +396,12 @@ contains
     if (report%gp_used /= 1) error stop 'GP band without a GP'
     if (report%hyperparameter_refits <= 0) error stop 'GP never fitted'
     if (report%callback_calls /= oracle_calls) error stop 'GP call count'
+    if (gpr_mpi_world_size() == 1 .and. oracle_calls /= calls) &
+        error stop 'band call count'
     if (nonfinite_calls /= 0) error stop 'the oracle saw a broken geometry'
-    if (oracle_calls < measured_calls) error stop 'oracle calls below the measured count'
-    if (oracle_calls > measured_calls + call_slack) error stop 'oracle call budget'
-    if (oracle_calls >= plain_calls) error stop 'GP band no cheaper'
+    ! A pin, not a floor: the count is exact for the backend.
+    if (calls /= expected_calls) error stop 'oracle call count'
+    if (calls >= plain_band_calls) error stop 'GP band no cheaper'
 
     ! Both saddles meet conv_tol. A displacement of one reactant-product
     ! hop at that force changes the energy by at most conv_tol * hop, so
@@ -417,6 +435,17 @@ contains
         error stop 'GP saddle off the bridge'
     call path%release()
   end subroutine
+
+  ! OMP_NUM_THREADS when it holds a positive count, else 1.
+  function omp_threads() result(threads)
+    integer :: threads, length, status
+    character(len=16) :: value
+    threads = 1
+    call get_environment_variable('OMP_NUM_THREADS', value, length, status)
+    if (status /= 0 .or. length == 0) return
+    read(value, *, iostat=status) threads
+    if (status /= 0 .or. threads < 1) threads = 1
+  end function
 
   function int_string(n) result(text)
     integer, intent(in) :: n

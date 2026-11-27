@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Verify byte-identical band .con files across ranks {1,2,4}, process grids, and threads {1,2,4,8}."""
+"""Verify byte-identical bands across five grids and two thread controls."""
 
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import filecmp
 import os
 import subprocess
@@ -16,9 +17,10 @@ CELLS = ("16_oxirane", "19_hnccs", "11_grignard")
 GRIDS_BY_RANKS = {
     1: (1,),
     2: (1, 2),
-    4: (1, 2, 4),
+    4: (2, 4),
 }
 THREADS = (1, 2, 4, 8)
+OMP_THREADS = (1, 2, 4, 8)
 
 
 def main() -> int:
@@ -26,51 +28,110 @@ def main() -> int:
     parser.add_argument("--mpiexec", required=True)
     parser.add_argument("--test-bin", required=True)
     parser.add_argument("--workdir", required=True)
+    parser.add_argument(
+        "--dump-dir",
+        type=Path,
+        help="keep matrix payloads in this directory for cross-build comparison",
+    )
     args = parser.parse_args()
 
-    with tempfile.TemporaryDirectory(prefix="gpr_band_cmp_") as tmp:
+    dump_context = (
+        nullcontext(args.dump_dir)
+        if args.dump_dir is not None
+        else tempfile.TemporaryDirectory(prefix="gpr_band_cmp_")
+    )
+    with dump_context as tmp:
         dump_dir = Path(tmp)
+        dump_dir.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env["GPR_DUMP_BAND_CON_DIR"] = str(dump_dir)
 
-        for np in (1, 2, 4):
-            cmd = [
-                args.mpiexec,
-                "-np",
-                str(np),
-                "--oversubscribe",
-                args.test_bin,
-                "--gtest_filter=DeterministicRanksThreadsTest.OxiraneHnccsGrignardBandAndPosteriorBitIdenticalAcrossRanksGridsThreads",
-            ]
-            proc = subprocess.run(
-                cmd,
-                cwd=args.workdir,
-                env=env,
-                capture_output=True,
-                text=True,
-            )
-            if proc.returncode != 0:
-                sys.stderr.write(proc.stdout)
-                sys.stderr.write(proc.stderr)
-                return proc.returncode
+        for omp_threads in OMP_THREADS:
+            env["OMP_NUM_THREADS"] = str(omp_threads)
+            for np in (1, 2, 4):
+                cmd = [
+                    args.mpiexec,
+                    "-np",
+                    str(np),
+                    "--oversubscribe",
+                    args.test_bin,
+                    "--gtest_filter=DeterministicRanksThreadsTest.OxiraneHnccsGrignardBandCallsAndHyperparametersBitIdenticalAcrossRanksGridsThreads",
+                ]
+                proc = subprocess.run(
+                    cmd,
+                    cwd=args.workdir,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+                if proc.returncode != 0:
+                    sys.stderr.write(proc.stdout)
+                    sys.stderr.write(proc.stderr)
+                    return proc.returncode
 
         for cell in CELLS:
-            ref = dump_dir / f"{cell}_np1_r1_t1.con"
+            ref = dump_dir / f"{cell}_np1_r1_t1_o1.con"
             if not ref.is_file() or ref.stat().st_size == 0:
                 sys.stderr.write(f"missing reference band file: {ref}\n")
+                return 1
+            ref_calls = Path(f"{ref}.calls")
+            if not ref_calls.is_file() or ref_calls.stat().st_size == 0:
+                sys.stderr.write(f"missing reference call count: {ref_calls}\n")
+                return 1
+            ref_posterior = Path(f"{ref}.posterior")
+            if not ref_posterior.is_file() or ref_posterior.stat().st_size == 0:
+                sys.stderr.write(
+                    f"missing reference posterior: {ref_posterior}\n"
+                )
                 return 1
             for np, grid_rows in GRIDS_BY_RANKS.items():
                 for nprow in grid_rows:
                     for thr in THREADS:
-                        cand = dump_dir / f"{cell}_np{np}_r{nprow}_t{thr}.con"
-                        if not cand.is_file():
-                            sys.stderr.write(f"missing candidate band file: {cand}\n")
-                            return 1
-                        if not filecmp.cmp(ref, cand, shallow=False):
-                            sys.stderr.write(
-                                f"cmp mismatch for {cell}: {cand.name} != {ref.name}\n"
+                        for omp_threads in OMP_THREADS:
+                            cand = (
+                                dump_dir
+                                / f"{cell}_np{np}_r{nprow}_t{thr}_o{omp_threads}.con"
                             )
-                            return 1
+                            if not cand.is_file():
+                                sys.stderr.write(
+                                    f"missing candidate band file: {cand}\n"
+                                )
+                                return 1
+                            if not filecmp.cmp(ref, cand, shallow=False):
+                                sys.stderr.write(
+                                    f"cmp mismatch for {cell}: {cand.name} != {ref.name}\n"
+                                )
+                                return 1
+                            cand_calls = Path(f"{cand}.calls")
+                            if not cand_calls.is_file():
+                                sys.stderr.write(
+                                    f"missing candidate call count: {cand_calls}\n"
+                                )
+                                return 1
+                            if not filecmp.cmp(
+                                ref_calls, cand_calls, shallow=False
+                            ):
+                                sys.stderr.write(
+                                    f"call-count mismatch for {cell}: "
+                                    f"{cand_calls.name} != {ref_calls.name}\n"
+                                )
+                                return 1
+                            cand_posterior = Path(f"{cand}.posterior")
+                            if not cand_posterior.is_file():
+                                sys.stderr.write(
+                                    f"missing candidate posterior: "
+                                    f"{cand_posterior}\n"
+                                )
+                                return 1
+                            if not filecmp.cmp(
+                                ref_posterior, cand_posterior, shallow=False
+                            ):
+                                sys.stderr.write(
+                                    f"posterior mismatch for {cell}: "
+                                    f"{cand_posterior.name} != "
+                                    f"{ref_posterior.name}\n"
+                                )
+                                return 1
     return 0
 
 

@@ -613,7 +613,8 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
 
 std::unique_ptr<EnginePotential> openEngine(const EngineRequest& request,
                                             std::string& err,
-                                            EngineBinding* binding)
+                                            EngineBinding* binding,
+                                            int oracle_threads)
 {
     EngineBinding local;
     EngineBinding& target = binding != nullptr ? *binding : local;
@@ -622,8 +623,8 @@ std::unique_ptr<EnginePotential> openEngine(const EngineRequest& request,
     const bool uses_torch = entry != nullptr && (entry->arm == Arm::Uma ||
                                                  entry->arm == Arm::Metatomic);
     const bool torch_cuda = uses_torch && request.device.rfind("cuda", 0) == 0;
-    auto engine =
-        EnginePotential::open(target.library, target.config, err, torch_cuda);
+    auto engine = EnginePotential::open(target.library, target.config, err,
+                                        torch_cuda, oracle_threads);
     if (!engine && !target.searched.empty() &&
         target.library.find('/') == std::string::npos) {
         // The name was found nowhere: say where it was looked for.

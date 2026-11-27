@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <cstdlib>
+#include <limits>
 #include <string>
 
 #include "gpr/neb/AcquisitionStrategy.h"
@@ -330,4 +331,41 @@ TEST(CapnpNebLoader, RejectsRigidNullDeflationWithPrincipledNugget)
     ASSERT_NO_THROW(
         gpr::io::applyDimerConfigFromCapnp(dimer_params.asReader(), dimer_out));
     EXPECT_TRUE(dimer_out.use_rigid_null_deflation.value);
+}
+
+TEST(CapnpNebLoader, NewtonAgreementRejectsNegativeAndNonFinite)
+{
+    for (const double bad: {-1.0, std::numeric_limits<double>::quiet_NaN()}) {
+        SCOPED_TRACE(bad);
+        capnp::MallocMessageBuilder message;
+        auto params = message.initRoot<gpr::schema::InputParameters>();
+        params.getMethod().initNeb().getLbfgs().setNewtonAgreement(bad);
+        const std::string path = writeTempMessage(message);
+        gpr::neb::GPNEBConfig config;
+        try {
+            gpr::io::loadNebConfigFromCapnp(path, config);
+            ADD_FAILURE() << "the value was accepted";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_STREQ(error.what(),
+                         "band.lbfgs.newton_agreement must be finite and "
+                         "non-negative");
+        }
+        std::remove(path.c_str());
+    }
+}
+
+TEST(CapnpNebLoader, NewtonAgreementRoundTrip)
+{
+    for (const double value: {0.0, 1.25}) {
+        SCOPED_TRACE(value);
+        capnp::MallocMessageBuilder message;
+        auto params = message.initRoot<gpr::schema::InputParameters>();
+        params.getMethod().initNeb().getLbfgs().setNewtonAgreement(value);
+        const std::string path = writeTempMessage(message);
+        gpr::neb::GPNEBConfig config;
+        config.lbfgs_newton_agreement = 9.0;
+        ASSERT_NO_THROW(gpr::io::loadNebConfigFromCapnp(path, config));
+        std::remove(path.c_str());
+        EXPECT_DOUBLE_EQ(config.lbfgs_newton_agreement, value);
+    }
 }

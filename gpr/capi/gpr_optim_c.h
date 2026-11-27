@@ -906,9 +906,10 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void);
  * gpr_neb_search_gp. It returns NULL with GPR_ERR_INVALID_ARG and the
  * message kGpModeWithoutGp only when a GP mode has n_coords % 3 != 0.
  * gpr_neb_search_potential requires a positive multiple of 3 for every
- * mode, then runs a GP mode with atoms built from atomic_nrs. Both
- * return NULL with GPR_ERR_INVALID_ARG and the message kLocalModeEntry
- * for GPR_NEB_GP_LOCAL (the potential entry checks the length first).
+ * mode, then runs a GP mode with all-moving atoms built from atomic_nrs
+ * and typed by element. Both return NULL with GPR_ERR_INVALID_ARG and the
+ * message kLocalModeEntry for GPR_NEB_GP_LOCAL (the potential entry checks
+ * the length first).
  * n_atoms is ignored by the GP entry points, which take the atom count
  * from the atoms handle or from n_coords.
  */
@@ -3318,13 +3319,14 @@ gpr_neb_t gpr_neb_search_periodic_potential(
  * @brief gpr_neb_search over a PotentialWrapper. n_coords must be a
  * positive multiple of 3, and atomic_nrs, box, both endpoints and config
  * must be non-NULL. A GP mode then builds atoms from atomic_nrs
- * (gpr_atoms_simple with those numbers) and continues in
- * gpr_neb_search_gp_potential; being a GP mode is not an error. A length
- * that is not a multiple of 3 fails that check for every mode, including
- * GPR_NEB_GP_LOCAL or mode value 6. A local or string mode that
- * passes the length check returns NULL with GPR_ERR_INVALID_ARG
- * (kLocalModeEntry or kStringModeEntry). A NULL potential is
- * GPR_ERR_INVALID_ARG; a potential that is not live is
+ * (gpr_atoms_simple with those numbers, every atom moving) with one atom
+ * type per element in order of first appearance, as the gprn NEB reader
+ * types a frame, and continues in gpr_neb_search_gp_potential; being a GP
+ * mode is not an error. A length that is not a multiple of 3 fails that
+ * check for every mode, including GPR_NEB_GP_LOCAL or mode value 6. A
+ * local or string mode that passes the length check returns NULL with
+ * GPR_ERR_INVALID_ARG (kLocalModeEntry or kStringModeEntry). A NULL
+ * potential is GPR_ERR_INVALID_ARG; a potential that is not live is
  * GPR_ERR_NULL_HANDLE.
  *
  * Use this to attach an rgpot-backed PES wrapped with
@@ -3366,14 +3368,22 @@ int gpr_neb_result_max_energy_image(gpr_neb_t result);
 /** @brief Total number of images (including endpoints = n_images + 2). */
 int gpr_neb_result_n_images(gpr_neb_t result);
 
-/** @brief Get positions for image i (0-based). */
+/**
+ * @brief Get positions for image i (0-based).
+ * n_coords must equal the full image length, frozen atoms included.
+ * Any other count is GPR_ERR_INVALID_ARG and out is not written.
+ */
 int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
                                    int n_coords);
 
 /** @brief Get energy for image i. */
 int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out);
 
-/** @brief Get all image energies into array of size n_images_total. */
+/**
+ * @brief Get all image energies into an array of size n_images_total.
+ * n_total must equal gpr_neb_result_n_images(). Any other count is
+ * GPR_ERR_INVALID_ARG and out is not written.
+ */
 int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total);
 
 /** @brief Destroy NEB result. Destroying NULL or a live handle clears
@@ -3650,9 +3660,14 @@ void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
 /**
  * @brief Select the distributed factorization: "reproducible" (tile-ordered
  * kernels, the same bits at every rank and thread count; the default) or
- * "library" (ScaLAPACK or SLATE routines with threaded BLAS). Single-process
- * backends accept both and ignore the choice. GPR_ERR_INVALID_ARG for any
- * other name.
+ * "library" (ScaLAPACK or SLATE routines with threaded BLAS). The mode also
+ * selects the symmetric eigensolver of the HS-SVD kernel factorization.
+ * Both modes run Eigen's self-adjoint solver on the host (driver
+ * eigen_selfadjoint). "library" uses cuSOLVER at one rank when a GPU is
+ * present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained
+ * reductions are enabled. The Cholesky routines
+ * of single-process backends do not depend on the mode. GPR_ERR_INVALID_ARG
+ * for any other name.
  */
 int gpr_set_linalg_mode(const char* mode);
 

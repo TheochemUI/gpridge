@@ -2247,6 +2247,65 @@ TEST(GPNEBTest, CurvatureCapKeepsTheTrustAboveTwoElectronVoltsPerAngstrom)
     EXPECT_DOUBLE_EQ(handoff.resolve(0.1, 18.3234, 1.18971), 1.0 / 18.3234);
 }
 
+TEST(GPNEBTest, CurvatureCapStiffPlateau)
+{
+    using gpr::neb::detail::CurvatureStepCap;
+    // lastCurvatureScale: a static 0.1 A cap against kappa ~ 1.8e3 eV/A^2
+    // plateaus the band force near kappa * cap. 1/kappa changes the force
+    // by 1 eV/A, so the Newton step F/kappa is longer by F. At the plateau
+    // F is about 180 eV/A, above the 2 eV/A agreement bound, and the
+    // configured cap stays. The same kappa still takes 1/kappa when the
+    // residual is inside that bound.
+    constexpr double kKappa = 1.8e3;
+    constexpr double kCap = 0.1;
+    const double plateau = kKappa * kCap;
+    CurvatureStepCap at_plateau;
+    at_plateau.observe(kCap, kCap, plateau);
+    EXPECT_DOUBLE_EQ(at_plateau.resolve(kCap, kKappa, plateau), kCap);
+
+    const double inside = std::nextafter(plateau, 0.0);
+    ASSERT_LT(inside, kKappa * kCap);
+    ASSERT_GT(inside, 2.0);
+    CurvatureStepCap under_plateau;
+    under_plateau.observe(kCap, kCap, inside);
+    EXPECT_DOUBLE_EQ(under_plateau.resolve(kCap, kKappa, inside), kCap);
+
+    CurvatureStepCap engaged;
+    engaged.observe(kCap, kCap, 1.5);
+    EXPECT_DOUBLE_EQ(engaged.resolve(kCap, kKappa, 1.5), 1.0 / kKappa);
+}
+
+TEST(GPNEBTest, CurvatureCapNewtonAgreementFollowsTheBandConfig)
+{
+    using gpr::neb::detail::CurvatureStepCap;
+    using gpr::neb::detail::GlobalLBFGSOptions;
+    const gpr::neb::GPNEBConfig config;
+    EXPECT_DOUBLE_EQ(config.lbfgs_newton_agreement,
+                     gpr::neb::GPNEBConfig::kDefaultLbfgsNewtonAgreement);
+    EXPECT_DOUBLE_EQ(config.lbfgs_newton_agreement, 2.0);
+    GlobalLBFGSOptions options;
+    EXPECT_DOUBLE_EQ(options.newton_agreement, config.lbfgs_newton_agreement);
+
+    CurvatureStepCap cap;
+    cap.observe(0.1, 0.1, 3.0);
+    EXPECT_DOUBLE_EQ(cap.resolve(0.1, 50.0, 3.0), 0.1);
+    EXPECT_DOUBLE_EQ(cap.resolve(0.1, 50.0, 3.0, 4.0), 1.0 / 50.0);
+
+    // The narrow climb reaches the final tolerance only after the cap
+    // shortens a saturated step. A zero agreement bound keeps the trust.
+    options.newton_agreement = 0.0;
+    gpr::neb::detail::GlobalLBFGSOptimizer host(options);
+    constexpr double kFinalTolerance = 0.0514221;
+    const double host_force = narrowClimbResidual(host);
+    EXPECT_GT(host_force, kFinalTolerance) << host_force;
+
+#ifdef USE_RGMIN
+    gpr::neb::detail::RgLbfgsEngine rgmin_engine(options);
+    const double rgmin_force = narrowClimbResidual(rgmin_engine);
+    EXPECT_GT(rgmin_force, kFinalTolerance) << rgmin_force;
+#endif
+}
+
 TEST(GPNEBTest, MeasuredForceErrorLeavesRoomForOracleConvergence)
 {
     gpr::neb::GPNEBConfig config;

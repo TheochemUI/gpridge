@@ -42,6 +42,7 @@
 #include "MpmathPosteriorVariance.h"
 #include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/ExactSchur.h"
+#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/ExtendedReal.h"
 #include "gpr/ml/gp/StableBasis.h"
@@ -2531,9 +2532,13 @@ TEST_CASE("StableBasis cross covariance cancels an in-range query",
     const double ulp =
         std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
     // The query is a retained basis column, so the exact posterior diagonal
-    // is zero. Preserve the floating-point result instead of snapping it.
+    // is zero. The computed one is about the prior times 1 - |psi_0|^4, and
+    // the squared norm of a computed column of n entries rounds to within
+    // about n eps / 2 of one, so the diagonal stays within n ulps of the
+    // prior. Here the norm rounds above one: preserve the negative
+    // floating-point result instead of snapping it.
     CHECK(posterior(0, 0) < 0.0);
-    CHECK(posterior(0, 0) >= -ulp);
+    CHECK(posterior(0, 0) >= -static_cast<double>(psi.rows()) * ulp);
 }
 
 TEST_CASE("Bordered variance enclosure uses an extended working type",
@@ -5655,5 +5660,72 @@ TEST_CASE(
             static_cast<long long>(col), one_pass_error, actual_error);
         CHECK(one_pass_error > one_pass_relative_error);
         CHECK(actual_error <= accepted_relative_error);
+    }
+}
+
+TEST_CASE("StableBasisND: the linalg mode picks the symmetric eigensolver",
+          "[hssvd][dual][lapack][determinism]")
+{
+    constexpr Eigen::Index n = 40;
+    std::mt19937 rng(2718);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd Z(n, n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < n; ++j)
+            Z(i, j) = nd(rng);
+    Eigen::VectorXd spectrum(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        spectrum(i) = std::pow(0.7, static_cast<double>(i));
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
+    const Eigen::MatrixXd Q = qr.householderQ();
+    const Eigen::MatrixXd K = Q * spectrum.asDiagonal() * Q.transpose();
+
+    struct RestoreMode {
+        gpr::linalg::DistributedFactorization mode =
+            gpr::linalg::distributedFactorization();
+        ~RestoreMode()
+        {
+            gpr::linalg::configureDistributedFactorization(mode);
+        }
+    } restore;
+    struct Factored {
+        std::string driver;
+        Eigen::VectorXd singular_values;
+    };
+    const auto factorize = [&](gpr::linalg::DistributedFactorization mode,
+                               bool value_range) {
+        gpr::linalg::configureDistributedFactorization(mode);
+        gpr::StableBasisND basis;
+        REQUIRE(basis.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-13,
+                                               /*sv_abs_tol=*/1.0e-10,
+                                               /*sv_chop_tol=*/0.0,
+                                               value_range));
+        return Factored{basis.lastKernelFactorizeDriver(),
+                        basis.singularValues().head(basis.rank())};
+    };
+
+    // The full spectrum comes from fastAllEigenpairs, the value range from
+    // fastEigenpairsAbove. Reproducible mode has its own branch in each.
+    for (const bool value_range: {false, true}) {
+        CAPTURE(value_range);
+        using gpr::linalg::DistributedFactorization;
+        const Factored reproducible =
+            factorize(DistributedFactorization::Reproducible, value_range);
+        const Factored repeated =
+            factorize(DistributedFactorization::Reproducible, value_range);
+        const Factored library =
+            factorize(DistributedFactorization::Library, value_range);
+
+        CHECK(reproducible.driver == "eigen_selfadjoint");
+        CHECK(repeated.driver == "eigen_selfadjoint");
+        CHECK(library.driver == "eigen_selfadjoint");
+        CHECK(reproducible.singular_values == repeated.singular_values);
+        REQUIRE(reproducible.singular_values.size() ==
+                library.singular_values.size());
+        REQUIRE(reproducible.singular_values.size() > 0);
+        const double scale = reproducible.singular_values(0);
+        for (Eigen::Index i = 0; i < reproducible.singular_values.size(); ++i)
+            CHECK(std::abs(reproducible.singular_values(i) -
+                           library.singular_values(i)) <= 1.0e-12 * scale);
     }
 }

@@ -1829,10 +1829,23 @@ TEST(GprdCliTest, SecantCurvatureChangesTheQuadraticSearchAndCountsIt)
         << on.text;
     EXPECT_EQ(printedSecantCount(on.text, "Secant pairs rejected"), 0)
         << on.text;
+#ifdef USE_RGMIN
+    // Rgmin's posterior disagrees with the secant, so the search rejects
+    // at least one pair and purchases a finite-difference HVP.
     EXPECT_GT(printedSecantCount(on.text, "Secant HVP calls"), 0) << on.text;
     EXPECT_GT(
         printedSecantCount(on.text, "Secant Hessian-consistency rejections"), 0)
         << on.text;
+#else
+    // Builtin SCG (-Duse_rgmin=disabled, anneal off). The consistency
+    // comparison accepts the secant, so no finite-difference HVP is
+    // purchased. Measured: 0 HVP calls and 0 rejections. Pairs are still
+    // accepted and the quadratic mean still runs.
+    EXPECT_EQ(printedSecantCount(on.text, "Secant HVP calls"), 0) << on.text;
+    EXPECT_EQ(
+        printedSecantCount(on.text, "Secant Hessian-consistency rejections"), 0)
+        << on.text;
+#endif
     EXPECT_GT(printedSecantCount(on.text, "Secant quadratic-mean uses"), 0)
         << on.text;
     EXPECT_NE(midpointBlock(on.text), midpointBlock(off.text)) << on.text;

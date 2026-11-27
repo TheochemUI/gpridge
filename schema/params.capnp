@@ -518,6 +518,7 @@ struct NebLbfgs {
   sketchSeed @8 :UInt64 = 1;             # --neb-lbfgs-sketch-seed
   sketchH0Rank @9 :Int32 = 0;            # --neb-lbfgs-sketch-h0-rank (0 = scalar H0)
   sketchH0Eps @10 :Float64 = 1e-3;       # --neb-lbfgs-sketch-h0-eps
+  newtonAgreement @11 :Float64 = 2.0;    # --neb-lbfgs-newton-agreement
 }
 
 # Trust-region / certifier controls for the GP-OIE inner relaxation.

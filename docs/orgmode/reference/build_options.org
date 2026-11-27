@@ -34,7 +34,7 @@ meson configure builddir -Duse_openmp=true
 | =use_stdpar_gpu=           | feature | =disabled= | Build the NVIDIA stdpar environment kernel with =nvc++= next to the host library.                                                                                               |
 | =stdpar_gpu_arch=          | string  | =cc80=     | NVIDIA target architecture of that kernel, for example =cc80= for an A100.                                                                                                      |
 | =use_highway=              | feature | =auto=     | Google Highway SIMD kernels for distance and covariance. =auto= enables them when =libhwy= is found through pkg-config. =enabled= fails if it is not found. =disabled= uses scalar kernels. |
-| =simd_baseline=            | string  | =x86-64-v3= | Instruction-set baseline passed as =-march=. The empty string leaves the compiler default. Packet widths and explicit FMA instructions can change floating-point reductions.     |
+| =simd_baseline=            | string  | =auto=     | Instruction-set baseline passed as =-march=. =auto= is =x86-64-v3= on x86-64 and the compiler default elsewhere. The empty string leaves the compiler default. Eigen runs unvectorized and nothing contracts into FMA, so every level gives the same results. A level the compiler rejects is a configure error. |
 | =allocator=                | combo   | =system=   | Global allocator. Choices: =system=, =mimalloc=. =mimalloc= also enables shared scoped heaps.                                                                                   |
 | =deterministic_reductions= | boolean | =true=     | =ordered_sum_bcast= gathers rank contributions, sums them in rank order in =long double= and broadcasts. Rounded partial sums can still change with the rank partition. =false= uses =MPI_Allreduce=. |
 | =gp_predict_via_pcg=       | boolean | =false=    | Replace the Cholesky and triangular-solve chain in the predict-mean path with a preconditioned conjugate-gradient solver (=gpr/linalg/IterativeSolver.h=).                      |
@@ -64,8 +64,8 @@ selected at run time with =--training-product-library=.
 
 | Option         | Type    | Default    | Effect                                                                                                              |
 |----------------+---------+------------+---------------------------------------------------------------------------------------------------------------------|
-| =use_rgmin=    | feature | =enabled=  | Use =rgmin= for GP parameter fitting and dimer steps. A disabled build keeps the C++ compatibility solvers.          |
-| =use_anneal=   | feature | =enabled=  | Build the box-ensemble anneal stage that can run before the local GP hyperparameter fit. Needs =rgmin=. The stage still runs only when requested. |
+| =use_rgmin=    | feature | =enabled=  | Use =rgmin= for GP parameter fitting and dimer steps. A disabled build keeps the C++ compatibility solvers. =use_anneal=auto= follows this option. |
+| =use_anneal=   | feature | =auto=     | Build the box-ensemble anneal stage that can run before the local GP hyperparameter fit. Needs =rgmin=. auto follows =use_rgmin=. enabled with =use_rgmin= disabled is a configure error. The stage still runs only when requested. |
 | =use_ceres=    | boolean | =false=    | Enable Ceres for hyperparameter optimisation. A system Ceres is tried first, then the subproject.                    |
 | =use_highs=    | boolean | =false=    | Use HiGHs for the earth-mover's-distance cost matrices.                                                              |
 | =use_featomic= | feature | =auto=     | Native SOAP descriptors from featomic 0.6.5 and metatensor-core 0.1.                                                 |

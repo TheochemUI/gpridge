@@ -216,31 +216,35 @@ if conda_prefix != '' and fs.is_dir(conda_prefix / 'lib')
     )
 endif
 
-# Keep compiler-generated multiply/add contraction explicit in GP algebra.
-# This flag does not disable Eigen's SIMD FMA intrinsics or BLAS reductions;
-# their rounding and summation order can still depend on the implementation.
-# Symmetry-sensitive kernel actions therefore require stable contractions
-# independently of this compiler setting.
-if cpp_compiler.has_argument('-ffp-contract=off')
-    gpr_optim_args += ['-ffp-contract=off']
+# A multiply and an add round twice as written. A compiler that may
+# contract them into one fused multiply-add does so only on targets that
+# have FMA, so the same source would round differently at different
+# simd_baseline levels. The library is not built without this flag.
+if not cpp_compiler.has_argument('-ffp-contract=off')
+    error(
+        'The C++ compiler rejects -ffp-contract=off, so products and sums would contract into fused multiply-adds on FMA targets and results would follow simd_baseline.',
+    )
 endif
+gpr_optim_args += ['-ffp-contract=off']
 
-# Eigen picks its packet width from the ISA level the compiler advertises,
-# and the x86-64 default is plain SSE2, so every dense kernel runs 2-wide
-# doubles on hardware that offers four or eight. The assembly and solve
-# paths are where this code spends its time, so the baseline is raised
-# here rather than left to each caller's command line. Packet widths and
-# explicit vector instructions can change floating-point reduction results.
+# simd_baseline is the -march of every library translation unit. It sets
+# the instructions the compiler may use, not the results: Eigen runs on
+# scalars (see eigen_policy_args), nothing contracts, and the compiler
+# vectorizes only loops whose lanes round as the scalar loop does. A level
+# the compiler rejects stops the configure step instead of building at
+# another one.
 simd_baseline = get_option('simd_baseline')
+if simd_baseline == 'auto'
+    simd_baseline = host_machine.cpu_family() == 'x86_64' ? 'x86-64-v3' : ''
+endif
 if simd_baseline != ''
     simd_arg = '-march=' + simd_baseline
-    if cpp_compiler.has_argument(simd_arg)
-        gpr_optim_args += [simd_arg]
-    else
-        warning(
-            'Compiler rejects ' + simd_arg + '; building at the default ISA level, where Eigen is limited to 2-wide doubles.',
+    if not cpp_compiler.has_argument(simd_arg)
+        error(
+            'The C++ compiler rejects ' + simd_arg + '. Set simd_baseline to a level it accepts, or to the empty string for the compiler default.',
         )
     endif
+    gpr_optim_args += [simd_arg]
 endif
 # Name-only host DSOs. find_library() against a pixi/conda gcc returns
 # an absolute /usr/lib/libfoo.so because that compiler's default search
@@ -287,6 +291,94 @@ else
 endif
 
 gpr_optim_deps += eigen_dep
+
+# Eigen sizes its packets from the ISA level: 2 doubles with SSE2, 4 with
+# AVX and 8 with AVX-512, and FMA targets fuse the multiply-add of every
+# packet product. Sums, dot products, matrix-vector and matrix products,
+# the Cholesky factor, the triangular solves and the symmetric eigensolver
+# then add and round in an order that follows simd_baseline.
+# EIGEN_DONT_VECTORIZE runs every Eigen kernel on scalars, in an order set
+# by the matrix sizes alone. It would also drop Eigen's heap and fixed-size
+# alignment to 0 and change the layout of every class with a fixed-size
+# Eigen member, so both stay at what a vectorized build at this baseline
+# uses. Every target of this project that includes Eigen takes these
+# arguments, through gpr_optim_args, canonical_tile_args or
+# gpr_optim_cuda_args. The rgpot subproject compiles its potentials with
+# its own arguments, which do not include simd_baseline.
+_eigen_probe = '#include <Eigen/Core>'
+_eigen_heap_align = cpp_compiler.get_define(
+    'EIGEN_MAX_ALIGN_BYTES',
+    prefix: _eigen_probe,
+    args: gpr_optim_args,
+    dependencies: eigen_dep,
+)
+_eigen_static_align = cpp_compiler.get_define(
+    'EIGEN_MAX_STATIC_ALIGN_BYTES',
+    prefix: _eigen_probe,
+    args: gpr_optim_args,
+    dependencies: eigen_dep,
+)
+foreach _align : [_eigen_heap_align, _eigen_static_align]
+    if _align not in ['0', '16', '32', '64']
+        error(
+            'Eigen reports an alignment of "' + _align + '" bytes; the scalar Eigen policy pins EIGEN_MAX_ALIGN_BYTES and EIGEN_MAX_STATIC_ALIGN_BYTES to a byte count.',
+        )
+    endif
+endforeach
+eigen_policy_args = [
+    '-DEIGEN_DONT_VECTORIZE',
+    '-DEIGEN_MAX_ALIGN_BYTES=' + _eigen_heap_align,
+    '-DEIGEN_MAX_STATIC_ALIGN_BYTES=' + _eigen_static_align,
+]
+if cpp_compiler.get_define(
+    'EIGEN_VECTORIZE',
+    prefix: _eigen_probe,
+    args: gpr_optim_args + eigen_policy_args,
+    dependencies: eigen_dep,
+) != ''
+    error('Eigen still vectorizes with EIGEN_DONT_VECTORIZE defined.')
+endif
+foreach _eigen_type : [
+    'Eigen::Vector2d',
+    'Eigen::Vector4d',
+    'Eigen::Matrix4d',
+    'Eigen::Matrix<double, 8, 1>',
+    'Eigen::Matrix<double, 6, 6>',
+]
+    _vector_align = cpp_compiler.alignment(
+        _eigen_type,
+        prefix: _eigen_probe,
+        args: gpr_optim_args,
+        dependencies: eigen_dep,
+    )
+    _scalar_align = cpp_compiler.alignment(
+        _eigen_type,
+        prefix: _eigen_probe,
+        args: gpr_optim_args + eigen_policy_args,
+        dependencies: eigen_dep,
+    )
+    if _vector_align != _scalar_align
+        error(
+            'The scalar Eigen policy aligns ' + _eigen_type + ' to @0@ bytes where a vectorized build aligns it to @1@.'.format(
+                _scalar_align,
+                _vector_align,
+            ),
+        )
+    endif
+endforeach
+gpr_optim_args += eigen_policy_args
+
+# gpr/linalg/ScalarGebpKernel.h runs the double kernel of scalar Eigen's
+# products and blocked solves four columns to a vector, with the bits of
+# Eigen's kernel. It specializes an Eigen template, which must precede every
+# instantiation, so it is forced ahead of each translation unit.
+# scalar_eigen_args leave it out for the reference build of its test.
+scalar_eigen_args = gpr_optim_args
+scalar_gebp_args = [
+    '-include',
+    meson.project_source_root() / 'gpr' / 'linalg' / 'ScalarGebpKernel.h',
+]
+gpr_optim_args += scalar_gebp_args
 
 featomic_dep = dependency(
     'featomic',
@@ -601,8 +693,8 @@ elif linalg_backend == 'kokkos'
                     '--expt-relaxed-constexpr',
                     '-arch=sm_' + kokkos_cuda_arch,
                     '-Xcompiler=-ffp-contract=off',
-                ]
-                if simd_baseline != '' and simd_arg in gpr_optim_args
+                ] + eigen_policy_args
+                if simd_baseline != ''
                     gpr_optim_cuda_args += ['-Xcompiler=' + simd_arg]
                 endif
                 # A Kokkos installation with both OpenMP and CUDA refuses a
@@ -1005,7 +1097,6 @@ if hwy_dep.found()
     gpr_optim_sources += files(
         'gpr/auxiliary/DistanceHwy.cpp',
         'gpr/auxiliary/GradientHwy.cpp',
-        'gpr/covariance_functions/SexpatCFHwy.cpp',
     )
 endif
 
@@ -1409,13 +1500,23 @@ cinstall_targets = []
 
 # The global stage before the local MAP fit: anneal's box ensemble over
 # the hyperparameter box, driven through the rgmin callbacks.
+# auto, the unset default, follows rgmin. An explicit enable with rgmin
+# off is an error below; it is not turned off quietly. Promoting auto to
+# enabled is what reaches the wrap: a dependency left at auto does not,
+# and the stage would vanish with no error.
 anneal_opt = get_option('use_anneal')
-if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
-    # A dependency that is only auto never reaches the wrap's fallback, so
-    # the stage was absent from every build that did not ask for it.
+rgmin_found = false
+if is_variable('rgmin_dep')
+    rgmin_found = rgmin_dep.found()
+endif
+if anneal_opt.auto()
+    anneal_opt = anneal_opt.enable_auto_if(rgmin_found)
+    anneal_opt = anneal_opt.disable_auto_if(not rgmin_found)
+endif
+if anneal_opt.enabled() and rgmin_found
     anneal_dep = dependency(
         'anneal-core',
-        required: anneal_opt.enabled(),
+        required: true,
         allow_fallback: true,
         default_options: [
             'with_tests=false',
@@ -1519,7 +1620,9 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
         endif
     endif
 elif anneal_opt.enabled()
-    error('use_anneal=enabled needs use_rgmin')
+    error(
+        'use_anneal=enabled needs use_rgmin; configure use_rgmin=disabled with -Duse_anneal=disabled',
+    )
 endif
 _rgpot_opts = [
     'pure_lib=true',
@@ -1879,9 +1982,12 @@ core_math_c_args = get_option('c_args')
 if simd_baseline != ''
     core_math_cc = meson.get_compiler('c')
     core_math_arch = '-march=' + simd_baseline
-    if core_math_cc.has_argument(core_math_arch)
-        core_math_c_args += [core_math_arch]
+    if not core_math_cc.has_argument(core_math_arch)
+        error(
+            'The C compiler rejects ' + core_math_arch + ', which the C++ compiler accepts. Use C and C++ compilers from one toolchain, or set simd_baseline to a level both accept.',
+        )
     endif
+    core_math_c_args += [core_math_arch]
 endif
 core_math_project = subproject(
     'core-math',
@@ -3128,9 +3234,28 @@ if get_option('with_tests')
         link_language: 'cpp',
         build_rpath: gprn_rpath,
     )
+    # AnnealStageIsCompiledByDefault asserts the anneal stage was compiled.
+    # get_option('use_anneal').enabled() is false for auto as well as
+    # disabled, and auto still compiles the stage when rgmin is present.
+    # The suite follows -DUSE_ANNEAL, the define this binary is built with.
+    # CanonicalArgvIsThePublicationBand applies the publication command,
+    # which names --hyperparameter-mode rgmin:lbfgs. That solver is absent
+    # when rgmin is disabled.
+    gprn_cli_exclude = []
+    if not gpr_optim_args.contains('-DUSE_ANNEAL')
+        gprn_cli_exclude += ['GprnCliTest.AnnealStageIsCompiledByDefault']
+    endif
+    if not gpr_optim_args.contains('-DUSE_RGMIN')
+        gprn_cli_exclude += ['GprnCliTest.CanonicalArgvIsThePublicationBand']
+    endif
+    gprn_cli_args = []
+    if gprn_cli_exclude.length() > 0
+        gprn_cli_args = ['--gtest_filter=-' + ':'.join(gprn_cli_exclude)]
+    endif
     test(
         'test_gprn_cli',
         gprn_cli_test,
+        args: gprn_cli_args,
         workdir: meson.project_source_root(),
         env: test_env,
     )
@@ -3139,15 +3264,26 @@ if get_option('with_tests')
     if get_option('use_readcon')
         gprn_lj_env = test_env
         gprn_lj_env.set('GPRN_BIN', gprn.full_path())
+        # DocumentationPentamerCertifiesReferenceTrajectory pins the rgmin
+        # search's oracle count and barrier. The other cases converge
+        # without that stepper.
+        gprn_lj_args = []
+        if not gpr_optim_args.contains('-DUSE_RGMIN')
+            gprn_lj_args = [
+                '--gtest_filter=-GprnLennardJones.DocumentationPentamerCertifiesReferenceTrajectory',
+            ]
+        endif
         test(
             'test_gprn_lennard_jones',
             executable(
                 'test_gprn_lennard_jones',
                 files('tests/gpr/GprnLennardJonesTest.cpp'),
+                cpp_args: gpr_optim_args,
                 dependencies: [test_deps],
                 override_options: ['cpp_std=c++20'],
                 link_language: 'cpp',
             ),
+            args: gprn_lj_args,
             workdir: meson.project_source_root(),
             env: gprn_lj_env,
             depends: [gprn],

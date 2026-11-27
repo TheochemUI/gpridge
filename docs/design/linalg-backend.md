@@ -60,7 +60,7 @@ Eigen or LAPACK is called directly and a backend swap does not reach it.
 |---|---|---|---|
 | Training Gram, energy/force/Hessian blocks | `ml/gp/CovarianceAssembly.cpp`: `evaluateTrainingCovarianceMatrix` (1874), `...FromGeometry` (2206), `...InFactorOrder` (2335), `evaluateCovarianceMatrix` (2482) | Eigen col-major, covariance classes fill blocks | host; no backend |
 | Cross covariance K* | `evaluateTrainingCrossCovarianceInFactorOrder` (2423), `trainingCrossCovarianceInFactorRows` (2470), `assembleCrossCovarianceDistributed` (2511) | Eigen / BLACS buffers | host; distributed variant writes block-cyclic buffers |
-| Stationary kernel block | `covariance_functions/SexpatCF.cpp` (`calculateCovarianceMatrix`, `calculateTrainingCovarianceMatrix`, directional and derivative variants, OpenMP at 2230), `SexpatCFHwy.cpp` (Highway) | Eigen, flat loops | host SIMD/OpenMP |
+| Stationary kernel block | `covariance_functions/SexpatCF.cpp` (`calculateCovarianceMatrix`, `calculateTrainingCovarianceMatrix`, directional and derivative variants, OpenMP at 2230) | Eigen, flat loops | host OpenMP |
 | Hyperparameter derivative blocks dK/dtheta | `contractActiveCovarianceDerivatives` (CovarianceAssembly.cpp:2047), `assembleCompositeJointCovarianceDerivatives` (1111) | Eigen | host |
 | Species-environment blocks | `covariance_functions/SpeciesEnvironmentKernel.cpp`, flat work items in `EnvironmentKernelWork.h`, executed by `linalg/EnvironmentGpuExecutor` (dlopen stdpar GPU, `EnvironmentStdparGpu.cpp`) | flat arrays, one writer per entry | device (stdpar) or host work items |
 | Other kernels | `Matern52`, `ConditionedKernel`, `ManifoldEnergyForceKernel`, `AdditivePairKernel`, `GeodesicHeatEnergyForceKernel`, `PairLocalKernel` | Eigen, virtual dispatch, per-class state | host |
@@ -95,7 +95,7 @@ Eigen or LAPACK is called directly and a backend swap does not reach it.
 |---|---|---|---|
 | HS-SVD of the stable basis | `ml/gp/StableBasis.cpp`: `BDCSVD` at 679, 726, 1496, 1656, 1962, 2067, 2169, 2329; randomized path (StableBasis.h:254) | `Eigen::MatrixXd` | bypass |
 | Distributed SVD | `distributed_thin_svd`, `_colblock`, `_tsqr` (BackendContext) | BLACS | scalapack/slate |
-| Large symmetric eigen (HS-SVD kernel, N x N) | `StableBasis.cpp`: `LapackRrrLib` dsyevr (35-510, driver dsyevr/dsyevd), `SelfAdjointEigenSolver` (960, 1049, 1292, 1407, 1566); `linalg/TwoStageEigen.cpp` dsbevd; `linalg/CusolverEigh.cpp` cuSOLVER eigh | LAPACK, cuSOLVER | bypass (own dispatch) |
+| Large symmetric eigen (HS-SVD kernel, N x N) | `StableBasis.cpp` host path `teamDivideConquerEigen` (`TeamEigen.cpp`, driver `eigen_selfadjoint`); cuSOLVER at one rank in library mode when a GPU is present; `distributed_symmetric_eigen` (`pdsyev`, then `pdsyevr` or `pdsyevd`, or SLATE `heev`) from order `kMinDistributedSymmetricEigenOrder` (1) when unconstrained reductions are enabled | Eigen, cuSOLVER, ScaLAPACK, SLATE | bypass (own dispatch) |
 | Distributed eigen | `distributed_symmetric_eigen` (pdsyevd or `slate_kernels::heev_lower`) | BLACS | scalapack/slate |
 | Small dense (k x k, 3N x 3N) | `RayleighRitz.h:163`, `ArrowheadEigen.cpp:341`, `optimization/*Curvature*`, `quantum/*`, `neb/VibrationalIndexGate`, `ml/LaplaceINLA.cpp:92,260`, `BayesianModelAveraging.cpp:82`, `ARDGridSearch.cpp:95`, `IterGP.cpp:64` | `Eigen::SelfAdjointEigenSolver` | bypass, host by design |
 
@@ -129,7 +129,7 @@ block, so `disjoint_sum_bcast` replicates the matrix under MPI):
 | Layer | Functions | Notes |
 |---|---|---|
 | Orchestration | `CovarianceAssembly.cpp`: `assemblePairLocalCovariance`, `assembleSexpatCovFromGeometry`, `assembleCompositeJoint*`, `evaluateTrainingCovarianceMatrix`; `linalg/CollectiveAssembly.h: assembleCollectively` | tile placement by `LocalExecutor`, disjoint tile ownership; contractions use `CompensatedSum` with a fixed tile order |
-| `SexpatCF` | `buildCrossBlockGeometry`, `buildSharedKernel` (`parallelFor` over disjoint chunks, padded `exp` packets), `evaluateCrossBlockGeometry` (E-E, E-G from D1, G-G from D1, D2, D12), `calculateGradOfCovMatrix*`, directional variants, `SexpatCFHwy.cpp` | Highway and scalar `exp` can differ in the last bit; OpenMP on dK only inside the local-oracle scope |
+| `SexpatCF` | `buildCrossBlockGeometry`, `buildSharedKernel` (`parallelFor` over disjoint chunks of scalar `exp`), `evaluateCrossBlockGeometry` (E-E, E-G from D1, G-G from D1, D2, D12), `calculateGradOfCovMatrix*`, directional variants | every entry is the scalar `std::exp` of its own value; OpenMP on dK only inside the local-oracle scope |
 | `KernelOperator` compositions | `SexpatOperator` (long double accumulation), `ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance`, `AdditivePairKernel::configurationPairBlocks`, `SpeciesEnvironmentKernel::environmentBlocks` and `assemblePairs`, `ConditionedKernel` (Schur through ScaLAPACK or Cholesky) | virtual `covarianceBlock`, chart evaluation, species hash maps stay on the host |
 | Pair-local tiles | `PairLocalKernel.cpp: TileEvaluator::prepare, tile, directional, contract` | `(dof+1)^2` tiles from a pair list and weights; `exp(-s_t)` and outer products; the cheapest next device port |
 | Geometry | `auxiliary/Distance.cpp` (OpenMP above 4096 rows, Highway inner loops), `Gradient.cpp`, `InternalCoordinates.cpp` charts | pair enumeration, PBC, rotations and charts are host preprocessing |
@@ -147,7 +147,7 @@ HS-SVD, eigendecomposition and SVD, by size:
 | Size | Sites | Solver | Route |
 |---|---|---|---|
 | Thin SVD of the design, `nobs x N` | `StableBasis1D::factorize`, `StableBasisND::factorizeGPCartesian`, the randomized range finder, `factorizeKernelAppend`, `affineSpanBasis` | `BDCSVD`, `HouseholderQR` | bypass; `factorizeGPCartesianDistributed` goes through `distributed_thin_svd_tsqr` (`pdgesvd_` variants exist and the TSQR path is the one used) |
-| Dual-kernel eigen, order n | `factorizeKernel`, `factorizeKernelDistributed`, `factorizeKernelLapackRrr`, `factorizeNoisyKernel*`, `factorizeKernelAppend` | `dsyevr`, `CusolverEigh`, `TeamEigen`, `pdsyev*`, SLATE `heev`, `SelfAdjointEigenSolver` fallback | own dispatch chain (`fastAllEigenpairs`, `dispatchAllEigenpairs`) |
+| Dual-kernel eigen, order n | `factorizeKernel`, `factorizeKernelDistributed`, `factorizeKernelLapackRrr`, `factorizeNoisyKernel*`, `factorizeKernelAppend` | `TeamEigen` (`eigen_selfadjoint`) on the host, `CusolverEigh` at one rank in library mode when a GPU is present, `pdsyev*` or SLATE `heev` from order 1 across ranks when unconstrained reductions are enabled | own dispatch chain (`fastAllEigenpairs`, `dispatchAllEigenpairs`) |
 | Hyperparameter and Laplace spectra | `Optimize.cpp`, `LaplaceINLA.cpp`, `ARDGridSearch.cpp`, `BayesianModelAveraging.cpp`, `IterGP.cpp` | `SelfAdjointEigenSolver` | bypass |
 | Iterative | `linop/Krylov.*` (Lanczos variance cache, stochastic Lanczos quadrature), `quantum/SpectralDeterminant.h` | matvec plus a small `SelfAdjointEigenSolver` on the tridiagonal | linop; host |
 | 3N x 3N, k x k, 3 x 3 | IRC, dimer, NEB, `AtomicDimer.cpp` (`RayleighRitz.h`), curvature spectra, Kabsch | `SelfAdjointEigenSolver`, `JacobiSVD`, `GeneralizedSelfAdjointEigenSolver` (one site) | bypass; host by design |
@@ -258,8 +258,8 @@ that the backend interface does not yet name (section 6).
 * Small dense solves (k x k, 3N x 3N, Rayleigh-Ritz, arrowhead): too small to
   amortise a launch, and the spectral post-processing branches on the result.
 * HS-SVD and the large symmetric eigensolvers until a backend implements
-  `eigh` and thin SVD; they keep their own dispatch (dsyevr, dsbevd,
-  cuSOLVER eigh).
+  `eigh` and thin SVD; they keep their own dispatch (Eigen self-adjoint,
+  cuSOLVER eigh, pdsyev from order 1).
 * Anything that must equal the serial Eigen bits (`SerialEqual`), by
   declaration.
 

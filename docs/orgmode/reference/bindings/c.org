@@ -389,7 +389,7 @@ point. The values come from this program on the Eigen build.
 
 #+DOC_OUTPUT:
 #+begin_example
-observations 6, lengthscales 1, fit stop: library
+observations 6, lengthscales 1, fit stop: <reason>
 E exact -0.89097 predicted -0.89697 variance 1.44e-04
 dE/dx2 exact 2.21169 predicted 2.27691
 variance at separation 3.0: 4.87e+00
@@ -921,11 +921,12 @@ the =gprn= GP settings. It rejects a GP mode only when =n_coords= is not
 a multiple of 3, returning =NULL= with =GPR_ERR_INVALID_ARG= and the
 message =kGpModeWithoutGp=. =gpr_neb_search_potential= requires a positive
 multiple of 3 for every mode, and a non-null =box= and =atomic_nrs=; a GP
-mode then builds atoms from =atomic_nrs= and calls
-=gpr_neb_search_gp_potential=. Both reject =GPR_NEB_GP_LOCAL= and mode
-value 6 with =GPR_ERR_INVALID_ARG= and the messages =kLocalModeEntry= and
-=kStringModeEntry=. On the potential entry the length check runs first, so
-a local mode or mode value 6 whose length is not a multiple of 3 fails
+mode then builds all-moving atoms from =atomic_nrs=, with one atom type per
+element in order of first appearance as the =gprn= NEB reader assigns them,
+and calls =gpr_neb_search_gp_potential=. Both reject =GPR_NEB_GP_LOCAL= and
+mode value 6 with =GPR_ERR_INVALID_ARG= and the messages =kLocalModeEntry=
+and =kStringModeEntry=. On the potential entry the length check runs first,
+so a local mode or mode value 6 whose length is not a multiple of 3 fails
 that check instead.
 =GPR_NEB_STANDARD=, =GPR_NEB_AIE= and =GPR_NEB_OIE= on =gpr_neb_search=
 accept any positive =n_coords=, including a length that is not a multiple

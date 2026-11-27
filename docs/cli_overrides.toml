@@ -67,7 +67,7 @@ A compiled backend can still need an external calculator library or a model file
 `--potential-config` takes a Cap'n Proto `PotentialConfig` message; a TOML file carries the same message under `[oracle]`, see {doc}`/reference/config_keys`.
 Both drivers default `--potential` to the built-in Lennard-Jones oracle (`lj`). Production calculations should still pass the potential explicitly.
 
-When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-rrr` to `false` after parsing, because `libnwchemc` exports LAPACK symbols that clash with the dual-RRR eigensolve.
+When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-rrr` to `false` after parsing. The host eigensolver is Eigen's self-adjoint solver on either setting of that flag.
 """
 verify = [
   "main_neb.cpp::if (cli.potential == \"nwchem\") {",

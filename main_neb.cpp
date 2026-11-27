@@ -322,6 +322,8 @@ struct CliArgs {
     uint64_t lbfgs_sketch_seed = 1;  // --neb-lbfgs-sketch-seed
     int lbfgs_sketch_h0_rank = 0;  // --neb-lbfgs-sketch-h0-rank (0 = scalar H0)
     double lbfgs_sketch_h0_eps = 1e-3;  // --neb-lbfgs-sketch-h0-eps
+    // Matches GPNEBConfig::kDefaultLbfgsNewtonAgreement.
+    double lbfgs_newton_agreement = 2.0;  // --neb-lbfgs-newton-agreement
     int reparam_period = 0;             // --neb-reparam-period (compat)
     double reparam_tol = -1.0;          // --neb-reparam-tol (compat)
     bool eon_inner_mode = false;        // --neb-eon-inner-mode
@@ -879,8 +881,12 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Runtime", "--linalg-mode <reproducible|library>",
      "Distributed factorization: reproducible runs the tile-ordered kernels "
      "(same bits at every rank and thread count), library calls the "
-     "ScaLAPACK/SLATE routines. In-process Eigen and BLAS products remain "
-     "single-threaded in both modes. Default reproducible."},
+     "ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's "
+     "self-adjoint solver on the host in both modes. Library mode uses "
+     "cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from "
+     "order 1 across ranks when unconstrained reductions are enabled. "
+     "In-process Eigen and BLAS products remain single-threaded in both "
+     "modes. Default reproducible."},
     {"Runtime", "--oracle-batch-chunk <K>",
      "Oracle points per batch chunk shared out over the MPI ranks: 0 "
      "evaluates every point a rank owns in one call, K cuts a step into "
@@ -963,6 +969,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Sketched H0 rank; 0 uses a scalar H0. Default 0."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-sketch-h0-eps <eps>",
      "Sketched H0 regularization. Default 1e-3."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-newton-agreement <eV/A>",
+     "Force residual above which a 1/kappa step undershoots the Newton "
+     "step and the configured band trust is kept. Default 2.0."},
     // -- OCINEB / MMF burst -------------------------------------------
     {"OCINEB / MMF burst", "--use-mmf <bool>",
      "Enable the OCINEB dimer-burst controller on the CI image. Default "
@@ -1348,8 +1357,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Randomized sketch size for the dual eigendecomposition; 0 "
      "disables sketching. Default 0."},
     {"GP model", "--gp-hssvd-dual-lapack-rrr <bool>",
-     "Use LAPACK RRR for the dual eigendecomposition (production "
-     "default). Default true."},
+     "Dual eigendecomposition with the arrowhead border and the value-range "
+     "cut. The host solver is Eigen's self-adjoint solver; cuSOLVER is used "
+     "at one rank when a GPU is present. The flag name is historical. "
+     "Default true."},
     {"GP model", "--gp-hssvd-local-active-set-size N",
      "Local active-set size for per-image HS-SVD; 0 uses the default. "
      "Default 0."},
@@ -1890,6 +1901,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.lbfgs_sketch_seed = neb_cfg.lbfgs_sketch_seed;
     a.lbfgs_sketch_h0_rank = neb_cfg.lbfgs_sketch_h0_rank;
     a.lbfgs_sketch_h0_eps = neb_cfg.lbfgs_sketch_h0_eps;
+    a.lbfgs_newton_agreement = neb_cfg.lbfgs_newton_agreement;
     a.reparam_period = neb_cfg.reparam_period;
     a.reparam_tol = neb_cfg.reparam_tol;
     a.eon_inner_mode = neb_cfg.eon_inner_mode;
@@ -2281,6 +2293,7 @@ CliArgs parseCli(int argc, char** argv)
     u64Opt("--neb-lbfgs-sketch-seed", a.lbfgs_sketch_seed);
     intOpt("--neb-lbfgs-sketch-h0-rank", a.lbfgs_sketch_h0_rank);
     doubleOpt("--neb-lbfgs-sketch-h0-eps", a.lbfgs_sketch_h0_eps);
+    doubleOpt("--neb-lbfgs-newton-agreement", a.lbfgs_newton_agreement);
 
     // -- OCINEB / MMF burst --
     boolOpt("--use-mmf", a.use_mmf);
@@ -2652,6 +2665,8 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << "--max-iterations must be nonnegative\n";
         std::exit(1);
     }
+    gpr::neb::GPNEBConfig::requireLbfgsNewtonAgreement(
+        a.lbfgs_newton_agreement);
     gpr::detail::validateRigidNullDeflationConfiguration(
         a.use_rigid_null_deflation, a.principled_nugget);
     if (!a.dump_cli_args && (!a.reactant_file || !a.product_file)) {
@@ -2759,6 +2774,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("lbfgs_sketch_seed", std::to_string(a.lbfgs_sketch_seed));
     add("lbfgs_sketch_h0_rank", std::to_string(a.lbfgs_sketch_h0_rank));
     add("lbfgs_sketch_h0_eps", dstr(a.lbfgs_sketch_h0_eps));
+    add("lbfgs_newton_agreement", dstr(a.lbfgs_newton_agreement));
     add("reparam_period", std::to_string(a.reparam_period));
     add("reparam_tol", dstr(a.reparam_tol));
     add("eon_inner_mode", bstr(a.eon_inner_mode));
@@ -4008,6 +4024,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.lbfgs_sketch_seed = cli.lbfgs_sketch_seed;
     config.lbfgs_sketch_h0_rank = cli.lbfgs_sketch_h0_rank;
     config.lbfgs_sketch_h0_eps = cli.lbfgs_sketch_h0_eps;
+    config.lbfgs_newton_agreement = cli.lbfgs_newton_agreement;
     config.reparam_period = cli.reparam_period;
     config.reparam_tol = cli.reparam_tol;
     config.eon_inner_mode = cli.eon_inner_mode;
@@ -4191,6 +4208,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     // choice for their joint NLML objective. Every other profile, with the
     // flag omitted, uses rgmin L-BFGS. INLA's exact Hessian does not return
     // inside the campaign wall on the larger cells.
+    bool hyperparameter_mode_chosen = false;
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode == nullptr &&
         !gpr::usesClassicJointEnergyForcePrior(config.model_profile)) {
@@ -4198,14 +4216,20 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
             gpr::HyperparameterOptimizationMode::RGMIN_OPT;
         config.rgmin_method = RGMIN_LBFGS;
         config.rgmin_method_set = true;
-    } else
+        hyperparameter_mode_chosen = true;
+    }
 #endif
-    {
-        config.hyperparameter_mode =
-            cli.hyperparameter_mode == nullptr &&
-                    gpr::usesClassicJointEnergyForcePrior(config.model_profile)
-                ? gpr::HyperparameterOptimizationMode::SCG
-                : parseHyperparameterMode(cli.hyperparameter_mode);
+    if (!hyperparameter_mode_chosen) {
+        // No named solver, and no rgmin on this build (or a classic profile,
+        // which keeps SCG). parseHyperparameterMode(nullptr) is INLA, and
+        // that Hessian does not return on the larger cells.
+        if (cli.hyperparameter_mode == nullptr) {
+            config.hyperparameter_mode =
+                gpr::HyperparameterOptimizationMode::SCG;
+        } else {
+            config.hyperparameter_mode =
+                parseHyperparameterMode(cli.hyperparameter_mode);
+        }
     }
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode != nullptr &&
@@ -4398,8 +4422,8 @@ static int runGprn(int argc, char** argv)
     gpr::linalg::configureKernelThreads(cli.kernel_threads);
     gpr::linalg::configureEnvironmentGpu(cli.environment_gpu_library);
     gpr::linalg::configureTrainingProductLibrary(cli.training_product_library);
-    // libnwchemc ships LAPACK symbols that clash with the dual-RRR
-    // eigensolve; force the Eigen dual path when the oracle is NWChem.
+    // The host eigensolver is Eigen's self-adjoint solver. This oracle still
+    // clears the historical dual-RRR flag.
     if (cli.potential == "nwchem") {
         cli.hssvd_dual_lapack_rrr = false;
     }
@@ -4731,7 +4755,8 @@ static int runGprn(int argc, char** argv)
                                    adaptive_so3_session,
                                    adaptive_so3_transition_enabled,
                                    nwchem_config, oracle_engine, engine_request,
-                                   engine_reported, model_digest, log_rank] {
+                                   engine_reported, model_digest, log_rank,
+                                   oracle_threads = cli.linalg_threads] {
         ::gpr::rgpot_abi::requireCompatibleLibrary();
         if (oracle_engine) {
             // One handle per factory call: the engine ABI makes no
@@ -4748,8 +4773,8 @@ static int runGprn(int argc, char** argv)
             pot::configureRgpotRuntime(native_request);
             std::string engine_error;
             pot::EngineBinding binding;
-            std::shared_ptr<pot::EnginePotential> engine =
-                pot::openEngine(engine_request, engine_error, &binding);
+            std::shared_ptr<pot::EnginePotential> engine = pot::openEngine(
+                engine_request, engine_error, &binding, oracle_threads);
             if (!engine) {
                 std::cerr << "oracle path engine: " << engine_error << "\n";
                 std::exit(1);
@@ -6109,40 +6134,43 @@ static int runGprn(int argc, char** argv)
                       << "\n";
             std::cout << "IRC time: 0s\n" << std::flush;
         } else {
-        const auto irc_start = std::chrono::steady_clock::now();
-        std::function<bool()> irc_budget;
-        const std::function<bool()>* irc_stop = nullptr;
-        if (wall_clock_limit) {
-            // Search, post-search certificates, and their oracle calls share
-            // the one absolute CLI deadline.
-            irc_budget = [wall_clock_limit]() {
-                return wall_clock_limit->reached();
-            };
-            irc_stop = &irc_budget;
-        }
-        if (result.path && result.max_energy_image > 0 &&
-            result.max_energy_image < result.path->numImages()) {
-            const Eigen::VectorXd& saddle =
-                result.path->image(result.max_energy_image).positions;
-            const Eigen::VectorXd& end_reactant = result.path->image(0).positions;
-            const Eigen::VectorXd& end_product =
-                result.path->image(result.path->numImages() - 1).positions;
-            const std::vector<int>& numbers =
-                saddle.size() ==
-                        3 * static_cast<Eigen::Index>(reactant.atomic_numbers.size())
-                    ? reactant.atomic_numbers
-                    : config.atomic_numbers;
-            if (saddle.allFinite() && end_reactant.size() == saddle.size() &&
-                end_product.size() == saddle.size() &&
-                static_cast<Eigen::Index>(numbers.size()) * 3 == saddle.size()) {
-                // Rows the search already evaluated. The certificate asks
-                // for the saddle stencil again, and for the deposited
-                // endpoints. Same bits, so the stored oracle answer is the
-                // value a new call would return.
-                std::vector<gpr::optim::KnownOracleRow> known_rows;
-                const auto remember =
-                    [&](const Eigen::VectorXd& position, double energy,
-                        const Eigen::VectorXd& gradient) {
+            const auto irc_start = std::chrono::steady_clock::now();
+            std::function<bool()> irc_budget;
+            const std::function<bool()>* irc_stop = nullptr;
+            if (wall_clock_limit) {
+                // Search, post-search certificates, and their oracle calls
+                // share the one absolute CLI deadline.
+                irc_budget = [wall_clock_limit]() {
+                    return wall_clock_limit->reached();
+                };
+                irc_stop = &irc_budget;
+            }
+            if (result.path && result.max_energy_image > 0 &&
+                result.max_energy_image < result.path->numImages()) {
+                const Eigen::VectorXd& saddle =
+                    result.path->image(result.max_energy_image).positions;
+                const Eigen::VectorXd& end_reactant =
+                    result.path->image(0).positions;
+                const Eigen::VectorXd& end_product =
+                    result.path->image(result.path->numImages() - 1).positions;
+                const std::vector<int>& numbers =
+                    saddle.size() == 3 * static_cast<Eigen::Index>(
+                                             reactant.atomic_numbers.size())
+                        ? reactant.atomic_numbers
+                        : config.atomic_numbers;
+                if (saddle.allFinite() &&
+                    end_reactant.size() == saddle.size() &&
+                    end_product.size() == saddle.size() &&
+                    static_cast<Eigen::Index>(numbers.size()) * 3 ==
+                        saddle.size()) {
+                    // Rows the search already evaluated. The certificate asks
+                    // for the saddle stencil again, and for the deposited
+                    // endpoints. Same bits, so the stored oracle answer is the
+                    // value a new call would return.
+                    std::vector<gpr::optim::KnownOracleRow> known_rows;
+                    const auto remember = [&](const Eigen::VectorXd& position,
+                                              double energy,
+                                              const Eigen::VectorXd& gradient) {
                         if (position.size() != saddle.size() ||
                             gradient.size() != saddle.size() ||
                             !position.allFinite() || !gradient.allFinite() ||
@@ -6158,150 +6186,159 @@ static int runGprn(int argc, char** argv)
                         row.gradient = gradient;
                         known_rows.push_back(std::move(row));
                     };
-                if (result.force_stop_positions.rows() == saddle.size() &&
-                    result.force_stop_gradients.rows() ==
-                        result.force_stop_positions.cols() &&
-                    result.force_stop_gradients.cols() == saddle.size() &&
-                    result.force_stop_energies.size() ==
-                        result.force_stop_positions.cols()) {
-                    for (Eigen::Index col = 0;
-                         col < result.force_stop_positions.cols(); ++col) {
-                        remember(result.force_stop_positions.col(col),
-                                 result.force_stop_energies(col),
-                                 result.force_stop_gradients.row(col)
-                                     .transpose());
-                    }
-                }
-                for (int image = 0; image < result.path->numImages(); ++image) {
-                    const auto& bead = result.path->image(image);
-                    if (!bead.evaluated) continue;
-                    remember(bead.positions, bead.energy, bead.gradient);
-                }
-                // The search may already have accepted a model Hessian in
-                // place of a measured stencil. The certificate uses it for
-                // the initial direction only when the true force agrees
-                // the direction is imaginary; the minima and the bond
-                // graph are still read from the true surface. A complete
-                // measured stencil is already the answer, so the model is
-                // not built.
-                Eigen::MatrixXd model_hessian;
-                const Eigen::MatrixXd* model_hessian_ptr = nullptr;
-                const double hessian_step = gpr::optim::defaultStencilStep();
-                const auto row_held = [&](const Eigen::VectorXd& position) {
-                    for (const gpr::optim::KnownOracleRow& row : known_rows) {
-                        if (wall_clock_limit &&
-                            wall_clock_limit->reached())
-                            return false;
-                        if (row.position.size() != position.size()) continue;
-                        if (std::memcmp(row.position.data(), position.data(),
-                                        sizeof(double) *
-                                            static_cast<std::size_t>(
-                                                position.size())) == 0)
-                            return true;
-                    }
-                    return false;
-                };
-                const Eigen::MatrixXd* held_directions =
-                    result.force_stop_directions.rows() == saddle.size()
-                        ? &result.force_stop_directions
-                        : nullptr;
-                const Eigen::MatrixXd saddle_points =
-                    gpr::optim::centralDifferencePoints(
-                        saddle, hessian_step,
-                        gpr::optim::ircStencilDirections(
-                            saddle,
-                            gpr::optim::massesFromAtomicNumbers(numbers),
-                            held_directions, config.vibrational_stencil));
-                bool stencil_held = saddle_points.cols() > 0;
-                for (Eigen::Index j = 0;
-                     j < saddle_points.cols() && stencil_held; ++j)
-                    stencil_held = row_held(saddle_points.col(j));
-                const bool model_saddle = cli.irc_saddle_hessian == "model";
-                if (model_saddle && !stencil_held && session_owner &&
-                    !(wall_clock_limit && wall_clock_limit->reached())) {
-                    try {
-                        auto apply = session_owner->gp.prepareMeanHessian(
-                            saddle.transpose());
-                        if (apply) {
-                            model_hessian.resize(saddle.size(), saddle.size());
-                            Eigen::VectorXd column;
-                            bool ok = true;
-                            for (Eigen::Index j = 0; j < saddle.size(); ++j) {
-                                if ((wall_clock_limit &&
-                                     wall_clock_limit->reached()) ||
-                                    !apply(Eigen::VectorXd::Unit(saddle.size(),
-                                                                 j),
-                                           column) ||
-                                    column.size() != saddle.size() ||
-                                    !column.allFinite()) {
-                                    ok = false;
-                                    break;
-                                }
-                                model_hessian.col(j) = column;
-                            }
-                            if (ok) model_hessian_ptr = &model_hessian;
+                    if (result.force_stop_positions.rows() == saddle.size() &&
+                        result.force_stop_gradients.rows() ==
+                            result.force_stop_positions.cols() &&
+                        result.force_stop_gradients.cols() == saddle.size() &&
+                        result.force_stop_energies.size() ==
+                            result.force_stop_positions.cols()) {
+                        for (Eigen::Index col = 0;
+                             col < result.force_stop_positions.cols(); ++col) {
+                            remember(result.force_stop_positions.col(col),
+                                     result.force_stop_energies(col),
+                                     result.force_stop_gradients.row(col)
+                                         .transpose());
                         }
-                    } catch (const std::exception&) {
-                        model_hessian_ptr = nullptr;
                     }
-                }
-                gpr::optim::RelaxedEndpointCache endpoint_cache;
-                endpoint_report = gpr::optim::reportEndpointConnectivity(
-                    saddle, gpr::optim::massesFromAtomicNumbers(numbers),
-                    config.conv_tol, end_reactant, end_product, numbers,
-                    [&](const Eigen::VectorXd& position) {
-                        return oracle(position);
-                    },
-                    &endpoint_cache, gpr::optim::defaultStencilStep(), irc_stop,
-                    &known_rows, model_hessian_ptr, held_directions,
-                    config.vibrational_stencil);
-                std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
-                          << "\n";
-                if (endpoint_report.unresolved && wall_clock_limit &&
-                    wall_clock_limit->reached())
-                    std::cout << "wall-clock limit reached\n";
-                if (endpoint_report.measured_index) {
-                    std::cout << "[irc] measured saddle hessian: negative="
-                              << endpoint_report.index_negative
-                              << " unresolved="
-                              << endpoint_report.index_unresolved
-                              << " calls=" << endpoint_report.index_calls
-                              << " first_order="
-                              << (endpoint_report.index_first_order ? 1 : 0)
-                              << " higher_order="
-                              << (endpoint_report.index_higher_order ? 1 : 0)
+                    for (int image = 0; image < result.path->numImages();
+                         ++image) {
+                        const auto& bead = result.path->image(image);
+                        if (!bead.evaluated) continue;
+                        remember(bead.positions, bead.energy, bead.gradient);
+                    }
+                    // The search may already have accepted a model Hessian in
+                    // place of a measured stencil. The certificate uses it for
+                    // the initial direction only when the true force agrees
+                    // the direction is imaginary; the minima and the bond
+                    // graph are still read from the true surface. A complete
+                    // measured stencil is already the answer, so the model is
+                    // not built.
+                    Eigen::MatrixXd model_hessian;
+                    const Eigen::MatrixXd* model_hessian_ptr = nullptr;
+                    const double hessian_step =
+                        gpr::optim::defaultStencilStep();
+                    const auto row_held = [&](const Eigen::VectorXd& position) {
+                        for (const gpr::optim::KnownOracleRow& row:
+                             known_rows) {
+                            if (wall_clock_limit && wall_clock_limit->reached())
+                                return false;
+                            if (row.position.size() != position.size())
+                                continue;
+                            if (std::memcmp(
+                                    row.position.data(), position.data(),
+                                    sizeof(double) * static_cast<std::size_t>(
+                                                         position.size())) == 0)
+                                return true;
+                        }
+                        return false;
+                    };
+                    const Eigen::MatrixXd* held_directions =
+                        result.force_stop_directions.rows() == saddle.size()
+                            ? &result.force_stop_directions
+                            : nullptr;
+                    const Eigen::MatrixXd saddle_points =
+                        gpr::optim::centralDifferencePoints(
+                            saddle, hessian_step,
+                            gpr::optim::ircStencilDirections(
+                                saddle,
+                                gpr::optim::massesFromAtomicNumbers(numbers),
+                                held_directions, config.vibrational_stencil));
+                    bool stencil_held = saddle_points.cols() > 0;
+                    for (Eigen::Index j = 0;
+                         j < saddle_points.cols() && stencil_held; ++j)
+                        stencil_held = row_held(saddle_points.col(j));
+                    const bool model_saddle = cli.irc_saddle_hessian == "model";
+                    if (model_saddle && !stencil_held && session_owner &&
+                        !(wall_clock_limit && wall_clock_limit->reached())) {
+                        try {
+                            auto apply = session_owner->gp.prepareMeanHessian(
+                                saddle.transpose());
+                            if (apply) {
+                                model_hessian.resize(saddle.size(),
+                                                     saddle.size());
+                                Eigen::VectorXd column;
+                                bool ok = true;
+                                for (Eigen::Index j = 0; j < saddle.size();
+                                     ++j) {
+                                    if ((wall_clock_limit &&
+                                         wall_clock_limit->reached()) ||
+                                        !apply(Eigen::VectorXd::Unit(
+                                                   saddle.size(), j),
+                                               column) ||
+                                        column.size() != saddle.size() ||
+                                        !column.allFinite()) {
+                                        ok = false;
+                                        break;
+                                    }
+                                    model_hessian.col(j) = column;
+                                }
+                                if (ok) model_hessian_ptr = &model_hessian;
+                            }
+                        } catch (const std::exception&) {
+                            model_hessian_ptr = nullptr;
+                        }
+                    }
+                    gpr::optim::RelaxedEndpointCache endpoint_cache;
+                    endpoint_report = gpr::optim::reportEndpointConnectivity(
+                        saddle, gpr::optim::massesFromAtomicNumbers(numbers),
+                        config.conv_tol, end_reactant, end_product, numbers,
+                        [&](const Eigen::VectorXd& position) {
+                            return oracle(position);
+                        },
+                        &endpoint_cache, gpr::optim::defaultStencilStep(),
+                        irc_stop, &known_rows, model_hessian_ptr,
+                        held_directions, config.vibrational_stencil);
+                    std::cout << gpr::optim::formatEndpointConnectivity(
+                                     endpoint_report)
                               << "\n";
-                    std::cout << "Vibrational index gate: negative="
-                              << endpoint_report.index_negative
-                              << " unresolved="
-                              << endpoint_report.index_unresolved
-                              << " resolution="
-                              << endpoint_report.index_resolution
-                              << " force_calls=" << endpoint_report.index_calls
-                              << " pass="
-                              << (endpoint_report.index_first_order ? "yes"
-                                                                   : "no")
-                              << "\n";
-                }
-                if (endpoint_report.reported && writer_rank == 0) {
-                    const std::string irc_dir =
-                        archive_dir.empty() ? std::string(".") : archive_dir;
-                    const std::string irc_path = irc_dir + "/irc_certificate.txt";
-                    if (!gpr::optim::writeIrcCertificate(
-                            irc_path, endpoint_report, numbers)) {
-                        std::cout << "IRC certificate record failed: " << irc_path
-                                  << "\n";
-                    } else {
-                        std::cout << "IRC certificate record: " << irc_path
-                                  << "\n";
+                    if (endpoint_report.unresolved && wall_clock_limit &&
+                        wall_clock_limit->reached())
+                        std::cout << "wall-clock limit reached\n";
+                    if (endpoint_report.measured_index) {
+                        std::cout
+                            << "[irc] measured saddle hessian: negative="
+                            << endpoint_report.index_negative << " unresolved="
+                            << endpoint_report.index_unresolved
+                            << " calls=" << endpoint_report.index_calls
+                            << " first_order="
+                            << (endpoint_report.index_first_order ? 1 : 0)
+                            << " higher_order="
+                            << (endpoint_report.index_higher_order ? 1 : 0)
+                            << "\n";
+                        std::cout
+                            << "Vibrational index gate: negative="
+                            << endpoint_report.index_negative << " unresolved="
+                            << endpoint_report.index_unresolved
+                            << " resolution="
+                            << endpoint_report.index_resolution
+                            << " force_calls=" << endpoint_report.index_calls
+                            << " pass="
+                            << (endpoint_report.index_first_order ? "yes"
+                                                                  : "no")
+                            << "\n";
+                    }
+                    if (endpoint_report.reported && writer_rank == 0) {
+                        const std::string irc_dir = archive_dir.empty()
+                                                        ? std::string(".")
+                                                        : archive_dir;
+                        const std::string irc_path =
+                            irc_dir + "/irc_certificate.txt";
+                        if (!gpr::optim::writeIrcCertificate(
+                                irc_path, endpoint_report, numbers)) {
+                            std::cout
+                                << "IRC certificate record failed: " << irc_path
+                                << "\n";
+                        } else {
+                            std::cout << "IRC certificate record: " << irc_path
+                                      << "\n";
+                        }
                     }
                 }
             }
-        }
-        irc_seconds = std::chrono::duration<double>(
-                          std::chrono::steady_clock::now() - irc_start)
-                          .count();
-        std::cout << "IRC time: " << irc_seconds << "s\n" << std::flush;
+            irc_seconds = std::chrono::duration<double>(
+                              std::chrono::steady_clock::now() - irc_start)
+                              .count();
+            std::cout << "IRC time: " << irc_seconds << "s\n" << std::flush;
         }
         // A walk that did not converge does not withdraw a saddle the
         // force and index certificates already accepted. A finished walk

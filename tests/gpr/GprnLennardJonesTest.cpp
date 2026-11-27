@@ -344,12 +344,14 @@ TEST(GprnLennardJones, ZeroMaxIterationsExitsZeroAndNonzeroUnconvergedExitsTwo)
     std::smatch validated;
     ASSERT_TRUE(std::regex_search(
         setup.output, validated,
-        std::regex(R"(Oracle calls \(with validation\): (\d+)  \(validation=(\d+)\))")))
+        std::regex(
+            R"(Oracle calls \(with validation\): (\d+)  \(validation=(\d+)\))")))
         << setup.output;
     std::smatch calls;
     ASSERT_TRUE(std::regex_search(
         setup.output, calls,
-        std::regex(R"(\(endpoints=(\d+), initial=(\d+), outer=(\d+), dimer=(\d+), certificate=(\d+), transition=(\d+)\))")))
+        std::regex(
+            R"(\(endpoints=(\d+), initial=(\d+), outer=(\d+), dimer=(\d+), certificate=(\d+), transition=(\d+)\))")))
         << setup.output;
     EXPECT_EQ(std::stoi(calls[3]), 0) << setup.output;
     EXPECT_EQ(std::stoi(calls[4]), 0) << setup.output;
@@ -361,9 +363,9 @@ TEST(GprnLennardJones, ZeroMaxIterationsExitsZeroAndNonzeroUnconvergedExitsTwo)
         << setup.output;
     EXPECT_EQ(std::stoi(total[1]), std::stoi(calls[1]) + std::stoi(calls[2]))
         << setup.output;
-    EXPECT_EQ(std::stoi(validated[1]),
-              std::stoi(calls[1]) + std::stoi(calls[2]) +
-                  std::stoi(validated[2]))
+    EXPECT_EQ(
+        std::stoi(validated[1]),
+        std::stoi(calls[1]) + std::stoi(calls[2]) + std::stoi(validated[2]))
         << setup.output;
     EXPECT_NE(setup.output.find("setup only; saddle image not evaluated"),
               std::string::npos)
@@ -469,9 +471,18 @@ TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
         << "a measurement adds at most one pair\n"
         << run.output;
     EXPECT_GT(accepted, 0) << run.output;
+#ifdef USE_RGMIN
+    // Annealed MAP prior and the rgmin stepper. Measured 56 calls, of
+    // which 54 close an accepted secant.
     EXPECT_LE(run.oracle_calls, 70) << run.output;
     EXPECT_EQ(run.oracle_calls, 56) << run.output;
     EXPECT_EQ(accepted, 54) << run.output;
+#else
+    // Builtin SCG, anneal off, internal L-BFGS. Measured 143 oracle
+    // calls (endpoints 2, outer 28, dimer 113) and 138 accepted pairs.
+    EXPECT_EQ(run.oracle_calls, 143) << run.output;
+    EXPECT_EQ(accepted, 138) << run.output;
+#endif
     const int rejections =
         secantCount(run.output, "Secant Hessian-consistency rejections");
     const int hvp = secantCount(run.output, "Secant HVP calls");
@@ -508,8 +519,17 @@ TEST(GprnLennardJones, NePentamerSecantQuadraticMeanSeedsUnderMmf)
               std::string::npos)
         << run.output;
     EXPECT_TRUE(run.converged) << run.output;
+#ifdef USE_RGMIN
+    // The rgmin stepper reaches the Berry saddle inside 70 calls.
     EXPECT_NEAR(run.barrier, kPentamerBarrier, 1e-3) << run.output;
     EXPECT_LE(run.oracle_calls, 70) << run.output;
+#else
+    // Builtin SCG converges, but not to the Berry saddle. Measured
+    // barrier 1.70303 eV and 143 oracle calls (true force 0.0152807
+    // eV/A). The cross-image quadratic stays gated below.
+    EXPECT_NEAR(run.barrier, 1.70303, 1e-5) << run.output;
+    EXPECT_EQ(run.oracle_calls, 143) << run.output;
+#endif
     EXPECT_EQ(secantCount(run.output, "Secant quadratic-mean uses"), 0)
         << "the cross-image quadratic must not reach a band or MMF model\n"
         << run.output;

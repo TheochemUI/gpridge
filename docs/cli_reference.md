@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 300 flags.
+The page lists 301 flags.
 
 ## Build and invoke
 
@@ -92,7 +92,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--linalg-threads <N>` | int | `1` | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
-| `--linalg-mode <reproducible\|library>` | choice | `reproducible` | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. In-process Eigen and BLAS products remain single-threaded in both modes. |
+| `--linalg-mode <reproducible\|library>` | choice | `reproducible` | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's self-adjoint solver on the host in both modes. Library mode uses cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained reductions are enabled. In-process Eigen and BLAS products remain single-threaded in both modes. |
 | `--oracle-batch-chunk <K>` | int | `0` | Oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K. |
 | `--kernel-threads <N>` | int | `1` | Independent kernel-block threads per MPI rank. Requires linalg-threads 1. |
 | `--environment-gpu-library <PATH>` | path | unset | stdpar GPU library for environment GP fitting and prediction. |
@@ -153,6 +153,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--neb-lbfgs-sketch-seed <N>` | int | `1` | RNG seed for the sketched Hessian. |
 | `--neb-lbfgs-sketch-h0-rank <N>` | int | `0` | Sketched H0 rank; 0 uses a scalar H0. |
 | `--neb-lbfgs-sketch-h0-eps <eps>` | float | `1e-3` | Sketched H0 regularization. |
+| `--neb-lbfgs-newton-agreement <eV/A>` | float | `2.0` | Force residual above which a 1/kappa step undershoots the Newton step and the configured band trust is kept. |
 
 ## OCINEB / MMF burst
 
@@ -279,7 +280,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-hssvd-objective-contractions <bool>` | bool | `true` | Use HS-SVD contractions in the hyperparameter objective. |
 | `--gp-hssvd-dual-chop-tol <tol>` | float | `1e-6` | Spectrum-rank truncation tolerance for the dual HS-SVD basis. |
 | `--gp-hssvd-dual-randomized-sketch <N>` | int | `0` | Randomized sketch size for the dual eigendecomposition; 0 disables sketching. |
-| `--gp-hssvd-dual-lapack-rrr <bool>` | bool | `true` | Use LAPACK RRR for the dual eigendecomposition (production default). |
+| `--gp-hssvd-dual-lapack-rrr <bool>` | bool | `true` | Dual eigendecomposition with the arrowhead border and the value-range cut. The host solver is Eigen's self-adjoint solver; cuSOLVER is used at one rank when a GPU is present. The flag name is historical. |
 | `--gp-hssvd-local-active-set-size <N>` | int | `0` | Local active-set size for per-image HS-SVD; 0 uses the default. |
 | `--gp-hssvd-local-posterior-active-set-size <N>` | int | `0` | Local posterior active-set size; 0 uses the default. |
 | `--neb-per-image-min-train <N>` | int | `3` | Minimum training points before a per-image local GP activates. |
@@ -366,7 +367,7 @@ A compiled backend can still need an external calculator library or a model file
 `--potential-config` takes a Cap'n Proto `PotentialConfig` message; a TOML file carries the same message under `[oracle]`, see {doc}`/reference/config_keys`.
 Both drivers default `--potential` to the built-in Lennard-Jones oracle (`lj`). Production calculations should still pass the potential explicitly.
 
-When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-rrr` to `false` after parsing, because `libnwchemc` exports LAPACK symbols that clash with the dual-RRR eigensolve.
+When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-rrr` to `false` after parsing. The host eigensolver is Eigen's self-adjoint solver on either setting of that flag.
 
 ## Output / report
 
