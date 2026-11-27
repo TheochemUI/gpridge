@@ -1733,17 +1733,7 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
             principledKappaMaxDefault(),
             /*gradient_enhanced=*/true);
 
-    // Scalar Eigen factors this near-singular block in an order whose
-    // retired central difference (cbrt(eps)) sits 1.15e-6 off the closed
-    // form. The same products in long double are a compensated sum: the
-    // energy and its derivative share that factor, and the difference
-    // falls back inside 1e-6. Packet Eigen already did, which is why the
-    // vectorized build passes the same source.
-    using LongMatrix =
-        Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
-    using LongVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
-    const LongMatrix K_JJ_ld = K_JJ.cast<long double>();
-    const Eigen::LLT<LongMatrix> llt(K_JJ_ld);
+    const Eigen::LLT<EigenMatrix> llt(K_JJ);
     if (llt.info() != Eigen::Success) {
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -1763,28 +1753,24 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
     // Sigma = K_ii - K_iJ (K_JJ)^-1 K_Ji + total_sigma2 I (the "+ noise"
     // term matches predicting y, not the latent f, the same convention the
     // global LOO path uses for its C = K + sigma2 I).
-    const LongMatrix K_iJ_ld = K_iJ.cast<long double>();
-    const LongMatrix K_ii_ld = K_ii.cast<long double>();
-    const LongVector y_J_ld = y_J.cast<long double>();
-    const LongVector y_i_ld = y_i.cast<long double>();
-    const LongVector alpha_J = llt.solve(y_J_ld);
-    const LongMatrix W = llt.solve(K_iJ_ld.transpose());
-    const LongVector mu_i = K_iJ_ld * alpha_J;
-    LongMatrix Sigma_i = K_ii_ld - K_iJ_ld * W;
-    Sigma_i.diagonal().array() += static_cast<long double>(total_sigma2);
+    const Eigen::VectorXd alpha_J = llt.solve(y_J);
+    const EigenMatrix W = llt.solve(K_iJ.transpose());
+    const Eigen::VectorXd mu_i = K_iJ * alpha_J;
+    EigenMatrix Sigma_i = K_ii - K_iJ * W;
+    Sigma_i.diagonal().array() += total_sigma2;
 
-    long double nlp = 0.0L;
-    const long double log_two_pi = std::log(2.0L * std::acos(-1.0L));
-    for (Eigen::Index r = 0; r < y_i_ld.size(); ++r) {
-        const long double v = Sigma_i(r, r);
-        if (!(v > 0.0L) || !std::isfinite(v)) {
+    double nlp = 0.0;
+    const double log_two_pi = numerics::log(2.0 * std::acos(-1.0));
+    for (Eigen::Index r = 0; r < y_i.size(); ++r) {
+        const double v = Sigma_i(r, r);
+        if (!(v > 0.0) || !std::isfinite(v)) {
             return std::numeric_limits<double>::quiet_NaN();
         }
-        const long double resid = y_i_ld(r) - mu_i(r);
-        nlp += 0.5L * (log_two_pi + std::log(v) + resid * resid / v);
+        const double resid = y_i(r) - mu_i(r);
+        nlp += 0.5 * (log_two_pi + numerics::log(v) + resid * resid / v);
     }
     if (parameter_gradient == nullptr || parameter_gradient->size() == 0)
-        return static_cast<double>(nlp);
+        return nlp;
 
     // Neighbors stay at the current length scale. The radius cutoff is
     // piecewise smooth; off that kink the derivative is this contraction.
@@ -1827,35 +1813,32 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
         }
         dK_ii = 0.5 * (dK_ii + dK_ii.transpose().eval());
 
-        const LongMatrix dK_JJ_ld = dK_JJ.cast<long double>();
-        const LongMatrix dK_iJ_ld = dK_iJ.cast<long double>();
-        const LongMatrix dK_ii_ld = dK_ii.cast<long double>();
-        const LongVector d_alpha = -llt.solve(dK_JJ_ld * alpha_J);
-        const LongMatrix dW = llt.solve(dK_iJ_ld.transpose() - dK_JJ_ld * W);
-        const LongVector d_mu = dK_iJ_ld * alpha_J + K_iJ_ld * d_alpha;
-        const LongMatrix d_sigma = dK_ii_ld - dK_iJ_ld * W - K_iJ_ld * dW;
+        const Eigen::VectorXd d_alpha = -llt.solve(dK_JJ * alpha_J);
+        const EigenMatrix dW = llt.solve(dK_iJ.transpose() - dK_JJ * W);
+        const Eigen::VectorXd d_mu = dK_iJ * alpha_J + K_iJ * d_alpha;
+        const EigenMatrix d_sigma = dK_ii - dK_iJ * W - K_iJ * dW;
         if (!d_mu.allFinite() || !d_sigma.allFinite()) {
             return std::numeric_limits<double>::quiet_NaN();
         }
-        const long double d_noise =
+        const double d_noise =
             (theta_includes_likelihood_noise_ &&
              j + 1 == term_gradient.size() && term_gradient.size() > n_cov)
-                ? static_cast<long double>(likelihoodNoiseVariance())
-                : 0.0L;
-        long double d_nlp = 0.0L;
-        for (Eigen::Index r = 0; r < y_i_ld.size(); ++r) {
-            const long double v = Sigma_i(r, r);
-            const long double resid = y_i_ld(r) - mu_i(r);
-            const long double dv = d_sigma(r, r) + d_noise;
-            d_nlp += 0.5L * (1.0L - resid * resid / v) * (dv / v) -
+                ? likelihoodNoiseVariance()
+                : 0.0;
+        double d_nlp = 0.0;
+        for (Eigen::Index r = 0; r < y_i.size(); ++r) {
+            const double v = Sigma_i(r, r);
+            const double resid = y_i(r) - mu_i(r);
+            const double dv = d_sigma(r, r) + d_noise;
+            d_nlp += 0.5 * (1.0 - resid * resid / v) * (dv / v) -
                      (resid / v) * d_mu(r);
         }
         if (!std::isfinite(d_nlp))
             return std::numeric_limits<double>::quiet_NaN();
-        term_gradient(j) = static_cast<double>(d_nlp);
+        term_gradient(j) = d_nlp;
     }
     parameter_gradient->noalias() += term_gradient;
-    return static_cast<double>(nlp);
+    return nlp;
 }
 
 double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
