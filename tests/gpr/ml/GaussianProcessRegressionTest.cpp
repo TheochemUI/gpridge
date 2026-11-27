@@ -1463,6 +1463,65 @@ TEST_F(GaussianProcessRegressionTest, initializeCopiesRuntimeControls)
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       ReinitializeRejectsReportLevelWithoutChangingTheModel)
+{
+    gpr::InputParameters params;
+    params.report_level.value = 2;
+    params.gp_sigma2.value = 0.25;
+    params.jitter_sigma2.value = 0.125;
+    this->initialize(params, conf_info);
+    ASSERT_TRUE(this->initialized());
+    EXPECT_EQ(storedReportLevel(*this), 2);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.25);
+    EXPECT_DOUBLE_EQ(this->getJitterSigma2(), 0.125);
+
+    Eigen::VectorXd point(1);
+    point << 0.5;
+    Eigen::MatrixXd hessian(1, 1);
+    hessian << 7.0;
+    this->setConditionedHessian(point, hessian);
+    const auto positions = this->getAtomsConfig().positions;
+    const auto n_pt = this->getAtomsConfig().n_pt;
+    std::array<double, 9> cell{};
+    std::copy(std::begin(this->getAtomsConfig().cell),
+              std::end(this->getAtomsConfig().cell), cell.begin());
+
+    gpr::AtomsConfiguration replacement = conf_info;
+    replacement.n_pt = n_pt + 5;
+    replacement.positions.resize(1, 3);
+    replacement.positions.setConstant(42.0);
+    params.gp_nonperiodic.value = true;
+    params.gp_sigma2.value = 0.5;
+    params.jitter_sigma2.value = 0.5;
+
+    auto rejected = [&](int level) {
+        params.report_level.value = level;
+        EXPECT_THROW(this->initialize(params, replacement),
+                     std::invalid_argument);
+        EXPECT_TRUE(this->initialized());
+        EXPECT_EQ(storedReportLevel(*this), 2);
+        EXPECT_DOUBLE_EQ(this->getSigma2(), 0.25);
+        EXPECT_DOUBLE_EQ(this->getJitterSigma2(), 0.125);
+        EXPECT_EQ(this->getAtomsConfig().n_pt, n_pt);
+        EXPECT_EQ(this->getAtomsConfig().positions.size(), positions.size());
+        if (positions.size() != 0) {
+            EXPECT_DOUBLE_EQ((this->getAtomsConfig().positions - positions)
+                                 .cwiseAbs()
+                                 .maxCoeff(),
+                             0.0);
+        }
+        for (int index = 0; index < 9; ++index) {
+            EXPECT_DOUBLE_EQ(this->getAtomsConfig().cell[index], cell[index]);
+        }
+        Eigen::MatrixXd found;
+        ASSERT_TRUE(this->findConditionedHessian(point, found));
+        EXPECT_DOUBLE_EQ(found(0, 0), 7.0);
+    };
+    rejected(256);
+    rejected(-1);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        ZBLPriorMeanPredictsPhysicalMeanForZeroResidualTargets)
 {
     const gpr::AtomsConfiguration cfg = makeH2ZblConfig();

@@ -207,7 +207,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | --- | --- | --- | --- |
 | `--help` | flag | off | Show this help message and exit. |
 | `--version` | flag | off | Print version information. |
-| `--report-level <N>` | int | `2` | Verbosity of the GP fit and optimizer reports. Levels of 1 and above print optimizer progress and levels of 2 and above print more detail; a negative value is read as 0. The default of an unflagged run is 2, whereas the canonical dimer helper's own default is 1. |
+| `--report-level <N>` | int | `2` | Verbosity of the GP fit and optimizer reports. Levels of 1 and above print optimizer progress and levels of 2 and above print more detail. The value must be an integer in [0, 255]; a non-integer or a value outside that range is rejected. The default of an unflagged run is 2, whereas the canonical dimer helper's own default is 1. |
 | `--profile-dimer-times [<BOOL>]` | bool | `false` | Accumulate the wall time spent in the accurate potential, GP optimization, fixed-hyperparameter refreshes, GP prediction and mode search, and log a phase-timing summary at the end of the search. |
 | `--profile-energy-split [<BOOL>]` | bool | `false` | Time-split the energy prediction path. |
 | `--profile-gradient-split [<BOOL>]` | bool | `false` | Time-split the gradient prediction path. |

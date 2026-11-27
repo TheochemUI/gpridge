@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+#include <cstdint>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/io/FileManager.h"
@@ -24,6 +25,14 @@ class GaussianProcessRegressionTest : public gpr::GaussianProcessRegression,
 public:
     GaussianProcessRegressionTest();
     virtual ~GaussianProcessRegressionTest();
+
+    // report_level is private on the model. TEST_F subclasses are not
+    // friends, so the stored level is read from this friend.
+    static std::uint8_t storedReportLevel(
+        const gpr::GaussianProcessRegression& model)
+    {
+        return model.report_level;
+    }
 
     gpr::EigenMatrix x1;
     gpr::EigenMatrix x2;

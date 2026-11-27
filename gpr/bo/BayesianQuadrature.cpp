@@ -15,6 +15,7 @@
 #include <string>
 #include <utility>
 
+#include "gpr/auxiliary/IntegerParse.h"
 #include "gpr/bo/BayesianQuadratureMoments.h"
 #include "gpr/bo/SplitMix64.h"
 #include "gpr/bo/StationaryKernel.h"
@@ -397,10 +398,10 @@ public:
         if (config.quad_nodes < 0 || config.gl_max_panels < 0 ||
             config.max_iter <= 0 || !(config.tol_func > 0.0) ||
             !std::isfinite(config.tol_func) || !(config.tol_sol > 0.0) ||
-            !std::isfinite(config.tol_sol) || config.report_level < 0 ||
-            config.report_level > 2) {
+            !std::isfinite(config.tol_sol)) {
             throw std::invalid_argument("BQ numerical controls are invalid");
         }
+        (void)requireReportLevel(config.report_level);
     }
 
     [[nodiscard]] Eigen::VectorXd expandedLengthscales(
@@ -1249,8 +1250,7 @@ public:
         settings.common.max_iter = config_.max_iter;
         settings.common.tolerance_func = config_.tol_func;
         settings.common.tolerance_sol = config_.tol_sol;
-        settings.common.report_level =
-            static_cast<std::uint8_t>(config_.report_level);
+        settings.common.report_level = requireReportLevel(config_.report_level);
         funcmin::MapObjectiveConfig objective_config;
         objective_config.prior_weight = Eigen::VectorXd::Zero(parameter_count);
         objective_config.parameter_lower = parameter_lower;

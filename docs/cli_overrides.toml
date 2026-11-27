@@ -256,8 +256,8 @@ description = "How the SCG hyperparameter optimizer computes the directional cur
 verify = ["structures/Structures.h::NLML_HESSIAN_VECTOR = 2", "gpr/ml/gp/Helpers.h::if (value == \"nlml_hessian_vector\")", "structures/Structures.h::KeyValuePair<std::string> curvature_mode = {\"curvature_mode\", \"exact\"};", "main.cpp::parameters.curvature_mode.value = curvature_mode;"]
 
 [gprd.flag."--report-level"]
-description = "Verbosity of the GP fit and optimizer reports. Levels of 1 and above print optimizer progress and levels of 2 and above print more detail; a negative value is read as 0. The default of an unflagged run is 2, whereas the canonical dimer helper's own default is 1."
-verify = ["main.cpp::args.report_level = std::max(0, parseCliInt(value));", "gpr/ParameterDefaults.cpp::options.report_level = 2;", "gpr/ParameterDefaults.h::int report_level = 1;"]
+description = "Verbosity of the GP fit and optimizer reports. Levels of 1 and above print optimizer progress and levels of 2 and above print more detail. The value must be an integer in [0, 255]; a non-integer or a value outside that range is rejected. The default of an unflagged run is 2, whereas the canonical dimer helper's own default is 1."
+verify = ["main.cpp::gpr::requireReportLevel(parseCliInt(value))", "gpr/ParameterDefaults.cpp::options.report_level = 2;", "gpr/ParameterDefaults.h::int report_level = 1;"]
 
 [gprd.flag."--dimer-imspe-soft-threshold"]
 description = "Soft IMSPE threshold of the variance gate. When positive and the gate would call the oracle, the dimer scores the query by the force-specific IMSPE over its ring buffer of recent queries and uses the GP mean instead of an oracle call when the score is below this value. 0 leaves the soft gate disabled."

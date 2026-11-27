@@ -508,8 +508,8 @@ typedef struct {
     int max_iter;              /**< Max optimizer iterations. Default: 400 */
     double tol_func;           /**< Function tolerance. Default: 1e-3 */
     double tol_sol;            /**< Solution tolerance. Default: 1e-3 */
-    int report_level;          /**< 0=silent, 1=summary, 2=verbose, at most 255.
-                                    Default: 0 */
+    int report_level;          /**< Verbosity in [0, 255]: 0 silent, 1 summary,
+                                    2 verbose. Default: 0 */
     double tp_hyperprior_a; /**< TP inverse-gamma shape. Default: 1e-20 */
     double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
     int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */

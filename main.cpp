@@ -24,6 +24,7 @@
 #include "gpr/AtomicDimerExitStatus.h"
 #include "gpr/Enums.h"
 #include "gpr/ParameterDefaults.h"
+#include "gpr/auxiliary/IntegerParse.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
@@ -133,7 +134,7 @@ double parseCliDouble(std::string_view value)
 
 int parseCliInt(std::string_view value)
 {
-    return std::atoi(std::string(value).c_str());
+    return gpr::parseStrictInt(value);
 }
 
 bool parseCliBool(std::string_view flag, std::string_view value)
@@ -1404,11 +1405,8 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("N")
                    .help("report-level")
                    .handler([&](std::string_view value) {
-                       const int level = parseCliInt(value);
-                       if (level < 0 || level > 255)
-                           throw std::invalid_argument(
-                               "--report-level must be an integer in [0, 255]");
-                       args.report_level = level;
+                       args.report_level =
+                           gpr::requireReportLevel(parseCliInt(value));
                        args.report_level_provided = true;
                    }));
 

@@ -17,6 +17,7 @@
 
 #include "AtomicDimer.h"
 #include "gpr/Enums.h"
+#include "gpr/auxiliary/IntegerParse.h"
 #include "gpr/auxiliary/MinImage.h"
 
 namespace atmd {
@@ -41,8 +42,12 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
         !rotation_tolerance_in_range(parameters.T_anglerot_gp.value)) {
         throw std::invalid_argument("rotation tolerance must lie in (0, pi)");
     }
+    // External and self-owned paths both store the level in a uint8_t.
+    // The self-owned GP initialize is skipped when an external GP is
+    // attached, so the range is checked here before any write.
+    const auto level = gpr::requireReportLevel(parameters.report_level.value);
 
-    log_man.setEnabled(parameters.report_level.value >= 1);
+    log_man.setEnabled(level >= 1);
 
     phase_history_.clear();
     higher_order_restart_ = false;

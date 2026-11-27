@@ -51,6 +51,7 @@
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
+#include "gpr/auxiliary/IntegerParse.h"
 #include "gpr/auxiliary/LebedevLaikov.h"
 #include "gpr/auxiliary/MinImage.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
@@ -2065,9 +2066,7 @@ CliArgs parseCli(int argc, char** argv)
     };
     auto intOpt = [&](const char* name, int& field) {
         parser.add(Option(name).argName("N").handler(
-            [&field, toStr](std::string_view v) {
-                field = std::atoi(toStr(v).c_str());
-            }));
+            [&field](std::string_view v) { field = gpr::parseStrictInt(v); }));
     };
     auto longOpt = [&](const char* name, long& field) {
         parser.add(Option(name).argName("N").handler(

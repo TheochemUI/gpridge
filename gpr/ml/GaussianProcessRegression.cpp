@@ -38,6 +38,7 @@
 #include "gp/OptimizerState.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/auxiliary/IntegerParse.h"
 #include "gpr/auxiliary/MinImage.h"
 #include "gpr/linalg/Backend.h"
 #include "gpr/linalg/CusolverEigh.h"
@@ -1170,6 +1171,22 @@ EigenMatrix GaussianProcessRegression::symmetricMatrixInTrainingFactorLayout(
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
+    // Every check runs before the first write. A throw leaves a live model
+    // exactly as it was, including its conditioned Hessians and config.
+    const std::uint8_t level =
+        requireReportLevel(parameters.report_level.value);
+    if (usesClassicJointEnergyForcePrior(model_profile_) &&
+        (!sexpat_cov_func || !sexpat_cov_func->useLogNormalMagnPrior())) {
+        requirePositiveFinitePriorParameter("prior", "nu",
+                                            parameters.prior_nu.value);
+    }
+    requirePositiveFinitePriorParameter("prior", "s2",
+                                        parameters.prior_s2.value);
+    detail::validateRigidNullDeflationConfiguration(
+        parameters.use_rigid_null_deflation.value, principled_nugget_);
+    const auto curvature_mode =
+        parseScgCurvatureMode(parameters.curvature_mode.value);
+
     clearConditionedHessians();
     if (atomic_environment_model_) invalidateLikelihoodNoiseDependentState();
     atomic_environment_cutoff_ = std::isfinite(parameters.actdist_fro.value) &&
@@ -1195,36 +1212,20 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     fps_options.history = parameters.fps_history.value;
     fps_options.metric = parameters.fps_metric.value;
     // Classic joint [E, F] profiles evaluate PriorSqrtt, which divides by nu,
-    // and both profiles read s2 for prior scales.
-    if (usesClassicJointEnergyForcePrior(model_profile_) &&
-        (!sexpat_cov_func || !sexpat_cov_func->useLogNormalMagnPrior())) {
-        requirePositiveFinitePriorParameter("prior", "nu",
-                                            parameters.prior_nu.value);
-    }
-    requirePositiveFinitePriorParameter("prior", "s2",
-                                        parameters.prior_s2.value);
+    // and both profiles read s2 for prior scales. Those scales were checked
+    // before the first write above.
     PriorBase prior_parameters;
 
     use_precision_ = parameters.use_precision.value;
     sigma2 = parameters.gp_sigma2.value;
     jitter_sigma2 = parameters.jitter_sigma2.value;
-    // OptimizerCommonSettings and this model store the level in a uint8_t.
-    // An int outside that range used to wrap, so 256 became silent and -1
-    // became 255.
-    if (parameters.report_level.value < 0 ||
-        parameters.report_level.value >
-            static_cast<int>(std::numeric_limits<std::uint8_t>::max())) {
-        throw std::invalid_argument("report_level must be in [0, 255]");
-    }
-    report_level = static_cast<std::uint8_t>(parameters.report_level.value);
+    report_level = level;
     linalg::CusolverEighLib::setVerbose(report_level >= 3);
     use_alpha_k_predict_mean_ = parameters.use_alpha_k_predict_mean.value;
     use_alpha_k_laplace_mean_ = parameters.use_alpha_k_laplace_mean.value;
     laplace_skip_scg_threshold_ = parameters.laplace_skip_scg_threshold.value;
     use_training_geometry_handle_ =
         parameters.use_training_geometry_handle.value;
-    detail::validateRigidNullDeflationConfiguration(
-        parameters.use_rigid_null_deflation.value, principled_nugget_);
     use_rigid_null_deflation_ = parameters.use_rigid_null_deflation.value;
     rigid_deflation_.reset();
     rigid_deflation_diag_ = RigidDeflationDiagnostic{};
@@ -1293,8 +1294,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     scg_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
     scg_opt_settings.lambda_limit = parameters.lambda_limit.value;
     scg_opt_settings.lambda = parameters.lambda.value;
-    scg_opt_settings.curvature_mode =
-        parseScgCurvatureMode(parameters.curvature_mode.value);
+    scg_opt_settings.curvature_mode = curvature_mode;
 
     ceres_opt_settings.common.check_derivative = check_derivative;
     ceres_opt_settings.common.report_level = report_level;

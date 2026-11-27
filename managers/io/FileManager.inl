@@ -15,6 +15,8 @@
 
 #include <cstdlib>
 
+#include "gpr/auxiliary/IntegerParse.h"
+
 namespace gpr {
 namespace io {
 
@@ -33,7 +35,8 @@ void FileManager::convertStringToValue(
 {
     if (input_data.find(parameters.key) != input_data.end()) {
         if (typeid(parameters.value) == typeid(int))
-            parameters.value = std::atoi(input_data[parameters.key][0].c_str());
+            parameters.value =
+                parseStrictInt(input_data[parameters.key][0]);
         if (typeid(parameters.value) == typeid(double))
             parameters.value = std::atof(input_data[parameters.key][0].c_str());
         if (typeid(parameters.value) == typeid(bool)) {
@@ -69,7 +72,7 @@ void FileManager::convertStringToValueArray(
         const size_t count = std::min(capacity, values.size());
         for (size_t n = 0; n < count; ++n) {
             if (typeid(parameters.value[0]) == typeid(int))
-                parameters.value[n] = std::atoi(values[n].c_str());
+                parameters.value[n] = parseStrictInt(values[n]);
             if (typeid(parameters.value[0]) == typeid(double))
                 parameters.value[n] = std::atof(values[n].c_str());
         }

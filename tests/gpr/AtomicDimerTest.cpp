@@ -2245,6 +2245,76 @@ TEST_F(AtomicDimerTest, ReportLevelZeroSilencesTheDimerLog)
     EXPECT_FALSE(initialize_with(1).empty());
 }
 
+TEST_F(AtomicDimerTest, ExternalGpInitializeRejectsReportLevelOutsideUint8)
+{
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
+    params.report_level.value = 2;
+    params.gp_nonperiodic.value = true;
+    params.cell_dimensions.value[0] = 10.0;
+    params.cell_dimensions.value[4] = 10.0;
+    params.cell_dimensions.value[8] = 10.0;
+
+    gpr::Observation init_obs;
+    gpr::Observation middle_point;
+    middle_point.R.resize(1, 6);
+    middle_point.R.setZero();
+    middle_point.R(0, 5) = 3.0;
+    middle_point.E.resize(1, 1);
+    middle_point.E.setZero();
+    middle_point.G.resize(1, 6);
+    middle_point.G.setZero();
+    gpr::Coord orient(1, 6);
+    orient << 0.0, 0.0, -1.0, 0.0, 0.0, 1.0;
+    orient /= orient.norm();
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions.setZero();
+    config.positions(0, 5) = 3.0;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.0});
+
+    gpr::GaussianProcessRegression external;
+    external.initialize(params, config);
+    Eigen::VectorXd point(1);
+    point << 1.0;
+    Eigen::MatrixXd hessian(1, 1);
+    hessian << 3.0;
+    external.setConditionedHessian(point, hessian);
+
+    atmd::AtomicDimer dimer;
+    dimer.attachExternalGP(&external);
+    auto reject = [&](int level) {
+        params.report_level.value = level;
+        EXPECT_THROW(
+            dimer.initialize(params, init_obs, middle_point, orient, config),
+            std::invalid_argument);
+        EXPECT_TRUE(external.initialized());
+        Eigen::MatrixXd found;
+        ASSERT_TRUE(external.findConditionedHessian(point, found));
+        EXPECT_DOUBLE_EQ(found(0, 0), 3.0);
+    };
+    reject(256);
+    reject(-1);
+}
+
 TEST_F(AtomicDimerTest, InitializePinsNObsInitToPreBurstRows)
 {
     gpr::InputParameters params;

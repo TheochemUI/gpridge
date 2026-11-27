@@ -599,6 +599,27 @@ TEST(GprdCliTest, ReportLevelRejectsValuesOutsideTheOptimizerRange)
     EXPECT_THROW(parse("256"), std::invalid_argument);
 }
 
+TEST(GprdCliTest, ReportLevelRejectsNonIntegerAndOverflow)
+{
+    auto parse = [](const char* level) {
+        std::array<char*, 5> argv = {
+            const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+            const_cast<char*>("pos.con"), const_cast<char*>("--report-level"),
+            const_cast<char*>(level),
+        };
+        return parseCli(static_cast<int>(argv.size()), argv.data());
+    };
+    EXPECT_EQ(parse("255").report_level, 255);
+    EXPECT_TRUE(parse("255").report_level_provided);
+    EXPECT_EQ(parse("+4").report_level, 4);
+    EXPECT_THROW(parse("4294967296"), std::invalid_argument);
+    EXPECT_THROW(parse("-4294967296"), std::invalid_argument);
+    EXPECT_THROW(parse("abc"), std::invalid_argument);
+    EXPECT_THROW(parse("12abc"), std::invalid_argument);
+    EXPECT_THROW(parse(""), std::invalid_argument);
+    EXPECT_THROW(parse(" 1"), std::invalid_argument);
+}
+
 TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
 {
     SeedKernelFile file("");

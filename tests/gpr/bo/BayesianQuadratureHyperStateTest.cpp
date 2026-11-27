@@ -492,3 +492,15 @@ TEST(BayesianQuadratureHyperState,
                  /*refit=*/true);
     EXPECT_GT(model.integrateReport(lower, upper).quadrature_models, 1);
 }
+
+TEST(BayesianQuadratureHyperState, ReportLevelUsesTheUint8Range)
+{
+    auto model_at = [](int level) {
+        BayesianQuadratureConfig config;
+        config.report_level = level;
+        return BayesianQuadratureModel(config);
+    };
+    EXPECT_NO_THROW(model_at(255));
+    EXPECT_THROW(model_at(256), std::invalid_argument);
+    EXPECT_THROW(model_at(-1), std::invalid_argument);
+}

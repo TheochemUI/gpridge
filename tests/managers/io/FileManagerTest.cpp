@@ -9,6 +9,8 @@
 #include "FileManagerTest.h"
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 
 namespace gpr {
 namespace tests {
@@ -110,6 +112,34 @@ TEST_F(FileManagerTest, ReadDataFile)
             }
         }
     }
+}
+
+TEST_F(FileManagerTest, IntegerValuesRejectNonNumericAndOverflow)
+{
+    const auto path = std::filesystem::temp_directory_path() /
+                      "gpridge-report-level-parse.dat";
+    auto write = [&](const char* text) {
+        std::ofstream out(path);
+        EXPECT_TRUE(static_cast<bool>(out)) << path;
+        out << "report_level = " << text << "\n";
+    };
+    auto read_level = [&](const char* text) {
+        write(text);
+        gpr::InputParameters parameters;
+        io_manager.readInputFile(path.string(), parameters);
+        return parameters.report_level.value;
+    };
+    EXPECT_EQ(read_level("255"), 255);
+    EXPECT_EQ(read_level("+7"), 7);
+    for (const char* text: {"4294967296", "-4294967296", "abc", "12abc"}) {
+        gpr::InputParameters parameters;
+        write(text);
+        EXPECT_THROW(io_manager.readInputFile(path.string(), parameters),
+                     std::invalid_argument)
+            << text;
+        EXPECT_EQ(parameters.report_level.value, 1) << text;
+    }
+    std::filesystem::remove(path);
 }
 
 } /* namespace tests */

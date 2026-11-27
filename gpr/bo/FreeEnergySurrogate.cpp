@@ -11,6 +11,7 @@
 #include <limits>
 #include <utility>
 
+#include "gpr/auxiliary/IntegerParse.h"
 #include "gpr/bo/SplitMix64.h"
 #include "gpr/derivatives/NestedAutoDiff.h"
 #include "gpr/derivatives/RadialMeanDerivatives.h"
@@ -34,7 +35,6 @@ struct Direction {
 constexpr int kMaxDerivativeOrder = 4;
 
 /// The optimizer settings hold the report level in a std::uint8_t.
-constexpr int kMaxReportLevel = std::numeric_limits<std::uint8_t>::max();
 
 template <int Depth>
 struct Nested {
@@ -405,11 +405,11 @@ FreeEnergySurrogate::FreeEnergySurrogate(
     }
     if (config_.max_iter < 0 || !(config_.tol_func > 0.0) ||
         !(config_.tol_sol > 0.0) || !std::isfinite(config_.tol_func) ||
-        !std::isfinite(config_.tol_sol) || config_.report_level < 0 ||
-        config_.report_level > kMaxReportLevel) {
+        !std::isfinite(config_.tol_sol)) {
         throw std::invalid_argument(
-            "optimizer iterations, tolerances or report level are invalid");
+            "optimizer iterations or tolerances are invalid");
     }
+    (void)requireReportLevel(config_.report_level);
 }
 
 double FreeEnergySurrogate::priorCovariance(const std::vector<int>& left_axes,
@@ -696,8 +696,7 @@ void FreeEnergySurrogate::train(const FreeEnergyObservations& observations)
         settings.common.max_iter = static_cast<gpr::Index_t>(config_.max_iter);
         settings.common.tolerance_func = config_.tol_func;
         settings.common.tolerance_sol = config_.tol_sol;
-        settings.common.report_level =
-            static_cast<std::uint8_t>(config_.report_level);
+        settings.common.report_level = requireReportLevel(config_.report_level);
         settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
         funcmin::SCG optimizer;
         optimizer.setAlgorithmSettings(settings);

@@ -36,6 +36,28 @@ TEST(GprnCliTest, ExplicitForceNormIsParsedAndReported)
     EXPECT_THROW(gpr::parseForceNorm("invalid"), std::invalid_argument);
 }
 
+TEST(GprnCliTest, GpReportLevelRejectsNonIntegerAndOverflow)
+{
+    auto parse = [](const char* level) {
+        std::array<char*, 7> argv = {
+            const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+            const_cast<char*>("r.con"), const_cast<char*>("--product"),
+            const_cast<char*>("p.con"), const_cast<char*>("--gp-report-level"),
+            const_cast<char*>(level),
+        };
+        return parseCli(static_cast<int>(argv.size()), argv.data());
+    };
+    EXPECT_EQ(parse("0").gp_report_level, 0);
+    EXPECT_EQ(parse("255").gp_report_level, 255);
+    EXPECT_EQ(parse("+4").gp_report_level, 4);
+    EXPECT_THROW(parse("4294967296"), std::invalid_argument);
+    EXPECT_THROW(parse("-4294967296"), std::invalid_argument);
+    EXPECT_THROW(parse("abc"), std::invalid_argument);
+    EXPECT_THROW(parse("12abc"), std::invalid_argument);
+    EXPECT_THROW(parse(""), std::invalid_argument);
+    EXPECT_THROW(parse(" 1"), std::invalid_argument);
+}
+
 TEST(GprnCliTest, AllMovingBandHasNoFrozenContacts)
 {
     Eigen::VectorXd positions(6);
