@@ -1541,7 +1541,8 @@ void contract_kernel_derivatives(
             3 * static_cast<std::size_t>(rows.atoms()) + 1;
         Kokkos::View<index_type**, Kokkos::LayoutLeft, typename V::memory_space>
             row_index(without("gpr contract row index"), geometries, channels);
-        detail::audited_deep_copy(exec, row_index, index_type(-1));
+        ::gpr::linalg::detail::audited_deep_copy(exec, row_index,
+                                                 index_type(-1));
         Kokkos::parallel_for("gpr::linalg::kokkos_joint::contract_row_index",
                              Range(exec, 0, n),
                              detail::RowIndexFunctor<ExecSpace>{
@@ -1608,7 +1609,7 @@ void contract_kernel_derivatives(
         const auto head =
             Kokkos::subview(out, std::pair<std::size_t, std::size_t>(0, 2));
         if (by_row == 0) {
-            detail::audited_deep_copy(exec, head, 0.0);
+            ::gpr::linalg::detail::audited_deep_copy(exec, head, 0.0);
             return;
         }
         const index_type head_tiles =
@@ -1626,7 +1627,7 @@ void contract_kernel_derivatives(
         return;
     }
     if (total == 0) {
-        detail::audited_deep_copy(exec, out, 0.0);
+        ::gpr::linalg::detail::audited_deep_copy(exec, out, 0.0);
         return;
     }
     const index_type n_tiles =
@@ -1701,7 +1702,7 @@ void contract_noise_derivatives(
     if (count == 0) return;
     const index_type total = static_cast<index_type>(W.extent(0));
     if (total == 0) {
-        detail::audited_deep_copy(exec, out, 0.0);
+        ::gpr::linalg::detail::audited_deep_copy(exec, out, 0.0);
         return;
     }
     const index_type n_tiles =
