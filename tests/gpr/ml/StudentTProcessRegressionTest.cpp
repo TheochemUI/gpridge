@@ -9,7 +9,11 @@
 #include <memory>
 #include <vector>
 
+#include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/ml/StudentTProcessRegression.h"
+#ifdef USE_RGMIN
+#include "../../../gpr/ml/RgminOpt.h"
+#endif
 
 namespace gpr {
 namespace tests {
@@ -401,6 +405,21 @@ InputParameters makeDefaultTpParams()
     return params;
 }
 
+#ifdef USE_RGMIN
+class CountingStudentT final : public StudentTProcessRegression {
+public:
+    int student_t_energy_evaluations = 0;
+
+protected:
+    double evaluateEnergy(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+                          const Eigen::VectorXd& y) override
+    {
+        ++student_t_energy_evaluations;
+        return StudentTProcessRegression::evaluateEnergy(x, x_ind, y);
+    }
+};
+#endif
+
 Observation makeLjDimersObservation()
 {
     constexpr int n_obs = 5;
@@ -689,6 +708,72 @@ TEST_F(StudentTProcessRegressionTest,
     EXPECT_EQ(rebuilt_var.G, fresh_var.G);
     EXPECT_NE(rebuilt_var.E(0, 0), flat_var.E(0, 0));
 }
+
+#ifdef USE_RGMIN
+TEST(StudentTExactNewton, EvaluatesStudentTEnergyAndKeepsTheInputOnRefusal)
+{
+    const AtomsConfiguration cfg = makeTwoAtomPairConfig();
+    const Observation obs = makeLjDimersObservation();
+    InputParameters params = makeDefaultTpParams();
+    params.report_level.value = 0;
+
+    CountingStudentT model;
+    model.setHyperpriorParameters(1.0, 1.0);
+    model.initialize(params, cfg);
+    model.setHssvdBackend(false);
+    model.setHyperparameterOptimizationMode(
+        HyperparameterOptimizationMode::RGMIN_OPT);
+    model.setRgminMethod(RGMIN_RFO);
+    model.setScgMaxIterationsForTesting(4);
+    model.setFitTolerancesForTesting(1.0e-8, 1.0e-8);
+    model.setOptimizationSubsetHistory(0);
+    model.setHyperparameters(obs, cfg);
+
+    aux::AuxiliaryFunctionality assembly;
+    EigenMatrix rows;
+    Eigen::VectorXd indices, targets;
+    assembly.assembleMatrixOfRepetitiveCoordinates(obs.R, rows, indices);
+    assembly.assembleVectorFromEnergyAndGradient(obs, targets);
+
+    const Eigen::VectorXd theta = model.fittedKernelParameters();
+    double student_energy = 0.0;
+    Eigen::VectorXd student_gradient;
+    EnergyAndGradient student_eval(student_energy, student_gradient);
+    model.evaluateEnergyAndGradient(theta, rows, indices, targets,
+                                    student_eval);
+
+    GaussianProcessRegression gaussian;
+    gaussian.initialize(params, cfg);
+    gaussian.setHssvdBackend(false);
+    gaussian.getSexpAtCovarianceFunction().setParameters(theta);
+    gaussian.getConstantCovarianceFunction().setConstSigma2(
+        model.getConstantCovarianceFunction().getConstSigma2());
+    gaussian.getLikGaussian().setSigma2(model.getLikGaussian().getSigma2());
+    double gaussian_energy = 0.0;
+    Eigen::VectorXd gaussian_gradient;
+    EnergyAndGradient gaussian_eval(gaussian_energy, gaussian_gradient);
+    gaussian.evaluateEnergyAndGradient(theta, rows, indices, targets,
+                                       gaussian_eval);
+    ASSERT_TRUE(std::isfinite(student_energy));
+    ASSERT_TRUE(std::isfinite(gaussian_energy));
+    EXPECT_GT(std::abs(student_energy - gaussian_energy), 1.0e-6);
+
+    const int calls_before = model.student_t_energy_evaluations;
+    const Eigen::VectorXd before = model.fittedKernelParameters();
+    model.optimize(obs);
+    const Eigen::VectorXd after = model.fittedKernelParameters();
+
+    EXPECT_GT(model.student_t_energy_evaluations, calls_before);
+    EXPECT_TRUE(model.failedOptim());
+    EXPECT_EQ(
+        model.rgminNewtonRouteForTesting(),
+        static_cast<int>(funcmin::RgminOpt::NewtonRoute::UnavailableHessian));
+    ASSERT_EQ(after.size(), before.size());
+    EXPECT_EQ(0, std::memcmp(
+                     after.data(), before.data(),
+                     sizeof(double) * static_cast<std::size_t>(before.size())));
+}
+#endif
 
 }  // namespace tests
 }  // namespace gpr

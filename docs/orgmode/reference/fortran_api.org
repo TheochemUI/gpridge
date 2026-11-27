@@ -159,7 +159,7 @@ integer(c_int) :: use_hssvd_backend = 1
 
 ** ~ModelConfigV15~
 
-ABI 1.15 extension of gpr_model_config_t.
+ABI 1.24 extension of gpr_model_config_t.
 
 =bind(C)=; the components follow the C struct in field order.
 

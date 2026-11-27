@@ -2852,6 +2852,44 @@ TEST_F(SCGTest, ExactNewtonLabelsWallClockStop)
               funcmin::RgminOpt::NewtonRoute::WallClockStopped);
 }
 
+TEST_F(SCGTest, RefusedExactNewtonDoesNotKeepAmplitudeRestore)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.model.setHssvdBackend(false);
+    data.model.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::LOO);
+    data.model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    data.model.setRgminMethod(RGMIN_RFO);
+    data.model.setScgMaxIterationsForTesting(2);
+    data.model.setOptimizationSubsetHistory(0);
+    data.model.getSexpAtCovarianceFunction().setMagnSigma2(1.0e8);
+    const Eigen::VectorXd before = data.model.fittedKernelParameters();
+    ASSERT_EQ(before.size(), 3);
+    ASSERT_GT(before(0), 10.0);
+
+    data.model.optimize(makeTwoPointObservation(data.x, data.y));
+
+    const Eigen::VectorXd after = data.model.fittedKernelParameters();
+    const int route = data.model.rgminNewtonRouteForTesting();
+    EXPECT_TRUE(data.model.failedOptim());
+    // LOO has no analytic Hessian. The fit may report that directly, or
+    // SolverFailure when the final objective restore cannot be replayed.
+    // Either way the amplitude snap must not replace the input theta.
+    EXPECT_TRUE(
+        route == static_cast<int>(
+                     funcmin::RgminOpt::NewtonRoute::UnavailableHessian) ||
+        route ==
+            static_cast<int>(funcmin::RgminOpt::NewtonRoute::SolverFailure))
+        << "route " << route;
+    ASSERT_EQ(after.size(), before.size());
+    EXPECT_EQ(0, std::memcmp(
+                     after.data(), before.data(),
+                     sizeof(double) * static_cast<std::size_t>(before.size())))
+        << "a refused exact-Newton fit kept a different theta";
+}
+
 TEST_F(SCGTest, RgminMapStepRequiresObjectiveDecrease)
 {
     struct ScaledBowl {

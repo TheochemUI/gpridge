@@ -1023,7 +1023,7 @@ module gpr_optim
     integer(c_int) :: use_hssvd_backend = 1  ! GPR_HSSVD_BACKEND_HSSVD
   end type
 
-  !> ABI 1.15 extension of gpr_model_config_t.
+  !> ABI 1.24 extension of gpr_model_config_t.
   type, public, bind(C) :: ModelConfigV15
     type(ModelConfig) :: base
     integer(c_int) :: hyperparameter_optimizer = GPR_HYPEROPT_SCG

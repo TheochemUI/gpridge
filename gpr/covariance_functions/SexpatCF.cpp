@@ -44,6 +44,7 @@ thread_local bool sexpat_local_oracle_active = false;
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "../../backend/Macros.h"
@@ -301,8 +302,13 @@ double SexpatCF::calculateLogPrior()
                  numerics::log(magnSigma2);
         } else if (sqrtt_scale) {
             // A positive scale with a non-positive nu is a stored illegal
-            // prior: the density rejects it, so a classic refit cannot drop
-            // the magnitude term. A non-positive scale leaves that prior off.
+            // prior. Reject it here, before the density, so the value,
+            // gradient and curvature paths share one error. A non-positive
+            // scale leaves that prior off.
+            if (!(prior_parameters_sqrtt.getNu() > 0.0))
+                throw std::invalid_argument(
+                    "sqrt-t prior nu must be positive and finite (got " +
+                    std::to_string(prior_parameters_sqrtt.getNu()) + ")");
             lp = prior_sqrtt.calculateLogPrior(magn_sigma2) +
                  numerics::log(magnSigma2);
         }
@@ -438,6 +444,11 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
             const FieldMatrixd magn_gradient =
                 prior_sqrtt.calculateLogPriorGradient(magn_sigma2);
             lpg(0, 0) = magn_gradient(0, 0) * magnSigma2 + 1.0;
+        } else if (prior_parameters_sqrtt.getS2() > 0.0 &&
+                   !(prior_parameters_sqrtt.getNu() > 0.0)) {
+            throw std::invalid_argument(
+                "sqrt-t prior nu must be positive and finite (got " +
+                std::to_string(prior_parameters_sqrtt.getNu()) + ")");
         } else {
             lpg(0, 0) = 0.0;
         }
@@ -2655,6 +2666,12 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
 
     const bool lognormal_magn =
         use_lognormal_magn_prior_ && prior_parameters_lognormal.getS2() > 0.0;
+    if (!lognormal_magn && prior_sqrtt.getS2() > 0.0 &&
+        !(prior_sqrtt.getNu() > 0.0)) {
+        throw std::invalid_argument(
+            "sqrt-t prior nu must be positive and finite (got " +
+            std::to_string(prior_sqrtt.getNu()) + ")");
+    }
     const bool sqrtt_magn = !use_lognormal_magn_prior_ &&
                             prior_sqrtt.getNu() > 0.0 &&
                             prior_sqrtt.getS2() > 0.0;

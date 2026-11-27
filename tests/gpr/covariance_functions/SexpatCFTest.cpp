@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 #include "../../../gpr/prior/PriorGaussian.h"
 
@@ -256,6 +257,29 @@ TEST_F(SexpAtTest, pcPriorSurvivesMalformedHierarchicalPriorShape)
     const Eigen::Vector2d direction(0.0, 0.6);
     EXPECT_NEAR(sexpat.calculateDirectionalLogPriorCurvature(direction),
                 -1.7 / 0.8 * 0.36, 1.0e-14);
+}
+
+TEST_F(SexpAtTest, classicSqrtTRejectsNonPositiveNu)
+{
+    sexpat.setModelProfile(gpr::GPModelProfile::CHEMGP);
+    sexpat.getLengthScaleRef().resize(1, 1);
+    sexpat.setLengthScale(1.0);
+    sexpat.setMagnSigma2(1.5);
+    gpr::PriorBase prior;
+    prior.setMu(0.0);
+    prior.setS2(1.0);
+    prior.setNu(0.0);
+    sexpat.setPriorParametersGaussian(prior);
+    sexpat.setPriorParametersSqrtt(prior);
+    EXPECT_THROW(sexpat.calculateLogPrior(), std::invalid_argument);
+    EXPECT_THROW(sexpat.calculateLogPriorGradient(), std::invalid_argument);
+    EXPECT_THROW(
+        sexpat.calculateDirectionalLogPriorCurvature(Eigen::Vector2d(1.0, 0.0)),
+        std::invalid_argument);
+
+    prior.setNu(-2.0);
+    sexpat.setPriorParametersSqrtt(prior);
+    EXPECT_THROW(sexpat.calculateLogPriorGradient(), std::invalid_argument);
 }
 
 TEST_F(SexpAtTest, classicPriorCurvatureRejectsInvalidActiveParameters)

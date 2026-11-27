@@ -1267,7 +1267,7 @@ int gpr_model_get_hyperparameter_optimizer(
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);
 
-/** @brief Initialize a model with the ABI 1.15 extended configuration. */
+/** @brief Initialize a model with the ABI 1.24 extended configuration. */
 int gpr_model_init_v15(gpr_model_t model, const gpr_model_config_v15_t* config,
                        gpr_atoms_t atoms);
 

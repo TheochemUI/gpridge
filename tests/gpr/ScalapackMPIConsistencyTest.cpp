@@ -1123,6 +1123,130 @@ TEST_F(DistributedObjectiveTest,
                         static_cast<unsigned long long>(path.size()));
     }
 }
+
+gpr::Observation twoPointObservation(const gpr::EigenMatrix& rows,
+                                     const Eigen::VectorXd& values)
+{
+    gpr::Observation observation;
+    observation.R = rows.topRows(2);
+    observation.E.resize(1, 2);
+    observation.G.resize(2, 6);
+    for (Eigen::Index row = 0; row < 2; ++row) {
+        observation.E(0, row) = values(row);
+        for (Eigen::Index dimension = 0; dimension < 6; ++dimension)
+            observation.G(row, dimension) = values(2 + 2 * dimension + row);
+    }
+    return observation;
+}
+
+void expectIdenticalParameters(const Eigen::VectorXd& parameters)
+{
+    Eigen::VectorXd lowest = parameters;
+    Eigen::VectorXd highest = parameters;
+    MPI_Allreduce(MPI_IN_PLACE, lowest.data(), static_cast<int>(lowest.size()),
+                  MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, highest.data(),
+                  static_cast<int>(highest.size()), MPI_DOUBLE, MPI_MAX,
+                  MPI_COMM_WORLD);
+    EXPECT_EQ(0, std::memcmp(
+                     lowest.data(), highest.data(),
+                     sizeof(double) * static_cast<std::size_t>(lowest.size())));
+}
+
+void prepareConcreteTwoPoint(gpr::GaussianProcessRegression& concrete,
+                             const gpr::AtomsConfiguration& configuration)
+{
+    gpr::GPRSetup parameters;
+    parameters.jitter_sigma2 = 3e-5;
+    concrete.setParameters(parameters);
+    concrete.setKappaMax(1e5);
+    auto& kernel = concrete.getSexpAtCovarianceFunction();
+    kernel.getLengthScaleRef().resize(1, 2);
+    kernel.getLengthScaleRef() << 0.6, 0.9;
+    kernel.setMagnSigma2(1.25);
+    kernel.setConfInfo(configuration);
+    concrete.getLikGaussian().setSigma2(0.02);
+    concrete.setScalapackBlockSize(4);
+    concrete.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    concrete.setRgminMethod(RGMIN_RFO);
+    concrete.setOptimizationSubsetHistory(0);
+}
+
+TEST_F(DistributedObjectiveTest, ExactRfoHssvdPublishesOneParameterVector)
+{
+    const gpr::Observation observation = twoPointObservation(x, targets);
+    gpr::GaussianProcessRegression concrete;
+    prepareConcreteTwoPoint(concrete, configuration);
+    concrete.setHssvdBackend(true);
+    const Eigen::VectorXd before = concrete.fittedKernelParameters();
+    concrete.optimize(observation);
+    const Eigen::VectorXd after = concrete.fittedKernelParameters();
+    const int route = concrete.rgminNewtonRouteForTesting();
+    const int failed = concrete.failedOptim() ? 1 : 0;
+    if (concrete.mpiContext().rank == 0)
+        std::printf("HSSVD_EXACT_RFO route=%d failed=%d nprocs=%d\n", route,
+                    failed, concrete.mpiContext().nprocs);
+    int route_min = 0, route_max = 0, failed_min = 0, failed_max = 0;
+    MPI_Allreduce(&route, &route_min, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(&route, &route_max, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(&failed, &failed_min, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(&failed, &failed_max, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_EQ(route_min, route_max);
+    EXPECT_EQ(failed_min, failed_max);
+    expectIdenticalParameters(after);
+    const bool refused =
+        route == static_cast<int>(
+                     funcmin::RgminOpt::NewtonRoute::UnavailableHessian) ||
+        route ==
+            static_cast<int>(funcmin::RgminOpt::NewtonRoute::SolverFailure);
+    if (concrete.mpiContext().nprocs == 1) {
+        EXPECT_FALSE(concrete.failedOptim());
+        EXPECT_EQ(route,
+                  static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
+    }
+    if (refused) {
+        EXPECT_EQ(failed, 1);
+        ASSERT_EQ(after.size(), before.size());
+        EXPECT_EQ(0, std::memcmp(after.data(), before.data(),
+                                 sizeof(double) *
+                                     static_cast<std::size_t>(before.size())))
+            << "a refused exact Hessian left a rank-local theta";
+    }
+}
+
+TEST_F(DistributedObjectiveTest, ExactRfoLooRefusesWithoutChangingParameters)
+{
+    const gpr::Observation observation = twoPointObservation(x, targets);
+    gpr::GaussianProcessRegression concrete;
+    prepareConcreteTwoPoint(concrete, configuration);
+    concrete.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::LOO);
+    const Eigen::VectorXd before = concrete.fittedKernelParameters();
+    concrete.optimize(observation);
+    const Eigen::VectorXd after = concrete.fittedKernelParameters();
+    const int route = concrete.rgminNewtonRouteForTesting();
+    if (concrete.mpiContext().rank == 0)
+        std::printf("LOO_EXACT_RFO route=%d failed=%d nprocs=%d\n", route,
+                    concrete.failedOptim() ? 1 : 0,
+                    concrete.mpiContext().nprocs);
+    EXPECT_TRUE(concrete.failedOptim());
+    EXPECT_TRUE(
+        route == static_cast<int>(
+                     funcmin::RgminOpt::NewtonRoute::UnavailableHessian) ||
+        route ==
+            static_cast<int>(funcmin::RgminOpt::NewtonRoute::SolverFailure))
+        << "route " << route;
+    ASSERT_EQ(after.size(), before.size());
+    EXPECT_EQ(0, std::memcmp(
+                     after.data(), before.data(),
+                     sizeof(double) * static_cast<std::size_t>(before.size())));
+    expectIdenticalParameters(after);
+    int route_min = 0, route_max = 0;
+    MPI_Allreduce(&route, &route_min, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(&route, &route_max, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_EQ(route_min, route_max);
+}
 #endif
 
 TEST_F(DistributedObjectiveTest, OneInvalidRankRejectsTheCollectiveObjective)

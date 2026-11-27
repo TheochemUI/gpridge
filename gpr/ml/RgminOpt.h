@@ -42,7 +42,6 @@ public:
         Selected,
         Completed,
         UnavailableHessian,
-        IndefiniteAfterTrustShift,
         InvalidConfiguration,
         WallClockStopped,
         IterationBudget,
