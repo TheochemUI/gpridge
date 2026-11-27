@@ -921,8 +921,9 @@ the =gprn= GP settings. It rejects a GP mode only when =n_coords= is not
 a multiple of 3, returning =NULL= with =GPR_ERR_INVALID_ARG= and the
 message =kGpModeWithoutGp=. =gpr_neb_search_potential= requires a positive
 multiple of 3 for every mode, and a non-null =box= and =atomic_nrs=; a GP
-mode then builds atoms from =atomic_nrs= and calls
-=gpr_neb_search_gp_potential=. Both reject =GPR_NEB_GP_LOCAL= with
+mode then builds all-moving atoms from =atomic_nrs=, with one atom type per
+element in order of first appearance as the =gprn= NEB reader assigns them,
+and calls =gpr_neb_search_gp_potential=. Both reject =GPR_NEB_GP_LOCAL= with
 =GPR_ERR_INVALID_ARG= and the message =kLocalModeEntry=. On the potential
 entry the length check runs first, so a local mode whose length is not a
 multiple of 3 fails that check instead.

@@ -2132,7 +2132,8 @@ function _consume_neb(path::Ptr{Cvoid}, n_coords::Int)
             converged=filled.converged != 0 && res_conv,
             convergence_status=res_status,
             gp_used=filled.gp_used != 0,
-            max_energy_image=res_max_img,
+            # C reports a 0-based image. energies and positions are 1-based.
+            max_energy_image=res_max_img < 0 ? res_max_img : res_max_img + 1,
             n_images=n_images,
             energies=energies,
             positions=positions,

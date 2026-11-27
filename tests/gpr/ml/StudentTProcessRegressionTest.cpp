@@ -482,6 +482,56 @@ TEST_F(StudentTProcessRegressionTest,
 }
 
 TEST_F(StudentTProcessRegressionTest,
+       RefitTargetsRefreshHyperparameterDataTermScale)
+{
+    EigenMatrix chain_x;
+    Eigen::VectorXd chain_ind, chain_y;
+    collinearChain(chain_x, chain_ind, chain_y);
+    configureChainModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    this->setHyperpriorParameters(1.0, 1.0);
+
+    Eigen::VectorXd w(2);
+    w << 2.0, -2.3;
+    this->setParameters(w);
+    const double initial = this->evaluateEnergy(chain_x, chain_ind, chain_y);
+    ASSERT_TRUE(std::isfinite(initial));
+
+    // Refit replaces the posterior weights. The data-term scale has to be
+    // this training vector's quadratic form, not the one cached above.
+    const Eigen::VectorXd y_refit = 3.0 * chain_y;
+    this->setParameters(w);
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(chain_x, chain_ind));
+    this->calculateMeanPrediction(y_refit);
+
+    Eigen::VectorXd gradient;
+    this->evaluateGradient(chain_x, chain_ind, y_refit, gradient);
+    ASSERT_EQ(gradient.size(), w.size());
+    ASSERT_TRUE(gradient.allFinite());
+
+    constexpr double fd_step = 1e-5;
+    constexpr double relative_tolerance = 1e-3;
+    for (int j = 0; j < w.size(); ++j) {
+        Eigen::VectorXd plus = w;
+        Eigen::VectorXd minus = w;
+        plus(j) += fd_step;
+        minus(j) -= fd_step;
+        this->setParameters(plus);
+        const double energy_plus =
+            this->evaluateEnergy(chain_x, chain_ind, y_refit);
+        this->setParameters(minus);
+        const double energy_minus =
+            this->evaluateEnergy(chain_x, chain_ind, y_refit);
+        ASSERT_TRUE(std::isfinite(energy_plus));
+        ASSERT_TRUE(std::isfinite(energy_minus));
+        const double fd = (energy_plus - energy_minus) / (2.0 * fd_step);
+        EXPECT_NEAR(gradient(j), fd,
+                    relative_tolerance * std::max(1.0, std::abs(fd)))
+            << "theta[" << j << "]";
+    }
+}
+
+TEST_F(StudentTProcessRegressionTest,
        DevicePosteriorObjectiveGradientMatchesItsFiniteDifference)
 {
     EigenMatrix chain_x;

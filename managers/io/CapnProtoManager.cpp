@@ -10,6 +10,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <array>
+
 #include "gpr/Enums.h"
 #include "schema/gprd_params.capnp.h"
 
@@ -272,9 +274,107 @@ void loadParametersFromCapnp(const std::string& binary_filename,
 
 namespace {
 
-std::size_t sectionCount(auto bounded)
+constexpr std::size_t sectionCount(auto bounded)
 {
     return static_cast<std::size_t>(capnp::unbound(bounded));
+}
+
+struct RootShape {
+    std::size_t data_words;
+    std::size_t pointers;
+};
+
+template <typename Params>
+constexpr RootShape schemaRoot()
+{
+    constexpr auto size = capnp::_::structSize<Params>();
+    return {sectionCount(size.data), sectionCount(size.pointers)};
+}
+
+constexpr bool within(RootShape root, RootShape smallest, RootShape largest)
+{
+    return root.data_words >= smallest.data_words &&
+           root.data_words <= largest.data_words &&
+           root.pointers >= smallest.pointers &&
+           root.pointers <= largest.pointers;
+}
+
+constexpr bool same(RootShape a, RootShape b)
+{
+    return a.data_words == b.data_words && a.pointers == b.pointers;
+}
+
+// Since their field numbers settled, both InputParameters structs have only
+// gained fields (the schema/*.capnp.ordinals records keep it so), and a
+// writer emits the full sections of its own revision. params.capnp has had
+// one data word since its first revision, which had 20 pointers, so each of
+// its roots up to the current one is a prefix of the current layout.
+// gprd_params.capnp gained data words and pointers in different revisions,
+// so a root between two of its revisions, such as 7 data words and 10
+// pointers, came from no writer and is refused. Its revisions wrote these
+// roots, oldest first; the first ends at cellDimensions @17, as in
+// input/capnp_params.bin. The revision before it put pruning at @13, where
+// earlyStopping is now, in a root of 6 data words and 9 pointers, which is
+// refused. The first revision used other numbers in a root of the same 6
+// and 10, so its messages cannot be told apart.
+constexpr std::array<RootShape, 4> kLegacyRoots{
+    {{6, 10}, {6, 14}, {7, 14}, {7, 15}}};
+constexpr RootShape kOldestUnifiedRoot{1, 20};
+constexpr RootShape kLegacyRoot = schemaRoot<::InputParameters>();
+constexpr RootShape kUnifiedRoot = schemaRoot<gpr::schema::InputParameters>();
+static_assert(same(kLegacyRoots.back(), kLegacyRoot),
+              "the last gprd_params.capnp root must be the current struct's; "
+              "list the root of each revision that changes its size");
+static_assert(within(kOldestUnifiedRoot, kOldestUnifiedRoot, kUnifiedRoot),
+              "the oldest params.capnp root must fit inside its current root");
+
+constexpr bool isLegacyRoot(RootShape root)
+{
+    for (const auto& legacy: kLegacyRoots)
+        if (same(root, legacy)) return true;
+    return false;
+}
+static_assert(kLegacyRoot.pointers < kOldestUnifiedRoot.pointers,
+              "no root may be both a gprd_params.capnp and a params.capnp "
+              "revision");
+
+std::string count(std::size_t smallest, std::size_t largest,
+                  const std::string& noun)
+{
+    std::string text = std::to_string(smallest);
+    if (largest != smallest) text += " to " + std::to_string(largest);
+    return text + " " + noun + (largest == 1 ? "" : "s");
+}
+
+std::string describe(RootShape smallest, RootShape largest)
+{
+    return count(smallest.data_words, largest.data_words, "data word") +
+           " and " + count(smallest.pointers, largest.pointers, "pointer");
+}
+
+std::string describeLegacyRoots()
+{
+    std::string text;
+    for (std::size_t i = 0; i < kLegacyRoots.size(); ++i) {
+        if (i > 0) text += i + 1 == kLegacyRoots.size() ? " or " : ", ";
+        text += describe(kLegacyRoots[i], kLegacyRoots[i]);
+    }
+    return text;
+}
+
+// `version` is empty when the root carries no params.capnp schema version
+// to name. The size text stays the same either way, so existing checks for
+// an unmatched root keep matching.
+std::string unmatchedRoot(RootShape root, const std::string& version)
+{
+    std::string text = "Cap'n Proto root of " + describe(root, root);
+    if (!version.empty()) text += " with schema version " + version;
+    text += " matches no InputParameters revision: params.capnp roots have " +
+            describe(kOldestUnifiedRoot, kUnifiedRoot) + " (at least " +
+            describe(kUnifiedRoot, kUnifiedRoot) +
+            " from a newer writer), gprd_params.capnp roots have " +
+            describeLegacyRoots();
+    return text;
 }
 
 template <typename List>
@@ -290,15 +390,22 @@ bool readerIsLegacyDimer(capnp::MessageReader& reader)
 {
     const auto any =
         reader.getRoot<capnp::AnyPointer>().getAs<capnp::AnyStruct>();
-    const auto data_words = any.getDataSection().size() / sizeof(capnp::word);
-    const auto pointers = any.getPointerSection().size();
-    const auto unified = capnp::_::structSize<gpr::schema::InputParameters>();
-    const auto legacy = capnp::_::structSize<::InputParameters>();
-    const bool is_unified = data_words == sectionCount(unified.data) &&
-                            pointers == sectionCount(unified.pointers);
-    if (is_unified) return false;
-    return data_words <= sectionCount(legacy.data) &&
-           pointers <= sectionCount(legacy.pointers);
+    const RootShape root{any.getDataSection().size() / sizeof(capnp::word),
+                         any.getPointerSection().size()};
+    if (isLegacyRoot(root)) return true;
+    // Versions this build knows wrote a root in [kOldestUnifiedRoot,
+    // kUnifiedRoot]. A writer newer than this build appends to the current
+    // root and stamps a schema version the caller rejects. The same larger
+    // root stamped with a known version matches nothing in that table.
+    if (within(root, kOldestUnifiedRoot, kUnifiedRoot)) return false;
+    if (root.data_words >= kUnifiedRoot.data_words &&
+        root.pointers >= kUnifiedRoot.pointers) {
+        const auto version =
+            reader.getRoot<gpr::schema::InputParameters>().getSchemaVersion();
+        if (version > gpr::schema::CURRENT_SCHEMA_VERSION) return false;
+        throw std::runtime_error(unmatchedRoot(root, std::to_string(version)));
+    }
+    throw std::runtime_error(unmatchedRoot(root, {}));
 }
 
 void overlayLegacyDimerReader(capnp::MessageReader& reader,

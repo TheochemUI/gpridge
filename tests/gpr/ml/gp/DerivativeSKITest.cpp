@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <random>
+#include <stdexcept>
 
 #include "gpr/ml/gp/DerivativeSKI.h"
 
@@ -151,6 +152,21 @@ TEST(DerivativeSKI, RejectsDegenerateConfiguration)
     const Eigen::VectorXd x = linspace(0.0, 1.0, 5);
     EXPECT_THROW(gpr::ski::DerivativeSKI(x, 0.0, 32), std::invalid_argument);
     EXPECT_THROW(gpr::ski::DerivativeSKI(x, 0.3, 2), std::invalid_argument);
+}
+
+TEST(DerivativeSKI, PositiveSpanWithNoInteriorIntervalIsRejected)
+{
+    // Five grid points leave m - 5 = 0 steps between the padded endpoints.
+    // Dividing a positive span by that is Inf, and the index of a finite
+    // input is then NaN.
+    EXPECT_THROW(gpr::ski::UniformGrid(0.0, 1.0, 5), std::invalid_argument);
+    const gpr::ski::UniformGrid collapsed(2.0, 2.0, 5);
+    EXPECT_TRUE(std::isfinite(collapsed.spacing()));
+    EXPECT_EQ(collapsed.spacing(), 1.0);
+    const gpr::ski::UniformGrid six(0.0, 1.0, 6);
+    EXPECT_EQ(six.spacing(), 1.0);
+    EXPECT_EQ(six.at(2), 0.0);
+    EXPECT_EQ(six.at(3), 1.0);
 }
 
 TEST(DSkipProduct, ReportsWhetherTheProductRankStaysBounded)

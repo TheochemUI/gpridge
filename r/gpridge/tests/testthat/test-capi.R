@@ -224,6 +224,32 @@ test_that("a local band on a bowl reports its oracle calls", {
   )
 })
 
+test_that("max_energy_image indexes the reported energies", {
+  oracle <- function(x) list(energy = 0.5 * sum(x * x), gradient = x)
+  result <- neb_search_local(
+    oracle,
+    c(0.4, 0, 0),
+    c(-0.2, 0, 0),
+    n_images = 3L,
+    max_outer_iter = 2L,
+    conv_tol = 1,
+    verbose = 0L,
+    initial_sweep = 0L,
+    inner_max = 1L,
+    refit_iters = 0L
+  )
+  image <- result$max_energy_image
+  expect_gte(image, 1L)
+  expect_lte(image, result$n_images)
+  interior <- result$energies[-c(1L, result$n_images)]
+  expect_equal(result$energies[image], max(interior), tolerance = 1e-12)
+  expect_equal(
+    result$barrier,
+    result$energies[image] - result$energies[1],
+    tolerance = 1e-12
+  )
+})
+
 test_that("a periodic band holds the frozen atom and does not certify", {
   n_atoms <- 2L
   reactant <- c(0.4, 0, 0, 0.2, 0, 0)

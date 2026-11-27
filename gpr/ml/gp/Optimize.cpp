@@ -1916,9 +1916,16 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
     const Eigen::Index dof = oracle.R.cols();
     EigenMatrix hessian;
     PreparedHssvdHessianVector prepared;
-    if (!(prepareMeanHessianVectorHssvd(witness.R, prepared) &&
-          applyMeanHessianBlockHssvd(prepared, EigenMatrix::Identity(dof, dof),
-                                     hessian))) {
+    if (prepareMeanHessianVectorHssvd(witness.R, prepared)) {
+        if (!applyMeanHessianBlockHssvd(
+                prepared, EigenMatrix::Identity(dof, dof), hessian)) {
+            // The prepared block owns the curvature. A failed apply is a
+            // refusal: the exact kernel and the stencil are not matrices
+            // this refit may diagonalize.
+            mode_refit_policy_.reset();
+            return false;
+        }
+    } else {
         hessian.resize(dof, dof);
         const auto mean_hessian = prepareMeanHessian(witness.R);
         if (!mean_hessian) {

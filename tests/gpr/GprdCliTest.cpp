@@ -1597,7 +1597,15 @@ TEST(GprdCliTest, UnrequestedCertificateRefusesAnUncertifiedForceStop)
     EXPECT_EQ(plain.provider, plain.actual);
 
     const auto asked = runEscapeSurface(
-        [](CliArgs& cli) { cli.force_stop_certificate = true; },
+        [](CliArgs& cli) {
+            cli.force_stop_certificate = true;
+            // An empty path publishes oracle-stencil.json in the process
+            // working directory, which for this test is the source root.
+            cli.oracle_stencil_output =
+                (std::filesystem::path(::testing::TempDir()) /
+                 "gprd-unrequested-certificate-oracle-stencil.json")
+                    .string();
+        },
         "gpr_optim_escape_flag_test_out.h5");
     EXPECT_NE(asked.text.find("Force tolerance stop"), std::string::npos)
         << asked.text;

@@ -80,9 +80,16 @@ double StudentTProcessRegression::hyperparameterDataTermScale() const
 {
     // d/dtheta of 0.5 (2a + n) log(1 + S / 2b) is -(a + n/2) / (b + S/2) times
     // the Gaussian data term 0.5 alpha^T dK alpha, with S = y^T C^{-1} y. n and
-    // S are those of the energy evaluated at this theta.
+    // S are those recorded with the posterior weights this gradient scales.
     if (data_rows_ <= 0.0) return 1.0;
     return (hp_a_ + 0.5 * data_rows_) / (hp_b_ + 0.5 * data_quadratic_);
+}
+
+void StudentTProcessRegression::recordHyperparameterDataTerm(double rows,
+                                                             double quadratic)
+{
+    data_rows_ = rows;
+    data_quadratic_ = quadratic;
 }
 
 void StudentTProcessRegression::calculateVariance(Observation& image1)

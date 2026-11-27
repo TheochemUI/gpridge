@@ -96,6 +96,7 @@ protected:
      * assembly, so the geometry and permutation handling are the Gaussian's.
      */
     double hyperparameterDataTermScale() const override;
+    void recordHyperparameterDataTerm(double rows, double quadratic) override;
 
     bool hyperparameterEnergyIsGaussian() const override
     {
