@@ -1187,6 +1187,7 @@ test_array = [  #
         files('gpr/neb/OuterIterCompositionTraceTest.cpp'),
     ],
     ['test_gpneb_trust_guard', files('gpr/neb/TrustGuardTest.cpp')],
+    ['test_endpoint_symmetry', files('gpr/neb/EndpointSymmetryTest.cpp')],
     ['test_dimerrotrem', files('gpr/dimer/DimerRotRemTest.cpp')],
     # test_gpr and test_scg registered separately below with extended timeout
     ['test_precision_matrix', files('gpr/ml/PrecisionMatrixTest.cpp')],

@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 295 flags.
+The page lists 296 flags.
 
 ## Build and invoke
 
@@ -231,6 +231,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-outer-budget-per-image <bool>` | bool | `false` | Multiply `--max-iterations` by the number of images in the band, endpoints included, to get the outer-iteration budget. The acquisition measures roughly one image per outer iteration, so covering a band of n images once takes about n outer iterations, and an absolute budget gives a longer band fewer iterations per image. Default false, which reads `--max-iterations` as an absolute count. |
 | `--gp-refit-cadence <n>` | int | `5` | Training-set appends between full hyperparameter refits. The refit takes a large share of an outer iteration and is cubic in the kernel order, so raising this trades hyperparameter freshness for wall time without dropping any observation. |
 | `--gp-resolution-dedup <bool>` | bool | `true` | Admit an acquisition as a training row only when it is farther from every existing row than the model can resolve, d = l sqrt(noise/magn)/2. The dimer path already bounds itself this way. Costs no information: every acquisition reaches the observation archive before this decision and per-image models re-select archived rows, so what is bounded is the active set the factorisation runs on. |
+| `--gp-endpoint-symmetry <bool>` | bool | `false` | Train on the symmetry image of every oracle row for a degenerate rearrangement, whose product is the reactant with like atoms relabelled and rigidly moved. IRA finds the relabelling; the run refuses to start when it maps either endpoint farther than `--trust-radius` from the other, or when the frame has fixed atoms or a periodic cell (pass `--gp-nonperiodic` true for a cluster in a .con box). Only the OIE and AIE modes accept it. The image row is exact for a potential invariant under relabelling and rigid (including improper) motion. |
 | `--gp-adaptive-prune-max <n>` | int | `0` | Hard ceiling on training observations, enforced at prune points by dropping least-influential rows until the count is under it. Default 0, which leaves the set unbounded. The Baker publication argv in `bench/baselines/h2h_classic_uma.py` passes 128. The kernel order is this count times `(1 + 3 natoms)`. Rows within one kernel length of the live band are kept. |
 | `--gp-chem-hyper <bool>` | bool | `false` | Chemistry-constrained factorized hyperparameter refits: pairtype lengthscale ratios from descriptor spreads, global scale + noise + prefactor per refit on a few eigendecompositions. |
 | `--gp-hssvd <bool>` | bool | `true` | Use the HS-SVD stable-basis solver. |

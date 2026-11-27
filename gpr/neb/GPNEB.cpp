@@ -20030,6 +20030,36 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
 
 }  // namespace
 
+namespace {
+
+/// The endpoint symmetry the band trains with, refused before any oracle
+/// call. The session takes it once the endpoints are rows, so their images,
+/// which land on the other endpoint, are refused instead of duplicated.
+EndpointSymmetry bandEndpointSymmetry(const GPNEBConfig& config,
+                                      const NEBPath& path,
+                                      const ActiveLearningSession* session)
+{
+    if (session == nullptr || !isGpOieMode(config.mode))
+        throw std::invalid_argument(
+            "GPNEBConfig: symmetry_permutation trains the session GP and "
+            "needs a session and mode GP_OIE or GP_AIE");
+    if (config.frozen_positions.size() > 0 ||
+        std::any_of(config.cell.begin(), config.cell.end(),
+                    [](double v) { return v != 0.0; }) ||
+        std::any_of(config.moving_atoms.begin(), config.moving_atoms.end(),
+                    [](char moving) { return moving == 0; }))
+        throw std::invalid_argument(
+            "GPNEBConfig: symmetry_permutation needs an isolated molecule "
+            "with every atom moving; fixed atoms or a periodic cell break "
+            "the rigid-motion invariance it relies on");
+    return requireEndpointSymmetry(config.symmetry_permutation,
+                                   path.image(0).positions,
+                                   path.image(path.numImages() - 1).positions,
+                                   config.atomic_numbers, config.trust_radius);
+}
+
+}  // namespace
+
 GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const Eigen::VectorXd& final_state, int n_images,
                   const GPNEBConfig& config, ActiveLearningSession* session)
@@ -20108,6 +20138,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   config.mode != NEBMode::OIE);
     path.alignMolecularFrames();
     (void)detail::publishOracleSessionPathCheckpoint(config, path);
+    EndpointSymmetry endpoint_symmetry;
+    if (!config.symmetry_permutation.empty())
+        endpoint_symmetry = bandEndpointSymmetry(config, path, session);
 
     result.oracle_calls = 0;
     std::mt19937 rng(config.seed);
@@ -20176,6 +20209,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.oracle_calls_endpoints += 2;
         }
     }
+    if (!endpoint_symmetry.empty())
+        session->setEndpointSymmetry(std::move(endpoint_symmetry));
 
     const bool uses_one_image_eval =
         config.mode == NEBMode::OIE || config.mode == NEBMode::GP_OIE;
