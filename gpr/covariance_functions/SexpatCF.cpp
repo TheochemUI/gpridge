@@ -54,6 +54,10 @@ namespace gpr {
 
 namespace {
 
+// Defined below. Every stored entry takes the packet exponential, so the
+// result does not depend on the entry's offset or on the length.
+void scaledExpOfHalfNegative(double* data, Eigen::Index size, double magnitude);
+
 // A parameter derivative belongs to its primitive, independently of the
 // covariance weights carried by other summands.
 class PrimitiveKernelScope {
@@ -476,8 +480,16 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
     dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale,
                                        dist_field);
 
-    // dist_field contains squared distances; apply exp(-0.5 * d_sq)
-    C = (magnSigma2 * (-0.5 * dist_field.array()).exp()).matrix();
+    // dist_field contains squared distances. The padded packet exponential
+    // below is the same one as the shared kernel: an entry does not depend
+    // on where it sits or on the length modulo the packet. There is no
+    // separate Highway hn::Exp tail on this path.
+    C.resize(dist_field.rows(), dist_field.cols());
+    if (C.size() > 0) {
+        std::copy_n(dist_field.data(), static_cast<std::size_t>(C.size()),
+                    C.data());
+    }
+    scaledExpOfHalfNegative(C.data(), C.size(), magnSigma2);
 }
 
 void SexpatCF::setManifoldChart(
@@ -1265,18 +1277,29 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
 
 namespace {
 
-// data[k] = magnitude * exp(-0.5 * data[k]) for every entry. Eigen runs on
-// scalars in this library, so each entry rounds as a function of its value
-// alone, whatever the shape of the block holding it and the process grid.
+// data[k] = magnitude * exp(-0.5 * data[k]) for every entry. The default
+// build vectorizes Eigen (scalar_eigen is off). pexp and std::exp differ by
+// 1 ulp, and Eigen uses std::exp on the tail that is not a multiple of the
+// packet, so an entry would otherwise depend on its index and on the length.
+// Each chunk is copied into an aligned buffer padded out to the widest
+// packet. Every stored entry then takes the packet exponential.
 void scaledExpOfHalfNegative(double* data, Eigen::Index size, double magnitude)
 {
-    constexpr Eigen::Index kChunk = 2048;
+    constexpr Eigen::Index kChunk = 2048;  // multiple of the widest packet
+    constexpr Eigen::Index kPacket = 8;    // AVX-512 doubles
+    if (size <= 0) return;
     const Eigen::Index chunks = (size + kChunk - 1) / kChunk;
     linalg::parallelFor(chunks, [&](long c) {
         const Eigen::Index begin = c * kChunk;
         const Eigen::Index len = std::min(kChunk, size - begin);
-        Eigen::Map<Eigen::ArrayXd> block(data + begin, len);
-        block = magnitude * (-0.5 * block).exp();
+        const Eigen::Index padded = ((len + kPacket - 1) / kPacket) * kPacket;
+        alignas(64) double buffer[2048];
+        std::copy_n(data + begin, static_cast<std::size_t>(len), buffer);
+        std::fill(buffer + len, buffer + padded, 0.0);
+        Eigen::Map<Eigen::ArrayXd> block(buffer, padded);
+        block = (-0.5 * block).exp();
+        for (Eigen::Index k = 0; k < len; ++k)
+            data[begin + k] = magnitude * buffer[k];
     });
 }
 
