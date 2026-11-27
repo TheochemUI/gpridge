@@ -691,3 +691,67 @@ assert_reverse_token "$REV_TRUNC" -0.25 1.2345e-05 125
 
 REV_NEG_TRUNC=$(run_printed_reverse 1.5 -1.5e-05 rev-neg-trunc)
 assert_reverse_token "$REV_NEG_TRUNC" 1.5 -1.5e-05 125
+
+# A converged forward barrier of 2 with a negative reverse integer or
+# exponent is rejected, the same way a forward barrier of -0.5 is.
+# inf and nan are missing, so they do not reject the run.
+assert_forward2_rejected() {
+    local json=$1
+    local reverse=$2
+    local body
+    body=$(cat "$json")
+    if ! grep -q '"endpoint_eV":2,' "$json"; then
+        echo "forward 2 missing: ${body}" >&2
+        exit 1
+    fi
+    if ! grep -Eq '"rc":(125|[1-9][0-9]*)' "$json"; then
+        echo "nonzero rc missing for reverse ${reverse}: ${body}" >&2
+        exit 1
+    fi
+    if ! grep -Fq "negative_barrier forward_eV=2 reverse_eV=${reverse}\"" "$json"; then
+        echo "reverse ${reverse} was not rejected: ${body}" >&2
+        exit 1
+    fi
+    if grep -q '4182.89' "$json"; then
+        echo "reverse ${reverse} substituted the saddle energy: ${body}" >&2
+        exit 1
+    fi
+}
+
+FWD2_NEG2=$(run_printed_reverse 2 -2 fwd2-neg2)
+assert_forward2_rejected "$FWD2_NEG2" -2
+
+FWD2_NEG1E=$(run_printed_reverse 2 -1e-05 fwd2-neg1e)
+assert_forward2_rejected "$FWD2_NEG1E" -1e-05
+
+FWD2_NEG9E=$(run_printed_reverse 2 -9e-05 fwd2-neg9e)
+assert_forward2_rejected "$FWD2_NEG9E" -9e-05
+
+assert_forward2_nonfinite() {
+    local json=$1
+    local spelling=$2
+    local body
+    body=$(cat "$json")
+    if ! grep -q '"endpoint_eV":2,' "$json"; then
+        echo "forward 2 missing for reverse ${spelling}: ${body}" >&2
+        exit 1
+    fi
+    if ! grep -q '"rc":0,' "$json"; then
+        echo "reverse ${spelling} changed rc: ${body}" >&2
+        exit 1
+    fi
+    if grep -q 'negative_barrier' "$json"; then
+        echo "reverse ${spelling} rejected: ${body}" >&2
+        exit 1
+    fi
+    if grep -q '4182.89' "$json"; then
+        echo "reverse ${spelling} substituted the saddle energy: ${body}" >&2
+        exit 1
+    fi
+}
+
+FWD2_INF=$(run_printed_reverse 2 inf fwd2-inf)
+assert_forward2_nonfinite "$FWD2_INF" inf
+
+FWD2_NAN=$(run_printed_reverse 2 nan fwd2-nan)
+assert_forward2_nonfinite "$FWD2_NAN" nan
