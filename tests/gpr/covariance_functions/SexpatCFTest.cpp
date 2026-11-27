@@ -1239,5 +1239,127 @@ TEST_F(SexpAtTest, evaluateCrossBlockGeometryKeepsSubEpsilonKernel)
     EXPECT_NE(out(0, 0), 0.0);
 }
 
+TEST(SexpatDerivativeBlocks, EachRequestedDimensionIsItsOwnDerivative)
+{
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setZero();
+    conf.atoms_froz_active.type.resize(1, 0);
+    conf.atoms_froz_active.positions.resize(1, 0);
+    conf.pairtype.resize(1, 1);
+    conf.pairtype(0, 0) = 0;
+    conf.n_pt = 1;
+
+    gpr::SexpatCF kernel;
+    kernel.setConfInfo(conf);
+    kernel.getLengthScaleRef().resize(1, 1);
+    kernel.setLengthScale(0.8);
+    kernel.setMagnSigma2(1.4);
+
+    gpr::Coord left(2, 6);
+    gpr::Coord right_points(2, 6);
+    left << 0.2, 0.5, -0.1, 1.1, -0.4, 0.3, 0.0, -0.2, 0.4, 0.9, 0.6, -0.7;
+    right_points << 0.4, -0.3, 0.2, 1.4, 0.1, -0.5, -0.6, 0.8, 0.0, 0.3, -0.9,
+        0.7;
+
+    const auto covariance = [&](const gpr::Coord& a, const gpr::Coord& b) {
+        gpr::Coord right = b;
+        gpr::FieldMatrixd out;
+        kernel.calculateCovarianceMatrix(a, right, out);
+        return out;
+    };
+    const auto expect_near = [](const gpr::FieldMatrixd& actual,
+                                const gpr::FieldMatrixd& expected,
+                                const char* label) {
+        ASSERT_EQ(actual.rows(), expected.rows()) << label;
+        ASSERT_EQ(actual.cols(), expected.cols()) << label;
+        const double scale =
+            std::max(1.0, std::max(actual.cwiseAbs().maxCoeff(),
+                                   expected.cwiseAbs().maxCoeff()));
+        EXPECT_LE((actual - expected).cwiseAbs().maxCoeff(), 1e-8 * scale)
+            << label;
+    };
+
+    gpr::FieldMatrixIdx dims(1, 2);
+    dims(0, 0) = 1;
+    dims(0, 1) = 5;
+    gpr::Coord right = right_points;
+    std::vector<gpr::FieldMatrixd> blocks;
+    kernel.ginput4(left, right, dims, blocks);
+    ASSERT_EQ(blocks.size(), 2U);
+
+    constexpr double step = 1e-6;
+    const int coordinates[2] = {0, 4};
+    for (int n = 0; n < 2; ++n) {
+        gpr::Coord plus = left;
+        gpr::Coord minus = left;
+        plus.col(coordinates[n]).array() += step;
+        minus.col(coordinates[n]).array() -= step;
+        const gpr::FieldMatrixd finite =
+            (covariance(plus, right_points) - covariance(minus, right_points)) /
+            (2.0 * step);
+        expect_near(blocks[static_cast<std::size_t>(n)], finite, "force block");
+    }
+
+    gpr::FieldMatrixIdx dims1(1, 2);
+    gpr::FieldMatrixIdx dims2(1, 2);
+    dims1 << 1, 4;
+    dims2 << 2, 5;
+    blocks.clear();
+    right = right_points;
+    kernel.ginput3(left, right, dims1, dims2, blocks);
+    ASSERT_EQ(blocks.size(), 4U);
+    int slot = 0;
+    for (int i = 0; i < 2; ++i) {
+        for (int j = 0; j < 2; ++j, ++slot) {
+            const int ci = i == 0 ? 0 : 3;
+            const int cj = j == 0 ? 1 : 4;
+            // 1e-6 cancels in the second difference; 1e-4 keeps it in double.
+            constexpr double mixed_step = 1e-4;
+            gpr::Coord left_plus = left;
+            gpr::Coord left_minus = left;
+            gpr::Coord right_plus = right_points;
+            gpr::Coord right_minus = right_points;
+            left_plus.col(ci).array() += mixed_step;
+            left_minus.col(ci).array() -= mixed_step;
+            right_plus.col(cj).array() += mixed_step;
+            right_minus.col(cj).array() -= mixed_step;
+            const gpr::FieldMatrixd finite =
+                (covariance(left_plus, right_plus) -
+                 covariance(left_plus, right_minus) -
+                 covariance(left_minus, right_plus) +
+                 covariance(left_minus, right_minus)) /
+                (4.0 * mixed_step * mixed_step);
+            expect_near(blocks[static_cast<std::size_t>(slot)], finite,
+                        "mixed second derivative");
+        }
+    }
+
+    const double length = kernel.getLengthScaleRef()(0, 0);
+    std::vector<gpr::FieldMatrixd> length_blocks;
+    right = right_points;
+    kernel.calculateGradOfCovMatrixWithDerivatives(left, right, dims,
+                                                   length_blocks);
+    ASSERT_EQ(length_blocks.size(), 4U);
+    constexpr double log_step = 1e-6;
+    for (int n = 0; n < 2; ++n) {
+        const auto at = [&](double factor) {
+            kernel.setLengthScale(length * factor);
+            gpr::FieldMatrixIdx one(1, 1);
+            one(0, 0) = dims(0, n);
+            gpr::Coord query_right = right_points;
+            std::vector<gpr::FieldMatrixd> one_block;
+            kernel.ginput4(left, query_right, one, one_block);
+            return one_block.at(0);
+        };
+        const gpr::FieldMatrixd finite =
+            (at(std::exp(log_step)) - at(std::exp(-log_step))) /
+            (2.0 * log_step);
+        kernel.setLengthScale(length);
+        expect_near(length_blocks[static_cast<std::size_t>(2 + n)], finite,
+                    "log-length derivative of a force block");
+    }
+}
+
 } /* namespace tests */
 } /* namespace gpr */
