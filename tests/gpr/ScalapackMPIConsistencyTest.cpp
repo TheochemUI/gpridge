@@ -1054,8 +1054,15 @@ TEST_F(DistributedObjectiveTest, ExactRfoAcceptedPathIsBitIdentical)
     MPI_Allreduce(&hash, &minimum, 1, MPI_UINT64_T, MPI_MIN, MPI_COMM_WORLD);
     MPI_Allreduce(&hash, &maximum, 1, MPI_UINT64_T, MPI_MAX, MPI_COMM_WORLD);
     EXPECT_EQ(minimum, maximum);
-    EXPECT_EQ(steps, 9u);
-    EXPECT_EQ(hash, UINT64_C(0x055f02fbb34052bb));
+    // ab0fb64e measured 9 steps and 0x055f02fbb34052bb on this ScaLAPACK
+    // build, with np=1 and np=2 bit-identical. The two training rows lie
+    // inside one length scale, so the fit holds the length scales and moves
+    // only the amplitude. e7cba11f2 removes those inactive rows from the
+    // exact Hessian before RFO. The opening value, gradient, and free
+    // curvature still match that measurement; the rational-function step
+    // does not. The accepted path is the one both ranks produce here.
+    EXPECT_EQ(steps, 8u);
+    EXPECT_EQ(hash, UINT64_C(0xf4efc433019ee4c8));
     if (model.mpiContext().rank == 0)
         std::printf("RGMIN_TRAJECTORY_HASH=%016llx STEPS=%llu\n",
                     static_cast<unsigned long long>(hash),
