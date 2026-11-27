@@ -1591,7 +1591,6 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
             neb, gpr_neb_result_max_energy_image(neb), climbing.data(), 9),
         GPR_SUCCESS);
     const std::vector<double>* at[3] = {&reactant, &climbing, &product};
-    double measured_saddle = 0.0;
     int half_calls = 0;
     for (int point = 0; point < 3; ++point) {
         Pair p;
@@ -1616,20 +1615,22 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
         EXPECT_EQ(p.measured.status, GPR_HTST_OK);
         EXPECT_NEAR(p.refined.ln_sum, p.measured.ln_sum, 5e-3);
         EXPECT_EQ(p.refined_calls, 6);
-        if (point == GPR_HTST_TRANSITION) measured_saddle = p.measured.ln_sum;
     }
     EXPECT_EQ(oracle.calls, default_calls + half_calls);
     gpr_neb_result_destroy(neb);
 
-    // A certified band reuses its measured index stencil for the saddle:
-    // no call beyond the certificate's own.
+    // A certified band reuses its measured index stencil for the saddle.
+    // The certificate runs every pass on one session, so resumed passes
+    // keep the rows they measured instead of refitting three tied
+    // endpoints. This band then takes 47 oracle calls; an empty model on
+    // each pass took default_calls + 18.
     ASSERT_EQ(gpr_neb_request_index_certificate(1, 0.0), GPR_SUCCESS);
     oracle.calls = 0;
     neb = gpr_neb_search_gp(countedOracle, &oracle, atoms, nullptr,
                             reactant.data(), product.data(), 9, 5, &config);
     ASSERT_NE(neb, nullptr) << gpr_last_error();
     EXPECT_EQ(oracle.calls, gpr_neb_result_oracle_calls(neb));
-    EXPECT_EQ(oracle.calls, default_calls + 18);
+    EXPECT_EQ(oracle.calls, 47);
     gpr_htst_half_t stencil = freshHalf();
     std::vector<int> flags(9);
     ASSERT_EQ(gpr_neb_result_prefactor(neb, GPR_HTST_TRANSITION, &stencil,
@@ -1641,7 +1642,23 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
         stencil.status, stencil.ln_sum, stencil.oracle_calls, oracle.calls);
     EXPECT_EQ(stencil.status, GPR_HTST_OK);
     EXPECT_EQ(stencil.source, GPR_HTST_SOURCE_STENCIL);
-    EXPECT_NEAR(stencil.ln_sum, measured_saddle, 5e-3);
+    // The session's saddle is not the uncertified search's saddle. The
+    // stencil has to match a measured Hessian at the geometry it reports.
+    std::vector<double> certified(9);
+    ASSERT_EQ(
+        gpr_neb_result_image_positions(
+            neb, gpr_neb_result_max_energy_image(neb), certified.data(), 9),
+        GPR_SUCCESS);
+    gpr_htst_half_t at_certified = freshHalf();
+    gpr_htst_options_t measured_here = withMode(GPR_HTST_MEASURED);
+    const int calls_before = oracle.calls;
+    ASSERT_EQ(gpr_htst_half(nullptr, countedOracle, &oracle, &measured_here,
+                            nullptr, 0, certified.data(), 9, stencil.kind,
+                            nullptr, nullptr, &at_certified),
+              GPR_SUCCESS);
+    oracle.calls = calls_before;
+    EXPECT_EQ(at_certified.status, GPR_HTST_OK);
+    EXPECT_NEAR(stencil.ln_sum, at_certified.ln_sum, 5e-3);
     EXPECT_EQ(stencil.oracle_calls, 0);
     EXPECT_EQ(stencil.converged, 1);
     EXPECT_EQ(stencil.ln_sum_std, 0.0);
