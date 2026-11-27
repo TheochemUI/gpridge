@@ -1004,22 +1004,22 @@ KernelOperator::MeanHessianBlockPreparation Sexpat::prepareMeanHessianBlock(
         if (position.size() != dof || !position.allFinite()) return {};
         auto action = prepare(position);
         if (!action) return {};
-        return [action = std::move(action), dof](
-                   const Eigen::MatrixXd& directions,
-                   Eigen::MatrixXd& actions) {
-            if (directions.rows() != dof || directions.cols() <= 0 ||
-                !directions.allFinite())
-                return false;
-            actions.resize(dof, directions.cols());
-            Eigen::VectorXd column;
-            for (Eigen::Index c = 0; c < directions.cols(); ++c) {
-                if (!action(directions.col(c), column) ||
-                    column.size() != dof || !column.allFinite())
+        return
+            [action = std::move(action), dof](const Eigen::MatrixXd& directions,
+                                              Eigen::MatrixXd& actions) {
+                if (directions.rows() != dof || directions.cols() <= 0 ||
+                    !directions.allFinite())
                     return false;
-                actions.col(c) = column;
-            }
-            return true;
-        };
+                actions.resize(dof, directions.cols());
+                Eigen::VectorXd column;
+                for (Eigen::Index c = 0; c < directions.cols(); ++c) {
+                    if (!action(directions.col(c), column) ||
+                        column.size() != dof || !column.allFinite())
+                        return false;
+                    actions.col(c) = column;
+                }
+                return true;
+            };
     };
 }
 

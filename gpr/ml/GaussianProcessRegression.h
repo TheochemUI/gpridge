@@ -1207,8 +1207,6 @@ public:
         Eigen::VectorXd force_kernel_weights;
         Eigen::VectorXd force_residual_dots;
         Eigen::VectorXd length_scales;
-        std::vector<InverseDistanceDescriptor::WeightedPairCurvatureBlock>
-            pair_curvature_blocks;
         std::vector<priors::PriorHessianPair> prior_hessian_pairs;
         /// Hessian of the secant quadratic mean installed when this was
         /// prepared. Empty when that mean is off.
