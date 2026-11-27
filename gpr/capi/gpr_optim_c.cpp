@@ -34,6 +34,7 @@
 #include <omp.h>
 #endif
 
+#include "../../managers/io/ReadConLoader.h"
 #include "../../structures/Structures.h"
 #include "../AtomicDimer.h"
 #include "../ParameterDefaults.h"
@@ -5158,9 +5159,10 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
     auto final_coord = dimer.getFinalCoordOfMidPoint();
     *E_saddle = dimer.getFinalEnergy();
 
-    // Map moving coords back to full coords
+    // Map moving coords back to full coords while preserving the frozen atoms
+    // at their caller-provided positions.
     if (R_saddle) {
-        // Start from initial positions
+        // Start from the input geometry so frozen atoms stay unchanged.
         std::memcpy(R_saddle, R_init, 3 * n_total * sizeof(double));
         // Overwrite moving atoms
         int idx = 0;
@@ -5599,7 +5601,10 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
     }
     if (is_gp_neb_mode(config->mode)) {
         const int n_atoms = n_coords / 3;
+        const std::vector<int> atom_types = gpr::io::elementAtomTypes<int>(
+            atomic_nrs, static_cast<std::size_t>(n_atoms));
         gpr_atoms_config_t atoms_cfg = gpr_atoms_simple(n_atoms);
+        atoms_cfg.atom_types = atom_types.data();
         atoms_cfg.atomic_nrs = atomic_nrs;
         gpr_atoms_t atoms = gpr_atoms_create(&atoms_cfg);
         if (!atoms) return nullptr;
