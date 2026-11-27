@@ -1011,6 +1011,44 @@ TEST(UnifiedConfigMessage, ChecksTheSchemaVersionOfANewerParamsRoot)
     }
 }
 
+// A known schema version wrote one of the roots above. A larger root
+// stamped with such a version matches no revision: 1 data word and 25
+// pointers, 2 data words and 24 pointers, and one of those per version
+// this build knows. A newer version still reaches the schema version check.
+TEST(UnifiedConfigMessage, RejectsOversizedRootsStampedWithAKnownSchemaVersion)
+{
+    capnp::MallocMessageBuilder content;
+    content.initRoot<gpr::schema::InputParameters>().getMethod().initNeb();
+    for (std::uint16_t version = 1;
+         version <= gpr::schema::CURRENT_SCHEMA_VERSION; ++version) {
+        content.getRoot<gpr::schema::InputParameters>().setSchemaVersion(
+            version);
+        for (const auto& [data_words, pointers]:
+             {std::pair<std::uint16_t, std::uint16_t>{1, 25}, {2, 24}}) {
+            const auto path = writeRootOfSize(content, data_words, pointers);
+            const auto error = loadError(path);
+            const auto shape =
+                "Cap'n Proto root of " + std::to_string(data_words) +
+                (data_words == 1 ? " data word and " : " data words and ") +
+                std::to_string(pointers) + " pointers";
+            EXPECT_NE(error.find(shape), std::string::npos)
+                << data_words << " data words, " << pointers
+                << " pointers, schema version " << version << " gave \""
+                << error << "\"";
+            EXPECT_NE(error.find("schema version " + std::to_string(version)),
+                      std::string::npos)
+                << data_words << " data words, " << pointers
+                << " pointers, schema version " << version << " gave \""
+                << error << "\"";
+            EXPECT_NE(error.find(kNoRevision), std::string::npos)
+                << data_words << " data words, " << pointers
+                << " pointers, schema version " << version << " gave \""
+                << error << "\"";
+            std::remove(path.c_str());
+        }
+    }
+}
+
 // A message of another struct is refused with the size of its root.
 TEST(UnifiedConfigMessage, RefusesARootOfAnotherStruct)
 {
