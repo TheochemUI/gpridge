@@ -3156,4 +3156,36 @@ TEST(GPMinimizerTest, ImportedKernelIsNotReseededOnTheNextObservation)
     EXPECT_GT(policy.signal, 3.0) << policy.signal;
 }
 
+TEST(GPMinimizerTest, NonFiniteSeedRowIsRefused)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    gpr::Observation seed;
+    seed.R.resize(1, 6);
+    seed.R.row(0) = x_init.transpose();
+    seed.E.resize(1, 1);
+    seed.E(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    seed.G.resize(1, 6);
+    seed.G.setZero();
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 2);
+    atoms_config.atoms_mov.type.setConstant(0);
+    atoms_config.pairtype.resize(1, 1);
+    atoms_config.pairtype(0, 0) = 0;
+    atoms_config.n_pt = 1;
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 0;
+    config.n_initial_perturb = 0;
+    config.verbose = false;
+    bool refused = false;
+    try {
+        (void)gpr::optim::gp_minimize(harmonic_oracle, x_init, atoms_config,
+                                      config, nullptr, &seed);
+    } catch (const std::runtime_error& error) {
+        refused = std::string(error.what()).find("non-finite") !=
+                  std::string::npos;
+    }
+    EXPECT_TRUE(refused) << "a non-finite seed row was not refused";
+}
+
 }  // namespace
