@@ -1143,28 +1143,85 @@ TEST(CapiHarmonicPrefactor, MinimizerComputesItsHalfByDefault)
     gpr_atoms_destroy(atoms);
 }
 
-/// Monotone Barzilai-Borwein descent of the oracle to a gradient norm of
-/// 1e-9.
+/// Descent of the oracle to a gradient norm of 1e-9 at a local minimum.
+///
+/// Barzilai–Borwein sizes its step with s·y. Scalar Eigen's summation
+/// order replaces packet order in that dot, and the walk stops on a saddle
+/// (negative Cartesian curvature, eight real modes). Steps are accepted
+/// only when the oracle energy falls. A negative eigenvector is followed
+/// when the gradient stall is a saddle, so the walk still reaches the
+/// minimum the tolerance below requires.
 std::vector<double> relax(Counted& oracle, std::vector<double> x)
 {
     const int d = static_cast<int>(x.size());
     Eigen::Map<Eigen::VectorXd> xv(x.data(), d);
     Eigen::VectorXd g(d), trial_g(d), trial(d);
-    double e = 0.0, trial_e = 0.0, step = 1e-3;
+    double e = 0.0, trial_e = 0.0, step = 1e-2;
     countedOracle(d, x.data(), &e, g.data(), &oracle);
-    for (int it = 0; it < 100000 && g.norm() >= 1e-9; ++it) {
-        trial = xv - step * g;
-        countedOracle(d, trial.data(), &trial_e, trial_g.data(), &oracle);
-        if (!(trial_e <= e)) {
-            step *= 0.5;
-            continue;
+
+    auto descend = [&]() {
+        for (int it = 0; it < 100000 && g.norm() >= 1e-9; ++it) {
+            trial = xv - step * g;
+            countedOracle(d, trial.data(), &trial_e, trial_g.data(), &oracle);
+            if (!(trial_e <= e)) {
+                step *= 0.5;
+                if (step < 1e-18) return;
+                continue;
+            }
+            xv = trial;
+            g = trial_g;
+            e = trial_e;
+            if (step < 0.5) step *= 1.5;
         }
-        const Eigen::VectorXd s = trial - xv, y = trial_g - g;
-        xv = trial;
-        g = trial_g;
-        e = trial_e;
-        const double sy = s.dot(y);
-        step = sy > 0.0 ? s.squaredNorm() / sy : 2.0 * step;
+    };
+    // Most negative Cartesian curvature below the rigid-mode floor, or an
+    // empty vector when every eigenvalue is a minimum's.
+    auto soft_mode = [&]() {
+        const double h = 1e-5;
+        Eigen::MatrixXd hessian(d, d);
+        for (int j = 0; j < d; ++j) {
+            Eigen::VectorXd plus = xv, minus = xv, gp(d), gm(d);
+            double ep = 0.0, em = 0.0;
+            plus(j) += h;
+            minus(j) -= h;
+            countedOracle(d, plus.data(), &ep, gp.data(), &oracle);
+            countedOracle(d, minus.data(), &em, gm.data(), &oracle);
+            hessian.col(j) = (gp - gm) / (2.0 * h);
+        }
+        hessian = 0.5 * (hessian + hessian.transpose());
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(hessian);
+        if (solver.info() != Eigen::Success || solver.eigenvalues()(0) >= -1e-6)
+            return Eigen::VectorXd();
+        return Eigen::VectorXd(solver.eigenvectors().col(0));
+    };
+
+    for (int round = 0; round < 6; ++round) {
+        descend();
+        const Eigen::VectorXd mode = soft_mode();
+        if (mode.size() == 0) break;
+        double best_e = e;
+        Eigen::VectorXd best_x = xv, best_g = g;
+        bool left = false;
+        for (const double sign: {1.0, -1.0}) {
+            double length = 1e-1;
+            for (int k = 0; k < 16; ++k) {
+                trial = xv + sign * length * mode;
+                countedOracle(d, trial.data(), &trial_e, trial_g.data(),
+                              &oracle);
+                if (trial_e < best_e) {
+                    best_e = trial_e;
+                    best_x = trial;
+                    best_g = trial_g;
+                    left = true;
+                }
+                length *= 0.5;
+            }
+        }
+        if (!left) break;
+        xv = best_x;
+        g = best_g;
+        e = best_e;
+        step = 1e-2;
     }
     EXPECT_LT(g.norm(), 1e-9);
     return x;
