@@ -1186,7 +1186,7 @@ TEST(GrowingFreezingString, TrainingPolicyDeclineSkipsTheRow)
     config.training_policy = &policy;
     try {
         gpr::neb::gpNEB(oracle, initial, final_state, 1, config, &session);
-    } catch (const std::exception&) {
+    } catch (const std::runtime_error&) {
     }
     EXPECT_GT(calls, 0);
     EXPECT_EQ(session.training_obs.R.rows(), 0);
@@ -1638,4 +1638,109 @@ TEST(GrowingFreezingString, IndexRefusalStopsWhileBudgetRemains)
     EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::IndexRefused)
         << static_cast<int>(result.stop_reason);
     expectStopMatchesConvergence(result);
+}
+
+// The Barzilai-Borwein length is clamped into [1e-4, bound]. A bound below
+// 1e-4 used to invert that pair. std::clamp aborts on the inversion when
+// the library is built with _GLIBCXX_ASSERTIONS. The second move is the
+// one that has a previous step to scale, and every Cartesian component of
+// an accepted step stays inside the configured bound.
+TEST(GrowingFreezingString, CoordinateBoundBelowTheStepFloorStaysInsideIt)
+{
+    Eigen::VectorXd initial(6);
+    initial << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0;
+    Eigen::VectorXd final_state(6);
+    final_state << 0.0, 0.0, 0.0, 1.0, 0.0, 1.0;
+    const double bound = 1e-5;
+    const double curvature = 1000.0;
+    const auto oracle = [=](const Eigen::VectorXd& positions) {
+        const double y = positions(4);
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        gradient(4) = 10.0 + curvature * y;
+        const double energy = 10.0 * y + 0.5 * curvature * y * y;
+        return std::make_pair(energy, gradient);
+    };
+    auto config = stringConfig();
+    config.moving_atoms = {0, 1};
+    config.string_style = gpr::neb::StringStyle::Freezing;
+    config.string_refine_steps = 0;
+    config.string_opt_steps = 1;
+    config.string_coordinate_bound = bound;
+    config.lbfgs_max_move = bound;
+    config.conv_tol = 0.5;
+    config.max_outer_iter = 4;
+    config.trust_radius = 2.0;
+    config.remove_molecular_rigid_motion = false;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.max_iter.value = 4;
+        atoms = twoAtomConfig(1.0);
+        atoms.is_frozen(0) = FROZEN_ATOM;
+    };
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+    ASSERT_NE(result.path, nullptr) << result.stop_diagnostic;
+    ASSERT_GE(result.path->numImages(), 3) << result.stop_diagnostic;
+    EXPECT_GE(result.outer_iterations, 1) << result.stop_diagnostic;
+    const int last = result.path->numImages() - 1;
+    const Eigen::VectorXd seed = 0.5 * (result.path->image(0).positions +
+                                        result.path->image(last).positions);
+    for (int image = 1; image + 1 < result.path->numImages(); ++image) {
+        const Eigen::VectorXd delta =
+            result.path->image(image).positions - seed;
+        for (Eigen::Index axis = 0; axis < delta.size(); ++axis) {
+            EXPECT_LE(std::abs(delta(axis)),
+                      bound * config.max_outer_iter + 1e-12)
+                << "image " << image << " axis " << axis;
+        }
+    }
+}
+
+// FreezeHyperparametersPolicy reads the oracle-call count published before
+// each fit. That count is the live bucket sum. The aggregate written in
+// finish() stays zero until the search returns, so a policy that only saw
+// the aggregate would never freeze during the string.
+TEST(GrowingFreezingString, FreezePolicySeesLiveOracleCalls)
+{
+    struct CountingFreeze : gpr::policy::FreezeHyperparametersPolicy {
+        CountingFreeze() : FreezeHyperparametersPolicy(1) { }
+        mutable int asked = 0;
+        mutable int saw_positive = 0;
+        mutable int froze = 0;
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState& state) const override
+        {
+            ++asked;
+            if (state.oracle_calls > 0) ++saw_positive;
+            const bool allow =
+                FreezeHyperparametersPolicy::should_retrain_hyperparameters(
+                    state);
+            if (!allow && state.engine_would_retrain && state.oracle_calls > 0)
+                ++froze;
+            return allow;
+        }
+    } policy;
+
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        const Eigen::Vector3d separation =
+            positions.tail<3>() - positions.head<3>();
+        Eigen::VectorXd gradient(positions.size());
+        gradient.head<3>() = -separation;
+        gradient.tail<3>() = separation;
+        return std::make_pair(0.5 * separation.squaredNorm(), gradient);
+    };
+    auto config = stringConfig();
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    config.training_policy = &policy;
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+    EXPECT_GT(policy.asked, 0);
+    EXPECT_GT(policy.saw_positive, 0);
+    EXPECT_GT(policy.froze, 0);
+    EXPECT_GT(result.oracle_calls, 0);
 }

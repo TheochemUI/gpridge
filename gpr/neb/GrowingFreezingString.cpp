@@ -209,7 +209,7 @@ std::pair<double, Eigen::VectorXd> evaluateOracle(StringRun& run,
         state.role = policy::OracleRole::Acquisition;
         state.engine_would_call_oracle = true;
         state.iteration = run.result.outer_iterations;
-        state.oracle_calls = run.result.oracle_calls;
+        state.oracle_calls = run.result.oracle_calls_to_convergence();
         state.training_size =
             static_cast<int>(run.session.training_obs.R.rows());
         state.hyperparameter_refits = run.result.hyperparameter_refits;
@@ -883,7 +883,9 @@ Eigen::VectorXd perturbPerpendicular(StringRun& run, int index)
         if (ys > 1e-8 && disp.squaredNorm() > 0.0 && std::isfinite(ys)) {
             const double alpha = disp.squaredNorm() / ys;
             if (std::isfinite(alpha) && alpha > 0.0) {
-                length = std::clamp(alpha * force, 1e-4,
+                const double step_floor =
+                    std::min(1e-4, run.config.string_coordinate_bound);
+                length = std::clamp(alpha * force, step_floor,
                                     run.config.string_coordinate_bound);
             }
         }
@@ -1317,9 +1319,7 @@ void writeBarriers(StringRun& run)
 
 void finish(StringRun& run, bool joined, bool polished_quiet)
 {
-    run.result.oracle_calls = run.result.oracle_calls_endpoints +
-                              run.result.oracle_calls_initial +
-                              run.result.oracle_calls_outer;
+    run.result.oracle_calls = run.result.oracle_calls_to_convergence();
     writeBarriers(run);
     const bool reported_force =
         std::isfinite(run.result.returned_true_force) &&
