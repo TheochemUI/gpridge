@@ -59,3 +59,14 @@ def test_url_only_mentioned_in_another_page_body_is_missing(tmp_path: Path) -> N
     header = f"URL: {MISSING}"
     assert any(header in error for error in errors), errors
     assert all(f"URL: {OTHER}" not in error for error in errors), errors
+
+
+def main() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as directory:
+        test_url_only_mentioned_in_another_page_body_is_missing(Path(directory))
+
+
+if __name__ == "__main__":
+    main()
