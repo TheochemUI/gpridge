@@ -440,6 +440,11 @@ bool oracleContextRequestsAdaptiveSo3(const NEBOracleEvaluationContext& context)
 
 namespace detail {
 
+std::ostream& bandLog()
+{
+    return neb_log();
+}
+
 std::vector<Eigen::Index> selectLocalPolishDofs(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
     double fraction, double radius)
@@ -7177,7 +7182,8 @@ bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
 
     const double configured_move = max_move;
     const double used_move = curvature_cap_.resolve(
-        configured_move, lastCurvatureScale(), objective.maxMotion(f));
+        configured_move, lastCurvatureScale(), objective.maxMotion(f),
+        options_.newton_agreement);
     const Eigen::VectorXd dr =
         getStep(objective, used_move, f, r, initial_inverse_curvature);
     curvature_cap_.observe(objective.maxMotion(dr), configured_move,
@@ -7619,6 +7625,7 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     options.auto_scale = false;
     options.angle_reset = config.lbfgs_angle_reset;
     options.distance_reset = config.lbfgs_distance_reset;
+    options.newton_agreement = config.lbfgs_newton_agreement;
 
     NEBBandObjectiveGeodesicOptions geodesic;
     geodesic.enabled = config.sidpp_geodesic && config.geodesic_retraction;
@@ -10198,6 +10205,7 @@ GPNEBResult runGpOieNeb(
     band_options.auto_scale = config.lbfgs_auto_scale;
     band_options.angle_reset = config.lbfgs_angle_reset;
     band_options.distance_reset = config.lbfgs_distance_reset;
+    band_options.newton_agreement = config.lbfgs_newton_agreement;
     band_options.sketch_history = config.lbfgs_sketch_history;
     band_options.sketch_seed = config.lbfgs_sketch_seed;
     band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
@@ -20410,6 +20418,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     ndl_band_options.auto_scale = config.lbfgs_auto_scale;
     ndl_band_options.angle_reset = config.lbfgs_angle_reset;
     ndl_band_options.distance_reset = config.lbfgs_distance_reset;
+    ndl_band_options.newton_agreement = config.lbfgs_newton_agreement;
     ndl_band_options.sketch_history = config.lbfgs_sketch_history;
     ndl_band_options.sketch_seed = config.lbfgs_sketch_seed;
     ndl_band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
