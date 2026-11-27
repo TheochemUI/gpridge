@@ -28,7 +28,11 @@ import argparse
 import os
 import re
 import sys
-import tomllib
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
