@@ -36,6 +36,15 @@ exclude = [
   "theochemui.github.io/gpridge",
   # Custom domain without a DNS record yet.
   "gpridge.rgoswami.me",
+  # SPDX document IRIs (scripts/gen_in_tree_sbom.py TOOL_ID and the
+  # document namespaces). gpridge.org has no DNS record: curl exits
+  # before HTTP, the same situation as gpridge.rgoswami.me.
+  "gpridge.org",
+  # Private measurement archive. The trees exist on main (contents API
+  # lists analysis/releases/native-cuda-rc13 and the microarchitecture
+  # records), but anonymous requests and a repository-scoped token both
+  # receive 404.
+  "github.com/HaoZeke/gpridge_repro",
   # Publisher landing pages refuse automated HEAD requests.
   "doi.org",
   "pubs.acs.org",

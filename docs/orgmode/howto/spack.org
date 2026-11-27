@@ -141,7 +141,8 @@ a tagged release receive HTTP 404. Stage the tag archive locally and
 register a filesystem mirror before running =spack install=:
 
 #+begin_src bash :eval no :why requires-github-auth-and-mirror
-spack mirror add local_gpridge file:///tmp/spack-mirror
+# SPACK_MIRROR is the directory of staged tag archives.
+spack mirror add local_gpridge "file://${SPACK_MIRROR}"
 #+end_src
 
 * Verification status
