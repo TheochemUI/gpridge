@@ -60,6 +60,8 @@ void calculateCutoffDerivativeFields(
             gpr::FieldMatrixd::Zero(x1.rows(), x2.rows()));
     }
     for (const auto& dimension_pair: dimensions) {
+        for (std::size_t field = 0; field < flags.size(); ++field)
+            if (options & flags[field]) aggregate[field].setZero();
         const Eigen::Index first = dimension_pair.first;
         const Eigen::Index second = dimension_pair.second;
         if (first < 0 || second < 0 || first >= coordinates ||
@@ -98,8 +100,6 @@ void calculateCutoffDerivativeFields(
                     });
             }
         }
-        // The derivative API returns cumulative fields across requested
-        // dimensions.
         for (std::size_t field = 0; field < flags.size(); ++field)
             if (options & flags[field])
                 output[field]->push_back(aggregate[field]);
@@ -606,6 +606,9 @@ void Gradient::calculateDerivativesSameDim(
 
     for (Eigen::Index dim_counter = 0; dim_counter < dims.size();
          ++dim_counter) {
+        D1.setZero();
+        D2.setZero();
+        D12.setZero();
         gpr::Index_t i_dim = *(dims.data() + dim_counter);
         gpr::Index_t i = ceil(i_dim / 3.) - 1;
         gpr::Index_t xyz = i_dim - i * 3 - 1;
@@ -720,6 +723,9 @@ void Gradient::calculateDerivativesDiffDim(
          ++dim_counter_1) {
         for (Eigen::Index dim_counter_2 = 0; dim_counter_2 < dims2.size();
              ++dim_counter_2) {
+            D1.setZero();
+            D2.setZero();
+            D12.setZero();
             gpr::Index_t i_dim_1 = *(dims1.data() + dim_counter_1);
             gpr::Index_t i_1 = ceil(i_dim_1 / 3.) - 1;
             gpr::Index_t i_dim_2 = *(dims2.data() + dim_counter_2);

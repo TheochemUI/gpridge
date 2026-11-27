@@ -2211,45 +2211,48 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
 
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
-    grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
-                                                dims, calc_options, derivatives,
-                                                derivatives_pt);
-
-    // Pre-allocate for thread-safe parallel access. Each (n, pt) writes
-    // one slot. The elementwise product does not reduce, so the team
-    // size does not change a value.
+    // Pair-type fields are one slot per pair type. A single call over every
+    // dimension leaves those slots holding only the last dimension, and the
+    // old tail kept only that dimension's length blocks. Evaluate each
+    // dimension on its own so every length block is emitted.
     const auto n_dims = static_cast<Index_t>(dims.size());
     const auto n_pt = conf_info.n_pt;
     DK_pt.resize(n_dims * n_pt);
-
-    // The SCG assembly stays on the calling thread. A team around this
-    // product made the one-thread train slower than the base process.
-    // The local-oracle path still uses its own gate.
-#if defined(USE_OPENMP) || defined(GPR_OPENMP_LOCAL_ORACLE)
-#pragma omp parallel for collapse(2) schedule(static) \
-    if (sexpat_local_oracle_active)
-#endif
+    FieldMatrixIdx one_dim(1, 1);
     for (Index_t n = 0; n < n_dims; ++n) {
+        one_dim(0, 0) = *(dims.data() + n);
+        derivatives.D1.clear();
+        derivatives.D2.clear();
+        derivatives.D12.clear();
+        grad_calculator.calculateDerivativesSameDim(
+            x1, x2, conf_info, lengthScale, one_dim, calc_options, derivatives,
+            derivatives_pt);
+        // The local-oracle flag parallelises this product only. Each pair
+        // type writes its own slot.
+#if defined(USE_OPENMP) || defined(GPR_OPENMP_LOCAL_ORACLE)
+#pragma omp parallel for schedule(static) if (sexpat_local_oracle_active)
+#endif
         for (Index_t pt = 0; pt < n_pt; ++pt) {
             DK_pt[n * n_pt + pt] =
                 (magnSigma2 * expdist *
                  (-derivatives_pt.D1[pt].array() +
-                  0.5 * derivatives.D1[n].array() * dist_pt[pt].array()))
+                  0.5 * derivatives.D1[0].array() * dist_pt[pt].array()))
                     .matrix();
         }
     }
 
-    if (lengthScale.size() == 1 && n_pt > 1) {
+    if (lengthScale.size() == 1) {
         for (Index_t n = 0; n < n_dims; ++n) {
-            FieldMatrixd total = DK_pt[n * n_pt];
+            if (n_pt == 0) break;
+            FieldMatrixd total = std::move(DK_pt[n * n_pt]);
             for (Index_t pt = 1; pt < n_pt; ++pt)
                 total += DK_pt[n * n_pt + pt];
             DKff.push_back(std::move(total));
         }
     } else {
-        for (Index_t pt = 0; pt < n_pt; ++pt) {
-            DKff.push_back(DK_pt[pt]);
-        }
+        for (Index_t n = 0; n < n_dims; ++n)
+            for (Index_t pt = 0; pt < n_pt; ++pt)
+                DKff.push_back(std::move(DK_pt[n * n_pt + pt]));
     }
 }
 
