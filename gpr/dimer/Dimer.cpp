@@ -534,7 +534,12 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
                                     image1_evaluator, orient_new, Curv, image1);
     }
 #endif
-    gpr::Index_t m = rotinfo.deltaOrient.rows();
+    // The curvature row pairs with the orientation already stored. It is
+    // visible to this step's L-BFGS direction, and it is written back only
+    // after the trial is accepted. A refused image leaves the entry history
+    // unchanged for every caller of this function.
+    gpr::LBFGSInfo trial = rotinfo;
+    const gpr::Index_t m = trial.deltaOrient.rows();
     gpr::Coord F_rot;
     gpr::optim::LBFGS lbfgs;
     Eigen::VectorXd r;
@@ -542,20 +547,22 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
     rotateForce(G01, orient, F_rot);
 
     if (m > 0) {
-        gpr::field::appendRows(rotinfo.deltaF,
-                               gpr::FieldMatrixd(F_rot - rotinfo.F_old));
+        gpr::field::appendRows(trial.deltaF,
+                               gpr::FieldMatrixd(F_rot - trial.F_old));
     }
 
     // L-BFGS supplies the rotation-plane direction for the modified Newton
     // angle step.
-    lbfgs.execute(F_rot, rotinfo, r);
+    lbfgs.execute(F_rot, trial, r);
 
     const RotationStepResult result =
         optimizeRotationAngle(R, orient, G01, T_anglerot, estim_Curv, r, F_rot,
                               image1_evaluator, orient_new, Curv, image1);
 
-    if (result != RotationStepResult::EvaluationFailed)
+    if (result != RotationStepResult::EvaluationFailed) {
+        rotinfo = std::move(trial);
         updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot, rotinfo);
+    }
     return result;
 }
 

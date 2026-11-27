@@ -249,6 +249,7 @@ public:
     void verifyExecuteRejectsIncorrectAtoms();
     void verifyRefinementRejectsInaccurateTrialBelowFloor();
     void verifyFailedRetractionRejectsCartesianTrial();
+    void verifyFailedRotationExhaustedRetryIsNotConvergence();
     bool rotateDimerForTest(const double stop_criteria, gpr::Coord& orient,
                             gpr::LBFGSInfo& rot_info,
                             gpr::Observation& middle_point,

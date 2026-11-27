@@ -7830,14 +7830,21 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         rot_info.num_cg_iter = middle_point.R.cols();
         rot_info.num_lbfgs_iter = middle_point.R.cols();
 
+        // A refused image restores the axis, so an exhausted inner budget
+        // can leave orient on orient_init. That unchanged axis is not
+        // rotational convergence on the next outer iteration.
+        bool accepted_rotation = false;
         gpr::Index_t inner_iter;
         for (inner_iter = 0; inner_iter < max_iter_init_rot.inner;
              ++inner_iter) {
             requireWallClock();
             log_man << " Inner rotational iteration: " << inner_iter << "\n";
+            const gpr::Coord orient_before = orient;
             bool terminate_loop =
                 rotateDimer(stop_citeria_gpr_init, orient, rot_info,
                             middle_point, approx_obs);
+            if (terminate_loop || (orient - orient_before).squaredNorm() != 0.0)
+                accepted_rotation = true;
             if (terminate_loop) break;
         }
         checkIfMaxIterReachedAndPrintWarning(
@@ -7854,16 +7861,14 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
                     << stop_citeria_dimer.angle_rotation << ").\n";
             break;
         } else {
-            if (outer_iter > 0) {
-                if (checkRotationalConvergence(
-                        orient, orient_old,
-                        stop_citeria_dimer.angle_rotation)) {
-                    log_man << "Rotated the initial dimer in " << outer_iter + 1
-                            << " outer iterations (total number of image "
-                               "evaluations: "
-                            << getNumEvaluations() << ".\n";
-                    break;
-                }
+            if (outer_iter > 0 && accepted_rotation &&
+                checkRotationalConvergence(orient, orient_old,
+                                           stop_citeria_dimer.angle_rotation)) {
+                log_man << "Rotated the initial dimer in " << outer_iter + 1
+                        << " outer iterations (total number of image "
+                           "evaluations: "
+                        << getNumEvaluations() << ".\n";
+                break;
             }
             updateLocation(orient, middle_point.R, image1.R);
             if (!maybeSkipAccurateViaVariance(

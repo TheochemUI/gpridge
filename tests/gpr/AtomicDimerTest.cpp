@@ -1695,6 +1695,152 @@ TEST_F(AtomicDimerTest, FailedRotationIsNotRotationalConvergence)
     EXPECT_TRUE(orient.isApprox(orient_before, 0.0));
 }
 
+// Every surrogate image is refused, so each inner step restores the axis and
+// the budget runs out. The next outer iteration still sees orient_init and
+// must not report rotational convergence.
+void AtomicDimerTest::verifyFailedRotationExhaustedRetryIsNotConvergence()
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    dimer.use_gpr_initial_rotations_ = true;
+    dimer.max_iter_init_rot.outer = 2;
+    dimer.max_iter_init_rot.inner = 2;
+    dimer.image1 = gpr::Observation();
+    dimer.markGPRModelOptimizedForObservedData();
+
+    gpr::Observation middle;
+    middle.R.resize(1, 6);
+    middle.R << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    middle.G = gpr::Coord::Zero(1, 6);
+    middle.E = gpr::FieldMatrixd::Zero(1, 1);
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    const gpr::Coord orient_before = orient;
+
+    int calls = 0;
+    pot::PotentialWrapper potential([&](long n, const double*, const int*,
+                                        double* force, double* energy, double*,
+                                        const double*) {
+        ++calls;
+        *energy = std::numeric_limits<double>::quiet_NaN();
+        std::fill(force, force + 3 * static_cast<long>(n),
+                  std::numeric_limits<double>::quiet_NaN());
+    });
+
+    dimer.performInitialRotations(middle, orient, potential);
+
+    EXPECT_EQ(calls, 2);
+    EXPECT_TRUE(orient.isApprox(orient_before, 0.0));
+}
+
+TEST_F(AtomicDimerTest, FailedRotationExhaustedRetryIsNotConvergence)
+{
+    verifyFailedRotationExhaustedRetryIsNotConvergence();
+}
+
+// A refused image must not append a curvature row. The in-tree rotation
+// records y before the trial and s only after it is accepted, so two
+// failures on a history that already holds one step have to leave that
+// history untouched, and the next accepted step adds one matched pair.
+TEST_F(AtomicDimerTest, FailedRotationLeavesLbfgsHistoryUnchanged)
+{
+    constexpr double kSep = 0.01;
+    dimer::Dimer rotation(kSep, true);
+    rotation.setUseRgminRotation(false);
+
+    gpr::Coord center(1, 2);
+    center << 0.0, 0.0;
+    gpr::Coord orient(1, 2);
+    orient << 0.2, 0.7;
+    orient /= orient.norm();
+    gpr::Coord gradients(2, 2);
+    gradients.row(0) << 0.0, 0.0;
+    gradients.row(1) << -kSep * orient(0, 0), kSep * orient(0, 1);
+
+    gpr::LBFGSInfo rotinfo;
+    rotinfo.num_cg_iter = 2;
+    rotinfo.num_lbfgs_iter = 5;
+    rotinfo.deltaOrient.resize(0, 0);
+    rotinfo.deltaF.resize(0, 0);
+    rotinfo.F_old.resize(0, 0);
+
+    const auto same_matrix = [](const gpr::FieldMatrixd& left,
+                                const gpr::FieldMatrixd& right) {
+        return left.rows() == right.rows() && left.cols() == right.cols() &&
+               (left.size() == 0 || (left - right).squaredNorm() == 0.0);
+    };
+    const auto fill_quadratic = [](gpr::Observation& candidate) {
+        if (candidate.R.rows() != 1 || candidate.R.cols() != 2) return false;
+        const double x = candidate.R(0, 0);
+        const double y = candidate.R(0, 1);
+        candidate.G.resize(1, 2);
+        candidate.G(0, 0) = -x;
+        candidate.G(0, 1) = y;
+        candidate.E.resize(1, 1);
+        candidate.E(0, 0) = -0.5 * x * x + 0.5 * y * y;
+        return true;
+    };
+
+    int evaluations = 0;
+    const auto accept = [&](gpr::Observation& candidate) {
+        ++evaluations;
+        return fill_quadratic(candidate);
+    };
+    gpr::Coord orient_new;
+    double curvature = 0.0;
+    gpr::Observation image1;
+    ASSERT_EQ(rotation.rotateWithImage1Evaluator(center, orient, gradients,
+                                                 1e-8, true, accept, rotinfo,
+                                                 orient_new, curvature, image1),
+              dimer::Dimer::RotationStepResult::Updated);
+    ASSERT_EQ(rotinfo.deltaOrient.rows(), 1);
+    ASSERT_EQ(rotinfo.deltaF.rows(), 0);
+    const gpr::LBFGSInfo before = rotinfo;
+
+    const auto refuse = [&](gpr::Observation&) {
+        ++evaluations;
+        return false;
+    };
+    const int evaluations_before_failures = evaluations;
+    ASSERT_EQ(rotation.rotateWithImage1Evaluator(center, orient, gradients,
+                                                 1e-8, true, refuse, rotinfo,
+                                                 orient_new, curvature, image1),
+              dimer::Dimer::RotationStepResult::EvaluationFailed);
+    ASSERT_EQ(rotation.rotateWithImage1Evaluator(center, orient, gradients,
+                                                 1e-8, true, refuse, rotinfo,
+                                                 orient_new, curvature, image1),
+              dimer::Dimer::RotationStepResult::EvaluationFailed);
+    EXPECT_EQ(evaluations, evaluations_before_failures + 2);
+    EXPECT_EQ(rotinfo.deltaF.rows(), before.deltaF.rows());
+    EXPECT_EQ(rotinfo.deltaOrient.rows(), before.deltaOrient.rows());
+    EXPECT_TRUE(same_matrix(rotinfo.deltaF, before.deltaF));
+    EXPECT_TRUE(same_matrix(rotinfo.deltaOrient, before.deltaOrient));
+    EXPECT_TRUE(same_matrix(rotinfo.F_old, before.F_old));
+    EXPECT_EQ(rotinfo.num_cg_iter, before.num_cg_iter);
+    EXPECT_EQ(rotinfo.num_lbfgs_iter, before.num_lbfgs_iter);
+
+    ASSERT_EQ(rotation.rotateWithImage1Evaluator(center, orient, gradients,
+                                                 1e-8, true, accept, rotinfo,
+                                                 orient_new, curvature, image1),
+              dimer::Dimer::RotationStepResult::Updated);
+    EXPECT_EQ(rotinfo.deltaOrient.rows(), before.deltaOrient.rows() + 1);
+    EXPECT_EQ(rotinfo.deltaF.rows(), before.deltaF.rows() + 1);
+    EXPECT_EQ(rotinfo.deltaF.cols(), rotinfo.deltaOrient.cols());
+    EXPECT_EQ((rotinfo.deltaOrient.topRows(before.deltaOrient.rows()) -
+               before.deltaOrient)
+                  .squaredNorm(),
+              0.0);
+    EXPECT_EQ(rotinfo.deltaF.row(0).squaredNorm(), 0.0);
+    const gpr::Coord accepted_step = orient_new - orient;
+    EXPECT_EQ((rotinfo.deltaOrient.bottomRows(1) - accepted_step).squaredNorm(),
+              0.0);
+    EXPECT_EQ(rotinfo.num_cg_iter, before.num_cg_iter);
+    EXPECT_EQ(rotinfo.num_lbfgs_iter, before.num_lbfgs_iter);
+}
+
 TEST_F(AtomicDimerTest, FinalStateMatrixLogRequiresDebugOutput)
 {
     EXPECT_FALSE(atmd::shouldLogDimerFinalState(DEBUG_L0));
