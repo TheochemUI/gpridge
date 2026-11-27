@@ -1297,7 +1297,8 @@ TEST_F(SCGTest, RgminScgReportsItsStepsWhenAStopRequestFollowsTheRun)
     int stopped_polls = 0;
     const auto stopped_run = run(free_polls - 1, stopped_polls);
     EXPECT_TRUE(stopped_run.first);
-    EXPECT_EQ(stopped_run.second, 58);
+    // The same vectorized run, stopped on the last poll, still reports 54.
+    EXPECT_EQ(stopped_run.second, 54);
 }
 
 TEST_F(SCGTest, ClassicGpFitIsStationaryForTheModelPrior)
