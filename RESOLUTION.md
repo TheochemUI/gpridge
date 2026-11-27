@@ -29,3 +29,15 @@ HEAD required the in-range diagonal to be negative, to lie within `n` ulps of th
 develop required that same diagonal to lie within `2 * eps * local_scale`, then perturbed the prior by 1.5 times the nominal bound and required the capped result to stay negative and inside the biased bound. It also required a distinct right-hand matrix and a contracted mean to stay unclamped and below `-1.25` times the nominal bound.
 
 Kept every one of those checks. No tolerance was widened and no case was removed.
+
+## Second merge: develop `94a7624a`
+
+`94a7624a60db8a51f1988c96a1afb0a4f93d7fde` is `1c83e9db` plus pull request #385 (`fix(tests): link fake_engine against libdl`). It was merged with a second `git merge --no-ff`. The first merge commit was left as it is.
+
+## `tests/meson.build`
+
+Both `e0256311` and `1c83e9db` passed two `dependencies` arguments to the `fake_engine` shared library: `cpp_compiler.find_library('dl')` once before `include_directories`, and again under the comment that `dlsym` lives in libdl before glibc 2.34. #385 replaced that with one `dependency('dl')` entry. The merge of `94a7624a` keeps a single `dependencies` list containing both `dependency('dl', required: false)` and `cpp_compiler.find_library('dl', required: false)`, plus the glibc comment and `include_directories: gpr_optim_incdirs`.
+
+## `docs/newsfragments/+fake-engine-libdl.fixed.md`
+
+Added by #385. Kept as added.
