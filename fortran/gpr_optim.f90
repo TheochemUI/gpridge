@@ -4947,8 +4947,11 @@ contains
     integer(c_int), intent(in) :: rc
     type(DerivativeReport), intent(inout), optional :: report
     integer, intent(out), optional :: ierr
-    if (present(report)) report = local
-    if (present(ierr)) ierr = int(rc)
+    ! The C call writes the report only on success and out-of-support.
+    if (present(report)) then
+      if (rc == GPR_SUCCESS .or. rc == GPR_ERR_OUT_OF_SUPPORT) report = local
+    end if
+    call report_status(rc, ierr)
   end subroutine
 
   !> Posterior-mean Hessians at n_points contiguous points: H_out holds
