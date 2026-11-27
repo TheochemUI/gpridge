@@ -41,3 +41,7 @@ Both `e0256311` and `1c83e9db` passed two `dependencies` arguments to the `fake_
 ## `docs/newsfragments/+fake-engine-libdl.fixed.md`
 
 Added by #385. Kept as added.
+
+## Follow-up in `gpr/ml/gp/StableBasis.cpp`
+
+The merged cancellation checks both passed only when the in-range diagonal stayed bit-identical to the unclamped subtraction and inside `2 * eps * local_scale`. Thin SVD left off-diagonal gram entries that the small retained singular values amplified just past that bound, so the develop cap changed bits and the bitwise check failed. `factorize` now replaces those columns with their nearest orthonormal factor and applies the same factor to `W`, so `A W` stays aligned with `Psi`. The cap still bounds a self-covariance that is driven past the local roundoff, and cross-covariances and contracted means stay unclamped. No test tolerance was changed.
