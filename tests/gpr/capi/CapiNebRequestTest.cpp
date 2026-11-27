@@ -98,6 +98,23 @@ void bowl(int n_coords, const double* x, double* energy, double* gradient,
     *energy = e;
 }
 
+void bowl_force(long n_atoms, const double* positions,
+                const int* /*atomic_nrs*/, double* forces, double* energy,
+                double* energy_noise_rms, const double* /*box*/,
+                void* user_data)
+{
+    auto* recorder = static_cast<Recorder*>(user_data);
+    const int n_coords = static_cast<int>(3 * n_atoms);
+    ++recorder->calls;
+    recorder->positions.emplace_back(positions, positions + n_coords);
+    *energy = 0.0;
+    for (int i = 0; i < n_coords; ++i) {
+        *energy += 0.5 * positions[i] * positions[i];
+        forces[i] = -positions[i];
+    }
+    if (energy_noise_rms) *energy_noise_rms = 0.0;
+}
+
 struct Band {
     bool ok = false;
     std::vector<double> positions;
@@ -662,7 +679,8 @@ StencilSteps stencil_step(const std::vector<std::vector<double>>& measured)
     return out;
 }
 
-StencilSteps periodic_certificate_step(double request_step, double local_step)
+StencilSteps periodic_certificate_step(bool potential, double request_step,
+                                       double local_step)
 {
     Recorder recorder;
     gpr::neb::resetForceStopStencilCache();
@@ -676,9 +694,20 @@ StencilSteps periodic_certificate_step(double request_step, double local_step)
         EXPECT_EQ(gpr_neb_request_index_certificate(1, request_step),
                   GPR_SUCCESS);
     }
-    gpr_neb_t path = gpr_neb_search_periodic(bowl, &recorder, nullptr, nullptr,
-                                             kBowlReactant, kBowlProduct, 3, 3,
-                                             &band, &local);
+    gpr_neb_t path = nullptr;
+    if (potential) {
+        gpr_potential_t pot = gpr_potential_from_force(bowl_force, &recorder);
+        EXPECT_NE(pot, nullptr);
+        if (!pot) return {};
+        path = gpr_neb_search_periodic_potential(
+            pot, kAtomicNrs, nullptr, nullptr, kBowlReactant, kBowlProduct, 3,
+            3, &band, &local);
+        gpr_potential_destroy(pot);
+    } else {
+        path = gpr_neb_search_periodic(bowl, &recorder, nullptr, nullptr,
+                                       kBowlReactant, kBowlProduct, 3, 3, &band,
+                                       &local);
+    }
     EXPECT_NE(path, nullptr) << gpr_last_error_message();
     if (!path) return {};
     gpr_neb_report_t report{};
@@ -695,26 +724,34 @@ StencilSteps periodic_certificate_step(double request_step, double local_step)
 
 TEST(CapiNebRequest, PeriodicCertificateRequestStepWinsOverTheLocalStep)
 {
-    const StencilSteps library = periodic_certificate_step(0.0, 0.0);
-    ASSERT_TRUE(library.found);
+    for (const bool potential: {false, true}) {
+        SCOPED_TRACE(potential ? "gpr_neb_search_periodic_potential"
+                               : "gpr_neb_search_periodic");
+        const StencilSteps library =
+            periodic_certificate_step(potential, 0.0, 0.0);
+        ASSERT_TRUE(library.found);
 
-    // Request alone.
-    const StencilSteps request = periodic_certificate_step(0.03, 0.0);
-    ASSERT_TRUE(request.found);
-    EXPECT_NEAR(request.step, 0.03, 1e-12);
+        // Request alone.
+        const StencilSteps request =
+            periodic_certificate_step(potential, 0.03, 0.0);
+        ASSERT_TRUE(request.found);
+        EXPECT_NEAR(request.step, 0.03, 1e-12);
 
-    // The local knob alone: the request leaves the step at 0.
-    const StencilSteps local = periodic_certificate_step(0.0, 0.02);
-    ASSERT_TRUE(local.found);
-    EXPECT_NEAR(local.step, 0.02, 1e-12);
+        // The local knob alone: the request leaves the step at 0.
+        const StencilSteps local =
+            periodic_certificate_step(potential, 0.0, 0.02);
+        ASSERT_TRUE(local.found);
+        EXPECT_NEAR(local.step, 0.02, 1e-12);
 
-    // Both: the request wins.
-    const StencilSteps both = periodic_certificate_step(0.03, 0.02);
-    ASSERT_TRUE(both.found);
-    EXPECT_NEAR(both.step, 0.03, 1e-12);
+        // Both: the request wins.
+        const StencilSteps both =
+            periodic_certificate_step(potential, 0.03, 0.02);
+        ASSERT_TRUE(both.found);
+        EXPECT_NEAR(both.step, 0.03, 1e-12);
 
-    EXPECT_GT(std::fabs(library.step - 0.03), 1e-6);
-    EXPECT_GT(std::fabs(library.step - 0.02), 1e-6);
+        EXPECT_GT(std::fabs(library.step - 0.03), 1e-6);
+        EXPECT_GT(std::fabs(library.step - 0.02), 1e-6);
+    }
 }
 
 TEST(CapiNebRequest, SidppRequestBelongsToTheThreadThatSetIt)

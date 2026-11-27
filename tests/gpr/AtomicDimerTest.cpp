@@ -1635,8 +1635,7 @@ TEST_F(AtomicDimerTest, BurstDimerKeepsTheOrientationItsCallerSeeded)
     }
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     seedArchiveForTest(archive, 3);
-    gpr::neb::detail::configureBurstDimerSecant(dimer,
-                                                dimerSecantConfig(true));
+    gpr::neb::detail::configureBurstDimerSecant(dimer, dimerSecantConfig(true));
     ASSERT_TRUE(dimer.secantHessian().available());
     ASSERT_EQ(gpr::optim::secantSeedDirection(dimer.secantHessian(),
                                               Eigen::VectorXd::Unit(9, 4))
@@ -9709,8 +9708,10 @@ void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
     dimer.transition_param.max_step_length = 0.2;
     midpoint.R = reference + 0.02 * axis + 0.02 * across;
     dimer.calculateApproximatePotential(midpoint);
-    const auto [unstable_mode, unstable_curvature] =
+    const auto unstable_mode_curvature =
         dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
+    const gpr::Coord unstable_mode = unstable_mode_curvature.first;
+    const double unstable_curvature = unstable_mode_curvature.second;
     ASSERT_LT(unstable_curvature, 0.0);
     ASSERT_GE(dimer.lastNegativeModeCount(), 2);
     const atmd::AtomicDimer::SurrogateSpectrum spectrum =

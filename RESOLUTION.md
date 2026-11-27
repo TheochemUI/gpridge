@@ -1,0 +1,31 @@
+# Merge resolution
+
+`git merge --no-ff 1c83e9db` of develop `1c83e9db93b5ab6ebf45f32b847edb51477e6452` into `feat/grid-invariant-determinism` at `e02563117fec2cff6ed00099dfe61e9296a9ebb0`.
+
+## `.github/workflows/correctness.yml`
+
+HEAD kept the kernel-and-parser sanitizer job and added `gp-neb-simd-baseline`. That job builds one reference (`simd_baseline` empty, Highway disabled) and one candidate (`x86-64-v2`, `x86-64-v3`, `native`, and `x86-64-v3` with Highway) on the same runner, then compares the C and Fortran GP-NEB trajectories with `scripts/check_gp_neb_invariance.py`.
+
+develop renamed that sanitizer job to "Sanitizers, C API checks and fuzzers", turned on ASAN stack traces, UBSan suppressions, and a 300-second fuzz budget, and added `sanitizer-matrix`, which runs `scripts/run_sanitizer_matrix.sh` under clang with `OPTIONAL_SANITIZERS=thread`.
+
+Kept develop's `sanitizers-and-fuzzers` job, HEAD's `gp-neb-simd-baseline` job, and develop's `sanitizer-matrix` job.
+
+## `gpr/ml/gp/StableBasis.h`
+
+HEAD documented that an in-range query cancels to a diagonal a few ulps of the prior, the rounding of the basis column norms.
+
+develop documented that a self-covariance (`&Kstar == &Kright` and not a contracted mean) bounds a negative diagonal residue by `2 * eps * local_scale`, and that cross-covariances and contracted means are left unclamped.
+
+Kept both statements. The function declaration is the one both sides already shared.
+
+## `gpr/ml/gp/Variance.cpp`
+
+This file merged cleanly. The comment from HEAD remains: an in-range diagonal is the rounding of the basis column norms. The clamp from develop remains: when `&Kstar == &Kright` and the call is not a contracted mean, a negative diagonal no larger than three times the local roundoff is capped at `2 * eps * local_scale` without flipping the sign. A different right operand, and every contracted mean, skip that cap.
+
+## `tests/gpr/ml/gp/StableBasisTest.cpp`
+
+HEAD required the in-range diagonal to be negative, to lie within `n` ulps of the prior, and to match the unclamped legacy subtraction bit for bit.
+
+develop required that same diagonal to lie within `2 * eps * local_scale`, then perturbed the prior by 1.5 times the nominal bound and required the capped result to stay negative and inside the biased bound. It also required a distinct right-hand matrix and a contracted mean to stay unclamped and below `-1.25` times the nominal bound.
+
+Kept every one of those checks. No tolerance was widened and no case was removed.
