@@ -1184,10 +1184,11 @@ TEST(CapiHarmonicPrefactor, MinimizerReportsSurrogateHalfWithoutRgmin)
 ///
 /// Barzilai–Borwein sizes its step with s·y. Scalar Eigen's summation
 /// order replaces packet order in that dot, and the walk stops on a saddle
-/// (negative Cartesian curvature, eight real modes). Steps are accepted
+/// (negative Cartesian curvature, eight real modes). A step is accepted
 /// only when the oracle energy falls. A negative eigenvector is followed
-/// when the gradient stall is a saddle, so the walk still reaches the
-/// minimum the tolerance below requires.
+/// when the gradient stall is a saddle. The last fall is smaller than one
+/// ulp of the double pair sum: the Newton step along the gradient is kept
+/// when the doubles tie and that sum, evaluated in long double, is lower.
 std::vector<double> relax(Counted& oracle, std::vector<double> x)
 {
     const int d = static_cast<int>(x.size());
@@ -1259,6 +1260,56 @@ std::vector<double> relax(Counted& oracle, std::vector<double> x)
         g = best_g;
         e = best_e;
         step = 1e-2;
+    }
+    // Lennard-Jones pair sum in the same order as lj_energy_gradient. Long
+    // double resolves the drop that rounds away in the double accumulator.
+    auto pair_energy = [&](const double* pos) -> long double {
+        const int n = oracle.lj_atoms;
+        const long double eps = oracle.epsilon;
+        const long double sig = oracle.sigma;
+        long double energy = 0.0L;
+        for (int i = 0; i < n; ++i) {
+            for (int j = i + 1; j < n; ++j) {
+                const long double dx =
+                    static_cast<long double>(pos[3 * j]) - pos[3 * i];
+                const long double dy =
+                    static_cast<long double>(pos[3 * j + 1]) - pos[3 * i + 1];
+                const long double dz =
+                    static_cast<long double>(pos[3 * j + 2]) - pos[3 * i + 2];
+                const long double r2 = dx * dx + dy * dy + dz * dz;
+                const long double sr2 = (sig * sig) / r2;
+                const long double sr6 = sr2 * sr2 * sr2;
+                const long double sr12 = sr6 * sr6;
+                energy += 4.0L * eps * (sr12 - sr6);
+            }
+        }
+        return energy;
+    };
+    for (int pass = 0; pass < 4 && g.norm() >= 1e-9; ++pass) {
+        const double h = 1e-3;
+        trial = xv - h * g;
+        countedOracle(d, trial.data(), &trial_e, trial_g.data(), &oracle);
+        const double gg = g.squaredNorm();
+        const double gHg = (gg - trial_g.dot(g)) / h;
+        if (!(gHg > 0.0)) break;
+        const double alpha = gg / gHg;
+        const long double e_ld = pair_energy(xv.data());
+        bool took = false;
+        for (int k = 0; k <= 80; ++k) {
+            const double s = alpha * (1.0 - 0.005 * static_cast<double>(k));
+            if (!(s > 0.0)) break;
+            trial = xv - s * g;
+            countedOracle(d, trial.data(), &trial_e, trial_g.data(), &oracle);
+            const bool fell = trial_e < e || (trial_e == e &&
+                                              pair_energy(trial.data()) < e_ld);
+            if (!fell) continue;
+            xv = trial;
+            g = trial_g;
+            e = trial_e;
+            took = true;
+            break;
+        }
+        if (!took) break;
     }
     EXPECT_LT(g.norm(), 1e-9);
     return x;
