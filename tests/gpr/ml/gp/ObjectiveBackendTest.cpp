@@ -152,6 +152,28 @@ std::size_t inverseBuilds(ProbeGP& gp)
 
 }  // namespace
 
+TEST(ObjectiveBackend, HssvdHostFactorClearsALiveDevicePosterior)
+{
+    Fixture f;
+    buildFixture(f, 1e-3, 1e-3);
+    const double device_energy = f.gp.evaluateEnergy(f.w, f.x, f.x_ind, f.y);
+    ASSERT_TRUE(std::isfinite(device_energy)) << device_energy;
+#ifdef GPR_LINALG_KOKKOS
+    ASSERT_TRUE(f.gp.devicePosteriorLiveForTesting());
+#endif
+    f.gp.setHssvdBackend(true);
+    f.gp.setHssvdObjectiveContractions(true);
+    const double hssvd_energy =
+        f.gp.evaluateEnergyFromGeometry(f.w, f.geom, f.x, f.x_ind, f.y);
+    ASSERT_TRUE(std::isfinite(hssvd_energy)) << hssvd_energy;
+    EXPECT_FALSE(f.gp.devicePosteriorLiveForTesting());
+    const Eigen::VectorXd rhs = Eigen::VectorXd::Ones(f.y.size());
+    Eigen::VectorXd solved;
+    ASSERT_NO_THROW(solved = f.gp.solveTrainingCovarianceInFactorLayout(rhs));
+    EXPECT_EQ(solved.size(), rhs.size());
+    EXPECT_TRUE(solved.allFinite());
+}
+
 TEST(ObjectiveBackend, DefaultKeepsTheDenseObjective)
 {
     Fixture f;
