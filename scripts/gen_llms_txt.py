@@ -13,7 +13,7 @@ Follows the https://llmstxt.org/ specification:
   lists `- [Title](URL): description`.
 
 `--validate` checks that shape and that every non-generated page linked
-from `llms.txt` is present, at the same URL, in `llms-full.txt`.
+from `llms.txt` has its own `URL: <url>` header line in `llms-full.txt`.
 """
 
 from __future__ import annotations
@@ -410,10 +410,20 @@ def validate_outputs(
 
     full_text = full_path.read_text(encoding="utf-8")
     # llms.txt is the index. llms-full.txt concatenates the same prose
-    # pages, each headed by the URL the index published.
+    # pages. Each page starts with the header line the writer emits,
+    # `URL: <url>`. A mention of that URL in some other page's body is
+    # not a substitute for the page itself.
+    full_lines = set(full_text.splitlines())
+    missing_pages: list[str] = []
     for lineno, url in prose_links:
-        if url not in full_text:
-            errors.append(f"llms.txt:{lineno}: {url} is not in llms-full.txt")
+        header = f"URL: {url}"
+        if header not in full_lines:
+            missing_pages.append(f"{header} (llms.txt:{lineno})")
+    if missing_pages:
+        errors.append(
+            "llms-full.txt is missing pages (no 'URL: <url>' header line): "
+            + "; ".join(missing_pages)
+        )
     if not full_text.startswith("# GPRidge\n"):
         errors.append("llms-full.txt must start with '# GPRidge'")
     required_sections = [
