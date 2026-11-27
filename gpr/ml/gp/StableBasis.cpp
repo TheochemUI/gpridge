@@ -4664,12 +4664,30 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         Extended value = res.squaredNorm() + sigma2_ext * u.squaredNorm();
         if (has_exact_kself) {
             const Extended kself = kself_exact(i);
-            if (!(kself >= a_norm2)) {
-                throw BorderedVarianceError(
-                    "affine prior diagonal is smaller than its truncated "
-                    "design norm");
+            // Both sides are recursive sums of squares in the working type.
+            // Each product of a binary64 entry is faithful and each addition
+            // rounds, so gamma over the row can put the computed design norm
+            // one side of the prior and the exact norm on the other. An
+            // on-span row whose feature mass does not exceed the prior then
+            // compares above it. That excess is the sum's rounding, not mass
+            // past the diagonal: the correction is zero there. A wider gap
+            // is a design row that is not a truncation of this prior.
+            Extended design_norm2 = a_norm2;
+            if (!(kself >= design_norm2)) {
+                const Extended gap = design_norm2 - kself;
+                const long long terms =
+                    2 * static_cast<long long>(a_star.size());
+                const Extended slack =
+                    design_norm2 *
+                    gpr::extended::directedGammaUpper<Extended>(terms);
+                if (!(gap <= slack)) {
+                    throw BorderedVarianceError(
+                        "affine prior diagonal is smaller than its truncated "
+                        "design norm");
+                }
+                design_norm2 = kself;
             }
-            value += kself - a_norm2;
+            value += kself - design_norm2;
         }
         var(i) = gpr::extended::roundUpToDouble(value);
     }
