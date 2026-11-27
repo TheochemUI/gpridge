@@ -324,7 +324,10 @@ documentation test and prints the last line of its output:
 #+begin_src bash :needs-build :expect "converged 1 oracle [0-9]+ certificate 0"
 cc="${CC:-cc}"
 for example in capi_neb_muller_brown capi_local_band capi_periodic_band; do
-    "$cc" -std=c11 -I"$GPRIDGE_ROOT" -I"$GPRIDGE_ROOT/gpr/capi" \
+    # LDFLAGS holds the prefix -rpath-link. ld does not search the
+    # library RPATH while linking, so without it the NEEDED libraries
+    # (libstdc++, HDF5, LAPACK) stay unresolved.
+    "$cc" ${LDFLAGS:-} -std=c11 -I"$GPRIDGE_ROOT" -I"$GPRIDGE_ROOT/gpr/capi" \
         "$GPRIDGE_ROOT/examples/$example.c" -o "$example" \
         -L"$GPRIDGE_BUILD_DIR" -lgpr_optim -Wl,-rpath,"$GPRIDGE_BUILD_DIR" -lm
     printf '%s: ' "$example"
