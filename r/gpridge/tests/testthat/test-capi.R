@@ -284,9 +284,9 @@ test_that("a dimer search converges to the bond maximum", {
   expect_gt(result$n_force_calls, 0)
 })
 
-test_that("ABI 1.24 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
+test_that("ABI 1.23 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 24L)
+  expect_identical(consts$GPR_C_ABI_MINOR, 23L)
   expect_identical(minimize_config_defaults()$n_initial_perturb, 4L)
   expect_null(minimize_request_max_inner_steps(5L))
   expect_error(minimize_request_max_inner_steps(0L), "max_inner_steps")

@@ -160,4 +160,4 @@ The C API exposes the mean Hessian through =gpr_model_predict_hessian= and
 =gpr_model_predict_hessian_action=, which call =predictMeanHessian= and the
 mean-Hessian action. Curvature conditioning, curvature uncertainty and
 lookahead acquisition are C++ only. =gpr_model_predict_hessian= returns
-the structured =predictMeanHessian= assembly from C ABI 1.18.
+the structured =predictMeanHessian= assembly. No C declaration or struct field was added, so the C ABI minor stays 1.23.
