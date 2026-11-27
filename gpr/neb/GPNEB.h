@@ -1194,8 +1194,9 @@ struct GPNEBConfig {
     // Kept as a callback rather than holding a copy of those structures
     // so the lightweight GPNEBConfig stays POD-ish; the callback is
     // populated by main_neb.cpp from the loaded .con frame. The GP modes
-    // (GP_OIE, GP_AIE) require it and gpNEB throws std::invalid_argument
-    // when it is empty; the modes without a GP ignore it.
+    // (GP_OIE, GP_AIE, GP_STRING) require it and gpNEB throws
+    // std::invalid_argument when it is empty; the modes without a GP
+    // ignore it.
     std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
         gp_setup;
 

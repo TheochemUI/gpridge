@@ -922,10 +922,11 @@ a multiple of 3, returning =NULL= with =GPR_ERR_INVALID_ARG= and the
 message =kGpModeWithoutGp=. =gpr_neb_search_potential= requires a positive
 multiple of 3 for every mode, and a non-null =box= and =atomic_nrs=; a GP
 mode then builds atoms from =atomic_nrs= and calls
-=gpr_neb_search_gp_potential=. Both reject =GPR_NEB_GP_LOCAL= with
-=GPR_ERR_INVALID_ARG= and the message =kLocalModeEntry=. On the potential
-entry the length check runs first, so a local mode whose length is not a
-multiple of 3 fails that check instead.
+=gpr_neb_search_gp_potential=. Both reject =GPR_NEB_GP_LOCAL= and mode
+value 6 with =GPR_ERR_INVALID_ARG= and the messages =kLocalModeEntry= and
+=kStringModeEntry=. On the potential entry the length check runs first, so
+a local mode or mode value 6 whose length is not a multiple of 3 fails
+that check instead.
 =GPR_NEB_STANDARD=, =GPR_NEB_AIE= and =GPR_NEB_OIE= on =gpr_neb_search=
 accept any positive =n_coords=, including a length that is not a multiple
 of three. The plain entries used to refuse every GP mode. Passing

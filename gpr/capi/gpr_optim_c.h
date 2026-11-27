@@ -993,7 +993,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void);
  * force_stop_certificate asks for the band index certificate;
  * certificate_step is the stencil displacement, and 0 keeps the library
  * step. gpr_neb_search_local is the entry point: gpr_neb_search and
- * gpr_neb_search_potential reject GPR_NEB_GP_LOCAL and GPR_NEB_GP_STRING
+ * gpr_neb_search_potential reject GPR_NEB_GP_LOCAL and mode value 6
  * with GPR_ERR_INVALID_ARG (kLocalModeEntry and kStringModeEntry).
  */
 typedef struct {
@@ -3234,7 +3234,7 @@ int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
  * gpr_atoms_create_simple and continues in gpr_neb_search_gp, using the
  * gprn NEB model. A GP mode whose n_coords is not a multiple of 3
  * returns NULL with GPR_ERR_INVALID_ARG (kGpModeWithoutGp). GPR_NEB_GP_LOCAL
- * and GPR_NEB_GP_STRING return NULL with GPR_ERR_INVALID_ARG
+ * and mode value 6 return NULL with GPR_ERR_INVALID_ARG
  * (kLocalModeEntry and kStringModeEntry) at any length.
  * gpr_neb_search_gp is the entry that takes an atoms handle and a model
  * config.
@@ -3321,7 +3321,7 @@ gpr_neb_t gpr_neb_search_periodic_potential(
  * (gpr_atoms_simple with those numbers) and continues in
  * gpr_neb_search_gp_potential; being a GP mode is not an error. A length
  * that is not a multiple of 3 fails that check for every mode, including
- * GPR_NEB_GP_LOCAL or GPR_NEB_GP_STRING. A local or string mode that
+ * GPR_NEB_GP_LOCAL or mode value 6. A local or string mode that
  * passes the length check returns NULL with GPR_ERR_INVALID_ARG
  * (kLocalModeEntry or kStringModeEntry). A NULL potential is
  * GPR_ERR_INVALID_ARG; a potential that is not live is

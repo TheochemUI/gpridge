@@ -5434,7 +5434,7 @@ static constexpr const char* kLocalModeEntry =
     "gpr_neb_search_local_potential";
 
 static constexpr const char* kStringModeEntry =
-    "GPR_NEB_GP_STRING is not accepted by gpr_neb_search or "
+    "mode value 6 is not accepted by gpr_neb_search or "
     "gpr_neb_search_potential";
 
 static bool is_string_neb_mode(int mode)

@@ -4238,8 +4238,9 @@ contains
   !> config%mode selects standard, AIE or OIE without a surrogate. A GP
   !> mode runs when the coordinate length is three times an atom count,
   !> with every atom moving and the library GP settings. Any other length
-  !> is refused; use gpr_neb_search_gp to pass atoms and a model. On
-  !> success result holds the path.
+  !> is refused; use gpr_neb_search_gp to pass atoms and a model. Mode
+  !> value 6 is refused as well: there is no Fortran enumerator for it.
+  !> On success result holds the path.
   subroutine gpr_neb_search(oracle, R_initial, R_final, n_images, config, &
       result, stat, errmsg, user_data)
     procedure(gpr_oracle_interface) :: oracle
@@ -4540,7 +4541,8 @@ contains
 
   !> NEB without a GP over a force callback of n_atoms = size(atomic_nrs)
   !> atoms (R_initial and R_final have 3*n_atoms values). box (3x3,
-  !> row-major) defaults to zeros, an isolated system.
+  !> row-major) defaults to zeros, an isolated system. Mode value 6 is
+  !> refused, as it is by gpr_neb_search.
   subroutine gpr_neb_search_potential(force, atomic_nrs, R_initial, R_final, &
       n_images, config, result, stat, errmsg, box, user_data)
     procedure(gpr_force_interface) :: force

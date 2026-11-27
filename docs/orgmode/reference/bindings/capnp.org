@@ -41,8 +41,8 @@ type, the flag that mirrors it and its default, and
 Two limits of the TOML encoding follow from the loader:
 
 - =[band] mode= accepts =standard=, =aie=, =oie=, =gp_aie= and =gp_oie=. It
-  does not accept =gp_local=; pass =--nebmode gp_local= on the command
-  line.
+  does not accept =gp_local= or =gp_string=; pass =--nebmode gp_local= or
+  =--nebmode gp_string= on the command line.
 - A value of the wrong type, a fraction for an integer key, and an integer
   outside the range of its key are errors.
 

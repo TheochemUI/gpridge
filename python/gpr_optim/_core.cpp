@@ -4008,9 +4008,9 @@ NB_MODULE(_core, m) {
           "gp_setup", &gpr::neb::GPNEBConfig::gp_setup,
           "Callback void(InputParameters&, AtomsConfiguration&) that "
           "populates the (parameters, atoms_config) pair gpNEB needs to "
-          "initialize() the GP for the GP modes. The GP modes (GP_OIE, GP_AIE) "
-          "raise InvalidArgumentError when it is unset (None); the modes "
-          "without a GP ignore it.");
+          "initialize() the GP for the GP modes. The GP modes (GP_OIE, GP_AIE, "
+          "GP_STRING) raise InvalidArgumentError when it is unset (None); the "
+          "modes without a GP ignore it.");
 
   nb::class_<gpr::neb::PeriodicBandDefaults>(
       m, "PeriodicBandDefaults",
