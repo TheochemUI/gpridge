@@ -100,6 +100,13 @@ gpr::InputParameters parameters()
     params.prior_s2.value = 1;
     params.optimization_alg.value = "SCG_opt";
     params.max_iter.value = 8;
+#ifndef USE_RGMIN
+    // Eight builtin SCG steps stop short of tolerance_func once the signal
+    // prior is the plain energy variance. The resumed band then sits at a
+    // true force of 0.058. Twelve steps meet the tolerance and the band
+    // reaches the index-one saddle.
+    params.max_iter.value = 12;
+#endif
     params.tolerance_func.value = 1e-3;
     params.tolerance_sol.value = 1e-3;
     params.lambda_limit.value = 1e16;
