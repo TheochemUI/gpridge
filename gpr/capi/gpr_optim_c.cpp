@@ -5433,6 +5433,15 @@ static constexpr const char* kLocalModeEntry =
     "GPR_NEB_GP_LOCAL runs through gpr_neb_search_local or "
     "gpr_neb_search_local_potential";
 
+static constexpr const char* kStringModeEntry =
+    "GPR_NEB_GP_STRING is not accepted by gpr_neb_search or "
+    "gpr_neb_search_potential";
+
+static bool is_string_neb_mode(int mode)
+{
+    return mode == static_cast<int>(gpr::neb::NEBMode::GP_STRING);
+}
+
 static constexpr const char* kGpModeWithoutGp =
     "the GP modes GPR_NEB_GP_OIE and GPR_NEB_GP_AIE need atoms and GP "
     "settings; run them with gpr_neb_search_gp, gpr_neb_search_gp_potential "
@@ -5552,6 +5561,10 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
         (void)fail(GPR_ERR_INVALID_ARG, kLocalModeEntry);
         return nullptr;
     }
+    if (is_string_neb_mode(config->mode)) {
+        (void)fail(GPR_ERR_INVALID_ARG, kStringModeEntry);
+        return nullptr;
+    }
 
     auto failed = make_oracle_flag();
     auto calls = std::make_shared<long>(0);
@@ -5615,6 +5628,10 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
     }
     if (is_local_neb_mode(config->mode)) {
         (void)fail(GPR_ERR_INVALID_ARG, kLocalModeEntry);
+        return nullptr;
+    }
+    if (is_string_neb_mode(config->mode)) {
+        (void)fail(GPR_ERR_INVALID_ARG, kStringModeEntry);
         return nullptr;
     }
 

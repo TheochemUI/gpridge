@@ -419,6 +419,17 @@ void expect_certificate_request_pending()
     EXPECT_EQ(certificate_calls_of_bowl_search(), 0);
 }
 
+long string_mode_potential_calls = 0;
+
+void counting_lj_force(long n_atoms, const double* R, const int* atomic_nrs,
+                       double* F, double* energy, double* energy_noise_rms,
+                       const double* box, void* user_data)
+{
+    ++string_mode_potential_calls;
+    lj_force(n_atoms, R, atomic_nrs, F, energy, energy_noise_rms, box,
+             user_data);
+}
+
 }  // namespace
 
 TEST(CapiNebRequest, ReferenceBandsDiffer)
@@ -524,6 +535,39 @@ TEST(CapiNebRequest, RejectedSearchLeavesTheIndexCertificateRequest)
         EXPECT_EQ(mode_rejected_search(potential, handles, recorder), nullptr);
         expect_certificate_request_pending();
     }
+}
+
+// Mode 6 is the GP string. The plain entries reject it before the search,
+// with the same status as GPR_NEB_GP_LOCAL and without asking for gp_setup.
+TEST(CapiNebRequest, StringModeRejectedOnPlainEntries)
+{
+    Handles handles;
+    Recorder recorder;
+    gpr_neb_config_t cfg = band_config(static_cast<gpr_neb_mode_t>(6));
+    gpr_neb_t result = gpr_neb_search(lj_oracle, &recorder, kReactant, kProduct,
+                                      kCoords, kInterior, &cfg);
+    EXPECT_EQ(result, nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    const std::string search_message = gpr_last_error_message();
+    EXPECT_EQ(search_message.find("gp_setup"), std::string::npos)
+        << search_message;
+    EXPECT_EQ(recorder.calls, 0);
+
+    string_mode_potential_calls = 0;
+    gpr_potential_t pot = gpr_potential_from_force(counting_lj_force, nullptr);
+    ASSERT_NE(pot, nullptr);
+    cfg = band_config(static_cast<gpr_neb_mode_t>(6));
+    result = gpr_neb_search_potential(pot, kAtomicNrs, kBox, kReactant,
+                                      kProduct, kCoords, kInterior, &cfg);
+    // Destroying the potential clears a non-oracle status, so the refusal
+    // is read before that cleanup.
+    EXPECT_EQ(result, nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    const std::string potential_message = gpr_last_error_message();
+    gpr_potential_destroy(pot);
+    EXPECT_EQ(potential_message.find("gp_setup"), std::string::npos)
+        << potential_message;
+    EXPECT_EQ(string_mode_potential_calls, 0);
 }
 
 TEST(CapiNebRequest, AcceptedSearchConsumesTheIndexCertificateRequest)
