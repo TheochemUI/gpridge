@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "../../../gpr/dimer/Dimer.h"
+#include "../../../gpr/dimer/SphereRotation.h"
 #include "../../../gpr/optimization/LBFGS.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 #include "../../../structures/Structures.h"
@@ -519,6 +520,144 @@ TEST(RgDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
         EXPECT_NEAR(curvature, spectrum.minCoeff(), 1e-8);
         EXPECT_LT(residual, 1e-6);
     }
+}
+
+// A refused seed at a new center must not keep the previous sphere solver.
+// The retry builds a fresh solver, so it matches a cold start at that center.
+TEST(RgDimerRotationTest, RefusedSeedRetriesWithAFreshSolver)
+{
+    constexpr double kSeparation = 0.2;
+    const auto fill = [](gpr::Observation& image) {
+        const double x = image.R(0, 0);
+        const double y = image.R(0, 1);
+        const double z = image.R(0, 2);
+        image.G.resize(1, 3);
+        image.G(0, 0) = x;
+        image.G(0, 1) = y * y * y;
+        image.G(0, 2) = 20.0 * z;
+        image.E.resize(1, 1);
+        image.E(0, 0) = 0.5 * x * x + 0.25 * y * y * y * y + 10.0 * z * z;
+        return true;
+    };
+    const auto gradient_at = [&](const gpr::Coord& center) {
+        gpr::Observation image;
+        image.R = center;
+        EXPECT_TRUE(fill(image));
+        return Eigen::VectorXd(image.G.row(0).transpose());
+    };
+    const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(3, 3);
+    gpr::Coord orient(1, 3);
+    orient << 0.4, 0.5, 0.3;
+    orient /= orient.norm();
+    gpr::Coord center_a(1, 3);
+    center_a.setZero();
+
+    dimer::SphereRotation warm;
+    const auto accept = [&](gpr::Observation& image) { return fill(image); };
+    for (int step = 0; step < 3; ++step) {
+        gpr::Coord rotated;
+        gpr::Observation endpoint;
+        ASSERT_TRUE(warm.step(center_a, orient, gradient_at(center_a),
+                              kSeparation, physical, 8, accept, nullptr,
+                              rotated, endpoint));
+        orient = rotated;
+    }
+
+    gpr::Coord center_b(1, 3);
+    center_b << 0.4, 1.2, -0.3;
+    const gpr::Coord orient_b = orient;
+    const Eigen::VectorXd gradient_b = gradient_at(center_b);
+    bool refuse_seed = true;
+    gpr::Coord ignored;
+    gpr::Observation ignored_endpoint;
+    EXPECT_FALSE(warm.step(
+        center_b, orient_b, gradient_b, kSeparation, physical, 8,
+        [&](gpr::Observation& image) {
+            if (refuse_seed) {
+                refuse_seed = false;
+                return false;
+            }
+            return fill(image);
+        },
+        nullptr, ignored, ignored_endpoint));
+
+    gpr::Coord retried;
+    gpr::Observation retried_endpoint;
+    ASSERT_TRUE(warm.step(center_b, orient_b, gradient_b, kSeparation, physical,
+                          8, accept, nullptr, retried, retried_endpoint));
+
+    dimer::SphereRotation cold;
+    gpr::Coord cold_orient;
+    gpr::Observation cold_endpoint;
+    ASSERT_TRUE(cold.step(center_b, orient_b, gradient_b, kSeparation, physical,
+                          8, accept, nullptr, cold_orient, cold_endpoint));
+    EXPECT_NEAR((retried - cold_orient).norm(), 0.0, 1e-10);
+    EXPECT_NEAR((retried_endpoint.R - cold_endpoint.R).norm(), 0.0, 1e-10);
+    EXPECT_NEAR(retried_endpoint.E(0, 0), cold_endpoint.E(0, 0), 1e-10);
+}
+
+// A start that refuses the measured endpoint must not publish a sphere
+// session. The retry therefore repeats Rayleigh-Ritz and matches a start
+// that never failed.
+TEST(RgDimerRotationTest, FailedStartRetriesRayleighRitz)
+{
+    dimer::Dimer dimer(kSep, true);
+    dimer.setUseRgminRotation(true);
+    gpr::Coord center(1, 3);
+    center.setZero();
+    gpr::Coord orient(1, 3);
+    orient << 0.3, 0.7, 0.2;
+    orient /= orient.norm();
+    gpr::Observation seed;
+    seed.R = center + kSep * orient;
+    fillGapped3dG(seed);
+    gpr::Coord gradients(2, 3);
+    gradients.row(0).setZero();
+    gradients.row(1) = seed.G;
+
+    bool shift_endpoint = true;
+    const auto evaluate = [&](gpr::Observation& image) {
+        fillGapped3dG(image);
+        if (shift_endpoint) image.R(0, 0) += 1.0;
+        return true;
+    };
+    gpr::LBFGSInfo history = emptyRotInfo();
+    gpr::Coord orient_new(1, 3);
+    orient_new << 0.2, 0.1, 0.4;
+    const gpr::Coord orient_before = orient_new;
+    double curvature = 42.0;
+    gpr::Observation image1;
+    image1.E.resize(1, 1);
+    image1.E(0, 0) = 7.0;
+    EXPECT_EQ(dimer.rotateWithImage1Evaluator(center, orient, gradients, 1e-8,
+                                              true, evaluate, history,
+                                              orient_new, curvature, image1),
+              dimer::Dimer::RotationStepResult::EvaluationFailed);
+    EXPECT_FALSE(history.sphere_rotation);
+    EXPECT_NEAR((orient_new - orient_before).norm(), 0.0, 0.0);
+
+    shift_endpoint = false;
+    gpr::Coord retried;
+    double retried_curvature = 0.0;
+    gpr::Observation retried_image;
+    ASSERT_EQ(dimer.rotateWithImage1Evaluator(center, orient, gradients, 1e-8,
+                                              true, evaluate, history, retried,
+                                              retried_curvature, retried_image),
+              dimer::Dimer::RotationStepResult::Updated);
+
+    dimer::Dimer cold(kSep, true);
+    cold.setUseRgminRotation(true);
+    gpr::LBFGSInfo cold_history = emptyRotInfo();
+    gpr::Coord cold_orient;
+    double cold_curvature = 0.0;
+    gpr::Observation cold_image;
+    ASSERT_EQ(cold.rotateWithImage1Evaluator(
+                  center, orient, gradients, 1e-8, true, evaluate, cold_history,
+                  cold_orient, cold_curvature, cold_image),
+              dimer::Dimer::RotationStepResult::Updated);
+    EXPECT_NEAR((retried - cold_orient).norm(), 0.0, 1e-12);
+    EXPECT_NEAR(retried_curvature, cold_curvature, 1e-12);
+    EXPECT_NEAR((retried_image.R - cold_image.R).norm(), 0.0, 1e-12);
 }
 
 #else

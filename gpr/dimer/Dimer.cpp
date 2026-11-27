@@ -497,24 +497,34 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
             if (!rotinfo.sphere_rotation || !rotinfo.sphere_rotation.unique()) {
                 // The measured Rayleigh-Ritz initializer resolves a two-mode
                 // quadratic directly. The sphere session retains curvature
-                // across all subsequent tangent directions.
+                // across all subsequent tangent directions. It is published
+                // only after start accepts the measured endpoint, so a refused
+                // start leaves this history untouched and the retry repeats
+                // Rayleigh-Ritz.
                 gpr::Observation seed_endpoint;
                 const auto initialize = [&](gpr::Observation& endpoint) {
                     if (!image1_evaluator(endpoint)) return false;
                     if (seed_endpoint.R.size() == 0) seed_endpoint = endpoint;
                     return true;
                 };
+                gpr::Coord trial_orient;
+                double trial_curv = 0.0;
+                gpr::Observation trial_image;
                 const auto result =
                     rotateWithRgminDimer(R, orient, G01, estim_Curv, initialize,
-                                         orient_new, Curv, image1);
+                                         trial_orient, trial_curv, trial_image);
                 if (result == RotationStepResult::EvaluationFailed)
                     return result;
-                rotinfo.sphere_rotation = std::make_shared<SphereRotation>();
-                if (!rotinfo.sphere_rotation->start(
+                auto session = std::make_shared<SphereRotation>();
+                if (!session->start(
                         R, G01.row(0).transpose(), dimer_sep, physical,
                         std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1),
-                        image1, &seed_endpoint))
+                        trial_image, &seed_endpoint))
                     return RotationStepResult::EvaluationFailed;
+                rotinfo.sphere_rotation = std::move(session);
+                orient_new = std::move(trial_orient);
+                Curv = trial_curv;
+                image1 = std::move(trial_image);
                 return result;
             }
             if (!rotinfo.sphere_rotation->step(

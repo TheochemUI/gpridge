@@ -1,0 +1,1 @@
+`Dimer::rotate` reports whether the step converged, updated the orientation, or refused an image evaluation. A refused rotation is not convergence: the orientation and the rotation history stay as they were, including the rgmin sphere session.

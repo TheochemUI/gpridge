@@ -110,11 +110,10 @@ public:
     /**
      * @brief Rotate dimer.
      *
-     * The dimer is rotated one step towards its minimum energy orientation
-     * according to the modified Newton method on a rotation plane chosen based
-     * on the L-BFGS method. The rotation angle is then optimized according to
-     * the modified Newton method based on a finite difference estimation of the
-     * scalar rotational force along the direction of the rotation.
+     * With rgmin rotation, the first accepted step at a midpoint is a
+     * measured Rayleigh-Ritz solve and later steps continue that sphere
+     * L-BFGS session. With rgmin rotation off, the plane is chosen by
+     * L-BFGS and the angle by the modified Newton method.
      *
      * @param R Coordinates of the middle point  of the dimer.
      * @param orient Unit vector along the direction of the dimer.
@@ -132,8 +131,8 @@ public:
      * @param Curv Estimate for the curvature along the direction of the dimer
      * after the rotation (0 if estim_Curv = 0 or no rotation).
      * @param image1 Observation of the new observed location.
-     * @return Converged, Updated, or EvaluationFailed. A failed image
-     * evaluation leaves the orientation unchanged.
+     * @return Converged, Updated, or EvaluationFailed. A refused evaluation
+     * does not commit a new orientation or rotation history on either path.
      */
     RotationStepResult rotate(const gpr::Coord& R, const gpr::Coord& orient,
                               const gpr::Coord& G01, const uint8_t potential,
