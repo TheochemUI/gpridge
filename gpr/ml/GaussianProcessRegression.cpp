@@ -12,7 +12,9 @@
 
 #include "GaussianProcessRegression.h"
 
+#include <cstdint>
 #include <cstdio>
+#include <limits>
 
 #include "../numerics/PortableMath.h"
 #include "../prior/PriorMeanHessian.h"
@@ -1206,7 +1208,15 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     use_precision_ = parameters.use_precision.value;
     sigma2 = parameters.gp_sigma2.value;
     jitter_sigma2 = parameters.jitter_sigma2.value;
-    report_level = parameters.report_level.value;
+    // OptimizerCommonSettings and this model store the level in a uint8_t.
+    // An int outside that range used to wrap, so 256 became silent and -1
+    // became 255.
+    if (parameters.report_level.value < 0 ||
+        parameters.report_level.value >
+            static_cast<int>(std::numeric_limits<std::uint8_t>::max())) {
+        throw std::invalid_argument("report_level must be in [0, 255]");
+    }
+    report_level = static_cast<std::uint8_t>(parameters.report_level.value);
     linalg::CusolverEighLib::setVerbose(report_level >= 3);
     use_alpha_k_predict_mean_ = parameters.use_alpha_k_predict_mean.value;
     use_alpha_k_laplace_mean_ = parameters.use_alpha_k_laplace_mean.value;
@@ -1277,7 +1287,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
 
     const bool check_derivative = parameters.check_derivative.value == "true";
     scg_opt_settings.common.check_derivative = check_derivative;
-    scg_opt_settings.common.report_level = parameters.report_level.value;
+    scg_opt_settings.common.report_level = report_level;
     scg_opt_settings.common.max_iter = parameters.max_iter.value;
     scg_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
     scg_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
@@ -1287,7 +1297,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
         parseScgCurvatureMode(parameters.curvature_mode.value);
 
     ceres_opt_settings.common.check_derivative = check_derivative;
-    ceres_opt_settings.common.report_level = parameters.report_level.value;
+    ceres_opt_settings.common.report_level = report_level;
     ceres_opt_settings.common.max_iter = parameters.max_iter.value;
     ceres_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
     ceres_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;

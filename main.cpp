@@ -1404,7 +1404,11 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("N")
                    .help("report-level")
                    .handler([&](std::string_view value) {
-                       args.report_level = std::max(0, parseCliInt(value));
+                       const int level = parseCliInt(value);
+                       if (level < 0 || level > 255)
+                           throw std::invalid_argument(
+                               "--report-level must be an integer in [0, 255]");
+                       args.report_level = level;
                        args.report_level_provided = true;
                    }));
 

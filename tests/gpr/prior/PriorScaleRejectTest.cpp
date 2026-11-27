@@ -353,3 +353,35 @@ TEST(PriorScaleCapi, ModelInitRejectsNonPositivePrior)
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
 }
+
+// The optimizer stores report_level in a uint8_t. 256 used to become 0 and
+// -1 used to become 255, so the requested level never ran.
+TEST(PriorScaleCapi, ModelInitRejectsReportLevelOutsideUint8)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+
+    config.report_level = 255;
+    EXPECT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    gpr_model_destroy(model);
+
+    model = gpr_model_create(GPR_MODEL_GP);
+    config.report_level = 256;
+    EXPECT_EQ(gpr_model_init(model, &config, atoms), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("report_level"),
+              std::string::npos)
+        << gpr_last_error();
+    gpr_model_destroy(model);
+
+    model = gpr_model_create(GPR_MODEL_GP);
+    config.report_level = -1;
+    EXPECT_EQ(gpr_model_init(model, &config, atoms), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("report_level"),
+              std::string::npos)
+        << gpr_last_error();
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}

@@ -582,6 +582,23 @@ TEST(GprdCliTest, ExplicitReportingLevelOverridesConfiguration)
     }
 }
 
+TEST(GprdCliTest, ReportLevelRejectsValuesOutsideTheOptimizerRange)
+{
+    auto parse = [](const char* level) {
+        std::array<char*, 5> argv = {
+            const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+            const_cast<char*>("pos.con"), const_cast<char*>("--report-level"),
+            const_cast<char*>(level),
+        };
+        return parseCli(static_cast<int>(argv.size()), argv.data());
+    };
+    EXPECT_EQ(parse("0").report_level, 0);
+    EXPECT_TRUE(parse("0").report_level_provided);
+    EXPECT_EQ(parse("255").report_level, 255);
+    EXPECT_THROW(parse("-1"), std::invalid_argument);
+    EXPECT_THROW(parse("256"), std::invalid_argument);
+}
+
 TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
 {
     SeedKernelFile file("");
