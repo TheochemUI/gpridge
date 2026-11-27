@@ -239,7 +239,6 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer,
 // Generic .con path (via readcon-core)
 // ---------------------------------------------------------------------------
 
-#ifdef USE_READCON
 struct DimerSeedReport {
     bool seeded = false;
     std::string file;
@@ -251,6 +250,7 @@ struct DimerSeedReport {
 DimerSeedReport dimer_seed;
 bool gp_state_write_failed = false;
 
+#ifdef USE_READCON
 void setUpProblemFromCon(
     const char* con_file, const char* config_file, const char* orient_file,
     atmd::AtomicDimer& atomic_dimer, gpr::InputParameters& parameters,
@@ -508,10 +508,12 @@ void setUpProblemFromCon(
 
     if (gp_state_path && *gp_state_path) {
         const auto state = gpr::io::loadTrainedGpState(gp_state_path);
-        if (state.observations.R.cols() != R_init.cols())
+        if (state.observations.R.rows() > 0 &&
+            state.observations.R.cols() != R_init.cols())
             throw std::runtime_error(
                 "gp-state.npz coordinates do not match the moving atoms "
                 "of this search");
+        gpr::io::refuseNonFiniteSeedRows(state.observations);
         const Eigen::Index first = init_observations.R.rows();
         init_observations.append(state.observations);
         dimer_seed.prior = static_cast<int>(init_observations.R.rows() - first);
@@ -3874,10 +3876,12 @@ static int runGprd(int argc, char** argv)
         if (dimer_seed.seeded) {
             if (auto* model = atomic_dimer.getGPRModel()) {
                 try {
-                    if (!gpr::io::applyTrainedGpState(
+                    if (gpr::io::applyTrainedGpState(
                             *model,
                             gpr::io::loadTrainedGpState(dimer_seed.file),
                             model->getAtomsConfig(), true))
+                        atomic_dimer.preserveSeedKernel();
+                    else
                         std::cerr << "saved GP kernel does not match this "
                                      "search; seed observations were loaded\n";
                 } catch (const std::exception& error) {

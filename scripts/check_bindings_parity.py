@@ -1289,6 +1289,7 @@ def check_python(spec: dict) -> dict:
             "certified": "certified",
             "index": "index",
             "n_certificate_calls": "n_certificate_calls",
+            "prior_observations": "prior_observations",
         },
         "gpr_lj_params_t": {
             "n_atoms": "n_atoms",

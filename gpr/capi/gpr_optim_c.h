@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 24
+#define GPR_C_ABI_MINOR 25
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -3450,6 +3450,8 @@ typedef struct {
     long n_certificate_calls;         /**< (ABI 1.6) True oracle evaluations the
                                            certificate spent. Not part of
                                            oracle_calls_to_convergence */
+    /** (ABI 1.25) Rows loaded from a seed. Not part of oracle_calls. */
+    int prior_observations;
 } gpr_neb_report_t;
 
 /**

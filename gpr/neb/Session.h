@@ -1292,6 +1292,31 @@ struct ActiveLearningSession {
         prior_observations_ = count;
     }
 
+    /// Isotropic stand-in for a saved kernel: signal variance and the
+    /// geometric mean of the positive length scales. The local band has
+    /// one length scale, so this is the kernel it can install.
+    struct LocalKernelSeed {
+        bool present = false;
+        double signal_variance = 1.0;
+        double length_scale = 1.0;
+    };
+
+    void noteLocalKernelSeed(double signal_variance,
+                             double length_scale) noexcept
+    {
+        if (!(std::isfinite(signal_variance) && signal_variance > 0.0 &&
+              std::isfinite(length_scale) && length_scale > 0.0))
+            return;
+        local_kernel_seed_.present = true;
+        local_kernel_seed_.signal_variance = signal_variance;
+        local_kernel_seed_.length_scale = length_scale;
+    }
+
+    [[nodiscard]] const LocalKernelSeed& localKernelSeed() const noexcept
+    {
+        return local_kernel_seed_;
+    }
+
     /// applySeededModel() installed hyperparameters for the rows held now.
     /// Later appends still request a refit.
     void noteExternalHyperparameterFit() noexcept
@@ -3830,6 +3855,7 @@ private:
 
     AfterInitialise after_initialise_;
     int prior_observations_ = 0;
+    LocalKernelSeed local_kernel_seed_{};
 
     int active_model_owner_ = -1;
 

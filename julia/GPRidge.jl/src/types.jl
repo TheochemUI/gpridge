@@ -348,6 +348,7 @@ struct NebReport
     certified::Cint
     index::Cint
     n_certificate_calls::Clong
+    prior_observations::Cint
 end
 
 struct MinimizeConfig
@@ -588,14 +589,15 @@ const _LAYOUT = (
         (:signal_variance, 24), (:noise_variance, 32),
         (:n_lengthscales, 40), (:optimizer_iterations, 44),
         (:failed_trials, 48))),
-    (NebReport, 120, (
+    (NebReport, 128, (
         (:struct_size, 0), (:converged, 8), (:convergence_status, 12),
         (:gp_used, 16), (:max_energy_image, 20), (:oracle_calls, 24),
         (:oracle_calls_to_convergence, 32), (:callback_calls, 40),
         (:outer_iterations, 48), (:hyperparameter_refits, 56), (:barrier, 64),
         (:reverse_barrier, 72), (:dimer_ran, 80), (:dimer_converged, 84),
         (:dimer_oracle_calls, 88), (:mmf_bursts, 96), (:certified, 104),
-        (:index, 108), (:n_certificate_calls, 112))),
+        (:index, 108), (:n_certificate_calls, 112),
+        (:prior_observations, 120))),
     (MinimizeConfig, 72, (
         (:trust_radius, 0), (:conv_tol, 8), (:max_iter, 16),
         (:max_oracle_calls, 20), (:gp_train_iter, 24), (:n_initial_perturb, 28),

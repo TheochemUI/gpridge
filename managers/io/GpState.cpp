@@ -3,6 +3,7 @@
 #include "GpState.h"
 
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -397,7 +398,17 @@ double energyAt(const Observation& observations, Eigen::Index row)
 
 Observation normalizedObservations(const Observation& observations)
 {
-    if (observations.R.rows() == 0) return {};
+    if (observations.R.rows() == 0) {
+        // A fitted kernel can sit beside an empty design. E stays one
+        // column so the loader's shape check accepts the file.
+        Observation out;
+        const Eigen::Index cols =
+            std::max(observations.R.cols(), observations.G.cols());
+        out.R.resize(0, cols);
+        out.G.resize(0, cols);
+        out.E.resize(0, 1);
+        return out;
+    }
     if (observations.G.rows() != observations.R.rows() ||
         observations.G.cols() != observations.R.cols())
         throw std::runtime_error("training gradients do not match positions");
@@ -557,20 +568,20 @@ bool applyTrainedGpState(GaussianProcessRegression& gp,
     return true;
 }
 
-int seedSession(neb::ActiveLearningSession& session,
-                const TrainedGpState& state, bool require_identity)
+void refuseNonFiniteSeedRows(const Observation& observations)
 {
-    const auto& observations = state.observations;
     int kept = 0;
     int dropped = 0;
     for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
         const Eigen::VectorXd positions = observations.R.row(row).transpose();
-        const Eigen::VectorXd gradient = observations.G.row(row).transpose();
+        const Eigen::VectorXd gradient =
+            observations.G.rows() > row ? observations.G.row(row).transpose()
+                                        : Eigen::VectorXd();
         const bool energy_ok = observations.E.rows() > row &&
                                observations.E.cols() > 0 &&
                                std::isfinite(observations.E(row, 0));
-        if (!positions.allFinite() || !gradient.allFinite() || !energy_ok ||
-            gradient.size() != positions.size())
+        if (gradient.size() != positions.size() || !positions.allFinite() ||
+            !gradient.allFinite() || !energy_ok)
             ++dropped;
         else
             ++kept;
@@ -580,6 +591,47 @@ int seedSession(neb::ActiveLearningSession& session,
             "gp-state.npz: kept " + std::to_string(kept) +
             " observation(s), dropped " + std::to_string(dropped) +
             " non-finite row(s)");
+}
+
+void noteLocalKernel(neb::ActiveLearningSession& session,
+                     const TrainedGpState& state)
+{
+    if (!(std::isfinite(state.magn_sigma2) && state.magn_sigma2 > 0.0)) return;
+    double log_sum = 0.0;
+    int count = 0;
+    const double* scales = state.length_scale.data();
+    for (Eigen::Index i = 0; i < state.length_scale.size(); ++i) {
+        const double ell = scales[i];
+        if (std::isfinite(ell) && ell > 0.0) {
+            log_sum += std::log(ell);
+            ++count;
+        }
+    }
+    if (count == 0) return;
+    session.noteLocalKernelSeed(state.magn_sigma2,
+                                std::exp(log_sum / static_cast<double>(count)));
+}
+
+int seedSession(neb::ActiveLearningSession& session,
+                const TrainedGpState& state, bool require_identity,
+                Eigen::Index expected_cols)
+{
+    const auto& observations = state.observations;
+    if (observations.R.rows() > 0 && expected_cols >= 0 &&
+        observations.R.cols() != expected_cols)
+        throw std::runtime_error(
+            "gp-state.npz coordinates do not match this search (" +
+            std::to_string(observations.R.cols()) +
+            " columns, this search has " + std::to_string(expected_cols) + ")");
+    if (observations.R.rows() > 0 && session.training_obs.R.rows() > 0 &&
+        observations.R.cols() != session.training_obs.R.cols())
+        throw std::runtime_error(
+            "gp-state.npz coordinates do not match this search (" +
+            std::to_string(observations.R.cols()) +
+            " columns, this search has " +
+            std::to_string(session.training_obs.R.cols()) + ")");
+    refuseNonFiniteSeedRows(observations);
+    const int kept = static_cast<int>(observations.R.rows());
     for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
         const Eigen::VectorXd positions = observations.R.row(row).transpose();
         const Eigen::VectorXd gradient = observations.G.row(row).transpose();
@@ -587,6 +639,7 @@ int seedSession(neb::ActiveLearningSession& session,
                                   neb::ObservationRetention::AlreadyRecorded);
     }
     session.notePriorObservations(kept);
+    noteLocalKernel(session, state);
     if (state.has_pair_kernel) {
         session.setAfterInitialise(
             [state, require_identity](GaussianProcessRegression& gp,
