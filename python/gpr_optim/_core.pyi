@@ -2574,6 +2574,10 @@ def load_gp_observations(path: str) -> Observation:
     """Read the observation rows of a ``gp-state.npz`` file."""
     ...
 
+def apply_saved_gp_state(gp: GaussianProcessRegression, path: str) -> None:
+    """Install the fitted kernel of a ``gp-state.npz`` onto an initialized model."""
+    ...
+
 def train_phase_reset() -> None:
     """Zero the train-phase wall-time accumulators."""
     ...

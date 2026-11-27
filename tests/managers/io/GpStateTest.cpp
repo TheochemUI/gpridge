@@ -5,9 +5,12 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <string>
 #include <vector>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
+#include "../../../gpr/neb/Session.h"
 #include "../../../managers/io/GpState.h"
 
 namespace {
@@ -154,4 +157,56 @@ TEST(GpState, RestartDirectoryResolvesTheSiblingFile)
         file.string());
     EXPECT_THROW(gpr::io::resolveGpStatePath(directory.string(), false),
                  std::runtime_error);
+}
+
+TEST(GpState, NonFiniteRowIsNotSilent)
+{
+    gpr::io::TrainedGpState state;
+    state.observations.R.resize(2, 3);
+    state.observations.R.setZero();
+    state.observations.E.resize(2, 1);
+    state.observations.E << 1.25, std::numeric_limits<double>::quiet_NaN();
+    state.observations.G.resize(2, 3);
+    state.observations.G.setZero();
+    gpr::neb::ActiveLearningSession session;
+    bool refused = false;
+    try {
+        (void)gpr::io::seedSession(session, state, false);
+    } catch (const std::runtime_error& error) {
+        const std::string text = error.what();
+        refused = text.find("kept 1") != std::string::npos &&
+                  text.find("dropped 1") != std::string::npos;
+    }
+    EXPECT_TRUE(refused)
+        << "a non-finite gp-state row was skipped without reporting kept and "
+           "dropped";
+    EXPECT_EQ(session.training_obs.R.rows(), 0);
+}
+
+TEST(GpState, RejectsABadChecksum)
+{
+    auto atoms = atomsWithCutoff(4.0, 0.2);
+    gpr::GaussianProcessRegression gp;
+    initialize(gp, atoms);
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / "gp-state-crc";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "gp-state.npz";
+    gpr::io::saveTrainedGpState(path.string(), gp, twoRows(), atoms);
+    auto bytes = fileBytes(path);
+    ASSERT_GT(bytes.size(), 20u);
+    bytes[14] ^= 0xff;
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    }
+    bool refused = false;
+    try {
+        (void)gpr::io::loadTrainedGpState(path.string());
+    } catch (const std::runtime_error& error) {
+        refused = std::string(error.what()).find("checksum") != std::string::npos;
+    }
+    EXPECT_TRUE(refused) << "a gp-state.npz with a bad CRC was accepted";
 }

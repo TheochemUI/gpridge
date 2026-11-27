@@ -7,14 +7,17 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iostream>
 #include <limits>
 #include <random>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/optimization/GPMinimizer.h"
+#include "../../../managers/io/GpState.h"
 #ifdef USE_RGMIN
 #include "../../../gpr/optimization/RgminStep.h"
 #endif
@@ -71,6 +74,44 @@ TEST(GPMinimizerTest, SeededStartIsNotAnOracleCall)
     EXPECT_EQ(warm.prior_observations, 1);
     EXPECT_EQ(warm.e_final, cold.e_final);
     EXPECT_EQ(warm.g_final, cold.g_final);
+}
+
+TEST(GPMinimizerTest, MismatchedKernelWarnsAndKeepsSeedRows)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.2, 0.0, 0.0, 1.4, 0.0, 0.0;
+    const auto atoms = pairConfiguration();
+    gpr::io::TrainedGpState state;
+    state.observations.R.resize(1, 6);
+    state.observations.R.row(0) = x_init.transpose();
+    state.observations.E.resize(1, 1);
+    state.observations.E(0, 0) = 1.0;
+    state.observations.G.resize(1, 6);
+    state.observations.G.setConstant(0.2);
+    state.has_pair_kernel = true;
+    state.kernel_text = "not-a-kernel\n";
+
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 1;
+    config.n_initial_perturb = 0;
+    config.verbose = false;
+    config.max_oracle_calls = 3;
+
+    std::stringstream captured;
+    std::streambuf* previous = std::cerr.rdbuf(captured.rdbuf());
+    gpr::optim::MinimizationResult result;
+    try {
+        result = gpr::optim::gp_minimize(harmonic_oracle, x_init, atoms, config,
+                                         nullptr, nullptr, &state);
+    } catch (...) {
+        std::cerr.rdbuf(previous);
+        throw;
+    }
+    std::cerr.rdbuf(previous);
+    EXPECT_NE(captured.str().find("saved GP kernel does not match"),
+              std::string::npos)
+        << captured.str();
+    EXPECT_EQ(result.prior_observations, 1);
 }
 
 TEST(GPMinimizerTest, ConstructConfig)

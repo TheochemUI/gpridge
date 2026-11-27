@@ -318,6 +318,13 @@ def _append_observations(base, extra):
     return stacked
 
 
+def _file_path(value):
+    """A filesystem path, or None when value is not one."""
+    if isinstance(value, (str, os.PathLike)):
+        return os.fspath(value)
+    return None
+
+
 def _seed_observations(initial_obs, gp, init_data):
     """Observations from an explicit table, a file, or a fitted GP."""
     rows = initial_obs
@@ -327,9 +334,64 @@ def _seed_observations(initial_obs, gp, init_data):
         rows = _append_observations(rows, load_gp_observations(os.fspath(init_data)))
     elif init_data is not None and hasattr(init_data, "R"):
         rows = _append_observations(rows, init_data)
-    if gp is not None and hasattr(gp, "to_observation") and gp.n_observations > 0:
-        rows = _append_observations(rows, gp.to_observation())
+    path = _file_path(gp)
+    if path is not None:
+        from gpr_optim._core import load_gp_observations
+
+        rows = _append_observations(rows, load_gp_observations(path))
+    elif gp is not None and hasattr(gp, "to_observation"):
+        if getattr(gp, "n_observations", 0) > 0:
+            rows = _append_observations(rows, gp.to_observation())
+    elif gp is not None:
+        raise TypeError(
+            "gp must be a GaussianProcess or a path to gp-state.npz, "
+            f"not {type(gp).__name__}"
+        )
     return rows
+
+
+def install_dimer_kernel(dimer, gp, init_data=None):
+    """Install a saved kernel onto a dimer that has already been initialized.
+
+    A path loads that file. A fitted GaussianProcess is written and then
+    loaded, so its hyperparameters move with its rows. An unfitted model
+    with no path leaves the dimer's own kernel in place. A file whose
+    kernel does not match the dimer raises.
+    """
+    model = dimer.get_gpr_model()
+    if model is None:
+        return
+    path = _file_path(gp)
+    fitted = (
+        gp is not None
+        and getattr(gp, "_is_fit", False)
+        and hasattr(gp, "save")
+    )
+    temporary = None
+    if path is None and fitted:
+        import tempfile
+
+        handle = tempfile.NamedTemporaryFile(
+            prefix="gp-state-", suffix=".npz", delete=False
+        )
+        handle.close()
+        temporary = handle.name
+        gp.save(temporary)
+        path = temporary
+    if path is None:
+        path = _file_path(init_data)
+    if path is None:
+        return
+    try:
+        from gpr_optim._core import apply_saved_gp_state
+
+        apply_saved_gp_state(model, path)
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
 
 
 def run_dimer(
@@ -408,5 +470,6 @@ def run_dimer(
     initial_obs = _seed_observations(initial_obs, gp, init_data)
     dimer = AtomicDimer()
     dimer.initialize(params, initial_obs, mid_point_obs, orientation, atoms_config)
+    install_dimer_kernel(dimer, gp, init_data)
     dimer.execute(pot)
     return dimer
