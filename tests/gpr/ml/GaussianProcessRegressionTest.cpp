@@ -22622,7 +22622,7 @@ TEST_F(GaussianProcessRegressionTest,
     // improvement check. Restoring the non-stationary SCG point must report
     // optimizer failure and "restored scg point".
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
-    const gpr::Observation obs = pairLocalObservation(cfg, 8);
+    const gpr::Observation obs = pairLocalObservation(cfg, 8, 8);
 
     {
         FlatRidgeRestoreRegression model;
@@ -22736,7 +22736,7 @@ TEST_F(GaussianProcessRegressionTest, RestoredScgPointIsThePointThatIsKept)
     // "restored scg point" and must keep the SCG point rather than the
     // hyperparameters from before optimize().
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
-    const gpr::Observation obs = pairLocalObservation(cfg, 8);
+    const gpr::Observation obs = pairLocalObservation(cfg, 8, 8);
 
     FlatWalkScgRestoreRegression model;
     gpr::InputParameters params;
