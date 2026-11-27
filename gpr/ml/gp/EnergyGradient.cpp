@@ -1755,9 +1755,10 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
     // Sigma = K_ii - K_iJ (K_JJ)^-1 K_Ji + total_sigma2 I (the "+ noise"
     // term matches predicting y, not the latent f, the same convention the
     // global LOO path uses for its C = K + sigma2 I).
-    // One refinement step. The residual of the scalar triangular solve is
-    // large enough that a central difference at cbrt(eps) of component 1
-    // misses the closed-form gradient by about 1.15e-6.
+    // One refinement step. On this neighbourhood the unrefined solve
+    // misses Richardson by 2.64e-9 on component 1 and the retired
+    // cbrt(eps) difference by 1.15e-6, past the 1e-6 check. The extra
+    // triangular correction brings those errors to 1.95e-9 and 6.63e-7.
     auto refine_vector = [&](const Eigen::VectorXd& rhs) {
         Eigen::VectorXd solved = llt.solve(rhs);
         solved += llt.solve(rhs - K_JJ * solved);
