@@ -478,16 +478,7 @@ TEST_P(CapiPosteriorDerivatives, PosteriorVarianceBatchMatchesPointVariance)
 }
 
 // One left vector and a two-column panel of (v, -v) are the same bilinear
-// form. Vectorized Eigen matched them inside gtest's 4 ulps. The scalar
-// product (EIGEN_DONT_VECTORIZE) rounds the two panel widths 8 ulps apart
-// on the Eckart surface.
-void expectPanelRounding(double left, double right)
-{
-    const double scale = std::max(std::abs(left), std::abs(right));
-    EXPECT_LE(std::abs(left - right),
-              8.0 * std::numeric_limits<double>::epsilon() * scale)
-        << left << " vs " << right;
-}
+// form. EXPECT_DOUBLE_EQ pins that identity to 4 ulps on the Eckart surface.
 
 TEST_P(CapiPosteriorDerivatives,
        BilinearCovarianceIsSymmetricPsdAndMatchesTrace)
@@ -554,10 +545,10 @@ TEST_P(CapiPosteriorDerivatives,
               GPR_SUCCESS);
     for (int b = 0; b < n; ++b) {
         const double* block = &two_cov[static_cast<std::size_t>(b) * 4];
-        expectPanelRounding(block[0], self[b]);
-        expectPanelRounding(block[3], self[b]);
-        expectPanelRounding(block[1], -self[b]);
-        expectPanelRounding(block[2], -self[b]);
+        EXPECT_DOUBLE_EQ(block[0], self[b]);
+        EXPECT_DOUBLE_EQ(block[3], self[b]);
+        EXPECT_DOUBLE_EQ(block[1], -self[b]);
+        EXPECT_DOUBLE_EQ(block[2], -self[b]);
     }
     for (const double step: {0.0, 1e-6}) {
         gpr_derivative_options_t step_opts = gpr_derivative_options_defaults();
