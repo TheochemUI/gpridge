@@ -3221,11 +3221,11 @@ std::ostream& bandLog();
 /// inside that trust and does not reduce the residual has stopped on a
 /// curvature limit cycle: when that residual is already inside
 /// kappa * cap and at most lbfgs_newton_agreement (default 2 eV/A), the
-/// next cap is 1/kappa. That length changes the force by 1 eV/A, so it
-/// stays within a factor of two of the Newton step only up to that
-/// residual. A larger residual keeps the configured cap: 1/kappa would
-/// undershoot the Newton step and stall
-/// a descent the trust still finishes. A descent that is still
+/// next cap is 1/kappa, and not below 1e-4 A. That length changes the
+/// force by 1 eV/A, so it stays within a factor of two of the Newton
+/// step only up to that residual. A larger residual keeps the configured
+/// cap, because 1/kappa would undershoot the Newton step and stall a
+/// descent that the band trust still finishes. A descent that is still
 /// improving, or that never saturates the cap, is unchanged.
 struct CurvatureStepCap {
     bool saturated = false;
