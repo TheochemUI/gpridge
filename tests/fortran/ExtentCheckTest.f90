@@ -2,7 +2,9 @@
 ! Copyright (c) gpridge developers
 !
 ! The GPModel wrappers take assumed-shape arrays and refuse a buffer that is
-! shorter than the call needs, with GPR_ERR_INVALID_ARG and without writing.
+! shorter than the call needs, with GPR_ERR_INVALID_ARG. A refused call leaves
+! its output unwritten, except a Hessian: that dummy is intent(out), and a
+! refusal defines it without writing past a short slice.
 
 program extent_check_test
   use, intrinsic :: iso_c_binding
