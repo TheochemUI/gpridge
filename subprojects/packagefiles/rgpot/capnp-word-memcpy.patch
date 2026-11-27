@@ -1,0 +1,36 @@
+diff --git a/CppCore/rgpot/PotentialFactory.cc b/CppCore/rgpot/PotentialFactory.cc
+index c719df4d..8266bc9e 100644
+--- a/CppCore/rgpot/PotentialFactory.cc
++++ b/CppCore/rgpot/PotentialFactory.cc
+@@ -75,7 +75,16 @@ template <typename Reader> std::vector<capnp::word> flatMessage(Reader root) {
+   capnp::MallocMessageBuilder message;
+   message.setRoot(root);
+   const auto words = capnp::messageToFlatArray(message);
+-  return std::vector<capnp::word>(words.begin(), words.end());
++  // capnp::word deletes its copy constructor under clang (capnp/common.h
++  // keeps the deletion whenever __clang__ is set, including clang with
++  // libstdc++ 14). The iterator-pair vector constructor copies each word
++  // and is ill-formed. The bytes are trivial, so copy them with memcpy,
++  // which is what capnp itself does.
++  std::vector<capnp::word> out(words.size());
++  if (words.size() != 0) {
++    std::memcpy(out.data(), words.begin(), words.size() * sizeof(capnp::word));
++  }
++  return out;
+ }
+ 
+ std::unique_ptr<PotentialBase>
+@@ -277,8 +286,12 @@ std::unique_ptr<PotentialBase> makePotential(const ::PotentialConfig::Reader &cf
+     builtin.setName("xtb");
+     builtin.initConfig().setXtb(cfg.getXtb());
+     const auto words = capnp::messageToFlatArray(message);
++    std::vector<capnp::word> flat(words.size());
++    if (words.size() != 0) {
++      std::memcpy(flat.data(), words.begin(), words.size() * sizeof(capnp::word));
++    }
+     return enginePot(engineCandidates("xtb_engine", "", {"RGPOT_XTB_ENGINE", "XTB_ENGINE"}),
+-                     std::vector<capnp::word>(words.begin(), words.end()), "xtb");
++                     flat, "xtb");
+ #endif
+   }
+   case ::PotentialConfig::TBLITE: {
