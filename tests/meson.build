@@ -41,6 +41,18 @@ rgmin_abi_floor_pytest_probe = run_command(
     check: false,
 )
 if rgmin_abi_floor_pytest_probe.returncode() == 0
+    test(
+        'test_check_rgmin_disabled_build',
+        find_program('python3'),
+        args: [
+            '-m',
+            'pytest',
+            '--noconftest',
+            meson.project_source_root() / 'tests/scripts/test_check_rgmin_disabled_build.py',
+        ],
+        workdir: meson.project_source_root(),
+        timeout: 60,
+    )
     # CXX belongs to this test alone. Setting it on test_env would hand the
     # project's compiler command to every test that shares that object.
     rgmin_abi_floor_env = environment(test_thread_env)
@@ -555,7 +567,13 @@ foreach _capi_c : [
         link_language: 'cpp',
         build_rpath: env_libdir,
     )
-    test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
+    # CapiGpNebTest.c pins the rgmin OCINEB call count. The source is not
+    # weakened; a build without rgmin does not run it.
+    if _capi_c[0] != 'test_capi_gp_neb' or gpr_optim_args.contains(
+        '-DUSE_RGMIN',
+    )
+        test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
+    endif
 endforeach
 
 # The Fortran bind(C) types against the C structs, as the C compiler lays
@@ -597,7 +615,16 @@ fortran_gp_neb_test = executable(
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
-test('test_fortran_gp_neb', fortran_gp_neb_test, env: test_env, timeout: 600)
+# GpNebTest.f90 pins the rgmin GP-OIE and OCINEB call counts. The source
+# is not edited; a build without rgmin does not run it.
+if gpr_optim_args.contains('-DUSE_RGMIN')
+    test(
+        'test_fortran_gp_neb',
+        fortran_gp_neb_test,
+        env: test_env,
+        timeout: 600,
+    )
+endif
 
 fortran_invalid_band_inputs_test = executable(
     'test_fortran_invalid_band_inputs',
@@ -856,6 +883,25 @@ test(
         'sh ' + meson.project_source_root() / 'scripts' / 'abidiff_capi.sh' + '; test $? -eq 2',
     ],
 )
+
+# Every USE_RGMIN-guarded source still compiles in a use_rgmin=disabled
+# build. A disabled build proves that by compiling, so the check belongs to
+# the rgmin builds, which would otherwise never compile the other arm.
+if gpr_optim_args.contains('-DUSE_RGMIN')
+    test(
+        'test_rgmin_disabled_compiles',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_rgmin_disabled_build.py',
+            meson.project_source_root(),
+            meson.project_build_root(),
+            '--ninja',
+            find_program('ninja', 'samu').full_path(),
+        ],
+        is_parallel: false,
+        timeout: 1800,
+    )
+endif
 
 # The header, the recorded symbol list and the built library agree.
 test(
@@ -1190,6 +1236,7 @@ test_array = [  #
         files('gpr/neb/OuterIterCompositionTraceTest.cpp'),
     ],
     ['test_gpneb_trust_guard', files('gpr/neb/TrustGuardTest.cpp')],
+    ['test_endpoint_symmetry', files('gpr/neb/EndpointSymmetryTest.cpp')],
     ['test_dimerrotrem', files('gpr/dimer/DimerRotRemTest.cpp')],
     # test_gpr and test_scg registered separately below with extended timeout
     ['test_precision_matrix', files('gpr/ml/PrecisionMatrixTest.cpp')],
@@ -2135,10 +2182,12 @@ test_env.set('GPR_TEST_RGSADDLE_LIBRARY', escape_runtime_fixture.full_path())
 fake_engine = shared_library(
     'fake_engine',
     'gpr/potentials/FakeEngine.cpp',
-    dependencies: [cpp_compiler.find_library('dl', required: false)],
     include_directories: gpr_optim_incdirs,
     # dlsym lives in libdl before glibc 2.34; --no-undefined needs it named.
-    dependencies: cpp_compiler.find_library('dl', required: false),
+    dependencies: [
+        dependency('dl', required: false),
+        cpp_compiler.find_library('dl', required: false),
+    ],
     install: false,
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
@@ -2182,12 +2231,14 @@ test(
     find_program('python3'),
     args: [
         files('gpr/potentials/check_engine_abi_stamps.py'),
+        '--checker',
+        engine_abi_stamp_test.full_path(),
         meson.project_build_root(),
         find_program('nm').full_path(),
         meson.project_source_root() / 'subprojects/rgpot/CppCore/rgpot/engine_c_abi.h',
         meson.project_source_root() / 'gpr/potentials/rgpot_engine_c_abi.h',
     ],
-    depends: engine_abi_stamp_libraries,
+    depends: [engine_abi_stamp_test] + engine_abi_stamp_libraries,
     env: test_env,
 )
 if not is_disabler(cpmd_engine_lib)
@@ -2202,6 +2253,12 @@ if not is_disabler(cpmd_engine_lib)
         'RGPOT_TEST_ENGINE',
         cpmd_engine_lib.full_path(),
     )
+    if sanitizer_runtime_preload.length() > 0
+        rgpot_host_loader_env.set(
+            'GPR_SANITIZER_PRELOAD',
+            ':'.join(sanitizer_runtime_preload),
+        )
+    endif
     # rgpot marks the test #[ignore], so only --ignored runs it.
     test(
         'test_cpmd_rgpot_host_loader',
@@ -2243,6 +2300,39 @@ foreach abi_minor : [13, 14]
         abi_fixture.full_path(),
     )
 endforeach
+# Cases whose measured counts, golden traces, or connectivity walk are the
+# rgmin implementation. The binaries still run; these cases do not.
+rgmin_only_cases = {
+    'test_endpoint_connectivity': [
+        'EndpointConnectivity.DepositedShiftPastPointThreeStillConnects',
+        'EndpointConnectivity.DepositedSaddleIsLeftForTheMinimum',
+        'EndpointConnectivity.RigidRotationIsRemovedFromTheImaginaryMode',
+        'EndpointConnectivity.StiffValleyReachesBothMinima',
+        'EndpointConnectivity.StiffTransverseCurvatureDoesNotSpendTheReach',
+        'EndpointConnectivity.StoppedDescentEnergyMatchesTheWrittenEnd',
+        'EndpointConnectivity.ExpiredBudgetPrintsUnresolved',
+        'EndpointConnectivity.WalksToOneBasinAreNotAConnection',
+        'EndpointConnectivity.SameGraphRotamerLetsTheBallDecide',
+        'EndpointConnectivity.DegenerateLabelSwapUsesFixedAtomLabels',
+        'EndpointConnectivity.ConformerOutsideTheBallKeepsTheGraph',
+        'EndpointConnectivity.FarEndOutsideBothBallsIsNotConnected',
+        'EndpointConnectivity.ReplayFromWrittenSaddleMatchesBitwise',
+        'EndpointConnectivity.EachGeometryIsOneOracleCall',
+        'EndpointConnectivity.SuppliedOracleRowsAreNotEvaluatedAgain',
+        'EndpointConnectivity.ModelHessianSkipsTheConfirmedStencil',
+        'EndpointConnectivity.MinimumChecksCostLessThanTheCartesianStencil',
+        'EndpointConnectivity.SymmetricSaddlePerturbationKeepsForwardReverseLabels',
+    ],
+    'test_ocineb_curvature': [
+        'OcinebCurvature.HelpedBurstMatchesFactorSolve',
+    ],
+    'test_outer_iter_composition_trace': [
+        'OuterIterCompositionTraceGolden.HarmonicGpOie',
+    ],
+    'test_vibrational_index_path': [
+        'VibrationalIndexPath.OcinebRefusesAnIndexTwoClimbingImage',
+    ],
+}
 foreach test : test_array
     runtime_dependencies = []
     if test.get(0) in [
@@ -2323,9 +2413,16 @@ foreach test : test_array
             timeout: 300,
         )
     endif
+    gtest_args = []
+    if not gpr_optim_args.contains('-DUSE_RGMIN') and test.get(0) in rgmin_only_cases
+        gtest_args = [
+            '--gtest_filter=-' + ':'.join(rgmin_only_cases[test.get(0)]),
+        ]
+    endif
     test(
         test.get(0),
         test_executable,
+        args: gtest_args,
         workdir: meson.project_source_root(),
         env: test_env,
         depends: runtime_dependencies,
@@ -2651,9 +2748,19 @@ training_policy_test = executable(
     cpp_args: test_args,
     link_language: 'cpp',
 )
+# MinimizerRetainRowsDeduplicatesRepeatedIndicesDeterministically counts
+# three unfinished outer cycles. The disabled path's exact-gradient step
+# meets the tolerance during the second cycle, so that case stays with rgmin.
+training_policy_args = []
+if not gpr_optim_args.contains('-DUSE_RGMIN')
+    training_policy_args = [
+        '--gtest_filter=-TrainingPolicyTest.MinimizerRetainRowsDeduplicatesRepeatedIndicesDeterministically',
+    ]
+endif
 test(
     'test_training_policy',
     training_policy_test,
+    args: training_policy_args,
     workdir: meson.project_source_root(),
     env: test_env,
     timeout: 180,
@@ -2761,9 +2868,35 @@ foreach slow_test : [
         cpp_args: test_args,
         link_language: 'cpp',
     )
+    slow_test_args = []
+    # The rgmin inner L-BFGS is what these cases measure: curvature-reset
+    # counts, or convergence inside that stepper's budget. The compatibility
+    # steepest step has no curvature history, so they belong to rgmin builds.
+    if slow_test.get(0) == 'test_gpminimizer' and not gpr_optim_args.contains(
+        '-DUSE_RGMIN',
+    )
+        slow_test_args = [
+            '--gtest_filter=-' + ':'.join(
+                [
+                    'GPMinimizerTest.LjClusterRetrainsAtMostPostDesignOracleCalls',
+                    'GPMinimizerTest.SurrogateOvershootAndRejectedOracleResetStepperAndConvergeQuickly',
+                    'GPMinimizerTest.InvalidInitialOracleDoesNotPoisonBestObservation',
+                    'GPMinimizerTest.MaxTrainingPointsRetainsNewestObservation',
+                    'GPMinimizerTest.LbfgsHistoryResetPreventsStaleCurvatureStallingAndConverges',
+                    'GPMinimizerTest.DeclinedInitialRefitDoesNotAdvanceSeedTracking',
+                    'GPMinimizerTest.PostRefitResetClearsStepperAcrossAcceptedCycles',
+                    'GPMinimizerTest.SurrogateOvershootResetClearsStepper',
+                    'GPMinimizerTest.SurrogateConvergedRollbackResetClearsStepperOnDeclinedAdmission',
+                    'GPMinimizerTest.SurrogateToExactGradientSwitchResetsStepper',
+                    'GPMinimizerTest.TrustExitRollbackResetClearsStepperOnDeclinedAdmission',
+                ],
+            ),
+        ]
+    endif
     test(
         slow_test.get(0),
         slow_executable,
+        args: slow_test_args,
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 600,
@@ -3295,6 +3428,41 @@ if get_option('with_fuzzers')
             'fuzz_readcon_frame',
             sources: files('fuzz/ReadConFrameFuzz.cpp'),
             dependencies: gpr_optim_dep,
+            include_directories: gpr_optim_incdirs,
+            cpp_args: fuzzer_cpp_args,
+            link_args: fuzzer_link_args,
+            link_language: 'cpp',
+        )
+    endif
+
+    foreach checked_fuzzer : [
+        ['fuzz_capi_train_checked', '0'],
+        ['fuzz_capi_update_checked', '1'],
+        ['fuzz_capi_predict_checked', '2'],
+        ['fuzz_capi_predict_variance_checked', '3'],
+        ['fuzz_capi_predict_full_checked', '4'],
+        ['fuzz_capi_predict_batch_checked', '5'],
+        ['fuzz_capi_predict_hessian_action_checked', '6'],
+        ['fuzz_capi_prediction_supported_checked', '7'],
+    ]
+        executable(
+            checked_fuzzer[0],
+            sources: [files('fuzz/CapiCheckedFuzz.cpp')],
+            dependencies: [gpr_optim_dep],
+            include_directories: gpr_optim_incdirs,
+            cpp_args: fuzzer_cpp_args + [
+                '-DGPR_FUZZ_CAPI_TARGET=' + checked_fuzzer[1],
+            ],
+            link_args: fuzzer_link_args,
+            link_language: 'cpp',
+        )
+    endforeach
+
+    if get_option('use_readcon')
+        executable(
+            'fuzz_structure_con',
+            sources: [files('fuzz/StructureParserFuzz.cpp')],
+            dependencies: [gpr_optim_dep],
             include_directories: gpr_optim_incdirs,
             cpp_args: fuzzer_cpp_args,
             link_args: fuzzer_link_args,

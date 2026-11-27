@@ -9,12 +9,27 @@ run, the named test ok, and one passed.
 
 from __future__ import annotations
 
+import os
 import re
+import shlex
+import stat
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 RUNNING = re.compile(r"^running (\d+) tests?$")
 RESULT = re.compile(r"^test result: (\w+)\. (\d+) passed; (\d+) failed; (\d+) ignored;")
+
+
+def host_target_triple(cargo: str) -> str:
+    rustc = Path(cargo).with_name("rustc")
+    cmd = [str(rustc) if rustc.is_file() else "rustc", "-vV"]
+    out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        if line.startswith("host:"):
+            return line.split(":", 1)[1].strip()
+    raise RuntimeError("rustc -vV did not report a host triple")
 
 
 def main() -> int:
@@ -22,13 +37,30 @@ def main() -> int:
         print("usage: run_one_cargo_test.py TEST CARGO [ARGS...]", file=sys.stderr)
         return 2
     name = sys.argv[1]
-    result = subprocess.run(
-        sys.argv[2:],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        check=False,
-    )
+    env = dict(os.environ)
+    preload = env.get("GPR_SANITIZER_PRELOAD", "").strip()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        if preload:
+            triple = host_target_triple(sys.argv[2])
+            runner_var = "CARGO_TARGET_" + triple.upper().replace("-", "_") + "_RUNNER"
+            runner_path = Path(tmpdir) / "sanitizer_runner.sh"
+            existing = env.get("LD_PRELOAD", "").strip()
+            combined = f"{preload}{os.pathsep}{existing}" if existing else preload
+            runner_path.write_text(
+                "#!/bin/sh\n"
+                f"export LD_PRELOAD={shlex.quote(combined)}\n"
+                'exec "$@"\n'
+            )
+            runner_path.chmod(runner_path.stat().st_mode | stat.S_IXUSR)
+            env[runner_var] = str(runner_path)
+        result = subprocess.run(
+            sys.argv[2:],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
     sys.stdout.write(result.stdout)
     if result.returncode != 0:
         return result.returncode

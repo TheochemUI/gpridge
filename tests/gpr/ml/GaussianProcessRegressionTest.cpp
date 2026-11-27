@@ -9355,15 +9355,26 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_FALSE(model.failedOptim());
     EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
     EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
+#ifdef USE_RGMIN
     const Eigen::VectorXd fitted =
         model.getSexpAtCovarianceFunction().combineParameters();
+#endif
 
     model.setOptimizationRowPool({true, true, true, false});
     model.optimize(second);
+    EXPECT_FALSE(model.failedOptim());
+#ifdef USE_RGMIN
+    // The rgmin fit meets the gradient tolerance, so the unchanged subset
+    // is held and this append does not evaluate the objective.
     EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 1u);
     EXPECT_EQ(model.lastFitEvaluationsForTesting(), 0u);
-    EXPECT_FALSE(model.failedOptim());
     EXPECT_EQ(model.getSexpAtCovarianceFunction().combineParameters(), fitted);
+#else
+    // Builtin SCG (-Duse_rgmin=disabled) stops above the gradient
+    // tolerance, so that hold is not built. The append refits.
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
+    EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
+#endif
     gpr::Observation query;
     query.R = second.R.bottomRows(1);
     model.calculatePotential(query);
@@ -9373,7 +9384,11 @@ TEST_F(GaussianProcessRegressionTest,
     model.setOptimizationRowPool({true, true, true, true});
     model.setOptimizationSubsetHistory(4);
     model.optimize(second);
+#ifdef USE_RGMIN
     EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 1u);
+#else
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
+#endif
     EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
 }
 
@@ -9411,9 +9426,16 @@ std::size_t skipsAfterChange(const gpr::AtomsConfiguration& cfg, Change change,
 TEST_F(GaussianProcessRegressionTest, UnchangedFitSkipKeyCoversTheFitSettings)
 {
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
-    // The reference: nothing changes, the append is skipped.
+    // The reference: nothing changes. The rgmin fit meets the gradient
+    // tolerance and the append is skipped. Builtin SCG does not, so that
+    // count is not built when USE_RGMIN is off and the append refits.
+#ifdef USE_RGMIN
     EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}),
               1u);
+#else
+    EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}),
+              0u);
+#endif
     // Each input that defines the minimized objective or its start refuses
     // the skip.
     EXPECT_EQ(skipsAfterChange(cfg,
