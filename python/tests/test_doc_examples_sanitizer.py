@@ -119,6 +119,25 @@ def test_a_plain_tree_preloads_nothing(tmp_path):
     assert runner.build_sanitizer_runtimes(None) == []
 
 
+def test_sanitizer_link_flags_follow_b_sanitize(tmp_path):
+    build = _build_tree(tmp_path, ["address", "undefined"])
+    assert runner.sanitizer_link_flags(build) == ["-fsanitize=address,undefined"]
+    assert runner.sanitizer_shared_link_flags(build) == [
+        "-fsanitize=address,undefined",
+        "-shared-libsan",
+    ]
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    plain_build = _build_tree(plain, "none")
+    assert runner.sanitizer_link_flags(plain_build) == []
+    assert runner.sanitizer_shared_link_flags(plain_build) == []
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert runner.sanitizer_link_flags(_build_tree(empty, [])) == []
+    assert runner.sanitizer_link_flags(None) == []
+    assert runner.sanitizer_shared_link_flags(None) == []
+
+
 def test_a_compiler_without_the_runtime_is_an_error(tmp_path):
     missing = tmp_path / "no-runtime-compiler"
     missing.write_text('#!/bin/sh\necho "$1" | sed "s/^-print-file-name=//"\n')

@@ -274,11 +274,11 @@ SANITIZER_RUNTIME_NAMES = {
 def build_sanitizer_runtimes(build: Path | None) -> list[str]:
     """The ASan and UBSan runtimes of a sanitized build tree, else nothing.
 
-    The Rust and compiled examples are not built with sanitizer flags, yet they
-    load the sanitized libgpr_optim, whose runtime symbols nothing else
-    provides. The runtimes are the ones of the compiler that built the tree,
-    found as meson.build finds them. A runtime the compiler does not have is an
-    error: the example would run unsanitized, or not load at all.
+    C, C++ and Rust examples are linked with the build compiler's sanitizer
+    flags. The preload still covers a program whose link line this runner
+    does not own. The runtimes are the ones of the compiler that built the
+    tree, found as meson.build finds them. A runtime the compiler does not
+    have is an error: the example would run unsanitized, or not load at all.
     """
     if build is None:
         return []
@@ -308,6 +308,63 @@ def build_sanitizer_runtimes(build: Path | None) -> list[str]:
             )
         runtimes.append(found)
     return runtimes
+
+
+def sanitizer_link_flags(build: Path | None) -> list[str]:
+    """``-fsanitize=`` for the build's ``b_sanitize``, or nothing when it is off."""
+    if build is None:
+        return []
+    try:
+        options = json.loads(
+            (build / "meson-info" / "intro-buildoptions.json").read_text()
+        )
+    except (OSError, ValueError):
+        return []
+    value = next((o["value"] for o in options if o["name"] == "b_sanitize"), "none")
+    if isinstance(value, str):
+        kinds = [part.strip() for part in value.split(",")]
+    elif isinstance(value, list):
+        kinds = [str(part).strip() for part in value]
+    else:
+        return []
+    kinds = [kind for kind in kinds if kind and kind != "none"]
+    if not kinds:
+        return []
+    return [f"-fsanitize={','.join(kinds)}"]
+
+
+def sanitizer_shared_link_flags(build: Path | None) -> list[str]:
+    """``-fsanitize=`` plus the shared runtime, for programs this runner preloads.
+
+    Clang links the static runtime by default. Preloading the shared runtime
+    on top of that static copy aborts as incompatible ASan runtimes.
+    """
+    flags = sanitizer_link_flags(build)
+    if not flags:
+        return []
+    compiler = host_compiler(build, "c") or host_compiler(build, "cpp") or []
+    name = Path(compiler[0]).name if compiler else ""
+    if name.startswith("clang"):
+        return [*flags, "-shared-libsan"]
+    if "address" in flags[0]:
+        return [*flags, "-shared-libasan"]
+    return flags
+
+
+def host_compiler(build: Path | None, language: str) -> list[str] | None:
+    """The build's host compiler exelist for ``language``, if meson recorded it."""
+    if build is None:
+        return None
+    try:
+        compilers = json.loads(
+            (build / "meson-info" / "intro-compilers.json").read_text()
+        )
+        exelist = compilers["host"][language]["exelist"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not exelist:
+        return None
+    return [str(part) for part in exelist]
 
 
 def runtimes_missing_from(exe: Path, env: dict[str, str], cwd: Path) -> list[str]:
@@ -539,6 +596,9 @@ class Session:
             runtimes = build_sanitizer_runtimes(build)
             if runtimes:
                 self.env["GPR_SANITIZER_PRELOAD"] = os.pathsep.join(runtimes)
+        self.sanitizer_link_flags = sanitizer_link_flags(build)
+        self.sanitizer_shared_link_flags = sanitizer_shared_link_flags(build)
+        self._install_sanitizer_drivers()
         engine = engine_library(build)
         if engine is not None and not self.env.get("GPR_ENGINE_LIBRARY"):
             self.env["GPR_ENGINE_LIBRARY"] = str(engine)
@@ -586,6 +646,83 @@ class Session:
                 status = line.split(SENTINEL, 1)[1].strip()
                 return "".join(buf), status
             buf.append(line)
+
+    def _write_driver(
+        self,
+        path: Path,
+        compiler_cmd: list[str],
+        flags: list[str],
+        *,
+        skip_build_scripts: bool,
+    ) -> None:
+        resolved = compiler_cmd
+        found = shutil.which(compiler_cmd[0])
+        if found is not None:
+            resolved = [found, *compiler_cmd[1:]]
+        argv = " ".join(shlex.quote(part) for part in [*resolved, *flags])
+        plain = " ".join(shlex.quote(part) for part in resolved)
+        if skip_build_scripts:
+            body = (
+                "#!/bin/sh\n"
+                "skip=0\n"
+                'for arg in "$@"; do\n'
+                '    case "$arg" in\n'
+                "        *build_script_build*|*build-script-build*) skip=1 ;;\n"
+                "    esac\n"
+                "done\n"
+                f'if [ "$skip" = 1 ]; then\n    exec {plain} "$@"\nfi\n'
+                f'exec {argv} "$@"\n'
+            )
+        else:
+            body = f'#!/bin/sh\nexec {argv} "$@"\n'
+        path.write_text(body)
+        path.chmod(0o755)
+
+    def _install_sanitizer_drivers(self) -> None:
+        """Point cc, c++ and cargo at the build compiler plus ``-fsanitize=``.
+
+        Shell blocks call ``cc`` and are not preloaded, so they take the
+        static runtime. Cargo is preloaded, so its final link uses the shared
+        runtime and build scripts stay unsanitized. A clang-sanitized
+        libgpr_optim leaves the runtime undefined; gcc and gfortran cannot
+        supply it. Fortran stays on gfortran.
+        """
+        flags = self.sanitizer_link_flags
+        if not flags:
+            return
+        names = {"c": ("cc", "CC"), "cpp": ("c++", "CXX")}
+        for language, (program, variable) in names.items():
+            compiler_cmd = host_compiler(self.build, language)
+            if not compiler_cmd:
+                continue
+            # The C driver does not link the C++ UBSan vptr handlers that a
+            # clang-sanitized libgpr_optim references. Shell blocks are not
+            # preloaded, so the link has to close those symbols itself.
+            shell_flags = list(flags)
+            if Path(compiler_cmd[0]).name.startswith("clang"):
+                shell_flags += ["-fsanitize-link-c++-runtime", "-lstdc++"]
+            script = self.bindir / program
+            self._write_driver(
+                script, compiler_cmd, shell_flags, skip_build_scripts=False
+            )
+            self.env[variable] = str(script)
+        c_compiler = host_compiler(self.build, "c")
+        if not c_compiler:
+            return
+        stem = Path(c_compiler[0]).name
+        # rustc treats a linker named clang or gcc as a compiler driver.
+        linker_name = "clang" if stem.startswith("clang") else "gcc"
+        linker = self.bindir / linker_name
+        self._write_driver(
+            linker,
+            c_compiler,
+            self.sanitizer_shared_link_flags,
+            skip_build_scripts=True,
+        )
+        link = f"-C linker={linker}"
+        previous = self.env.get("RUSTFLAGS", "")
+        if link not in previous:
+            self.env["RUSTFLAGS"] = f"{previous} {link}".strip()
 
     def run_python(self, b: Block) -> tuple[bool, str]:
         if self.py is None:
@@ -794,6 +931,12 @@ class Session:
             eigen = next((Path(c) for c in candidates if c and Path(c).is_dir()), None)
             if eigen is not None:
                 flags += ["-I", str(eigen)]
+        if b.kind in ("c", "cpp") and self.sanitizer_shared_link_flags:
+            driver = host_compiler(self.build, "c" if b.kind == "c" else "cpp")
+            if driver:
+                standard = "-std=c11" if b.kind == "c" else "-std=c++20"
+                cc = [*driver, standard]
+            link = [*self.sanitizer_shared_link_flags, *link]
         cmd = cc + flags + [str(src), "-o", str(exe)] + link
         r = subprocess.run(
             cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True
