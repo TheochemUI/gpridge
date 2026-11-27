@@ -848,11 +848,17 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     backend(), C, factor_constant, L);
 #endif
 #ifdef GPR_LINALG_KOKKOS
-            // On host execution memory L already lives where the later
-            // solves run, so a resident copy would only duplicate it.
-            resident_training_factor_.reset();
-            if (chol_ok && !linalg::kokkosHostExecutionMemory())
+            // Host execution memory keeps the factor in L; a resident copy
+            // would only duplicate it. retainTrainingCholeskyFactor is what
+            // drops a previous device posterior. Skipping that clear leaves
+            // the posterior live while resident_training_factor_ is null,
+            // and hasTrainingCholeskyFactor then dereferences it.
+            if (chol_ok && !linalg::kokkosHostExecutionMemory()) {
                 retainTrainingCholeskyFactor();
+            } else {
+                resident_training_factor_.reset();
+                device_posterior_.reset();
+            }
 #endif
             double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
 #ifdef GPR_LINALG_SCALAPACK
