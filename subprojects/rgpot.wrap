@@ -13,6 +13,6 @@ revision = 4a5a73212d650c73733c6b6751bc6d3d84675120
 # no OpenMP edge on its consumers. fastnlist-local-runtime keeps the Rust
 # runtime inside the static pair-list object local, so it links beside rgmin.
 # classical-engine-link-rgpot keeps the pot archives inside librgpot. A
-# second link of those archives duplicates rgpot::LJPot and ASan aborts
+# second link of those archives duplicates a pot typeinfo and ASan aborts
 # on the ODR violation.
 diff_files = rgpot/fastnlist-local-runtime.patch, rgpot/classical-engine-link-rgpot.patch
