@@ -424,6 +424,13 @@ def test_gprn_nonzero_max_iterations_unconverged_exits_two(
         "setup only (max-iterations 0): band built, not relaxed"
         not in proc.stdout
     ), proc.stdout
+    # The IRC certificate walks from a converged saddle. An unconverged
+    # search has none, so the walk and its measured Hessian must not start.
+    assert (
+        "IRC certificate skipped: the search did not converge" in proc.stdout
+    ), proc.stdout
+    assert "\nIRC time: 0s\n" in proc.stdout, proc.stdout
+    assert not list(tmp_path.rglob("irc_certificate.txt"))
 
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
