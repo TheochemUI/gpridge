@@ -362,9 +362,17 @@ fn abi_1_20_searches_report_their_halves() {
     let product = triatomic(&MB_INTERMEDIATE);
     let mut config = safe::neb_config_defaults();
     config.verbose = 0;
+    // The native-package library is built without rgmin. Its hyperparameter
+    // fits are the in-tree SCG (default 400 iterations) and its band stepper
+    // is the internal L-BFGS, whose default inner limit does not stop.
+    // The prefactor halves are what this test checks, not that budget.
+    config.max_outer_iter = 4;
+    config.max_inner_iter_gp = 4;
+    let mut model = safe::model_config_defaults();
+    model.max_iter = 10;
 
     safe::request_prefactor(None, None).expect("defaults");
-    let neb = unsafe { safe::neb_search_gp_raw(Some(surface_oracle), user, &atoms, None, &reactant, &product, 5, &config) }
+    let neb = unsafe { safe::neb_search_gp_raw(Some(surface_oracle), user, &atoms, Some(&model), &reactant, &product, 5, &config) }
         .expect("neb");
     assert_eq!(surface.calls, neb.oracle_calls());
     for point in [gpr::gpr_htst_point_t_GPR_HTST_REACTANT, gpr::gpr_htst_point_t_GPR_HTST_TRANSITION, gpr::gpr_htst_point_t_GPR_HTST_PRODUCT] {
@@ -386,7 +394,7 @@ fn abi_1_20_searches_report_their_halves() {
     let mut off = safe::htst_options_defaults();
     off.enabled = 0;
     safe::request_prefactor(Some(&off), None).expect("disable");
-    let neb = unsafe { safe::neb_search_gp_raw(Some(surface_oracle), user, &atoms, None, &reactant, &product, 5, &config) }
+    let neb = unsafe { safe::neb_search_gp_raw(Some(surface_oracle), user, &atoms, Some(&model), &reactant, &product, 5, &config) }
         .expect("neb");
     let err = neb.prefactor(gpr::gpr_htst_point_t_GPR_HTST_REACTANT, 9).err().expect("disabled");
     assert_eq!(err.status, gpr::GPR_ERR_UNSUPPORTED);
@@ -397,6 +405,9 @@ fn abi_1_20_searches_report_their_halves() {
     // A minimizer reports its result as the reactant half.
     let mut min_config = safe::minimize_config_defaults();
     min_config.verbose = 0;
+    min_config.max_iter = 4;
+    min_config.gp_train_iter = 10;
+    min_config.max_oracle_calls = 30;
     surface.scale = 1.0;
     surface.calls = 0;
     let start = triatomic(&[MB_MINIMUM[0] + 0.05, MB_MINIMUM[1] - 0.05, 0.02]);
