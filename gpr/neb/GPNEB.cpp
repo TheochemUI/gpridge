@@ -982,7 +982,21 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
 
 double forwardBarrierEnergy(const NEBPath& path, int saddle_image)
 {
+    // highestEnergyImageIndex is -1 when no interior energy is finite.
+    // Indexing that sentinel is out of range.
+    if (saddle_image < 0 || saddle_image >= path.numImages()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
     return path.image(saddle_image).energy - path.image(0).energy;
+}
+
+double reverseBarrierEnergy(const NEBPath& path, int saddle_image)
+{
+    if (saddle_image < 0 || saddle_image >= path.numImages()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return path.image(saddle_image).energy -
+           path.image(path.numImages() - 1).energy;
 }
 
 void throwIfOracleSessionRestartRequested(
@@ -9157,6 +9171,7 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
     };
 
     const int certified_col = detail::climbingStopImage(certified_path);
+    if (certified_col < 0 || certified_col >= n_im) return;
     const Eigen::VectorXd certified_col_positions =
         certified_path.image(certified_col).positions;
     constexpr int kMaxSteps = 300;
@@ -18403,8 +18418,8 @@ GPNEBResult runGpOieNeb(
     // under PET-MAD-s, validated via scripts/validate_saddle.py).
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
-    result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
-                                    path.image(path.numImages() - 1).energy;
+    result.reverse_barrier_energy =
+        detail::reverseBarrierEnergy(path, result.max_energy_image);
     (void)wallClockReached();
     if (config.channel_survey && result.converged &&
         !channel_survey_initial_band.empty()) {
@@ -20027,8 +20042,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     }
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
-    result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
-                                    path.image(n_images - 1).energy;
+    result.reverse_barrier_energy =
+        detail::reverseBarrierEnergy(path, result.max_energy_image);
     result.path = std::move(path_ptr);
     if (result.stop_reason == GPNEBStopReason::Unspecified)
         result.stop_reason = result.converged ? GPNEBStopReason::Converged
@@ -21242,8 +21257,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     }
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
-    result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
-                                    path.image(path.numImages() - 1).energy;
+    result.reverse_barrier_energy =
+        detail::reverseBarrierEnergy(path, result.max_energy_image);
     result.path = std::move(path_ptr);
     if (result.stop_reason == GPNEBStopReason::Unspecified)
         result.stop_reason = result.converged ? GPNEBStopReason::Converged

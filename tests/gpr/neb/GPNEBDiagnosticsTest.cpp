@@ -228,6 +228,36 @@ TEST(GPNEBDiagnosticsTest, ForwardBarrierUsesReactantEndpoint)
     EXPECT_DOUBLE_EQ(gpr::neb::detail::forwardBarrierEnergy(path, 1), 3.0);
 }
 
+// No finite interior energy: highestEnergyImageIndex is -1. The barrier
+// readers must not index that sentinel.
+TEST(GPNEBDiagnosticsTest, ForwardBarrierWithoutInteriorEnergyIsNotANumber)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const Eigen::VectorXd reactant = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd product = Eigen::VectorXd::Ones(1);
+
+    gpr::neb::NEBPath endpoints(reactant, product, /*n_images=*/0);
+    endpoints.image(0).energy = -1.0;
+    endpoints.image(1).energy = -2.0;
+    EXPECT_EQ(endpoints.highestEnergyImageIndex(), -1);
+    EXPECT_TRUE(
+        std::isnan(gpr::neb::detail::forwardBarrierEnergy(endpoints, -1)));
+    EXPECT_TRUE(
+        std::isnan(gpr::neb::detail::reverseBarrierEnergy(endpoints, -1)));
+
+    gpr::neb::NEBPath unevaluated(reactant, product, /*n_images=*/3);
+    unevaluated.image(0).energy = -4.0;
+    unevaluated.image(4).energy = -6.0;
+    for (int i = 1; i <= 3; ++i)
+        unevaluated.image(i).energy = nan;
+    const int saddle = unevaluated.highestEnergyImageIndex();
+    EXPECT_EQ(saddle, -1);
+    EXPECT_TRUE(std::isnan(
+        gpr::neb::detail::forwardBarrierEnergy(unevaluated, saddle)));
+    EXPECT_TRUE(std::isnan(
+        gpr::neb::detail::reverseBarrierEnergy(unevaluated, saddle)));
+}
+
 TEST(GPNEBDiagnosticsTest, MeasuredForceSummaryExcludesPredictionsAndEndpoints)
 {
     const Eigen::Vector2d reactant(0.0, 0.0);

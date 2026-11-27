@@ -2101,7 +2101,14 @@ struct OieBandPosteriorReadiness {
 [[nodiscard]] double effectiveModelNoiseTolerance(const GPNEBConfig& config);
 
 /// Forward barrier relative to the reactant endpoint (image 0).
+/// NaN when ~saddle_image~ is outside the band, including the -1 sentinel
+/// from a band with no finite interior energy.
 [[nodiscard]] double forwardBarrierEnergy(const NEBPath& path,
+                                          int saddle_image);
+
+/// Reverse barrier relative to the product endpoint.
+/// NaN when ~saddle_image~ is outside the band.
+[[nodiscard]] double reverseBarrierEnergy(const NEBPath& path,
                                           int saddle_image);
 
 void throwIfOracleSessionRestartRequested(
