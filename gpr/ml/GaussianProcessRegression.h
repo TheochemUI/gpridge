@@ -2370,6 +2370,11 @@ public:
     rgminAcceptedPathForTesting() const noexcept;
     /// Exact-Newton dispatch outcome of the most recent rgmin fit.
     [[nodiscard]] int rgminNewtonRouteForTesting() const noexcept;
+    /// Mode-owned exact-Newton switch consumed by the NLML objective.
+    [[nodiscard]] bool rgminObjectiveExactNewtonForTesting() const noexcept;
+    /// Exact-Newton switch on the live rgmin solver. False when that
+    /// solver is not installed.
+    [[nodiscard]] bool rgminSolverExactNewtonForTesting() const noexcept;
     /// Transplant the previous fit's record into the next fit (default
     /// true). The record is the accepted steps of the last converged fit
     /// as curvature pairs, taken only when the move they propose for the

@@ -2854,6 +2854,117 @@ TEST_F(SCGTest, ExactNewtonThenLbfgsMatchesAFreshLbfgsFit)
     }
 }
 
+// The mode and the method together own exact Newton. The objective switch
+// and the live solver switch are that one decision, before the fit and
+// after it, for either call order and any starting mode.
+TEST_F(SCGTest, ExactNewtonFlagsAgreeForEveryModeAndMethodOrder)
+{
+    struct Op {
+        bool set_mode;
+        gpr::HyperparameterOptimizationMode mode;
+        rgmin_method_t method;
+    };
+    const auto inla = gpr::HyperparameterOptimizationMode::INLA;
+    const auto scg = gpr::HyperparameterOptimizationMode::SCG;
+    const auto map = gpr::HyperparameterOptimizationMode::MAP_LBFGS;
+    const auto rgmin_scg = gpr::HyperparameterOptimizationMode::RGMIN_SCG;
+    const auto rgmin = gpr::HyperparameterOptimizationMode::RGMIN_OPT;
+    const auto mode_op = [](gpr::HyperparameterOptimizationMode mode) {
+        return Op{true, mode, RGMIN_LBFGS};
+    };
+    const auto method_op = [](rgmin_method_t method) {
+        return Op{false, inla, method};
+    };
+    struct Case {
+        const char* name;
+        std::vector<Op> ops;
+        bool exact_fit;
+    };
+    const std::vector<Case> cases = {
+        {"map-then-rfo", {mode_op(map), method_op(RGMIN_RFO)}, false},
+        {"map-then-newton", {mode_op(map), method_op(RGMIN_NEWTON)}, false},
+        {"rfo-then-map", {method_op(RGMIN_RFO), mode_op(map)}, false},
+        {"rfo-then-rgmin", {method_op(RGMIN_RFO), mode_op(rgmin)}, true},
+        {"scg-then-rfo-then-rgmin",
+         {mode_op(scg), method_op(RGMIN_RFO), mode_op(rgmin)},
+         true},
+        {"rgmin-scg-then-rfo-then-rgmin",
+         {mode_op(rgmin_scg), method_op(RGMIN_RFO), mode_op(rgmin)},
+         true},
+        {"inla-then-rfo-then-rgmin",
+         {mode_op(inla), method_op(RGMIN_RFO), mode_op(rgmin)},
+         true},
+        {"rgmin-then-rfo", {mode_op(rgmin), method_op(RGMIN_RFO)}, true},
+        {"rgmin-then-lbfgs", {mode_op(rgmin), method_op(RGMIN_LBFGS)}, false},
+        {"map-then-rfo-then-rgmin",
+         {mode_op(map), method_op(RGMIN_RFO), mode_op(rgmin)},
+         true},
+        {"rgmin-rfo-then-map",
+         {mode_op(rgmin), method_op(RGMIN_RFO), mode_op(map)},
+         false},
+        {"rgmin-rfo-then-lbfgs",
+         {mode_op(rgmin), method_op(RGMIN_RFO), method_op(RGMIN_LBFGS)},
+         false},
+    };
+    const auto owns = [](gpr::HyperparameterOptimizationMode mode,
+                         rgmin_method_t method) {
+        return mode == gpr::HyperparameterOptimizationMode::RGMIN_OPT &&
+               (method == RGMIN_NEWTON || method == RGMIN_RFO);
+    };
+
+    for (const Case& item: cases) {
+        SCOPED_TRACE(item.name);
+        ScgFixtureData data;
+        setupScgFixture(data);
+        data.model.getSexpAtCovarianceFunction().setParameters(
+            data.w_ref + Eigen::VectorXd::Constant(data.w_ref.size(), 1.0e-3));
+        data.model.setHssvdBackend(false);
+        data.model.setScgMaxIterationsForTesting(20);
+        data.model.setFitTolerancesForTesting(2.0e-5, 2.0e-5);
+        data.model.setRgminWarmStart(false);
+
+        auto mode = gpr::HyperparameterOptimizationMode::INLA;
+        rgmin_method_t method = RGMIN_LBFGS;
+        bool method_set = false;
+        for (const Op& op: item.ops) {
+            if (op.set_mode) {
+                data.model.setHyperparameterOptimizationMode(op.mode);
+                mode = op.mode;
+            } else {
+                data.model.setRgminMethod(op.method);
+                method = op.method;
+                method_set = true;
+            }
+            const rgmin_method_t applied =
+                (mode == rgmin && !method_set) ? RGMIN_LBFGS : method;
+            const bool exact = owns(mode, applied);
+            EXPECT_EQ(data.model.rgminObjectiveExactNewtonForTesting(),
+                      data.model.rgminSolverExactNewtonForTesting());
+            EXPECT_EQ(data.model.rgminObjectiveExactNewtonForTesting(), exact);
+            EXPECT_EQ(data.model.rgminSolverExactNewtonForTesting(), exact);
+        }
+
+        gpr::g_max_cond_k = 0.0;
+        data.model.optimize(makeTwoPointObservation(data.x, data.y));
+        const double cond = gpr::g_max_cond_k;
+        const bool exact = data.model.rgminObjectiveExactNewtonForTesting();
+        EXPECT_EQ(data.model.rgminSolverExactNewtonForTesting(), exact);
+        EXPECT_EQ(exact, item.exact_fit);
+        if (item.exact_fit) {
+            EXPECT_FALSE(data.model.failedOptim());
+            EXPECT_EQ(
+                data.model.rgminNewtonRouteForTesting(),
+                static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
+            EXPECT_GT(cond, 0.0);
+        } else {
+            EXPECT_EQ(
+                data.model.rgminNewtonRouteForTesting(),
+                static_cast<int>(funcmin::RgminOpt::NewtonRoute::NotSelected));
+            EXPECT_EQ(cond, 0.0);
+        }
+    }
+}
+
 TEST_F(SCGTest, ExactNewtonBudgetExhaustionIsNotReportedAsIndefinite)
 {
     ScgFixtureData data;

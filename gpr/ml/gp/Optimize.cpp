@@ -3649,6 +3649,21 @@ int GaussianProcessRegression::rgminNewtonRouteForTesting() const noexcept
     return static_cast<int>(route);
 }
 
+bool GaussianProcessRegression::rgminObjectiveExactNewtonForTesting()
+    const noexcept
+{
+    return rgmin_exact_newton_;
+}
+
+bool GaussianProcessRegression::rgminSolverExactNewtonForTesting()
+    const noexcept
+{
+    if (optimizer_state_ == nullptr) return false;
+    const auto* optimizer =
+        std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer);
+    return optimizer != nullptr && optimizer->usesExactNewton();
+}
+
 void GaussianProcessRegression::forgetRgminSessions() noexcept
 {
     scg_stalled_ = false;
