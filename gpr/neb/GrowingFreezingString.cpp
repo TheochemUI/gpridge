@@ -766,19 +766,6 @@ void suspendDedupUnlessFloorSeparates(StringRun& run, Fn&& body)
     std::forward<Fn>(body)();
 }
 
-bool copyStoredSample(const StringRun& run, int stored,
-                      std::pair<double, Eigen::VectorXd>& sample)
-{
-    const auto& obs = run.session.training_obs;
-    if (stored < 0 || obs.E.rows() <= stored || obs.E.cols() <= 0 ||
-        obs.G.rows() <= stored || obs.G.cols() != obs.R.cols()) {
-        return false;
-    }
-    sample.first = obs.E(stored, 0);
-    sample.second = obs.G.row(stored).transpose();
-    return std::isfinite(sample.first) && sample.second.allFinite();
-}
-
 void measureNode(StringRun& run, StringNode& node, int image_index, int left,
                  int right,
                  const std::pair<double, Eigen::VectorXd>* known = nullptr)
@@ -1408,11 +1395,10 @@ void loadSteppedChain(StringRun& run)
     for (int image = 0; image < static_cast<int>(run.nodes.size()); ++image) {
         StringNode& node = run.nodes[static_cast<std::size_t>(image)];
         std::pair<double, Eigen::VectorXd> sample;
-        const int exact =
-            detail::findPositionRow(run.session.training_obs, node.positions);
-        if (exact >= 0 && copyStoredSample(run, exact, sample) &&
+        if (run.session.findExactForce(node.positions, sample.first,
+                                       sample.second) &&
             sample.second.size() == dof) {
-            // Only an exact stored row is this geometry. A neighbour
+            // Only an exact stored sample is this geometry. A neighbour
             // inside the resolution floor carries a different force.
         } else {
             const bool endpoint =

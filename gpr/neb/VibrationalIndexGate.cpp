@@ -476,7 +476,6 @@ bool seedDimerModeFromForceStop(gpr::Coord& orient,
 }
 
 static void keepForceStopSample(ActiveLearningSession* session,
-                                const GPNEBConfig& config,
                                 const Eigen::VectorXd& positions, double energy,
                                 const Eigen::VectorXd& gradient)
 {
@@ -485,11 +484,9 @@ static void keepForceStopSample(ActiveLearningSession* session,
         return;
     }
     // The step sits inside the resolution floor of the geometry the band
-    // stopped on. The screen would drop it, and a resume would then copy
-    // that neighbour's force.
-    session->setResolutionDedup(false);
-    session->appendObservation(positions, energy, gradient);
-    session->setResolutionDedup(config.use_resolution_dedup);
+    // stopped on. It is a different force, so it stays out of the kernel
+    // and is kept for an exact lookup.
+    session->retainExactForce(positions, energy, gradient);
 }
 
 void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
@@ -641,7 +638,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 climbing.energy = sample.first;
                 climbing.gradient = sample.second;
                 climbing.evaluated = true;
-                keepForceStopSample(session, config, climbing.positions,
+                keepForceStopSample(session, climbing.positions,
                                     climbing.energy, climbing.gradient);
                 std::cout << "[neb] force-stop stencil: one soft-mode step\n";
                 return 1;
@@ -670,8 +667,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             climbing.energy = sample.first;
             climbing.gradient = sample.second;
             climbing.evaluated = true;
-            keepForceStopSample(session, config, climbing.positions,
-                                climbing.energy, climbing.gradient);
+            keepForceStopSample(session, climbing.positions, climbing.energy,
+                                climbing.gradient);
             std::cout << "[neb] force-stop stencil: min-mode escape\n";
             const gpr::optim::ForceStopMeasurement measured = measure_once();
             outcome.calls += measured.calls + 1;

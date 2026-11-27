@@ -1888,16 +1888,18 @@ TEST(GrowingFreezingString, IndexContinueStoresTheSteppedForce)
     }
     EXPECT_GE(visits, 1);
     // The outer budget is spent, so the string does not run again. The
-    // force-stop sample is still the measurement at this geometry.
-    const int row =
-        gpr::neb::detail::findPositionRow(session.training_obs, stepped);
-    EXPECT_GE(row, 0) << "visits=" << visits;
-    if (row >= 0) {
+    // force-stop sample is still the measurement at this geometry. It is
+    // not a kernel row: the step sits inside the resolution floor.
+    double stored_energy = 0.0;
+    Eigen::VectorXd stored;
+    EXPECT_TRUE(session.findExactForce(stepped, stored_energy, stored))
+        << "visits=" << visits;
+    if (stored.size() == stepped.size()) {
         const auto sample = surface.evaluate(stepped);
-        const Eigen::VectorXd stored =
-            session.training_obs.G.row(row).transpose();
         EXPECT_LT((stored - sample.second).norm(), 1e-8);
     }
+    EXPECT_LT(gpr::neb::detail::findPositionRow(session.training_obs, stepped),
+              0);
 }
 
 // VarianceThresholdPolicy treats a non-finite posterior variance as

@@ -1521,6 +1521,52 @@ struct ActiveLearningSession {
         if (row >= 0) appendSymmetryImage(row, positions, energy, gradient);
     }
 
+    /// Remember a measured energy and gradient at this geometry without
+    /// putting a second row into the kernel. An exact training row is
+    /// updated in place. Any other geometry is held for a later exact
+    /// lookup: a step inside the resolution floor is a different force,
+    /// and admitting it beside its neighbour makes the covariance
+    /// rank-deficient.
+    void retainExactForce(const Eigen::VectorXd& positions, double energy,
+                          const Eigen::VectorXd& gradient)
+    {
+        const int existing = detail::findPositionRow(training_obs, positions);
+        if (existing >= 0) {
+            mergeRepeatedObservation(existing, energy, gradient);
+            return;
+        }
+        for (ExactForceHold& held: exact_forces_) {
+            if (!detail::positionsCoincide(held.positions, positions)) continue;
+            held.energy = energy;
+            held.gradient = gradient;
+            return;
+        }
+        exact_forces_.push_back(ExactForceHold{positions, energy, gradient});
+    }
+
+    /// Energy and gradient last measured at ~positions~, from the training
+    /// row when one coincides and otherwise from ~retainExactForce~.
+    [[nodiscard]] bool findExactForce(const Eigen::VectorXd& positions,
+                                      double& energy,
+                                      Eigen::VectorXd& gradient) const
+    {
+        const int existing = detail::findPositionRow(training_obs, positions);
+        if (existing >= 0 && existing < training_obs.E.rows() &&
+            training_obs.E.cols() > 0 && existing < training_obs.G.rows() &&
+            training_obs.G.cols() == training_obs.R.cols()) {
+            energy = training_obs.E(existing, 0);
+            gradient = training_obs.G.row(existing).transpose();
+            if (std::isfinite(energy) && gradient.allFinite()) return true;
+        }
+        for (const ExactForceHold& held: exact_forces_) {
+            if (!detail::positionsCoincide(held.positions, positions)) continue;
+            energy = held.energy;
+            gradient = held.gradient;
+            return std::isfinite(energy) && gradient.allFinite();
+        }
+        return false;
+    }
+
     /// Exchange symmetry of the band's endpoints. While it is set, every
     /// admitted oracle row also enters at its symmetry image, which is an
     /// exact observation of the same potential (see ~EndpointSymmetry~).
@@ -3614,6 +3660,15 @@ private:
     // one whose geometry has left the retained rows.
     static constexpr std::size_t kMaxSecantReplaySamples = 256;
     std::vector<SecantReplaySample> secant_replay_;
+    // Measured samples that are not kernel rows. A force-stop step inside
+    // the resolution floor is one: the geometry is new, and the row beside
+    // it already belongs to a different force.
+    struct ExactForceHold {
+        Eigen::VectorXd positions;
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+    };
+    std::vector<ExactForceHold> exact_forces_;
     optim::SecantCurvatureCounts secant_counts_;
     std::size_t secant_pairs_checked_ = 0;
 
