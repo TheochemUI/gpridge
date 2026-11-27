@@ -33,6 +33,7 @@ REQUIRED = (
     "subprojects/packagefiles/readcon-core/frame-energy.patch",
     "subprojects/packagefiles/readcon-core/local-dynamic-staticlib.patch",
     "subprojects/packagefiles/readcon-db/local-dynamic-staticlib.patch",
+    "subprojects/packagefiles/rgpot/capnp-word-memcpy.patch",
     "subprojects/packagefiles/rgpot/fastnlist-local-runtime.patch",
     "subprojects/packagefiles/rgsaddle-headers/meson.build",
 )
@@ -342,13 +343,24 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "project(",
             )
         if (rgpot / ".git").exists():
-            self._apply_clean_file(
+            # Both shipped diffs have to apply. A single-file extract hides
+            # a later diff whose path is not that file.
+            root = self._archive_and_apply(
                 rgpot,
                 "rgpot.wrap",
                 "rgpot",
                 "scripts/build_fastnlist.py",
                 "def localize_rust_runtime(",
             )
+            factory = (
+                root
+                / "subprojects"
+                / "rgpot"
+                / "CppCore"
+                / "rgpot"
+                / "PotentialFactory.cc"
+            )
+            self.assertIn("std::memcpy", factory.read_text(encoding="utf-8"))
 
     def _archive_and_apply(self, checkout, wrap_name, package_name, marker_file, marker):
         # The returned root has to outlive this call. A TemporaryDirectory
@@ -388,33 +400,6 @@ class SdistWrapOverlayTest(unittest.TestCase):
         self.hook.apply_overlays(root)
         self.assertEqual((archived / marker_file).read_text(encoding="utf-8"), after)
         return root
-
-    def _apply_clean_file(self, checkout, wrap_name, package_name, relative, marker):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            dest = root / "subprojects" / checkout.name / relative
-            dest.parent.mkdir(parents=True)
-            show = subprocess.run(
-                ["git", "show", f"HEAD:{relative}"],
-                cwd=checkout,
-                check=True,
-                capture_output=True,
-            )
-            dest.write_bytes(show.stdout)
-            self.assertNotIn(marker, dest.read_text(encoding="utf-8"))
-            shutil.copy(
-                ROOT / "subprojects" / wrap_name,
-                root / "subprojects" / wrap_name,
-            )
-            shutil.copytree(
-                ROOT / "subprojects" / "packagefiles" / package_name,
-                root / "subprojects" / "packagefiles" / package_name,
-            )
-            self.hook.apply_overlays(root)
-            text = dest.read_text(encoding="utf-8")
-            self.assertIn(marker, text)
-            self.hook.apply_overlays(root)
-            self.assertEqual(dest.read_text(encoding="utf-8"), text)
 
 
 if __name__ == "__main__":
