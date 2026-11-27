@@ -9699,8 +9699,9 @@ GPNEBResult runGpOieNeb(
         session ? session->training_obs : local_training_obs;
     // Set only when this entry's seed hook installed a kernel, before
     // the initial fit (which also marks the model optimized). A reused
-    // session is already optimized, and a later outer cannot tell that
-    // from a seed by hasBeenOptimized() alone.
+    // session is already optimized, and a hook that ran and refused
+    // must not keep that stale kernel: hasBeenOptimized() alone cannot
+    // tell the two apart.
     bool preserve_imported_kernel = false;
 
     if (session) {

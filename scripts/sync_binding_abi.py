@@ -51,6 +51,36 @@ def generated_text(path: Path, pattern: str, replacement: str) -> str:
     return updated
 
 
+# Current-ABI prose. Historical feature tags (the release that introduced
+# a symbol) stay at the version written next to that symbol.
+PROSE = (
+    (
+        ROOT / "r" / "gpridge" / "R" / "gpridge.R",
+        r"cover C ABI 1\.\d+",
+        "cover C ABI 1.{minor}",
+    ),
+    (
+        ROOT / "r" / "gpridge" / "man" / "gpridge-package.Rd",
+        r"cover C ABI 1\.\d+",
+        "cover C ABI 1.{minor}",
+    ),
+    (
+        ROOT / "r" / "gpridge" / "man" / "capi_parity.Rd",
+        r"ABI 1\.\d+",
+        "ABI 1.{minor}",
+    ),
+)
+
+
+def generated_prose(path: Path, pattern: str, replacement: str) -> str:
+    _major, minor = header_abi()
+    text = path.read_text(encoding="utf-8")
+    updated, count = re.subn(pattern, replacement.format(minor=minor), text)
+    if count < 1:
+        raise RuntimeError(f"could not locate ABI prose in {path.relative_to(ROOT)}")
+    return updated
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -60,6 +90,13 @@ def main() -> int:
     stale: list[Path] = []
     for path, pattern, replacement in TARGETS:
         updated = generated_text(path, pattern, replacement)
+        if updated == path.read_text(encoding="utf-8"):
+            continue
+        stale.append(path)
+        if args.write:
+            path.write_text(updated, encoding="utf-8")
+    for path, pattern, replacement in PROSE:
+        updated = generated_prose(path, pattern, replacement)
         if updated == path.read_text(encoding="utf-8"):
             continue
         stale.append(path)

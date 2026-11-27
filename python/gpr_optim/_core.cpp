@@ -1757,6 +1757,7 @@ gpr::io::TrainedGpState pythonGpSeed(nb::object gp, nb::object init_data,
   any = false;
   std::string path;
   const auto append_obs = [&](const gpr::Observation &observations) {
+    gpr::io::refuseNonFiniteSeedRows(observations);
     const auto extra = gpr::io::observationState(observations);
     if (extra.observations.R.rows() == 0)
       return;
@@ -6048,7 +6049,9 @@ NB_MODULE(_core, m) {
   m.def(
       "load_gp_observations",
       [](const std::string &path) {
-        return gpr::io::loadTrainedGpState(path).observations;
+        auto observations = gpr::io::loadTrainedGpState(path).observations;
+        gpr::io::refuseNonFiniteSeedRows(observations);
+        return observations;
       },
       "path"_a, "Read the observation rows of a gp-state.npz file.");
   m.def(
