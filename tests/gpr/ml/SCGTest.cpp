@@ -1289,15 +1289,14 @@ TEST_F(SCGTest, RgminScgReportsItsStepsWhenAStopRequestFollowsTheRun)
     int free_polls = 0;
     const auto free_run = run(std::numeric_limits<int>::max(), free_polls);
     ASSERT_FALSE(free_run.first);
-    // rgmin SCG on this fixture takes 58 steps under the scalar Eigen
-    // products; the vectorized build took 54. The objective polls the stop
+    // rgmin SCG on this fixture takes 54 steps. The objective polls the stop
     // request once per evaluation and the optimizer once after the run.
-    EXPECT_EQ(free_run.second, 58);
+    EXPECT_EQ(free_run.second, 54);
 
     int stopped_polls = 0;
     const auto stopped_run = run(free_polls - 1, stopped_polls);
     EXPECT_TRUE(stopped_run.first);
-    EXPECT_EQ(stopped_run.second, 58);
+    EXPECT_EQ(stopped_run.second, 54);
 }
 
 TEST_F(SCGTest, ClassicGpFitIsStationaryForTheModelPrior)

@@ -126,10 +126,9 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
     constexpr int kCalls = 55;
     constexpr double kCurvature = -0x1.15d840c2a5a40p+3;
 #else
-    // Scalar Eigen (EIGEN_DONT_VECTORIZE) measures -8.7003592149107121.
-    // The vectorized build measured -8.6833948626465585.
+    // -8.6833948626465585. Vectorized Eigen at the default baseline.
     constexpr int kCalls = 55;
-    constexpr double kCurvature = -0x1.166957ba6fcccp+3;
+    constexpr double kCurvature = -0x1.15de5ee72a48cp+3;
 #endif
     EXPECT_EQ(state.calls, kCalls);
     EXPECT_EQ(curvature, kCurvature);
