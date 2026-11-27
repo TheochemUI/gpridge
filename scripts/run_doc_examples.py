@@ -679,7 +679,6 @@ class Session:
                 "-lgpr_optim",
                 f"-Wl,-rpath,{libdir}",
                 "-Wl,--allow-shlib-undefined",
-                "-ltbb",
                 "-lm",
             ]
             # The public headers instantiate the stdpar backend in a TBB build.

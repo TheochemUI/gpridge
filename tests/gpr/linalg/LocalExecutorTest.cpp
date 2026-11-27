@@ -63,7 +63,14 @@ TEST(LocalExecutorTest, ProductThreadConfigurationHonoursTheRequestedCount)
 {
     for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureProductThreads(threads);
+#if defined(EIGEN_HAS_OPENMP)
         EXPECT_EQ(Eigen::nbThreads(), threads);
+#else
+        // Eigen::nbThreads() is 1 in a translation unit built without
+        // OpenMP. setNbThreads does not change that report. OpenBLAS
+        // below still has to honour the requested count.
+        EXPECT_EQ(Eigen::nbThreads(), 1);
+#endif
 #ifdef GPR_HAVE_OPENBLAS
         EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
 #else
