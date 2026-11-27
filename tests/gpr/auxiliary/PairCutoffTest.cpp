@@ -848,7 +848,7 @@ TEST(PairCutoffTest, FittedCartesianHessiansDifferentiateCutoffPredictions)
         EXPECT_LT((actual - expected).norm(), tolerance);
         gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
         ASSERT_TRUE(model.prepareMeanHessianVectorHssvd(query, prepared));
-        EXPECT_FALSE(prepared.descriptor_hessian_pairs.empty());
+        EXPECT_TRUE(prepared.descriptor_hessian_pairs.empty());
         Eigen::MatrixXd hessian;
         ASSERT_TRUE(model.applyMeanHessianBlockHssvd(
             prepared, Eigen::MatrixXd::Identity(6, 6), hessian));

@@ -339,12 +339,11 @@ extended-precision contraction and pair-local radial blocks.
 =gpr_model_predict_hessian_action= (ABI 1.8) and
 =gpr_model_predict_hessian_action_checked= (ABI 1.12) apply the prepared
 operator to one vector. On the HS-SVD and descriptor-predictor path,
-=prepareMeanHessianVectorHssvd= precomputes weighted 3 by 3 Cartesian
-pair-Hessian blocks (=InverseDistanceDescriptor::computeWeightedHessianPairs=)
-once per query geometry so repeated Hessian-vector and Hessian-block actions
-(=applyMeanHessianBlockHssvd=) contract the descriptor pullback curvature in
-\(O(d_{\mathrm{feat}})\) per direction without rebuilding dense
-\(d_{\mathrm{feat}}\times 3N_{\mathrm{mov}}\) directional Hessian matrices.
+=prepareMeanHessianVectorHssvd= stores the scaled descriptor gradient once
+per query geometry. =applyMeanHessianBlockHssvd= contracts
+=InverseDistanceDescriptor::computeDirectionalHessian= against that gradient
+for each direction, in \(O(d_{\mathrm{feat}})\) per direction. It does not
+store or read 3 by 3 pair-Hessian blocks.
 In the kernel operator layer, =AdditivePairKernel=, =Pullback= and =Matern52=
 implement =prepareMeanHessian= and =prepareMeanHessianVector= (with analytic
 =prepareMean= and =meanHessianVector= on =Matern52=). A kernel that prepares

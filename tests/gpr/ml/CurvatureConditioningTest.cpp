@@ -1195,3 +1195,55 @@ TEST(CurvatureConditioningTest,
         EXPECT_LE((from_capi_action - action_direction).norm(), tolerance);
     }
 }
+
+// Cholesky with the descriptor predictor off has no spectral product. The
+// directional curvature is still v^T H v of the dense matrix, which keeps
+// the secant quadratic and the curvature Schur update.
+TEST(CurvatureConditioningTest,
+     ExactDirectionalCurvatureMatchesDenseHessianWithoutDescriptorPredictor)
+{
+    const auto conf = makeSystemConfig(/*with_frozen=*/false,
+                                       /*periodic=*/false);
+    const auto train = makeSyntheticTraining(conf, 3);
+    const gpr::Coord query = curvatureQuery(conf);
+    const Eigen::Index dof = query.cols();
+    const Eigen::VectorXd direction = curvatureDirection(dof);
+    const std::vector<gpr::CurvatureObservation> observations = {
+        gpr::CurvatureObservation::fromDirectionalCurvature(query, direction,
+                                                            -25.0, 1e-8)};
+    Eigen::MatrixXd secant = Eigen::MatrixXd::Zero(dof, dof);
+    secant.diagonal().setConstant(1.5);
+    secant(0, 3) = secant(3, 0) = -0.4;
+
+    gpr::GaussianProcessRegression gp;
+    gp.setDescriptorPredictor(false);
+    setupFittedGP(gp, conf, train, /*use_hssvd=*/false);
+    gpr::GaussianProcessRegression plain;
+    plain.setDescriptorPredictor(false);
+    setupFittedGP(plain, conf, train, /*use_hssvd=*/false);
+    ASSERT_TRUE(gp.conditionOnCurvatureObservations(observations));
+    gp.setSecantQuadraticPrior(query.row(0).transpose(),
+                               Eigen::VectorXd::Zero(dof), secant, 0.0);
+    plain.setSecantQuadraticPrior(query.row(0).transpose(),
+                                  Eigen::VectorXd::Zero(dof), secant, 0.0);
+    ASSERT_TRUE(gp.hasCurvatureObservations());
+    ASSERT_TRUE(gp.secantQuadraticPriorActive());
+    ASSERT_FALSE(plain.hasCurvatureObservations());
+
+    Eigen::MatrixXd dense;
+    Eigen::MatrixXd without_observations;
+    ASSERT_TRUE(gp.calculateMeanHessian(query, dense));
+    ASSERT_TRUE(plain.calculateMeanHessian(query, without_observations));
+    const double dense_curvature = direction.dot(dense * direction);
+    const double plain_curvature =
+        direction.dot(without_observations * direction);
+    const double tolerance = 1e-8 * std::max(1.0, dense.norm());
+    // Either omitted term, the secant or the Schur update, exceeds the
+    // tolerance on its own.
+    ASSERT_GT(std::abs(direction.dot(secant * direction)), tolerance);
+    ASSERT_GT(std::abs(dense_curvature - plain_curvature), tolerance);
+    double curvature = 0.0;
+    ASSERT_TRUE(
+        gp.calculateExactDirectionalCurvature(query, direction, curvature));
+    EXPECT_LE(std::abs(curvature - dense_curvature), tolerance);
+}

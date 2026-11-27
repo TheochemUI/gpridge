@@ -1284,9 +1284,11 @@ GaussianProcessRegression::meanHessianProductHssvd(
     hessian_vector = Jtil.transpose() * Hdesc_direction.row(0).transpose() +
                      HJtil.transpose() * Gdesc.row(0).transpose();
     hessian_vector *= y_scale_;
+    // The spectral term is this source's product. A non-finite closure or a
+    // failed Schur update refuses it. Another kernel is not a substitute.
     if (!add_physical_prior() || !applyCurvatureConditioningToHessianVector(
                                      R, direction, hessian_vector))
-        return MeanHessianProductStatus::Unavailable;
+        return MeanHessianProductStatus::Refused;
     return MeanHessianProductStatus::Computed;
 }
 
@@ -1595,18 +1597,18 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     prepared.length_scales = hssvd_l_feat_;
     const Eigen::VectorXd scaled_desc_grad =
         prepared.desc_grad.transpose().cwiseQuotient(hssvd_l_feat_);
-    // A non-finite descriptor gradient is the inverse-distance pole. Pair
-    // blocks are undefined there. The preparation stays in place so the
-    // caller does not substitute another Hessian, and it is invalid so
-    // apply refuses instead of publishing the remaining finite terms.
+    // A non-finite descriptor gradient is the inverse-distance pole. The
+    // preparation stays in place so the caller does not substitute another
+    // Hessian, and it is invalid so apply refuses instead of publishing
+    // the remaining finite terms.
     if (!scaled_desc_grad.allFinite()) {
         prepared.descriptor_hessian_pairs.clear();
         prepared.valid = false;
         return true;
     }
-    InverseDistanceDescriptor::computeWeightedHessianPairs(
-        R.row(0), sexpat_cov_func->getConfInfo(), scaled_desc_grad,
-        prepared.descriptor_hessian_pairs, sexpat_cov_func->farFieldRadius());
+    // applyMeanHessianBlockHssvdImpl contracts computeDirectionalHessian
+    // against desc_grad. The pair-block vector is not an input.
+    prepared.descriptor_hessian_pairs.clear();
     prepared.energy_kernel_weight_sum = energy_kernel_weight_sum;
     prepared.force_kernel_residual_dot_sum = force_kernel_residual_dot_sum;
     prepared.y_scale = y_scale_;
@@ -1860,8 +1862,9 @@ GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
     PreparedHssvdHessianVector prepared;
     // Not prepared: another source may answer. Prepared and unable to apply:
     // this block owns the product, including a non-finite descriptor gradient.
-    // Base, not the public wrapper: curvature observations are applied below
-    // and must not make this product unavailable.
+    // Base, not the public wrapper: curvature observations are applied below.
+    // A failed Schur update refuses. It does not hand the query to another
+    // source.
     if (!prepareMeanHessianVectorHssvdBase(R, prepared))
         return MeanHessianProductStatus::Unavailable;
     Eigen::MatrixXd directions(direction.size(), 1);
@@ -1872,7 +1875,7 @@ GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
     hessian_vector = hessian_block.col(0);
     if (!applyCurvatureConditioningToHessianVector(R, direction,
                                                    hessian_vector))
-        return MeanHessianProductStatus::Unavailable;
+        return MeanHessianProductStatus::Refused;
     return hessian_vector.allFinite() ? MeanHessianProductStatus::Computed
                                       : MeanHessianProductStatus::Refused;
 }

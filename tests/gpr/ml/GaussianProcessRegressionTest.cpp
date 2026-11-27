@@ -1760,7 +1760,9 @@ void GaussianProcessRegressionTest::
     PreparedHssvdHessianVector finite;
     ASSERT_TRUE(prepare_at(1.0, finite));
     EXPECT_TRUE(finite.valid);
-    EXPECT_FALSE(finite.descriptor_hessian_pairs.empty());
+    // The directional gemv carries the pair curvature. The stored pairs
+    // are not an input to the product.
+    EXPECT_TRUE(finite.descriptor_hessian_pairs.empty());
     Eigen::MatrixXd direction = Eigen::MatrixXd::Zero(dof, 1);
     direction(3) = 1.0e-20;
     Eigen::MatrixXd finite_hessian;
@@ -15412,21 +15414,7 @@ TEST(ActivePosteriorTest, ConditionedMaternWithoutChartCurvatureRefuses)
         matern52Residual(), anchors, Eigen::VectorXd::Constant(14, 1e-5)));
 }
 
-TEST(ActivePosteriorTest, ConditionedMaternWithoutDirectionalJacobianRefuses)
-{
-    const Coord anchors = activePosteriorTraining().R.topRows(2);
-    expectRefusedCurvature(std::make_shared<gpr::ConditionedKernel>(
-        matern52Residual(), anchors, Eigen::VectorXd::Constant(14, 1e-5)));
-}
-
 TEST(ActivePosteriorTest, PullbackPlusMaternWithoutChartCurvatureRefuses)
-{
-    expectRefusedCurvature(std::make_shared<gpr::Sum>(
-        std::vector<std::shared_ptr<const KernelOperator>>{
-            exactPullbackResidual(), matern52Residual()}));
-}
-
-TEST(ActivePosteriorTest, PullbackPlusMaternWithoutDirectionalJacobianRefuses)
 {
     expectRefusedCurvature(std::make_shared<gpr::Sum>(
         std::vector<std::shared_ptr<const KernelOperator>>{
@@ -15498,13 +15486,6 @@ TEST(ActivePosteriorTest, RefusedChartBesideAnExactKernelStillRefuses)
 }
 
 TEST(ActivePosteriorTest, MaternPlusMaternWithoutChartCurvatureRefuses)
-{
-    expectRefusedCurvature(std::make_shared<gpr::Sum>(
-        std::vector<std::shared_ptr<const KernelOperator>>{
-            matern52Residual(), matern52Residual()}));
-}
-
-TEST(ActivePosteriorTest, MaternPlusMaternWithoutDirectionalJacobianRefuses)
 {
     expectRefusedCurvature(std::make_shared<gpr::Sum>(
         std::vector<std::shared_ptr<const KernelOperator>>{
@@ -18780,6 +18761,48 @@ TEST(ActivePosteriorTest, ExactCurvatureContractsTheResidualOnce)
     ASSERT_TRUE(hessian(second, action));
     EXPECT_NEAR(second_curvature, second.dot(action),
                 1e-10 * std::max(1.0, std::abs(second_curvature)));
+}
+
+// The dimer contracts this scalar. It is v^T H v of the dense mean Hessian,
+// including the secant quadratic. A kernel-only contraction misses that term
+// by more than 1e-8 * max(1, ||H||_F).
+TEST(ActivePosteriorTest, ExactDirectionalCurvatureMatchesDenseSecantHessian)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Coord position = h2ZblPositions(1.17);
+    const Eigen::Index dof = position.cols();
+    Eigen::MatrixXd quadratic = Eigen::MatrixXd::Identity(dof, dof);
+    quadratic(0, 3) = quadratic(3, 0) = -0.6;
+    quadratic(2, 5) = quadratic(5, 2) = 0.9;
+    quadratic(4, 4) = 2.5;
+    model.setSecantQuadraticPrior(position.row(0).transpose(),
+                                  Eigen::VectorXd::Constant(dof, 0.1),
+                                  quadratic, 0.4);
+    const auto full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<Sexpat>(model.getSexpAtCovarianceFunction())));
+    ASSERT_TRUE(model.secantQuadraticPriorActive());
+
+    Eigen::VectorXd direction(dof);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    direction.normalize();
+    Eigen::MatrixXd dense;
+    ASSERT_TRUE(model.calculateMeanHessian(position, dense));
+    ASSERT_EQ(dense.rows(), dof);
+    ASSERT_EQ(dense.cols(), dof);
+    const double dense_curvature = direction.dot(dense * direction);
+    const double tolerance = 1e-8 * std::max(1.0, dense.norm());
+    ASSERT_GT(std::abs(direction.dot(quadratic * direction)), tolerance);
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(model.calculateExactDirectionalCurvature(position, direction,
+                                                         curvature));
+    EXPECT_LE(std::abs(curvature - dense_curvature), tolerance);
 }
 
 TEST(ActivePosteriorTest, MapExactActionReturningFalseIsNotAStencil)

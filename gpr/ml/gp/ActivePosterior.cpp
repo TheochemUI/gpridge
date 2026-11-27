@@ -3009,9 +3009,9 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         return false;
 
     const Eigen::VectorXd position = R.row(0).transpose();
-    // The caller already holds the contraction. Rebuilding the dense matrix
-    // here would replace an exact action with a second assembly.
-    auto finish = [&](const Eigen::VectorXd& hessian_vector) {
+    // v^T H v of a vector that already carries the physical prior, the
+    // secant quadratic, and the curvature Schur update.
+    auto contract = [&](const Eigen::VectorXd& hessian_vector) {
         if (hessian_vector.size() != direction.size() ||
             !hessian_vector.allFinite())
             return false;
@@ -3020,13 +3020,30 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         curvature = value;
         return true;
     };
-    auto add_prior = [&](Eigen::VectorXd& hessian_vector) {
+    // One closure for every arm that still holds the kernel contraction.
+    // The dense matrix and the prepared action add the same three terms,
+    // and a failed Schur update refuses rather than publishing the kernel
+    // term.
+    auto finish = [&](Eigen::VectorXd hessian_vector) {
+        if (hessian_vector.size() != direction.size()) return false;
         if (ffPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 ff_prior_mean_->hessianPairs(R.row(0)), direction);
         else if (zblPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        if (secantQuadraticPriorActive()) {
+            const Eigen::MatrixXd& secant = secantQuadraticHessian();
+            if (secant.rows() != direction.size() ||
+                secant.cols() != direction.size())
+                return false;
+            hessian_vector += secant * direction;
+        }
+        if (!hessian_vector.allFinite()) return false;
+        if (!applyCurvatureConditioningToHessianVector(R, direction,
+                                                       hessian_vector))
+            return false;
+        return contract(hessian_vector);
     };
 
     const auto mean_is_exact = [](const KernelOperator& kernel) {
@@ -3075,8 +3092,7 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
                 return false;
             hessian_vector += term;
         }
-        add_prior(hessian_vector);
-        return finish(hessian_vector);
+        return finish(std::move(hessian_vector));
     }
 
     // Chart and geodesic means are not the inverse-distance Sexpat Hessian.
@@ -3103,8 +3119,7 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
             return false;
         }
         if (!applied) return false;
-        add_prior(hessian_vector);
-        return finish(hessian_vector);
+        return finish(std::move(hessian_vector));
     }
 
     // A dual HS-SVD model and the MAP kernel expansion share one mean. The
@@ -3114,7 +3129,9 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         Eigen::VectorXd hessian_vector;
         switch (meanHessianProductHssvd(R, direction, hessian_vector)) {
             case MeanHessianProductStatus::Computed:
-                return finish(hessian_vector);
+                // That product already closed the prior, the secant, and
+                // the Schur update. finish() would add each of them again.
+                return contract(hessian_vector);
             case MeanHessianProductStatus::Refused:
                 return false;
             case MeanHessianProductStatus::Unavailable:
@@ -3132,8 +3149,7 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         if (refused || !action || !action(direction, hessian_vector, refused) ||
             refused || hessian_vector.size() != direction.size())
             return false;
-        add_prior(hessian_vector);
-        return finish(hessian_vector);
+        return finish(std::move(hessian_vector));
     }
     return false;
 }
@@ -3376,10 +3392,16 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
                     return false;
                 }
                 if (hasCurvatureObservations() &&
-                    !applyCurvatureConditioningToHessianMatrix(R, hessian))
+                    !applyCurvatureConditioningToHessianMatrix(R, hessian)) {
+                    hessian.resize(0, 0);
                     return false;
+                }
                 hessian = 0.5 * (hessian + hessian.transpose()).eval();
-                return hessian.allFinite();
+                if (!hessian.allFinite()) {
+                    hessian.resize(0, 0);
+                    return false;
+                }
+                return true;
             }
         }
     }
