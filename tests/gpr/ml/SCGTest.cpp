@@ -2735,9 +2735,10 @@ TEST_F(SCGTest, ModelOptimizeDispatchesExactNewtonWithAndWithoutGeometryCache)
             data.model.setHyperparameterOptimizationMode(
                 gpr::HyperparameterOptimizationMode::RGMIN_OPT);
             rgmin_method_t method = RGMIN_RFO;
-            if (std::string_view(spelling) != "RGMIN_RFO")
+            if (std::string_view(spelling) != "RGMIN_RFO") {
                 ASSERT_TRUE(
                     funcmin::RgminOpt::methodFromName(spelling, method));
+            }
             ASSERT_EQ(method, RGMIN_RFO);
             data.model.setRgminMethod(method);
             data.model.setScgMaxIterationsForTesting(20);
