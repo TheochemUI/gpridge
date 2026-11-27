@@ -1499,13 +1499,23 @@ cinstall_targets = []
 
 # The global stage before the local MAP fit: anneal's box ensemble over
 # the hyperparameter box, driven through the rgmin callbacks.
+# auto, the unset default, follows rgmin. An explicit enable with rgmin
+# off is an error below; it is not turned off quietly. Promoting auto to
+# enabled is what reaches the wrap: a dependency left at auto does not,
+# and the stage would vanish with no error.
 anneal_opt = get_option('use_anneal')
-if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
-    # A dependency that is only auto never reaches the wrap's fallback, so
-    # the stage was absent from every build that did not ask for it.
+rgmin_found = false
+if is_variable('rgmin_dep')
+    rgmin_found = rgmin_dep.found()
+endif
+if anneal_opt.auto()
+    anneal_opt = anneal_opt.enable_auto_if(rgmin_found)
+    anneal_opt = anneal_opt.disable_auto_if(not rgmin_found)
+endif
+if anneal_opt.enabled() and rgmin_found
     anneal_dep = dependency(
         'anneal-core',
-        required: anneal_opt.enabled(),
+        required: true,
         allow_fallback: true,
         default_options: [
             'with_tests=false',
@@ -1609,7 +1619,9 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
         endif
     endif
 elif anneal_opt.enabled()
-    error('use_anneal=enabled needs use_rgmin')
+    error(
+        'use_anneal=enabled needs use_rgmin; configure use_rgmin=disabled with -Duse_anneal=disabled',
+    )
 endif
 _rgpot_opts = [
     'pure_lib=true',
@@ -3221,9 +3233,28 @@ if get_option('with_tests')
         link_language: 'cpp',
         build_rpath: gprn_rpath,
     )
+    # AnnealStageIsCompiledByDefault asserts the anneal stage was compiled.
+    # get_option('use_anneal').enabled() is false for auto as well as
+    # disabled, and auto still compiles the stage when rgmin is present.
+    # The suite follows -DUSE_ANNEAL, the define this binary is built with.
+    # CanonicalArgvIsThePublicationBand applies the publication command,
+    # which names --hyperparameter-mode rgmin:lbfgs. That solver is absent
+    # when rgmin is disabled.
+    gprn_cli_exclude = []
+    if not gpr_optim_args.contains('-DUSE_ANNEAL')
+        gprn_cli_exclude += ['GprnCliTest.AnnealStageIsCompiledByDefault']
+    endif
+    if not gpr_optim_args.contains('-DUSE_RGMIN')
+        gprn_cli_exclude += ['GprnCliTest.CanonicalArgvIsThePublicationBand']
+    endif
+    gprn_cli_args = []
+    if gprn_cli_exclude.length() > 0
+        gprn_cli_args = ['--gtest_filter=-' + ':'.join(gprn_cli_exclude)]
+    endif
     test(
         'test_gprn_cli',
         gprn_cli_test,
+        args: gprn_cli_args,
         workdir: meson.project_source_root(),
         env: test_env,
     )
@@ -3232,6 +3263,15 @@ if get_option('with_tests')
     if get_option('use_readcon')
         gprn_lj_env = test_env
         gprn_lj_env.set('GPRN_BIN', gprn.full_path())
+        # DocumentationPentamerCertifiesReferenceTrajectory pins the rgmin
+        # search's oracle count and barrier. The other cases converge
+        # without that stepper.
+        gprn_lj_args = []
+        if not gpr_optim_args.contains('-DUSE_RGMIN')
+            gprn_lj_args = [
+                '--gtest_filter=-GprnLennardJones.DocumentationPentamerCertifiesReferenceTrajectory',
+            ]
+        endif
         test(
             'test_gprn_lennard_jones',
             executable(
@@ -3242,6 +3282,7 @@ if get_option('with_tests')
                 override_options: ['cpp_std=c++20'],
                 link_language: 'cpp',
             ),
+            args: gprn_lj_args,
             workdir: meson.project_source_root(),
             env: gprn_lj_env,
             depends: [gprn],

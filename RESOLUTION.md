@@ -45,3 +45,15 @@ Added by #385. Kept as added.
 ## Follow-up in `gpr/ml/gp/StableBasis.cpp`
 
 The merged cancellation checks both passed only when the in-range diagonal stayed bit-identical to the unclamped subtraction and inside `2 * eps * local_scale`. Thin SVD left off-diagonal gram entries that the small retained singular values amplified just past that bound, so the develop cap changed bits and the bitwise check failed. `factorize` now replaces those columns with their nearest orthonormal factor and applies the same factor to `W`, so `A W` stays aligned with `Psi`. The cap still bounds a self-covariance that is driven past the local roundoff, and cross-covariances and contracted means stay unclamped. No test tolerance was changed.
+
+## `LocalLooGradientMatchesRichardson`
+
+The retired-step check compares the closed-form gradient with a central difference at `cbrt(eps) * max(|w(j)|, 1)`. Component 0 differs by `4.9143896940773146e-07`. Component 1 differs by `1.152158621620103e-06`, which is past `1e-6`. The Richardson combination of steps `1e-3` and `5e-4` still matches the closed form inside `1e-8`, so the gradient is the derivative of that energy. The retired probe is the one that sits `1.52e-7` over the bound.
+
+The same two residuals, to every printed digit, were measured at `e0256311`, at the `1c83e9db` merge `53d45a96`, at the `94a7624a` merge `e0666f14`, and at the polar-factor commit `49ed1246`. The polar factor of `Psi` and `W` is not on this objective, and neither merge resolution moved the residual. The failure is the scalar summation already present at `e0256311`. develop's vectorized order keeps the retired difference inside `1e-6`. The `1e-6` bound was not changed, and this follow-up does not alter the summation.
+
+## Third merge: develop `8399b3c1`
+
+`git fetch origin develop` returned `8399b3c1da257746d269e70ae18eadf778bb3b8c` (merge of pull request #419), which contains `8fa0697bf0ff0530410f589100b0b8321bcc8b14`. `git merge-tree` against `8fa0697` was clean. `git merge-tree` against `8399b3c1` conflicted in `tests/meson.build`, so that commit was merged with one `git merge --no-ff`.
+
+HEAD registered every C API test, including `test_capi_gp_neb`, and saved that executable for `test_gp_neb_invariance`. develop skips `test_capi_gp_neb` and `test_fortran_gp_neb` when `-DUSE_RGMIN` is absent, and does not edit the sources that pin the rgmin call counts. The merge keeps those skips, still saves `capi_gp_neb_exe`, and runs `test_gp_neb_invariance` only when `-DUSE_RGMIN` is set, which the default build sets. The pinned counts and the invariance check stay on that build.

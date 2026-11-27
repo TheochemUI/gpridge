@@ -317,6 +317,8 @@ struct CliArgs {
     uint64_t lbfgs_sketch_seed = 1;  // --neb-lbfgs-sketch-seed
     int lbfgs_sketch_h0_rank = 0;  // --neb-lbfgs-sketch-h0-rank (0 = scalar H0)
     double lbfgs_sketch_h0_eps = 1e-3;  // --neb-lbfgs-sketch-h0-eps
+    // Matches GPNEBConfig::kDefaultLbfgsNewtonAgreement.
+    double lbfgs_newton_agreement = 2.0;  // --neb-lbfgs-newton-agreement
     int reparam_period = 0;             // --neb-reparam-period (compat)
     double reparam_tol = -1.0;          // --neb-reparam-tol (compat)
     bool eon_inner_mode = false;        // --neb-eon-inner-mode
@@ -943,6 +945,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Sketched H0 rank; 0 uses a scalar H0. Default 0."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-sketch-h0-eps <eps>",
      "Sketched H0 regularization. Default 1e-3."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-newton-agreement <eV/A>",
+     "Force residual above which a 1/kappa step undershoots the Newton "
+     "step and the configured band trust is kept. Default 2.0."},
     // -- OCINEB / MMF burst -------------------------------------------
     {"OCINEB / MMF burst", "--use-mmf <bool>",
      "Enable the OCINEB dimer-burst controller on the CI image. Default "
@@ -1870,6 +1875,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.lbfgs_sketch_seed = neb_cfg.lbfgs_sketch_seed;
     a.lbfgs_sketch_h0_rank = neb_cfg.lbfgs_sketch_h0_rank;
     a.lbfgs_sketch_h0_eps = neb_cfg.lbfgs_sketch_h0_eps;
+    a.lbfgs_newton_agreement = neb_cfg.lbfgs_newton_agreement;
     a.reparam_period = neb_cfg.reparam_period;
     a.reparam_tol = neb_cfg.reparam_tol;
     a.eon_inner_mode = neb_cfg.eon_inner_mode;
@@ -2257,6 +2263,7 @@ CliArgs parseCli(int argc, char** argv)
     u64Opt("--neb-lbfgs-sketch-seed", a.lbfgs_sketch_seed);
     intOpt("--neb-lbfgs-sketch-h0-rank", a.lbfgs_sketch_h0_rank);
     doubleOpt("--neb-lbfgs-sketch-h0-eps", a.lbfgs_sketch_h0_eps);
+    doubleOpt("--neb-lbfgs-newton-agreement", a.lbfgs_newton_agreement);
 
     // -- OCINEB / MMF burst --
     boolOpt("--use-mmf", a.use_mmf);
@@ -2730,6 +2737,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("lbfgs_sketch_seed", std::to_string(a.lbfgs_sketch_seed));
     add("lbfgs_sketch_h0_rank", std::to_string(a.lbfgs_sketch_h0_rank));
     add("lbfgs_sketch_h0_eps", dstr(a.lbfgs_sketch_h0_eps));
+    add("lbfgs_newton_agreement", dstr(a.lbfgs_newton_agreement));
     add("reparam_period", std::to_string(a.reparam_period));
     add("reparam_tol", dstr(a.reparam_tol));
     add("eon_inner_mode", bstr(a.eon_inner_mode));
@@ -3968,6 +3976,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.lbfgs_sketch_seed = cli.lbfgs_sketch_seed;
     config.lbfgs_sketch_h0_rank = cli.lbfgs_sketch_h0_rank;
     config.lbfgs_sketch_h0_eps = cli.lbfgs_sketch_h0_eps;
+    config.lbfgs_newton_agreement = cli.lbfgs_newton_agreement;
     config.reparam_period = cli.reparam_period;
     config.reparam_tol = cli.reparam_tol;
     config.eon_inner_mode = cli.eon_inner_mode;
@@ -4151,6 +4160,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     // choice for their joint NLML objective. Every other profile, with the
     // flag omitted, uses rgmin L-BFGS. INLA's exact Hessian does not return
     // inside the campaign wall on the larger cells.
+    bool hyperparameter_mode_chosen = false;
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode == nullptr &&
         !gpr::usesClassicJointEnergyForcePrior(config.model_profile)) {
@@ -4158,14 +4168,20 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
             gpr::HyperparameterOptimizationMode::RGMIN_OPT;
         config.rgmin_method = RGMIN_LBFGS;
         config.rgmin_method_set = true;
-    } else
+        hyperparameter_mode_chosen = true;
+    }
 #endif
-    {
-        config.hyperparameter_mode =
-            cli.hyperparameter_mode == nullptr &&
-                    gpr::usesClassicJointEnergyForcePrior(config.model_profile)
-                ? gpr::HyperparameterOptimizationMode::SCG
-                : parseHyperparameterMode(cli.hyperparameter_mode);
+    if (!hyperparameter_mode_chosen) {
+        // No named solver, and no rgmin on this build (or a classic profile,
+        // which keeps SCG). parseHyperparameterMode(nullptr) is INLA, and
+        // that Hessian does not return on the larger cells.
+        if (cli.hyperparameter_mode == nullptr) {
+            config.hyperparameter_mode =
+                gpr::HyperparameterOptimizationMode::SCG;
+        } else {
+            config.hyperparameter_mode =
+                parseHyperparameterMode(cli.hyperparameter_mode);
+        }
     }
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode != nullptr &&

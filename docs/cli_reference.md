@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 296 flags.
+The page lists 297 flags.
 
 ## Build and invoke
 
@@ -149,6 +149,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--neb-lbfgs-sketch-seed <N>` | int | `1` | RNG seed for the sketched Hessian. |
 | `--neb-lbfgs-sketch-h0-rank <N>` | int | `0` | Sketched H0 rank; 0 uses a scalar H0. |
 | `--neb-lbfgs-sketch-h0-eps <eps>` | float | `1e-3` | Sketched H0 regularization. |
+| `--neb-lbfgs-newton-agreement <eV/A>` | float | `2.0` | Force residual above which a 1/kappa step undershoots the Newton step and the configured band trust is kept. |
 
 ## OCINEB / MMF burst
 

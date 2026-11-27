@@ -23,8 +23,9 @@ if ! /root/.cargo/bin/rustc --version 2>/dev/null | grep -q ' 1\.88\.'; then
         | sh -s -- -y --default-toolchain 1.88.0 --profile minimal
 fi
 
-# anneal's meson file requires cbindgen >= 0.29 at configure time. Without
-# it use_anneal=auto silently drops the stage.
+# anneal's meson file requires cbindgen >= 0.29 at configure time. auto
+# follows use_rgmin and requires the wrap, so a missing cbindgen fails
+# configure instead of dropping the stage.
 /root/.cargo/bin/cargo install cbindgen --version 0.29.4
 
 install -d /usr/local/bin
