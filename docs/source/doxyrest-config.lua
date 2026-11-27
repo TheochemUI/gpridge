@@ -10,3 +10,5 @@ FRAME_DIR_LIST = {
 LANGUAGE = "cpp"
 ESCAPE_ASTERISKS = true
 ESCAPE_TRAILING_UNDERSCORES = true
+-- Doxygen absolute-value bars (|dL|, |L||L^T|) are reST substitutions.
+ESCAPE_PIPES = true
