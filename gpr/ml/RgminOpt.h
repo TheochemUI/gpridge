@@ -82,6 +82,14 @@ public:
                  method == rgmin::Method::Rfo)
             method = rgmin::Method::Lbfgs;
     }
+    /// Install a method and exact-Newton decision the caller already made.
+    /// setMethod infers the flag from the method, and setExactNewton
+    /// rewrites the method. This records both without either inference.
+    void applyOwnedExactNewton(rgmin_method_t owned_method, bool exact) noexcept
+    {
+        method = static_cast<rgmin::Method>(owned_method);
+        exact_newton = exact;
+    }
     [[nodiscard]] bool usesExactNewton() const noexcept
     {
         return exact_newton;

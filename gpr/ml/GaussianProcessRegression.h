@@ -5259,6 +5259,7 @@ private:
     void selectHyperparameterOptimizer(
         HyperparameterOptimizationMode mode) noexcept;
 #ifdef USE_RGMIN
+    void publishOwnedExactNewton(rgmin_method_t method) noexcept;
     rgmin_method_t rgmin_method_ = RGMIN_LBFGS;
     bool rgmin_method_set_ = false;
     bool rgmin_exact_newton_ = false;
