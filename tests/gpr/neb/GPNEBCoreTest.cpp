@@ -2231,6 +2231,17 @@ TEST(GPNEBTest, NarrowClimbingForceReachesTheFinalTolerance)
 #endif
 }
 
+// InternalLbfgs is the band engine when rgmin is off. The narrow climb
+// stays above the final tolerance if curvature_cap_ does not shorten a
+// saturated step.
+TEST(GPNEBTest, InternalLbfgsCurvatureCapReachesTheNarrowClimb)
+{
+    gpr::neb::detail::InternalLbfgsEngine engine;
+    constexpr double kFinalTolerance = 0.0514221;
+    const double force = narrowClimbResidual(engine);
+    EXPECT_LT(force, kFinalTolerance) << force;
+}
+
 TEST(GPNEBTest, CurvatureCapKeepsTheTrustAboveTwoElectronVoltsPerAngstrom)
 {
     using gpr::neb::detail::CurvatureStepCap;
