@@ -82,6 +82,14 @@ GPR_TILE_API void assignTransposeGram(const double* b, std::ptrdiff_t b_stride,
                                       std::ptrdiff_t order,
                                       ParallelItems run = nullptr,
                                       void* run_context = nullptr);
+GPR_TILE_API void addMatrixProduct(double* out, std::ptrdiff_t out_stride,
+                                   const double* left,
+                                   std::ptrdiff_t left_stride,
+                                   const double* right,
+                                   std::ptrdiff_t right_stride,
+                                   std::ptrdiff_t rows, std::ptrdiff_t columns,
+                                   std::ptrdiff_t depth, double scale,
+                                   bool transpose_left, bool transpose_right);
 
 template <bool TransposeRight = false, class Target, class Left, class Right>
 inline void subtractProduct(Target&& out, const Left& left, const Right& right)

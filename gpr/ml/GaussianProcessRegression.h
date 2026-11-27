@@ -3537,6 +3537,24 @@ protected:
                                   const Eigen::VectorXd& x_ind,
                                   const Eigen::VectorXd& y);
 
+    /// Factor on the data-fit term of the hyperparameter gradient, applied as
+    /// the square root on alpha so that alpha^T dK alpha and the likelihood
+    /// noise term scale together. The Gaussian marginal likelihood is 1. A
+    /// model whose energy weighs the data term differently overrides it, and
+    /// the geometry, permutation and dense gradient routes stay shared.
+    virtual double hyperparameterDataTermScale() const
+    {
+        return 1.0;
+    }
+
+    /// False when `evaluateEnergy(x, x_ind, y)` is not the Gaussian marginal
+    /// likelihood, so the HS-SVD energy that reads only the geometry cannot
+    /// stand in for it.
+    virtual bool hyperparameterEnergyIsGaussian() const
+    {
+        return true;
+    }
+
     /**
      * @brief Evaluate and decompose the covariance matrix using Cholesky
      * decomposition.

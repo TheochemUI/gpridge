@@ -1155,8 +1155,11 @@ private:
 };
 
 /// Posterior cross covariance K(q, q') - k*^T (K + sigma2 I)^{-1} k*'
-/// on a stable basis. An in-range query cancels to a diagonal a few ulps
-/// of the prior diagonal from zero, the rounding of the basis column norms.
+/// on a stable basis. An in-range query leaves the rounding of the basis
+/// column norms. For a self-covariance (&Kstar == &Kright and not a
+/// contracted mean), a negative diagonal residue within a few ulps is
+/// bounded by 2 * eps * local_scale; cross-covariances and contracted
+/// means are left unclamped.
 bool subtractStableBasisProjectedCrossCovariance(
     const StableBasisND& basis, const Eigen::MatrixXd& Kstar,
     const Eigen::MatrixXd& Kright, const Eigen::MatrixXd& prior,

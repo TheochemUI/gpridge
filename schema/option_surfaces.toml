@@ -275,6 +275,16 @@ capnp = "NebLbfgs.memory"
 cli = "`--neb-lbfgs-memory`"
 surfaces = ["toml", "capnp", "cli"]
 
+
+[[option]]
+key = "band.lbfgs.newton_agreement"
+type = "float"
+default = "`2.0`"
+doc = "Force residual above which a 1/kappa step undershoots the Newton step and the configured band trust is kept."
+capnp = "NebLbfgs.newtonAgreement"
+cli = "`--neb-lbfgs-newton-agreement`"
+surfaces = ["toml", "capnp", "cli"]
+
 [[option]]
 key = "band.lbfgs.sketch_h0_eps"
 type = "float"
@@ -324,7 +334,7 @@ surfaces = ["toml", "capnp", "cli"]
 key = "band.max_iterations"
 type = "integer"
 default = "`200`"
-doc = "Maximum outer NEB iterations."
+doc = "Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0."
 capnp = "NebParams.maxIterations"
 cli = "`--max-iterations`"
 surfaces = ["toml", "capnp", "cli"]
@@ -918,7 +928,7 @@ surfaces = ["toml", "capnp", "cli"]
 key = "run.max_iterations"
 type = "integer"
 default = "`200`"
-doc = "Maximum outer NEB iterations."
+doc = "Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0."
 capnp = "NebParams.maxIterations"
 cli = "`--max-iterations`"
 surfaces = ["toml", "capnp", "cli"]
