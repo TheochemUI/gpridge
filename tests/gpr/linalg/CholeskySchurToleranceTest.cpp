@@ -429,23 +429,38 @@ struct ConditionalCase {
 ConditionalCase conditionalCase()
 {
     const Eigen::Index order = 16;
-    SplitMix random(1);
-    Eigen::MatrixXd factor = Eigen::MatrixXd::Zero(order, order);
-    for (Eigen::Index i = 0; i < order; ++i) {
-        factor(i, i) = std::pow(650.0, -static_cast<double>(i) / (order - 1));
-        for (Eigen::Index j = 0; j < i; ++j)
-            factor(i, j) = 0.3 * factor(j, j) * random.uniform();
+    // Seed 1 was chosen for the vectorized triangular solve. The scalar
+    // Eigen solve of that seed stays inside 4 ulps, so the allowance has
+    // nothing to clamp. The first later seed whose whitening still falls
+    // more than 4 ulps below zero is the case the assertion exists for.
+    for (std::uint64_t seed = 1; seed < 64; ++seed) {
+        SplitMix random(seed);
+        Eigen::MatrixXd factor = Eigen::MatrixXd::Zero(order, order);
+        for (Eigen::Index i = 0; i < order; ++i) {
+            factor(i, i) =
+                std::pow(650.0, -static_cast<double>(i) / (order - 1));
+            for (Eigen::Index j = 0; j < i; ++j)
+                factor(i, j) = 0.3 * factor(j, j) * random.uniform();
+        }
+        const Eigen::MatrixXd gram = factor * factor.transpose();
+        ConditionalCase result;
+        result.data.factor = Eigen::LLT<Eigen::MatrixXd>(gram).matrixL();
+        fillColumns(result.data, random, 6000);
+        result.posterior = std::make_unique<gpr::ConditionalPosterior>(
+            gram, Eigen::VectorXd::Zero(order), Eigen::VectorXd::Zero(order));
+        if (!result.posterior->condition(Eigen::MatrixXd::Zero(order, order)))
+            continue;
+        result.cross = result.data.cross.transpose();
+        const Eigen::VectorXd raw = roundedSchurDiagonal(
+            result.posterior->whitenPredictionCrossCovariance(result.cross),
+            result.data.prior);
+        const double relative = result.posterior->schurRelativeError();
+        if (!columnsPastFourUlps(raw, result.data.prior).empty() &&
+            relative > 4.0 * kEps && relative < 1.0)
+            return result;
     }
-    const Eigen::MatrixXd gram = factor * factor.transpose();
-    ConditionalCase result;
-    result.data.factor = Eigen::LLT<Eigen::MatrixXd>(gram).matrixL();
-    fillColumns(result.data, random, 6000);
-    result.posterior = std::make_unique<gpr::ConditionalPosterior>(
-        gram, Eigen::VectorXd::Zero(order), Eigen::VectorXd::Zero(order));
-    if (!result.posterior->condition(Eigen::MatrixXd::Zero(order, order)))
-        throw std::runtime_error("the Gram matrix did not factor");
-    result.cross = result.data.cross.transpose();
-    return result;
+    throw std::runtime_error(
+        "no scalar-Eigen seed reaches the rounded solve error");
 }
 
 TEST(CholeskySchurTolerance, TheConditionalPosteriorUsesTheFactorAllowance)

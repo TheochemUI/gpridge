@@ -582,9 +582,12 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 #
 # Kokkos counts are measured on the Serial and OpenMP host spaces, where the
 # factor and solves run the Eigen kernels in place and give the Eigen bits.
+# OCINEB on develop a7e4a393 prints 55 calls (its slack check is 53+3).
+# The same 55 is exact on this restack for every coretype and thread
+# count the invariance test runs. Kokkos shares the Eigen factor bits.
 gp_neb_pins = {
-    'eigen': {'gp_oie': 32, 'ocineb': 53},
-    'kokkos': {'gp_oie': 32, 'ocineb': 53},
+    'eigen': {'gp_oie': 32, 'ocineb': 55},
+    'kokkos': {'gp_oie': 32, 'ocineb': 55},
     'scalapack': {'gp_oie': 32, 'ocineb': 46},
 }
 gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])

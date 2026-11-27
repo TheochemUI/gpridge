@@ -699,7 +699,8 @@ class Session:
                 # Under GPR_USE_STDPAR the library headers instantiate the
                 # parallel algorithms of libstdc++, which run on oneTBB.
                 if "-DGPR_USE_STDPAR" in flags:
-                    link += build_dependency_libs(libdir, "tbb")            else:
+                    link += build_dependency_libs(libdir, "tbb")
+            else:
                 flags = ["-I", str(ROOT / "fortran"), "-J", str(self.workdir)]
                 fsrc = ROOT / "fortran" / "gpr_optim.f90"
                 if fsrc.exists():
