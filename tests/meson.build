@@ -3623,6 +3623,14 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
+        'test_gen_llms_txt',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_gen_llms_txt.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_vendor_sdist_deps',
         python_for_checks,
         args: [
