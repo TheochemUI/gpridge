@@ -244,7 +244,19 @@ fn curvature_session_matches_dense_hessian_and_reports_counts() {
         .expect("predict_variance on 1D session");
     assert_eq!(var_e.len(), 2);
     assert_eq!(var_g.len(), 2);
-    assert!(var_e.iter().chain(&var_g).all(|v| v.is_finite() && *v >= 0.0));
+    assert!(var_g.iter().all(|v| v.is_finite() && *v >= 0.0));
+    // Posterior energy variance at x = 0 and x = 0.2 on this outlier
+    // session. An absolute pin, so a global scale of both values fails.
+    assert!(
+        (var_e[0] - 2.0686964672917762e-8).abs() < 5.0e-12,
+        "unexpected variance at x=0: {}",
+        var_e[0]
+    );
+    assert!(
+        (var_e[1] - 8.15800777431297e-8).abs() < 5.0e-12,
+        "unexpected variance at x=0.2: {}",
+        var_e[1]
+    );
     assert!(var_e[1] > var_e[0]);
 
     // Variance-unit (s^2) scaling parity: scaling energies, gradients, and the

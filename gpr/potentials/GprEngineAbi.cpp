@@ -169,6 +169,15 @@ bool checked_mul_size(std::size_t a, std::size_t b, std::size_t& out)
     return true;
 }
 
+bool checked_int_count(std::size_t n, int& out)
+{
+    if (n > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        return false;
+    }
+    out = static_cast<int>(n);
+    return true;
+}
+
 bool gemv_ops(unsigned long long rows, unsigned long long cols,
               unsigned long long& out)
 {
@@ -265,6 +274,8 @@ struct ResidualSession {
     bool fixed_refits = false;
     std::size_t fitted_rows = 0;
     unsigned long long epoch = 0;
+    void (*model_update)(void*, unsigned long long) = nullptr;
+    void* model_update_ctx = nullptr;
     RgpotEngineGprStats stats{};
 
     ResidualSession()
@@ -481,29 +492,52 @@ struct ResidualSession {
         for (std::size_t i = 0; i < n; ++i) {
             const double* x = xs + off;
             auto key = bit_key(x, d);
-            if (!seen.insert(std::move(key)).second) {
+            if (seen.find(key) != seen.end()) {
                 off += d;
                 continue;
             }
             double e_q = 0.0;
             saddle.energy_gradient(x, e_q, g_q);
+            // Finite inputs can still overflow the saddle quadratic.
+            // Reject the row before it is stored.
+            const double e_res = energy[i] - e_q;
+            if (!std::isfinite(e_res)) {
+                error_out =
+                    "gpr engine: learn_points residual energy is not finite";
+                return false;
+            }
+            std::fill(g_emb.begin(), g_emb.end(), 0.0);
+            for (std::size_t a = 0; a < d; ++a) {
+                const double g_res = gradient[off + a] - g_q[a];
+                if (!std::isfinite(g_res)) {
+                    error_out =
+                        "gpr engine: learn_points residual gradient is not "
+                        "finite";
+                    return false;
+                }
+                g_emb[a] = g_res;
+            }
+            seen.insert(std::move(key));
             if (embed_coords) {
                 raw_x.insert(raw_x.end(), x, x + d);
             } else {
                 embed_point(x, r_emb.data());
                 rows_x.insert(rows_x.end(), r_emb.begin(), r_emb.end());
             }
-            rows_e.push_back(energy[i] - e_q);
-            std::fill(g_emb.begin(), g_emb.end(), 0.0);
-            for (std::size_t a = 0; a < d; ++a) {
-                g_emb[a] = gradient[off + a] - g_q[a];
-            }
+            rows_e.push_back(e_res);
             off += d;
             rows_g.insert(rows_g.end(), g_emb.begin(), g_emb.end());
             ++stats.observations;
             stale = true;
         }
         return true;
+    }
+
+    void publish_model_update()
+    {
+        if (model_update != nullptr) {
+            model_update(model_update_ctx, epoch);
+        }
     }
 
     int set_training(std::size_t window, bool fixed, std::string& error_out)
@@ -520,8 +554,13 @@ struct ResidualSession {
                 return RGPOT_ENGINE_ERR_EVAL;
             }
         }
+        const bool changed =
+            training_window != window || fixed_refits != fixed;
         training_window = window;
         fixed_refits = fixed;
+        // A fitted posterior would otherwise ignore the new window until
+        // another row arrived. The hint takes effect at the next fit.
+        if (changed && !rows_e.empty()) stale = true;
         return RGPOT_ENGINE_OK;
     }
 
@@ -536,15 +575,24 @@ struct ResidualSession {
             fitted_rows > 0 && fitted_rows < total) {
             const std::size_t from = fitted_rows;
             const std::size_t n_new = total - from;
+            int n_new_i = 0;
+            int md_i = 0;
+            if (!checked_int_count(n_new, n_new_i) ||
+                !checked_int_count(md, md_i)) {
+                error_out =
+                    "gpr engine: observation count does not fit in the C API";
+                return RGPOT_ENGINE_ERR_INVALID;
+            }
             const int rc = gpr_model_append_fixed_checked(
                 model, rows_x.data() + from * md, n_new * md,
                 rows_e.data() + from, n_new, rows_g.data() + from * md,
-                n_new * md, static_cast<int>(n_new), static_cast<int>(md));
+                n_new * md, n_new_i, md_i);
             if (rc == GPR_SUCCESS) {
                 ++stats.fixed_appends;
                 ++epoch;
                 fitted_rows = total;
                 stale = false;
+                publish_model_update();
                 return RGPOT_ENGINE_OK;
             }
             if (rc != GPR_ERR_UNSUPPORTED) {
@@ -572,10 +620,16 @@ struct ResidualSession {
                             rows_x.data() + i * model_dof);
             }
         }
+        int n_i = 0;
+        int md_i = 0;
+        if (!checked_int_count(n, n_i) || !checked_int_count(md, md_i)) {
+            error_out =
+                "gpr engine: observation count does not fit in the C API";
+            return RGPOT_ENGINE_ERR_INVALID;
+        }
         const int rc = gpr_model_train_checked(
             model, rows_x.data() + first * md, n * md, rows_e.data() + first, n,
-            rows_g.data() + first * md, n * md, static_cast<int>(n),
-            static_cast<int>(md));
+            rows_g.data() + first * md, n * md, n_i, md_i);
         if (rc != GPR_SUCCESS) {
             error_out = "gpr_model_train on " + std::to_string(n) +
                         " rows: " + gpr_last_error();
@@ -585,6 +639,7 @@ struct ResidualSession {
         ++epoch;
         fitted_rows = total;
         stale = false;
+        publish_model_update();
         return RGPOT_ENGINE_OK;
     }
 
@@ -1552,6 +1607,10 @@ int rgpot_engine_set_callbacks(RgpotEnginePot* pot,
     if (callbacks->oracle == nullptr) return -1;
     pot->callbacks = *callbacks;
     pot->callbacks_set = true;
+    if (pot->residual) {
+        pot->residual->model_update = callbacks->on_model_update;
+        pot->residual->model_update_ctx = callbacks->ctx;
+    }
     pot->surrogate.reset();
     return 0;
 }

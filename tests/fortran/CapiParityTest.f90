@@ -181,13 +181,13 @@ program capi_parity_test
   if (ierr /= GPR_SUCCESS .or. rff_sel%automatic /= 0) &
       error stop 'get_rff_selection failed'
 
-  ! Refused predict_hessian leaves H_out untouched. The model is still
-  ! trained here: a later rigid-null toggle drops the factorization, and
-  ! an untrained model reports that instead of the bad count.
+  ! A refused predict_hessian clears H_out. The model is still trained
+  ! here: a later rigid-null toggle drops the factorization, and an
+  ! untrained model reports that instead of the bad count.
   H = -99.0d0
   call model%predict_hessian(query, H, -1, ierr)
   if (ierr /= GPR_ERR_INVALID_ARG) error stop 'expected invalid arg for predict_hessian'
-  if (any(H /= -99.0d0)) error stop 'predict_hessian modified H on failure'
+  if (any(H /= 0.0d0)) error stop 'predict_hessian left H stale on failure'
 
   pf_e = -99.0d0
   pf_scale = -99.0d0

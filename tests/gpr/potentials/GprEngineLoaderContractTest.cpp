@@ -35,6 +35,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -835,11 +836,13 @@ TEST(GprEngineResidualPrior, SupportsNonCartesianAndHeterogeneousSystems)
               RGPOT_ENGINE_OK);
     ASSERT_EQ(eng2->force(5, q_neg, z_emb, nullptr, f_neg, &e_neg, nullptr),
               RGPOT_ENGINE_OK);
-    EXPECT_NEAR(e_pos, 0.084, 5.0e-3);
-    EXPECT_NEAR(e_neg, 0.076, 5.0e-3);
-    EXPECT_GT(e_pos - e_neg, 5.0e-3);
-    EXPECT_NEAR(-f_pos[1], 0.86, 5.0e-3);
-    EXPECT_NEAR(-f_neg[1], -0.74, 5.0e-3);
+    // Golden GP posterior on this five-point embedded surface, not the
+    // analytic values 0.084 / 0.076 / 0.86 / -0.74.
+    EXPECT_NEAR(e_pos, 0.083999162, 5.0e-6);
+    EXPECT_NEAR(e_neg, 0.076000847, 5.0e-6);
+    EXPECT_GT(e_pos, e_neg);
+    EXPECT_NEAR(-f_pos[1], 0.859999203, 5.0e-6);
+    EXPECT_NEAR(-f_neg[1], -0.740000784, 5.0e-6);
 
     const double qh_pos[2] = {0.0, 0.1};
     const double qh_neg[2] = {0.0, -0.1};
@@ -849,8 +852,8 @@ TEST(GprEngineResidualPrior, SupportsNonCartesianAndHeterogeneousSystems)
               RGPOT_ENGINE_OK);
     ASSERT_EQ(eng2->hessianChecked(5, qh_neg, 2, z_emb, h_neg, 4, nullptr),
               RGPOT_ENGINE_OK);
-    EXPECT_NEAR(h_pos[3], 4.3, 0.15);
-    EXPECT_NEAR(h_neg[3], 3.7, 0.15);
+    EXPECT_NEAR(h_pos[3], 4.435632142, 5.0e-6);
+    EXPECT_NEAR(h_neg[3], 3.568679414, 5.0e-6);
     EXPECT_GT(h_pos[3] - h_neg[3], 0.3);
 
     // Batch-order insensitivity: staged learning with an intermediate fit on a
@@ -1098,8 +1101,8 @@ TEST(GprEngineResidualPrior,
                   RGPOT_ENGINE_ERR_INVALID);
     }
 
-    // Overflowing displacement (x - x_ts -> inf) fails closed with
-    // RGPOT_ENGINE_ERR_INVALID.
+    // A finite coordinate whose saddle residual overflows is rejected
+    // before the row is stored.
     {
         std::string err;
         auto eng = pot::EnginePotential::open(
@@ -1108,21 +1111,13 @@ TEST(GprEngineResidualPrior,
                                       -2.0),
             err);
         ASSERT_NE(eng, nullptr) << err;
-        ASSERT_EQ(eng->hint(makeLearnHint1d({1.0e308}, {0.0}, {0.0}), err),
-                  RGPOT_ENGINE_OK)
-            << err;
-        const int z[5] = {1, 1, 1, 1, 1};
-        const double q = 1.0e308;
-        const double v = 1.0;
-        double hv = 0.0;
-        double scale = 0.0;
-        unsigned long long ops = 0;
-        EXPECT_EQ(eng->hessianActionChecked(5, &q, 1, z, &v, 1, &hv, 1, nullptr,
-                                            &ops, &scale),
+        EXPECT_EQ(eng->hint(makeLearnHint1d({1.0e308}, {0.0}, {0.0}), err),
                   RGPOT_ENGINE_ERR_INVALID);
-        EXPECT_NE(eng->lastError().find("non-finite coordinate displacement"),
-                  std::string::npos)
-            << eng->lastError();
+        EXPECT_NE(err.find("residual energy is not finite"), std::string::npos)
+            << err;
+        RgpotEngineGprStats st{};
+        ASSERT_EQ(eng->gprStats(st), RGPOT_ENGINE_OK);
+        EXPECT_EQ(st.observations, 0u);
     }
 
     // Overflowing saddle energy, gradient, Hessian, and Hessian-action outputs
@@ -1539,6 +1534,264 @@ TEST(GprEngineResidualPrior, SurrogateForceReportsPredictiveVariance)
     EXPECT_DOUBLE_EQ(v_many[0], checked_e[0]);
     EXPECT_DOUBLE_EQ(v_many[1], checked_e[1]);
     EXPECT_EQ(calls, 6);
+}
+
+void hearModelUpdate(void* ctx, unsigned long long state)
+{
+    auto* heard = static_cast<std::pair<int, unsigned long long>*>(ctx);
+    ++heard->first;
+    heard->second = state;
+}
+
+TEST(GprEngineResidualPrior, RejectsANonFiniteResidual)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    std::string err;
+    auto energy = pot::EnginePotential::open(
+        path,
+        makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -2.0),
+        err);
+    ASSERT_NE(energy, nullptr) << err;
+    EXPECT_EQ(energy->hint(makeLearnHint1d({1.0e200}, {0.0}, {0.0}), err),
+              RGPOT_ENGINE_ERR_INVALID);
+    EXPECT_NE(err.find("residual energy is not finite"), std::string::npos)
+        << err;
+    RgpotEngineGprStats st{};
+    ASSERT_EQ(energy->gprStats(st), RGPOT_ENGINE_OK);
+    EXPECT_EQ(st.observations, 0u);
+    EXPECT_EQ(energy->hint(makeLearnHint1d({0.2}, {-0.04}, {-0.4}), err),
+              RGPOT_ENGINE_OK)
+        << err;
+    ASSERT_EQ(energy->gprStats(st), RGPOT_ENGINE_OK);
+    EXPECT_EQ(st.observations, 1u);
+
+    auto gradient = pot::EnginePotential::open(
+        path,
+        makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -1.0e308),
+        err);
+    ASSERT_NE(gradient, nullptr) << err;
+    EXPECT_EQ(gradient->hint(makeLearnHint1d({1.0}, {0.0}, {1.0e308}), err),
+              RGPOT_ENGINE_ERR_INVALID);
+    EXPECT_NE(err.find("residual gradient is not finite"), std::string::npos)
+        << err;
+    ASSERT_EQ(gradient->gprStats(st), RGPOT_ENGINE_OK);
+    EXPECT_EQ(st.observations, 0u);
+}
+
+TEST(GprEngineResidualPrior, TrainingWindowChangeRefitsThePosterior)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    const std::size_t d = 6;
+    const std::vector<double> x_ts = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    std::vector<double> h_ts(d * d, 0.0);
+    for (std::size_t i = 0; i < d; ++i) {
+        h_ts[i * d + i] = static_cast<double>(i + 1);
+    }
+    const auto cfg = buildResidualConfig(2, x_ts, 0.0, h_ts, RGPOT_GPR_HILL_GP);
+    const auto learn = [d](int from, int to) {
+        RgpotEngineGprHint hint{};
+        hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+        hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+        hint.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+        hint.n_points = to - from;
+        hint.n_coords = static_cast<long>(d);
+        std::vector<double> xs, es, gs;
+        for (int i = from; i < to; ++i) {
+            const std::vector<double> x = {0.0,           0.0,      0.0,
+                                           1.0 + 0.1 * i, 0.04 * i, 0.0};
+            double e = 0.0;
+            std::vector<double> g;
+            ljEnergyGradient(x.data(), e, g);
+            xs.insert(xs.end(), x.begin(), x.end());
+            es.push_back(e);
+            gs.insert(gs.end(), g.begin(), g.end());
+        }
+        std::vector<unsigned char> m(sizeof(hint) +
+                                     (xs.size() + es.size() + gs.size()) *
+                                         sizeof(double));
+        std::memcpy(m.data(), &hint, sizeof(hint));
+        double* p = reinterpret_cast<double*>(m.data() + sizeof(hint));
+        std::copy(xs.begin(), xs.end(), p);
+        std::copy(es.begin(), es.end(), p + xs.size());
+        std::copy(gs.begin(), gs.end(), p + xs.size() + es.size());
+        return m;
+    };
+    const auto window = [](long n) {
+        RgpotEngineGprHint hint{};
+        hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+        hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+        hint.kind = RGPOT_ENGINE_GPR_HINT_SET_TRAINING;
+        hint.n_points = n;
+        hint.phase = 0;
+        std::vector<unsigned char> m(sizeof(hint));
+        std::memcpy(m.data(), &hint, sizeof(hint));
+        return m;
+    };
+    const int z[2] = {1, 1};
+    const std::vector<double> q = {0.0, 0.0, 0.0, 1.1, 0.04, 0.0};
+    std::string err;
+    auto eng = pot::EnginePotential::open(path, cfg, err);
+    ASSERT_NE(eng, nullptr) << err;
+    ASSERT_EQ(eng->hint(learn(0, 4), err), RGPOT_ENGINE_OK) << err;
+    std::vector<double> full(d * d, 0.0);
+    ASSERT_EQ(eng->hessianChecked(2, q.data(), d, z, full.data(), full.size(),
+                                  nullptr),
+              RGPOT_ENGINE_OK)
+        << eng->lastError();
+    EXPECT_EQ(eng->modelState(), 1u);
+    ASSERT_EQ(eng->hint(window(2), err), RGPOT_ENGINE_OK) << err;
+    EXPECT_EQ(eng->modelState(), 1u);
+    std::vector<double> narrowed(d * d, 0.0);
+    ASSERT_EQ(eng->hessianChecked(2, q.data(), d, z, narrowed.data(),
+                                  narrowed.size(), nullptr),
+              RGPOT_ENGINE_OK)
+        << eng->lastError();
+    EXPECT_EQ(eng->modelState(), 2u);
+    EXPECT_NE(narrowed, full);
+    RgpotEngineGprStats st{};
+    ASSERT_EQ(eng->gprStats(st), RGPOT_ENGINE_OK);
+    EXPECT_EQ(st.fits, 2u);
+
+    auto cold = pot::EnginePotential::open(path, cfg, err);
+    ASSERT_NE(cold, nullptr) << err;
+    ASSERT_EQ(cold->hint(window(2), err), RGPOT_ENGINE_OK) << err;
+    ASSERT_EQ(cold->hint(learn(0, 4), err), RGPOT_ENGINE_OK) << err;
+    std::vector<double> recent(d * d, 0.0);
+    ASSERT_EQ(cold->hessianChecked(2, q.data(), d, z, recent.data(),
+                                   recent.size(), nullptr),
+              RGPOT_ENGINE_OK)
+        << cold->lastError();
+    for (std::size_t k = 0; k < d * d; ++k) {
+        const double tol = 16.0 * std::numeric_limits<double>::epsilon() *
+                           (1.0 + std::abs(recent[k]));
+        EXPECT_NEAR(narrowed[k], recent[k], tol) << k;
+    }
+}
+
+TEST(GprEngineResidualPrior, ResidualFitFiresOnModelUpdate)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    std::string err;
+    auto eng = pot::EnginePotential::open(
+        path,
+        makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -2.0),
+        err);
+    ASSERT_NE(eng, nullptr) << err;
+    const std::vector<double> xs = {-0.2, 0.0, 0.2};
+    const std::vector<double> es = {-0.04, 0.0, -0.04};
+    const std::vector<double> gs = {0.4, 0.0, -0.4};
+    ASSERT_EQ(eng->hint(makeLearnHint1d(xs, es, gs), err), RGPOT_ENGINE_OK)
+        << err;
+    std::pair<int, unsigned long long> heard{0, 0};
+    RgpotEngineCallbacks cb{};
+    cb.ctx = &heard;
+    cb.oracle = ljOracle;
+    cb.on_model_update = hearModelUpdate;
+    ASSERT_EQ(eng->setCallbacks(cb), RGPOT_ENGINE_OK);
+    const int z[5] = {1, 1, 1, 1, 1};
+    const double q = 0.05;
+    double h = 0.0;
+    ASSERT_EQ(eng->hessianChecked(5, &q, 1, z, &h, 1, nullptr),
+              RGPOT_ENGINE_OK)
+        << eng->lastError();
+    EXPECT_EQ(heard.first, 1);
+    EXPECT_EQ(heard.second, 1u);
+    ASSERT_EQ(eng->hint(makeLearnHint1d({0.4}, {-0.1}, {-0.5}), err),
+              RGPOT_ENGINE_OK)
+        << err;
+    ASSERT_EQ(eng->hessianChecked(5, &q, 1, z, &h, 1, nullptr),
+              RGPOT_ENGINE_OK)
+        << eng->lastError();
+    EXPECT_EQ(heard.first, 2);
+    EXPECT_EQ(heard.second, 2u);
+}
+
+TEST(GprEngineResidualPrior, WrapCarriesSurrogateVarianceAndExactOracleZeros)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    const std::size_t d = 6;
+    const std::vector<double> x_ts = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    std::vector<double> h_ts(d * d, 0.0);
+    for (std::size_t i = 0; i < d; ++i) {
+        h_ts[i * d + i] = static_cast<double>(i + 1);
+    }
+    std::string err;
+    std::shared_ptr<pot::EnginePotential> eng = pot::EnginePotential::open(
+        path, buildResidualConfig(2, x_ts, 0.0, h_ts, RGPOT_GPR_HILL_GP), err);
+    ASSERT_NE(eng, nullptr) << err;
+    int calls = 0;
+    RgpotEngineCallbacks cb{};
+    cb.ctx = &calls;
+    cb.oracle = ljOracle;
+    ASSERT_EQ(eng->setCallbacks(cb), RGPOT_ENGINE_OK);
+    auto wrapper = pot::EnginePotential::wrap(eng);
+    const int z[2] = {1, 1};
+    for (int i = 0; i < 4; ++i) {
+        const double bond = 1.0 + 0.15 * static_cast<double>(i);
+        const double lat = 0.05 * static_cast<double>(i);
+        const double x[6] = {0.0, 0.0, 0.0, bond, lat, 0.0};
+        double f[6] = {};
+        double e = 0.0;
+        double energy_noise = -1.0;
+        double force_noise = -1.0;
+        wrapper.forceWithUncertainty(2, x, z, f, &e, &energy_noise, &force_noise,
+                                     nullptr);
+        EXPECT_DOUBLE_EQ(energy_noise, 0.0);
+        EXPECT_DOUBLE_EQ(force_noise, 0.0);
+    }
+    EXPECT_EQ(calls, 4);
+
+    const auto phase = phaseHint(RGPOT_GPR_PHASE_SURROGATE);
+    ASSERT_EQ(eng->hint(phase, err), RGPOT_ENGINE_OK) << err;
+    const double query[6] = {0.0, 0.0, 0.0, 1.7, 0.25, 0.0};
+    double f_surr[6] = {};
+    double e_surr = 0.0;
+    double energy_noise = -1.0;
+    double force_noise = -1.0;
+    wrapper.forceWithUncertainty(2, query, z, f_surr, &e_surr, &energy_noise,
+                                 &force_noise, nullptr);
+    EXPECT_DOUBLE_EQ(energy_noise, 0.0);
+    EXPECT_GT(force_noise, 0.0);
+    EXPECT_TRUE(std::isfinite(force_noise));
+    double slot = -1.0;
+    double f_slot[6] = {};
+    double e_slot = 0.0;
+    ASSERT_EQ(eng->force(2, query, z, nullptr, f_slot, &e_slot, &slot),
+              RGPOT_ENGINE_OK)
+        << eng->lastError();
+    EXPECT_DOUBLE_EQ(force_noise, slot);
+
+    const double queries[12] = {0.0, 0.0, 0.0, 1.65, 0.22, 0.0,
+                                0.0, 0.0, 0.0, 0.95, -0.2, 0.0};
+    const double box[9] = {};
+    double f_many[12] = {};
+    double e_many[2] = {};
+    double v_many[2] = {-1.0, -1.0};
+    wrapper.forceBatch(2, 2, queries, z, f_many, e_many, v_many, box);
+    EXPECT_GT(v_many[0], 0.0);
+    EXPECT_GT(v_many[1], 0.0);
+    double slot_batch[2] = {-1.0, -1.0};
+    double f_batch[12] = {};
+    double e_batch[2] = {};
+    ASSERT_EQ(eng->forceBatch(2, 2, queries, z, nullptr, f_batch, e_batch,
+                              slot_batch),
+              RGPOT_ENGINE_OK)
+        << eng->lastError();
+    EXPECT_DOUBLE_EQ(v_many[0], slot_batch[0]);
+    EXPECT_DOUBLE_EQ(v_many[1], slot_batch[1]);
+    EXPECT_EQ(calls, 4);
 }
 
 }  // namespace

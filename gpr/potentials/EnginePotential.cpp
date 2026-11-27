@@ -793,8 +793,9 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
                 throw EngineError(engine->library(), status,
                                   describeStatus(engine->library(), status));
             }
-            // The engine reports one variance scalar; the host's channel for
-            // an oracle's own uncertainty is the force noise.
+            // The engine reports one variance scalar. An exact oracle writes
+            // 0. A surrogate writes its posterior energy variance, and that
+            // is the host's force-noise channel.
             if (energy_noise_rms) *energy_noise_rms = 0.0;
             if (force_noise_rms) *force_noise_rms = variance;
         });
