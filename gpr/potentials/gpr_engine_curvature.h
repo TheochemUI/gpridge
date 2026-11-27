@@ -143,8 +143,10 @@ typedef struct {
 
 /**
  * Extent-checked dense Hessian evaluation at one geometry.
- * positions_len must be at least n_coords (for residual sessions) or 3*nAtoms,
- * and hessian_len at least positions_len * positions_len. Returns 0 on success.
+ * positions_len must be at least n_dof, and hessian_len at least n_dof *
+ * n_dof. n_dof is n_coords when that count is positive, otherwise
+ * 3*nAtoms. A longer positions buffer does not enlarge the
+ * Hessian. Returns 0 on success.
  */
 RGPOT_ENGINE_API int rgpot_engine_hessian_checked(
     RgpotEnginePot *pot, long nAtoms, const double *positions,

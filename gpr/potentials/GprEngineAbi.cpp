@@ -704,7 +704,7 @@ struct ResidualSession {
         for (std::size_t i = 0; i < nd; ++i) {
             if (!std::isfinite(xs[i])) {
                 error_out = "predict_variance: a geometry is not finite";
-                return RGPOT_ENGINE_ERR_EVAL;
+                return RGPOT_ENGINE_ERR_INVALID;
             }
         }
         if (rows_e.empty()) {
@@ -1784,13 +1784,28 @@ try {
         }
         if (pot->residual->phase == RGPOT_GPR_PHASE_SURROGATE) {
             std::string err;
+            // Zero would report the surrogate as exact and floor its
+            // uncertainty. The energy variance is the posterior's; with no
+            // observations the answer is the reference quadratic. Gradient
+            // variance stays on rgpot_engine_predict_variance_checked.
+            if (variance != nullptr && !pot->residual->rows_e.empty()) {
+                std::vector<double> var_g(d);
+                const int vrc = pot->residual->predict_variance(
+                    R.data(), d, 1, variance, 1, var_g.data(), d, err);
+                if (vrc != RGPOT_ENGINE_OK) {
+                    pot->last_error = err;
+                    return vrc;
+                }
+            }
             const int rc =
                 pot->residual->predict(R.data(), 1, energy, forces, err);
             if (rc != RGPOT_ENGINE_OK) {
                 pot->last_error = err;
                 return rc;
             }
-            if (variance != nullptr) *variance = 0.0;
+            if (variance != nullptr && pot->residual->rows_e.empty()) {
+                *variance = 0.0;
+            }
             pot->last_error.clear();
             return RGPOT_ENGINE_OK;
         }
@@ -1910,13 +1925,31 @@ try {
         }
         if (pot->residual->phase == RGPOT_GPR_PHASE_SURROGATE) {
             std::string err;
+            // Same variance rule as rgpot_engine_force: a trained posterior
+            // reports its energy variance, and an untrained reference is 0.
+            if (variances != nullptr && !pot->residual->rows_e.empty()) {
+                std::size_t grad_len = 0;
+                if (!checked_mul_size(n_sys, stride, grad_len)) {
+                    pot->last_error =
+                        "predict_variance: geometry batch length overflows";
+                    return RGPOT_ENGINE_ERR_INVALID;
+                }
+                std::vector<double> var_g(grad_len);
+                const int vrc = pot->residual->predict_variance(
+                    R.data(), coord_count, n_sys, variances, n_sys,
+                    var_g.data(), grad_len, err);
+                if (vrc != RGPOT_ENGINE_OK) {
+                    pot->last_error = err;
+                    return vrc;
+                }
+            }
             const int rc =
                 pot->residual->predict(R.data(), n_sys, energies, forces, err);
             if (rc != RGPOT_ENGINE_OK) {
                 pot->last_error = err;
                 return rc;
             }
-            if (variances != nullptr) {
+            if (variances != nullptr && pot->residual->rows_e.empty()) {
                 std::fill(variances, variances + n_sys, 0.0);
             }
             pot->last_error.clear();
