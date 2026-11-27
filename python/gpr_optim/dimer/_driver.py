@@ -344,6 +344,9 @@ class GPDimer(ObservableDriver):
             profile = resolve_model_profile(self.model_profile)
             if profile is not None:
                 dimer_gp.set_model_profile(profile)
+            from gpr_optim._api import install_dimer_kernel
+
+            install_dimer_kernel(dimer, self.gp, self.init_data)
 
         if max_oracle_calls is not None:
             dimer.set_max_oracle_calls(int(max_oracle_calls))

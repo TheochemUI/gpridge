@@ -255,7 +255,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             warm.observations = io::observationState(*seed).observations;
         if (warm.observations.R.rows() > 0 || warm.has_pair_kernel) {
             result.prior_observations =
-                io::seedSession(session, warm, /*require_identity=*/false);
+                io::seedSession(session, warm, /*require_identity=*/true);
             warm_kernel_pending = warm.has_pair_kernel;
         }
     }

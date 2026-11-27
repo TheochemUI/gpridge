@@ -6453,6 +6453,7 @@ static int runGprn(int argc, char** argv)
         std::cout << "\n";
     }
 
+    bool gp_state_write_failed = false;
     if (writer_rank == 0 && session_owner && session_owner->initialised) {
         try {
             const std::string dir =
@@ -6468,6 +6469,7 @@ static int runGprn(int argc, char** argv)
             }
             provenance << "prior_observations: " << prior_observations << "\n";
         } catch (const std::exception& error) {
+            gp_state_write_failed = true;
             std::cerr << "could not write gp-state.npz: " << error.what()
                       << '\n';
         }
@@ -6548,7 +6550,10 @@ static int runGprn(int argc, char** argv)
     // The search and its communicators leave scope before MpiLifetime
     // finalizes the owned world. Normal process shutdown also releases
     // oracle resources and flushes profiler buffers registered at exit.
-    return (overall_converged || setup_only) && oracle_stencil_ok ? 0 : 2;
+    const int status =
+        (overall_converged || setup_only) && oracle_stencil_ok ? 0 : 2;
+    if (gp_state_write_failed && status == 0) return 1;
+    return status;
 #endif  // USE_READCON
 }
 
