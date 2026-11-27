@@ -26,6 +26,7 @@ struct RgpotEnginePot {
     unsigned long long state = 0;
     unsigned long long hints = 0;
     int last_omp_max_threads = 1;
+    int configured_threads = 1;
 };
 
 namespace {
@@ -105,7 +106,8 @@ int rgpot_engine_force(RgpotEnginePot* pot, long n, const double* x, const int*,
     const int status = evaluate(pot, n, x, f, e);
     if (status == 0 && variance != nullptr) {
         *variance = (pot->k == 999.0)
-                        ? static_cast<double>(pot->last_omp_max_threads)
+                        ? static_cast<double>(10 * pot->configured_threads +
+                                              pot->last_omp_max_threads)
                         : pot->variance;
     }
     return status;
@@ -121,9 +123,11 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long systems, long n,
             evaluate(pot, n, x + 3 * n * s, f + 3 * n * s, e + s);
         if (status != 0) return status;
         if (variances != nullptr) {
-            variances[s] = (pot->k == 999.0)
-                               ? static_cast<double>(pot->last_omp_max_threads)
-                               : pot->variance;
+            variances[s] =
+                (pot->k == 999.0)
+                    ? static_cast<double>(10 * pot->configured_threads +
+                                          pot->last_omp_max_threads)
+                    : pot->variance;
         }
     }
     return 0;
@@ -142,6 +146,14 @@ int rgpot_engine_hint(RgpotEnginePot* pot, const void* msg, size_t len,
         return 1;
     }
     ++pot->hints;
+    return 0;
+}
+
+int rgpot_engine_set_num_threads(RgpotEnginePot* pot, int intra_op,
+                                 int inter_op)
+{
+    if (intra_op < 1 || inter_op != 1) return 2;
+    pot->configured_threads = intra_op;
     return 0;
 }
 

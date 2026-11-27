@@ -127,7 +127,8 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
 /// resolveEngine followed by EnginePotential::open.
 std::unique_ptr<EnginePotential> openEngine(const EngineRequest& request,
                                             std::string& err,
-                                            EngineBinding* binding = nullptr);
+                                            EngineBinding* binding = nullptr,
+                                            int oracle_threads = 1);
 
 /// What a run needs to state about the engine that answered it.
 struct EngineReport {

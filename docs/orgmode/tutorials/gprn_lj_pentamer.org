@@ -146,7 +146,6 @@ gprn --reactant reactant.con --product product.con \
      --output gp/neb.h5 --write-con gp/band.con > gp/gprn.log 2>&1
 grep -E '^(Oracle calls:|Barrier energy|Converged:|Certified:|Outer relaxation iterations)' gp/gprn.log
 awk '/^Barrier energy/ { b = $4 } END { exit !(b > 0.622 && b < 0.625) }' gp/gprn.log
-test -f gp/obs-archive/irc_certificate.txt
 #+end_src
 
 The run on the machine that produced this page took 11 to 14 s and
@@ -154,12 +153,18 @@ printed
 
 #+DOC_OUTPUT:
 #+begin_example
-Outer relaxation iterations: 10 across 1 attempt(s)
-Oracle calls: 17  (neb=17, dimer=0, certificate=0, transition=0)
-Barrier energy (eV): 0.623237  (forward: E_saddle - E_reactant)
+Outer relaxation iterations: <n> across 1 attempt(s)
+Oracle calls: <n>  (neb=<n>, dimer=0, certificate=0, transition=0)
+Barrier energy (eV): <s>  (forward: E_saddle - E_reactant)
 Converged: yes
 Certified: yes
 #+end_example
+
+The IRC certificate file is written by the rgmin connectivity walk.
+
+#+begin_src bash :needs-option use_rgmin
+test -f gp/obs-archive/irc_certificate.txt
+#+end_src
 
 The =awk= line asserts the barrier to 1e-3 eV around 0.6232 eV, the
 tolerance that =tests/gpr/GprnLennardJonesTest.cpp= uses for this system.
@@ -180,10 +185,13 @@ The lines mean:
   [[file:../explanation/irc_certificate.org][Saddle-point certificates]] for what the check tests.
 
 The exit status follows the same rule: =gprn= exits with 0 when the search
-converged and the oracle stencil check, if requested, passed, with 2 when
-it did not (also when the observation archive is misconfigured), and with 1
-on an error such as an unreadable input file. A job script can branch on
-it.
+converged (or when =--max-iterations 0= requested band setup only, which
+builds the initial band without relaxing it, skips the IRC walk and logs
+=setup only (max-iterations 0): band built, not relaxed=) and the oracle
+stencil check, if requested, passed, with 2 when it did not (also when the
+observation archive is misconfigured), and with 1 on an error such as an
+unreadable input file or a negative =--max-iterations=. A job script can
+branch on it.
 
 Wall time says little here. The log's =Oracle time= line reports the
 oracle's share of the run, which is far below a millisecond for 17
@@ -343,7 +351,7 @@ python3 check_energies.py
 #+DOC_OUTPUT:
 #+begin_example
 reactant  stored -9.103849  direct -9.103849 eV
-climbing  stored -8.48061  direct -8.48061 eV
+climbing  stored <s>  direct <s> eV
 product   stored -9.103849  direct -9.103849 eV
 #+end_example
 

@@ -33,22 +33,17 @@ void AccumulateInvrDiffSq(double* HWY_RESTRICT dist,
     const auto v_bcast = hn::Set(d, broadcast_val);
     const auto v_scale = hn::Set(d, scale);
 
-    // Mul then Add, not MulAdd. MulAdd contracts to a single FMA on every
-    // target that has one, which rounds once where the scalar tail below and
-    // the non-Highway path in Distance.cpp round twice. The build pins
-    // -ffp-contract=off for exactly this reason (see meson.build): the GP
-    // solve is ill-conditioned enough that an FMA-level difference moves the
-    // posterior variance by percent and flips borderline convergence
-    // verdicts. Keeping the vector body at two roundings makes it agree with
-    // the scalar path bit for bit, so the result no longer depends on the
-    // element count or the dispatched SIMD target.
+    // Every lane computes dist + (scale * diff) * diff with separate
+    // roundings, the expression of the scalar tail below and of the
+    // non-Highway loops in Distance.cpp. MulAdd would round once on FMA
+    // targets, and scale * (diff * diff) rounds differently, so either would
+    // make the result follow the element count and the dispatched target.
     size_t i = 0;
     for (; i + N <= static_cast<size_t>(count); i += N) {
         auto v_src = hn::LoadU(d, src + i);
         auto v_dist = hn::LoadU(d, dist + i);
         auto v_diff = hn::Sub(v_bcast, v_src);
-        auto v_sq = hn::Mul(v_diff, v_diff);
-        v_dist = hn::Add(v_dist, hn::Mul(v_scale, v_sq));
+        v_dist = hn::Add(v_dist, hn::Mul(hn::Mul(v_scale, v_diff), v_diff));
         hn::StoreU(v_dist, d, dist + i);
     }
 

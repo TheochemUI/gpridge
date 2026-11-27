@@ -395,6 +395,80 @@ TEST(GprnCliTest, UnknownModelProfileNamesTheFlag)
                 "--gp-model-profile");
 }
 
+TEST(GprnCliTest, NegativeMaxIterationsAreRejected)
+{
+    EXPECT_EXIT(([] {
+                    std::array<char*, 8> argv = {
+                        const_cast<char*>("gprn"),
+                        const_cast<char*>("--reactant"),
+                        const_cast<char*>("r.con"),
+                        const_cast<char*>("--product"),
+                        const_cast<char*>("p.con"),
+                        const_cast<char*>("--max-iterations"),
+                        const_cast<char*>("-1"),
+                        const_cast<char*>("--dump-cli-args"),
+                    };
+                    (void)parseCli(argv.size(), argv.data());
+                }()),
+                ::testing::ExitedWithCode(1),
+                "--max-iterations must be nonnegative");
+}
+
+TEST(GprnCliTest, ZeroMaxIterationsIsAccepted)
+{
+    std::array<char*, 8> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--max-iterations"),
+        const_cast<char*>("0"),     const_cast<char*>("--dump-cli-args"),
+    };
+    EXPECT_EQ(parseCli(argv.size(), argv.data()).max_iterations, 0);
+}
+
+TEST(GprnCliTest, NewtonAgreementRejectsNegativeAndNonFinite)
+{
+    auto parsed = [](const char* value) {
+        std::array<char*, 8> argv = {
+            const_cast<char*>("gprn"),
+            const_cast<char*>("--reactant"),
+            const_cast<char*>("r.con"),
+            const_cast<char*>("--product"),
+            const_cast<char*>("p.con"),
+            const_cast<char*>("--neb-lbfgs-newton-agreement"),
+            const_cast<char*>(value),
+            const_cast<char*>("--dump-cli-args"),
+        };
+        return parseCli(static_cast<int>(argv.size()), argv.data());
+    };
+    for (const char* bad: {"-1", "nan"}) {
+        SCOPED_TRACE(bad);
+        EXPECT_THROW(parsed(bad), std::invalid_argument);
+    }
+    EXPECT_DOUBLE_EQ(parsed("0").lbfgs_newton_agreement, 0.0);
+    EXPECT_DOUBLE_EQ(parsed("1.25").lbfgs_newton_agreement, 1.25);
+}
+
+TEST(GprnCliTest, NewtonAgreementRoundTrip)
+{
+    std::array<char*, 8> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--neb-lbfgs-newton-agreement"),
+        const_cast<char*>("1.25"),
+        const_cast<char*>("--dump-cli-args"),
+    };
+    const auto cli = parseCli(static_cast<int>(argv.size()), argv.data());
+    EXPECT_DOUBLE_EQ(cli.lbfgs_newton_agreement, 1.25);
+    bool printed = false;
+    for (const auto& line: cliArgLines(cli)) {
+        if (line == "lbfgs_newton_agreement=1.25") printed = true;
+    }
+    EXPECT_TRUE(printed);
+}
+
 #ifndef USE_CAPNP
 TEST(GprnCliTest, ConfigIsRejectedBeforeDumpWithoutCapnp)
 {
@@ -1165,7 +1239,8 @@ TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
 {
     // An omitted --hyperparameter-mode on the extended profile must not
     // select INLA. That Newton Hessian is the stall on the larger cells.
-    // The publication command is rgmin:lbfgs, and that is the unset default.
+    // With rgmin the publication command is rgmin:lbfgs. Without it the
+    // omission is builtin SCG, the solver that build has.
     std::array<char*, 5> argv = {
         const_cast<char*>("gprn"),
         const_cast<char*>("--reactant"),
@@ -1179,11 +1254,14 @@ TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
     LoadedFrame frame;
     gpr::neb::GPNEBConfig config;
     applyCliToNebConfig(cli, frame, frame, config);
+#ifdef USE_RGMIN
     EXPECT_EQ(config.hyperparameter_mode,
               gpr::HyperparameterOptimizationMode::RGMIN_OPT);
-#ifdef USE_RGMIN
     EXPECT_TRUE(config.rgmin_method_set);
     EXPECT_EQ(config.rgmin_method, RGMIN_LBFGS);
+#else
+    EXPECT_EQ(config.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::SCG);
 #endif
 }
 
@@ -1247,7 +1325,7 @@ TEST(GprnCliTest, AnnealStageIsCompiledByDefault)
 #ifdef USE_ANNEAL
     SUCCEED();
 #else
-    FAIL() << "use_anneal is enabled in meson_options.txt";
+    FAIL() << "auto use_anneal follows use_rgmin; this build has rgmin";
 #endif
 }
 

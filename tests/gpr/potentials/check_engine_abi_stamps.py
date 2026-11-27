@@ -139,36 +139,51 @@ def stamp_macros(path: Path) -> tuple[int, int, int]:
 
 
 def main() -> int:
-    if len(sys.argv) not in (4, 5):
+    argv = sys.argv[1:]
+    checker: str | None = None
+    if len(argv) >= 2 and argv[0] == "--checker":
+        checker = argv[1]
+        argv = argv[2:]
+    if len(argv) not in (3, 4):
         print(
-            "usage: check_engine_abi_stamps.py BUILD_ROOT NM PINNED_HEADER "
-            "[HOST_HEADER]",
+            "usage: check_engine_abi_stamps.py [--checker PATH] "
+            "BUILD_ROOT NM PINNED_HEADER [HOST_HEADER]",
             file=sys.stderr,
         )
         return 2
-    expected = stamp_macros(Path(sys.argv[3]))
-    if len(sys.argv) == 5:
-        host = stamp_macros(Path(sys.argv[4]))
+    expected = stamp_macros(Path(argv[2]))
+    if len(argv) == 4:
+        host = stamp_macros(Path(argv[3]))
         if host != expected:
             print(
-                f"{sys.argv[4]}: stamp is {host}, pinned header {sys.argv[3]} "
+                f"{argv[3]}: stamp is {host}, pinned header {argv[2]} "
                 f"is {expected}",
                 file=sys.stderr,
             )
             return 1
-        mismatch = declaration_mismatch(Path(sys.argv[3]), Path(sys.argv[4]))
+        mismatch = declaration_mismatch(Path(argv[2]), Path(argv[3]))
         if mismatch:
             print(mismatch, file=sys.stderr)
             return 1
-    build_root = Path(sys.argv[1])
+    build_root = Path(argv[0])
     candidates = sorted(
         path
         for path in build_root.rglob("*.so")
-        if path.name in ENGINE_LIBRARIES and exports_engine_abi(path, sys.argv[2])
+        if path.name in ENGINE_LIBRARIES and exports_engine_abi(path, argv[1])
     )
     if not candidates:
         print("no rgpot engine plugins found", file=sys.stderr)
         return 2
+
+    if checker is not None:
+        result = subprocess.run(
+            [checker, *(str(path) for path in candidates)],
+            check=False,
+        )
+        if result.returncode == 0:
+            for library in candidates:
+                print(f"{library}: ok")
+        return result.returncode
 
     failed = False
     for library in candidates:

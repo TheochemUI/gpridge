@@ -1106,7 +1106,9 @@ TEST(AtomicInducingPosteriorTest, EigenThreadSettingsPreserveCompactArithmetic)
     expected.R = data.R;
     model.calculatePotential(expected);
     Eigen::setNbThreads(4);
+    const int expected_threads = Eigen::nbThreads();
     const auto threaded = model.evaluate(theta);
+    EXPECT_EQ(Eigen::nbThreads(), expected_threads);
     EXPECT_EQ(std::memcmp(&single.value, &threaded.value, sizeof(double)), 0);
     expectIdentical(single.gradient, threaded.gradient);
     ASSERT_TRUE(model.fit(theta));
@@ -1115,6 +1117,22 @@ TEST(AtomicInducingPosteriorTest, EigenThreadSettingsPreserveCompactArithmetic)
     model.calculatePotential(actual);
     expectIdentical(actual.E, expected.E);
     expectIdentical(actual.G, expected.G);
+
+    std::vector<std::future<AtomicInducingPosterior::Objective>> workers;
+    for (int worker = 0; worker < 4; ++worker) {
+        workers.push_back(std::async(std::launch::async, [&]() {
+            AtomicInducingPosterior local;
+            local.prepare(data, sparse, inducing);
+            const auto out = local.evaluate(theta);
+            EXPECT_EQ(Eigen::nbThreads(), expected_threads);
+            return out;
+        }));
+    }
+    for (auto& future: workers) {
+        const auto out = future.get();
+        EXPECT_EQ(std::memcmp(&single.value, &out.value, sizeof(double)), 0);
+        expectIdentical(single.gradient, out.gradient);
+    }
 }
 
 TEST(AtomicInducingPosteriorTest,
@@ -1681,7 +1699,7 @@ TEST(AtomicInducingPosteriorTest,
         gpr::linalg::configureLinalgThreads(threads);
         EXPECT_EQ(Eigen::nbThreads(), 1);
 #ifdef GPR_HAVE_OPENBLAS
-        EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
 #endif
         const auto actual = distributed.evaluate(theta);
         EXPECT_EQ(std::memcmp(&expected.value, &actual.value, sizeof(double)),

@@ -542,6 +542,65 @@ static T cast_param(const std::string &key, nb::handle value,
   }
 }
 
+// A null stride pointer is DLPack's packed C order. A dimension of length 1
+// may carry any stride.
+template <typename T>
+static bool
+ndarray_is_c_contiguous(const nb::ndarray<const T, nb::numpy> &arr) {
+  const int64_t *strides = arr.stride_ptr();
+  if (strides == nullptr || arr.ndim() == 0)
+    return true;
+  int64_t expect = 1;
+  for (size_t axis = arr.ndim(); axis-- > 0;) {
+    if (arr.shape(axis) > 1 && strides[axis] != expect)
+      return false;
+    expect *= static_cast<int64_t>(arr.shape(axis));
+  }
+  return true;
+}
+
+// data()[i] is element i only for a packed C-order buffer. A transpose, a
+// slice, or a reversed view has another stride, and a negative stride makes
+// a linear read step off the allocation.
+template <typename T>
+static void copy_ndarray_packed(const nb::ndarray<const T, nb::numpy> &arr,
+                                T *dst) {
+  const size_t n = arr.size();
+  if (n == 0)
+    return;
+  if (ndarray_is_c_contiguous(arr)) {
+    std::copy_n(arr.data(), n, dst);
+    return;
+  }
+  const size_t ndim = arr.ndim();
+  std::vector<size_t> index(ndim, 0);
+  const T *base = arr.data();
+  for (size_t item = 0; item < n; ++item) {
+    int64_t offset = 0;
+    for (size_t axis = 0; axis < ndim; ++axis)
+      offset += static_cast<int64_t>(index[axis]) * arr.stride(axis);
+    dst[item] = base[offset];
+    for (size_t axis = ndim; axis-- > 0;) {
+      if (++index[axis] < arr.shape(axis))
+        break;
+      index[axis] = 0;
+    }
+  }
+}
+
+// storage owns a copy when arr is not packed. The returned pointer is
+// arr.data() otherwise, so arr must outlive it.
+template <typename T>
+static const T *
+borrow_ndarray_packed(const nb::ndarray<const T, nb::numpy> &arr,
+                      std::vector<T> &storage) {
+  if (ndarray_is_c_contiguous(arr))
+    return arr.size() == 0 ? nullptr : arr.data();
+  storage.resize(arr.size());
+  copy_ndarray_packed(arr, storage.data());
+  return storage.data();
+}
+
 // Helper: copy from a numpy-compatible object into a C array
 template <typename T, std::size_t N>
 static void copy_array_from_py(const std::string &key, T (&dst)[N],
@@ -560,9 +619,7 @@ static void copy_array_from_py(const std::string &key, T (&dst)[N],
                                               "': expected array of size " +
                                               std::to_string(N) + ", got " +
                                               std::to_string(arr.size()));
-  const T *ptr = arr.data();
-  for (std::size_t i = 0; i < N; ++i)
-    dst[i] = ptr[i];
+  copy_ndarray_packed(arr, dst);
 }
 
 // Build InputParameters from a Python dict (internal helper, not exposed)
@@ -904,12 +961,7 @@ struct PyRgPotAdapter {
       throw nb::value_error("from_rgpot: forces must have shape (N, 3)");
 
     rgpot::types::AtomMatrix forces(n, 3);
-    const double *src = forces_nd.data();
-    for (size_t i = 0; i < n; ++i) {
-      forces(i, 0) = src[3 * i];
-      forces(i, 1) = src[3 * i + 1];
-      forces(i, 2) = src[3 * i + 2];
-    }
+    copy_ndarray_packed(forces_nd, forces.data());
 
     const double energy_variance =
         arity >= 3 ? nb::cast<double>(result[2]) : 0.0;
@@ -968,11 +1020,18 @@ call_wrapper_force(pot::PotentialWrapper &pot,
                   "atomic_numbers must have shape (N,)");
   if (box.size() != 9)
     raise_gpridge("InvalidArgumentError", "box must have 9 elements");
+  std::vector<double> positions_packed, box_packed;
+  std::vector<int> atomic_numbers_packed;
+  const double *positions_ptr =
+      borrow_ndarray_packed(positions, positions_packed);
+  const int *atomic_numbers_ptr =
+      borrow_ndarray_packed(atomic_numbers, atomic_numbers_packed);
+  const double *box_ptr = borrow_ndarray_packed(box, box_packed);
   OwnedForcesMatrix forces =
       OwnedForcesMatrix::Zero(static_cast<Eigen::Index>(n), 3);
   double energy = 0.0;
-  pot.force(static_cast<long>(n), positions.data(), atomic_numbers.data(),
-            forces.data(), &energy, nullptr, box.data());
+  pot.force(static_cast<long>(n), positions_ptr, atomic_numbers_ptr,
+            forces.data(), &energy, nullptr, box_ptr);
   if (!std::isfinite(energy) || !forces.allFinite())
     throw OracleFailure("oracle returned non-finite energy or forces");
   return {energy, std::move(forces)};
@@ -993,14 +1052,21 @@ call_wrapper_force_with_uncertainty(
                   "atomic_numbers must have shape (N,)");
   if (box.size() != 9)
     raise_gpridge("InvalidArgumentError", "box must have 9 elements");
+  std::vector<double> positions_packed, box_packed;
+  std::vector<int> atomic_numbers_packed;
+  const double *positions_ptr =
+      borrow_ndarray_packed(positions, positions_packed);
+  const int *atomic_numbers_ptr =
+      borrow_ndarray_packed(atomic_numbers, atomic_numbers_packed);
+  const double *box_ptr = borrow_ndarray_packed(box, box_packed);
   OwnedForcesMatrix forces =
       OwnedForcesMatrix::Zero(static_cast<Eigen::Index>(n), 3);
   double energy = 0.0;
   double energy_noise_rms = 0.0;
   double force_noise_rms = 0.0;
-  pot.forceWithUncertainty(static_cast<long>(n), positions.data(),
-                           atomic_numbers.data(), forces.data(), &energy,
-                           &energy_noise_rms, &force_noise_rms, box.data());
+  pot.forceWithUncertainty(static_cast<long>(n), positions_ptr,
+                           atomic_numbers_ptr, forces.data(), &energy,
+                           &energy_noise_rms, &force_noise_rms, box_ptr);
   if (!std::isfinite(energy) || !forces.allFinite())
     throw OracleFailure("oracle returned non-finite energy or forces");
   return {energy, std::move(forces), energy_noise_rms, force_noise_rms};
@@ -1024,9 +1090,9 @@ call_rgpot_gp(pot::GprMeanPotential &pot,
   rgpot::types::AtomMatrix rg_positions(n, 3);
   std::vector<int> rg_atomic_numbers(n);
   std::array<std::array<double, 3>, 3> rg_box{};
-  std::copy_n(positions.data(), 3 * n, rg_positions.data());
-  std::copy_n(atomic_numbers.data(), n, rg_atomic_numbers.data());
-  std::copy_n(box.data(), 9, rg_box.front().data());
+  copy_ndarray_packed(positions, rg_positions.data());
+  copy_ndarray_packed(atomic_numbers, rg_atomic_numbers.data());
+  copy_ndarray_packed(box, rg_box.front().data());
   auto [energy, rg_forces, variance] = static_cast<rgpot::PotentialBase &>(pot)(
       rg_positions, rg_atomic_numbers, rg_box);
   OwnedForcesMatrix forces(static_cast<Eigen::Index>(n), 3);
@@ -1053,8 +1119,11 @@ initialize_atoms_config(gpr::AtomsConfiguration &atoms_config,
 
   // Set per-atom type field
   atoms_config.type.resize(1, N);
+  std::vector<gpr::Index_t> atom_types_packed;
+  const gpr::Index_t *atom_types_ptr =
+      borrow_ndarray_packed(atom_types, atom_types_packed);
   for (Eigen::Index i = 0; i < N; ++i)
-    atoms_config.type(0, i) = atom_types.data()[i];
+    atoms_config.type(0, i) = atom_types_ptr[i];
 
   gpr::Index_t n_mov = atoms_config.countMovingAtoms();
   gpr::Index_t n_fro = static_cast<gpr::Index_t>(N) - n_mov;
@@ -1403,9 +1472,7 @@ static std::array<double, 9> extract_box_9(nb::handle box_obj) {
   auto nd = nb::cast<nb::ndarray<const double, nb::numpy>>(box_obj);
   if (nd.size() != 9)
     raise_gpridge("InvalidArgumentError", "box must have 9 elements");
-  const double *p = nd.data();
-  for (size_t i = 0; i < 9; ++i)
-    arr[i] = p[i];
+  copy_ndarray_packed(nd, arr.data());
   return arr;
 }
 
@@ -1950,13 +2017,17 @@ NB_MODULE(_core, m) {
               nb::object result = fn(pos, atnrs, forces_py, box_arr);
               double energy = nb::cast<double>(result);
 
-              // Ensure forces reach the C++ buffer. The memcpy is a
-              // harmless no-op when nanobind exports a view of F; if
-              // DLPack produces a copy, this writes the forces back.
+              // Ensure forces reach the C++ buffer. data() is F when
+              // nanobind exports a view of F. A DLPack copy is written
+              // back in logical element order.
               auto f_out =
                   nb::cast<nb::ndarray<const double, nb::numpy>>(forces_py);
-              if (f_out.data() != F)
-                std::memcpy(F, f_out.data(), sizeof(double) * 3 * n);
+              if (f_out.data() != F) {
+                if (f_out.size() != 3 * n)
+                  throw nb::value_error(
+                      "PotentialWrapper: forces must keep shape (N, 3)");
+                copy_ndarray_packed(f_out, F);
+              }
 
               if (U)
                 *U = energy;
@@ -3903,6 +3974,10 @@ NB_MODULE(_core, m) {
       .def_rw("lbfgs_angle_reset", &gpr::neb::GPNEBConfig::lbfgs_angle_reset)
       .def_rw("lbfgs_distance_reset",
               &gpr::neb::GPNEBConfig::lbfgs_distance_reset)
+      .def_rw("lbfgs_newton_agreement",
+              &gpr::neb::GPNEBConfig::lbfgs_newton_agreement,
+              "Force residual (eV/A) above which the curvature cap keeps "
+              "the configured band trust. Default 2.")
       .def_rw("reparam_period", &gpr::neb::GPNEBConfig::reparam_period)
       .def_rw("reparam_tol", &gpr::neb::GPNEBConfig::reparam_tol)
       .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)
@@ -4622,6 +4697,7 @@ NB_MODULE(_core, m) {
          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
          int n_images,
          const gpr::neb::GPNEBConfig &config) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -4643,11 +4719,16 @@ NB_MODULE(_core, m) {
         if (stencil_rc != GPR_SUCCESS)
           raise_for_c_status(stencil_rc);
         const gpr_neb_config_t c_cfg = to_c_neb_config(config);
+        std::vector<int> atomic_numbers_packed;
+        std::vector<double> box_packed;
+        const int *atomic_numbers_ptr =
+            borrow_ndarray_packed(atomic_numbers, atomic_numbers_packed);
+        const double *box_ptr = borrow_ndarray_packed(box, box_packed);
         gpr_neb_t raw = nullptr;
         {
           nb::gil_scoped_release release;
           raw = gpr_neb_search_potential(
-              cpot.get(), atomic_numbers.data(), box.data(), initial.data(),
+              cpot.get(), atomic_numbers_ptr, box_ptr, initial.data(),
               final_state.data(), n_coords, n_images, &c_cfg);
         }
         if (!raw) {
@@ -4668,6 +4749,7 @@ NB_MODULE(_core, m) {
          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
          int n_images, const gpr::neb::GPNEBConfig &config, nb::object box,
          nb::object gp_params) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -4742,6 +4824,7 @@ NB_MODULE(_core, m) {
          const Eigen::VectorXd &final_state, int n_images,
          nb::object atoms_config, nb::object box, nb::object config,
          nb::object local_config) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -4802,6 +4885,7 @@ NB_MODULE(_core, m) {
          const Eigen::VectorXd &final_state, int n_images,
          nb::object atomic_numbers, nb::object box, nb::object atoms_config,
          nb::object config, nb::object local_config) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -4815,7 +4899,8 @@ NB_MODULE(_core, m) {
         if (!atomic_numbers.is_none()) {
           auto z_nd =
               nb::cast<nb::ndarray<const int, nb::numpy>>(atomic_numbers);
-          z.assign(z_nd.data(), z_nd.data() + z_nd.size());
+          z.resize(z_nd.size());
+          copy_ndarray_packed(z_nd, z.data());
           z_ptr = z.data();
         }
         std::array<double, 9> box_arr{};
@@ -4874,6 +4959,7 @@ NB_MODULE(_core, m) {
          const Eigen::VectorXd &final_state, int n_images,
          nb::object atoms_config, nb::object box, nb::object periodic_config,
          nb::object local_config) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -4929,6 +5015,7 @@ NB_MODULE(_core, m) {
          nb::object atomic_numbers, nb::object box, nb::object atoms_config,
          nb::object periodic_config,
          nb::object local_config) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -4942,7 +5029,8 @@ NB_MODULE(_core, m) {
         if (!atomic_numbers.is_none()) {
           auto z_nd =
               nb::cast<nb::ndarray<const int, nb::numpy>>(atomic_numbers);
-          z.assign(z_nd.data(), z_nd.data() + z_nd.size());
+          z.resize(z_nd.size());
+          copy_ndarray_packed(z_nd, z.data());
           z_ptr = z.data();
         }
         std::array<double, 9> box_arr{};
@@ -5074,6 +5162,8 @@ NB_MODULE(_core, m) {
         auto policy_holder = hold_policy(std::move(policy));
         if (policy_holder)
           config.training_policy = &(*policy_holder);
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
         gpr::neb::NEBOracle cpp_oracle =
             [&py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {
@@ -5273,6 +5363,8 @@ NB_MODULE(_core, m) {
         auto policy_holder = hold_policy(std::move(policy));
         if (policy_holder)
           config.training_policy = &(*policy_holder);
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
         gpr::neb::NEBOracle cpp_oracle =
             [&py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {
@@ -5331,6 +5423,10 @@ NB_MODULE(_core, m) {
       "Select the distributed factorization, process-wide: 'reproducible'\n"
       "(tile-ordered kernels, the same bits at every rank and thread count;\n"
       "the default) or 'library' (ScaLAPACK/SLATE with threaded BLAS).\n"
+      "The HS-SVD kernel eigensolve runs Eigen's self-adjoint solver on the\n"
+      "host in both modes. Library mode uses cuSOLVER at one rank when a GPU\n"
+      "is present, and ScaLAPACK pdsyev from order 1 across ranks when\n"
+      "unconstrained reductions are enabled.\n"
       "gp_neb and run_ocineb take theirs from GPNEBConfig.linalg_mode.\n"
       "Raises ValueError for any other name.");
   m.def(
@@ -5604,6 +5700,8 @@ NB_MODULE(_core, m) {
         // not reach a later C search on this thread.
         const gpr::capi::detail::MinimizeRequestScope request_scope;
         auto policy_holder = hold_policy(std::move(policy));
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
         gpr::optim::OracleFn cpp_oracle = [&py_oracle](const Eigen::VectorXd &x)
             -> std::pair<double, Eigen::VectorXd> {
           nb::gil_scoped_acquire acquire;

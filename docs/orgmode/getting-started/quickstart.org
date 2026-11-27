@@ -69,7 +69,6 @@ gprn --reactant reactant.con --product product.con \
      --output neb.h5 --write-con band.con > gprn.log 2>&1
 grep -E '^(Converged|Certified|Oracle calls|Barrier energy).*:' gprn.log
 grep -q '^Converged: yes' gprn.log
-test -s obs-archive/irc_certificate.txt
 #+end_src
 
 The flags, one by one:
@@ -96,11 +95,17 @@ representative run prints:
 
 #+DOC_OUTPUT:
 #+begin_example
-Oracle calls: 17  (neb=17, dimer=0, certificate=0, transition=0)
-Barrier energy (eV): 0.623237  (forward: E_saddle - E_reactant)
+Oracle calls: <n>  (neb=<n>, dimer=0, certificate=0, transition=0)
+Barrier energy (eV): <s>  (forward: E_saddle - E_reactant)
 Converged: yes
 Certified: yes
 #+end_example
+
+The IRC certificate file is written by the rgmin connectivity walk.
+
+#+begin_src bash :needs-option use_rgmin
+test -s obs-archive/irc_certificate.txt
+#+end_src
 
 The oracle-call count in your run can differ with the build and the
 hardware. Run the quickstart in an empty directory: if =obs-archive/=
