@@ -14,6 +14,11 @@ _Static_assert(sizeof(gpr_model_config_t) == 120,
                "gpr_model_config_t must remain 120 bytes since ABI 1.19");
 _Static_assert(offsetof(gpr_model_config_t, use_hssvd_backend) == 112,
                "use_hssvd_backend must stay at offset 112");
+_Static_assert(sizeof(gpr_model_config_v15_t) == 128,
+               "gpr_model_config_v15_t must remain 128 bytes");
+_Static_assert(offsetof(gpr_model_config_v15_t, hyperparameter_optimizer) ==
+                   120,
+               "hyperparameter_optimizer must stay at offset 120");
 
 enum {
     LAYOUT_ATOMS_CONFIG = 0,
@@ -38,7 +43,8 @@ enum {
     LAYOUT_HTST_HALF = 19,
     LAYOUT_FES_CONFIG = 20,
     LAYOUT_FES_RATE_CONFIG = 21,
-    LAYOUT_FES_RATE_REPORT = 22
+    LAYOUT_FES_RATE_REPORT = 22,
+    LAYOUT_MODEL_CONFIG_V15 = 23
 };
 
 size_t gpr_layout_sizeof(int which);
@@ -93,6 +99,8 @@ size_t gpr_layout_sizeof(int which)
             return sizeof(gpr_fes_rate_config_t);
         case LAYOUT_FES_RATE_REPORT:
             return sizeof(gpr_fes_rate_report_t);
+        case LAYOUT_MODEL_CONFIG_V15:
+            return sizeof(gpr_model_config_v15_t);
         default:
             return 0;
     }
@@ -149,6 +157,8 @@ size_t gpr_layout_last_offset(int which)
             return offsetof(gpr_fes_rate_config_t, saddle_tolerance);
         case LAYOUT_FES_RATE_REPORT:
             return offsetof(gpr_fes_rate_report_t, saddle_gradient_norm);
+        case LAYOUT_MODEL_CONFIG_V15:
+            return offsetof(gpr_model_config_v15_t, hyperparameter_optimizer);
         default:
             return 0;
     }

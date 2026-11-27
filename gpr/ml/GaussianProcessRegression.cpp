@@ -213,11 +213,25 @@ GaussianProcessRegression::GaussianProcessRegression(
 }
 
 #ifdef USE_RGMIN
+namespace {
+
+// The active mode owns the dense-NLML switch. A Newton or RFO method
+// selects it only while RGMIN_OPT is the mode; every other mode clears it.
+bool modeOwnsExactNewton(HyperparameterOptimizationMode mode,
+                         rgmin_method_t method) noexcept
+{
+    return mode == HyperparameterOptimizationMode::RGMIN_OPT &&
+           (method == RGMIN_NEWTON || method == RGMIN_RFO);
+}
+
+}  // namespace
+
 void GaussianProcessRegression::setRgminMethod(rgmin_method_t method) noexcept
 {
     rgmin_method_ = method;
     rgmin_method_set_ = true;
-    rgmin_exact_newton_ = method == RGMIN_NEWTON || method == RGMIN_RFO;
+    rgmin_exact_newton_ =
+        modeOwnsExactNewton(hyperparameter_optimization_mode_, method);
     if (auto* optimizer =
             std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer))
         optimizer->setMethod(method);
@@ -225,16 +239,17 @@ void GaussianProcessRegression::setRgminMethod(rgmin_method_t method) noexcept
 
 void GaussianProcessRegression::setRgminExactNewton(bool enabled) noexcept
 {
-    rgmin_exact_newton_ = enabled;
     if (enabled) {
         rgmin_method_ = RGMIN_RFO;
         rgmin_method_set_ = true;
     } else if (rgmin_method_ == RGMIN_NEWTON || rgmin_method_ == RGMIN_RFO) {
         rgmin_method_ = RGMIN_LBFGS;
     }
+    rgmin_exact_newton_ =
+        modeOwnsExactNewton(hyperparameter_optimization_mode_, rgmin_method_);
     if (auto* optimizer =
             std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer))
-        optimizer->setExactNewton(enabled);
+        optimizer->setExactNewton(rgmin_exact_newton_);
 }
 #endif
 
@@ -267,14 +282,16 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
         optimizer_state_->optimizer.emplace<funcmin::RgminOpt>();
         auto& optimizer =
             std::get<funcmin::RgminOpt>(optimizer_state_->optimizer);
-        optimizer.setMethod(mode == HyperparameterOptimizationMode::RGMIN_OPT &&
-                                    rgmin_method_set_
-                                ? rgmin_method_
-                                : RGMIN_LBFGS);
-        optimizer.setExactNewton(
+        const rgmin_method_t method =
             mode == HyperparameterOptimizationMode::RGMIN_OPT &&
-            rgmin_exact_newton_);
+                    rgmin_method_set_
+                ? rgmin_method_
+                : RGMIN_LBFGS;
+        rgmin_exact_newton_ = modeOwnsExactNewton(mode, method);
+        optimizer.setMethod(method);
+        optimizer.setExactNewton(rgmin_exact_newton_);
     } else {
+        rgmin_exact_newton_ = false;
         optimizer_state_->optimizer.emplace<funcmin::RgminScg>();
     }
 #else

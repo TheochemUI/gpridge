@@ -301,11 +301,12 @@ double SexpatCF::calculateLogPrior()
             // A positive scale with a non-positive nu is a stored illegal
             // prior. Reject it here, before the density, so the value,
             // gradient and curvature paths share one error. A non-positive
-            // scale leaves that prior off.
-            if (!(prior_parameters_sqrtt.getNu() > 0.0))
+            // scale leaves that prior off. +Inf passes a bare (nu > 0) test.
+            const double nu = prior_parameters_sqrtt.getNu();
+            if (!std::isfinite(nu) || !(nu > 0.0))
                 throw std::invalid_argument(
                     "sqrt-t prior nu must be positive and finite (got " +
-                    std::to_string(prior_parameters_sqrtt.getNu()) + ")");
+                    std::to_string(nu) + ")");
             lp = prior_sqrtt.calculateLogPrior(magn_sigma2) +
                  numerics::log(magnSigma2);
         }
@@ -426,8 +427,10 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         lpg.resize(1, 1 + num_length_scales);
         const bool lognormal_magn = use_lognormal_magn_prior_ &&
                                     prior_parameters_lognormal.getS2() > 0.0;
-        const bool sqrtt_magn = prior_parameters_sqrtt.getS2() > 0.0 &&
-                                prior_parameters_sqrtt.getNu() > 0.0;
+        const double sqrtt_nu = prior_parameters_sqrtt.getNu();
+        const bool sqrtt_nu_ok = std::isfinite(sqrtt_nu) && sqrtt_nu > 0.0;
+        const bool sqrtt_magn =
+            prior_parameters_sqrtt.getS2() > 0.0 && sqrtt_nu_ok;
         if (lognormal_magn) {
             if (!(magnSigma2 > 0.0) || !std::isfinite(magnSigma2)) {
                 lpg(0, 0) = 0.0;
@@ -441,11 +444,10 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
             const FieldMatrixd magn_gradient =
                 prior_sqrtt.calculateLogPriorGradient(magn_sigma2);
             lpg(0, 0) = magn_gradient(0, 0) * magnSigma2 + 1.0;
-        } else if (prior_parameters_sqrtt.getS2() > 0.0 &&
-                   !(prior_parameters_sqrtt.getNu() > 0.0)) {
+        } else if (prior_parameters_sqrtt.getS2() > 0.0 && !sqrtt_nu_ok) {
             throw std::invalid_argument(
                 "sqrt-t prior nu must be positive and finite (got " +
-                std::to_string(prior_parameters_sqrtt.getNu()) + ")");
+                std::to_string(sqrtt_nu) + ")");
         } else {
             lpg(0, 0) = 0.0;
         }
@@ -2641,14 +2643,15 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
 
     const bool lognormal_magn =
         use_lognormal_magn_prior_ && prior_parameters_lognormal.getS2() > 0.0;
+    const double sqrtt_nu = prior_sqrtt.getNu();
     if (!lognormal_magn && prior_sqrtt.getS2() > 0.0 &&
-        !(prior_sqrtt.getNu() > 0.0)) {
+        (!std::isfinite(sqrtt_nu) || !(sqrtt_nu > 0.0))) {
         throw std::invalid_argument(
             "sqrt-t prior nu must be positive and finite (got " +
-            std::to_string(prior_sqrtt.getNu()) + ")");
+            std::to_string(sqrtt_nu) + ")");
     }
     const bool sqrtt_magn = !use_lognormal_magn_prior_ &&
-                            prior_sqrtt.getNu() > 0.0 &&
+                            std::isfinite(sqrtt_nu) && sqrtt_nu > 0.0 &&
                             prior_sqrtt.getS2() > 0.0;
     if ((lognormal_magn || sqrtt_magn) &&
         (!(magnSigma2 > 0.0) || !std::isfinite(magnSigma2))) {

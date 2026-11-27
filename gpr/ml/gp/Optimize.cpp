@@ -355,6 +355,9 @@ struct CanonicalDistributedMapObjective {
                               const EigenMatrix& x, const Eigen::VectorXd& y,
                               int parameters, Eigen::MatrixXd& hessian)
     {
+        if (!rank_consistent_exact)
+            return gp.assembleExactHessian(x_ind, x, y, parameters, hessian);
+
         const auto process_group = gp.mpiContext();
         // Use the rank-local dense oracle on every rank, then publish rank
         // zero's matrix value. Its operation order is independent of the
@@ -3371,7 +3374,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         st.initialize();
         if (st.nprocs() > 1) {
             CanonicalDistributedMapObjective objective{*this, training_geom,
-                                                       rank_consistent_exact};
+                                                       local_dense_exact};
             optimize_with_ties(objective);
         } else
 #endif

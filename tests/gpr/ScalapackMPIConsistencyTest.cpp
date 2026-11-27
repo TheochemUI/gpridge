@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Cholesky>
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <utility>
+#include <vector>
 
 #include "../../gpr/AtomicDimer.h"
 #include "../../gpr/Enums.h"
@@ -33,6 +35,10 @@
 #include "../../gpr/potentials/PotentialWrapper.h"
 #include "../../managers/io/FileManager.h"
 #include "../../structures/Structures.h"
+
+namespace gpr {
+extern double g_max_cond_k;
+}
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -1123,6 +1129,9 @@ TEST_F(DistributedObjectiveTest,
         MPI_Allreduce(&hash, &maximum, 1, MPI_UINT64_T, MPI_MAX,
                       MPI_COMM_WORLD);
         EXPECT_EQ(minimum, maximum);
+        if (std::strcmp(spelling, "RGMIN_RFO") == 0) {
+            EXPECT_EQ(hash, UINT64_C(0xa4d5742d3d9f141e));
+        }
         if (concrete.mpiContext().rank == 0 &&
             std::strcmp(spelling, "RGMIN_RFO") == 0)
             std::printf("CONCRETE_RGMIN_TRAJECTORY_HASH=%016llx STEPS=%llu\n",
@@ -1207,11 +1216,9 @@ TEST_F(DistributedObjectiveTest, ExactRfoHssvdPublishesOneParameterVector)
                      funcmin::RgminOpt::NewtonRoute::UnavailableHessian) ||
         route ==
             static_cast<int>(funcmin::RgminOpt::NewtonRoute::SolverFailure);
-    if (concrete.mpiContext().nprocs == 1) {
-        EXPECT_FALSE(concrete.failedOptim());
-        EXPECT_EQ(route,
-                  static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
-    }
+    EXPECT_FALSE(concrete.failedOptim());
+    EXPECT_EQ(route,
+              static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
     if (refused) {
         EXPECT_EQ(failed, 1);
         ASSERT_EQ(after.size(), before.size());
@@ -1219,6 +1226,82 @@ TEST_F(DistributedObjectiveTest, ExactRfoHssvdPublishesOneParameterVector)
                                  sizeof(double) *
                                      static_cast<std::size_t>(before.size())))
             << "a refused exact Hessian left a rank-local theta";
+    }
+}
+
+TEST_F(DistributedObjectiveTest, ExactRfoThenLbfgsMatchesFreshLbfgs)
+{
+    const gpr::Observation observation = twoPointObservation(x, targets);
+    const auto same_point = [](const Eigen::VectorXd& left,
+                               const Eigen::VectorXd& right) {
+        ASSERT_EQ(left.size(), right.size());
+        EXPECT_EQ(0, std::memcmp(left.data(), right.data(),
+                                 sizeof(double) *
+                                     static_cast<std::size_t>(left.size())));
+    };
+    for (const bool hssvd: {true, false}) {
+        SCOPED_TRACE(hssvd);
+        gpr::GaussianProcessRegression sequenced;
+        prepareConcreteTwoPoint(sequenced, configuration);
+        sequenced.setHssvdBackend(hssvd);
+        sequenced.setRgminWarmStart(false);
+        sequenced.optimize(observation);
+        EXPECT_FALSE(sequenced.failedOptim());
+        EXPECT_EQ(sequenced.rgminNewtonRouteForTesting(),
+                  static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
+        const Eigen::VectorXd start = sequenced.fittedKernelParameters();
+        sequenced.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+        const Eigen::Index lengths =
+            sequenced.getSexpAtCovarianceFunction().getLengthScaleRef().size();
+        const bool fit_noise = sequenced.getLikGaussian().getOptimizeSigma2();
+        std::vector<bool> amplitude_only(
+            static_cast<std::size_t>(1 + lengths) + (fit_noise ? 1u : 0u),
+            true);
+        std::fill(
+            amplitude_only.begin() + 1,
+            amplitude_only.begin() + static_cast<std::size_t>(1 + lengths),
+            false);
+        sequenced.setHyperparameterActiveMaskForTesting(amplitude_only);
+        sequenced.getSexpAtCovarianceFunction().setParameters(start);
+        sequenced.forgetRgminSessions();
+        gpr::g_max_cond_k = 0.0;
+        sequenced.optimize(observation);
+        const double sequenced_cond = gpr::g_max_cond_k;
+        const Eigen::VectorXd sequenced_theta =
+            sequenced.fittedKernelParameters();
+        const std::vector<Eigen::VectorXd> sequenced_path =
+            sequenced.rgminAcceptedPathForTesting();
+        const bool sequenced_cholesky =
+            sequenced.hssvdObjectiveTraceViaCholeskyForTesting();
+
+        gpr::GaussianProcessRegression fresh;
+        prepareConcreteTwoPoint(fresh, configuration);
+        fresh.setHssvdBackend(hssvd);
+        fresh.setRgminWarmStart(false);
+        fresh.setRgminMethod(RGMIN_LBFGS);
+        fresh.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+        fresh.getSexpAtCovarianceFunction().setParameters(start);
+        gpr::g_max_cond_k = 0.0;
+        fresh.optimize(observation);
+        EXPECT_EQ(gpr::g_max_cond_k, sequenced_cond);
+        EXPECT_EQ(fresh.hssvdObjectiveTraceViaCholeskyForTesting(),
+                  sequenced_cholesky);
+        same_point(sequenced_theta, fresh.fittedKernelParameters());
+        expectIdenticalParameters(sequenced_theta);
+        expectIdenticalParameters(fresh.fittedKernelParameters());
+        const auto& fresh_path = fresh.rgminAcceptedPathForTesting();
+        ASSERT_EQ(sequenced_path.size(), fresh_path.size());
+        for (std::size_t step = 0; step < fresh_path.size(); ++step)
+            same_point(sequenced_path[step], fresh_path[step]);
+        const std::uint64_t hash = acceptedPathHash(sequenced_path);
+        std::uint64_t minimum = 0, maximum = 0;
+        MPI_Allreduce(&hash, &minimum, 1, MPI_UINT64_T, MPI_MIN,
+                      MPI_COMM_WORLD);
+        MPI_Allreduce(&hash, &maximum, 1, MPI_UINT64_T, MPI_MAX,
+                      MPI_COMM_WORLD);
+        EXPECT_EQ(minimum, maximum);
     }
 }
 

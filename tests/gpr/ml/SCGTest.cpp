@@ -12,6 +12,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iomanip>
 #include <limits>
 #include <random>
@@ -29,6 +30,10 @@
 #include "../../../gpr/ml/RgminScg.h"
 #endif
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"
+
+namespace gpr {
+extern double g_max_cond_k;
+}
 
 namespace gpr {
 namespace tests {
@@ -2756,6 +2761,96 @@ TEST_F(SCGTest, ModelOptimizeDispatchesExactNewtonWithAndWithoutGeometryCache)
                       cache_geometry ? 2u : 4u);
             ASSERT_EQ(data.model.rgminAcceptedPathForTesting().size(), 2u);
         }
+    }
+}
+
+TEST_F(SCGTest, ExactNewtonThenLbfgsMatchesAFreshLbfgsFit)
+{
+    const auto same_point = [](const Eigen::VectorXd& left,
+                               const Eigen::VectorXd& right) {
+        ASSERT_EQ(left.size(), right.size());
+        EXPECT_EQ(0, std::memcmp(left.data(), right.data(),
+                                 sizeof(double) *
+                                     static_cast<std::size_t>(left.size())));
+    };
+    for (const bool hssvd: {true, false}) {
+        SCOPED_TRACE(hssvd);
+        ScgFixtureData sequenced;
+        setupScgFixture(sequenced);
+        sequenced.model.setHssvdBackend(hssvd);
+        sequenced.model.setOptimizationSubsetHistory(0);
+        sequenced.model.setRgminWarmStart(false);
+        sequenced.model.setScgMaxIterationsForTesting(20);
+        sequenced.model.setFitTolerancesForTesting(2.0e-5, 2.0e-5);
+        const Eigen::VectorXd opening =
+            sequenced.w_ref +
+            Eigen::VectorXd::Constant(sequenced.w_ref.size(), 1.0e-3);
+        sequenced.model.getSexpAtCovarianceFunction().setParameters(opening);
+        const gpr::Observation training =
+            makeTwoPointObservation(sequenced.x, sequenced.y);
+        sequenced.model.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+        sequenced.model.setRgminMethod(RGMIN_RFO);
+        sequenced.model.optimize(training);
+        EXPECT_FALSE(sequenced.model.failedOptim());
+        EXPECT_EQ(sequenced.model.rgminNewtonRouteForTesting(),
+                  static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
+
+        sequenced.model.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+        // A later fit on a model that has already converged replaces an
+        // empty mask with a full refit. The fresh fit still applies the
+        // amplitude-only identifiability mask, so install that same mask
+        // before the second fit.
+        const Eigen::Index lengths =
+            sequenced.model.getSexpAtCovarianceFunction()
+                .getLengthScaleRef()
+                .size();
+        const bool fit_noise =
+            sequenced.model.getLikGaussian().getOptimizeSigma2();
+        std::vector<bool> amplitude_only(
+            static_cast<std::size_t>(1 + lengths) + (fit_noise ? 1u : 0u),
+            true);
+        std::fill(
+            amplitude_only.begin() + 1,
+            amplitude_only.begin() + static_cast<std::size_t>(1 + lengths),
+            false);
+        sequenced.model.setHyperparameterActiveMaskForTesting(amplitude_only);
+        sequenced.model.getSexpAtCovarianceFunction().setParameters(opening);
+        sequenced.model.forgetRgminSessions();
+        gpr::g_max_cond_k = 0.0;
+        sequenced.model.optimize(training);
+        const double sequenced_cond = gpr::g_max_cond_k;
+        const Eigen::VectorXd sequenced_theta =
+            sequenced.model.fittedKernelParameters();
+        const std::vector<Eigen::VectorXd> sequenced_path =
+            sequenced.model.rgminAcceptedPathForTesting();
+        const bool sequenced_cholesky =
+            sequenced.model.hssvdObjectiveTraceViaCholeskyForTesting();
+
+        ScgFixtureData fresh;
+        setupScgFixture(fresh);
+        fresh.model.setHssvdBackend(hssvd);
+        fresh.model.setOptimizationSubsetHistory(0);
+        fresh.model.setRgminWarmStart(false);
+        fresh.model.setScgMaxIterationsForTesting(20);
+        fresh.model.setFitTolerancesForTesting(2.0e-5, 2.0e-5);
+        fresh.model.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+        fresh.model.setRgminMethod(RGMIN_LBFGS);
+        fresh.model.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+        fresh.model.getSexpAtCovarianceFunction().setParameters(opening);
+        gpr::g_max_cond_k = 0.0;
+        fresh.model.optimize(training);
+        EXPECT_EQ(gpr::g_max_cond_k, sequenced_cond);
+        EXPECT_EQ(fresh.model.hssvdObjectiveTraceViaCholeskyForTesting(),
+                  sequenced_cholesky);
+        same_point(sequenced_theta, fresh.model.fittedKernelParameters());
+        const auto& fresh_path = fresh.model.rgminAcceptedPathForTesting();
+        ASSERT_EQ(sequenced_path.size(), fresh_path.size());
+        for (std::size_t step = 0; step < fresh_path.size(); ++step)
+            same_point(sequenced_path[step], fresh_path[step]);
     }
 }
 

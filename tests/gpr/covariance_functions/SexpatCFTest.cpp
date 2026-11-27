@@ -270,16 +270,19 @@ TEST_F(SexpAtTest, classicSqrtTRejectsNonPositiveNu)
     prior.setS2(1.0);
     prior.setNu(0.0);
     sexpat.setPriorParametersGaussian(prior);
-    sexpat.setPriorParametersSqrtt(prior);
-    EXPECT_THROW(sexpat.calculateLogPrior(), std::invalid_argument);
-    EXPECT_THROW(sexpat.calculateLogPriorGradient(), std::invalid_argument);
-    EXPECT_THROW(
-        sexpat.calculateDirectionalLogPriorCurvature(Eigen::Vector2d(1.0, 0.0)),
-        std::invalid_argument);
-
-    prior.setNu(-2.0);
-    sexpat.setPriorParametersSqrtt(prior);
-    EXPECT_THROW(sexpat.calculateLogPriorGradient(), std::invalid_argument);
+    const double rejected_nu[] = {-2.0, 0.0,
+                                  std::numeric_limits<double>::quiet_NaN(),
+                                  std::numeric_limits<double>::infinity()};
+    for (const double nu: rejected_nu) {
+        SCOPED_TRACE(nu);
+        prior.setNu(nu);
+        sexpat.setPriorParametersSqrtt(prior);
+        EXPECT_THROW(sexpat.calculateLogPrior(), std::invalid_argument);
+        EXPECT_THROW(sexpat.calculateLogPriorGradient(), std::invalid_argument);
+        EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(
+                         Eigen::Vector2d(1.0, 0.0)),
+                     std::invalid_argument);
+    }
 }
 
 TEST_F(SexpAtTest, classicPriorCurvatureRejectsInvalidActiveParameters)
