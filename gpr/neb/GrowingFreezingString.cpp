@@ -196,6 +196,54 @@ void rememberFit(StringRun& run)
     run.cold_start = false;
 }
 
+void publishLiveOracleCount(StringRun& run)
+{
+    if (run.config.training_policy == nullptr) return;
+    run.session.publishPolicyProgress(
+        run.result.outer_iterations, run.result.oracle_calls_to_convergence(),
+        run.result.hyperparameter_refits,
+        static_cast<int>(run.session.training_obs.R.rows()));
+}
+
+enum class OracleBucket { Endpoint, Initial, Outer };
+
+void noteOracleCall(StringRun& run, OracleBucket bucket)
+{
+    switch (bucket) {
+        case OracleBucket::Endpoint:
+            ++run.result.oracle_calls_endpoints;
+            break;
+        case OracleBucket::Initial:
+            ++run.result.oracle_calls_initial;
+            break;
+        case OracleBucket::Outer:
+            ++run.result.oracle_calls_outer;
+            break;
+    }
+    publishLiveOracleCount(run);
+}
+
+/// Energy posterior at @p x, or NaN when the model has no posterior yet.
+double energyPosteriorVariance(ActiveLearningSession& session,
+                               const Eigen::VectorXd& x)
+{
+    if (session.training_obs.R.rows() == 0 || !session.gp.hasBeenOptimized()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    try {
+        gpr::Observation probe;
+        probe.R.resize(1, x.size());
+        probe.R.row(0) = x.transpose();
+        session.gp.calculateVarianceDispatched(probe);
+        if (probe.E.size() == 0 || !std::isfinite(probe.E(0, 0))) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        return std::abs(probe.E(0, 0));
+    } catch (const std::exception&) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+}
+
 std::pair<double, Eigen::VectorXd> evaluateOracle(StringRun& run,
                                                   const Eigen::VectorXd& x,
                                                   int image_index)
@@ -204,12 +252,18 @@ std::pair<double, Eigen::VectorXd> evaluateOracle(StringRun& run,
         throw gpr::WallClockLimitReached{};
     }
     if (run.config.training_policy != nullptr) {
+        const double variance = energyPosteriorVariance(run.session, x);
+        if (run.session.gp.hasBeenOptimized() &&
+            run.session.training_obs.R.rows() > 0 && !std::isfinite(variance)) {
+            stringError("the surrogate returned no finite posterior variance");
+        }
         policy::SearchState state;
         state.kind = run.config.training_search_kind;
         state.role = policy::OracleRole::Acquisition;
         state.engine_would_call_oracle = true;
         state.iteration = run.result.outer_iterations;
         state.oracle_calls = run.result.oracle_calls_to_convergence();
+        state.posterior_variance = variance;
         state.training_size =
             static_cast<int>(run.session.training_obs.R.rows());
         state.hyperparameter_refits = run.result.hyperparameter_refits;
@@ -712,28 +766,6 @@ void suspendDedupUnlessFloorSeparates(StringRun& run, Fn&& body)
     std::forward<Fn>(body)();
 }
 
-/// Exact row, otherwise the nearest training row in the floor's metric.
-int nearestStoredRow(const StringRun& run, const Eigen::VectorXd& x)
-{
-    const int exact = detail::findPositionRow(run.session.training_obs, x);
-    if (exact >= 0) return exact;
-    const auto& obs = run.session.training_obs;
-    if (obs.R.rows() == 0 || obs.R.cols() != x.size() || !x.allFinite())
-        return -1;
-    gpr::Coord query(1, x.size());
-    query.row(0) = x.transpose();
-    aux::Distance distance;
-    gpr::FieldMatrixd distances;
-    distance.dist_emd(query, obs.R, run.session.atoms_config, distances);
-    if (distances.size() == 0) return -1;
-    Eigen::Index row = 0;
-    Eigen::Index col = 0;
-    distances.minCoeff(&row, &col);
-    const Eigen::Index index = distances.rows() == obs.R.rows() ? row : col;
-    if (index < 0 || index >= obs.R.rows()) return -1;
-    return static_cast<int>(index);
-}
-
 bool copyStoredSample(const StringRun& run, int stored,
                       std::pair<double, Eigen::VectorXd>& sample)
 {
@@ -955,6 +987,7 @@ bool advanceNode(StringRun& run, int index)
         return false;
     }
     const auto sample = evaluateOracle(run, moved, index);
+    noteOracleCall(run, OracleBucket::Outer);
     if (energyRisesPastBound(run, moved, sample.first)) {
         // A collapsed amplitude does not separate. Storing this declined
         // row with the resolution screen on throws, and the search never
@@ -966,7 +999,6 @@ bool advanceNode(StringRun& run, int index)
         refreshPosteriorVariances(run);
         ++run.energy_declines;
         ++run.result.outer_iterations;
-        ++run.result.oracle_calls_outer;
         return false;
     }
     node.previous_positions = node.positions;
@@ -978,7 +1010,6 @@ bool advanceNode(StringRun& run, int index)
     refreshPerp(run, index - 1);
     refreshPerp(run, index + 1);
     ++run.result.outer_iterations;
-    ++run.result.oracle_calls_outer;
     return true;
 }
 
@@ -1041,7 +1072,7 @@ void seedInterpolatedImages(StringRun& run)
         bool declined = false;
         suspendDedupUnlessFloorSeparates(run, [&] {
             sample = evaluateOracle(run, trial, i);
-            ++run.result.oracle_calls_initial;
+            noteOracleCall(run, OracleBucket::Initial);
             if (energyRisesPastBound(run, trial, sample.first, &seeded)) {
                 storeObservation(run, trial, sample.first, sample.second);
                 declined = true;
@@ -1268,12 +1299,16 @@ bool polishHighest(StringRun& run)
     if (highest <= 0 || highest + 1 >= path->numImages()) return false;
     StringNode& node = run.nodes[static_cast<std::size_t>(highest)];
     if (!node.evaluated) return false;
+    NEBOracle counting_oracle = [&run](const Eigen::VectorXd& x) {
+        auto sample = run.oracle(x);
+        noteOracleCall(run, OracleBucket::Outer);
+        return sample;
+    };
     const SaddlePolishResult polish = polishSaddleOnSurrogate(
-        run.oracle, run.session, node.positions, node.energy, node.gradient,
-        run.config.conv_tol, run.config.string_refine_steps,
+        counting_oracle, run.session, node.positions, node.energy,
+        node.gradient, run.config.conv_tol, run.config.string_refine_steps,
         run.config.lbfgs_max_move,
         gpr::optim::stencilStepOrDefault(run.config.ci_stencil_step));
-    run.result.oracle_calls_outer += polish.oracle_calls;
     node.positions = polish.positions;
     node.energy = polish.energy;
     node.gradient = polish.gradient;
@@ -1373,25 +1408,27 @@ void loadSteppedChain(StringRun& run)
     for (int image = 0; image < static_cast<int>(run.nodes.size()); ++image) {
         StringNode& node = run.nodes[static_cast<std::size_t>(image)];
         std::pair<double, Eigen::VectorXd> sample;
-        const bool already = storedRow(run, node.positions);
-        const int stored = already ? nearestStoredRow(run, node.positions) : -1;
-        if (already && copyStoredSample(run, stored, sample) &&
+        const int exact =
+            detail::findPositionRow(run.session.training_obs, node.positions);
+        if (exact >= 0 && copyStoredSample(run, exact, sample) &&
             sample.second.size() == dof) {
-            // The stepped image is the row measured before the step, or
-            // it lies inside a floor that separates. It is not purchased
-            // again.
+            // Only an exact stored row is this geometry. A neighbour
+            // inside the resolution floor carries a different force.
         } else {
-            suspendDedupUnlessFloorSeparates(run, [&] {
-                sample = evaluateOracle(run, node.positions, image);
-                storeObservation(run, node.positions, sample.first,
-                                 sample.second);
-            });
             const bool endpoint =
                 image == 0 || image + 1 == static_cast<int>(run.nodes.size());
-            if (endpoint)
-                ++run.result.oracle_calls_endpoints;
-            else
-                ++run.result.oracle_calls_outer;
+            sample = evaluateOracle(run, node.positions, image);
+            noteOracleCall(
+                run, endpoint ? OracleBucket::Endpoint : OracleBucket::Outer);
+            // A separating floor declines the row. Keep the measured
+            // force on the node instead of copying the neighbour.
+            if (!resolutionFloorSeparates(run) ||
+                admitsObservation(run, node.positions)) {
+                suspendDedupUnlessFloorSeparates(run, [&] {
+                    storeObservation(run, node.positions, sample.first,
+                                     sample.second);
+                });
+            }
         }
         node.energy = sample.first;
         node.gradient = std::move(sample.second);
@@ -1483,6 +1520,7 @@ GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
             std::pair<double, Eigen::VectorXd> reactant;
             suspendDedupUnlessFloorSeparates(run, [&] {
                 reactant = evaluateOracle(run, initial, 0);
+                noteOracleCall(run, OracleBucket::Endpoint);
                 if (!storedRow(run, initial)) {
                     storeObservation(run, initial, reactant.first,
                                      reactant.second);
@@ -1490,15 +1528,17 @@ GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
             });
             const Eigen::VectorXd& product_positions = run.nodes[1].positions;
             std::pair<double, Eigen::VectorXd> product;
+            // The published product is the last image. Index 1 is the
+            // first interior slot.
+            const int product_index = n_images + 1;
             suspendDedupUnlessFloorSeparates(run, [&] {
-                product = evaluateOracle(run, product_positions,
-                                         /*image_index=*/1);
+                product = evaluateOracle(run, product_positions, product_index);
+                noteOracleCall(run, OracleBucket::Endpoint);
                 if (!storedRow(run, product_positions)) {
                     storeObservation(run, product_positions, product.first,
                                      product.second);
                 }
             });
-            result.oracle_calls_endpoints = 2;
             run.nodes[0].energy = reactant.first;
             run.nodes[0].gradient = reactant.second;
             run.nodes[0].evaluated = true;

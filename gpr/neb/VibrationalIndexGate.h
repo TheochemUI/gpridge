@@ -436,7 +436,8 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
 /// the stencil has more than one negative mode. Does not resume the band.
 void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             const GPNEBConfig& config,
-                            const gpr::AtomsConfiguration* atoms);
+                            const gpr::AtomsConfiguration* atoms,
+                            ActiveLearningSession* session = nullptr);
 
 /// Drop the in-process stencil cache. Tests use this so a previous
 /// geometry cannot satisfy a later count.

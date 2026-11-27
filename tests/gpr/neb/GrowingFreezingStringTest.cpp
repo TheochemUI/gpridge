@@ -1744,3 +1744,283 @@ TEST(GrowingFreezingString, FreezePolicySeesLiveOracleCalls)
     EXPECT_GT(policy.froze, 0);
     EXPECT_GT(result.oracle_calls, 0);
 }
+
+// IndexContinueWithDefaultResolutionDedup sets sigma2 to 1e4. That floor
+// is wider than the length scale, so resolutionFloorSeparates is false
+// and the resume purchases the stepped image instead of copying a
+// neighbour. A floor that does separate must not copy the neighbour's
+// gradient onto the resumed image: the true force there is above the
+// tolerance, and the search must not report Converged.
+TEST(GrowingFreezingString, ResumeInsideResolutionFloorKeepsTheTrueForce)
+{
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.4;
+    gpr::neb::ActiveLearningSession session;
+    auto config = stringConfig();
+    config.use_resolution_dedup = true;
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    config.string_opt_steps = 1;
+    config.conv_tol = 0.05;
+    config.trust_radius = 20.0;
+    config.trust_ratio_at_limit = 0.0;
+    config.theta_shift_skip_tol = 1.0e6;
+    config.theta_shift_skip_auto = false;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.magnSigma2.value = 1.0;
+        params.sigma2.value = 1.0;
+        params.max_iter.value = 0;
+        atoms = twoAtomConfig(3.5);
+    };
+    const auto quiet = [](const Eigen::VectorXd& positions) {
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    const auto first =
+        gpr::neb::gpNEB(quiet, initial, final_state, 1, config, &session);
+    ASSERT_NE(first.path, nullptr) << first.stop_diagnostic;
+    ASSERT_GE(first.path->numImages(), 3);
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+    session.gp.setFitTolerancesForTesting(1.0e6, 1.0e6);
+    // The fitted noise sits above the length scale, so the screen does
+    // not separate and the resume would purchase the image. Pin a floor
+    // inside the length scale and rebuild the posterior on it.
+    session.gp.getSexpAtCovarianceFunction().setLengthScale(1.0);
+    session.gp.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    (void)session.gp.setLikelihoodNoiseVariance(1.0e-2, session.training_obs);
+    session.conditionGPOnTrainingData();
+
+    const double floor = session.observationResolutionFloor();
+    const double length_min =
+        session.gp.getSexpAtCovarianceFunction().getLengthScaleRef().minCoeff();
+    ASSERT_GT(floor, 0.0);
+    ASSERT_LE(floor, length_min);
+
+    const Eigen::VectorXd stored = first.path->image(1).positions;
+    Eigen::VectorXd nudged = stored;
+    double delta = std::min(0.05, floor * 0.25);
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        nudged = stored;
+        nudged(3) += delta;
+        if (session.nearestTrainingDistance(nudged) < floor &&
+            gpr::neb::detail::findPositionRow(session.training_obs, nudged) <
+                0) {
+            break;
+        }
+        delta *= 0.5;
+    }
+    ASSERT_LT(session.nearestTrainingDistance(nudged), floor);
+    ASSERT_LT(gpr::neb::detail::findPositionRow(session.training_obs, nudged),
+              0);
+
+    Eigen::MatrixXd path(first.path->numImages(), initial.size());
+    for (int image = 0; image < first.path->numImages(); ++image) {
+        path.row(image) = first.path->image(image).positions.transpose();
+    }
+    path.row(1) = nudged.transpose();
+    config.has_initial_path = true;
+    config.initial_path = path;
+
+    const auto oracle = [&](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        if ((positions - nudged).squaredNorm() <= 1e-12) {
+            Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+            gradient.head<3>() = Eigen::Vector3d(0.0, 0.0, -4.0);
+            gradient.tail<3>() = Eigen::Vector3d(0.0, 0.0, 4.0);
+            return {1.0, gradient};
+        }
+        return {0.0, Eigen::VectorXd::Zero(positions.size())};
+    };
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, &session);
+    ASSERT_NE(result.path, nullptr) << result.stop_diagnostic;
+    EXPECT_FALSE(result.converged) << result.stop_diagnostic;
+    EXPECT_NE(result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+    EXPECT_GT(result.returned_true_force, config.conv_tol);
+}
+
+// The soft-mode step measures the climbing image and then resumes inside
+// the resolution floor of the row measured before the step. That sample
+// has to be the training row at the stepped geometry. Copying the
+// neighbour leaves the true force above the tolerance and can still
+// report Converged.
+TEST(GrowingFreezingString, IndexContinueStoresTheSteppedForce)
+{
+    gpr::neb::resetForceStopStencilCache();
+    IndexTwoSurface surface;
+    std::vector<Eigen::VectorXd> calls;
+    auto oracle = [&](const Eigen::VectorXd& x) {
+        calls.push_back(x);
+        return surface.evaluate(x);
+    };
+    auto config = indexStringConfig(surface.position(-1.0, 0.0));
+    config.use_resolution_dedup = true;
+    config.max_outer_iter = 0;
+    const Eigen::VectorXd reactant = surface.position(-1.0, 0.0);
+    config.gp_setup = [reactant](gpr::InputParameters& params,
+                                 gpr::AtomsConfiguration& atoms) {
+        params = indexSurfaceParams();
+        params.magnSigma2.value = 1.0;
+        params.sigma2.value = 1.0;
+        params.max_iter.value = 0;
+        atoms = threeAtomConfig(reactant);
+    };
+    std::string log;
+    gpr::neb::GPNEBResult result;
+    gpr::neb::ActiveLearningSession session;
+    {
+        CoutCapture capture;
+        result = gpr::neb::gpNEB(oracle, reactant, surface.position(1.0, 0.0),
+                                 1, config, &session);
+        log = capture.text();
+    }
+    EXPECT_NE(log.find("the band resumes"), std::string::npos) << log;
+    ASSERT_NE(result.path, nullptr);
+    const int image = result.max_energy_image;
+    ASSERT_GT(image, 0);
+    ASSERT_LT(image, result.path->numImages() - 1);
+    const Eigen::VectorXd stepped = result.path->image(image).positions;
+    int visits = 0;
+    for (const Eigen::VectorXd& call: calls) {
+        if (gpr::neb::detail::positionsCoincide(call, stepped)) ++visits;
+    }
+    EXPECT_GE(visits, 1);
+    // The outer budget is spent, so the string does not run again. The
+    // force-stop sample is still the measurement at this geometry.
+    const int row =
+        gpr::neb::detail::findPositionRow(session.training_obs, stepped);
+    EXPECT_GE(row, 0) << "visits=" << visits;
+    if (row >= 0) {
+        const auto sample = surface.evaluate(stepped);
+        const Eigen::VectorXd stored =
+            session.training_obs.G.row(row).transpose();
+        EXPECT_LT((stored - sample.second).norm(), 1e-8);
+    }
+}
+
+// VarianceThresholdPolicy treats a non-finite posterior variance as
+// "no posterior yet" and acquires. Once the string has a model, the
+// published variance has to be that posterior, so a threshold above it
+// declines the call.
+TEST(GrowingFreezingString, VarianceThresholdSeesAFinitePosterior)
+{
+    struct Watch : gpr::policy::VarianceThresholdPolicy {
+        Watch() : VarianceThresholdPolicy(1.0e6) { }
+        mutable int finite = 0;
+        mutable int acquired_when_finite = 0;
+        bool should_call_oracle(
+            const gpr::policy::SearchState& state) const override
+        {
+            const bool allow =
+                VarianceThresholdPolicy::should_call_oracle(state);
+            if (std::isfinite(state.posterior_variance)) {
+                ++finite;
+                if (allow) ++acquired_when_finite;
+            }
+            return allow;
+        }
+    } policy;
+
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    auto config = stringConfig();
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    config.training_policy = &policy;
+    try {
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("training policy"),
+                  std::string::npos)
+            << error.what();
+    }
+    EXPECT_GT(policy.finite, 0);
+    EXPECT_EQ(policy.acquired_when_finite, 0);
+}
+
+// Every policy decision and every refit reads the calls already made.
+// The aggregate result.oracle_calls stays 0 until finish(), and a publish
+// that still holds the pre-call buckets hides a completed endpoint.
+TEST(GrowingFreezingString, EveryPolicyPublishUsesTheLiveOracleCount)
+{
+    struct Record : gpr::policy::TrainingPolicy {
+        int* calls = nullptr;
+        mutable std::vector<int> decisions;
+        mutable int refits = 0;
+        mutable int refit_mismatch = 0;
+        bool should_call_oracle(
+            const gpr::policy::SearchState& state) const override
+        {
+            decisions.push_back(state.oracle_calls);
+            return true;
+        }
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState& state) const override
+        {
+            ++refits;
+            if (calls == nullptr || state.oracle_calls != *calls)
+                ++refit_mismatch;
+            return true;
+        }
+    } policy;
+
+    int calls = 0;
+    policy.calls = &calls;
+    const auto oracle = [&](const Eigen::VectorXd& positions) {
+        ++calls;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        gradient(5) = 1.0;
+        return std::make_pair(0.0, gradient);
+    };
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    auto config = stringConfig();
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 1;
+    config.training_policy = &policy;
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+    ASSERT_GE(policy.decisions.size(), 2u);
+    for (std::size_t i = 0; i < policy.decisions.size(); ++i) {
+        EXPECT_EQ(policy.decisions[i], static_cast<int>(i));
+    }
+    EXPECT_GT(policy.refits, 0);
+    EXPECT_EQ(policy.refit_mismatch, 0);
+    EXPECT_GT(result.oracle_calls, 0);
+    EXPECT_EQ(calls, result.oracle_calls_to_convergence());
+}
+
+// The product is the last image of the published band. Buying it as
+// image 1 collides with the first interior slot.
+TEST(GrowingFreezingString, ProductOracleUsesTheLastImageIndex)
+{
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    std::vector<int> indices;
+    auto config = stringConfig();
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    config.oracle_evaluation_context =
+        [&](const gpr::neb::NEBOracleEvaluationContext& context) {
+            indices.push_back(context.image_index);
+        };
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    const int interiors = 3;
+    const auto result = gpr::neb::gpNEB(oracle, initial, final_state, interiors,
+                                        config, nullptr);
+    ASSERT_GE(indices.size(), 2u);
+    EXPECT_EQ(indices[0], 0);
+    EXPECT_EQ(indices[1], interiors + 1);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_EQ(result.path->numImages() - 1, interiors + 1);
+}

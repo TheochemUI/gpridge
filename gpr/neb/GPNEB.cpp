@@ -21402,7 +21402,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (force_under) {
                 certifyForceStoppedNeb(
                     result, oracle, cfg,
-                    session != nullptr ? &session->atoms_config : nullptr);
+                    session != nullptr ? &session->atoms_config : nullptr,
+                    session);
             } else if (image > 0 && image < path.numImages() - 1) {
                 const double move = config.lbfgs_max_move > 0.0
                                         ? config.lbfgs_max_move
