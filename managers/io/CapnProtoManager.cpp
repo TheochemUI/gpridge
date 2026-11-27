@@ -362,6 +362,21 @@ std::string describeLegacyRoots()
     return text;
 }
 
+// `version` is empty when the root carries no params.capnp schema version
+// to name. The size text stays the same either way, so existing checks for
+// an unmatched root keep matching.
+std::string unmatchedRoot(RootShape root, const std::string& version)
+{
+    std::string text = "Cap'n Proto root of " + describe(root, root);
+    if (!version.empty()) text += " with schema version " + version;
+    text += " matches no InputParameters revision: params.capnp roots have " +
+            describe(kOldestUnifiedRoot, kUnifiedRoot) + " (at least " +
+            describe(kUnifiedRoot, kUnifiedRoot) +
+            " from a newer writer), gprd_params.capnp roots have " +
+            describeLegacyRoots();
+    return text;
+}
+
 template <typename List>
 void copyFloats(List src, capnp::List<double>::Builder dst)
 {
@@ -378,19 +393,19 @@ bool readerIsLegacyDimer(capnp::MessageReader& reader)
     const RootShape root{any.getDataSection().size() / sizeof(capnp::word),
                          any.getPointerSection().size()};
     if (isLegacyRoot(root)) return true;
-    // A newer params.capnp writer appends to the current root. The caller
-    // compares the schemaVersion of such a message with this build's.
-    const bool newer_unified = root.data_words >= kUnifiedRoot.data_words &&
-                               root.pointers >= kUnifiedRoot.pointers;
-    if (within(root, kOldestUnifiedRoot, kUnifiedRoot) || newer_unified)
-        return false;
-    throw std::runtime_error(
-        "Cap'n Proto root of " + describe(root, root) +
-        " matches no InputParameters revision: params.capnp roots have " +
-        describe(kOldestUnifiedRoot, kUnifiedRoot) + " (at least " +
-        describe(kUnifiedRoot, kUnifiedRoot) +
-        " from a newer writer), gprd_params.capnp roots have " +
-        describeLegacyRoots());
+    // Versions this build knows wrote a root in [kOldestUnifiedRoot,
+    // kUnifiedRoot]. A writer newer than this build appends to the current
+    // root and stamps a schema version the caller rejects. The same larger
+    // root stamped with a known version matches nothing in that table.
+    if (within(root, kOldestUnifiedRoot, kUnifiedRoot)) return false;
+    if (root.data_words >= kUnifiedRoot.data_words &&
+        root.pointers >= kUnifiedRoot.pointers) {
+        const auto version =
+            reader.getRoot<gpr::schema::InputParameters>().getSchemaVersion();
+        if (version > gpr::schema::CURRENT_SCHEMA_VERSION) return false;
+        throw std::runtime_error(unmatchedRoot(root, std::to_string(version)));
+    }
+    throw std::runtime_error(unmatchedRoot(root, {}));
 }
 
 void overlayLegacyDimerReader(capnp::MessageReader& reader,

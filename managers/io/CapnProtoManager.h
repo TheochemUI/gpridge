@@ -179,9 +179,11 @@ void loadOciMmfConfigFromCapnp(const std::string& filename,
  * params.capnp message has one data word and between the 20 pointers of
  * that schema's first revision and its current count; no root is both. A
  * root between two gprd_params.capnp revisions is refused, since no writer
- * emitted it. A root at least as large
- * as the current params.capnp root is a newer params.capnp message, whose
- * schemaVersion the caller checks. Any other root throws
+ * emitted it. A root at least as large as the current params.capnp root is a
+ * newer params.capnp message when its schema version is newer than this
+ * build, and the caller checks that version. The same size stamped with a
+ * version this build knows matches no revision and throws
+ * std::runtime_error naming the version and the size. Any other root throws
  * std::runtime_error naming its size.
  */
 bool readerIsLegacyDimer(capnp::MessageReader& reader);
