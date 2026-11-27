@@ -348,6 +348,7 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "rgpot",
                 "scripts/build_fastnlist.py",
                 "def localize_rust_runtime(",
+                also=("CppCore/meson.build",),
             )
 
     def _archive_and_apply(self, checkout, wrap_name, package_name, marker_file, marker):
@@ -389,18 +390,22 @@ class SdistWrapOverlayTest(unittest.TestCase):
         self.assertEqual((archived / marker_file).read_text(encoding="utf-8"), after)
         return root
 
-    def _apply_clean_file(self, checkout, wrap_name, package_name, relative, marker):
+    def _apply_clean_file(
+        self, checkout, wrap_name, package_name, relative, marker, also=()
+    ):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            for path in (relative, *also):
+                dest_path = root / "subprojects" / checkout.name / path
+                dest_path.parent.mkdir(parents=True, exist_ok=True)
+                show = subprocess.run(
+                    ["git", "show", f"HEAD:{path}"],
+                    cwd=checkout,
+                    check=True,
+                    capture_output=True,
+                )
+                dest_path.write_bytes(show.stdout)
             dest = root / "subprojects" / checkout.name / relative
-            dest.parent.mkdir(parents=True)
-            show = subprocess.run(
-                ["git", "show", f"HEAD:{relative}"],
-                cwd=checkout,
-                check=True,
-                capture_output=True,
-            )
-            dest.write_bytes(show.stdout)
             self.assertNotIn(marker, dest.read_text(encoding="utf-8"))
             shutil.copy(
                 ROOT / "subprojects" / wrap_name,
