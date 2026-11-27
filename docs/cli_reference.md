@@ -70,10 +70,10 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--idpp <bool>` | bool | `false` | Seed the initial band with image-dependent pair potential (IDPP) relaxation. |
-| `--sidpp <bool>` | bool | `true` | Sequential IDPP seeding (eOn default). |
+| `--idpp <bool>` | bool | `false` | Seed the initial band with image-dependent pair potential (IDPP) relaxation. Default false, which leaves the linear interpolation. With `--idpp` true and no `--sidpp`, the sequential variant is used. |
+| `--sidpp <bool>` | bool | `true` | Sequential IDPP seeding (eOn default). `--sidpp` true selects it on its own; `--sidpp` false with `--idpp` true selects classic IDPP. |
 | `--sidpp-alpha <a>` | float | `0.33` | SIDPP step-size parameter. |
-| `--sidpp-geodesic <bool>` | bool | `false` | Use inverse-distance geodesic interpolation for SIDPP instead of Cartesian. |
+| `--sidpp-geodesic <bool>` | bool | `false` | Use inverse-distance geodesic interpolation for SIDPP instead of Cartesian. true selects geodesic SIDPP on its own. |
 | `--geodesic-retraction <bool>` | bool | `false` | With a geodesic path, retract every band step in the image's internal coordinates (true) or take the Cartesian step (false). |
 | `--neb-hold-refined-spacing <bool>` | bool | `true` | A refined band attempt holds the chord-leak equidistribution spacing through spring rest lengths; false relaxes the resampled band under the plain springs. |
 | `--relative-neighborhood-graph <bool>` | bool | `false` | Build the shared internal-coordinate set from Toussaint RNG graphs instead of Gabriel graphs. |
