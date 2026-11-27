@@ -3204,7 +3204,8 @@ static SEXP neb_result(gpr_neb_t path, int n_coords)
     PROTECT(elts[10] = scalar_real((double)res_iters));
     PROTECT(elts[11] = scalar_real((double)report.hyperparameter_refits));
     PROTECT(elts[12] = scalar_lgl(report.gp_used));
-    PROTECT(elts[13] = scalar_int(res_max));
+    /* C reports a 0-based image. energies and positions are 1-based. */
+    PROTECT(elts[13] = scalar_int(res_max < 0 ? res_max : res_max + 1));
     PROTECT(elts[14] = scalar_lgl(report.dimer_ran));
     PROTECT(elts[15] = scalar_lgl(report.dimer_converged));
     PROTECT(elts[16] = scalar_real((double)report.dimer_oracle_calls));
