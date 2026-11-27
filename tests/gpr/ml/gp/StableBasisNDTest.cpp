@@ -3023,6 +3023,8 @@ TEST_CASE("StableBasisND: the linalg mode picks the symmetric eigensolver",
         for (Eigen::Index i = 0; i < reproducible.singular_values.size(); ++i)
             CHECK(std::abs(reproducible.singular_values(i) -
                            library.singular_values(i)) <= 1.0e-12 * scale);
+    }
+}
 
         TEST_CASE(
             "StableBasisND: default-off posteriorVarianceEnergyAffine matches "
