@@ -8,7 +8,7 @@ When this file disagrees with `CONTRIBUTING.org`, `docs/maintainer/development.m
 
 ## Build and test
 
-The configure step needs Meson 1.8 or newer, Ninja, CMake, pkg-config, a C++20 compiler, gfortran, Rust 1.88 or newer (`cargo` on `PATH`), cbindgen 0.29.4, LAPACK, and Google Benchmark. A fresh tree downloads the Eigen, gtest, readcon, rgmin, anneal, IRA and rgpot wraps, so configure needs network access. Eigen, the Rust subprojects and IRA are built as part of the library.
+The configure step needs Meson 1.8 or newer, Ninja, CMake, pkg-config, a C++20 compiler, gfortran, Rust 1.88 or newer (`cargo` on `PATH`), cbindgen 0.29.4, LAPACK, and Google Benchmark. A fresh tree downloads the Eigen, gtest, readcon, rgmin, anneal, IRA and rgpot wraps, so configure needs network access. Eigen is a library dependency. rgmin and anneal follow `use_rgmin` and `use_anneal`: rgmin is skipped when `use_rgmin` is disabled, and `use_anneal` follows rgmin (anneal is built only when rgmin is present, and `use_anneal=enabled` without rgmin is a configure error). IRA is the gprn driver's endpoint matcher. `with_ira` applies only when that driver builds (`meson_options.txt`); a library-only configure never builds it.
 
 `-Dwith_tests=true` builds the test binaries, the `gprd` and `gprn` drivers those tests launch, and the timing executables under `benchmarks/`. Google Benchmark is a configure dependency of that last directory. The timing executables are not Meson tests.
 
@@ -32,7 +32,7 @@ meson test -C builddir test_capi_abi_symbols --print-errorlogs
 
 pixi 0.81.0 or newer solves the manifest for linux-64 only. `pixi run -e NAME TASK` runs one task and `pixi task list -e NAME` lists the tasks in that environment. The default pixi environment ships no C++ compiler; the `python` environment brings GCC 14. cbindgen 0.29.4 comes from `bash scripts/install_cbindgen_pixi.sh` inside `pixi shell`.
 
-The full feature build used by the development quick reference adds `-Duse_openblas=true -Duse_anneal=enabled -Duse_hdf5=true -Duse_capnp=true -Duse_readcon=true -Drgpot:with_rpc=true --buildtype=release` on the configure line above, with `CC=gcc CXX=g++ FC=gfortran`. `-Dwith_python=true` builds the nanobind module in the meson tree. Every option, with its type and default, lives in `meson_options.txt` and in `docs/orgmode/reference/build_options.org`; keep the two in step.
+The full feature build used by the development quick reference is its own configure line. Meson keeps the last `-D` when an option is repeated, so the command is `CC=gcc CXX=g++ FC=gfortran meson setup builddir -Dwith_tests=true -Duse_openblas=true -Duse_anneal=enabled -Duse_hdf5=true -Duse_capnp=true -Duse_readcon=true -Drgpot:with_rpc=true --buildtype=release`. `-Dwith_python=true` builds the nanobind module in the meson tree. Every option, with its type and default, lives in `meson_options.txt` and in `docs/orgmode/reference/build_options.org`; keep the two in step.
 
 Suites besides the default `gpr_optim` are `gpr_optim:quantum`, `gpr_optim:gp`, `gpr_optim:docs` (documentation examples and their lint), `gpr_optim:install` (checks of an installed library), and `rgpot` and `ira` for the vendored subprojects. `meson test -C builddir --no-suite gpr_optim:docs` skips the documentation examples. Python is `pixi run -e python build` and then `pixi run -e python test`, which runs pytest on `python/tests/` and `tests/integration/`. The `test-coverage` task fails below 100 percent line coverage of `python/gpr_optim`. `python3 scripts/run_doc_examples.py --lint` lints the examples, and `bash scripts/ci_docs_tests.sh` runs them against a build tree and an installed prefix. `pixi run -e docs lychee-check` checks links. `pixi run -e docs check-docs-reference` fails on a stale generated reference page, an undocumented C function, or an unmarked code block.
 
@@ -57,7 +57,7 @@ Suites besides the default `gpr_optim` are `gpr_optim:quantum`, `gpr_optim:gp`, 
 
 ## Bindings
 
-Every binding calls `libgpr_optim` through `gpr/capi/gpr_optim_c.h`. The header is C99 and C++ and is the ABI. Downstream packages are built against an installed prefix (`gpr_optim.pc` and the CMake package); they do not recompile the C++ library.
+Fortran, Rust, Julia, R and the Python `gpr_*` entry points call `libgpr_optim` through `gpr/capi/gpr_optim_c.h`. That header is C99 and C++ and is the versioned C ABI. The Python module also binds the unversioned C++ classes. `docs/orgmode/reference/cpp_api.org` states that those classes have no version contract and that no C++ ABI is versioned. Downstream packages are built against an installed prefix (`gpr_optim.pc` and the CMake package); they do not recompile the C++ library.
 
 | Language | Tree | Manifest |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ Every binding calls `libgpr_optim` through `gpr/capi/gpr_optim_c.h`. The header 
 
 ## C API and ABI
 
-`GPR_C_ABI_MAJOR` and `GPR_C_ABI_MINOR` live in `gpr/capi/gpr_optim_c.h`. The major changes when an existing declaration breaks a compiled caller: a struct layout, a signature, or a removed symbol. A minor bump counts additions: a function, a field at the end of a size-versioned struct, an enumerator. `GPR_ABI_CHECK()` calls `gpr_abi_check` and succeeds when the majors match and the caller's minor is at most the library's minor.
+`GPR_C_ABI_MAJOR` and `GPR_C_ABI_MINOR` live in `gpr/capi/gpr_optim_c.h`. The major changes when an existing declaration breaks a compiled caller: a struct layout, a signature, or a removed symbol. A minor bump counts additions: a function, a field at the end of a size-versioned struct, and a new enumerator appended to its enumeration. `GPR_ABI_CHECK()` calls `gpr_abi_check` and succeeds when the majors match and the caller's minor is at most the library's minor.
 
 `abi/gpr_optim_c.symbols` is the ledger. Its first entry is `abi MAJOR.MINOR`, and every following line is one exported `gpr_*` function. `scripts/check_c_abi.py` fails when the header, the ledger and the built `libgpr_optim` disagree. An addition bumps `GPR_C_ABI_MINOR` and appends a line. A removal or a changed signature bumps `GPR_C_ABI_MAJOR`. `scripts/check_c_api_reference.py` requires every ledger name to appear in `docs/orgmode/reference/bindings/c.org`. `scripts/abidiff_capi.sh` diffs two built libraries.
 
@@ -87,15 +87,15 @@ python3 scripts/check_capnp_evolution.py schema/params.capnp schema/params.capnp
 python3 scripts/check_capnp_evolution.py schema/gprd_params.capnp schema/gprd_params.capnp.ordinals
 ```
 
-`gpr_dimer_report_t` and `gpr_neb_report_t` carry `struct_size`, so they can grow inside one major version. `gpr_model_config_t` is not size-versioned. A minor bump counts additions: a function, a field at the end of a size-versioned struct, an enumerator. Append each new function to `abi/gpr_optim_c.symbols` and bump `GPR_C_ABI_MINOR`. `python3 scripts/sync_binding_abi.py --write` then updates the Fortran, R and Julia pins, adds a history row in `docs/orgmode/reference/bindings/c.org`, and updates the ABI named in `docs/orgmode/reference/cpp_api.org` and `docs/design/training-policy-hooks.md`. `python/tests/test_docs_examples.py` checks those three. `scripts/check_bindings_parity.py` checks every binding.
+`gpr_dimer_report_t` and `gpr_neb_report_t` carry `struct_size`, so they can grow inside one major version. `gpr_model_config_t` is not size-versioned. Append each new function to `abi/gpr_optim_c.symbols` and bump `GPR_C_ABI_MINOR`. `python3 scripts/sync_binding_abi.py --write` updates only the Fortran, R and Julia pins (`fortran/gpr_optim.f90`, `r/gpridge/R/gpridge.R`, `julia/GPRidge.jl/src/capi.jl`). The history row in `docs/orgmode/reference/bindings/c.org` and the ABI named in `docs/orgmode/reference/cpp_api.org` and `docs/design/training-policy-hooks.md` are hand edits. `python/tests/test_docs_examples.py` checks those three. `scripts/check_bindings_parity.py` checks every binding.
 
 ## Conventions
 
 - Commits follow Conventional Commits (`fix`, `feat`, `docs`, `test`, `chore`, `perf`, `build`, `style`, `tools`), imperative, with no trailing period, one logical change per commit.
 - A user-visible or developer-visible change adds one file `docs/newsfragments/<issue-or-+topic>.<type>.md`. The type is `security`, `removed`, `deprecated`, `added`, `dev`, `changed` or `fixed`, as `towncrier.toml` declares. `scripts/check_newsfragments.py` rejects any other name.
 - Copyright lines on non-vendored files read `Copyright (c) gpridge developers`. `tools/check_copyright.py` checks that.
-- Format changed C and C++ lines with `git clang-format` (clang-format 16, config in `.clang-format`). Python is formatted with ruff 0.9.7 and Meson files with `meson format`, both listed in `.pre-commit-config.yaml`. Public C++ declarations start their Doxygen comment with `@brief`.
-- The `version:` line in `meson.build` is the only copy of the version. `scripts/check_version_sot.py` rejects any other literal.
+- Format changed C and C++ lines with `git clang-format-16` (clang-format 16, config in `.clang-format`). Python is formatted with ruff 0.9.7 and Meson files with `meson format`, both listed in `.pre-commit-config.yaml`. Public C++ declarations start their Doxygen comment with `@brief`.
+- The `version:` line in `meson.build` is authoritative. `scripts/check_version_sot.py` rejects any unregistered literal copy of the version string across tracked files.
 - Edit Org sources under `docs/orgmode/`. The RST under `docs/source/` is generated. `README.md` and `CONTRIBUTING.md` are generated from `README.org` and `CONTRIBUTING.org` by `scripts/org_to_md.sh`. Leave `subprojects/`, `thirdparty/` and the reference inputs `paper/jcim/records/` unchanged; wrap patches belong in `subprojects/packagefiles/`.
 
 ```bash :eval no :why checks fragment names and copyright lines
@@ -115,7 +115,7 @@ An issue closes with `Fixes #NUMBER` in the pull request description. `uvx prek 
 
 ## Documentation site
 
-The published site is `https://theochemui.github.io/gpridge/`. Org export, Doxygen, Sphinx and the doxyYoda HTML are one pixi task. That build writes `llms.txt` and `llms-full.txt` into the HTML tree from the doctrees (`scripts/gen_llms_txt.py`, hooked from `docs/source/conf.py`). `llms.txt` follows the [llms.txt](https://llmstxt.org/) layout: an H1, a blockquote summary, then H2 sections of `- [title](url): note` links. `llms-full.txt` concatenates the same prose pages. The validator fails when a non-generated page linked from the index is missing, at that URL, from the full file. Generated `api/` and `autoapi/` listings stay in the HTML sitemap exclusions and out of the full file.
+The published site is `https://theochemui.github.io/gpridge/`. Org export, Doxygen, Sphinx and the doxyYoda HTML are one pixi task. That build writes `llms.txt` and `llms-full.txt` into the HTML tree from the doctrees (`scripts/gen_llms_txt.py`, hooked from `docs/source/conf.py`). `llms.txt` follows the [llms.txt](https://llmstxt.org/) layout: an H1, a blockquote summary, then H2 sections of `- [title](url): note` links. `llms-full.txt` concatenates the same prose pages. The validator fails when a non-generated page linked from the index is missing the exact header line `URL: <url>` from `llms-full.txt`. A mention of that URL in another page is not that header line. Generated `api/` and `autoapi/` listings stay in the HTML sitemap exclusions and out of the full file.
 
 ```bash :eval no :why builds the docs site and checks the generated llms files
 pixi run -e docs docbld
