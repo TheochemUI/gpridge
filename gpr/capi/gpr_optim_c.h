@@ -3367,14 +3367,22 @@ int gpr_neb_result_max_energy_image(gpr_neb_t result);
 /** @brief Total number of images (including endpoints = n_images + 2). */
 int gpr_neb_result_n_images(gpr_neb_t result);
 
-/** @brief Get positions for image i (0-based). */
+/**
+ * @brief Get positions for image i (0-based).
+ * n_coords must equal the full image length, frozen atoms included.
+ * Any other count is GPR_ERR_INVALID_ARG and out is not written.
+ */
 int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
                                    int n_coords);
 
 /** @brief Get energy for image i. */
 int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out);
 
-/** @brief Get all image energies into array of size n_images_total. */
+/**
+ * @brief Get all image energies into an array of size n_images_total.
+ * n_total must equal gpr_neb_result_n_images(). Any other count is
+ * GPR_ERR_INVALID_ARG and out is not written.
+ */
 int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total);
 
 /** @brief Destroy NEB result. Destroying NULL or a live handle clears
