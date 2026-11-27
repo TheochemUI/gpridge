@@ -30,7 +30,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~vibrational_stencil~ | string: ~full~, ~vibrational~ | ~--vibrational-stencil~ | ~full~ | Coordinates a true-oracle Hessian stencil displaces. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. TOML: [band] vibrational_stencil. |
 | ~converged_force~ | float | ~--converged-force~ | ~0.05~ | Force convergence criterion for the whole band. |
 | ~convergence_force_norm~ | string: ~auto~, ~l2~, ~linf~, ~max_force_on_atom~ | ~--convergence-force-norm~ | ~auto~ | Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. |
-| ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations. |
+| ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |
 | ~max_inner_iter~ | integer | ~--neb-max-inner-iter~ | ~0~ | Cap on inner GP relaxation steps per outer iteration; nonpositive uses condition-driven relaxation. |
 | ~spring_constant~ | float | ~--spring-constant~ | ~5.0~ | NEB spring constant ceiling. Default 5.0 (eOn). |
 | ~spring_constant_min~ | float | ~--spring-constant-min~ | ~-1.0~ | Spring constant floor for the variable-spring taper; negative derives ~0.1*k_max~. |
@@ -66,6 +66,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~sketch_seed~ | integer | ~--neb-lbfgs-sketch-seed~ | ~1~ | RNG seed for the sketched Hessian. |
 | ~sketch_h0_rank~ | integer | ~--neb-lbfgs-sketch-h0-rank~ | ~0~ | Sketched H0 rank; 0 uses a scalar H0. |
 | ~sketch_h0_eps~ | float | ~--neb-lbfgs-sketch-h0-eps~ | ~1e-3~ | Sketched H0 regularization. |
+| ~newton_agreement~ | float | ~--neb-lbfgs-newton-agreement~ | ~2.0~ | Force residual above which a 1/kappa step undershoots the Newton step and the configured band trust is kept. |
 
 * ~[band.mmf]~
 
@@ -200,7 +201,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~gp_init~ | string | ~--gp-init~ | unset | Load a trained GP from this gp-state.npz before the search. Its observations are prior data and are not counted as oracle calls. |
 | ~con_output~ | string | ~--write-con~ | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. |
 | ~seed~ | integer | ~--seed~ | ~42~ | RNG seed. |
-| ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations. |
+| ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |
 | ~converged_force~ | float | ~--converged-force~ | ~0.05~ | Force convergence criterion for the whole band. |
 | ~trace_band_history~ | bool | ~--trace-band-history~ | ~false~ | Record a per-outer-iteration band trace into the HDF5 /trace group and, when ~--write-con~ is also given, into the spec-v3 trace file. |
 | ~trace_con_output~ | string | ~--trace-con~ | unset | Trace output path when ~--trace-band-history~ is set. |

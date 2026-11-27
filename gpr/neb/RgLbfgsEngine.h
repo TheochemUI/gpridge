@@ -214,7 +214,8 @@ public:
                     step_kappa = pair_sy / pair_ss;
                 }
                 max_move = curvature_cap_.resolve(configured_move, step_kappa,
-                                                  objective.maxMotion(force));
+                                                  objective.maxMotion(force),
+                                                  options_.newton_agreement);
                 // Host Internal L-BFGS (GPNEB.cpp getStep) drops a
                 // non-positive force secant, clears history, and takes
                 // a bounded force step. rgmin refuses sy <= 0 and

@@ -289,6 +289,32 @@ active set that the factorisation runs on.
   campaign logs it refers to while the set kept growing, which is why the
   budget exists. The help text states that the publication command passes 128.
 
+One control adds rows. With =--gp-endpoint-symmetry true= (default false) a
+degenerate rearrangement, whose product is the reactant with like atoms
+relabelled and rigidly moved, trains on the symmetry image of every oracle row.
+The operation is \(x'_a=Q\,x_{p(a)}+t\), with \(p\) the relabelling that IRA
+finds between the endpoints and \(Q,t\) the orthogonal Procrustes fit of the
+relabelled reactant onto the product. The image row carries the same energy
+and the gradient \(g'_a=Q\,g_{p(a)}\) (=gpr/neb/EndpointSymmetry.h=). The run
+refuses to start unless \(Q,t\) carry each endpoint to within =--trust-radius=
+of the other, or when the frame has fixed atoms or a periodic cell; only the
+OIE and AIE modes accept it. An image
+within the resolution floor of a training row is refused even with
+=--gp-resolution-dedup false=, which is what keeps the image of the saddle,
+fixed by the operation, from duplicating its source. So is an image within the
+larger endpoint residual of a row. The band takes the symmetry once both
+endpoints are rows, so each endpoint's image, which lands on the other
+endpoint, is refused before the model has a floor. The run prints the images
+admitted and refused at the end. Image rows are not
+acquisitions: they never reach the observation archive, and an archived row
+regenerates its image on adoption.
+
+*Standing.* That the image row is an exact observation is a theorem for a
+potential invariant under relabelling like atoms and under rigid motion,
+improper motion included when \(\det Q=-1\); a potential without that
+invariance makes it false. The trust-radius bound on the endpoint residuals,
+and refusing images within the residual, are choices.
+
 The older switches =use_prune= and =--use-prune= are deprecated and ignored
 (=gpr/capi/gpr_optim_c.h=).
 
@@ -373,7 +399,8 @@ reports a force noise, the tolerance becomes the root of the sum of squares of
 =--converged-force= and that noise. Climbing-image activation is set by
 =--ci-activation-tol= (absolute force, default 0.5 eV/Å) and
 =--ci-activation-factor= (relative factor, default 0.8), and
-=--max-iterations= (default 200) caps the outer loop. A converged climbing
+=--max-iterations= (default 200) caps the outer loop; =0= requests band setup
+only (builds the initial band without relaxation and exits 0). A converged climbing
 image can be handed to a dimer burst (=--use-mmf=, default false).
 
 ** The dimer

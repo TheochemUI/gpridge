@@ -43,6 +43,7 @@
 #include <utility>
 #include <vector>
 
+#include "EndpointSymmetry.h"
 #include "ObservationArchive.h"
 #include "OieOracleConsensus.h"
 #include "gpr/auxiliary/Distance.h"
@@ -1557,39 +1558,48 @@ struct ActiveLearningSession {
 #else
         (void)retention;
 #endif
-        const int existing = detail::findPositionRow(training_obs, positions);
-        if (existing >= 0) {
-            // The geometry is already a training row. This draw updates
-            // that row; it is another true-force note, not a second seed.
-            observeSecant(-1, positions, gradient, energy, secant_accounting,
-                          /*training_row=*/false);
-            mergeRepeatedObservation(existing, energy, gradient);
-            return;
+        const int row =
+            admitObservation(positions, energy, gradient, secant_accounting);
+        if (row >= 0) appendSymmetryImage(row, positions, energy, gradient);
+    }
+
+    /// Exchange symmetry of the band's endpoints. While it is set, every
+    /// admitted oracle row also enters at its symmetry image, which is an
+    /// exact observation of the same potential (see ~EndpointSymmetry~).
+    /// The image is not an acquisition: it never reaches the observation
+    /// archive, and an archived row regenerates it on adoption. Rows already
+    /// in the training set enter at their images when it is set, unless the
+    /// image is already a row. An empty symmetry clears it.
+    void setEndpointSymmetry(EndpointSymmetry symmetry)
+    {
+        endpoint_symmetry_ = std::move(symmetry);
+        if (endpoint_symmetry_.empty()) return;
+        const Eigen::Index measured = training_obs.R.rows();
+        for (Eigen::Index r = 0; r < measured; ++r) {
+            const Eigen::VectorXd x = training_obs.R.row(r).transpose();
+            const int existing = detail::findPositionRow(
+                training_obs, endpoint_symmetry_.mapPositions(x));
+            if (existing >= 0 && existing != static_cast<int>(r)) continue;
+            appendSymmetryImage(static_cast<int>(r), x, training_obs.E(r, 0),
+                                training_obs.G.row(r).transpose());
         }
-        // Admission at the model's own resolution. Without this the only
-        // test is an exact position match, so a band that shifts by a
-        // hair between outer iterations contributes a full new row every
-        // time and the training set grows without bound -- which is what
-        // makes the run cost grow, the kernel order being the row count
-        // times (1 + 3 natoms).
-        if (resolution_dedup_enabled_) {
-            const double floor_d = observationResolutionFloor();
-            if (floor_d > 0.0 && training_obs.R.rows() > 0 &&
-                nearestTrainingDistance(positions) < floor_d) {
-                // Declined rows never enter ~training_obs~, so they must
-                // not be exempt from the replay cap.
-                observeSecant(-1, positions, gradient, energy,
-                              secant_accounting, /*training_row=*/false);
-                ++resolution_dedup_rejected_;
-                return;
-            }
-        }
-        observeSecant(-1, positions, gradient, energy, secant_accounting,
-                      /*training_row=*/true);
-        detail::appendObservationRow(training_obs, positions, energy, gradient);
-        syncTrainingMultiplicity();
-        retireVirtualObservationsNear(positions);
-        recordTrainingMutation();
+    }
+
+    [[nodiscard]] const EndpointSymmetry& endpointSymmetry() const noexcept
+    {
+        return endpoint_symmetry_;
+    }
+
+    /// Symmetry-image rows admitted, and those refused because a training
+    /// row already lay within the model's resolution of the image, or within
+    /// the operation's own (~EndpointSymmetry::resolution~).
+    [[nodiscard]] long symmetryRowsAdmitted() const noexcept
+    {
+        return symmetry_rows_admitted_;
+    }
+    [[nodiscard]] long symmetryRowsRejected() const noexcept
+    {
+        return symmetry_rows_rejected_;
     }
 
     /// Admit rows only when they are farther apart than the model can
@@ -1624,6 +1634,90 @@ struct ActiveLearningSession {
 
     bool resolution_dedup_enabled_ = false;
     long resolution_dedup_rejected_ = 0;
+    EndpointSymmetry endpoint_symmetry_;
+    long symmetry_rows_admitted_ = 0;
+    long symmetry_rows_rejected_ = 0;
+
+    /// The row holding @p positions after a merge or an append, or -1 when
+    /// the resolution gate refused it.
+    int admitObservation(const Eigen::VectorXd& positions, double energy,
+                         const Eigen::VectorXd& gradient,
+                         optim::SecantAccounting secant_accounting =
+                             optim::SecantAccounting::Count)
+    {
+        const int existing = detail::findPositionRow(training_obs, positions);
+        if (existing >= 0) {
+            // The geometry is already a training row. This draw updates
+            // that row; it is another true-force note, not a second seed.
+            observeSecant(-1, positions, gradient, energy, secant_accounting,
+                          /*training_row=*/false);
+            mergeRepeatedObservation(existing, energy, gradient);
+            return existing;
+        }
+        // Admission at the model's own resolution. Without this the only
+        // test is an exact position match, so a band that shifts by a
+        // hair between outer iterations contributes a full new row every
+        // time and the training set grows without bound -- which is what
+        // makes the run cost grow, the kernel order being the row count
+        // times (1 + 3 natoms).
+        if (resolution_dedup_enabled_) {
+            const double floor_d = observationResolutionFloor();
+            if (floor_d > 0.0 && training_obs.R.rows() > 0 &&
+                nearestTrainingDistance(positions) < floor_d) {
+                // Declined rows never enter ~training_obs~, so they must
+                // not be exempt from the replay cap.
+                observeSecant(-1, positions, gradient, energy,
+                              secant_accounting, /*training_row=*/false);
+                ++resolution_dedup_rejected_;
+                return -1;
+            }
+        }
+        observeSecant(-1, positions, gradient, energy, secant_accounting,
+                      /*training_row=*/true);
+        detail::appendObservationRow(training_obs, positions, energy, gradient);
+        syncTrainingMultiplicity();
+        retireVirtualObservationsNear(positions);
+        recordTrainingMutation();
+        return static_cast<int>(training_obs.R.rows()) - 1;
+    }
+
+    /// Enter the symmetry image of the row at @p source_row. A repeated image
+    /// merges like a repeated draw, which keeps it the image of the source
+    /// row's count-weighted target. The resolution gate applies whatever
+    /// --gp-resolution-dedup says: the image of a geometry the symmetry fixes,
+    /// the saddle among them, lands on its source to rounding, and a derived
+    /// row inside the model's resolution of a training row adds nothing.
+    void appendSymmetryImage(int source_row, const Eigen::VectorXd& positions,
+                             double energy, const Eigen::VectorXd& gradient)
+    {
+        if (endpoint_symmetry_.empty()) return;
+        const Eigen::VectorXd image =
+            endpoint_symmetry_.mapPositions(positions);
+        const Eigen::VectorXd image_gradient =
+            endpoint_symmetry_.mapGradient(gradient);
+        const int existing = detail::findPositionRow(training_obs, image);
+        if (existing == source_row) {
+            ++symmetry_rows_rejected_;
+            return;
+        }
+        if (existing >= 0) {
+            mergeRepeatedObservation(existing, energy, image_gradient);
+            return;
+        }
+        const double floor_d = observationResolutionFloor();
+        const double nearest = nearestTrainingDistance(image);
+        if ((floor_d > 0.0 && nearest < floor_d) ||
+            nearest <= endpoint_symmetry_.resolution()) {
+            ++symmetry_rows_rejected_;
+            return;
+        }
+        detail::appendObservationRow(training_obs, image, energy,
+                                     image_gradient);
+        syncTrainingMultiplicity();
+        retireVirtualObservationsNear(image);
+        recordTrainingMutation();
+        ++symmetry_rows_admitted_;
+    }
 
     /// Keep ~training_multiplicity~ aligned with ~training_obs~: new
     /// rows enter with multiplicity one, suffix truncation drops the
@@ -1846,6 +1940,7 @@ struct ActiveLearningSession {
         } else {
             mergeRepeatedObservation(global_row_index, energy, gradient);
         }
+        appendSymmetryImage(global_row_index, positions, energy, gradient);
         (void)attachImageObservation(image_idx, global_row_index);
     }
 

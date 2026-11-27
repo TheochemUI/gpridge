@@ -3997,6 +3997,10 @@ NB_MODULE(_core, m) {
       .def_rw("lbfgs_angle_reset", &gpr::neb::GPNEBConfig::lbfgs_angle_reset)
       .def_rw("lbfgs_distance_reset",
               &gpr::neb::GPNEBConfig::lbfgs_distance_reset)
+      .def_rw("lbfgs_newton_agreement",
+              &gpr::neb::GPNEBConfig::lbfgs_newton_agreement,
+              "Force residual (eV/A) above which the curvature cap keeps "
+              "the configured band trust. Default 2.")
       .def_rw("reparam_period", &gpr::neb::GPNEBConfig::reparam_period)
       .def_rw("reparam_tol", &gpr::neb::GPNEBConfig::reparam_tol)
       .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)
@@ -4717,6 +4721,7 @@ NB_MODULE(_core, m) {
          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
          int n_images,
          const gpr::neb::GPNEBConfig &config) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -4763,6 +4768,7 @@ NB_MODULE(_core, m) {
          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
          int n_images, const gpr::neb::GPNEBConfig &config, nb::object box,
          nb::object gp_params) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -4838,6 +4844,7 @@ NB_MODULE(_core, m) {
          nb::object atoms_config, nb::object box, nb::object config,
          nb::object local_config, nb::object gp,
          nb::object init_data) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -4905,6 +4912,7 @@ NB_MODULE(_core, m) {
          const Eigen::VectorXd &final_state, int n_images,
          nb::object atomic_numbers, nb::object box, nb::object atoms_config,
          nb::object config, nb::object local_config) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -4978,6 +4986,7 @@ NB_MODULE(_core, m) {
          nb::object atoms_config, nb::object box, nb::object periodic_config,
          nb::object local_config, nb::object gp,
          nb::object init_data) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -5041,6 +5050,7 @@ NB_MODULE(_core, m) {
          nb::object atomic_numbers, nb::object box, nb::object atoms_config,
          nb::object periodic_config,
          nb::object local_config) -> gpr::neb::GPNEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -5184,6 +5194,8 @@ NB_MODULE(_core, m) {
         auto policy_holder = hold_policy(std::move(policy));
         if (policy_holder)
           config.training_policy = &(*policy_holder);
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
         gpr::neb::NEBOracle cpp_oracle =
             [&py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {
@@ -5394,6 +5406,8 @@ NB_MODULE(_core, m) {
         auto policy_holder = hold_policy(std::move(policy));
         if (policy_holder)
           config.training_policy = &(*policy_holder);
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
         gpr::neb::NEBOracle cpp_oracle =
             [&py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {
@@ -5736,6 +5750,8 @@ NB_MODULE(_core, m) {
         // not reach a later C search on this thread.
         const gpr::capi::detail::MinimizeRequestScope request_scope;
         auto policy_holder = hold_policy(std::move(policy));
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
         gpr::optim::OracleFn cpp_oracle = [&py_oracle](const Eigen::VectorXd &x)
             -> std::pair<double, Eigen::VectorXd> {
           nb::gil_scoped_acquire acquire;

@@ -2297,8 +2297,7 @@ TEST_F(GaussianProcessRegressionTest,
     const Eigen::VectorXd slope =
         (Eigen::VectorXd(6) << 0.3, -0.1, 0.2, -0.3, 0.1, -0.2).finished();
     const Eigen::MatrixXd curvature = Eigen::MatrixXd::Identity(6, 6);
-    const std::vector<double> distances = {0.70, 0.74, 0.78,
-                                           0.82, 0.86, 0.90};
+    const std::vector<double> distances = {0.70, 0.74, 0.78, 0.82, 0.86, 0.90};
     for (const bool use_morse: {true, false}) {
         SCOPED_TRACE(use_morse ? "Morse prior" : "secant quadratic");
         gpr::Observation obs;
@@ -2327,8 +2326,10 @@ TEST_F(GaussianProcessRegressionTest,
         model.setDisableOutputNormalization(true);
         model.setHssvdBackend(false);
         model.setDescriptorPredictor(false);
-        if (use_morse) model.setUseFFPriorMean(true);
-        else model.setSecantQuadraticPrior(reference, slope, curvature, 0.7);
+        if (use_morse)
+            model.setUseFFPriorMean(true);
+        else
+            model.setSecantQuadraticPrior(reference, slope, curvature, 0.7);
         model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
         model.getSexpAtCovarianceFunction().setLengthScale(2.0);
         model.getConstantCovarianceFunction().setConstSigma2(0.0);
@@ -2382,9 +2383,9 @@ TEST_F(GaussianProcessRegressionTest,
         if (mean == Mean::ZBL) model.setUseZBLPriorMean(true);
         if (mean == Mean::Morse) model.setUseFFPriorMean(true);
         if (mean == Mean::Secant)
-            model.setSecantQuadraticPrior(
-                h2ZblPositions(bond).transpose(), Eigen::VectorXd::Zero(6),
-                Eigen::MatrixXd::Identity(6, 6), 0.0);
+            model.setSecantQuadraticPrior(h2ZblPositions(bond).transpose(),
+                                          Eigen::VectorXd::Zero(6),
+                                          Eigen::MatrixXd::Identity(6, 6), 0.0);
         ASSERT_TRUE(mean == Mean::Secant ? model.secantQuadraticPriorActive()
                                          : model.physicalPriorMeanActive());
         model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
@@ -2400,8 +2401,7 @@ TEST_F(GaussianProcessRegressionTest,
         model.buildRFFModel(obs, 16);
         ASSERT_EQ(model.getRFFFeatures(), 16);
 
-        ASSERT_EQ(model.setLikelihoodNoiseVariance(2e-6, obs),
-                  Update::Rebuilt);
+        ASSERT_EQ(model.setLikelihoodNoiseVariance(2e-6, obs), Update::Rebuilt);
         EXPECT_EQ(model.getRFFFeatures(), 16);
         EXPECT_TRUE(model.isRFFBuilt());
     }
@@ -9324,8 +9324,7 @@ TEST_F(GaussianProcessRegressionTest,
         ASSERT_NO_FATAL_FAILURE(stallScgAndHoldTheLatch(model, observation));
         const Eigen::Index dimension = observation.R.cols();
         model.setSecantQuadraticPrior(
-            observation.R.row(0).transpose(),
-            Eigen::VectorXd::Zero(dimension),
+            observation.R.row(0).transpose(), Eigen::VectorXd::Zero(dimension),
             Eigen::MatrixXd::Identity(dimension, dimension), 0.0);
         expectLatchDropped(model, observation);
     }
@@ -9356,15 +9355,26 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_FALSE(model.failedOptim());
     EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
     EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
+#ifdef USE_RGMIN
     const Eigen::VectorXd fitted =
         model.getSexpAtCovarianceFunction().combineParameters();
+#endif
 
     model.setOptimizationRowPool({true, true, true, false});
     model.optimize(second);
+    EXPECT_FALSE(model.failedOptim());
+#ifdef USE_RGMIN
+    // The rgmin fit meets the gradient tolerance, so the unchanged subset
+    // is held and this append does not evaluate the objective.
     EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 1u);
     EXPECT_EQ(model.lastFitEvaluationsForTesting(), 0u);
-    EXPECT_FALSE(model.failedOptim());
     EXPECT_EQ(model.getSexpAtCovarianceFunction().combineParameters(), fitted);
+#else
+    // Builtin SCG (-Duse_rgmin=disabled) stops above the gradient
+    // tolerance, so that hold is not built. The append refits.
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
+    EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
+#endif
     gpr::Observation query;
     query.R = second.R.bottomRows(1);
     model.calculatePotential(query);
@@ -9374,7 +9384,11 @@ TEST_F(GaussianProcessRegressionTest,
     model.setOptimizationRowPool({true, true, true, true});
     model.setOptimizationSubsetHistory(4);
     model.optimize(second);
+#ifdef USE_RGMIN
     EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 1u);
+#else
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
+#endif
     EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
 }
 
@@ -9412,9 +9426,16 @@ std::size_t skipsAfterChange(const gpr::AtomsConfiguration& cfg, Change change,
 TEST_F(GaussianProcessRegressionTest, UnchangedFitSkipKeyCoversTheFitSettings)
 {
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
-    // The reference: nothing changes, the append is skipped.
+    // The reference: nothing changes. The rgmin fit meets the gradient
+    // tolerance and the append is skipped. Builtin SCG does not, so that
+    // count is not built when USE_RGMIN is off and the append refits.
+#ifdef USE_RGMIN
     EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}),
               1u);
+#else
+    EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}),
+              0u);
+#endif
     // Each input that defines the minimized objective or its start refuses
     // the skip.
     EXPECT_EQ(skipsAfterChange(cfg,
