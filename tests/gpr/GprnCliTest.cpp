@@ -429,6 +429,50 @@ TEST(GprnCliTest, ZeroMaxIterationsIsAccepted)
     EXPECT_EQ(parseCli(argv.size(), argv.data()).max_iterations, 0);
 }
 
+TEST(GprnCliTest, NewtonAgreementRejectsNegativeAndNonFinite)
+{
+    auto parsed = [](const char* value) {
+        std::array<char*, 8> argv = {
+            const_cast<char*>("gprn"),
+            const_cast<char*>("--reactant"),
+            const_cast<char*>("r.con"),
+            const_cast<char*>("--product"),
+            const_cast<char*>("p.con"),
+            const_cast<char*>("--neb-lbfgs-newton-agreement"),
+            const_cast<char*>(value),
+            const_cast<char*>("--dump-cli-args"),
+        };
+        return parseCli(static_cast<int>(argv.size()), argv.data());
+    };
+    for (const char* bad: {"-1", "nan"}) {
+        SCOPED_TRACE(bad);
+        EXPECT_THROW(parsed(bad), std::invalid_argument);
+    }
+    EXPECT_DOUBLE_EQ(parsed("0").lbfgs_newton_agreement, 0.0);
+    EXPECT_DOUBLE_EQ(parsed("1.25").lbfgs_newton_agreement, 1.25);
+}
+
+TEST(GprnCliTest, NewtonAgreementRoundTrip)
+{
+    std::array<char*, 8> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--neb-lbfgs-newton-agreement"),
+        const_cast<char*>("1.25"),
+        const_cast<char*>("--dump-cli-args"),
+    };
+    const auto cli = parseCli(static_cast<int>(argv.size()), argv.data());
+    EXPECT_DOUBLE_EQ(cli.lbfgs_newton_agreement, 1.25);
+    bool printed = false;
+    for (const auto& line: cliArgLines(cli)) {
+        if (line == "lbfgs_newton_agreement=1.25") printed = true;
+    }
+    EXPECT_TRUE(printed);
+}
+
 #ifndef USE_CAPNP
 TEST(GprnCliTest, ConfigIsRejectedBeforeDumpWithoutCapnp)
 {
