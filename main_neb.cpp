@@ -2633,6 +2633,8 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << "--max-iterations must be nonnegative\n";
         std::exit(1);
     }
+    gpr::neb::GPNEBConfig::requireLbfgsNewtonAgreement(
+        a.lbfgs_newton_agreement);
     gpr::detail::validateRigidNullDeflationConfiguration(
         a.use_rigid_null_deflation, a.principled_nugget);
     if (!a.dump_cli_args && (!a.reactant_file || !a.product_file)) {
