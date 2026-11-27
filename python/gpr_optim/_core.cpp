@@ -1914,7 +1914,8 @@ NB_MODULE(_core, m) {
           "Evaluate the rgpot surface and return energy, forces and "
           "variance.")
       .def("surface_epoch", &pot::GprMeanPotential::surfaceEpoch,
-           "surfaceEpoch() is the model's factor epoch so a host cache key "
+           "surface_epoch is epoch_base_ plus the factor delta "
+           "(factorEpoch() - base_factor_epoch_), so a host cache key "
            "cannot reuse a stale PES.");
 
   // --- PotentialWrapper ---
