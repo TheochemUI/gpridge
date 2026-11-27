@@ -404,6 +404,7 @@ end
     model_set_hssvd_backend(model, 2)
     @test !model_hssvd_backend(model)
     model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_DEFAULT)
+    @test GPR_HSSVD_BACKEND_DEFAULT == 0
     @test model_hssvd_backend(model)
     model_init(model, atoms; use_hssvd_backend=false)
     @test !model_hssvd_backend(model)

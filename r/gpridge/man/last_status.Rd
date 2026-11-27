@@ -2,15 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{last_status}
 \alias{last_status}
-\title{Status of the last call on this thread that failed (ABI 1.1), like errno: a
-constructor that returns NULL leaves its reason here.}
+\title{Last C status code}
 \usage{
 last_status()
 }
 \value{
-The value returned by `gpr_last_status`.
+The integer status from the last `libgpr_optim` call.
 }
 \description{
-Status of the last call on this thread that failed (ABI 1.1), like errno: a
-constructor that returns NULL leaves its reason here.
+Last C status code
 }

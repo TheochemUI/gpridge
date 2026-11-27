@@ -2,15 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{mpi_initialized}
 \alias{mpi_initialized}
-\title{TRUE when MPI_Init has been called on this process (queries
-MPI_Initialized).}
+\title{Whether MPI has been initialized}
 \usage{
 mpi_initialized()
 }
 \value{
-A logical.
+`TRUE` when `MPI_Init` has been called.
 }
 \description{
-TRUE when MPI_Init has been called on this process (queries
-MPI_Initialized).
+Whether MPI has been initialized
 }

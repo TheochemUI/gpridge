@@ -2,15 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{mpi_world_rank}
 \alias{mpi_world_rank}
-\title{Returns the MPI rank in MPI_COMM_WORLD on this process, or 0 if MPI is not
-initialised / not compiled in.}
+\title{MPI world rank}
 \usage{
 mpi_world_rank()
 }
 \value{
-The value returned by `gpr_mpi_world_rank`.
+The rank in `MPI_COMM_WORLD`, or `0` when MPI is not in use.
 }
 \description{
-Returns the MPI rank in MPI_COMM_WORLD on this process, or 0 if MPI is not
-initialised / not compiled in.
+MPI world rank
 }

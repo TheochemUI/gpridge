@@ -2,9 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{neb_search_potential}
 \alias{neb_search_potential}
-\title{gpr_neb_search over a PotentialWrapper. n_coords must be a positive
-multiple of 3, and atomic_nrs, box, both endpoints and config must be
-non-NULL.}
+\title{Nudged elastic band on a potential}
 \usage{
 neb_search_potential(
   pot,
@@ -24,27 +22,19 @@ neb_search_potential(
 
 \item{atomic_numbers}{Integer atomic numbers.}
 
-\item{box}{Numeric cell matrix of length 9.}
+\item{box}{Nine cell entries, row-major.}
 
-\item{reactant}{Numeric reactant coordinates.}
+\item{reactant, product}{Numeric endpoints of equal length.}
 
-\item{product}{Numeric product coordinates.}
+\item{n_images}{Intermediate images, not counting the endpoints.}
 
-\item{n_images}{Number of images.}
+\item{mode}{`"standard"`, `"aie"`, `"oie"`, `"gp_aie"`, `"gp_oie"`, or `"gp_local"`. `NULL` keeps the library default.}
 
-\item{mode}{Mode name or integer code.}
-
-\item{max_outer_iter}{Outer iteration budget.}
-
-\item{conv_tol}{Force convergence threshold.}
-
-\item{verbose}{Logical or integer verbosity.}
+\item{max_outer_iter, conv_tol, verbose}{`NULL` keeps the library default.}
 }
 \value{
-The value returned by `gpr_neb_search_potential`.
+The same list as [neb_search()].
 }
 \description{
-gpr_neb_search over a PotentialWrapper. n_coords must be a positive
-multiple of 3, and atomic_nrs, box, both endpoints and config must be
-non-NULL.
+Nudged elastic band on a potential
 }

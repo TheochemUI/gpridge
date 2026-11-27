@@ -164,6 +164,7 @@ public:
         iteration_ = 0;
         clearHostPair();
         clearHostHistory();
+        curvature_cap_.reset();
         if (solver_ != nullptr) rgmin_solver_forget(solver_);
     }
 
@@ -172,6 +173,7 @@ public:
         std::optional<double> initial_inverse_curvature = std::nullopt) override
     {
         emitMaxMoveTrustRegionWarning(max_move, max_move_warned_);
+        const double configured_move = max_move;
         // The host's refresh re-enters reset() when the climbing marker
         // moves; the step commits its bookkeeping only if no reset
         // happened meanwhile.
@@ -205,6 +207,14 @@ public:
             Eigen::VectorXd y = grad - previous_g_;
             if (s.size() == pos.size() && y.size() == pos.size()) {
                 applyCurvatureExclusion(s, y);
+                double step_kappa = 0.0;
+                const double pair_ss = s.squaredNorm();
+                const double pair_sy = s.dot(y);
+                if (pair_ss > 0.0 && pair_sy > 0.0 && std::isfinite(pair_sy)) {
+                    step_kappa = pair_sy / pair_ss;
+                }
+                max_move = curvature_cap_.resolve(configured_move, step_kappa,
+                                                  objective.maxMotion(force));
                 // Host Internal L-BFGS (GPNEB.cpp getStep) drops a
                 // non-positive force secant, clears history, and takes
                 // a bounded force step. rgmin refuses sy <= 0 and
@@ -313,6 +323,8 @@ public:
         // a reset landing there has cleared both books, and a rejected step
         // must not leave a half-committed previous point behind.
         if (reset_generation_ != generation) return true;
+        curvature_cap_.observe(objective.maxMotion(dir), configured_move,
+                               objective.maxMotion(force));
         previous_x_ = pos;
         previous_g_ = grad;
         have_previous_ = true;
@@ -661,6 +673,7 @@ private:
     Eigen::VectorXd previous_g_;
     bool have_previous_ = false;
     bool max_move_warned_ = false;
+    CurvatureStepCap curvature_cap_;
     std::deque<Eigen::VectorXd> s_hist_;
     std::deque<Eigen::VectorXd> y_hist_;
     std::deque<double> rho_hist_;

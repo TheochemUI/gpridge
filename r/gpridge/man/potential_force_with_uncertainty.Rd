@@ -2,22 +2,23 @@
 % Please edit documentation in R/gpridge.R
 \name{potential_force_with_uncertainty}
 \alias{potential_force_with_uncertainty}
-\title{Evaluate energy, forces, and both uncertainty channels.}
+\title{Energy, forces, and uncertainty from a potential}
 \usage{
 potential_force_with_uncertainty(pot, positions, atomic_numbers, box = NULL)
 }
 \arguments{
 \item{pot}{A potential handle.}
 
-\item{positions}{Numeric positions.}
+\item{positions}{Numeric coordinates, length `3 *` the atom count.}
 
 \item{atomic_numbers}{Integer atomic numbers.}
 
-\item{box}{Numeric cell matrix of length 9.}
+\item{box}{Nine cell entries, row-major, or `NULL`.}
 }
 \value{
-The value returned by `gpr_potential_force_with_uncertainty`.
+A list with `energy`, `forces`, `energy_noise_rms`, and
+  `force_noise_rms`.
 }
 \description{
-Evaluate energy, forces, and both uncertainty channels.
+Energy, forces, and uncertainty from a potential
 }

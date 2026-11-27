@@ -22,7 +22,6 @@ model_mean_hessian_action_batch(
 \item{options}{A list from `derivative_options_defaults()`, or `NULL`.}
 
 \item{checked}{Use the extent-checked C entry point.}
-
 }
 \value{
 The value returned by `gpr_model_mean_hessian_action_batch`.

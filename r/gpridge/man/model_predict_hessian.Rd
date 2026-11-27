@@ -2,18 +2,18 @@
 % Please edit documentation in R/gpridge.R
 \name{model_predict_hessian}
 \alias{model_predict_hessian}
-\title{Dense Hessian of the posterior mean at a query point.}
+\title{Predict the mean Hessian}
 \usage{
 model_predict_hessian(model, query)
 }
 \arguments{
-\item{model}{A `gpr_model` handle.}
+\item{model}{A trained `gpr_model`.}
 
-\item{query}{Numeric query position.}
+\item{query}{Numeric coordinates.}
 }
 \value{
-The value returned by `gpr_model_predict_hessian`.
+A numeric matrix, the Hessian at `query`.
 }
 \description{
-Dense Hessian of the posterior mean at a query point.
+Predict the mean Hessian
 }

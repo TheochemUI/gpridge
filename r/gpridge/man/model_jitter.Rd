@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{model_jitter}
 \alias{model_jitter}
-\title{Get the initialized model's numerical diagonal jitter variance.}
+\title{Kernel jitter}
 \usage{
 model_jitter(model)
 }
@@ -10,8 +10,8 @@ model_jitter(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-The value returned by `gpr_model_get_jitter`.
+The jitter added to the kernel diagonal.
 }
 \description{
-Get the initialized model's numerical diagonal jitter variance.
+Kernel jitter
 }

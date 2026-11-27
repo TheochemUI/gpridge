@@ -1017,6 +1017,9 @@ public:
     /// climbing image is still above conv_tol. In that state the
     /// relative threshold never fires (conv_force cannot fall further
     /// on the surrogate), so the trap is its own trigger path.
+    /// ~stagnation_handoff~ leases the dimer after the band walk has
+    /// stopped above the force tolerance. It does not lower the bar
+    /// for a walk that is still descending.
     bool shouldTrigger(double convForce, bool ci_active, long climbingImage,
                        long numImages, bool ci_posterior_confident,
                        bool trap_detected = false, std::size_t ntrain_now = 0,
@@ -1026,7 +1029,8 @@ public:
                        bool rejected_seed_replay = false,
                        bool current_chain_certificate = false,
                        bool current_saddle_stencil_certificate = false,
-                       bool rejected_seed_position_matches = false) const;
+                       bool rejected_seed_position_matches = false,
+                       bool stagnation_handoff = false) const;
 
     /// Record that retained MMF observations have refactorized the GP
     /// posterior used by the trap decision.

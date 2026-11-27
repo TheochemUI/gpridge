@@ -2,20 +2,21 @@
 % Please edit documentation in R/gpridge.R
 \name{model_predict_full}
 \alias{model_predict_full}
-\title{Predict energy, gradient, and variance in one call.}
+\title{Predict energy, gradient, and variances}
 \usage{
 model_predict_full(model, query, checked = TRUE)
 }
 \arguments{
-\item{model}{A `gpr_model` handle.}
+\item{model}{A trained `gpr_model`.}
 
-\item{query}{Numeric query position.}
+\item{query}{Numeric coordinates.}
 
-\item{checked}{Whether to use the extent-checked C entry point.}
+\item{checked}{Use the extent-checked C entry point.}
 }
 \value{
-The value returned by `gpr_model_predict_full`.
+A list with `energy`, `gradient`, `variance`, and
+  `gradient_variance`.
 }
 \description{
-Predict energy, gradient, and variance in one call.
+Predict energy, gradient, and variances
 }

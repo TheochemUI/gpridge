@@ -2,13 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{training_product_configured}
 \alias{training_product_configured}
-\title{TRUE when a Scheme II engine or a product library is selected.}
+\title{Whether a training product was selected}
 \usage{
 training_product_configured()
 }
 \value{
-A logical.
+`TRUE` when a Scheme II engine or a product library is selected.
 }
 \description{
-TRUE when a Scheme II engine or a product library is selected.
+Whether a training product was selected
 }

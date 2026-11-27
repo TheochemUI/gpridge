@@ -2,8 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{abi_check_version}
 \alias{abi_check_version}
-\title{TRUE when the loaded library implements the requested ABI (same major,
-library minor at least `minor`). Otherwise raises `gpridge_error`.}
+\title{Check a C ABI version}
 \usage{
 abi_check_version(major, minor)
 }
@@ -13,9 +12,9 @@ abi_check_version(major, minor)
 \item{minor}{ABI minor version.}
 }
 \value{
-`TRUE`.
+`TRUE` when the loaded library implements that ABI.
+  A mismatch raises `gpridge_error`.
 }
 \description{
-TRUE when the loaded library implements the requested ABI (same major,
-library minor at least `minor`). Otherwise raises `gpridge_error`.
+Check a C ABI version
 }

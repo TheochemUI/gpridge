@@ -2,13 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{periodic_band_config_defaults}
 \alias{periodic_band_config_defaults}
-\title{Library defaults of every gpr_periodic_band_config_t field (ABI 1.7).}
+\title{Default periodic-band configuration}
 \usage{
 periodic_band_config_defaults()
 }
 \value{
-The value returned by `gpr_periodic_band_config_defaults`.
+A named list of `gpr_periodic_band_config_t` fields at their library defaults.
 }
 \description{
-Library defaults of every gpr_periodic_band_config_t field (ABI 1.7).
+Default periodic-band configuration
 }

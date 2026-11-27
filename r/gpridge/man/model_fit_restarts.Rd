@@ -2,20 +2,16 @@
 % Please edit documentation in R/gpridge.R
 \name{model_fit_restarts}
 \alias{model_fit_restarts}
-\title{Restarts the last train needed (ABI 1.15).
-gpr_model_train_marginal_likelihood_checked restarts once when its first
-start fails to converge and reports 1; every other train reports 0.}
+\title{Restarts of the last fit}
 \usage{
 model_fit_restarts(model)
 }
 \arguments{
-\item{model}{A `gpr_model` handle.}
+\item{model}{An initialized `gpr_model`.}
 }
 \value{
-The value returned by `gpr_model_fit_restarts`.
+`1` when a marginal-likelihood fit restarted once, otherwise `0`.
 }
 \description{
-Restarts the last train needed (ABI 1.15).
-gpr_model_train_marginal_likelihood_checked restarts once when its first
-start fails to converge and reports 1; every other train reports 0.
+Restarts of the last fit
 }

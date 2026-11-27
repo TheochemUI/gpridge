@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{neb_search_local_potential}
 \alias{neb_search_local_potential}
-\title{gpr_neb_search_local over a PotentialWrapper (ABI 1.6).}
+\title{Local band on a potential}
 \usage{
 neb_search_local_potential(
   pot,
@@ -23,33 +23,23 @@ neb_search_local_potential(
 \arguments{
 \item{pot}{A potential handle.}
 
-\item{atomic_numbers}{Integer atomic numbers.}
+\item{atomic_numbers}{Integer atomic numbers, or `NULL`.}
 
-\item{reactant}{Numeric reactant coordinates.}
+\item{reactant, product}{Numeric endpoints of equal length.}
 
-\item{product}{Numeric product coordinates.}
+\item{n_images}{Intermediate images, not counting the endpoints.}
 
-\item{n_images}{Number of images.}
+\item{box}{Nine cell entries, row-major, or `NULL`.}
 
-\item{box}{Numeric cell matrix of length 9.}
+\item{atoms}{A `gpr_atoms` handle, or `NULL`.}
 
-\item{atoms}{A `gpr_atoms` handle.}
+\item{max_outer_iter, conv_tol, verbose}{`NULL` keeps the library default.}
 
-\item{max_outer_iter}{Outer iteration budget.}
-
-\item{conv_tol}{Force convergence threshold.}
-
-\item{verbose}{Logical or integer verbosity.}
-
-\item{initial_sweep}{Argument `initial_sweep`.}
-
-\item{inner_max}{Argument `inner_max`.}
-
-\item{refit_iters}{Argument `refit_iters`.}
+\item{initial_sweep, inner_max, refit_iters}{Fields of `gpr_local_band_config_t`. `NULL` keeps the library default.}
 }
 \value{
-The value returned by `gpr_neb_search_local_potential`.
+The same list as [neb_search()].
 }
 \description{
-gpr_neb_search_local over a PotentialWrapper (ABI 1.6).
+Local band on a potential
 }

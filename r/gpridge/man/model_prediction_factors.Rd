@@ -2,20 +2,20 @@
 % Please edit documentation in R/gpridge.R
 \name{model_prediction_factors}
 \alias{model_prediction_factors}
-\title{Factors of one trained energy prediction. energy is the library prediction.}
+\title{Prediction factors at a query}
 \usage{
 model_prediction_factors(model, query, capacity = 1024L)
 }
 \arguments{
-\item{model}{A `gpr_model` handle.}
+\item{model}{A trained `gpr_model`.}
 
-\item{query}{Numeric query position.}
+\item{query}{Numeric coordinates.}
 
-\item{capacity}{Buffer capacity.}
+\item{capacity}{Positive length of the factor buffers, in doubles.}
 }
 \value{
-The value returned by `gpr_model_prediction_factors`.
+A list with `energy`, `scale`, `mean`, `kstar`, and `weights`.
 }
 \description{
-Factors of one trained energy prediction. energy is the library prediction.
+Prediction factors at a query
 }

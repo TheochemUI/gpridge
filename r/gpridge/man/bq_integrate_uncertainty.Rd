@@ -14,21 +14,22 @@ bq_integrate_uncertainty(
 )
 }
 \arguments{
-\item{bq}{A `gpr_bq` handle.}
+\item{bq}{A trained `gpr_bq` handle.}
 
-\item{kind}{Integer integration-measure code.}
+\item{kind}{A `GPR_BQ_MEASURE_*` value from `gpr_constants()`.}
 
-\item{lower}{Numeric lower corner.}
+\item{lower, upper}{Numeric box bounds. Empty for a Gaussian measure.}
 
-\item{upper}{Numeric upper corner.}
-
-\item{mean}{Numeric Gaussian mean.}
-
-\item{covariance}{Numeric Gaussian covariance.}
+\item{mean, covariance}{Gaussian mean and covariance, column-major.
+Empty for a box measure.}
 }
 \value{
-The value returned by `gpr_bq_integrate_uncertainty_checked`.
+A list with `mean`, `variance`, `gp_variance`,
+  `observation_noise_variance`, `hyperparameter_variance`,
+  `numerical_abs_tolerance`, `loo_predictive_scale`, `variance_model`,
+  `measure_mass`, and `quadrature_models`.
 }
 \description{
-Split integral uncertainty by source
+Uses the same measure argument as `bq_integrate_measure()` and returns
+the integral uncertainty decomposed by source.
 }

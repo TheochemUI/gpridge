@@ -9,15 +9,14 @@ bq_train_bounded(bq, x, y, noise_var, lower, upper)
 \arguments{
 \item{bq}{A `gpr_bq` handle.}
 
-\item{x}{Numeric coordinates or design matrix.}
+\item{x}{Numeric matrix of training inputs, one row per observation.}
 
-\item{y}{Numeric observations.}
+\item{y}{Numeric training outputs, one per row of `x`.}
 
-\item{noise_var}{Numeric observation-noise variances.}
+\item{noise_var}{Numeric vector. It takes `nrow(x)` values, one per
+observation. Any other length is an error and leaves the model unchanged.}
 
-\item{lower}{Numeric lower corner.}
-
-\item{upper}{Numeric upper corner.}
+\item{lower, upper}{Numeric box bounds, one entry per input coordinate.}
 }
 \value{
 `bq`, invisibly.

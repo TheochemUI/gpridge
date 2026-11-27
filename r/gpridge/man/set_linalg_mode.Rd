@@ -2,20 +2,18 @@
 % Please edit documentation in R/gpridge.R
 \name{set_linalg_mode}
 \alias{set_linalg_mode}
-\title{Select the distributed factorization: "reproducible" (tile-ordered kernels,
-the same bits at every rank and thread count; the default) or "library"
-(ScaLAPACK or SLATE routines with threaded BLAS).}
+\title{Select the linear algebra mode}
 \usage{
 set_linalg_mode(mode)
 }
 \arguments{
-\item{mode}{Mode name or integer code.}
+\item{mode}{`"reproducible"` or `"library"`.}
 }
 \value{
 `NULL`, invisibly.
 }
 \description{
-Select the distributed factorization: "reproducible" (tile-ordered kernels,
-the same bits at every rank and thread count; the default) or "library"
-(ScaLAPACK or SLATE routines with threaded BLAS).
+Set this before a search starts. `"reproducible"` keeps tile-ordered
+kernels. `"library"` uses the backend library routines. Any other
+name raises `gpridge_error`.
 }

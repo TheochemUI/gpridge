@@ -10,13 +10,10 @@ request_prefactor(options = NULL, masses = NULL)
 \item{options}{A list from `htst_options_defaults()`, or `NULL`.}
 
 \item{masses}{One mass per moving atom, or `NULL` for unit masses.}
-
 }
 \value{
 `NULL`, invisibly.
 }
 \description{
-Opt later searches on this thread into prefactor halves (ABI 1.20).
-
 `NULL` options select the surrogate with `enabled = 1`.
 }

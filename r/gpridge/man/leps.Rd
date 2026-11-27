@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{leps}
 \alias{leps}
-\title{LEPS collinear potential}
+\title{LEPS potential}
 \usage{
 leps(r)
 }
@@ -10,9 +10,8 @@ leps(r)
 \item{r}{Numeric coordinates of length 2.}
 }
 \value{
-A list with `energy` and `gradient` from `gpr_potential_leps`.
+A list with `energy` and `gradient`.
 }
 \description{
-Wraps `gpr_potential_leps`. `r` is `c(r_AB, r_BC)` and `gradient` is
-`c(dE/dr_AB, dE/dr_BC)`.
+LEPS potential
 }

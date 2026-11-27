@@ -2,18 +2,17 @@
 % Please edit documentation in R/gpridge.R
 \name{check_model_package}
 \alias{check_model_package}
-\title{Check that the AOTInductor model package at path (a .pt2) runs on this
-host's CPU before anything loads it.}
+\title{Check an AOTInductor model package}
 \usage{
 check_model_package(path)
 }
 \arguments{
-\item{path}{Filesystem path.}
+\item{path}{Path of the model package.}
 }
 \value{
-The value returned by `gpr_check_model_package`.
+`TRUE` when the package runs or names no instruction set.
+  An unreadable file or a missing instruction set raises `gpridge_error`.
 }
 \description{
-Check that the AOTInductor model package at path (a .pt2) runs on this
-host's CPU before anything loads it.
+Checks that the `.pt2` package runs on this host's CPU.
 }

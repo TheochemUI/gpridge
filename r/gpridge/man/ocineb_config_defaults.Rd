@@ -2,13 +2,13 @@
 % Please edit documentation in R/gpridge.R
 \name{ocineb_config_defaults}
 \alias{ocineb_config_defaults}
-\title{Library defaults of every gpr_ocineb_config_t field (ABI 1.2).}
+\title{Default OCINEB configuration}
 \usage{
 ocineb_config_defaults()
 }
 \value{
-The value returned by `gpr_ocineb_config_defaults`.
+A named list of `gpr_ocineb_config_t` fields at their library defaults.
 }
 \description{
-Library defaults of every gpr_ocineb_config_t field (ABI 1.2).
+Default OCINEB configuration
 }

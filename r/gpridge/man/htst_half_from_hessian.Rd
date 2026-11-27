@@ -25,7 +25,6 @@ htst_half_from_hessian(
 \item{masses}{One mass per moving atom, or `NULL` for unit masses.}
 
 \item{checked}{Use the extent-checked C entry point.}
-
 }
 \value{
 The value returned by `gpr_htst_half_from_hessian`.

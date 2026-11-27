@@ -442,6 +442,16 @@ struct ActiveLearningSession {
     /// the converged mode has negative curvature.
     int ci_stable_outer_count = 0;
 
+    /// The climbing-image walk has stopped improving while its true force
+    /// is still above the final tolerance: a curvature-cap limit cycle
+    /// that the band stall ended, or a fixed point whose granted MMF
+    /// burst the adaptive bar would otherwise refuse. The next OCINEB
+    /// hook keeps the flag until the dimer lease is taken, or until the
+    /// certified handoff declines it. A closed information gate does not
+    /// clear it. A walk that is still descending does not set it, and
+    /// the 0.1 eV/A handoff bar is unchanged for that walk.
+    bool stagnation_handoff = false;
+
     /// Latest max per-image chain energy variance from the GP-NEB
     /// outer loop's acquisition probe. NaN until the first probe. The
     /// OCINEB hook compares it against the likelihood noise floor to
