@@ -3176,7 +3176,7 @@ contains
   subroutine gpmodel_predict_hessian(self, R_query, H_out, n_coords, ierr)
     class(GPModel), intent(inout) :: self
     real(c_double), intent(in), contiguous :: R_query(:)
-    real(c_double), contiguous :: H_out(:)
+    real(c_double), intent(out), contiguous :: H_out(:)
     integer, intent(in) :: n_coords
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
