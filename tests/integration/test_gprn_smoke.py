@@ -433,6 +433,71 @@ def test_gprn_nonzero_max_iterations_unconverged_exits_two(
     assert not list(tmp_path.rglob("irc_certificate.txt"))
 
 
+def _seeded_band(tmp_path: Path, name: str, flags: list[str]) -> str:
+    """Coordinates of the band built by --max-iterations 0 with ``flags``."""
+    run_dir = tmp_path / name
+    run_dir.mkdir()
+    con = run_dir / "band.con"
+    proc, _ = _run_gprn(
+        run_dir,
+        ["--irc-certificate", "false", "--write-con", str(con), *flags],
+        max_iterations="0",
+    )
+    assert proc.returncode == 0, (
+        f"{name}: expected exit 0 for a setup-only run:\n"
+        f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+    )
+    # Coordinate rows only: five numeric columns. Header lines carry
+    # energies and run metadata that differ between runs.
+    rows = [
+        line
+        for line in con.read_text().splitlines()
+        if len(line.split()) == 5 and line.lstrip()[0] in "-0123456789"
+    ]
+    assert rows, con.read_text()
+    return "\n".join(rows)
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_each_seeding_flag_selects_its_initializer(tmp_path: Path) -> None:
+    """--sidpp and --sidpp-geodesic seed the band without --idpp true.
+
+    The band builder gates every IDPP variant on one flag. --sidpp true
+    alone, and --sidpp-geodesic true alone, used to leave the band at the
+    linear interpolation, so a large rotation started with atoms driven
+    through each other.
+    """
+    linear = _seeded_band(tmp_path, "linear", [])
+    explicit_linear = _seeded_band(
+        tmp_path, "explicit-linear", ["--idpp", "false", "--sidpp", "false"]
+    )
+    sidpp = _seeded_band(tmp_path, "sidpp", ["--sidpp", "true"])
+    sidpp_gated = _seeded_band(
+        tmp_path, "sidpp-gated", ["--idpp", "true", "--sidpp", "true"]
+    )
+    default_variant = _seeded_band(tmp_path, "idpp-default", ["--idpp", "true"])
+    classic = _seeded_band(
+        tmp_path, "classic", ["--idpp", "true", "--sidpp", "false"]
+    )
+    geodesic = _seeded_band(tmp_path, "geodesic", ["--sidpp-geodesic", "true"])
+    geodesic_gated = _seeded_band(
+        tmp_path,
+        "geodesic-gated",
+        ["--idpp", "true", "--sidpp", "true", "--sidpp-geodesic", "true"],
+    )
+
+    assert explicit_linear == linear
+    # Each flag alone is the same request as the fully spelled one.
+    assert sidpp == sidpp_gated
+    assert geodesic == geodesic_gated
+    # --idpp true with no --sidpp keeps the sequential variant.
+    assert default_variant == sidpp_gated
+    # And the selected initializer is not the linear interpolation.
+    assert sidpp != linear
+    assert geodesic != linear
+    assert classic != linear
+
+
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
 def test_gprn_lj_chain_gp_oie_geodesic_sidpp(tmp_path: Path) -> None:
     proc, out_h5 = _run_gprn(
