@@ -506,6 +506,18 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
                          [&](const auto& value) { neb.setSidppAlpha(value); });
     setIfPresent<bool>(*band, "sidpp_geodesic",
                        [&](const auto& value) { neb.setSidppGeodesic(value); });
+    // Each seeding key selects its initializer on its own: sidpp = true
+    // and sidpp_geodesic = true turn on the IDPP gate the band builder
+    // reads, and the geodesic key also selects the sequential variant.
+    setIfPresent<bool>(*band, "sidpp", [&](const auto& value) {
+        if (value) neb.setIdpp(true);
+    });
+    setIfPresent<bool>(*band, "sidpp_geodesic", [&](const auto& value) {
+        if (value) {
+            neb.setSidpp(true);
+            neb.setIdpp(true);
+        }
+    });
     setIfPresent<bool>(*band, "geodesic_image_prior", [&](const auto& value) {
         neb.setGeodesicImagePrior(value);
     });
