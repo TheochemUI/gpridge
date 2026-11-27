@@ -73,6 +73,15 @@ public:
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
 
+    /// Same contract as Pullback: Exact when the chart supplies a directional
+    /// Jacobian, Refused when it does not. Unknown would leave an empty
+    /// preparation for the fourth-order stencil.
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return chart_->providesDirectionalJacobian() ? MeanCurvature::Exact
+                                                     : MeanCurvature::Refused;
+    }
+
 private:
     struct ChartPoint {
         Eigen::VectorXd coordinates;

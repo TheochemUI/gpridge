@@ -1635,6 +1635,15 @@ TEST(KernelOperatorTest, MeanCurvatureReportsAChartThroughItsWrappers)
     EXPECT_EQ(exact->meanCurvature(), Curvature::Exact);
     EXPECT_EQ(refused->meanCurvature(), Curvature::Refused);
     EXPECT_EQ(unknown->meanCurvature(), Curvature::Unknown);
+    const auto matern = std::make_shared<gpr::Matern52>(
+        std::make_shared<gpr::geometry::AffineCoordinateChart>(
+            waterAnchor(), Eigen::MatrixXd(0, 9)),
+        1.0, 0.5);
+    const auto flat_matern = std::make_shared<gpr::Matern52>(
+        std::make_shared<FlatChart>(), 1.0, 0.5);
+    EXPECT_EQ(matern->meanCurvature(), Curvature::Exact);
+    EXPECT_FALSE(flat_matern->chart().providesDirectionalJacobian());
+    EXPECT_EQ(flat_matern->meanCurvature(), Curvature::Refused);
     EXPECT_EQ(gpr::Sexpat(std::make_shared<gpr::SexpatCF>()).meanCurvature(),
               Curvature::Exact);
 
@@ -1643,6 +1652,7 @@ TEST(KernelOperatorTest, MeanCurvatureReportsAChartThroughItsWrappers)
             return std::make_shared<gpr::Sum>(std::move(summands));
         };
     EXPECT_EQ(sum({exact, exact})->meanCurvature(), Curvature::Exact);
+    EXPECT_EQ(sum({flat_matern, exact})->meanCurvature(), Curvature::Refused);
     EXPECT_EQ(sum({exact, unknown})->meanCurvature(), Curvature::Unknown);
     EXPECT_EQ(sum({exact, refused, unknown})->meanCurvature(),
               Curvature::Refused);
@@ -1788,7 +1798,7 @@ TEST(KernelOperatorTest, DenseMeanHessianSeparatesRefusalFromAGenericMiss)
     const auto refusing = std::make_shared<RefusingKernel>();
     const auto generic = std::make_shared<GenericKernel>();
     ASSERT_EQ(matern->meanCurvature(),
-              gpr::KernelOperator::MeanCurvature::Unknown);
+              gpr::KernelOperator::MeanCurvature::Exact);
     const auto sum =
         [](std::vector<std::shared_ptr<const gpr::KernelOperator>> summands) {
             return std::make_shared<gpr::Sum>(std::move(summands));

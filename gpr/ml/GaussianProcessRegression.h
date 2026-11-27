@@ -1216,14 +1216,21 @@ public:
         bool valid = false;
     };
 
+    /// Outcome of one mean-Hessian source. Unavailable means another source
+    /// may answer. Refused means this source owns the product and declines
+    /// it. Computed means the product was written.
+    enum class MeanHessianProductStatus { Unavailable, Refused, Computed };
+
     [[nodiscard]] bool calculateMeanHessianVectorHssvd(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
     /// Differentiate the physical posterior mean. The HS-SVD product is
     /// tried before the exact MAP preparation, which runs only when that
-    /// product is unavailable. An exact MAP preparation that is empty or
-    /// returns false is then a refusal and is not replaced by the
-    /// fourth-order Cartesian stencil. A mean with no analytic contraction
+    /// product is unavailable. A prepared HS-SVD block that does not apply
+    /// is a refusal, the same as the dense matrix, and is not replaced by
+    /// the exact MAP kernel or the fourth-order Cartesian stencil. An exact
+    /// MAP preparation that is empty or returns false is then a refusal and
+    /// is not replaced by the stencil. A mean with no analytic contraction
     /// still uses the stencil.
     [[nodiscard]] bool calculateMeanHessianVectorDispatched(
         const Coord& R, const Eigen::VectorXd& direction,
@@ -1248,7 +1255,8 @@ public:
     /// false, has refused. In a mean with one exact term and one generic
     /// term, refusal of the exact term is final. Outside an active
     /// posterior, a prepared HS-SVD product is the action before the exact
-    /// MAP kernel is consulted.
+    /// MAP kernel is consulted. A prepared block that does not apply has
+    /// refused; the exact kernel and the stencil are not substitutes.
     [[nodiscard]] MeanHessianAction prepareMeanHessian(const Coord& R);
     /// @brief Dense Hessian of the physical posterior mean at one geometry.
     ///
@@ -4925,7 +4933,13 @@ private:
     /// Conditional variance in the units used by integrated posterior arms.
     void calculateMapVarianceInTrainingUnits(Observation& image);
     bool refreshFullDataPosteriorHssvd();
-    bool calculateMeanHessianVectorHssvdDual(
+    [[nodiscard]] MeanHessianProductStatus meanHessianProductHssvd(
+        const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector) const;
+    /// Prepared dual block: Unavailable when it is not prepared, Refused
+    /// when it is prepared and does not apply, Computed when the product
+    /// was written.
+    [[nodiscard]] MeanHessianProductStatus calculateMeanHessianVectorHssvdDual(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
     struct HssvdDualLocalModel {
