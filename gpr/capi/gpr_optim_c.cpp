@@ -6637,12 +6637,17 @@ int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
 
-    // A band over the moving atoms returns the full layout the caller
-    // passed in.
+    // A band over the moving atoms returns the full layout. The count
+    // has to be that length, or the buffer is a truncated geometry.
     const Eigen::VectorXd pos =
         result->layout.unpack(result->result.path->image(image_idx).positions);
-    int copy_n = std::min(n_coords, static_cast<int>(pos.size()));
-    if (copy_n > 0) std::memcpy(out, pos.data(), copy_n * sizeof(double));
+    if (n_coords < 0 || static_cast<Eigen::Index>(n_coords) != pos.size()) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "n_coords must equal the full image length");
+    }
+    if (n_coords > 0)
+        std::memcpy(out, pos.data(),
+                    static_cast<std::size_t>(n_coords) * sizeof(double));
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -6669,11 +6674,13 @@ int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total)
     if (!result->result.path) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
-    int n = result->result.path->numImages();
-    int copy_n = std::min(n_total, n);
-    for (int i = 0; i < copy_n; ++i) {
-        out[i] = result->result.path->image(i).energy;
+    const int n = result->result.path->numImages();
+    if (n_total != n) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "n_total must equal the number of images");
     }
+    for (int i = 0; i < n; ++i)
+        out[i] = result->result.path->image(i).energy;
     return GPR_SUCCESS;
     GPR_CATCH
 }
