@@ -437,3 +437,89 @@ TEST(BayesianQuadratureCalibration,
                         std::max(1.0, std::abs(expected)));
     }
 }
+
+TEST(BayesianQuadratureCalibration,
+     StudentTCandidateReductionUsesTheIntegralVarianceScale)
+{
+    // The integral variance reported above is the kernel variance times
+    // beta / (alpha - 1), which is signal times nu / (nu - 2). Observing a
+    // candidate multiplies both the integral covariance and the predictive
+    // variance by that factor, so the variance removed from the integral
+    // keeps one factor. A zero-noise candidate keeps the reference free of
+    // the observation-noise term.
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::TpMarginal;
+    config.lengthscale = 0.37;
+    config.use_prior_mean = false;
+    config.jitter_sigma2 = 0.0;
+    config.tp_hyperprior_a = 2.5;
+    config.tp_hyperprior_b = 0.07;
+
+    Eigen::MatrixXd points(4, 1);
+    points << 0.0, 0.23, 0.68, 1.0;
+    Eigen::VectorXd values(4);
+    values << 0.4, 1.2, -0.3, 0.8;
+    Eigen::VectorXd noise(4);
+    noise << 0.01, 0.03, 0.02, 0.04;
+    const double average = values.mean();
+    const double sample_variance =
+        (values.array() - average).square().sum() / (values.size() - 1.0);
+
+    gpr::bo::BayesianQuadratureModel model(config);
+    model.train(points, values, noise);
+    const double lengthscale = model.lengthscales()[0];
+    Eigen::MatrixXd unit(points.rows(), points.rows());
+    const gpr::bo::SquaredExponential radial;
+    for (Eigen::Index row = 0; row < points.rows(); ++row) {
+        for (Eigen::Index column = 0; column < points.rows(); ++column) {
+            const double scaled =
+                (points(row, 0) - points(column, 0)) / lengthscale;
+            unit(row, column) = radial(scaled * scaled);
+        }
+        unit(row, row) += noise[row] / sample_variance;
+    }
+    const Eigen::LDLT<Eigen::MatrixXd> solve(unit);
+    ASSERT_EQ(solve.info(), Eigen::Success);
+    const Eigen::VectorXd alpha = solve.solve(values);
+    const double quadratic = values.dot(alpha);
+    const double posterior_alpha = config.tp_hyperprior_a + 0.5 * points.rows();
+    const double posterior_beta = config.tp_hyperprior_b + 0.5 * quadratic;
+    const double variance_factor = posterior_beta / (posterior_alpha - 1.0);
+    ASSERT_GT(variance_factor, 1.2 * model.signalVariance());
+
+    const double candidate = 0.45;
+    Eigen::VectorXd correlation(points.rows());
+    Eigen::VectorXd kernel_mean(points.rows());
+    for (Eigen::Index row = 0; row < points.rows(); ++row) {
+        const double scaled = (points(row, 0) - candidate) / lengthscale;
+        correlation[row] = radial(scaled * scaled);
+        kernel_mean[row] = gpr::bo::kernelMean1D(radial, points(row, 0), 0.0,
+                                                 1.0, lengthscale);
+    }
+    const Eigen::VectorXd resolved = solve.solve(correlation);
+    const double unit_predictive = 1.0 - correlation.dot(resolved);
+    const double candidate_mean =
+        gpr::bo::kernelMean1D(radial, candidate, 0.0, 1.0, lengthscale);
+    const double unit_covariance = candidate_mean - kernel_mean.dot(resolved);
+    ASSERT_GT(unit_predictive, 1e-8);
+    const double expected =
+        variance_factor * unit_covariance * unit_covariance / unit_predictive;
+
+    const Eigen::VectorXd lower = Eigen::VectorXd::Constant(1, 0.0);
+    const Eigen::VectorXd upper = Eigen::VectorXd::Constant(1, 1.0);
+    Eigen::MatrixXd candidates(1, 1);
+    candidates << candidate;
+    const Eigen::VectorXd candidate_noise = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd reductions = model.candidateVarianceReduction(
+        lower, upper, candidates, &candidate_noise);
+    const double tolerance = 1024.0 * std::numeric_limits<double>::epsilon() *
+                             std::max(1.0, std::abs(expected));
+    EXPECT_NEAR(reductions[0], expected, tolerance);
+
+    const auto batch = model.selectBatchCandidates(lower, upper, candidates,
+                                                   &candidate_noise, 1);
+    ASSERT_EQ(batch.indices.size(), 1U);
+    EXPECT_EQ(batch.indices[0], 0);
+    EXPECT_NEAR(batch.reductions[0], expected, tolerance);
+}

@@ -2191,6 +2191,16 @@ public:
         return result;
     }
 
+    // Same factor completeNode folds into the reported integral variance.
+    // Covariance and predictive variance both carry it, so a reduction of
+    // that variance keeps one factor.
+    [[nodiscard]] static double posteriorVarianceScale(
+        const Posterior& posterior)
+    {
+        return posterior.student_t ? posterior.tp_scale
+                                   : posterior.loo_scale * posterior.loo_scale;
+    }
+
     [[nodiscard]] Eigen::VectorXd candidateVarianceReduction(
         const Eigen::VectorXd& lower, const Eigen::VectorXd& upper,
         const Eigen::MatrixXd& candidates,
@@ -2248,11 +2258,12 @@ public:
                     std::numeric_limits<double>::epsilon() *
                     posterior.signal_variance;
                 if (predictive > threshold) {
+                    const double scaled_reduction =
+                        posteriorVarianceScale(posterior) *
+                        covariance_integral * covariance_integral / predictive;
                     reductions[candidate] +=
                         posterior.weight *
-                        std::min(integral.variance, covariance_integral *
-                                                        covariance_integral /
-                                                        predictive);
+                        std::min(integral.variance, scaled_reduction);
                 }
             }
         }
@@ -2348,6 +2359,9 @@ public:
                     candidate_residuals[static_cast<std::size_t>(candidate)]);
             }
             node.integral_variance = integral.variance;
+            const double scale = posteriorVarianceScale(posterior);
+            node.covariance *= scale;
+            node.integral_covariance *= scale;
             nodes.push_back(std::move(node));
         }
 
