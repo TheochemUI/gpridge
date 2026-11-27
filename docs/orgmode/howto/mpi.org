@@ -152,14 +152,16 @@ The run on the machine that produced this page printed
 #+DOC_OUTPUT:
 #+begin_example
 Cartesian validation stencil: calls=30 wall_s=<s> complete=1
-Oracle calls: 47  (neb=47, dimer=0, certificate=0, transition=0)
-Barrier energy (eV): 0.623237  (forward: E_saddle - E_reactant)
+Oracle calls: <n>  (neb=<n>, dimer=0, certificate=0, transition=0)
+Barrier energy (eV): <s>  (forward: E_saddle - E_reactant)
 Converged: yes
 Certified: yes
 #+end_example
 
-The 47 calls are the 17 of the search and the 30 of the stencil; the line
-=Oracle calls (to convergence):= keeps the 17 apart. =stencil.json= holds
+The listed total is the search plus the 30 stencil calls. The search's share
+depends on the stepper; the line
+=Oracle calls (to convergence):= keeps that search count apart from the
+stencil. =stencil.json= holds
 =positions_A=, =energies_eV= and =gradients_eV_per_A=, one entry for the
 centre and each displaced point (31 entries). The block asserts that the
 file is complete and has them. =--vibrational-stencil vibrational= on this

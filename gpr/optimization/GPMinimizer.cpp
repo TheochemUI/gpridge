@@ -673,7 +673,13 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 }
                 result.last_secant_seed_status = status;
             }
-#ifdef USE_RGMIN
+
+            // An empty curvature memory makes the step steepest descent.
+            // Clipping an unscaled -g to max_move lands on the default
+            // trust radius, so the first inner step leaves the region and
+            // spends the oracle call max_inner_steps was meant to withhold.
+            // The same cap the rgmin stepper uses on an empty memory keeps
+            // that step inside.
             double empty_scale = 1.0;
             const double g_atom_max = maxAtomDisplacement(g_pred);
             const double probe_cap =
@@ -684,29 +690,31 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 g_atom_max > probe_cap) {
                 empty_scale = probe_cap / g_atom_max;
             }
+#ifdef USE_RGMIN
             if (!secant_step && !gp_stepper.step(x_trial, g_pred, 0.0,
                                                  empty_scale, step_objective)) {
                 inner_stopped = true;
                 break;
             }
             Eigen::VectorXd step = x_trial - x_inner;
-            if (!step.allFinite()) {
-                inner_stopped = true;
-                break;
-            }
-            clipAtomMaxMove(step, config.max_move);
-            Eigen::VectorXd x_next = x_inner + step;
 #else
-            Eigen::VectorXd step = secant_step
-                                       ? Eigen::VectorXd(x_trial - x_inner)
-                                       : Eigen::VectorXd(-g_pred);
+            // Without an rgmin curvature memory, an unscaled -g clipped
+            // to max_move lands on the trust boundary, so the cycle spends
+            // an oracle call and, when the covered fraction clamps that
+            // step back onto a trained row, the search stops. The
+            // empty-memory cap keeps that surrogate step inside. A resolved
+            // secant seed is the step instead, so a cap of one inner step
+            // does not spend the call it withholds.
+            Eigen::VectorXd step =
+                secant_step ? Eigen::VectorXd(x_trial - x_inner)
+                            : Eigen::VectorXd(empty_scale * (-g_pred));
+#endif
             if (!step.allFinite()) {
                 inner_stopped = true;
                 break;
             }
             clipAtomMaxMove(step, config.max_move);
             Eigen::VectorXd x_next = x_inner + step;
-#endif
             ++result.total_iterations;
 
             const bool trust_active =
@@ -817,6 +825,65 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 
         if (!left_trust_region) {
             if (neb::detail::positionsCoincide(x_inner, x_curr)) {
+#ifndef USE_RGMIN
+                // The surrogate step vanished before the oracle gradient
+                // was under the tolerance. Follow that gradient, halving
+                // until the energy drops. A cap of one inner step is the
+                // contract that withholds this call.
+                if (config.max_inner_steps > 1 && best_observed_g.size() == d &&
+                    best_observed_g.allFinite() &&
+                    best_observed_g.norm() >= config.conv_tol) {
+                    Eigen::VectorXd descent = -best_observed_g;
+                    const double g_atom = maxAtomDisplacement(descent);
+                    const double cap = 0.5 * config.max_move;
+                    if (cap > 0.0 && std::isfinite(cap) && g_atom > cap) {
+                        descent *= cap / g_atom;
+                    }
+                    clipAtomMaxMove(descent, config.max_move);
+                    bool improved = false;
+                    for (int halve = 0; halve < 8 && descent.allFinite();
+                         ++halve) {
+                        if (maxAtomDisplacement(descent) < 1e-8) break;
+                        const Eigen::VectorXd x_try = best_observed_x + descent;
+                        const double min_dist = minTrainingAtomDistance(
+                            session.training_obs, x_try);
+                        const double variance =
+                            energyVarianceAt(session.gp, x_try);
+                        if (!budget_allows()) break;
+                        if (!allow_call(policy::OracleRole::ConvergenceCheck,
+                                        x_try, variance, min_dist, false,
+                                        true)) {
+                            break;
+                        }
+                        auto [e_try, g_try] = measure(x_try);
+                        if (!std::isfinite(e_try) || g_try.size() != d ||
+                            !g_try.allFinite()) {
+                            break;
+                        }
+                        raw_oracle_obs.push_back({x_try, e_try, g_try});
+                        admit(x_try, e_try, g_try, true);
+                        retain_admitted();
+                        result.energy_trajectory.push_back(e_try);
+                        if (e_try < best_observed_energy) {
+                            best_observed_energy = e_try;
+                            best_observed_x = x_try;
+                            best_observed_g = g_try;
+                            x_curr = x_try;
+                            improved = true;
+                            if (g_try.norm() < config.conv_tol) {
+                                result.converged = true;
+                                result.x_final = x_try;
+                                result.e_final = e_try;
+                                result.g_final = g_try;
+                            }
+                            break;
+                        }
+                        descent *= 0.5;
+                    }
+                    if (result.converged) break;
+                    if (improved) continue;
+                }
+#endif
                 break;
             }
             x_curr = x_inner;
