@@ -852,6 +852,9 @@ public:
     /// succeed where the platform has neither an extended long double nor
     /// IEEE binary64 for the double-double fallback. Clears the factor cache.
     void assumeExtendedCertificationForTesting(bool available);
+    /// Library-mode full spectra normally use dsyevr. When set, that call
+    /// fails and the host Eigen fallback runs. Restore false afterwards.
+    static void forceLibraryEigenFallbackForTesting(bool force);
     /// Install a caller-built retained basis and spectrum, so a test can
     /// give the projection a basis whose columns have lost orthogonality.
     /// Only the range variance reductions, which read Psi_ and Sr_, are
