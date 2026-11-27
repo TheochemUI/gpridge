@@ -1161,10 +1161,9 @@ static void test_marginal_likelihood_restarts(void)
  * H_out as it was. Two coincident atoms put the query on the pole of the
  * inverse-distance descriptor. The default model prepares its HS-SVD block
  * there, the block does not apply, and that refusal is final: the dense call
- * does not fall through to the exact kernel or a stencil. The action does
- * fall through, and the exact kernel's pair features reject the zero
- * distance as an invalid argument without writing Hv_out. A non-finite query
- * is refused before any assembly. */
+ * and the action both return GPR_ERR_UNSUPPORTED and do not write their
+ * outputs. Neither falls through to the exact kernel or a stencil. A
+ * non-finite query is refused before any assembly. */
 static void test_model_hessian_refusal(void)
 {
     const double good_query[N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
@@ -1189,8 +1188,8 @@ static void test_model_hessian_refusal(void)
     for (i = 0; i < N_COORDS; ++i)
         hv[i] = sentinel;
     CHECK(gpr_model_predict_hessian_action(model, coincident, v, hv,
-                                           N_COORDS) == GPR_ERR_INVALID_ARG);
-    CHECK(strstr(gpr_last_error(), "pair distance") != NULL);
+                                           N_COORDS) == GPR_ERR_UNSUPPORTED);
+    CHECK(gpr_last_status() == GPR_ERR_UNSUPPORTED);
     for (i = 0; i < N_COORDS; ++i)
         CHECK(hv[i] == sentinel);
 

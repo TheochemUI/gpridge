@@ -9,6 +9,7 @@
 #include "GaussianProcessRegressionTest.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -37,6 +38,7 @@
 #include "../../../gpr/ml/gp/CalibrationBounds.h"
 #include "../../../gpr/ml/gp/Helpers.h"
 #include "../../../gpr/observation_models/LikGaussian.h"
+#include "../../../gpr/potentials/GprMeanPotential.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
 #include "../../../gpr/prior/MorsePriorMean.h"
 #include "../../../gpr/prior/PriorMeanHessian.h"
@@ -2206,6 +2208,179 @@ TEST_F(GaussianProcessRegressionTest,
     setHssvdHessianBlockApplyFailsForTesting(false);
     ASSERT_TRUE(calculateMeanHessian(position, dense));
     EXPECT_LT((dense - columns).norm(), 1e-10 * columns.norm());
+}
+
+// The inverse-distance pole prepares an invalid HS-SVD block. Dense, vector,
+// action, and the potential all refuse it. A positive local active set makes
+// the MAP kernel unavailable, so the old miss fell through to the stencil.
+TEST_F(GaussianProcessRegressionTest,
+       DescriptorPoleRefusesVectorAndActionForEitherActiveSet)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.positions = h2ZblPositions(0.36);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    cfg.type = cfg.atoms_mov.type;
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    gpr::Observation training =
+        makeZblPriorObservation(prior, {0.30, 0.36, 0.42});
+    gpr::InputParameters params;
+    params.sigma2.value = 1e-12;
+    params.jitter_sigma2.value = 0.0;
+    initialize(params, cfg);
+    setUseZBLPriorMean(true);
+    setHssvdBackend(true);
+    setDisableOutputNormalization(true);
+    setHyperparameters(training, cfg);
+    getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1, 0.3);
+    getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    updateModelWithFullData(training);
+    ASSERT_TRUE(hasReusableHssvdPosterior());
+
+    const gpr::Coord pole = h2ZblPositions(0.0);
+    Eigen::VectorXd direction(6);
+    direction << -1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    pot::GprMeanPotential surface(*this);
+    const std::vector<int> atomic_numbers{1, 1};
+    const std::array<double, 9> box{};
+    const rgpot::ForceInput input{.nAtoms = 2,
+                                  .pos = pole.data(),
+                                  .atmnrs = atomic_numbers.data(),
+                                  .box = box.data()};
+    double raw_direction[6] = {-1.0, 0.0, 0.0, 1.0, 0.0, 0.0};
+    double raw_action[6];
+
+    for (const int local: {0, 1}) {
+        SCOPED_TRACE(local);
+        setHssvdLocalActiveSetSize(local);
+        Eigen::MatrixXd dense;
+        EXPECT_FALSE(calculateMeanHessian(pole, dense));
+        EXPECT_EQ(dense.rows(), 0);
+        EXPECT_EQ(dense.cols(), 0);
+
+        const auto calls = getNumberOfPotentialCalls();
+        Eigen::VectorXd action = Eigen::VectorXd::Constant(6, 8.0);
+        try {
+            const bool answered =
+                calculateMeanHessianVectorDispatched(pole, direction, action);
+            EXPECT_FALSE(answered);
+            EXPECT_EQ(action.size(), 0);
+        } catch (const std::exception& error) {
+            ADD_FAILURE() << error.what();
+        }
+        EXPECT_EQ(getNumberOfPotentialCalls(), calls);
+
+        double curvature = 0.0;
+        try {
+            EXPECT_FALSE(
+                calculateExactDirectionalCurvature(pole, direction, curvature));
+            EXPECT_TRUE(std::isnan(curvature));
+        } catch (const std::exception& error) {
+            ADD_FAILURE() << error.what();
+        }
+        EXPECT_EQ(getNumberOfPotentialCalls(), calls);
+
+        const auto prepared = prepareMeanHessian(pole);
+        ASSERT_TRUE(prepared);
+        action = Eigen::VectorXd::Constant(6, 8.0);
+        try {
+            const bool answered = prepared(direction, action);
+            EXPECT_FALSE(answered);
+            EXPECT_EQ(action.size(), 0);
+        } catch (const std::exception& error) {
+            ADD_FAILURE() << error.what();
+        }
+        EXPECT_EQ(getNumberOfPotentialCalls(), calls);
+
+        std::fill(std::begin(raw_action), std::end(raw_action), -3.5);
+        bool unavailable = false;
+        try {
+            surface.hessianVectorImpl(input, raw_direction, raw_action);
+        } catch (const std::runtime_error& error) {
+            unavailable = std::string(error.what()).find("unavailable") !=
+                          std::string::npos;
+        } catch (const std::exception& error) {
+            ADD_FAILURE() << error.what();
+        }
+        EXPECT_TRUE(unavailable);
+        for (double entry: raw_action)
+            EXPECT_DOUBLE_EQ(entry, -3.5);
+    }
+}
+
+// A prepared block that does not apply is not a matrix for mode refit. The
+// unhooked call is a negative mode the old fallback would have diagonalized.
+TEST_F(GaussianProcessRegressionTest,
+       ModeRefitDoesNotDiagonalizeARefusedMeanHessian)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.positions = h2ZblPositions(0.36);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    cfg.type = cfg.atoms_mov.type;
+    gpr::Observation training;
+    training.R.resize(3, 6);
+    training.E.resize(3, 1);
+    training.G = Eigen::MatrixXd::Zero(3, 6);
+    constexpr double bond_curvature = 80.0;
+    constexpr double center = 0.36;
+    for (int row = 0; row < 3; ++row) {
+        const double distance = 0.30 + 0.06 * row;
+        const double delta = distance - center;
+        training.R.row(row) = h2ZblPositions(distance);
+        training.E(row, 0) = -0.5 * bond_curvature * delta * delta;
+        training.G(row, 0) = bond_curvature * delta;
+        training.G(row, 3) = -bond_curvature * delta;
+    }
+    gpr::InputParameters params;
+    params.sigma2.value = 1e-12;
+    params.jitter_sigma2.value = 0.0;
+    initialize(params, cfg);
+    setUseZBLPriorMean(false);
+    setHssvdBackend(true);
+    setDisableOutputNormalization(true);
+    setHyperparameters(training, cfg);
+    getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1, 0.3);
+    getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    updateModelWithFullData(training);
+    ASSERT_TRUE(hasReusableHssvdPosterior());
+    markHyperparametersFitted();
+    setActivePosteriorRefits(true);
+
+    gpr::Observation oracle;
+    oracle.R = h2ZblPositions(center);
+    calculatePotentialDispatched(oracle);
+    ASSERT_EQ(oracle.G.rows(), 1);
+    ASSERT_TRUE(oracle.G.allFinite());
+
+    struct HookGuard {
+        GaussianProcessRegressionTest& model;
+        explicit HookGuard(GaussianProcessRegressionTest& model) : model(model)
+        {
+            model.setHssvdHessianBlockApplyFailsForTesting(true);
+        }
+        ~HookGuard()
+        {
+            model.setHssvdHessianBlockApplyFailsForTesting(false);
+        }
+    };
+
+    for (const int local: {0, 1}) {
+        SCOPED_TRACE(local);
+        setHssvdLocalActiveSetSize(local);
+        ASSERT_TRUE(configureMinimumModeRefit(oracle, 1e6));
+        {
+            HookGuard hook(*this);
+            EXPECT_FALSE(configureMinimumModeRefit(oracle, 1e6));
+        }
+        EXPECT_TRUE(configureMinimumModeRefit(oracle, 1e6));
+    }
 }
 
 TEST_F(GaussianProcessRegressionTest, RFFReplacementHonoursTheZBLPriorMean)
@@ -15156,6 +15331,43 @@ void expectStencilHessian(std::shared_ptr<const KernelOperator> kernel)
               1e-12 * std::max(1.0, action.norm()));
 }
 
+// A chart without directionalJacobian refuses. The stencil is not a stand-in,
+// including when Matern52 is the residual, alone or inside a sum.
+void expectRefusedCurvature(std::shared_ptr<const KernelOperator> kernel)
+{
+    ASSERT_EQ(kernel->meanCurvature(), KernelOperator::MeanCurvature::Refused);
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.conditionActivePosterior(full, std::move(kernel)));
+
+    const Coord position = h2ZblPositions(1.17);
+    Observation query;
+    query.R = position;
+    query.E.resize(1, 1);
+    query.G.resize(1, 6);
+    ASSERT_NO_THROW(model.calculatePotentialDispatched(query));
+    const auto calls = model.getNumberOfPotentialCalls();
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    Eigen::VectorXd action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                            action));
+    EXPECT_EQ(action.size(), 0);
+    EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+    const auto prepared = model.prepareMeanHessian(position);
+    ASSERT_TRUE(prepared);
+    action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(prepared(direction, action));
+    EXPECT_EQ(action.size(), 0);
+    EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+}
+
 std::shared_ptr<const KernelOperator> matern52Residual()
 {
     return std::make_shared<gpr::Matern52>(
@@ -15172,16 +15384,16 @@ std::shared_ptr<const KernelOperator> exactPullbackResidual()
 
 }  // namespace
 
-TEST(ActivePosteriorTest, ConditionedMaternFallsBackToTheStencil)
+TEST(ActivePosteriorTest, ConditionedMaternWithoutDirectionalJacobianRefuses)
 {
     const Coord anchors = activePosteriorTraining().R.topRows(2);
-    expectStencilHessian(std::make_shared<gpr::ConditionedKernel>(
+    expectRefusedCurvature(std::make_shared<gpr::ConditionedKernel>(
         matern52Residual(), anchors, Eigen::VectorXd::Constant(14, 1e-5)));
 }
 
-TEST(ActivePosteriorTest, PullbackPlusMaternFallsBackToTheStencil)
+TEST(ActivePosteriorTest, PullbackPlusMaternWithoutDirectionalJacobianRefuses)
 {
-    expectStencilHessian(std::make_shared<gpr::Sum>(
+    expectRefusedCurvature(std::make_shared<gpr::Sum>(
         std::vector<std::shared_ptr<const KernelOperator>>{
             exactPullbackResidual(), matern52Residual()}));
 }
@@ -15250,9 +15462,9 @@ TEST(ActivePosteriorTest, RefusedChartBesideAnExactKernelStillRefuses)
     EXPECT_EQ(action.size(), 0);
 }
 
-TEST(ActivePosteriorTest, MaternPlusMaternFallsBackToTheStencil)
+TEST(ActivePosteriorTest, MaternPlusMaternWithoutDirectionalJacobianRefuses)
 {
-    expectStencilHessian(std::make_shared<gpr::Sum>(
+    expectRefusedCurvature(std::make_shared<gpr::Sum>(
         std::vector<std::shared_ptr<const KernelOperator>>{
             matern52Residual(), matern52Residual()}));
 }
