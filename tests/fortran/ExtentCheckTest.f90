@@ -156,13 +156,20 @@ program extent_check_test
   if (ierr /= GPR_SUCCESS) error stop 'predict_batch without variances failed'
 
   ! Hessian, Hessian action and prediction support use the checked calls.
+  ! A refused Hessian defines the dummy it was given and does not write
+  ! past a short slice.
   h = sentinel
   call model%predict_hessian(query(1:n_coords - 1), h, n_coords, ierr)
   if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short Hessian query accepted'
+  if (any(h /= 0.0d0)) error stop 'a refused Hessian left H stale'
+  h = sentinel
   call model%predict_hessian(query(1:n_coords), h(1:n_coords * n_coords - 1), &
       n_coords, ierr)
   if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short Hessian output accepted'
-  if (any(h /= sentinel)) error stop 'a refused Hessian wrote its output'
+  if (any(h(1:n_coords * n_coords - 1) /= 0.0d0)) &
+      error stop 'a refused Hessian left its output stale'
+  if (h(n_coords * n_coords) /= sentinel) &
+      error stop 'a refused Hessian wrote past its output'
   call model%predict_hessian(query(1:n_coords), h, n_coords, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'Hessian failed'
   direction = [0.3d0, -0.7d0, 0.2d0, 0.5d0, 1.1d0, -0.4d0]
