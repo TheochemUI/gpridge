@@ -781,7 +781,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps "
      "the atomic saddle and Euclidean whole-band criteria."},
     {"NEB core", "--max-iterations N",
-     "Maximum outer NEB iterations. Default 200."},
+     "Maximum outer NEB iterations; 0 builds the initial band without "
+     "relaxation and exits 0. Default 200."},
     {"NEB core", "--spring-constant <k_max>",
      "NEB spring constant ceiling. Default 5.0 (eOn)."},
     {"NEB core", "--spring-constant-min <k_min>",
@@ -2607,6 +2608,10 @@ CliArgs parseCli(int argc, char** argv)
     }
     if (!std::isfinite(a.max_wall_seconds) || a.max_wall_seconds < 0.0) {
         std::cerr << "--max-wall-seconds must be finite and nonnegative\n";
+        std::exit(1);
+    }
+    if (a.max_iterations < 0) {
+        std::cerr << "--max-iterations must be nonnegative\n";
         std::exit(1);
     }
     gpr::detail::validateRigidNullDeflationConfiguration(
@@ -5297,7 +5302,7 @@ static int runGprn(int argc, char** argv)
     int index_gate_negative = 0;
     int index_gate_unresolved = 0;
     double index_gate_resolution = 0.0;
-    if (cli.max_wall_seconds > 0.0) {
+    if (cli.max_wall_seconds > 0.0 && cli.max_iterations > 0) {
         int restart_attempt = 0;
         // A band that stopped on a climbing image whose measured index
         // certificate refuted it has not found the saddle. While the wall
@@ -5619,6 +5624,8 @@ static int runGprn(int argc, char** argv)
     const bool overall_converged =
         gpr::neb::ocinebReportsConverged(oci) && saddle_oracled &&
         !index_blocks_claim && !index_certificate_refuted;
+    const bool setup_only = cli.max_iterations == 0 && result.path != nullptr &&
+                            !wall_clock_stopped;
     const bool neb_model_noise_converged =
         !oci.dimer_ran && result.converged &&
         result.convergence_status ==
@@ -5756,10 +5763,17 @@ static int runGprn(int argc, char** argv)
                       << result.reverse_barrier_energy
                       << "  (E_saddle - E_product)\n";
         }
+        const bool barrier_unevaluated = setup_only && !saddle_oracled;
         std::cout << "Barrier energy (eV): " << oci.barrier_energy
-                  << "  (forward: E_saddle - E_reactant)\n";
+                  << (barrier_unevaluated
+                          ? "  (setup only; saddle image not evaluated)"
+                          : "  (forward: E_saddle - E_reactant)")
+                  << "\n";
         std::cout << "Reverse barrier (eV): " << result.reverse_barrier_energy
-                  << "  (E_saddle - E_product)\n";
+                  << (barrier_unevaluated
+                          ? "  (setup only; saddle image not evaluated)"
+                          : "  (E_saddle - E_product)")
+                  << "\n";
         std::cout << "Max-energy image index: " << result.max_energy_image
                   << "\n";
         // The stopping point is that the FINAL TS estimate is oracled: the
@@ -5780,7 +5794,7 @@ static int runGprn(int argc, char** argv)
         // reported apart from the search: rolling it into the oracle
         // count would charge the search for a measurement made after
         // it finished.
-        if (!config.rgsaddle_library.empty()) {
+        if (!config.rgsaddle_library.empty() && !setup_only) {
             gpr::neb::RgsaddleClient rgsaddle;
             if (!rgsaddle.load(config.rgsaddle_library)) {
                 std::cout << "Index test: rgsaddle not loaded ("
@@ -5954,17 +5968,21 @@ static int runGprn(int argc, char** argv)
                       << " pass=" << (index_gate_passed ? "yes" : "no")
                       << "\n";
         }
-        std::cout << "Converged: "
-                  << (overall_converged ? (neb_model_noise_converged
-                                               ? "yes (model-noise floor)"
-                                               : "yes")
-                                        : (index_blocks_claim ||
-                                                   index_certificate_refuted
-                                               ? "no (index)"
-                                               : wall_clock_stopped
-                                                   ? "no (wall-clock limit)"
-                                               : "no"))
-                  << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
+        if (setup_only) {
+            std::cout
+                << "setup only (max-iterations 0): band built, not relaxed\n";
+        } else {
+            std::cout << "Converged: "
+                      << (overall_converged
+                              ? (neb_model_noise_converged
+                                     ? "yes (model-noise floor)"
+                                     : "yes")
+                              : (index_blocks_claim || index_certificate_refuted
+                                     ? "no (index)"
+                                 : wall_clock_stopped ? "no (wall-clock limit)"
+                                                      : "no"))
+                      << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
+        }
         if (std::isfinite(result.returned_true_force)) {
             std::cout << "True force (eV/A): " << result.returned_true_force
                       << "\n";
@@ -5980,8 +5998,8 @@ static int runGprn(int argc, char** argv)
         std::cout << "Search time: " << elapsed_s << "s\n" << std::flush;
         gpr::optim::EndpointConnectivityReport endpoint_report;
         double irc_seconds = 0.0;
-        if (!cli.irc_certificate || wall_clock_stopped) {
-            // The search has converged. Do not start the walk.
+        if (!cli.irc_certificate || wall_clock_stopped || setup_only) {
+            // The search has converged, or never ran. Do not start the walk.
             endpoint_report.skipped = true;
             std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                       << "\n";
@@ -6256,7 +6274,10 @@ static int runGprn(int argc, char** argv)
             t.flush();
         }
         std::cout << "Certified: " << certificate.label;
-        if (!certified && std::strcmp(certificate.label, "unresolved") != 0) {
+        if (setup_only) {
+            std::cout << "  (setup only; band not relaxed)";
+        } else if (!certified &&
+                   std::strcmp(certificate.label, "unresolved") != 0) {
             std::cout << "  (";
             if (!overall_converged)
                 std::cout << "not converged";
@@ -6348,7 +6369,7 @@ static int runGprn(int argc, char** argv)
     // The search and its communicators leave scope before MpiLifetime
     // finalizes the owned world. Normal process shutdown also releases
     // oracle resources and flushes profiler buffers registered at exit.
-    return overall_converged && oracle_stencil_ok ? 0 : 2;
+    return (overall_converged || setup_only) && oracle_stencil_ok ? 0 : 2;
 #endif  // USE_READCON
 }
 
