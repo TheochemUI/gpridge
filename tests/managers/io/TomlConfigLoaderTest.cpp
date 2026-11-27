@@ -986,7 +986,7 @@ TEST(UnifiedConfigMessage, ReadsTheGprdParamsRootsAsLegacyDimerInput)
 }
 
 // params.capnp has had one data word in every revision, and from the 20
-// pointers of its first up to the current 24. Those roots are read as
+// pointers of its first up to the current 25. Those roots are read as
 // params.capnp. A root with fewer pointers, or with another data section,
 // is refused.
 TEST(UnifiedConfigMessage, ReadsTheParamsRootsAsUnifiedInput)
@@ -996,7 +996,7 @@ TEST(UnifiedConfigMessage, ReadsTheParamsRootsAsUnifiedInput)
     unified.setSeed(17);
     unified.initRunSelector().setIDist(5);
     unified.getMethod().initNeb().setNImages(9);
-    for (const std::uint16_t pointers: {20, 21, 22, 23, 24}) {
+    for (const std::uint16_t pointers: {20, 21, 22, 23, 24, 25}) {
         const auto path = writeRootOfSize(content, 1, pointers);
         {
             gpr::io::UnifiedConfigMessage reader(path);
@@ -1036,9 +1036,9 @@ TEST(UnifiedConfigMessage, ChecksTheSchemaVersionOfANewerParamsRoot)
     content.initRoot<gpr::schema::InputParameters>().setSchemaVersion(
         gpr::schema::CURRENT_SCHEMA_VERSION + 1);
     for (const auto& [data_words, pointers]:
-         {std::pair<std::uint16_t, std::uint16_t>{1, 24},
+         {std::pair<std::uint16_t, std::uint16_t>{1, 25},
           {1, 40},
-          {2, 24},
+          {2, 25},
           {2, 40}}) {
         const auto path = writeRootOfSize(content, data_words, pointers);
         const auto error = loadError(path);
@@ -1047,7 +1047,7 @@ TEST(UnifiedConfigMessage, ChecksTheSchemaVersionOfANewerParamsRoot)
             << error << "\"";
         std::remove(path.c_str());
     }
-    for (const std::uint16_t pointers: {23, 24}) {
+    for (const std::uint16_t pointers: {24, 25}) {
         const auto path = writeRootOfSize(content, 0, pointers);
         const auto error = loadError(path);
         EXPECT_NE(error.find(kNoRevision), std::string::npos)
@@ -1058,8 +1058,8 @@ TEST(UnifiedConfigMessage, ChecksTheSchemaVersionOfANewerParamsRoot)
 }
 
 // A known schema version wrote one of the roots above. A larger root
-// stamped with such a version matches no revision: 1 data word and 25
-// pointers, 2 data words and 24 pointers, and one of those per version
+// stamped with such a version matches no revision: 1 data word and 26
+// pointers, 2 data words and 25 pointers, and one of those per version
 // this build knows. A newer version still reaches the schema version check.
 TEST(UnifiedConfigMessage, RejectsOversizedRootsStampedWithAKnownSchemaVersion)
 {
@@ -1070,7 +1070,7 @@ TEST(UnifiedConfigMessage, RejectsOversizedRootsStampedWithAKnownSchemaVersion)
         content.getRoot<gpr::schema::InputParameters>().setSchemaVersion(
             version);
         for (const auto& [data_words, pointers]:
-             {std::pair<std::uint16_t, std::uint16_t>{1, 25}, {2, 24}}) {
+             {std::pair<std::uint16_t, std::uint16_t>{1, 26}, {2, 25}}) {
             const auto path = writeRootOfSize(content, data_words, pointers);
             const auto error = loadError(path);
             const auto shape =
