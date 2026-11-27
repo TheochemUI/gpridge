@@ -3218,7 +3218,7 @@ if get_option('with_tests')
         endif
         # LD_PRELOAD of the probe puts it ahead of libasan. Preload the
         # sanitizer runtimes first, and only for a sanitizer build.
-        if sanitizer_runtime_preload.length() > 0 and cpp_compiler.get_id() != 'clang'
+        if sanitizer_runtime_preload.length() > 0
             shutdown_env.set(
                 'GPR_SANITIZER_PRELOAD',
                 ':'.join(sanitizer_runtime_preload),
