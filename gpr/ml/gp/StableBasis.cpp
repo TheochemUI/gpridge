@@ -423,32 +423,6 @@ bool hostSymmetricEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
     return true;
 }
 
-// Eigenpairs with lambda > min_eval, ascending: the (vl, vu] value range of
-// the full spectrum with vu the Gershgorin bound.
-bool hostSymmetricEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
-                                  Eigen::VectorXd& evals,
-                                  Eigen::MatrixXd& evecs)
-{
-    if (sym.rows() != sym.cols()) return false;
-    if (!(min_eval >= 0.0) || !std::isfinite(min_eval)) return false;
-    if (sym.rows() == 0) {
-        evals.resize(0);
-        evecs.resize(0, 0);
-        return true;
-    }
-    const double upper = symmetricEigenUpperBound(sym);
-    if (!(std::isfinite(upper) && upper > min_eval)) return false;
-    Eigen::VectorXd all_evals;
-    Eigen::MatrixXd all_evecs;
-    if (!hostSymmetricEigenpairs(sym, all_evals, all_evecs)) return false;
-    Eigen::Index keep = 0;
-    for (Eigen::Index i = 0; i < all_evals.size(); ++i)
-        if (all_evals(i) > min_eval) ++keep;
-    evals = all_evals.tail(keep);
-    evecs = all_evecs.rightCols(keep);
-    return true;
-}
-
 class LapackRrrLib {
 public:
     using dsyevr_t = void (*)(char*, char*, char*, int*, double*, int*,
