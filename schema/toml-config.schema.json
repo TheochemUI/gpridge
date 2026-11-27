@@ -154,6 +154,9 @@
                 "number"
               ]
             },
+            "newton_agreement": {
+              "type": "number"
+            },
             "sketch_h0_eps": {
               "type": "number"
             },
