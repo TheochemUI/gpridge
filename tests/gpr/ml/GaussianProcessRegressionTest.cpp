@@ -9353,11 +9353,14 @@ namespace {
 
 // Append-only stream of pair-local configurations: the first n rows of one
 // draw, so a longer observation extends a shorter one without redrawing it.
+// y is one energy block plus one block per coordinate, each of length equal
+// to the draw, so the draw has to cover every row that is returned.
 gpr::Observation pairLocalObservation(const gpr::AtomsConfiguration& cfg,
                                       Eigen::Index n_conf,
                                       Eigen::Index drawn = 4)
 {
-    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, drawn, 29);
+    const Eigen::Index n_draw = std::max(n_conf, drawn);
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, n_draw, 29);
     gpr::Observation observation;
     observation.R.resize(n_conf, 9);
     observation.E.resize(1, n_conf);
