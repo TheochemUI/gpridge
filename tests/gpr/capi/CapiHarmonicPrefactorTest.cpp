@@ -1156,8 +1156,9 @@ std::vector<double> relax(Counted& oracle, std::vector<double> x)
         trial = xv - step * g;
         countedOracle(d, trial.data(), &trial_e, trial_g.data(), &oracle);
         // Near the minimum a step that cuts the gradient changes the energy
-        // by less than one ulp of the scalar product, so a strict energy
-        // decrease never fires and the vectorized saxpy's 1e-9 is missed.
+        // by 16 machine epsilons of the scalar product (16-32 ulps), so a
+        // strict energy decrease never fires and the vectorized saxpy's
+        // 1e-9 is missed.
         const double energy_floor = 16.0 *
                                     std::numeric_limits<double>::epsilon() *
                                     std::max(1.0, std::abs(e));
