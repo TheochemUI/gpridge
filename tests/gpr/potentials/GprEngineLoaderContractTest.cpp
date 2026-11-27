@@ -1380,8 +1380,17 @@ HillOutcome runHillPhase(const std::string& path, int hill_policy)
 
 namespace {
 
-TEST_F(GprEngineLoaderContract, SurrogateForceReportsPredictiveVariance)
+// maybeDiagnoseHssvd prints one line per process. The curvature contract
+// reads that line, so this test is registered after it.
+TEST(GprEngineResidualPrior, SurrogateForceReportsPredictiveVariance)
 {
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+    ASSERT_NE(handle, nullptr) << dlerror();
+
     using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
                                           std::size_t);
     using destroy_fn = void (*)(RgpotEnginePot*);
@@ -1401,21 +1410,20 @@ TEST_F(GprEngineLoaderContract, SurrogateForceReportsPredictiveVariance)
     using err_fn = std::size_t (*)(const RgpotEnginePot*, char*, std::size_t);
 
     auto create =
-        reinterpret_cast<create_fn>(dlsym(suite_handle_, "rgpot_engine_create"));
+        reinterpret_cast<create_fn>(dlsym(handle, "rgpot_engine_create"));
     auto destroy = reinterpret_cast<destroy_fn>(
-        dlsym(suite_handle_, "rgpot_engine_destroy"));
-    auto hint =
-        reinterpret_cast<hint_fn>(dlsym(suite_handle_, "rgpot_engine_hint"));
+        dlsym(handle, "rgpot_engine_destroy"));
+    auto hint = reinterpret_cast<hint_fn>(dlsym(handle, "rgpot_engine_hint"));
     auto force =
-        reinterpret_cast<force_fn>(dlsym(suite_handle_, "rgpot_engine_force"));
+        reinterpret_cast<force_fn>(dlsym(handle, "rgpot_engine_force"));
     auto batch = reinterpret_cast<batch_fn>(
-        dlsym(suite_handle_, "rgpot_engine_force_batch"));
+        dlsym(handle, "rgpot_engine_force_batch"));
     auto variance = reinterpret_cast<var_fn>(
-        dlsym(suite_handle_, "rgpot_engine_predict_variance_checked"));
+        dlsym(handle, "rgpot_engine_predict_variance_checked"));
     auto set_callbacks = reinterpret_cast<cb_fn>(
-        dlsym(suite_handle_, "rgpot_engine_set_callbacks"));
+        dlsym(handle, "rgpot_engine_set_callbacks"));
     auto last_error = reinterpret_cast<err_fn>(
-        dlsym(suite_handle_, "rgpot_engine_last_error"));
+        dlsym(handle, "rgpot_engine_last_error"));
     ASSERT_NE(create, nullptr);
     ASSERT_NE(destroy, nullptr);
     ASSERT_NE(hint, nullptr);
