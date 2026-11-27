@@ -108,10 +108,11 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     } exclusive{curvature_start, solve0, factor0, eigen0, kernel0};
     curvature = std::numeric_limits<double>::quiet_NaN();
 
-    // Rasmussen-Williams 5.9 is the NLML Hessian. LOO and LOCAL_LOO
-    // energy/gradient already switch in Optimize.cpp; SCG uses the
-    // Moller FD probe when this returns false.
-    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+    // Rasmussen-Williams 5.9 is the Gaussian NLML Hessian. Student-t, LOO and
+    // LOCAL_LOO energy/gradient already switch; SCG uses the Moller FD probe
+    // when this returns false.
+    if (!hyperparameterEnergyIsGaussian() ||
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
         hyperparameter_objective_mode_ ==
             HyperparameterObjectiveMode::LOCAL_LOO) {
         return false;
@@ -599,7 +600,8 @@ bool GaussianProcessRegression::assembleHessianInDirections(
                                   std::numeric_limits<double>::quiet_NaN());
     if (p <= 0 || directions.rows() < p || !directions.allFinite())
         return false;
-    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+    if (!hyperparameterEnergyIsGaussian() ||
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
         hyperparameter_objective_mode_ ==
             HyperparameterObjectiveMode::LOCAL_LOO) {
         return false;
@@ -949,6 +951,12 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
     if (p <= 0 || sexpat_cov_func == nullptr || y.rows() != x.rows()) {
+        return false;
+    }
+    if (!hyperparameterEnergyIsGaussian() ||
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+        hyperparameter_objective_mode_ ==
+            HyperparameterObjectiveMode::LOCAL_LOO) {
         return false;
     }
     // The local oracle uses the same pair-distance derivative assembly.

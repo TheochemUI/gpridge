@@ -97,7 +97,8 @@ exit "$status"
 
 - =--ntasks= is the rank count. =--cpus-per-task= is the CPU count per
   rank, and the =srun= line repeats it for the step.
-- =gprn= exits with 0 when the search converged, 2 when it did not or when
+- =gprn= exits with 0 when the search converged (or when =--max-iterations 0=
+  requested band setup only), 2 when it did not or when
   the observation archive is misconfigured, and 1 on an error. The script
   passes the status on, so Slurm marks a search that did not converge as a
   failed job. Status 2 is not a crash: read =band/gprn.log=.

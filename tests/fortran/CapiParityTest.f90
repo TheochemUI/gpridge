@@ -242,5 +242,6 @@ program capi_parity_test
       abs(rff_sel%energy_tolerance) > 0.0d0) &
       error stop 'get_rff_selection left outputs undefined on failure'
 
+  deallocate(reason)
   print '(a)', 'fortran capi parity test passed'
 end program capi_parity_test
