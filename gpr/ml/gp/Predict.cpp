@@ -172,6 +172,8 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction(
         device_posterior_->setTargets(permuteTrainingVector(y));
         device_targets_placeholder_ = false;
         a.resize(0);
+        recordHyperparameterDataTerm(static_cast<double>(y.size()),
+                                     device_posterior_->objectiveParts()[1]);
         return;
     }
 #endif
@@ -246,6 +248,8 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
         device_posterior_->setTargets(permuteTrainingVector(y));
         device_targets_placeholder_ = false;
         a.resize(0);
+        recordHyperparameterDataTerm(static_cast<double>(y.size()),
+                                     device_posterior_->objectiveParts()[1]);
         refreshDeviceVarianceCalibration();
         return;
     }
@@ -689,6 +693,8 @@ void GaussianProcessRegression::calculateMeanPrediction(
         device_posterior_->setTargets(permuteTrainingVector(y));
         device_targets_placeholder_ = false;
         a.resize(0);
+        recordHyperparameterDataTerm(static_cast<double>(y.size()),
+                                     device_posterior_->objectiveParts()[1]);
         return;
     }
 #endif
@@ -701,6 +707,7 @@ void GaussianProcessRegression::calculateMeanPrediction(
     } else {
         b = trainingSolver().whiten(y_perm);
     }
+    recordHyperparameterDataTerm(static_cast<double>(y.size()), b.dot(b));
 }
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
