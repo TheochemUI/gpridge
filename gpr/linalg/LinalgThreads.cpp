@@ -18,8 +18,8 @@
 #include <sched.h>
 #endif
 
-// -Dscalar_eigen=true passes EIGEN_DONT_VECTORIZE and GPR_SCALAR_EIGEN.
-// The default build leaves Eigen vectorized, as develop does.
+// The default build passes EIGEN_DONT_VECTORIZE and GPR_SCALAR_EIGEN,
+// matching develop. -Dscalar_eigen=false leaves Eigen vectorized.
 #if defined(GPR_SCALAR_EIGEN) && defined(EIGEN_VECTORIZE)
 #error "scalar_eigen builds Eigen with EIGEN_DONT_VECTORIZE"
 #endif

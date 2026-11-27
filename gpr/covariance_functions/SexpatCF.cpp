@@ -1277,10 +1277,11 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
 
 namespace {
 
-// data[k] = magnitude * exp(-0.5 * data[k]) for every entry. The default
-// build vectorizes Eigen (scalar_eigen is off). pexp and std::exp differ by
-// 1 ulp, and Eigen uses std::exp on the tail that is not a multiple of the
-// packet, so an entry would otherwise depend on its index and on the length.
+// data[k] = magnitude * exp(-0.5 * data[k]) for every entry. When Eigen
+// is vectorized (-Dscalar_eigen=false), pexp and std::exp differ by 1 ulp,
+// and Eigen uses std::exp on the tail that is not a multiple of the packet,
+// so an entry would otherwise depend on its index and on the length. The
+// default build leaves Eigen unvectorized.
 // Each chunk is copied into an aligned buffer padded out to the widest
 // packet. Every stored entry then takes the packet exponential.
 void scaledExpOfHalfNegative(double* data, Eigen::Index size, double magnitude)
