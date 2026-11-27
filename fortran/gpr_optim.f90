@@ -4951,7 +4951,7 @@ contains
     if (present(report)) then
       if (rc == GPR_SUCCESS .or. rc == GPR_ERR_OUT_OF_SUPPORT) report = local
     end if
-    call report_status(rc, ierr)
+    if (present(ierr)) ierr = int(rc)
   end subroutine
 
   !> Posterior-mean Hessians at n_points contiguous points: H_out holds

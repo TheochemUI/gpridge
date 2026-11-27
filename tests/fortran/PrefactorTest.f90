@@ -136,6 +136,10 @@ program prefactor_test
       report=report, ierr=ierr)
   if (ierr /= GPR_ERR_OUT_OF_SUPPORT) error stop 'out-of-support status'
   if (report%max_energy_std <= 1.0d-12) error stop 'max_energy_std not reported'
+  ! The same out-of-support call with ierr omitted must return here.
+  call model%mean_hessian_batch(far, 1, n_coords, H, options=strict)
+  if (ierr /= GPR_ERR_OUT_OF_SUPPORT) &
+      error stop 'omitted ierr cleared the status'
   call model%mean_hessian_batch(x0, 1, n_coords, H, ierr=ierr)
   if (ierr /= GPR_SUCCESS) error stop 'second mean_hessian_batch failed'
 
