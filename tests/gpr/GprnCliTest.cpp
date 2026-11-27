@@ -450,6 +450,29 @@ TEST(GprnCliTest, NewtonAgreementRejectsNegativeAndNonFinite)
     EXPECT_DOUBLE_EQ(parsed("1.25").lbfgs_newton_agreement, 1.25);
 }
 
+TEST(GprnCliTest, LinalgThreadsRejectsZeroAndNegative)
+{
+    auto parsed = [](const char* value) {
+        std::array<char*, 8> argv = {
+            const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+            const_cast<char*>("r.con"), const_cast<char*>("--product"),
+            const_cast<char*>("p.con"), const_cast<char*>("--linalg-threads"),
+            const_cast<char*>(value),   const_cast<char*>("--dump-cli-args"),
+        };
+        return parseCli(static_cast<int>(argv.size()), argv.data());
+    };
+    for (const char* bad: {"0", "-1"}) {
+        SCOPED_TRACE(bad);
+        try {
+            parsed(bad);
+            FAIL() << bad;
+        } catch (const std::invalid_argument& error) {
+            EXPECT_STREQ(error.what(), "linalg.threads must be at least 1");
+        }
+    }
+    EXPECT_EQ(parsed("1").linalg_threads, 1);
+}
+
 TEST(GprnCliTest, NewtonAgreementRoundTrip)
 {
     std::array<char*, 8> argv = {
@@ -1323,131 +1346,152 @@ TEST(GprnCliTest, RunUsesTheResolvedConfigForEitherFormat)
 TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
 {
     NebConfigFixture fixture;
-    const auto source_path =
-        fixture.write("baseline.toml",
-                      "[run]\n"
-                      "reactant = 'file-r.con'\n"
-                      "product = 'file-p.con'\n"
-                      "output = 'file-out.h5'\n"
-                      "con_output = 'file-band.con'\n"
-                      "seed = 11\n"
-                      "trace_band_history = true\n"
-                      "trace_con_output = 'file-trace.con'\n"
-                      "[band]\n"
-                      "mode = 'gp_oie'\n"
-                      "nimages = 9\n"
-                      "converged_force = 0.05\n"
-                      "convergence_force_norm = 'auto'\n"
-                      "max_iterations = 50\n"
-                      "max_inner_iter = 10\n"
-                      "spring_constant = 5.0\n"
-                      "spring_constant_min = 0.5\n"
-                      "geometric_spring = false\n"
-                      "climbing_image = true\n"
-                      "climbing_image_converged_only = false\n"
-                      "ci_activation_tol = 0.5\n"
-                      "ci_activation_factor = 3.0\n"
-                      "idpp = false\n"
-                      "sidpp = true\n"
-                      "sidpp_alpha = 0.5\n"
-                      "sidpp_geodesic = true\n"
-                      "geodesic_image_prior = false\n"
-                      "endpoint_assign = true\n"
-                      "endpoint_assign_kmax = 1.5\n"
-                      "midrun_realign = false\n"
-                      "reparam_period = 0\n"
-                      "reparam_tol = 0.0\n"
-                      "eon_inner_mode = false\n"
-                      "irc_saddle_hessian = 'measured'\n"
-                      "[band.lbfgs]\n"
-                      "max_move = 0.1\n"
-                      "memory = 20\n"
-                      "inverse_curvature = 0.01\n"
-                      "finite_difference = 0.01\n"
-                      "auto_scale = true\n"
-                      "angle_reset = true\n"
-                      "distance_reset = true\n"
-                      "sketch_history = 0\n"
-                      "sketch_seed = 0\n"
-                      "sketch_h0_rank = 0\n"
-                      "sketch_h0_eps = 1e-3\n"
-                      "newton_agreement = 0.5\n"
-                      "[band.mmf]\n"
-                      "use_mmf = false\n"
-                      "rg_minmode_dimer = false\n"
-                      "trigger_force = 0.5\n"
-                      "trigger_factor = 2.0\n"
-                      "max_steps = 10\n"
-                      "angle_tol = 0.95\n"
-                      "max_phases = 2\n"
-                      "max_inner_iter = 20\n"
-                      "max_rot_iter = 10\n"
-                      "eval_image1 = false\n"
-                      "perturb = 0.01\n"
-                      "keep_improving = false\n"
-                      "imspe_soft_threshold = 0.0\n"
-                      "[acquisition]\n"
-                      "kind = 'tpe'\n"
-                      "three_phase_picker = true\n"
-                      "seed_full_chain = true\n"
-                      "oie_evals = 1\n"
-                      "per_image_min_train = 0\n"
-                      "per_image_knn = 0\n"
-                      "imspe_refit_skip_relative_tol = 0.0\n"
-                      "theta_shift_skip_tol = 0.0\n"
-                      "theta_shift_skip_auto = false\n"
-                      "[uncertainty]\n"
-                      "mode = 'map'\n"
-                      "variance_arm = 'psis_deterministic'\n"
-                      "rff_features = 0\n"
-                      "rff_force_tol_fraction = 0.0\n"
-                      "accept_tau = 0.02\n"
-                      "accept_tau_relative = 0.1\n"
-                      "inner_unc_relative = 0.5\n"
-                      "[gp]\n"
-                      "no_output_norm = false\n"
-                      "zbl_prior_mean = false\n"
-                      "profile_predict_mean = false\n"
-                      "profile_energy_split = false\n"
-                      "profile_gradient_split = false\n"
-                      "hyperparameter_mode = 'scg'\n"
-                      "hyperparameter_objective = 'nlml'\n"
-                      "ls_prior = true\n"
-                      "principled_nugget = true\n"
-                      "kappa_max = 1e7\n"
-                      "scalapack_block_size = 64\n"
-                      "scalapack_nprow = 0\n"
-                      "[gp.hssvd]\n"
-                      "use_solver = true\n"
-                      "use_objective_contractions = true\n"
-                      "dual_chop_tol = 1e-10\n"
-                      "dual_randomized_sketch = 0\n"
-                      "dual_lapack_rrr = true\n"
-                      "local_active_set_size = 0\n"
-                      "local_posterior_active_set_size = 0\n"
-                      "[trust]\n"
-                      "metric = 'emd'\n"
-                      "use_adaptive = false\n"
-                      "radius = 0.2\n"
-                      "adaptive_A = 1.0\n"
-                      "adaptive_floor = 0.1\n"
-                      "t_min = 0.05\n"
-                      "delta_explore = 0.05\n"
-                      "half_life = 4\n"
-                      "ratio_at_limit = 0.5\n"
-                      "[oracle]\n"
-                      "potential = 'morse'\n"
-                      "[oracle.metatomic]\n"
-                      "model = 'base-model.pt'\n"
-                      "device = 'cpu'\n"
-                      "rotations = 1\n"
-                      "so3_probe = false\n"
-                      "so3_policy = 'raw'\n"
-                      "uncertainty_threshold = 10.0\n"
-                      "[linalg]\n"
-                      "mode = 'reproducible'\n"
-                      "threads = 2\n"
-                      "training_product = 'scheme2:fp64'\n");
+    const std::string baseline_text =
+        "[run]\n"
+        "reactant = 'file-r.con'\n"
+        "product = 'file-p.con'\n"
+        "output = 'file-out.h5'\n"
+        "con_output = 'file-band.con'\n"
+        "seed = 11\n"
+        "trace_band_history = true\n"
+        "trace_con_output = 'file-trace.con'\n"
+        "[band]\n"
+        "mode = 'gp_oie'\n"
+        "nimages = 9\n"
+        "converged_force = 0.05\n"
+        "convergence_force_norm = 'auto'\n"
+        "max_iterations = 50\n"
+        "max_inner_iter = 10\n"
+        "spring_constant = 5.0\n"
+        "spring_constant_min = 0.5\n"
+        "geometric_spring = false\n"
+        "climbing_image = true\n"
+        "climbing_image_converged_only = false\n"
+        "ci_activation_tol = 0.5\n"
+        "ci_activation_factor = 3.0\n"
+        "idpp = false\n"
+        "sidpp = true\n"
+        "sidpp_alpha = 0.5\n"
+        "sidpp_geodesic = true\n"
+        "geodesic_image_prior = false\n"
+        "endpoint_assign = true\n"
+        "endpoint_assign_kmax = 1.5\n"
+        "midrun_realign = false\n"
+        "reparam_period = 0\n"
+        "reparam_tol = 0.0\n"
+        "eon_inner_mode = false\n"
+        "irc_saddle_hessian = 'measured'\n"
+        "[band.lbfgs]\n"
+        "max_move = 0.1\n"
+        "memory = 20\n"
+        "inverse_curvature = 0.01\n"
+        "finite_difference = 0.01\n"
+        "auto_scale = true\n"
+        "angle_reset = true\n"
+        "distance_reset = true\n"
+        "sketch_history = 0\n"
+        "sketch_seed = 0\n"
+        "sketch_h0_rank = 0\n"
+        "sketch_h0_eps = 1e-3\n"
+        "newton_agreement = 0.5\n"
+        "[band.mmf]\n"
+        "use_mmf = false\n"
+        "rg_minmode_dimer = false\n"
+        "trigger_force = 0.5\n"
+        "trigger_factor = 2.0\n"
+        "max_steps = 10\n"
+        "angle_tol = 0.95\n"
+        "max_phases = 2\n"
+        "max_inner_iter = 20\n"
+        "max_rot_iter = 10\n"
+        "eval_image1 = false\n"
+        "perturb = 0.01\n"
+        "keep_improving = false\n"
+        "imspe_soft_threshold = 0.0\n"
+        "[acquisition]\n"
+        "kind = 'tpe'\n"
+        "three_phase_picker = true\n"
+        "seed_full_chain = true\n"
+        "oie_evals = 1\n"
+        "per_image_min_train = 0\n"
+        "per_image_knn = 0\n"
+        "imspe_refit_skip_relative_tol = 0.0\n"
+        "theta_shift_skip_tol = 0.0\n"
+        "theta_shift_skip_auto = false\n"
+        "[uncertainty]\n"
+        "mode = 'map'\n"
+        "variance_arm = 'psis_deterministic'\n"
+        "rff_features = 0\n"
+        "rff_force_tol_fraction = 0.0\n"
+        "accept_tau = 0.02\n"
+        "accept_tau_relative = 0.1\n"
+        "inner_unc_relative = 0.5\n"
+        "[gp]\n"
+        "no_output_norm = false\n"
+        "zbl_prior_mean = false\n"
+        "profile_predict_mean = false\n"
+        "profile_energy_split = false\n"
+        "profile_gradient_split = false\n"
+        "hyperparameter_mode = 'scg'\n"
+        "hyperparameter_objective = 'nlml'\n"
+        "ls_prior = true\n"
+        "principled_nugget = true\n"
+        "kappa_max = 1e7\n"
+        "scalapack_block_size = 64\n"
+        "scalapack_nprow = 0\n"
+        "[gp.hssvd]\n"
+        "use_solver = true\n"
+        "use_objective_contractions = true\n"
+        "dual_chop_tol = 1e-10\n"
+        "dual_randomized_sketch = 0\n"
+        "dual_lapack_rrr = true\n"
+        "local_active_set_size = 0\n"
+        "local_posterior_active_set_size = 0\n"
+        "[trust]\n"
+        "metric = 'emd'\n"
+        "use_adaptive = false\n"
+        "radius = 0.2\n"
+        "adaptive_A = 1.0\n"
+        "adaptive_floor = 0.1\n"
+        "t_min = 0.05\n"
+        "delta_explore = 0.05\n"
+        "half_life = 4\n"
+        "ratio_at_limit = 0.5\n"
+        "[oracle]\n"
+        "potential = 'morse'\n"
+        "[oracle.metatomic]\n"
+        "model = 'base-model.pt'\n"
+        "device = 'cpu'\n"
+        "rotations = 1\n"
+        "so3_probe = false\n"
+        "so3_policy = 'raw'\n"
+        "uncertainty_threshold = 10.0\n"
+        "[linalg]\n"
+        "mode = 'reproducible'\n"
+        "threads = 2\n"
+        "training_product = 'scheme2:fp64'\n";
+    // sidpp or sidpp_geodesic turns idpp on, and geodesic turns sidpp
+    // back on. --idpp and --sidpp need a baseline that rule does not
+    // already satisfy, or the flag matches the resolved table.
+    auto seeding_text = [](std::string text, const char* sidpp,
+                           const char* geodesic) {
+        auto set_line = [&](const std::string& key, const char* value) {
+            const auto at = text.find(key + " = ");
+            if (at == std::string::npos)
+                throw std::runtime_error("missing " + key);
+            const auto end = text.find('\n', at);
+            text.replace(at, end - at, key + " = " + value);
+        };
+        set_line("idpp", "false");
+        set_line("sidpp", sidpp);
+        set_line("sidpp_geodesic", geodesic);
+        return text;
+    };
+    const auto source_path = fixture.write("baseline.toml", baseline_text);
+    const auto idpp_source = fixture.write(
+        "idpp-baseline.toml", seeding_text(baseline_text, "false", "false"));
+    const auto sidpp_source = fixture.write(
+        "sidpp-baseline.toml", seeding_text(baseline_text, "true", "false"));
 
     const auto strip_transient = [](const CliArgs& args) {
         CliArgs clean = args;
@@ -1459,6 +1503,10 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
     };
 
     const auto binary_path = fixture.writeBinary("baseline.bin", source_path);
+    const auto idpp_binary =
+        fixture.writeBinary("idpp-baseline.bin", idpp_source);
+    const auto sidpp_binary =
+        fixture.writeBinary("sidpp-baseline.bin", sidpp_source);
 
     const std::vector<std::vector<std::string>> flag_cases = {
         {"--reactant", "cli-r.con"},
@@ -1591,16 +1639,31 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
     std::deque<std::string> storage;
     for (const auto& config_path: {source_path, binary_path}) {
         SCOPED_TRACE(config_path);
+        const bool is_binary = config_path == binary_path;
+        const std::string& idpp_path = is_binary ? idpp_binary : idpp_source;
+        const std::string& sidpp_path = is_binary ? sidpp_binary : sidpp_source;
         const auto baseline_lines =
             strip_transient(parseConfigArgs({"gprn", "--config", config_path}));
+        const auto idpp_baseline =
+            strip_transient(parseConfigArgs({"gprn", "--config", idpp_path}));
+        const auto sidpp_baseline =
+            strip_transient(parseConfigArgs({"gprn", "--config", sidpp_path}));
         for (const auto& tokens: flag_cases) {
             SCOPED_TRACE(tokens.front());
-            std::vector<std::string> parse_args = {"gprn", "--config",
-                                                   config_path};
+            const std::string* active = &config_path;
+            const std::vector<std::string>* expect = &baseline_lines;
+            if (tokens.front() == "--idpp") {
+                active = &idpp_path;
+                expect = &idpp_baseline;
+            } else if (tokens.front() == "--sidpp") {
+                active = &sidpp_path;
+                expect = &sidpp_baseline;
+            }
+            std::vector<std::string> parse_args = {"gprn", "--config", *active};
             parse_args.insert(parse_args.end(), tokens.begin(), tokens.end());
             const auto direct = parseConfigArgs(parse_args);
             const auto direct_lines = strip_transient(direct);
-            EXPECT_NE(direct_lines, baseline_lines);
+            EXPECT_NE(direct_lines, *expect);
 
             std::vector<std::string> dump_args = parse_args;
             dump_args.push_back("--print-resolved-config");

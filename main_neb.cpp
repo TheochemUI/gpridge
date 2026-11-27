@@ -2200,7 +2200,15 @@ CliArgs parseCli(int argc, char** argv)
                            gpr::forceNormName(gpr::parseForceNorm(value));
                    }));
     intOpt("--max-iterations", a.max_iterations);
-    intOpt("--linalg-threads", a.linalg_threads);
+    parser.add(Option("--linalg-threads")
+                   .argName("N")
+                   .handler([&a, toStr](std::string_view v) {
+                       const int threads = std::atoi(toStr(v).c_str());
+                       if (threads < 1)
+                           throw std::invalid_argument(
+                               "linalg.threads must be at least 1");
+                       a.linalg_threads = threads;
+                   }));
     parser.add(Option("--linalg-mode")
                    .argName("NAME")
                    .handler([&a, toStr](std::string_view v) {
