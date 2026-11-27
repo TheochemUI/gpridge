@@ -660,6 +660,292 @@ TEST(RgDimerRotationTest, FailedStartRetriesRayleighRitz)
     EXPECT_NEAR((retried_image.R - cold_image.R).norm(), 0.0, 1e-12);
 }
 
+// The published rgmin session is the curvature history Dimer::rotate keeps
+// when an image is refused. The next accepted step is that history's
+// observable, so it has to match a session that never refused.
+bool fillAnharmonic(gpr::Observation& image)
+{
+    const double x = image.R(0, 0);
+    const double y = image.R(0, 1);
+    const double z = image.R(0, 2);
+    image.G.resize(1, 3);
+    image.G(0, 0) = x;
+    image.G(0, 1) = y * y * y;
+    image.G(0, 2) = 20.0 * z;
+    image.E.resize(1, 1);
+    image.E(0, 0) = 0.5 * x * x + 0.25 * y * y * y * y + 10.0 * z * z;
+    return true;
+}
+
+Eigen::VectorXd anharmonicGradient(const gpr::Coord& center)
+{
+    gpr::Observation image;
+    image.R = center;
+    EXPECT_TRUE(fillAnharmonic(image));
+    return image.G.row(0).transpose();
+}
+
+void expectSameStep(const gpr::Coord& left, const gpr::Observation& left_image,
+                    const gpr::Coord& right,
+                    const gpr::Observation& right_image)
+{
+    ASSERT_EQ(left.rows(), right.rows());
+    ASSERT_EQ(left.cols(), right.cols());
+    EXPECT_EQ((left - right).norm(), 0.0);
+    ASSERT_EQ(left_image.R.rows(), right_image.R.rows());
+    ASSERT_EQ(left_image.R.cols(), right_image.R.cols());
+    ASSERT_EQ(left_image.E.rows(), right_image.E.rows());
+    ASSERT_EQ(left_image.E.cols(), right_image.E.cols());
+    ASSERT_EQ(left_image.G.rows(), right_image.G.rows());
+    ASSERT_EQ(left_image.G.cols(), right_image.G.cols());
+    EXPECT_EQ((left_image.R - right_image.R).norm(), 0.0);
+    EXPECT_EQ((left_image.E - right_image.E).norm(), 0.0);
+    EXPECT_EQ((left_image.G - right_image.G).norm(), 0.0);
+}
+
+bool takeAcceptedSteps(dimer::SphereRotation& session, const gpr::Coord& center,
+                       const Eigen::VectorXd& gradient,
+                       const Eigen::MatrixXd& physical, gpr::Coord& orient,
+                       int count)
+{
+    constexpr double kSeparation = 0.2;
+    for (int step = 0; step < count; ++step) {
+        gpr::Coord rotated;
+        gpr::Observation endpoint;
+        if (!session.step(center, orient, gradient, kSeparation, physical, 8,
+                          fillAnharmonic, nullptr, rotated, endpoint))
+            return false;
+        orient = rotated;
+    }
+    return true;
+}
+
+// Three accepted steps, then the first line-search image is refused. The
+// following accepted step matches a twin that never refused.
+TEST(RgDimerRotationTest, RefusedFirstLineSearchImageMatchesUntouchedTwin)
+{
+    constexpr double kSeparation = 0.2;
+    const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(3, 3);
+    gpr::Coord center(1, 3);
+    center.setZero();
+    const Eigen::VectorXd gradient = anharmonicGradient(center);
+    gpr::Coord seed(1, 3);
+    seed << 0.4, 0.5, 0.3;
+    seed /= seed.norm();
+
+    dimer::SphereRotation warm;
+    dimer::SphereRotation twin;
+    gpr::Coord warm_orient = seed;
+    gpr::Coord twin_orient = seed;
+    ASSERT_TRUE(
+        takeAcceptedSteps(warm, center, gradient, physical, warm_orient, 3));
+    ASSERT_TRUE(
+        takeAcceptedSteps(twin, center, gradient, physical, twin_orient, 3));
+    ASSERT_EQ((warm_orient - twin_orient).norm(), 0.0);
+
+    int calls = 0;
+    gpr::Coord ignored = warm_orient;
+    gpr::Observation ignored_endpoint;
+    EXPECT_FALSE(warm.step(
+        center, warm_orient, gradient, kSeparation, physical, 8,
+        [&](gpr::Observation& image) {
+            ++calls;
+            if (calls == 1) return false;
+            return fillAnharmonic(image);
+        },
+        nullptr, ignored, ignored_endpoint));
+    EXPECT_EQ((ignored - warm_orient).norm(), 0.0);
+
+    gpr::Coord retried;
+    gpr::Observation retried_endpoint;
+    ASSERT_TRUE(warm.step(center, warm_orient, gradient, kSeparation, physical,
+                          8, fillAnharmonic, nullptr, retried,
+                          retried_endpoint));
+    gpr::Coord twin_next;
+    gpr::Observation twin_endpoint;
+    ASSERT_TRUE(twin.step(center, twin_orient, gradient, kSeparation, physical,
+                          8, fillAnharmonic, nullptr, twin_next,
+                          twin_endpoint));
+    expectSameStep(retried, retried_endpoint, twin_next, twin_endpoint);
+}
+
+// The seed at a new center is accepted and the second image is refused.
+// The retry matches a cold start, including when a published session
+// already exists at the previous center.
+TEST(RgDimerRotationTest, RefusedSecondImageAtNewCenterMatchesColdStart)
+{
+    constexpr double kSeparation = 0.2;
+    const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(3, 3);
+    gpr::Coord center_a(1, 3);
+    center_a.setZero();
+    const Eigen::VectorXd gradient_a = anharmonicGradient(center_a);
+    gpr::Coord orient(1, 3);
+    orient << 0.4, 0.5, 0.3;
+    orient /= orient.norm();
+
+    dimer::SphereRotation warm;
+    ASSERT_TRUE(
+        takeAcceptedSteps(warm, center_a, gradient_a, physical, orient, 3));
+
+    gpr::Coord center_b(1, 3);
+    center_b << 0.4, 1.2, -0.3;
+    const Eigen::VectorXd gradient_b = anharmonicGradient(center_b);
+    const gpr::Coord orient_b = orient;
+    int calls = 0;
+    gpr::Coord ignored = orient_b;
+    gpr::Observation ignored_endpoint;
+    EXPECT_FALSE(warm.step(
+        center_b, orient_b, gradient_b, kSeparation, physical, 8,
+        [&](gpr::Observation& image) {
+            ++calls;
+            if (calls == 2) return false;
+            return fillAnharmonic(image);
+        },
+        nullptr, ignored, ignored_endpoint));
+    EXPECT_EQ((ignored - orient_b).norm(), 0.0);
+
+    gpr::Coord retried;
+    gpr::Observation retried_endpoint;
+    ASSERT_TRUE(warm.step(center_b, orient_b, gradient_b, kSeparation, physical,
+                          8, fillAnharmonic, nullptr, retried,
+                          retried_endpoint));
+
+    dimer::SphereRotation cold;
+    gpr::Coord cold_orient;
+    gpr::Observation cold_endpoint;
+    ASSERT_TRUE(cold.step(center_b, orient_b, gradient_b, kSeparation, physical,
+                          8, fillAnharmonic, nullptr, cold_orient,
+                          cold_endpoint));
+    expectSameStep(retried, retried_endpoint, cold_orient, cold_endpoint);
+}
+
+// Three accepted steps, one step whose evaluator always refuses, then one
+// accepted step. The orientation matches the fourth step of a session
+// that never refused.
+TEST(RgDimerRotationTest, RefusedWarmStepKeepsPublishedCurvature)
+{
+    constexpr double kSeparation = 0.2;
+    const Eigen::MatrixXd physical = Eigen::MatrixXd::Identity(3, 3);
+    gpr::Coord center(1, 3);
+    center.setZero();
+    const Eigen::VectorXd gradient = anharmonicGradient(center);
+    gpr::Coord seed(1, 3);
+    seed << 0.4, 0.5, 0.3;
+    seed /= seed.norm();
+
+    dimer::SphereRotation warm;
+    dimer::SphereRotation twin;
+    gpr::Coord warm_orient = seed;
+    gpr::Coord twin_orient = seed;
+    ASSERT_TRUE(
+        takeAcceptedSteps(warm, center, gradient, physical, warm_orient, 3));
+    ASSERT_TRUE(
+        takeAcceptedSteps(twin, center, gradient, physical, twin_orient, 3));
+    ASSERT_EQ((warm_orient - twin_orient).norm(), 0.0);
+
+    gpr::Coord ignored = warm_orient;
+    gpr::Observation ignored_endpoint;
+    EXPECT_FALSE(warm.step(
+        center, warm_orient, gradient, kSeparation, physical, 8,
+        [](gpr::Observation&) { return false; }, nullptr, ignored,
+        ignored_endpoint));
+    EXPECT_EQ((ignored - warm_orient).norm(), 0.0);
+
+    gpr::Coord retried;
+    gpr::Observation retried_endpoint;
+    ASSERT_TRUE(warm.step(center, warm_orient, gradient, kSeparation, physical,
+                          8, fillAnharmonic, nullptr, retried,
+                          retried_endpoint));
+    gpr::Coord twin_next;
+    gpr::Observation twin_endpoint;
+    ASSERT_TRUE(twin.step(center, twin_orient, gradient, kSeparation, physical,
+                          8, fillAnharmonic, nullptr, twin_next,
+                          twin_endpoint));
+    expectSameStep(retried, retried_endpoint, twin_next, twin_endpoint);
+}
+
+// Dimer::rotate leaves the published sphere session in place on
+// EvaluationFailed. That session's next accepted step matches a dimer
+// that never refused.
+TEST(RgDimerRotationTest, RefusedWarmRotationMatchesUntouchedDimer)
+{
+    gpr::Coord center(1, 3);
+    center.setZero();
+    gpr::Coord seed(1, 3);
+    seed << 0.4, 0.5, 0.3;
+    seed /= seed.norm();
+    gpr::Observation image;
+    image.R = center + kSep * seed;
+    ASSERT_TRUE(fillAnharmonic(image));
+    gpr::Coord gradients(2, 3);
+    gradients.row(0).setZero();
+    gradients.row(1) = image.G;
+
+    const auto accept = [](gpr::Observation& candidate) {
+        return fillAnharmonic(candidate);
+    };
+    const auto advance = [&](dimer::Dimer& dimer, gpr::LBFGSInfo& history,
+                             gpr::Coord& orient) {
+        gpr::Coord rotated;
+        double curvature = 0.0;
+        gpr::Observation endpoint;
+        if (dimer.rotateWithImage1Evaluator(center, orient, gradients, 1e-8,
+                                            true, accept, history, rotated,
+                                            curvature, endpoint) !=
+            dimer::Dimer::RotationStepResult::Updated)
+            return false;
+        orient = rotated;
+        return true;
+    };
+
+    dimer::Dimer warm(kSep, true);
+    warm.setUseRgminRotation(true);
+    gpr::LBFGSInfo warm_history = emptyRotInfo();
+    gpr::Coord warm_orient = seed;
+    dimer::Dimer twin(kSep, true);
+    twin.setUseRgminRotation(true);
+    gpr::LBFGSInfo twin_history = emptyRotInfo();
+    gpr::Coord twin_orient = seed;
+    for (int step = 0; step < 3; ++step) {
+        ASSERT_TRUE(advance(warm, warm_history, warm_orient));
+        ASSERT_TRUE(advance(twin, twin_history, twin_orient));
+    }
+    ASSERT_EQ((warm_orient - twin_orient).norm(), 0.0);
+    ASSERT_TRUE(warm_history.sphere_rotation);
+
+    gpr::Coord orient_new = warm_orient;
+    double curvature = 42.0;
+    gpr::Observation endpoint;
+    endpoint.E.resize(1, 1);
+    endpoint.E(0, 0) = 7.0;
+    EXPECT_EQ(warm.rotateWithImage1Evaluator(
+                  center, warm_orient, gradients, 1e-8, true,
+                  [](gpr::Observation&) { return false; }, warm_history,
+                  orient_new, curvature, endpoint),
+              dimer::Dimer::RotationStepResult::EvaluationFailed);
+    EXPECT_TRUE(warm_history.sphere_rotation);
+    EXPECT_EQ((orient_new - warm_orient).norm(), 0.0);
+    EXPECT_EQ(curvature, 42.0);
+
+    gpr::Coord retried;
+    double retried_curvature = 0.0;
+    gpr::Observation retried_image;
+    ASSERT_EQ(warm.rotateWithImage1Evaluator(
+                  center, warm_orient, gradients, 1e-8, true, accept,
+                  warm_history, retried, retried_curvature, retried_image),
+              dimer::Dimer::RotationStepResult::Updated);
+    gpr::Coord twin_next;
+    double twin_curvature = 0.0;
+    gpr::Observation twin_image;
+    ASSERT_EQ(twin.rotateWithImage1Evaluator(
+                  center, twin_orient, gradients, 1e-8, true, accept,
+                  twin_history, twin_next, twin_curvature, twin_image),
+              dimer::Dimer::RotationStepResult::Updated);
+    EXPECT_EQ((retried - twin_next).norm(), 0.0);
+    EXPECT_EQ(retried_curvature, twin_curvature);
+    expectSameStep(retried, retried_image, twin_next, twin_image);
+}
+
 #else
 
 TEST(RgDimerRotationTest, RgRequiresRgmin)
