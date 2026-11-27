@@ -228,10 +228,11 @@ endif
 gpr_optim_args += ['-ffp-contract=off']
 
 # simd_baseline is the -march of every library translation unit. It sets
-# the instructions the compiler may use. Eigen's packet width follows that
-# level unless -Dscalar_eigen=true. -ffp-contract=off is always on. A level
-# the compiler rejects stops the configure step instead of building at
-# another one.
+# the instructions the compiler may use. The default scalar_eigen build
+# keeps Eigen unvectorized, so the level does not change results.
+# -Dscalar_eigen=false lets Eigen's packet width follow the level.
+# -ffp-contract=off is always on. A level the compiler rejects stops the
+# configure step instead of building at another one.
 simd_baseline = get_option('simd_baseline')
 if simd_baseline == 'auto'
     simd_baseline = host_machine.cpu_family() == 'x86_64' ? 'x86-64-v3' : ''
@@ -296,14 +297,15 @@ gpr_optim_deps += eigen_dep
 # packet product. Sums, dot products, matrix-vector and matrix products,
 # the Cholesky factor, the triangular solves and the symmetric eigensolver
 # then add and round in an order that follows simd_baseline.
-# -Dscalar_eigen=true passes EIGEN_DONT_VECTORIZE so every Eigen kernel runs
-# on scalars, in an order set by the matrix sizes alone. That would also drop
-# Eigen's heap and fixed-size alignment to 0 and change the layout of every
-# class with a fixed-size Eigen member, so the policy keeps both at what a
-# vectorized build at this baseline uses. The default build does not pass
-# the policy: dense kernels stay vectorized, as on develop. The rgpot
-# subproject compiles its potentials with its own arguments, which do not
-# include simd_baseline.
+# The default build passes EIGEN_DONT_VECTORIZE and forces
+# gpr/linalg/ScalarGebpKernel.h, as develop does, so every Eigen kernel
+# runs on scalars in an order set by the matrix sizes alone. That policy
+# would also drop Eigen's heap and fixed-size alignment to 0 and change
+# the layout of every class with a fixed-size Eigen member, so it keeps
+# both at what a vectorized build at this baseline uses.
+# -Dscalar_eigen=false is the opt-in that leaves Eigen vectorized. The
+# rgpot subproject compiles its potentials with its own arguments, which
+# do not include simd_baseline.
 _eigen_probe = '#include <Eigen/Core>'
 _eigen_heap_align = cpp_compiler.get_define(
     'EIGEN_MAX_ALIGN_BYTES',
@@ -367,8 +369,8 @@ foreach _eigen_type : [
 endforeach
 # scalar_eigen_args is the library flags plus the scalar policy, without the
 # gebp header. test_scalar_gebp_kernel builds one binary from them and one
-# that also forces the header. The library keeps develop's vectorized Eigen
-# unless -Dscalar_eigen=true, which also forces the header.
+# that also forces the header. The library applies that policy and the
+# header by default, matching develop. -Dscalar_eigen=false leaves both off.
 scalar_eigen_args = gpr_optim_args + eigen_policy_args
 scalar_gebp_args = [
     '-include',

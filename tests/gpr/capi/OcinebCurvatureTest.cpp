@@ -126,10 +126,12 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
     constexpr int kCalls = 55;
     constexpr double kCurvature = -0x1.15d840c2a5a40p+3;
 #else
-    // Vectorized Eigen at the default baseline. The barrier stays 1.3389.
-    // Scalar order was -8.7003592149107121.
+    // Scalar Eigen's summation order replaces packet order in the helped
+    // factor solve. The barrier stays 1.3389 and the curvature stays finite.
+    // Packet order was -8.6833948626465585; scalar order is
+    // -8.7003592149107121.
     constexpr int kCalls = 55;
-    constexpr double kCurvature = -0x1.15de5ee72a48cp+3;
+    constexpr double kCurvature = -0x1.166957ba6fcccp+3;
 #endif
     EXPECT_EQ(state.calls, kCalls);
     EXPECT_EQ(curvature, kCurvature);

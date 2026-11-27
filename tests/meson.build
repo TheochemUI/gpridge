@@ -594,8 +594,10 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 #
 # Kokkos counts are measured on the Serial and OpenMP host spaces, where the
 # factor and solves run the Eigen kernels in place and give the Eigen bits.
-# The merged OCINEB band takes 55 callbacks. The count stays 55 at every
-# simd_baseline, which test_gp_neb_invariance checks. Kokkos shares it.
+# The merged OCINEB band takes 55 callbacks under the default scalar Eigen
+# policy, the count develop measures. It stays 55 at every simd_baseline,
+# which test_gp_neb_invariance checks. -Dscalar_eigen=false is the
+# vectorized opt-in and is not this contract. Kokkos shares the Eigen count.
 gp_neb_pins = {
     'eigen': {'gp_oie': 32, 'ocineb': 55},
     'kokkos': {'gp_oie': 32, 'ocineb': 55},
