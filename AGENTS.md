@@ -73,7 +73,7 @@ Every binding calls `libgpr_optim` through `gpr/capi/gpr_optim_c.h`. The header 
 
 ## C API and ABI
 
-`GPR_C_ABI_MAJOR` and `GPR_C_ABI_MINOR` live in `gpr/capi/gpr_optim_c.h`. The major changes when an existing declaration breaks a compiled caller: a struct layout, a signature, or a removed symbol. The minor counts additions. `GPR_ABI_CHECK()` calls `gpr_abi_check` and succeeds when the majors match and the caller's minor is at most the library's minor.
+`GPR_C_ABI_MAJOR` and `GPR_C_ABI_MINOR` live in `gpr/capi/gpr_optim_c.h`. The major changes when an existing declaration breaks a compiled caller: a struct layout, a signature, or a removed symbol. A minor bump counts additions: a function, a field at the end of a size-versioned struct, an enumerator. `GPR_ABI_CHECK()` calls `gpr_abi_check` and succeeds when the majors match and the caller's minor is at most the library's minor.
 
 `abi/gpr_optim_c.symbols` is the ledger. Its first entry is `abi MAJOR.MINOR`, and every following line is one exported `gpr_*` function. `scripts/check_c_abi.py` fails when the header, the ledger and the built `libgpr_optim` disagree. An addition bumps `GPR_C_ABI_MINOR` and appends a line. A removal or a changed signature bumps `GPR_C_ABI_MAJOR`. `scripts/check_c_api_reference.py` requires every ledger name to appear in `docs/orgmode/reference/bindings/c.org`. `scripts/abidiff_capi.sh` diffs two built libraries.
 
@@ -87,7 +87,7 @@ python3 scripts/check_capnp_evolution.py schema/params.capnp schema/params.capnp
 python3 scripts/check_capnp_evolution.py schema/gprd_params.capnp schema/gprd_params.capnp.ordinals
 ```
 
-`gpr_dimer_report_t` and `gpr_neb_report_t` carry `struct_size`, so they can grow inside one major version. `gpr_model_config_t` is not size-versioned. Appending a function also appends a line to `abi/gpr_optim_c.symbols` and bumps `GPR_C_ABI_MINOR`. `python3 scripts/sync_binding_abi.py --write` then updates the Fortran, R and Julia pins, adds a history row in `docs/orgmode/reference/bindings/c.org`, and updates the ABI named in `docs/orgmode/reference/cpp_api.org` and `docs/design/training-policy-hooks.md`. `python/tests/test_docs_examples.py` checks those three. `scripts/check_bindings_parity.py` checks every binding.
+`gpr_dimer_report_t` and `gpr_neb_report_t` carry `struct_size`, so they can grow inside one major version. `gpr_model_config_t` is not size-versioned. A minor bump counts additions: a function, a field at the end of a size-versioned struct, an enumerator. Append each new function to `abi/gpr_optim_c.symbols` and bump `GPR_C_ABI_MINOR`. `python3 scripts/sync_binding_abi.py --write` then updates the Fortran, R and Julia pins, adds a history row in `docs/orgmode/reference/bindings/c.org`, and updates the ABI named in `docs/orgmode/reference/cpp_api.org` and `docs/design/training-policy-hooks.md`. `python/tests/test_docs_examples.py` checks those three. `scripts/check_bindings_parity.py` checks every binding.
 
 ## Conventions
 
