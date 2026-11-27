@@ -13,14 +13,14 @@ allocate. `DefaultTrainingPolicy` answers with the flags the engine already
 computed, so a search that is handed one matches a search that is handed
 nothing.
 
-The hook adds no C symbol. The current C ABI is 1.23
-(`GPR_C_ABI_MINOR` is 23). None of the additions since 1.18 touches this
+The hook adds no C symbol. The current C ABI is 1.24
+(`GPR_C_ABI_MINOR` is 24). None of the additions since 1.18 touches this
 interface: the 1.18 `gpr_minimize_request_max_inner_steps`, the 1.19
 posterior solver selector, `gpr_model_set_hssvd_backend`,
 `gpr_model_get_hssvd_backend` and `gpr_model_config_t::use_hssvd_backend`,
 the 1.20 posterior-derivative and rate-prefactor functions, the 1.21
 vibrational-stencil request, the 1.22 rigid-null deflation getter and
-setter, the 1.23 free-energy surrogate (`gpr_fes_*`), and the 1.23
+setter, the 1.23 free-energy surrogate (`gpr_fes_*`), and the 1.24
 extent-checked `gpr_model_predict_hessian_checked`.
 A later C callback struct for this interface takes the next free minor when it
 lands, with no reserved rows. The four-argument

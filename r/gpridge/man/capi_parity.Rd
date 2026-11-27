@@ -1,8 +1,8 @@
 \name{capi_parity}
 \alias{capi_parity}
-\title{Additional C API ABI 1.23 wrappers}
+\title{Additional C API ABI 1.24 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.23) of libgpr_optim, including
+Wrappers exposing the full C API (ABI 1.24) of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.

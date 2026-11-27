@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 23
+#define GPR_C_ABI_MINOR 24
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -1504,7 +1504,7 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
                               double* H_out, int n_coords);
 
 /**
- * @brief Extent-checked mean-Hessian prediction (ABI 1.23).
+ * @brief Extent-checked mean-Hessian prediction (ABI 1.24).
  *
  * R_query must hold at least n_coords doubles and H_out at least
  * n_coords * n_coords doubles. A short buffer returns GPR_ERR_INVALID_ARG
