@@ -859,10 +859,12 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Runtime", "--linalg-mode <reproducible|library>",
      "Distributed factorization: reproducible runs the tile-ordered kernels "
      "(same bits at every rank and thread count), library calls the "
-     "ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's own "
-     "solver in reproducible mode and the linked LAPACK, ScaLAPACK or "
-     "cuSOLVER in library mode. In-process Eigen and BLAS products remain "
-     "single-threaded in both modes. Default reproducible."},
+     "ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's "
+     "self-adjoint solver on the host in both modes. Library mode uses "
+     "cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from "
+     "order 1 across ranks when unconstrained reductions are enabled. "
+     "In-process Eigen and BLAS products remain single-threaded in both "
+     "modes. Default reproducible."},
     {"Runtime", "--oracle-batch-chunk <K>",
      "Oracle points per batch chunk shared out over the MPI ranks: 0 "
      "evaluates every point a rank owns in one call, K cuts a step into "
@@ -1333,8 +1335,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Randomized sketch size for the dual eigendecomposition; 0 "
      "disables sketching. Default 0."},
     {"GP model", "--gp-hssvd-dual-lapack-rrr <bool>",
-     "Use LAPACK RRR for the dual eigendecomposition (production "
-     "default). Default true."},
+     "Dual eigendecomposition with the arrowhead border and the value-range "
+     "cut. The host solver is Eigen's self-adjoint solver; cuSOLVER is used "
+     "at one rank when a GPU is present. The flag name is historical. "
+     "Default true."},
     {"GP model", "--gp-hssvd-local-active-set-size N",
      "Local active-set size for per-image HS-SVD; 0 uses the default. "
      "Default 0."},
@@ -4374,8 +4378,8 @@ static int runGprn(int argc, char** argv)
     gpr::linalg::configureKernelThreads(cli.kernel_threads);
     gpr::linalg::configureEnvironmentGpu(cli.environment_gpu_library);
     gpr::linalg::configureTrainingProductLibrary(cli.training_product_library);
-    // libnwchemc ships LAPACK symbols that clash with the dual-RRR
-    // eigensolve; force the Eigen dual path when the oracle is NWChem.
+    // The host eigensolver is Eigen's self-adjoint solver. This oracle still
+    // clears the historical dual-RRR flag.
     if (cli.potential == "nwchem") {
         cli.hssvd_dual_lapack_rrr = false;
     }

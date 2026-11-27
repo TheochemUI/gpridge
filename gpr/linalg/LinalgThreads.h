@@ -14,8 +14,10 @@ namespace linalg {
 /// runs on one thread in a fixed order, so the results carry the same bits
 /// at every rank and thread count. Library calls the ScaLAPACK (or SLATE)
 /// routines. The selection also picks the HS-SVD kernel eigensolve in
-/// StableBasis.cpp: Eigen's solver on every rank under Reproducible, the
-/// linked LAPACK, pdsyev or cuSOLVER under Library. In-process Eigen and BLAS
+/// StableBasis.cpp: Eigen's self-adjoint solver on the host under both
+/// selections. Library adds cuSOLVER at one rank when a GPU is present, and
+/// pdsyev from order kMinDistributedSymmetricEigenOrder (1) across ranks when
+/// unconstrained reductions are enabled. In-process Eigen and BLAS
 /// products stay on one thread in both selections: a threaded reduction
 /// changes the summation order, and that changes band and saddle oracle
 /// counts between thread counts and between OpenBLAS and a reference LAPACK.
