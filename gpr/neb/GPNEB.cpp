@@ -18822,7 +18822,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         int slot;  // band image the geometry belongs to, for its pair list
     };
     std::deque<Raw> raw;
+    // A fit has happened. This is not an imported kernel.
     bool gp_seeded = false;
+    // Set only by the seed hook. An ordinary rebuild must not latch it.
+    bool kernel_imported = false;
     auto residual_targets = [&](const Raw& r, double& energy,
                                 Eigen::VectorXd& local_gradient) {
         energy = r.energy;
@@ -18837,7 +18840,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     if (session && session->localKernelSeed().present) {
         seeded_sf2 = session->localKernelSeed().signal_variance;
         seeded_ell = session->localKernelSeed().length_scale;
-        gp_seeded = true;
+        kernel_imported = true;
     }
     auto rebuild_gp = [&]() {
         gp = LocalCartesianGP(band_dof, local_dofs);
@@ -18860,13 +18863,15 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         // and fits its hyperparameters on every rebuild.
         // An imported kernel is the warm start. Data spacing must not
         // replace it, and a default refit count of zero leaves it in place.
-        const bool imported = gp_seeded;
-        if (!imported) gp.setHyperparametersFromData(3.0);
+        // A fit that already happened is not that kernel.
+        const bool imported = kernel_imported;
         const int fit_iterations =
             imported ? config.gp_local_refit_iters
                      : (pair ? config.gp_local_refit_iters
                              : std::max(config.gp_local_refit_iters, 20));
-        if (!imported || !pair) {
+        const bool refit = !pair || (!imported && !gp_seeded);
+        if (refit) {
+            if (!imported) gp.setHyperparametersFromData(3.0);
             if (fit_iterations > 0) {
                 (void)gp.fit(fit_iterations, fit_stop_requested);
                 ++result.hyperparameter_refits;
