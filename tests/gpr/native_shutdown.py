@@ -23,11 +23,17 @@ with tempfile.TemporaryDirectory(prefix="gprn-shutdown-") as temporary:
         )
     markers = root / "exit-handlers"
     markers.mkdir()
-    # The probe is preloaded ahead of gprn. Under a sanitizer build the
-    # runtime must come first, or ASan aborts before main.
+    # The probe is preloaded ahead of an uninstrumented host, so the shared
+    # runtime has to come first. Clang already links that runtime into the
+    # executable; preloading the shared copy as well is a second ASan.
     preload_parts = []
     sanitizer = os.environ.get("GPR_SANITIZER_PRELOAD", "")
-    if sanitizer:
+    defined = subprocess.run(
+        ["nm", "--defined-only", args.binary],
+        capture_output=True,
+        text=True,
+    )
+    if sanitizer and "__asan_init" not in defined.stdout:
         preload_parts.append(sanitizer)
     preload_parts.append(args.probe)
     if os.environ.get("LD_PRELOAD"):
