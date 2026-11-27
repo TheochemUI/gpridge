@@ -7,10 +7,12 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "../../gpr/ml/GaussianProcessRegression.h"
@@ -188,7 +190,9 @@ std::map<std::string, std::vector<unsigned char>> readZip(
     std::size_t at = 0;
     while (at + 30 <= blob.size()) {
         if (read32(blob, at) != 0x04034b50u) break;
+        const auto flags = read16(blob, at + 6);
         const auto method = read16(blob, at + 8);
+        const auto stored_crc = read32(blob, at + 14);
         const auto size = read32(blob, at + 18);
         const auto name_len = read16(blob, at + 26);
         const auto extra_len = read16(blob, at + 28);
@@ -199,6 +203,12 @@ std::map<std::string, std::vector<unsigned char>> readZip(
         const std::size_t data_at = name_at + name_len + extra_len;
         if (data_at + size > blob.size())
             throw std::runtime_error("gp-state.npz is truncated");
+        // Bit 3 postpones the CRC to a data descriptor, which this writer
+        // never sets. A stored CRC that does not match the bytes is a
+        // corrupt file.
+        if ((flags & 0x8u) == 0 &&
+            crc32(blob.data() + data_at, size) != stored_crc)
+            throw std::runtime_error("gp-state.npz checksum does not match");
         files.emplace(
             std::string(reinterpret_cast<const char*>(blob.data() + name_at),
                         name_len),
@@ -551,34 +561,46 @@ int seedSession(neb::ActiveLearningSession& session,
                 const TrainedGpState& state, bool require_identity)
 {
     const auto& observations = state.observations;
-    int prior = 0;
+    int kept = 0;
+    int dropped = 0;
     for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
         const Eigen::VectorXd positions = observations.R.row(row).transpose();
         const Eigen::VectorXd gradient = observations.G.row(row).transpose();
-        const double energy = observations.E(row, 0);
-        if (!positions.allFinite() || !gradient.allFinite() ||
-            !std::isfinite(energy) || gradient.size() != positions.size())
-            continue;
-        session.appendObservation(positions, energy, gradient,
-                                  neb::ObservationRetention::AlreadyRecorded);
-        ++prior;
+        const bool energy_ok = observations.E.rows() > row &&
+                               observations.E.cols() > 0 &&
+                               std::isfinite(observations.E(row, 0));
+        if (!positions.allFinite() || !gradient.allFinite() || !energy_ok ||
+            gradient.size() != positions.size())
+            ++dropped;
+        else
+            ++kept;
     }
-    session.notePriorObservations(prior);
+    if (dropped > 0)
+        throw std::runtime_error(
+            "gp-state.npz: kept " + std::to_string(kept) +
+            " observation(s), dropped " + std::to_string(dropped) +
+            " non-finite row(s)");
+    for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
+        const Eigen::VectorXd positions = observations.R.row(row).transpose();
+        const Eigen::VectorXd gradient = observations.G.row(row).transpose();
+        session.appendObservation(positions, observations.E(row, 0), gradient,
+                                  neb::ObservationRetention::AlreadyRecorded);
+    }
+    session.notePriorObservations(kept);
     if (state.has_pair_kernel) {
         session.setAfterInitialise(
             [state, require_identity](GaussianProcessRegression& gp,
                                       const AtomsConfiguration& atoms,
                                       const Observation& training) {
                 if (!applyTrainedGpState(gp, state, atoms, require_identity)) {
-                    if (require_identity)
-                        throw std::runtime_error(
-                            "saved GP does not match this search");
+                    std::cerr << "saved GP kernel does not match this search; "
+                                 "seed observations were loaded\n";
                     return;
                 }
                 if (training.R.rows() > 0) gp.updateModelWithFullData(training);
             });
     }
-    return prior;
+    return kept;
 }
 
 std::string resolveGpStatePath(const std::string& spec, bool restart)

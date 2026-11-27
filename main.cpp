@@ -249,6 +249,7 @@ struct DimerSeedReport {
 };
 
 DimerSeedReport dimer_seed;
+bool gp_state_write_failed = false;
 
 void setUpProblemFromCon(
     const char* con_file, const char* config_file, const char* orient_file,
@@ -1898,6 +1899,12 @@ CliArgs parseCli(int argc, char** argv)
                         ? "vibrational"
                         : "full";
             }
+            // [run].gp_init is the same seed gprn copies. A --gp-init flag
+            // was already stored and wins over the file.
+            if (args.gp_init.empty()) {
+                const auto stored = message.reader().getGpInit();
+                if (stored.size() > 0) args.gp_init = stored.cStr();
+            }
         } catch (const std::exception& error) {
             std::cerr << "--config " << args.config_file << ": " << error.what()
                       << "\n";
@@ -2706,6 +2713,10 @@ void reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified)
                             .getMidPointCoordForAllObservationPointsRef();
                     trained.E =
                         atomic_dimer.getEnergyForAllObservationPointsRef();
+                    // The search stores energies relative to its first oracle
+                    // call. The file keeps the absolute oracle energies, the
+                    // same shift the band harvester adds back.
+                    if (zero != 0.0) trained.E.array() += zero;
                     trained.G =
                         atomic_dimer.getGradientForAllObservationPointsRef();
                     const auto path = dimer_seed.state_dir + "/gp-state.npz";
@@ -2724,6 +2735,7 @@ void reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified)
                     provenance << "prior_observations: " << dimer_seed.prior
                                << "\n";
                 } catch (const std::exception& error) {
+                    gp_state_write_failed = true;
                     std::cerr
                         << "could not write gp-state.npz: " << error.what()
                         << '\n';
@@ -3722,6 +3734,7 @@ static int runGprd(int argc, char** argv)
 
     gpr::MpiLifetime mpi_lifetime(argc, argv);
     pot::resetOracleEvaluations();
+    gp_state_write_failed = false;
 
     auto cli = parseCli(argc, argv);
     gpr::linalg::configureStablePosteriorVariance(
@@ -3866,7 +3879,7 @@ static int runGprd(int argc, char** argv)
                             gpr::io::loadTrainedGpState(dimer_seed.file),
                             model->getAtomsConfig(), true))
                         std::cerr << "saved GP kernel does not match this "
-                                     "dimer; seed observations were loaded\n";
+                                     "search; seed observations were loaded\n";
                 } catch (const std::exception& error) {
                     std::cerr << error.what() << '\n';
                     mpi_lifetime.finalize();
@@ -4139,6 +4152,8 @@ static int runGprd(int argc, char** argv)
 #endif
     }
     mpi_lifetime.finalize();
+    if (gp_state_write_failed && exit_code == EXIT_SUCCESS)
+        return EXIT_FAILURE;
     return exit_code;
 }
 

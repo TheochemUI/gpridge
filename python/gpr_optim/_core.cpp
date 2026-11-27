@@ -6048,6 +6048,20 @@ NB_MODULE(_core, m) {
         return gpr::io::loadTrainedGpState(path).observations;
       },
       "path"_a, "Read the observation rows of a gp-state.npz file.");
+  m.def(
+      "apply_saved_gp_state",
+      [](gpr::GaussianProcessRegression &gp, const std::string &path) {
+        const auto state = gpr::io::loadTrainedGpState(path);
+        if (!state.has_pair_kernel || state.kernel_text.empty())
+          throw std::runtime_error("gp-state.npz has no fitted kernel");
+        if (!gpr::io::applyTrainedGpState(gp, state, gp.getAtomsConfig(),
+                                          true))
+          throw std::runtime_error(
+              "saved GP kernel does not match this search; seed "
+              "observations were loaded");
+      },
+      "gp"_a, "path"_a,
+      "Install the fitted kernel of a gp-state.npz onto an initialized model.");
   m.def("train_phase_reset", &gpr_train_phase_reset,
         "Zero the train-phase wall-time accumulators.");
   m.def(
