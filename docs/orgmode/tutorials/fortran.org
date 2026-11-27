@@ -314,6 +314,7 @@ program hyperparameters_and_update
   if (var_after >= var_before) error stop "variance should drop at the new point"
   if (abs(e_pred - e_new(1)) > 1.0d-3) error stop "model must reproduce the new point"
 
+  deallocate(lengthscale, alpha, too_short)
   call model%release()
   call atoms%release()
 end program hyperparameters_and_update
@@ -343,6 +344,10 @@ values but do not recompute the posterior of a trained model.
 The variance at the new point drops from the value before the update
 because the model now holds an observation there. It does not fall to
 zero: the model keeps the noise and jitter terms.
+
+Fortran does not free the allocatable arrays of a main program when it ends,
+so the program deallocates them. A leak checker such as AddressSanitizer
+reports them otherwise.
 
 * Next steps
 

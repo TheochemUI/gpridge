@@ -5106,6 +5106,7 @@ static int runGprn(int argc, char** argv)
         return session;
     };
     auto session_owner = make_session();
+    std::string archive_dir;
 #ifndef USE_READCON_DB
     // Without readcon-db there is no archive, so a pruned row is gone
     // rather than re-selectable and --gp-observation-archive is a
@@ -5130,7 +5131,6 @@ static int runGprn(int argc, char** argv)
     // the archive records each oracle acquisition so pruning stays
     // non-destructive and image models can re-select archived rows.
     std::unique_ptr<gpr::neb::ObservationArchive> observation_archive;
-    std::string archive_dir;
     if (cli.gp_observation_archive != "off") {
         archive_dir = cli.gp_observation_archive;
         if (archive_dir == "auto") {

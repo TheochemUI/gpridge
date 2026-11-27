@@ -2297,8 +2297,7 @@ TEST_F(GaussianProcessRegressionTest,
     const Eigen::VectorXd slope =
         (Eigen::VectorXd(6) << 0.3, -0.1, 0.2, -0.3, 0.1, -0.2).finished();
     const Eigen::MatrixXd curvature = Eigen::MatrixXd::Identity(6, 6);
-    const std::vector<double> distances = {0.70, 0.74, 0.78,
-                                           0.82, 0.86, 0.90};
+    const std::vector<double> distances = {0.70, 0.74, 0.78, 0.82, 0.86, 0.90};
     for (const bool use_morse: {true, false}) {
         SCOPED_TRACE(use_morse ? "Morse prior" : "secant quadratic");
         gpr::Observation obs;
@@ -2327,8 +2326,10 @@ TEST_F(GaussianProcessRegressionTest,
         model.setDisableOutputNormalization(true);
         model.setHssvdBackend(false);
         model.setDescriptorPredictor(false);
-        if (use_morse) model.setUseFFPriorMean(true);
-        else model.setSecantQuadraticPrior(reference, slope, curvature, 0.7);
+        if (use_morse)
+            model.setUseFFPriorMean(true);
+        else
+            model.setSecantQuadraticPrior(reference, slope, curvature, 0.7);
         model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
         model.getSexpAtCovarianceFunction().setLengthScale(2.0);
         model.getConstantCovarianceFunction().setConstSigma2(0.0);
@@ -2382,9 +2383,9 @@ TEST_F(GaussianProcessRegressionTest,
         if (mean == Mean::ZBL) model.setUseZBLPriorMean(true);
         if (mean == Mean::Morse) model.setUseFFPriorMean(true);
         if (mean == Mean::Secant)
-            model.setSecantQuadraticPrior(
-                h2ZblPositions(bond).transpose(), Eigen::VectorXd::Zero(6),
-                Eigen::MatrixXd::Identity(6, 6), 0.0);
+            model.setSecantQuadraticPrior(h2ZblPositions(bond).transpose(),
+                                          Eigen::VectorXd::Zero(6),
+                                          Eigen::MatrixXd::Identity(6, 6), 0.0);
         ASSERT_TRUE(mean == Mean::Secant ? model.secantQuadraticPriorActive()
                                          : model.physicalPriorMeanActive());
         model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
@@ -2400,8 +2401,7 @@ TEST_F(GaussianProcessRegressionTest,
         model.buildRFFModel(obs, 16);
         ASSERT_EQ(model.getRFFFeatures(), 16);
 
-        ASSERT_EQ(model.setLikelihoodNoiseVariance(2e-6, obs),
-                  Update::Rebuilt);
+        ASSERT_EQ(model.setLikelihoodNoiseVariance(2e-6, obs), Update::Rebuilt);
         EXPECT_EQ(model.getRFFFeatures(), 16);
         EXPECT_TRUE(model.isRFFBuilt());
     }
@@ -9324,8 +9324,7 @@ TEST_F(GaussianProcessRegressionTest,
         ASSERT_NO_FATAL_FAILURE(stallScgAndHoldTheLatch(model, observation));
         const Eigen::Index dimension = observation.R.cols();
         model.setSecantQuadraticPrior(
-            observation.R.row(0).transpose(),
-            Eigen::VectorXd::Zero(dimension),
+            observation.R.row(0).transpose(), Eigen::VectorXd::Zero(dimension),
             Eigen::MatrixXd::Identity(dimension, dimension), 0.0);
         expectLatchDropped(model, observation);
     }

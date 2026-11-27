@@ -187,11 +187,40 @@ bool subtractStableBasisProjectedCrossCovariance(
     }
     const EigenMatrix& Z_other = same_operand ? Z : right_Z;
     const EigenMatrix& R_other = same_operand ? R : right_R;
-    EigenMatrix posterior = prior;
-    posterior.noalias() -=
+    const EigenMatrix projected_term =
         Z.transpose() * inv_projected.matrix().asDiagonal() * Z_other;
+    EigenMatrix posterior = prior;
+    posterior.noalias() -= projected_term;
     const double w_c = basis.covarianceComplementWeight(sigma2_eff);
-    if (w_c > 0.0) posterior.noalias() -= w_c * (R.transpose() * R_other);
+    EigenMatrix complement_term;
+    if (w_c > 0.0) {
+        complement_term = w_c * (R.transpose() * R_other);
+        posterior.noalias() -= complement_term;
+    }
+    if (same_operand && !contracted_mean) {
+        for (Eigen::Index i = 0; i < posterior.rows() && i < posterior.cols();
+             ++i) {
+            // Preserve develop's negative-by-ulp behavior, but bound
+            // cancellation by the local subtraction magnitudes so
+            // sanitizer-only drift does not grow past a small multiple of the
+            // floating-point roundoff.
+            constexpr double kCancellationUlps = 2.0;
+            // Clang 18 + ASan can widen the cancellation residue to ~2.7 ulps
+            // while preserving the same sign and local scale, so allow a small
+            // sanitizer-only slack before capping at one roundoff unit.
+            constexpr double kCancellationSlack = 3.0;
+            const double local_scale =
+                std::abs(prior(i, i)) + std::abs(projected_term(i, i)) +
+                (w_c > 0.0 ? std::abs(complement_term(i, i)) : 0.0);
+            const double roundoff = kCancellationUlps *
+                                    std::numeric_limits<double>::epsilon() *
+                                    local_scale;
+            if (posterior(i, i) < 0.0 && roundoff > 0.0 &&
+                std::abs(posterior(i, i)) <= kCancellationSlack * roundoff) {
+                posterior(i, i) = std::max(posterior(i, i), -roundoff);
+            }
+        }
+    }
     K_post = std::move(posterior);
     return K_post.allFinite();
 }

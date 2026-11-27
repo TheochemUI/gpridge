@@ -8,6 +8,12 @@ import os
 import subprocess
 import sys
 
+import pytest
+
+# The test removes LD_PRELOAD to load the extension as an ordinary program
+# would. An instrumented extension cannot load without the sanitizer runtime.
+pytestmark = pytest.mark.sanitizer_incompatible
+
 
 def test_core_imports_without_a_static_tls_reserve():
     env = os.environ.copy()

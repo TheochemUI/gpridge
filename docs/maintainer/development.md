@@ -24,6 +24,42 @@ pixi run meson test -C builddir --list
 CC=gcc HDF5_DISABLE_VERSION_CHECK=1 pixi run meson test -C builddir test_capi_abi_symbols --print-errorlogs
 ```
 
+### Sanitizer + fuzzing matrix
+
+```bash :eval no :why full sanitizer matrix runs as a dedicated CI workflow job
+CC=clang CXX=clang++ FUZZ_SECONDS=300 SANITIZER_USE_OPENBLAS=false scripts/run_sanitizer_matrix.sh
+```
+
+The script configures ASan+UBSan and, when supported by the toolchain, TSan
+and/or MSan. For each configured sanitizer build it runs the full Meson suite
+and then the C API executables (`test_capi_c99`, `test_capi_surface`,
+`test_capi_gp_neb`, `test_capi_periodic_band`). It then fuzzes each parser,
+checked C API harness, and the `.con` structure parser for `FUZZ_SECONDS` per
+target. `SANITIZER_USE_OPENBLAS` defaults to `false` in the matrix so sanitizer
+runs stay on the deterministic Eigen backend while still exercising the same
+front-end code paths.
+
+`ASAN_DETECT_LEAKS` defaults to `1` and no leak is suppressed: a leak in
+gpridge code is fixed, and a leak in a subproject is fixed by a patch listed in
+that subproject's wrap file. Set `ASAN_DETECT_LEAKS=0` only
+to look past leaks while triaging another report.
+
+### Python tests under sanitizers
+
+```bash :eval no :why configures a second sanitized build tree with the Python extension
+CC=clang CXX=clang++ FC=gfortran meson setup build-sanitize-python \
+    --buildtype=debugoptimized -Db_lundef=false -Db_sanitize=address,undefined \
+    -Dwith_ira=false -Dwith_python=true -Dwith_tests=true -Duse_hdf5=false \
+    -Ddo_install=false
+scripts/run_sanitized_pytest.sh build-sanitize-python
+```
+
+`-Dwith_ira=false` is required, as in the matrix. IRA is built with the Fortran compiler and links that compiler's sanitizer runtime, which is not the Clang runtime of the rest of the build, so `gprn` aborts with "linked against incompatible ASan runtimes". `meson setup` refuses the combination and names the option. The script configures a missing build directory with these options, stops on an existing one that was configured differently, and builds the tree before it runs the tests.
+
+`scripts/run_sanitized_pytest.sh` preloads the ASan and UBSan runtimes into the interpreter, which is not instrumented, and runs `python/tests` without the tests marked `sanitizer_incompatible`. It writes sanitizer reports to `sanitizer-logs/` in the build tree, because a report on a captured stream is lost when the process exits, and prints them when the run fails. Leak detection is off for this run: the interpreter and NumPy hold allocations until exit, and LeakSanitizer cannot tell them from a gpridge leak. `tests/sanitizers/ubsan.supp` lists the one nanobind report that UBSan raises.
+
+A test is `sanitizer_incompatible` when it needs an interpreter without the preload or starts tools that would inherit it. `test_core_tls.py` removes `LD_PRELOAD` on purpose, and `test_docs_examples.py` starts compilers and `cargo`; the Meson `docs` suite runs the same blocks against the sanitized build.
+
 ### Python bindings and pytest
 
 ```bash :eval no :why builds the Python package and runs its whole pytest suite

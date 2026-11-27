@@ -2168,12 +2168,14 @@ test(
     find_program('python3'),
     args: [
         files('gpr/potentials/check_engine_abi_stamps.py'),
+        '--checker',
+        engine_abi_stamp_test.full_path(),
         meson.project_build_root(),
         find_program('nm').full_path(),
         meson.project_source_root() / 'subprojects/rgpot/CppCore/rgpot/engine_c_abi.h',
         meson.project_source_root() / 'gpr/potentials/rgpot_engine_c_abi.h',
     ],
-    depends: engine_abi_stamp_libraries,
+    depends: [engine_abi_stamp_test] + engine_abi_stamp_libraries,
     env: test_env,
 )
 if not is_disabler(cpmd_engine_lib)
@@ -2188,6 +2190,12 @@ if not is_disabler(cpmd_engine_lib)
         'RGPOT_TEST_ENGINE',
         cpmd_engine_lib.full_path(),
     )
+    if sanitizer_runtime_preload.length() > 0
+        rgpot_host_loader_env.set(
+            'GPR_SANITIZER_PRELOAD',
+            ':'.join(sanitizer_runtime_preload),
+        )
+    endif
     # rgpot marks the test #[ignore], so only --ignored runs it.
     test(
         'test_cpmd_rgpot_host_loader',
@@ -2321,6 +2329,7 @@ foreach test : test_array
             'test_atomic_dimer',
             'test_team_kernel_threads',
             'test_rff_feature_selection',
+            'test_vibrational_index_path',
             'test_hssvd_cholesky_agreement',
             # 25 to 71 s each under the ASan and UBSan job.
             'test_free_energy_surrogate',
@@ -3280,6 +3289,41 @@ if get_option('with_fuzzers')
             'fuzz_readcon_frame',
             sources: files('fuzz/ReadConFrameFuzz.cpp'),
             dependencies: gpr_optim_dep,
+            include_directories: gpr_optim_incdirs,
+            cpp_args: fuzzer_cpp_args,
+            link_args: fuzzer_link_args,
+            link_language: 'cpp',
+        )
+    endif
+
+    foreach checked_fuzzer : [
+        ['fuzz_capi_train_checked', '0'],
+        ['fuzz_capi_update_checked', '1'],
+        ['fuzz_capi_predict_checked', '2'],
+        ['fuzz_capi_predict_variance_checked', '3'],
+        ['fuzz_capi_predict_full_checked', '4'],
+        ['fuzz_capi_predict_batch_checked', '5'],
+        ['fuzz_capi_predict_hessian_action_checked', '6'],
+        ['fuzz_capi_prediction_supported_checked', '7'],
+    ]
+        executable(
+            checked_fuzzer[0],
+            sources: [files('fuzz/CapiCheckedFuzz.cpp')],
+            dependencies: [gpr_optim_dep],
+            include_directories: gpr_optim_incdirs,
+            cpp_args: fuzzer_cpp_args + [
+                '-DGPR_FUZZ_CAPI_TARGET=' + checked_fuzzer[1],
+            ],
+            link_args: fuzzer_link_args,
+            link_language: 'cpp',
+        )
+    endforeach
+
+    if get_option('use_readcon')
+        executable(
+            'fuzz_structure_con',
+            sources: [files('fuzz/StructureParserFuzz.cpp')],
+            dependencies: [gpr_optim_dep],
             include_directories: gpr_optim_incdirs,
             cpp_args: fuzzer_cpp_args,
             link_args: fuzzer_link_args,
