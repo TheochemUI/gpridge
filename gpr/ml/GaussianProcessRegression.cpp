@@ -233,8 +233,15 @@ void GaussianProcessRegression::publishOwnedExactNewton(
     rgmin_exact_newton_ =
         modeOwnsExactNewton(hyperparameter_optimization_mode_, method);
     if (auto* optimizer =
-            std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer))
-        optimizer->applyOwnedExactNewton(method, rgmin_exact_newton_);
+            std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer)) {
+        // MAP_LBFGS configures L-BFGS. Newton and RFO stay on
+        // rgmin_method_ for a later RGMIN_OPT mode, and are not the
+        // session while this mode does not own exact Newton.
+        const bool hessian_only = method == RGMIN_NEWTON || method == RGMIN_RFO;
+        const rgmin_method_t installed =
+            (!rgmin_exact_newton_ && hessian_only) ? RGMIN_LBFGS : method;
+        optimizer->applyOwnedExactNewton(installed, rgmin_exact_newton_);
+    }
 }
 
 void GaussianProcessRegression::setRgminMethod(rgmin_method_t method) noexcept

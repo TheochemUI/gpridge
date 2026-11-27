@@ -175,6 +175,11 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
     const std::vector<bool> active_parameters =
         map_cfg.active_parameters.empty() ? std::vector<bool>(dim, true)
                                           : map_cfg.active_parameters;
+    // Newton and RFO answer NeedHessian to a gradient-only step. A false
+    // owned decision runs L-BFGS, and the session below is that method.
+    if (!exact_newton &&
+        (method == rgmin::Method::Newton || method == rgmin::Method::Rfo))
+        method = rgmin::Method::Lbfgs;
     // A kept session's memory describes the previous fit; its opening
     // step, acceptance window and cached point do not transfer to a new
     // objective. Every fit therefore opens a fresh session, and a warm
@@ -362,6 +367,9 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
             }
             const std::vector<double> previous = wbuf;
             ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
+            // exact_newton selects the Hessian step. The gradient-only
+            // step is the first-order method installed above, not Newton
+            // or RFO.
             report =
                 exact_newton
                     ? session->step_hess_fg(&rgminEvalGrad<Ctx>,
@@ -504,8 +512,8 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
             if (ctx.failure.failed())
                 ctx.failure.report();
             else
-                std::fprintf(stderr, "rgmin MAP optimizer failed: %s\n",
-                             error.what());
+                std::fprintf(stderr, "rgmin MAP optimizer (%s) failed: %s\n",
+                             methodName(method), error.what());
         }
         session.reset();
         newton_route = exact_newton ? NewtonRoute::SolverFailure : newton_route;
@@ -592,11 +600,11 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
     }
     if (failedOptim && settings.common.report_level >= 1) {
         std::fprintf(stderr,
-                     "rgmin MAP optimizer did not converge: value=%.17g "
+                     "rgmin MAP optimizer (%s) did not converge: value=%.17g "
                      "gradient_norm=%.17g box_projected_norm=%.17g "
                      "tolerance=%.17g steps=%zu\n",
-                     report.value, report.grad_norm, projected_norm, ctrl.gtol,
-                     report.steps);
+                     methodName(method), report.value, report.grad_norm,
+                     projected_norm, ctrl.gtol, report.steps);
     }
 }
 

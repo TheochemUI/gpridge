@@ -84,11 +84,83 @@ public:
     }
     /// Install a method and exact-Newton decision the caller already made.
     /// setMethod infers the flag from the method, and setExactNewton
-    /// rewrites the method. This records both without either inference.
+    /// rewrites the method. The flag is stored as given. Newton and RFO
+    /// reject a gradient-only step, so a false decision installs L-BFGS,
+    /// the first-order method a mode that does not own exact Newton runs.
+    /// getMethod() is the method the session will run.
     void applyOwnedExactNewton(rgmin_method_t owned_method, bool exact) noexcept
     {
-        method = static_cast<rgmin::Method>(owned_method);
         exact_newton = exact;
+        if (!exact &&
+            (owned_method == RGMIN_NEWTON || owned_method == RGMIN_RFO)) {
+            method = rgmin::Method::Lbfgs;
+            return;
+        }
+        method = static_cast<rgmin::Method>(owned_method);
+    }
+    [[nodiscard]] static const char* methodName(rgmin::Method method) noexcept
+    {
+        switch (method) {
+            case rgmin::Method::PolakRibiere:
+                return "polak-ribiere";
+            case rgmin::Method::FletcherReeves:
+                return "fletcher-reeves";
+            case rgmin::Method::Bfgs:
+                return "bfgs";
+            case rgmin::Method::Lbfgs:
+                return "lbfgs";
+            case rgmin::Method::Sr1:
+                return "sr1";
+            case rgmin::Method::Adam:
+                return "adam";
+            case rgmin::Method::Steepest:
+                return "steepest";
+            case rgmin::Method::Sr2:
+                return "sr2";
+            case rgmin::Method::Pso:
+                return "pso";
+            case rgmin::Method::HestenesStiefel:
+                return "hestenes-stiefel";
+            case rgmin::Method::DaiYuan:
+                return "dai-yuan";
+            case rgmin::Method::ConjugateDescent:
+                return "conjugate-descent";
+            case rgmin::Method::HagerZhang:
+                return "hager-zhang";
+            case rgmin::Method::LiuStorey:
+                return "liu-storey";
+            case rgmin::Method::FrPr:
+                return "fr-pr";
+            case rgmin::Method::Newton:
+                return "newton";
+            case rgmin::Method::Rfo:
+                return "rfo";
+            case rgmin::Method::Fire:
+                return "fire";
+            case rgmin::Method::Bb:
+                return "bb";
+            case rgmin::Method::Dogleg:
+                return "dogleg";
+            case rgmin::Method::Fire2:
+                return "fire2";
+            case rgmin::Method::QuickMin:
+                return "quickmin";
+            case rgmin::Method::Diis:
+                return "diis";
+            case rgmin::Method::Ode12r:
+                return "ode12r";
+            case rgmin::Method::NewtonCg:
+                return "newton-cg";
+            case rgmin::Method::NewtonPcg:
+                return "newton-pcg";
+            case rgmin::Method::PolakRibierePlus:
+                return "polak-ribiere-plus";
+            case rgmin::Method::EonCg:
+                return "eon-cg";
+            case rgmin::Method::GromacsSteep:
+                return "gromacs-steep";
+        }
+        return "unknown";
     }
     [[nodiscard]] bool usesExactNewton() const noexcept
     {

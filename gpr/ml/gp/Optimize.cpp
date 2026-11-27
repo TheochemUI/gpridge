@@ -3056,6 +3056,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         log_man << "GP parameter optimizer: "
                 << hyperparameterOptimizationModeName()
                 << " backend=" << getHyperparameterOptimizerBackend();
+#ifdef USE_RGMIN
+        if (const auto* rgmin_opt =
+                std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer))
+            log_man << " method="
+                    << funcmin::RgminOpt::methodName(rgmin_opt->getMethod());
+#endif
         if (ties_active)
             log_man << " tied length scales="
                     << length_scale_ties_.count() -
@@ -3662,6 +3668,16 @@ bool GaussianProcessRegression::rgminSolverExactNewtonForTesting()
     const auto* optimizer =
         std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer);
     return optimizer != nullptr && optimizer->usesExactNewton();
+}
+
+rgmin_method_t GaussianProcessRegression::rgminSolverMethodForTesting()
+    const noexcept
+{
+    if (optimizer_state_ == nullptr) return RGMIN_LBFGS;
+    const auto* optimizer =
+        std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer);
+    if (optimizer == nullptr) return RGMIN_LBFGS;
+    return static_cast<rgmin_method_t>(optimizer->getMethod());
 }
 
 void GaussianProcessRegression::forgetRgminSessions() noexcept

@@ -2241,7 +2241,9 @@ public:
 #ifdef USE_RGMIN
     /// Solver for HyperparameterOptimizationMode::RGMIN_OPT. Applies to
     /// the next mode selection as well as the live optimizer, so order
-    /// of configuration does not matter.
+    /// of configuration does not matter. Newton and RFO are that live
+    /// session only while the mode owns exact Newton. Otherwise the live
+    /// session is L-BFGS, and that is the method the fit reports.
     void setRgminMethod(rgmin_method_t m) noexcept;
     [[nodiscard]] rgmin_method_t rgminMethod() const noexcept
     {
@@ -2375,6 +2377,9 @@ public:
     /// Exact-Newton switch on the live rgmin solver. False when that
     /// solver is not installed.
     [[nodiscard]] bool rgminSolverExactNewtonForTesting() const noexcept;
+    /// Method the live rgmin solver will run. L-BFGS when that solver
+    /// is not installed.
+    [[nodiscard]] rgmin_method_t rgminSolverMethodForTesting() const noexcept;
     /// Transplant the previous fit's record into the next fit (default
     /// true). The record is the accepted steps of the last converged fit
     /// as curvature pairs, taken only when the move they propose for the

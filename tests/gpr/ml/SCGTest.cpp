@@ -2942,6 +2942,14 @@ TEST_F(SCGTest, ExactNewtonFlagsAgreeForEveryModeAndMethodOrder)
                       data.model.rgminSolverExactNewtonForTesting());
             EXPECT_EQ(data.model.rgminObjectiveExactNewtonForTesting(), exact);
             EXPECT_EQ(data.model.rgminSolverExactNewtonForTesting(), exact);
+            // MAP_LBFGS already holds the live solver. Newton or RFO must
+            // not be written onto it while exact Newton is off: the
+            // session stays L-BFGS, which is the method the fit runs.
+            if (mode == map && !exact &&
+                (method == RGMIN_NEWTON || method == RGMIN_RFO)) {
+                EXPECT_EQ(data.model.rgminSolverMethodForTesting(),
+                          RGMIN_LBFGS);
+            }
         }
 
         gpr::g_max_cond_k = 0.0;
@@ -2950,17 +2958,19 @@ TEST_F(SCGTest, ExactNewtonFlagsAgreeForEveryModeAndMethodOrder)
         const bool exact = data.model.rgminObjectiveExactNewtonForTesting();
         EXPECT_EQ(data.model.rgminSolverExactNewtonForTesting(), exact);
         EXPECT_EQ(exact, item.exact_fit);
+        EXPECT_FALSE(data.model.failedOptim());
         if (item.exact_fit) {
-            EXPECT_FALSE(data.model.failedOptim());
             EXPECT_EQ(
                 data.model.rgminNewtonRouteForTesting(),
                 static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
             EXPECT_GT(cond, 0.0);
+            EXPECT_EQ(data.model.rgminSolverMethodForTesting(), RGMIN_RFO);
         } else {
             EXPECT_EQ(
                 data.model.rgminNewtonRouteForTesting(),
                 static_cast<int>(funcmin::RgminOpt::NewtonRoute::NotSelected));
             EXPECT_EQ(cond, 0.0);
+            EXPECT_EQ(data.model.rgminSolverMethodForTesting(), RGMIN_LBFGS);
         }
     }
 }
