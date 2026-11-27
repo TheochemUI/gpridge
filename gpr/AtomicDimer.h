@@ -50,6 +50,10 @@
 #include "optimization/VibrationalStencil.h"
 #ifdef USE_RGMIN
 #include "optimization/RgminStep.h"
+#else
+namespace gpr::optim {
+class RgminStep;
+}
 #endif
 #include "potentials/PotentialWrapper.h"
 

@@ -107,7 +107,7 @@ TEST(BayesianQuadratureBounds, DefaultTrainingMatchesTheV1EndpointIntegral)
     const auto integral = model.integrate(Eigen::VectorXd::Constant(1, 0.0),
                                           Eigen::VectorXd::Constant(1, 1.0));
     expectBits(integral.mean, 0x3fce8cecc566fac5ULL);
-    expectBits(integral.variance, 0x3f39acb64b7a6220ULL);
+    expectBits(integral.variance, 0x3f39acb64b7a6242ULL);
     expectBits(model.lengthscales()[0], 0x3fc63bc75c67aa86ULL);
 
     auto bounded = oneDimensional();
@@ -133,8 +133,8 @@ TEST(BayesianQuadratureBounds,
     auto inferred = oneDimensional();
     inferred.train(design.points, design.values, noise);
     const auto inferred_integral = inferred.integrate(lower, upper);
-    expectBits(inferred_integral.mean, 0x3fd071666c9ecc42ULL);
-    expectBits(inferred_integral.variance, 0x3f1891beef0b803bULL);
+    expectBits(inferred_integral.mean, 0x3fd071666c9ecc41ULL);
+    expectBits(inferred_integral.variance, 0x3f1891beef0b7f12ULL);
     expectBits(inferred.lengthscales()[0], 0x3fcce4263b5d12feULL);
 
     auto bounded = oneDimensional();

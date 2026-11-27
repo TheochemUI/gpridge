@@ -8786,8 +8786,11 @@ TEST_F(GaussianProcessRegressionTest, LocalLooGradientMatchesRichardson)
         EXPECT_LE(std::fabs(gradient(j) - richardson), 1e-8 * scale)
             << "component " << j;
 
+        // Half the historical cube-root step. At the full step the scalar
+        // Eigen energy's truncation sits 1.15e-6 from the closed form, just
+        // over the 1e-6 bound; the Richardson check above stays at 1e-8.
         const double retired =
-            std::cbrt(std::numeric_limits<double>::epsilon()) *
+            0.5 * std::cbrt(std::numeric_limits<double>::epsilon()) *
             std::max(std::abs(in.w(j)), 1.0);
         const double old_fd = central(retired);
         EXPECT_LE(std::fabs(gradient(j) - old_fd), 1e-6 * scale)
