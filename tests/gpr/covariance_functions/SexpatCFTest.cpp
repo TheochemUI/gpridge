@@ -264,7 +264,6 @@ TEST_F(SexpAtTest, classicSqrtTRejectsNonPositiveNu)
     sexpat.setModelProfile(gpr::GPModelProfile::CHEMGP);
     sexpat.getLengthScaleRef().resize(1, 1);
     sexpat.setLengthScale(1.0);
-    sexpat.setMagnSigma2(1.5);
     gpr::PriorBase prior;
     prior.setMu(0.0);
     prior.setS2(1.0);
@@ -273,15 +272,23 @@ TEST_F(SexpAtTest, classicSqrtTRejectsNonPositiveNu)
     const double rejected_nu[] = {-2.0, 0.0,
                                   std::numeric_limits<double>::quiet_NaN(),
                                   std::numeric_limits<double>::infinity()};
+    const double magnitudes[] = {0.0, -1.0,
+                                 std::numeric_limits<double>::quiet_NaN(),
+                                 std::numeric_limits<double>::infinity(), 1.5};
     for (const double nu: rejected_nu) {
-        SCOPED_TRACE(nu);
-        prior.setNu(nu);
-        sexpat.setPriorParametersSqrtt(prior);
-        EXPECT_THROW(sexpat.calculateLogPrior(), std::invalid_argument);
-        EXPECT_THROW(sexpat.calculateLogPriorGradient(), std::invalid_argument);
-        EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(
-                         Eigen::Vector2d(1.0, 0.0)),
-                     std::invalid_argument);
+        for (const double magnitude: magnitudes) {
+            SCOPED_TRACE(nu);
+            SCOPED_TRACE(magnitude);
+            prior.setNu(nu);
+            sexpat.setPriorParametersSqrtt(prior);
+            sexpat.setMagnSigma2(magnitude);
+            EXPECT_THROW(sexpat.calculateLogPrior(), std::invalid_argument);
+            EXPECT_THROW(sexpat.calculateLogPriorGradient(),
+                         std::invalid_argument);
+            EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(
+                             Eigen::Vector2d(1.0, 0.0)),
+                         std::invalid_argument);
+        }
     }
 }
 
@@ -301,9 +308,17 @@ TEST_F(SexpAtTest, classicPriorCurvatureRejectsInvalidActiveParameters)
     EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(direction),
                  std::domain_error);
     sexpat.setLengthScale(1.0);
-    sexpat.setMagnSigma2(std::numeric_limits<double>::infinity());
-    EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(direction),
-                 std::domain_error);
+    const double rejected_magn[] = {0.0, -1.0,
+                                    std::numeric_limits<double>::quiet_NaN(),
+                                    std::numeric_limits<double>::infinity()};
+    for (const double magnitude: rejected_magn) {
+        SCOPED_TRACE(magnitude);
+        sexpat.setMagnSigma2(magnitude);
+        EXPECT_THROW(sexpat.calculateLogPrior(), std::domain_error);
+        EXPECT_THROW(sexpat.calculateLogPriorGradient(), std::domain_error);
+        EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(direction),
+                     std::domain_error);
+    }
 }
 
 TEST_F(SexpAtTest, lognormal_magn_prior_matches_formula)
@@ -358,13 +373,18 @@ TEST_F(SexpAtTest, lognormal_magn_prior_matches_formula)
     EXPECT_TRUE(std::isfinite(huge_grad(0, 0)));
     EXPECT_NEAR(huge_grad(0, 0), -(std::log(1.0e300) - mu) / s2, 1e-9);
 
-    sexpat.setMagnSigma2(0.0);
-    EXPECT_FALSE(std::isfinite(sexpat.calculateLogPrior()));
-    sexpat.setMagnSigma2(-1.0);
-    EXPECT_FALSE(std::isfinite(sexpat.calculateLogPrior()));
-    const gpr::FieldMatrixd rejected = sexpat.calculateLogPriorGradient();
-    EXPECT_TRUE(rejected.allFinite());
-    EXPECT_DOUBLE_EQ(rejected(0, 0), 0.0);
+    const double rejected_magn[] = {0.0, -1.0,
+                                    std::numeric_limits<double>::quiet_NaN(),
+                                    std::numeric_limits<double>::infinity()};
+    for (const double magnitude: rejected_magn) {
+        SCOPED_TRACE(magnitude);
+        sexpat.setMagnSigma2(magnitude);
+        EXPECT_THROW(sexpat.calculateLogPrior(), std::domain_error);
+        EXPECT_THROW(sexpat.calculateLogPriorGradient(), std::domain_error);
+        EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(
+                         Eigen::Vector2d(1.0, 0.0)),
+                     std::domain_error);
+    }
 }
 
 TEST_F(SexpAtTest, sexpat_lpg)
