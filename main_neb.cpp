@@ -4521,6 +4521,7 @@ void applyCliArgsToConfigMessage(const CliArgs& cli,
     lbfgs.setSketchSeed(cli.lbfgs_sketch_seed);
     lbfgs.setSketchH0Rank(cli.lbfgs_sketch_h0_rank);
     lbfgs.setSketchH0Eps(cli.lbfgs_sketch_h0_eps);
+    lbfgs.setNewtonAgreement(cli.lbfgs_newton_agreement);
 
     auto mmf = neb.getMmf();
     mmf.setUseMmf(cli.use_mmf);

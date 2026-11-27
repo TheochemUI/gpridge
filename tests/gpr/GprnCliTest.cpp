@@ -1371,6 +1371,7 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
                       "sketch_seed = 0\n"
                       "sketch_h0_rank = 0\n"
                       "sketch_h0_eps = 1e-3\n"
+                      "newton_agreement = 0.5\n"
                       "[band.mmf]\n"
                       "use_mmf = false\n"
                       "rg_minmode_dimer = false\n"
@@ -1505,6 +1506,7 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
         {"--neb-lbfgs-sketch-seed", "99"},
         {"--neb-lbfgs-sketch-h0-rank", "3"},
         {"--neb-lbfgs-sketch-h0-eps", "0.002"},
+        {"--neb-lbfgs-newton-agreement", "1.25"},
         {"--use-mmf", "true"},
         {"--rg-minmode-dimer", "true"},
         {"--mmf-trigger-force", "0.35"},
@@ -1675,6 +1677,27 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsPluginNameBesideCliOverrides)
     EXPECT_EQ(round_tripped.plugin_name, "orca");
     EXPECT_EQ(round_tripped.potential_library, "libcli.so");
     EXPECT_EQ(round_tripped.potential_params, "cli.params");
+}
+
+TEST(GprnCliTest, PrintResolvedConfigRoundTripsNewtonAgreement)
+{
+    NebConfigFixture fixture;
+    const auto source_path =
+        fixture.write("newton.toml",
+                      "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
+                      "[band.lbfgs]\nnewton_agreement = 0.5\n");
+    const auto binary = runGprnCapturingStdout(
+        {"gprn", "--config", source_path, "--neb-lbfgs-newton-agreement",
+         "1.25", "--print-resolved-config"});
+    const auto dump_path = fixture.write("resolved-newton.bin", binary);
+    gpr::io::UnifiedConfigMessage resolved(dump_path);
+    EXPECT_DOUBLE_EQ(
+        resolved.reader().getMethod().getNeb().getLbfgs().getNewtonAgreement(),
+        1.25);
+    std::deque<std::string> storage;
+    CliArgs round_tripped;
+    applyConfigFileToCliArgs(resolved, round_tripped, storage);
+    EXPECT_DOUBLE_EQ(round_tripped.lbfgs_newton_agreement, 1.25);
 }
 
 TEST(GprnCliTest, PrintResolvedConfigReturnsFailureWhenStdoutFlushFails)
