@@ -542,6 +542,52 @@ TEST(TomlConfigLoader, IntegerKeysRejectNumbersTheyCannotHold)
     }
 }
 
+// A potential table is applied through the dynamic schema, so an integer
+// node has to be judged against the destination field. 2^53+1 is a TOML
+// integer that binary64 cannot hold, and 2^31 does not fit in Int32.
+TEST(TomlConfigLoader, PotentialScalarsRespectTheDestinationField)
+{
+    const auto accepted = writeTempToml(
+        "[oracle.parameters.metatomic]\n"
+        "uncertainty_threshold = 1\n"
+        "intraop_threads = 2\n");
+    capnp::MallocMessageBuilder accepted_message;
+    ASSERT_NO_THROW(
+        gpr::io::loadInputParametersFromToml(accepted, accepted_message));
+    std::remove(accepted.c_str());
+    const auto stored =
+        accepted_message.getRoot<gpr::schema::InputParameters>().asReader();
+    EXPECT_DOUBLE_EQ(
+        stored.getPotentialConfig().getMetatomic().getUncertaintyThreshold(),
+        1.0);
+    EXPECT_EQ(stored.getPotentialConfig().getMetatomic().getIntraopThreads(),
+              2);
+
+    const auto rounded = writeTempToml(
+        "[oracle.parameters.metatomic]\n"
+        "uncertainty_threshold = 9007199254740993\n");
+    capnp::MallocMessageBuilder rounded_message;
+    EXPECT_THROW(gpr::io::loadInputParametersFromToml(rounded, rounded_message),
+                 std::invalid_argument);
+    std::remove(rounded.c_str());
+
+    const auto overflow = writeTempToml(
+        "[oracle.parameters.metatomic]\n"
+        "intraop_threads = 2147483648\n");
+    capnp::MallocMessageBuilder overflow_message;
+    try {
+        gpr::io::loadInputParametersFromToml(overflow, overflow_message);
+        ADD_FAILURE() << "the value was accepted";
+    } catch (const gpr::io::ConfigValueRangeError& error) {
+        EXPECT_EQ(error.key(), "intraop_threads");
+        EXPECT_EQ(error.reason(),
+                  gpr::io::ConfigValueRangeError::Reason::OutOfRange);
+    } catch (const std::exception& error) {
+        ADD_FAILURE() << "untyped error: " << error.what();
+    }
+    std::remove(overflow.c_str());
+}
+
 TEST(TomlConfigLoader, LocalLooUsesTheLocalObjectiveAndRunAcceptsIntegerForce)
 {
     const auto path = writeTempToml(
