@@ -37,7 +37,9 @@ requirements:
     - python >=3.11,<3.14
     - nanobind >=2.0
     - numpy
-    - eigen
+    # Tile kernels use Eigen 3 internal blocking helpers. Eigen 5 removed
+    # EIGEN_PLAIN_ENUM_MAX; conda-forge's unpinned eigen resolves to 5.x.
+    - eigen >=3.4.0,<4
     - openblas
     - liblapacke
     - libgomp

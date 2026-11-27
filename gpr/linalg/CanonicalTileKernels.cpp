@@ -122,10 +122,17 @@ void rankUpdateLower(DenseBlock& A22, const DenseBlock& A21, const Items& items)
     using BufferMapper =
         ei::blas_data_mapper<double, Index, Eigen::ColMajor, Eigen::Unaligned>;
     using Aligned = std::vector<double, Eigen::aligned_allocator<double>>;
+    // Eigen 3 spelled these EIGEN_PLAIN_ENUM_MAX / MIN. Eigen 5 removed
+    // the macros; the comparisons are the same ones plain_enum_max / min
+    // make. mr and nr are the register-block sizes.
     enum {
         BlockSize = ei::meta_least_common_multiple<
-            EIGEN_PLAIN_ENUM_MAX(Traits::mr, Traits::nr),
-            EIGEN_PLAIN_ENUM_MIN(Traits::mr, Traits::nr)>::ret
+            (static_cast<int>(Traits::mr) >= static_cast<int>(Traits::nr)
+                 ? static_cast<int>(Traits::mr)
+                 : static_cast<int>(Traits::nr)),
+            (static_cast<int>(Traits::mr) <= static_cast<int>(Traits::nr)
+                 ? static_cast<int>(Traits::mr)
+                 : static_cast<int>(Traits::nr))>::ret
     };
 
     const Index size = A22.cols();
