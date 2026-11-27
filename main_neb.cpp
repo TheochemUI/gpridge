@@ -6084,8 +6084,15 @@ static int runGprn(int argc, char** argv)
         std::cout << "Search time: " << elapsed_s << "s\n" << std::flush;
         gpr::optim::EndpointConnectivityReport endpoint_report;
         double irc_seconds = 0.0;
-        if (!cli.irc_certificate || wall_clock_stopped || setup_only) {
-            // The search has converged, or never ran. Do not start the walk.
+        if (!cli.irc_certificate || wall_clock_stopped || setup_only ||
+            !overall_converged) {
+            // The walk starts from a converged saddle. An unconverged band
+            // has no saddle to certify, and the measured Hessian the walk
+            // opens with costs 6N oracle calls.
+            if (cli.irc_certificate && !wall_clock_stopped && !setup_only) {
+                std::cout << "IRC certificate skipped: the search did not "
+                             "converge\n";
+            }
             endpoint_report.skipped = true;
             std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                       << "\n";
