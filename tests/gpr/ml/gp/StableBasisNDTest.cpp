@@ -3012,8 +3012,8 @@ TEST_CASE("StableBasisND: the linalg mode picks the symmetric eigensolver",
         const Factored library =
             factorize(DistributedFactorization::Library, value_range);
 
-        CHECK(reproducible.driver == "eigen_qr");
-        CHECK(repeated.driver == "eigen_qr");
+        CHECK(reproducible.driver == "eigen_selfadjoint");
+        CHECK(repeated.driver == "eigen_selfadjoint");
         CHECK(library.driver == "dsyevr");
         CHECK(reproducible.singular_values == repeated.singular_values);
         REQUIRE(reproducible.singular_values.size() ==
@@ -3023,6 +3023,59 @@ TEST_CASE("StableBasisND: the linalg mode picks the symmetric eigensolver",
         for (Eigen::Index i = 0; i < reproducible.singular_values.size(); ++i)
             CHECK(std::abs(reproducible.singular_values(i) -
                            library.singular_values(i)) <= 1.0e-12 * scale);
+    }
+}
+
+TEST_CASE(
+    "StableBasisND: the library eigen fallback is the canonical host solver",
+    "[hssvd][dual][lapack][determinism]")
+{
+    constexpr Eigen::Index n = 8;
+    std::mt19937 rng(2026);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd Z(n, n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < n; ++j)
+            Z(i, j) = nd(rng);
+    Eigen::VectorXd spectrum(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        spectrum(i) = std::pow(0.5, static_cast<double>(i));
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
+    const Eigen::MatrixXd Q = qr.householderQ();
+    const Eigen::MatrixXd K = Q * spectrum.asDiagonal() * Q.transpose();
+
+    struct Restore {
+        gpr::linalg::DistributedFactorization mode =
+            gpr::linalg::distributedFactorization();
+        ~Restore()
+        {
+            gpr::StableBasisND::forceLibraryEigenFallbackForTesting(false);
+            gpr::linalg::configureDistributedFactorization(mode);
+        }
+    } restore;
+    gpr::StableBasisND::forceLibraryEigenFallbackForTesting(true);
+    gpr::linalg::configureDistributedFactorization(
+        gpr::linalg::DistributedFactorization::Library);
+
+    gpr::StableBasisND basis;
+    REQUIRE(basis.factorizeKernelLapackRrr(K, /*sv_rtol=*/0.0,
+                                           /*sv_abs_tol=*/0.0,
+                                           /*sv_chop_tol=*/0.0,
+                                           /*allow_value_range=*/false));
+    CHECK(std::string(basis.lastKernelFactorizeDriver()) ==
+          "eigen_selfadjoint");
+    const Eigen::MatrixXd& psi = basis.leftSingularVectors();
+    REQUIRE(psi.cols() == n);
+    const double eval_scale =
+        basis.singularValues()(0) * basis.singularValues()(0);
+    const double tolerance =
+        gpr::linalg::symmetricBackwardError(psi.rows(), eval_scale);
+    for (Eigen::Index col = 0; col < psi.cols(); ++col) {
+        Eigen::VectorXd flipped = -psi.col(col);
+        gpr::linalg::canonicalizeEigenvectorSign(flipped, tolerance);
+        REQUIRE(flipped.size() == psi.rows());
+        for (Eigen::Index row = 0; row < flipped.size(); ++row)
+            CHECK(flipped(row) - psi(row, col) == 0.0);
     }
 }
 
@@ -3044,22 +3097,19 @@ TEST_CASE(
         X.row(i) = u(i) * bvec.transpose();
     const Eigen::MatrixXd centered = X.rowwise() - X.colwise().mean();
 
-            std::vector<Eigen::MatrixXd> jac(
-                static_cast<std::size_t>(X.rows()));
+    std::vector<Eigen::MatrixXd> jac(static_cast<std::size_t>(X.rows()));
     for (Eigen::Index i = 0; i < X.rows(); ++i) {
         Eigen::MatrixXd J(4, 2);
-                J << 0.4 + 0.1 * i, -0.2, 0.3, 0.7 - 0.05 * i, -0.6 + 0.02 * i,
-                    0.5, 0.2, -0.4 - 0.03 * i;
+        J << 0.4 + 0.1 * i, -0.2, 0.3, 0.7 - 0.05 * i, -0.6 + 0.02 * i, 0.5,
+            0.2, -0.4 - 0.03 * i;
         jac[static_cast<std::size_t>(i)] = J;
     }
 
-            const Eigen::MatrixXd basis =
-                gpr::StableBasisND::affineSpanBasis(centered);
+    const Eigen::MatrixXd basis = gpr::StableBasisND::affineSpanBasis(centered);
     REQUIRE(basis.cols() == 1);
     Eigen::MatrixXd coords;
     Eigen::MatrixXd residuals;
-            gpr::StableBasisND::projectToAffineSpan(centered, basis, coords,
-                                                    residuals);
+    gpr::StableBasisND::projectToAffineSpan(centered, basis, coords, residuals);
     REQUIRE(residuals.norm() < 1e-12);
 
     std::vector<Eigen::MatrixXd> jac_tangent(jac.size()),
@@ -3075,8 +3125,8 @@ TEST_CASE(
     const double mode_prune_rtol = 1e-13;
     gpr::StableBasisND sb;
     sb.factorizeGPCartesianAffine(
-                coords, Eigen::VectorXd::Constant(basis.cols(), eps), ALPHA,
-                magn, max_degree, jac_tangent, jac_normal,
+        coords, Eigen::VectorXd::Constant(basis.cols(), eps), ALPHA, magn,
+        max_degree, jac_tangent, jac_normal,
         /*component_major=*/false,
         /*sv_rtol=*/1e-13, /*sketch_size=*/0, /*n_power_iter=*/2,
         mode_prune_rtol);
@@ -3095,8 +3145,7 @@ TEST_CASE(
     // directly: designAtAffineEnergy with kself_exact(i) =
     // Phi_s.row(i).squaredNorm() fed into the long-double stacked-QR
     // rangeVarianceFromDesign path.
-            const double beta =
-                std::pow(1.0 + std::pow(2.0 * eps / ALPHA, 2), 0.25);
+    const double beta = std::pow(1.0 + std::pow(2.0 * eps / ALPHA, 2), 0.25);
     const double delta2 = ALPHA * ALPHA / 2.0 * (beta * beta - 1.0);
     const double denom = ALPHA * ALPHA + delta2 + eps * eps;
     const double r = eps * eps / denom;
@@ -3112,13 +3161,11 @@ TEST_CASE(
     std::vector<int> kept_degrees;
     for (int n = 0; n <= max_degree; ++n)
         if (lamfull(n) >= thresh) kept_degrees.push_back(n);
-            const Eigen::Index N =
-                static_cast<Eigen::Index>(kept_degrees.size());
+    const Eigen::Index N = static_cast<Eigen::Index>(kept_degrees.size());
     REQUIRE(N == sb.numBasis());
     Eigen::VectorXd sqrt_lam(N);
     for (Eigen::Index j = 0; j < N; ++j)
-                sqrt_lam(j) =
-                    lamfull(kept_degrees[static_cast<std::size_t>(j)]);
+        sqrt_lam(j) = lamfull(kept_degrees[static_cast<std::size_t>(j)]);
 
     auto eval_1d = [&](const Eigen::MatrixXd& U, Eigen::MatrixXd& Phi,
                        Eigen::MatrixXd& dPhi) {
@@ -3130,19 +3177,16 @@ TEST_CASE(
             const double env = std::exp(-delta2 * xk * xk);
             Eigen::VectorXd psi(max_degree + 1);
             psi(0) = std::sqrt(beta);
-                    if (max_degree >= 1)
-                        psi(1) = std::sqrt(2.0) * std::sqrt(beta) * uu;
+            if (max_degree >= 1) psi(1) = std::sqrt(2.0) * std::sqrt(beta) * uu;
             for (int n = 1; n < max_degree; ++n)
                 psi(n + 1) =
                     std::sqrt(2.0 / (n + 1)) * uu * psi(n) -
-                            std::sqrt(static_cast<double>(n) / (n + 1)) *
-                                psi(n - 1);
+                    std::sqrt(static_cast<double>(n) / (n + 1)) * psi(n - 1);
             for (Eigen::Index j = 0; j < N; ++j) {
                 const int n = kept_degrees[static_cast<std::size_t>(j)];
                 Phi(i, j) = env * psi(n);
                 const double dpsi =
-                            (n > 0)
-                                ? ALPHA * beta * std::sqrt(2.0 * n) * psi(n - 1)
+                    (n > 0) ? ALPHA * beta * std::sqrt(2.0 * n) * psi(n - 1)
                             : 0.0;
                 dPhi(i, j) = env * (dpsi - 2.0 * delta2 * xk * psi(n));
             }
@@ -3169,14 +3213,12 @@ TEST_CASE(
     Eigen::Index row = M;
     for (Eigen::Index i = 0; i < M; ++i) {
         const auto ui = static_cast<std::size_t>(i);
-                for (Eigen::Index comp = 0; comp < jac_tangent[ui].cols();
-                     ++comp) {
+        for (Eigen::Index comp = 0; comp < jac_tangent[ui].cols(); ++comp) {
             A_train.block(row, 0, 1, N) =
                 jac_tangent[ui](0, comp) * dPhi_s_train.row(i);
             for (Eigen::Index p = 0; p < affine_full_dim; ++p) {
                 A_train.block(row, (p + 1) * N, 1, N) =
-                            sqrt2 * jac_normal[ui](p, comp) *
-                            Phi_s_train.row(i);
+                    sqrt2 * jac_normal[ui](p, comp) * Phi_s_train.row(i);
             }
             ++row;
         }
@@ -3208,47 +3250,37 @@ TEST_CASE(
     const ExtendedMatrix A_train_ext = A_train.cast<Extended>();
     ExtendedMatrix stacked(ncols + nobs, nobs);
     stacked.topRows(ncols) = A_train_ext.transpose();
-            stacked.bottomRows(nobs) =
-                s_sig * ExtendedMatrix::Identity(nobs, nobs);
+    stacked.bottomRows(nobs) = s_sig * ExtendedMatrix::Identity(nobs, nobs);
     Eigen::HouseholderQR<ExtendedMatrix> qr(stacked);
-            const ExtendedMatrix R_m =
-                qr.matrixQR()
+    const ExtendedMatrix R_m = qr.matrixQR()
                                    .topLeftCorner(nobs, nobs)
                                    .template triangularView<Eigen::Upper>();
     const Eigen::MatrixXd Kstar = A_E * A_train.transpose();
     Eigen::VectorXd expected_develop(Uq.rows());
     for (Eigen::Index i = 0; i < Uq.rows(); ++i) {
-                const ExtendedVector a_star =
-                    A_E.row(i).transpose().cast<Extended>();
+        const ExtendedVector a_star = A_E.row(i).transpose().cast<Extended>();
         const Extended a_norm2 = a_star.squaredNorm();
-                const ExtendedVector ks =
-                    Kstar.row(i).transpose().cast<Extended>();
+        const ExtendedVector ks = Kstar.row(i).transpose().cast<Extended>();
         ExtendedVector w = ks;
-                R_m.transpose()
-                    .template triangularView<Eigen::Lower>()
-                    .solveInPlace(w);
+        R_m.transpose().template triangularView<Eigen::Lower>().solveInPlace(w);
         ExtendedVector u_vec = w;
         R_m.template triangularView<Eigen::Upper>().solveInPlace(u_vec);
-                const ExtendedVector res =
-                    a_star - A_train_ext.transpose() * u_vec;
-                Extended value =
-                    res.squaredNorm() + sigma2_ext * u_vec.squaredNorm();
+        const ExtendedVector res = a_star - A_train_ext.transpose() * u_vec;
+        Extended value = res.squaredNorm() + sigma2_ext * u_vec.squaredNorm();
         const Extended kself = static_cast<Extended>(kself_develop(i));
         value += kself - a_norm2;
         double hi = static_cast<double>(value);
         if (static_cast<Extended>(hi) < value)
-                    hi = std::nextafter(
-                        hi, std::numeric_limits<double>::infinity());
+            hi = std::nextafter(hi, std::numeric_limits<double>::infinity());
         expected_develop(i) = hi;
     }
 
     REQUIRE(actual_off.size() == expected_develop.size());
     for (Eigen::Index i = 0; i < actual_off.size(); ++i) {
         char msg[160];
-                std::snprintf(msg, sizeof(msg),
-                              "i=%lld expected_develop=%a actual_off=%a",
-                              static_cast<long long>(i), expected_develop(i),
-                              actual_off(i));
+        std::snprintf(
+            msg, sizeof(msg), "i=%lld expected_develop=%a actual_off=%a",
+            static_cast<long long>(i), expected_develop(i), actual_off(i));
         INFO(msg);
         CHECK(std::memcmp(&actual_off(i), &expected_develop(i),
                           sizeof(double)) == 0);
@@ -3263,32 +3295,27 @@ TEST_CASE(
                           sizeof(double)) != 0);
 }
 
-        TEST_CASE(
-            "Bordered Cholesky variance has local rather than N-scaled error",
+TEST_CASE("Bordered Cholesky variance has local rather than N-scaled error",
           "[variance][cholesky][accuracy]")
 {
     const StablePosteriorVarianceScope stable_variance;
     constexpr long double target_variance = 0.01L;
-            constexpr std::array<Eigen::Index, 5> orders = {8, 32, 128, 512,
-                                                            8192};
+    constexpr std::array<Eigen::Index, 5> orders = {8, 32, 128, 512, 8192};
     std::array<long double, orders.size()> old_errors{};
 
     for (std::size_t sample = 0; sample < orders.size(); ++sample) {
         const Eigen::Index order = orders[sample];
-                const double entry = std::sqrt(
-                    static_cast<double>((1.0L - target_variance) /
-                                        static_cast<long double>(order)));
+        const double entry = std::sqrt(static_cast<double>(
+            (1.0L - target_variance) / static_cast<long double>(order)));
         Eigen::MatrixXd whitened(order, 1);
         // Synthetic diagonal Cholesky fit with cond(K) near 1/eps.
         // Powers of two make k_i/L_ii exact, so the ill-conditioned
         // triangular solve isolates the rounding error of the
         // bordered-pivot update.
-                constexpr int factor_exponent =
-                    std::numeric_limits<double>::digits / 2;
+        constexpr int factor_exponent = std::numeric_limits<double>::digits / 2;
         for (Eigen::Index row = 0; row < order; ++row) {
-                    const int exponent =
-                        static_cast<int>(factor_exponent * row /
-                                         std::max<Eigen::Index>(1, order - 1));
+            const int exponent = static_cast<int>(
+                factor_exponent * row / std::max<Eigen::Index>(1, order - 1));
             const double factor_diagonal = std::ldexp(1.0, -exponent);
             const double cross = std::ldexp(entry, -exponent);
             whitened(row, 0) = cross / factor_diagonal;
@@ -3307,24 +3334,21 @@ TEST_CASE(
         // inputs without an order-length accumulation.
         const long double entry_wide = static_cast<long double>(entry);
         const long double reference =
-                    1.0L -
-                    static_cast<long double>(order) * entry_wide * entry_wide;
-                const long double old_error = std::abs(
-                    static_cast<long double>(old_variance) - reference);
-                const long double new_error = std::abs(
-                    static_cast<long double>(new_variance) - reference);
+            1.0L - static_cast<long double>(order) * entry_wide * entry_wide;
+        const long double old_error =
+            std::abs(static_cast<long double>(old_variance) - reference);
+        const long double new_error =
+            std::abs(static_cast<long double>(new_variance) - reference);
         old_errors[sample] = old_error;
 
         const long double binary64_roundoff =
-                    static_cast<long double>(
-                        std::numeric_limits<double>::epsilon()) *
+            static_cast<long double>(std::numeric_limits<double>::epsilon()) *
             std::abs(reference);
         // The reference uses one square, one integer product, and one
         // subtraction in extended precision.
         constexpr int reference_operations = 3;
         const long double reference_roundoff =
-                    reference_operations *
-                    std::numeric_limits<long double>::epsilon();
+            reference_operations * std::numeric_limits<long double>::epsilon();
         CHECK(new_error <= binary64_roundoff + reference_roundoff);
         std::printf(
             "[variance-error] N=%lld old=%.3Le new=%.3Le "
@@ -3335,8 +3359,7 @@ TEST_CASE(
 
     const long double order_ratio =
         static_cast<long double>(orders.back()) / orders.front();
-            CHECK(old_errors.back() >
-                  std::sqrt(order_ratio) * old_errors.front());
+    CHECK(old_errors.back() > std::sqrt(order_ratio) * old_errors.front());
 }
 
 TEST_CASE(
@@ -3362,12 +3385,10 @@ TEST_CASE(
         const double eps = std::numeric_limits<double>::epsilon();
         const double expected = eps / (1.0 - eps);
         CHECK(floors[sample] == Catch::Approx(expected));
-                const double old_floor =
-                    static_cast<double>(order) * eps /
+        const double old_floor = static_cast<double>(order) * eps /
                                  (1.0 - static_cast<double>(order) * eps);
         std::printf("[variance-floor] N=%lld old=%.17g new=%.17g\n",
-                            static_cast<long long>(order), old_floor,
-                            floors[sample]);
+                    static_cast<long long>(order), old_floor, floors[sample]);
     }
     CHECK(floors.front() == floors.back());
 
@@ -3383,15 +3404,13 @@ TEST_CASE(
     conditioned.factorizeKernel(rank_one, /*sv_rtol=*/0.0,
                                 /*sv_abs_tol=*/0.0,
                                 /*sv_chop_tol=*/0.0);
-            Eigen::VectorXd complement =
-                Eigen::VectorXd::Zero(conditioning_order);
+    Eigen::VectorXd complement = Eigen::VectorXd::Zero(conditioning_order);
     complement(1) = 1.0;
     const double eps = std::numeric_limits<double>::epsilon();
     const double conditioning_floor =
         static_cast<double>(conditioning_order) * eps /
         (1.0 - static_cast<double>(conditioning_order) * eps);
-            const Eigen::VectorXd solved =
-                conditioned.solveNoisy(complement, 0.0);
+    const Eigen::VectorXd solved = conditioned.solveNoisy(complement, 0.0);
     REQUIRE(solved.size() == conditioning_order);
     CHECK(solved(1) == Catch::Approx(1.0 / conditioning_floor));
 
@@ -3402,8 +3421,8 @@ TEST_CASE(
     full_rank.factorizeKernel(Eigen::MatrixXd::Identity(4, 4),
                               /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
                               /*sv_chop_tol=*/0.0);
-            CHECK_THROWS_AS(full_rank.posteriorVarianceDiagonal(
-                                Eigen::MatrixXd::Identity(4, 4),
+    CHECK_THROWS_AS(
+        full_rank.posteriorVarianceDiagonal(Eigen::MatrixXd::Identity(4, 4),
                                             Eigen::VectorXd::Ones(4), 0.0),
         gpr::linalg::StableVarianceError);
 
@@ -3438,11 +3457,10 @@ TEST_CASE(
             static_cast<long double>(prior(column)) - represented +
             static_cast<long double>(sigma2) /
                 (1.0L + static_cast<long double>(sigma2)) * represented;
-                const long double error = std::abs(
-                    static_cast<long double>(variance(column)) - reference);
+        const long double error =
+            std::abs(static_cast<long double>(variance(column)) - reference);
         const long double bound =
-                    std::numeric_limits<double>::epsilon() *
-                        std::abs(reference) +
+            std::numeric_limits<double>::epsilon() * std::abs(reference) +
             3 * std::numeric_limits<long double>::epsilon();
         CHECK(error <= bound);
     }
@@ -3450,13 +3468,12 @@ TEST_CASE(
     const Eigen::VectorXd weights =
         (Eigen::VectorXd(2) << 0.5, -0.25).finished();
     const Eigen::MatrixXd prior_matrix = prior.asDiagonal();
-            const double action = basis.posteriorVarianceAction(
-                cross, prior_matrix, weights, sigma2);
+    const double action =
+        basis.posteriorVarianceAction(cross, prior_matrix, weights, sigma2);
     const Eigen::VectorXd cross_action = cross * weights;
     const double prior_action = weights.dot(prior_matrix * weights);
     const double action_reference = basis.posteriorVarianceDiagonal(
-                cross_action, Eigen::VectorXd::Constant(1, prior_action),
-                sigma2)(0);
+        cross_action, Eigen::VectorXd::Constant(1, prior_action), sigma2)(0);
     const double action_eps = static_cast<double>(weights.size()) *
                               std::numeric_limits<double>::epsilon();
     const double action_roundoff =
@@ -3466,8 +3483,7 @@ TEST_CASE(
 
 namespace {
 
-        using LongMatrix =
-            Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+using LongMatrix = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
 using LongVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
 
 // Posterior of the finite feature model f = A w, w ~ N(0, I), observed
@@ -3479,11 +3495,10 @@ struct ReferencePosterior {
     LongVector prior;
 };
 
-        ReferencePosterior referencePosterior(
-            const Eigen::MatrixXd& training_design,
+ReferencePosterior referencePosterior(const Eigen::MatrixXd& training_design,
                                       const Eigen::MatrixXd& query_design,
-            const Eigen::VectorXd& prior_diagonal, const Eigen::VectorXd& y,
-            double sigma2)
+                                      const Eigen::VectorXd& prior_diagonal,
+                                      const Eigen::VectorXd& y, double sigma2)
 {
     const LongMatrix train = training_design.cast<long double>();
     const LongMatrix query = query_design.cast<long double>();
@@ -3575,8 +3590,7 @@ void checkVarianceScaleRoundsOutward()
     CHECK(scaledUpperBound<Work>(0.0, above) == 0.0);
     // A negative endpoint is bounded with the opposite end of the
     // scale.
-            CHECK(scaledLowerBound<Work>(-(1.0 + eps), above) ==
-                  -(1.0 + 3.0 * eps));
+    CHECK(scaledLowerBound<Work>(-(1.0 + eps), above) == -(1.0 + 3.0 * eps));
     CHECK(scaledUpperBound<Work>(-(1.0 + eps), above) == -(1.0 + eps));
 
     if constexpr (std::is_same_v<Work, long double>) {
@@ -3593,12 +3607,11 @@ void checkVarianceScaleRoundsOutward()
                                      static_cast<ExactScaleReal>(y) *
                                      static_cast<ExactScaleReal>(value);
         CHECK(gpr_test::exactLessEqual(
-                    static_cast<ExactScaleReal>(
-                        scaledLowerBound<Work>(value, scale)),
+            static_cast<ExactScaleReal>(scaledLowerBound<Work>(value, scale)),
             exact));
         CHECK(gpr_test::exactLessEqual(
-                    exact, static_cast<ExactScaleReal>(
-                               scaledUpperBound<Work>(value, scale))));
+            exact,
+            static_cast<ExactScaleReal>(scaledUpperBound<Work>(value, scale))));
     }
 
     CHECK_FALSE(varianceScaleEnclosure<Work>(1.0, 0.0).valid);
@@ -3612,8 +3625,7 @@ void checkVarianceScaleRoundsOutward()
 
 }  // namespace
 
-        TEST_CASE(
-            "Variance scale enclosure rounds outward in every working type",
+TEST_CASE("Variance scale enclosure rounds outward in every working type",
           "[hssvd][variance][enclosure][extended]")
 {
     using gpr::extended::DoubleDouble;
@@ -3629,21 +3641,18 @@ void checkVarianceScaleRoundsOutward()
     checkVarianceScaleRoundsOutward<gpr::extended::WorkingReal>();
 }
 
-        TEST_CASE(
-            "Double-double variance scale retains a normal minimum square",
+TEST_CASE("Double-double variance scale retains a normal minimum square",
           "[hssvd][variance][enclosure][extended]")
 {
     using gpr::extended::DoubleDouble;
     using gpr::extended::varianceScaleEnclosure;
     const double minimum = std::numeric_limits<double>::min();
-            for (const double y_scale:
-                 {std::sqrt(minimum), std::sqrt(1.5 * minimum),
+    for (const double y_scale: {std::sqrt(minimum), std::sqrt(1.5 * minimum),
                                 std::sqrt(2.0 * minimum)}) {
         INFO(std::hexfloat << "y_scale = " << y_scale);
         const DoubleDouble exact_square =
             DoubleDouble(y_scale) * DoubleDouble(y_scale);
-                const auto scale =
-                    varianceScaleEnclosure<DoubleDouble>(y_scale, 1.0);
+        const auto scale = varianceScaleEnclosure<DoubleDouble>(y_scale, 1.0);
         REQUIRE(scale.valid);
         CHECK(scale.lower > DoubleDouble(0.0));
         CHECK(scale.lower <= exact_square);
@@ -3759,11 +3768,9 @@ TEST_CASE("Bordered noise report decides certification after scaling",
     REQUIRE(gap_ulp == floored);
     REQUIRE(std::ilogb(after_ulp) == std::ilogb(gap));
     const double collapse_scale = 1.0 + eps;
-            const auto collapsed =
-                basis.borderedNoiseReport(floored, collapse_scale);
+    const auto collapsed = basis.borderedNoiseReport(floored, collapse_scale);
     CHECK(collapsed.floored == after_ulp);
-            CHECK(collapsed.certificate_gap ==
-                  std::nextafter(gap_ulp, 2.0 * gap));
+    CHECK(collapsed.certificate_gap == std::nextafter(gap_ulp, 2.0 * gap));
     CHECK(collapsed.floored == collapsed.certificate_gap);
     CHECK(collapsed.interval == collapsed.floored);
     CHECK_FALSE(collapsed.certified);
@@ -3772,8 +3779,7 @@ TEST_CASE("Bordered noise report decides certification after scaling",
                               1.0 - 0.5 * eps, 1.0e-3, 7.0e5}) {
         const auto report = basis.borderedNoiseReport(floored, scale);
         INFO("scale = " << scale);
-                CHECK(report.certified ==
-                      (report.floored > report.certificate_gap));
+        CHECK(report.certified == (report.floored > report.certificate_gap));
         CHECK(report.floored >= report.requested);
     }
     // The floor never lowers the reported noise: requested and floored
@@ -3788,8 +3794,7 @@ TEST_CASE("Bordered noise report decides certification after scaling",
     }
     CHECK_THROWS_AS(basis.borderedNoiseReport(floored, 0.0),
                     std::runtime_error);
-            CHECK_THROWS_AS(
-                basis.borderedNoiseReport(
+    CHECK_THROWS_AS(basis.borderedNoiseReport(
                         floored, std::numeric_limits<double>::infinity()),
                     std::runtime_error);
 }
@@ -3822,8 +3827,7 @@ TEST_CASE("Bordered eps_K counts the operations inside its sum",
     // assembly error less lambda_min of the exact symmetric part, and
     // within the resolution of the binary64 eigenpairs above it.
     const gpr_test::KernelSpectrum spectrum =
-                gpr_test::mpmathKernelSpectrum(
-                    basis.borderedKernelForTesting());
+        gpr_test::mpmathKernelSpectrum(basis.borderedKernelForTesting());
     REQUIRE(spectrum.n == 4);
     CHECK(spectrum.lambda_min_lower <= 0.0);
     CHECK(spectrum.lambda_min_upper >= 0.0);
@@ -3835,8 +3839,8 @@ TEST_CASE("Bordered eps_K counts the operations inside its sum",
     CHECK(gpr_test::envelopeContains(
         envelope, gpr_test::toEnvelope(hi) + gpr_test::toEnvelope(lo)));
     // The assembly bound alone is the floor the residual bounds add to.
-            const Work assembly = Work(std::nextafter(
-                2.0 * eta, std::numeric_limits<double>::infinity()));
+    const Work assembly = Work(
+        std::nextafter(2.0 * eta, std::numeric_limits<double>::infinity()));
     CHECK(eps_k > assembly);
 }
 
@@ -3861,15 +3865,14 @@ TEST_CASE(
     const Matrix computed_residual = Matrix::Constant(computed);
     // Exact terms: a + b + c - a - b, so the absolute sum is 2a + 2b +
     // c.
-            const Matrix abs_terms =
-                Matrix::Constant(Work(2) * a + Work(2) * b + c);
+    const Matrix abs_terms = Matrix::Constant(Work(2) * a + Work(2) * b + c);
     // The depth of the entry: two sums, the third sum and the
     // subtraction.
     const long long entry_ops = 3;
 
     // A bound that scales the computed norm alone is 0 and below c.
-            CHECK(gpr::extended::directedUpperBound<Work>(
-                      computed_residual.norm(), 1 + 2) == Work(0));
+    CHECK(gpr::extended::directedUpperBound<Work>(computed_residual.norm(),
+                                                  1 + 2) == Work(0));
     const Work bound = gpr::extended::frobeniusResidualUpperBound<Work>(
         computed_residual, abs_terms, entry_ops);
     CHECK(bound > c);
@@ -3878,16 +3881,14 @@ TEST_CASE(
     // that, exactly, and within 2^-50 of it.
     using gpr_test::EnvelopeReal;
     const EnvelopeReal u = gpr_test::workingUnitRoundoff<Work>();
-            const EnvelopeReal terms = EnvelopeReal(2) +
-                                       gpr_test::toEnvelope(b) * 2 +
-                                       gpr_test::toEnvelope(c);
+    const EnvelopeReal terms =
+        EnvelopeReal(2) + gpr_test::toEnvelope(b) * 2 + gpr_test::toEnvelope(c);
     const EnvelopeReal tail = EnvelopeReal(3) * u * terms;
     const EnvelopeReal bound_exact = gpr_test::toEnvelope(bound);
     CHECK(gpr_test::envelopeLessEqual(tail, bound_exact));
     CHECK(gpr_test::envelopeLessEqual(
         bound_exact,
-                tail * (EnvelopeReal(1) +
-                        gpr_test::toEnvelope(std::ldexp(1.0, -50)))));
+        tail * (EnvelopeReal(1) + gpr_test::toEnvelope(std::ldexp(1.0, -50)))));
 }
 
 namespace {
@@ -3906,13 +3907,11 @@ Eigen::Matrix<Work, Eigen::Dynamic, 1> workColumn(
 // The head of the residual bound alone: with A = 0 the bound is on
 // ||M||_F.
 template <typename Work>
-        Work residualHeadBound(
-            const Eigen::Matrix<Work, Eigen::Dynamic, 1>& computed)
+Work residualHeadBound(const Eigen::Matrix<Work, Eigen::Dynamic, 1>& computed)
 {
     const Eigen::Matrix<Work, Eigen::Dynamic, 1> zero =
         Eigen::Matrix<Work, Eigen::Dynamic, 1>::Zero(computed.size());
-            return gpr::extended::frobeniusResidualUpperBound<Work>(computed,
-                                                                    zero, 1);
+    return gpr::extended::frobeniusResidualUpperBound<Work>(computed, zero, 1);
 }
 }  // namespace
 
@@ -3924,8 +3923,7 @@ template <typename Work>
 // times a power of two, or a strict lower bound s for a norm whose
 // excess over s is below any working step at s, so bound > s is the
 // same as bound >= the norm.
-        TEMPLATE_TEST_CASE(
-            "Residual bound scales the norm of underflowing residuals",
+TEMPLATE_TEST_CASE("Residual bound scales the norm of underflowing residuals",
                    "[hssvd][variance][enclosure]", long double,
                    gpr::extended::DoubleDouble)
 {
@@ -3944,8 +3942,8 @@ template <typename Work>
     SECTION("nine entries of 1e-300")
     {
         const Work bound = residualHeadBound(
-                    workColumn<Work>({1e-300, 1e-300, 1e-300, 1e-300, 1e-300,
-                                      1e-300, 1e-300, 1e-300, -1e-300}));
+            workColumn<Work>({1e-300, 1e-300, 1e-300, 1e-300, 1e-300, 1e-300,
+                              1e-300, 1e-300, -1e-300}));
         const Work exact = Work(3) * Work(1e-300);
         CHECK(bound > Work(0));
         CHECK(bound >= exact);
@@ -3953,8 +3951,8 @@ template <typename Work>
     }
     SECTION("subnormal entries")
     {
-                const Work triple = residualHeadBound(
-                    workColumn<Work>({3.0 * tiny, -4.0 * tiny}));
+        const Work triple =
+            residualHeadBound(workColumn<Work>({3.0 * tiny, -4.0 * tiny}));
         CHECK(triple > Work(0));
         CHECK(triple >= Work(5.0 * tiny));
         CHECK(triple <= Work(std::ldexp(1.0, -1020)));
@@ -3972,19 +3970,19 @@ template <typename Work>
         CHECK(triple >= Work(13.0 * s));
         CHECK(triple <= Work(13.0 * s) * Work(1.0 + 1e-12));
         // 1 with entries whose squares are below any step at 1.
-                const Work unit = residualHeadBound(
-                    workColumn<Work>({1e-300, 1.0, 1e-200, tiny}));
+        const Work unit =
+            residualHeadBound(workColumn<Work>({1e-300, 1.0, 1e-200, tiny}));
         CHECK(unit > Work(1));
         // 3 2^500 and 4 2^500 with small entries scaled down by 2^-501.
         const double big = std::ldexp(1.0, 500);
-                const Work large = residualHeadBound(workColumn<Work>(
-                    {3.0 * big, 1e-300, -4.0 * big, tiny, 1e-30}));
+        const Work large = residualHeadBound(
+            workColumn<Work>({3.0 * big, 1e-300, -4.0 * big, tiny, 1e-30}));
         CHECK(large > Work(5.0 * big));
         CHECK(gpr::extended::workingFinite(large));
         // A subnormal next to a normal tiny entry: the norm exceeds
         // 1e-300.
-                const Work low = residualHeadBound(
-                    workColumn<Work>({tiny, 1e-300, 3.0 * tiny}));
+        const Work low =
+            residualHeadBound(workColumn<Work>({tiny, 1e-300, 3.0 * tiny}));
         CHECK(low > Work(1e-300));
     }
     SECTION("cancelled residual with tiny absolute terms")
@@ -3998,12 +3996,11 @@ template <typename Work>
                 Eigen::Matrix<Work, Eigen::Dynamic, 1>::Zero(2);
             const Eigen::Matrix<Work, Eigen::Dynamic, 1> abs_terms =
                 workColumn<Work>({a, 0.0});
-                    const Work bound =
-                        gpr::extended::frobeniusResidualUpperBound<Work>(
+            const Work bound = gpr::extended::frobeniusResidualUpperBound<Work>(
                 zero, abs_terms, entry_ops);
             CHECK(bound > Work(0));
-                    const Work floor = Work(static_cast<double>(entry_ops)) *
-                                       Prec::unitRoundoff();
+            const Work floor =
+                Work(static_cast<double>(entry_ops)) * Prec::unitRoundoff();
             CHECK(bound >= floor * Work(a));
         }
     }
@@ -4022,8 +4019,8 @@ template <typename Work>
             Work(computed.norm()), norm_ops);
         const Work tail = gpr::extended::directedUpperBound<Work>(
             gamma * Work(abs_terms.norm()), 3 + norm_ops + 5 + 1);
-                CHECK(gpr::extended::frobeniusResidualUpperBound<Work>(
-                          computed, abs_terms, 5) ==
+        CHECK(gpr::extended::frobeniusResidualUpperBound<Work>(computed,
+                                                               abs_terms, 5) ==
               gpr::extended::directedUpperBound<Work>(head + tail, 1));
     }
 }
@@ -4095,14 +4092,12 @@ TEST_CASE("Schur diagonal floors only what the enclosure cannot refute",
     Eigen::VectorXd negative(3);
     negative << -1e-18, -1e-18, -1e-18;
     const auto bad_noise = basis.floorCertifiedSchurDiagonal(
-                cross, prior, std::numeric_limits<double>::quiet_NaN(),
-                negative);
+        cross, prior, std::numeric_limits<double>::quiet_NaN(), negative);
     CHECK(bad_noise.floored == 0);
     CHECK(bad_noise.uncertified == 3);
     CHECK(negative(0) == inf);
-            CHECK_THROWS_AS(
-                basis.floorCertifiedSchurDiagonal(Eigen::MatrixXd::Ones(1, 2),
-                                                  prior, 1.0, negative),
+    CHECK_THROWS_AS(basis.floorCertifiedSchurDiagonal(
+                        Eigen::MatrixXd::Ones(1, 2), prior, 1.0, negative),
                     std::invalid_argument);
 }
 
@@ -4167,8 +4162,8 @@ TEST_CASE("Schur diagonal never returns a negative variance",
     const auto enclosure = basis.noisyBorderedVarianceIntervals(
         cross, prior, sigma2, gpr::BorderedSchurSign::PreserveSigned);
     REQUIRE(enclosure.size() == 1);
-            INFO(std::setprecision(17) << "enclosure [" << enclosure[0].lower
-                                       << ", " << enclosure[0].upper << "]");
+    INFO(std::setprecision(17) << "enclosure [" << enclosure[0].lower << ", "
+                               << enclosure[0].upper << "]");
     REQUIRE(enclosure[0].lower > 0.0);
     REQUIRE(enclosure[0].upper < 1e-16);
 
@@ -4178,16 +4173,13 @@ TEST_CASE("Schur diagonal never returns a negative variance",
     const auto report =
         basis.floorCertifiedSchurDiagonal(cross, prior, sigma2, value);
     CHECK(report.raised == 1);
-            CHECK(report.floored + report.proven_negative +
-                      report.uncertified ==
-                  0);
+    CHECK(report.floored + report.proven_negative + report.uncertified == 0);
     CHECK(value(0) > 0.0);
     CHECK(value(0) == enclosure[0].lower);
     CHECK(gpr::StableBasisND::schurFloorTotals().raised == 1);
 }
 
-        TEST_CASE(
-            "Schur diagonal without an exact-kernel enclosure is not floored",
+TEST_CASE("Schur diagonal without an exact-kernel enclosure is not floored",
           "[hssvd][variance][enclosure][nonnegative]")
 {
     const double inf = std::numeric_limits<double>::infinity();
@@ -4197,44 +4189,35 @@ TEST_CASE("Schur diagonal never returns a negative variance",
         X(i, 1) = 0.5 * std::cos(0.4 * i);
     }
     gpr::StableBasisND cart;
-            cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false,
-                           0.2);
+    cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false, 0.2);
     REQUIRE_FALSE(cart.supportsBorderedVarianceInterval());
     const Eigen::MatrixXd K = cart.reconstructKernel(false);
     Eigen::VectorXd prior = K.diagonal().head(2);
     Eigen::VectorXd value(2);
     value << -1e-18, 0.5;
-            const auto report = cart.floorCertifiedSchurDiagonal(
-                K.leftCols(2), prior, 1e-4, value);
+    const auto report =
+        cart.floorCertifiedSchurDiagonal(K.leftCols(2), prior, 1e-4, value);
     CHECK(report.floored == 0);
     CHECK(report.uncertified == 1);
     CHECK(value(0) == inf);
     CHECK(value(1) == 0.5);
 }
 
-        TEST_CASE(
-            "Latent variance floor separates roundoff from real negativity",
+TEST_CASE("Latent variance floor separates roundoff from real negativity",
           "[hssvd][variance][nonnegative]")
 {
     using gpr::StableBasisND;
     const double inf = std::numeric_limits<double>::infinity();
     StableBasisND::resetSchurFloorTotals();
 
-            CHECK(StableBasisND::floorLatentVariance(0.25, 1e-3, nullptr) ==
-                  0.25);
-            CHECK(StableBasisND::floorLatentVariance(0.0, 1e-3, nullptr) ==
-                  0.0);
-            CHECK(StableBasisND::floorLatentVariance(-1e-17, 1e-16, nullptr) ==
-                  0.0);
+    CHECK(StableBasisND::floorLatentVariance(0.25, 1e-3, nullptr) == 0.25);
+    CHECK(StableBasisND::floorLatentVariance(0.0, 1e-3, nullptr) == 0.0);
+    CHECK(StableBasisND::floorLatentVariance(-1e-17, 1e-16, nullptr) == 0.0);
     // The boundary is inclusive: -bound + bound is zero.
-            CHECK(StableBasisND::floorLatentVariance(-1e-16, 1e-16, nullptr) ==
-                  0.0);
-            CHECK(StableBasisND::floorLatentVariance(-1e-3, 1e-16, nullptr) ==
-                  inf);
-            CHECK(StableBasisND::floorLatentVariance(-1e-17, inf, nullptr) ==
-                  inf);
-            CHECK(StableBasisND::floorLatentVariance(inf, 1e-16, nullptr) ==
-                  inf);
+    CHECK(StableBasisND::floorLatentVariance(-1e-16, 1e-16, nullptr) == 0.0);
+    CHECK(StableBasisND::floorLatentVariance(-1e-3, 1e-16, nullptr) == inf);
+    CHECK(StableBasisND::floorLatentVariance(-1e-17, inf, nullptr) == inf);
+    CHECK(StableBasisND::floorLatentVariance(inf, 1e-16, nullptr) == inf);
     StableBasisND::SchurFloorReport local;
     StableBasisND::floorLatentVariance(-1e-3, 1e-16, &local);
     CHECK(local.proven_negative == 1);
@@ -4245,23 +4228,17 @@ TEST_CASE("Schur diagonal never returns a negative variance",
     // NaN and a negative bound to count as proven negative.
     const double nan = std::numeric_limits<double>::quiet_NaN();
     StableBasisND::SchurFloorReport failed;
-            CHECK(StableBasisND::floorLatentVariance(nan, 1e-16, &failed) ==
-                  inf);
-            CHECK(StableBasisND::floorLatentVariance(-inf, 1e-16, &failed) ==
-                  inf);
-            CHECK(StableBasisND::floorLatentVariance(-1e-17, -1.0, &failed) ==
-                  inf);
-            CHECK(StableBasisND::floorLatentVariance(-1e-17, nan, &failed) ==
-                  inf);
+    CHECK(StableBasisND::floorLatentVariance(nan, 1e-16, &failed) == inf);
+    CHECK(StableBasisND::floorLatentVariance(-inf, 1e-16, &failed) == inf);
+    CHECK(StableBasisND::floorLatentVariance(-1e-17, -1.0, &failed) == inf);
+    CHECK(StableBasisND::floorLatentVariance(-1e-17, nan, &failed) == inf);
     CHECK(failed.uncertified == 4);
     CHECK(failed.proven_negative == 0);
     CHECK(failed.floored == 0);
     // A nonnegative value needs no bound, so an invalid one does not
     // touch it.
-            CHECK(StableBasisND::floorLatentVariance(0.25, -1.0, nullptr) ==
-                  0.25);
-            CHECK(StableBasisND::floorLatentVariance(0.25, nan, nullptr) ==
-                  0.25);
+    CHECK(StableBasisND::floorLatentVariance(0.25, -1.0, nullptr) == 0.25);
+    CHECK(StableBasisND::floorLatentVariance(0.25, nan, nullptr) == 0.25);
 
     const auto totals = StableBasisND::schurFloorTotals();
     CHECK(totals.floored == 2);
@@ -4285,11 +4262,10 @@ TEST_CASE("Schur diagonal never returns a negative variance",
     constexpr double kLatentRow6 =
         kDoubleDoubleWork ? kLatentRow6DoubleDouble : kLatentRow6X87;
     const double kLatentBounds[] = {
-                0x1.92a892f124aafp-70, 0x1.92a871c24cdecp-70,
-                0x1.92a85747b7821p-70, 0x1.92a85b1ed9ec3p-70,
-                0x1.92a86d9850f41p-70, 0x1.92a868ad2a5ccp-70,
-                kLatentRow6,           0x1.92a855a8b0d76p-70,
-                0x1.92a86fa180fe5p-70, 0x1.92a88f5912bdfp-70};
+        0x1.92a892f124aafp-70, 0x1.92a871c24cdecp-70, 0x1.92a85747b7821p-70,
+        0x1.92a85b1ed9ec3p-70, 0x1.92a86d9850f41p-70, 0x1.92a868ad2a5ccp-70,
+        kLatentRow6,           0x1.92a855a8b0d76p-70, 0x1.92a86fa180fe5p-70,
+        0x1.92a88f5912bdfp-70};
     Eigen::MatrixXd X(10, 2);
     for (int i = 0; i < 10; ++i) {
         X(i, 0) = -1.0 + 0.22 * i;
@@ -4297,15 +4273,13 @@ TEST_CASE("Schur diagonal never returns a negative variance",
     }
     REQUIRE(X.rows() == 10);
     StableBasisND cart;
-            cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false,
-                           0.2);
+    cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false, 0.2);
     for (Eigen::Index row = 0; row < X.rows(); ++row) {
-                const double bound =
-                    cart.trainingRowLatentErrorBound(row, 1e-6);
+        const double bound = cart.trainingRowLatentErrorBound(row, 1e-6);
         INFO("row = " << row);
         if (row == 6 && !kPinnedWork)
-                    CHECK((bound == kLatentRow6DoubleDouble ||
-                           bound == kLatentRow6X87));
+            CHECK(
+                (bound == kLatentRow6DoubleDouble || bound == kLatentRow6X87));
         else
             CHECK(bound == kLatentBounds[row]);
     }
@@ -4342,20 +4316,19 @@ TEST_CASE("Condition floor is rounded up to the exact value",
          0x1.fccef9caaac21p-46,
          0x1.fccef9caaac21p-46,
          0x1.fccef9caaac20p-46},
-                {{0x1.6d4246492be22p+1, 0x1.f4f1b2c109597p+0,
-                  0x1.d0de0d8143b6fp+0, 0x1.acbb8c862b658p-30},
+        {{0x1.6d4246492be22p+1, 0x1.f4f1b2c109597p+0, 0x1.d0de0d8143b6fp+0,
+          0x1.acbb8c862b658p-30},
          4,
          0x1.047c96ad41db4p-47,
          0x1.047c96ad41db5p-47,
          0x1.047c96ad41db3p-47},
-                {{0x1.0d7491d7d2317p+1, 0x1.65b2baec0a29ap+0,
-                  0x1.a30f514a2ee09p-28},
+        {{0x1.0d7491d7d2317p+1, 0x1.65b2baec0a29ap+0, 0x1.a30f514a2ee09p-28},
          3,
          0x1.a41151140eb15p-49,
          0x1.a41151140eb16p-49,
          0x1.a41151140eb14p-49},
-                {{0x1.d97bd59056820p+0, 0x1.8ed23fbdaa7dcp+0,
-                  0x1.df12d465b8d3ep-1, 0x1.4842ec03ba56bp-30},
+        {{0x1.d97bd59056820p+0, 0x1.8ed23fbdaa7dcp+0, 0x1.df12d465b8d3ep-1,
+          0x1.4842ec03ba56bp-30},
          4,
          0x1.b5a8ce195c41ep-49,
          0x1.b5a8ce195c41ep-49,
@@ -4367,14 +4340,13 @@ TEST_CASE("Condition floor is rounded up to the exact value",
          0x1.2313aa213736ep-45},
     };
     for (const FloorCase& c: cases) {
-                Eigen::VectorXd sr(
-                    static_cast<Eigen::Index>(c.singular_values.size()));
+        Eigen::VectorXd sr(static_cast<Eigen::Index>(c.singular_values.size()));
         for (Eigen::Index i = 0; i < sr.size(); ++i)
             sr(i) = c.singular_values[static_cast<std::size_t>(i)];
         INFO("n = " << c.nobs << ", rank = " << sr.size());
         const double stored =
-                    gpr::StableBasisND::conditionFlooredSigma2ForTesting(
-                        sr, 0.0, c.nobs);
+            gpr::StableBasisND::conditionFlooredSigma2ForTesting(sr, 0.0,
+                                                                 c.nobs);
         CHECK(stored == c.directed);
         CHECK(stored >= c.exact_up);
         CHECK(c.nearest < c.exact_up);
@@ -4393,20 +4365,13 @@ TEST_CASE("Latent error bound counts the operation depth by hand",
           "[hssvd][variance][floor]")
 {
     using gpr::StableBasisND;
-            CHECK(StableBasisND::latentVarianceOperationDepthForTesting(0) ==
-                  10);
-            CHECK(StableBasisND::latentVarianceOperationDepthForTesting(1) ==
-                  10);
-            CHECK(StableBasisND::latentVarianceOperationDepthForTesting(2) ==
-                  11);
-            CHECK(StableBasisND::latentVarianceOperationDepthForTesting(3) ==
-                  12);
-            CHECK(StableBasisND::latentVarianceOperationDepthForTesting(4) ==
-                  13);
-            CHECK(StableBasisND::latentVarianceOperationDepthForTesting(10) ==
-                  19);
-            CHECK(StableBasisND::latentVarianceOperationDepthForTesting(100) ==
-                  109);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(0) == 10);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(1) == 10);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(2) == 11);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(3) == 12);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(4) == 13);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(10) == 19);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(100) == 109);
 
     // Summing rank terms over a process grid of g columns: each column
     // adds its ceil(rank / g) terms in order, which is ceil(rank / g) -
@@ -4425,8 +4390,8 @@ TEST_CASE("Latent error bound counts the operation depth by hand",
         }
         INFO("rank = " << rank);
         CHECK(deepest == rank - 1);
-                CHECK(StableBasisND::latentVarianceOperationDepthForTesting(
-                          rank) == 6 + deepest + 4);
+        CHECK(StableBasisND::latentVarianceOperationDepthForTesting(rank) ==
+              6 + deepest + 4);
     }
 }
 
@@ -4439,8 +4404,7 @@ TEST_CASE("Latent error bound counts the operation depth by hand",
 // the final round-up to binary64, and leaves no room for a depth one
 // off. The length term adds the rounding of |psi_row|^2 the basis
 // compares with 1.
-        TEST_CASE(
-            "Latent error bound is the hand-counted gamma times the magnitude",
+TEST_CASE("Latent error bound is the hand-counted gamma times the magnitude",
           "[hssvd][variance][floor]")
 {
     using gpr_test::EnvelopeReal;
@@ -4451,8 +4415,7 @@ TEST_CASE("Latent error bound counts the operation depth by hand",
         X(i, 1) = 0.5 * std::cos(0.4 * i);
     }
     gpr::StableBasisND cart;
-            cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false,
-                           0.2);
+    cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false, 0.2);
     const Eigen::MatrixXd& psi = cart.leftSingularVectors();
     const Eigen::VectorXd& sr = cart.singularValues();
     const long long rank = psi.cols();
@@ -4470,8 +4433,7 @@ TEST_CASE("Latent error bound counts the operation depth by hand",
     // it compares it with 1, which can add eta times that many working
     // units.
     const EnvelopeReal length_slack =
-                eta2 *
-                toEnvelope(static_cast<double>(4 * (2 * rank + 2) + 16)) *
+        eta2 * toEnvelope(static_cast<double>(4 * (2 * rank + 2) + 16)) *
         gpr_test::workingUnitRoundoff<gpr::extended::WorkingReal>();
     for (Eigen::Index row = 0; row < psi.rows(); ++row) {
         EnvelopeReal sum = complement;
@@ -4491,8 +4453,8 @@ TEST_CASE("Latent error bound counts the operation depth by hand",
         INFO("row = " << row << std::setprecision(17) << ", bound "
                       << static_cast<double>(actual) << ", hand count "
                       << static_cast<double>(bound));
-                CHECK(gpr_test::envelopeLessEqual(
-                    bound * (EnvelopeReal(1) - widen), actual));
+        CHECK(gpr_test::envelopeLessEqual(bound * (EnvelopeReal(1) - widen),
+                                          actual));
         CHECK(gpr_test::envelopeLessEqual(
             actual, bound * (EnvelopeReal(1) + widen) + length_slack));
     }
@@ -4597,13 +4559,12 @@ const std::vector<double>& directedEdgeValues()
         const double tiny = std::numeric_limits<double>::denorm_min();
         const double normal = std::numeric_limits<double>::min();
         const std::vector<double> positive = {
-                    tiny,        3.0 * tiny, 0x1.8p-1050,   normal,
-                    0x1.8p-1022, 0x1p-960,   1e-200,        3e-160,
-                    1.0 / 3.0,   1.0,        1.0 + 0x1p-52, 3.0,
-                    1e150,       1e200,      0.5 * big,     big,
-                    inf};
-                std::vector<double> out = {
-                    0.0, -0.0, std::numeric_limits<double>::quiet_NaN()};
+            tiny,          3.0 * tiny, 0x1.8p-1050, normal,    0x1.8p-1022,
+            0x1p-960,      1e-200,     3e-160,      1.0 / 3.0, 1.0,
+            1.0 + 0x1p-52, 3.0,        1e150,       1e200,     0.5 * big,
+            big,           inf};
+        std::vector<double> out = {0.0, -0.0,
+                                   std::numeric_limits<double>::quiet_NaN()};
         for (const double v: positive) {
             out.push_back(v);
             out.push_back(-v);
@@ -4631,24 +4592,21 @@ TEST_CASE(
         {
             const StablePosteriorVarianceScope stable_variance;
             std::mt19937 rng(7 + problem.dim);
-                    const Eigen::MatrixXd X = jitteredCube(
-                        problem.side, problem.dim, -1.8, 1.8, 0.12, rng);
-                    const Eigen::MatrixXd Xq = jitteredCube(
-                        problem.dim == 1 ? 40 : (problem.dim == 2 ? 7 : 4),
+            const Eigen::MatrixXd X =
+                jitteredCube(problem.side, problem.dim, -1.8, 1.8, 0.12, rng);
+            const Eigen::MatrixXd Xq =
+                jitteredCube(problem.dim == 1 ? 40 : (problem.dim == 2 ? 7 : 4),
                              problem.dim, -2.2, 2.2, 0.35, rng);
             gpr::StableBasisND basis;
-                    basis.factorize(X,
-                                    Eigen::VectorXd::Constant(problem.dim, EPS),
+            basis.factorize(X, Eigen::VectorXd::Constant(problem.dim, EPS),
                             ALPHA, problem.degree,
                             /*gradient_enhanced=*/true);
             REQUIRE(basis.hasCrossCovariance());
             const double sigma2 = 1e-6;
             const double noise = basis.conditionFlooredNoise(sigma2);
-                    const Eigen::VectorXd y =
-                        smoothObservations(basis.numObs());
+            const Eigen::VectorXd y = smoothObservations(basis.numObs());
 
-                    const Eigen::MatrixXd A_E =
-                        basis.energyDesignForTesting(Xq);
+            const Eigen::MatrixXd A_E = basis.energyDesignForTesting(Xq);
             Eigen::VectorXd prior(A_E.rows());
             for (Eigen::Index row = 0; row < A_E.rows(); ++row)
                 prior(row) = A_E.row(row).squaredNorm();
@@ -4657,8 +4615,8 @@ TEST_CASE(
 
             const Eigen::VectorXd variance =
                 basis.posteriorVarianceEnergy(Xq, sigma2);
-                    const Eigen::VectorXd mean = basis.posteriorMeanEnergy(
-                        Xq, basis.solveNoisy(y, sigma2));
+            const Eigen::VectorXd mean =
+                basis.posteriorMeanEnergy(Xq, basis.solveNoisy(y, sigma2));
             REQUIRE(variance.size() == Xq.rows());
 
             const double roundoff =
@@ -4671,8 +4629,7 @@ TEST_CASE(
                     worst_variance,
                     std::abs(static_cast<long double>(variance(row)) -
                              reference.variance(row)) /
-                                (roundoff *
-                                 std::max(reference.prior(row), 1.0L)));
+                        (roundoff * std::max(reference.prior(row), 1.0L)));
             }
             CHECK(nan_rows == 0);
             CHECK(variance.minCoeff() >= 0.0);
@@ -4714,8 +4671,7 @@ TEST_CASE(
     span << 1.0, 0.1, -0.6, 0.9, 0.4, -0.5, 0.2, 0.3;
     Eigen::HouseholderQR<Eigen::MatrixXd> qr(span);
     const Eigen::MatrixXd frame =
-                qr.householderQ() *
-                Eigen::MatrixXd::Identity(descriptor_dim, span_dim);
+        qr.householderQ() * Eigen::MatrixXd::Identity(descriptor_dim, span_dim);
 
     std::mt19937 rng(11);
     const Eigen::MatrixXd coordinates =
@@ -4723,32 +4679,27 @@ TEST_CASE(
     const Eigen::Index count = coordinates.rows();
     const Eigen::MatrixXd X = coordinates * frame.transpose();
     const Eigen::MatrixXd centered = X.rowwise() - X.colwise().mean();
-            const Eigen::MatrixXd basis =
-                gpr::StableBasisND::affineSpanBasis(centered);
+    const Eigen::MatrixXd basis = gpr::StableBasisND::affineSpanBasis(centered);
     REQUIRE(basis.cols() == span_dim);
     Eigen::MatrixXd coords;
     Eigen::MatrixXd residuals;
-            gpr::StableBasisND::projectToAffineSpan(centered, basis, coords,
-                                                    residuals);
+    gpr::StableBasisND::projectToAffineSpan(centered, basis, coords, residuals);
 
-            std::vector<Eigen::MatrixXd> jac_tangent(
-                static_cast<std::size_t>(count));
-            std::vector<Eigen::MatrixXd> jac_normal(
-                static_cast<std::size_t>(count));
+    std::vector<Eigen::MatrixXd> jac_tangent(static_cast<std::size_t>(count));
+    std::vector<Eigen::MatrixXd> jac_normal(static_cast<std::size_t>(count));
     for (Eigen::Index i = 0; i < count; ++i) {
         Eigen::MatrixXd J(descriptor_dim, 2);
-                J << 0.4 + 0.1 * i, -0.2, 0.3, 0.7 - 0.05 * i, -0.6 + 0.02 * i,
-                    0.5, 0.2, -0.4 - 0.03 * i;
-                jac_tangent[static_cast<std::size_t>(i)] =
-                    basis.transpose() * J;
+        J << 0.4 + 0.1 * i, -0.2, 0.3, 0.7 - 0.05 * i, -0.6 + 0.02 * i, 0.5,
+            0.2, -0.4 - 0.03 * i;
+        jac_tangent[static_cast<std::size_t>(i)] = basis.transpose() * J;
         jac_normal[static_cast<std::size_t>(i)] =
             J - basis * basis.transpose() * J;
     }
     const double magnitude = 1.3;
     gpr::StableBasisND sb;
     sb.factorizeGPCartesianAffine(
-                coords, Eigen::VectorXd::Constant(basis.cols(), 1.0), ALPHA,
-                magnitude, degree, jac_tangent, jac_normal,
+        coords, Eigen::VectorXd::Constant(basis.cols(), 1.0), ALPHA, magnitude,
+        degree, jac_tangent, jac_normal,
         /*component_major=*/false,
         /*sv_rtol=*/1e-13, /*sketch_size=*/0, /*n_power_iter=*/2,
         /*mode_prune_rtol=*/1e-13);
@@ -4779,17 +4730,15 @@ TEST_CASE(
         queries.rowwise() - X.colwise().mean();
     Eigen::MatrixXd Uq;
     Eigen::MatrixXd Rq;
-            gpr::StableBasisND::projectToAffineSpan(query_centered, basis, Uq,
-                                                    Rq);
+    gpr::StableBasisND::projectToAffineSpan(query_centered, basis, Uq, Rq);
 
     const double sigma2 = 1e-6;
     const double noise = sb.conditionFlooredNoise(sigma2);
     Eigen::VectorXd kself;
-            const Eigen::MatrixXd A_E =
-                sb.affineEnergyDesignForTesting(Uq, Rq, kself);
+    const Eigen::MatrixXd A_E = sb.affineEnergyDesignForTesting(Uq, Rq, kself);
     const Eigen::VectorXd y = smoothObservations(sb.numObs());
-            const ReferencePosterior reference = referencePosterior(
-                sb.trainingDesignForTesting(), A_E, kself, y, noise);
+    const ReferencePosterior reference =
+        referencePosterior(sb.trainingDesignForTesting(), A_E, kself, y, noise);
     const Eigen::VectorXd variance =
         sb.posteriorVarianceEnergyAffine(Uq, Rq, sigma2);
     REQUIRE(variance.size() == queries.rows());
@@ -4799,8 +4748,7 @@ TEST_CASE(
     long double worst = 0.0L;
     for (Eigen::Index row = 0; row < queries.rows(); ++row) {
         if (!std::isfinite(variance(row))) ++nan_rows;
-                worst = std::max(
-                    worst,
+        worst = std::max(worst,
                          std::abs(static_cast<long double>(variance(row)) -
                                   reference.variance(row)) /
                              (roundoff * std::max(reference.prior(row), 1.0L)));
@@ -4829,38 +4777,33 @@ TEST_CASE(
     span << 1.0, 0.1, -0.6, 0.9, 0.4, -0.5, 0.2, 0.3;
     Eigen::HouseholderQR<Eigen::MatrixXd> qr(span);
     const Eigen::MatrixXd frame =
-                qr.householderQ() *
-                Eigen::MatrixXd::Identity(descriptor_dim, span_dim);
+        qr.householderQ() * Eigen::MatrixXd::Identity(descriptor_dim, span_dim);
     std::mt19937 rng(11);
     const Eigen::MatrixXd coordinates =
         jitteredCube(4, span_dim, -1.3, 1.3, 0.1, rng);
     const Eigen::Index count = coordinates.rows();
     const Eigen::MatrixXd X = coordinates * frame.transpose();
     const Eigen::MatrixXd centered = X.rowwise() - X.colwise().mean();
-            const Eigen::MatrixXd basis =
-                gpr::StableBasisND::affineSpanBasis(centered);
+    const Eigen::MatrixXd basis = gpr::StableBasisND::affineSpanBasis(centered);
     REQUIRE(basis.cols() == span_dim);
     Eigen::MatrixXd coords;
     Eigen::MatrixXd training_residuals;
     gpr::StableBasisND::projectToAffineSpan(centered, basis, coords,
                                             training_residuals);
-            std::vector<Eigen::MatrixXd> jac_tangent(
-                static_cast<std::size_t>(count));
-            std::vector<Eigen::MatrixXd> jac_normal(
-                static_cast<std::size_t>(count));
+    std::vector<Eigen::MatrixXd> jac_tangent(static_cast<std::size_t>(count));
+    std::vector<Eigen::MatrixXd> jac_normal(static_cast<std::size_t>(count));
     for (Eigen::Index i = 0; i < count; ++i) {
         Eigen::MatrixXd J(descriptor_dim, 2);
-                J << 0.4 + 0.1 * i, -0.2, 0.3, 0.7 - 0.05 * i, -0.6 + 0.02 * i,
-                    0.5, 0.2, -0.4 - 0.03 * i;
-                jac_tangent[static_cast<std::size_t>(i)] =
-                    basis.transpose() * J;
+        J << 0.4 + 0.1 * i, -0.2, 0.3, 0.7 - 0.05 * i, -0.6 + 0.02 * i, 0.5,
+            0.2, -0.4 - 0.03 * i;
+        jac_tangent[static_cast<std::size_t>(i)] = basis.transpose() * J;
         jac_normal[static_cast<std::size_t>(i)] =
             J - basis * basis.transpose() * J;
     }
     gpr::StableBasisND sb;
     sb.factorizeGPCartesianAffine(
-                coords, Eigen::VectorXd::Constant(basis.cols(), 1.0), ALPHA,
-                1.3, degree, jac_tangent, jac_normal, /*component_major=*/false,
+        coords, Eigen::VectorXd::Constant(basis.cols(), 1.0), ALPHA, 1.3,
+        degree, jac_tangent, jac_normal, /*component_major=*/false,
         /*sv_rtol=*/1e-13, /*sketch_size=*/0, /*n_power_iter=*/2,
         /*mode_prune_rtol=*/1e-13);
     REQUIRE(sb.hasCrossCovariance());
@@ -4880,8 +4823,7 @@ TEST_CASE(
         for (Eigen::Index row = 0; row < queries; ++row)
             for (Eigen::Index col = 0; col < span_dim; ++col)
                 Uq(row, col) = normal(batches);
-                const Eigen::MatrixXd Rq =
-                    Eigen::MatrixXd::Zero(queries, residual_dim);
+        const Eigen::MatrixXd Rq = Eigen::MatrixXd::Zero(queries, residual_dim);
         Eigen::VectorXd kself_upper;
         const Eigen::MatrixXd design =
             sb.affineEnergyDesignForTesting(Uq, Rq, kself_upper);
@@ -4890,12 +4832,11 @@ TEST_CASE(
             gpr::linalg::ExactSum nearest;
             for (Eigen::Index col = 0; col < features; ++col)
                 nearest.addProduct(design(row, col), design(row, col));
-                    const auto working_norm =
-                        design.row(row)
+            const auto working_norm = design.row(row)
                                           .cast<gpr::extended::WorkingReal>()
                                           .squaredNorm();
-                    if (!(static_cast<gpr::extended::WorkingReal>(
-                              nearest.value()) >= working_norm))
+            if (!(static_cast<gpr::extended::WorkingReal>(nearest.value()) >=
+                  working_norm))
                 ++rows_below_working_norm;
         }
         INFO("on-span batch " << batch);
@@ -4947,8 +4888,7 @@ TEST_CASE(
         double sv_rtol;
         bool null_complement;
     };
-            for (const Case problem:
-                 {Case{"null complement", 1e-8, true},
+    for (const Case problem: {Case{"null complement", 1e-8, true},
                               Case{"resolved complement", 1e-3, false}}) {
         DYNAMIC_SECTION(problem.name)
         {
@@ -4975,9 +4915,8 @@ TEST_CASE(
             for (int col = 0; col < queries; ++col)
                 for (int i = 0; i < order; ++i)
                     features(i, col) =
-                                normal(rng) * (i < basis.rank()
-                                                   ? 1.0
-                                                   : beyond_retained_scale);
+                        normal(rng) *
+                        (i < basis.rank() ? 1.0 : beyond_retained_scale);
             const Eigen::MatrixXd cross =
                 Q * spectrum.cwiseSqrt().asDiagonal() * features;
             const Eigen::MatrixXd prior_matrix =
@@ -4985,10 +4924,8 @@ TEST_CASE(
                 0.3 * Eigen::MatrixXd::Identity(queries, queries);
             const Eigen::VectorXd prior = prior_matrix.diagonal();
             const LongMatrix kernel_long = kernel.cast<long double>();
-                    const Eigen::SelfAdjointEigenSolver<LongMatrix> exact(
-                        kernel_long);
-                    const LongMatrix vectors =
-                        exact.eigenvectors().rowwise().reverse();
+            const Eigen::SelfAdjointEigenSolver<LongMatrix> exact(kernel_long);
+            const LongMatrix vectors = exact.eigenvectors().rowwise().reverse();
 
             // Reference, in extended precision from the exact
             // eigenpairs: the posterior of the kernel whose retained
@@ -5003,22 +4940,19 @@ TEST_CASE(
                 exact.eigenvalues().reverse().head(basis.rank());
             const LongMatrix retained_projector =
                 retained * retained.transpose();
-                    LongMatrix noisy = retained * eigenvalues.asDiagonal() *
-                                       retained.transpose();
+            LongMatrix noisy =
+                retained * eigenvalues.asDiagonal() * retained.transpose();
             if (!problem.null_complement)
-                        noisy += static_cast<long double>(
-                                     basis.droppedEigenvalueMax()) *
-                                 (LongMatrix::Identity(order, order) -
-                                  retained_projector);
+                noisy +=
+                    static_cast<long double>(basis.droppedEigenvalueMax()) *
+                    (LongMatrix::Identity(order, order) - retained_projector);
             noisy.diagonal().array() += static_cast<long double>(noise);
             const Eigen::LDLT<LongMatrix> factor(noisy);
             const LongMatrix cross_read =
                 problem.null_complement
-                            ? LongMatrix(retained_projector *
-                                         cross.cast<long double>())
+                    ? LongMatrix(retained_projector * cross.cast<long double>())
                     : LongMatrix(cross.cast<long double>());
-                    const LongVector alpha_ref =
-                        factor.solve(y.cast<long double>());
+            const LongVector alpha_ref = factor.solve(y.cast<long double>());
             const LongMatrix solved = factor.solve(cross_read);
 
             const Eigen::VectorXd alpha = basis.solveNoisy(y, sigma2);
@@ -5037,8 +4971,7 @@ TEST_CASE(
             // amplifies it by (1 + noise) / noise in the solve.
             const long double backward =
                 static_cast<long double>(order) *
-                        std::numeric_limits<double>::epsilon() * (1.0 + noise) /
-                        noise;
+                std::numeric_limits<double>::epsilon() * (1.0 + noise) / noise;
             long double naive_error = 0.0L;
             for (int col = 0; col < queries; ++col) {
                 const long double mean_reference =
@@ -5053,15 +4986,11 @@ TEST_CASE(
                 CHECK(std::abs(static_cast<long double>(mean(col)) -
                                mean_reference) <= mean_tolerance);
                 CHECK(std::abs(static_cast<long double>(variance(col)) -
-                                       variance_reference) <=
-                              variance_tolerance);
-                        CHECK(
-                            std::abs(
-                                static_cast<long double>(covariance(col, col)) -
+                               variance_reference) <= variance_tolerance);
+                CHECK(std::abs(static_cast<long double>(covariance(col, col)) -
                                variance_reference) <= variance_tolerance);
                 CHECK(variance(col) >= 0.0);
-                        naive_error =
-                            std::max(naive_error,
+                naive_error = std::max(naive_error,
                                        std::abs(static_cast<long double>(
                                                     cross.col(col).dot(alpha)) -
                                                 mean_reference) /
@@ -5117,8 +5046,8 @@ TEST_CASE("Directed binary64 operations bound every edge case",
 
             // Product.
             {
-                        const ExactReal exact = static_cast<ExactReal>(a) *
-                                                static_cast<ExactReal>(b);
+                const ExactReal exact =
+                    static_cast<ExactReal>(a) * static_cast<ExactReal>(b);
                 const double p = a * b;
                 const double down = dir::mulDown(a, b);
                 const double up = dir::mulUp(a, b);
@@ -5136,10 +5065,10 @@ TEST_CASE("Directed binary64 operations bound every edge case",
                     const double tight_down = exactDown(exact);
                     const double tight_up = exactUp(exact);
                     const int sign = gpr_test::exactSign(exact);
-                            CHECK(gpr_test::exactLessEqual(
-                                static_cast<ExactReal>(down), exact));
-                            CHECK(gpr_test::exactLessEqual(
-                                exact, static_cast<ExactReal>(up)));
+                    CHECK(gpr_test::exactLessEqual(static_cast<ExactReal>(down),
+                                                   exact));
+                    CHECK(gpr_test::exactLessEqual(exact,
+                                                   static_cast<ExactReal>(up)));
                     if (sign > 0) CHECK_FALSE(std::signbit(down));
                     if (sign < 0) CHECK(std::signbit(up));
                     if (sign == 0 || std::fabs(p) >= guard) {
@@ -5167,10 +5096,8 @@ TEST_CASE("Directed binary64 operations bound every edge case",
                     const ExactReal ea = a;
                     const ExactReal eb = b;
                     const auto at_least = [&](double r) {
-                                const ExactReal rb =
-                                    static_cast<ExactReal>(r) * eb;
-                                return b > 0.0
-                                           ? gpr_test::exactLessEqual(ea, rb)
+                        const ExactReal rb = static_cast<ExactReal>(r) * eb;
+                        return b > 0.0 ? gpr_test::exactLessEqual(ea, rb)
                                        : gpr_test::exactLessEqual(rb, ea);
                     };
                     CHECK(at_least(up));
@@ -5184,8 +5111,7 @@ TEST_CASE("Directed binary64 operations bound every edge case",
                     } else if (std::fabs(q) >= guard) {
                         CHECK_FALSE(at_least(below));
                     } else {
-                                CHECK_FALSE(
-                                    at_least(std::nextafter(below, -inf)));
+                        CHECK_FALSE(at_least(std::nextafter(below, -inf)));
                     }
                 }
             }
@@ -5231,8 +5157,7 @@ TEST_CASE("Directed binary64 operations bound every edge case",
     // above.
     std::mt19937_64 random(0x56a14d7c9e2b3f01ULL);
     for (int i = 0; i < 256; ++i) {
-                const double fraction =
-                    static_cast<double>(random() >> 11) * 0x1p-53;
+        const double fraction = static_cast<double>(random() >> 11) * 0x1p-53;
         const double smaller = std::ldexp(1.0 + 0.5 * fraction, 1022);
         check_directed_sum(-smaller, big);
         check_directed_sum(big, -smaller);
@@ -5241,8 +5166,8 @@ TEST_CASE("Directed binary64 operations bound every edge case",
     }
 
     double down = 0.0, up = 0.0;
-            gpr::extended::outwardProduct(
-                0.0, std::numeric_limits<double>::quiet_NaN(), down, up);
+    gpr::extended::outwardProduct(0.0, std::numeric_limits<double>::quiet_NaN(),
+                                  down, up);
     CHECK(std::isnan(down));
     CHECK(std::isnan(up));
     gpr::extended::outwardProduct(0.0, inf, down, up);
@@ -5273,8 +5198,7 @@ ExactReal toExact(long double value)
 
 ExactReal toExact(const gpr::extended::DoubleDouble& value)
 {
-            return static_cast<ExactReal>(value.hi) +
-                   static_cast<ExactReal>(value.lo);
+    return static_cast<ExactReal>(value.hi) + static_cast<ExactReal>(value.lo);
 }
 
 template <typename Work>
@@ -5318,8 +5242,8 @@ TEMPLATE_TEST_CASE("Formed factor bound covers entries that underflow",
         d(i) = Work(static_cast<double>(d_mantissa[i])) *
                workPow2<Work>(half - 28 - 25);
         for (Eigen::Index k = 0; k < n; ++k)
-                    v(i, k) = Work(
-                        std::ldexp(static_cast<double>(v_mantissa[i][k]), -26));
+            v(i, k) =
+                Work(std::ldexp(static_cast<double>(v_mantissa[i][k]), -26));
     }
     // Ascending; the factor takes the two largest. The first column is
     // normal with squares below the normal range, the second lands
@@ -5359,8 +5283,7 @@ TEMPLATE_TEST_CASE("Formed factor bound covers entries that underflow",
         for (Eigen::Index k = 0; k < n; ++k) {
             ExactReal g = 0;
             for (Eigen::Index j = 0; j < rank; ++j)
-                        g += error[i][j] * exact_b[k][j] +
-                             exact_b[i][j] * error[k][j] +
+                g += error[i][j] * exact_b[k][j] + exact_b[i][j] * error[k][j] +
                      error[i][j] * error[k][j];
             g = gpr_test::exactAbs(g);
             if (gpr_test::exactLess(largest, g)) largest = g;
@@ -5369,10 +5292,9 @@ TEMPLATE_TEST_CASE("Formed factor bound covers entries that underflow",
     REQUIRE(gpr_test::exactSign(largest) > 0);
     // ||G||_F <= 3 max |G_ik| for a 3 by 3 G; 4 leaves room for the
     // binary128 rounding of the sums above.
-            const ExactReal bound = toExact(formed.gram_error) *
-                                    exactPow2(shift) * exactPow2(shift);
-            INFO("gram error bound 2^-2shift x "
-                 << static_cast<double>(bound)
+    const ExactReal bound =
+        toExact(formed.gram_error) * exactPow2(shift) * exactPow2(shift);
+    INFO("gram error bound 2^-2shift x " << static_cast<double>(bound)
                                          << ", largest departure 2^-2shift x "
                                          << static_cast<double>(largest));
     CHECK(gpr_test::exactLessEqual(ExactReal(4) * largest, bound));
@@ -5382,8 +5304,7 @@ TEMPLATE_TEST_CASE("Formed factor bound covers entries that underflow",
     ExactReal norm2 = 0;
     for (Eigen::Index j = 0; j < rank; ++j)
         for (Eigen::Index i = 0; i < n; ++i) {
-                    const ExactReal b =
-                        exact_b[i][j] * exactPow2(-shift - half);
+            const ExactReal b = exact_b[i][j] * exactPow2(-shift - half);
             norm2 += b * b;
         }
     const ExactReal norm = toExact(formed.norm) * exactPow2(-half);
@@ -5405,15 +5326,12 @@ TEST_CASE("Rounding a non-number to binary64 fails explicitly",
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const double big = 1e308;
 
-            const DoubleDouble overflow =
-                DoubleDouble(big) * DoubleDouble(10.0);
+    const DoubleDouble overflow = DoubleDouble(big) * DoubleDouble(10.0);
     REQUIRE(std::isnan(overflow.lo));
-            CHECK_THROWS_AS(roundUpToDouble<DoubleDouble>(overflow),
-                            std::range_error);
+    CHECK_THROWS_AS(roundUpToDouble<DoubleDouble>(overflow), std::range_error);
     CHECK_THROWS_AS(roundDownToDouble<DoubleDouble>(overflow),
                     std::range_error);
-            CHECK_THROWS_AS(
-                roundUpToDouble<DoubleDouble>(DoubleDouble(1.0, nan)),
+    CHECK_THROWS_AS(roundUpToDouble<DoubleDouble>(DoubleDouble(1.0, nan)),
                     std::range_error);
     CHECK_THROWS_AS(roundDownToDouble<DoubleDouble>(DoubleDouble(nan)),
                     std::range_error);
@@ -5482,15 +5400,13 @@ TEST_CASE("Double-double comparisons follow IEEE binary64",
     // A NaN in either limb, or an infinite low limb, is not a number:
     // every ordered comparison and == are false against anything, != is
     // true.
-            const DoubleDouble overflow =
-                DoubleDouble(1e308) * DoubleDouble(10.0);
+    const DoubleDouble overflow = DoubleDouble(1e308) * DoubleDouble(10.0);
     REQUIRE(std::isnan(overflow.lo));
     for (const DoubleDouble& bad:
          {DoubleDouble(1.0, nan), DoubleDouble(nan, 0.0),
           DoubleDouble(-inf, nan), DoubleDouble(1.0, inf), overflow}) {
         for (const double y: {-inf, -1.0, 0.0, 1.0, inf}) {
-                    INFO("bad = (" << bad.hi << ", " << bad.lo
-                                   << "), y = " << y);
+            INFO("bad = (" << bad.hi << ", " << bad.lo << "), y = " << y);
             const DoubleDouble b(y);
             CHECK_FALSE(bad < b);
             CHECK_FALSE(bad > b);
@@ -5531,8 +5447,7 @@ TEMPLATE_TEST_CASE("Scaled bounds stay bounds on binary64 overflow",
     using Work = TestType;
     const double inf = std::numeric_limits<double>::infinity();
     const double big = 1e308;
-            const auto scale =
-                gpr::extended::varianceScaleEnclosure<Work>(2.0, 1.0);
+    const auto scale = gpr::extended::varianceScaleEnclosure<Work>(2.0, 1.0);
     REQUIRE(scale.valid);
 
     CHECK(gpr::extended::scaledUpperBound(big, scale) == inf);
@@ -5541,10 +5456,8 @@ TEMPLATE_TEST_CASE("Scaled bounds stay bounds on binary64 overflow",
     CHECK(gpr::extended::scaledLowerBound(-big, scale) == -inf);
     CHECK(gpr::extended::scaledUpperBound(-big, scale) ==
           std::numeric_limits<double>::lowest());
-            CHECK_FALSE(
-                std::isnan(gpr::extended::scaledUpperBound(big, scale)));
-            CHECK_FALSE(
-                std::isnan(gpr::extended::scaledLowerBound(big, scale)));
+    CHECK_FALSE(std::isnan(gpr::extended::scaledUpperBound(big, scale)));
+    CHECK_FALSE(std::isnan(gpr::extended::scaledLowerBound(big, scale)));
 
     // Below the overflow the bounds still bracket: 1.5 * (4 +- a step).
     const double lower = gpr::extended::scaledLowerBound(1.5, scale);
@@ -5555,12 +5468,10 @@ TEMPLATE_TEST_CASE("Scaled bounds stay bounds on binary64 overflow",
     CHECK(gpr::extended::scaledLowerBound(0.0, scale) == 0.0);
     CHECK(gpr::extended::scaledUpperBound(0.0, scale) == 0.0);
     CHECK(gpr::extended::scaledUpperBound(inf, scale) == inf);
-            CHECK_THROWS_AS(
-                gpr::extended::scaledUpperBound(
+    CHECK_THROWS_AS(gpr::extended::scaledUpperBound(
                         std::numeric_limits<double>::quiet_NaN(), scale),
                     std::range_error);
-            CHECK_THROWS_AS(
-                gpr::extended::scaledLowerBound(
+    CHECK_THROWS_AS(gpr::extended::scaledLowerBound(
                         std::numeric_limits<double>::quiet_NaN(), scale),
                     std::range_error);
 }
@@ -5575,15 +5486,12 @@ TEMPLATE_TEST_CASE("Scaled bounds keep their sign on underflow",
                    gpr::extended::DoubleDouble)
 {
     using Work = TestType;
-            const auto scale =
-                gpr::extended::varianceScaleEnclosure<Work>(1e-100, 1.0);
+    const auto scale = gpr::extended::varianceScaleEnclosure<Work>(1e-100, 1.0);
     REQUIRE(scale.valid);
     for (const double value: {1e-150, 1e-300, 5e-324, 1e-10, 1.0}) {
         INFO("value = " << value);
-                const double lower =
-                    gpr::extended::scaledLowerBound(value, scale);
-                const double upper =
-                    gpr::extended::scaledUpperBound(value, scale);
+        const double lower = gpr::extended::scaledLowerBound(value, scale);
+        const double upper = gpr::extended::scaledUpperBound(value, scale);
         CHECK(lower >= 0.0);
         CHECK_FALSE(std::signbit(lower));
         CHECK(upper > 0.0);
@@ -5605,8 +5513,7 @@ TEMPLATE_TEST_CASE("Scaled bounds keep their sign on underflow",
 // calibration, never by the binary64 product y_scale * y_scale, which
 // can lie above the exact square and then make `floored` exceed the
 // exact product.
-        TEST_CASE(
-            "Noise report scale is an outward enclosure of y_scale squared",
+TEST_CASE("Noise report scale is an outward enclosure of y_scale squared",
           "[hssvd][variance][enclosure]")
 {
     using gpr::extended::DoubleDouble;
@@ -5661,15 +5568,13 @@ TEMPLATE_TEST_CASE("Scaled bounds keep their sign on underflow",
     CHECK(halved.floored == 0.5 * enclosed.floored);
 
     // The decision is the strict comparison of the reported endpoints.
-            CHECK(enclosed.certified ==
-                  (enclosed.floored > enclosed.certificate_gap));
+    CHECK(enclosed.certified == (enclosed.floored > enclosed.certificate_gap));
     // An invalid scale or calibration is an error, not a fallback.
     CHECK_THROWS_AS(basis.borderedNoiseReport(sigma2, y, 0.0),
                     std::runtime_error);
     CHECK_THROWS_AS(basis.borderedNoiseReport(sigma2, 0.0, 1.0),
                     std::runtime_error);
-            CHECK_THROWS_AS(
-                basis.borderedNoiseReport(
+    CHECK_THROWS_AS(basis.borderedNoiseReport(
                         sigma2, std::numeric_limits<double>::infinity(), 1.0),
                     std::runtime_error);
 }
@@ -5695,8 +5600,8 @@ TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
     StableBasisND::resetSchurFloorTotals();
     const std::vector<char> skip = {1, 0, 0};
     Eigen::VectorXd partial = value;
-            const auto report = basis.floorCertifiedSchurDiagonal(
-                cross, prior, 1.0, partial, &skip);
+    const auto report =
+        basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, partial, &skip);
     CHECK(report.floored == 0);
     CHECK(report.proven_negative == 1);
     CHECK(report.raised == 1);
@@ -5714,8 +5619,8 @@ TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
     StableBasisND::resetSchurFloorTotals();
     const std::vector<char> all = {1, 1, 1};
     Eigen::VectorXd untouched = value;
-            const auto none = basis.floorCertifiedSchurDiagonal(
-                cross, prior, 1.0, untouched, &all);
+    const auto none =
+        basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, untouched, &all);
     CHECK(none.floored + none.proven_negative + none.raised +
               none.uncertified ==
           0);
@@ -5727,8 +5632,8 @@ TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
 
     const std::vector<char> wrong = {0, 1};
     Eigen::VectorXd bad = value;
-            CHECK_THROWS_AS(basis.floorCertifiedSchurDiagonal(cross, prior, 1.0,
-                                                              bad, &wrong),
+    CHECK_THROWS_AS(
+        basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, bad, &wrong),
         std::invalid_argument);
 }
 
@@ -5742,8 +5647,7 @@ TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
 // working type, and the same evaluation with k* rounded to binary64
 // first returns a different binary64 variance for some of those
 // queries: an implementation that rounds k* fails the pin.
-        TEST_CASE(
-            "Design variance forms the cross covariance in the working type",
+TEST_CASE("Design variance forms the cross covariance in the working type",
           "[hssvd][variance][enclosure]")
 {
     using Work = gpr::extended::WorkingReal;
@@ -5755,8 +5659,7 @@ TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
         X(i, 1) = 0.5 * std::cos(0.4 * i);
     }
     gpr::StableBasisND basis;
-            basis.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false,
-                            0.2);
+    basis.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false, 0.2);
     const Eigen::MatrixXd& design = basis.trainingDesignForTesting();
     REQUIRE(design.size() > 0);
     const Eigen::Index N = design.cols();
@@ -5784,30 +5687,26 @@ TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
     const Eigen::Index nobs = A_ext.rows();
     WMatrix stacked(N + nobs, nobs);
     stacked.topRows(N) = A_ext.transpose();
-            stacked.bottomRows(nobs) =
-                sqrt(sigma2_ext) * WMatrix::Identity(nobs, nobs);
+    stacked.bottomRows(nobs) = sqrt(sigma2_ext) * WMatrix::Identity(nobs, nobs);
     Eigen::HouseholderQR<WMatrix> qr(stacked);
     const WMatrix R_m = qr.matrixQR()
                             .topLeftCorner(nobs, nobs)
                             .template triangularView<Eigen::Upper>();
     const Eigen::MatrixXd Kstar_double = A_E * design.transpose();
 
-            const auto evaluate = [&](bool double_cross,
-                                      std::vector<Work>& unrounded) {
+    const auto evaluate = [&](bool double_cross, std::vector<Work>& unrounded) {
         Eigen::VectorXd out(A_E.rows());
         unrounded.assign(static_cast<std::size_t>(A_E.rows()), Work(0));
         for (Eigen::Index i = 0; i < A_E.rows(); ++i) {
             const WVector a = A_E.row(i).transpose().cast<Work>();
             WVector ks =
                 double_cross
-                            ? WVector(
-                                  Kstar_double.row(i).transpose().cast<Work>())
+                    ? WVector(Kstar_double.row(i).transpose().cast<Work>())
                     : WVector(A_ext * a);
             R_m.transpose()
                 .template triangularView<Eigen::Lower>()
                 .solveInPlace(ks);
-                    R_m.template triangularView<Eigen::Upper>().solveInPlace(
-                        ks);
+            R_m.template triangularView<Eigen::Upper>().solveInPlace(ks);
             const WVector residual = a - A_ext.transpose() * ks;
             const Work value =
                 residual.squaredNorm() + sigma2_ext * ks.squaredNorm();
@@ -5825,9 +5724,8 @@ TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
     int differing = 0;
     int observable = 0;
     for (Eigen::Index i = 0; i < expected.size(); ++i) {
-                INFO("row " << i << std::setprecision(17) << " expected "
-                            << expected(i) << " with binary64 k* "
-                            << rounded(i));
+        INFO("row " << i << std::setprecision(17) << " expected " << expected(i)
+                    << " with binary64 k* " << rounded(i));
         CHECK(actual(i) == expected(i));
         if (rounded_work[static_cast<std::size_t>(i)] !=
             expected_work[static_cast<std::size_t>(i)])
@@ -5866,8 +5764,7 @@ TEST_CASE(
     Eigen::MatrixXd raw(observations, rank);
     for (Eigen::Index row = 0; row < observations; ++row)
         for (Eigen::Index col = 0; col < rank; ++col)
-                    raw(row, col) =
-                        std::sin(1.3 * static_cast<double>(row + 1) *
+            raw(row, col) = std::sin(1.3 * static_cast<double>(row + 1) *
                                          static_cast<double>(col + 1) +
                                      0.4 * static_cast<double>(row));
     const Eigen::MatrixXd orthonormal =
@@ -5876,8 +5773,7 @@ TEST_CASE(
     Eigen::MatrixXd mixing = Eigen::MatrixXd::Identity(rank, rank);
     for (Eigen::Index row = 0; row < rank; ++row)
         for (Eigen::Index col = 0; col < rank; ++col)
-                    mixing(row, col) +=
-                        orthogonality_loss *
+            mixing(row, col) += orthogonality_loss *
                                 std::sin(2.1 * static_cast<double>(row) -
                                          1.7 * static_cast<double>(col) + 0.3);
     const Eigen::MatrixXd psi = orthonormal * mixing;
@@ -5896,13 +5792,13 @@ TEST_CASE(
     for (Eigen::Index col = 0; col < queries; ++col) {
         Eigen::VectorXd range_part(rank);
         for (Eigen::Index mode = 0; mode < rank; ++mode)
-                    range_part(mode) = std::cos(
-                        0.9 * static_cast<double>((col + 1) * (mode + 2)));
+            range_part(mode) =
+                std::cos(0.9 * static_cast<double>((col + 1) * (mode + 2)));
         for (Eigen::Index row = 0; row < observations; ++row)
             cross(row, col) =
                 orthonormal.row(row).dot(range_part) +
-                        0.5 * std::sin(1.1 * static_cast<double>((col + 2) *
-                                                                 (row + 1)));
+                0.5 *
+                    std::sin(1.1 * static_cast<double>((col + 2) * (row + 1)));
     }
 
     gpr::StableBasisND basis;
@@ -5917,18 +5813,17 @@ TEST_CASE(
     Eigen::VectorXd signal(queries);
     for (Eigen::Index col = 0; col < queries; ++col) {
         prior(col) =
-                    (1.0 + tail_fraction) * exact_coefficients.col(col)
-                                                .cwiseQuotient(singular)
-                                                .squaredNorm();
+            (1.0 + tail_fraction) *
+            exact_coefficients.col(col).cwiseQuotient(singular).squaredNorm();
         signal(col) = prior(col);
     }
 
-            const Eigen::VectorXd reference = mpmathQrRangePosteriorVariance(
-                psi, singular, floored, cross, prior);
-            const Eigen::VectorXd one_pass = mpmathRangePosteriorVariance(
-                psi, singular, floored, cross, prior);
-            const Eigen::VectorXd actual = basis.stableRangePosteriorDiagonal(
-                cross, prior, signal, sigma2);
+    const Eigen::VectorXd reference =
+        mpmathQrRangePosteriorVariance(psi, singular, floored, cross, prior);
+    const Eigen::VectorXd one_pass =
+        mpmathRangePosteriorVariance(psi, singular, floored, cross, prior);
+    const Eigen::VectorXd actual =
+        basis.stableRangePosteriorDiagonal(cross, prior, signal, sigma2);
 
     constexpr double accepted_relative_error = 1.0e-3;
     constexpr double one_pass_relative_error = 5.0e-3;
