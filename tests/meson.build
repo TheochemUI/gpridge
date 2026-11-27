@@ -562,14 +562,16 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 # one rank included. The two orders round differently and the OCINEB bands
 # part. A backend without a measured count takes the Eigen counts, and its
 # GP-NEB tests fail until its own count is measured and added here.
-# The merged OCINEB band takes 55 callbacks (3 bursts, 15 dimer calls).
-# 53 was the pre-merge pin. Develop's vectorized x86-64-v3 run prints the
-# same 55, so this count is the merged search. Scalar Eigen's summation
-# order replaces packet order inside the band; the count stays 55 at every
-# simd_baseline, which test_gp_neb_invariance checks.
+# The signal-variance floor replaces a sub-noise robust spread, including
+# the few-ulp split of symmetry-equivalent endpoints, with the plain
+# variance. On this adatom hop that search is GP-OIE 22 and OCINEB 31.
+# ScaLAPACK's tile order rounds the same factor differently, so its
+# band parts and takes 23 and 26. Scalar Eigen's summation order replaces
+# packet order inside the band; test_gp_neb_invariance checks the count
+# at every simd_baseline.
 gp_neb_pins = {
-    'eigen': {'gp_oie': 32, 'ocineb': 55},
-    'scalapack': {'gp_oie': 32, 'ocineb': 46},
+    'eigen': {'gp_oie': 22, 'ocineb': 31},
+    'scalapack': {'gp_oie': 23, 'ocineb': 26},
 }
 gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])
 
