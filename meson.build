@@ -1767,14 +1767,24 @@ rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 # error. Do not fall back to link_args: false, which would also drop the
 # fast-list archive, -ldl, -pthread and the Fortran runtime, and do not
 # keep link_args from the OpenMP-bearing dependency.
+# That partial_dependency drops pkg-config Cflags with the compile args.
+# Cap'n Proto's -I is one of those flags, and a prefix install is not on
+# the compiler's default search path. Put capnp-rpc back on the rebuilt
+# dependency so every target that includes a capnp header through rgpot_dep
+# (libgpr_optim, libgpr_engine, and the engine plugins) compiles them.
 if not get_option('use_openmp') and not get_option('use_openmp_local_oracle')
+    _rgpot_no_openmp = rgpot_proj.get_variable('rgpot_dep_no_openmp').partial_dependency(
+        compile_args: false,
+        includes: true,
+        link_args: true,
+        links: true,
+    )
+    _rgpot_rebuild = [_rgpot_no_openmp]
+    if get_option('use_capnp')
+        _rgpot_rebuild += dependency('capnp-rpc')
+    endif
     rgpot_dep = declare_dependency(
-        dependencies: rgpot_proj.get_variable('rgpot_dep_no_openmp').partial_dependency(
-            compile_args: false,
-            includes: true,
-            link_args: true,
-            links: true,
-        ),
+        dependencies: _rgpot_rebuild,
         compile_args: rgpot_proj.get_variable('_args'),
     )
 endif
