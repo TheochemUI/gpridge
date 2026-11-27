@@ -1541,6 +1541,7 @@ class GPNEBConfig:
     lbfgs_auto_scale: bool
     lbfgs_angle_reset: bool
     lbfgs_distance_reset: bool
+    lbfgs_newton_agreement: float
     reparam_period: int
     reparam_tol: float
     inner_conv_tol: float

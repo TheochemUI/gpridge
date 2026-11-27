@@ -317,6 +317,8 @@ struct CliArgs {
     uint64_t lbfgs_sketch_seed = 1;  // --neb-lbfgs-sketch-seed
     int lbfgs_sketch_h0_rank = 0;  // --neb-lbfgs-sketch-h0-rank (0 = scalar H0)
     double lbfgs_sketch_h0_eps = 1e-3;  // --neb-lbfgs-sketch-h0-eps
+    // Matches GPNEBConfig::kDefaultLbfgsNewtonAgreement.
+    double lbfgs_newton_agreement = 2.0;  // --neb-lbfgs-newton-agreement
     int reparam_period = 0;             // --neb-reparam-period (compat)
     double reparam_tol = -1.0;          // --neb-reparam-tol (compat)
     bool eon_inner_mode = false;        // --neb-eon-inner-mode
@@ -555,6 +557,7 @@ struct CliArgs {
     int gp_adaptive_prune_growth = 5;        // --gp-adaptive-prune-growth
     int gp_adaptive_prune_max = 0;           // --gp-adaptive-prune-max
     bool gp_resolution_dedup = true;         // --gp-resolution-dedup
+    bool gp_endpoint_symmetry = false;       // --gp-endpoint-symmetry
     int gp_refit_cadence = 5;                // --gp-refit-cadence
     bool gp_outer_budget_per_image = false;  // --gp-outer-budget-per-image
     double gp_variance_spread_factor = 0.0;  // --gp-variance-spread-factor
@@ -781,7 +784,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps "
      "the atomic saddle and Euclidean whole-band criteria."},
     {"NEB core", "--max-iterations N",
-     "Maximum outer NEB iterations. Default 200."},
+     "Maximum outer NEB iterations; 0 builds the initial band without "
+     "relaxation and exits 0. Default 200."},
     {"NEB core", "--spring-constant <k_max>",
      "NEB spring constant ceiling. Default 5.0 (eOn)."},
     {"NEB core", "--spring-constant-min <k_min>",
@@ -939,6 +943,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Sketched H0 rank; 0 uses a scalar H0. Default 0."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-sketch-h0-eps <eps>",
      "Sketched H0 regularization. Default 1e-3."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-newton-agreement <eV/A>",
+     "Force residual above which a 1/kappa step undershoots the Newton "
+     "step and the configured band trust is kept. Default 2.0."},
     // -- OCINEB / MMF burst -------------------------------------------
     {"OCINEB / MMF burst", "--use-mmf <bool>",
      "Enable the OCINEB dimer-burst controller on the CI image. Default "
@@ -1171,6 +1178,16 @@ constexpr FlagDoc kFlagDocs[] = {
      "every acquisition reaches the observation archive before this decision "
      "and per-image models re-select archived rows, so what is bounded is the "
      "active set the factorisation runs on. Default true."},
+    {"GP model", "--gp-endpoint-symmetry <bool>",
+     "Train on the symmetry image of every oracle row for a degenerate "
+     "rearrangement, whose product is the reactant with like atoms "
+     "relabelled and rigidly moved. IRA finds the relabelling; the run "
+     "refuses to start when it maps either endpoint farther than "
+     "--trust-radius from the other, or when the frame has fixed atoms or "
+     "a periodic cell (pass --gp-nonperiodic true for a cluster in a .con "
+     "box). Only the OIE and AIE modes accept it. The image row "
+     "is exact for a potential invariant under relabelling and rigid "
+     "(including improper) motion. Default false."},
     {"GP model", "--gp-adaptive-prune-max <n>",
      "Hard ceiling on training observations, enforced at prune points by "
      "dropping least-influential rows until the count is under it. Default "
@@ -1856,6 +1873,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.lbfgs_sketch_seed = neb_cfg.lbfgs_sketch_seed;
     a.lbfgs_sketch_h0_rank = neb_cfg.lbfgs_sketch_h0_rank;
     a.lbfgs_sketch_h0_eps = neb_cfg.lbfgs_sketch_h0_eps;
+    a.lbfgs_newton_agreement = neb_cfg.lbfgs_newton_agreement;
     a.reparam_period = neb_cfg.reparam_period;
     a.reparam_tol = neb_cfg.reparam_tol;
     a.eon_inner_mode = neb_cfg.eon_inner_mode;
@@ -2243,6 +2261,7 @@ CliArgs parseCli(int argc, char** argv)
     u64Opt("--neb-lbfgs-sketch-seed", a.lbfgs_sketch_seed);
     intOpt("--neb-lbfgs-sketch-h0-rank", a.lbfgs_sketch_h0_rank);
     doubleOpt("--neb-lbfgs-sketch-h0-eps", a.lbfgs_sketch_h0_eps);
+    doubleOpt("--neb-lbfgs-newton-agreement", a.lbfgs_newton_agreement);
 
     // -- OCINEB / MMF burst --
     boolOpt("--use-mmf", a.use_mmf);
@@ -2392,6 +2411,7 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--gp-adaptive-prune-growth", a.gp_adaptive_prune_growth);
     intOpt("--gp-adaptive-prune-max", a.gp_adaptive_prune_max);
     boolOpt("--gp-resolution-dedup", a.gp_resolution_dedup);
+    boolOpt("--gp-endpoint-symmetry", a.gp_endpoint_symmetry);
     intOpt("--gp-refit-cadence", a.gp_refit_cadence);
     boolOpt("--gp-outer-budget-per-image", a.gp_outer_budget_per_image);
     doubleOpt("--gp-variance-spread-factor", a.gp_variance_spread_factor);
@@ -2609,6 +2629,10 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << "--max-wall-seconds must be finite and nonnegative\n";
         std::exit(1);
     }
+    if (a.max_iterations < 0) {
+        std::cerr << "--max-iterations must be nonnegative\n";
+        std::exit(1);
+    }
     gpr::detail::validateRigidNullDeflationConfiguration(
         a.use_rigid_null_deflation, a.principled_nugget);
     if (!a.dump_cli_args && (!a.reactant_file || !a.product_file)) {
@@ -2711,6 +2735,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("lbfgs_sketch_seed", std::to_string(a.lbfgs_sketch_seed));
     add("lbfgs_sketch_h0_rank", std::to_string(a.lbfgs_sketch_h0_rank));
     add("lbfgs_sketch_h0_eps", dstr(a.lbfgs_sketch_h0_eps));
+    add("lbfgs_newton_agreement", dstr(a.lbfgs_newton_agreement));
     add("reparam_period", std::to_string(a.reparam_period));
     add("reparam_tol", dstr(a.reparam_tol));
     add("eon_inner_mode", bstr(a.eon_inner_mode));
@@ -3949,6 +3974,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.lbfgs_sketch_seed = cli.lbfgs_sketch_seed;
     config.lbfgs_sketch_h0_rank = cli.lbfgs_sketch_h0_rank;
     config.lbfgs_sketch_h0_eps = cli.lbfgs_sketch_h0_eps;
+    config.lbfgs_newton_agreement = cli.lbfgs_newton_agreement;
     config.reparam_period = cli.reparam_period;
     config.reparam_tol = cli.reparam_tol;
     config.eon_inner_mode = cli.eon_inner_mode;
@@ -4132,6 +4158,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     // choice for their joint NLML objective. Every other profile, with the
     // flag omitted, uses rgmin L-BFGS. INLA's exact Hessian does not return
     // inside the campaign wall on the larger cells.
+    bool hyperparameter_mode_chosen = false;
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode == nullptr &&
         !gpr::usesClassicJointEnergyForcePrior(config.model_profile)) {
@@ -4139,14 +4166,20 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
             gpr::HyperparameterOptimizationMode::RGMIN_OPT;
         config.rgmin_method = RGMIN_LBFGS;
         config.rgmin_method_set = true;
-    } else
+        hyperparameter_mode_chosen = true;
+    }
 #endif
-    {
-        config.hyperparameter_mode =
-            cli.hyperparameter_mode == nullptr &&
-                    gpr::usesClassicJointEnergyForcePrior(config.model_profile)
-                ? gpr::HyperparameterOptimizationMode::SCG
-                : parseHyperparameterMode(cli.hyperparameter_mode);
+    if (!hyperparameter_mode_chosen) {
+        // No named solver, and no rgmin on this build (or a classic profile,
+        // which keeps SCG). parseHyperparameterMode(nullptr) is INLA, and
+        // that Hessian does not return on the larger cells.
+        if (cli.hyperparameter_mode == nullptr) {
+            config.hyperparameter_mode =
+                gpr::HyperparameterOptimizationMode::SCG;
+        } else {
+            config.hyperparameter_mode =
+                parseHyperparameterMode(cli.hyperparameter_mode);
+        }
     }
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode != nullptr &&
@@ -5087,6 +5120,50 @@ static int runGprn(int argc, char** argv)
             };
     }
 
+    if (cli.gp_endpoint_symmetry) {
+        if (config.mode != gpr::neb::NEBMode::GP_OIE &&
+            config.mode != gpr::neb::NEBMode::GP_AIE) {
+            std::cerr << "--gp-endpoint-symmetry needs the OIE or AIE mode\n";
+            return 2;
+        }
+        if (reactant.any_fixed || product.any_fixed || reactant.has_cell) {
+            std::cerr << "--gp-endpoint-symmetry needs an isolated molecule "
+                         "with every atom moving (a .con box is a periodic "
+                         "cell unless --gp-nonperiodic true)\n";
+            return 2;
+        }
+        // IRA matches the reactant onto the product: product slot a holds
+        // the image of reactant atom permutation[a].
+        const auto match = aux::alignProductToReactant(
+            product.positions, reactant.positions, product.atomic_numbers,
+            reactant.atomic_numbers, cli.endpoint_assign_kmax);
+        if (!match.available || !match.applied) {
+            std::cerr << "--gp-endpoint-symmetry: IRA "
+                      << (match.available ? "found no match" : "is not built")
+                      << " (error " << match.error << ")\n";
+            return 2;
+        }
+        try {
+            const auto symmetry = gpr::neb::requireEndpointSymmetry(
+                match.permutation, reactant.positions, product.positions,
+                reactant.atomic_numbers, cli.trust_radius);
+            int exchanged = 0;
+            for (std::size_t a = 0; a < symmetry.permutation.size(); ++a)
+                exchanged += symmetry.permutation[a] != static_cast<int>(a);
+            if (log_rank == 0)
+                std::cout << "Endpoint symmetry: " << exchanged << "/"
+                          << symmetry.permutation.size()
+                          << " atoms exchanged, det "
+                          << symmetry.orthogonal.determinant() << ", residuals "
+                          << symmetry.forward_residual << " A and "
+                          << symmetry.reverse_residual << " A\n";
+        } catch (const std::invalid_argument& error) {
+            std::cerr << "--gp-endpoint-symmetry: " << error.what() << "\n";
+            return 2;
+        }
+        config.symmetry_permutation = match.permutation;
+    }
+
     // Every rank loads its potential here, all at once. Built on first use,
     // a rank that owns no endpoint loads it in the next oracle step while
     // the ranks that do wait for it in that step's collective.
@@ -5101,6 +5178,7 @@ static int runGprn(int argc, char** argv)
         return session;
     };
     auto session_owner = make_session();
+    std::string archive_dir;
 #ifndef USE_READCON_DB
     // Without readcon-db there is no archive, so a pruned row is gone
     // rather than re-selectable and --gp-observation-archive is a
@@ -5125,7 +5203,6 @@ static int runGprn(int argc, char** argv)
     // the archive records each oracle acquisition so pruning stays
     // non-destructive and image models can re-select archived rows.
     std::unique_ptr<gpr::neb::ObservationArchive> observation_archive;
-    std::string archive_dir;
     if (cli.gp_observation_archive != "off") {
         archive_dir = cli.gp_observation_archive;
         if (archive_dir == "auto") {
@@ -5297,7 +5374,7 @@ static int runGprn(int argc, char** argv)
     int index_gate_negative = 0;
     int index_gate_unresolved = 0;
     double index_gate_resolution = 0.0;
-    if (cli.max_wall_seconds > 0.0) {
+    if (cli.max_wall_seconds > 0.0 && cli.max_iterations > 0) {
         int restart_attempt = 0;
         // A band that stopped on a climbing image whose measured index
         // certificate refuted it has not found the saddle. While the wall
@@ -5349,6 +5426,11 @@ static int runGprn(int argc, char** argv)
         result.stop_reason == gpr::neb::GPNEBStopReason::WallClockLimit;
     if (wall_clock_stopped && log_rank == 0)
         std::cout << "wall-clock limit reached\n";
+    if (cli.gp_endpoint_symmetry && log_rank == 0)
+        std::cout << "Endpoint symmetry rows: "
+                  << session_owner->symmetryRowsAdmitted() << " admitted, "
+                  << session_owner->symmetryRowsRejected() << " refused, "
+                  << session_owner->training_obs.R.rows() << " training rows\n";
 
     int writer_rank = 0;
     bool mpi_active = false;
@@ -5619,6 +5701,8 @@ static int runGprn(int argc, char** argv)
     const bool overall_converged =
         gpr::neb::ocinebReportsConverged(oci) && saddle_oracled &&
         !index_blocks_claim && !index_certificate_refuted;
+    const bool setup_only = cli.max_iterations == 0 && result.path != nullptr &&
+                            !wall_clock_stopped;
     const bool neb_model_noise_converged =
         !oci.dimer_ran && result.converged &&
         result.convergence_status ==
@@ -5756,10 +5840,17 @@ static int runGprn(int argc, char** argv)
                       << result.reverse_barrier_energy
                       << "  (E_saddle - E_product)\n";
         }
+        const bool barrier_unevaluated = setup_only && !saddle_oracled;
         std::cout << "Barrier energy (eV): " << oci.barrier_energy
-                  << "  (forward: E_saddle - E_reactant)\n";
+                  << (barrier_unevaluated
+                          ? "  (setup only; saddle image not evaluated)"
+                          : "  (forward: E_saddle - E_reactant)")
+                  << "\n";
         std::cout << "Reverse barrier (eV): " << result.reverse_barrier_energy
-                  << "  (E_saddle - E_product)\n";
+                  << (barrier_unevaluated
+                          ? "  (setup only; saddle image not evaluated)"
+                          : "  (E_saddle - E_product)")
+                  << "\n";
         std::cout << "Max-energy image index: " << result.max_energy_image
                   << "\n";
         // The stopping point is that the FINAL TS estimate is oracled: the
@@ -5780,7 +5871,7 @@ static int runGprn(int argc, char** argv)
         // reported apart from the search: rolling it into the oracle
         // count would charge the search for a measurement made after
         // it finished.
-        if (!config.rgsaddle_library.empty()) {
+        if (!config.rgsaddle_library.empty() && !setup_only) {
             gpr::neb::RgsaddleClient rgsaddle;
             if (!rgsaddle.load(config.rgsaddle_library)) {
                 std::cout << "Index test: rgsaddle not loaded ("
@@ -5954,17 +6045,21 @@ static int runGprn(int argc, char** argv)
                       << " pass=" << (index_gate_passed ? "yes" : "no")
                       << "\n";
         }
-        std::cout << "Converged: "
-                  << (overall_converged ? (neb_model_noise_converged
-                                               ? "yes (model-noise floor)"
-                                               : "yes")
-                                        : (index_blocks_claim ||
-                                                   index_certificate_refuted
-                                               ? "no (index)"
-                                               : wall_clock_stopped
-                                                   ? "no (wall-clock limit)"
-                                               : "no"))
-                  << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
+        if (setup_only) {
+            std::cout
+                << "setup only (max-iterations 0): band built, not relaxed\n";
+        } else {
+            std::cout << "Converged: "
+                      << (overall_converged
+                              ? (neb_model_noise_converged
+                                     ? "yes (model-noise floor)"
+                                     : "yes")
+                              : (index_blocks_claim || index_certificate_refuted
+                                     ? "no (index)"
+                                 : wall_clock_stopped ? "no (wall-clock limit)"
+                                                      : "no"))
+                      << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
+        }
         if (std::isfinite(result.returned_true_force)) {
             std::cout << "True force (eV/A): " << result.returned_true_force
                       << "\n";
@@ -5980,8 +6075,8 @@ static int runGprn(int argc, char** argv)
         std::cout << "Search time: " << elapsed_s << "s\n" << std::flush;
         gpr::optim::EndpointConnectivityReport endpoint_report;
         double irc_seconds = 0.0;
-        if (!cli.irc_certificate || wall_clock_stopped) {
-            // The search has converged. Do not start the walk.
+        if (!cli.irc_certificate || wall_clock_stopped || setup_only) {
+            // The search has converged, or never ran. Do not start the walk.
             endpoint_report.skipped = true;
             std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                       << "\n";
@@ -6256,7 +6351,10 @@ static int runGprn(int argc, char** argv)
             t.flush();
         }
         std::cout << "Certified: " << certificate.label;
-        if (!certified && std::strcmp(certificate.label, "unresolved") != 0) {
+        if (setup_only) {
+            std::cout << "  (setup only; band not relaxed)";
+        } else if (!certified &&
+                   std::strcmp(certificate.label, "unresolved") != 0) {
             std::cout << "  (";
             if (!overall_converged)
                 std::cout << "not converged";
@@ -6348,7 +6446,7 @@ static int runGprn(int argc, char** argv)
     // The search and its communicators leave scope before MpiLifetime
     // finalizes the owned world. Normal process shutdown also releases
     // oracle resources and flushes profiler buffers registered at exit.
-    return overall_converged && oracle_stencil_ok ? 0 : 2;
+    return (overall_converged || setup_only) && oracle_stencil_ok ? 0 : 2;
 #endif  // USE_READCON
 }
 
