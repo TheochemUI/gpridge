@@ -1255,7 +1255,10 @@ TEST(GprdCliTest, CompleteStencilOwnsTerminalIndexRecovery)
     atmd::AtomicDimer dimer;
     configureSeedKernelDimer(dimer);
     CliArgs cli;
-    cli.oracle_stencil_output = "oracle-stencil.json";
+    const auto stencil =
+        std::filesystem::temp_directory_path() / "gprd-oracle-stencil.json";
+    std::filesystem::remove(stencil);
+    cli.oracle_stencil_output = stencil.string();
     applyDimerCliOptions(cli, dimer);
     EXPECT_TRUE(cli.dimer_index_recovery);
     EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
@@ -2096,6 +2099,66 @@ TEST(GprdCliTest, TomlGpInitSeedsTheDimer)
     EXPECT_EQ(dimer_seed.prior, 1) << cli.gp_init;
     ASSERT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), 1);
     EXPECT_DOUBLE_EQ(dimer.getEnergyForAllObservationPointsRef()(0, 0), -2.5);
+}
+
+TEST(GprdCliTest, NonFiniteGpStateRowIsRefused)
+{
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / "gprd-nonfinite-seed";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto state = directory / "gp-state.npz";
+    const auto geometry = directory / "pos.con";
+    std::ofstream(geometry) << "Non-finite seed\n0\n30 30 30\n90 90 90\n0 0\n"
+                               "0 0 0\n2\n1 1\n12.011 1.008\nC\n"
+                               "Coordinates of Component 1\n0 0 0 0 0\nH\n"
+                               "Coordinates of Component 2\n1.3 0 0 0 1\n";
+
+    gpr::AtomsConfiguration atoms;
+    atoms.positions.resize(1, 6);
+    atoms.positions << 0.0, 0.0, 0.0, 1.3, 0.0, 0.0;
+    atoms.atomicNrs = gpr::FieldMatrixi::Ones(1, 2);
+    atoms.type = gpr::FieldMatrixIdx::Zero(1, 2);
+    atoms.is_frozen = gpr::FieldMatrixU8::Zero(1, 2);
+    atoms.atoms_mov.positions = atoms.positions;
+    atoms.atoms_mov.type = atoms.type;
+    atoms.pairtype = gpr::FieldMatrixi::Zero(1, 1);
+    atoms.n_pt = 1;
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 2.0;
+    parameters.constSigma2.value = 0.3;
+    parameters.sigma2.value = 0.1;
+    parameters.gp_sigma2.value = 0.1;
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, atoms);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(2.0);
+    model.getLikGaussian().setSigma2(0.1);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.4);
+    model.markHyperparametersFitted();
+    gpr::Observation rows;
+    rows.R.resize(1, 6);
+    rows.R << 0.0, 0.0, 0.0, 1.3, 0.0, 0.0;
+    rows.E.resize(1, 1);
+    rows.E << std::numeric_limits<double>::quiet_NaN();
+    rows.G.resize(1, 6);
+    rows.G.setConstant(0.01);
+    gpr::io::saveTrainedGpState(state.string(), model, rows, atoms);
+
+    atmd::AtomicDimer dimer;
+    gpr::InputParameters dimer_parameters = shortDimerParameters();
+    dimer_seed = {};
+    bool refused = false;
+    try {
+        setUpProblemFromCon(geometry.string().c_str(), nullptr, nullptr, dimer,
+                            dimer_parameters, nullptr, nullptr, nullptr,
+                            nullptr, false, false, nullptr, -1, false,
+                            state.string().c_str());
+    } catch (const std::runtime_error& error) {
+        refused =
+            std::string(error.what()).find("non-finite") != std::string::npos;
+    }
+    EXPECT_TRUE(refused);
+    EXPECT_FALSE(dimer_seed.seeded);
 }
 #endif  // USE_CAPNP
 #endif  // USE_READCON

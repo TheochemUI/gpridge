@@ -56,11 +56,17 @@ bool applyTrainedGpState(GaussianProcessRegression& gp,
                          const AtomsConfiguration& atoms,
                          bool require_identity);
 
+/// Refuse a seed that contains a non-finite row. The message names how
+/// many rows would have been kept and how many were dropped.
+void refuseNonFiniteSeedRows(const Observation& observations);
+
 /// Copy seed rows into the session. They are prior data: append does not
 /// count an oracle call. The hook installs hyperparameters once the
-/// session builds its GP.
+/// session builds its GP. expected_cols < 0 skips the width check; a
+/// seed with rows of any other width is refused before a column is stored.
 int seedSession(neb::ActiveLearningSession& session,
-                const TrainedGpState& state, bool require_identity);
+                const TrainedGpState& state, bool require_identity,
+                Eigen::Index expected_cols = -1);
 
 /// `--gp-init` names the npz file. `--restart` names a directory or a
 /// previous output file; the npz is that directory's `gp-state.npz`, or

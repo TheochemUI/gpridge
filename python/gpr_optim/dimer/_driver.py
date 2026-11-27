@@ -302,7 +302,6 @@ class GPDimer(ObservableDriver):
         moving = self._moving
         frozen = np.setdiff1d(np.arange(n_atoms), moving).astype(int)
         n_moving = len(moving)
-        cols = (3 * moving[:, None] + np.arange(3)).reshape(-1)
         cfg = make_atoms_configuration(
             self.atoms,
             gp_params={"actdist_fro": params.get("actdist_fro", -1.0)},
@@ -320,9 +319,23 @@ class GPDimer(ObservableDriver):
         )
         init_obs = Observation()
         if full is not None and np.asarray(full.R).shape[0] > 0:
-            init_obs.R = np.ascontiguousarray(np.asarray(full.R)[:, cols])
+            full_R = np.asarray(full.R)
+            full_G = np.asarray(full.G)
+            width = int(full_R.shape[1])
+            # gprd stores one column per moving coordinate. A full-system
+            # table still lines up when every atom is present.
+            if width == 3 * n_moving:
+                cols = np.arange(width)
+            elif width == 3 * n_atoms:
+                cols = (3 * moving[:, None] + np.arange(3)).reshape(-1)
+            else:
+                raise ValueError(
+                    f"seed coordinates have {width} columns; this search has "
+                    f"{3 * n_moving} moving coordinates"
+                )
+            init_obs.R = np.ascontiguousarray(full_R[:, cols])
             init_obs.E = np.asarray(full.E).reshape(-1, 1)
-            init_obs.G = np.ascontiguousarray(np.asarray(full.G)[:, cols])
+            init_obs.G = np.ascontiguousarray(full_G[:, cols])
         else:
             init_obs.R = np.zeros((0, 3 * n_moving), dtype=np.float64)
             init_obs.E = np.zeros((0, 1), dtype=np.float64)

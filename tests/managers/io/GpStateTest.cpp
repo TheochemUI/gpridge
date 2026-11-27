@@ -210,3 +210,25 @@ TEST(GpState, RejectsABadChecksum)
     }
     EXPECT_TRUE(refused) << "a gp-state.npz with a bad CRC was accepted";
 }
+
+TEST(GpState, EmptyObservationsRoundTripBesideAFittedKernel)
+{
+    auto atoms = atomsWithCutoff(4.0, 0.2);
+    gpr::GaussianProcessRegression gp;
+    initialize(gp, atoms);
+    const gpr::Observation empty;
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / "gp-state-empty";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "gp-state.npz";
+    gpr::io::saveTrainedGpState(path.string(), gp, empty, atoms);
+    const auto loaded = gpr::io::loadTrainedGpState(path.string());
+    EXPECT_EQ(loaded.observations.R.rows(), 0);
+    EXPECT_EQ(loaded.observations.E.rows(), 0);
+    EXPECT_EQ(loaded.observations.E.cols(), 1);
+    EXPECT_EQ(loaded.observations.G.rows(), 0);
+    EXPECT_EQ(loaded.observations.R.cols(), loaded.observations.G.cols());
+    EXPECT_TRUE(loaded.has_pair_kernel);
+    EXPECT_DOUBLE_EQ(loaded.magn_sigma2, 2.0);
+}

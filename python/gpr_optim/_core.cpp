@@ -1439,6 +1439,7 @@ static gpr::neb::GPNEBResult neb_result_from_c(gpr_neb_t raw_handle,
   out.force_stop_certified = rep.certified != 0;
   out.index_negative = rep.index;
   out.force_stop_certificate_calls = static_cast<int>(rep.n_certificate_calls);
+  out.prior_observations = rep.prior_observations;
   const gpr::capi::NebPosteriorFactorizations solvers =
       gpr::capi::neb_posterior_factorizations(holder.get());
   out.hssvd_factorizations = solvers.hssvd;
@@ -1797,11 +1798,13 @@ gpr::io::TrainedGpState pythonGpSeed(nb::object gp, nb::object init_data,
     take_file(path);
     return state;
   }
-  if (nb::hasattr(gp, "to_observation"))
+  bool recognized = nb::hasattr(gp, "to_observation");
+  if (recognized)
     append_obs(nb::cast<gpr::Observation>(gp.attr("to_observation")()));
   const bool fitted =
       nb::hasattr(gp, "_is_fit") && nb::cast<bool>(gp.attr("_is_fit"));
   if (fitted && nb::hasattr(gp, "_gp") && nb::hasattr(gp, "_atoms_config")) {
+    recognized = true;
     const auto &model =
         nb::cast<const gpr::GaussianProcessRegression &>(gp.attr("_gp"));
     const auto &atoms =
@@ -1830,6 +1833,15 @@ gpr::io::TrainedGpState pythonGpSeed(nb::object gp, nb::object init_data,
     state.pair_cutoff_width = loaded.pair_cutoff_width;
     state.model_profile = loaded.model_profile;
     any = true;
+  }
+  if (!recognized) {
+    const std::string kind =
+        nb::hasattr(gp, "__class__")
+            ? nb::cast<std::string>(gp.attr("__class__").attr("__name__"))
+            : std::string("object");
+    const std::string message =
+        "gp must be a GaussianProcess or a path to gp-state.npz, not " + kind;
+    throw nb::type_error(message.c_str());
   }
   return state;
 }
@@ -2482,6 +2494,8 @@ NB_MODULE(_core, m) {
       .def("get_gpr_model", &atmd::AtomicDimer::getGPRModel,
            nb::rv_policy::reference_internal,
            "Internal GaussianProcessRegression model owned by the dimer.")
+      .def("preserve_seed_kernel", &atmd::AtomicDimer::preserveSeedKernel,
+           "Keep a kernel installed from gp-state.npz through the next refit.")
       .def("set_profile_dimer_times", &atmd::AtomicDimer::setProfileDimerTimes,
            "enabled"_a, "Enable dimer phase timing output.")
       .def("get_profile_dimer_times", &atmd::AtomicDimer::getProfileDimerTimes,
@@ -5299,7 +5313,8 @@ NB_MODULE(_core, m) {
         gpr::neb::ActiveLearningSession *session_ptr = nullptr;
         if (seeded) {
           session.gp_setup = config.gp_setup;
-          gpr::io::seedSession(session, seed, seed.has_pair_kernel);
+          gpr::io::seedSession(session, seed, seed.has_pair_kernel,
+                               initial.size());
           session_ptr = &session;
         }
         const htst::SearchRequest request = htst::takeSearchRequest();
@@ -5521,7 +5536,8 @@ NB_MODULE(_core, m) {
         bool seeded = false;
         const auto seed = pythonGpSeed(gp, init_data, seeded);
         if (seeded)
-          gpr::io::seedSession(session, seed, seed.has_pair_kernel);
+          gpr::io::seedSession(session, seed, seed.has_pair_kernel,
+                               initial.size());
         {
           nb::gil_scoped_release release;
           // Refined variant so the bindings share the CLI's certificate-driven

@@ -3125,8 +3125,8 @@ static SEXP neb_result(gpr_neb_t path, int n_coords)
     gpr_neb_report_t report;
     int n_img, i, status, res_conv, res_stat, res_calls, res_iters, res_max;
     double barrier, e0 = 0.0;
-    SEXP energies, positions, prefactor, elts[20];
-    const char* names[20];
+    SEXP energies, positions, prefactor, elts[21];
+    const char* names[21];
     double* image;
 
     report.struct_size = sizeof report;
@@ -3198,6 +3198,7 @@ static SEXP neb_result(gpr_neb_t path, int n_coords)
     names[17] = "mmf_bursts";
     names[18] = "n_certificate_calls";
     names[19] = "certified";
+    names[20] = "prior_observations";
     PROTECT(elts[0] = scalar_lgl(report.converged && res_conv));
     PROTECT(elts[1] = scalar_int(res_stat));
     PROTECT(elts[2] = scalar_int(n_img));
@@ -3220,20 +3221,21 @@ static SEXP neb_result(gpr_neb_t path, int n_coords)
     PROTECT(elts[17] = scalar_real((double)report.mmf_bursts));
     PROTECT(elts[18] = scalar_real((double)report.n_certificate_calls));
     PROTECT(elts[19] = scalar_lgl(report.certified));
+    PROTECT(elts[20] = scalar_int(report.prior_observations));
     {
         /* Also keep 'index' on the returned list for backward compatibility. */
-        const char* all_names[22];
-        SEXP all_elts[22], out;
-        for (i = 0; i < 20; ++i) {
+        const char* all_names[23];
+        SEXP all_elts[23], out;
+        for (i = 0; i < 21; ++i) {
             all_names[i] = names[i];
             all_elts[i] = elts[i];
         }
-        all_names[20] = "index";
-        PROTECT(all_elts[20] = scalar_int(report.index));
-        all_names[21] = "prefactor";
-        all_elts[21] = prefactor;
-        PROTECT(out = named_list(all_names, all_elts, 22));
-        UNPROTECT(23);
+        all_names[21] = "index";
+        PROTECT(all_elts[21] = scalar_int(report.index));
+        all_names[22] = "prefactor";
+        all_elts[22] = prefactor;
+        PROTECT(out = named_list(all_names, all_elts, 23));
+        UNPROTECT(24);
         return out;
     }
 }

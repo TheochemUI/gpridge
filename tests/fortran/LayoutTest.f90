@@ -113,7 +113,7 @@ program layout_test
   call compare('gpr_dimer_report_t', 5_c_int, c_sizeof(dimer_report), &
       offset_of(c_loc(dimer_report), c_loc(dimer_report%certified)))
   call compare('gpr_neb_report_t', 6_c_int, c_sizeof(neb_report), &
-      offset_of(c_loc(neb_report), c_loc(neb_report%n_certificate_calls)))
+      offset_of(c_loc(neb_report), c_loc(neb_report%prior_observations)))
   call compare('gpr_ocineb_config_t', 7_c_int, c_sizeof(oci), &
       offset_of(c_loc(oci), c_loc(oci%max_burst_displacement)))
   call compare('gpr_local_band_config_t', 8_c_int, c_sizeof(local), &

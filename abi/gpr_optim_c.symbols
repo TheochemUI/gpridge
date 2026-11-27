@@ -1,7 +1,7 @@
 # Functions of the gpr_optim C API (gpr/capi/gpr_optim_c.h), checked by
 # scripts/check_c_abi.py. An addition is recorded here with a minor bump;
 # a removal or a changed signature is a major bump.
-abi 1.24
+abi 1.25
 gpr_abi_check
 gpr_abi_version
 gpr_atoms_config_defaults

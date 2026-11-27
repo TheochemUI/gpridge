@@ -5332,8 +5332,8 @@ static int runGprn(int argc, char** argv)
         seed_file = !from_init.empty() ? from_init : from_restart;
         if (!seed_file.empty()) {
             const auto state = gpr::io::loadTrainedGpState(seed_file);
-            prior_observations =
-                gpr::io::seedSession(*session_owner, state, true);
+            prior_observations = gpr::io::seedSession(
+                *session_owner, state, true, reactant.positions.size());
             seed_hash = gpr::sha256File(seed_file);
             seeded = true;
         }

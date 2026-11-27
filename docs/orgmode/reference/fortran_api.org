@@ -396,6 +396,7 @@ integer(c_long) :: mmf_bursts = 0
 integer(c_int) :: certified = 0
 integer(c_int) :: index = 0
 integer(c_long) :: n_certificate_calls = 0
+integer(c_int) :: prior_observations = 0
 #+end_src
 
 ** ~DerivativeOptions~
