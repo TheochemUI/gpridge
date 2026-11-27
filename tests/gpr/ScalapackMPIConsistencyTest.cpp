@@ -1058,11 +1058,11 @@ TEST_F(DistributedObjectiveTest, ExactRfoAcceptedPathIsBitIdentical)
     // build, with np=1 and np=2 bit-identical. The two training rows lie
     // inside one length scale, so the fit holds the length scales and moves
     // only the amplitude. e7cba11f2 removes those inactive rows from the
-    // exact Hessian before RFO. The opening value, gradient, and free
-    // curvature still match that measurement; the rational-function step
-    // does not. The accepted path is the one both ranks produce here.
+    // exact Hessian before RFO, and the accepted path is then 8 steps.
+    // develop 4b14f88b moves that free magnitude by a few units in the last
+    // place. The ranks stay bit-identical.
     EXPECT_EQ(steps, 8u);
-    EXPECT_EQ(hash, UINT64_C(0xf4efc433019ee4c8));
+    EXPECT_EQ(hash, UINT64_C(0x90766e79c5cac388));
     if (model.mpiContext().rank == 0)
         std::printf("RGMIN_TRAJECTORY_HASH=%016llx STEPS=%llu\n",
                     static_cast<unsigned long long>(hash),
