@@ -1168,9 +1168,11 @@ CliArgs parseCli(int argc, char** argv)
             .help("distributed factorization: reproducible (tile-ordered "
                   "kernels, same bits at every rank and thread count) or "
                   "library (ScaLAPACK/SLATE routines); the HS-SVD kernel "
-                  "eigensolve runs Eigen's own solver in reproducible mode "
-                  "and the linked LAPACK, ScaLAPACK or cuSOLVER in library "
-                  "mode; in-process Eigen and BLAS products remain "
+                  "eigensolve runs Eigen's self-adjoint solver on the host "
+                  "in both modes; library mode uses cuSOLVER at one rank "
+                  "when a GPU is present, and ScaLAPACK pdsyev from order 1 "
+                  "across ranks when unconstrained reductions are enabled; "
+                  "in-process Eigen and BLAS products remain "
                   "single-threaded in both modes; default reproducible")
             .handler([&](std::string_view value) {
                 const auto mode =
@@ -2433,7 +2435,8 @@ NwchemNormalizedRecipe normalizeNwchemRecipe(const CliArgs& cli)
     return out;
 }
 
-// libnwchemc ships LAPACK symbols that clash with the dual-RRR eigensolve.
+// The host eigensolver is Eigen's self-adjoint solver. This oracle still
+// clears the historical dual-RRR flag.
 void applyNwchemSafeGpDefaults(CliArgs& cli)
 {
     if (cli.potential != "nwchem") return;
@@ -3847,8 +3850,8 @@ static int runGprd(int argc, char** argv)
             pot::configureRgpotRuntime(native_request);
             std::string engine_error;
             pot::EngineBinding binding;
-            std::shared_ptr<pot::EnginePotential> engine =
-                pot::openEngine(request, engine_error, &binding);
+            std::shared_ptr<pot::EnginePotential> engine = pot::openEngine(
+                request, engine_error, &binding, cli.linalg_threads);
             if (!engine) {
                 std::cerr << "Error: oracle path engine: " << engine_error
                           << "\n";

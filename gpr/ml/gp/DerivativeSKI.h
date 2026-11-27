@@ -93,6 +93,7 @@ class DerivativeSKI {
 public:
     /// Build the interpolant for inputs x on a grid of m points. lengthscale
     /// must be positive; m must be at least 4 for the cubic stencil to fit.
+    /// A positive input range needs one interior step, which five points lack.
     DerivativeSKI(const Eigen::VectorXd& x, double lengthscale, Eigen::Index m);
 
     [[nodiscard]] Eigen::Index numPoints() const noexcept

@@ -974,6 +974,9 @@ TEST(CapiEvidenceCalibrationApi,
               GPR_SUCCESS)
         << gpr_last_error();
     EXPECT_EQ(gpr_model_fit_iterations(model), expected_map_iterations);
+#ifdef USE_RGMIN
+    EXPECT_STREQ(gpr_model_fit_stop_reason(model), "library");
+#endif
     ASSERT_EQ(gpr_model_set_sigma2(model, 1.0e-4), GPR_SUCCESS);
 
     for (int pass = 0; pass < 2; ++pass) {
@@ -998,6 +1001,9 @@ TEST(CapiEvidenceCalibrationApi,
                     static_cast<double>(expected_ml_iterations[pass]), 3.0);
         EXPECT_EQ(gpr_model_fit_iterations(model),
                   static_cast<int>(fit.optimizer_iterations));
+#ifdef USE_RGMIN
+        EXPECT_STREQ(gpr_model_fit_stop_reason(model), "library");
+#endif
         int restarts = -1;
         EXPECT_EQ(gpr_model_fit_restarts(model, &restarts), GPR_SUCCESS);
         EXPECT_EQ(restarts, 0);
@@ -1739,6 +1745,7 @@ TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
     const double floor = trained.spectrum.floor * trained.physical_scale;
     // The gap in the physical output frame, sound for the native kernel and
     // within the resolution of its binary64 eigenpairs.
+
     gpr_noise_floor_report_t noise;
     ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &noise),
               GPR_SUCCESS)

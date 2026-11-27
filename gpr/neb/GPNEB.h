@@ -36,6 +36,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -752,7 +753,8 @@ struct GPNEBConfig {
     bool use_hssvd_solver = true;
     bool use_hssvd_objective_contractions = true;
     // The struct defaults are the gprn CLI defaults: chop at 1e-6 and
-    // take the dual LAPACK RRR route (nobs x nobs instead of N x N).
+    // take the dual route (nobs x nobs instead of N x N). The host
+    // eigensolver is Eigen's self-adjoint solver.
     double hssvd_dual_chop_tol = 1e-6;
     int hssvd_dual_randomized_sketch = 0;
     bool hssvd_dual_lapack_rrr = true;
@@ -1015,6 +1017,16 @@ struct GPNEBConfig {
     /// so the default stays within a factor of two of the Newton step.
     static constexpr double kDefaultLbfgsNewtonAgreement = 2.0;
     double lbfgs_newton_agreement = kDefaultLbfgsNewtonAgreement;
+
+    /// Reject a negative or non-finite agreement. Zero is off: the
+    /// curvature cap keeps the configured band trust. The value is not
+    /// clamped.
+    static void requireLbfgsNewtonAgreement(double value)
+    {
+        if (std::isfinite(value) && value >= 0.0) return;
+        throw std::invalid_argument(
+            "band.lbfgs.newton_agreement must be finite and non-negative");
+    }
 
     /// Parse --neb-band-engine. Empty selects the production default
     /// (RgLbfgs when USE_RGMIN, else InternalLbfgs). Unknown names
@@ -3211,11 +3223,11 @@ std::ostream& bandLog();
 /// inside that trust and does not reduce the residual has stopped on a
 /// curvature limit cycle: when that residual is already inside
 /// kappa * cap and at most lbfgs_newton_agreement (default 2 eV/A), the
-/// next cap is 1/kappa. That length changes the force by 1 eV/A, so it
-/// stays within a factor of two of the Newton step only up to that
-/// residual. A larger residual keeps the configured cap: 1/kappa would
-/// undershoot the Newton step and stall
-/// a descent the trust still finishes. A descent that is still
+/// next cap is 1/kappa, and not below 1e-4 A. That length changes the
+/// force by 1 eV/A, so it stays within a factor of two of the Newton
+/// step only up to that residual. A larger residual keeps the configured
+/// cap, because 1/kappa would undershoot the Newton step and stall a
+/// descent that the band trust still finishes. A descent that is still
 /// improving, or that never saturates the cap, is unchanged.
 struct CurvatureStepCap {
     bool saturated = false;

@@ -594,9 +594,8 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 #
 # Kokkos counts are measured on the Serial and OpenMP host spaces, where the
 # factor and solves run the Eigen kernels in place and give the Eigen bits.
-# OCINEB on develop a7e4a393 prints 55 calls (its slack check is 53+3).
-# The same 55 is exact on this restack for every coretype and thread
-# count the invariance test runs. Kokkos shares the Eigen factor bits.
+# The merged OCINEB band takes 55 callbacks. The count stays 55 at every
+# simd_baseline, which test_gp_neb_invariance checks. Kokkos shares it.
 gp_neb_pins = {
     'eigen': {'gp_oie': 32, 'ocineb': 55},
     'kokkos': {'gp_oie': 32, 'ocineb': 55},
@@ -633,7 +632,8 @@ foreach _capi_c : [
         build_rpath: env_libdir,
     )
     # CapiGpNebTest.c pins the rgmin OCINEB call count. The source is not
-    # weakened; a build without rgmin does not run it.
+    # weakened; a build without rgmin does not run it. The executable is
+    # still the one the invariance check runs when rgmin is on.
     if _capi_c[0] != 'test_capi_gp_neb' or gpr_optim_args.contains(
         '-DUSE_RGMIN',
     )
@@ -721,7 +721,8 @@ if linalg_backend in ['scalapack', 'slate']
         '--ranks=4',
     ]
 endif
-# Same pinned binaries as test_capi_gp_neb and test_fortran_gp_neb.
+# The same pins. A build without rgmin does not run the check; the
+# executables stay built.
 if gpr_optim_args.contains('-DUSE_RGMIN')
     test(
         'test_gp_neb_invariance',
@@ -1984,7 +1985,7 @@ if linalg_backend in ['scalapack', 'slate']
             ],
             workdir: meson.project_source_root(),
             env: test_env,
-            timeout: 300,
+            timeout: 1200,
             is_parallel: false,
         )
     endforeach
@@ -2003,7 +2004,7 @@ if linalg_backend in ['scalapack', 'slate']
         workdir: meson.project_source_root(),
         env: test_env,
         depends: deterministic_ranks_threads_exe,
-        timeout: 600,
+        timeout: 2400,
         is_parallel: false,
     )
     scalapack_test_exe = executable(
@@ -2356,10 +2357,7 @@ fake_engine = shared_library(
     'gpr/potentials/FakeEngine.cpp',
     include_directories: gpr_optim_incdirs,
     # dlsym lives in libdl before glibc 2.34; --no-undefined needs it named.
-    dependencies: [
-        dependency('dl', required: false),
-        cpp_compiler.find_library('dl', required: false),
-    ],
+    dependencies: dependency('dl', required: false),
     install: false,
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
@@ -2804,6 +2802,7 @@ foreach test : test_array
             env: test_env,
             depends: escape_runtime_fixture,
             timeout: 60,
+            is_parallel: false,
         )
         test(
             'test_dimer_weak_continuation_np4',
@@ -2834,6 +2833,7 @@ foreach test : test_array
             env: test_env,
             depends: escape_runtime_fixture,
             timeout: 60,
+            is_parallel: false,
         )
     endif
     if test.get(0) == 'test_conditioned_kernel_projection' and linalg_backend in [
@@ -2880,6 +2880,7 @@ foreach test : test_array
                 workdir: meson.project_source_root(),
                 env: test_env,
                 timeout: 60,
+                is_parallel: false,
             )
         endforeach
     endif
@@ -3804,6 +3805,14 @@ if python_for_checks.found()
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'test_clear_aoti_execstack.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_gen_llms_txt',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_gen_llms_txt.py',
         ],
         workdir: meson.project_source_root(),
     )

@@ -964,6 +964,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     // Drive the gradient trace from the cached Cholesky factor.
                     hssvd_objective_trace_via_cholesky_ = true;
                     b = b_obj;
+                    recordHyperparameterDataTerm(static_cast<double>(y.size()),
+                                                 quad);
                     is_training_cov_matrix_evaluated = true;
 #ifdef GPR_LINALG_SCALAPACK
                     if (chol_ok) {
