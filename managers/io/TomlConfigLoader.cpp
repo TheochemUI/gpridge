@@ -301,7 +301,8 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
     setIfPresent<std::string>(
         *band, "irc_saddle_hessian", [&](const auto& value) {
             if (value == "measured")
-                neb.setIrcSaddleHessian(gpr::schema::IrcSaddleHessian::MEASURED);
+                neb.setIrcSaddleHessian(
+                    gpr::schema::IrcSaddleHessian::MEASURED);
             else if (value == "model")
                 neb.setIrcSaddleHessian(gpr::schema::IrcSaddleHessian::MODEL);
             else

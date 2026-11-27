@@ -26,8 +26,7 @@ namespace {
 
 bool endsWithCon(const std::string& name)
 {
-    return name.size() >= 4 &&
-           name.compare(name.size() - 4, 4, ".con") == 0;
+    return name.size() >= 4 && name.compare(name.size() - 4, 4, ".con") == 0;
 }
 
 void fillFromFrame(const readcon::CFrame& frame,
@@ -43,8 +42,10 @@ void fillFromFrame(const readcon::CFrame& frame,
     for (std::size_t i = 0; i < natoms; ++i) {
         const auto& atom = frame.atoms[i];
         atoms_config.positions(0, static_cast<Eigen::Index>(3 * i)) = atom.x;
-        atoms_config.positions(0, static_cast<Eigen::Index>(3 * i + 1)) = atom.y;
-        atoms_config.positions(0, static_cast<Eigen::Index>(3 * i + 2)) = atom.z;
+        atoms_config.positions(0, static_cast<Eigen::Index>(3 * i + 1)) =
+            atom.y;
+        atoms_config.positions(0, static_cast<Eigen::Index>(3 * i + 2)) =
+            atom.z;
         atoms_config.is_frozen(0, static_cast<Eigen::Index>(i)) =
             atom.is_fixed ? FROZEN_ATOM : MOVING_ATOM;
         atoms_config.id(0, static_cast<Eigen::Index>(i)) =
@@ -63,8 +64,9 @@ bool readThroughReadcon(const std::string& filename,
                         Eigen::Vector3d (&cell_dimensions)[3])
 {
     readcon::RKRConFrame* frame =
-        endsWithCon(filename) ? readcon::rkr_read_first_frame(filename.c_str())
-                              : readcon::rkr_read_chemfiles_first(filename.c_str());
+        endsWithCon(filename)
+            ? readcon::rkr_read_first_frame(filename.c_str())
+            : readcon::rkr_read_chemfiles_first(filename.c_str());
     if (!frame) return false;
     readcon::CFrame* parsed = readcon::rkr_frame_to_c_frame(frame);
     readcon::free_rkr_frame(frame);
@@ -145,8 +147,8 @@ void ChemfilesManager::writeConfiguration(
                               : 0;
             const char* symbol = "X";
             if (readcon::rkr_frame_add_atom(
-                    builder, symbol, positions(0, 3 * i), positions(0, 3 * i + 1),
-                    positions(0, 3 * i + 2),
+                    builder, symbol, positions(0, 3 * i),
+                    positions(0, 3 * i + 1), positions(0, 3 * i + 2),
                     atoms_config.is_frozen(0, i) != MOVING_ATOM,
                     static_cast<std::uint64_t>(i),
                     atoms_config.atomic_masses.size() > i

@@ -110,12 +110,19 @@ def test_hyperparameter_setters_and_getters_keep_closed_form_values():
 
 
 def test_signal_variance_keeps_trained_ard_lengthscales():
-    config = _config(dimension=2, ard=True,
-                     hyper_mode=gpr_optim.BQHyperMode.ML)
+    config = _config(dimension=2, ard=True, hyper_mode=gpr_optim.BQHyperMode.ML)
     config.magn_sigma2 = 0.0
     model = gpr_optim.BayesianQuadrature(config)
-    points = np.array([[0.10, 0.15], [0.85, 0.20], [0.30, 0.80],
-                       [0.70, 0.75], [0.50, 0.45], [0.05, 0.60]])
+    points = np.array(
+        [
+            [0.10, 0.15],
+            [0.85, 0.20],
+            [0.30, 0.80],
+            [0.70, 0.75],
+            [0.50, 0.45],
+            [0.05, 0.60],
+        ]
+    )
     values = np.sin(6.0 * points[:, 0]) + 0.2 * points[:, 1]
     model.train(points, values, np.full(6, 1e-6))
     trained = list(model.lengthscales)
@@ -144,8 +151,11 @@ def test_reset_drops_observations_and_applies_the_new_configuration():
 def test_basis_selection_round_trips_and_returns_the_enum():
     model = _scenario()
     assert model.basis == gpr_optim.BQBasis.FollowConfig
-    for wanted in (gpr_optim.BQBasis.Constant, gpr_optim.BQBasis.None_,
-                   gpr_optim.BQBasis.FollowConfig):
+    for wanted in (
+        gpr_optim.BQBasis.Constant,
+        gpr_optim.BQBasis.None_,
+        gpr_optim.BQBasis.FollowConfig,
+    ):
         model.set_basis(wanted)
         assert isinstance(model.basis, gpr_optim.BQBasis)
         assert model.basis == wanted
@@ -162,18 +172,22 @@ def test_measures_integrate_a_constant_exactly_with_the_constant_basis():
     empty = np.zeros(0)
     none = np.zeros((0, 0))
     mean, _, mass = model.integrate_measure(
-        gpr_optim.BQMeasure.Gaussian, lower, upper, gaussian_mean, covariance)
+        gpr_optim.BQMeasure.Gaussian, lower, upper, gaussian_mean, covariance
+    )
     assert mean == pytest.approx(3.7, abs=1e-12)
     assert mass == 1.0
     mean, _, mass = model.integrate_measure(
-        gpr_optim.BQMeasure.LebesgueBox, lower, upper, empty, none)
+        gpr_optim.BQMeasure.LebesgueBox, lower, upper, empty, none
+    )
     assert mean == pytest.approx(7.4, abs=1e-12)
     assert mass == 2.0
     mean, _, _ = model.integrate_measure(
-        gpr_optim.BQMeasure.UniformBox, lower, upper, empty, none)
+        gpr_optim.BQMeasure.UniformBox, lower, upper, empty, none
+    )
     assert mean == pytest.approx(3.7, abs=1e-12)
     report = model.integrate_uncertainty(
-        gpr_optim.BQMeasure.Gaussian, lower, upper, gaussian_mean, covariance)
+        gpr_optim.BQMeasure.Gaussian, lower, upper, gaussian_mean, covariance
+    )
     assert report.mean == pytest.approx(3.7, abs=1e-12)
     assert report.measure_mass == 1.0
     assert report.variance >= 0.0
@@ -182,11 +196,14 @@ def test_measures_integrate_a_constant_exactly_with_the_constant_basis():
 def test_affine_basis_integrates_an_affine_function_exactly():
     model = gpr_optim.BayesianQuadrature(_config())
     model.set_basis(gpr_optim.BQBasis.Affine)
-    model.train(np.array([[0.1], [0.4], [0.9]]), np.array([1.3, 1.9, 2.9]),
-                np.zeros(3))
+    model.train(np.array([[0.1], [0.4], [0.9]]), np.array([1.3, 1.9, 2.9]), np.zeros(3))
     mean, variance, _ = model.integrate_measure(
-        gpr_optim.BQMeasure.Gaussian, np.array([0.0]), np.array([1.0]),
-        np.array([0.5]), np.array([[0.04]]))
+        gpr_optim.BQMeasure.Gaussian,
+        np.array([0.0]),
+        np.array([1.0]),
+        np.array([0.5]),
+        np.array([[0.04]]),
+    )
     assert mean == pytest.approx(2.1, abs=1e-12)
     assert variance >= 0.0
 
@@ -194,10 +211,10 @@ def test_affine_basis_integrates_an_affine_function_exactly():
 def test_append_and_fit_hyperparameters_report_their_results():
     config = _config(magn_sigma2=1.0, lengthscale=0.4)
     model = gpr_optim.BayesianQuadrature(config)
-    model.train(np.array([[0.0], [0.3], [0.6]]), np.array([0.0, 0.09, 0.36]),
-                np.full(3, 1e-8))
-    model.append(np.array([[0.9], [1.0]]), np.array([0.81, 1.0]),
-                 np.full(2, 1e-8))
+    model.train(
+        np.array([[0.0], [0.3], [0.6]]), np.array([0.0, 0.09, 0.36]), np.full(3, 1e-8)
+    )
+    model.append(np.array([[0.9], [1.0]]), np.array([0.81, 1.0]), np.full(2, 1e-8))
     assert model.n_observations == 5
     assert model.lengthscales == [0.4]
     mean, _ = _predict(model, 1.0)
@@ -208,8 +225,7 @@ def test_append_and_fit_hyperparameters_report_their_results():
     assert report["lengthscales"] == model.lengthscales
     assert report["signal_variance"] == model.magn_sigma2
     assert np.isfinite(report["objective"])
-    model.append(np.array([[0.5]]), np.array([0.25]), np.array([1e-8]),
-                 refit=True)
+    model.append(np.array([[0.5]]), np.array([0.25]), np.array([1e-8]), refit=True)
     assert model.n_observations == 6
     with pytest.raises(InvalidArgumentError):
         model.append(np.array([[0.5]]), np.array([]), np.array([0.0]))
@@ -218,13 +234,11 @@ def test_append_and_fit_hyperparameters_report_their_results():
 
 def test_batch_selection_agrees_with_candidate_reductions():
     model = gpr_optim.BayesianQuadrature(_config(use_prior_mean=True))
-    model.train(np.array([[0.1], [0.9]]), np.array([0.2, 0.4]),
-                np.full(2, 1e-6))
+    model.train(np.array([[0.1], [0.9]]), np.array([0.2, 0.4]), np.full(2, 1e-6))
     lower, upper = np.array([0.0]), np.array([1.0])
     candidates = np.array([[0.15], [0.5], [0.52], [0.95]])
     reductions = model.candidate_variance_reduction(lower, upper, candidates)
-    selected, steps = model.select_batch_candidates(
-        lower, upper, candidates, None, 2)
+    selected, steps = model.select_batch_candidates(lower, upper, candidates, None, 2)
     best = int(np.argmax(reductions))
     assert selected[0] == best
     assert steps[0] == pytest.approx(reductions[best], abs=1e-12)
@@ -235,8 +249,11 @@ def test_batch_selection_agrees_with_candidate_reductions():
 def test_cumulative_loo_and_integrals_are_reachable():
     model = gpr_optim.BayesianQuadrature(_config(use_prior_mean=True))
     points = np.array([[0.0], [0.25], [0.5], [0.75], [1.0]])
-    model.train(points, np.array([-0.6, -0.1, 0.4, 0.9, 1.4]),
-                np.array([0.0, 1e-4, 2e-4, 1e-4, 0.0]))
+    model.train(
+        points,
+        np.array([-0.6, -0.1, 0.4, 0.9, 1.4]),
+        np.array([0.0, 1e-4, 2e-4, 1e-4, 0.0]),
+    )
     lower, upper = np.array([0.0]), np.array([1.0])
     mean, variance = model.integrate(lower, upper)
     report = model.integrate_report(lower, upper)
@@ -268,8 +285,7 @@ def test_negative_sizes_raise_invalid_argument_error():
 
 
 def test_explicit_box_is_stored_and_checked_for_appended_rows():
-    model = gpr_optim.BayesianQuadrature(
-        _config(use_prior_mean=True))
+    model = gpr_optim.BayesianQuadrature(_config(use_prior_mean=True))
     x = np.array([[0.2], [0.5], [0.8]])
     lower, upper = np.array([0.0]), np.array([2.0])
     model.train_bounded(x, np.full(3, 3.7), np.zeros(3), lower, upper)
@@ -280,8 +296,9 @@ def test_explicit_box_is_stored_and_checked_for_appended_rows():
         model.append(np.array([[2.5]]), np.array([3.7]), np.array([0.0]))
     assert model.n_observations == 3
     with pytest.raises(InvalidArgumentError):
-        model.train_bounded(np.array([[2.5]]), np.array([1.0]), np.array([0.0]),
-                            lower, upper)
+        model.train_bounded(
+            np.array([[2.5]]), np.array([1.0]), np.array([0.0]), lower, upper
+        )
 
 
 def test_handle_queries_and_lifetime():

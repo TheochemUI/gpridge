@@ -163,7 +163,7 @@ TEST(PairBoxPeriodicity, ReadmeOrthorhombicDistance)
 TEST(PairBoxPeriodicity, OrthorhombicRoundAgreesOffTheHalfEdge)
 {
     const double edge[3] = {4.0, 5.5, 3.0};
-    const double cell[9] = {edge[0], 0.0, 0.0, 0.0, edge[1],
+    const double cell[9] = {edge[0], 0.0, 0.0, 0.0,    edge[1],
                             0.0,     0.0, 0.0, edge[2]};
     const PairBox box(cell);
     const double p[3] = {0.1, -1.2, 2.7};
@@ -187,7 +187,7 @@ TEST(PairBoxPeriodicity, OrthorhombicRoundAgreesOffTheHalfEdge)
 TEST(PairBoxPeriodicity, NegativeHalfEdgeKeepsMinimageAndTheSameLength)
 {
     const double edge[3] = {10.0, 11.0, 12.0};
-    const double cell[9] = {edge[0], 0.0, 0.0, 0.0, edge[1],
+    const double cell[9] = {edge[0], 0.0, 0.0, 0.0,    edge[1],
                             0.0,     0.0, 0.0, edge[2]};
     const PairBox box(cell);
     const double p[3] = {0.0, 0.0, 0.0};

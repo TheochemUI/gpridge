@@ -67,8 +67,8 @@ Eigen::VectorXd newtonSaddleStep(const Eigen::MatrixXd& H,
     }
     const Eigen::MatrixXd Hq = Q.transpose() * H * Q;
     const Eigen::VectorXd gq = Q.transpose() * g;
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(
-        0.5 * (Hq + Hq.transpose()));
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(0.5 *
+                                                      (Hq + Hq.transpose()));
     const Eigen::VectorXd lambda = es.eigenvalues();
     const Eigen::MatrixXd V = es.eigenvectors();
     if (lambda.size() == 0 || !lambda.allFinite() || !gq.allFinite() ||
@@ -92,7 +92,6 @@ Eigen::VectorXd newtonSaddleStep(const Eigen::MatrixXd& H,
 }
 
 }  // namespace
-
 
 Eigen::MatrixXd detail::saddlePolishBasis(
     const Eigen::VectorXd& positions,
@@ -909,8 +908,8 @@ SaddlePolishResult polishSaddleOnSurrogate(
     }
     out.initial_force_inf = g0.lpNorm<Eigen::Infinity>();
     out.final_force_inf = out.initial_force_inf;
-    out.initial_max_atom_force = detail::saddlePolishForceMagnitude(
-        x0, g0, session.atoms_config);
+    out.initial_max_atom_force =
+        detail::saddlePolishForceMagnitude(x0, g0, session.atoms_config);
     out.final_max_atom_force = out.initial_max_atom_force;
     out.converged = out.final_max_atom_force <= force_tol;
     if (out.converged) return out;
@@ -921,16 +920,16 @@ SaddlePolishResult polishSaddleOnSurrogate(
         const Eigen::MatrixXd H = surrogateHessian(session, x);
         if (H.size() == 0 || !H.allFinite()) break;
         double correction = 0.0;
-        Eigen::VectorXd d = newtonSaddleStep(
-            H, g, x, session.atoms_config, &correction);
+        Eigen::VectorXd d =
+            newtonSaddleStep(H, g, x, session.atoms_config, &correction);
         out.quadratic_correction = correction;
         const double dmax = d.lpNorm<Eigen::Infinity>();
         if (!(dmax > 0.0) || !std::isfinite(dmax)) break;
         if (max_move > 0.0 && dmax > max_move) d *= max_move / dmax;
 
         bool accepted = false;
-        const double f_before = detail::saddlePolishForceMagnitude(
-            x, g, session.atoms_config);
+        const double f_before =
+            detail::saddlePolishForceMagnitude(x, g, session.atoms_config);
         for (int halving = 0; halving < 2 && !accepted; ++halving) {
             const Eigen::VectorXd x_try = x + d;
             const auto [e_try, g_try] =
@@ -955,8 +954,8 @@ SaddlePolishResult polishSaddleOnSurrogate(
         out.energy = e;
         out.gradient = g;
         out.final_force_inf = g.lpNorm<Eigen::Infinity>();
-        out.final_max_atom_force = detail::saddlePolishForceMagnitude(
-            x, g, session.atoms_config);
+        out.final_max_atom_force =
+            detail::saddlePolishForceMagnitude(x, g, session.atoms_config);
         if (out.final_max_atom_force <= force_tol) {
             out.converged = true;
             break;

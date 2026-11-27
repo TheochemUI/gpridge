@@ -75,8 +75,8 @@ inline double se_chart_block(int mode, bool left_energy, bool right_energy,
                          a * a * d_l * d_r * (s * s - 10.0 * s + 16.0));
     }
     if (mode == 1) {
-        return kernel * (a * tangent * (s - 2.0) -
-                         a * a * d_l * d_r * (s - 4.0));
+        return kernel *
+               (a * tangent * (s - 2.0) - a * a * d_l * d_r * (s - 4.0));
     }
     return kernel * (a * tangent - a * a * d_l * d_r);
 }
@@ -90,8 +90,7 @@ inline double matern52_chart_block(double variance, double length,
     const double rho = std::sqrt(5.0) / length;
     const double scaled = rho * radius;
     const double decay = std::exp(-scaled);
-    const double phi =
-        variance * (rho * rho / 3.0) * (1.0 + scaled) * decay;
+    const double phi = variance * (rho * rho / 3.0) * (1.0 + scaled) * decay;
     if (kind == 0) {
         return variance * (1.0 + scaled + (scaled * scaled) / 3.0) * decay;
     }
@@ -111,8 +110,8 @@ inline double periodic_se_dphase(double phase_a, double phase_b, double length)
 {
     const double kernel = periodic_se(phase_a, phase_b, length);
     const double twice = 2.0 * std::numbers::pi * (phase_a - phase_b);
-    return kernel * (-2.0 * std::numbers::pi * std::sin(twice) /
-                     (length * length));
+    return kernel *
+           (-2.0 * std::numbers::pi * std::sin(twice) / (length * length));
 }
 
 inline double periodic_se_d2phase(double phase_a, double phase_b, double length)
@@ -122,11 +121,10 @@ inline double periodic_se_d2phase(double phase_a, double phase_b, double length)
     const double sine = std::sin(std::numbers::pi * delta);
     const double cosine = std::cos(std::numbers::pi * delta);
     const double length2 = length * length;
-    return kernel *
-           (-4.0 * std::numbers::pi * std::numbers::pi *
-            (length2 * std::cos(2.0 * std::numbers::pi * delta) -
-             4.0 * sine * sine * cosine * cosine) /
-            (length2 * length2));
+    return kernel * (-4.0 * std::numbers::pi * std::numbers::pi *
+                     (length2 * std::cos(2.0 * std::numbers::pi * delta) -
+                      4.0 * sine * sine * cosine * cosine) /
+                     (length2 * length2));
 }
 
 /// Chordal Matérn 3/2 on the side sin(pi (a-b)) > 0, where the absolute
@@ -181,11 +179,10 @@ inline double periodized_matern32_dphase(double delta, double length)
     const double e1 = std::exp(alpha);
     const double e2 = std::exp(2.0 * alpha);
     const double ed = std::exp(2.0 * alpha * delta);
-    const double numerator =
-        alpha * alpha *
-        (-delta * e2 + delta * e1 + delta * ed - delta * ed * e1 - e1 +
-         ed * e1) *
-        std::exp(-alpha * delta);
+    const double numerator = alpha * alpha *
+                             (-delta * e2 + delta * e1 + delta * ed -
+                              delta * ed * e1 - e1 + ed * e1) *
+                             std::exp(-alpha * delta);
     const double denominator = 2.0 * alpha * e1 + e2 - 1.0;
     return numerator / denominator;
 }
@@ -199,8 +196,8 @@ inline double periodized_matern32_d2phase(double delta, double length)
     const double numerator =
         alpha * alpha *
         (alpha * delta * e2 - alpha * delta * e1 + alpha * delta * ed -
-         alpha * delta * ed * e1 + alpha * e1 + alpha * ed * e1 - e2 + e1 +
-         ed - ed * e1) *
+         alpha * delta * ed * e1 + alpha * e1 + alpha * ed * e1 - e2 + e1 + ed -
+         ed * e1) *
         std::exp(-alpha * delta);
     const double denominator = 2.0 * alpha * e1 + e2 - 1.0;
     return numerator / denominator;
@@ -238,8 +235,7 @@ inline double inverse_distance_kernel(double magnitude, double q)
 inline double additive_pair_kernel(double magnitude, double inverse_length_sq,
                                    double delta)
 {
-    return magnitude *
-           std::exp(-0.5 * inverse_length_sq * delta * delta);
+    return magnitude * std::exp(-0.5 * inverse_length_sq * delta * delta);
 }
 
 }  // namespace kernel_block_reference

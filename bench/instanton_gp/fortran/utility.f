@@ -5,36 +5,36 @@ C***********************************************************************
 C   VERSION HISTORY
 C
 C   Version 1.0
-C   Author:              R. J. Duchovic 
-C   Date:                99-10-15   
-C                        99-11-05   
-C                        99-11-09   
-C                        99-11-10   
-C                        99-11-17   
-C                        99-11-19   
-C                        99-12-09   
-C                        99-12-10   
-C                        99-12-14   
-C                        01-07-18   
-C                                  
+C   Author:              R. J. Duchovic
+C   Date:                99-10-15
+C                        99-11-05
+C                        99-11-09
+C                        99-11-10
+C                        99-11-17
+C                        99-11-19
+C                        99-12-09
+C                        99-12-10
+C                        99-12-14
+C                        01-07-18
+C
 C   Version 1.0.1
 C   Corrections by:      Jose Corchado
 C   Date:                May 13, 2003
 C   Summary of changes:  This new version of utility.f corrects two
-C                        errors in the original version.  
-C                        Corrected lines in are marked 'JC05132003' in 
-C                        the margin.  
+C                        errors in the original version.
+C                        Corrected lines in are marked 'JC05132003' in
+C                        the margin.
 C                        The corrections are:
 C                        1) In the part of the subroutine CARTTOR where
-C                           the code handles ICARTR = 2, the counter 
-C                           "I" was added.  Previously, not all of the 
+C                           the code handles ICARTR = 2, the counter
+C                           "I" was added.  Previously, not all of the
 C                           components of R(I) were getting the correct
 C                           values.
 C                        2) In the part of the subroutine RTOCART where
 C                           the code handles ICARTR = 2, the DO loop
-C                           was changed to run from 1 to NATOMS.  
-C                           Previously, some of the derivatives with 
-C                           resepect to the Cartesian coordinates were 
+C                           was changed to run from 1 to NATOMS.
+C                           Previously, some of the derivatives with
+C                           resepect to the Cartesian coordinates were
 C                           incorrectly returned as zero.
 C
 C***********************************************************************
@@ -226,10 +226,10 @@ C
       ENDIF
       RETURN
       END
- 
- 
- 
- 
+
+
+
+
 C
       SUBROUTINE ANCVRT
 C
@@ -302,7 +302,7 @@ C  PERMEABILITY  OF VACUUM:     4.0D0*PI*1.0 x 10**-07  NA**-2         *
 C  PERMITIVITY  OF VACUUM:      1.0/(CMU_0*CLIGHT**2) Fm**-1           *
 C  ELEMENTARY  CHARGE:          1.602176462 x 10**-19  C               *
 C  PLANCK'S CONSTANT            6.62606876 x 10**-34  Js               *
-C  ELECTRON MASS:               9.10938188 x 10**-31  kg               * 
+C  ELECTRON MASS:               9.10938188 x 10**-31  kg               *
 C  ANGSTROM:                    1.0 X 10**-10 m                        *
 C  AVOGADRO'S CONSTANT:         6.02214199 x 10**23 mol**-1            *
 C  KILOCALORIE:                 4.184  x 10**10 ergs                   *
@@ -548,7 +548,7 @@ C
      +         2x,'made the following selection of atomic labels:',/)
       write(NFLAG(18),125)
  125  format(15x,'DEFAULT',25x,'USER-SELECTED',/)
- 
+
       DO IND=1,NATOMS
          IND2=NULBL(IND)
          IF(IND2.EQ.0) IND2=IND
@@ -622,7 +622,7 @@ C
      +       5x,a20,1x,'FOR ENERGY',/)
 C
       write(NFLAG(18),150)
- 
+
  150  format(2x,/,2x,'To reset the zero-of-energy, assign a',/,
      +            2x,'non-zero value to the variable ANUZERO.',/,
      +            2x,'The value of ANUZERO will be SUBTRACTED from',/,
@@ -779,7 +779,7 @@ C
 C
       RETURN
       END
- 
+
 C
       SUBROUTINE CARTTOR
 C
@@ -790,7 +790,7 @@ C                                                                *
 C   DATE:               00-01-22                                 *
 C                       00-08-03                                 *
 C                       00-08-11                                 *
-C                       01-07-18                                 * 
+C                       01-07-18                                 *
 C                                                                *
 C   THIS SUBROUTINE IS DESIGNED TO CONVERT FROM                  *
 C   POSITIONS CARTNU IN DEVELOPER UNITS AND ORDER                *
@@ -897,13 +897,13 @@ C   ....                                                    *
 C                                                           *
 C************************************************************
 C
-         I = 1                                                          
+         I = 1
          DO K=1,NATOMS-1
-            DO L = K+1,NATOMS                                          
+            DO L = K+1,NATOMS
                R(I) = SQRT( (CARTNU(K,1)-CARTNU(L,1))**2 +
      +                      (CARTNU(K,2)-CARTNU(L,2))**2 +
      +                      (CARTNU(K,3)-CARTNU(L,3))**2 )
-               I = I + 1                                              
+               I = I + 1
             END DO
          ENDDO
       ELSEIF(ICARTR.EQ.3) THEN
@@ -942,7 +942,7 @@ C
 C*********************************************
 C                                            *
 C   THE CARTESIAN COORDINATES WERE READ IN   *
-C   Calculate INTERNAL COORDINATES           * 
+C   Calculate INTERNAL COORDINATES           *
 C                                            *
 C   FIND CENTER-OF-MASS OF EACH MONOMER      *
 C                                            *
@@ -997,7 +997,7 @@ C   DEFINE THE VECTOR FROM CENTER OF MASS OF FIRST    *
 C   MONOMER (XCM1,YCM1,ZCM1) TO ATOM H1               *
 C                                                     *
 C******************************************************
-C                        
+C
 C      XRM1=XB(1)-XCM1
 C      YRM1=XB(2)-YCM1
 C      ZRM1=XB(3)-ZCM1
@@ -1111,8 +1111,8 @@ C
       ENDIF
       RETURN
       END
- 
- 
+
+
 C
       SUBROUTINE EUNITZERO
 C
@@ -1137,7 +1137,7 @@ C
       PARAMETER (NATOM=25)
       PARAMETER (ISURF = 5)
       PARAMETER (JSURF = ISURF*(ISURF+1)/2)
- 
+
       COMMON /PT1CM/  R(N3ATOM), ENGYGS, DEGSDR(N3ATOM)
       COMMON /PT3CM/  EZERO(ISURF+1)
       COMMON /PT4CM/  ENGYES(ISURF),DEESDR(N3ATOM,ISURF)
@@ -1170,7 +1170,7 @@ C
 C
       RETURN
       END
- 
+
 C
       SUBROUTINE RTOCART
 C
@@ -1267,7 +1267,7 @@ C   Do in order Ground State, Excited State, Coupling         *
 C                                                             *
 C**************************************************************
 C JC05132003
-         DO I = 1, NATOMS 
+         DO I = 1, NATOMS
             DGSCARTNU(I,1) = 0.D0
             DGSCARTNU(I,2) = 0.D0
             DGSCARTNU(I,3) = 0.D0
@@ -1389,10 +1389,10 @@ C                                                           *
 C   CALCULATE THE ATOM-ATOM DISTANCES IN THE HF DIMER       *
 C   ARBITRARILY SET ONE HF IN THE X-Z PLANE AND THE OTHER   *
 C   ALONG THE X-AXIS, WITH THE FIRST HF'S CENTER OF MASS    *
-C   AT THE ORIGIN. FIND THE CARTESIANS OF EACH INDIVIDUAL   * 
+C   AT THE ORIGIN. FIND THE CARTESIANS OF EACH INDIVIDUAL   *
 C   ATOM AND THEN FIND THE SEPARATIONS OF EACH PAIR OF      *
 C   ATOMS AS DESIRED                                        *
-C                                                           *     
+C                                                           *
 C   FOR THE CODE BELOW, "A", "B", "C", AND "D"              *
 C   REFER TO THE INDIVIDUAL ATOMS OF THE COMPLEX.           *
 C                                                           *
@@ -1469,7 +1469,7 @@ C
 C
       RETURN
       END
- 
+
 C
       SUBROUTINE DEDCOU
 C
@@ -1478,14 +1478,14 @@ C                                                                   *
 C   WRITTEN BY: R. J. DUCHOVIC, A. F. WAGNER                        *
 C                                                                   *
 C   DATE:               00-01-23                                    *
-C                       01-07-18                                    * 
-C                                                                   * 
+C                       01-07-18                                    *
+C                                                                   *
 C   THIS PROGRAM CONVERTS DERIVATIVES                               *
 C   DGSCARTNU,DESCARTNU,DIJCARTNU IN DEVELOPER ORDER AND UNITS INTO *
 C   DCSCART,DESCART,DIJCART IN USER ODER AND UNITS                  *
 C   (DEVELOPER UNITS ARE ATOMIC UNITS)                              *
 C   CONVERSION CALCULATED IN ANCVRT.F                               *
-C                                                                   * 
+C                                                                   *
 C********************************************************************
 C
       IMPLICIT DOUBLE PRECISION(A-H,O-Z)
@@ -1563,4 +1563,3 @@ C
 C
       RETURN
       END
- 

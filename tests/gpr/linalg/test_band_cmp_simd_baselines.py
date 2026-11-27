@@ -40,9 +40,7 @@ def main() -> int:
         if not executable.is_file():
             parser.error(f"{label} test binary does not exist: {executable}")
 
-    matrix_script = Path(__file__).with_name(
-        "test_band_cmp_ranks_grids_threads.py"
-    )
+    matrix_script = Path(__file__).with_name("test_band_cmp_ranks_grids_threads.py")
     with tempfile.TemporaryDirectory(prefix="gpr_simd_baseline_cmp_") as tmp:
         root = Path(tmp)
         for label, executable in args.baseline:
@@ -82,9 +80,7 @@ def main() -> int:
                 if path.is_file()
             )
             if candidate_files != reference_files:
-                sys.stderr.write(
-                    f"payload set differs: {label} != {reference_label}\n"
-                )
+                sys.stderr.write(f"payload set differs: {label} != {reference_label}\n")
                 return 1
             for relative_path in reference_files:
                 reference = reference_dir / relative_path

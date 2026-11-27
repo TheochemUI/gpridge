@@ -115,10 +115,10 @@ TEST(SaddlePolishTest, UsesTheConfiguredPhysicalStepSpace)
     EXPECT_DOUBLE_EQ(gpr::neb::detail::saddlePolishForceMagnitude(
                          positions, fixed_force, config),
                      0.0);
-    EXPECT_LT((anchored.transpose() * anchored -
-               Eigen::MatrixXd::Identity(6, 6))
-                  .norm(),
-              1e-14);
+    EXPECT_LT(
+        (anchored.transpose() * anchored - Eigen::MatrixXd::Identity(6, 6))
+            .norm(),
+        1e-14);
 
     config.is_frozen.setConstant(FROZEN_ATOM);
     const Eigen::MatrixXd immobile =

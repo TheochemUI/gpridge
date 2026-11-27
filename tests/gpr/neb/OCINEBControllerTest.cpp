@@ -1368,58 +1368,50 @@ TEST(OCINEBControllerTest, TrustedRecoveryDiagnosticReportsMeasuredHandback)
     EXPECT_NE(diagnostic.find("true-PES non-descent handback"),
               std::string::npos);
     EXPECT_EQ(diagnostic.find("alignment termination"), std::string::npos);
+    EXPECT_NE(
+        gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+            atmd::DimerRelaxationTerminationReason::InvalidAtomsConfiguration,
+            0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0, -2.5, false)
+            .find("invalid-atoms-configuration termination"),
+        std::string::npos);
     EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
-                  atmd::DimerRelaxationTerminationReason::InvalidAtomsConfiguration,
-                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
-                  -2.5, false)
-                  .find("invalid-atoms-configuration termination"),
-              std::string::npos);
-    EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
-                  atmd::DimerRelaxationTerminationReason::OracleBudget,
-                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
-                  -2.5, false)
+                  atmd::DimerRelaxationTerminationReason::OracleBudget, 0, 1,
+                  -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0, -2.5, false)
                   .find("oracle-budget termination"),
               std::string::npos);
     EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
-                  atmd::DimerRelaxationTerminationReason::InvalidParameters,
-                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
-                  -2.5, false)
+                  atmd::DimerRelaxationTerminationReason::InvalidParameters, 0,
+                  1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0, -2.5, false)
                   .find("invalid-parameters termination"),
               std::string::npos);
     EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
-                  atmd::DimerRelaxationTerminationReason::ForceConverged,
-                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
-                  -2.5, false)
+                  atmd::DimerRelaxationTerminationReason::ForceConverged, 0, 1,
+                  -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0, -2.5, false)
                   .find("force-converged termination"),
               std::string::npos);
     EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
-                  atmd::DimerRelaxationTerminationReason::DegenerateProbe,
-                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
-                  -2.5, false)
+                  atmd::DimerRelaxationTerminationReason::DegenerateProbe, 0, 1,
+                  -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0, -2.5, false)
                   .find("degenerate-probe handback"),
               std::string::npos);
     EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
                   atmd::DimerRelaxationTerminationReason::UninformativeRotation,
-                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
-                  -2.5, false)
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0, -2.5, false)
                   .find("uninformative-rotation handback"),
               std::string::npos);
     EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
                   atmd::DimerRelaxationTerminationReason::InteratomicCollapse,
-                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
-                  -2.5, false)
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0, -2.5, false)
                   .find("interatomic-collapse termination"),
               std::string::npos);
     EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
-                  atmd::DimerRelaxationTerminationReason::PhaseBudget,
-                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
-                  -2.5, false)
+                  atmd::DimerRelaxationTerminationReason::PhaseBudget, 0, 1,
+                  -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0, -2.5, false)
                   .find("step-budget termination"),
               std::string::npos);
     EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
-                  atmd::DimerRelaxationTerminationReason::Unspecified,
-                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0,
-                  -2.5, false)
+                  atmd::DimerRelaxationTerminationReason::Unspecified, 0, 1,
+                  -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0, -2.5, false)
                   .find("relaxation handback"),
               std::string::npos);
 }

@@ -1,6 +1,5 @@
 """Finite-difference Hessians, the ECnoise estimate and the five-point step."""
 
-
 import numpy as np
 import pytest
 

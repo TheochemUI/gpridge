@@ -50,7 +50,8 @@ struct Activity {
 struct ActivityLock {
     int descriptor;
     explicit ActivityLock(const Path& root)
-        : descriptor(open((root / "lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600))
+        : descriptor(
+              open((root / "lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600))
     {
         if (descriptor < 0 || flock(descriptor, LOCK_EX))
             throw std::runtime_error("Cannot lock batch fixture activity");
@@ -67,8 +68,9 @@ Activity activity(const Path& root, Function&& function)
     ActivityLock lock(root);
     Activity state;
     std::ifstream input(root / "activity");
-    if (input && !(input >> state.active >> state.peak >> state.hessian >>
-                   state.gradient >> state.started >> state.finished >> state.mixed))
+    if (input &&
+        !(input >> state.active >> state.peak >> state.hessian >>
+          state.gradient >> state.started >> state.finished >> state.mixed))
         throw std::runtime_error("Invalid batch fixture activity");
     function(state);
     std::ostringstream bytes;
@@ -85,7 +87,8 @@ Activity activity(const Path& root)
 struct ActiveCall {
     Path root;
     bool curvature;
-    ActiveCall(Path directory, bool hessian) : root(std::move(directory)), curvature(hessian)
+    ActiveCall(Path directory, bool hessian)
+        : root(std::move(directory)), curvature(hessian)
     {
         activity(root, [&](Activity& state) {
             ++state.active;
@@ -107,7 +110,8 @@ struct ActiveCall {
 template <class Predicate>
 void waitFor(Predicate&& predicate)
 {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!predicate()) {
         if (std::chrono::steady_clock::now() >= deadline)
             throw std::runtime_error("Batch fixture barrier did not release");
@@ -139,10 +143,11 @@ std::jthread releaseGate(const Path& root)
 int nativeFixture()
 {
     const auto text = read("point.nw");
-    const bool curvature = text.find("task dft frequencies\n") != std::string::npos;
+    const bool curvature =
+        text.find("task dft frequencies\n") != std::string::npos;
     std::istringstream input(text);
     std::string line;
-    while (std::getline(input, line) && line.rfind("geometry ", 0) != 0) {}
+    while (std::getline(input, line) && line.rfind("geometry ", 0) != 0) { }
     std::vector<std::string> elements;
     std::vector<double> coordinates;
     while (std::getline(input, line) && line != "end") {
@@ -154,7 +159,8 @@ int nativeFixture()
         elements.push_back(element);
         coordinates.insert(coordinates.end(), {x, y, z});
     }
-    if (coordinates.size() != 27) throw std::runtime_error("Nine-atom fixture required");
+    if (coordinates.size() != 27)
+        throw std::runtime_error("Nine-atom fixture required");
     const char* configured = std::getenv("NWCHEM_BATCH_FIXTURE_ROOT");
     if (!configured) throw std::runtime_error("Batch fixture root is absent");
     const Path root(configured);
@@ -170,7 +176,8 @@ int nativeFixture()
         std::cout << coordinates[0] << '\n';
     std::cout << "DFT ENERGY GRADIENTS\n";
     for (std::size_t atom = 0; atom < elements.size(); ++atom) {
-        const auto index = failureOrder && coordinates[0] == -2. && atom == 0 ? 99 : atom + 1;
+        const auto index =
+            failureOrder && coordinates[0] == -2. && atom == 0 ? 99 : atom + 1;
         std::cout << index << ' ' << elements[atom];
         for (std::size_t axis = 0; axis < 3; ++axis)
             std::cout << ' ' << coordinates[3 * atom + axis];
@@ -180,10 +187,12 @@ int nativeFixture()
     }
     std::ostringstream precise;
     precise << std::setprecision(17)
-            << "task_gradient%1%begin%total energy%1%a.u.\n" << coordinates[0] << '\n'
+            << "task_gradient%1%begin%total energy%1%a.u.\n"
+            << coordinates[0] << '\n'
             << "task_gradient%1%end%total energy%\n"
             << "task_gradient%1%begin%total gradient%3 9%a.u.\n";
-    for (double coordinate: coordinates) precise << coordinate << '\n';
+    for (double coordinate: coordinates)
+        precise << coordinate << '\n';
     precise << "task_gradient%1%end%total gradient%\n";
     write("point.ecce", precise.str());
     if (curvature) {
@@ -198,19 +207,21 @@ int nativeFixture()
 V geometry(double marker)
 {
     V x(27);
-    x << marker, .25, .125, 0., 0., 0., 1.2, .2, -.1,
-        -.3, 1.1, .4, .1, -1., .3, .4, .3, 1.2,
-        -1.1, -.8, .5, .8, -.6, -1., 1.4, 1.2, .9;
+    x << marker, .25, .125, 0., 0., 0., 1.2, .2, -.1, -.3, 1.1, .4, .1, -1., .3,
+        .4, .3, 1.2, -1.1, -.8, .5, .8, -.6, -1., 1.4, 1.2, .9;
     return x;
 }
 struct Fixture {
     Path root, executable, runtime;
-    std::vector<std::string> elements{"H", "C", "N", "O", "H", "C", "N", "O", "H"};
+    std::vector<std::string> elements{"H", "C", "N", "O", "H",
+                                      "C", "N", "O", "H"};
     Fixture(Path base, const Path& program)
-        : root(std::move(base)), executable(std::filesystem::canonical(program)),
+        : root(std::move(base)),
+          executable(std::filesystem::canonical(program)),
           runtime(root / "runtime.sha256")
     {
-        write(runtime, gpr::sha256File(executable.string()) + "  " + executable.string() + "\n");
+        write(runtime, gpr::sha256File(executable.string()) + "  " +
+                           executable.string() + "\n");
     }
     Store store(const std::string& name) const
     {
@@ -219,30 +230,38 @@ struct Fixture {
         return Store(executable, output, elements, false, 2);
     }
 };
-void valueMatches(const gpr::quantum::bench::NativeValue& value,
-                  const V& point, bool hessian)
+void valueMatches(const gpr::quantum::bench::NativeValue& value, const V& point,
+                  bool hessian)
 {
     check(value.value.energy == point[0] &&
               value.value.gradient.size() == point.size() &&
               (value.value.gradient.array() == point.array()).all(),
           "Mixed batch changes input order or exact native values");
     if (hessian)
-        check(value.hessian.rows() == point.size() && value.hessian.cols() == point.size() &&
-                  (value.hessian - 2. * Eigen::MatrixXd::Identity(point.size(), point.size())).norm() == 0.,
+        check(value.hessian.rows() == point.size() &&
+                  value.hessian.cols() == point.size() &&
+                  (value.hessian -
+                   2. * Eigen::MatrixXd::Identity(point.size(), point.size()))
+                          .norm() == 0.,
               "Mixed batch loses an analytic Hessian request");
     else
-        check(value.hessian.size() == 0, "EG-only batch item acquires a Hessian");
+        check(value.hessian.size() == 0,
+              "EG-only batch item acquires a Hessian");
 }
 void auditReturns(const Path& output, const std::vector<V>& points,
                   const std::vector<bool>& curvature)
 {
     std::vector<bool> seen(points.size(), false);
     std::size_t count = 0;
-    for (const auto& file: std::filesystem::directory_iterator(output / "native-returns")) {
-        check(file.path().extension() == ".json", "Batch leaves an unfinished return file");
+    for (const auto& file:
+         std::filesystem::directory_iterator(output / "native-returns")) {
+        check(file.path().extension() == ".json",
+              "Batch leaves an unfinished return file");
         const auto record = Json::parse(read(file.path()));
-        check(record.at("returned") == true, "Successful batch leaves a failed return");
-        const auto coordinates = record.at("positions_bohr").get<std::vector<double>>();
+        check(record.at("returned") == true,
+              "Successful batch leaves a failed return");
+        const auto coordinates =
+            record.at("positions_bohr").get<std::vector<double>>();
         const V x = Eigen::Map<const V>(coordinates.data(), coordinates.size());
         bool found = false;
         for (std::size_t i = 0; i < points.size(); ++i)
@@ -252,10 +271,12 @@ void auditReturns(const Path& output, const std::vector<V>& points,
                 seen[i] = found = true;
                 break;
             }
-        check(found, "Return JSON changes exact coordinates or derivative ownership");
+        check(found,
+              "Return JSON changes exact coordinates or derivative ownership");
         ++count;
     }
-    check(count == points.size(), "Batch return count differs from fresh requests");
+    check(count == points.size(),
+          "Batch return count differs from fresh requests");
 }
 void mixedBudget(const Fixture& fixture)
 {
@@ -278,17 +299,22 @@ void mixedBudget(const Fixture& fixture)
     for (std::size_t i = 0; i < points.size(); ++i)
         valueMatches(returned[i], points[i], mask[i]);
     check(store.calls() == 22 && store.hessianCalls() == 10,
-          "Two references and twenty mixed sites do not cost 22 calls and 10 Hessians");
+          "Two references and twenty mixed sites do not cost 22 calls and 10 "
+          "Hessians");
     const auto state = activity(root);
-    check(state.peak <= 2 && state.active == 0 && state.started == 20 && state.finished == 20,
-          "Mixed derivative requests exceed one worker pool or return before joining");
-    check(state.mixed, "Hessian and EG requests never overlap in the same batch");
+    check(state.peak <= 2 && state.active == 0 && state.started == 20 &&
+              state.finished == 20,
+          "Mixed derivative requests exceed one worker pool or return before "
+          "joining");
+    check(state.mixed,
+          "Hessian and EG requests never overlap in the same batch");
     auto allPoints = references;
     allPoints.insert(allPoints.end(), points.begin(), points.end());
     const V masses = V::Ones(27);
     for (const auto& point: allPoints)
         check(gpr::quantum::molecularInternalBasis(point, masses).cols() == 21,
-              "Batch fixture does not have a nonsingular nonlinear internal basis");
+              "Batch fixture does not have a nonsingular nonlinear internal "
+              "basis");
     std::vector<bool> allMask{false, false};
     allMask.insert(allMask.end(), mask.begin(), mask.end());
     auditReturns(fixture.root / "owned", allPoints, allMask);
@@ -296,14 +322,16 @@ void mixedBudget(const Fixture& fixture)
     valueMatches(reused[0], points[4], true);
     valueMatches(reused[1], points[0], true);
     valueMatches(reused[2], points[8], true);
-    check(store.calls() == 22 && store.hessianCalls() == 10 && store.cacheHits() == 3,
+    check(store.calls() == 22 && store.hessianCalls() == 10 &&
+              store.cacheHits() == 3,
           "Owned Hessians are not reusable supersets of EG requests");
     V close = points[0];
-    close[0] = std::nextafter(close[0], std::numeric_limits<double>::infinity());
+    close[0] =
+        std::nextafter(close[0], std::numeric_limits<double>::infinity());
     const auto distinct = store.batch({close}, std::vector<bool>{false});
     valueMatches(distinct[0], close, false);
-    check(distinct[0].value.energy != returned[0].value.energy && store.calls() == 23 &&
-              store.hessianCalls() == 10,
+    check(distinct[0].value.energy != returned[0].value.energy &&
+              store.calls() == 23 && store.hessianCalls() == 10,
           "A nextafter coordinate merges with an owned Cartesian observation");
     const auto promoted = store.batch({points[1]}, std::vector<bool>{true});
     valueMatches(promoted[0], points[1], true);
@@ -323,21 +351,26 @@ void importedReuse(const Fixture& fixture)
     valueMatches(source.compute(point, true), point, true);
     auto destination = fixture.store("destination");
     destination.importClosedReturns(fixture.root / "source", fixture.runtime);
-    const auto imported = destination.batch({point, point}, std::vector<bool>{true, false});
+    const auto imported =
+        destination.batch({point, point}, std::vector<bool>{true, false});
     valueMatches(imported[0], point, true);
     valueMatches(imported[1], point, true);
     check(destination.calls() == 0 && destination.hessianCalls() == 0 &&
-              destination.accounting().at("imported_exact_geometry_cache_hits") == 2,
+              destination.accounting().at(
+                  "imported_exact_geometry_cache_hits") == 2,
           "Mixed batch does not reuse imported Hessian ownership for H and EG");
-    const auto fresh = destination.batch({point}, std::vector<bool>{true}, false);
+    const auto fresh =
+        destination.batch({point}, std::vector<bool>{true}, false);
     valueMatches(fresh[0], point, true);
     check(destination.calls() == 1 && destination.hessianCalls() == 1,
           "Mixed batch final verification reuses an imported observation");
-    const auto owned = destination.batch({point, point}, std::vector<bool>{false, true}, false);
+    const auto owned = destination.batch({point, point},
+                                         std::vector<bool>{false, true}, false);
     valueMatches(owned[0], point, true);
     valueMatches(owned[1], point, true);
     check(destination.calls() == 1 && destination.hessianCalls() == 1 &&
-              destination.accounting().at("imported_exact_geometry_cache_hits") == 2,
+              destination.accounting().at(
+                  "imported_exact_geometry_cache_hits") == 2,
           "Import exclusion also excludes an owned fresh Hessian superset");
 }
 void rejectedMask(const Fixture& fixture)
@@ -364,8 +397,9 @@ void orderedFailures(const Fixture& fixture)
     auto gate = releaseGate(root);
     std::string failure;
     try {
-        store.batch({geometry(-1.), geometry(-2.), geometry(-3.), geometry(-4.)},
-                    std::vector<bool>{true, false, true, false});
+        store.batch(
+            {geometry(-1.), geometry(-2.), geometry(-3.), geometry(-4.)},
+            std::vector<bool>{true, false, true, false});
     } catch (const std::exception& error) {
         failure = error.what();
     }
@@ -373,13 +407,17 @@ void orderedFailures(const Fixture& fixture)
     check(failure == "Invalid NWChem energy record",
           "Mixed batch does not retain the lowest-input-index failure");
     const auto state = activity(root);
-    check(state.active == 0 && state.finished == 4 && state.started == 4 && state.peak <= 2,
-          "Mixed batch throws before joining all workers and retaining later results");
+    check(state.active == 0 && state.finished == 4 && state.started == 4 &&
+              state.peak <= 2,
+          "Mixed batch throws before joining all workers and retaining later "
+          "results");
     check(store.calls() == 4 && store.hessianCalls() == 2,
           "Mixed failed batch loses requested native or Hessian accounting");
     std::size_t failures = 0, successes = 0;
-    for (const auto& file: std::filesystem::directory_iterator(fixture.root / "failures/native-returns")) {
-        check(file.path().extension() == ".json", "Failure leaves an unfinished return record");
+    for (const auto& file: std::filesystem::directory_iterator(
+             fixture.root / "failures/native-returns")) {
+        check(file.path().extension() == ".json",
+              "Failure leaves an unfinished return record");
         const auto record = Json::parse(read(file.path()));
         if (record.at("returned").get<bool>())
             ++successes;
@@ -387,21 +425,25 @@ void orderedFailures(const Fixture& fixture)
             ++failures;
     }
     check(failures == 2 && successes == 2,
-          "Mixed batch does not retain every failed and successful native result");
+          "Mixed batch does not retain every failed and successful native "
+          "result");
 }
-}
+}  // namespace
 
 int main(int argc, char** argv)
 {
     Path evidence;
     try {
-        if (argc == 2 && std::string(argv[1]) == "point.nw") return nativeFixture();
+        if (argc == 2 && std::string(argv[1]) == "point.nw")
+            return nativeFixture();
         char name[] = "/tmp/nwchem-mixed-batch-XXXXXX";
         const char* root = mkdtemp(name);
-        if (!root) throw std::runtime_error("Cannot create mixed-batch fixture");
+        if (!root)
+            throw std::runtime_error("Cannot create mixed-batch fixture");
         evidence = root;
         if (setenv("NWCHEM_BASIS_LIBRARY", root, 1))
-            throw std::runtime_error("Cannot set mixed-batch fixture basis directory");
+            throw std::runtime_error(
+                "Cannot set mixed-batch fixture basis directory");
         Fixture fixture(root, argv[0]);
         mixedBudget(fixture);
         importedReuse(fixture);

@@ -50,12 +50,12 @@ std::uint64_t digest()
         }
     }
     Eigen::VectorXd rhs(n);
-    for (int i = 0; i < n; ++i) rhs(i) = 0.02 * ((i * 5) % 13);
+    for (int i = 0; i < n; ++i)
+        rhs(i) = 0.02 * ((i * 5) % 13);
     Eigen::MatrixXd derivative = Eigen::MatrixXd::Zero(n, n);
     for (int j = 0; j < n; ++j)
         for (int i = j; i < n; ++i)
-            derivative(i, j) = derivative(j, i) =
-                ((i * 9 + j) % 7) * 0.003;
+            derivative(i, j) = derivative(j, i) = ((i * 9 + j) % 7) * 0.003;
 
     gpr::linalg::configureLinalgThreads(1);
     Eigen::MatrixXd factor;
@@ -119,8 +119,7 @@ std::string childDigest(const char* coretype)
     int status = 0;
     waitpid(child, &status, 0);
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return {};
-    while (!output.empty() &&
-           (output.back() == '\n' || output.back() == '\r'))
+    while (!output.empty() && (output.back() == '\n' || output.back() == '\r'))
         output.pop_back();
     return output;
 }
@@ -151,7 +150,7 @@ void requirePublicationArgv()
         "--gp-adaptive-prune-max\n128",
         "--linalg-mode\nlibrary",
     };
-    for (const char* needle : required) {
+    for (const char* needle: required) {
         if (text.find(needle) == std::string::npos) {
             std::cerr << "FAIL: canonical argv is not the 0.5.0 band argv ("
                       << needle << ")\n";
@@ -171,7 +170,7 @@ int main(int argc, char** argv)
                                               "COOPERLAKE"};
     std::string first;
     int failures = 0;
-    for (const char* core : cores) {
+    for (const char* core: cores) {
         const std::string got = childDigest(core);
         std::cout << core << " " << got << "\n";
         if (got.empty()) {

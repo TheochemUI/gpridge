@@ -46,11 +46,14 @@ int maxDenseOrder(std::uint64_t cap_bytes)
     const std::uint64_t limit = cap_bytes / 8;
     std::uint64_t lo = 0;
     std::uint64_t hi = 1;
-    while (hi < 10000000ULL && hi <= limit / hi) hi *= 2;
+    while (hi < 10000000ULL && hi <= limit / hi)
+        hi *= 2;
     while (lo + 1 < hi) {
         const std::uint64_t mid = (lo + hi) / 2;
-        if (mid <= limit / mid) lo = mid;
-        else hi = mid;
+        if (mid <= limit / mid)
+            lo = mid;
+        else
+            hi = mid;
     }
     return static_cast<int>(lo);
 }
@@ -59,7 +62,8 @@ int largestPowerOfTwoAtMost(int limit)
 {
     if (limit < 1) return 0;
     int features = 1;
-    while (features <= limit / 2) features *= 2;
+    while (features <= limit / 2)
+        features *= 2;
     return features;
 }
 
@@ -101,15 +105,19 @@ Observation takeRows(const Observation& source, const std::vector<int>& index)
     out.R.resize(count, dimension);
     const bool energy_is_row =
         source.E.rows() == 1 && source.E.cols() == source.R.rows();
-    if (energy_is_row) out.E.resize(1, count);
-    else out.E.resize(count, std::max<Eigen::Index>(1, source.E.cols()));
+    if (energy_is_row)
+        out.E.resize(1, count);
+    else
+        out.E.resize(count, std::max<Eigen::Index>(1, source.E.cols()));
     out.G.resize(count, dimension);
     for (int i = 0; i < count; ++i) {
         const Eigen::Index row = index[static_cast<std::size_t>(i)];
         out.R.row(i) = source.R.row(row);
         out.G.row(i) = source.G.row(row);
-        if (energy_is_row) out.E(0, i) = source.E(0, row);
-        else out.E.row(i) = source.E.row(row);
+        if (energy_is_row)
+            out.E(0, i) = source.E(0, row);
+        else
+            out.E.row(i) = source.E.row(row);
     }
     return out;
 }
@@ -232,9 +240,8 @@ std::vector<int> rffFarthestPointOrder(const Eigen::MatrixXd& positions)
     if (count <= 0 || !positions.allFinite()) return order;
 
     std::vector<char> chosen(static_cast<std::size_t>(count), 0);
-    std::vector<double> nearest(
-        static_cast<std::size_t>(count),
-        std::numeric_limits<double>::infinity());
+    std::vector<double> nearest(static_cast<std::size_t>(count),
+                                std::numeric_limits<double>::infinity());
     int current = 0;
     for (int placed = 0; placed < count; ++placed) {
         if (current < 0) break;
@@ -252,7 +259,8 @@ std::vector<int> rffFarthestPointOrder(const Eigen::MatrixXd& positions)
         double best = -1.0;
         for (int candidate = 0; candidate < count; ++candidate) {
             if (chosen[static_cast<std::size_t>(candidate)]) continue;
-            const double distance = nearest[static_cast<std::size_t>(candidate)];
+            const double distance =
+                nearest[static_cast<std::size_t>(candidate)];
             if (distance > best) {
                 best = distance;
                 current = candidate;
@@ -315,7 +323,8 @@ Observation GaussianProcessRegression::rffResidualObservation(
             residual.E(row, 0) -= energy_mean;
         else if (residual.E.rows() == 1 && residual.E.cols() > row)
             residual.E(0, row) -= energy_mean;
-        if (residual.G.rows() > row && residual.G.cols() == gradient_mean.size())
+        if (residual.G.rows() > row &&
+            residual.G.cols() == gradient_mean.size())
             residual.G.row(row) -= gradient_mean.transpose();
     }
     return residual;
@@ -330,8 +339,7 @@ Observation GaussianProcessRegression::rffStandardizedResidual(
     const double scale =
         (std::isfinite(y_scale_) && y_scale_ > 0.0) ? y_scale_ : 1.0;
     const double mean = std::isfinite(y_mean_) ? y_mean_ : 0.0;
-    if (residual.E.size() > 0)
-        residual.E = (residual.E.array() - mean) / scale;
+    if (residual.E.size() > 0) residual.E = (residual.E.array() - mean) / scale;
     if (residual.G.size() > 0 && scale != 1.0) residual.G /= scale;
     const double scale_sq = scale * scale;
     energy_noise /= scale_sq;
@@ -356,8 +364,8 @@ void GaussianProcessRegression::buildValidatedRFFModel(
 {
     double energy_noise = 0.0;
     double gradient_noise = 0.0;
-    const Observation residual = rffStandardizedResidual(
-        training_data, energy_noise, gradient_noise);
+    const Observation residual =
+        rffStandardizedResidual(training_data, energy_noise, gradient_noise);
     rff_model_.build(*sexpat_cov_func, atoms_config, residual, features,
                      energy_noise, gradient_noise);
     rff_features_ = features;
@@ -442,8 +450,8 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
 
     const int n_geometries = static_cast<int>(observation.R.rows());
     const int dimension = static_cast<int>(observation.R.cols());
-    const RFFValidationPlan plan = planRFFFeatureValidation(
-        n_geometries, dimension, memory_cap_bytes);
+    const RFFValidationPlan plan =
+        planRFFFeatureValidation(n_geometries, dimension, memory_cap_bytes);
     report.full_geometries = plan.full_geometries;
     report.cartesian_dimension = plan.cartesian_dimension;
     report.fit_geometries = plan.fit_geometries;
@@ -469,8 +477,8 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
             "RFF feature selection refused: the memory cap cannot hold an "
             "overdetermined exact posterior for even one fit geometry with "
             "a hold-out (cap " +
-            std::to_string(memory_cap_bytes) +
-            " bytes, full Gram " + std::to_string(plan.full_gram_bytes) +
+            std::to_string(memory_cap_bytes) + " bytes, full Gram " +
+            std::to_string(plan.full_gram_bytes) +
             " bytes). No feature count was installed.";
         return reject(std::move(report));
     }
@@ -487,8 +495,7 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
         report.detail =
             "RFF feature selection refused: the gradient noise standard "
             "deviation " +
-            sci(sigma_g) +
-            " eV/A is not strictly inside the force tolerance " +
+            sci(sigma_g) + " eV/A is not strictly inside the force tolerance " +
             sci(kRFFForceConvergenceTolerance) +
             " eV/A, so no fraction of that tolerance is decision-safe. No "
             "feature count was installed.";
@@ -513,8 +520,8 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
         report.detail = "RFF feature selection could not order the geometries";
         return reject(std::move(report));
     }
-    const std::vector<int> fit_index(
-        order.begin(), order.begin() + plan.fit_geometries);
+    const std::vector<int> fit_index(order.begin(),
+                                     order.begin() + plan.fit_geometries);
     const std::vector<int> hold_index(order.begin() + plan.fit_geometries,
                                       order.end());
     const Observation fit = takeRows(observation, fit_index);
@@ -637,8 +644,8 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
     } catch (const RFFFeatureSelectionError&) {
         throw;
     } catch (const std::exception& ex) {
-        report.detail = std::string("exact validation posterior failed: ") +
-                        ex.what();
+        report.detail =
+            std::string("exact validation posterior failed: ") + ex.what();
         return reject(std::move(report));
     }
 
@@ -719,12 +726,11 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
             reference.R = holdout.R;
             exact.calculatePotentialDispatched(reference);
 
-            score.max_energy_error = maxAbsEnergy(
-                random_feature.E, reference.E, holdout.R.rows());
-            score.max_force_error =
-                maxAbsForce(random_feature.G, reference.G);
-            score.max_energy_oracle_error = maxAbsEnergy(
-                random_feature.E, holdout.E, holdout.R.rows());
+            score.max_energy_error =
+                maxAbsEnergy(random_feature.E, reference.E, holdout.R.rows());
+            score.max_force_error = maxAbsForce(random_feature.G, reference.G);
+            score.max_energy_oracle_error =
+                maxAbsEnergy(random_feature.E, holdout.E, holdout.R.rows());
             score.max_force_oracle_error =
                 maxAbsForce(random_feature.G, holdout.G);
             score.exact_energy_oracle_error =
@@ -750,9 +756,9 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
               << " force=" << sci(score.max_force_error);
         if (!score.failure.empty()) tried << " build_failed";
 
-        const bool meets =
-            score.finite && score.max_energy_error <= report.energy_tolerance &&
-            score.max_force_error <= report.force_tolerance;
+        const bool meets = score.finite &&
+                           score.max_energy_error <= report.energy_tolerance &&
+                           score.max_force_error <= report.force_tolerance;
         if (meets) {
             report.accepted = true;
             report.features = features;

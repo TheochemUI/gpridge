@@ -32,15 +32,32 @@ def test_invalid_cpu_selection_is_rejected(cpus):
 def write_run(directory, connectivity="verified", *, cell="03_ethane_r1"):
     directory.mkdir()
     argv = [
-        "gprn", "--write-con", "band.con", "--mlflow-tag", f"cell={cell}",
-        "--mlflow-tag", "set=baker", "--device", "cpu", "--linalg-threads",
-        "1", "--converged-force", "0.05", "--max-wall-seconds", "900",
-        "--seed", "7",
+        "gprn",
+        "--write-con",
+        "band.con",
+        "--mlflow-tag",
+        f"cell={cell}",
+        "--mlflow-tag",
+        "set=baker",
+        "--device",
+        "cpu",
+        "--linalg-threads",
+        "1",
+        "--converged-force",
+        "0.05",
+        "--max-wall-seconds",
+        "900",
+        "--seed",
+        "7",
     ]
     launch = {
-        "backend": "eigen", "sha": "0123456789", "taskset": "0-3,8-11",
-        "model": "potential", "checkpoint_sha": "fedcba9876",
-        "cpu_model": "test processor", "mem_kib": 4 * 1024 * 1024,
+        "backend": "eigen",
+        "sha": "0123456789",
+        "taskset": "0-3,8-11",
+        "model": "potential",
+        "checkpoint_sha": "fedcba9876",
+        "cpu_model": "test processor",
+        "mem_kib": 4 * 1024 * 1024,
     }
     detail = ""
     if connectivity == "skipped":
@@ -94,7 +111,8 @@ def test_cli_sorts_rows_and_uses_recorded_values(tmp_path, monkeypatch):
     second = write_run(tmp_path / "second", cell="03_example_r1")
     output = tmp_path / "rows.csv"
     monkeypatch.setattr(
-        "sys.argv", ["campaign_csv.py", "--output", str(output), str(first), str(second)]
+        "sys.argv",
+        ["campaign_csv.py", "--output", str(output), str(first), str(second)],
     )
     assert campaign.main() == 0
     with output.open(newline="") as stream:

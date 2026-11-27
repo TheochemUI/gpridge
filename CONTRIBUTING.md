@@ -570,4 +570,3 @@ A maintainer reviews it and may ask for changes. Before opening it:
 -   A news fragment is present when the change is user-visible.
 -   Generated reference pages are regenerated, and every new documentation page
     is in the toctree.
-

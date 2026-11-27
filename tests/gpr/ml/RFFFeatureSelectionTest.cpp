@@ -73,9 +73,9 @@ void prepare(gpr::GaussianProcessRegression& model,
     model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
     model.getSexpAtCovarianceFunction().setLengthScale(2.0);
     model.getConstantCovarianceFunction().setConstSigma2(0.0);
-    ASSERT_EQ(model.setLikelihoodNoiseVariance(1e-6),
-              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                  Updated);
+    ASSERT_EQ(
+        model.setLikelihoodNoiseVariance(1e-6),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
     model.setJitterSigma2(1e-4);
 }
 

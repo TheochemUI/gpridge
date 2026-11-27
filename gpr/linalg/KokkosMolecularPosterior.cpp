@@ -228,8 +228,8 @@ struct KokkosMolecularPosterior::Impl {
     V::ivector atom_offsets, atom_pairs, shared_pair;
     PairTopology topology() const
     {
-        return {first,       second,      atom_offsets,
-                atom_pairs,  shared_pair, pair_type};
+        return {first,      second,      atom_offsets,
+                atom_pairs, shared_pair, pair_type};
     }
     V::matrix frozen, covariance, cross;
     V::vector targets, noise, lengths, prior;
@@ -388,12 +388,12 @@ struct KokkosMolecularPosterior::Impl {
         }
         // By pair type, then by pair: the order in which the sums over all
         // pairs add the terms of one atom.
-        for (auto& list : of_atom)
+        for (auto& list: of_atom)
             std::stable_sort(list.begin(), list.end(), [&](int l, int r) {
                 return vocabulary[l].type < vocabulary[r].type;
             });
         std::size_t adjacency = 0;
-        for (const auto& list : of_atom)
+        for (const auto& list: of_atom)
             adjacency += list.size();
         atom_offsets = V::ivector("gpr atom pair offsets", moving + 1);
         atom_pairs = V::ivector("gpr atom pairs", adjacency);
@@ -404,7 +404,7 @@ struct KokkosMolecularPosterior::Impl {
         int position = 0;
         for (int a = 0; a < moving; ++a) {
             oh(a) = position;
-            for (const int pair : of_atom[a])
+            for (const int pair: of_atom[a])
                 ah(position++) = pair;
         }
         oh(moving) = position;
@@ -617,8 +617,8 @@ double KokkosMolecularPosterior::condition(
         V::matrix cross("gpr append cross", old, extra),
             diagonal("gpr append diagonal", extra, extra);
         kokkos_joint::assemble_rectangular(s.exec,
-                                           s.training.rows(s.topology()),
-                                           tail, s.pair_index, s.hyper, cross);
+                                           s.training.rows(s.topology()), tail,
+                                           s.pair_index, s.hyper, cross);
         kokkos_joint::assemble_training(s.exec, tail, s.pair_index, s.hyper,
                                         0.0, {}, diagonal);
         const auto device_noise = s.upload(noise, "gpr append noise");
@@ -718,8 +718,7 @@ Eigen::VectorXd KokkosMolecularPosterior::gradient(
     const bool grouped = !type_group.empty();
     if (grouped && type_group.size() != static_cast<std::size_t>(s.types))
         throw std::invalid_argument("one group per pair type is required");
-    const int groups =
-        grouped ? static_cast<int>(group_slot.size()) : s.types;
+    const int groups = grouped ? static_cast<int>(group_slot.size()) : s.types;
     V::ivector device_group, device_type;
     if (grouped) {
         // A type of each group carries the group's length.
@@ -731,7 +730,7 @@ Eigen::VectorXd KokkosMolecularPosterior::gradient(
             if (group_type[static_cast<std::size_t>(g)] < 0)
                 group_type[static_cast<std::size_t>(g)] = t;
         }
-        for (const int t : group_type)
+        for (const int t: group_type)
             if (t < 0) throw std::invalid_argument("empty pair type group");
         device_group = V::ivector("gpr pair type group", type_group.size());
         device_type = V::ivector("gpr group pair type", group_type.size());
@@ -749,8 +748,8 @@ Eigen::VectorXd KokkosMolecularPosterior::gradient(
     const auto weight = s.posterior.objective_weight(data_term_scale);
     V::vector gradient("gpr kernel parameter contractions", groups + 2);
     kokkos_joint::contract_kernel_derivatives(
-        s.exec, s.training.rows(s.topology()), s.pair_index, s.hyper,
-        s.nugget, weight, gradient, V::const_ivector(device_group),
+        s.exec, s.training.rows(s.topology()), s.pair_index, s.hyper, s.nugget,
+        weight, gradient, V::const_ivector(device_group),
         V::const_ivector(device_type));
     Eigen::VectorXd host;
     detail::to_eigen(gradient, host);
@@ -847,8 +846,8 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
                             rows.rows());
         s.prior = V::vector("gpr resident query diagonal", rows.rows());
         kokkos_joint::assemble_rectangular(
-            s.exec, s.training.rows(s.topology()),
-            s.query.rows(s.topology()), s.pair_index, s.hyper, s.cross);
+            s.exec, s.training.rows(s.topology()), s.query.rows(s.topology()),
+            s.pair_index, s.hyper, s.cross);
         kokkos_joint::assemble_diagonal(s.exec, s.query.rows(s.topology()),
                                         s.pair_index, s.hyper, 0.0, {},
                                         s.prior);

@@ -553,8 +553,8 @@ TEST(GPNEBConfigTest, GpModesWithoutGpSetupFailLoudly)
     Eigen::VectorXd reactant(2), product(2);
     reactant << -0.558, 1.442;
     product << 0.623, 0.028;
-    for (const auto mode : {gpr::neb::NEBMode::GP_OIE,
-                            gpr::neb::NEBMode::GP_AIE}) {
+    for (const auto mode:
+         {gpr::neb::NEBMode::GP_OIE, gpr::neb::NEBMode::GP_AIE}) {
         gpr::neb::GPNEBConfig config;
         config.mode = mode;
         config.verbose = false;

@@ -1,6 +1,5 @@
 """Rank of the rigid-mode bases of the spectral instanton for linear and bent molecules."""
 
-
 import numpy as np
 import pytest
 

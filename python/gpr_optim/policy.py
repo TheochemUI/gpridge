@@ -142,9 +142,7 @@ class DistanceDedupPolicy:
         indices = []
         for i, candidate in enumerate(candidates):
             point = _flat(candidate)
-            close = any(
-                _squared_distance(point, kept) < limit for kept in accepted
-            )
+            close = any(_squared_distance(point, kept) < limit for kept in accepted)
             if close:
                 continue
             indices.append(i)
@@ -165,9 +163,7 @@ class VarianceThresholdPolicy:
     def __init__(self, variance_threshold):
         threshold = float(variance_threshold)
         if not math.isfinite(threshold) or threshold < 0.0:
-            raise ValueError(
-                "variance_threshold must be finite and non-negative"
-            )
+            raise ValueError("variance_threshold must be finite and non-negative")
         self.variance_threshold = threshold
 
     def should_call_oracle(self, state):

@@ -430,7 +430,7 @@ def test_c_files_need_stdlib_h() -> None:
     c_file = Path("x.c")
     assert not has_direct_include(c_file, "#include <cstdlib>\n" + use)
     assert has_direct_include(c_file, "#include <stdlib.h>\n" + use)
-    shared = "#ifdef __cplusplus\nextern \"C\" {\n#endif\n"
+    shared = '#ifdef __cplusplus\nextern "C" {\n#endif\n'
     assert has_direct_include(Path("x.h"), "#include <stdlib.h>\n" + shared)
     assert not has_direct_include(Path("x.hpp"), "#include <stdlib.h>\n" + use)
     assert not has_direct_include(Path("x.cpp"), "// #include <cstdlib>\n" + use)

@@ -260,7 +260,8 @@ void contractPredictionMatrix(const double* column_major, int rows, int cols,
     // Each column is an exact sum of products rounded once, so the column
     // a thread owns does not depend on the team. Kernel-float launches stay
     // on the calling thread.
-    const double flops = 2.0 * static_cast<double>(rows) * static_cast<double>(cols);
+    const double flops =
+        2.0 * static_cast<double>(rows) * static_cast<double>(cols);
     const bool parallel =
         mode != ProductMode::KernelFloat && teamParallelPays(flops);
 #if defined(USE_OPENMP)

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """High-precision checks for the OpenBLAS dot, dsyevr, and a small GP."""
+
 import math
 import sys
 from pathlib import Path
@@ -39,9 +40,7 @@ def jacobi_eigenvalues(a):
         if mat[p, p] == mat[q, q]:
             angle = mp.pi / 4
         else:
-            angle = mp.mpf("0.5") * mp.atan2(
-                2 * mat[p, q], mat[q, q] - mat[p, p]
-            )
+            angle = mp.mpf("0.5") * mp.atan2(2 * mat[p, q], mat[q, q] - mat[p, p])
         c, s = mp.cos(angle), mp.sin(angle)
         for k in range(n):
             if k == p or k == q:
@@ -99,9 +98,7 @@ def library_factors(tokens):
     a0 = tokens.index("lib_alpha") + 1
     scale = mp.mpf(tokens[tokens.index("lib_scale") + 1])
     center = mp.mpf(tokens[tokens.index("lib_mean") + 1])
-    terms = [
-        mp.mpf(tokens[k0 + i]) * mp.mpf(tokens[a0 + i]) for i in range(order)
-    ]
+    terms = [mp.mpf(tokens[k0 + i]) * mp.mpf(tokens[a0 + i]) for i in range(order)]
     acc = mp.fsum(terms)
     mag = mp.fsum(abs(term) for term in terms)
     # A binary64 dot of n terms, one scale, and one add of the mean.
@@ -124,8 +121,8 @@ def lj_gradient(q):
     dz = mp.mpf(q[5]) - mp.mpf(q[2])
     r2 = dx * dx + dy * dy + dz * dz
     sr2 = (mp.mpf("2.5") ** 2) / r2
-    sr6 = sr2 ** 3
-    sr12 = sr6 ** 2
+    sr6 = sr2**3
+    sr12 = sr6**2
     scale = (mp.mpf(24) * mp.mpf("0.05") / r2) * (2 * sr12 - sr6)
     g = [mp.mpf(0)] * 6
     delta = [dx, dy, dz]

@@ -34,9 +34,13 @@ def main() -> int:
         return 2
     build = sys.argv[1]
     info = os.path.join(build, "meson-info")
-    with open(os.path.join(info, "intro-buildoptions.json"), encoding="utf-8") as handle:
+    with open(
+        os.path.join(info, "intro-buildoptions.json"), encoding="utf-8"
+    ) as handle:
         options = json.load(handle)
-    with open(os.path.join(info, "intro-install_plan.json"), encoding="utf-8") as handle:
+    with open(
+        os.path.join(info, "intro-install_plan.json"), encoding="utf-8"
+    ) as handle:
         plan = json.load(handle)
     use_lammps = option(options, "use_lammps")
     missing: list[str] = []
@@ -53,7 +57,8 @@ def main() -> int:
     if use_lammps != "enabled":
         lammps = os.path.join(build, "liblammps_engine.so")
         listed = any(
-            os.path.basename(src) == "liblammps_engine.so" for src in plan.get("targets", {})
+            os.path.basename(src) == "liblammps_engine.so"
+            for src in plan.get("targets", {})
         )
         if listed and not os.path.isfile(lammps) and lammps not in seen:
             missing.append(lammps)
@@ -62,7 +67,9 @@ def main() -> int:
         for path in missing:
             print(path, file=sys.stderr)
         return 1
-    if use_lammps == "disabled" and os.path.isfile(os.path.join(build, "liblammps_engine.so")):
+    if use_lammps == "disabled" and os.path.isfile(
+        os.path.join(build, "liblammps_engine.so")
+    ):
         print("use_lammps=disabled still produced liblammps_engine.so", file=sys.stderr)
         return 1
     return 0

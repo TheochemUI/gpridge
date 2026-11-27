@@ -951,8 +951,9 @@ struct JointOperand {
     EigenMatrix out(static_cast<Eigen::Index>(left.geometry.size()),
                     static_cast<Eigen::Index>(right.geometry.size()));
     for (Eigen::Index j = 0; j < out.cols(); ++j) {
-        const Eigen::Index rj = right.channel[static_cast<std::size_t>(j)] * nr +
-                                right.geometry[static_cast<std::size_t>(j)];
+        const Eigen::Index rj =
+            right.channel[static_cast<std::size_t>(j)] * nr +
+            right.geometry[static_cast<std::size_t>(j)];
         for (Eigen::Index i = 0; i < out.rows(); ++i) {
             const auto ui = static_cast<std::size_t>(i);
             const Eigen::Index li = left.channel[ui] * nl + left.geometry[ui];
@@ -2452,12 +2453,12 @@ bool GaussianProcessRegression::evaluateTrainingCrossCovarianceInFactorOrder(
         !extractCompleteJointPositions(query, query_ind, dimensions, right))
         return false;
     const auto kernel = sexpat_cov_func->assembledOperator();
-    const EigenMatrix joint =
-        kernel ? kernel->jointEnergyGradientCrossCovariance(left.positions,
-                                                             right.positions)
-               : Sexpat(*sexpat_cov_func)
-                     .jointEnergyGradientCrossCovariance(left.positions,
-                                                         right.positions);
+    const EigenMatrix joint = kernel
+                                  ? kernel->jointEnergyGradientCrossCovariance(
+                                        left.positions, right.positions)
+                                  : Sexpat(*sexpat_cov_func)
+                                        .jointEnergyGradientCrossCovariance(
+                                            left.positions, right.positions);
     cross = scatterJointBlockToRows(joint, left, right, placement);
     if (const_cov_fun != nullptr && const_cov_fun->getConstSigma2() != 0.0) {
         const double const_sigma2 = const_cov_fun->getConstSigma2();

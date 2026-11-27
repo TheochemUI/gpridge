@@ -12,8 +12,8 @@ namespace gpr::linalg::linop {
 
 double pivotFlops(double column_flops, Eigen::Index order, Eigen::Index rank)
 {
-    return column_flops + 2.0 * static_cast<double>(order) *
-                              static_cast<double>(rank + 1);
+    return column_flops +
+           2.0 * static_cast<double>(order) * static_cast<double>(rank + 1);
 }
 
 PartialCholesky partialPivotedCholesky(
@@ -38,7 +38,8 @@ PartialCholesky partialPivotedCholesky(
             l.noalias() -= columns[static_cast<std::size_t>(k)](pivot) *
                            columns[static_cast<std::size_t>(k)];
         l /= std::sqrt(d);
-        for (const Eigen::Index p : result.pivots) l(p) = 0.0;
+        for (const Eigen::Index p: result.pivots)
+            l(p) = 0.0;
         result.residual_diagonal.array() -= l.array().square();
         result.residual_diagonal(pivot) = 0.0;
         result.residual_diagonal = result.residual_diagonal.cwiseMax(0.0);
@@ -59,8 +60,7 @@ std::vector<double> schurResidualTraces(const Eigen::MatrixXd& L)
     std::vector<double> traces(static_cast<std::size_t>(n + 1), 0.0);
     long double tail = 0.0L;
     for (Eigen::Index j = n - 1; j >= 0; --j) {
-        tail += static_cast<long double>(
-            L.col(j).tail(n - j).squaredNorm());
+        tail += static_cast<long double>(L.col(j).tail(n - j).squaredNorm());
         traces[static_cast<std::size_t>(j)] = static_cast<double>(tail);
     }
     return traces;
@@ -97,8 +97,7 @@ Eigen::MatrixXd PivotedCholeskyPreconditioner::apply(
     const Eigen::MatrixXd& X) const
 {
     Eigen::MatrixXd Y = shift_.asDiagonal() * X;
-    if (factor_.cols() != 0)
-        Y.noalias() += factor_ * (factor_.transpose() * X);
+    if (factor_.cols() != 0) Y.noalias() += factor_ * (factor_.transpose() * X);
     return Y;
 }
 
@@ -106,11 +105,7 @@ double PivotedCholeskyPreconditioner::logDeterminant() const
 {
     double logdet = shift_.array().log().sum();
     if (factor_.cols() != 0)
-        logdet += 2.0 * capacitance_.matrixLLT()
-                            .diagonal()
-                            .array()
-                            .log()
-                            .sum();
+        logdet += 2.0 * capacitance_.matrixLLT().diagonal().array().log().sum();
     return logdet;
 }
 

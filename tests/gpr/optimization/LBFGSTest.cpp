@@ -151,13 +151,13 @@ TEST(LBFGSTest, WeakCurvaturePairStaysInTheTwoLoop)
     const double H0 = sy / y.squaredNorm();
     std::deque<Eigen::VectorXd> s_hist{s}, y_hist{y};
     std::deque<double> rho_hist{rho};
-    const Eigen::VectorXd direction = gpr::optim::twoLoopRecursion(
-        s_hist, y_hist, rho_hist, force, H0);
+    const Eigen::VectorXd direction =
+        gpr::optim::twoLoopRecursion(s_hist, y_hist, rho_hist, force, H0);
     const Eigen::VectorXd reference =
         referenceTwoLoop(s_hist, y_hist, rho_hist, force, H0);
-    const double scale =
-        std::numeric_limits<double>::epsilon() * direction.size() *
-        std::max(direction.norm(), reference.norm());
+    const double scale = std::numeric_limits<double>::epsilon() *
+                         direction.size() *
+                         std::max(direction.norm(), reference.norm());
     EXPECT_LT((direction - reference).norm(), scale);
     EXPECT_GT((direction + H0 * force).norm(), scale);
 }

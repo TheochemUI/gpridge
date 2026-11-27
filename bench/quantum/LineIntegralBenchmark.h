@@ -309,7 +309,9 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         };
         auto trustRegionExit = [&](const std::vector<Eigen::VectorXd>& points) {
             if (options.stringMethod) return false;
-            if constexpr (requires { model.nearestNativeDistance(points.front()); }) {
+            if constexpr (requires {
+                              model.nearestNativeDistance(points.front());
+                          }) {
                 for (const auto& point: points)
                     if (!model.ownsNativeObservation(point) &&
                         model.nearestNativeDistance(point) >
@@ -320,15 +322,14 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         };
         LineIntegralNEBResult predicted;
         try {
-            predicted = options.stringMethod
-                            ? optimizeLineIntegralString(sourcePath, surrogate,
-                                                         inner, {}, &fireState)
-                            : optimizeLineIntegralNEB(sourcePath, surrogate,
-                                                      inner, {}, &fireState,
-                                                      trustRegionExit);
+            predicted =
+                options.stringMethod
+                    ? optimizeLineIntegralString(sourcePath, surrogate, inner,
+                                                 {}, &fireState)
+                    : optimizeLineIntegralNEB(sourcePath, surrogate, inner, {},
+                                              &fireState, trustRegionExit);
             candidate = predicted.path;
-            if (predicted.trustRegionExit)
-                ++result.innerTrustRegionExits;
+            if (predicted.trustRegionExit) ++result.innerTrustRegionExits;
         } catch (const std::domain_error&) {
             predicted.path = sourcePath;
             predicted.converged = false;
@@ -428,7 +429,9 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
                             options.path.energyTolerance;
             }
             const double nativeDistance = [&] {
-                if constexpr (requires { model.nearestNativeDistance(candidate[node]); })
+                if constexpr (requires {
+                                  model.nearestNativeDistance(candidate[node]);
+                              })
                     return model.nearestNativeDistance(candidate[node]);
                 return std::numeric_limits<double>::infinity();
             }();

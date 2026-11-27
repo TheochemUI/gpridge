@@ -51,11 +51,14 @@ std::string read(const Path& path)
 }
 struct Fixture {
     Path root, executable, seed;
-    std::vector<std::string> elements{"H", "C", "N", "O", "H", "C", "N", "O", "H"};
+    std::vector<std::string> elements{"H", "C", "N", "O", "H",
+                                      "C", "N", "O", "H"};
     V positions = V(27), gradient = V(27);
     std::string seedBytes, nativeOutput, preciseOutput, hessianOutput;
     explicit Fixture(const Path& base)
-        : root(base), executable(root / "native-launch"), seed(root / "source.movecs")
+        : root(base),
+          executable(root / "native-launch"),
+          seed(root / "source.movecs")
     {
         for (Eigen::Index k = 0; k < positions.size(); ++k) {
             positions[k] = .125 * double(k - 5);
@@ -95,12 +98,18 @@ struct Fixture {
     {
         write(file,
               "#!/bin/sh\nset -eu\n"
-              "if grep -Fq 'vectors input seed.movecs output point.movecs' point.nw; then\n"
-              " test -f seed.movecs\nfi\n" + effect +
-              "cat <<'NATIVE'\n" + nativeOutput + "NATIVE\n"
-              "cat > point.ecce <<'PRECISE'\n" + preciseOutput + "PRECISE\n"
-              "cat > point.hess <<'HESSIAN'\n" + hessianOutput + "HESSIAN\n"
-              "printf 'completed orbital fixture\\n' > point.movecs\n");
+              "if grep -Fq 'vectors input seed.movecs output point.movecs' "
+              "point.nw; then\n"
+              " test -f seed.movecs\nfi\n" +
+                  effect + "cat <<'NATIVE'\n" + nativeOutput +
+                  "NATIVE\n"
+                  "cat > point.ecce <<'PRECISE'\n" +
+                  preciseOutput +
+                  "PRECISE\n"
+                  "cat > point.hess <<'HESSIAN'\n" +
+                  hessianOutput +
+                  "HESSIAN\n"
+                  "printf 'completed orbital fixture\\n' > point.movecs\n");
         if (chmod(file.c_str(), 0700))
             throw std::runtime_error("Cannot mark orbital fixture executable");
     }
@@ -109,7 +118,8 @@ std::string coldInput(const Fixture& fixture, bool curvature)
 {
     std::ostringstream input;
     input << std::setprecision(17)
-          << "start point\necce_print point.ecce\nmemory total 1500 mb\ncharge 0\n"
+          << "start point\necce_print point.ecce\nmemory total 1500 mb\ncharge "
+             "0\n"
           << "geometry units bohr nocenter noautosym noautoz\n";
     for (std::size_t atom = 0; atom < fixture.elements.size(); ++atom)
         input << fixture.elements[atom] << ' ' << fixture.positions[3 * atom]
@@ -125,17 +135,21 @@ std::string coldInput(const Fixture& fixture, bool curvature)
 }
 void inputContracts(const Fixture& fixture)
 {
-    Oracle oracle(fixture.executable, fixture.root / "input-default", fixture.elements);
-    const std::string vectors = " vectors input seed.movecs output point.movecs\n";
+    Oracle oracle(fixture.executable, fixture.root / "input-default",
+                  fixture.elements);
+    const std::string vectors =
+        " vectors input seed.movecs output point.movecs\n";
     for (bool curvature: {false, true}) {
         const auto cold = oracle.inputText(fixture.positions, curvature);
         const auto warm = oracle.orbitalInputText(fixture.positions, curvature);
-        check(cold == coldInput(fixture, curvature), "Cold canonical input changes");
+        check(cold == coldInput(fixture, curvature),
+              "Cold canonical input changes");
         auto expected = cold;
         const auto dftEnd = expected.find("\nend\n", expected.find("\ndft\n"));
         check(dftEnd != std::string::npos, "Fixture lacks a DFT block");
         expected.insert(dftEnd + 1, vectors);
-        check(warm == expected, "Orbital input changes more than the DFT vectors directive");
+        check(warm == expected,
+              "Orbital input changes more than the DFT vectors directive");
         check(oracle.inputText(fixture.positions, curvature) == cold,
               "Orbital input construction changes the cold input contract");
     }
@@ -146,32 +160,43 @@ void inputContracts(const Fixture& fixture)
     const auto configuredCold = configured.inputText(fixture.positions, true);
     auto configuredWarm = configured.orbitalInputText(fixture.positions, true);
     const auto vectorsAt = configuredWarm.find(vectors);
-    check(vectorsAt != std::string::npos, "Configured orbital input lacks vectors");
+    check(vectorsAt != std::string::npos,
+          "Configured orbital input lacks vectors");
     configuredWarm.erase(vectorsAt, vectors.size());
-    check(configuredWarm == configuredCold, "Orbital input changes configured settings");
+    check(configuredWarm == configuredCold,
+          "Orbital input changes configured settings");
     check(configuredCold.find("grid medium nodisk\n") != std::string::npos &&
               configuredCold.find(" disp vdw 3\n") != std::string::npos &&
-              configuredCold.find(" convergence energy 1e-11 density 1e-10 gradient 1e-10\n") != std::string::npos,
+              configuredCold.find(
+                  " convergence energy 1e-11 density 1e-10 gradient 1e-10\n") !=
+                  std::string::npos,
           "Orbital settings do not retain the requested strict Hamiltonian");
 }
 void returnedContracts(const Fixture& fixture)
 {
-    Oracle oracle(fixture.executable, fixture.root / "returned", fixture.elements);
+    Oracle oracle(fixture.executable, fixture.root / "returned",
+                  fixture.elements);
     const auto sourceHash = gpr::sha256File(fixture.seed.string());
-    const auto warm = oracle.computeWithOrbitals(fixture.positions, false, fixture.seed);
+    const auto warm =
+        oracle.computeWithOrbitals(fixture.positions, false, fixture.seed);
     const auto point = fixture.root / "returned" / "point-0";
     check(warm.first.energy == -1.25 &&
-              (warm.first.gradient - fixture.gradient).norm() == 0. && warm.second.size() == 0,
-          "Orbital-seeded call does not parse the retained full-precision result");
+              (warm.first.gradient - fixture.gradient).norm() == 0. &&
+              warm.second.size() == 0,
+          "Orbital-seeded call does not parse the retained full-precision "
+          "result");
     check(read(fixture.seed) == fixture.seedBytes &&
               gpr::sha256File(fixture.seed.string()) == sourceHash,
           "Orbital-seeded call modifies the source guess");
     check(read(point / "seed.movecs") == fixture.seedBytes &&
               read(point / "seed.sha256") == sourceHash + "\n",
-          "Orbital-seeded call does not freeze the seed and exact SHA256 manifest");
-    check(read(point / "point.nw") == oracle.orbitalInputText(fixture.positions, false),
+          "Orbital-seeded call does not freeze the seed and exact SHA256 "
+          "manifest");
+    check(read(point / "point.nw") ==
+              oracle.orbitalInputText(fixture.positions, false),
           "Retained orbital input differs from its canonical contract");
-    const auto replay = oracle.readRetainedWithOrbitals(point, fixture.positions, false);
+    const auto replay =
+        oracle.readRetainedWithOrbitals(point, fixture.positions, false);
     check(replay.first.energy == warm.first.energy &&
               (replay.first.gradient - warm.first.gradient).norm() == 0.,
           "Orbital retained replay changes the parsed result");
@@ -186,13 +211,21 @@ void returnedContracts(const Fixture& fixture)
               !std::filesystem::exists(coldPoint / "seed.movecs") &&
               !std::filesystem::exists(coldPoint / "seed.sha256"),
           "Cold compute unexpectedly acquires orbital-seed state");
-    check(oracle.readRetained(coldPoint, fixture.positions, false).first.energy == -1.25,
-          "Cold retained reader rejects an unchanged cold call");
-    rejects([&] { oracle.readRetainedWithOrbitals(coldPoint, fixture.positions, false); },
-            "Orbital retained reader accepts a cold call without a seed");
-    const auto curvature = oracle.computeWithOrbitals(fixture.positions, true, fixture.seed);
+    check(
+        oracle.readRetained(coldPoint, fixture.positions, false).first.energy ==
+            -1.25,
+        "Cold retained reader rejects an unchanged cold call");
+    rejects(
+        [&] {
+            oracle.readRetainedWithOrbitals(coldPoint, fixture.positions,
+                                            false);
+        },
+        "Orbital retained reader accepts a cold call without a seed");
+    const auto curvature =
+        oracle.computeWithOrbitals(fixture.positions, true, fixture.seed);
     check(curvature.first.energy == -1.25 &&
-              (curvature.second - 2. * Eigen::MatrixXd::Identity(27, 27)).norm() == 0.,
+              (curvature.second - 2. * Eigen::MatrixXd::Identity(27, 27))
+                      .norm() == 0.,
           "Orbital-seeded curvature call changes Hessian parsing");
     check(oracle.calls() == 3 && oracle.hessianCalls() == 1,
           "Cold and orbital-seeded calls do not share native accounting");
@@ -201,11 +234,14 @@ void returnedContracts(const Fixture& fixture)
 }
 void retainedRejections(const Fixture& fixture)
 {
-    Oracle oracle(fixture.executable, fixture.root / "replay-control", fixture.elements);
+    Oracle oracle(fixture.executable, fixture.root / "replay-control",
+                  fixture.elements);
     const auto point = fixture.root / "returned" / "point-0";
     const auto input = read(point / "point.nw");
     const auto digest = read(point / "seed.sha256");
-    auto replay = [&] { oracle.readRetainedWithOrbitals(point, fixture.positions, false); };
+    auto replay = [&] {
+        oracle.readRetainedWithOrbitals(point, fixture.positions, false);
+    };
     std::filesystem::rename(point / "seed.sha256", point / "manifest.saved");
     rejects(replay, "Orbital replay accepts a missing seed manifest");
     std::filesystem::rename(point / "manifest.saved", point / "seed.sha256");
@@ -227,14 +263,22 @@ void retainedRejections(const Fixture& fixture)
     shifted[0] += .125;
     rejects([&] { oracle.readRetainedWithOrbitals(point, shifted, false); },
             "Orbital replay accepts different coordinates");
-    rejects([&] { oracle.readRetainedWithOrbitals(point, fixture.positions, true); },
-            "Orbital replay accepts a different curvature request");
-    rejects([&] {
-        oracle.computeWithOrbitals(fixture.positions, false, fixture.root / "absent.movecs");
-    }, "Orbital compute accepts a missing source seed");
-    check(read(fixture.seed) == fixture.seedBytes && read(point / "point.nw") == input,
+    rejects(
+        [&] {
+            oracle.readRetainedWithOrbitals(point, fixture.positions, true);
+        },
+        "Orbital replay accepts a different curvature request");
+    rejects(
+        [&] {
+            oracle.computeWithOrbitals(fixture.positions, false,
+                                       fixture.root / "absent.movecs");
+        },
+        "Orbital compute accepts a missing source seed");
+    check(read(fixture.seed) == fixture.seedBytes &&
+              read(point / "point.nw") == input,
           "Rejected orbital replays modify the source seed or canonical input");
-    check(oracle.readRetainedWithOrbitals(point, fixture.positions, false).first.energy == -1.25,
+    check(oracle.readRetainedWithOrbitals(point, fixture.positions, false)
+                  .first.energy == -1.25,
           "Restored orbital retained fixture is not readable");
 }
 void processRejections(const Fixture& fixture)
@@ -242,31 +286,48 @@ void processRejections(const Fixture& fixture)
     const auto mutateSeed = fixture.root / "mutate-seed-launch";
     fixture.launch(mutateSeed, "printf 'changed\\n' >> seed.movecs\n");
     Oracle changed(mutateSeed, fixture.root / "mutated-seed", fixture.elements);
-    rejects([&] { changed.computeWithOrbitals(fixture.positions, false, fixture.seed); },
-            "Orbital call accepts a process that changes the frozen seed");
+    rejects(
+        [&] {
+            changed.computeWithOrbitals(fixture.positions, false, fixture.seed);
+        },
+        "Orbital call accepts a process that changes the frozen seed");
     const auto mutateBoth = fixture.root / "mutate-both-launch";
     const std::string replacement = "replaced seed\n";
-    const auto replacementHash = gpr::sha256Hex(replacement.data(), replacement.size());
+    const auto replacementHash =
+        gpr::sha256Hex(replacement.data(), replacement.size());
     fixture.launch(mutateBoth,
                    "printf 'replaced seed\\n' > seed.movecs\n"
-                   "printf '" + replacementHash + "\\n' > seed.sha256\n");
-    Oracle replaced(mutateBoth, fixture.root / "mutated-both", fixture.elements);
-    rejects([&] { replaced.computeWithOrbitals(fixture.positions, false, fixture.seed); },
-            "Orbital call accepts replacement of both the seed and digest");
+                   "printf '" +
+                       replacementHash + "\\n' > seed.sha256\n");
+    Oracle replaced(mutateBoth, fixture.root / "mutated-both",
+                    fixture.elements);
+    rejects(
+        [&] {
+            replaced.computeWithOrbitals(fixture.positions, false,
+                                         fixture.seed);
+        },
+        "Orbital call accepts replacement of both the seed and digest");
     const auto mutateInput = fixture.root / "mutate-input-launch";
     fixture.launch(mutateInput, "printf ' ' >> point.nw\n");
-    Oracle altered(mutateInput, fixture.root / "mutated-input", fixture.elements);
-    rejects([&] { altered.computeWithOrbitals(fixture.positions, false, fixture.seed); },
-            "Orbital call accepts a process that changes its canonical input");
+    Oracle altered(mutateInput, fixture.root / "mutated-input",
+                   fixture.elements);
+    rejects(
+        [&] {
+            altered.computeWithOrbitals(fixture.positions, false, fixture.seed);
+        },
+        "Orbital call accepts a process that changes its canonical input");
     const auto fail = fixture.root / "failed-launch";
     fixture.launch(fail, "trap 'exit 17' EXIT\n");
     Oracle failed(fail, fixture.root / "failed", fixture.elements);
-    rejects([&] { failed.computeWithOrbitals(fixture.positions, false, fixture.seed); },
-            "Orbital call accepts a failed process with complete fixture records");
+    rejects(
+        [&] {
+            failed.computeWithOrbitals(fixture.positions, false, fixture.seed);
+        },
+        "Orbital call accepts a failed process with complete fixture records");
     check(read(fixture.seed) == fixture.seedBytes,
           "Rejected native processes modify the external seed source");
 }
-}
+}  // namespace
 
 int main()
 {
@@ -275,13 +336,15 @@ int main()
     if (!root) return 1;
     try {
         if (setenv("NWCHEM_BASIS_LIBRARY", root, 1))
-            throw std::runtime_error("Cannot set orbital fixture basis directory");
+            throw std::runtime_error(
+                "Cannot set orbital fixture basis directory");
         Fixture fixture(root);
         inputContracts(fixture);
         returnedContracts(fixture);
         retainedRejections(fixture);
         processRejections(fixture);
-        std::cout << checks << " orbital-seed file and process contract checks\n";
+        std::cout << checks
+                  << " orbital-seed file and process contract checks\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << "\nEvidence: " << root << '\n';

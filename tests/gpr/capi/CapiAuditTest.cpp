@@ -51,9 +51,9 @@ TEST(CapiAudit, LocalBandIsAnOpaqueEntry)
     EXPECT_STRNE(gpr_last_error_message(), "");
     EXPECT_STREQ(gpr_last_error_message(), gpr_last_error());
 
-    gpr_neb_t path = gpr_neb_search_local(bowl, nullptr, nullptr, nullptr,
-                                          reactant, product, 3, 1, &config,
-                                          &local);
+    gpr_neb_t path =
+        gpr_neb_search_local(bowl, nullptr, nullptr, nullptr, reactant, product,
+                             3, 1, &config, &local);
     ASSERT_NE(path, nullptr) << gpr_last_error_message();
     EXPECT_GT(gpr_neb_result_n_images(path), 0);
     gpr_neb_report_t report{};
@@ -68,8 +68,9 @@ TEST(CapiAudit, LocalBandIsAnOpaqueEntry)
     config.mode = GPR_NEB_GP_LOCAL;
     EXPECT_EQ(gpr_neb_search(bowl, nullptr, reactant, product, 3, 1, &config),
               nullptr);
-    EXPECT_NE(std::string(gpr_last_error_message()).find("gpr_neb_search_local"),
-              std::string::npos)
+    EXPECT_NE(
+        std::string(gpr_last_error_message()).find("gpr_neb_search_local"),
+        std::string::npos)
         << gpr_last_error_message();
 }
 

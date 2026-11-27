@@ -49,7 +49,10 @@ public:
         return enabled() && elapsedSeconds() >= seconds_;
     }
 
-    [[nodiscard]] double seconds() const noexcept { return seconds_; }
+    [[nodiscard]] double seconds() const noexcept
+    {
+        return seconds_;
+    }
 
 private:
     double seconds_ = 0.0;
@@ -85,8 +88,8 @@ inline bool collectiveWallClockLimitReached(
     if (context.is_distributed()) {
         const int local = reached ? 1 : 0;
         int global = 0;
-        if (MPI_Allreduce(&local, &global, 1, MPI_INT, MPI_MAX,
-                          context.comm) != MPI_SUCCESS)
+        if (MPI_Allreduce(&local, &global, 1, MPI_INT, MPI_MAX, context.comm) !=
+            MPI_SUCCESS)
             throw std::runtime_error("could not agree on wall-clock limit");
         return global != 0;
     }
@@ -107,7 +110,7 @@ inline bool collectiveWallClockLimitReached(
     MPI_Finalized(&finalized);
     if (initialized && !finalized)
         return collectiveWallClockLimitReached(limit,
-                                                linalg::MpiContext::world());
+                                               linalg::MpiContext::world());
 #endif
     return limit->reached();
 }
@@ -371,7 +374,10 @@ struct PhaseTimers {
         ++unmoved_fit_count;
         unmoved_fit_evaluations += evaluations;
     }
-    static void recordFitRestart() noexcept { ++fit_restarts; }
+    static void recordFitRestart() noexcept
+    {
+        ++fit_restarts;
+    }
     /// Peak resident size seen at the end of any timed phase since the last
     /// reset (MB), and the phase that set it: where an outer iteration's
     /// memory goes (a refit's dense temporaries are freed before the outer
@@ -605,10 +611,8 @@ private:
         t.support_seconds = a.support_seconds + b.support_seconds;
         t.support_refit_seconds =
             a.support_refit_seconds + b.support_refit_seconds;
-        t.support_expansions =
-            a.support_expansions + b.support_expansions;
-        t.support_refit_count =
-            a.support_refit_count + b.support_refit_count;
+        t.support_expansions = a.support_expansions + b.support_expansions;
+        t.support_refit_count = a.support_refit_count + b.support_refit_count;
         t.projection_assembly_seconds =
             a.projection_assembly_seconds + b.projection_assembly_seconds;
         t.projection_factor_seconds =
@@ -620,18 +624,15 @@ private:
         t.projection_schur_seconds =
             a.projection_schur_seconds + b.projection_schur_seconds;
         t.projection_count = a.projection_count + b.projection_count;
-        t.projection_max_anchor_rows =
-            std::max(a.projection_max_anchor_rows,
-                     b.projection_max_anchor_rows);
+        t.projection_max_anchor_rows = std::max(a.projection_max_anchor_rows,
+                                                b.projection_max_anchor_rows);
         t.condition_seconds = a.condition_seconds + b.condition_seconds;
         t.subset_seconds = a.subset_seconds + b.subset_seconds;
         t.oracle_seconds = a.oracle_seconds + b.oracle_seconds;
         t.communication_seconds =
             a.communication_seconds + b.communication_seconds;
-        t.band_inner_seconds =
-            a.band_inner_seconds + b.band_inner_seconds;
-        t.band_refit_seconds =
-            a.band_refit_seconds + b.band_refit_seconds;
+        t.band_inner_seconds = a.band_inner_seconds + b.band_inner_seconds;
+        t.band_refit_seconds = a.band_refit_seconds + b.band_refit_seconds;
         t.band_path_seconds = a.band_path_seconds + b.band_path_seconds;
         t.band_predict_seconds =
             a.band_predict_seconds + b.band_predict_seconds;
@@ -693,7 +694,10 @@ private:
             &PhaseTimers::energy_seconds,     &PhaseTimers::schedule_seconds};
         return timers;
     }
-    static constexpr int partitionCount() noexcept { return 12; }
+    static constexpr int partitionCount() noexcept
+    {
+        return 12;
+    }
     static bool isPartition(const double& accumulator) noexcept
     {
         for (int i = 0; i < partitionCount(); ++i)

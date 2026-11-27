@@ -28,7 +28,9 @@ def in_repo():
 class InternalThreadGuardTest(unittest.TestCase):
     def test_no_installed_header_declares_the_guard(self):
         with in_repo():
-            headers = check_install_closure.installed() | check_install_closure.closure()
+            headers = (
+                check_install_closure.installed() | check_install_closure.closure()
+            )
             declaring = sorted(
                 header
                 for header in headers
@@ -42,7 +44,9 @@ class InternalThreadGuardTest(unittest.TestCase):
 
     def test_the_guard_header_is_not_installed(self):
         with in_repo():
-            headers = check_install_closure.installed() | check_install_closure.closure()
+            headers = (
+                check_install_closure.installed() | check_install_closure.closure()
+            )
         self.assertTrue((ROOT / GUARD_HEADER).is_file())
         self.assertNotIn(GUARD_HEADER, headers)
 

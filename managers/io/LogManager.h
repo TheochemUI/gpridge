@@ -34,9 +34,15 @@ public:
      * @brief Switch the log on or off. A log starts enabled. A disabled log
      * discards what is written to it.
      */
-    inline void setEnabled(bool enabled) noexcept { enabled_ = enabled; }
+    inline void setEnabled(bool enabled) noexcept
+    {
+        enabled_ = enabled;
+    }
 
-    [[nodiscard]] inline bool enabled() const noexcept { return enabled_; }
+    [[nodiscard]] inline bool enabled() const noexcept
+    {
+        return enabled_;
+    }
 
     /**
      * @brief Writes data to the log.

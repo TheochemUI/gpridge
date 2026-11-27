@@ -68,17 +68,17 @@ def derive_chart_pullback() -> None:
     # Chain rule at fixed Jacobians. delta changes with x by J_L and with y
     # by -J_R, so dq/dx = 2 a d_L and dq/dy = -2 a d_R. The mixed derivative
     # of q is -2 a t because d(d_L)/dy = -t.
-    ee = rho(q)
     ge = sp.diff(rho(q), q) * (2 * a * dL)
     eg = sp.diff(rho(q), q) * (-2 * a * dR)
-    gg = (
-        sp.diff(rho(q), q, 2) * (2 * a * dL) * (-2 * a * dR)
-        + sp.diff(rho(q), q) * (-2 * a * t)
+    gg = sp.diff(rho(q), q, 2) * (2 * a * dL) * (-2 * a * dR) + sp.diff(rho(q), q) * (
+        -2 * a * t
     )
     assert sp.simplify(ge - 2 * a * dL * rho(q).diff(q)) == 0
     assert sp.simplify(eg + 2 * a * dR * rho(q).diff(q)) == 0
     assert (
-        sp.simplify(gg - (-4 * a**2 * dL * dR * rho(q).diff(q, 2) - 2 * a * t * rho(q).diff(q)))
+        sp.simplify(
+            gg - (-4 * a**2 * dL * dR * rho(q).diff(q, 2) - 2 * a * t * rho(q).diff(q))
+        )
         == 0
     )
     print("Chart pullback: EE, GE, EG, GG match StationaryChartKernel")
@@ -94,7 +94,9 @@ def derive_chart_pullback() -> None:
     assert sp.simplify(ge_se + k * a * dL) == 0
     assert sp.simplify(eg_se - k * a * dR) == 0
     assert sp.simplify(gg_se - k * (a * t - a**2 * dL * dR)) == 0
-    print("SE chart blocks: EE = k, GE = -k a d_L, EG = k a d_R, GG = k (a t - a^2 d_L d_R)")
+    print(
+        "SE chart blocks: EE = k, GE = -k a d_L, EG = k a d_R, GG = k (a t - a^2 d_L d_R)"
+    )
 
 
 def derive_se_log_length_hessian() -> None:
@@ -134,18 +136,20 @@ def derive_se_log_length_hessian() -> None:
         k * (a * t * (s - 2) - a**2 * dL * dR * (s - 4)),
         k * (a * t * (s**2 - 6 * s + 4) - a**2 * dL * dR * (s**2 - 10 * s + 16)),
     )
-    print("SE log-length Hessian blocks match ManifoldEnergyForceKernel::covarianceEntry")
+    print(
+        "SE log-length Hessian blocks match ManifoldEnergyForceKernel::covarianceEntry"
+    )
 
 
 def derive_matern52_chart() -> None:
-    v, l = sp.symbols("v l", positive=True)
+    v, length = sp.symbols("v l", positive=True)
     zL = sp.Matrix(sp.symbols("p q"))
     zR = sp.Matrix(sp.symbols("r s"))
     delta = zL - zR
     radius = sp.sqrt(delta.dot(delta))
-    u = s5 * radius / l
+    u = s5 * radius / length
     k = v * (1 + u + u**2 / 3) * sp.exp(-u)
-    rho = s5 / l
+    rho = s5 / length
     phi = v * (rho**2 / 3) * (1 + u) * sp.exp(-u)
     outer = v * (rho**4 / 3) * sp.exp(-u)
     # Identity chart: d_L,i = delta_i and t_ij = delta_ij.
@@ -166,7 +170,10 @@ def derive_periodic() -> None:
     se = sp.exp(-2 * sine**2 / length**2)
     d1 = sp.diff(se, a)
     d2 = sp.diff(se, a, 2)
-    assert sp.simplify(d1 - se * (-4 * sine * sp.cos(sp.pi * (a - b)) * sp.pi / length**2)) == 0
+    assert (
+        sp.simplify(d1 - se * (-4 * sine * sp.cos(sp.pi * (a - b)) * sp.pi / length**2))
+        == 0
+    )
     assert sp.simplify(d2 - sp.diff(d1, a)) == 0
 
     # Chordal Matérn 3/2 on the side sine > 0, where abs is the identity.
@@ -271,7 +278,9 @@ def derive_inverse_distance() -> None:
     J = s * sp.diff(ux_f(x), x) * sp.diff(uy_f(y), y)
     expect = kk * (2 * J - 4 * L * R)
     assert sp.simplify(mixed - expect) == 0
-    print("Inverse-distance pullback: EE = k, GE = -2 k L, EG = 2 k R, GG = k (2 J - 4 L R)")
+    print(
+        "Inverse-distance pullback: EE = k, GE = -2 k L, EG = 2 k R, GG = k (2 J - 4 L R)"
+    )
 
     # Same-side Hessian of k with respect to x, one feature.
     d2u = sp.symbols("d2u", real=True)
@@ -279,23 +288,25 @@ def derive_inverse_distance() -> None:
     dq = 2 * s * delta * dux
     d2q = 2 * s * (dux**2 + delta * d2u)
     same = sp.simplify(k * dq**2 - k * d2q)
-    direct = sp.diff(kk, x, 2)
     # Compare structures by substituting functions of x.
     ux_poly = sp.Function("ux")
     kk2 = m * sp.exp(-s * (ux_poly(x) - uy) ** 2)
-    assert sp.simplify(
-        sp.diff(kk2, x, 2)
-        - (
-            kk2 * (2 * s * (ux_poly(x) - uy) * sp.diff(ux_poly(x), x)) ** 2
-            - kk2
-            * 2
-            * s
-            * (
-                sp.diff(ux_poly(x), x) ** 2
-                + (ux_poly(x) - uy) * sp.diff(ux_poly(x), x, 2)
+    assert (
+        sp.simplify(
+            sp.diff(kk2, x, 2)
+            - (
+                kk2 * (2 * s * (ux_poly(x) - uy) * sp.diff(ux_poly(x), x)) ** 2
+                - kk2
+                * 2
+                * s
+                * (
+                    sp.diff(ux_poly(x), x) ** 2
+                    + (ux_poly(x) - uy) * sp.diff(ux_poly(x), x, 2)
+                )
             )
         )
-    ) == 0
+        == 0
+    )
     print("Inverse-distance same-side Hessian matches the chain rule")
     _ = (left, right, jac, same)
 
@@ -307,7 +318,6 @@ def derive_additive_pair_weights() -> None:
     assert sp.simplify(sp.diff(k, delta) + s * delta * k) == 0
     # left coefficient of du_p is dk/du_p = dk/ddelta.
     assert sp.simplify(sp.diff(k, delta) - (-s * delta * k)) == 0
-    product = sp.diff(k, delta, 2) * -1  # d2k / du_p du_q = -d2k/ddelta^2
     # k depends on delta = u_p - u_q, so d2k/du_p du_q = -d2k/ddelta^2.
     assert sp.simplify(-sp.diff(k, delta, 2) - s * k * (1 - s * delta**2)) == 0
     # Log-length: s = exp(-2 v), dk/dv = k s delta^2.
@@ -331,12 +341,7 @@ def derive_environment_weights() -> None:
     value_gg = k * (a * t * 1 - a**2 * dL * dR * 1)
     deriv_gg = k * (a * t * (s - 2) - a**2 * dL * dR * (s - 4))
     assert sp.simplify(value_gg - k * (a * t - a**2 * dL * dR)) == 0
-    assert (
-        sp.simplify(
-            deriv_gg - k * (a * t * (s - 2) - a**2 * dL * dR * (s - 4))
-        )
-        == 0
-    )
+    assert sp.simplify(deriv_gg - k * (a * t * (s - 2) - a**2 * dL * dR * (s - 4))) == 0
     print("Environment SE weights: gradient factor s-2, product factor s-4")
 
 
@@ -357,8 +362,7 @@ def cse_report() -> None:
         "se_ee_l2": k * s * (s - 2),
         "se_ge_l2": -k * a * dL * q2,
         "se_eg_l2": k * a * dR * q2,
-        "se_gg_l2": k
-        * (a * t * q2 - a * a * dL * dR * (s * s - 10 * s + 16)),
+        "se_gg_l2": k * (a * t * q2 - a * a * dL * dR * (s * s - 10 * s + 16)),
     }
     raw, reduced = _cse_count(sp.Tuple(*blocks.values()))
     print(f"SE covarianceEntry bundle: ops {raw} -> CSE {reduced}")

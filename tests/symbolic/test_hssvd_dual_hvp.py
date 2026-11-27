@@ -86,7 +86,9 @@ def test_inverse_distance_pair_block_hessian_identity():
         assert sp.rem(num, r_sym**2 - r2, r_sym) == 0
 
     # Moving-frozen pair (vb = 0): action on moving atom a is pair_block * va.
-    frozen_hessian_va = (sp.hessian(phi, list(xa)) * va - pair_block * va).subs(r, r_sym)
+    frozen_hessian_va = (sp.hessian(phi, list(xa)) * va - pair_block * va).subs(
+        r, r_sym
+    )
     for e in frozen_hessian_va:
         num = sp.expand(sp.numer(sp.together(e)))
         assert sp.rem(num, r_sym**2 - r2, r_sym) == 0

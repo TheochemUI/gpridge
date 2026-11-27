@@ -8,9 +8,8 @@
 // step follows the canonical negative mode, so the number of gradient
 // evaluations must be the same library either way.
 
-#include <gtest/gtest.h>
-
 #include <dlfcn.h>
+#include <gtest/gtest.h>
 
 #include <cmath>
 #include <limits>
@@ -143,9 +142,9 @@ TEST(LapackSaddleCount, OpenBlasAndReferenceTakeTheSameSteps)
     void* linked_lib = dlopen("libgpr_optim.so", RTLD_NOW | RTLD_LOCAL);
     const dsyevr_t openblas =
         linked_lib == nullptr ? nullptr : symbolOf(linked_lib);
-    void* reference_lib = dlopen(
-        "/usr/lib/x86_64-linux-gnu/lapack/liblapack.so.3.12.0",
-        RTLD_NOW | RTLD_LOCAL);
+    void* reference_lib =
+        dlopen("/usr/lib/x86_64-linux-gnu/lapack/liblapack.so.3.12.0",
+               RTLD_NOW | RTLD_LOCAL);
     if (reference_lib == nullptr)
         reference_lib = dlopen("/usr/lib/x86_64-linux-gnu/liblapack.so.3",
                                RTLD_NOW | RTLD_LOCAL);

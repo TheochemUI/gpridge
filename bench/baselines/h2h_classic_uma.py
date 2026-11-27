@@ -140,7 +140,9 @@ def baker_endpoint_dir(data_root: Path, label: str) -> Path:
     return data_root / "baker" / "endpoints-uma" / label
 
 
-def discover_cells(data_root: Path, pt2_dir: Path, only: list[str] | None) -> list[dict]:
+def discover_cells(
+    data_root: Path, pt2_dir: Path, only: list[str] | None
+) -> list[dict]:
     """Pair packaged models with the endpoint files the tree actually has."""
     manifest = _load_manifest(data_root)
     packaged = {path.stem: path for path in sorted(pt2_dir.glob("*.pt2"))}
@@ -157,7 +159,11 @@ def discover_cells(data_root: Path, pt2_dir: Path, only: list[str] | None) -> li
             label for label in labels if label not in NAMED_CELLS
         ]
     for label in labels:
-        matches = [path for name, path in packaged.items() if _label_from_package(name) == label]
+        matches = [
+            path
+            for name, path in packaged.items()
+            if _label_from_package(name) == label
+        ]
         if len(matches) != 1:
             continue
         baker = baker_endpoint_dir(data_root, label)
@@ -255,7 +261,9 @@ def _counting(base):
             super().__init__()
             self.n_calls = 0
 
-        def calculate(self, atoms=None, properties=("energy",), system_changes=all_changes):
+        def calculate(
+            self, atoms=None, properties=("energy",), system_changes=all_changes
+        ):
             super().calculate(atoms, properties, system_changes)
             self.n_calls += 1
             base.calculate(atoms, properties, system_changes)
@@ -271,7 +279,9 @@ def _fmax(atoms) -> float:
     return float(np.sqrt((forces**2).sum(axis=1)).max())
 
 
-def gpridge_publication_args(cell, reactant_con, product_con, gprn: Path, seed: int, wall: int, fmax: float) -> list[str]:
+def gpridge_publication_args(
+    cell, reactant_con, product_con, gprn: Path, seed: int, wall: int, fmax: float
+) -> list[str]:
     """The v0.5.0 publication argv, with local paths.
 
     Baker matches ``results/gpridge-0.5.0-baker-r1/*/band/gprn.argv.json``.
@@ -394,7 +404,11 @@ def gpridge_publication_args(cell, reactant_con, product_con, gprn: Path, seed: 
         "1",
     ]
     if not birkholz:
-        args[args.index("--band-midpoint-certificate"):args.index("--band-midpoint-certificate")] = [
+        args[
+            args.index("--band-midpoint-certificate") : args.index(
+                "--band-midpoint-certificate"
+            )
+        ] = [
             "--mmf-handoff-policy",
             "gp-band-fallback",
         ]
@@ -416,7 +430,16 @@ def gpridge_publication_args(cell, reactant_con, product_con, gprn: Path, seed: 
     return args
 
 
-def run_gpridge(cell, reactant_con, product_con, scratch: Path, gprn: Path, seed: int, wall: int, fmax: float) -> dict:
+def run_gpridge(
+    cell,
+    reactant_con,
+    product_con,
+    scratch: Path,
+    gprn: Path,
+    seed: int,
+    wall: int,
+    fmax: float,
+) -> dict:
     work = scratch / "gpridge" / f"seed-{seed}"
     work.mkdir(parents=True, exist_ok=True)
     cmd = [
@@ -426,7 +449,9 @@ def run_gpridge(cell, reactant_con, product_con, scratch: Path, gprn: Path, seed
         "stdbuf",
         "-oL",
         "-eL",
-        *gpridge_publication_args(cell, reactant_con, product_con, gprn, seed, wall, fmax),
+        *gpridge_publication_args(
+            cell, reactant_con, product_con, gprn, seed, wall, fmax
+        ),
     ]
     env = child_env()
     env["OMP_NUM_THREADS"] = "2"
@@ -434,7 +459,10 @@ def run_gpridge(cell, reactant_con, product_con, scratch: Path, gprn: Path, seed
     env["MKL_NUM_THREADS"] = "2"
     env["TORCH_NUM_THREADS"] = "1"
     t0 = time.monotonic()
-    with (work / "stdout.txt").open("w") as stdout, (work / "stderr.txt").open("w") as stderr:
+    with (
+        (work / "stdout.txt").open("w") as stdout,
+        (work / "stderr.txt").open("w") as stderr,
+    ):
         proc = subprocess.run(
             cmd,
             cwd=work,
@@ -455,7 +483,9 @@ def run_gpridge(cell, reactant_con, product_con, scratch: Path, gprn: Path, seed
     return {
         "success": int(parsed["success"]),
         "wall_s": parsed["wall_s"] if parsed["wall_s"] is not None else timed,
-        "force_calls": parsed["force_calls"] if parsed["force_calls"] is not None else "",
+        "force_calls": parsed["force_calls"]
+        if parsed["force_calls"] is not None
+        else "",
         "note": note,
     }
 
@@ -463,7 +493,11 @@ def run_gpridge(cell, reactant_con, product_con, scratch: Path, gprn: Path, seed
 def band_maximum(scratch: Path, seed: int):
     """Highest-energy image of a converged gpridge band. None otherwise."""
     work = scratch / "gpridge" / f"seed-{seed}"
-    text = (work / "stdout.txt").read_text(errors="replace") if (work / "stdout.txt").is_file() else ""
+    text = (
+        (work / "stdout.txt").read_text(errors="replace")
+        if (work / "stdout.txt").is_file()
+        else ""
+    )
     if not _CONVERGED.findall(text) or _CONVERGED.findall(text)[-1] != "yes":
         return None
     match = re.search(r"Max-energy image index:\s*(\d+)", text)
@@ -477,7 +511,18 @@ def band_maximum(scratch: Path, seed: int):
         return None
 
 
-def run_sella(reactant, product, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int, guess=None, start: str = "linear_midpoint") -> dict:
+def run_sella(
+    reactant,
+    product,
+    scratch: Path,
+    seed: int,
+    wall: int,
+    fmax: float,
+    charge: int,
+    mult: int,
+    guess=None,
+    start: str = "linear_midpoint",
+) -> dict:
     from sella import Sella
 
     reactant = reactant.copy()
@@ -517,7 +562,16 @@ def run_sella(reactant, product, scratch: Path, seed: int, wall: int, fmax: floa
     }
 
 
-def _run_dimer_from_guess(guess, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int, start: str) -> dict:
+def _run_dimer_from_guess(
+    guess,
+    scratch: Path,
+    seed: int,
+    wall: int,
+    fmax: float,
+    charge: int,
+    mult: int,
+    start: str,
+) -> dict:
     """ASE order-1 dimer from one geometry. No freezing-string search."""
     from ase.mep.dimer import DimerControl, MinModeAtoms, MinModeTranslate
 
@@ -560,7 +614,18 @@ def _run_dimer_from_guess(guess, scratch: Path, seed: int, wall: int, fmax: floa
     }
 
 
-def run_dimer(reactant, product, scratch: Path, seed: int, wall: int, fmax: float, charge: int, mult: int, guess=None, start: str = "fsm_peak") -> dict:
+def run_dimer(
+    reactant,
+    product,
+    scratch: Path,
+    seed: int,
+    wall: int,
+    fmax: float,
+    charge: int,
+    mult: int,
+    guess=None,
+    start: str = "fsm_peak",
+) -> dict:
     """FSM-RIC then ASE dimer, same settings as uma_baker24_fsm_ric.py."""
     from ase.mep.dimer import DimerControl, MinModeAtoms, MinModeTranslate
     from mlfsm.cos import FreezingString
@@ -574,7 +639,9 @@ def run_dimer(reactant, product, scratch: Path, seed: int, wall: int, fmax: floa
     for atoms in (reactant, product):
         _stamp_charge(atoms, charge, mult)
     if guess is not None:
-        return _run_dimer_from_guess(guess, scratch, seed, wall, fmax, charge, mult, start)
+        return _run_dimer_from_guess(
+            guess, scratch, seed, wall, fmax, charge, mult, start
+        )
     t0 = time.monotonic()
     deadline = t0 + wall
     base = _uma_calculator()
@@ -676,16 +743,26 @@ def report(csv_path: Path) -> str:
         for method in ("gpridge", "sella", "dimer"):
             starts = []
             for row in rows:
-                if row["cell"] == cell and row["method"] == method and row.get("start", "") not in starts:
+                if (
+                    row["cell"] == cell
+                    and row["method"] == method
+                    and row.get("start", "") not in starts
+                ):
                     starts.append(row.get("start", ""))
             for start in starts:
                 group = [
                     row
                     for row in rows
-                    if row["cell"] == cell and row["method"] == method and row.get("start", "") == start
+                    if row["cell"] == cell
+                    and row["method"] == method
+                    and row.get("start", "") == start
                 ]
                 walls = [float(row["wall_s"]) for row in group if row["wall_s"] != ""]
-                calls = [float(row["force_calls"]) for row in group if row["force_calls"] != ""]
+                calls = [
+                    float(row["force_calls"])
+                    for row in group
+                    if row["force_calls"] != ""
+                ]
                 success = sum(int(row["success"]) for row in group)
                 wall = f"{statistics.median(walls):.3f}" if walls else ""
                 call = f"{statistics.median(calls):.1f}" if calls else ""
@@ -695,7 +772,22 @@ def report(csv_path: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _run_job(cell, reactant, product, reactant_con, product_con, scratch, args, seed, method, role, start, guess, csv_path, done) -> None:
+def _run_job(
+    cell,
+    reactant,
+    product,
+    reactant_con,
+    product_con,
+    scratch,
+    args,
+    seed,
+    method,
+    role,
+    start,
+    guess,
+    csv_path,
+    done,
+) -> None:
     key = (cell["label"], method, str(seed), start)
     if key in done:
         return
@@ -704,23 +796,49 @@ def _run_job(cell, reactant, product, reactant_con, product_con, scratch, args, 
     try:
         if method == "gpridge":
             result = run_gpridge(
-                cell, reactant_con, product_con, scratch, Path(args.gprn), seed, args.wall, args.fmax
+                cell,
+                reactant_con,
+                product_con,
+                scratch,
+                Path(args.gprn),
+                seed,
+                args.wall,
+                args.fmax,
             )
         elif method == "sella":
             result = run_sella(
-                reactant, product, scratch, seed, args.wall, args.fmax,
-                cell["charge"], cell["mult"], guess, start,
+                reactant,
+                product,
+                scratch,
+                seed,
+                args.wall,
+                args.fmax,
+                cell["charge"],
+                cell["mult"],
+                guess,
+                start,
             )
         elif method == "dimer":
             result = run_dimer(
-                reactant, product, scratch, seed, args.wall, args.fmax,
-                cell["charge"], cell["mult"], guess, start,
+                reactant,
+                product,
+                scratch,
+                seed,
+                args.wall,
+                args.fmax,
+                cell["charge"],
+                cell["mult"],
+                guess,
+                start,
             )
         else:
             print(f"unknown method {method}", file=sys.stderr)
             raise SystemExit(1)
     except Exception as exc:
-        print(f"fail {cell['label']} {method} seed {seed} {type(exc).__name__}", flush=True)
+        print(
+            f"fail {cell['label']} {method} seed {seed} {type(exc).__name__}",
+            flush=True,
+        )
         result = {
             "success": 0,
             "wall_s": time.monotonic() - t0,
@@ -771,11 +889,25 @@ def run(args: argparse.Namespace) -> int:
                 jobs.append(("gpridge", "band", "endpoints", None))
             # Primary uses this seed's converged band. Secondary keeps the old starts.
             # Built after gpridge so a band written in this seed is visible.
-            pending_competitors = [method for method in methods if method in ("sella", "dimer")]
+            pending_competitors = [
+                method for method in methods if method in ("sella", "dimer")
+            ]
             for method, role, start, guess in jobs:
                 _run_job(
-                    cell, reactant, product, reactant_con, product_con, scratch, args,
-                    seed, method, role, start, guess, csv_path, done,
+                    cell,
+                    reactant,
+                    product,
+                    reactant_con,
+                    product_con,
+                    scratch,
+                    args,
+                    seed,
+                    method,
+                    role,
+                    start,
+                    guess,
+                    csv_path,
+                    done,
                 )
             if not pending_competitors:
                 continue
@@ -783,13 +915,37 @@ def run(args: argparse.Namespace) -> int:
             for method in pending_competitors:
                 if guess is not None:
                     _run_job(
-                        cell, reactant, product, reactant_con, product_con, scratch, args,
-                        seed, method, "primary", "band_maximum", guess, csv_path, done,
+                        cell,
+                        reactant,
+                        product,
+                        reactant_con,
+                        product_con,
+                        scratch,
+                        args,
+                        seed,
+                        method,
+                        "primary",
+                        "band_maximum",
+                        guess,
+                        csv_path,
+                        done,
                     )
                 secondary = "linear_midpoint" if method == "sella" else "fsm_peak"
                 _run_job(
-                    cell, reactant, product, reactant_con, product_con, scratch, args,
-                    seed, method, "secondary", secondary, None, csv_path, done,
+                    cell,
+                    reactant,
+                    product,
+                    reactant_con,
+                    product_con,
+                    scratch,
+                    args,
+                    seed,
+                    method,
+                    "secondary",
+                    secondary,
+                    None,
+                    csv_path,
+                    done,
                 )
     if csv_path.is_file():
         print(report(csv_path), flush=True)
@@ -803,7 +959,9 @@ def main() -> int:
     parser.add_argument("--gprn", required=True)
     parser.add_argument("--scratch", required=True)
     parser.add_argument("--csv", required=True)
-    parser.add_argument("--cells", default=",".join(NAMED_CELLS), help="Comma labels, or 'all'.")
+    parser.add_argument(
+        "--cells", default=",".join(NAMED_CELLS), help="Comma labels, or 'all'."
+    )
     parser.add_argument("--seeds", default="0,1,2,3,4,5")
     parser.add_argument("--methods", default="gpridge,sella,dimer")
     parser.add_argument("--wall", type=int, default=WALL_DEFAULT)

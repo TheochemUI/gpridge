@@ -781,8 +781,7 @@ struct ContractColumnFunctor {
                 if (i < 0) continue;
                 const Sums u = in.sums(i, j);
                 const double k = in.m * Kokkos::exp(-u.t);
-                gamma += in.weight(i, j) *
-                         (ch > 0 ? 8.0 * k * u.A : -4.0 * k);
+                gamma += in.weight(i, j) * (ch > 0 ? 8.0 * k * u.A : -4.0 * k);
             }
         }
         sum_gamma(j, a) = gamma;
@@ -811,8 +810,8 @@ struct ContractPairFunctor {
         const int x = ci / 3;
         const int begin = in.rows.atom_offsets(x);
         const int end = in.rows.atom_offsets(x + 1);
-        const int shared = x == y ? -1
-                                  : in.rows.shared_pair(x * in.rows.atoms() + y);
+        const int shared =
+            x == y ? -1 : in.rows.shared_pair(x * in.rows.atoms() + y);
         if (x == y)
             for (int q = begin; q < end; ++q)
                 own_pair(i, q - begin) = 0.0;
@@ -823,14 +822,14 @@ struct ContractPairFunctor {
                     const index_type j = in.row_index(b, 3 * y + d);
                     if (j < 0) continue;
                     const Sums u = in.sums(i, j);
-                    const double wd = in.weight(i, j) *
-                                      (-4.0 * in.m * Kokkos::exp(-u.t));
+                    const double wd =
+                        in.weight(i, j) * (-4.0 * in.m * Kokkos::exp(-u.t));
                     if (x == y) {
                         for (int q = begin; q < end; ++q) {
                             const int p = in.rows.atom_pairs(q);
-                            own_pair(i, q - begin) +=
-                                wd * in.rows.derivative(i, p) *
-                                in.rows.derivative(j, p);
+                            own_pair(i, q - begin) += wd *
+                                                      in.rows.derivative(i, p) *
+                                                      in.rows.derivative(j, p);
                         }
                     } else {
                         other += wd * in.rows.derivative(i, shared) *
@@ -1350,15 +1349,13 @@ TotalTables<ExecSpace> total_tables(const ExecSpace& exec,
             "gpr::linalg::kokkos_joint::total_left_slope",
             Range(exec, 0, n1 * g2),
             detail::TotalSlopeFunctor<ExecSpace>{
-                rows1, rows2.q, hyper.inverse_squared_lengths, left, n1,
-                true});
+                rows1, rows2.q, hyper.inverse_squared_lengths, left, n1, true});
     if (detail::checked_product(n2, g1) != 0)
-        Kokkos::parallel_for(
-            "gpr::linalg::kokkos_joint::total_right_slope",
-            Range(exec, 0, n2 * g1),
-            detail::TotalSlopeFunctor<ExecSpace>{
-                rows2, rows1.q, hyper.inverse_squared_lengths, right, n2,
-                false});
+        Kokkos::parallel_for("gpr::linalg::kokkos_joint::total_right_slope",
+                             Range(exec, 0, n2 * g1),
+                             detail::TotalSlopeFunctor<ExecSpace>{
+                                 rows2, rows1.q, hyper.inverse_squared_lengths,
+                                 right, n2, false});
     t.total_t = distance;
     t.total_a = left;
     t.total_b = right;
@@ -1504,10 +1501,9 @@ void contract_kernel_derivatives(
     // contracted together: out has one length entry per group, the sum of
     // the entries of its types. The caller holds the lengths equal.
     const bool grouped = type_group.extent(0) != 0;
-    detail::require(!grouped ||
-                        (type_group.extent(0) ==
-                             static_cast<std::size_t>(hyper.types()) &&
-                         group_type.extent(0) != 0 && rows.indexed()),
+    detail::require(!grouped || (type_group.extent(0) ==
+                                     static_cast<std::size_t>(hyper.types()) &&
+                                 group_type.extent(0) != 0 && rows.indexed()),
                     "a group map needs one entry per type and indexed rows");
     const int n_out =
         grouped ? static_cast<int>(group_type.extent(0)) : hyper.types();
@@ -1541,15 +1537,13 @@ void contract_kernel_derivatives(
         const std::size_t rows_n = static_cast<std::size_t>(n);
         const std::size_t channels =
             3 * static_cast<std::size_t>(rows.atoms()) + 1;
-        Kokkos::View<index_type**, Kokkos::LayoutLeft,
-                     typename V::memory_space>
+        Kokkos::View<index_type**, Kokkos::LayoutLeft, typename V::memory_space>
             row_index(without("gpr contract row index"), geometries, channels);
         Kokkos::deep_copy(exec, row_index, index_type(-1));
-        Kokkos::parallel_for(
-            "gpr::linalg::kokkos_joint::contract_row_index",
-            Range(exec, 0, n),
-            detail::RowIndexFunctor<ExecSpace>{rows.geometry, rows.channel,
-                                               row_index});
+        Kokkos::parallel_for("gpr::linalg::kokkos_joint::contract_row_index",
+                             Range(exec, 0, n),
+                             detail::RowIndexFunctor<ExecSpace>{
+                                 rows.geometry, rows.channel, row_index});
         typename V::matrix sum_alpha(without("gpr contract alpha"), rows_n,
                                      geometries),
             sum_beta(without("gpr contract beta"), rows_n, geometries),
@@ -1563,18 +1557,23 @@ void contract_kernel_derivatives(
             by_geometry(without("gpr contract geometry"), geometries,
                         geometries);
         const detail::ContractInputs<ExecSpace> in{
-            rows,           W,
+            rows,
+            W,
             hyper.inverse_squared_lengths,
-            tables.total_t, tables.total_a,
-            tables.total_b, row_index,
-            hyper.magnitude, hyper.energy_constant,
-            eta,            n};
-        const index_type by_row = detail::checked_product(
-            n, static_cast<index_type>(geometries));
-        Kokkos::parallel_for(
-            "gpr::linalg::kokkos_joint::contract_rows", Range(exec, 0, by_row),
-            detail::ContractRowFunctor<ExecSpace>{in, sum_alpha, sum_beta,
-                                                  magnitude, constant});
+            tables.total_t,
+            tables.total_a,
+            tables.total_b,
+            row_index,
+            hyper.magnitude,
+            hyper.energy_constant,
+            eta,
+            n};
+        const index_type by_row =
+            detail::checked_product(n, static_cast<index_type>(geometries));
+        Kokkos::parallel_for("gpr::linalg::kokkos_joint::contract_rows",
+                             Range(exec, 0, by_row),
+                             detail::ContractRowFunctor<ExecSpace>{
+                                 in, sum_alpha, sum_beta, magnitude, constant});
         Kokkos::parallel_for(
             "gpr::linalg::kokkos_joint::contract_columns",
             Range(exec, 0, by_row),
@@ -1590,8 +1589,8 @@ void contract_kernel_derivatives(
             Range(exec, 0, static_cast<index_type>(geometries)),
             detail::ContractGeometryFunctor<ExecSpace>{rows.geometry, sum_alpha,
                                                        by_geometry});
-        typename V::matrix row_types(without("gpr contract row types"),
-                                     rows_n, static_cast<std::size_t>(n_out));
+        typename V::matrix row_types(without("gpr contract row types"), rows_n,
+                                     static_cast<std::size_t>(n_out));
         Kokkos::parallel_for(
             "gpr::linalg::kokkos_joint::contract_row_types",
             Range(exec, 0,
@@ -1599,12 +1598,11 @@ void contract_kernel_derivatives(
             detail::ContractRowTypeFunctor<ExecSpace>{
                 rows, slope_left, slope_right, sum_beta, sum_gamma, own_pair,
                 other_atom, type_group, row_types, n});
-        Kokkos::parallel_for(
-            "gpr::linalg::kokkos_joint::contract_types",
-            Kokkos::RangePolicy<ExecSpace>(exec, 0, n_out),
-            detail::ContractTypeFunctor<ExecSpace>{
-                hyper.inverse_squared_lengths, distance, by_geometry,
-                row_types, group_type, out});
+        Kokkos::parallel_for("gpr::linalg::kokkos_joint::contract_types",
+                             Kokkos::RangePolicy<ExecSpace>(exec, 0, n_out),
+                             detail::ContractTypeFunctor<ExecSpace>{
+                                 hyper.inverse_squared_lengths, distance,
+                                 by_geometry, row_types, group_type, out});
         const auto head =
             Kokkos::subview(out, std::pair<std::size_t, std::size_t>(0, 2));
         if (by_row == 0) {
@@ -1660,14 +1658,14 @@ void contract_kernel_derivatives(
     const int types = hyper.types();
     for (int begin = 0; begin == 0 || begin < types;
          begin += detail::contract_types_per_pass) {
-        const int end =
-            types < begin + detail::contract_types_per_pass
-                ? types
-                : begin + detail::contract_types_per_pass;
+        const int end = types < begin + detail::contract_types_per_pass
+                            ? types
+                            : begin + detail::contract_types_per_pass;
         f.head = begin == 0;
         f.g_begin = begin;
         f.g_end = end;
-        const std::size_t first = f.head ? 0 : 2 + static_cast<std::size_t>(begin);
+        const std::size_t first =
+            f.head ? 0 : 2 + static_cast<std::size_t>(begin);
         const std::size_t last = 2 + static_cast<std::size_t>(end);
         f.value_count = last - first;
         Kokkos::parallel_for(

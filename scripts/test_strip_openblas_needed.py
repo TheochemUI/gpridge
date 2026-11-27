@@ -67,7 +67,9 @@ def _exercise(donor: Path, root: Path) -> None:
     search = _run(["patchelf", "--print-rpath", str(target)])
     assert search.stdout.strip() == f"$ORIGIN:{foreign}", search.stdout
     dynamic = _run(["readelf", "-d", str(target)])
-    assert "(RPATH)" in dynamic.stdout and "(RUNPATH)" not in dynamic.stdout, dynamic.stdout
+    assert "(RPATH)" in dynamic.stdout and "(RUNPATH)" not in dynamic.stdout, (
+        dynamic.stdout
+    )
 
 
 def main() -> int:

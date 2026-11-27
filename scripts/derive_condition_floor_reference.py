@@ -18,11 +18,12 @@ exact rational arithmetic. Three binary64 values are printed per case:
 
 Run with --cpp to print the constants the C++ test pins.
 """
+
 import math
 import sys
 from fractions import Fraction
 
-EPS = 2.0 ** -52
+EPS = 2.0**-52
 
 
 def up(x: Fraction) -> float:
@@ -70,12 +71,25 @@ def directed_floor(sr, nobs):
 CASES = [
     (["0x1.c33a583504c3cp-2"], 4),
     (["0x1.c88467be4aeb6p+0", "0x1.764819c1f19cbp-2"], 40),
-    (["0x1.6d4246492be22p+1", "0x1.f4f1b2c109597p+0", "0x1.d0de0d8143b6fp+0",
-      "0x1.acbb8c862b658p-30"], 4),
-    (["0x1.0d7491d7d2317p+1", "0x1.65b2baec0a29ap+0", "0x1.a30f514a2ee09p-28"],
-     3),
-    (["0x1.d97bd59056820p+0", "0x1.8ed23fbdaa7dcp+0", "0x1.df12d465b8d3ep-1",
-      "0x1.4842ec03ba56bp-30"], 4),
+    (
+        [
+            "0x1.6d4246492be22p+1",
+            "0x1.f4f1b2c109597p+0",
+            "0x1.d0de0d8143b6fp+0",
+            "0x1.acbb8c862b658p-30",
+        ],
+        4,
+    ),
+    (["0x1.0d7491d7d2317p+1", "0x1.65b2baec0a29ap+0", "0x1.a30f514a2ee09p-28"], 3),
+    (
+        [
+            "0x1.d97bd59056820p+0",
+            "0x1.8ed23fbdaa7dcp+0",
+            "0x1.df12d465b8d3ep-1",
+            "0x1.4842ec03ba56bp-30",
+        ],
+        4,
+    ),
     (["0x1.e850450c581bbp+0", "0x1.1794b2c898faap+0"], 40),
 ]
 

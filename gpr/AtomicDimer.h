@@ -204,9 +204,9 @@ certifyDimerRelaxationCycle(const gpr::Coord& current,
     // The same cutoff the stable basis uses to separate singular values.
     // A step inside it is not a new direction of that basis.
     const double cutoff = std::sqrt(std::numeric_limits<double>::epsilon());
-    const double scale = std::max(
-        {1.0, step_norm, previous_norm, std::abs(curvature),
-         std::abs(previous_curvature)});
+    const double scale =
+        std::max({1.0, step_norm, previous_norm, std::abs(curvature),
+                  std::abs(previous_curvature)});
     return std::abs(curvature - previous_curvature) <= cutoff * scale &&
            (step - previous_step).norm() <= cutoff * scale;
 }
@@ -268,8 +268,8 @@ enum class DimerProposalGlobalizationAction {
 
 /// The posterior force is resolved when its variance is below the squared
 /// action scale. A non-finite variance is not resolved.
-[[nodiscard]] inline bool posteriorForceResolved(
-    double proposed_force_variance, double action_scale) noexcept
+[[nodiscard]] inline bool posteriorForceResolved(double proposed_force_variance,
+                                                 double action_scale) noexcept
 {
     if (!(std::isfinite(proposed_force_variance) &&
           proposed_force_variance >= 0.0))
@@ -282,8 +282,7 @@ enum class DimerProposalGlobalizationAction {
 /// clipped point is still unresolved. A resolved clip is already inside
 /// the model, so the surrogate keeps the bounded step.
 [[nodiscard]] inline bool measuredRadiusClipRequestsOracle(
-    bool clipped, double proposed_force_variance,
-    double action_scale) noexcept
+    bool clipped, double proposed_force_variance, double action_scale) noexcept
 {
     return clipped &&
            !posteriorForceResolved(proposed_force_variance, action_scale);
@@ -330,7 +329,8 @@ resolvedPointKeepsTheSurrogateWalk(DimerResidualGlobalizationAction action,
 /// either.
 [[nodiscard]] inline double rejectedTrialRadius(
     double shrunk, double displacement, double force_sigma, double curvature,
-    double prediction_error, double force_increase = std::numeric_limits<double>::quiet_NaN(),
+    double prediction_error,
+    double force_increase = std::numeric_limits<double>::quiet_NaN(),
     bool transverse_residual_exceeds_step = false) noexcept
 {
     if (!(std::isfinite(shrunk) && shrunk >= 0.0)) return shrunk;
@@ -361,7 +361,8 @@ resolvedPointKeepsTheSurrogateWalk(DimerResidualGlobalizationAction action,
         return std::isfinite(scale) && scale > 0.0 && std::isfinite(error) &&
                error >= 0.0 && error <= scale;
     };
-    if (!within(force_error, force_scale) || !within(energy_error, energy_scale))
+    if (!within(force_error, force_scale) ||
+        !within(energy_error, energy_scale))
         return configured;
     return std::max(configured, length_scale);
 }
@@ -888,8 +889,10 @@ public:
      * existing callers keep their values; use the gradient name, or negate
      * the result for the force.
      */
-    [[deprecated("returns the gradient; use getFinalGradientAtMidPoint()")]]
-    [[nodiscard]] inline Eigen::VectorXd getFinalForceAtMidPoint() const;
+    [[deprecated(
+        "returns the gradient; use "
+        "getFinalGradientAtMidPoint()")]] [[nodiscard]] inline Eigen::VectorXd
+    getFinalForceAtMidPoint() const;
 
     /**
      * @brief Return final force in the configured convergence norm.

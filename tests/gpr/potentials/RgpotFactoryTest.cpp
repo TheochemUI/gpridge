@@ -166,7 +166,8 @@ TEST(RgpotFactory, Cp2kReadsItsNativeArmAndNamesAMissingShim)
 }
 #endif
 
-#if (defined(RGPOT_HAS_UMA) || defined(RGPOT_HAS_METATOMIC)) && defined(GPR_SCHEMA_HAS_UMA_CONFIG)
+#if (defined(RGPOT_HAS_UMA) || defined(RGPOT_HAS_METATOMIC)) && \
+    defined(GPR_SCHEMA_HAS_UMA_CONFIG)
 TEST(RgpotFactory, TensorRuntimeUsesConfiguredCountsAndAcceptsRepeatedSetup)
 {
     capnp::MallocMessageBuilder message;

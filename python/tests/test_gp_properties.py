@@ -186,8 +186,7 @@ def test_energy_gradient_matches_central_difference(distance, rows):
         model, max(abs(plus_energy), abs(minus_energy), signal_scale)
     )
     roundoff = (
-        _UNIT_ROUNDOFF
-        * (abs(plus_energy) + abs(minus_energy) + 2.0 * signal_scale)
+        _UNIT_ROUNDOFF * (abs(plus_energy) + abs(minus_energy) + 2.0 * signal_scale)
         + 2.0 * prediction_error
     ) / half
     # predict returns ASE forces. The energy derivative is their negative.

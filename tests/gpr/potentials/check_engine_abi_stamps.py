@@ -78,9 +78,7 @@ def declaration_surface(path: Path) -> list[str]:
     parts: list[str] = []
     for match in re.finditer(r"(?m)^[ \t]*#define[ \t]+(\w+)[ \t]+(.+)$", text):
         parts.append(f"#define {match.group(1)} {_compact(match.group(2))}")
-    for match in re.finditer(
-        r"typedef struct\s*\{(.*?)\}\s*(\w+)\s*;", text, re.S
-    ):
+    for match in re.finditer(r"typedef struct\s*\{(.*?)\}\s*(\w+)\s*;", text, re.S):
         parts.append(f"struct {match.group(2)} {_compact(match.group(1))}")
     for match in re.finditer(r"typedef enum\s*\{(.*?)\}\s*(\w+)\s*;", text, re.S):
         parts.append(f"enum {match.group(2)} {_compact(match.group(1))}")
@@ -109,9 +107,7 @@ def declaration_mismatch(pinned: Path, host: Path) -> str:
             lineterm="",
         )
     )
-    return (
-        f"{host}: engine ABI declarations differ from {pinned}\n{diff}"
-    )
+    return f"{host}: engine ABI declarations differ from {pinned}\n{diff}"
 
 
 def stamp_macros(path: Path) -> tuple[int, int, int]:
@@ -156,8 +152,7 @@ def main() -> int:
         host = stamp_macros(Path(argv[3]))
         if host != expected:
             print(
-                f"{argv[3]}: stamp is {host}, pinned header {argv[2]} "
-                f"is {expected}",
+                f"{argv[3]}: stamp is {host}, pinned header {argv[2]} is {expected}",
                 file=sys.stderr,
             )
             return 1

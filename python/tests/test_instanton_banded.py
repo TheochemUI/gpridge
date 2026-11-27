@@ -1,6 +1,5 @@
 """Banded half-ring algebra against the dense determinants and solves of ring.py."""
 
-
 import numpy as np
 import pytest
 

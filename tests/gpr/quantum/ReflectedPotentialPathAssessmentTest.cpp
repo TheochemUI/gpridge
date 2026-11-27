@@ -16,8 +16,9 @@ void check(bool condition, const char* message)
 }
 void near(double actual, double expected, const char* message)
 {
-    check(std::abs(actual - expected) <= 2e-13 * std::max(1., std::abs(expected)),
-          message);
+    check(
+        std::abs(actual - expected) <= 2e-13 * std::max(1., std::abs(expected)),
+        message);
 }
 template <class Operation>
 void rejects(Operation operation, const char* message)
@@ -41,17 +42,19 @@ void geometryMatches(const PotentialPathResult& result,
         check((result.path[j].array() == half[index].array()).all(),
               "Assessment must preserve exact supplied mass coordinates");
         const V physical = metric.physical(half[index]);
-        check((result.physicalPath[j].array() == physical.array()).all(),
-              "Physical reconstruction must use the unchanged mass coordinates");
+        check(
+            (result.physicalPath[j].array() == physical.array()).all(),
+            "Physical reconstruction must use the unchanged mass coordinates");
     }
 }
 void noEvaluations(const PotentialPathResult& result)
 {
-    check(result.evaluations == 0 && result.batchEvaluations == 0 &&
-              result.hessianEvaluations == 0 &&
-              result.searchHessianEvaluations == 0 && result.iterations == 0 &&
-              result.acceptedSteps == 0 && result.fluctuationSegments.empty(),
-          "Assessment must not count evaluations, search steps or fluctuations");
+    check(
+        result.evaluations == 0 && result.batchEvaluations == 0 &&
+            result.hessianEvaluations == 0 &&
+            result.searchHessianEvaluations == 0 && result.iterations == 0 &&
+            result.acceptedSteps == 0 && result.fluctuationSegments.empty(),
+        "Assessment must not count evaluations, search steps or fluctuations");
 }
 }  // namespace
 
@@ -69,12 +72,13 @@ int main()
             return PotentialEvaluation{.125 + .5 * delta.dot(stiffness * delta),
                                        V(stiffness * delta)};
         };
-        const std::vector<V> half{
-            (V(2) << .3, -.7).finished(), (V(2) << -.4, .2).finished(),
-            (V(2) << .9, .8).finished()};
+        const std::vector<V> half{(V(2) << .3, -.7).finished(),
+                                  (V(2) << -.4, .2).finished(),
+                                  (V(2) << .9, .8).finished()};
         const auto original = half;
         std::vector<PotentialEvaluation> values;
-        for (const auto& q: half) values.push_back(quadratic(metric.physical(q)));
+        for (const auto& q: half)
+            values.push_back(quadratic(metric.physical(q)));
         PathConstraints zeroGauge;
         zeroGauge.target = V::Zero(0);
         zeroGauge.normals.assign(half.size(), M(2, 0));
@@ -84,15 +88,16 @@ int main()
         options.energyShift = .375;
         options.forceTolerance = 1e-12;
         options.maximumIterations = 0;
-        const auto assessed = assessReflectedPotentialPath(
-            half, metric, values, zeroGauge, options);
+        const auto assessed = assessReflectedPotentialPath(half, metric, values,
+                                                           zeroGauge, options);
         geometryMatches(assessed, half, metric);
         noEvaluations(assessed);
         check(!assessed.converged && !assessed.fullStationarityQualified &&
                   !assessed.conditionalStationarityQualified,
               "Nonstationary supplied values cannot qualify convergence");
         std::vector<V> full = half;
-        for (auto j = half.size(); j > 0; --j) full.push_back(half[j - 1]);
+        for (auto j = half.size(); j > 0; --j)
+            full.push_back(half[j - 1]);
         const double h = options.duration / full.size();
         double action = 0, force = 0;
         for (std::size_t j = 0; j < full.size(); ++j) {
@@ -107,9 +112,11 @@ int main()
             action += h * (value.energy - options.energyShift) +
                       (full[next] - full[j]).squaredNorm() / (2 * h);
             check((assessed.fullGradient[j] - residual).norm() < 1e-12,
-                  "Assessment gradients must match independent full-ring equations");
-            check((assessed.conditionalGradient[j] - residual).norm() < 1e-12,
-                  "Conditional residuals must retain the full supplied gradient");
+                  "Assessment gradients must match independent full-ring "
+                  "equations");
+            check(
+                (assessed.conditionalGradient[j] - residual).norm() < 1e-12,
+                "Conditional residuals must retain the full supplied gradient");
             near(assessed.energies[j], value.energy,
                  "Assessment must retain supplied physical energies");
         }
@@ -126,12 +133,14 @@ int main()
             return quadratic(x);
         };
         potential.hessian = [](const V&) -> M {
-            throw std::runtime_error("Zero-iteration comparison cannot request curvature");
+            throw std::runtime_error(
+                "Zero-iteration comparison cannot request curvature");
         };
         const auto optimized = optimizeReflectedPotentialPath(
             half, metric, potential, zeroGauge, options);
-        check(nativeCalls == half.size() && optimized.evaluations == nativeCalls,
-              "Zero-iteration optimizer comparison must count its native values");
+        check(
+            nativeCalls == half.size() && optimized.evaluations == nativeCalls,
+            "Zero-iteration optimizer comparison must count its native values");
         near(assessed.fullForce, optimized.fullForce,
              "Supplied-value and optimizer residuals must agree");
         near(assessed.action, optimized.action,
@@ -158,8 +167,10 @@ int main()
                   feasible.conditionalStationarityQualified &&
                   feasible.failure.empty(),
               "Feasible stationary supplied values must qualify convergence");
-        near(feasible.fullForce, 0., "Uniform quadratic minimum must have zero residual");
-        near(feasible.constraintResidual, 0., "Stationary gauge must be feasible");
+        near(feasible.fullForce, 0.,
+             "Uniform quadratic minimum must have zero residual");
+        near(feasible.constraintResidual, 0.,
+             "Stationary gauge must be feasible");
         near(feasible.action, options.duration * (.125 - options.energyShift),
              "Uniform stationary action must retain the physical energy shift");
         geometryMatches(feasible, stationary, metric);
@@ -173,9 +184,11 @@ int main()
                   !infeasible.conditionalStationarityQualified &&
                   !infeasible.failure.empty() &&
                   infeasible.fullForce <= options.forceTolerance,
-              "Gauge infeasibility must prevent convergence at a stationary potential");
+              "Gauge infeasibility must prevent convergence at a stationary "
+              "potential");
         near(infeasible.constraintResidual, .25,
-             "Assessment must measure the supplied gauge violation without projection");
+             "Assessment must measure the supplied gauge violation without "
+             "projection");
         near(infeasible.action, feasible.action,
              "Gauge assessment must not change the supplied action");
         geometryMatches(infeasible, stationary, metric);
@@ -183,47 +196,89 @@ int main()
 
         auto badValues = values;
         badValues.pop_back();
-        rejects([&] { assessReflectedPotentialPath(half, metric, badValues, zeroGauge, options); },
-                "Mismatched supplied value counts must be rejected");
+        rejects(
+            [&] {
+                assessReflectedPotentialPath(half, metric, badValues, zeroGauge,
+                                             options);
+            },
+            "Mismatched supplied value counts must be rejected");
         badValues = values;
         badValues[0].gradient = V::Zero(1);
-        rejects([&] { assessReflectedPotentialPath(half, metric, badValues, zeroGauge, options); },
-                "Mismatched physical gradient dimensions must be rejected");
+        rejects(
+            [&] {
+                assessReflectedPotentialPath(half, metric, badValues, zeroGauge,
+                                             options);
+            },
+            "Mismatched physical gradient dimensions must be rejected");
         badValues = values;
         badValues[0].energy = std::numeric_limits<double>::infinity();
-        rejects([&] { assessReflectedPotentialPath(half, metric, badValues, zeroGauge, options); },
-                "Nonfinite supplied energies must be rejected");
+        rejects(
+            [&] {
+                assessReflectedPotentialPath(half, metric, badValues, zeroGauge,
+                                             options);
+            },
+            "Nonfinite supplied energies must be rejected");
         badValues = values;
         badValues[0].gradient[0] = std::numeric_limits<double>::quiet_NaN();
-        rejects([&] { assessReflectedPotentialPath(half, metric, badValues, zeroGauge, options); },
-                "Nonfinite supplied gradients must be rejected");
+        rejects(
+            [&] {
+                assessReflectedPotentialPath(half, metric, badValues, zeroGauge,
+                                             options);
+            },
+            "Nonfinite supplied gradients must be rejected");
         auto badPath = half;
         badPath[0][0] = std::numeric_limits<double>::quiet_NaN();
-        rejects([&] { assessReflectedPotentialPath(badPath, metric, values, zeroGauge, options); },
-                "Nonfinite supplied coordinates must be rejected");
+        rejects(
+            [&] {
+                assessReflectedPotentialPath(badPath, metric, values, zeroGauge,
+                                             options);
+            },
+            "Nonfinite supplied coordinates must be rejected");
         auto badGauge = gauge;
         badGauge.normals[0](0, 0) *= 2.;
-        rejects([&] { assessReflectedPotentialPath(half, metric, values, badGauge, options); },
-                "Nonorthonormal gauge columns must be rejected");
+        rejects(
+            [&] {
+                assessReflectedPotentialPath(half, metric, values, badGauge,
+                                             options);
+            },
+            "Nonorthonormal gauge columns must be rejected");
         badGauge = zeroGauge;
         badGauge.normals[0] = M(1, 0);
-        rejects([&] { assessReflectedPotentialPath(half, metric, values, badGauge, options); },
-                "Mismatched gauge dimensions must be rejected");
+        rejects(
+            [&] {
+                assessReflectedPotentialPath(half, metric, values, badGauge,
+                                             options);
+            },
+            "Mismatched gauge dimensions must be rejected");
         auto badOptions = options;
         badOptions.retainQuadratic = true;
-        rejects([&] { assessReflectedPotentialPath(half, metric, values, zeroGauge, badOptions); },
-                "Fluctuation retention must be rejected by primitive assessment");
+        rejects(
+            [&] {
+                assessReflectedPotentialPath(half, metric, values, zeroGauge,
+                                             badOptions);
+            },
+            "Fluctuation retention must be rejected by primitive assessment");
         badOptions = options;
         badOptions.harmonicReferenceHessian = M::Identity(2, 2);
-        rejects([&] { assessReflectedPotentialPath(half, metric, values, zeroGauge, badOptions); },
-                "Reference-discretized actions must be rejected by primitive assessment");
+        rejects(
+            [&] {
+                assessReflectedPotentialPath(half, metric, values, zeroGauge,
+                                             badOptions);
+            },
+            "Reference-discretized actions must be rejected by primitive "
+            "assessment");
         badOptions = options;
         badOptions.duration = 0.;
-        rejects([&] { assessReflectedPotentialPath(half, metric, values, zeroGauge, badOptions); },
-                "Nonpositive duration must be rejected");
+        rejects(
+            [&] {
+                assessReflectedPotentialPath(half, metric, values, zeroGauge,
+                                             badOptions);
+            },
+            "Nonpositive duration must be rejected");
 
         std::cout << checks
-                  << " reflected supplied-value, full-ring, exact-coordinate and gauge checks pass\n";
+                  << " reflected supplied-value, full-ring, exact-coordinate "
+                     "and gauge checks pass\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

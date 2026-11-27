@@ -101,9 +101,7 @@ class DocExampleRunnerTest(unittest.TestCase):
             [sys.executable, str(ROOT / "scripts" / "run_doc_examples.py"), "--help"],
             text=True,
         )
-        self.assertIn(
-            "C, C++, Fortran and Rust blocks", " ".join(help_text.split())
-        )
+        self.assertIn("C, C++, Fortran and Rust blocks", " ".join(help_text.split()))
 
     def test_postprocessing_waits_for_an_unavailable_native_producer(self):
         result, output = self.run_page(

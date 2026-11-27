@@ -26,8 +26,7 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     exhaustedIterationBudget = false;
     completedIterations = 0;
     hessianVectorFallback = false;
-    if (settings.common.stop_requested &&
-        settings.common.stop_requested()) {
+    if (settings.common.stop_requested && settings.common.stop_requested()) {
         failedOptim = true;
         return;
     }
@@ -101,8 +100,7 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                                  : nullptr,
         &ctx, xt.get(), &ctrl, &params, &options, &report);
     completedIterations = static_cast<int>(report.steps);
-    if (settings.common.stop_requested &&
-        settings.common.stop_requested()) {
+    if (settings.common.stop_requested && settings.common.stop_requested()) {
         failedOptim = true;
         return;
     }

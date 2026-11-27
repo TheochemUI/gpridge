@@ -2528,10 +2528,10 @@ public:
         wall_clock_limit_ = std::move(limit);
         scg_opt_settings.common.stop_requested =
             wall_clock_limit_
-                ? std::function<bool()>(
-                      [limit = wall_clock_limit_, execution = backend_context_] {
-                          return optimizationDeadlineReached(limit, execution);
-                      })
+                ? std::function<bool()>([limit = wall_clock_limit_,
+                                         execution = backend_context_] {
+                      return optimizationDeadlineReached(limit, execution);
+                  })
                 : std::function<bool()>{};
     }
     /// Collective on the model's process group for distributed fitters.
@@ -5448,7 +5448,7 @@ protected:
     /// Kernel, constant and likelihood parameters the objective was
     /// evaluated at, to tie a gradient call to it.
     [[nodiscard]] Eigen::VectorXd objectiveParameterStamp() const;
-    EigenMatrix C;      // Auxiliary matrix
+    EigenMatrix C;  // Auxiliary matrix
     mutable EigenMatrix
         L;              // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;  // Auxiliary vector

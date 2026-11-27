@@ -1,6 +1,5 @@
 /* Smoke test for the installed gpr_optim C library. */
 #include <gpr/capi/gpr_optim_c.h>
-
 #include <stdio.h>
 
 int main(void)

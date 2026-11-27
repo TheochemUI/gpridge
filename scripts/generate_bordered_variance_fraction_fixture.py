@@ -23,9 +23,7 @@ def solve(matrix, rhs):
             rhs[row] -= multiplier * rhs[column]
     result = [Fraction(0) for _ in rhs]
     for row in range(size - 1, -1, -1):
-        value = rhs[row] - sum(
-            matrix[row][j] * result[j] for j in range(row + 1, size)
-        )
+        value = rhs[row] - sum(matrix[row][j] * result[j] for j in range(row + 1, size))
         result[row] = value / matrix[row][row]
     return result
 
@@ -40,8 +38,7 @@ def schur(kernel, cross, prior, sigma2):
     ]
     solution = solve(noisy, cross)
     return Fraction.from_float(prior) - sum(
-        Fraction.from_float(value) * weight
-        for value, weight in zip(cross, solution)
+        Fraction.from_float(value) * weight for value, weight in zip(cross, solution)
     )
 
 
@@ -63,7 +60,10 @@ def fixture():
         for left in points
     ]
     crosses = [
-        [math.exp(-0.5 * (point - (-0.1 + 0.35 * query)) ** 2 / 0.1) for point in points]
+        [
+            math.exp(-0.5 * (point - (-0.1 + 0.35 * query)) ** 2 / 0.1)
+            for point in points
+        ]
         for query in range(4)
     ]
     arrays["kExactRbfKernel"] = [value for row in kernel for value in row]
@@ -85,8 +85,7 @@ def fixture():
         result.append(bracket(schur(kernel, cross, kernel[column][column], 1e-4)))
 
     design = [
-        [math.sin(0.7 * (i + 1) * (mode + 1)) for mode in range(3)]
-        for i in range(10)
+        [math.sin(0.7 * (i + 1) * (mode + 1)) for mode in range(3)] for i in range(10)
     ]
     kernel = [
         [sum(left[k] * right[k] for k in range(3)) for right in design]
@@ -96,9 +95,7 @@ def fixture():
     for sigma2 in (1e-4, 1e-8):
         for column in range(2):
             cross = [row[column] for row in kernel]
-            result.append(
-                bracket(schur(kernel, cross, kernel[column][column], sigma2))
-            )
+            result.append(bracket(schur(kernel, cross, kernel[column][column], sigma2)))
 
     result.append(
         bracket(

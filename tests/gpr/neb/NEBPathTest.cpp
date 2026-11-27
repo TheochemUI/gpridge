@@ -1651,8 +1651,7 @@ TEST(NEBPathTest, SpringWeightScalesTheForceAndDropsOutAtZero)
     const double d_plus = std::sqrt(1.2 * 1.2 + w * 0.5 * 0.5);
     const double d_minus = std::sqrt(0.8 * 0.8 + w * 0.3 * 0.3);
     const double spring = k * (d_plus - d_minus);
-    const double restricted =
-        std::sqrt(tau(0) * tau(0) + w * tau(1) * tau(1));
+    const double restricted = std::sqrt(tau(0) * tau(0) + w * tau(1) * tau(1));
     EXPECT_NEAR(scaled.nebForce(1)(0),
                 perpendicular(0) + spring * tau(0) / restricted, 1e-12);
     EXPECT_NEAR(scaled.nebForce(1)(1),

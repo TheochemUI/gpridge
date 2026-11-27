@@ -3607,9 +3607,10 @@ struct MeasuredBandProposalAssessment {
 /// coordinate), or when that expected error is zero and the residual is
 /// not. The scale is the same maximum-likelihood factor as
 /// measuredVarianceCalibration, so the cut is one with no extra threshold.
-[[nodiscard]] bool driftAdvanceOutsidePosterior(
-    double force_error, double reported_force_variance, Eigen::Index dof,
-    double noise_variance);
+[[nodiscard]] bool driftAdvanceOutsidePosterior(double force_error,
+                                                double reported_force_variance,
+                                                Eigen::Index dof,
+                                                double noise_variance);
 
 /// Restore the outer's starting band only when that outer kept a certified
 /// drift, the contradicting oracle row is that band geometry, and the

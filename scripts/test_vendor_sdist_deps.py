@@ -55,7 +55,9 @@ class DependencyTestInputs(unittest.TestCase):
         self.assertFalse(fixture.exists(), fixture)
 
     def test_matching_stamp_with_missing_test_input_refreshes_wrap(self):
-        self.write("anneal.wrap", b"[wrap-git]\ndirectory = anneal\nrevision = pinned\n")
+        self.write(
+            "anneal.wrap", b"[wrap-git]\ndirectory = anneal\nrevision = pinned\n"
+        )
         checkout = self.write("anneal/.gpridge-wrap-revision", b"pinned\n").parent
         with patch.object(vendor, "remove_stale_wrap_redirects") as redirects:
             vendor.refresh_stale_wraps()

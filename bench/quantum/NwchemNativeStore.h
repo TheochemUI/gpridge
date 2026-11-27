@@ -391,7 +391,8 @@ public:
     {
         if (points.size() != curvature.size())
             throw std::invalid_argument(
-                "Native batch derivative requests and coordinates differ in count");
+                "Native batch derivative requests and coordinates differ in "
+                "count");
         std::vector<NativeValue> result(points.size());
         std::vector<std::exception_ptr> failures(points.size());
         std::atomic<std::size_t> next{};
@@ -403,8 +404,8 @@ public:
                     const auto index = next++;
                     if (index >= points.size()) break;
                     try {
-                        result[index] = compute(
-                            points[index], curvature[index], allowImported);
+                        result[index] = compute(points[index], curvature[index],
+                                                allowImported);
                     } catch (...) {
                         failures[index] = std::current_exception();
                     }

@@ -98,11 +98,10 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
             const double wall = std::chrono::duration<double>(
                                     std::chrono::steady_clock::now() - start)
                                     .count();
-            const double nested =
-                (linalg::teamSolveWallSeconds() - solve0) +
-                (linalg::teamFactorWallSeconds() - factor0) +
-                (PhaseTimers::eigensolve_seconds - eigen0) +
-                (PhaseTimers::assembly_seconds - kernel0);
+            const double nested = (linalg::teamSolveWallSeconds() - solve0) +
+                                  (linalg::teamFactorWallSeconds() - factor0) +
+                                  (PhaseTimers::eigensolve_seconds - eigen0) +
+                                  (PhaseTimers::assembly_seconds - kernel0);
             PhaseTimers::curvature_seconds += std::max(0.0, wall - nested);
         }
     } exclusive{curvature_start, solve0, factor0, eigen0, kernel0};

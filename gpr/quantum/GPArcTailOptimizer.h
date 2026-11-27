@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
-#include "GPBandNodeAcquisition.h"
-#include "ReflectionEvenBand.h"
 
 #include "ArcTailOptimizer.h"
 #include "FixedTimeArc.h"
+#include "GPBandNodeAcquisition.h"
+#include "ReflectionEvenBand.h"
 
 namespace gpr::quantum {
 struct GPArcTailOptions {
@@ -140,7 +140,7 @@ std::vector<Eigen::MatrixXd> gpArcTailSearchHessians(
 // Both native and model paths use the same fixed thermal period and exact
 // harmonic dwell. Model stationarity supplies proposals, never a rate or a
 // native convergence certificate. Every returned force remains training data.
-template <class Model,class Action>
+template <class Model, class Action>
 GPArcTailResult optimizeGPArcTail(
     const Action& action, const std::vector<Eigen::VectorXd>& initial,
     double duration, const PathConstraints& constraints,
@@ -157,44 +157,65 @@ GPArcTailResult optimizeGPArcTail(
             "Native callbacks and positive finite GP arc search scales are "
             "required");
     if (options.maximumLearningBatches &&
-        (!options.fixedTimeQuadrature || options.native.referenceForceGradient ||
+        (!options.fixedTimeQuadrature ||
+         options.native.referenceForceGradient ||
          options.learningBatchSize == 0))
-        throw std::invalid_argument("Band learning requires primitive fixed-time action and a positive batch size");
-    if(options.reflectionEvenProposals){
-        if(!options.fixedTimeQuadrature||options.native.referenceForceGradient)
-            throw std::invalid_argument("Outgoing reflection requires primitive fixed-time proposals");
-        if constexpr(requires{action.arcWeights();})
-            validateReflectionEvenBand(initial,action.arcWeights(),constraints,options.native.constraintTolerance);
-        else throw std::invalid_argument("Reflection search requires explicit imaginary-time links");
+        throw std::invalid_argument(
+            "Band learning requires primitive fixed-time action and a positive "
+            "batch size");
+    if (options.reflectionEvenProposals) {
+        if (!options.fixedTimeQuadrature ||
+            options.native.referenceForceGradient)
+            throw std::invalid_argument(
+                "Outgoing reflection requires primitive fixed-time proposals");
+        if constexpr (requires { action.arcWeights(); })
+            validateReflectionEvenBand(initial, action.arcWeights(),
+                                       constraints,
+                                       options.native.constraintTolerance);
+        else
+            throw std::invalid_argument(
+                "Reflection search requires explicit imaginary-time links");
     }
     GPArcTailResult result;
-    if(options.initialNativePoints.size()!=options.initialNativeValues.size()||
-       (!options.initialNativePoints.empty()&&initial.empty()))
-        throw std::invalid_argument("Matching initial native observations and a nonempty band required");
-    for(std::size_t i=0;i<options.initialNativePoints.size();++i)
-        if(options.initialNativePoints[i].size()!=initial.front().size()||
-           options.initialNativeValues[i].gradient.size()!=initial.front().size()||
-           !options.initialNativePoints[i].allFinite()||!options.initialNativeValues[i].gradient.allFinite()||
-           !std::isfinite(options.initialNativeValues[i].energy))
-            throw std::invalid_argument("Initial native observations must match the finite band metric");
-    if(!options.initialNativeTrialPoints.empty()){
-        if(!options.fixedTimeQuadrature||options.initialNativeTrialPoints.size()!=initial.size())
-            throw std::invalid_argument("A resumed native trial requires a complete fixed-time band");
-        for(const auto& point:options.initialNativeTrialPoints)
-            if(point.size()!=initial.front().size()||!point.allFinite())
-                throw std::invalid_argument("A resumed native trial must match the finite band metric");
-        if(options.reflectionEvenProposals){
-            if constexpr(requires{action.arcWeights();})
-                validateReflectionEvenBand(options.initialNativeTrialPoints,action.arcWeights(),constraints,options.native.constraintTolerance);
+    if (options.initialNativePoints.size() !=
+            options.initialNativeValues.size() ||
+        (!options.initialNativePoints.empty() && initial.empty()))
+        throw std::invalid_argument(
+            "Matching initial native observations and a nonempty band "
+            "required");
+    for (std::size_t i = 0; i < options.initialNativePoints.size(); ++i)
+        if (options.initialNativePoints[i].size() != initial.front().size() ||
+            options.initialNativeValues[i].gradient.size() !=
+                initial.front().size() ||
+            !options.initialNativePoints[i].allFinite() ||
+            !options.initialNativeValues[i].gradient.allFinite() ||
+            !std::isfinite(options.initialNativeValues[i].energy))
+            throw std::invalid_argument(
+                "Initial native observations must match the finite band "
+                "metric");
+    if (!options.initialNativeTrialPoints.empty()) {
+        if (!options.fixedTimeQuadrature ||
+            options.initialNativeTrialPoints.size() != initial.size())
+            throw std::invalid_argument(
+                "A resumed native trial requires a complete fixed-time band");
+        for (const auto& point: options.initialNativeTrialPoints)
+            if (point.size() != initial.front().size() || !point.allFinite())
+                throw std::invalid_argument(
+                    "A resumed native trial must match the finite band metric");
+        if (options.reflectionEvenProposals) {
+            if constexpr (requires { action.arcWeights(); })
+                validateReflectionEvenBand(options.initialNativeTrialPoints,
+                                           action.arcWeights(), constraints,
+                                           options.native.constraintTolerance);
         }
     }
-    auto initialRequiredPoints=options.initialNativePoints;
-    auto initialRequiredValues=options.initialNativeValues;
-    std::vector<Eigen::VectorXd> observedPoints=initialRequiredPoints;
-    std::vector<PotentialEvaluation> observedValues=initialRequiredValues;
-    bool initialMandatory=!observedPoints.empty();
-    if(initialMandatory)model.addObservations(observedPoints,observedValues);
-    result.initialNativeObservations=observedPoints.size();
+    auto initialRequiredPoints = options.initialNativePoints;
+    auto initialRequiredValues = options.initialNativeValues;
+    std::vector<Eigen::VectorXd> observedPoints = initialRequiredPoints;
+    std::vector<PotentialEvaluation> observedValues = initialRequiredValues;
+    bool initialMandatory = !observedPoints.empty();
+    if (initialMandatory) model.addObservations(observedPoints, observedValues);
+    result.initialNativeObservations = observedPoints.size();
     auto observe = [&](const std::vector<Eigen::VectorXd>& q) {
         auto values = potential.evaluate(q);
         if (values.size() != q.size())
@@ -218,8 +239,10 @@ GPArcTailResult optimizeGPArcTail(
     measuredOptions.maximumIterations = 0;
     auto measure = [&](const auto& q, double t) {
         auto state = options.fixedTimeQuadrature
-            ? optimizeFixedTimeArc(action, q, t, constraints, owned, measuredOptions)
-            : optimizeArcTail(action, q, t, constraints, owned, measuredOptions);
+                         ? optimizeFixedTimeArc(action, q, t, constraints,
+                                                owned, measuredOptions)
+                         : optimizeArcTail(action, q, t, constraints, owned,
+                                           measuredOptions);
         result.physicalHessianActions += state.physicalHessianActionEvaluations;
         return state;
     };
@@ -229,10 +252,12 @@ GPArcTailResult optimizeGPArcTail(
                                  ? state.fullForce
                                  : state.conditionalForce;
         return std::hypot(
-            std::hypot(force * state.arcDuration /
-                           (referenceDuration * options.native.forceTolerance),
-                       options.fixedTimeQuadrature ? 0. :
-                           state.energyResidual / options.native.energyTolerance),
+            std::hypot(
+                force * state.arcDuration /
+                    (referenceDuration * options.native.forceTolerance),
+                options.fixedTimeQuadrature
+                    ? 0.
+                    : state.energyResidual / options.native.energyTolerance),
             state.constraintResidual / options.native.constraintTolerance);
     };
     result.native = measure(initial, duration);
@@ -244,18 +269,22 @@ GPArcTailResult optimizeGPArcTail(
         if (retain) retain(result);
     };
     publish();
-    if(!result.native.converged&&!options.initialNativeTrialPoints.empty()){
-        auto trial=measure(options.initialNativeTrialPoints,duration);
+    if (!result.native.converged && !options.initialNativeTrialPoints.empty()) {
+        auto trial = measure(options.initialNativeTrialPoints, duration);
         ++result.resumedNativeTrials;
-        if(trial.converged||merit(trial,duration)<merit(result.native,duration)){
-            trial.acceptedSteps=result.native.acceptedSteps+1;
-            result.native=std::move(trial);
-            initialMandatory=false;
+        if (trial.converged ||
+            merit(trial, duration) < merit(result.native, duration)) {
+            trial.acceptedSteps = result.native.acceptedSteps + 1;
+            result.native = std::move(trial);
+            initialMandatory = false;
             ++result.acceptedResumedNativeTrials;
-        }else{
-            initialRequiredPoints.insert(initialRequiredPoints.end(),trial.path.begin(),trial.path.end());
-            initialRequiredValues.insert(initialRequiredValues.end(),trial.native.begin(),trial.native.end());
-            initialMandatory=true;
+        } else {
+            initialRequiredPoints.insert(initialRequiredPoints.end(),
+                                         trial.path.begin(), trial.path.end());
+            initialRequiredValues.insert(initialRequiredValues.end(),
+                                         trial.native.begin(),
+                                         trial.native.end());
+            initialMandatory = true;
             ++result.rejectedProposals;
         }
         publish();
@@ -267,37 +296,67 @@ GPArcTailResult optimizeGPArcTail(
         double radius = options.maximumProposalDisplacement;
         bool accepted = false;
         using LearningSample = std::pair<Eigen::VectorXd, PotentialEvaluation>;
-        std::vector<std::optional<LearningSample>> latestLearning(initial.size());
+        std::vector<std::optional<LearningSample>> latestLearning(
+            initial.size());
         std::size_t learningBatches = 0;
         for (std::size_t attempt = 0; attempt < options.maximumAttempts;) {
             auto fittingPoints = result.native.path;
             auto fittingValues = result.native.native;
-            if(options.maximumLearningBatches || initialMandatory ||
-               std::any_of(latestLearning.begin(),latestLearning.end(),
-                           [](const auto& sample){return sample.has_value();})){
-                fittingPoints.clear(); fittingValues.clear();
-                auto append=[&](const auto& point,const auto& value){
-                    if(std::none_of(fittingPoints.begin(),fittingPoints.end(),[&](const auto& q){return sameGPBandPoint(q,point);})){fittingPoints.push_back(point);fittingValues.push_back(value);}
+            if (options.maximumLearningBatches || initialMandatory ||
+                std::any_of(
+                    latestLearning.begin(), latestLearning.end(),
+                    [](const auto& sample) { return sample.has_value(); })) {
+                fittingPoints.clear();
+                fittingValues.clear();
+                auto append = [&](const auto& point, const auto& value) {
+                    if (std::none_of(fittingPoints.begin(), fittingPoints.end(),
+                                     [&](const auto& q) {
+                                         return sameGPBandPoint(q, point);
+                                     })) {
+                        fittingPoints.push_back(point);
+                        fittingValues.push_back(value);
+                    }
                 };
-                for(std::size_t j=0;j<result.native.path.size();++j)append(result.native.path[j],result.native.native[j]);
-                if(initialMandatory)for(std::size_t j=0;j<initialRequiredPoints.size();++j)
-                    append(initialRequiredPoints[j],initialRequiredValues[j]);
-                for(const auto& sample:latestLearning)if(sample)append(sample->first,sample->second);
+                for (std::size_t j = 0; j < result.native.path.size(); ++j)
+                    append(result.native.path[j], result.native.native[j]);
+                if (initialMandatory)
+                    for (std::size_t j = 0; j < initialRequiredPoints.size();
+                         ++j)
+                        append(initialRequiredPoints[j],
+                               initialRequiredValues[j]);
+                for (const auto& sample: latestLearning)
+                    if (sample) append(sample->first, sample->second);
             }
-            if(options.maximumTrainingSites){
-                if constexpr(requires{model.refitLocal(result.native.path,result.native.native,std::size_t{});})
-                    model.refitLocal(fittingPoints,fittingValues,
-                        std::max(options.maximumTrainingSites,fittingPoints.size()));
-                else throw std::invalid_argument("The GP model does not support bounded local fitting");
-            }else model.refit(observedPoints, observedValues);
+            if (options.maximumTrainingSites) {
+                if constexpr (requires {
+                                  model.refitLocal(result.native.path,
+                                                   result.native.native,
+                                                   std::size_t{});
+                              })
+                    model.refitLocal(fittingPoints, fittingValues,
+                                     std::max(options.maximumTrainingSites,
+                                              fittingPoints.size()));
+                else
+                    throw std::invalid_argument(
+                        "The GP model does not support bounded local fitting");
+            } else
+                model.refit(observedPoints, observedValues);
             ++result.refits;
-            if constexpr(requires{model.fittedObservations();})
-                result.fittedObservations=model.fittedObservations();
-            if(options.maximumConditionedArchiveSites){
-                if constexpr(requires{model.conditionArchivedAround(result.native.path,std::size_t{});})
-                    result.conditionedArchiveObservations=model.conditionArchivedAround(
-                        result.native.path,options.maximumConditionedArchiveSites);
-                else throw std::invalid_argument("The GP model does not support archived native conditioning");
+            if constexpr (requires { model.fittedObservations(); })
+                result.fittedObservations = model.fittedObservations();
+            if (options.maximumConditionedArchiveSites) {
+                if constexpr (requires {
+                                  model.conditionArchivedAround(
+                                      result.native.path, std::size_t{});
+                              })
+                    result.conditionedArchiveObservations =
+                        model.conditionArchivedAround(
+                            result.native.path,
+                            options.maximumConditionedArchiveSites);
+                else
+                    throw std::invalid_argument(
+                        "The GP model does not support archived native "
+                        "conditioning");
             }
             ArcTailPotential surrogate;
             surrogate.evaluate = [&](const auto& q) {
@@ -310,13 +369,16 @@ GPArcTailResult optimizeGPArcTail(
                     result);
             };
             auto inner = options.native;
-            inner.reflectionEvenPath=options.reflectionEvenProposals;
+            inner.reflectionEvenPath = options.reflectionEvenProposals;
             inner.maximumIterations = options.innerIterations;
-            const auto proposal = options.fixedTimeQuadrature
-                ? optimizeFixedTimeArc(action, result.native.path, result.native.arcDuration,
-                    constraints, surrogate, inner, {}, radius)
-                : optimizeArcTail(action, result.native.path, result.native.arcDuration,
-                    constraints, surrogate, inner);
+            const auto proposal =
+                options.fixedTimeQuadrature
+                    ? optimizeFixedTimeArc(
+                          action, result.native.path, result.native.arcDuration,
+                          constraints, surrogate, inner, {}, radius)
+                    : optimizeArcTail(action, result.native.path,
+                                      result.native.arcDuration, constraints,
+                                      surrogate, inner);
             double displacement = 0;
             for (std::size_t j = 0; j < proposal.path.size(); ++j)
                 displacement =
@@ -336,65 +398,103 @@ GPArcTailResult optimizeGPArcTail(
             auto candidate = result.native.path;
             for (std::size_t j = 0; j < candidate.size(); ++j)
                 candidate[j] += fraction * (proposal.path[j] - candidate[j]);
-            const double candidateDuration=result.native.arcDuration+fraction*dt;
-            if(options.reflectionEvenProposals){
-                result.maximumReflectionCorrection=std::max(result.maximumReflectionCorrection,
-                    projectReflectionEvenBand(candidate));
+            const double candidateDuration =
+                result.native.arcDuration + fraction * dt;
+            if (options.reflectionEvenProposals) {
+                result.maximumReflectionCorrection =
+                    std::max(result.maximumReflectionCorrection,
+                             projectReflectionEvenBand(candidate));
                 ++result.reflectedProposals;
             }
-            if(learningBatches<options.maximumLearningBatches){
-                if constexpr(requires{action.arcWeights();model.posteriorPointVariance(candidate).front().massGradientTrace;}){
-                    const auto uncertainty=model.posteriorPointVariance(candidate);
-                    if(uncertainty.size()!=candidate.size())throw std::runtime_error("Band variance batch dimensions differ");
+            if (learningBatches < options.maximumLearningBatches) {
+                if constexpr (requires {
+                                  action.arcWeights();
+                                  model.posteriorPointVariance(candidate)
+                                      .front()
+                                      .massGradientTrace;
+                              }) {
+                    const auto uncertainty =
+                        model.posteriorPointVariance(candidate);
+                    if (uncertainty.size() != candidate.size())
+                        throw std::runtime_error(
+                            "Band variance batch dimensions differ");
                     std::vector<double> trace;
-                    for(const auto& item:uncertainty)trace.push_back(item.massGradientTrace);
-                    Eigen::VectorXd weights=Eigen::VectorXd::Zero(candidate.size());
-                    const auto& links=action.arcWeights();
-                    if(links.size()+1!=candidate.size())throw std::runtime_error("Band acquisition action dimensions differ");
-                    for(std::size_t j=0;j<links.size();++j){const double w=.5*candidateDuration*links[j];weights[j]+=w;weights[j+1]+=w;}
-                    const auto selected=selectGPBandNodes(candidate,trace,weights,observedPoints,options.learningBatchSize);
-                    if(!selected.empty()){
+                    for (const auto& item: uncertainty)
+                        trace.push_back(item.massGradientTrace);
+                    Eigen::VectorXd weights =
+                        Eigen::VectorXd::Zero(candidate.size());
+                    const auto& links = action.arcWeights();
+                    if (links.size() + 1 != candidate.size())
+                        throw std::runtime_error(
+                            "Band acquisition action dimensions differ");
+                    for (std::size_t j = 0; j < links.size(); ++j) {
+                        const double w = .5 * candidateDuration * links[j];
+                        weights[j] += w;
+                        weights[j + 1] += w;
+                    }
+                    const auto selected = selectGPBandNodes(
+                        candidate, trace, weights, observedPoints,
+                        options.learningBatchSize);
+                    if (!selected.empty()) {
                         std::vector<Eigen::VectorXd> queries;
-                        for(const auto& item:selected)queries.push_back(candidate[item.node]);
-                        const auto values=observe(queries);
-                        for(std::size_t j=0;j<selected.size();++j)latestLearning[selected[j].node]=LearningSample{queries[j],values[j]};
-                        ++learningBatches;++result.learningBatches;result.learningNativeValues+=queries.size();
+                        for (const auto& item: selected)
+                            queries.push_back(candidate[item.node]);
+                        const auto values = observe(queries);
+                        for (std::size_t j = 0; j < selected.size(); ++j)
+                            latestLearning[selected[j].node] =
+                                LearningSample{queries[j], values[j]};
+                        ++learningBatches;
+                        ++result.learningBatches;
+                        result.learningNativeValues += queries.size();
                         publish();
                         continue;
                     }
-                }else throw std::invalid_argument("Band learning requires mass-gradient posterior variance");
+                } else
+                    throw std::invalid_argument(
+                        "Band learning requires mass-gradient posterior "
+                        "variance");
             }
-            const bool useAgreement=options.native.indexOneSearch&&options.fixedTimeQuadrature;
-            double predictedChange=0;
-            if(useAgreement){
-                auto predictedAction=[&](const auto& q,double duration){
-                    const auto values=surrogate.evaluate(q);
-                    const auto correction=prepareArcTailForceGradient(action,q,duration,
-                        values,surrogate,options.native,surrogate.evaluate);
-                    return evaluateArcTailForceGradient(action,q,values,duration,correction).action;
+            const bool useAgreement =
+                options.native.indexOneSearch && options.fixedTimeQuadrature;
+            double predictedChange = 0;
+            if (useAgreement) {
+                auto predictedAction = [&](const auto& q, double duration) {
+                    const auto values = surrogate.evaluate(q);
+                    const auto correction = prepareArcTailForceGradient(
+                        action, q, duration, values, surrogate, options.native,
+                        surrogate.evaluate);
+                    return evaluateArcTailForceGradient(action, q, values,
+                                                        duration, correction)
+                        .action;
                 };
-                const auto predictedCurrent=predictedAction(result.native.path,result.native.arcDuration);
-                const auto predictedNext=predictedAction(candidate,candidateDuration);
-                predictedChange=predictedNext-predictedCurrent;
+                const auto predictedCurrent = predictedAction(
+                    result.native.path, result.native.arcDuration);
+                const auto predictedNext =
+                    predictedAction(candidate, candidateDuration);
+                predictedChange = predictedNext - predictedCurrent;
             }
             // Native observations invalidate a fitted model. The prediction
             // belongs to the fit that proposed this displacement.
-            auto next=measure(candidate,candidateDuration);
-            const bool agreement=useAgreement&&arcActionChangeAgrees(
-                next.evaluation.action-result.native.evaluation.action,
-                predictedChange,result.native.evaluation.action);
+            auto next = measure(candidate, candidateDuration);
+            const bool agreement =
+                useAgreement &&
+                arcActionChangeAgrees(
+                    next.evaluation.action - result.native.evaluation.action,
+                    predictedChange, result.native.evaluation.action);
             if (merit(next, result.native.arcDuration) <
-                merit(result.native, result.native.arcDuration)||agreement) {
+                    merit(result.native, result.native.arcDuration) ||
+                agreement) {
                 next.acceptedSteps = result.native.acceptedSteps + 1;
                 result.native = std::move(next);
-                initialMandatory=false;
+                initialMandatory = false;
                 accepted = true;
                 publish();
                 break;
             }
             // Rejected native bands are mandatory observations in local refits.
-            for(std::size_t j=0;j<next.path.size();++j)
-                latestLearning[j]=LearningSample{next.path[j],next.native[j]};
+            for (std::size_t j = 0; j < next.path.size(); ++j)
+                latestLearning[j] =
+                    LearningSample{next.path[j], next.native[j]};
             ++result.rejectedProposals;
             ++attempt;
             radius *= .5;

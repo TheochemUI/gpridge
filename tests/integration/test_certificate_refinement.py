@@ -57,7 +57,9 @@ def _central_stencil(atoms, displacement=0.01):
     }
 
 
-def test_driver_analysis_and_validator_agree_on_stored_probes(tmp_path, monkeypatch, capsys):
+def test_driver_analysis_and_validator_agree_on_stored_probes(
+    tmp_path, monkeypatch, capsys
+):
     atoms = _atoms()
     coarse = analyze_saddle(atoms)
     assert coarse["n_imaginary"] == 1

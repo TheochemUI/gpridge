@@ -123,9 +123,7 @@ def test_engine_answers_a_cold_query_from_the_oracle():
 def _cu2(bond):
     from ase import Atoms
 
-    return Atoms(
-        "Cu2", positions=[[0.0, 0.0, 0.0], [bond, 0.0, 0.0]], cell=[12.0] * 3
-    )
+    return Atoms("Cu2", positions=[[0.0, 0.0, 0.0], [bond, 0.0, 0.0]], cell=[12.0] * 3)
 
 
 def test_dimer_runs_from_the_installed_package():

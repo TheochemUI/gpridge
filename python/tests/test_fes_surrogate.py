@@ -161,16 +161,16 @@ def test_rate_report_brackets_the_kramers_langer_rate(trained):
 def test_rate_without_a_saddle_does_not_converge(trained):
     uphill = np.array([[-1.0, 0.0], [-1.0, 0.4], [-1.0, 0.8]])
     with pytest.raises(NotConvergedError):
-        trained.rate_path(uphill, 0, 2, beta=4.0, diffusion=[1.0, 1.0], posterior_samples=64)
+        trained.rate_path(
+            uphill, 0, 2, beta=4.0, diffusion=[1.0, 1.0], posterior_samples=64
+        )
     with pytest.raises(InvalidArgumentError):
         trained.rate_path(PATH, 0, 8, beta=0.0, diffusion=[1.0, 1.0])
 
 
 def test_rate_takes_one_diffusion_per_variable(trained):
     unit = trained.rate_path(PATH, 0, 8, beta=4.0, diffusion=[1.0, 1.0], seed=5)
-    anisotropic = trained.rate_path(
-        PATH, 0, 8, beta=4.0, diffusion=[3.0, 0.25], seed=5
-    )
+    anisotropic = trained.rate_path(PATH, 0, 8, beta=4.0, diffusion=[3.0, 0.25], seed=5)
     assert anisotropic.rate_mean == pytest.approx(3.0 * unit.rate_mean, rel=1e-3)
     with pytest.raises(ValueError):
         trained.rate_path(PATH, 0, 8, beta=4.0, diffusion=1.0)
@@ -224,13 +224,18 @@ def test_gradient_noise_follows_the_unit_of_each_variable(grid):
                 query * np.array([1.0, factor]),
             ),
         ):
-            fes = FreeEnergySurrogate(2, ard=True, max_iter=max_iter,
-                                      tol_func=1e-12, tol_sol=1e-12)
-            fes.train(points, well(grid), F_noise_var=np.full(len(grid), 1e-4),
-                      grad_F=gradients, grad_noise_var=noise)
+            fes = FreeEnergySurrogate(
+                2, ard=True, max_iter=max_iter, tol_func=1e-12, tol_sol=1e-12
+            )
+            fes.train(
+                points,
+                well(grid),
+                F_noise_var=np.full(len(grid), 1e-4),
+                grad_F=gradients,
+                grad_noise_var=noise,
+            )
             means.append(fes.predict(at)[0])
-        np.testing.assert_allclose(means[1], means[0], rtol=tolerance,
-                                   atol=tolerance)
+        np.testing.assert_allclose(means[1], means[0], rtol=tolerance, atol=tolerance)
 
 
 def test_gradient_noise_variance_needs_one_entry_per_variable(grid):
@@ -239,12 +244,20 @@ def test_gradient_noise_variance_needs_one_entry_per_variable(grid):
     with pytest.raises(InvalidArgumentError):
         FreeEnergySurrogate(2, gradient_noise_variance=[1e-4, -1.0])
     loose = FreeEnergySurrogate(2, gradient_noise_variance=[1e-6, 1e2])
-    loose.train(grid, well(grid), F_noise_var=np.full(len(grid), 1e-6),
-                grad_F=well_gradient(grid),
-                grad_noise_var=np.full(grid.shape, 1e-6))
+    loose.train(
+        grid,
+        well(grid),
+        F_noise_var=np.full(len(grid), 1e-6),
+        grad_F=well_gradient(grid),
+        grad_noise_var=np.full(grid.shape, 1e-6),
+    )
     default = FreeEnergySurrogate(2)
-    default.train(grid, well(grid), F_noise_var=np.full(len(grid), 1e-6),
-                  grad_F=well_gradient(grid),
-                  grad_noise_var=np.full(grid.shape, 1e-6))
+    default.train(
+        grid,
+        well(grid),
+        F_noise_var=np.full(len(grid), 1e-6),
+        grad_F=well_gradient(grid),
+        grad_noise_var=np.full(grid.shape, 1e-6),
+    )
     at = np.array([[0.3, 0.55]])
     assert loose.predict(at)[0][0] != default.predict(at)[0][0]

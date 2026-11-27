@@ -62,9 +62,7 @@ class RateReport:
 def _rows(name: str, value: ArrayLike, dimension: int) -> NDArray[np.float64]:
     array = np.ascontiguousarray(value, dtype=np.float64)
     if array.ndim != 2 or array.shape[1] != dimension:
-        raise ValueError(
-            f"{name} must have shape (n, {dimension}), got {array.shape}"
-        )
+        raise ValueError(f"{name} must have shape (n, {dimension}), got {array.shape}")
     return array
 
 
@@ -196,7 +194,9 @@ class FreeEnergySurrogate:
 
     def predict(
         self, s: ArrayLike, *, with_gradient: bool = False, with_variance: bool = False
-    ) -> tuple[NDArray[np.float64], NDArray[np.float64] | None, NDArray[np.float64] | None]:
+    ) -> tuple[
+        NDArray[np.float64], NDArray[np.float64] | None, NDArray[np.float64] | None
+    ]:
         """Posterior mean of :math:`F`, its gradient and its latent variance.
 
         The gradient and variance are ``None`` unless requested. The

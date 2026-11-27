@@ -29,7 +29,9 @@ def test_parse_gprn_log_failure_keeps_the_counts():
 
 def test_publication_argv_is_the_v050_baker_band():
     cell = {"kind": "baker", "pt2": "baker-01_hcn.pt2", "charge": 0, "mult": 1}
-    args = h2h.gpridge_publication_args(cell, "r.con", "p.con", "gprn", 42, 600, 0.0514221)
+    args = h2h.gpridge_publication_args(
+        cell, "r.con", "p.con", "gprn", 42, 600, 0.0514221
+    )
     paired = dict(zip(args, args[1:]))
     assert paired["--gp-model-profile"] == "gprd_zbl"
     assert paired["--hyperparameter-mode"] == "rgmin:lbfgs"
@@ -70,6 +72,9 @@ def test_band_maximum_requires_convergence(tmp_path):
 
 
 def test_package_label_keeps_the_cell_id():
-    assert h2h._label_from_package("baker-12_ethane_h2_abstraction") == "12_ethane_h2_abstraction"
+    assert (
+        h2h._label_from_package("baker-12_ethane_h2_abstraction")
+        == "12_ethane_h2_abstraction"
+    )
     assert h2h._label_from_package("birkholz-11_grignard") == "11_grignard"
     assert h2h._label_from_package("birkholz-16_oxirane") == "16_oxirane"

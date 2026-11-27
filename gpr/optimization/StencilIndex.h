@@ -136,8 +136,7 @@ inline StencilIndex analyzeStencilIndex(
         return out;
     // Materialize before the solver. Passing the expression straight in
     // makes Eigen's norm reduction read off the end of a temporary.
-    const Eigen::MatrixXd symmetric =
-        0.5 * (projected + projected.transpose());
+    const Eigen::MatrixXd symmetric = 0.5 * (projected + projected.transpose());
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(symmetric);
     if (spectrum.info() != Eigen::Success) return out;
     out.curvatures = spectrum.eigenvalues();
@@ -313,8 +312,8 @@ struct StencilIndexCertificate {
 
 /// A second comparison bound in the eigenbasis of the weak block. For
 /// abs(D) <= E, and abs(U^T D U) <= abs(U)^T E abs(U); the complete tail
-/// coupling is bounded by C abs(U). The Gram defect accounts for a computed rotation
-/// that is not exactly orthogonal. All bounds remain conditional on E.
+/// coupling is bounded by C abs(U). The Gram defect accounts for a computed
+/// rotation that is not exactly orthogonal. All bounds remain conditional on E.
 inline double rotatedPositiveRestrictionLowerBound(
     const Eigen::MatrixXd& block, const Eigen::MatrixXd& errors,
     const Eigen::MatrixXd& coupling, const Eigen::VectorXd& tail,
@@ -551,7 +550,8 @@ MeasuredIndexDecision decideMeasuredIndex(
     out.resolution = index.resolution;
     for (Eigen::Index i = 0; i < index.curvatures.size(); ++i) {
         const double value = index.curvatures(i);
-        if (value < -index.resolution) ++out.negative;
+        if (value < -index.resolution)
+            ++out.negative;
         else if (!(value > index.resolution))
             ++out.unresolved;
     }
@@ -684,8 +684,8 @@ NegativePairRejection rejectMeasuredNegativePair(
     const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> spectrum(majorant);
     if (spectrum.info() != Eigen::Success) return out;
     // For abs(D) <= error, z^T (block + D) z is bounded by the
-    // majorant evaluated at abs(z). A negative upper bound gives two negative modes
-    // by restriction, conditional on the measured truncation envelope.
+    // majorant evaluated at abs(z). A negative upper bound gives two negative
+    // modes by restriction, conditional on the measured truncation envelope.
     out.upper = spectrum.eigenvalues()(1) + allowance;
     out.higher_order = out.upper < 0.0;
     if (!out.higher_order) return out;
@@ -738,7 +738,10 @@ inline StencilAction nextStencilAction(bool higher_order,
 /// names none, in the coordinate unit. A stencil on a learned potential
 /// needs a step that keeps the noise of the gradient below the curvature
 /// it resolves; 0.01 A does so for the potentials the drivers support.
-inline constexpr double defaultStencilStep() noexcept { return 0.01; }
+inline constexpr double defaultStencilStep() noexcept
+{
+    return 0.01;
+}
 
 /// The requested stencil step, or the default when none was requested.
 inline constexpr double stencilStepOrDefault(double requested) noexcept
@@ -749,7 +752,10 @@ inline constexpr double stencilStepOrDefault(double requested) noexcept
 /// Step halvings while a weak block's error keeps falling. Truncation
 /// error shrinks with the step, so an unbounded loop chases it to
 /// underflow without ever signing the mode.
-inline constexpr int forceStopAdaptiveStepReductions() noexcept { return 4; }
+inline constexpr int forceStopAdaptiveStepReductions() noexcept
+{
+    return 4;
+}
 
 /// Refine the uncertainty that prevents a terminal decision. A weak block
 /// whose own sign is unresolved gets a smaller stencil; a positive weak
@@ -960,7 +966,8 @@ SubspaceRitzProbe probeSubspaceRitz(const Eigen::VectorXd& center,
         if (!(y.norm() > 0.0)) continue;
         y.normalize();
         for (int pass = 0; pass < 2; ++pass)
-            for (const auto& k: kept) y -= k.dot(y) * k;
+            for (const auto& k: kept)
+                y -= k.dot(y) * k;
         if (!(y.norm() > 1e-8)) continue;
         y.normalize();
         kept.push_back(y);
@@ -1102,19 +1109,28 @@ inline bool forceStopMeasurementInconclusiveOrHigher(
 /// How many soft-mode refinements follow a higher-order stencil.
 /// One walk, then a fresh stencil. A second walk was still higher-order
 /// on the cells that needed an escape, and it paid another full stencil.
-inline constexpr int forceStopSoftRefinementLimit() noexcept { return 1; }
+inline constexpr int forceStopSoftRefinementLimit() noexcept
+{
+    return 1;
+}
 
 /// `refine` returns this when the soft-mode walk itself reached an
 /// index-one point inside the force tolerance. The certificate accepts
 /// that point. Another full stencil is not started: the walk already
 /// measured the modes, and a fresh 3N stencil after the report line is
 /// what kept a converged search from printing its call total.
-inline constexpr int forceStopRefinementCertified() noexcept { return 0; }
+inline constexpr int forceStopRefinementCertified() noexcept
+{
+    return 0;
+}
 
 /// `refine` returns this when the soft-mode walk is still higher-order.
 /// The low modes were measured, so another full Cartesian stencil is not
 /// started. The certificate refines again or leaves along the extra mode.
-inline constexpr int forceStopRefinementStillHigher() noexcept { return -2; }
+inline constexpr int forceStopRefinementStillHigher() noexcept
+{
+    return -2;
+}
 
 /// Two geometries share one stencil when a later request has not moved.
 inline bool sameStencilGeometry(const Eigen::VectorXd& first,
@@ -1128,7 +1144,10 @@ inline bool sameStencilGeometry(const Eigen::VectorXd& first,
 }
 
 /// Min-mode escapes after a higher-order certificate, for every search.
-inline constexpr int forceStopMinModeEscapes() noexcept { return 16; }
+inline constexpr int forceStopMinModeEscapes() noexcept
+{
+    return 16;
+}
 
 inline ForceStopStencilPlan planForceStopStencil(ForceStopStencilQuery query)
 {
@@ -1234,7 +1253,7 @@ inline bool forceStopStencilCertifies(bool measured, bool first_order) noexcept
 /// stopped geometry. `refine` moves only along the soft modes of a
 /// higher-order stencil. It returns a negative value when it cannot,
 /// `forceStopRefinementStillHigher()` when the low modes are still
-/// higher-order and a full stencil would only repeat that, 
+/// higher-order and a full stencil would only repeat that,
 /// `forceStopRefinementCertified()` when the walk reached an index-one
 /// point inside the force tolerance, and a positive call count when the
 /// point has to be measured again. A higher-order result that survives
@@ -1250,8 +1269,8 @@ ForceStopCertificateResult runForceStopCertificate(
     ForceStopCertificateResult out;
     out.resume_force_loop = plan.resume_force_loop;
     const auto finish = [&]() {
-        out.needs_min_mode_escape = out.measured && out.higher_order &&
-                                    !out.certified && !out.hand_off;
+        out.needs_min_mode_escape =
+            out.measured && out.higher_order && !out.certified && !out.hand_off;
         return out;
     };
     const bool have_prior =
@@ -1266,9 +1285,9 @@ ForceStopCertificateResult runForceStopCertificate(
         if (measure_now) {
             ForceStopMeasurement got;
             if (pass == 0 && have_prior) {
-                const bool inconclusive =
-                    prior->measured && !prior->first_order &&
-                    !prior->higher_order;
+                const bool inconclusive = prior->measured &&
+                                          !prior->first_order &&
+                                          !prior->higher_order;
                 const bool hand_reading =
                     plan.hand_off &&
                     (inconclusive || prior->higher_order || prior->first_order);
@@ -1276,8 +1295,7 @@ ForceStopCertificateResult runForceStopCertificate(
                 // whose prior is only unresolved still asks `measure` for
                 // new displacements; that callback must not repeat these
                 // columns.
-                if (hand_reading || prior->first_order ||
-                    prior->higher_order) {
+                if (hand_reading || prior->first_order || prior->higher_order) {
                     got = *prior;
                     got.calls = 0;
                     out.reused_columns = true;

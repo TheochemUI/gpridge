@@ -50,6 +50,7 @@ def test_missing_extension_is_reported_against_the_name_that_needed_it(monkeypat
 
 def test_calculator_evaluates_an_rgpot_style_potential():
     import gpr_optim._core  # noqa: F401
+
     ase = pytest.importorskip("ase")
     from ase import Atoms
 

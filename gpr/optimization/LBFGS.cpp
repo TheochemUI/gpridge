@@ -119,8 +119,9 @@ Eigen::VectorXd twoLoopRecursion(
     const auto n = static_cast<std::size_t>(force.size());
     auto raise_rgmin = []() {
         const char* msg = rgmin_last_error();
-        const std::string text =
-            msg != nullptr && msg[0] != '\0' ? msg : "rgmin L-BFGS direction failed";
+        const std::string text = msg != nullptr && msg[0] != '\0'
+                                     ? msg
+                                     : "rgmin L-BFGS direction failed";
         throw std::runtime_error(text);
     };
     if (n == 0 || s_hist.size() != y_hist.size() ||
@@ -145,9 +146,9 @@ Eigen::VectorXd twoLoopRecursion(
         // reference recursion has no such gate. A pair it would keep
         // and this gate drops is a different update, so the direction
         // below is the reference one.
-        if (rgmin_lbfgs_pairs_push_rho(pairs, s_hist[k].data(), y_hist[k].data(),
-                                       rho_hist[k], len, &stored) !=
-            RGMIN_SUCCESS) {
+        if (rgmin_lbfgs_pairs_push_rho(pairs, s_hist[k].data(),
+                                       y_hist[k].data(), rho_hist[k], len,
+                                       &stored) != RGMIN_SUCCESS) {
             const char* msg = rgmin_last_error();
             const std::string text = msg != nullptr ? msg : "";
             rgmin_lbfgs_pairs_free(pairs);

@@ -432,9 +432,20 @@ def test_reused_center_preserves_full_stencil_spectrum(tmp_path, atoms):
 
 @pytest.mark.parametrize(
     ("marker", "calls"),
-    [(True, 13), (True, 11), (False, 12), ("true", 12), (1, 12), (0, 13), (None, 13), (True, 12.0)],
+    [
+        (True, 13),
+        (True, 11),
+        (False, 12),
+        ("true", 12),
+        (1, 12),
+        (0, 13),
+        (None, 13),
+        (True, 12.0),
+    ],
 )
-def test_reused_center_requires_boolean_marker_and_exact_call_count(tmp_path, marker, calls):
+def test_reused_center_requires_boolean_marker_and_exact_call_count(
+    tmp_path, marker, calls
+):
     _, stencil = measured_stencil(Atoms("H2", positions=[[0, 0, 0], [1, 0, 0]]))
     stencil["center_reused"] = marker
     stencil["oracle_calls"] = calls
@@ -452,7 +463,9 @@ def test_reused_center_keeps_complete_finite_geometry_requirements(tmp_path, dam
     if damage == "coordinate":
         stencil["positions_A"][1][2] += 0.001
     elif damage == "gradient_shape":
-        stencil["gradients_eV_per_A"] = [row[:3] for row in stencil["gradients_eV_per_A"]]
+        stencil["gradients_eV_per_A"] = [
+            row[:3] for row in stencil["gradients_eV_per_A"]
+        ]
     else:
         stencil["gradients_eV_per_A"][0][0] = float("nan")
     path = tmp_path / "stencil.json"
@@ -483,7 +496,9 @@ def test_reused_center_retains_raw_absolute_energy_and_gradient_bits(tmp_path):
     stored = OracleStencilCalculator(path)
     stored.attach(atoms)
     assert atoms.get_potential_energy() == stencil["energies_eV"][0]
-    np.testing.assert_array_equal(atoms.get_forces(), -stored.gradients[0].reshape(-1, 3))
+    np.testing.assert_array_equal(
+        atoms.get_forces(), -stored.gradients[0].reshape(-1, 3)
+    )
     assert np.signbit(stored.gradients[0, 0])
     assert not np.signbit(atoms.get_forces()[0, 0])
     assert stored.measurements_used == 1

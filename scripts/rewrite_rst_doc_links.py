@@ -81,7 +81,9 @@ def main() -> int:
             changed += 1
     print(f"rewrote doc links in {changed} rst files")
     for rst, uri in UNRESOLVED:
-        print(f"error: {rst.relative_to(ROOT)} links to {uri}, but no page exists at that path (a page that is planned but not written yet also shows up here)")
+        print(
+            f"error: {rst.relative_to(ROOT)} links to {uri}, but no page exists at that path (a page that is planned but not written yet also shows up here)"
+        )
     return 1 if UNRESOLVED else 0
 
 

@@ -659,8 +659,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
     // the radial list only when that list was requested. The direct
     // loop, including the dipole outside the radius, is the default.
     if (selectsRadialFarField(conf_info)) {
-        if (radial_far_field_list_)
-            ++radial_list_entries_;
+        if (radial_far_field_list_) ++radial_list_entries_;
         dist = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
         for (const auto& part: gpr::radialPairSquaredDistances(
                  x1, x2, conf_info, lengthscale, far_field_radius_))
@@ -731,7 +730,8 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && \
+                                                  omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -791,7 +791,8 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && \
+                                                  omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -831,8 +832,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            std::vector<gpr::FieldMatrixd>& dist)
 {
     if (selectsRadialFarField(conf_info)) {
-        if (radial_far_field_list_)
-            ++radial_list_entries_;
+        if (radial_far_field_list_) ++radial_list_entries_;
         dist = gpr::radialPairSquaredDistances(x1, x2, conf_info, lengthscale,
                                                far_field_radius_);
         for (auto& part: dist)
@@ -894,7 +894,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && \
+                                                  omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -951,7 +952,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && \
+                                                  omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -1220,7 +1222,8 @@ void Distance::accumulateCachedSquaredDistances(
         const double* ir2 = cache_.invr_x2[p].data();
 
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && \
+                                                  omp_get_max_threads() > 1)
 #endif
         for (Eigen::Index n = 0; n < n1; ++n) {
             const double invr_ij_1 = ir1[n];

@@ -181,7 +181,8 @@ TEST(PhaseTimersTest, DenseFactorAndSolvesAddToTheKernelWalls)
     const Eigen::Index n = 256;
     gpr::EigenMatrix A = gpr::EigenMatrix::Random(n, n);
     const gpr::EigenMatrix C =
-        A * A.transpose() + static_cast<double>(n) * gpr::EigenMatrix::Identity(n, n);
+        A * A.transpose() +
+        static_cast<double>(n) * gpr::EigenMatrix::Identity(n, n);
     gpr::linalg::teamFactorWallReset();
     gpr::linalg::teamSolveWallReset();
 

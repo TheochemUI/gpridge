@@ -1,18 +1,17 @@
 // OpenBLAS factor, the library dsyevr, and one library train plus predict.
-#include "gpr/capi/gpr_optim_c.h"
-#include "gpr/linalg/ExactSum.h"
-#include "gpr/linalg/OzakiSchemeII.h"
-#include "gpr/linalg/TeamEigen.h"
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <Eigen/Core>
-
 #include <cmath>
 #include <cstdio>
 #include <random>
 #include <vector>
 
-#include <sys/wait.h>
-#include <unistd.h>
+#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/linalg/ExactSum.h"
+#include "gpr/linalg/OzakiSchemeII.h"
+#include "gpr/linalg/TeamEigen.h"
 
 extern "C" void openblas_set_num_threads(int);
 extern "C" int openblas_get_num_threads();
@@ -49,7 +48,8 @@ FactorCheck checkFactor(int n)
                 acc += factor[static_cast<std::size_t>(i + k * n)] *
                        factor[static_cast<std::size_t>(j + k * n)];
             factor_res = std::max(
-                factor_res, std::abs(acc - s[static_cast<std::size_t>(i + j * n)]));
+                factor_res,
+                std::abs(acc - s[static_cast<std::size_t>(i + j * n)]));
         }
     }
     std::vector<double> rhs = s;
@@ -59,8 +59,8 @@ FactorCheck checkFactor(int n)
     const char diag = 'N';
     double one = 1;
     double zero = 0;
-    dtrsm_(&side, &lo, &nt, &diag, &nn, &nn, &one, factor.data(), &nn, rhs.data(),
-           &nn);
+    dtrsm_(&side, &lo, &nt, &diag, &nn, &nn, &one, factor.data(), &nn,
+           rhs.data(), &nn);
     double solve_res = 0;
     for (int j = 0; j < n; ++j) {
         for (int i = 0; i < n; ++i) {
@@ -69,14 +69,15 @@ FactorCheck checkFactor(int n)
                 acc += factor[static_cast<std::size_t>(i + k * n)] *
                        rhs[static_cast<std::size_t>(k + j * n)];
             solve_res = std::max(
-                solve_res, std::abs(acc - s[static_cast<std::size_t>(i + j * n)]));
+                solve_res,
+                std::abs(acc - s[static_cast<std::size_t>(i + j * n)]));
         }
     }
     std::vector<double> gram(static_cast<std::size_t>(n) * n);
     char no = 'N';
     char tr = 'T';
-    dgemm_(&no, &tr, &nn, &nn, &nn, &one, factor.data(), &nn, factor.data(), &nn,
-           &zero, gram.data(), &nn);
+    dgemm_(&no, &tr, &nn, &nn, &nn, &one, factor.data(), &nn, factor.data(),
+           &nn, &zero, gram.data(), &nn);
     double gram_res = 0;
     for (std::size_t i = 0; i < s.size(); ++i)
         gram_res = std::max(gram_res, std::abs(gram[i] - s[i]));
@@ -98,12 +99,13 @@ void fillSpd(std::vector<double>& s, int n)
 void printVector(const char* name, const double* data, int n)
 {
     std::printf("%s", name);
-    for (int i = 0; i < n; ++i) std::printf(" %.17g", data[i]);
+    for (int i = 0; i < n; ++i)
+        std::printf(" %.17g", data[i]);
     std::printf("\n");
 }
 
-void makeData(int n, unsigned seed, std::vector<double>& R, std::vector<double>& E,
-              std::vector<double>& G)
+void makeData(int n, unsigned seed, std::vector<double>& R,
+              std::vector<double>& E, std::vector<double>& G)
 {
     const int coords = 6;
     R.assign(static_cast<std::size_t>(n) * coords, 0);
@@ -161,8 +163,8 @@ int main()
     const char diag = 'N';
     double one = 1;
     double zero = 0;
-    dtrsm_(&side, &lo, &nt, &diag, &nn, &nn, &one, factor.data(), &nn, rhs.data(),
-           &nn);
+    dtrsm_(&side, &lo, &nt, &diag, &nn, &nn, &one, factor.data(), &nn,
+           rhs.data(), &nn);
     double solve_res = 0;
     for (int j = 0; j < n; ++j) {
         for (int i = 0; i < n; ++i) {
@@ -178,8 +180,8 @@ int main()
     std::vector<double> gram(static_cast<std::size_t>(n) * n);
     char no = 'N';
     char tr = 'T';
-    dgemm_(&no, &tr, &nn, &nn, &nn, &one, factor.data(), &nn, factor.data(), &nn,
-           &zero, gram.data(), &nn);
+    dgemm_(&no, &tr, &nn, &nn, &nn, &one, factor.data(), &nn, factor.data(),
+           &nn, &zero, gram.data(), &nn);
     double gram_res = 0;
     for (std::size_t i = 0; i < s.size(); ++i)
         gram_res = std::max(gram_res, std::abs(gram[i] - s[i]));
@@ -258,8 +260,9 @@ int main()
         int child_n = 0;
         if (child_ok && child_evals.size() == n && child_evecs.rows() == n &&
             child_evecs.cols() == n) {
-            const Eigen::MatrixXd recon =
-                child_evecs * child_evals.asDiagonal() * child_evecs.transpose();
+            const Eigen::MatrixXd recon = child_evecs *
+                                          child_evals.asDiagonal() *
+                                          child_evecs.transpose();
             child_res = (recon - sym).cwiseAbs().maxCoeff();
             child_n = n;
         }
@@ -278,7 +281,8 @@ int main()
         write_all(&child_res, sizeof(child_res));
         write_all(&child_n, sizeof(child_n));
         if (child_n == n)
-            write_all(child_evals.data(), sizeof(double) * static_cast<std::size_t>(n));
+            write_all(child_evals.data(),
+                      sizeof(double) * static_cast<std::size_t>(n));
         _exit(0);
     }
     close(eigen_pipe[1]);
@@ -297,16 +301,18 @@ int main()
         }
         return true;
     };
-    const bool eigen_read = read_all(&library_flag, sizeof(library_flag)) &&
-                            read_all(&eigen_res, sizeof(eigen_res)) &&
-                            read_all(&eigen_n, sizeof(eigen_n)) &&
-                            (eigen_n != n ||
-                             read_all(evals.data(), sizeof(double) * static_cast<std::size_t>(n)));
+    const bool eigen_read =
+        read_all(&library_flag, sizeof(library_flag)) &&
+        read_all(&eigen_res, sizeof(eigen_res)) &&
+        read_all(&eigen_n, sizeof(eigen_n)) &&
+        (eigen_n != n ||
+         read_all(evals.data(), sizeof(double) * static_cast<std::size_t>(n)));
     close(eigen_pipe[0]);
     int eigen_status = 0;
     waitpid(eigen_child, &eigen_status, 0);
     const bool library_ok = eigen_read && library_flag == 1 &&
-                            WIFEXITED(eigen_status) && WEXITSTATUS(eigen_status) == 0;
+                            WIFEXITED(eigen_status) &&
+                            WEXITSTATUS(eigen_status) == 0;
     const int eigen_ok = library_ok && eigen_n == n && eigen_res < 1e-8;
 
     const int lib_n = 64;
@@ -327,11 +333,13 @@ int main()
         for (int c = 0; c < coords; ++c)
             mean[static_cast<std::size_t>(c)] +=
                 R[static_cast<std::size_t>(i) * coords + c];
-    for (double& v : mean) v /= lib_n;
+    for (double& v: mean)
+        v /= lib_n;
     double lib_pred = 0;
     double lib_g[6] = {};
     if (lib_ok)
-        lib_ok = gpr_model_predict(model, mean.data(), &lib_pred, lib_g, coords) == 0 &&
+        lib_ok = gpr_model_predict(model, mean.data(), &lib_pred, lib_g,
+                                   coords) == 0 &&
                  std::isfinite(lib_pred);
     const int lib_blas = openblas_get_num_threads();
 
@@ -372,10 +380,12 @@ int main()
         "wide_n 32 wide_info %d wide_factor_res %.3e wide_solve_res %.3e "
         "wide_gram_res %.3e\n",
         wide.info, wide.factor_res, wide.solve_res, wide.gram_res);
-    std::printf("dsyevr_ok %d library_dsyevr %d dsyevr_threads %d eigen_res %.3e evals",
-                eigen_ok ? 1 : 0, library_ok ? 1 : 0, dsyevr_threads, eigen_res);
+    std::printf(
+        "dsyevr_ok %d library_dsyevr %d dsyevr_threads %d eigen_res %.3e evals",
+        eigen_ok ? 1 : 0, library_ok ? 1 : 0, dsyevr_threads, eigen_res);
     if (eigen_ok)
-        for (int i = 0; i < n; ++i) std::printf(" %.17g", evals[static_cast<std::size_t>(i)]);
+        for (int i = 0; i < n; ++i)
+            std::printf(" %.17g", evals[static_cast<std::size_t>(i)]);
     std::printf("\n");
     std::printf("gp_pred %.17g\n", pred);
     std::printf("gp_kinfo %d\n", kinfo);
@@ -397,18 +407,18 @@ int main()
         "lib_pred %.17g\n",
         lib_ok ? 1 : 0, team, lib_blas, lib_n, lib_pred, factor_api, ozaki_pred,
         exact_pred, lib_pred);
-    std::printf("lib_scale %.17g lib_mean %.17g lib_contract %.17g lib_order %d\n",
-                lib_scale, lib_mean, contract, contract_n);
+    std::printf(
+        "lib_scale %.17g lib_mean %.17g lib_contract %.17g lib_order %d\n",
+        lib_scale, lib_mean, contract, contract_n);
     if (contract_n > 0) {
         printVector("lib_kstar", k_col.data(), contract_n);
         printVector("lib_alpha", alpha_out.data(), contract_n);
     }
-    const bool contract_ok =
-        contract_n > 0 && std::isfinite(contract) &&
-        std::abs(contract - lib_pred) < 1e-8;
-    const bool ok = info == 0 && kinfo == 0 && eigen_ok != 0 && factor_res < 1e-8 &&
-                    solve_res < 1e-8 && gram_res < 1e-8 && eigen_res < 1e-8 &&
-                    std::isfinite(pred) && lib_ok && lib_blas == team &&
-                    dsyevr_threads == team && contract_ok;
+    const bool contract_ok = contract_n > 0 && std::isfinite(contract) &&
+                             std::abs(contract - lib_pred) < 1e-8;
+    const bool ok = info == 0 && kinfo == 0 && eigen_ok != 0 &&
+                    factor_res < 1e-8 && solve_res < 1e-8 && gram_res < 1e-8 &&
+                    eigen_res < 1e-8 && std::isfinite(pred) && lib_ok &&
+                    lib_blas == team && dsyevr_threads == team && contract_ok;
     return ok ? 0 : 1;
 }

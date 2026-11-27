@@ -508,7 +508,8 @@ TEST(ConditionedKernelProjection, BoundedAdjointRowsMatchDenseTransport)
     Eigen::MatrixXd aa = joint(anchors, anchors);
     aa.diagonal() += noise;
     Eigen::MatrixXd transport = Eigen::MatrixXd::Zero(9, 3);
-    transport(anchors, Eigen::placeholders::all) = -aa.llt().solve(joint(anchors, query));
+    transport(anchors, Eigen::placeholders::all) =
+        -aa.llt().solve(joint(anchors, query));
     transport(query, Eigen::placeholders::all).setIdentity();
     Eigen::Matrix3d weight;
     weight << 0.7, -0.2, 0.3, 0.4, -0.4, 0.1, 0.3, -0.5, 0.6;
@@ -559,7 +560,8 @@ TEST(ConditionedKernelProjection, ObservationLiftMatchesIndependentTransport)
     Eigen::MatrixXd aa = joint(anchors, anchors);
     aa.diagonal() += noise;
     Eigen::MatrixXd expected = Eigen::MatrixXd::Zero(9, 3);
-    expected(anchors, Eigen::placeholders::all) = -aa.llt().solve(joint(anchors, query));
+    expected(anchors, Eigen::placeholders::all) =
+        -aa.llt().solve(joint(anchors, query));
     expected(query, Eigen::placeholders::all).setIdentity();
     std::shared_ptr<gpr::linalg::DistributedState> execution;
 #ifdef GPR_LINALG_SCALAPACK

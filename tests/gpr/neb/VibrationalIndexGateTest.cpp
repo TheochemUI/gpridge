@@ -32,7 +32,8 @@ struct ModelSurface {
         reference << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.2, 1.1, 0.05;
         vibrational = gpr::optim::vibrationalComplement(reference, masses);
         if (vibrational.cols() != 3)
-            throw std::runtime_error("model surface is not a nonlinear triatomic");
+            throw std::runtime_error(
+                "model surface is not a nonlinear triatomic");
     }
 
     Eigen::VectorXd coordinates(const Eigen::VectorXd& position) const
@@ -67,8 +68,8 @@ gpr::neb::VibrationalIndexMeasurement measureAt(
         nullptr, nullptr, mode);
 }
 
-Eigen::VectorXd relaxForce(const ModelSurface& surface, Eigen::VectorXd position,
-                           int cap)
+Eigen::VectorXd relaxForce(const ModelSurface& surface,
+                           Eigen::VectorXd position, int cap)
 {
     for (int step = 0; step < cap; ++step) {
         const Eigen::VectorXd q = surface.coordinates(position);
@@ -143,10 +144,9 @@ TEST(VibrationalIndexGate, EmptyMovingSetUsesTheTrueStencil)
 
     gpr::AtomsConfiguration atoms;
     gpr::GaussianProcessRegression gp;
-    const gpr::neb::NEBOracle oracle =
-        [&](const Eigen::VectorXd& point) {
-            return std::pair<double, Eigen::VectorXd>{0.0, surface.gradient(point)};
-        };
+    const gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& point) {
+        return std::pair<double, Eigen::VectorXd>{0.0, surface.gradient(point)};
+    };
     const auto decision = gpr::neb::decideVibrationalIndex(
         saddle, surface.gradient(saddle), &atoms, &gp,
         std::numeric_limits<double>::quiet_NaN(), 1.0e-6, 0.05, 1.0e-3,
@@ -203,8 +203,8 @@ TEST(VibrationalIndexGate, IndexOneSaddlePassesUnchanged)
 
 TEST(VibrationalIndexGate, StencilResolutionLeavesAModeUnresolved)
 {
-    const auto unresolved_pair =
-        gpr::neb::classifyVibrationalIndex(Eigen::Vector2d(-1.0e-3, 1.0), 1.0e-3);
+    const auto unresolved_pair = gpr::neb::classifyVibrationalIndex(
+        Eigen::Vector2d(-1.0e-3, 1.0), 1.0e-3);
     EXPECT_FALSE(unresolved_pair.pass);
     EXPECT_EQ(unresolved_pair.negative, 0);
     EXPECT_EQ(unresolved_pair.unresolved, 1);

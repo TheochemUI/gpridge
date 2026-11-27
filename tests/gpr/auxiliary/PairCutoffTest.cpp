@@ -3,7 +3,6 @@
 // See LICENSE for details.
 
 #include <gtest/gtest.h>
-
 #include <linkcell.h>
 
 #include <cstdint>
@@ -110,8 +109,8 @@ TEST(CutoffNeighborsTest, OpenBoundaryDoesNotRebuildThePartnerStencil)
             }
         return n;
     };
-    (void)gpr::geometry::cutoffNeighbors(
-        positions.data(), count, cell, {false, false, false}, cutoff);
+    (void)gpr::geometry::cutoffNeighbors(positions.data(), count, cell,
+                                         {false, false, false}, cutoff);
     const std::uint64_t before = lc_stencil_builds();
     for (int call = 0; call < calls; ++call) {
         positions[0] = 0.4 * (call % 3) + 1e-3 * call;
@@ -131,19 +130,20 @@ TEST(CutoffNeighborsTest, OpenBoundaryDoesNotRebuildThePartnerStencil)
 // Doubling the bin edge keeps the pairs inside the cutoff.
 TEST(CutoffNeighborsTest, FineCutoffOnALargeCellReturnsTheClosePairs)
 {
-    const std::array<double, 9> cell{300.0, 0.0, 0.0, 0.0, 300.0,
-                                     0.0, 0.0, 0.0, 300.0};
-    const double points[] = {0.0, 0.0, 0.0, 0.4, 0.0, 0.0,
+    const std::array<double, 9> cell{300.0, 0.0, 0.0, 0.0,  300.0,
+                                     0.0,   0.0, 0.0, 300.0};
+    const double points[] = {0.0,  0.0, 0.0, 0.4,  0.0, 0.0,
                              10.0, 0.0, 0.0, 10.2, 0.0, 0.0};
-    const auto pairs = gpr::geometry::cutoffNeighbors(
-        points, 4, cell, {true, true, true}, 1.0);
+    const auto pairs = gpr::geometry::cutoffNeighbors(points, 4, cell,
+                                                      {true, true, true}, 1.0);
     ASSERT_EQ(pairs.size(), 2u);
     std::set<std::pair<std::size_t, std::size_t>> seen;
     for (const auto& pair: pairs) {
         EXPECT_EQ(pair.shift, (std::array<int, 3>{0, 0, 0}));
         seen.emplace(pair.first, pair.second);
     }
-    EXPECT_EQ(seen, (std::set<std::pair<std::size_t, std::size_t>>{{0, 1}, {2, 3}}));
+    EXPECT_EQ(seen,
+              (std::set<std::pair<std::size_t, std::size_t>>{{0, 1}, {2, 3}}));
 }
 
 TEST(CutoffNeighborsTest, CutoffIsStrictAndZeroShiftSelfPairsAreAbsent)

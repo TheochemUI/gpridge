@@ -114,9 +114,7 @@ def test_termination_reason_table_lists_every_name_the_binding_returns():
 
     binding = (ROOT / "python" / "gpr_optim" / "_core.cpp").read_text()
     start = binding.index('"get_termination_reason"')
-    returned = set(
-        re.findall(r'return "([a-z_]+)";', binding[start : start + 2500])
-    )
+    returned = set(re.findall(r'return "([a-z_]+)";', binding[start : start + 2500]))
     page = (DOCS / "reference" / "bindings" / "python.org").read_text()
     table = page[page.index("** Termination reasons") :]
     listed = set(re.findall(r"^\| =([a-z_]+)=", table, re.M))
@@ -144,7 +142,9 @@ def test_doxygen_header_comments_avoid_rst_substitutions():
             continue
         text = header.read_text(encoding="utf-8")
         for comment in dox_comment.finditer(text):
-            cleaned = markdown_table_row.sub(_blank, inline_verbatim.sub(_blank, comment.group(0)))
+            cleaned = markdown_table_row.sub(
+                _blank, inline_verbatim.sub(_blank, comment.group(0))
+            )
             for match in rst_substitution.finditer(cleaned):
                 line = text.count("\n", 0, comment.start() + match.start()) + 1
                 rel = header.relative_to(ROOT)

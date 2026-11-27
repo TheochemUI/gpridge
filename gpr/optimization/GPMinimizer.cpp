@@ -287,30 +287,30 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         }
         return measured;
     };
-    const auto allow_call =
-        [&](policy::OracleRole role, const Eigen::VectorXd& x, double variance,
-            double distance, bool within_trust, bool surrogate_stop) {
-            if (!budget_allows()) return false;
-            if (policy == nullptr) return true;
-            policy::SearchState state;
-            state.kind = policy::SearchKind::Minimize;
-            state.role = role;
-            state.iteration = result.total_iterations;
-            state.oracle_calls = result.oracle_calls;
-            state.training_size =
-                static_cast<int>(session.training_obs.R.rows());
-            state.hyperparameter_refits = hyperparameter_refits;
-            state.posterior_variance = variance;
-            state.trust_radius = config.trust_radius;
-            state.distance_to_training = distance;
-            state.within_trust = within_trust;
-            state.surrogate_proposes_stop = surrogate_stop;
-            state.engine_would_call_oracle = true;
-            state.positions = x.data();
-            state.n_coords = d;
-            state.gp = has_conditioned_gp ? &session.gp : nullptr;
-            return policy::consensusShouldCallOracle(*policy, state);
-        };
+    const auto allow_call = [&](policy::OracleRole role,
+                                const Eigen::VectorXd& x, double variance,
+                                double distance, bool within_trust,
+                                bool surrogate_stop) {
+        if (!budget_allows()) return false;
+        if (policy == nullptr) return true;
+        policy::SearchState state;
+        state.kind = policy::SearchKind::Minimize;
+        state.role = role;
+        state.iteration = result.total_iterations;
+        state.oracle_calls = result.oracle_calls;
+        state.training_size = static_cast<int>(session.training_obs.R.rows());
+        state.hyperparameter_refits = hyperparameter_refits;
+        state.posterior_variance = variance;
+        state.trust_radius = config.trust_radius;
+        state.distance_to_training = distance;
+        state.within_trust = within_trust;
+        state.surrogate_proposes_stop = surrogate_stop;
+        state.engine_would_call_oracle = true;
+        state.positions = x.data();
+        state.n_coords = d;
+        state.gp = has_conditioned_gp ? &session.gp : nullptr;
+        return policy::consensusShouldCallOracle(*policy, state);
+    };
     double best_observed_energy = std::numeric_limits<double>::infinity();
     Eigen::VectorXd best_observed_x = x_init;
     Eigen::VectorXd best_observed_g = Eigen::VectorXd::Zero(d);

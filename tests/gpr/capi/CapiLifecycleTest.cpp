@@ -540,12 +540,11 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
         std::memset(&report, 0xa5, sizeof report);
         const gpr_marginal_likelihood_report_t untouched_report = report;
         double lengthscale = -1.0;
-        EXPECT_EQ(
-            gpr_model_train_marginal_likelihood_checked(
-                model, positions, n_train * n_coords, energies, n_train,
-                gradients, n_train * n_coords, n_train, n_coords, &report,
-                &lengthscale, 1),
-            GPR_ERR_OPTIMIZER);
+        EXPECT_EQ(gpr_model_train_marginal_likelihood_checked(
+                      model, positions, n_train * n_coords, energies, n_train,
+                      gradients, n_train * n_coords, n_train, n_coords, &report,
+                      &lengthscale, 1),
+                  GPR_ERR_OPTIMIZER);
         EXPECT_EQ(std::memcmp(&report, &untouched_report, sizeof report), 0);
         EXPECT_DOUBLE_EQ(lengthscale, -1.0);
 

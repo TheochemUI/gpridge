@@ -93,9 +93,7 @@ def _rff_feature_count(value: int | str) -> int:
         raise ValueError("rff_features must be a non-negative int or 'auto'")
     if isinstance(value, str):
         if value != "auto":
-            raise ValueError(
-                "rff_features must be a non-negative int or 'auto'"
-            )
+            raise ValueError("rff_features must be a non-negative int or 'auto'")
         return -1
     count = int(value)
     if count < 0:
@@ -705,7 +703,10 @@ class GaussianProcess(_CALC_BASE):
         for atoms in items:
             self._validate_geometry(atoms)
         pos_matrix = np.vstack(
-            [np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1) for a in items]
+            [
+                np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1)
+                for a in items
+            ]
         )
         lower, upper = self._gp.predict_energy_variance_interval(pos_matrix)
         return (
@@ -823,9 +824,7 @@ class GaussianProcess(_CALC_BASE):
         likelihood = float(self._gp.get_noise_sigma2())
         jitter = float(self._gp.get_jitter())
         return NoiseReport(
-            configured_floor_variance=float(
-                self._gpr_params.get("gp_sigma2", 0.0)
-            ),
+            configured_floor_variance=float(self._gpr_params.get("gp_sigma2", 0.0)),
             fitted_likelihood_variance=likelihood,
             numerical_jitter_variance=jitter,
             effective_variance=likelihood + jitter,

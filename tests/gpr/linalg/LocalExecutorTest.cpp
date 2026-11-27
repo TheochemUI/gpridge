@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) gpridge developers
 
-#include <Eigen/Core>
 #include <gtest/gtest.h>
 
+#include <Eigen/Core>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -251,8 +251,7 @@ TEST(LocalExecutorTest, CoarseGrainRunsOneTaskPerThread)
             const int count = active.fetch_add(1) + 1;
             int observed = peak.load();
             while (observed < count &&
-                   !peak.compare_exchange_weak(observed, count)) {
-            }
+                   !peak.compare_exchange_weak(observed, count)) { }
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
             active.fetch_sub(1);
         },

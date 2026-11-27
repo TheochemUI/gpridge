@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
-#include "gpr/quantum/ConstrainedQuantumProfile.h"
-#include "gpr/quantum/GaussianTwistedTrace.h"
-
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
 #include <functional>
 #include <iostream>
 #include <limits>
 #include <numbers>
+
+#include "gpr/quantum/ConstrainedQuantumProfile.h"
+#include "gpr/quantum/GaussianTwistedTrace.h"
 
 using namespace gpr::quantum;
 using V = Eigen::VectorXd;
@@ -27,26 +27,23 @@ M denseKernel(const Links& links)
     for (std::size_t j = 0; j < n; ++j) {
         const auto next = (j + 1) % n;
         result.block(j * d, j * d, d, d) += links[j].A;
-        result.block(next * d, next * d, d, d) +=
-            links[j].rightEndpoint();
+        result.block(next * d, next * d, d, d) += links[j].rightEndpoint();
         result.block(j * d, next * d, d, d) -= links[j].L;
         result.block(next * d, j * d, d, d) -= links[j].L.transpose();
     }
     return result;
 }
-gaussian::TwistedRestrictedResult restricted(
-    const Links& links, const M& covectors)
+gaussian::TwistedRestrictedResult restricted(const Links& links,
+                                             const M& covectors)
 {
     Eigen::HouseholderQR<M> qr(covectors);
     const M normals =
-        qr.householderQ() *
-        M::Identity(covectors.rows(), covectors.cols());
+        qr.householderQ() * M::Identity(covectors.rows(), covectors.cols());
     const auto d = links.front().A.rows();
-    return gaussian::restrictedTraceDeterminant(
-        links, M::Identity(d, d), normals);
+    return gaussian::restrictedTraceDeterminant(links, M::Identity(d, d),
+                                                normals);
 }
-double conditionalAction(const M& kernel, const M& covectors,
-                         const V& target)
+double conditionalAction(const M& kernel, const M& covectors, const V& target)
 {
     const M response = kernel.ldlt().solve(covectors);
     const M inverse = covectors.transpose() * response;
@@ -58,9 +55,8 @@ M harmonicCovariance(const M& curvature, double period, double hbar)
     Eigen::SelfAdjointEigenSolver<M> eigen(curvature);
     V weights = eigen.eigenvalues().array().sqrt();
     for (Eigen::Index j = 0; j < weights.size(); ++j)
-        weights[j] = hbar /
-                     (2. * weights[j] *
-                      std::tanh(.5 * period * weights[j]));
+        weights[j] =
+            hbar / (2. * weights[j] * std::tanh(.5 * period * weights[j]));
     return eigen.eigenvectors() * weights.asDiagonal() *
            eigen.eigenvectors().transpose();
 }
@@ -99,8 +95,7 @@ int main()
             check(rejected, message);
         };
 
-        const M curvature =
-            (M(2, 2) << 1.69, .21, .21, .64).finished();
+        const M curvature = (M(2, 2) << 1.69, .21, .21, .64).finished();
         const double beta = 2.3, hbar = .8, period = beta * hbar;
         const M covariance = harmonicCovariance(curvature, period, hbar);
         const double logTrace = harmonicLogTrace(curvature, period);
@@ -118,8 +113,8 @@ int main()
             covector.segment(2, 2) = direction;
             const M columns = covector;
             const auto transverse = restricted(links, columns);
-            const double action = conditionalAction(
-                kernel, columns, V::Constant(1, target));
+            const double action =
+                conditionalAction(kernel, columns, V::Constant(1, target));
             const double referenceAction = conditionalAction(
                 kernel, columns, V::Constant(1, referenceTarget));
             const auto branch = affineConstrainedQuantumBandBranch(
@@ -134,8 +129,8 @@ int main()
             near(actual, expected,
                  "Coupled harmonic marked-bead density must match the exact "
                  "thermal marginal");
-            near(gaussian::traceDeterminant(
-                     links, M::Identity(2, 2)).logPositiveTrace(),
+            near(gaussian::traceDeterminant(links, M::Identity(2, 2))
+                     .logPositiveTrace(),
                  logTrace, "Exact links must preserve the harmonic trace");
             near(constrainedQuantumBandFreeEnergyDifference(
                      actual,
@@ -147,12 +142,10 @@ int main()
             auto first = branch, second = branch;
             first.quadratureWeight = .25;
             second.quadratureWeight = .75;
-            near(logConstrainedQuantumBandWeight(
-                     {first, second}, beta, hbar),
+            near(logConstrainedQuantumBandWeight({first, second}, beta, hbar),
                  actual, "Explicit branch quadrature must preserve unit mass");
             first.quadratureWeight = second.quadratureWeight = 1.;
-            near(logConstrainedQuantumBandWeight(
-                     {first, second}, beta, hbar),
+            near(logConstrainedQuantumBandWeight({first, second}, beta, hbar),
                  actual + std::log(2.),
                  "Two positive contributions must add before taking a log");
 
@@ -161,18 +154,17 @@ int main()
                 const auto scaledTransverse = restricted(links, M(scaled));
                 const auto scaledBranch = affineConstrainedQuantumBandBranch(
                     action, scaledTransverse, scaled);
-                const auto scaledReference =
-                    affineConstrainedQuantumBandBranch(
-                        referenceAction, scaledTransverse, scaled);
-                const double scaledLog = logConstrainedQuantumBandWeight(
-                    {scaledBranch}, beta, hbar);
+                const auto scaledReference = affineConstrainedQuantumBandBranch(
+                    referenceAction, scaledTransverse, scaled);
+                const double scaledLog =
+                    logConstrainedQuantumBandWeight({scaledBranch}, beta, hbar);
                 near(scaledLog, actual - std::log(std::abs(scale)),
                      "A scaled physical coordinate must retain its delta "
                      "Jacobian");
                 near(constrainedQuantumBandFreeEnergyDifference(
                          scaledLog,
-                         logConstrainedQuantumBandWeight(
-                             {scaledReference}, beta, hbar),
+                         logConstrainedQuantumBandWeight({scaledReference},
+                                                         beta, hbar),
                          beta),
                      expectedFreeEnergy,
                      "Free energy differences must be invariant to a "
@@ -184,12 +176,12 @@ int main()
                 kernel.ldlt().solve(M::Identity(kernel.rows(), kernel.cols()));
             const V response = fullInverse * covector;
             const M conditionalCovariance =
-                hbar * (fullInverse -
-                        response * response.transpose() /
-                            covector.dot(response));
-            const auto projected = gaussian::restrictedTraceCovarianceProjection(
-                links, M::Identity(2, 2), M(normal),
-                M::Identity(kernel.rows(), kernel.cols()), hbar);
+                hbar * (fullInverse - response * response.transpose() /
+                                          covector.dot(response));
+            const auto projected =
+                gaussian::restrictedTraceCovarianceProjection(
+                    links, M::Identity(2, 2), M(normal),
+                    M::Identity(kernel.rows(), kernel.cols()), hbar);
             check((projected.covariance - conditionalCovariance).norm() < 2e-10,
                   "Physical whole-band covariance must equal hbar times the "
                   "constrained action inverse");
@@ -200,37 +192,36 @@ int main()
             first.action -= 2000. * hbar;
             second = branch;
             second.action += 2000. * hbar;
-            near(logConstrainedQuantumBandWeight(
-                     {first, second}, beta, hbar),
+            near(logConstrainedQuantumBandWeight({first, second}, beta, hbar),
                  actual + 2000.,
-                 "Branch summation must remain stable for separated log weights");
+                 "Branch summation must remain stable for separated log "
+                 "weights");
         }
 
         // The sampled centroid of a primitive harmonic action has the exact
-        // classical centroid variance, although its partition trace depends on N.
+        // classical centroid variance, although its partition trace depends on
+        // N.
         for (const double quantum: {.6, 1.7})
             for (const std::size_t beads: {4, 9, 18}) {
-                const double inverseTemperature = 1.9, omega = 1.3,
-                             value = .4;
+                const double inverseTemperature = 1.9, omega = 1.3, value = .4;
                 const double step = inverseTemperature * quantum / beads;
                 gaussian::Segment link;
-                link.A = M::Constant(1, 1, 1. / step + .5 * step * omega * omega);
+                link.A =
+                    M::Constant(1, 1, 1. / step + .5 * step * omega * omega);
                 link.L = M::Constant(1, 1, 1. / step);
                 link.duration = step;
                 link.logDetL = -std::log(step);
                 const Links links(beads, link);
                 const V centroid = V::Constant(beads, 1. / double(beads));
                 const auto transverse = restricted(links, M(centroid));
-                const double action =
-                    .5 * inverseTemperature * quantum * omega * omega *
-                    value * value;
+                const double action = .5 * inverseTemperature * quantum *
+                                      omega * omega * value * value;
                 const auto branch = affineConstrainedQuantumBandBranch(
                     action, transverse, centroid);
                 const auto origin = affineConstrainedQuantumBandBranch(
                     0., transverse, centroid);
-                const double finiteLogTrace =
-                    -std::log(2. * std::sinh(
-                        beads * std::asinh(.5 * step * omega)));
+                const double finiteLogTrace = -std::log(
+                    2. * std::sinh(beads * std::asinh(.5 * step * omega)));
                 const double expected =
                     finiteLogTrace +
                     .5 * std::log(inverseTemperature * omega * omega /
@@ -274,8 +265,8 @@ int main()
                  conditionalMean + sign * std::sqrt(conditionalVariance))
                     .finished();
             family.push_back(constrainedQuantumBandBranch(
-                conditionalAction(kernel, joint, targets), jointTransverse,
-                1, 1, jointWeight, 0.));
+                conditionalAction(kernel, joint, targets), jointTransverse, 1,
+                1, jointWeight, 0.));
         }
         V marked = V::Zero(kernel.rows());
         marked[0] = 1.;
@@ -289,9 +280,9 @@ int main()
              "one-coordinate band density");
 
         const M lower = covariance.llt().matrixL();
-        const double fullWeight =
-            .5 * std::numbers::pi * std::sqrt(covariance.determinant()) *
-            std::exp(1.);
+        const double fullWeight = .5 * std::numbers::pi *
+                                  std::sqrt(covariance.determinant()) *
+                                  std::exp(1.);
         family.clear();
         for (const double x: {-1., 1.})
             for (const double y: {-1., 1.}) {
@@ -310,66 +301,89 @@ int main()
         rejects([&] { logConstrainedQuantumBandWeight({}, beta, hbar); },
                 "An empty branch family must be refused");
         for (const double invalid: {0., -1., nan, infinity}) {
-            rejects([&] {
-                logConstrainedQuantumBandWeight({valid}, invalid, hbar);
-            }, "Invalid beta must be refused");
-            rejects([&] {
-                logConstrainedQuantumBandWeight({valid}, beta, invalid);
-            }, "Invalid hbar must be refused");
-            rejects([&] {
-                auto branch = valid;
-                branch.quadratureWeight = invalid;
-                logConstrainedQuantumBandWeight({branch}, beta, hbar);
-            }, "Invalid quadrature weight must be refused");
+            rejects(
+                [&] {
+                    logConstrainedQuantumBandWeight({valid}, invalid, hbar);
+                },
+                "Invalid beta must be refused");
+            rejects(
+                [&] {
+                    logConstrainedQuantumBandWeight({valid}, beta, invalid);
+                },
+                "Invalid hbar must be refused");
+            rejects(
+                [&] {
+                    auto branch = valid;
+                    branch.quadratureWeight = invalid;
+                    logConstrainedQuantumBandWeight({branch}, beta, hbar);
+                },
+                "Invalid quadrature weight must be refused");
         }
-        rejects([&] {
-            auto branch = valid;
-            branch.action = nan;
-            logConstrainedQuantumBandWeight({branch}, beta, hbar);
-        }, "A nonfinite action must be refused");
-        rejects([&] {
-            auto branch = valid;
-            branch.logCoareaJacobian = infinity;
-            logConstrainedQuantumBandWeight({branch}, beta, hbar);
-        }, "A nonfinite coarea must be refused");
-        rejects([&] {
-            auto branch = valid;
-            branch.fluctuations.duration *= .5;
-            logConstrainedQuantumBandWeight({branch}, beta, hbar);
-        }, "A kernel with a different imaginary-time period must be refused");
-        rejects([&] {
-            constrainedQuantumBandBranch(
-                valid.action, valid.fluctuations, 1, 1, 1., 0.);
-        }, "Every integrated chart dimension must be declared consistently");
-        rejects([&] {
-            affineConstrainedQuantumBandBranch(
-                0., jointTransverse, marked);
-        }, "An unintegrated extra plane cannot masquerade as an affine density");
-        rejects([&] {
-            const V zero = V::Zero(marked.size());
-            affineConstrainedQuantumBandBranch(
-                0., markedTransverse, zero);
-        }, "A zero physical covector must be refused");
-        rejects([&] {
-            M dependent = joint;
-            dependent.col(1) = dependent.col(0);
-            affineConstrainedQuantumBandBranch(
-                0., jointTransverse, dependent);
-        }, "Dependent physical constraints must be refused");
-        rejects([&] {
-            auto branch = valid;
-            branch.physicalCodimension = 0;
-            branch.integratedChartDimensions = 1;
-            logConstrainedQuantumBandWeight({valid, branch}, beta, hbar);
-        }, "Different physical density dimensions cannot be combined");
-        rejects([&] {
-            const auto otherLinks = exactLinks(curvature, period, 4);
-            V other = V::Zero(8);
-            other[0] = 1.;
-            const auto branch = affineConstrainedQuantumBandBranch(
-                0., restricted(otherLinks, M(other)), other);
-            logConstrainedQuantumBandWeight({valid, branch}, beta, hbar);
-        }, "Different full-band dimensions cannot be combined");
+        rejects(
+            [&] {
+                auto branch = valid;
+                branch.action = nan;
+                logConstrainedQuantumBandWeight({branch}, beta, hbar);
+            },
+            "A nonfinite action must be refused");
+        rejects(
+            [&] {
+                auto branch = valid;
+                branch.logCoareaJacobian = infinity;
+                logConstrainedQuantumBandWeight({branch}, beta, hbar);
+            },
+            "A nonfinite coarea must be refused");
+        rejects(
+            [&] {
+                auto branch = valid;
+                branch.fluctuations.duration *= .5;
+                logConstrainedQuantumBandWeight({branch}, beta, hbar);
+            },
+            "A kernel with a different imaginary-time period must be refused");
+        rejects(
+            [&] {
+                constrainedQuantumBandBranch(valid.action, valid.fluctuations,
+                                             1, 1, 1., 0.);
+            },
+            "Every integrated chart dimension must be declared consistently");
+        rejects(
+            [&] {
+                affineConstrainedQuantumBandBranch(0., jointTransverse, marked);
+            },
+            "An unintegrated extra plane cannot masquerade as an affine "
+            "density");
+        rejects(
+            [&] {
+                const V zero = V::Zero(marked.size());
+                affineConstrainedQuantumBandBranch(0., markedTransverse, zero);
+            },
+            "A zero physical covector must be refused");
+        rejects(
+            [&] {
+                M dependent = joint;
+                dependent.col(1) = dependent.col(0);
+                affineConstrainedQuantumBandBranch(0., jointTransverse,
+                                                   dependent);
+            },
+            "Dependent physical constraints must be refused");
+        rejects(
+            [&] {
+                auto branch = valid;
+                branch.physicalCodimension = 0;
+                branch.integratedChartDimensions = 1;
+                logConstrainedQuantumBandWeight({valid, branch}, beta, hbar);
+            },
+            "Different physical density dimensions cannot be combined");
+        rejects(
+            [&] {
+                const auto otherLinks = exactLinks(curvature, period, 4);
+                V other = V::Zero(8);
+                other[0] = 1.;
+                const auto branch = affineConstrainedQuantumBandBranch(
+                    0., restricted(otherLinks, M(other)), other);
+                logConstrainedQuantumBandWeight({valid, branch}, beta, hbar);
+            },
+            "Different full-band dimensions cannot be combined");
 
         for (const double curvatureValue: {-.25, 0.}) {
             M physical = M::Identity(2, 2);
@@ -381,16 +395,19 @@ int main()
             const auto bad = affineConstrainedQuantumBandBranch(
                 0., restricted(badLinks, M(positiveCoordinate)),
                 positiveCoordinate);
-            rejects([&] {
-                logConstrainedQuantumBandWeight({bad}, badPeriod / hbar, hbar);
-            }, "Negative or unresolved physical transverse modes must be refused");
+            rejects(
+                [&] {
+                    logConstrainedQuantumBandWeight({bad}, badPeriod / hbar,
+                                                    hbar);
+                },
+                "Negative or unresolved physical transverse modes must be "
+                "refused");
         }
-        rejects([&] {
-            constrainedQuantumBandFreeEnergyDifference(nan, 0., beta);
-        }, "A nonfinite band logarithm must be refused");
-        rejects([&] {
-            constrainedQuantumBandFreeEnergyDifference(0., 0., 0.);
-        }, "A nonpositive free-energy beta must be refused");
+        rejects(
+            [&] { constrainedQuantumBandFreeEnergyDifference(nan, 0., beta); },
+            "A nonfinite band logarithm must be refused");
+        rejects([&] { constrainedQuantumBandFreeEnergyDifference(0., 0., 0.); },
+                "A nonpositive free-energy beta must be refused");
 
         std::cout << checks
                   << " coupled positive band, finite-action density, "

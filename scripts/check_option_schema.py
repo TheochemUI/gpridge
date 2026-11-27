@@ -31,7 +31,9 @@ def expected_options():
     config.check_allow_lists(keys, config.parse_allow_lists(loader), problems)
     rows = config.build_rows(keys, structs, loader, overrides, problems)
     if problems:
-        return {}, [f"canonical reference is invalid: {problem}" for problem in problems]
+        return {}, [
+            f"canonical reference is invalid: {problem}" for problem in problems
+        ]
     rendered = {
         f"{table}.{name}": (option_type, flags, default, description)
         for table, entries in rows.items()
@@ -44,9 +46,7 @@ def expected_options():
             key.field,
         )
         owners[key.path] = (
-            f"{owner[0]}.{owner[1]}"
-            if all(owner)
-            else "dynamic:rgpot.PotentialConfig"
+            f"{owner[0]}.{owner[1]}" if all(owner) else "dynamic:rgpot.PotentialConfig"
         )
     return {key: (*value, owners[key]) for key, value in rendered.items()}, []
 
@@ -90,8 +90,7 @@ def check(path: Path = CATALOGUE) -> list[str]:
         surfaces = entry.get("surfaces")
         if not isinstance(surfaces, list) or not REQUIRED_SURFACES <= set(surfaces):
             problems.append(
-                f"{key}: surfaces must declare at least "
-                f"{sorted(REQUIRED_SURFACES)}"
+                f"{key}: surfaces must declare at least {sorted(REQUIRED_SURFACES)}"
             )
     return problems
 

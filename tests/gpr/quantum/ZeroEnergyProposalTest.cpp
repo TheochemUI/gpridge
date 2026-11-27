@@ -102,7 +102,8 @@ int main()
         repeated.propose = [&](const auto& state) {
             ++repeatedProposals;
             auto proposal = state.path;
-            for (auto& point: proposal) point[1] = -point[1];
+            for (auto& point: proposal)
+                point[1] = -point[1];
             return proposal;
         };
         auto repeatedOptions = options;

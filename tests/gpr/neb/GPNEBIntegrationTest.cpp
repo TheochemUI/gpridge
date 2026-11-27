@@ -27,8 +27,8 @@
 #include "../../../gpr/neb/BandStall.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/LazyPotentialOracle.h"
-#include "../../../gpr/neb/SubstrateFactor.h"
 #include "../../../gpr/neb/OCINEBController.h"
+#include "../../../gpr/neb/SubstrateFactor.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
 
@@ -250,7 +250,7 @@ TEST(GPNEBTest, StandardNEB)
 namespace {
 
 gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep,
-                                       bool verbose = false)
+                                      bool verbose = false)
 {
     Eigen::VectorXd min1(2), min2(2);
     min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
@@ -281,8 +281,10 @@ TEST(GPNEBTest, SubstrateFactorIgnoresALastBitForcePerturbation)
     // not. The bound is the double posterior band of the step.
     constexpr int n = 8;
     Eigen::MatrixXd H = Eigen::MatrixXd::Zero(n, n);
-    for (int i = 0; i < n; ++i) H(i, i) = 1.0;
-    for (int i = 0; i + 1 < n; ++i) H(i, i + 1) = H(i + 1, i) = 0.1;
+    for (int i = 0; i < n; ++i)
+        H(i, i) = 1.0;
+    for (int i = 0; i + 1 < n; ++i)
+        H(i, i + 1) = H(i + 1, i) = 0.1;
     const float lo = 1.0f;
     const float hi = std::nextafter(lo, 2.0f);
     const double mid =
@@ -325,8 +327,9 @@ TEST(BandForceStall, RestoresOnceThenStopsWhenTheMaxForceDoesNotFall)
     EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2, tol, window),
               gpr::neb::BandStallAction::Restore);
     // A real drop of one force tolerance clears the quiet count.
-    EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2 - 2.0 * tol, tol, window),
-              gpr::neb::BandStallAction::Continue);
+    EXPECT_EQ(
+        gpr::neb::observeMaxBandForce(stall, 0.2 - 2.0 * tol, tol, window),
+        gpr::neb::BandStallAction::Continue);
     for (int i = 0; i < window - 1; ++i)
         (void)gpr::neb::observeMaxBandForce(stall, 0.2, tol, window);
     EXPECT_EQ(gpr::neb::observeMaxBandForce(stall, 0.2, tol, window),
@@ -368,8 +371,8 @@ TEST(GPNEBTest, QuietDoesNotChangeAPeriodicPairBand)
     // reactant instead of being rebuilt.
     product(0) += 0.3;
     auto mic = [](double d) { return d - box * std::nearbyint(d / box); };
-    auto oracle = [=](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    auto oracle =
+        [=](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         constexpr double depth = 1.0;
         constexpr double alpha = 1.4;
         constexpr double re = 2.4;
@@ -600,8 +603,7 @@ TEST(GprnOracleTest, WallClockIsCheckedBeforeEveryPotentialCall)
     auto limit = std::make_shared<gpr::WallClockLimit>(
         std::chrono::duration<double>(2 * call_cost + call_cost / 2).count(),
         [&] { return epoch + calls * call_cost; });
-    std::vector<Eigen::VectorXd> points(
-        10, Eigen::VectorXd::Ones(3));
+    std::vector<Eigen::VectorXd> points(10, Eigen::VectorXd::Ones(3));
 
     EXPECT_THROW(
         gpr::neb::detail::LazyPotentialOracleState(
@@ -621,8 +623,7 @@ TEST(GprnOracleTest, WallClockIsCheckedBeforeEveryPotentialCall)
                         }
                     });
             },
-            {1}, {}, accounted_calls, nullptr, nullptr, nullptr, nullptr,
-            limit)
+            {1}, {}, accounted_calls, nullptr, nullptr, nullptr, nullptr, limit)
             .evaluate(points),
         gpr::WallClockLimitReached);
     EXPECT_LE(calls, 3);
@@ -974,8 +975,7 @@ TEST(GPNEBTest, RepeatedBandFailuresStopPastTheBound)
 // bead's force is not.
 gpr::neb::NEBOracle splitClimbOracle()
 {
-    return [](const Eigen::VectorXd& x)
-               -> std::pair<double, Eigen::VectorXd> {
+    return [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         const int bead = static_cast<int>(std::lround(x(0)));
         const bool stepped = std::abs(x(1)) > 1e-8;
         Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
@@ -1083,8 +1083,8 @@ TEST(GPNEBTest, ClimbStopsWhenTheClimbingBeadIsAlreadyUnderTolerance)
     auto evaluations = std::make_shared<int>(0);
     auto stepped_evaluations = std::make_shared<int>(0);
     const gpr::neb::NEBOracle oracle =
-        [evaluations, stepped_evaluations](const Eigen::VectorXd& x)
-            -> std::pair<double, Eigen::VectorXd> {
+        [evaluations, stepped_evaluations](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         ++*evaluations;
         const int bead = static_cast<int>(std::lround(x(0)));
         const bool stepped = std::abs(x(1)) > 1e-8;
@@ -1102,7 +1102,8 @@ TEST(GPNEBTest, ClimbStopsWhenTheClimbingBeadIsAlreadyUnderTolerance)
         gradient(1) = 0.20;
         return {6.0, gradient};
     };
-    gpr::neb::GPNEBConfig config = splitClimbConfig(gpr::neb::NEBMode::Standard);
+    gpr::neb::GPNEBConfig config =
+        splitClimbConfig(gpr::neb::NEBMode::Standard);
     config.force_stop_certificate = false;
     const int before = *evaluations;
     const auto result = gpr::neb::gpNEB(
@@ -1123,7 +1124,8 @@ TEST(GPNEBTest, ClimbStopsWhenTheClimbingBeadIsAlreadyUnderTolerance)
     EXPECT_GE(result.path->saddleForce(highest), tolerance);
     // One measurement of the two interior beads after the step. A second
     // pass would be the search continuing past the converged climb.
-    EXPECT_EQ(*stepped_evaluations, 2) << "oracle calls " << (*evaluations - before);
+    EXPECT_EQ(*stepped_evaluations, 2)
+        << "oracle calls " << (*evaluations - before);
     EXPECT_EQ(result.oracle_calls_validation, 0);
 }
 

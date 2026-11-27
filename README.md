@@ -139,4 +139,3 @@ checks to run before a pull request, and
 # License
 
 [MIT](https://spdx.org/licenses/MIT.html). See `LICENSE`.
-

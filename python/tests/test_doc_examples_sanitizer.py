@@ -36,7 +36,9 @@ c_compiler = clang or shutil.which("cc")
 
 def _clang_sanitizer_missing_reason() -> str | None:
     if not sys.platform.startswith("linux"):
-        return f"clang sanitizer runtime preload requires Linux (host is {sys.platform})"
+        return (
+            f"clang sanitizer runtime preload requires Linux (host is {sys.platform})"
+        )
     if clang is None:
         return "clang not installed"
     if clangxx is None:

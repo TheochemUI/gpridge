@@ -162,8 +162,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
     }
 
-    if (settings.common.stop_requested &&
-        settings.common.stop_requested()) {
+    if (settings.common.stop_requested && settings.common.stop_requested()) {
         this->failedOptim = true;
         this->completedIterations = 0;
         this->stopReason = "wall-clock limit";
@@ -409,13 +408,14 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 const double old_norm = r.norm();
                 const double new_norm = r_new.norm();
                 const double reference = flat_cycle == 0 ? old_norm : flat_grad;
-                const double band = reference *
-                                    std::sqrt(std::numeric_limits<double>::epsilon());
+                const double band =
+                    reference *
+                    std::sqrt(std::numeric_limits<double>::epsilon());
                 if (new_norm + band >= reference) {
                     if (flat_cycle == 0) flat_grad = old_norm;
                     ++flat_cycle;
-                    const std::size_t n =
-                        static_cast<std::size_t>(std::max(w.size(), Eigen::Index{0}));
+                    const std::size_t n = static_cast<std::size_t>(
+                        std::max(w.size(), Eigen::Index{0}));
                     const std::size_t period = std::max(n, std::size_t{2});
                     if (n > 0 && flat_cycle >= period) {
                         exit_code = 2;
@@ -517,9 +517,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     if (wall_clock_stopped) {
         reason = "wall-clock limit";
     } else if (!this->exhaustedIterationBudget) {
-        if (exit_code == 2) reason = "tolerances";
-        else if (this->failedOptim) reason = "numerical";
-        else reason = "gradient";
+        if (exit_code == 2)
+            reason = "tolerances";
+        else if (this->failedOptim)
+            reason = "numerical";
+        else
+            reason = "gradient";
     }
     this->completedIterations = static_cast<int>(iter_counter);
     this->stopReason = reason;

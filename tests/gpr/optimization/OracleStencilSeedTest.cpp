@@ -2,6 +2,7 @@
 // Copyright (c) gpridge developers
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <cmath>
 #include <cstdio>
@@ -14,7 +15,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <unistd.h>
 
 #include "../../../gpr/neb/OracleStencil.h"
 #include "../../../managers/MpiLifetime.h"
@@ -90,23 +90,32 @@ void expectSameRows(const gpr::neb::CartesianOracleStencil& first,
 {
     ASSERT_EQ(first.positions.rows(), second.positions.rows());
     ASSERT_EQ(first.positions.cols(), second.positions.cols());
-    ASSERT_EQ(first.observations.energy.size(), second.observations.energy.size());
-    ASSERT_EQ(first.observations.gradient.rows(), second.observations.gradient.rows());
-    ASSERT_EQ(first.observations.gradient.cols(), second.observations.gradient.cols());
+    ASSERT_EQ(first.observations.energy.size(),
+              second.observations.energy.size());
+    ASSERT_EQ(first.observations.gradient.rows(),
+              second.observations.gradient.rows());
+    ASSERT_EQ(first.observations.gradient.cols(),
+              second.observations.gradient.cols());
     EXPECT_EQ(first.observations.valid, second.observations.valid);
     EXPECT_EQ(std::memcmp(first.positions.data(), second.positions.data(),
-                          first.positions.size() * sizeof(double)), 0);
+                          first.positions.size() * sizeof(double)),
+              0);
     EXPECT_EQ(std::memcmp(first.observations.energy.data(),
                           second.observations.energy.data(),
-                          first.observations.energy.size() * sizeof(double)), 0);
+                          first.observations.energy.size() * sizeof(double)),
+              0);
     EXPECT_EQ(std::memcmp(first.observations.gradient.data(),
                           second.observations.gradient.data(),
-                          first.observations.gradient.size() * sizeof(double)), 0);
+                          first.observations.gradient.size() * sizeof(double)),
+              0);
 }
 
 class OracleStencilSeed : public testing::Test {
 protected:
-    void SetUp() override { initializeMpi(); }
+    void SetUp() override
+    {
+        initializeMpi();
+    }
 };
 
 TEST_F(OracleStencilSeed, ScalarReusePreservesEveryCartesianMeasurement)
@@ -222,8 +231,10 @@ TEST_F(OracleStencilSeed, RootMeasurementAloneSuppliesUniformReuseDecision)
     EXPECT_EQ(globalCalls(calls), probes - 1);
     const auto expected = measuredCenter();
     EXPECT_DOUBLE_EQ(stencil.observations.energy[0], expected.energy);
-    EXPECT_EQ((stencil.observations.gradient.row(0).transpose() -
-               expected.gradient).norm(), 0.0);
+    EXPECT_EQ(
+        (stencil.observations.gradient.row(0).transpose() - expected.gradient)
+            .norm(),
+        0.0);
 }
 
 TEST_F(OracleStencilSeed, ValidPeerMeasurementsCannotOverrideInvalidRoot)
@@ -251,13 +262,13 @@ TEST_F(OracleStencilSeed, SerializationMarksOnlyReusedCenters)
     const auto seeded = gpr::neb::evaluateCartesianOracleStencil(
         center(), step, axes(), analytic, seed);
     if (pot::OracleBatchLayout::world().rank != 0) return;
-    const std::string path = "/tmp/gpr-oracle-stencil-" +
-                             std::to_string(getpid()) + ".json";
+    const std::string path =
+        "/tmp/gpr-oracle-stencil-" + std::to_string(getpid()) + ".json";
     const std::vector<int> species{1, 1};
     const std::array<double, 9> cell{30, 0, 0, 0, 30, 0, 0, 0, 30};
     const auto serialized = [&](const auto& stencil, int calls) {
         gpr::neb::writeCartesianOracleStencil(path, stencil, species, cell,
-                                               calls);
+                                              calls);
         std::ifstream stream(path);
         return std::string(std::istreambuf_iterator<char>(stream),
                            std::istreambuf_iterator<char>());
@@ -362,8 +373,8 @@ TEST_F(OracleStencilSeed, MissingParentDirectoryIsCreated)
     ASSERT_FALSE(std::filesystem::exists(directory));
     const std::vector<int> species{1, 1};
     const std::array<double, 9> cell{30, 0, 0, 0, 30, 0, 0, 0, 30};
-    gpr::neb::writeCartesianOracleStencil(path.string(), stencil, species,
-                                          cell, probes);
+    gpr::neb::writeCartesianOracleStencil(path.string(), stencil, species, cell,
+                                          probes);
     const std::filesystem::path blocked = directory / "not-a-directory";
     {
         std::ofstream blocker(blocked);

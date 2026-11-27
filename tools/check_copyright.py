@@ -18,9 +18,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NOTICE = "Copyright (c) gpridge developers"
 # A notice is the word copyright followed by a parenthetical c, a year, or '='.
-NOTICE_RE = re.compile(
-    r"(?i)copyright\s*(?:" + r"\(c\)" + r"|\d{4}|=)"
-)
+NOTICE_RE = re.compile(r"(?i)copyright\s*(?:" + r"\(c\)" + r"|\d{4}|=)")
 
 # Another project's tree. A copyright there is not this project's notice.
 VENDORED_PREFIXES = (

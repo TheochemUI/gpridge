@@ -294,7 +294,11 @@ def run(temperature, kind, tau, tau_h):
     if kind == "hybrid":
         # True Hessians on the final half-period nodes, trigonometric
         # interpolant on the Hill grid. The search itself used the GP.
-        from gpr_optim.instanton.spectral.cc_galerkin import cc_grid, cosine_at, project_force
+        from gpr_optim.instanton.spectral.cc_galerkin import (
+            cc_grid,
+            cosine_at,
+            project_force,
+        )
 
         theta, _, weights = cc_grid(max(dealias_M(coeff.shape[0]), 40), beta)
         pts = cosine_at(coeff, theta)

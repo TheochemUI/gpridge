@@ -8981,7 +8981,8 @@ TEST(GPNEBTest, BandDiscretizationCertificateReportsTheFailingNeighbour)
     // Force at the kink along the bisector, magnitude 3. Force at the
     // straight neighbour perpendicular to the band, magnitude 0.2.
     {
-        Eigen::VectorXd along = path.image(2).positions - path.image(0).positions;
+        Eigen::VectorXd along =
+            path.image(2).positions - path.image(0).positions;
         along.normalize();
         path.image(1).gradient = -3.0 * along;
     }

@@ -29,7 +29,7 @@
 namespace gpr::linalg {
 class BackendContext;
 class KokkosFactor;
-}
+}  // namespace gpr::linalg
 
 namespace gpr::linalg::linop {
 

@@ -46,8 +46,8 @@ static int invert_cell(const double cell[9], double inv[9])
     const double a = cell[0], b = cell[1], c = cell[2];
     const double d = cell[3], e = cell[4], f = cell[5];
     const double g = cell[6], h = cell[7], i = cell[8];
-    const double det = a * (e * i - f * h) - b * (d * i - f * g) +
-                       c * (d * h - e * g);
+    const double det =
+        a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
     if (!(fabs(det) > 0.0)) return -1;
     inv[0] = (e * i - f * h) / det;
     inv[1] = (c * h - b * i) / det;
@@ -67,7 +67,8 @@ static void minimum_image(const double cell[9], const double inv[9],
 {
     double delta[3], frac[3];
     int k, row;
-    for (k = 0; k < 3; ++k) delta[k] = b[k] - a[k];
+    for (k = 0; k < 3; ++k)
+        delta[k] = b[k] - a[k];
     /* r = s * cell, cell rows are the lattice vectors, so s = r * inv(cell). */
     for (row = 0; row < 3; ++row) {
         frac[row] = inv[row] * delta[0] + inv[3 + row] * delta[1] +
@@ -75,7 +76,8 @@ static void minimum_image(const double cell[9], const double inv[9],
         frac[row] -= round(frac[row]);
     }
     for (k = 0; k < 3; ++k)
-        out[k] = frac[0] * cell[k] + frac[1] * cell[3 + k] + frac[2] * cell[6 + k];
+        out[k] =
+            frac[0] * cell[k] + frac[1] * cell[3 + k] + frac[2] * cell[6 + k];
 }
 
 void periodic_morse(int n_coords, const double* positions, double* energy,
@@ -90,7 +92,8 @@ void periodic_morse(int n_coords, const double* positions, double* energy,
     double total = 0.0;
     int i, j, k;
 
-    for (k = 0; k < n_coords; ++k) gradient[k] = 0.0;
+    for (k = 0; k < n_coords; ++k)
+        gradient[k] = 0.0;
     if (n_atoms < 1 || invert_cell(cell, inv) != 0) {
         *energy = nan("");
         return;
@@ -249,11 +252,11 @@ static const int kReferenceReady = 1;
 static const int kOracleCalls = 20;
 static const int kMaxImage = 4;
 static const double kBarrier = 0.5897348868859353;
-static const double kEnergies[10] = {
-    -1776.786644580892, -1776.698592322925, -1776.490493893353,
-    -1776.28286763926,  -1776.196909694006, -1776.253136350387,
-    -1776.402866000486, -1776.588845441845, -1776.739326523637,
-    -1776.798688029653};
+static const double kEnergies[10] = {-1776.786644580892, -1776.698592322925,
+                                     -1776.490493893353, -1776.28286763926,
+                                     -1776.196909694006, -1776.253136350387,
+                                     -1776.402866000486, -1776.588845441845,
+                                     -1776.739326523637, -1776.798688029653};
 static const double kEnergyTol = 1e-8;
 
 int periodic_matches_python(const double* energies, int n_total, double barrier,
@@ -273,8 +276,8 @@ int periodic_matches_python(const double* energies, int n_total, double barrier,
         return 1;
     }
     if (oracle_calls != kOracleCalls) {
-        snprintf(why, (size_t)why_cap, "oracle calls %d, python %d", oracle_calls,
-                 kOracleCalls);
+        snprintf(why, (size_t)why_cap, "oracle calls %d, python %d",
+                 oracle_calls, kOracleCalls);
         return 1;
     }
     if (max_image != kMaxImage) {

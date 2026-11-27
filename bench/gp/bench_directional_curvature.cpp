@@ -43,9 +43,9 @@ Probe timeProbe(const gpr::tests::SyntheticPeriodicDerivative& system,
     const auto start = std::chrono::steady_clock::now();
     const bool ok = model.evaluateDirectionalCurvature(
         system.indices, system.x, system.y, direction, curvature);
-    const double seconds = std::chrono::duration<double>(
-                               std::chrono::steady_clock::now() - start)
-                               .count();
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
     if (!ok || !std::isfinite(curvature))
         throw std::runtime_error(std::string(tiles ? "tile" : "old") +
                                  " curvature probe failed");
@@ -56,8 +56,7 @@ Probe timeProbe(const gpr::tests::SyntheticPeriodicDerivative& system,
     probe.seconds = seconds;
     probe.curvature = curvature;
     probe.tiles = model.pair_local_directional_tiles_for_testing_;
-    probe.geometry_builds =
-        model.fitGeometryBuildsForTesting() - builds_before;
+    probe.geometry_builds = model.fitGeometryBuildsForTesting() - builds_before;
     return probe;
 }
 
@@ -68,11 +67,10 @@ int main()
     try {
         constexpr Eigen::Index kAtoms = 254;
         constexpr Eigen::Index kConfigurations = 10;
-        const auto system =
-            gpr::tests::makeSyntheticPeriodicDerivative(kAtoms, kConfigurations);
-        std::cout << "layout atoms=" << system.n_atoms
-                  << " D=" << system.dof << " n=" << system.n_conf
-                  << " rows=" << system.x.rows()
+        const auto system = gpr::tests::makeSyntheticPeriodicDerivative(
+            kAtoms, kConfigurations);
+        std::cout << "layout atoms=" << system.n_atoms << " D=" << system.dof
+                  << " n=" << system.n_conf << " rows=" << system.x.rows()
                   << " cutoff=" << system.configuration.pair_cutoff
                   << " frozen="
                   << system.configuration.atoms_froz_active.type.size()
@@ -87,15 +85,14 @@ int main()
                     const Probe probe =
                         timeProbe(system, tiles, threads, repeat);
                     probes.push_back(probe);
-                    std::cout << "probe threads=" << probe.threads
-                              << " path=" << probe.path
-                              << " repeat=" << probe.repeat
-                              << " seconds=" << probe.seconds
-                              << " curvature=" << probe.curvature
-                              << " tiles=" << probe.tiles
-                              << " geometry_builds=" << probe.geometry_builds
-                              << '\n'
-                              << std::flush;
+                    std::cout
+                        << "probe threads=" << probe.threads
+                        << " path=" << probe.path << " repeat=" << probe.repeat
+                        << " seconds=" << probe.seconds
+                        << " curvature=" << probe.curvature
+                        << " tiles=" << probe.tiles
+                        << " geometry_builds=" << probe.geometry_builds << '\n'
+                        << std::flush;
                 }
             }
         }

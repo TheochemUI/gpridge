@@ -70,7 +70,9 @@ def _run_introspect(meson: str, builddir: Path) -> list[dict]:
     try:
         payload = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
-        raise RuntimeError(f"meson introspect --targets returned invalid JSON: {exc}") from exc
+        raise RuntimeError(
+            f"meson introspect --targets returned invalid JSON: {exc}"
+        ) from exc
     if not isinstance(payload, list):
         raise RuntimeError("meson introspect --targets did not return a list")
     return payload
@@ -82,7 +84,9 @@ def _link_parameters(target: dict) -> list[str]:
         if "linker" not in source:
             continue
         values = source.get("parameters") or []
-        if not isinstance(values, list) or any(not isinstance(item, str) for item in values):
+        if not isinstance(values, list) or any(
+            not isinstance(item, str) for item in values
+        ):
             raise RuntimeError(
                 f"target {target.get('name')!r} has a non-list linker parameter block"
             )
@@ -114,7 +118,9 @@ def _parse_ninja_link_args(builddir: Path) -> dict[str, list[str]]:
             try:
                 args = shlex.split(text, posix=True)
             except ValueError as exc:
-                raise RuntimeError(f"cannot parse LINK_ARGS for {output}: {exc}") from exc
+                raise RuntimeError(
+                    f"cannot parse LINK_ARGS for {output}: {exc}"
+                ) from exc
             raw_has = _raw_has_flag(text, "-fopenmp")
             token_has = any(_is_openmp_flag(arg) for arg in args)
             if raw_has != token_has:
@@ -139,7 +145,11 @@ def _parse_ninja_link_args(builddir: Path) -> dict[str, list[str]]:
             # ninja line continuation is not expected from meson, and a silent
             # join would hide a flag. Refuse it.
             raise RuntimeError(f"continued LINK_ARGS line for {output} is not accepted")
-        if in_link and (line.startswith(" ") or line.startswith("\t")) and "=" not in line.split()[0:1]:
+        if (
+            in_link
+            and (line.startswith(" ") or line.startswith("\t"))
+            and "=" not in line.split()[0:1]
+        ):
             pending.append(" " + line.strip())
             continue
         if in_link:
@@ -169,7 +179,12 @@ def _preview(names: list[str], limit: int = 12) -> str:
     return ", ".join(names[:limit]) + f", and {len(names) - limit} more"
 
 
-def check_openmp(targets: list[dict], ninja_edges: dict[str, list[str]], enabled: bool, builddir: Path) -> list[str]:
+def check_openmp(
+    targets: list[dict],
+    ninja_edges: dict[str, list[str]],
+    enabled: bool,
+    builddir: Path,
+) -> list[str]:
     errors: list[str] = []
     intro_by_output: dict[str, bool] = {}
     for target in targets:
@@ -214,7 +229,8 @@ def check_openmp(targets: list[dict], ninja_edges: dict[str, list[str]], enabled
             and target.get("subproject") in (None, "")
         ]
         if core and not any(
-            any(_is_openmp_flag(arg) for arg in _link_parameters(target)) for target in core
+            any(_is_openmp_flag(arg) for arg in _link_parameters(target))
+            for target in core
         ):
             missing.append("_core")
         if missing:
@@ -235,7 +251,9 @@ def check_openmp(targets: list[dict], ninja_edges: dict[str, list[str]], enabled
             for source in target.get("target_sources") or []:
                 if "linker" in source:
                     continue
-                if any(_is_openmp_flag(arg) for arg in (source.get("parameters") or [])):
+                if any(
+                    _is_openmp_flag(arg) for arg in (source.get("parameters") or [])
+                ):
                     rgpot_compiled_with_openmp = True
         umbrella = [
             target
@@ -244,7 +262,10 @@ def check_openmp(targets: list[dict], ninja_edges: dict[str, list[str]], enabled
         ]
         if rgpot_compiled_with_openmp and (
             not umbrella
-            or not any(any(_is_openmp_flag(arg) for arg in _link_parameters(target)) for target in umbrella)
+            or not any(
+                any(_is_openmp_flag(arg) for arg in _link_parameters(target))
+                for target in umbrella
+            )
         ):
             errors.append(
                 "rgpot objects are compiled with -fopenmp but librgpot does not "
@@ -278,14 +299,18 @@ def _quadmath_sources(target: dict, source_root: Path) -> list[str]:
             if not relative.parts or relative.parts[0] == "subprojects":
                 continue
             if not path.is_file():
-                raise RuntimeError(f"missing source listed for {target.get('name')}: {path}")
+                raise RuntimeError(
+                    f"missing source listed for {target.get('name')}: {path}"
+                )
             text = path.read_text(encoding="utf-8", errors="replace")
             if QUADMATH_API.search(text):
                 hits.append(relative.as_posix())
     return hits
 
 
-def check_quadmath(targets: list[dict], users: list[str], source_root: Path) -> list[str]:
+def check_quadmath(
+    targets: list[dict], users: list[str], source_root: Path
+) -> list[str]:
     errors: list[str] = []
     user_set = set(users)
     api_users: set[str] = set()
@@ -302,14 +327,12 @@ def check_quadmath(targets: list[dict], users: list[str], source_root: Path) -> 
         )
     if listed_without_api:
         errors.append(
-            "explicit quadmath users do not call libquadmath: " + ", ".join(listed_without_api)
+            "explicit quadmath users do not call libquadmath: "
+            + ", ".join(listed_without_api)
         )
     overlap = sorted(user_set.intersection(QUADMATH_FORBIDDEN))
     if overlap:
-        errors.append(
-            "explicit quadmath users must not include "
-            + ", ".join(overlap)
-        )
+        errors.append("explicit quadmath users must not include " + ", ".join(overlap))
     linked = []
     by_name: dict[str, list[dict]] = {}
     for target in targets:
@@ -338,7 +361,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--builddir", required=True, type=Path)
     parser.add_argument("--meson", required=True)
     parser.add_argument("--openmp", required=True, choices=("true", "false"))
-    parser.add_argument("--openmp-local-oracle", required=True, choices=("true", "false"))
+    parser.add_argument(
+        "--openmp-local-oracle", required=True, choices=("true", "false")
+    )
     parser.add_argument("--source-root", type=Path)
     parser.add_argument(
         "--quadmath-users",
@@ -362,7 +387,9 @@ def main(argv: list[str] | None = None) -> int:
     if errors:
         return _fail(errors)
     scope = "on" if enabled else "off"
-    print(f"link flags ok: openmp {scope}, {len(targets)} targets, {len(ninja_edges)} link edges")
+    print(
+        f"link flags ok: openmp {scope}, {len(targets)} targets, {len(ninja_edges)} link edges"
+    )
     return 0
 
 

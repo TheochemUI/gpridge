@@ -344,9 +344,9 @@ def test_gprn_max_iterations_zero_setup_only_exits_zero(
         "expected exit 0 for --max-iterations 0:\n"
         f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
     )
-    assert (
-        "setup only (max-iterations 0): band built, not relaxed" in proc.stdout
-    ), proc.stdout
+    assert "setup only (max-iterations 0): band built, not relaxed" in proc.stdout, (
+        proc.stdout
+    )
     assert "Converged: no" not in proc.stdout, proc.stdout
     assert "Converged: yes" not in proc.stdout, proc.stdout
     assert con_out.exists() and con_out.stat().st_size > 0
@@ -355,9 +355,9 @@ def test_gprn_max_iterations_zero_setup_only_exits_zero(
     assert not list(tmp_path.rglob("irc_certificate.txt"))
     saddle_oracled = "Saddle oracled: yes" in proc.stdout
     assert saddle_oracled or "Saddle oracled: no" in proc.stdout, proc.stdout
-    assert (
-        "setup only; saddle image not evaluated" in proc.stdout
-    ) == (not saddle_oracled), proc.stdout
+    assert ("setup only; saddle image not evaluated" in proc.stdout) == (
+        not saddle_oracled
+    ), proc.stdout
     breakdown = re.search(
         r"\(endpoints=(\d+), initial=(\d+), outer=(\d+), dimer=(\d+), "
         r"certificate=(\d+), transition=(\d+)\)",
@@ -421,8 +421,7 @@ def test_gprn_nonzero_max_iterations_unconverged_exits_two(
     )
     assert "Converged: no" in proc.stdout, proc.stdout
     assert (
-        "setup only (max-iterations 0): band built, not relaxed"
-        not in proc.stdout
+        "setup only (max-iterations 0): band built, not relaxed" not in proc.stdout
     ), proc.stdout
 
 

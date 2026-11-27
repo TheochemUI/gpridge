@@ -47,7 +47,7 @@ C   Interface:        potlib2001
 C   Common name:      CH5
 C   Notes:
 C
-C   Reference: J.C. Corchado, J.L. Bravo and J. Espinosa-Garcia 
+C   Reference: J.C. Corchado, J.L. Bravo and J. Espinosa-Garcia
 C                  J.Chem.Phys.130,184314 (2009).
 C   Fitting to ab initio calculations at the CCSD(T)/cc-pVTZ level.
 C
@@ -1496,7 +1496,7 @@ C      a1s=1.5313681d-7
 C      b1s=-4.6696246d0
 C      a2s=1.0147402d-7
 C      b2s=-12.363798d0
-c jcc valores ajustados a CCSDT 
+c jcc valores ajustados a CCSDT
        a1s=1.5132681d-7
        b1s=-4.3792246d0
        a2s=1.9202402d-7
@@ -1738,7 +1738,7 @@ C
       DATA NDER /1/
        DATA NFLAG /1,1,15*0,6,0,0/
 C
-      DATA ANUZERO /-0.70983241091685123/!/0.0D0/ !YL 
+      DATA ANUZERO /-0.70983241091685123/!/0.0D0/ !YL
       DATA ICARTR,MSURF,MDER/1,0,1/
       DATA NULBL /25*0/
       DATA NATOMS /6/
@@ -1778,4 +1778,3 @@ C
        DATA aa4     /   2.785060d0/
 C
        END
-

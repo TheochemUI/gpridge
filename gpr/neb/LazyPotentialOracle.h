@@ -53,7 +53,8 @@ struct LazyPotentialOracleState {
         double* oracle_energy_noise_rms_in = nullptr,
         const bool* oracle_variance_updates_enabled_in = nullptr,
         double* oracle_force_noise_rms_in = nullptr,
-        std::shared_ptr<const gpr::WallClockLimit> wall_clock_limit_in = nullptr)
+        std::shared_ptr<const gpr::WallClockLimit> wall_clock_limit_in =
+            nullptr)
         : factory(std::move(factory_in)),
           atomic_numbers(std::move(atomic_numbers_in)),
           box(box_in),

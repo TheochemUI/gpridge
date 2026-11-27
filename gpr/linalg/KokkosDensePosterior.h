@@ -755,8 +755,6 @@ private:
             Kokkos::View<int, device_type>("resident_gp_status_workspace");
     }
 
-
-
     template <class DeviceScalarView, class HostScalar>
     void copy_scalar_to_host(const DeviceScalarView& source,
                              HostScalar& destination)

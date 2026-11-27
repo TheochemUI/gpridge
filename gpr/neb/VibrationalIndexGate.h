@@ -127,8 +127,7 @@ inline VibrationalIndexMeasurement measurementFromSpectrum(
     out.resolution = resolution;
     out.curvatures = curvatures;
     if (verdict.pass) return out;
-    if (verdict.soft_mode < 0 ||
-        verdict.soft_mode >= cartesian_modes.cols()) {
+    if (verdict.soft_mode < 0 || verdict.soft_mode >= cartesian_modes.cols()) {
         out.reason = "soft mode is not available";
         return out;
     }
@@ -154,10 +153,9 @@ inline VibrationalIndexMeasurement measurementFromSpectrum(
 inline double stencilResolutionFloor(double antisymmetry, double scale,
                                      Eigen::Index count)
 {
-    const double floor =
-        std::numeric_limits<double>::epsilon() *
-        static_cast<double>(std::max<Eigen::Index>(1, count)) *
-        std::max(scale, 0.0);
+    const double floor = std::numeric_limits<double>::epsilon() *
+                         static_cast<double>(std::max<Eigen::Index>(1, count)) *
+                         std::max(scale, 0.0);
     if (!std::isfinite(antisymmetry) || antisymmetry < 0.0) return floor;
     return std::max(antisymmetry, floor);
 }
@@ -193,7 +191,8 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
     moving.reserve(static_cast<std::size_t>(dof));
     bool any_frozen = anchored;
     if (anchored) {
-        for (Eigen::Index j = 0; j < dof; ++j) moving.push_back(j);
+        for (Eigen::Index j = 0; j < dof; ++j)
+            moving.push_back(j);
     }
     if (frozen != nullptr && !anchored) {
         if (frozen->size() != masses.size()) {
@@ -239,7 +238,8 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
     Eigen::MatrixXd block(n, n);
     Eigen::VectorXd inv_root(n);
     for (Eigen::Index a = 0; a < n; ++a) {
-        inv_root(a) = 1.0 / std::sqrt(masses(moving[static_cast<std::size_t>(a)] / 3));
+        inv_root(a) =
+            1.0 / std::sqrt(masses(moving[static_cast<std::size_t>(a)] / 3));
         for (Eigen::Index b = 0; b < n; ++b)
             block(a, b) = columns(moving[static_cast<std::size_t>(a)],
                                   moving[static_cast<std::size_t>(b)]);
@@ -254,10 +254,10 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
         out.reason = "moving-block eigensolver failed";
         return out;
     }
-    const double antisymmetry = antisym.size() == 0
-                                    ? 0.0
-                                    : Eigen::JacobiSVD<Eigen::MatrixXd>(antisym)
-                                          .singularValues()(0);
+    const double antisymmetry =
+        antisym.size() == 0
+            ? 0.0
+            : Eigen::JacobiSVD<Eigen::MatrixXd>(antisym).singularValues()(0);
     const double scale = spectrum.eigenvalues().cwiseAbs().maxCoeff();
     const double resolution =
         detail::stencilResolutionFloor(antisymmetry, scale, n);
@@ -265,8 +265,7 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
     for (Eigen::Index j = 0; j < n; ++j) {
         for (Eigen::Index a = 0; a < n; ++a) {
             const Eigen::Index coord = moving[static_cast<std::size_t>(a)];
-            cartesian(coord, j) =
-                spectrum.eigenvectors()(a, j) * inv_root(a);
+            cartesian(coord, j) = spectrum.eigenvectors()(a, j) * inv_root(a);
         }
     }
     return detail::measurementFromSpectrum(
@@ -296,9 +295,9 @@ VibrationalIndexMeasurement measureVibrationalIndex(
 {
     VibrationalIndexMeasurement out;
     const Eigen::Index dof = positions.size();
-    if (dof == 0 || dof % 3 != 0 || masses.size() * 3 != dof ||
-        !(step > 0.0) || !std::isfinite(step) || !positions.allFinite() ||
-        !masses.allFinite() || (masses.array() <= 0.0).any()) {
+    if (dof == 0 || dof % 3 != 0 || masses.size() * 3 != dof || !(step > 0.0) ||
+        !std::isfinite(step) || !positions.allFinite() || !masses.allFinite() ||
+        (masses.array() <= 0.0).any()) {
         out.reason = "invalid geometry";
         return out;
     }
@@ -372,10 +371,16 @@ struct VibrationalIndexDecision {
 
 /// Ratio of posterior energy variance to fitted noise variance above which
 /// the surrogate index of a climbing image is not trusted.
-inline constexpr double indexGateVarianceToNoise() noexcept { return 10.0; }
+inline constexpr double indexGateVarianceToNoise() noexcept
+{
+    return 10.0;
+}
 
 /// Noise variance a noise-free fit is credited with in that comparison.
-inline constexpr double indexGateNoiseFloor() noexcept { return 1e-12; }
+inline constexpr double indexGateNoiseFloor() noexcept
+{
+    return 1e-12;
+}
 
 /// Posterior energy variance above which decideVibrationalIndex measures
 /// the true stencil: an order of magnitude over the fitted noise.

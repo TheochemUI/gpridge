@@ -39,7 +39,7 @@ struct Model {
         };
     }
 };
-struct FitCheckedModel: Model {
+struct FitCheckedModel : Model {
     bool fitted{};
     void addObservations(const std::vector<V>& q,
                          const std::vector<PotentialEvaluation>& v)
@@ -119,8 +119,8 @@ int main()
             const V q = metric.weighted(x[j]);
             check(std::abs(prediction[j].energy - .5 * q.squaredNorm()) <
                   1e-14);
-            check((prediction[j].gradient -
-                   metric.roots().cwiseProduct(q)).norm() < 1e-14);
+            check((prediction[j].gradient - metric.roots().cwiseProduct(q))
+                      .norm() < 1e-14);
         }
         const auto onePrediction = surrogate.evaluate(x.front());
         check(std::abs(onePrediction.energy -

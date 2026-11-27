@@ -63,7 +63,8 @@ inline FragmentRotations fragmentRotationDirections(
         std::vector<char> reached = side(a, b);
         if (reached[static_cast<std::size_t>(b)]) continue;  // on a ring
         int count = 0;
-        for (const char flag: reached) count += flag;
+        for (const char flag: reached)
+            count += flag;
         if (2 * count > n) {
             reached = side(b, a);
         }

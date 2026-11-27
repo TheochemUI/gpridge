@@ -87,8 +87,7 @@ def test_surface_inspection_returns_owned_training_data_and_reports():
     assert hyperparameters["signal_variance"] > 0.0
     report = model.noise_report
     assert report.effective_variance == (
-        report.fitted_likelihood_variance
-        + report.numerical_jitter_variance
+        report.fitted_likelihood_variance + report.numerical_jitter_variance
     )
     diagnostics = model.fit_diagnostics
     assert diagnostics.stop_reason in SURFACE_FIT_ITERATIONS, (
@@ -141,9 +140,7 @@ def test_rgpot_adapter_round_trip_matches_direct_prediction():
     variance_tolerance = np.finfo(np.float64).eps * max(
         abs(variance), abs(direct_variance), 1.0
     )
-    assert variance == pytest.approx(
-        direct_variance, abs=variance_tolerance, rel=0.0
-    )
+    assert variance == pytest.approx(direct_variance, abs=variance_tolerance, rel=0.0)
 
     wrapped = PotentialWrapper.from_rgpot(rgpot_surface)
     wrapped_energy, wrapped_forces = wrapped.force(

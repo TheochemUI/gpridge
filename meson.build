@@ -463,7 +463,9 @@ if torch_in_process
         # An EasyBuild toolchain names its OpenBLAS installation; its static
         # archive is the one to take before any host copy.
         _eb_openblas = run_command(
-            'printenv', 'EBROOTOPENBLAS', check: false,
+            'printenv',
+            'EBROOTOPENBLAS',
+            check: false,
         ).stdout().strip()
         if _eb_openblas != ''
             _ob_search_dirs += [_eb_openblas / 'lib', _eb_openblas / 'lib64']
@@ -1680,7 +1682,8 @@ endif
 # leaves no OpenMP flag or runtime on librgpot or its consumers.
 _rgpot_opts += [
     'use_openmp=' + (
-        (get_option('use_openmp') or get_option('use_openmp_local_oracle')) ? 'true' : 'false'
+        (get_option('use_openmp')
+        or get_option('use_openmp_local_oracle')) ? 'true' : 'false'
     ),
 ]
 rgpot_engine_abi_stamp_source = files(
@@ -2990,8 +2993,9 @@ if get_option('with_tests')
                     ]
                         if asan_runtime == ''
                             _cand = run_command(
-                                cpp_compiler.cmd_array() +
-                                    ['-print-file-name=' + _rt],
+                                cpp_compiler.cmd_array() + [
+                                    '-print-file-name=' + _rt,
+                                ],
                                 check: false,
                             ).stdout().strip()
                             if fs.is_file(_cand)
@@ -3002,7 +3006,9 @@ if get_option('with_tests')
                 endif
                 if asan_runtime == ''
                     asan_runtime = run_command(
-                        cpp_compiler.cmd_array() + ['-print-file-name=libasan.so'],
+                        cpp_compiler.cmd_array() + [
+                            '-print-file-name=libasan.so',
+                        ],
                         check: false,
                     ).stdout().strip()
                     if not fs.is_file(asan_runtime)
@@ -3022,8 +3028,9 @@ if get_option('with_tests')
                     ]
                         if ubsan_runtime == ''
                             _cand = run_command(
-                                cpp_compiler.cmd_array() +
-                                    ['-print-file-name=' + _rt],
+                                cpp_compiler.cmd_array() + [
+                                    '-print-file-name=' + _rt,
+                                ],
                                 check: false,
                             ).stdout().strip()
                             if fs.is_file(_cand)
@@ -3034,7 +3041,9 @@ if get_option('with_tests')
                 endif
                 if ubsan_runtime == ''
                     ubsan_runtime = run_command(
-                        cpp_compiler.cmd_array() + ['-print-file-name=libubsan.so'],
+                        cpp_compiler.cmd_array() + [
+                            '-print-file-name=libubsan.so',
+                        ],
                         check: false,
                     ).stdout().strip()
                     if not fs.is_file(ubsan_runtime)
@@ -3054,8 +3063,9 @@ if get_option('with_tests')
                     ]
                         if tsan_runtime == ''
                             _cand = run_command(
-                                cpp_compiler.cmd_array() +
-                                    ['-print-file-name=' + _rt],
+                                cpp_compiler.cmd_array() + [
+                                    '-print-file-name=' + _rt,
+                                ],
                                 check: false,
                             ).stdout().strip()
                             if fs.is_file(_cand)
@@ -3066,7 +3076,9 @@ if get_option('with_tests')
                 endif
                 if tsan_runtime == ''
                     tsan_runtime = run_command(
-                        cpp_compiler.cmd_array() + ['-print-file-name=libtsan.so'],
+                        cpp_compiler.cmd_array() + [
+                            '-print-file-name=libtsan.so',
+                        ],
                         check: false,
                     ).stdout().strip()
                     if not fs.is_file(tsan_runtime)
@@ -3086,8 +3098,9 @@ if get_option('with_tests')
                     ]
                         if msan_runtime == ''
                             _cand = run_command(
-                                cpp_compiler.cmd_array() +
-                                    ['-print-file-name=' + _rt],
+                                cpp_compiler.cmd_array() + [
+                                    '-print-file-name=' + _rt,
+                                ],
                                 check: false,
                             ).stdout().strip()
                             if fs.is_file(_cand)
@@ -3098,7 +3111,9 @@ if get_option('with_tests')
                 endif
                 if msan_runtime == ''
                     msan_runtime = run_command(
-                        cpp_compiler.cmd_array() + ['-print-file-name=libmsan.so'],
+                        cpp_compiler.cmd_array() + [
+                            '-print-file-name=libmsan.so',
+                        ],
                         check: false,
                     ).stdout().strip()
                     if not fs.is_file(msan_runtime)
@@ -3330,7 +3345,10 @@ if get_option('with_tests')
             doc_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
         endif
         if sanitizer_runtime_preload.length() > 0
-            doc_env.set('GPR_SANITIZER_PRELOAD', ':'.join(sanitizer_runtime_preload))
+            doc_env.set(
+                'GPR_SANITIZER_PRELOAD',
+                ':'.join(sanitizer_runtime_preload),
+            )
         endif
         test(
             'test_gprn_shutdown',
@@ -3494,7 +3512,9 @@ if get_option('with_tests')
         test(
             'bq_api_test_coverage',
             find_program('python3'),
-            args: [meson.project_source_root() / 'scripts/check_bq_test_coverage.py'],
+            args: [
+                meson.project_source_root() / 'scripts/check_bq_test_coverage.py',
+            ],
             suite: 'docs',
         )
     endif

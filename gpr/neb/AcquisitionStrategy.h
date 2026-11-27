@@ -29,10 +29,11 @@ namespace neb {
  * @brief Available acquisition strategies for image selection.
  */
 enum class AcquisitionType {
-    MaxVariance,          // Select image with highest posterior force variance
-    MaxForce,             // Select image with highest NEB force
-    UCB,                  // Upper confidence bound: force magnitude + kappa * sigma_perp
-    ThompsonSampling,     // Sample from GP posterior, select maximum force magnitude
+    MaxVariance,  // Select image with highest posterior force variance
+    MaxForce,     // Select image with highest NEB force
+    UCB,  // Upper confidence bound: force magnitude + kappa * sigma_perp
+    ThompsonSampling,     // Sample from GP posterior, select maximum force
+                          // magnitude
     IMSPE,                // GP-OIE chain IMSPE (Sacks 1989, R&W 5.4.2).
                           // selectNextImage scores joint energy+gradient
                           // variance, not the chain IMSPE reduction.

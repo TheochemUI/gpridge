@@ -235,8 +235,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     double f = 0.0;
     Eigen::VectorXd grad(nparams);
-    if (settings.common.stop_requested &&
-        settings.common.stop_requested()) {
+    if (settings.common.stop_requested && settings.common.stop_requested()) {
         this->failedOptim = true;
         return;
     }

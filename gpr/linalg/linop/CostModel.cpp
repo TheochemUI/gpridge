@@ -18,7 +18,8 @@ double denseObjectiveFlops(Eigen::Index order, Eigen::Index hyperparameters)
     const double factor = n * n * n / 3.0;
     const double inverse = n * n * n + 2.0 * n * n * n;
     const double solves = 4.0 * n * n;
-    const double contractions = 2.0 * n * n * static_cast<double>(hyperparameters);
+    const double contractions =
+        2.0 * n * n * static_cast<double>(hyperparameters);
     return factor + inverse + solves + contractions;
 }
 
@@ -39,8 +40,8 @@ double krylovObjectiveFlops(const KrylovObjectiveInputs& in, Eigen::Index rank)
     const double rhs = 1.0 + m;
     const double per_iteration =
         rhs * (in.matvec_flops + 4.0 * n * rr + 2.0 * rr * rr + 12.0 * n);
-    const double contractions =
-        static_cast<double>(in.hyperparameters) * (2.0 * n * n * m + 2.0 * n * m);
+    const double contractions = static_cast<double>(in.hyperparameters) *
+                                (2.0 * n * n * m + 2.0 * n * m);
     const double quadrature = m * iterations * iterations * iterations;
     return pivots + iterations * per_iteration + contractions + quadrature;
 }

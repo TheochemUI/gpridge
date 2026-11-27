@@ -4,7 +4,8 @@
 
 /**
  * @file PeriodicBand.h
- * @brief The periodic local band as GPLocalBand and the C periodic entry run it.
+ * @brief The periodic local band as GPLocalBand and the C periodic entry run
+ * it.
  *
  * The gp_local_* knobs stay on GPNEBConfig. This header records the choices
  * a periodic slab makes on top of them: uniform springs, a linear path, the

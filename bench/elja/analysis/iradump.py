@@ -51,7 +51,9 @@ def write_found(path, symbols, coords):
         readcon.Atom(symbol, float(xyz[0]), float(xyz[1]), float(xyz[2]), atom_id=index)
         for index, (symbol, xyz) in enumerate(zip(symbols, coords))
     ]
-    frame = readcon.ConFrame(cell=[0.0, 0.0, 0.0], angles=[90.0, 90.0, 90.0], atoms=atoms)
+    frame = readcon.ConFrame(
+        cell=[0.0, 0.0, 0.0], angles=[90.0, 90.0, 90.0], atoms=atoms
+    )
     readcon.write_con(path, [frame])
 
 

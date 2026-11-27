@@ -97,7 +97,8 @@ void lattice(int atoms, gpr::AtomsConfiguration& conf, gpr::Coord& reactant,
 {
     const int frozen_n = atoms - 1;
     int side = 1;
-    while (side * side * side < frozen_n) ++side;
+    while (side * side * side < frozen_n)
+        ++side;
     conf = gpr::AtomsConfiguration{};
     conf.n_pt = 1;
     conf.pairtype = gpr::FieldMatrixi::Zero(1, 1);
@@ -456,7 +457,8 @@ TEST(FarFieldKernel, RadialListPathIsTaken)
         EXPECT_GT(listed.radialListEntries(), before);
         double worst = 0.0;
         for (Eigen::Index n = 0; n < exact_sq.size(); ++n)
-            worst = std::max(worst, relative(list_sq.data()[n], exact_sq.data()[n]));
+            worst = std::max(worst,
+                             relative(list_sq.data()[n], exact_sq.data()[n]));
         const auto atoms = conf.atoms_froz_active.type.size() + 1;
         std::cout << "farfield_list atoms=" << atoms
                   << " entries=" << listed.radialListEntries()

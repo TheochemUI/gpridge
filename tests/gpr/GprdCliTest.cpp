@@ -842,24 +842,22 @@ TEST(GprdCliTest, BooleanOptionsShareOneStrictVocabulary)
 {
     for (const char* value: {"true", "1", "yes", "on"}) {
         std::array<char*, 5> argv = {
-            const_cast<char*>("gprd"), const_cast<char*>("--pos"),
-            const_cast<char*>("pos.con"),
-            const_cast<char*>("--gp-nonperiodic"),
+            const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+            const_cast<char*>("pos.con"), const_cast<char*>("--gp-nonperiodic"),
             const_cast<char*>(value),
         };
         EXPECT_TRUE(parseCli(argv.size(), argv.data()).gp_nonperiodic);
     }
     for (const char* value: {"false", "0", "no", "off"}) {
         std::array<char*, 5> argv = {
-            const_cast<char*>("gprd"), const_cast<char*>("--pos"),
-            const_cast<char*>("pos.con"),
-            const_cast<char*>("--gp-nonperiodic"),
+            const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+            const_cast<char*>("pos.con"), const_cast<char*>("--gp-nonperiodic"),
             const_cast<char*>(value),
         };
         EXPECT_FALSE(parseCli(argv.size(), argv.data()).gp_nonperiodic);
     }
     std::array<char*, 5> invalid = {
-        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
         const_cast<char*>("pos.con"), const_cast<char*>("--gp-nonperiodic"),
         const_cast<char*>("perhaps"),
     };
@@ -1385,36 +1383,37 @@ EscapeSurfaceRun runEscapeSurface(
     pot::resetOracleEvaluations();
     long actual = 0;
     const double bond = 1.0;
-    pot::PotentialWrapper potential(
-        [&](long, const double* R, const int*, double* F, double* U, double*,
-            const double*) {
-            ++actual;
-            for (int i = 0; i < 9; ++i) F[i] = 0.0;
-            double energy = 0.0;
-            const double stiffness[3] = {-2.0, first_order ? 1.0 : -1.0, 8.0};
-            const int pairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
-            for (int pair = 0; pair < 3; ++pair) {
-                const int a = pairs[pair][0];
-                const int b = pairs[pair][1];
-                const double dx = R[3 * b] - R[3 * a];
-                const double dy = R[3 * b + 1] - R[3 * a + 1];
-                const double dz = R[3 * b + 2] - R[3 * a + 2];
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const double safe = r > 1e-12 ? r : 1e-12;
-                const double dr = safe - bond;
-                const double quartic = dr * dr * dr * dr;
-                energy += 0.5 * stiffness[pair] * dr * dr + 400.0 * quartic;
-                const double slope =
-                    (stiffness[pair] * dr + 1600.0 * dr * dr * dr) / safe;
-                F[3 * a] += slope * dx;
-                F[3 * a + 1] += slope * dy;
-                F[3 * a + 2] += slope * dz;
-                F[3 * b] -= slope * dx;
-                F[3 * b + 1] -= slope * dy;
-                F[3 * b + 2] -= slope * dz;
-            }
-            if (U) *U = energy;
-        });
+    pot::PotentialWrapper potential([&](long, const double* R, const int*,
+                                        double* F, double* U, double*,
+                                        const double*) {
+        ++actual;
+        for (int i = 0; i < 9; ++i)
+            F[i] = 0.0;
+        double energy = 0.0;
+        const double stiffness[3] = {-2.0, first_order ? 1.0 : -1.0, 8.0};
+        const int pairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
+        for (int pair = 0; pair < 3; ++pair) {
+            const int a = pairs[pair][0];
+            const int b = pairs[pair][1];
+            const double dx = R[3 * b] - R[3 * a];
+            const double dy = R[3 * b + 1] - R[3 * a + 1];
+            const double dz = R[3 * b + 2] - R[3 * a + 2];
+            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const double safe = r > 1e-12 ? r : 1e-12;
+            const double dr = safe - bond;
+            const double quartic = dr * dr * dr * dr;
+            energy += 0.5 * stiffness[pair] * dr * dr + 400.0 * quartic;
+            const double slope =
+                (stiffness[pair] * dr + 1600.0 * dr * dr * dr) / safe;
+            F[3 * a] += slope * dx;
+            F[3 * a + 1] += slope * dy;
+            F[3 * a + 2] += slope * dz;
+            F[3 * b] -= slope * dx;
+            F[3 * b + 1] -= slope * dy;
+            F[3 * b + 2] -= slope * dz;
+        }
+        if (U) *U = energy;
+    });
 
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;

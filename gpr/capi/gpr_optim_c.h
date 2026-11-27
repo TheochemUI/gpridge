@@ -1078,14 +1078,14 @@ typedef struct {
     double max_move;        /**< Per-atom step cap. Default: 0.2 */
     int steps;              /**< Outer-iteration budget. Default: 1000 */
     int climb;              /**< 1: the highest image climbs. Default: 1 */
-    int initial; /**< gpr_periodic_band_initial_t. Default: linear. SIDPP
-                    builds the sequential IDPP path. This field alone
-                    chooses the initializer: gpr_neb_request_sidpp has no
-                    effect on gpr_neb_search_periodic or
-                    gpr_neb_search_periodic_potential. */
-    unsigned int seed;      /**< Default: 42 */
-    int verbose;            /**< Default: 0 */
-    int convergence_norm;   /**< -1, or a gpr_conv_norm_t. Default: -1 */
+    int initial;       /**< gpr_periodic_band_initial_t. Default: linear. SIDPP
+                          builds the sequential IDPP path. This field alone
+                          chooses the initializer: gpr_neb_request_sidpp has no
+                          effect on gpr_neb_search_periodic or
+                          gpr_neb_search_periodic_potential. */
+    unsigned int seed; /**< Default: 42 */
+    int verbose;       /**< Default: 0 */
+    int convergence_norm; /**< -1, or a gpr_conv_norm_t. Default: -1 */
 } gpr_periodic_band_config_t;
 
 /** @brief Library defaults of every gpr_periodic_band_config_t field

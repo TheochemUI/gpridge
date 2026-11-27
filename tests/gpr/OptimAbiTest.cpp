@@ -20,8 +20,7 @@ TEST(OptimAbiTest, LoadedLibraryMatchesThisBuild)
 TEST(OptimAbiTest, MismatchedStampIsRefused)
 {
     const auto driver = gpr::optim_abi::compiledResultLayout();
-    EXPECT_TRUE(
-        gpr::optim_abi::resultLayoutMismatch(driver, driver).empty());
+    EXPECT_TRUE(gpr::optim_abi::resultLayoutMismatch(driver, driver).empty());
 
     auto stale = driver;
     stale.ocineb_result_bytes += 24;
@@ -31,12 +30,11 @@ TEST(OptimAbiTest, MismatchedStampIsRefused)
                          std::to_string(driver.ocineb_result_bytes)),
               std::string::npos)
         << grown;
-    EXPECT_NE(grown.find("OCINEBResult " +
-                         std::to_string(stale.ocineb_result_bytes)),
-              std::string::npos)
+    EXPECT_NE(
+        grown.find("OCINEBResult " + std::to_string(stale.ocineb_result_bytes)),
+        std::string::npos)
         << grown;
-    EXPECT_NE(grown.find("Rebuild gprn and gprd"), std::string::npos)
-        << grown;
+    EXPECT_NE(grown.find("Rebuild gprn and gprd"), std::string::npos) << grown;
     EXPECT_THROW(gpr::optim_abi::refuseMismatchedResultLayout(driver, stale),
                  std::runtime_error);
 

@@ -42,16 +42,17 @@ struct DoubleWell {
         return x;
     }
 
-    std::pair<double, Eigen::VectorXd> operator()(const Eigen::VectorXd& x) const
+    std::pair<double, Eigen::VectorXd> operator()(
+        const Eigen::VectorXd& x) const
     {
         const double x0 = x(0), y0 = x(1), z0 = x(2);
         const double x1 = x(3), y1 = x(4), z1 = x(5);
         const double x2 = x(6), y2 = x(7), z2 = x(8);
         const double f = (x2 - left) * (x2 - right);
-        const double energy = pin * (x0 * x0 + y0 * y0 + z0 * z0) +
-                              pin * (x1 * x1 + (y1 - bond) * (y1 - bond) +
-                                     z1 * z1) +
-                              pin * y2 * y2 + soft * z2 * z2 + height * f * f;
+        const double energy =
+            pin * (x0 * x0 + y0 * y0 + z0 * z0) +
+            pin * (x1 * x1 + (y1 - bond) * (y1 - bond) + z1 * z1) +
+            pin * y2 * y2 + soft * z2 * z2 + height * f * f;
         Eigen::VectorXd gradient = Eigen::VectorXd::Zero(9);
         gradient(0) = 2.0 * pin * x0;
         gradient(1) = 2.0 * pin * y0;
@@ -76,8 +77,10 @@ double depositedBend(const DoubleWell& surface, double target_rmsd)
         const double rmsd = gpr::optim::permutationAwareRmsd(
             surface.geometry(surface.left), surface.geometry(surface.left, mid),
             surface.numbers);
-        if (rmsd < target_rmsd) low = mid;
-        else high = mid;
+        if (rmsd < target_rmsd)
+            low = mid;
+        else
+            high = mid;
     }
     return 0.5 * (low + high);
 }
@@ -107,8 +110,8 @@ TEST(EndpointConnectivity, DepositedShiftPastPointThreeStillConnects)
     const Eigen::VectorXd reactant = surface.geometry(surface.left);
     const Eigen::VectorXd deposited = surface.geometry(surface.left, bend);
     const Eigen::VectorXd product = surface.geometry(surface.right);
-    const double deposited_rmsd = gpr::optim::permutationAwareRmsd(
-        reactant, deposited, surface.numbers);
+    const double deposited_rmsd =
+        gpr::optim::permutationAwareRmsd(reactant, deposited, surface.numbers);
     EXPECT_GT(deposited_rmsd, 0.30);
     EXPECT_NEAR(deposited_rmsd, 0.340, 2e-3);
 
@@ -118,15 +121,18 @@ TEST(EndpointConnectivity, DepositedShiftPastPointThreeStillConnects)
         surface.geometry(0.5 * (surface.left + surface.right)), surface.masses,
         tolerance, deposited, product, surface.numbers,
         [&](const Eigen::VectorXd& x) { return surface(x); }, &cache);
-    EXPECT_TRUE(report.reported) << gpr::optim::formatEndpointConnectivity(report);
-    EXPECT_FALSE(report.ambiguous) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.reported)
+        << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_FALSE(report.ambiguous)
+        << gpr::optim::formatEndpointConnectivity(report);
     EXPECT_LT(report.forward_force, tolerance);
     EXPECT_LT(report.reverse_force, tolerance);
     const double forward_deposit = std::min(report.deposited_forward_reactant,
                                             report.deposited_reverse_reactant);
     EXPECT_GT(forward_deposit, 0.30);
     EXPECT_FALSE(gpr::optim::insideEndpointBall(0.340, 0.746, 0.30));
-    EXPECT_TRUE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.connected)
+        << gpr::optim::formatEndpointConnectivity(report);
     EXPECT_LT(std::min(report.forward_reactant, report.reverse_reactant),
               report.reactant_ball);
     EXPECT_LT(std::min(report.forward_product, report.reverse_product),
@@ -165,7 +171,8 @@ struct DepositSaddle {
         return x;
     }
 
-    std::pair<double, Eigen::VectorXd> operator()(const Eigen::VectorXd& x) const
+    std::pair<double, Eigen::VectorXd> operator()(
+        const Eigen::VectorXd& x) const
     {
         const double q = x(6);
         const double s = x(4) - x(1) - bond;
@@ -207,9 +214,12 @@ TEST(EndpointConnectivity, DepositedSaddleIsLeftForTheMinimum)
         surface.geometry(1.0, surface.well), surface.masses, tolerance,
         surface.geometry(0.0, 0.0), surface.geometry(2.0, surface.well),
         surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
-    EXPECT_TRUE(report.reported) << gpr::optim::formatEndpointConnectivity(report);
-    EXPECT_FALSE(report.ambiguous) << gpr::optim::formatEndpointConnectivity(report);
-    EXPECT_TRUE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.reported)
+        << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_FALSE(report.ambiguous)
+        << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.connected)
+        << gpr::optim::formatEndpointConnectivity(report);
     EXPECT_LT(report.forward_force, tolerance);
     EXPECT_LT(report.reverse_force, tolerance);
 }
@@ -248,7 +258,8 @@ TEST(EndpointConnectivity, RigidRotationIsRemovedFromTheImaginaryMode)
         surface.geometry(1.0), surface.masses, 0.005, surface.geometry(0.0),
         surface.geometry(2.0), surface.numbers,
         [&](const Eigen::VectorXd& x) { return surface(x); });
-    EXPECT_TRUE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.connected)
+        << gpr::optim::formatEndpointConnectivity(report);
 }
 
 // A long, low barrier. The transverse curvature is larger than the
@@ -274,9 +285,12 @@ TEST(EndpointConnectivity, StiffValleyReachesBothMinima)
         surface.geometry(saddle), surface.masses, tolerance,
         surface.geometry(surface.left), surface.geometry(surface.right),
         surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
-    EXPECT_TRUE(report.reported) << gpr::optim::formatEndpointConnectivity(report);
-    EXPECT_FALSE(report.ambiguous) << gpr::optim::formatEndpointConnectivity(report);
-    EXPECT_TRUE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.reported)
+        << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_FALSE(report.ambiguous)
+        << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.connected)
+        << gpr::optim::formatEndpointConnectivity(report);
     EXPECT_LT(report.forward_force, tolerance);
     EXPECT_LT(report.reverse_force, tolerance);
     EXPECT_GT(report.forward_calls, 0);
@@ -306,7 +320,8 @@ TEST(EndpointConnectivity, StiffTransverseCurvatureDoesNotSpendTheReach)
         surface.geometry(saddle_q), surface.masses, tolerance,
         surface.geometry(surface.left), surface.geometry(surface.right),
         surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
-    EXPECT_TRUE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.connected)
+        << gpr::optim::formatEndpointConnectivity(report);
     EXPECT_LT(report.forward_force, tolerance);
     EXPECT_LT(report.reverse_force, tolerance);
     EXPECT_LT(report.forward_calls, cap / 5) << report.forward_calls;
@@ -346,7 +361,8 @@ TEST(EndpointConnectivity, StoppedDescentEnergyMatchesTheWrittenEnd)
             return surface(x);
         },
         nullptr, 0.01, &stop);
-    ASSERT_TRUE(report.reported) << gpr::optim::formatEndpointConnectivity(report);
+    ASSERT_TRUE(report.reported)
+        << gpr::optim::formatEndpointConnectivity(report);
     ASSERT_TRUE(report.unresolved);
     ASSERT_EQ(report.forward_position.size(), 9);
     ASSERT_GT(std::abs(report.forward_position(6) - 1.0), 0.05);
@@ -354,7 +370,8 @@ TEST(EndpointConnectivity, StoppedDescentEnergyMatchesTheWrittenEnd)
     EXPECT_EQ(report.forward_energy, at_end);
     if (report.reverse_position.size() == 9 &&
         std::abs(report.reverse_position(6) - 1.0) > 0.05) {
-        EXPECT_EQ(report.reverse_energy, surface(report.reverse_position).first);
+        EXPECT_EQ(report.reverse_energy,
+                  surface(report.reverse_position).first);
     }
 }
 
@@ -389,8 +406,10 @@ TEST(EndpointConnectivity, WalksToOneBasinAreNotAConnection)
     const auto report = gpr::optim::reportEndpointConnectivity(
         surface.geometry(1.0), surface.masses, 0.005, reactant, product,
         surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
-    EXPECT_TRUE(report.reported) << gpr::optim::formatEndpointConnectivity(report);
-    EXPECT_FALSE(report.connected) << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_TRUE(report.reported)
+        << gpr::optim::formatEndpointConnectivity(report);
+    EXPECT_FALSE(report.connected)
+        << gpr::optim::formatEndpointConnectivity(report);
 }
 
 // Both wells keep the O–H bond (the hydrogen moves 0.5 Å, inside the
@@ -450,7 +469,10 @@ struct LabelSwap {
     double far_x = 1.65;
     double hydrogen_y = 0.45;
 
-    double comX() const { return near_x + far_x; }
+    double comX() const
+    {
+        return near_x + far_x;
+    }
 
     Eigen::VectorXd geometry(int which) const
     {
@@ -462,7 +484,8 @@ struct LabelSwap {
         return x;
     }
 
-    std::pair<double, Eigen::VectorXd> operator()(const Eigen::VectorXd& x) const
+    std::pair<double, Eigen::VectorXd> operator()(
+        const Eigen::VectorXd& x) const
     {
         const double x1 = x(3);
         const double x2 = x(6);
@@ -504,8 +527,8 @@ TEST(EndpointConnectivity, DegenerateLabelSwapUsesFixedAtomLabels)
         gpr::optim::bondGraph(product, surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_NE(reactant_bonds, product_bonds);
-    const double permuted = gpr::optim::permutationAwareRmsd(
-        reactant, product, surface.numbers);
+    const double permuted =
+        gpr::optim::permutationAwareRmsd(reactant, product, surface.numbers);
     EXPECT_NEAR(permuted, 0.0, 1e-8);
     EXPECT_GT((reactant - product).norm(), permuted);
 
@@ -520,11 +543,10 @@ TEST(EndpointConnectivity, DegenerateLabelSwapUsesFixedAtomLabels)
     EXPECT_LT(report.forward_force, tolerance) << text;
     EXPECT_LT(report.reverse_force, tolerance) << text;
     EXPECT_NE(report.reactant_bonds, report.product_bonds) << text;
-    const bool ends_split =
-        (report.forward_bonds == report.reactant_bonds &&
-         report.reverse_bonds == report.product_bonds) ||
-        (report.forward_bonds == report.product_bonds &&
-         report.reverse_bonds == report.reactant_bonds);
+    const bool ends_split = (report.forward_bonds == report.reactant_bonds &&
+                             report.reverse_bonds == report.product_bonds) ||
+                            (report.forward_bonds == report.product_bonds &&
+                             report.reverse_bonds == report.reactant_bonds);
     EXPECT_TRUE(ends_split) << text;
     EXPECT_TRUE(report.graph_connected) << text;
     EXPECT_TRUE(report.connected) << text;
@@ -556,7 +578,8 @@ struct ConformerWell {
         return x;
     }
 
-    std::pair<double, Eigen::VectorXd> operator()(const Eigen::VectorXd& x) const
+    std::pair<double, Eigen::VectorXd> operator()(
+        const Eigen::VectorXd& x) const
     {
         const double q = x(6);
         const double u = q - reactant;
@@ -592,8 +615,8 @@ TEST(EndpointConnectivity, ConformerOutsideTheBallKeepsTheGraph)
         gpr::optim::bondGraph(reactant, surface.numbers);
     const std::string product_bonds =
         gpr::optim::bondGraph(product, surface.numbers);
-    const std::string conformer_bonds =
-        gpr::optim::bondGraph(surface.geometry(surface.conformer), surface.numbers);
+    const std::string conformer_bonds = gpr::optim::bondGraph(
+        surface.geometry(surface.conformer), surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_EQ(conformer_bonds, reactant_bonds);
     ASSERT_NE(reactant_bonds, product_bonds);
@@ -603,8 +626,9 @@ TEST(EndpointConnectivity, ConformerOutsideTheBallKeepsTheGraph)
     const double saddle_q = 1.8;
     const double tolerance = 0.005;
     const auto report = gpr::optim::reportEndpointConnectivity(
-        surface.geometry(saddle_q), surface.masses, tolerance, reactant, product,
-        surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
+        surface.geometry(saddle_q), surface.masses, tolerance, reactant,
+        product, surface.numbers,
+        [&](const Eigen::VectorXd& x) { return surface(x); });
     const std::string text = gpr::optim::formatEndpointConnectivity(report);
     EXPECT_TRUE(report.reported) << text;
     EXPECT_FALSE(report.ambiguous) << text;
@@ -658,7 +682,8 @@ TEST(EndpointConnectivity, ReplayFromWrittenSaddleMatchesBitwise)
     ASSERT_EQ(once.mode.size(), saddle.size());
     const std::filesystem::path path =
         std::filesystem::temp_directory_path() / "irc_certificate_replay.txt";
-    ASSERT_TRUE(gpr::optim::writeIrcCertificate(path.string(), once, surface.numbers));
+    ASSERT_TRUE(
+        gpr::optim::writeIrcCertificate(path.string(), once, surface.numbers));
     gpr::optim::IrcCertificateRecord saved;
     ASSERT_TRUE(gpr::optim::readIrcCertificate(path.string(), saved));
     ASSERT_EQ(saved.saddle.size(), saddle.size());
@@ -674,7 +699,8 @@ TEST(EndpointConnectivity, ReplayFromWrittenSaddleMatchesBitwise)
     const auto twice = gpr::optim::reportEndpointConnectivity(
         saved.saddle, surface.masses, tolerance, reactant, product,
         surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });
-    ASSERT_TRUE(twice.reported) << gpr::optim::formatEndpointConnectivity(twice);
+    ASSERT_TRUE(twice.reported)
+        << gpr::optim::formatEndpointConnectivity(twice);
     ASSERT_EQ(twice.forward_position.size(), once.forward_position.size());
     for (Eigen::Index i = 0; i < once.forward_position.size(); ++i) {
         EXPECT_EQ(once.forward_position(i), twice.forward_position(i)) << i;
@@ -716,11 +742,10 @@ TEST(EndpointConnectivity, EachGeometryIsOneOracleCall)
     int invocations = 0;
     std::vector<Eigen::VectorXd> seen;
     const auto report = gpr::optim::reportEndpointConnectivity(
-        surface.geometry(1.0), surface.masses, tolerance,
-        surface.geometry(0.0), surface.geometry(2.0), surface.numbers,
-        [&](const Eigen::VectorXd& x) {
+        surface.geometry(1.0), surface.masses, tolerance, surface.geometry(0.0),
+        surface.geometry(2.0), surface.numbers, [&](const Eigen::VectorXd& x) {
             ++invocations;
-            for (const Eigen::VectorXd& prior : seen)
+            for (const Eigen::VectorXd& prior: seen)
                 EXPECT_FALSE(sameGeometry(prior, x))
                     << "geometry evaluated twice";
             seen.push_back(x);
@@ -769,7 +794,7 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
     const auto reused = gpr::optim::reportEndpointConnectivity(
         saddle, surface.masses, tolerance, reactant, product, surface.numbers,
         [&](const Eigen::VectorXd& x) {
-            for (const Eigen::VectorXd& row : stencil)
+            for (const Eigen::VectorXd& row: stencil)
                 if (sameGeometry(row, x)) ++supplied_hits;
             if (sameGeometry(reactant, x) || sameGeometry(product, x))
                 ++supplied_hits;
@@ -779,8 +804,7 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
     EXPECT_TRUE(plain.measured_index);
     EXPECT_FALSE(reused.measured_index);
     EXPECT_EQ(supplied_hits, 0);
-    EXPECT_EQ(plain.calls - reused.calls,
-              static_cast<int>(stencil.size()) + 2);
+    EXPECT_EQ(plain.calls - reused.calls, static_cast<int>(stencil.size()) + 2);
     ASSERT_EQ(reused.mode.size(), plain.mode.size());
     ASSERT_EQ(reused.forward_position.size(), plain.forward_position.size());
     for (Eigen::Index i = 0; i < plain.mode.size(); ++i) {
@@ -799,7 +823,7 @@ TEST(EndpointConnectivity, SuppliedOracleRowsAreNotEvaluatedAgain)
     neighbour(0) = std::nextafter(neighbour(0), 1.0e9);
     std::vector<gpr::optim::KnownOracleRow> withheld;
     withheld.reserve(known.size());
-    for (const gpr::optim::KnownOracleRow& row : known) {
+    for (const gpr::optim::KnownOracleRow& row: known) {
         if (sameGeometry(row.position, exact)) continue;
         withheld.push_back(row);
     }
@@ -856,7 +880,7 @@ TEST(EndpointConnectivity, ModelHessianSkipsTheConfirmedStencil)
             saddle, surface.masses, tolerance, reactant, product,
             surface.numbers,
             [&](const Eigen::VectorXd& x) {
-                for (const Eigen::VectorXd& row : stencil)
+                for (const Eigen::VectorXd& row: stencil)
                     if (sameGeometry(row, x)) ++hits;
                 return surface(x);
             },

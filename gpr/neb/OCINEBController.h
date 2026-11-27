@@ -849,8 +849,8 @@ struct OCINEBConfig {
     /// [0,1], NOT a rotation angle -- distinct from the dimer min-mode rotation
     /// omega used for saddle certification). The dimer is initialized along the
     /// NEB tangent; the burst runs while the rotated axis stays aligned,
-    /// abs(dot(d, tau)) >= alignment_cos_tol, and aborts when alignment drops below it.
-    /// Default 0.85.
+    /// abs(dot(d, tau)) >= alignment_cos_tol, and aborts when alignment drops
+    /// below it. Default 0.85.
     double alignment_cos_tol = 0.85;
 
     /// Force tolerance used for the "already converged, no need
@@ -1381,8 +1381,8 @@ inline bool ciIndexCertificateRefuted(const OCINEBResult& result)
 /// refusal. The band or dimer flag alone does not settle the run.
 inline bool ocinebReportsConverged(const OCINEBResult& result)
 {
-    const bool converged = result.dimer_ran ? result.dimer_converged
-                                            : result.neb_result.converged;
+    const bool converged =
+        result.dimer_ran ? result.dimer_converged : result.neb_result.converged;
     return converged && !ciIndexCertificateRefuted(result) &&
            !result.neb_result.index_refused;
 }
@@ -1548,10 +1548,10 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
 /// midpoint is below the tolerance. Every oracle row it took is appended
 /// to the session before returning.
 struct IndexEscapeResult {
-    bool converged = false;  ///< true-force convergence at the midpoint
+    bool converged = false;         ///< true-force convergence at the midpoint
     bool wall_clock_limit = false;  ///< shared search deadline expired
-    int oracle_calls = 0;    ///< oracle rows the search paid
-    int phases = 0;          ///< measured dimer phases
+    int oracle_calls = 0;           ///< oracle rows the search paid
+    int phases = 0;                 ///< measured dimer phases
     double force = std::numeric_limits<double>::quiet_NaN();
     double curvature = std::numeric_limits<double>::quiet_NaN();
     Eigen::VectorXd positions;  ///< final midpoint

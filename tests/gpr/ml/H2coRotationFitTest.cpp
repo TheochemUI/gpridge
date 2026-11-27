@@ -43,8 +43,10 @@ Fixture readFixture(const std::string& path)
             std::istringstream values(line);
             std::vector<double> theta;
             double value = 0.0;
-            while (values >> value) theta.push_back(value);
-            fixture.theta = Eigen::VectorXd(static_cast<Eigen::Index>(theta.size()));
+            while (values >> value)
+                theta.push_back(value);
+            fixture.theta =
+                Eigen::VectorXd(static_cast<Eigen::Index>(theta.size()));
             for (std::size_t i = 0; i < theta.size(); ++i)
                 fixture.theta(static_cast<Eigen::Index>(i)) = theta[i];
         } else if (tag == "rows") {
@@ -117,8 +119,7 @@ struct Plateau {
 
 TEST(H2coRotationFit, unlimitedScgReturnsBeforeThePlateauRepeats)
 {
-    const Fixture fixture =
-        readFixture("tests/gpr/ml/h2co_rotation3_fit.txt");
+    const Fixture fixture = readFixture("tests/gpr/ml/h2co_rotation3_fit.txt");
     ASSERT_EQ(fixture.theta.size(), 5);
     ASSERT_EQ(fixture.rows, 5);
     ASSERT_TRUE(std::isfinite(fixture.energy));

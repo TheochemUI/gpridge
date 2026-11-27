@@ -152,21 +152,25 @@ class NativeGPPath {
             referenceCorrection_ =
                 referenceHessian_ - gpPhysicalCurvature(referencePhysical_);
             if (!referenceCorrection_.allFinite())
-                throw std::runtime_error("Nonfinite Taylor curvature correction");
+                throw std::runtime_error(
+                    "Nonfinite Taylor curvature correction");
             ++referenceCurvatures_;
             referenceCorrectionValid_ = true;
         }
         if (!referencePredictionValid_) {
-            const auto values = model_.evaluate({metric_.weighted(referencePhysical_)});
+            const auto values =
+                model_.evaluate({metric_.weighted(referencePhysical_)});
             if (values.size() != 1 || !std::isfinite(values[0].energy) ||
                 values[0].gradient.size() != metric_.dimension() ||
                 !values[0].gradient.allFinite())
-                throw std::runtime_error("Invalid GP Taylor reference prediction");
+                throw std::runtime_error(
+                    "Invalid GP Taylor reference prediction");
             referencePrediction_ = values[0];
             referencePrediction_.gradient =
                 metric_.roots().cwiseProduct(referencePrediction_.gradient);
             if (!referencePrediction_.gradient.allFinite())
-                throw std::runtime_error("Nonfinite physical Taylor reference gradient");
+                throw std::runtime_error(
+                    "Nonfinite physical Taylor reference gradient");
             referencePredictionValid_ = true;
         }
     }
@@ -177,12 +181,14 @@ class NativeGPPath {
     {
         if (physical.empty()) return {};
         if (referenceRevision != referenceRevision_)
-            throw std::logic_error("Taylor potential requires its bound reference calibration");
+            throw std::logic_error(
+                "Taylor potential requires its bound reference calibration");
         std::vector<V> weighted;
         weighted.reserve(physical.size());
         for (const auto& point: physical) {
             if (point.size() != metric_.dimension() || !point.allFinite())
-                throw std::invalid_argument("Finite matching physical Taylor sites required");
+                throw std::invalid_argument(
+                    "Finite matching physical Taylor sites required");
             weighted.push_back(metric_.weighted(point));
         }
         ensureTaylorReference();
@@ -200,14 +206,15 @@ class NativeGPPath {
             const V delta = physical[j] - referencePhysical_;
             const V gpGradient = metric_.roots().cwiseProduct(value.gradient);
             value.energy = nativeReferenceValue.energy +
-                (value.energy - referencePrediction_.energy) +
-                gradientCorrection.dot(delta) +
-                .5 * delta.dot(referenceCorrection_ * delta);
+                           (value.energy - referencePrediction_.energy) +
+                           gradientCorrection.dot(delta) +
+                           .5 * delta.dot(referenceCorrection_ * delta);
             value.gradient = nativeReferenceValue.gradient +
-                (gpGradient - referencePrediction_.gradient) +
-                referenceCorrection_ * delta;
+                             (gpGradient - referencePrediction_.gradient) +
+                             referenceCorrection_ * delta;
             if (!std::isfinite(value.energy) || !value.gradient.allFinite())
-                throw std::runtime_error("Nonfinite native Taylor surrogate value");
+                throw std::runtime_error(
+                    "Nonfinite native Taylor surrogate value");
         }
         return values;
     }
@@ -258,26 +265,30 @@ public:
     // the supplied native energy/gradient at the physical reference. Native
     // labels and fluctuation Hessians retain their original ownership. Each
     // returned potential is bound to its installed reference calibration.
-    PathPotential taylorSurrogatePotential(PotentialEvaluation nativeReferenceValue)
+    PathPotential taylorSurrogatePotential(
+        PotentialEvaluation nativeReferenceValue)
     {
         if (!referenceEnabled_ || !std::isfinite(nativeReferenceValue.energy) ||
             nativeReferenceValue.gradient.size() != metric_.dimension() ||
             !nativeReferenceValue.gradient.allFinite())
             throw std::invalid_argument(
-                "Calibrated reference and finite matching physical native value required");
+                "Calibrated reference and finite matching physical native "
+                "value required");
         const auto revision = referenceRevision_;
         auto result = native_;
         result.evaluate = [this, nativeReferenceValue, revision](const V& x) {
             return taylorValues({x}, nativeReferenceValue, revision).at(0);
         };
-        result.evaluateBatch = [this, nativeReferenceValue, revision](
-                                   const std::vector<V>& points) {
+        result.evaluateBatch = [this, nativeReferenceValue,
+                                revision](const std::vector<V>& points) {
             return taylorValues(points, nativeReferenceValue, revision);
         };
         result.hessian = {};
         result.searchHessian = [this, revision](const V& x) {
             if (revision != referenceRevision_)
-                throw std::logic_error("Taylor potential requires its bound reference calibration");
+                throw std::logic_error(
+                    "Taylor potential requires its bound reference "
+                    "calibration");
             return curvature(x);
         };
         return result;
@@ -304,7 +315,8 @@ public:
             ensureFitted();
             std::vector<V> q;
             q.reserve(x.size());
-            for (const auto& point: x) q.push_back(metric_.weighted(point));
+            for (const auto& point: x)
+                q.push_back(metric_.weighted(point));
             auto values = model_.evaluate(q);
             for (auto& value: values)
                 value.gradient = metric_.roots().cwiseProduct(value.gradient);

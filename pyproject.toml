@@ -166,3 +166,7 @@ dev = [
 
 [tool.uv]
 no-build-isolation-package = ["gpr_optim"]
+
+[tool.ruff.lint.per-file-ignores]
+# Spack recipes must star-import spack.package; the names are defined there.
+"packaging/spack/**/*.py" = ["F403", "F405"]

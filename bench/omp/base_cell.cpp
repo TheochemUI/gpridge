@@ -43,7 +43,8 @@ int main(int argc, char** argv)
 #ifdef __linux__
     cpu_set_t set;
     CPU_ZERO(&set);
-    if (sched_getaffinity(0, sizeof(set), &set) == 0) affinity = CPU_COUNT(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) == 0)
+        affinity = CPU_COUNT(&set);
 #endif
     std::mt19937 rng(static_cast<unsigned>(seed));
     std::uniform_real_distribution<double> noise(-0.02, 0.02);
@@ -90,12 +91,14 @@ int main(int argc, char** argv)
         for (int c = 0; c < coords; ++c)
             mean[static_cast<std::size_t>(c)] +=
                 R[static_cast<std::size_t>(i) * coords + c];
-    for (double& v : mean) v /= n;
+    for (double& v: mean)
+        v /= n;
     double pred_e = 0;
     double pred_g[6] = {};
     const int predict_ok =
-        trained == 0 ? gpr_model_predict(model, mean.data(), &pred_e, pred_g, coords)
-                     : 1;
+        trained == 0
+            ? gpr_model_predict(model, mean.data(), &pred_e, pred_g, coords)
+            : 1;
     const double predict =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
             .count() -
@@ -103,13 +106,15 @@ int main(int argc, char** argv)
     const double operation =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - op0)
             .count();
-    const int status = (trained == 0 && predict_ok == 0 && std::isfinite(pred_e)) ? 0 : 1;
+    const int status =
+        (trained == 0 && predict_ok == 0 && std::isfinite(pred_e)) ? 0 : 1;
     std::printf(
         "status %d n %d threads 1 library 0 base 1 operation %.9f init %.9f "
         "train %.9f predict %.9f blas %d affinity %d pred_e %.17g g",
         status, n, operation, init, train, predict, openblas_get_num_threads(),
         affinity, pred_e);
-    for (double v : pred_g) std::printf(" %.17g", v);
+    for (double v: pred_g)
+        std::printf(" %.17g", v);
     std::printf("\n");
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);

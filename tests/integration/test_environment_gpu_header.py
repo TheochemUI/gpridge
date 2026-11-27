@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from cxx_compiler import cxx_command  # noqa: E402
+
 SOURCE = r"""
 namespace gpr::linalg::detail {}
 #include "gpr/linalg/EnvironmentGpuExecutor.h"
