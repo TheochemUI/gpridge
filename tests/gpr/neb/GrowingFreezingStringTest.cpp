@@ -944,6 +944,409 @@ TEST(GrowingFreezingString, CollapsedDeclineEndsRefused)
 
 namespace {
 
+// The library amplitude is 0. Equal endpoint energies collapse the fit, so
+// the resolution floor does not separate and the configured amplitude does
+// not state a band either. The posterior at the chord still has to decline
+// a spike. A zero-force spike must not be published as Converged.
+TEST(GrowingFreezingString, DefaultAmplitudeDeclinesEnergySpike)
+{
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    const auto oracle = [&](const Eigen::VectorXd& positions) {
+        const double midpoint = 0.5 * (initial(5) + final_state(5));
+        const double energy =
+            std::abs(positions(5) - midpoint) < 1e-12 ? 100.0 : 0.0;
+        return std::make_pair(energy, Eigen::VectorXd::Zero(positions.size()));
+    };
+    auto config = stringConfig();
+    config.use_resolution_dedup = true;
+    config.string_refine_steps = 0;
+    config.max_outer_iter = 0;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.sigma2.value = 1e-8;
+        params.max_iter.value = 20;
+        atoms = twoAtomConfig(3.5);
+    };
+    try {
+        const auto result =
+            gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+        EXPECT_FALSE(result.converged);
+        EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::Refused)
+            << result.stop_diagnostic;
+        EXPECT_EQ(result.stop_diagnostic,
+                  "the true energy rose past the posterior bound");
+    } catch (const std::exception& error) {
+        FAIL() << error.what();
+    }
+}
+
+// One frozen atom outside the band, a periodic cell, and a pure slide of
+// the two moving atoms. The tangent stays the slide. It must not be erased.
+TEST(GrowingFreezingString, FrozenAtomKeepsPeriodicSlide)
+{
+    Eigen::VectorXd initial(6);
+    initial << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    Eigen::VectorXd final_state = initial;
+    final_state(0) += 1.0;
+    final_state(3) += 1.0;
+    auto config = stringConfig();
+    config.cell = {20.0, 0.0, 0.0, 0.0, 20.0, 0.0, 0.0, 0.0, 20.0};
+    config.frozen_positions.resize(3);
+    config.frozen_positions << 10.0, 10.0, 10.0;
+    config.frozen_atomic_numbers = {1};
+    config.atomic_numbers = {1, 1};
+    config.remove_molecular_rigid_motion = false;
+    config.trust_ratio_at_limit = 0.0;
+    config.trust_radius = 20.0;
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    int calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& positions) {
+        ++calls;
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    try {
+        const auto result =
+            gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+        ASSERT_NE(result.path, nullptr) << result.stop_diagnostic;
+        EXPECT_GT(calls, 0);
+        const Eigen::VectorXd slide =
+            result.path->image(result.path->numImages() - 1).positions -
+            result.path->image(0).positions;
+        EXPECT_GT(slide.norm(), 0.5) << slide.transpose();
+    } catch (const std::exception& error) {
+        FAIL() << error.what();
+    }
+}
+
+// The interpolated image puts a moving atom on the frozen atom while the
+// moving pair stays far apart. The contact floor has to decline that image.
+TEST(GrowingFreezingString, FrozenAtomContactIsDeclined)
+{
+    Eigen::VectorXd initial(6);
+    initial << 0.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    Eigen::VectorXd final_state(6);
+    final_state << 0.0, 4.0, 0.0, 4.0, 0.0, 0.0;
+    const Eigen::Vector3d frozen(0.0, 2.0, 0.0);
+    auto config = stringConfig();
+    config.atomic_numbers = {1, 1};
+    config.frozen_atomic_numbers = {1};
+    config.frozen_positions.resize(3);
+    config.frozen_positions << frozen(0), frozen(1), frozen(2);
+    config.trust_ratio_at_limit = 0.4;
+    config.trust_radius = 20.0;
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+    ASSERT_NE(result.path, nullptr) << result.stop_diagnostic;
+    for (int image = 0; image < result.path->numImages(); ++image) {
+        const Eigen::Vector3d atom =
+            result.path->image(image).positions.head<3>();
+        EXPECT_GT((atom - frozen).norm(), 0.2)
+            << "image " << image << " sits on the frozen atom";
+    }
+}
+
+// n_atoms == 0 is unset. GP-OIE leaves the contact floor off, so a chord
+// that passes through itself is still purchased.
+TEST(GrowingFreezingString, UnsetAtomCountLeavesContactFloorOff)
+{
+    // Not a rigid motion, and the midpoint is closer than the endpoint
+    // floor GP-OIE would build. n_atoms == 0 must leave that floor off.
+    Eigen::VectorXd initial(6);
+    initial << 0.0, 0.0, 0.0, 2.0, 0.2, 0.0;
+    Eigen::VectorXd final_state(6);
+    final_state << 0.0, 0.0, 0.0, -1.5, 0.2, 0.0;
+    auto config = stringConfig();
+    config.n_atoms = 0;
+    config.trust_ratio_at_limit = 0.4;
+    config.trust_radius = 20.0;
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    config.remove_molecular_rigid_motion = false;
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+    ASSERT_NE(result.path, nullptr) << result.stop_diagnostic;
+    ASSERT_EQ(result.path->numImages(), 3) << result.stop_diagnostic;
+    const Eigen::Vector3d separation =
+        result.path->image(1).positions.tail<3>() -
+        result.path->image(1).positions.head<3>();
+    EXPECT_LT(separation.norm(), 0.45) << separation.transpose();
+}
+
+// Atomic numbers that do not resolve still take GP-OIE's scalar endpoint
+// bound. The same crossing is declined.
+TEST(GrowingFreezingString, ScalarEndpointBoundWithoutAtomicNumbers)
+{
+    Eigen::VectorXd initial(6);
+    initial << 0.0, 0.0, 0.0, 2.0, 0.2, 0.0;
+    Eigen::VectorXd final_state(6);
+    final_state << 0.0, 0.0, 0.0, -1.5, 0.2, 0.0;
+    auto config = stringConfig();
+    // n_atoms does not match the session, so no atomic numbers resolve.
+    // The scalar endpoint bound still has to decline the close approach.
+    config.n_atoms = 4;
+    config.atomic_numbers.clear();
+    config.trust_ratio_at_limit = 0.4;
+    config.trust_radius = 20.0;
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    config.remove_molecular_rigid_motion = false;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        atoms = twoAtomConfig(3.5);
+    };
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    try {
+        const auto result =
+            gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+        ASSERT_NE(result.path, nullptr) << result.stop_diagnostic;
+        if (result.path->numImages() < 3) return;
+        const Eigen::Vector3d separation =
+            result.path->image(1).positions.tail<3>() -
+            result.path->image(1).positions.head<3>();
+        EXPECT_GT(separation.norm(), 0.5) << separation.transpose();
+    } catch (const std::exception& error) {
+        FAIL() << error.what();
+    }
+}
+
+// A training policy that declines the oracle is honored. The call is not
+// made, and the refusal names the policy.
+TEST(GrowingFreezingString, TrainingPolicyDeclineSkipsTheOracle)
+{
+    struct DeclineOracle : gpr::policy::TrainingPolicy {
+        bool should_call_oracle(const gpr::policy::SearchState&) const override
+        {
+            return false;
+        }
+    };
+    DeclineOracle policy;
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    int calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& positions) {
+        ++calls;
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    auto config = stringConfig();
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    config.training_policy = &policy;
+    try {
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+        FAIL() << "the policy decline must stop the search";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("training policy"),
+                  std::string::npos)
+            << error.what();
+    }
+    EXPECT_EQ(calls, 0);
+}
+
+// A policy that admits no row is honored. The oracle still runs, and the
+// measured geometry does not become a training row.
+TEST(GrowingFreezingString, TrainingPolicyDeclineSkipsTheRow)
+{
+    struct DeclineRows : gpr::policy::TrainingPolicy {
+        std::vector<int> select_training_points(
+            const std::vector<gpr::policy::CandidatePoint>&,
+            const std::vector<Eigen::VectorXd>&) const override
+        {
+            return {};
+        }
+    };
+    DeclineRows policy;
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    gpr::neb::ActiveLearningSession session;
+    int calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& positions) {
+        ++calls;
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    auto config = stringConfig();
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    config.training_policy = &policy;
+    try {
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, &session);
+    } catch (const std::exception&) {
+    }
+    EXPECT_GT(calls, 0);
+    EXPECT_EQ(session.training_obs.R.rows(), 0);
+}
+
+// A non-empty symmetry permutation is rejected for the string, with the
+// same error the band raises for a mode that does not train it.
+TEST(GrowingFreezingString, SymmetryPermutationIsRejected)
+{
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    int calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& positions) {
+        ++calls;
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    auto config = stringConfig();
+    config.symmetry_permutation = {1, 0};
+    config.max_outer_iter = 0;
+    try {
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+        FAIL() << "a symmetry permutation must be rejected";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what())
+                      .find("needs a session and mode GP_OIE or GP_AIE"),
+                  std::string::npos)
+            << error.what();
+    }
+    EXPECT_EQ(calls, 0);
+}
+
+// A resumed search on a fitted session keeps the length scale. A cold
+// start would re-derive it from the new row.
+TEST(GrowingFreezingString, WarmResumeDoesNotReseedLength)
+{
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    gpr::neb::ActiveLearningSession session;
+    auto config = stringConfig();
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    config.trust_ratio_at_limit = 0.0;
+    config.trust_radius = 20.0;
+    config.theta_shift_skip_tol = 1.0e6;
+    config.theta_shift_skip_auto = false;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.magnSigma2.value = 1.0;
+        params.max_iter.value = 1;
+        atoms = twoAtomConfig(3.5);
+    };
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    const auto first =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, &session);
+    ASSERT_NE(first.path, nullptr);
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+    auto& length = session.gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+    ASSERT_GT(length.size(), 0);
+    length.setConstant(9.0);
+    session.gp.setFitTolerancesForTesting(1.0e6, 1.0e6);
+
+    const int images = first.path->numImages();
+    Eigen::MatrixXd path(images + 1, initial.size());
+    for (int image = 0; image < images; ++image) {
+        path.row(image) = first.path->image(image).positions.transpose();
+    }
+    Eigen::VectorXd extra = first.path->image(1).positions;
+    extra(3) += 5.0;
+    path.row(images) = extra.transpose();
+    config.has_initial_path = true;
+    config.initial_path = path;
+    const auto second =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, &session);
+    ASSERT_NE(second.path, nullptr) << second.stop_diagnostic;
+    const auto& after =
+        session.gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+    ASSERT_EQ(after.size(), length.size());
+    for (Eigen::Index i = 0; i < after.size(); ++i) {
+        EXPECT_NEAR(after(i), 9.0, 1.0e-6) << "component " << i;
+    }
+}
+
+// Resuming a fitted chain does not reseed, so the posterior bound still
+// declines a step whose true energy leaves the band.
+TEST(GrowingFreezingString, ResumeAppliesPosteriorBound)
+{
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.4;
+    gpr::neb::ActiveLearningSession session;
+    auto config = stringConfig();
+    config.max_outer_iter = 0;
+    config.string_refine_steps = 0;
+    config.string_opt_steps = 1;
+    config.string_coordinate_bound = 0.2;
+    config.lbfgs_max_move = 0.2;
+    config.trust_ratio_at_limit = 0.0;
+    config.trust_radius = 20.0;
+    config.conv_tol = 0.05;
+    config.use_resolution_dedup = false;
+    config.theta_shift_skip_tol = 1.0e6;
+    config.theta_shift_skip_auto = false;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.magnSigma2.value = 1.0;
+        params.sigma2.value = 1.0;
+        params.max_iter.value = 0;
+        atoms = twoAtomConfig(3.5);
+    };
+    const auto chain_oracle = [](const Eigen::VectorXd& positions) {
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        gradient(3) = 1.0;
+        return std::make_pair(0.0, gradient);
+    };
+    const auto first = gpr::neb::gpNEB(chain_oracle, initial, final_state, 1,
+                                       config, &session);
+    ASSERT_NE(first.path, nullptr) << first.stop_diagnostic;
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+    session.gp.setFitTolerancesForTesting(1.0e6, 1.0e6);
+    const int images = first.path->numImages();
+    Eigen::MatrixXd path(images, initial.size());
+    std::vector<Eigen::VectorXd> stored;
+    for (int image = 0; image < images; ++image) {
+        stored.push_back(first.path->image(image).positions);
+        path.row(image) = stored.back().transpose();
+    }
+    config.has_initial_path = true;
+    config.initial_path = path;
+    config.max_outer_iter = 1;
+    const auto oracle = [&](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        for (const Eigen::VectorXd& row: stored) {
+            if ((positions - row).norm() < 1e-8) {
+                Eigen::VectorXd gradient =
+                    Eigen::VectorXd::Zero(positions.size());
+                gradient(3) = 1.0;
+                return std::make_pair(0.0, gradient);
+            }
+        }
+        return std::make_pair(100.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    try {
+        const auto result =
+            gpr::neb::gpNEB(oracle, initial, final_state, 1, config, &session);
+        EXPECT_FALSE(result.converged);
+        EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::Refused)
+            << result.stop_diagnostic;
+        EXPECT_EQ(result.stop_diagnostic,
+                  "the true energy rose past the posterior bound");
+    } catch (const std::exception& error) {
+        FAIL() << error.what();
+    }
+}
+
 // The Cartesian midpoint of these endpoints is an index-2 stationary
 // point. A force-quiet string certifies it, walks the extra negative
 // mode, and asks the search to continue.
@@ -1137,6 +1540,42 @@ TEST(GrowingFreezingString, IndexContinueKeepsSearchingWhileBudgetRemains)
         CoutCapture capture;
         result = gpr::neb::gpNEB(oracle, surface.position(-1.0, 0.0),
                                  surface.position(1.0, 0.0), 1, config);
+        log = capture.text();
+    }
+    EXPECT_NE(log.find("the band resumes"), std::string::npos) << log;
+    EXPECT_FALSE(result.index_refused);
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::IterationBudget)
+        << static_cast<int>(result.stop_reason);
+    expectStopMatchesConvergence(result);
+    EXPECT_GT(result.outer_iterations, 0);
+}
+
+// The same continue with the library resolution screen left on. The stepped
+// climbing image lies inside that floor of the row measured before the step.
+TEST(GrowingFreezingString, IndexContinueWithDefaultResolutionDedup)
+{
+    gpr::neb::resetForceStopStencilCache();
+    IndexTwoSurface surface;
+    auto oracle = [&](const Eigen::VectorXd& x) { return surface.evaluate(x); };
+    auto config = indexStringConfig(surface.position(-1.0, 0.0));
+    config.use_resolution_dedup = true;
+    config.max_outer_iter = 2;
+    const Eigen::VectorXd reactant = surface.position(-1.0, 0.0);
+    config.gp_setup = [reactant](gpr::InputParameters& params,
+                                 gpr::AtomsConfiguration& atoms) {
+        params = indexSurfaceParams();
+        params.magnSigma2.value = 1.0;
+        params.sigma2.value = 1.0e4;
+        atoms = threeAtomConfig(reactant);
+    };
+    std::string log;
+    gpr::neb::GPNEBResult result;
+    gpr::neb::ActiveLearningSession session;
+    {
+        CoutCapture capture;
+        result = gpr::neb::gpNEB(oracle, reactant, surface.position(1.0, 0.0),
+                                 1, config, &session);
         log = capture.text();
     }
     EXPECT_NE(log.find("the band resumes"), std::string::npos) << log;

@@ -8385,24 +8385,6 @@ void filterAcquisitionBatch(
     compact(contexts);
 }
 
-bool policyAdmitsRow(const policy::TrainingPolicy& policy,
-                     const Eigen::VectorXd& positions, double energy,
-                     const Eigen::VectorXd& gradient,
-                     const gpr::Observation& training)
-{
-    policy::CandidatePoint candidate;
-    candidate.positions = positions;
-    candidate.energy = energy;
-    candidate.gradient = gradient;
-    std::vector<Eigen::VectorXd> current;
-    current.reserve(static_cast<std::size_t>(training.R.rows()));
-    for (Eigen::Index row = 0; row < training.R.rows(); ++row)
-        current.emplace_back(training.R.row(row).transpose());
-    const std::vector<int> indices =
-        policy::consensusSelectTrainingPoints(policy, {candidate}, current);
-    return policy::admitsFirstCandidate(indices);
-}
-
 bool retainTrainingObservation(const policy::TrainingPolicy& policy,
                                gpr::Observation& training,
                                GaussianProcessRegression& gp,
@@ -8753,6 +8735,35 @@ void applyConfigToGP(const GPNEBConfig& config,
                                      effective_objective_requires_hssvd);
     gp.setChemFactorizedHyperparameters(config.use_chem_factorized_hyper);
     gp.setRigidNullDeflation(config.use_rigid_null_deflation);
+}
+
+void configureBandFrame(NEBPath& path, const GPNEBConfig& config)
+{
+    path.setConvergenceForceNorm(config.convergence_force_norm);
+    path.setPeriodicCell(config.cell);
+    if (!config.moving_atoms.empty()) path.setMovingAtoms(config.moving_atoms);
+    path.setExternalFixedAtoms(config.frozen_positions.size() > 0);
+    path.setMolecularRigidMotion(config.remove_molecular_rigid_motion &&
+                                 config.n_atoms >= 2 &&
+                                 config.frozen_positions.size() == 0);
+}
+
+bool policyAdmitsRow(const policy::TrainingPolicy& policy,
+                     const Eigen::VectorXd& positions, double energy,
+                     const Eigen::VectorXd& gradient,
+                     const gpr::Observation& training)
+{
+    policy::CandidatePoint candidate;
+    candidate.positions = positions;
+    candidate.energy = energy;
+    candidate.gradient = gradient;
+    std::vector<Eigen::VectorXd> current;
+    current.reserve(static_cast<std::size_t>(training.R.rows()));
+    for (Eigen::Index row = 0; row < training.R.rows(); ++row)
+        current.emplace_back(training.R.row(row).transpose());
+    const std::vector<int> indices =
+        policy::consensusSelectTrainingPoints(policy, {candidate}, current);
+    return policy::admitsFirstCandidate(indices);
 }
 
 double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
@@ -20108,13 +20119,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   config.spring_constant_min);
     }
     NEBPath& path = *path_ptr;
-    path.setConvergenceForceNorm(config.convergence_force_norm);
-    path.setPeriodicCell(config.cell);
-    if (!config.moving_atoms.empty()) path.setMovingAtoms(config.moving_atoms);
-    path.setExternalFixedAtoms(config.frozen_positions.size() > 0);
-    path.setMolecularRigidMotion(config.remove_molecular_rigid_motion &&
-                                 config.n_atoms >= 2 &&
-                                 config.frozen_positions.size() == 0);
+    configureBandFrame(path, config);
     path.alignMolecularFrames();
     if (!config.has_initial_path) path.interpolateFromEndpoints();
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {

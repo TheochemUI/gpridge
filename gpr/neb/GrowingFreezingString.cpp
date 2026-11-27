@@ -72,6 +72,9 @@ struct StringRun {
     int contact_declines = 0;
     int energy_declines = 0;
     std::mt19937 rng{};
+    /// Moving atoms in the contact frame. Negative when the frame is only
+    /// the moving coordinates.
+    Eigen::Index contact_moving_count = -1;
 };
 
 [[noreturn]] void stringError(const std::string& message)
@@ -151,10 +154,7 @@ void bootstrap(ActiveLearningSession& session, const GPNEBConfig& config)
 
 void configurePath(NEBPath& path, const GPNEBConfig& config)
 {
-    path.setMolecularRigidMotion(config.remove_molecular_rigid_motion);
-    path.setPeriodicCell(config.cell);
-    if (!config.moving_atoms.empty()) path.setMovingAtoms(config.moving_atoms);
-    path.setConvergenceForceNorm(config.convergence_force_norm);
+    configureBandFrame(path, config);
 }
 
 int atomCount(const GPNEBConfig& config, Eigen::Index dof)
@@ -203,6 +203,28 @@ std::pair<double, Eigen::VectorXd> evaluateOracle(StringRun& run,
     if (gpr::collectiveWallClockLimitReached(run.config.wall_clock_limit)) {
         throw gpr::WallClockLimitReached{};
     }
+    if (run.config.training_policy != nullptr) {
+        policy::SearchState state;
+        state.kind = run.config.training_search_kind;
+        state.role = policy::OracleRole::Acquisition;
+        state.engine_would_call_oracle = true;
+        state.iteration = run.result.outer_iterations;
+        state.oracle_calls = run.result.oracle_calls;
+        state.training_size =
+            static_cast<int>(run.session.training_obs.R.rows());
+        state.hyperparameter_refits = run.result.hyperparameter_refits;
+        state.image_index = image_index;
+        state.n_coords = static_cast<int>(x.size());
+        state.positions = x.data();
+        state.gp = &run.session.gp;
+        run.session.publishPolicyProgress(state.iteration, state.oracle_calls,
+                                          state.hyperparameter_refits,
+                                          state.training_size);
+        if (!policy::consensusShouldCallOracle(*run.config.training_policy,
+                                               state)) {
+            stringError("the training policy declined the oracle call");
+        }
+    }
     if (run.config.oracle_evaluation_context) {
         NEBOracleEvaluationContext context;
         context.image_index = image_index;
@@ -230,6 +252,11 @@ std::pair<double, Eigen::VectorXd> evaluateOracle(StringRun& run,
 void storeObservation(StringRun& run, const Eigen::VectorXd& x, double energy,
                       const Eigen::VectorXd& gradient)
 {
+    if (run.config.training_policy != nullptr &&
+        !policyAdmitsRow(*run.config.training_policy, x, energy, gradient,
+                         run.session.training_obs)) {
+        return;
+    }
     const long rejected = run.session.resolutionDedupRejected();
     run.session.appendObservation(x, energy, gradient);
     if (run.session.resolutionDedupRejected() != rejected) {
@@ -373,9 +400,21 @@ bool insideTrust(const StringRun& run, const Eigen::VectorXd& x)
     return trust.isWithinTrust(x, trustRadius(run));
 }
 
-std::vector<int> domainAtomicNumbers(const StringRun& run)
+bool frozenContactsWellFormed(const GPNEBConfig& config)
 {
-    const int n = atomCount(run.config, run.nodes.front().positions.size());
+    const int n_frozen = static_cast<int>(config.frozen_atomic_numbers.size());
+    return n_frozen > 0 &&
+           config.frozen_positions.size() ==
+               static_cast<Eigen::Index>(3 * n_frozen) &&
+           config.frozen_positions.allFinite();
+}
+
+/// Atomic numbers of the moving atoms, or empty when none resolve. An
+/// empty list is the scalar endpoint bound, the same fallback GP-OIE uses.
+std::vector<int> movingAtomicNumbers(const StringRun& run)
+{
+    const int n = run.config.n_atoms;
+    if (n <= 0) return {};
     if (static_cast<int>(run.config.atomic_numbers.size()) == n) {
         return run.config.atomic_numbers;
     }
@@ -388,26 +427,70 @@ std::vector<int> domainAtomicNumbers(const StringRun& run)
     return z;
 }
 
+Eigen::VectorXd contactPositions(const StringRun& run,
+                                 const Eigen::VectorXd& moving)
+{
+    if (run.contact_moving_count < 0 || run.config.frozen_positions.size() == 0)
+        return moving;
+    Eigen::VectorXd frame(moving.size() + run.config.frozen_positions.size());
+    frame.head(moving.size()) = moving;
+    frame.tail(run.config.frozen_positions.size()) =
+        run.config.frozen_positions;
+    return frame;
+}
+
+bool contactViolated(const StringRun& run, const Eigen::VectorXd& moving)
+{
+    if (!run.contact.active()) return false;
+    return run.contact.violated(contactPositions(run, moving), run.config.cell,
+                                run.contact_moving_count);
+}
+
 /// The floor gpNEB builds before it will evaluate an acquisition: the
 /// trust-ratio times the shortest endpoint pair, raised to the ZBL
 /// repulsion onset, and lowered only for a pair the endpoints themselves
-/// already sit inside.
+/// already sit inside. n_atoms must be set above 1, as in GP-OIE. Empty
+/// atomic numbers keep the scalar bound. Frozen atoms extend the frame
+/// and do not constrain one another.
 void armContactFloor(StringRun& run)
 {
-    const std::vector<int> z = domainAtomicNumbers(run);
+    run.contact_moving_count = -1;
     const double ratio = run.config.trust_ratio_at_limit;
-    if (z.size() < 2 || !(ratio > 0.0) || !(ratio < 1.0)) return;
-    const double shortest =
-        std::min(gpr::geometry::minimumPairDistance(run.nodes.front().positions,
-                                                    run.config.cell),
-                 gpr::geometry::minimumPairDistance(run.nodes.back().positions,
-                                                    run.config.cell));
+    if (!(run.config.n_atoms > 1) || !(ratio > 0.0) || !(ratio < 1.0)) return;
+    const bool moving_block = run.nodes.front().positions.size() ==
+                              static_cast<Eigen::Index>(3 * run.config.n_atoms);
+    const bool frozen = moving_block && frozenContactsWellFormed(run.config);
+    std::vector<int> z = movingAtomicNumbers(run);
+    if (frozen && static_cast<int>(z.size()) == run.config.n_atoms) {
+        z.insert(z.end(), run.config.frozen_atomic_numbers.begin(),
+                 run.config.frozen_atomic_numbers.end());
+    } else if (frozen) {
+        z.clear();
+    }
+    const auto frame = [&](const Eigen::VectorXd& moving) -> Eigen::VectorXd {
+        if (!frozen) return moving;
+        Eigen::VectorXd full(moving.size() +
+                             run.config.frozen_positions.size());
+        full.head(moving.size()) = moving;
+        full.tail(run.config.frozen_positions.size()) =
+            run.config.frozen_positions;
+        return full;
+    };
+    const Eigen::Index moving_count =
+        frozen ? static_cast<Eigen::Index>(run.config.n_atoms)
+               : Eigen::Index{-1};
+    const double shortest = std::min(
+        gpr::geometry::minimumPairDistance(frame(run.nodes.front().positions),
+                                           run.config.cell, moving_count),
+        gpr::geometry::minimumPairDistance(frame(run.nodes.back().positions),
+                                           run.config.cell, moving_count));
     if (!(shortest > 0.0) || !std::isfinite(shortest)) return;
     gpr::geometry::ElementPairContactFloor floor(ratio * shortest, z);
     floor.calibrateToGeometries(
-        {run.nodes.front().positions, run.nodes.back().positions},
-        run.config.cell);
+        {frame(run.nodes.front().positions), frame(run.nodes.back().positions)},
+        run.config.cell, moving_count);
     run.contact = std::move(floor);
+    run.contact_moving_count = moving_count;
 }
 
 /// Pull a proposal onto the trust ball and the contact domain. The anchor
@@ -427,12 +510,15 @@ Eigen::VectorXd boundStep(const StringRun& run, const Eigen::VectorXd& anchor,
         }
         trial = projected;
     }
-    if (run.contact.active() && run.contact.violated(trial, run.config.cell)) {
-        trial = run.contact.limitStep(anchor, trial, run.config.cell);
+    if (contactViolated(run, trial)) {
+        const Eigen::VectorXd limited = run.contact.limitStep(
+            contactPositions(run, anchor), contactPositions(run, trial),
+            run.config.cell, run.contact_moving_count);
+        if (limited.size() < trial.size() || !limited.allFinite())
+            return anchor;
+        trial = limited.head(trial.size());
     }
-    if (!trial.allFinite() ||
-        (run.contact.active() &&
-         run.contact.violated(trial, run.config.cell)) ||
+    if (!trial.allFinite() || contactViolated(run, trial) ||
         !insideTrust(run, trial)) {
         return anchor;
     }
@@ -458,8 +544,9 @@ bool energyRisesPastBound(StringRun& run, const Eigen::VectorXd& trial,
         run.session.gp.getSexpAtCovarianceFunction().getMagnSigma2();
     const double prior = run.session.input_parameters.magnSigma2.value;
     const bool fitted_states = resolutionFloorSeparates(run);
-    const bool prior_states = std::isfinite(prior) && prior > 0.0;
-    if (!fitted_states && !prior_states) return false;
+    // A collapsed fit and a configured amplitude of 0, the library
+    // default, still have a posterior. Skipping the prediction here
+    // stored the spike and published a zero force as converged.
     const SurrogateView view = predictAt(run.session, trial);
     const double sigma = std::sqrt(std::max(0.0, view.variance.energy));
     const double magn = fitted_states ? fitted : prior;
@@ -611,26 +698,68 @@ struct RestoreDedup {
     }
 };
 
+/// One screen for every store. A floor that does not separate is not a
+/// duplicate test, so the purchase runs with the screen off and the flag
+/// is restored on the way out, including when the body throws.
+template <typename Fn>
+void suspendDedupUnlessFloorSeparates(StringRun& run, Fn&& body)
+{
+    RestoreDedup restore{run.session, run.config.use_resolution_dedup, false};
+    if (!resolutionFloorSeparates(run)) {
+        run.session.setResolutionDedup(false);
+        restore.active = true;
+    }
+    std::forward<Fn>(body)();
+}
+
+/// Exact row, otherwise the nearest training row in the floor's metric.
+int nearestStoredRow(const StringRun& run, const Eigen::VectorXd& x)
+{
+    const int exact = detail::findPositionRow(run.session.training_obs, x);
+    if (exact >= 0) return exact;
+    const auto& obs = run.session.training_obs;
+    if (obs.R.rows() == 0 || obs.R.cols() != x.size() || !x.allFinite())
+        return -1;
+    gpr::Coord query(1, x.size());
+    query.row(0) = x.transpose();
+    aux::Distance distance;
+    gpr::FieldMatrixd distances;
+    distance.dist_emd(query, obs.R, run.session.atoms_config, distances);
+    if (distances.size() == 0) return -1;
+    Eigen::Index row = 0;
+    Eigen::Index col = 0;
+    distances.minCoeff(&row, &col);
+    const Eigen::Index index = distances.rows() == obs.R.rows() ? row : col;
+    if (index < 0 || index >= obs.R.rows()) return -1;
+    return static_cast<int>(index);
+}
+
+bool copyStoredSample(const StringRun& run, int stored,
+                      std::pair<double, Eigen::VectorXd>& sample)
+{
+    const auto& obs = run.session.training_obs;
+    if (stored < 0 || obs.E.rows() <= stored || obs.E.cols() <= 0 ||
+        obs.G.rows() <= stored || obs.G.cols() != obs.R.cols()) {
+        return false;
+    }
+    sample.first = obs.E(stored, 0);
+    sample.second = obs.G.row(stored).transpose();
+    return std::isfinite(sample.first) && sample.second.allFinite();
+}
+
 void measureNode(StringRun& run, StringNode& node, int image_index, int left,
                  int right,
                  const std::pair<double, Eigen::VectorXd>* known = nullptr)
 {
-    const bool separate = resolutionFloorSeparates(run);
     std::pair<double, Eigen::VectorXd> sample;
-    {
-        // The destructor is the only restore. Disarming it here would
-        // leave the flag off when the measurement throws.
-        RestoreDedup restore{run.session, run.config.use_resolution_dedup,
-                             false};
-        if (!separate) {
-            run.session.setResolutionDedup(false);
-            restore.active = true;
-        }
+    suspendDedupUnlessFloorSeparates(run, [&] {
         sample = known != nullptr
                      ? *known
                      : evaluateOracle(run, node.positions, image_index);
-        storeObservation(run, node.positions, sample.first, sample.second);
-    }
+        if (!storedRow(run, node.positions)) {
+            storeObservation(run, node.positions, sample.first, sample.second);
+        }
+    });
     rememberFit(run);
     node.energy = sample.first;
     node.gradient = sample.second;
@@ -828,16 +957,9 @@ bool advanceNode(StringRun& run, int index)
         // A collapsed amplitude does not separate. Storing this declined
         // row with the resolution screen on throws, and the search never
         // reaches the refusal.
-        const bool separate = resolutionFloorSeparates(run);
-        {
-            RestoreDedup restore{run.session, run.config.use_resolution_dedup,
-                                 false};
-            if (!separate) {
-                run.session.setResolutionDedup(false);
-                restore.active = true;
-            }
+        suspendDedupUnlessFloorSeparates(run, [&] {
             storeObservation(run, moved, sample.first, sample.second);
-        }
+        });
         rememberFit(run);
         refreshPosteriorVariances(run);
         ++run.energy_declines;
@@ -902,8 +1024,7 @@ void seedInterpolatedImages(StringRun& run)
         if (storedRow(run, trial) ||
             (trial - seeded.back().positions).squaredNorm() <= 1e-12) {
             if ((chord - trial).squaredNorm() > 1e-12 ||
-                (run.contact.active() &&
-                 run.contact.violated(chord, run.config.cell))) {
+                contactViolated(run, chord)) {
                 ++run.contact_declines;
             }
             continue;
@@ -914,16 +1035,9 @@ void seedInterpolatedImages(StringRun& run)
         // restores the flag on the way out, including when the oracle
         // throws. A declined row is stored inside the same guard. With
         // the screen still on, that store throws instead of refusing.
-        const bool separate = resolutionFloorSeparates(run);
         std::pair<double, Eigen::VectorXd> sample;
         bool declined = false;
-        {
-            RestoreDedup restore{run.session, run.config.use_resolution_dedup,
-                                 false};
-            if (!separate) {
-                run.session.setResolutionDedup(false);
-                restore.active = true;
-            }
+        suspendDedupUnlessFloorSeparates(run, [&] {
             sample = evaluateOracle(run, trial, i);
             ++run.result.oracle_calls_initial;
             if (energyRisesPastBound(run, trial, sample.first, &seeded)) {
@@ -940,7 +1054,7 @@ void seedInterpolatedImages(StringRun& run)
                 seeded.push_back(std::move(node));
                 stored_interior = true;
             }
-        }
+        });
         if (declined) {
             rememberFit(run);
             ++run.energy_declines;
@@ -1258,20 +1372,20 @@ void loadSteppedChain(StringRun& run)
     }
     for (int image = 0; image < static_cast<int>(run.nodes.size()); ++image) {
         StringNode& node = run.nodes[static_cast<std::size_t>(image)];
-        const int stored =
-            detail::findPositionRow(run.session.training_obs, node.positions);
-        const bool have_row = stored >= 0 &&
-                              run.session.training_obs.E.rows() > stored &&
-                              run.session.training_obs.E.cols() > 0 &&
-                              run.session.training_obs.G.rows() > stored &&
-                              run.session.training_obs.G.cols() == dof;
         std::pair<double, Eigen::VectorXd> sample;
-        if (have_row) {
-            sample.first = run.session.training_obs.E(stored, 0);
-            sample.second = run.session.training_obs.G.row(stored).transpose();
+        const bool already = storedRow(run, node.positions);
+        const int stored = already ? nearestStoredRow(run, node.positions) : -1;
+        if (already && copyStoredSample(run, stored, sample) &&
+            sample.second.size() == dof) {
+            // The stepped image is the row measured before the step, or
+            // it lies inside a floor that separates. It is not purchased
+            // again.
         } else {
-            sample = evaluateOracle(run, node.positions, image);
-            storeObservation(run, node.positions, sample.first, sample.second);
+            suspendDedupUnlessFloorSeparates(run, [&] {
+                sample = evaluateOracle(run, node.positions, image);
+                storeObservation(run, node.positions, sample.first,
+                                 sample.second);
+            });
             const bool endpoint =
                 image == 0 || image + 1 == static_cast<int>(run.nodes.size());
             if (endpoint)
@@ -1301,6 +1415,11 @@ GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
                                     ActiveLearningSession* session)
 {
     requireSetup(config, session);
+    if (!config.symmetry_permutation.empty()) {
+        throw std::invalid_argument(
+            "GPNEBConfig: symmetry_permutation trains the session GP and "
+            "needs a session and mode GP_OIE or GP_AIE");
+    }
     if (n_images < 1) {
         throw std::invalid_argument(
             "GP growing/freezing string requires at least one interior node");
@@ -1334,7 +1453,13 @@ GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
     bootstrap(*session, config);
 
     GPNEBResult result;
-    StringRun run{oracle, config, *session, result, true, false, {}, n_images};
+    // A fitted session is a warm start. cold_start would re-derive the
+    // seeds and skip the posterior bound when the resumed chain adds no row.
+    const bool cold_start = !session->gp.hasBeenOptimized();
+    StringRun run{oracle,     config, *session, result,
+                  cold_start, false,  {},       n_images};
+    ActiveLearningSession::PolicyScope policy_scope(
+        session, config.training_policy, config.training_search_kind);
     run.rng.seed(config.seed);
     const bool resume = config.has_initial_path;
     if (!resume) {
@@ -1355,13 +1480,24 @@ GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
         if (resume) {
             loadSteppedChain(run);
         } else {
-            const auto reactant = evaluateOracle(run, initial, 0);
-            storeObservation(run, initial, reactant.first, reactant.second);
+            std::pair<double, Eigen::VectorXd> reactant;
+            suspendDedupUnlessFloorSeparates(run, [&] {
+                reactant = evaluateOracle(run, initial, 0);
+                if (!storedRow(run, initial)) {
+                    storeObservation(run, initial, reactant.first,
+                                     reactant.second);
+                }
+            });
             const Eigen::VectorXd& product_positions = run.nodes[1].positions;
-            const auto product =
-                evaluateOracle(run, product_positions, /*image_index=*/1);
-            storeObservation(run, product_positions, product.first,
-                             product.second);
+            std::pair<double, Eigen::VectorXd> product;
+            suspendDedupUnlessFloorSeparates(run, [&] {
+                product = evaluateOracle(run, product_positions,
+                                         /*image_index=*/1);
+                if (!storedRow(run, product_positions)) {
+                    storeObservation(run, product_positions, product.first,
+                                     product.second);
+                }
+            });
             result.oracle_calls_endpoints = 2;
             run.nodes[0].energy = reactant.first;
             run.nodes[0].gradient = reactant.second;

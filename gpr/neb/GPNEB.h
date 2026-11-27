@@ -3657,6 +3657,17 @@ private:
 void applyConfigToGP(const GPNEBConfig& config,
                      gpr::GaussianProcessRegression& gp);
 
+/// Periodic cell, moving atoms, external fixed atoms and molecular rigid
+/// motion. gpNEB and the growing/freezing string both use this frame.
+void configureBandFrame(NEBPath& path, const GPNEBConfig& config);
+
+/// True when the policy's training-point selection keeps the candidate.
+[[nodiscard]] bool policyAdmitsRow(const policy::TrainingPolicy& policy,
+                                   const Eigen::VectorXd& positions,
+                                   double energy,
+                                   const Eigen::VectorXd& gradient,
+                                   const gpr::Observation& training);
+
 /// Trust radius the GP-NEB inner loop uses for this training-set size.
 [[nodiscard]] double gpOieTrustThreshold(const GPNEBConfig& config,
                                          int n_training, int n_atoms);
