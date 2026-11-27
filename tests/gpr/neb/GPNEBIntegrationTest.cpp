@@ -699,6 +699,83 @@ TEST(GPNEBTest, DeadlineAfterEndpointsDoesNotReportAnUnmeasuredBarrier)
     EXPECT_TRUE(std::isnan(result.reverse_barrier_energy));
 }
 
+// A zero-intermediate band is only the two endpoints. highestEnergyImageIndex
+// is -1, and the reported barriers have to be unknown rather than a read of
+// image -1.
+TEST(GPNEBTest, EndpointOnlyBandDoesNotIndexAMissingSaddle)
+{
+    using namespace gpr::neb;
+    Eigen::VectorXd initial = Eigen::VectorXd::Zero(6);
+    initial(5) = 1.0;
+    Eigen::VectorXd final_state = initial;
+    final_state(5) = 1.3;
+    GPNEBConfig config;
+    config.mode = NEBMode::Standard;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.use_idpp = false;
+    config.verbose = false;
+    config.max_outer_iter = 0;
+    config.climbing_image = false;
+    int calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& position)
+        -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        return {position.squaredNorm(), 2.0 * position};
+    };
+    GPNEBResult result;
+    ASSERT_NO_THROW(result = gpNEB(oracle, initial, final_state, 0, config));
+    EXPECT_EQ(calls, 2);
+    EXPECT_EQ(result.max_energy_image, -1);
+    EXPECT_TRUE(std::isnan(result.barrier_energy));
+    EXPECT_TRUE(std::isnan(result.reverse_barrier_energy));
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_EQ(result.path->numImages(), 2);
+}
+
+// runOCINEB copies the saddle image into ci_final_position. With no saddle
+// that index is -1; the position stays empty and the barriers stay unknown.
+TEST(GPNEBTest, OcinebEndpointOnlyBandLeavesTheSaddlePositionUnset)
+{
+    using namespace gpr::neb;
+    Eigen::VectorXd initial = Eigen::VectorXd::Zero(6);
+    initial(5) = 1.0;
+    Eigen::VectorXd final_state = initial;
+    final_state(5) = 1.3;
+    GPNEBConfig config;
+    config.mode = NEBMode::Standard;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.use_idpp = false;
+    config.verbose = false;
+    config.max_outer_iter = 0;
+    config.climbing_image = false;
+    int calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& position)
+        -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        return {position.squaredNorm(), 2.0 * position};
+    };
+    for (const bool use_mmf: {false, true}) {
+        calls = 0;
+        ActiveLearningSession session;
+        OCINEBConfig oci;
+        oci.use_mmf = use_mmf;
+        OCINEBResult result;
+        ASSERT_NO_THROW(result = runOCINEB(oracle, initial, final_state, 0,
+                                           config, oci, session));
+        EXPECT_EQ(calls, 2) << use_mmf;
+        EXPECT_EQ(result.neb_result.max_energy_image, -1) << use_mmf;
+        EXPECT_TRUE(std::isnan(result.barrier_energy)) << use_mmf;
+        EXPECT_TRUE(std::isnan(result.neb_result.barrier_energy)) << use_mmf;
+        EXPECT_TRUE(std::isnan(result.neb_result.reverse_barrier_energy))
+            << use_mmf;
+        EXPECT_EQ(result.ci_final_position.size(), 0) << use_mmf;
+        ASSERT_NE(result.neb_result.path, nullptr);
+        EXPECT_EQ(result.neb_result.path->numImages(), 2) << use_mmf;
+    }
+}
+
 // A band that relaxes on the surrogate is certified on measured rows at the
 // geometry the relaxation left, so its springs must not switch to the
 // energy-weighted taper once every image is measured; a band relaxed on the
