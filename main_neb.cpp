@@ -4424,6 +4424,9 @@ void applyCliArgsToConfigMessage(const CliArgs& cli,
     neb.setIrcSaddleHessian(cli.irc_saddle_hessian == "model"
                                 ? gpr::schema::IrcSaddleHessian::MODEL
                                 : gpr::schema::IrcSaddleHessian::MEASURED);
+    neb.setVibrationalStencil(cli.vibrational_stencil == "vibrational"
+                                  ? gpr::schema::VibrationalStencil::VIBRATIONAL
+                                  : gpr::schema::VibrationalStencil::FULL);
     switch (cli.acquisition) {
         case gpr::neb::AcquisitionType::UCB:
             neb.setAcquisition(gpr::schema::AcquisitionType::UCB);
@@ -4550,10 +4553,12 @@ void applyCliArgsToConfigMessage(const CliArgs& cli,
     uncertainty.setAcceptTau(cli.variance_accept_tau);
     uncertainty.setAcceptTauRelative(cli.variance_accept_tau_relative);
     uncertainty.setInnerUncRelative(cli.inner_unc_relative);
+    uncertainty.setStablePosteriorVariance(cli.stable_posterior_variance);
 
     auto gpr_model = params.getGpr();
     gpr_model.setDisableOutputNormalization(cli.disable_output_norm);
     gpr_model.setUseZblPriorMean(cli.use_zbl_prior_mean);
+    gpr_model.setUseRigidNullDeflation(cli.use_rigid_null_deflation);
     gpr_model.setProfilePredictMean(cli.profile_predict_mean);
     gpr_model.setProfileEnergySplit(cli.profile_energy_split);
     gpr_model.setProfileGradientSplit(cli.profile_gradient_split);
@@ -4656,6 +4661,17 @@ void applyCliArgsToConfigMessage(const CliArgs& cli,
     trace.setGeometriesConV2(cli.trace_con_output != nullptr &&
                              std::string(cli.trace_con_output).size() > 0);
     if (!cli.potential.empty()) params.setPotential(cli.potential.c_str());
+    if (!cli.potential_library.empty() || !cli.potential_params.empty() ||
+        !cli.plugin_name.empty()) {
+        auto plugin = params.hasOraclePlugin() ? params.getOraclePlugin()
+                                               : params.initOraclePlugin();
+        if (!cli.plugin_name.empty())
+            plugin.setPluginName(cli.plugin_name.c_str());
+        if (!cli.potential_library.empty())
+            plugin.setLibraryPath(cli.potential_library.c_str());
+        if (!cli.potential_params.empty())
+            plugin.setParamsPath(cli.potential_params.c_str());
+    }
     if (cli.model_path != nullptr) params.setModel(cli.model_path);
     if (!cli.device.empty()) params.setDevice(cli.device.c_str());
     auto metatomic = params.getMetatomic();

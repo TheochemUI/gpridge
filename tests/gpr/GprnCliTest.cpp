@@ -1504,6 +1504,11 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
         {"--linalg-mode", "library"},
         {"--linalg-threads", "1"},
         {"--training-product-library", "scheme2:int8"},
+        {"--vibrational-stencil", "vibrational"},
+        {"--stable-posterior-variance"},
+        {"--gp-rigid-null-deflation", "true", "--principled-nugget", "false"},
+        {"--potential-library", "libcli_engine.so"},
+        {"--potential-params", "cli-engine.params"},
     };
 
     const auto dump_path = fixture.write("resolved-table.bin", "");
@@ -1568,6 +1573,34 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
     gpr::io::UnifiedConfigMessage pot_resolved(dump_path);
     EXPECT_DOUBLE_EQ(
         pot_resolved.reader().getPotentialConfig().getMorse().getCutoff(), 6.5);
+}
+
+TEST(GprnCliTest, PrintResolvedConfigRoundTripsPluginNameBesideCliOverrides)
+{
+    NebConfigFixture fixture;
+    const auto source_path =
+        fixture.write("plugin.toml",
+                      "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
+                      "[oracle.plugin]\n"
+                      "plugin_name = \"orca\"\n"
+                      "library_path = \"libfrom.so\"\n"
+                      "params_path = \"from.params\"\n");
+    const auto binary = runGprnCapturingStdout(
+        {"gprn", "--config", source_path, "--potential-library", "libcli.so",
+         "--potential-params", "cli.params", "--print-resolved-config"});
+    const auto dump_path = fixture.write("resolved.bin", binary);
+    gpr::io::UnifiedConfigMessage resolved(dump_path);
+    const auto plugin = resolved.reader().getOraclePlugin();
+    EXPECT_EQ(std::string(plugin.getPluginName().cStr()), "orca");
+    EXPECT_EQ(std::string(plugin.getLibraryPath().cStr()), "libcli.so");
+    EXPECT_EQ(std::string(plugin.getParamsPath().cStr()), "cli.params");
+
+    std::deque<std::string> storage;
+    CliArgs round_tripped;
+    applyConfigFileToCliArgs(resolved, round_tripped, storage);
+    EXPECT_EQ(round_tripped.plugin_name, "orca");
+    EXPECT_EQ(round_tripped.potential_library, "libcli.so");
+    EXPECT_EQ(round_tripped.potential_params, "cli.params");
 }
 
 TEST(GprnCliTest, PrintResolvedConfigReturnsFailureWhenStdoutFlushFails)
