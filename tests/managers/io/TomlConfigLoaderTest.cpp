@@ -1330,6 +1330,37 @@ TEST(TomlConfigLoader, OracleParametersErrorsReportFullKeyPaths)
 
 TEST(TomlConfigLoader, OracleParametersErrorsKeepTheSchemaReason)
 {
+    // Integer fields are rejected by checkedValue before Cap'n Proto converts
+    // them: 2^63 and 2^64 are undefined in that conversion. The schema reason
+    // stays on the values Cap'n Proto itself still refuses.
+    const struct {
+        const char* text;
+        const char* path;
+    } ranges[] = {
+        {"[oracle.parameters.metatomic]\nintraop_threads = 4294967296\n",
+         "oracle.parameters.metatomic.intraop_threads"},
+        {"[oracle.parameters.nwchem]\nmemory_mb = -1\n",
+         "oracle.parameters.nwchem.memory_mb"},
+    };
+    for (const auto& [text, key_path]: ranges) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        try {
+            gpr::io::loadInputParametersFromToml(path, message);
+            ADD_FAILURE() << "invalid oracle.parameters input was accepted";
+        } catch (const gpr::io::ConfigValueRangeError& error) {
+            EXPECT_EQ(error.path(), key_path);
+            const auto dot = std::string(key_path).rfind('.');
+            EXPECT_EQ(error.key(), std::string(key_path).substr(dot + 1));
+            EXPECT_EQ(error.reason(),
+                      gpr::io::ConfigValueRangeError::Reason::OutOfRange);
+        } catch (const std::exception& error) {
+            ADD_FAILURE() << "untyped error: " << error.what();
+        }
+        std::remove(path.c_str());
+    }
+
     const struct {
         const char* text;
         const char* prefix;
@@ -1340,14 +1371,6 @@ TEST(TomlConfigLoader, OracleParametersErrorsKeepTheSchemaReason)
          "oracle.parameters.metatomic.torch_determinism (expected enumerant "
          "name): ",
          "no such enumerant"},
-        {"[oracle.parameters.metatomic]\nintraop_threads = 4294967296\n",
-         "Invalid value for configuration key: "
-         "oracle.parameters.metatomic.intraop_threads (expected integer): ",
-         "out-of-range"},
-        {"[oracle.parameters.nwchem]\nmemory_mb = -1\n",
-         "Invalid value for configuration key: "
-         "oracle.parameters.nwchem.memory_mb (expected integer): ",
-         "out-of-range"},
         {"[oracle.parameters.nwchem]\ninput_blocks = [1]\n",
          "Invalid type for configuration key: "
          "oracle.parameters.nwchem.input_blocks[0] (expected string): ",
