@@ -1,0 +1,1 @@
+An undefined NEB barrier is quiet NaN, including a reverse barrier on a path shorter than two images. Log readers record a printed nan as missing, and a finished search with an undefined barrier is distinct from a search that has not run.

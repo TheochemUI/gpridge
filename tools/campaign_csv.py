@@ -49,7 +49,7 @@ FIELDS = [
     "seed",
 ]
 
-NUMBER = r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
+NUMBER = r"([+-]?(?:[Nn][Aa][Nn]|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?))"
 
 
 def grab(text: str, pattern: str) -> str:

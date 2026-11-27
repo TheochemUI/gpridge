@@ -267,9 +267,20 @@ latest_endpoint() {
     # cells that converged (baker_14_vinyl_alcohol: barrier 2.96291
     # against a 2.96286 reference, rejected on forward_eV=-4182.89).
     if [[ "$BIN_NAME" == "gprn" ]]; then
-        value=$(grep -aoE 'Barrier energy \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
-                | tail -1 | grep -aoE '\-?[0-9]+\.[0-9]+' || true)
+        # A printed nan is the barrier report for a saddle that does not
+        # exist. Record it as missing. The following reads are a saddle
+        # total energy and must not stand in for that line.
+        value=$(grep -aoE 'Barrier energy \(eV\):[[:space:]]*[-+]?(nan|NaN|NAN|[0-9]+\.[0-9]+)' "$LOG" \
+                | tail -1 | grep -aoE '[-+]?(nan|NaN|NAN|[0-9]+\.[0-9]+)' || true)
         if [[ -n "${value:-}" ]]; then
+            local token=${value#+}
+            token=${token#-}
+            local lower
+            lower=$(printf '%s' "$token" | tr '[:upper:]' '[:lower:]')
+            if [[ "$lower" == "nan" ]]; then
+                printf 'null\n'
+                return
+            fi
             printf '%s\n' "$value"
             return
         fi

@@ -130,6 +130,16 @@ mkdir -p "$REPO/build"
     printf '    printf "boom\\n"\n'
     printf '    exit 7\n'
     printf '    ;;\n'
+    printf '  undefinedbarrier)\n'
+    printf '    printf "Elapsed time: 1.00s\\n"\n'
+    printf '    printf "Oracle calls: 2 (neb=2, dimer=0)\\n"\n'
+    printf '    printf "Outer relaxation iteration: 0\\n"\n'
+    printf '    printf -- "-4182.89\\n"\n'
+    printf '    printf "Saddle energy (eV): -4182.89\\n"\n'
+    printf '    printf "Barrier energy (eV): nan  (forward: E_saddle - E_reactant)\\n"\n'
+    printf '    printf "Reverse barrier (eV): nan  (E_saddle - E_product)\\n"\n'
+    printf '    printf "Converged: yes\\n"\n'
+    printf '    ;;\n'
     printf 'esac\n'
 } > "$REPO/build/gprn"
 chmod +x "$REPO/build/gprn"
@@ -277,6 +287,35 @@ grep -q '"endpoint_eV":2.96291' "$DIMER_REFINED_JSON"
 grep -q '"rc":0' "$DIMER_REFINED_JSON"
 if grep -q 'negative_barrier' "$DIMER_REFINED_JSON"; then
     echo "dimer-refined run wrongly rejected as negative_barrier" >&2
+    exit 1
+fi
+
+# A printed nan barrier is missing. The absolute saddle energy on the
+# same log must not be recorded in its place.
+UNDEFINED_LOG="$TMP/undefined-barrier/run.log"
+UNDEFINED_JSON="$TMP/undefined-barrier/run.json"
+FAKE_RUN_MODE=undefinedbarrier MPI_RUN="$FAKE_MPI" "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprn \
+    --ranks 1 \
+    --system baker_14_vinyl_alcohol \
+    --cfg map_scg \
+    --trial 1 \
+    --log "$UNDEFINED_LOG" \
+    --json "$UNDEFINED_JSON" \
+    --sys-args "--reactant r --product p" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg" \
+    --require-nonnegative-barriers
+grep -q '"rc":0' "$UNDEFINED_JSON"
+grep -q '"endpoint_eV":null' "$UNDEFINED_JSON"
+if grep -q '4182.89' "$UNDEFINED_JSON"; then
+    echo "undefined barrier substituted the saddle energy" >&2
+    exit 1
+fi
+if grep -q 'negative_barrier' "$UNDEFINED_JSON"; then
+    echo "undefined barrier rejected as negative_barrier" >&2
     exit 1
 fi
 

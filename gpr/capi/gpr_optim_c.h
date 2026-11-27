@@ -3358,7 +3358,8 @@ int gpr_neb_result_oracle_calls(gpr_neb_t result);
 /** @brief Number of outer iterations performed. */
 int gpr_neb_result_outer_iterations(gpr_neb_t result);
 
-/** @brief Energy barrier (max_image_energy - min_endpoint_energy). */
+/** @brief Energy barrier (max_image_energy - min_endpoint_energy).
+ *  Quiet NaN when no saddle image exists. */
 double gpr_neb_result_barrier(gpr_neb_t result);
 
 /** @brief Index of highest-energy image. */
@@ -3424,8 +3425,13 @@ typedef struct {
                                            band and dimer bursts together */
     long outer_iterations;            /**< Outer iterations */
     long hyperparameter_refits;       /**< GP hyperparameter optimizations */
-    double barrier;                   /**< E(max image) - E(image 0) */
-    double reverse_barrier;           /**< E(max image) - E(last image) */
+    double barrier;                   /**< E(max image) - E(image 0).
+                                           Quiet NaN when no saddle image
+                                           exists. */
+    double reverse_barrier;           /**< E(max image) - E(last image).
+                                           Quiet NaN when the path has fewer
+                                           than two images or no saddle
+                                           image exists. */
     int dimer_ran;                    /**< OCINEB: 1 when a dimer burst ran */
     int dimer_converged;              /**< OCINEB: 1 when the run converged */
     long dimer_oracle_calls;          /**< OCINEB: evaluations of the bursts */

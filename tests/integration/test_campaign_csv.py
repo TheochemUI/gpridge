@@ -1,6 +1,7 @@
 import csv
 import importlib.util
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -29,7 +30,7 @@ def test_invalid_cpu_selection_is_rejected(cpus):
         campaign.cpu_count(cpus)
 
 
-def write_run(directory, connectivity="verified", *, cell="03_ethane_r1"):
+def write_run(directory, connectivity="verified", *, cell="03_ethane_r1", barrier="0.12"):
     directory.mkdir()
     argv = [
         "gprn", "--write-con", "band.con", "--mlflow-tag", f"cell={cell}",
@@ -51,7 +52,7 @@ def write_run(directory, connectivity="verified", *, cell="03_ethane_r1"):
     log.write_text(
         "LAUNCH " + json.dumps(launch) + "\nARGV " + json.dumps(argv) + "\n"
         "Oracle calls (to convergence): 27\nSearch time: 1.25s\n"
-        "IRC time: 0.5s\nBarrier energy (eV): 0.12\n"
+        f"IRC time: 0.5s\nBarrier energy (eV): {barrier}\n"
         "True force (eV/A): 0.04\nConverged: yes\n"
         f"Endpoint connectivity: {connectivity}\n" + detail
     )
@@ -101,6 +102,15 @@ def test_cli_sorts_rows_and_uses_recorded_values(tmp_path, monkeypatch):
         rows = list(csv.DictReader(stream))
     assert [row["cell"] for row in rows] == ["03", "12"]
     assert all(row["true_force_independent"] == "12" for row in rows)
+
+
+def test_printed_nan_barrier_is_nan(tmp_path):
+    log = write_run(
+        tmp_path / "run",
+        barrier="nan  (forward: E_saddle - E_reactant)",
+    )
+    row = campaign.row_from_log(log)
+    assert math.isnan(float(row["barrier_eV"]))
 
 
 def test_invalid_run_preserves_existing_output(tmp_path, monkeypatch, capsys):

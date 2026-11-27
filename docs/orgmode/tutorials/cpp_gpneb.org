@@ -206,7 +206,9 @@ the =.con= frame.
 =converged= is true when the climbing-image band meets =conv_tol= on the
 true potential. =barrier_energy= is the energy of the highest image minus
 that of the reactant, and =reverse_barrier_energy= the same from the
-product. =oracle_calls= counts every call of the oracle, the two endpoints
+product. Both are quiet NaN when the band has no saddle image, and the
+reverse barrier is also quiet NaN when the path has fewer than two images.
+=oracle_calls= counts every call of the oracle, the two endpoints
 included, and =hyperparameter_refits= the fits of the GP. =path= holds the
 final band. The full list of fields is the =GPNEBResult= declaration in
 =gpr/neb/GPNEB.h=.

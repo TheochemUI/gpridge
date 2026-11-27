@@ -16,6 +16,7 @@ Cell dirs: <gp_board_root>/<label>/gprn.out,
 """
 
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -40,8 +41,16 @@ def main() -> int:
             continue
         text = log.read_text(errors="replace")
         conv = "Converged: yes" in text
-        m = re.search(r"Barrier energy \(eV\): ([-0-9.]+)", text)
-        bar = float(m.group(1)) if m else float("nan")
+        m = re.search(
+            r"Barrier energy \(eV\): ([+-]?(?:[Nn][Aa][Nn])|[-+]?[0-9.]+)",
+            text,
+        )
+        if m is None:
+            bar = float("nan")
+            undefined_barrier = False
+        else:
+            bar = float(m.group(1))
+            undefined_barrier = not math.isfinite(bar)
         m = re.search(r"Oracle calls[^:]*: (\d+)", text)
         calls = int(m.group(1)) if m else -1
         m = re.search(r"Elapsed time: ([0-9.]+)", text)
@@ -49,7 +58,9 @@ def main() -> int:
         dbar = bar - ref_bar
         calls_ok = conv and 0 < calls < ref_calls
         wall_ok = conv and (ref_wall <= 0.0 or wall < ref_wall)
-        channel_flag = abs(dbar) > FMAX_TOL
+        channel_flag = undefined_barrier or (
+            math.isfinite(dbar) and abs(dbar) > FMAX_TOL
+        )
         ok = conv and calls_ok and wall_ok
         n_pass += ok
         wall_ref_txt = f"{ref_wall:.0f}" if ref_wall > 0 else "NA"

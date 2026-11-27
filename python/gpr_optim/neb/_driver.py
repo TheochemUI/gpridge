@@ -262,10 +262,12 @@ class GPNEB(ObservableDriver):
         ``-1`` before the run."""
         self.barrier_eV = float("nan")
         """Forward barrier in eV, the energy of the highest image minus the
-        energy of the reactant. ``nan`` before the run."""
+        energy of the reactant. ``nan`` before the run, and ``nan`` when the
+        search ran and no saddle image exists."""
         self.reverse_barrier_eV = float("nan")
         """Reverse barrier in eV, the energy of the highest image minus the
-        energy of the product. ``nan`` before the run."""
+        energy of the product. ``nan`` before the run, and ``nan`` when the
+        path has fewer than two images or no saddle image exists."""
         self.certified = False
         """True when the band index certificate holds."""
         self.index = 0
@@ -542,7 +544,11 @@ class GPNEB(ObservableDriver):
                 "package; pip install readcon"
             ) from exc
 
-        if not np.isfinite(self.barrier_eV):
+        # A finished search can leave the barrier undefined. That is not
+        # the same as a driver that has not run.
+        if getattr(self, "stop_reason", "not_run") == "not_run" and not np.isfinite(
+            self.barrier_eV
+        ):
             raise RuntimeError("call .run() / .compute() before write_con()")
 
         chain_label = self.gp.chain.label
@@ -580,7 +586,15 @@ class GPNEB(ObservableDriver):
                 f"oracle_calls={self.oracle_calls}, "
                 f"converged={self.converged})"
             )
+        if getattr(self, "stop_reason", "not_run") == "not_run":
+            return (
+                f"GPNEB(n_images={self.n_images}, "
+                f"chain={self.gp.chain.label!r}, <not yet run>)"
+            )
         return (
             f"GPNEB(n_images={self.n_images}, "
-            f"chain={self.gp.chain.label!r}, <not yet run>)"
+            f"chain={self.gp.chain.label!r}, "
+            f"barrier_eV=nan, "
+            f"oracle_calls={self.oracle_calls}, "
+            f"converged={self.converged})"
         )

@@ -1840,11 +1840,18 @@ class GPNEBResult:
         ...
     @property
     def barrier_energy(self) -> float:
-        """Highest image energy minus the reactant energy, in eV."""
+        """Highest image energy minus the reactant energy, in eV.
+
+        Quiet NaN when no saddle image exists.
+        """
         ...
     @property
     def reverse_barrier_energy(self) -> float:
-        """Reverse barrier: E_saddle - E_product (image[N-1])."""
+        """Reverse barrier: E_saddle - E_product (image[N-1]).
+
+        Quiet NaN when the path has fewer than two images or no saddle
+        image exists.
+        """
         ...
     @property
     def ci_barrier_energy(self) -> float:
@@ -1904,7 +1911,10 @@ class OCINEBResult:
         ...
     @property
     def barrier_energy(self) -> float:
-        """Barrier energy of the run in eV."""
+        """Barrier energy of the run in eV.
+
+        Quiet NaN when no saddle image exists.
+        """
         ...
     @property
     def ci_index_evaluated(self) -> bool:
