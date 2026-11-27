@@ -155,6 +155,7 @@
               ]
             },
             "newton_agreement": {
+              "minimum": 0,
               "type": "number"
             },
             "sketch_h0_eps": {

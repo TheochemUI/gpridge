@@ -94,6 +94,19 @@ def _schema_for_leaf(key: config.Key, loader_text: str) -> dict[str, Any]:
         }
     if key.path == "uncertainty.rff_force_tol_fraction":
         return {"type": "number", "minimum": 0, "exclusiveMaximum": 1}
+    if key.path == "band.lbfgs.newton_agreement":
+        # GPNEBConfig::requireLbfgsNewtonAgreement: finite and >= 0.
+        # JSON numbers are finite, so the schema bound is the minimum.
+        header = (ROOT / "gpr" / "neb" / "GPNEB.h").read_text(encoding="utf-8")
+        if (
+            "requireLbfgsNewtonAgreement" not in loader_text
+            or "std::isfinite(value) && value >= 0.0" not in header
+        ):
+            raise RuntimeError(
+                "Schema bound for band.lbfgs.newton_agreement no longer "
+                "matches GPNEBConfig::requireLbfgsNewtonAgreement"
+            )
+        return {"type": "number", "minimum": 0}
     if key.path == "oracle.metatomic.so3_policy":
         return {
             "type": "string",

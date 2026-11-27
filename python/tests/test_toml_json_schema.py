@@ -164,6 +164,10 @@ def test_schema_nests_subtables_and_enforces_enums():
         "minimum": 0,
         "exclusiveMaximum": 1,
     }
+    assert props["band"]["properties"]["lbfgs"]["properties"]["newton_agreement"] == {
+        "type": "number",
+        "minimum": 0,
+    }
     assert props["run"]["properties"]["seed"] == {
         "type": ["integer", "number"],
         "multipleOf": 1,
@@ -191,6 +195,13 @@ def test_schema_validates_rff_features_integral_numbers_and_convergence_force_no
     assert _schema_errors(validator, "[run]\nseed = -1\n")
     assert _schema_errors(validator, "[linalg]\nthreads = 0\n")
     assert _schema_errors(validator, "[uncertainty]\nrff_force_tol_fraction = 1.0\n")
+    assert _schema_errors(validator, "[band.lbfgs]\nnewton_agreement = -1\n")
+    assert (
+        _schema_errors(validator, "[band.lbfgs]\nnewton_agreement = 0\n") == []
+    )
+    assert (
+        _schema_errors(validator, "[band.lbfgs]\nnewton_agreement = 1.25\n") == []
+    )
     for policy in ("raw", "RAW", "AlWaYs", "ADAPTIVE"):
         assert (
             _schema_errors(validator, f'[oracle.metatomic]\nso3_policy = "{policy}"\n')
