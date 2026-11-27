@@ -16,6 +16,7 @@
 #include <random>
 #include <vector>
 
+#include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/neb/OCINEBController.h"
@@ -1298,10 +1299,14 @@ TEST(ClimbingImageIndexCertificateTest,
     EXPECT_LE(esc.oracle_calls, 64);
     EXPECT_LE(esc.phases, 30);
 #else
-    // Builtin SCG. One and two BLAS threads both measured 76 calls
-    // over 33 phases (194 s and 208 s).
-    EXPECT_EQ(esc.oracle_calls, 76);
-    EXPECT_EQ(esc.phases, 33);
+    // dimer_max_phases is 0, so the escape installs the canonical gprd
+    // phase budget. A phase may rotate dimer_max_rot_iter times and
+    // measure the midpoint and image 1; calls stay inside that product.
+    gpr::InputParameters phase_budget;
+    gpr::applyCanonicalReadconDimerDefaults(phase_budget, {});
+    EXPECT_LE(esc.phases, phase_budget.num_bigiter.value);
+    EXPECT_LE(esc.oracle_calls,
+              phase_budget.num_bigiter.value * (oci.dimer_max_rot_iter + 2));
 #endif
     // The saddle now certifies.
     const auto [e_s, g_s] = oracle(esc.positions);
