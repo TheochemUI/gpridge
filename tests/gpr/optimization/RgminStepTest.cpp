@@ -147,4 +147,37 @@ TEST(RgminStepTest, UnnamedObjectiveKeepsOneHistory)
     EXPECT_EQ(stepper.pairCount(), 3u);
 }
 
+TEST(RgminStepTest, RefusedStepDropsThePushedPairAndLeavesX)
+{
+    gpr::optim::RgminStep stepper;
+    Eigen::VectorXd x(2);
+    x << 1.0, 0.0;
+    ASSERT_TRUE(stepper.step(x, 2.0 * x, 10.0, 0.01));
+    const Eigen::VectorXd accepted = x;
+
+    // A zero gradient has no direction. The pair for the step that
+    // reached this point was pushed before that refusal; keeping it
+    // makes the next call two-loop a gradient the step did not take.
+    EXPECT_FALSE(stepper.step(x, Eigen::VectorXd::Zero(2), 10.0, 0.01));
+    EXPECT_TRUE((x.array() == accepted.array()).all());
+    EXPECT_EQ(stepper.pairCount(), 0u);
+
+    const Eigen::VectorXd gradient = 2.0 * x;
+    const Eigen::VectorXd expected = x - 0.01 * gradient;
+    ASSERT_TRUE(stepper.step(x, gradient, 10.0, 0.01));
+    EXPECT_NEAR((x - expected).norm(), 0.0, 1e-12);
+    EXPECT_EQ(stepper.pairCount(), 0u);
+
+    // A finite direction that overflows the geometry is a refusal too.
+    // The caller's vector stays at the point that was offered.
+    gpr::optim::RgminStep overflow;
+    Eigen::VectorXd big(1);
+    big << 1.0e308;
+    Eigen::VectorXd slope(1);
+    slope << -1.0e308;
+    EXPECT_FALSE(overflow.step(big, slope, 0.0, 1.0));
+    EXPECT_TRUE((big.array() == 1.0e308).all());
+    EXPECT_EQ(overflow.pairCount(), 0u);
+}
+
 #endif
