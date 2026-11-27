@@ -1880,13 +1880,17 @@ endif
 # is already in the build tree.
 cpmd_engine_lib = disabler()
 if get_option('use_capnp')
+    # The engine sources include capnp/message.h themselves. rgpot_dep does
+    # not publish that include directory, and a prefix install of Cap'n Proto
+    # is not on the compiler's default search path.
+    capnp_rpc_dep = dependency('capnp-rpc')
     cpmd_engine_lib = shared_library(
         'cpmd_engine',
         [
             'gpr/potentials/CpmdEngineAbi.cc',
             rgpot_engine_abi_stamp_source,
         ],
-        dependencies: rgpot_dep,
+        dependencies: [rgpot_dep, capnp_rpc_dep],
         cpp_args: gpr_optim_args,
         install: false,
     )
@@ -1914,7 +1918,7 @@ if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(
             'gpr/potentials/Cp2kEngineAbi.cc',
             rgpot_engine_abi_stamp_source,
         ],
-        dependencies: rgpot_dep,
+        dependencies: [rgpot_dep, capnp_rpc_dep],
         cpp_args: gpr_optim_args,
         install: false,
     )
@@ -1947,6 +1951,7 @@ if build_lammps_engine
         ],
         dependencies: [
             rgpot_dep,
+            capnp_rpc_dep,
             declare_dependency(link_args: ['-ldl']),
         ],
         cpp_args: gpr_optim_args,
