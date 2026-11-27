@@ -118,6 +118,9 @@ jobs:
           cache: true
           cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
 
+      - name: Install cbindgen for the anneal subproject
+        run: bash scripts/install_cbindgen_pixi.sh
+
       - name: Configure the reference and the candidate build
         run: |
           # The features of the c-cpp build, whose GP-NEB counts the tests
@@ -165,6 +168,9 @@ jobs:
           activate-environment: python
           cache: true
           cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
+
+      - name: Install cbindgen for the anneal subproject
+        run: bash scripts/install_cbindgen_pixi.sh
 
       - name: Run sanitizer matrix and fuzzers
         env:
