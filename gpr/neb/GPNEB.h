@@ -649,6 +649,18 @@ struct GPNEBConfig {
     // --gp-resolution-dedup false restores the unbounded active set.
     bool use_resolution_dedup = true;
 
+    /// Endpoint-exchange symmetry of a degenerate rearrangement: slot a of
+    /// the mapped geometry takes atom symmetry_permutation[a]. The orthogonal
+    /// map and translation are fitted to the band's own endpoints
+    /// (~requireEndpointSymmetry~), which must each land within trust_radius
+    /// of the other. Every oracle row then also trains the session at its
+    /// symmetry image, an exact second observation for a potential
+    /// invariant under relabelling like atoms and rigid (including
+    /// improper) motion. Needs a session, mode GP_OIE or GP_AIE, an isolated
+    /// molecule and every atom moving. Empty, the default, leaves the training
+    /// set untouched. --gp-endpoint-symmetry.
+    std::vector<int> symmetry_permutation;
+
     // Training-set appends between full hyperparameter refits. The refit
     // is 91% of an outer iteration and its cost is cubic in the kernel
     // order, so the cadence is the one speed lever that drops no data:
