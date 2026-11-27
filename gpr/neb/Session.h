@@ -1263,11 +1263,12 @@ struct ActiveLearningSession {
     /// Install a warm-start kernel after the search has applied its model
     /// profile and pair cutoff. initialise() leaves the GP on the profile
     /// default, so the saved kernel would not match yet.
-    void applySeededModel()
+    bool applySeededModel()
     {
-        if (!after_initialise_) return;
+        if (!after_initialise_) return false;
         after_initialise_(gp, atoms_config, training_obs);
         after_initialise_ = nullptr;
+        return true;
     }
 
     using AfterInitialise =

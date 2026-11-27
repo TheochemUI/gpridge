@@ -9706,9 +9706,10 @@ GPNEBResult runGpOieNeb(
     gpr::Observation local_training_obs;
     gpr::Observation& training_obs =
         session ? session->training_obs : local_training_obs;
-    // Captured after the seed is installed and before the initial fit,
-    // which also marks the model optimized. A later outer cannot tell
-    // those two apart from hasBeenOptimized() alone.
+    // Set only when this entry's seed hook installed a kernel, before
+    // the initial fit (which also marks the model optimized). A reused
+    // session is already optimized, and a later outer cannot tell that
+    // from a seed by hasBeenOptimized() alone.
     bool preserve_imported_kernel = false;
 
     if (session) {
@@ -9750,8 +9751,8 @@ GPNEBResult runGpOieNeb(
                 }
             }
         }
-        session->applySeededModel();
-        preserve_imported_kernel = gp.hasBeenOptimized();
+        preserve_imported_kernel =
+            session->applySeededModel() && gp.hasBeenOptimized();
     } else {
         config.gp_setup(parameters, local_atoms_config);
         atoms_config.pair_cutoff = bandPairCutoff(config);
