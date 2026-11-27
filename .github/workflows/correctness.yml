@@ -90,33 +90,6 @@ jobs:
             build-sanitize/fuzz-corpus/binary \
             tests/fuzz/corpus/binary
 
-  sanitizer-matrix:
-    name: Full sanitizer matrix and checked-entry fuzzers
-    runs-on: ubuntu-latest
-    env:
-      CC: clang
-      CXX: clang++
-      FUZZ_SECONDS: "300"
-      OPTIONAL_SANITIZERS: "thread"
-      ASAN_DETECT_LEAKS: "1"
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Pixi
-        uses: prefix-dev/setup-pixi@v0.9.0
-        with:
-          environments: python
-          activate-environment: python
-          cache: true
-          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
-
-      - name: Run sanitizer matrix and fuzzers
-        env:
-          CC: clang
-          CXX: clang++
-        run: scripts/run_sanitizer_matrix.sh
-
   gp-neb-simd-baseline:
     # Each job compares one instruction set with the compiler default on the
     # same runner, so the comparison sees the build and not the machine.
@@ -171,3 +144,30 @@ jobs:
             build-candidate/tests/test_capi_gp_neb \
             build-reference/tests/test_fortran_gp_neb \
             build-candidate/tests/test_fortran_gp_neb
+
+  sanitizer-matrix:
+    name: Full sanitizer matrix and checked-entry fuzzers
+    runs-on: ubuntu-latest
+    env:
+      CC: clang
+      CXX: clang++
+      FUZZ_SECONDS: "300"
+      OPTIONAL_SANITIZERS: "thread"
+      ASAN_DETECT_LEAKS: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@v0.9.0
+        with:
+          environments: python
+          activate-environment: python
+          cache: true
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
+
+      - name: Run sanitizer matrix and fuzzers
+        env:
+          CC: clang
+          CXX: clang++
+        run: scripts/run_sanitizer_matrix.sh

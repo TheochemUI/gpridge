@@ -13,6 +13,7 @@
 #include "../linalg/CollectiveAssembly.h"
 #include "../linalg/CompensatedSum.h"
 #include "../ml/PhaseTimers.h"
+#include "../prior/PriorMeanHessian.h"
 
 namespace gpr {
 
@@ -637,6 +638,60 @@ Eigen::VectorXd AdditivePairKernel::applyJointCrossCovariance(
     return prepareMean(right_positions, weights)(left_positions);
 }
 
+KernelOperator::MeanHessianPreparation AdditivePairKernel::prepareMeanHessian(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    auto basis =
+        std::make_shared<const MeanBasis>(prepareMeanBasis(training, weights));
+    return [kernel = *this, basis = std::move(basis)](
+               const Eigen::VectorXd& position) -> HessianAction {
+        if (position.size() != kernel.dof_ || !position.allFinite()) return {};
+        const PairFeatures f = kernel.features(position);
+        Eigen::VectorXd value, first, second;
+        kernel.meanDerivatives(f, *basis, value, first, second);
+        std::vector<priors::PriorHessianPair> pair_blocks;
+        pair_blocks.reserve(kernel.pairs_.size());
+        for (std::size_t p = 0; p < kernel.pairs_.size(); ++p) {
+            const Pair& pair = kernel.pairs_[p];
+            const Eigen::Index row = static_cast<Eigen::Index>(p);
+            const Eigen::Vector3d g = f.gradient.row(row).transpose();
+            // g = dr / r^3 with |g| = 1 / r^2; the Hessian of 1 / r is
+            // (3 dr dr^T / r^2 - I) / r^3.
+            const double inverse_r2 = g.norm();
+            const double inverse_r = std::sqrt(inverse_r2);
+            const Eigen::Vector3d unit = g / inverse_r2;
+            const Eigen::Matrix3d curvature =
+                inverse_r2 * inverse_r *
+                (3.0 * unit * unit.transpose() - Eigen::Matrix3d::Identity());
+            const Eigen::Matrix3d block =
+                second(row) * (g * g.transpose()) + first(row) * curvature;
+            if (!block.allFinite()) return {};
+            pair_blocks.push_back({3 * pair.first,
+                                   pair.second >= 0 ? 3 * pair.second : -1,
+                                   block});
+        }
+        return [pair_blocks = std::move(pair_blocks), dof = kernel.dof_](
+                   const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+            if (direction.size() != dof || !direction.allFinite()) return false;
+            action = priors::applyPriorHessianPairs(pair_blocks, direction);
+            return action.allFinite();
+        };
+    };
+}
+
+KernelOperator::MeanHessianFunction
+AdditivePairKernel::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    auto prepare = prepareMeanHessian(training, weights);
+    return [prepare = std::move(prepare)](const Eigen::VectorXd& position,
+                                          const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& action) {
+        const auto apply = prepare(position);
+        return static_cast<bool>(apply) && apply(direction, action);
+    };
+}
+
 bool AdditivePairKernel::meanHessianVector(const Coord& training,
                                            const Eigen::VectorXd& weights,
                                            const Eigen::VectorXd& position,
@@ -646,32 +701,8 @@ bool AdditivePairKernel::meanHessianVector(const Coord& training,
     if (position.size() != dof_ || direction.size() != dof_ ||
         !position.allFinite() || !direction.allFinite())
         return false;
-    const MeanBasis basis = prepareMeanBasis(training, weights);
-    const PairFeatures f = features(position);
-    Eigen::VectorXd value, first, second;
-    meanDerivatives(f, basis, value, first, second);
-    // E(x) = sum_p phi_p(u_p(x)):
-    //   H v = sum_p [phi_p'' (du_p . v) du_p + phi_p' (d^2 u_p) v].
-    action.setZero(dof_);
-    for (std::size_t p = 0; p < pairs_.size(); ++p) {
-        const Pair& pair = pairs_[p];
-        const Eigen::Index row = static_cast<Eigen::Index>(p);
-        const Eigen::Vector3d g = f.gradient.row(row).transpose();
-        Eigen::Vector3d w = direction.segment<3>(3 * pair.first);
-        if (pair.second >= 0) w -= direction.segment<3>(3 * pair.second);
-        // g = dr / r^3 with |g| = 1 / r^2; the Hessian of 1 / r is
-        // (3 dr dr^T / r^2 - I) / r^3.
-        const double inverse_r2 = g.norm();
-        const double inverse_r = std::sqrt(inverse_r2);
-        const Eigen::Vector3d unit = g / inverse_r2;
-        const Eigen::Vector3d curvature =
-            inverse_r2 * inverse_r * (3.0 * unit * unit.dot(w) - w);
-        const Eigen::Vector3d term =
-            second(row) * g.dot(w) * g + first(row) * curvature;
-        action.segment<3>(3 * pair.first) += term;
-        if (pair.second >= 0) action.segment<3>(3 * pair.second) -= term;
-    }
-    return action.allFinite();
+    const auto apply = prepareMeanHessian(training, weights)(position);
+    return static_cast<bool>(apply) && apply(direction, action);
 }
 
 }  // namespace gpr

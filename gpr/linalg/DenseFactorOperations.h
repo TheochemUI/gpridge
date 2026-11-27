@@ -17,17 +17,17 @@ namespace gpr::linalg {
 
 // Every operation uses the supplied physical factor. Factorization workspaces
 // have no role in solving a system or forming its inverse.
-// A team larger than one substitutes with the fixed-order panel kernels.
-// A vector takes Eigen's matrix-vector sweep, so a vector solve has the same
-// bits as a serial build, and a matrix takes the blocked kernel. One
-// configured thread uses Eigen's triangular solve. The panel matrix
-// substitution does not match that solve entry for entry, and the oracle
-// counts were measured on the Eigen solve.
+// A vector solve uses Eigen's triangular solve at every OpenMP team
+// size, including one thread, so those bits match a serial build. A
+// matrix substitution uses the fixed-order panel kernels only when the
+// team is larger than one. One configured thread keeps Eigen's solve,
+// which the oracle counts were measured on. The panel substitution does
+// not match that one-thread solve entry for entry.
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                      const Eigen::VectorXd& b)
 {
 #if defined(USE_OPENMP)
-    if (teamPanelKernels()) {
+    if (!librarySerialKernels()) {
         Eigen::VectorXd x = b;
         teamSolveLowerVector(L, true, x);
         return x;
@@ -48,7 +48,7 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
                                   const Eigen::VectorXd& b)
 {
 #if defined(USE_OPENMP)
-    if (teamPanelKernels()) {
+    if (!librarySerialKernels()) {
         Eigen::VectorXd x = b;
         teamSolveLowerVector(L, false, x);
         return x;

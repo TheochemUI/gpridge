@@ -449,189 +449,26 @@ bool hostSymmetricEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
     return true;
 }
 
-std::atomic<bool> force_library_eigen_fallback{false};
+// Full ascending eigendecomposition for the rank-N dual-kernel eigensolve --
+// the per-outer HS-SVD bottleneck. Tries the dlopen'd cuSOLVER
+// syevd first (GPU, present in build-gpu-scalapack on A100 nodes), then the
+// host solver. Both return the same ascending all-eigenpairs decomposition.
+// The host solver canonicalizes the sign and the near-tie order, so a
+// reconstruction and a mode that follows one column do not depend on the
+// CPU.
 
-class LapackRrrLib {
-public:
-    using dsyevr_t = void (*)(char*, char*, char*, int*, double*, int*, double*,
-                              double*, int*, int*, double*, int*, double*,
-                              double*, int*, int*, double*, int*, int*, int*,
-                              int*);
-
-    static LapackRrrLib& instance()
-    {
-        static LapackRrrLib lib;
-        return lib;
-    }
-
-    bool available() const noexcept
-    {
-        return dsyevr_fn_ != nullptr;
-    }
-
-    bool allEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
-                       Eigen::MatrixXd& evecs) const
-    {
-        if (!available()) return false;
-        if (sym.rows() != sym.cols()) return false;
-        if (sym.rows() >
-            static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
-            return false;
-
-        const int n = static_cast<int>(sym.rows());
-        if (n == 0) {
-            evals.resize(0);
-            evecs.resize(0, 0);
-            return true;
-        }
-        if (force_library_eigen_fallback.load(std::memory_order_relaxed))
-            return false;
-
-        const int il = 1;
-        const int iu = n;
-        int m = 0;
-        if (!run(sym, 'A', 0.0, 0.0, il, iu, evals, evecs, m)) return false;
-        return m == n;
-    }
-
-    bool eigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
-                         Eigen::VectorXd& evals, Eigen::MatrixXd& evecs) const
-    {
-        if (!available()) return false;
-        if (sym.rows() != sym.cols()) return false;
-        if (!(min_eval >= 0.0) || !std::isfinite(min_eval)) return false;
-        if (sym.rows() >
-            static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
-            return false;
-
-        const int n = static_cast<int>(sym.rows());
-        if (n == 0) {
-            evals.resize(0);
-            evecs.resize(0, 0);
-            return true;
-        }
-
-        const double upper = symmetricEigenUpperBound(sym);
-        if (!(std::isfinite(upper) && upper > min_eval)) return false;
-
-        const int il = 1;
-        const int iu = n;
-        int m = 0;
-        if (!run(sym, 'V', min_eval, upper, il, iu, evals, evecs, m))
-            return false;
-        evals.conservativeResize(m);
-        evecs.conservativeResize(Eigen::NoChange, m);
-        return true;
-    }
-
-private:
-    bool run(const Eigen::MatrixXd& sym, char range, double vl, double vu,
-             int il, int iu, Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
-             int& m) const
-    {
-        if (!available()) return false;
-        if (sym.rows() != sym.cols()) return false;
-        if (sym.rows() >
-            static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
-            return false;
-        char jobz = 'V';
-        char uplo = 'L';
-        char range_arg = range;
-        int n = static_cast<int>(sym.rows());
-        int lda = std::max(1, n);
-        int ldz = std::max(1, n);
-        int il_arg = il;
-        int iu_arg = iu;
-        double vl_arg = vl;
-        double vu_arg = vu;
-        double abstol = 0.0;
-        evals.resize(n);
-        evecs.resize(n, n);
-        std::vector<int> isuppz(static_cast<std::size_t>(std::max(1, 2 * n)));
-
-        // DSYEVR's workspace query returns allocation sizes without reading A.
-        // Populate the matrix only for the eigensolve.
-        Eigen::MatrixXd a(n, n);
-        int lwork = -1;
-        int liwork = -1;
-        int info = 0;
-        double work_query = 0.0;
-        int iwork_query = 0;
-        dsyevr_fn_(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
-                   &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
-                   evecs.data(), &ldz, isuppz.data(), &work_query, &lwork,
-                   &iwork_query, &liwork, &info);
-        if (info != 0) return false;
-
-        lwork = std::max(1, static_cast<int>(std::ceil(work_query)));
-        liwork = std::max(1, iwork_query);
-        std::vector<double> work(static_cast<std::size_t>(lwork));
-        std::vector<int> iwork(static_cast<std::size_t>(liwork));
-        a = sym;
-        info = 0;
-        m = 0;
-        dsyevr_fn_(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
-                   &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
-                   evecs.data(), &ldz, isuppz.data(), work.data(), &lwork,
-                   iwork.data(), &liwork, &info);
-        if (info != 0 || m < 0 || m > n) return false;
-        if (m > 0)
-            gpr::linalg::canonicalizeEigenpairs(evals.head(m),
-                                                evecs.leftCols(m));
-        return true;
-    }
-
-    dsyevr_t dsyevr_fn_ = &::dsyevr_;
-
-    LapackRrrLib() = default;
-};
-
-/// Reproducible mode computes the stable basis with Eigen at every rank
-/// count. cuSOLVER runs at one rank only, and the linked LAPACK, pdsyev and
-/// pdgemm each round by their own blocking, so none of them is asked. Library
-/// mode asks for all of them.
+namespace {
+// Every rank owns the replicated dual-kernel solve. Sharing one visible GPU
+// across ranks adds CUDA-context contention without distributing the work.
+/// Reproducible mode stays on the host Eigen solver at every rank count.
+/// Library mode uses that same self-adjoint solver on the host. cuSOLVER
+/// and pdsyev each round by their own blocking.
 bool reproducibleBasis() noexcept
 {
     return linalg::distributedFactorization() ==
            linalg::DistributedFactorization::Reproducible;
 }
 
-/// The pairs of an ascending decomposition with eigenvalue > min_eval: the
-/// half-open (vl, vu] range of LAPACK dsyevr with range='V'.
-void selectEigenpairsAbove(const Eigen::VectorXd& all_evals,
-                           const Eigen::MatrixXd& all_evecs, double min_eval,
-                           Eigen::VectorXd& evals, Eigen::MatrixXd& evecs)
-{
-    Eigen::Index keep = 0;
-    for (Eigen::Index i = 0; i < all_evals.size(); ++i)
-        if (all_evals(i) > min_eval) ++keep;
-    evals.resize(keep);
-    evecs.resize(all_evecs.rows(), keep);
-    Eigen::Index c = 0;
-    for (Eigen::Index i = 0; i < all_evals.size(); ++i) {
-        if (all_evals(i) > min_eval) {
-            evals(c) = all_evals(i);
-            evecs.col(c) = all_evecs.col(i);
-            ++c;
-        }
-    }
-}
-
-// Full ascending eigendecomposition for the rank-N dual-kernel eigensolve --
-// the per-outer HS-SVD bottleneck. Reproducible mode calls
-// hostSymmetricEigenpairs (Eigen's lower triangle, then canonical sign and
-// near-tie order) and reports eigen_selfadjoint. Library mode tries the
-// dlopen'd cuSOLVER syevd first (GPU, present in build-gpu-scalapack on A100
-// nodes), then LAPACK MRRR (dsyevr), then the same host solver. All of them
-// return the same ascending all-eigenpairs decomposition.
-// LapackRrrLib and hostSymmetricEigenpairs both canonicalize, so a
-// reconstruction and a mode that follows one column do not depend on which
-// LAPACK was linked. The covariance spectrum uses the host solver, which does
-// not follow OPENBLAS_CORETYPE.
-
-namespace {
-// Every rank owns the replicated dual-kernel solve. Sharing one visible GPU
-// across ranks adds CUDA-context contention without distributing the work.
 bool gpuEighUsableInProcess(const linalg::MpiContext& process_group) noexcept
 {
     return detail::useGpuEigensolverForProcessCount(process_group.nprocs);
@@ -668,12 +505,12 @@ linalg::CusolverEighLib* availableGpuEigensolver(
 ///   4400   8.407    9.183   30.682
 ///   5200  13.193   14.281   51.785
 ///
-/// dsyevr wins at every size on one rank, so library mode keeps it there.
-/// What ranks buy is real though: pdsyev at n=4400 is 8.2 s on one, 5.8 on
-/// four and 4.0 on eight, so above a rank it beats the serial 8.4 s.
-/// Reproducible mode keeps Eigen's solver at every rank count. The
-/// distributed solve also stays off unless unconstrained library reductions
-/// are requested, because the pdsyev bits follow the process grid.
+/// dsyevr won at every size on one rank. What ranks buy is real though:
+/// pdsyev at n=4400 is 8.2 s on one, 5.8 on four and 4.0 on eight, so
+/// above a rank it beats the serial 8.4 s. Hence the gate is back on
+/// nprocs, which is what it was measuring all along. One rank now takes
+/// the host solver, which is slower than dsyevr (about 1.6x at n=200 and
+/// 5x at n=2000) and does not follow OPENBLAS_CORETYPE.
 bool dispatchAllEigenpairs(linalg::BackendContext& context,
                            const Eigen::MatrixXd& sym,
                            Eigen::VectorXd& evals_asc,
@@ -719,56 +556,55 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
         note_eigen();
         return true;
     }
-    // MRRR (dsyevr) on the OpenBLAS team for this process. That count is
-    // the requested team. Eigen's solver remains the fallback.
-    const bool valid =
-        LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
-    if (valid) {
-        if (driver_name != nullptr) *driver_name = "dsyevr";
-        note_eigen();
-        return true;
-    }
-    // Eigen's self-adjoint solver, the same host path and canonical
-    // sign order as reproducible mode.
-    if (hostSymmetricEigenpairs(sym, evals, evecs)) {
-        if (driver_name != nullptr) *driver_name = "eigen_selfadjoint";
-        note_eigen();
-        return true;
-    }
+    const bool valid = hostSymmetricEigenpairs(sym, evals, evecs);
+    if (valid && driver_name != nullptr) *driver_name = "eigen_selfadjoint";
     note_eigen();
     return valid;
 }
 
-// Eigenpairs with eigenvalue > min_eval, ascending. Eigen's solver and cuSOLVER
-// syevd compute the full spectrum, so this matches the LAPACK dsyevr range='V'
-// half-open (vl, vu] semantics by filtering the full ascending decomposition
-// with the same strict lower bound. Library mode falls back to MRRR range='V'
-// when the GPU path is unavailable.
+// Eigenpairs with eigenvalue > min_eval, ascending. cuSOLVER syevd computes the
+// full spectrum, so this matches the LAPACK dsyevr range='V' half-open (vl, vu]
+// semantics by filtering the full ascending decomposition with the same strict
+// lower bound. The host solver filters its full spectrum the same way.
 bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
                          const Eigen::MatrixXd& sym, double min_eval,
                          Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
                          const char** driver_name = nullptr)
 {
-    Eigen::VectorXd all_evals;
-    Eigen::MatrixXd all_evecs;
     if (reproducibleBasis()) {
-        const bool solved =
+        const bool valid =
             hostSymmetricEigenpairsAbove(sym, min_eval, evals, evecs);
-        if (solved && driver_name != nullptr)
-            *driver_name = "eigen_selfadjoint";
-        return solved;
+        if (valid && driver_name != nullptr) *driver_name = "eigen_selfadjoint";
+        return valid;
     }
     auto* cusolver = availableGpuEigensolver(process_group);
-    if (cusolver && cusolver->allEigenpairs(sym, all_evals, all_evecs)) {
-        selectEigenpairsAbove(all_evals, all_evecs, min_eval, evals, evecs);
-        if (driver_name != nullptr) *driver_name = "cusolver_syevd";
-        return true;
+    if (cusolver) {
+        Eigen::VectorXd all_evals;
+        Eigen::MatrixXd all_evecs;
+        if (cusolver->allEigenpairs(sym, all_evals, all_evecs)) {
+            Eigen::Index keep = 0;
+            for (Eigen::Index i = 0; i < all_evals.size(); ++i)
+                if (all_evals(i) > min_eval) ++keep;
+            evals.resize(keep);
+            evecs.resize(all_evecs.rows(), keep);
+            Eigen::Index c = 0;
+            for (Eigen::Index i = 0; i < all_evals.size(); ++i) {
+                if (all_evals(i) > min_eval) {
+                    evals(c) = all_evals(i);
+                    evecs.col(c) = all_evecs.col(i);
+                    ++c;
+                }
+            }
+            if (driver_name != nullptr) *driver_name = "cusolver_syevd";
+            return true;
+        }
     }
     const bool valid =
-        LapackRrrLib::instance().eigenpairsAbove(sym, min_eval, evals, evecs);
-    if (valid && driver_name != nullptr) *driver_name = "dsyevr";
+        hostSymmetricEigenpairsAbove(sym, min_eval, evals, evecs);
+    if (valid && driver_name != nullptr) *driver_name = "eigen_selfadjoint";
     return valid;
 }
+
 
 }  // namespace
 
@@ -1909,9 +1745,6 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     P.block(n_old, r_old + q, n_new, n_new).setIdentity();
     // Near-full rank makes this an O(n^3) product every append. Disjoint
     // output columns distribute the work while retaining a replicated basis.
-    // Reproducible mode keeps the whole product on each rank: Eigen blocks a
-    // column slice differently from the full product, so the bits of a
-    // distributed product would follow the rank count.
     {
         const Eigen::MatrixXd Zr = Z.leftCols(rank_);
         bool multiplied = false;
@@ -2322,6 +2155,25 @@ void StableBasisND::factorize(const Eigen::MatrixXd& X,
     // amplifies. W_ is still kept for the prediction path (predictEnergy = A_E
     // W b).
     Psi_ = svd.matrixU().leftCols(rank_);
+    // Thin U is orthonormal only to a few ulps. Off-diagonal gram entries,
+    // divided by a small retained singular value, push an in-range
+    // cancellation past the local roundoff. The nearest orthonormal factor
+    // of those columns, applied to W as well, leaves the diagonal at the
+    // column-norm residue and keeps A W aligned with Psi.
+    if (rank_ > 0) {
+        const Eigen::MatrixXd gram = Psi_.transpose() * Psi_;
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> gram_solver(gram);
+        if (gram_solver.info() == Eigen::Success &&
+            gram_solver.eigenvalues()(0) > 0.0) {
+            const Eigen::VectorXd inv_sqrt =
+                gram_solver.eigenvalues().cwiseSqrt().cwiseInverse();
+            const Eigen::MatrixXd polar =
+                gram_solver.eigenvectors() * inv_sqrt.asDiagonal() *
+                gram_solver.eigenvectors().transpose();
+            Psi_ = Psi_ * polar;
+            W_ = W_ * polar;
+        }
+    }
     A_train_ =
         A;  // retained for the noisy-GP cross-covariance k*(x*) = A(x*) A^T
     condition_number_ = rank_ > 0 ? 1.0 : 0.0;
@@ -3391,11 +3243,6 @@ bool StableBasisND::extendedCertificationEnabledLocked() const
 {
     if (bordered_cache_.extended_override == 0) return false;
     return gpr::extended::certificationAvailable();
-}
-
-void StableBasisND::forceLibraryEigenFallbackForTesting(bool force)
-{
-    force_library_eigen_fallback.store(force, std::memory_order_relaxed);
 }
 
 void StableBasisND::assumeExtendedCertificationForTesting(bool available)

@@ -114,6 +114,58 @@ class ContributorGuideTest(unittest.TestCase):
         self.assertNotIn("SymPy is not a workspace dependency", raw)
 
 
+class AgentsGuideTest(unittest.TestCase):
+    def test_agents_guide_covers_build_abi_and_bindings(self):
+        guide = ROOT / "AGENTS.md"
+        self.assertTrue(guide.is_file())
+        text = guide.read_text(encoding="utf-8")
+        for required in (
+            "-Dwith_tests=true",
+            "-Duse_hdf5=false",
+            "H5Fis_accessible",
+            "meson compile -C builddir",
+            "meson test -C builddir --list",
+            "test_capi_abi_symbols",
+            "GPR_C_ABI_MAJOR",
+            "abi/gpr_optim_c.symbols",
+            "Conventional Commits",
+            "docs/maintainer/github-settings.md",
+            "scripts/gen_llms_txt.py",
+            "llms-full.txt",
+            "SoftwareSourceCode",
+            "fortran/gpr_optim.f90",
+            "rust/gpr_optim-sys/",
+            "julia/GPRidge.jl/",
+            "r/gpridge/",
+            "python/gpr_optim/_core.cpp",
+        ):
+            self.assertIn(required, text)
+
+        lowered = text.lower()
+        for banned in ("chatgpt", "claude", "copilot", "cursor"):
+            self.assertNotIn(banned, lowered)
+
+        fences = re.findall(r"^```bash([^\n]*)\n", text, re.MULTILINE)
+        self.assertGreaterEqual(len(fences), 4)
+        for header in fences:
+            self.assertIn(":eval no", header)
+            self.assertIn(":why", header)
+
+        path_tokens = re.findall(
+            r"`((?:gpr|backend|data_types|structures|managers|python|fortran|rust|julia|r|schema|abi|tests|bench|benchmarks|bench_data|docs|proofs|formal|packaging|easybuild|eessi|scripts|tools|subprojects|thirdparty|\.github)/[A-Za-z0-9_./+-]+)`",
+            text,
+        )
+        self.assertGreater(len(path_tokens), 15)
+        for rel in path_tokens:
+            target = ROOT / rel.rstrip("/")
+            self.assertTrue(
+                target.exists(), f"AGENTS.md references missing path: {rel}"
+            )
+
+        dev = (ROOT / "docs/maintainer/development.md").read_text(encoding="utf-8")
+        self.assertIn("AGENTS.md", dev)
+
+
 class CodemetaAndJsonLdTest(unittest.TestCase):
     def test_codemeta_matches_citation_cff(self):
         codemeta_path = ROOT / "codemeta.json"

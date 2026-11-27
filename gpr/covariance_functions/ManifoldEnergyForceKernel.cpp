@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "../linalg/CollectiveAssembly.h"
+#include "../linalg/CompensatedSum.h"
 #include "../linalg/LocalExecutor.h"
 #include "../ml/PhaseTimers.h"
 
@@ -367,7 +368,8 @@ double ManifoldEnergyForceKernel::contractJointEnergyGradientCrossCovariance(
     const linalg::MpiContext& context,
     const linalg::LocalExecutor& execution) const
 {
-    std::array<Eigen::MatrixXd, 1> pair_terms{
+    std::array<Eigen::MatrixXd, 2> pair_terms{
+        Eigen::MatrixXd::Zero(left_positions.rows(), right_positions.rows()),
         Eigen::MatrixXd::Zero(left_positions.rows(), right_positions.rows())};
     linalg::assembleCollectively(context, pair_terms, [&] {
         const Eigen::Index dimensions = chart_->anchor().size();
@@ -383,14 +385,21 @@ double ManifoldEnergyForceKernel::contractJointEnergyGradientCrossCovariance(
         visitJointEnergyGradientCovariance(
             left, right, dimensions, context, execution,
             [&](std::size_t, Eigen::Index row, Eigen::Index col, double value) {
-                pair_terms.front()(row % n_left, col % n_right) +=
-                    weight(row, col) * value;
+                const Eigen::Index i = row % n_left;
+                const Eigen::Index j = col % n_right;
+                linalg::CompensatedSum partial{pair_terms[0](i, j),
+                                               pair_terms[1](i, j)};
+                partial.add(weight(row, col) * value);
+                pair_terms[0](i, j) = partial.sum;
+                pair_terms[1](i, j) = partial.corr;
             });
     });
     linalg::CompensatedSum total;
-    for (Eigen::Index j = 0; j < pair_terms.front().cols(); ++j)
-        for (Eigen::Index i = 0; i < pair_terms.front().rows(); ++i)
-            total.add(pair_terms.front()(i, j));
+    for (Eigen::Index j = 0; j < pair_terms[0].cols(); ++j)
+        for (Eigen::Index i = 0; i < pair_terms[0].rows(); ++i) {
+            total.add(pair_terms[0](i, j));
+            total.add(pair_terms[1](i, j));
+        }
     return total.value();
 }
 
@@ -409,7 +418,7 @@ ManifoldEnergyForceKernel::prepareJointContraction(
         const Eigen::Index dimensions = kernel.chart_->anchor().size();
         const Eigen::Index channels = dimensions + 1;
         const Eigen::Index rows = static_cast<Eigen::Index>(points.size());
-        std::array<Eigen::MatrixXd, 1> pair_terms;
+        std::array<Eigen::MatrixXd, 2> pair_terms;
         linalg::assembleCollectively(context, pair_terms, [&] {
             if (first < 0 || first > rows || weight.rows() % channels != 0 ||
                 weight.rows() / channels > rows - first ||
@@ -419,7 +428,8 @@ ManifoldEnergyForceKernel::prepareJointContraction(
             const auto count =
                 static_cast<std::size_t>(weight.rows() / channels);
             const Eigen::Index n_left = static_cast<Eigen::Index>(count);
-            pair_terms.front() = Eigen::MatrixXd::Zero(n_left, rows);
+            for (auto& terms: pair_terms)
+                terms = Eigen::MatrixXd::Zero(n_left, rows);
             if (n_left == 0 || rows == 0) return;
             const std::span<const ChartPoint> all(points);
             auto selected = kernel;
@@ -429,14 +439,21 @@ ManifoldEnergyForceKernel::prepareJointContraction(
                 dimensions, context, execution,
                 [&](std::size_t, Eigen::Index row, Eigen::Index col,
                     double value) {
-                    pair_terms.front()(row % n_left, col % rows) +=
-                        weight(row, col) * value;
+                    const Eigen::Index i = row % n_left;
+                    const Eigen::Index j = col % rows;
+                    linalg::CompensatedSum partial{pair_terms[0](i, j),
+                                                   pair_terms[1](i, j)};
+                    partial.add(weight(row, col) * value);
+                    pair_terms[0](i, j) = partial.sum;
+                    pair_terms[1](i, j) = partial.corr;
                 });
         });
         linalg::CompensatedSum total;
-        for (Eigen::Index j = 0; j < pair_terms.front().cols(); ++j)
-            for (Eigen::Index i = 0; i < pair_terms.front().rows(); ++i)
-                total.add(pair_terms.front()(i, j));
+        for (Eigen::Index j = 0; j < pair_terms[0].cols(); ++j)
+            for (Eigen::Index i = 0; i < pair_terms[0].rows(); ++i) {
+                total.add(pair_terms[0](i, j));
+                total.add(pair_terms[1](i, j));
+            }
         return total.value();
     };
 }

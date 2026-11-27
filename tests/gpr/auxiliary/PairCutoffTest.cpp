@@ -848,10 +848,57 @@ TEST(PairCutoffTest, FittedCartesianHessiansDifferentiateCutoffPredictions)
         EXPECT_LT((actual - expected).norm(), tolerance);
         gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
         ASSERT_TRUE(model.prepareMeanHessianVectorHssvd(query, prepared));
+        EXPECT_FALSE(prepared.descriptor_hessian_pairs.empty());
         Eigen::MatrixXd hessian;
         ASSERT_TRUE(model.applyMeanHessianBlockHssvd(
             prepared, Eigen::MatrixXd::Identity(6, 6), hessian));
         EXPECT_LT((hessian * direction - expected).norm(), tolerance);
+    }
+}
+
+TEST(PairCutoffTest,
+     WeightedHessianPairsMatchDirectionalHessianContractionAcrossAllRegimes)
+{
+    for (const auto [cutoff, far_radius]:
+         {std::pair<double, double>{0.0, 0.0},
+          std::pair<double, double>{5.0, 0.0},
+          std::pair<double, double>{0.0, 4.6}}) {
+        SCOPED_TRACE(cutoff);
+        SCOPED_TRACE(far_radius);
+        auto conf = configuration();
+        conf.pair_cutoff = cutoff;
+        conf.atoms_mov.positions = positions(4.3);
+        const auto query = positions(4.7);
+        const int d_feat =
+            gpr::InverseDistanceDescriptor::featureDimension(conf, far_radius);
+        ASSERT_GT(d_feat, 0);
+        Eigen::VectorXd feature_weights(d_feat);
+        for (int f = 0; f < d_feat; ++f)
+            feature_weights(f) = std::sin(0.6 * static_cast<double>(f) + 0.4);
+
+        std::vector<gpr::priors::PriorHessianPair> pairs;
+        gpr::InverseDistanceDescriptor::computeWeightedHessianPairs(
+            query, conf, feature_weights, pairs, far_radius);
+        EXPECT_FALSE(pairs.empty());
+
+        Eigen::MatrixXd directions(6, 4);
+        for (Eigen::Index r = 0; r < directions.rows(); ++r)
+            for (Eigen::Index c = 0; c < directions.cols(); ++c)
+                directions(r, c) = std::cos(0.3 * static_cast<double>(r + 1) -
+                                            0.5 * static_cast<double>(c + 1));
+
+        const Eigen::MatrixXd actual =
+            gpr::priors::applyPriorHessianPairs(pairs, directions);
+        Eigen::MatrixXd expected =
+            Eigen::MatrixXd::Zero(directions.rows(), directions.cols());
+        for (Eigen::Index col = 0; col < directions.cols(); ++col) {
+            gpr::EigenMatrix hj;
+            gpr::InverseDistanceDescriptor::computeDirectionalHessian(
+                query, conf, directions.col(col), hj, far_radius);
+            expected.col(col) = hj.transpose() * feature_weights;
+        }
+        EXPECT_LT((actual - expected).norm(),
+                  1e-13 * std::max(1.0, expected.norm()));
     }
 }
 

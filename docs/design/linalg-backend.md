@@ -95,7 +95,7 @@ Eigen or LAPACK is called directly and a backend swap does not reach it.
 |---|---|---|---|
 | HS-SVD of the stable basis | `ml/gp/StableBasis.cpp`: `BDCSVD` at 679, 726, 1496, 1656, 1962, 2067, 2169, 2329; randomized path (StableBasis.h:254) | `Eigen::MatrixXd` | bypass |
 | Distributed SVD | `distributed_thin_svd`, `_colblock`, `_tsqr` (BackendContext) | BLACS | scalapack/slate |
-| Large symmetric eigen (HS-SVD kernel, N x N) | `StableBasis.cpp`: `LapackRrrLib` dsyevr (35-510, driver dsyevr/dsyevd), `SelfAdjointEigenSolver` (960, 1049, 1292, 1407, 1566); `linalg/TwoStageEigen.cpp` dsbevd; `linalg/CusolverEigh.cpp` cuSOLVER eigh | LAPACK, cuSOLVER | bypass (own dispatch) |
+| Large symmetric eigen (HS-SVD kernel, N x N) | `StableBasis.cpp` host path `teamDivideConquerEigen` (`TeamEigen.cpp`, driver `eigen_selfadjoint`); cuSOLVER at one rank in library mode when a GPU is present; `distributed_symmetric_eigen` (`pdsyev`, then `pdsyevr` or `pdsyevd`, or SLATE `heev`) from order `kMinDistributedSymmetricEigenOrder` (1) when unconstrained reductions are enabled | Eigen, cuSOLVER, ScaLAPACK, SLATE | bypass (own dispatch) |
 | Distributed eigen | `distributed_symmetric_eigen` (pdsyevd or `slate_kernels::heev_lower`) | BLACS | scalapack/slate |
 | Small dense (k x k, 3N x 3N) | `RayleighRitz.h:163`, `ArrowheadEigen.cpp:341`, `optimization/*Curvature*`, `quantum/*`, `neb/VibrationalIndexGate`, `ml/LaplaceINLA.cpp:92,260`, `BayesianModelAveraging.cpp:82`, `ARDGridSearch.cpp:95`, `IterGP.cpp:64` | `Eigen::SelfAdjointEigenSolver` | bypass, host by design |
 
@@ -147,7 +147,7 @@ HS-SVD, eigendecomposition and SVD, by size:
 | Size | Sites | Solver | Route |
 |---|---|---|---|
 | Thin SVD of the design, `nobs x N` | `StableBasis1D::factorize`, `StableBasisND::factorizeGPCartesian`, the randomized range finder, `factorizeKernelAppend`, `affineSpanBasis` | `BDCSVD`, `HouseholderQR` | bypass; `factorizeGPCartesianDistributed` goes through `distributed_thin_svd_tsqr` (`pdgesvd_` variants exist and the TSQR path is the one used) |
-| Dual-kernel eigen, order n | `factorizeKernel`, `factorizeKernelDistributed`, `factorizeKernelLapackRrr`, `factorizeNoisyKernel*`, `factorizeKernelAppend` | `dsyevr`, `CusolverEigh`, `TeamEigen`, `pdsyev*`, SLATE `heev`, `SelfAdjointEigenSolver` fallback | own dispatch chain (`fastAllEigenpairs`, `dispatchAllEigenpairs`) |
+| Dual-kernel eigen, order n | `factorizeKernel`, `factorizeKernelDistributed`, `factorizeKernelLapackRrr`, `factorizeNoisyKernel*`, `factorizeKernelAppend` | `TeamEigen` (`eigen_selfadjoint`) on the host, `CusolverEigh` at one rank in library mode when a GPU is present, `pdsyev*` or SLATE `heev` from order 1 across ranks when unconstrained reductions are enabled | own dispatch chain (`fastAllEigenpairs`, `dispatchAllEigenpairs`) |
 | Hyperparameter and Laplace spectra | `Optimize.cpp`, `LaplaceINLA.cpp`, `ARDGridSearch.cpp`, `BayesianModelAveraging.cpp`, `IterGP.cpp` | `SelfAdjointEigenSolver` | bypass |
 | Iterative | `linop/Krylov.*` (Lanczos variance cache, stochastic Lanczos quadrature), `quantum/SpectralDeterminant.h` | matvec plus a small `SelfAdjointEigenSolver` on the tridiagonal | linop; host |
 | 3N x 3N, k x k, 3 x 3 | IRC, dimer, NEB, `AtomicDimer.cpp` (`RayleighRitz.h`), curvature spectra, Kabsch | `SelfAdjointEigenSolver`, `JacobiSVD`, `GeneralizedSelfAdjointEigenSolver` (one site) | bypass; host by design |
@@ -258,8 +258,8 @@ that the backend interface does not yet name (section 6).
 * Small dense solves (k x k, 3N x 3N, Rayleigh-Ritz, arrowhead): too small to
   amortise a launch, and the spectral post-processing branches on the result.
 * HS-SVD and the large symmetric eigensolvers until a backend implements
-  `eigh` and thin SVD; they keep their own dispatch (dsyevr, dsbevd,
-  cuSOLVER eigh).
+  `eigh` and thin SVD; they keep their own dispatch (Eigen self-adjoint,
+  cuSOLVER eigh, pdsyev from order 1).
 * Anything that must equal the serial Eigen bits (`SerialEqual`), by
   declaration.
 

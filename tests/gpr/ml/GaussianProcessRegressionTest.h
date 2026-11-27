@@ -62,6 +62,9 @@ public:
     // Replaces a fitted dual basis with the primal affine basis the dual
     // factorize skipped, then checks mixture modes refuse that product.
     void verifyPrimalHssvdRefusesMixtureCurvature();
+    // A descriptor gradient outside the double range is private weight
+    // state. The prepared block has to refuse it.
+    void verifyNonFiniteDescriptorGradientRefusesPreparedMeanHessian();
     // The background posterior moments the active posterior reads directly,
     // without a checked public entry in front of them.
     static void backgroundPosteriorCovariance(

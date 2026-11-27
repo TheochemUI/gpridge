@@ -2749,12 +2749,20 @@ GaussianProcessRegression::prepareMeanHessianAction(const Coord& R,
     }
     if (!step && !optimizer_state_->mean_hessian.map_kernel_overrides_hssvd) {
         auto hessian = std::make_shared<PreparedHssvdHessianVector>();
-        if (prepareMeanHessianVectorHssvd(R, *hessian))
+        if (prepareMeanHessianVectorHssvd(R, *hessian)) {
+            // A prepared block owns every direction. A failed apply is a
+            // refusal, so the hard wrapper does not stencil a substitute.
+            exact = true;
             step = [this, hessian = std::move(hessian)](
                        const Eigen::VectorXd& direction,
-                       Eigen::VectorXd& action, bool&) {
-                return applyMeanHessianVectorHssvd(*hessian, direction, action);
+                       Eigen::VectorXd& action, bool& exact_refusal) {
+                if (!applyMeanHessianVectorHssvd(*hessian, direction, action)) {
+                    exact_refusal = true;
+                    return false;
+                }
+                return true;
             };
+        }
     }
     if (!step) {
         Eigen::VectorXd weights;
@@ -3083,8 +3091,14 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
     // unless a MAP test kernel overrides it.
     if (!optimizer_state_->mean_hessian.map_kernel_overrides_hssvd) {
         Eigen::VectorXd hessian_vector;
-        if (calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
-            return finish(hessian_vector);
+        switch (meanHessianProductHssvd(R, direction, hessian_vector)) {
+            case MeanHessianProductStatus::Computed:
+                return finish(hessian_vector);
+            case MeanHessianProductStatus::Refused:
+                return false;
+            case MeanHessianProductStatus::Unavailable:
+                break;
+        }
     }
     if (Eigen::VectorXd weights;
         auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
@@ -3159,9 +3173,17 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         if (mixture == MixtureMeanHessianStatus::Refused) return false;
     }
     if (!atomic_environment_model_ && !active_posterior_ &&
-        !optimizer_state_->mean_hessian.map_kernel_overrides_hssvd &&
-        calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
-        return true;
+        !optimizer_state_->mean_hessian.map_kernel_overrides_hssvd) {
+        switch (meanHessianProductHssvd(R, direction, hessian_vector)) {
+            case MeanHessianProductStatus::Computed:
+                return true;
+            case MeanHessianProductStatus::Refused:
+                hessian_vector.resize(0);
+                return false;
+            case MeanHessianProductStatus::Unavailable:
+                break;
+        }
+    }
     hessian_vector.resize(0);
     if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
         !direction.allFinite() ||
