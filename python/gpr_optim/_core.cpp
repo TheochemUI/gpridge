@@ -3892,6 +3892,10 @@ NB_MODULE(_core, m) {
       .def_rw("lbfgs_angle_reset", &gpr::neb::GPNEBConfig::lbfgs_angle_reset)
       .def_rw("lbfgs_distance_reset",
               &gpr::neb::GPNEBConfig::lbfgs_distance_reset)
+      .def_rw("lbfgs_newton_agreement",
+              &gpr::neb::GPNEBConfig::lbfgs_newton_agreement,
+              "Force residual (eV/A) above which the curvature cap keeps "
+              "the configured band trust. Default 2.")
       .def_rw("reparam_period", &gpr::neb::GPNEBConfig::reparam_period)
       .def_rw("reparam_tol", &gpr::neb::GPNEBConfig::reparam_tol)
       .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)
