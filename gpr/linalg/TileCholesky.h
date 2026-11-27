@@ -39,6 +39,7 @@
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <cassert>
+#include <stdexcept>
 #include <vector>
 
 #include "../../backend/Macros.h"
@@ -58,6 +59,16 @@ public:
           nprocs_(nprocs > 0 ? nprocs : 1),
           rank_(rank)
     {
+        if (rank_ < 0 || rank_ >= nprocs_)
+            throw std::invalid_argument(
+                "tile Cholesky rank is outside the process group");
+#ifndef GPR_HAVE_MPI
+        // Panel broadcasts are compiled out, so a second rank would factor
+        // only the rows it owns and report success.
+        if (nprocs_ > 1)
+            throw std::invalid_argument(
+                "tile Cholesky across ranks requires MPI");
+#endif
         n_tiles_ = (n_ + mb_ - 1) / mb_;
         tiles_.assign(static_cast<size_t>(n_tiles_) * n_tiles_, EigenMatrix());
     }
@@ -106,19 +117,28 @@ public:
             const int diag_owner = owner_of(j);
             const int bj = rows_of(j);
             EigenMatrix L_jj(bj, bj);
+            int ok = 1;
             if (diag_owner == rank_) {
                 EigenMatrix& A_jj = tiles_[index(j, j)];
                 Eigen::LLT<EigenMatrix> llt(A_jj);
-                if (llt.info() == Eigen::NumericalIssue) return false;
-                A_jj = llt.matrixL();
-                L_jj = A_jj;
+                if (llt.info() == Eigen::NumericalIssue) ok = 0;
+                if (ok) {
+                    A_jj = llt.matrixL();
+                    L_jj = A_jj;
+                }
             }
 #ifdef GPR_HAVE_MPI
             if (nprocs_ > 1) {
-                MPI_Bcast(L_jj.data(), bj * bj, MPI_DOUBLE, diag_owner,
-                          MPI_COMM_WORLD);
+                // Every rank enters this broadcast, including when the
+                // diagonal tile is not positive definite.
+                MPI_Bcast(&ok, 1, MPI_INT, diag_owner, MPI_COMM_WORLD);
+                if (ok) {
+                    MPI_Bcast(L_jj.data(), bj * bj, MPI_DOUBLE, diag_owner,
+                              MPI_COMM_WORLD);
+                }
             }
 #endif
+            if (!ok) return false;
 
             // Step 2: panel-column solve. Owner of each (i, j) for i > j
             // computes L_ij = A_ij @ L_jj^{-T}.
@@ -236,25 +256,27 @@ public:
             const int row_start = i * mb_;
             const int owner = owner_of(i);
             Eigen::VectorXd x_i(br);
-            if (owner == rank_) {
-                Eigen::VectorXd rhs = x.segment(row_start, br);
-                for (int j = i + 1; j < n_tiles_; ++j) {
-                    const int bc = rows_of(j);
-                    const int col_start = j * mb_;
-                    // L^T_ij = L_ji^T (we own L_ji because owner_of(j) may
-                    // differ; broadcast required if not owned)
-                    EigenMatrix L_ji_T(br, bc);
-                    if (owner_of(j) == rank_) {
-                        L_ji_T = tiles_[index(j, i)].transpose();
-                    }
-#ifdef GPR_HAVE_MPI
-                    if (nprocs_ > 1) {
-                        MPI_Bcast(L_ji_T.data(), br * bc, MPI_DOUBLE,
-                                  owner_of(j), MPI_COMM_WORLD);
-                    }
-#endif
-                    rhs.noalias() -= L_ji_T * x.segment(col_start, bc);
+            Eigen::VectorXd rhs;
+            if (owner == rank_) rhs = x.segment(row_start, br);
+            for (int j = i + 1; j < n_tiles_; ++j) {
+                const int bc = rows_of(j);
+                const int col_start = j * mb_;
+                // L^T_ij = L_ji^T. Row j owns that tile, so every rank
+                // enters the broadcast, not only the owner of row i.
+                EigenMatrix L_ji_T(br, bc);
+                if (owner_of(j) == rank_) {
+                    L_ji_T = tiles_[index(j, i)].transpose();
                 }
+#ifdef GPR_HAVE_MPI
+                if (nprocs_ > 1) {
+                    MPI_Bcast(L_ji_T.data(), br * bc, MPI_DOUBLE, owner_of(j),
+                              MPI_COMM_WORLD);
+                }
+#endif
+                if (owner == rank_)
+                    rhs.noalias() -= L_ji_T * x.segment(col_start, bc);
+            }
+            if (owner == rank_) {
                 x_i = tiles_[index(i, i)]
                           .template triangularView<Eigen::Lower>()
                           .transpose()
