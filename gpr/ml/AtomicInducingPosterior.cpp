@@ -13,8 +13,9 @@
 #include <stdexcept>
 #include <utility>
 
+#include "../linalg/CanonicalTileKernels.h"
 #include "../linalg/CompensatedSum.h"
-#include "../linalg/DenseLLTInverse.h"
+#include "../linalg/KernelInverse.h"
 #include "../linalg/MpiCollectives.h"
 #include "../linalg/SerialEigenThreads.h"
 #include "JointObservation.h"
@@ -111,6 +112,83 @@ double nonnegativeVariance(double value, double prior)
         throw std::runtime_error("atomic posterior variance is invalid");
     return std::max(0.0, value);
 }
+
+// Cholesky factor and solves routed through portable_tiles so compact
+// arithmetic does not depend on Eigen's process-global thread count and
+// never mutates it.
+class SerialCholesky final : public linalg::KernelInverse {
+public:
+    [[nodiscard]] bool factorise(const Matrix& K)
+    {
+        if (K.rows() != K.cols()) {
+            factored_ = false;
+            return false;
+        }
+        lower_ = K;
+        if (!linalg::portable_tiles::factorLowerGeneral(
+                lower_.data(), lower_.outerStride(), lower_.rows())) {
+            factored_ = false;
+            return false;
+        }
+        factored_ = true;
+        return true;
+    }
+
+    [[nodiscard]] Kind kind() const noexcept override
+    {
+        return Kind::RankLocal;
+    }
+
+    [[nodiscard]] Vector solve(const Vector& rhs) const override
+    {
+        if (!factored_) {
+            throw std::logic_error(
+                "SerialCholesky: solve called before factorise");
+        }
+        Vector result = rhs;
+        linalg::portable_tiles::solveLeftGeneral(
+            lower_.data(), lower_.outerStride(), true, result.data(),
+            result.rows(), lower_.rows(), 1);
+        linalg::portable_tiles::solveLeftGeneral(
+            lower_.data(), lower_.outerStride(), false, result.data(),
+            result.rows(), lower_.rows(), 1);
+        return result;
+    }
+
+    [[nodiscard]] Matrix solve_mat(const Matrix& rhs) const override
+    {
+        if (!factored_) {
+            throw std::logic_error(
+                "SerialCholesky: solve_mat called before factorise");
+        }
+        Matrix result = rhs;
+        linalg::portable_tiles::solveLeftGeneral(
+            lower_.data(), lower_.outerStride(), true, result.data(),
+            result.outerStride(), lower_.rows(), result.cols());
+        linalg::portable_tiles::solveLeftGeneral(
+            lower_.data(), lower_.outerStride(), false, result.data(),
+            result.outerStride(), lower_.rows(), result.cols());
+        return result;
+    }
+
+    [[nodiscard]] double log_det() const override
+    {
+        if (!factored_) {
+            throw std::logic_error(
+                "SerialCholesky: log_det called before factorise");
+        }
+        return 2.0 * lower_.diagonal().array().log().sum();
+    }
+
+    [[nodiscard]] double trace_inv_times(const Matrix& A) const override
+    {
+        return solve_mat(A).trace();
+    }
+
+private:
+    Matrix lower_;
+    bool factored_{false};
+};
 }  // namespace
 
 struct AtomicInducingPosterior::Impl {
@@ -174,7 +252,7 @@ struct AtomicInducingPosterior::Impl {
         Objective objective;
         Parameters parameters;
         Matrix inducing_lower;
-        std::unique_ptr<linalg::DenseLLTInverse> posterior;
+        std::unique_ptr<SerialCholesky> posterior;
         Vector coefficients;
     };
     struct PendingEvaluation {
@@ -499,20 +577,23 @@ struct AtomicInducingPosterior::Impl {
 
     static Matrix whitenRows(const Matrix& rows, const Matrix& lower)
     {
-        return lower.triangularView<Eigen::Lower>()
-            .solve(rows.transpose())
-            .transpose();
+        Matrix transposed = rows.transpose();
+        linalg::portable_tiles::solveLeftGeneral(
+            lower.data(), lower.outerStride(), true, transposed.data(),
+            transposed.outerStride(), lower.rows(), transposed.cols());
+        return transposed.transpose();
     }
 
     Whitening whitening(const Parameters& params) const
     {
         const auto kernel = inducingKernel(params);
-        const Eigen::LLT<Matrix> factor(kernel[0]);
-        if (factor.info() != Eigen::Success)
+        Matrix factor = kernel[0];
+        if (!linalg::portable_tiles::factorLowerGeneral(
+                factor.data(), factor.outerStride(), factor.rows()))
             throw std::runtime_error(
                 "atomic inducing covariance is not positive definite");
         Whitening result;
-        result.lower = factor.matrixL();
+        result.lower = factor.triangularView<Eigen::Lower>();
         result.derivative.assign(
             1 + species.size(),
             Matrix::Zero(basis.values.rows(), basis.values.rows()));
@@ -520,9 +601,11 @@ struct AtomicInducingPosterior::Impl {
         result.derivative[0].diagonal().setConstant(0.5);
         for (std::size_t parameter = 1; parameter < result.derivative.size();
              ++parameter) {
-            const Matrix left =
-                result.lower.triangularView<Eigen::Lower>().solve(
-                    kernel[parameter + 1]);
+            Matrix left = kernel[parameter + 1];
+            linalg::portable_tiles::solveLeftGeneral(
+                result.lower.data(), result.lower.outerStride(), true,
+                left.data(), left.outerStride(), result.lower.rows(),
+                left.cols());
             const Matrix normalized = whitenRows(left, result.lower);
             result.derivative[parameter] =
                 normalized.triangularView<Eigen::Lower>();
@@ -726,26 +809,37 @@ struct AtomicInducingPosterior::Impl {
                 auto cross = crossRows(environment, params, true);
                 cross[0] = whitenRows(cross[0], transform.lower);
                 for (std::size_t parameter = 0;
-                     parameter < transform.derivative.size(); ++parameter)
+                     parameter < transform.derivative.size(); ++parameter) {
                     cross[parameter + 1] =
-                        whitenRows(cross[parameter + 1], transform.lower) -
-                        cross[0] * transform.derivative[parameter].transpose();
+                        whitenRows(cross[parameter + 1], transform.lower);
+                    linalg::portable_tiles::subtractProduct<true>(
+                        cross[parameter + 1], cross[0],
+                        transform.derivative[parameter]);
+                }
                 contribution.prior_trace = priorTrace(prior_trace, params);
                 Vector target(d + 1);
                 target(0) = observations.E.data()[index] - energy_reference;
                 target.tail(d) = observations.G.row(index).transpose();
                 const Vector weighted_target = precision.cwiseProduct(target);
                 const Matrix weighted_cross = precision.asDiagonal() * cross[0];
-                contribution.gram.noalias() +=
-                    cross[0].transpose() * weighted_cross;
+                linalg::portable_tiles::addMatrixProduct(
+                    contribution.gram.data(), contribution.gram.outerStride(),
+                    cross[0].data(), cross[0].outerStride(),
+                    weighted_cross.data(), weighted_cross.outerStride(), m, m,
+                    d + 1, 1.0, true, false);
                 contribution.rhs.noalias() +=
                     cross[0].transpose() * weighted_target;
                 contribution.target_norm(0) += target.dot(weighted_target);
                 for (Eigen::Index parameter = 0;
                      parameter < static_cast<Eigen::Index>(species.size()) + 1;
                      ++parameter) {
-                    const Matrix term =
-                        cross[parameter + 1].transpose() * weighted_cross;
+                    Matrix term = Matrix::Zero(m, m);
+                    linalg::portable_tiles::addMatrixProduct(
+                        term.data(), term.outerStride(),
+                        cross[parameter + 1].data(),
+                        cross[parameter + 1].outerStride(),
+                        weighted_cross.data(), weighted_cross.outerStride(), m,
+                        m, d + 1, 1.0, true, false);
                     contribution.dgram[parameter] += term + term.transpose();
                     contribution.drhs[parameter].noalias() +=
                         cross[parameter + 1].transpose() * weighted_target;
@@ -755,9 +849,14 @@ struct AtomicInducingPosterior::Impl {
                     const Eigen::Index offset = gradient ? 1 : 0;
                     const Eigen::Index count = gradient ? d : 1;
                     const auto block = cross[0].middleRows(offset, count);
-                    contribution.dgram[parameter].noalias() -=
-                        block.transpose() *
+                    const auto weighted_block =
                         weighted_cross.middleRows(offset, count);
+                    linalg::portable_tiles::addMatrixProduct(
+                        contribution.dgram[parameter].data(),
+                        contribution.dgram[parameter].outerStride(),
+                        block.data(), block.outerStride(),
+                        weighted_block.data(), weighted_block.outerStride(), m,
+                        m, count, -1.0, true, false);
                     contribution.drhs[parameter].noalias() -=
                         block.transpose() *
                         weighted_target.segment(offset, count);
@@ -810,7 +909,7 @@ struct AtomicInducingPosterior::Impl {
         // Every collective of this evaluation is behind us; what follows is
         // local to the rank.
         [[maybe_unused]] const SerialEigenProducts serial_products;
-        auto posterior = std::make_unique<linalg::DenseLLTInverse>();
+        auto posterior = std::make_unique<SerialCholesky>();
         Matrix covariance = sums.gram;
         covariance.diagonal().array() += 1.0;
         if (!posterior->factorise(covariance))
@@ -1194,9 +1293,12 @@ void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
                 }
         }
     const Vector prior = covariance.diagonal();
-    covariance.noalias() +=
-        cross * (impl_->posterior_factor->solve_mat(cross.transpose()) -
-                 cross.transpose());
+    const Matrix delta = impl_->posterior_factor->solve_mat(cross.transpose()) -
+                         cross.transpose();
+    linalg::portable_tiles::addMatrixProduct(
+        covariance.data(), covariance.outerStride(), cross.data(),
+        cross.outerStride(), delta.data(), delta.outerStride(),
+        covariance.rows(), covariance.cols(), cross.cols(), 1.0, false, false);
     covariance = 0.5 * (covariance + covariance.transpose()).eval();
     for (Eigen::Index index = 0; index < covariance.rows(); ++index)
         covariance(index, index) =

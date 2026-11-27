@@ -68,6 +68,7 @@ private:
         std::vector<Kokkos::View<int, device_type>> retired_status;
         bool valid = false;
         bool objective_valid = false;
+        scalar_type objective_data_term_scale = scalar_type(1);
         std::size_t rows = 0;
 
         void invalidate_preserving_allocations()
@@ -386,7 +387,7 @@ public:
 
     vector_type inverse_diagonal()
     {
-        objective_weight();
+        if (!state_->objective_valid) objective_weight();
         return state_->inverse_diagonal;
     }
 
@@ -575,11 +576,13 @@ public:
             });
     }
 
-    matrix_type objective_weight()
+    matrix_type objective_weight(scalar_type data_term_scale = scalar_type(1))
     {
         require_valid("objective_weight");
         const std::size_t n = state_->rows;
-        if (state_->objective_valid) return state_->objective;
+        if (state_->objective_valid &&
+            state_->objective_data_term_scale == data_term_scale)
+            return state_->objective;
         exec_.fence("gpr recycle resident objective buffers");
         state_->clear_retired();
         state_->retire_objective_storage();
@@ -607,8 +610,10 @@ public:
             KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
                 if (i == j) inverse_diagonal(i) = weight(i, j);
                 weight(i, j) =
-                    scalar_type(0.5) * (weight(i, j) - alpha(i) * alpha(j));
+                    scalar_type(0.5) *
+                    (weight(i, j) - data_term_scale * alpha(i) * alpha(j));
             });
+        state_->objective_data_term_scale = data_term_scale;
         state_->objective_valid = true;
         return weight;
     }

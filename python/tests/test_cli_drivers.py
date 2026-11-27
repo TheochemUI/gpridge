@@ -79,6 +79,10 @@ def _invoke(
         )
     cmd = [str(binary), *argv]
     env = os.environ.copy()
+    # A sanitized build links its own runtime into gprd and gprn. The
+    # runtime that a sanitized run preloads for the Python process makes
+    # them fail with "linked against incompatible ASan runtimes".
+    env.pop("LD_PRELOAD", None)
     # Do not force full _bench_env() here: --help/--badflag must work
     # pre any heavy init / lib loads that real compute paths need.
     return subprocess.run(

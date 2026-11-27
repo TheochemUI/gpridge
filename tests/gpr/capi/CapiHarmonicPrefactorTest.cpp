@@ -1365,7 +1365,7 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
     EXPECT_EQ(oracle.calls, gpr_neb_result_oracle_calls(neb));
     // Eighteen: oracle call 15 is the rgmin L-BFGS force at which
     // CurvatureStepCap sees a saturated 0.1 Å step that did not lower
-    // the residual (kappa about 18.32 /Å², force motion about 1.19).
+    // the residual (kappa about 18.32 eV/A^2, force motion about 1.19).
     // The next cap is 1/kappa, about 0.0546 Å, and that shorter step
     // needs one more true-force evaluation. With the cap disabled this
     // search stops at 17.
