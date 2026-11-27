@@ -417,14 +417,10 @@ TEST(GprnCliTest, NegativeMaxIterationsAreRejected)
 TEST(GprnCliTest, ZeroMaxIterationsIsAccepted)
 {
     std::array<char*, 8> argv = {
-        const_cast<char*>("gprn"),
-        const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"),
-        const_cast<char*>("--product"),
-        const_cast<char*>("p.con"),
-        const_cast<char*>("--max-iterations"),
-        const_cast<char*>("0"),
-        const_cast<char*>("--dump-cli-args"),
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--max-iterations"),
+        const_cast<char*>("0"),     const_cast<char*>("--dump-cli-args"),
     };
     EXPECT_EQ(parseCli(argv.size(), argv.data()).max_iterations, 0);
 }

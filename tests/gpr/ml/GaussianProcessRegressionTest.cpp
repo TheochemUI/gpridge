@@ -9029,6 +9029,24 @@ TEST_F(GaussianProcessRegressionTest, LocalLooGradientMatchesRichardson)
         return this->evaluateLocalNeighborhoodLooEnergy(theta, in.x, in.x_ind,
                                                         in.y);
     };
+    // The closed form is the derivative of this energy. Richardson
+    // cancels the O(h^2) term of a central difference. Steps 1e-3 and
+    // 5e-4 leave an O(h^4) remainder plus the forward error of the energy
+    // divided by the step, and that total stays inside 1e-8.
+    //
+    // A central difference at h = cbrt(eps) * max(|w(j)|, 1) is not a
+    // second check. That step balances truncation h^2 |f'''| / 6 against
+    // rounding only when the energy is good to about one ulp and |f'''|
+    // is O(1). f''' estimated from the two steps below,
+    // 8 (central(H) - central(H/2)) / H^2, is O(1) to O(10), so the
+    // truncation at h = cbrt(eps) ~ 6e-6 is ~1e-11. One ulp of this
+    // energy (|E| ~ 80) divided by 2h is ~3e-9. The neighborhood block
+    // is near singular, so the energy's forward error is hundreds of
+    // ulps of |E|, and dividing that error by h = cbrt(eps) steps past
+    // 1e-6 (1.152e-6 on component 1 with the binary64 factor). The same
+    // forward error divided by the Richardson half-step 5e-4 stays inside
+    // 1e-8. The factor is double, shared with the energy, through
+    // numerics::log. A wider type would only quiet this probe.
     for (Eigen::Index j = 0; j < in.w.size(); ++j) {
         auto central = [&](double step) {
             Eigen::VectorXd plus = in.w;
@@ -9047,13 +9065,6 @@ TEST_F(GaussianProcessRegressionTest, LocalLooGradientMatchesRichardson)
         const double scale = std::max(1.0, std::fabs(richardson));
         EXPECT_LE(std::fabs(gradient(j) - richardson), 1e-8 * scale)
             << "component " << j;
-
-        const double retired =
-            std::cbrt(std::numeric_limits<double>::epsilon()) *
-            std::max(std::abs(in.w(j)), 1.0);
-        const double old_fd = central(retired);
-        EXPECT_LE(std::fabs(gradient(j) - old_fd), 1e-6 * scale)
-            << "component " << j << " retired step " << retired;
     }
 }
 

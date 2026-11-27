@@ -10,11 +10,13 @@
 // in isolation; this file exercises the TOML -> capnp leg and the full
 // pipeline together.
 
+#include <capnp/any.h>
 #include <capnp/message.h>
 #include <capnp/serialize.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -32,6 +34,7 @@
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/TomlConfigLoader.h"
 #include "managers/io/UnifiedConfigMessage.h"
+#include "schema/gprd_params.capnp.h"
 #include "schema/params.capnp.h"
 
 namespace {
@@ -48,6 +51,57 @@ std::string writeTempToml(const std::string& content)
     out.close();
     return path;
 }
+
+std::string writeMessage(capnp::MessageBuilder& message)
+{
+    const auto words = capnp::messageToFlatArray(message);
+    const auto bytes = words.asBytes();
+    const auto path = writeTempToml("");
+    std::ofstream output(path, std::ios::binary);
+    output.write(reinterpret_cast<const char*>(bytes.begin()),
+                 static_cast<std::streamsize>(bytes.size()));
+    output.close();
+    EXPECT_TRUE(output) << path;
+    return path;
+}
+
+// The message a writer whose InputParameters root has `data_words` data
+// words and `pointers` pointers emits for the fields of `content` it has:
+// the shared part of each section is copied, the rest is zero or null.
+std::string writeRootOfSize(capnp::MessageBuilder& content,
+                            std::uint16_t data_words, std::uint16_t pointers)
+{
+    const auto source = content.getRoot<capnp::AnyPointer>()
+                            .asReader()
+                            .getAs<capnp::AnyStruct>();
+    capnp::MallocMessageBuilder message;
+    auto root = message.getRoot<capnp::AnyPointer>().initAsAnyStruct(data_words,
+                                                                     pointers);
+    const auto source_data = source.getDataSection();
+    auto data = root.getDataSection();
+    std::copy_n(source_data.begin(), std::min(source_data.size(), data.size()),
+                data.begin());
+    const auto source_pointers = source.getPointerSection();
+    auto pointer_section = root.getPointerSection();
+    const auto shared_pointers =
+        std::min(source_pointers.size(), pointer_section.size());
+    for (unsigned int i = 0; i < shared_pointers; ++i)
+        pointer_section[i].set(source_pointers[i]);
+    return writeMessage(message);
+}
+
+// What UnifiedConfigMessage throws for `path`; empty when it reads the file.
+std::string loadError(const std::string& path)
+{
+    try {
+        gpr::io::UnifiedConfigMessage reader(path);
+    } catch (const std::runtime_error& error) {
+        return error.what();
+    }
+    return {};
+}
+
+constexpr const char* kNoRevision = "matches no InputParameters revision";
 
 TEST(TomlConfigLoader, ExplicitBandForceNormSurvivesBinaryRoundTrip)
 {
@@ -854,6 +908,204 @@ TEST(UnifiedConfigMessage, AcceptsAMessageWithoutASchemaVersion)
     }
     gpr::io::UnifiedConfigMessage reader(path);
     EXPECT_EQ(reader.reader().getSchemaVersion(), 1);
+    std::remove(path.c_str());
+}
+
+// The gprd_params.capnp revisions with the current field numbers wrote roots
+// of 6 data words and 10 pointers, as input/capnp_params.bin has, then 6 and
+// 14, 7 and 14, as bench_data/petmad/d016_params.bin has, and the current 7
+// and 15. Those roots are dimer input. A root between them, such as 7 and
+// 10, came from no revision. The revision that numbered pruning @13 wrote 6
+// and 9, which the current numbers would misread. Those roots and the others
+// outside the range are refused with their size.
+TEST(UnifiedConfigMessage, ReadsTheGprdParamsRootsAsLegacyDimerInput)
+{
+    {
+        gpr::io::UnifiedConfigMessage shipped(
+            "bench_data/petmad/d016_params.bin");
+        EXPECT_EQ(shipped.reader().getSchemaVersion(),
+                  gpr::schema::CURRENT_SCHEMA_VERSION);
+        EXPECT_DOUBLE_EQ(
+            shipped.reader().getMethod().getDimer().getActdistFro(), 30.3);
+    }
+    capnp::MallocMessageBuilder content;
+    auto legacy = content.initRoot<::InputParameters>();
+    legacy.getProblem().setActdistFro(4.25);
+    legacy.initRunSelector().setIDist(7);
+    for (const auto& [data_words, pointers]:
+         {std::pair<std::uint16_t, std::uint16_t>{6, 10},
+          {6, 14},
+          {7, 14},
+          {7, 15}}) {
+        const auto path = writeRootOfSize(content, data_words, pointers);
+        {
+            gpr::io::UnifiedConfigMessage reader(path);
+            EXPECT_TRUE(reader.reader().getMethod().isDimer());
+            EXPECT_DOUBLE_EQ(
+                reader.reader().getMethod().getDimer().getActdistFro(), 4.25)
+                << data_words << " data words, " << pointers << " pointers";
+            EXPECT_EQ(reader.reader().getRunSelector().getIDist(), 7)
+                << data_words << " data words, " << pointers << " pointers";
+        }
+        std::remove(path.c_str());
+    }
+    for (const auto& [data_words, pointers]:
+         {std::pair<std::uint16_t, std::uint16_t>{6, 11},
+          {6, 12},
+          {6, 13},
+          {6, 15},
+          {7, 10},
+          {7, 11},
+          {7, 12},
+          {7, 13},
+          {6, 9},
+          {5, 10},
+          {5, 9},
+          {7, 16},
+          {8, 15},
+          {8, 16},
+          {8, 10},
+          {5, 15}}) {
+        const auto path = writeRootOfSize(content, data_words, pointers);
+        const auto error = loadError(path);
+        const auto shape = "Cap'n Proto root of " + std::to_string(data_words) +
+                           " data words and " + std::to_string(pointers) +
+                           " pointers " + kNoRevision;
+        EXPECT_NE(error.find(shape), std::string::npos)
+            << data_words << " data words, " << pointers << " pointers gave \""
+            << error << "\"";
+        EXPECT_NE(error.find("gprd_params.capnp roots have 6 data words and 10 "
+                             "pointers, 6 data words and 14 pointers, 7 data "
+                             "words and 14 pointers or 7 data words and 15 "
+                             "pointers"),
+                  std::string::npos)
+            << data_words << " data words, " << pointers << " pointers gave \""
+            << error << "\"";
+        std::remove(path.c_str());
+    }
+}
+
+// params.capnp has had one data word in every revision, and from the 20
+// pointers of its first up to the current 24. Those roots are read as
+// params.capnp. A root with fewer pointers, or with another data section,
+// is refused.
+TEST(UnifiedConfigMessage, ReadsTheParamsRootsAsUnifiedInput)
+{
+    capnp::MallocMessageBuilder content;
+    auto unified = content.initRoot<gpr::schema::InputParameters>();
+    unified.setSeed(17);
+    unified.initRunSelector().setIDist(5);
+    unified.getMethod().initNeb().setNImages(9);
+    for (const std::uint16_t pointers: {20, 21, 22, 23, 24}) {
+        const auto path = writeRootOfSize(content, 1, pointers);
+        {
+            gpr::io::UnifiedConfigMessage reader(path);
+            EXPECT_EQ(reader.reader().getSeed(), 17u)
+                << "1 data word, " << pointers << " pointers";
+            EXPECT_EQ(reader.reader().getRunSelector().getIDist(), 5)
+                << "1 data word, " << pointers << " pointers";
+            EXPECT_TRUE(reader.reader().getMethod().isNeb())
+                << "1 data word, " << pointers << " pointers";
+            EXPECT_EQ(reader.reader().getMethod().getNeb().getNImages(), 9)
+                << "1 data word, " << pointers << " pointers";
+        }
+        std::remove(path.c_str());
+    }
+    for (const auto& [data_words, pointers]:
+         {std::pair<std::uint16_t, std::uint16_t>{1, 19},
+          {1, 16},
+          {0, 20},
+          {2, 20},
+          {2, 23},
+          {50, 22}}) {
+        const auto path = writeRootOfSize(content, data_words, pointers);
+        const auto error = loadError(path);
+        EXPECT_NE(error.find(kNoRevision), std::string::npos)
+            << data_words << " data words, " << pointers << " pointers gave \""
+            << error << "\"";
+        std::remove(path.c_str());
+    }
+}
+
+// A newer params.capnp writer appends to the current root, so a root at
+// least that large reaches the schemaVersion check. A root with no data word
+// cannot hold schemaVersion and is refused, not read as version 1.
+TEST(UnifiedConfigMessage, ChecksTheSchemaVersionOfANewerParamsRoot)
+{
+    capnp::MallocMessageBuilder content;
+    content.initRoot<gpr::schema::InputParameters>().setSchemaVersion(
+        gpr::schema::CURRENT_SCHEMA_VERSION + 1);
+    for (const auto& [data_words, pointers]:
+         {std::pair<std::uint16_t, std::uint16_t>{1, 24},
+          {1, 40},
+          {2, 24},
+          {2, 40}}) {
+        const auto path = writeRootOfSize(content, data_words, pointers);
+        const auto error = loadError(path);
+        EXPECT_NE(error.find("schema version"), std::string::npos)
+            << data_words << " data words, " << pointers << " pointers gave \""
+            << error << "\"";
+        std::remove(path.c_str());
+    }
+    for (const std::uint16_t pointers: {23, 24}) {
+        const auto path = writeRootOfSize(content, 0, pointers);
+        const auto error = loadError(path);
+        EXPECT_NE(error.find(kNoRevision), std::string::npos)
+            << "0 data words, " << pointers << " pointers gave \"" << error
+            << "\"";
+        std::remove(path.c_str());
+    }
+}
+
+// A known schema version wrote one of the roots above. A larger root
+// stamped with such a version matches no revision: 1 data word and 25
+// pointers, 2 data words and 24 pointers, and one of those per version
+// this build knows. A newer version still reaches the schema version check.
+TEST(UnifiedConfigMessage, RejectsOversizedRootsStampedWithAKnownSchemaVersion)
+{
+    capnp::MallocMessageBuilder content;
+    content.initRoot<gpr::schema::InputParameters>().getMethod().initNeb();
+    for (std::uint16_t version = 1;
+         version <= gpr::schema::CURRENT_SCHEMA_VERSION; ++version) {
+        content.getRoot<gpr::schema::InputParameters>().setSchemaVersion(
+            version);
+        for (const auto& [data_words, pointers]:
+             {std::pair<std::uint16_t, std::uint16_t>{1, 25}, {2, 24}}) {
+            const auto path = writeRootOfSize(content, data_words, pointers);
+            const auto error = loadError(path);
+            const auto shape =
+                "Cap'n Proto root of " + std::to_string(data_words) +
+                (data_words == 1 ? " data word and " : " data words and ") +
+                std::to_string(pointers) + " pointers";
+            EXPECT_NE(error.find(shape), std::string::npos)
+                << data_words << " data words, " << pointers
+                << " pointers, schema version " << version << " gave \""
+                << error << "\"";
+            EXPECT_NE(error.find("schema version " + std::to_string(version)),
+                      std::string::npos)
+                << data_words << " data words, " << pointers
+                << " pointers, schema version " << version << " gave \""
+                << error << "\"";
+            EXPECT_NE(error.find(kNoRevision), std::string::npos)
+                << data_words << " data words, " << pointers
+                << " pointers, schema version " << version << " gave \""
+                << error << "\"";
+            std::remove(path.c_str());
+        }
+    }
+}
+
+// A message of another struct is refused with the size of its root.
+TEST(UnifiedConfigMessage, RefusesARootOfAnotherStruct)
+{
+    capnp::MallocMessageBuilder message;
+    message.initRoot<gpr::schema::RunSelector>().setIDist(3);
+    const auto path = writeMessage(message);
+    const auto error = loadError(path);
+    EXPECT_NE(error.find("Cap'n Proto root of 1 data word and 1 pointer " +
+                         std::string(kNoRevision)),
+              std::string::npos)
+        << "1 data word, 1 pointer gave \"" << error << "\"";
     std::remove(path.c_str());
 }
 

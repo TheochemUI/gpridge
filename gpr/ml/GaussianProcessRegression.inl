@@ -2358,22 +2358,19 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 }
 
             // OpenMP carve-out for the serial_per_rank=true gradient path.
-            // Per-thread Cdl_thread / Bdl_thread length-n_hp accumulators are
-            // sum-reduced into the shared Cdl / Bdl in a critical section.
-            // Sum order across threads is non-deterministic; for the SVGD
-            // oracle that's accepted because dynamic scheduling is what
-            // gives the speedup and SVGD steps already carry stochastic
-            // noise on top (Liu-Wang 2016 Sec 3 + sympy A3, A7). The
-            // if-clause collapses the parallel region back to single-thread
-            // when serial_per_rank=false so the macro stays correct in the
-            // distributed (non-local-oracle) builds.
+            // Each observation writes its own column of Cdl_slots and
+            // Bdl_slots. The columns fold in observation order through
+            // ExactSum, so the gradient does not follow the thread count.
+            // The if-clause collapses the parallel region to one thread when
+            // serial_per_rank is false, which keeps the macro correct in the
+            // distributed builds.
             if (!dense_pair_local_done && uDdim.size() > 0 && n_hp > 0) {
                 EigenMatrix Cdl_slots = EigenMatrix::Zero(n_hp, uDdim.size());
                 EigenMatrix Bdl_slots = EigenMatrix::Zero(n_hp, uDdim.size());
 #if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
-#pragma omp parallel if (serial_per_rank)                                    \
-    firstprivate(x_loc_1, x_loc_2, dims1, dims2)                             \
-    shared(Cdl_slots, Bdl_slots, cov_func, invC, b, x, ind_Ddim, uDdim,      \
+#pragma omp parallel if (serial_per_rank)                               \
+    firstprivate(x_loc_1, x_loc_2, dims1, dims2)                        \
+    shared(Cdl_slots, Bdl_slots, cov_func, invC, b, x, ind_Ddim, uDdim, \
                x_loc_0, DKffa, n_hp)
 #endif
                 {

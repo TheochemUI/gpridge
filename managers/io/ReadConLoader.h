@@ -40,6 +40,23 @@ void initializeAtomsConfiguration(
     const std::unordered_map<std::string, gpr::Index_t>& atomtypes,
     gpr::AtomsConfiguration& atoms_config);
 
+/// Dense atom types for @p n_atoms atomic numbers: one type per element,
+/// numbered in order of first appearance.
+template <typename Type, typename AtomicNr>
+[[nodiscard]] std::vector<Type> elementAtomTypes(const AtomicNr* atomic_nrs,
+                                                 std::size_t n_atoms)
+{
+    std::vector<AtomicNr> elements;
+    std::vector<Type> types(n_atoms);
+    for (std::size_t i = 0; i < n_atoms; ++i) {
+        const auto seen =
+            std::find(elements.begin(), elements.end(), atomic_nrs[i]);
+        types[i] = static_cast<Type>(seen - elements.begin());
+        if (seen == elements.end()) elements.push_back(atomic_nrs[i]);
+    }
+    return types;
+}
+
 //! Full 3x3 cell matrix (row-major; rows are the lattice vectors a, b,
 //! c) from .con lengths + angles (degrees, order alpha, beta, gamma).
 //! Lower-triangular convention: a along x, b in the xy plane.
