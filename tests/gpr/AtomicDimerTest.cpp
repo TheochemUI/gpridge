@@ -11579,12 +11579,12 @@ TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
 // limit. The soft mode moves more than one atom, so the radius grows past
 // 0.1. The surface is the quadratic the model holds, so every step on the
 // bound reproduces the measured gradient and the bound itself doubles.
-// Scalar Eigen's summation order replaces packet order in the dots that
-// size that step, so the floor is crossed on the fourth call. Packet order
-// crossed it on the fifth. The walk still abandons before index one.
+// Vectorized Eigen sizes the step so the floor is crossed on the fifth
+// call. Scalar order crossed it on the fourth. The walk still abandons
+// before index one.
 TEST_F(AtomicDimerTest, CompleteStencilRefinementBoundsTheAtomicDisplacement)
 {
-    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 4, 0.1, true);
+    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 5, 0.1, true);
 }
 
 // The stencil reports a soft negative second mode where the surface rises
