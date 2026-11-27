@@ -1580,16 +1580,19 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
     }
+    // A certified handoff, including a granted fixed-point lease, is
+    // decided before the information gate. The gate waits for training
+    // growth after a restore/reject and must not drop that grant.
+    if (certified_handoff) return true;
     // After restore/reject: wait until OIE grows training past pre-burst
     // snapshot (force-accuracy TPE informs the posterior).
     if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
         return false;
     }
-    // Exhaustion, recovery-stall, and certified handoff states void the
-    // adaptive bar.
+    // Exhaustion and recovery-stall void the adaptive bar once the
+    // information gate is open.
     if (band_information_exhausted) return true;
     if (certified_recovery_stalled_handoff) return true;
-    if (certified_handoff) return true;
     // Confidence lease requires a seeded near-saddle threshold, so
     // wall-scale residuals cannot enter MMF only by posterior confidence.
     if (!(std::isfinite(current_threshold) && current_threshold > 0.0)) {
@@ -2238,8 +2241,23 @@ bool OCINEBController::shouldTrigger(
     bool ci_is_energy_maximum, bool band_information_exhausted,
     bool oie_acquisition_quiet, bool rejected_seed_replay,
     bool current_chain_certificate, bool current_saddle_stencil_certificate,
-    bool rejected_seed_position_matches) const
+    bool rejected_seed_position_matches, bool stagnation_handoff) const
 {
+    // The band walk has stopped. Lease the dimer when the residual is
+    // still above the force tolerance. The adaptive bar is for a walk
+    // that is still descending; it does not apply to this handoff.
+    if (stagnation_handoff) {
+        return detail::shouldTriggerMmf(
+            cfg_, convForce, ci_active, climbingImage, numImages,
+            /*ci_posterior_confident=*/true, /*current_threshold=*/0.0,
+            /*trap_detected=*/false, /*trap_backoff_active=*/false,
+            /*trap_surface_updated=*/false, mmf_info_gate_,
+            /*ci_is_energy_maximum=*/true,
+            /*band_information_exhausted=*/false,
+            /*oie_acquisition_quiet=*/false, /*oie_acquisition_stalled=*/false,
+            /*certified_recovery_stalled_handoff=*/false,
+            /*certified_handoff=*/true);
+    }
     if (detail::shouldHoldMmfForExpectedImprovement(
             mmf_wait_for_true_sample_, static_cast<Eigen::Index>(ntrain_now),
             mmf_wait_ntrain_)) {
@@ -2414,16 +2432,24 @@ bool OCINEBController::shouldTrigger(
         (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
     const bool pure_reject_residual_handoff =
         pure_reject_residual_progress && ci_posterior_confident;
-    const bool certified_or_exhausted_stall =
-        certified_handoff || exhausted_quiet_stall_lease ||
+    // Stall leases and pure-reject progress still wait out a closed
+    // information gate. Certified handoff does not: it is the argument
+    // shouldTriggerMmf decides before that gate.
+    const bool lease_after_information_gate =
+        recovery_stalled_handoff || exhausted_quiet_stall_lease ||
         pure_reject_residual_handoff || pending_min_mode_probe_lease_;
+    const bool certified_handoff_beats_gate =
+        stale_rejected_seed_handoff || current_chain_certified_handoff ||
+        current_chain_under_threshold_handoff || exact_saddle_stencil_handoff ||
+        refreshed_exhausted_recovery_handoff ||
+        trusted_recovery_progress_handoff;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, trigger_threshold, trap_detected,
         trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
         ci_is_energy_maximum, certified_band_information_exhausted, soft_quiet,
-        soft_quiet_stalled, recovery_stalled_handoff,
-        certified_or_exhausted_stall);
+        soft_quiet_stalled, lease_after_information_gate,
+        certified_handoff_beats_gate);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -4403,8 +4429,15 @@ void runOciNebOuterIteration(
     // soft CI while the rest of the path is still hot (Baker 01).
     // Baker 05 needed the CI residual under thr with handoff_ready
     // while band F stayed ~6 and starved every lease.
-    const double lease_force =
-        handoff_data_ready ? conv_force : band_conv_force;
+    const bool stagnation_handoff = sess.stagnation_handoff;
+    // Keep the grant until the dimer lease is taken or the certified
+    // handoff declines. Clearing it before shouldTrigger lets a closed
+    // information gate spend the fixed-point grant without a lease.
+    // A stopped climb leases on its own residual. The band-max stand-in
+    // is only for a walk that is still descending and not yet ready.
+    const double lease_force = (handoff_data_ready || stagnation_handoff)
+                                   ? conv_force
+                                   : band_conv_force;
     // Quiet-stall tracks the residual MMF would lease on. Band-max
     // thrash can keep "improving" while the CI residual is flat above
     // thr (Baker 05), so stall must not use band_force once handoff is
@@ -4413,8 +4446,13 @@ void runOciNebOuterIteration(
     const double quiet_track_force =
         controller->baselineSet() ? lease_force : band_conv_force;
     controller->recordMmfHandoffForce(quiet_track_force, handoff_data_ready);
+    if (stagnation_handoff && neb_config.verbose && isRank0()) {
+        std::cout << "[band] stagnation-handoff outer=" << outer_iter
+                  << " image=" << ci_image_idx << " F=" << lease_force
+                  << std::endl;
+    }
     const bool trigger =
-        handoff_data_ready &&
+        (handoff_data_ready || stagnation_handoff) &&
         controller->shouldTrigger(
             lease_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
             static_cast<long>(path.numImages() - 2),
@@ -4422,7 +4460,13 @@ void runOciNebOuterIteration(
             handoff_ci_is_energy_max, band_information_exhausted,
             band_acquisition_quiet, rejected_seed_replay,
             current_chain_certificate, current_saddle_stencil_certificate,
-            rejected_position_matches);
+            rejected_position_matches, stagnation_handoff);
+    if (stagnation_handoff && !trigger) {
+        // Certified handoff declined: residual already at the force
+        // tolerance, MMF off, or no climbing image. A closed information
+        // gate is not a decline.
+        sess.stagnation_handoff = false;
+    }
     if (!trigger) {
         if (neb_config.verbose && isRank0()) {
             const auto diagnostics = controller->diagnostics();
@@ -4555,6 +4599,7 @@ void runOciNebOuterIteration(
     }
     detail::OracleNoiseUpdatePause noise_pause(
         neb_config.oracle_noise_updates_enabled);
+    if (stagnation_handoff) sess.stagnation_handoff = false;
     auto burst = controller->run(path, ci_image_idx, oracle, neb_config, sess,
                                  effective_trap);
     gpr::PhaseTimers::notePeak("after_burst");

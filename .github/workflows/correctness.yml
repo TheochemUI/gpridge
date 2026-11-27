@@ -6,14 +6,14 @@ on:
 
 jobs:
   sanitizers-and-fuzzers:
-    name: Kernel and parser checks under sanitizers
+    name: Sanitizers, C API checks and fuzzers
     runs-on: ubuntu-latest
     env:
-      ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
-      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-      # A short smoke run per parser; longer runs use the same targets and
-      # corpora, see docs/orgmode/development/correctness.org.
-      FUZZ_SECONDS: "60"
+      ASAN_OPTIONS: halt_on_error=1:detect_leaks=1:print_stacktrace=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=tests/sanitizers/ubsan.supp
+      # Keep CI fuzzing bounded but long enough to exercise sanitizer paths
+      # on each parser corpus target.
+      FUZZ_SECONDS: "300"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -89,3 +89,30 @@ jobs:
             -print_final_stats=1 \
             build-sanitize/fuzz-corpus/binary \
             tests/fuzz/corpus/binary
+
+  sanitizer-matrix:
+    name: Full sanitizer matrix and checked-entry fuzzers
+    runs-on: ubuntu-latest
+    env:
+      CC: clang
+      CXX: clang++
+      FUZZ_SECONDS: "300"
+      OPTIONAL_SANITIZERS: "thread"
+      ASAN_DETECT_LEAKS: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@v0.9.0
+        with:
+          environments: python
+          activate-environment: python
+          cache: true
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
+
+      - name: Run sanitizer matrix and fuzzers
+        env:
+          CC: clang
+          CXX: clang++
+        run: scripts/run_sanitizer_matrix.sh

@@ -150,7 +150,7 @@ program periodic_band_test
     failures = failures + 1
   end if
 
-  allocate(energies(path%n_images()), image(3 * system%n_atoms))
+  allocate(image(3 * system%n_atoms))
   call path%energies(energies, stat, message)
   do i = 0, path%n_images() - 1
     call path%image_positions(i, image, 3 * system%n_atoms, stat)
@@ -174,6 +174,11 @@ program periodic_band_test
     failures = failures + 1
   end if
 
+  if (allocated(image)) deallocate(image)
+  if (allocated(energies)) deallocate(energies)
+  if (allocated(z)) deallocate(z)
+  if (allocated(is_frozen)) deallocate(is_frozen)
+  call path%release()
   call periodic_system_free(system)
   if (failures /= 0) error stop failures
 end program periodic_band_test

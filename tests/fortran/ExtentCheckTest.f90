@@ -289,5 +289,6 @@ program extent_check_test
   if (restarts /= 1) error stop 'expected exactly one marginal-likelihood restart'
   if (fit_report%optimizer_iterations /= model%fit_iterations()) &
     error stop 'report and fit_iterations disagree after a restart'
+  if (allocated(ls)) deallocate(ls)
   call model%release()
 end program

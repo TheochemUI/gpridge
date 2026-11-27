@@ -1257,9 +1257,9 @@ TEST(GPMinimizerTest, SecantNewtonFactorRefusesWhatItCannotSolve)
         for (const Eigen::VectorXd& x: points)
             (void)secant.observe(x, hessian * x, 0.5 * x.dot(hessian * x));
     };
-    const std::vector<Eigen::VectorXd> points = {
-        Eigen::Vector2d(0.0, 0.0), Eigen::Vector2d(0.3, 0.0),
-        Eigen::Vector2d(0.3, 0.2)};
+    const std::vector<Eigen::VectorXd> points = {Eigen::Vector2d(0.0, 0.0),
+                                                 Eigen::Vector2d(0.3, 0.0),
+                                                 Eigen::Vector2d(0.3, 0.2)};
 
     gpr::optim::SecantHessian none(gpr::optim::SecantHessianMethod::BFGS);
     EXPECT_EQ(gpr::optim::secantNewtonFactor(none).status,

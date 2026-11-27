@@ -1931,6 +1931,7 @@ foreach arg : gpr_optim_args
         '-DEIGEN_USE_BLAS',
         '-DEIGEN_USE_LAPACKE',
         '-DEIGEN_USE_MKL_ALL',
+        '-fopenmp',
     ]
         canonical_tile_args += arg
     endif
@@ -1940,6 +1941,7 @@ libgpr_canonical_tiles = shared_library(
     'gpr/linalg/CanonicalTileKernels.cpp',
     dependencies: eigen_dep,
     cpp_args: canonical_tile_args + [
+        '-DEIGEN_DONT_PARALLELIZE',
         '-DGPR_CANONICAL_TILES_BUILD',
         '-fvisibility-inlines-hidden',
     ],
@@ -2459,6 +2461,32 @@ if build_drivers
         ira_incdir = get_option('ira_includedir')
         ira_dep = disabler()
         if ira_libdir == '' or ira_incdir == ''
+            # IRA is built here with the Fortran compiler and inherits
+            # b_sanitize, so libira.so links that compiler's sanitizer
+            # runtime. A second runtime in one process aborts at start-up
+            # ("linked against incompatible ASan runtimes"), and gprn
+            # links libira.so. A prebuilt IRA (ira_libdir) is not built
+            # here and is not checked.
+            ira_runtime_sanitizers = []
+            foreach sanitizer : ['address', 'thread', 'memory']
+                if get_option('b_sanitize').contains(sanitizer)
+                    ira_runtime_sanitizers += sanitizer
+                endif
+            endforeach
+            if ira_runtime_sanitizers.length() > 0 and add_languages(
+                'fortran',
+                native: false,
+                required: false,
+            )
+                ira_fortran_id = meson.get_compiler('fortran').get_id()
+                if ira_fortran_id != cpp_compiler.get_id()
+                    error(
+                        'b_sanitize=' + get_option('b_sanitize') + ' with with_ira=true: IRA is built with the ' + ira_fortran_id + ' Fortran compiler, whose ' + ' and '.join(
+                            ira_runtime_sanitizers,
+                        ) + ' sanitizer runtime is not the ' + cpp_compiler.get_id() + ' runtime of the rest of the build. gprn links libira.so, so it would abort with "incompatible ASan runtimes". Pass -Dwith_ira=false for a sanitized build.',
+                    )
+                endif
+            endif
             ira_dep = dependency(
                 'ira',
                 required: false,
@@ -2843,6 +2871,141 @@ endif
 quadmath_link_targets = []
 
 if get_option('with_tests')
+    sanitizer_runtime_preload = []
+    if host_machine.system() == 'linux'
+        sanitizer = get_option('b_sanitize')
+        if sanitizer != 'none'
+            clang_rt_arch = host_machine.cpu_family()
+            if sanitizer.contains('address')
+                asan_runtime = ''
+                if cpp_compiler.get_id() == 'clang'
+                    foreach _rt : [
+                        'libclang_rt.asan-' + clang_rt_arch + '.so',
+                        'libclang_rt.asan.so',
+                    ]
+                        if asan_runtime == ''
+                            _cand = run_command(
+                                cpp_compiler.cmd_array() +
+                                    ['-print-file-name=' + _rt],
+                                check: false,
+                            ).stdout().strip()
+                            if fs.is_file(_cand)
+                                asan_runtime = _cand
+                            endif
+                        endif
+                    endforeach
+                endif
+                if asan_runtime == ''
+                    asan_runtime = run_command(
+                        cpp_compiler.cmd_array() + ['-print-file-name=libasan.so'],
+                        check: false,
+                    ).stdout().strip()
+                    if not fs.is_file(asan_runtime)
+                        asan_runtime = ''
+                    endif
+                endif
+                if asan_runtime != ''
+                    sanitizer_runtime_preload += asan_runtime
+                endif
+            endif
+            if sanitizer.contains('undefined')
+                ubsan_runtime = ''
+                if cpp_compiler.get_id() == 'clang'
+                    foreach _rt : [
+                        'libclang_rt.ubsan_standalone-' + clang_rt_arch + '.so',
+                        'libclang_rt.ubsan_standalone.so',
+                    ]
+                        if ubsan_runtime == ''
+                            _cand = run_command(
+                                cpp_compiler.cmd_array() +
+                                    ['-print-file-name=' + _rt],
+                                check: false,
+                            ).stdout().strip()
+                            if fs.is_file(_cand)
+                                ubsan_runtime = _cand
+                            endif
+                        endif
+                    endforeach
+                endif
+                if ubsan_runtime == ''
+                    ubsan_runtime = run_command(
+                        cpp_compiler.cmd_array() + ['-print-file-name=libubsan.so'],
+                        check: false,
+                    ).stdout().strip()
+                    if not fs.is_file(ubsan_runtime)
+                        ubsan_runtime = ''
+                    endif
+                endif
+                if ubsan_runtime != ''
+                    sanitizer_runtime_preload += ubsan_runtime
+                endif
+            endif
+            if sanitizer.contains('thread')
+                tsan_runtime = ''
+                if cpp_compiler.get_id() == 'clang'
+                    foreach _rt : [
+                        'libclang_rt.tsan-' + clang_rt_arch + '.so',
+                        'libclang_rt.tsan.so',
+                    ]
+                        if tsan_runtime == ''
+                            _cand = run_command(
+                                cpp_compiler.cmd_array() +
+                                    ['-print-file-name=' + _rt],
+                                check: false,
+                            ).stdout().strip()
+                            if fs.is_file(_cand)
+                                tsan_runtime = _cand
+                            endif
+                        endif
+                    endforeach
+                endif
+                if tsan_runtime == ''
+                    tsan_runtime = run_command(
+                        cpp_compiler.cmd_array() + ['-print-file-name=libtsan.so'],
+                        check: false,
+                    ).stdout().strip()
+                    if not fs.is_file(tsan_runtime)
+                        tsan_runtime = ''
+                    endif
+                endif
+                if tsan_runtime != ''
+                    sanitizer_runtime_preload += tsan_runtime
+                endif
+            endif
+            if sanitizer.contains('memory')
+                msan_runtime = ''
+                if cpp_compiler.get_id() == 'clang'
+                    foreach _rt : [
+                        'libclang_rt.msan-' + clang_rt_arch + '.so',
+                        'libclang_rt.msan.so',
+                    ]
+                        if msan_runtime == ''
+                            _cand = run_command(
+                                cpp_compiler.cmd_array() +
+                                    ['-print-file-name=' + _rt],
+                                check: false,
+                            ).stdout().strip()
+                            if fs.is_file(_cand)
+                                msan_runtime = _cand
+                            endif
+                        endif
+                    endforeach
+                endif
+                if msan_runtime == ''
+                    msan_runtime = run_command(
+                        cpp_compiler.cmd_array() + ['-print-file-name=libmsan.so'],
+                        check: false,
+                    ).stdout().strip()
+                    if not fs.is_file(msan_runtime)
+                        msan_runtime = ''
+                    endif
+                endif
+                if msan_runtime != ''
+                    sanitizer_runtime_preload += msan_runtime
+                endif
+            endif
+        endif
+    endif
     subdir('tests')
     if conda_prefix != ''
         test_env.set('CONDA_PREFIX', conda_prefix)
@@ -3004,30 +3167,35 @@ if get_option('with_tests')
             '--probe',
             shutdown_probe,
         ]
-        shutdown_env = test_env
+        shutdown_env = environment(test_thread_env)
+        shutdown_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            shutdown_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+            shutdown_env.set('CONDA_PREFIX', conda_prefix)
+        endif
+        if compiler_runtime_dir != ''
+            shutdown_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+        endif
         # LD_PRELOAD of the probe puts it ahead of libasan. Preload the
         # sanitizer runtimes first, and only for a sanitizer build.
-        sanitizer = get_option('b_sanitize')
-        if sanitizer != 'none'
-            sanitizer_preload = []
-            if sanitizer.contains('address')
-                sanitizer_preload += run_command(
-                    cpp_compiler.cmd_array() + ['-print-file-name=libasan.so'],
-                    check: true,
-                ).stdout().strip()
-            endif
-            if sanitizer.contains('undefined')
-                sanitizer_preload += run_command(
-                    cpp_compiler.cmd_array() + ['-print-file-name=libubsan.so'],
-                    check: true,
-                ).stdout().strip()
-            endif
-            if sanitizer_preload.length() > 0
-                shutdown_env.set(
-                    'GPR_SANITIZER_PRELOAD',
-                    ':'.join(sanitizer_preload),
-                )
-            endif
+        if sanitizer_runtime_preload.length() > 0 and cpp_compiler.get_id() != 'clang'
+            shutdown_env.set(
+                'GPR_SANITIZER_PRELOAD',
+                ':'.join(sanitizer_runtime_preload),
+            )
+        endif
+
+        doc_env = environment(test_thread_env)
+        doc_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            doc_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+            doc_env.set('CONDA_PREFIX', conda_prefix)
+        endif
+        if compiler_runtime_dir != ''
+            doc_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+        endif
+        if sanitizer_runtime_preload.length() > 0
+            doc_env.set('GPR_SANITIZER_PRELOAD', ':'.join(sanitizer_runtime_preload))
         endif
         test(
             'test_gprn_shutdown',
@@ -3095,7 +3263,7 @@ if get_option('with_tests')
                     '--build-dir',
                     meson.project_build_root(),
                 ],
-                env: test_env,
+                env: doc_env,
                 depends: [gprn, gprd, libgpr_optim],
                 suite: 'docs',
                 timeout: 900,
@@ -3446,6 +3614,7 @@ if get_option('do_install')
         'gpr/neb': [
             'AcquisitionStrategy.h',
             'BandTrace.h',
+            'EndpointSymmetry.h',
             'GPNEB.h',
             'RgsaddleClient.h',
             'RgSellaSaddle.h',
