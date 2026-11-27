@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "../../../gpr/linalg/DenseFactorOperations.h"
 #include "../../../gpr/linalg/LinalgThreads.h"
 #include "../../../gpr/linalg/TeamFactor.h"
 
@@ -212,6 +213,72 @@ TEST(TeamKernelThreads, BitsDoNotFollowTheThreadCount)
                                          std::to_string(threads);
                 expectSameBits(serial, threaded, what.c_str());
             }
+        }
+    }
+    gpr::linalg::configureLinalgThreads(1);
+}
+
+// The dense factor operations are the serial Eigen expressions to the bit in
+// every build, including the one whose solves run on the team: a search that
+// takes its factor and solves from them takes the same oracle calls whether
+// or not the library was built with OpenMP. A vector and a one-column matrix
+// are separate cases, since Eigen runs a different kernel for each.
+TEST(TeamKernelThreads, DenseFactorOperationsTakeTheSerialEigenBits)
+{
+    for (const Eigen::Index n: {20, 100, 257}) {
+        const Eigen::MatrixXd covariance = spd(n, static_cast<unsigned>(n));
+        Eigen::MatrixXd lower = covariance;
+        {
+            Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> reference(lower);
+            ASSERT_EQ(reference.info(), Eigen::Success);
+        }
+        lower.triangularView<Eigen::StrictlyUpper>().setZero();
+        std::srand(static_cast<unsigned>(n));
+        const Eigen::VectorXd vector = Eigen::VectorXd::Random(n);
+        const Eigen::MatrixXd one = Eigen::MatrixXd::Random(n, 1);
+        const Eigen::MatrixXd five = Eigen::MatrixXd::Random(n, 5);
+        for (const int threads: {1, 4}) {
+            gpr::linalg::configureLinalgThreads(threads);
+            const std::string what =
+                std::to_string(n) + " on " + std::to_string(threads);
+
+            Eigen::MatrixXd factor = covariance;
+            ASSERT_TRUE(gpr::linalg::teamCholeskyLower(factor));
+            factor.triangularView<Eigen::StrictlyUpper>().setZero();
+            EXPECT_TRUE(sameBits(lower, factor)) << what << ": factor";
+
+            const Eigen::VectorXd forward =
+                lower.triangularView<Eigen::Lower>().solve(vector);
+            EXPECT_TRUE(
+                sameBits(forward, gpr::linalg::forward_solve(lower, vector)))
+                << what << ": forward solve of a vector";
+            const Eigen::VectorXd back =
+                lower.transpose().triangularView<Eigen::Upper>().solve(vector);
+            EXPECT_TRUE(sameBits(back, gpr::linalg::back_solve(lower, vector)))
+                << what << ": back solve of a vector";
+
+            for (const Eigen::MatrixXd* rhs: {&one, &five}) {
+                const Eigen::MatrixXd forward_mat =
+                    lower.triangularView<Eigen::Lower>().solve(*rhs);
+                EXPECT_TRUE(sameBits(
+                    forward_mat, gpr::linalg::forward_solve_mat(lower, *rhs)))
+                    << what << ": forward solve of " << rhs->cols()
+                    << " columns";
+                const Eigen::MatrixXd back_mat =
+                    lower.transpose().triangularView<Eigen::Upper>().solve(
+                        *rhs);
+                EXPECT_TRUE(sameBits(back_mat,
+                                     gpr::linalg::back_solve_mat(lower, *rhs)))
+                    << what << ": back solve of " << rhs->cols() << " columns";
+            }
+
+            const Eigen::MatrixXd inverse_factor =
+                lower.triangularView<Eigen::Lower>().solve(
+                    Eigen::MatrixXd::Identity(n, n));
+            Eigen::MatrixXd inverse(n, n);
+            inverse.noalias() = inverse_factor.transpose() * inverse_factor;
+            EXPECT_TRUE(sameBits(inverse, gpr::linalg::cholesky_inverse(lower)))
+                << what << ": inverse";
         }
     }
     gpr::linalg::configureLinalgThreads(1);

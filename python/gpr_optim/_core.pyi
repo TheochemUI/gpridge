@@ -2303,8 +2303,12 @@ def set_linalg_mode(mode: str) -> None:
 
     ``"reproducible"`` (the default) uses tile-ordered kernels that give the
     same bits at every rank and thread count. ``"library"`` uses
-    ScaLAPACK/SLATE with threaded BLAS (``gprn --linalg-mode``). Any other
-    name raises ``InvalidArgumentError``, a ``ValueError``.
+    ScaLAPACK/SLATE with threaded BLAS. The HS-SVD kernel eigensolve runs
+    Eigen's self-adjoint solver on the host in both modes. Library mode uses
+    cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from
+    order 1 across ranks when unconstrained reductions are enabled
+    (``gprn --linalg-mode``). Any other name raises
+    ``InvalidArgumentError``, a ``ValueError``.
     """
 
 def linalg_mode() -> str:

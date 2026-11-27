@@ -282,7 +282,8 @@ inline void cached_trsm_left_lower(
     std::abort();
 #else
     (void)fn;
-    if (st.tile_kernels(st.cached_L_desc(), "pdtrsm", desc_b)) {
+    if (st.reproducible() ||
+        st.tile_kernels(st.cached_L_desc(), "pdtrsm", desc_b)) {
         // Tile-ordered substitution: the result does not depend on the grid.
         ScopedTileKernelThreads tile_threads(st);
         canonical::trsmCachedLowerFactor(st, b_buf, desc_b, m, ncols,
@@ -391,7 +392,7 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
         } else if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
             return false;
 #else
-        if (st.tile_kernels(desc_std, "pdpotrf")) {
+        if (st.reproducible() || st.tile_kernels(desc_std, "pdpotrf")) {
             ScopedTileKernelThreads tile_threads(st);
             if (!canonical::potrfLower(st, buf_std.data(), desc_std, n))
                 return false;
@@ -436,7 +437,7 @@ inline bool cholesky_distributed(
                                                st))
             return false;
 #else
-        if (st.tile_kernels(local_desc, "pdpotrf")) {
+        if (st.reproducible() || st.tile_kernels(local_desc, "pdpotrf")) {
             ScopedTileKernelThreads tile_threads(st);
             if (!canonical::potrfLower(st, C_dist.data(), local_desc, n))
                 return false;
@@ -524,10 +525,10 @@ inline bool distributed_thin_svd(
     return true;
 }
 
-// PDSYEV/PDSYEVR (and SLATE heev) lose to a rank-0 LAPACK eigensolve
-// below this order: the tridiagonal reduction is all latency. Hermes
-// dimers sit at n ~ 30-400; the paper 24-atom cells reach n ~ 3000.
-inline constexpr Eigen::Index kMinDistributedSymmetricEigenOrder = 512;
+// Every multi-rank eigensolve must enter a collective driver. A size floor
+// used to turn the common dimer orders into a rank-0 serial fallback, hiding
+// both regressions and process-grid dependence.
+inline constexpr Eigen::Index kMinDistributedSymmetricEigenOrder = 1;
 
 inline bool distributed_symmetric_eigen(
     const EigenMatrix& A, Eigen::VectorXd& eigenvalues,
@@ -622,13 +623,28 @@ inline bool distributed_symmetric_eigen(
     };
 
     const char* selected_driver = nullptr;
-    if (pdsyevd_symmetric_eigen()) {
-        selected_driver = "pdsyevd";
-    } else if (pdsyevr_symmetric_eigen()) {
+#ifdef GPR_LINALG_SLATE
+    if (!unconstrainedLibraryReductions()) {
+        Aloc = Aloc_input;
+        if (slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(), descZ,
+                                      Wvec, st))
+            selected_driver = "slate_heev_canonical";
+    }
+#endif
+    // Netlib ScaLAPACK's PDSYEVD can report INFO=0 after PDORMTR rejected its
+    // internally chosen workspace (notably on narrow process grids), leaving
+    // finite but invalid eigenvectors. PDSYEV is a collective eigensolver too
+    // and does not take that broken PDORMTR path, so make it the portable
+    // system-ScaLAPACK driver rather than accepting a false success.
+    if (selected_driver == nullptr && pdsyev_symmetric_eigen()) {
+        selected_driver = "pdsyev";
+    } else if (selected_driver == nullptr && pdsyevr_symmetric_eigen()) {
         selected_driver = "pdsyevr";
+    } else if (selected_driver == nullptr && pdsyevd_symmetric_eigen()) {
+        selected_driver = "pdsyevd";
     }
 #ifdef GPR_LINALG_SLATE
-    if (selected_driver == nullptr && st.nprow() == st.npcol()) {
+    if (selected_driver == nullptr) {
         Aloc = Aloc_input;
         if (!slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
                                        descZ, Wvec, st)) {
@@ -637,10 +653,7 @@ inline bool distributed_symmetric_eigen(
         selected_driver = "slate_heev";
     }
 #endif
-    if (selected_driver == nullptr) {
-        if (!pdsyev_symmetric_eigen()) return false;
-        selected_driver = "pdsyev";
-    }
+    if (selected_driver == nullptr) return false;
 
     if (st.nprocs() > 1)
         MPI_Bcast(Wvec.data(), n, MPI_DOUBLE, 0, st.world_comm());
@@ -1301,7 +1314,8 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
 #else
     int desc_product[9];
     st.make_desc(ncols, ncols, desc_product);
-    if (st.tile_kernels(local_desc_b, "pdsyrk", desc_product)) {
+    if (st.reproducible() ||
+        st.tile_kernels(local_desc_b, "pdsyrk", desc_product)) {
         // The solved block is replicated and multiplied in a fixed tile
         // order, so the covariance carries the same bits on every grid.
         const EigenMatrix solved =
@@ -1389,7 +1403,7 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
         std::vector<double> local_factor = st.scatter(L, order, order, desc);
         st.cache_L(std::move(local_factor), desc, order);
     }
-    if (st.tile_kernels(st.cached_L_desc(), "pdtrtri")) {
+    if (st.reproducible() || st.tile_kernels(st.cached_L_desc(), "pdtrtri")) {
         // Column j of L^{-1} has squared norm (K^{-1})_{jj}. The tile-ordered
         // solve and the exact column sums give the same bits on every grid.
         ScopedTileKernelThreads tile_threads(st);
@@ -1655,7 +1669,7 @@ inline bool factor_inverse_lower(const EigenMatrix& L, int n,
     copyFactor();
     return slate_kernels::potri_lower(inverse.data(), desc, n, st);
 #else
-    if (st.tile_kernels(desc, "pdpotri")) {
+    if (st.reproducible() || st.tile_kernels(desc, "pdpotri")) {
         // The transposed factor serves the back substitutions too; keep it
         // with the factor rather than build a second one here.
         ScopedTileKernelThreads tile_threads(st);
@@ -1965,7 +1979,7 @@ inline EigenMatrix cholesky_inverse_root(
         work = st.scatter(L, n, n, desc);
     }
 
-    if (st.tile_kernels(desc, "pdpotri")) {
+    if (st.reproducible() || st.tile_kernels(desc, "pdpotri")) {
         ScopedTileKernelThreads tile_threads(st);
         std::vector<double> inverse;
         canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);

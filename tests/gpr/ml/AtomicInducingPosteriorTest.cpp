@@ -1699,7 +1699,7 @@ TEST(AtomicInducingPosteriorTest,
         gpr::linalg::configureLinalgThreads(threads);
         EXPECT_EQ(Eigen::nbThreads(), 1);
 #ifdef GPR_HAVE_OPENBLAS
-        EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
 #endif
         const auto actual = distributed.evaluate(theta);
         EXPECT_EQ(std::memcmp(&expected.value, &actual.value, sizeof(double)),

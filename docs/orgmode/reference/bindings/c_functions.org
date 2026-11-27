@@ -417,7 +417,7 @@ The setters change process-wide state. Call them before a search starts.
 
 | Function | Purpose | Units and extents | Ownership | Failure |
 |----------+---------+-------------------+-----------+---------|
-| =gpr_set_linalg_mode= | Select "reproducible" (fixed-order tile kernels) or "library" (ScaLAPACK or SLATE routines) for the distributed factorisation (ABI 1.1). | none | The library copies the name. | =GPR_ERR_INVALID_ARG= for =NULL= or another name; the previous mode stays. |
+| =gpr_set_linalg_mode= | Select "reproducible" (fixed-order tile kernels) or "library" (ScaLAPACK or SLATE routines) for the distributed factorisation (ABI 1.1). The HS-SVD kernel eigensolve runs Eigen's self-adjoint solver on the host in both modes. Library mode uses cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained reductions are enabled. | none | The library copies the name. | =GPR_ERR_INVALID_ARG= for =NULL= or another name; the previous mode stays. |
 | =gpr_linalg_mode= | Current mode, "reproducible" or "library". | none | Static string; the caller does not free it. | Never fails; never =NULL=. |
 | =gpr_set_linalg_threads= | Dense linear-algebra thread count. | threads, at least 1 | none | =GPR_ERR_INVALID_ARG= for a count below 1. |
 | =gpr_set_library_serial= | Nonzero selects Eigen's factor and triangular solves for the next train; zero selects the OpenMP panel kernels (ABI 1.4). | flag | none | Returns =GPR_SUCCESS=. |

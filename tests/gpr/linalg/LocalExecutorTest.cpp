@@ -59,34 +59,29 @@ TEST(TilePoolTest, DecreasingBudgetsBoundSynchronousAndOverlappedCallbacks)
     }
 }
 
-TEST(LocalExecutorTest, ReproducibleModeLeavesTheLibraryBlasSingleThreaded)
+TEST(LocalExecutorTest, ProductThreadConfigurationHonoursTheRequestedCount)
 {
-    // Products inside a tile run at one BLAS thread whatever the configured
-    // thread count, so a tile's rounding does not depend on it; the
-    // configured threads run independent tiles.
-    using gpr::linalg::DistributedFactorization;
-    const auto mode = gpr::linalg::distributedFactorization();
-    const int original = gpr::linalg::configuredLinalgThreads();
-    gpr::linalg::configureDistributedFactorization(
-        DistributedFactorization::Reproducible);
     for (const int threads: {1, 3, 1}) {
-        gpr::linalg::configureLinalgThreads(threads);
-        EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
+        gpr::linalg::configureProductThreads(threads);
+#if defined(EIGEN_HAS_OPENMP)
+        EXPECT_EQ(Eigen::nbThreads(), threads);
+#else
+        // Eigen::nbThreads() is 1 in a translation unit built without
+        // OpenMP. setNbThreads does not change that report. OpenBLAS
+        // below still has to honour the requested count.
+        EXPECT_EQ(Eigen::nbThreads(), 1);
+#endif
 #ifdef GPR_HAVE_OPENBLAS
-        EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
 #else
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
 #endif
     }
-    gpr::linalg::configureLinalgThreads(original);
-    gpr::linalg::configureDistributedFactorization(mode);
+    gpr::linalg::configureProductThreads(1);
 }
 
-TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
+TEST(LocalExecutorTest, LinalgBudgetKeepsCanonicalProductsSingleThreaded)
 {
-    // The configured count is recorded, but a product stays on one BLAS
-    // thread. A threaded reduction would make the same search report a
-    // different oracle-call count at two thread settings.
     using gpr::linalg::DistributedFactorization;
     const auto mode = gpr::linalg::distributedFactorization();
     const int original = gpr::linalg::configuredLinalgThreads();
@@ -102,8 +97,6 @@ TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
 #endif
     }
-    // Returning to the reproducible mode drops the BLAS back to one thread
-    // at the configured count.
     gpr::linalg::configureLinalgThreads(3);
     gpr::linalg::configureDistributedFactorization(
         DistributedFactorization::Reproducible);
@@ -172,7 +165,8 @@ TEST(LocalExecutorTest, BoundsConcurrentCallbacks)
             active.fetch_sub(1);
         });
         EXPECT_EQ(active.load(), 0);
-        EXPECT_GE(peak.load(), 1);
+        EXPECT_GE(peak.load(), threads > 1 ? 2 : 1)
+            << "configured worker team silently ran serially";
         EXPECT_LE(peak.load(), threads);
     }
 }
