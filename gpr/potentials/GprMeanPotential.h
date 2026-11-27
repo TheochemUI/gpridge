@@ -25,8 +25,9 @@ namespace pot {
 ///
 /// Mean energy and gradient come from the cached factorization. Energy
 /// variance uses tryGateEnergyVariance (cheap Pmat) and falls back to
-/// calculateVariance. surfaceEpoch() is the model's factor epoch so a
-/// host cache key cannot reuse a stale PES.
+/// calculateVariance. surfaceEpoch() tracks the model's factor epoch,
+/// and an owned model also counts replacements, so a host cache key
+/// cannot reuse a stale PES.
 class GprMeanPotential : public rgpot::Potential<GprMeanPotential> {
 public:
     using rgpot::Potential<GprMeanPotential>::forceBatch;

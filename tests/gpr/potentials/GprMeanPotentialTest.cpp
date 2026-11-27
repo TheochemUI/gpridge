@@ -5,6 +5,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -95,6 +97,38 @@ TEST(GprMeanPotentialTest, ForceMatchesDispatchedPotential)
     Eigen::RowVectorXd gate;
     ASSERT_TRUE(model.tryGateEnergyVariance(probe, gate));
     EXPECT_NEAR(var[0], gate(0), 1e-9);
+}
+
+// An owned surface is the object a host keeps across retrains. surfaceEpoch
+// is the cache key, so an in-place factor rebuild has to move it even when
+// the shared model object is the same one the host already holds.
+TEST(GprMeanPotentialTest, OwnedSurfaceEpochTracksInPlaceRefit)
+{
+    auto model = std::make_shared<gpr::GaussianProcessRegression>();
+    const gpr::Observation train = twoPoint();
+    fitCholesky(*model, train);
+    pot::GprMeanPotential surface(model);
+
+    const long N = 2;
+    std::vector<double> R(6), forces(6);
+    double energy = 0.0;
+    for (int i = 0; i < 6; ++i)
+        R[static_cast<std::size_t>(i)] = train.R(0, i);
+    surface.force(N, R.data(), nullptr, forces.data(), &energy, nullptr,
+                  nullptr);
+    const auto epoch = surface.surfaceEpoch();
+    const auto factor = model->factorEpoch();
+
+    gpr::Observation shifted = train;
+    shifted.E.array() += 0.25;
+    model->updateModelWithFullData(shifted);
+    ASSERT_GT(model->factorEpoch(), factor);
+
+    double energy_after = 0.0;
+    surface.force(N, R.data(), nullptr, forces.data(), &energy_after, nullptr,
+                  nullptr);
+    EXPECT_GT(std::abs(energy_after - energy), 1e-3);
+    EXPECT_NE(surface.surfaceEpoch(), epoch);
 }
 
 TEST(GprMeanPotentialTest, ImplementsRgpotPotentialBase)

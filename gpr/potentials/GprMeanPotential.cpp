@@ -54,9 +54,14 @@ gpr::GaussianProcessRegression& GprMeanPotential::model()
 std::uint64_t GprMeanPotential::surfaceEpoch() const noexcept
 {
     if (session_ != nullptr) return session_->surfaceEpoch();
-    if (owned_model_ != nullptr) return model_generation_;
-    if (model_ != nullptr) return model_->factorEpoch();
-    return 0;
+    if (model_ == nullptr) return 0;
+    const std::uint64_t factor = model_->factorEpoch();
+    // A borrowed model is the caller's object, so the factor epoch is the
+    // whole key. An owned model is also replaced wholesale; that count
+    // occupies the high half so it cannot collide with the factor epoch
+    // of the model it replaced, and an in-place refit still moves the key.
+    if (owned_model_ == nullptr) return factor;
+    return factor + (model_generation_ << 32);
 }
 
 rgpot::PotCaps GprMeanPotential::caps() const noexcept
