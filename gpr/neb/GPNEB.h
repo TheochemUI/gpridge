@@ -36,6 +36,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -1014,6 +1015,16 @@ struct GPNEBConfig {
     /// so the default stays within a factor of two of the Newton step.
     static constexpr double kDefaultLbfgsNewtonAgreement = 2.0;
     double lbfgs_newton_agreement = kDefaultLbfgsNewtonAgreement;
+
+    /// Reject a negative or non-finite agreement. Zero is off: the
+    /// curvature cap keeps the configured band trust. The value is not
+    /// clamped.
+    static void requireLbfgsNewtonAgreement(double value)
+    {
+        if (std::isfinite(value) && value >= 0.0) return;
+        throw std::invalid_argument(
+            "band.lbfgs.newton_agreement must be finite and non-negative");
+    }
 
     /// Parse --neb-band-engine. Empty selects the production default
     /// (RgLbfgs when USE_RGMIN, else InternalLbfgs). Unknown names
