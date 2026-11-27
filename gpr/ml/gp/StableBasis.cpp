@@ -2153,6 +2153,25 @@ void StableBasisND::factorize(const Eigen::MatrixXd& X,
     // amplifies. W_ is still kept for the prediction path (predictEnergy = A_E
     // W b).
     Psi_ = svd.matrixU().leftCols(rank_);
+    // Thin U is orthonormal only to a few ulps. Off-diagonal gram entries,
+    // divided by a small retained singular value, push an in-range
+    // cancellation past the local roundoff. The nearest orthonormal factor
+    // of those columns, applied to W as well, leaves the diagonal at the
+    // column-norm residue and keeps A W aligned with Psi.
+    if (rank_ > 0) {
+        const Eigen::MatrixXd gram = Psi_.transpose() * Psi_;
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> gram_solver(gram);
+        if (gram_solver.info() == Eigen::Success &&
+            gram_solver.eigenvalues()(0) > 0.0) {
+            const Eigen::VectorXd inv_sqrt =
+                gram_solver.eigenvalues().cwiseSqrt().cwiseInverse();
+            const Eigen::MatrixXd polar =
+                gram_solver.eigenvectors() * inv_sqrt.asDiagonal() *
+                gram_solver.eigenvectors().transpose();
+            Psi_ = Psi_ * polar;
+            W_ = W_ * polar;
+        }
+    }
     A_train_ =
         A;  // retained for the noisy-GP cross-covariance k*(x*) = A(x*) A^T
     condition_number_ = rank_ > 0 ? 1.0 : 0.0;
