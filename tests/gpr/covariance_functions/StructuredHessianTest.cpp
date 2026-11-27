@@ -10,9 +10,11 @@
 #include <stdexcept>
 #include <vector>
 
+#include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/auxiliary/InverseDistanceDescriptor.h"
 #include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../gpr/covariance_functions/KernelOperator.h"
+#include "../../../gpr/covariance_functions/Matern52.h"
 #include "../../../gpr/covariance_functions/SexpatCF.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 
@@ -520,6 +522,116 @@ TEST(StructuredHessianTest,
     ASSERT_TRUE(with_fallback(directions, actions));
     EXPECT_NEAR((actions - finite_difference * directions).norm(), 0.0,
                 1.0e-13);
+}
+
+class ChartWithoutDirectionalJacobian final
+    : public gpr::geometry::CoordinateChart {
+public:
+    explicit ChartWithoutDirectionalJacobian(Eigen::Index dof)
+        : anchor_(Eigen::VectorXd::Zero(dof)),
+          basis_(Eigen::MatrixXd::Identity(dof, dof)),
+          projector_(basis_)
+    {
+    }
+    [[nodiscard]] Eigen::Index rank() const noexcept override
+    {
+        return anchor_.size();
+    }
+    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept override
+    {
+        return anchor_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept override
+    {
+        return basis_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector()
+        const noexcept override
+    {
+        return projector_;
+    }
+    [[nodiscard]] Eigen::VectorXd coordinates(
+        const Eigen::VectorXd& positions) const override
+    {
+        return positions - anchor_;
+    }
+    [[nodiscard]] Eigen::MatrixXd jacobian(
+        const Eigen::VectorXd&) const override
+    {
+        return basis_;
+    }
+
+private:
+    Eigen::VectorXd anchor_;
+    Eigen::MatrixXd basis_;
+    Eigen::MatrixXd projector_;
+};
+
+// A chart that refuses the Cartesian Hessian must refuse the dense matrix
+// and every action. The block used to answer through HS-SVD after the
+// kernel had already refused.
+TEST(StructuredHessianTest, RefusedChartKernelDoesNotReplaceTheDenseRefusal)
+{
+    const auto conf =
+        makeSystemConfig(/*with_frozen=*/false, /*periodic=*/false);
+    const auto obs = makeTrainingSet(conf);
+    const Eigen::Index dof = obs.R.cols();
+
+    gpr::InputParameters params;
+    params.sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-8;
+    params.magnSigma2.value = 1.0;
+    params.report_level.value = 0;
+
+    gpr::Coord query(1, dof);
+    query.row(0) = obs.R.row(0);
+    query(0, 0) += 0.02;
+    const Eigen::VectorXd direction =
+        Eigen::VectorXd::LinSpaced(dof, -0.3, 0.4);
+    const auto chart = std::make_shared<ChartWithoutDirectionalJacobian>(dof);
+    const std::shared_ptr<const gpr::KernelOperator> kernels[] = {
+        std::make_shared<gpr::Matern52>(chart, 1.0, 0.8),
+        std::make_shared<gpr::Pullback>(chart, 1.0, 0.8),
+    };
+
+    for (const auto& kernel: kernels) {
+        ASSERT_EQ(kernel->meanCurvature(),
+                  gpr::KernelOperator::MeanCurvature::Refused);
+        gpr::GaussianProcessRegression gp;
+        gp.initialize(params, conf);
+        gp.setHssvdBackend(true);
+        gp.setHyperparameters(obs, conf);
+        gp.updateModelWithFullData(obs);
+
+        Eigen::MatrixXd answered;
+        ASSERT_TRUE(gp.predictMeanHessian(query, answered));
+
+        gp.setMapMeanKernelForTesting(kernel);
+        gp.setMapMeanKernelOverridesHssvdForTesting(true);
+        const auto calls_before = gp.getNumberOfPotentialCalls();
+
+        Eigen::MatrixXd dense;
+        EXPECT_FALSE(gp.calculateMeanHessian(query, dense));
+        EXPECT_EQ(dense.size(), 0);
+
+        Eigen::VectorXd action_out(dof);
+        action_out.setConstant(1.0);
+        const auto vector_action = gp.prepareMeanHessian(query);
+        ASSERT_TRUE(static_cast<bool>(vector_action));
+        EXPECT_FALSE(vector_action(direction, action_out));
+        EXPECT_EQ(action_out.size(), 0);
+
+        Eigen::MatrixXd block_out(dof, dof);
+        block_out.setConstant(1.0);
+        const auto block = gp.prepareMeanHessianBlock(query);
+        ASSERT_TRUE(static_cast<bool>(block));
+        EXPECT_FALSE(block(Eigen::MatrixXd::Identity(dof, dof), block_out));
+
+        Eigen::MatrixXd predicted(dof, dof);
+        predicted.setConstant(1.0);
+        EXPECT_FALSE(gp.predictMeanHessian(query, predicted));
+        EXPECT_EQ(gp.getNumberOfPotentialCalls(), calls_before);
+    }
 }
 
 TEST(StructuredHessianTest, MissingPairTypeLengthScaleThrows)

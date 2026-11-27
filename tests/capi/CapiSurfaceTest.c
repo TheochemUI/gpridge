@@ -1178,14 +1178,13 @@ static void test_marginal_likelihood_restarts(void)
     gpr_atoms_destroy(atoms);
 }
 
-/* A refused dense mean Hessian is reported as GPR_ERR_UNSUPPORTED and leaves
- * H_out as it was. Two coincident atoms put the query on the pole of the
- * inverse-distance descriptor. The default model prepares its HS-SVD block
- * there, the block does not apply, and that refusal is final: the dense call
- * does not fall through to the exact kernel or a stencil. The action does
- * fall through, and the exact kernel's pair features reject the zero
- * distance as an invalid argument without writing Hv_out. A non-finite query
- * is refused before any assembly. */
+/* A refused dense mean Hessian and its action are both GPR_ERR_UNSUPPORTED
+ * and leave the outputs as they were. Two coincident atoms put the query on
+ * the pole of the inverse-distance descriptor. The default model prepares
+ * its HS-SVD block there, the block does not apply, and that refusal is
+ * final for the dense matrix and for the action: neither falls through to
+ * the exact kernel or a stencil. A non-finite query is refused before any
+ * assembly. */
 static void test_model_hessian_refusal(void)
 {
     const double good_query[N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
@@ -1210,8 +1209,8 @@ static void test_model_hessian_refusal(void)
     for (i = 0; i < N_COORDS; ++i)
         hv[i] = sentinel;
     CHECK(gpr_model_predict_hessian_action(model, coincident, v, hv,
-                                           N_COORDS) == GPR_ERR_INVALID_ARG);
-    CHECK(strstr(gpr_last_error(), "pair distance") != NULL);
+                                           N_COORDS) == GPR_ERR_UNSUPPORTED);
+    CHECK(gpr_last_status() == GPR_ERR_UNSUPPORTED);
     for (i = 0; i < N_COORDS; ++i)
         CHECK(hv[i] == sentinel);
 

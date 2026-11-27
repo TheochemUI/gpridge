@@ -2747,8 +2747,15 @@ GaussianProcessRegression::prepareMeanHessianAction(const Coord& R,
         if (prepareMeanHessianVectorHssvd(R, *hessian))
             step = [this, hessian = std::move(hessian)](
                        const Eigen::VectorXd& direction,
-                       Eigen::VectorXd& action, bool&) {
-                return applyMeanHessianVectorHssvd(*hessian, direction, action);
+                       Eigen::VectorXd& action, bool& exact_refusal) {
+                if (applyMeanHessianVectorHssvd(*hessian, direction, action))
+                    return true;
+                // A prepared product that does not apply has refused, as the
+                // dense matrix does. The kernel and the stencil are not
+                // substitutes.
+                exact_refusal = true;
+                action.resize(0);
+                return false;
             };
     }
     if (!step) {
@@ -3190,8 +3197,17 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
                 if (!kernel)
                     kernel = std::make_shared<Sexpat>(std::move(primitive));
             }
-            // A kernel that reports Refused owns the block. Its structured
-            // assembly is not a substitute, and the action path below refuses.
+            // A refused kernel owns this block when it also owns the dense
+            // matrix. The gradient stencil is not a substitute. HS-SVD stays
+            // available only on the same condition as calculateMeanHessian.
+            if (kernel->meanCurvature() ==
+                    KernelOperator::MeanCurvature::Refused &&
+                optimizer_state_->mean_hessian.map_kernel_overrides_hssvd) {
+                return [dof](const Eigen::MatrixXd&, Eigen::MatrixXd& actions) {
+                    actions.resize(0, 0);
+                    return false;
+                };
+            }
             auto block_action =
                 kernel->meanCurvature() ==
                         KernelOperator::MeanCurvature::Refused
@@ -3237,6 +3253,7 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
     }
     auto hssvd = std::make_shared<PreparedHssvdHessianVector>();
     if (!hasCurvatureObservations() &&
+        !optimizer_state_->mean_hessian.map_kernel_overrides_hssvd &&
         prepareMeanHessianVectorHssvd(R, *hssvd)) {
         return
             [this, hssvd = std::move(hssvd), dof](
