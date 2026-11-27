@@ -15,6 +15,7 @@ Cell dirs: <gp_board_root>/<label>/gprn.out,
            <fsm_baseline_root>/<label>/summary.json
 """
 
+import importlib.util
 import json
 import math
 import re
@@ -22,6 +23,19 @@ import sys
 from pathlib import Path
 
 FMAX_TOL = 0.0514221
+
+
+def _iostream_float() -> str:
+    path = Path(__file__).resolve().parents[2] / "tools" / "iostream_float.py"
+    spec = importlib.util.spec_from_file_location("iostream_float", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.IOSTREAM_FLOAT
+
+
+IOSTREAM_FLOAT = _iostream_float()
 
 
 def main() -> int:
@@ -42,7 +56,7 @@ def main() -> int:
         text = log.read_text(errors="replace")
         conv = "Converged: yes" in text
         m = re.search(
-            r"Barrier energy \(eV\): ([+-]?(?:[Nn][Aa][Nn])|[-+]?[0-9.]+)",
+            rf"Barrier energy \(eV\):\s*({IOSTREAM_FLOAT})",
             text,
         )
         if m is None:

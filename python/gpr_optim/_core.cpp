@@ -4485,10 +4485,16 @@ NB_MODULE(_core, m) {
               "Dense Cholesky factorizations of that GP's training covariance.")
       .def_ro("outer_iterations", &gpr::neb::GPNEBResult::outer_iterations)
       .def_ro("max_energy_image", &gpr::neb::GPNEBResult::max_energy_image)
-      .def_ro("barrier_energy", &gpr::neb::GPNEBResult::barrier_energy)
+      .def_ro("barrier_energy", &gpr::neb::GPNEBResult::barrier_energy,
+              "Highest image energy minus the reactant energy, in eV.\n"
+              "\n"
+              "Quiet NaN when no saddle image exists.")
       .def_ro("reverse_barrier_energy",
               &gpr::neb::GPNEBResult::reverse_barrier_energy,
-              "Reverse barrier: E_saddle - E_product (image[N-1]).")
+              "Reverse barrier: E_saddle - E_product (image[N-1]).\n"
+              "\n"
+              "Quiet NaN when the path has fewer than two images or no "
+              "saddle image exists.")
       .def_ro("ci_barrier_energy", &gpr::neb::GPNEBResult::ci_barrier_energy,
               "The band's own saddle, retained when dimer refinement later "
               "overwrites barrier_energy / reverse_barrier_energy with the "
@@ -5253,7 +5259,10 @@ NB_MODULE(_core, m) {
       .def_ro("dimer_converged", &gpr::neb::OCINEBResult::dimer_converged)
       .def_ro("dimer_oracle_calls", &gpr::neb::OCINEBResult::dimer_oracle_calls)
       .def_ro("mmf_bursts", &gpr::neb::OCINEBResult::mmf_bursts)
-      .def_ro("barrier_energy", &gpr::neb::OCINEBResult::barrier_energy)
+      .def_ro("barrier_energy", &gpr::neb::OCINEBResult::barrier_energy,
+              "Barrier energy of the run in eV.\n"
+              "\n"
+              "Quiet NaN when no saddle image exists.")
       .def_ro(
           "ci_index_evaluated", &gpr::neb::OCINEBResult::ci_index_evaluated,
           "Climbing-image index certificate (see certifyClimbingImageIndex).")

@@ -7,6 +7,7 @@ https://materialsproject.github.io/fireworks/
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -17,6 +18,21 @@ from pathlib import Path
 from typing import Any
 
 from fireworks import FiretaskBase, FWAction, explicit_serialize
+
+
+def _iostream_float():
+    path = Path(__file__).resolve().parents[3] / "tools" / "iostream_float.py"
+    spec = importlib.util.spec_from_file_location("iostream_float", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_FLOAT = _iostream_float()
+IOSTREAM_FLOAT = _FLOAT.IOSTREAM_FLOAT
+finite_or_missing = _FLOAT.finite_or_missing
 
 
 BAKER_LABELS = [
@@ -460,10 +476,13 @@ def run_guide_argv(
 
 def parse_gprn_log(text: str) -> dict[str, Any]:
     conv_m = re.findall(r"Converged:\s*(yes|no)", text)
-    bar_m = re.findall(r"Barrier energy \(eV\):\s*([-\d.eE+]+)", text)
+    bar_m = re.findall(
+        rf"Barrier energy \(eV\):\s*({IOSTREAM_FLOAT})",
+        text,
+    )
     orc_m = re.findall(r"Oracle calls \(to convergence\):\s*(\d+)", text)
     outer_bar_m = re.findall(
-        r"^\[gp_oie\] outer=\d+ inner=.*?\bbar=([-\d.eE+]+)",
+        rf"^\[gp_oie\] outer=\d+ inner=.*?\bbar=({IOSTREAM_FLOAT})",
         text,
         re.MULTILINE,
     )
@@ -472,11 +491,17 @@ def parse_gprn_log(text: str) -> dict[str, Any]:
         text,
         re.MULTILINE,
     )
+    # A summary line wins, including a nan summary. That nan is missing
+    # and must not be replaced by an earlier finite [gp_oie] bar=.
+    if bar_m:
+        bar = finite_or_missing(bar_m[-1])
+    elif outer_bar_m:
+        bar = finite_or_missing(outer_bar_m[-1])
+    else:
+        bar = None
     return {
         "conv": conv_m[-1] if conv_m else "TO",
-        "bar": float(bar_m[-1] if bar_m else outer_bar_m[-1])
-        if bar_m or outer_bar_m
-        else None,
+        "bar": bar,
         "oracle": int(orc_m[-1] if orc_m else outer_orc_m[-1])
         if orc_m or outer_orc_m
         else None,

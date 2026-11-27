@@ -140,6 +140,15 @@ mkdir -p "$REPO/build"
     printf '    printf "Reverse barrier (eV): nan  (E_saddle - E_product)\\n"\n'
     printf '    printf "Converged: yes\\n"\n'
     printf '    ;;\n'
+    printf '  printedbarrier)\n'
+    printf '    printf "Elapsed time: 1.00s\\n"\n'
+    printf '    printf "Oracle calls: 2 (neb=2, dimer=0)\\n"\n'
+    printf '    printf "Outer relaxation iteration: 0\\n"\n'
+    printf '    printf -- "-4182.89\\n"\n'
+    printf '    printf "Saddle energy (eV): -4182.89\\n"\n'
+    printf '    printf "Barrier energy (eV): %%s  (forward: E_saddle - E_reactant)\\n" "$FAKE_BARRIER"\n'
+    printf '    printf "Converged: yes\\n"\n'
+    printf '    ;;\n'
     printf 'esac\n'
 } > "$REPO/build/gprn"
 chmod +x "$REPO/build/gprn"
@@ -530,3 +539,74 @@ grep -q '"rc":125' "$STALE_WALL_PARITY_JSON"
 grep -q '"outer_iters":4' "$STALE_WALL_PARITY_JSON"
 grep -q '"parity_reason":"wall_external_s=.*exceeds max_internal_wall_s=0.75"' "$STALE_WALL_PARITY_JSON"
 grep -q 'parity guard:' "$STALE_WALL_PARITY_LOG"
+
+# iostream defaultfloat prints whole numbers and scientific barriers.
+# A token miss records the saddle total, or null when that line is absent.
+run_printed_barrier() {
+    local printed=$1
+    local slug=$2
+    local log="$TMP/printed-$slug/run.log"
+    local json="$TMP/printed-$slug/run.json"
+    FAKE_RUN_MODE=printedbarrier FAKE_BARRIER="$printed" MPI_RUN="$FAKE_MPI" "$WRAPPER" \
+        --repo "$REPO" \
+        --build-dir build \
+        --pixi-env scalapack \
+        --bin-name gprn \
+        --ranks 1 \
+        --system baker_14_vinyl_alcohol \
+        --cfg map_scg \
+        --trial 1 \
+        --log "$log" \
+        --json "$json" \
+        --sys-args "--reactant r --product p" \
+        --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg" \
+        --require-nonnegative-barriers
+    printf '%s\n' "$json"
+}
+
+assert_printed_barrier() {
+    local json=$1
+    local endpoint=$2
+    local rc=$3
+    local body
+    body=$(cat "$json")
+    if ! grep -q "\"endpoint_eV\":${endpoint}," "$json"; then
+        echo "endpoint ${endpoint} missing: ${body}" >&2
+        exit 1
+    fi
+    if ! grep -q "\"rc\":${rc}" "$json"; then
+        echo "rc ${rc} missing: ${body}" >&2
+        exit 1
+    fi
+    if grep -q '4182.89' "$json"; then
+        echo "printed barrier substituted the saddle energy: ${body}" >&2
+        exit 1
+    fi
+}
+
+WHOLE_JSON=$(run_printed_barrier 2 whole)
+assert_printed_barrier "$WHOLE_JSON" 2 0
+if grep -q 'negative_barrier' "$WHOLE_JSON"; then
+    echo "whole barrier rejected as negative_barrier" >&2
+    exit 1
+fi
+
+ZERO_JSON=$(run_printed_barrier 0 zero)
+assert_printed_barrier "$ZERO_JSON" 0 0
+
+TINY_JSON=$(run_printed_barrier 9e-05 tiny)
+assert_printed_barrier "$TINY_JSON" 9e-05 0
+
+TINIER_JSON=$(run_printed_barrier 1e-05 tinier)
+assert_printed_barrier "$TINIER_JSON" 1e-05 0
+
+NEG_JSON=$(run_printed_barrier -0.5 negative)
+assert_printed_barrier "$NEG_JSON" -0.5 125
+grep -q '"parity_reason":"negative_barrier' "$NEG_JSON"
+
+NAN_JSON=$(run_printed_barrier nan missing)
+assert_printed_barrier "$NAN_JSON" null 0
+if grep -q 'negative_barrier' "$NAN_JSON"; then
+    echo "nan barrier rejected as negative_barrier" >&2
+    exit 1
+fi

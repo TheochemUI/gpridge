@@ -2,6 +2,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
     "score_baker_uma", ROOT / "bench" / "baselines" / "score_baker_uma.py"
@@ -54,3 +56,24 @@ def test_finite_barrier_on_the_reference_is_not_flagged(tmp_path, monkeypatch, c
     out = capsys.readouterr().out
     assert "CHANNEL?" not in out
     assert "bar=1.0000" in out
+
+
+@pytest.mark.parametrize(
+    ("line", "bar_text", "rejected"),
+    [
+        ("Barrier energy (eV): 2", "bar=2.0000", None),
+        ("Barrier energy (eV): 0", "bar=0.0000", None),
+        ("Barrier energy (eV): 9e-05", "bar=0.0001", "bar=9.0000"),
+        ("Barrier energy (eV): 1e-05", "bar=0.0000", "bar=1.0000"),
+        ("Barrier energy (eV): -0.5", "bar=-0.5000", None),
+        ("Barrier energy (eV): nan", "bar=nan", None),
+    ],
+)
+def test_iostream_barrier_spellings(tmp_path, monkeypatch, capsys, line, bar_text, rejected):
+    gp, base = _board(tmp_path, line)
+    monkeypatch.setattr("sys.argv", ["score_baker_uma.py", str(gp), str(base)])
+    assert score.main() == 0
+    out = capsys.readouterr().out
+    assert bar_text in out
+    if rejected is not None:
+        assert rejected not in out

@@ -258,6 +258,24 @@ latest_phase_calls() {
     [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
 }
 
+# The same C / iostream defaultfloat token as tools/iostream_float.py.
+iostream_float_token() {
+    if [[ -n "${IOSTREAM_FLOAT_TOKEN:-}" ]]; then
+        printf '%s\n' "$IOSTREAM_FLOAT_TOKEN"
+        return
+    fi
+    local here root
+    here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    root=$(cd "$here/../../../.." && pwd)
+    IOSTREAM_FLOAT_TOKEN=$(sed -n 's/^IOSTREAM_FLOAT = r"\(.*\)"$/\1/p' \
+        "$root/tools/iostream_float.py")
+    if [[ -z "${IOSTREAM_FLOAT_TOKEN:-}" ]]; then
+        printf 'iostream float token missing\n' >&2
+        return 1
+    fi
+    printf '%s\n' "$IOSTREAM_FLOAT_TOKEN"
+}
+
 latest_endpoint() {
     local value
     # gprn reports a barrier; take that line first. Its dimer-refinement
@@ -267,20 +285,24 @@ latest_endpoint() {
     # cells that converged (baker_14_vinyl_alcohol: barrier 2.96291
     # against a 2.96286 reference, rejected on forward_eV=-4182.89).
     if [[ "$BIN_NAME" == "gprn" ]]; then
-        # A printed nan is the barrier report for a saddle that does not
-        # exist. Record it as missing. The following reads are a saddle
+        # iostream defaultfloat prints 2, 0, 9e-05, and nan. A non-finite
+        # token is a missing barrier. The following reads are a saddle
         # total energy and must not stand in for that line.
-        value=$(grep -aoE 'Barrier energy \(eV\):[[:space:]]*[-+]?(nan|NaN|NAN|[0-9]+\.[0-9]+)' "$LOG" \
-                | tail -1 | grep -aoE '[-+]?(nan|NaN|NAN|[0-9]+\.[0-9]+)' || true)
+        local float_token
+        float_token=$(iostream_float_token)
+        value=$(grep -aoP "Barrier energy \\(eV\\):[[:space:]]*\\K${float_token}" "$LOG" \
+                | tail -1 || true)
         if [[ -n "${value:-}" ]]; then
             local token=${value#+}
             token=${token#-}
             local lower
             lower=$(printf '%s' "$token" | tr '[:upper:]' '[:lower:]')
-            if [[ "$lower" == "nan" ]]; then
-                printf 'null\n'
-                return
-            fi
+            case "$lower" in
+                nan|inf|infinity)
+                    printf 'null\n'
+                    return
+                    ;;
+            esac
             printf '%s\n' "$value"
             return
         fi

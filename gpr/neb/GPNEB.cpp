@@ -9132,7 +9132,7 @@ PosteriorFactorizationScope::~PosteriorFactorizationScope()
     posterior_factorization_sink = previous_;
 }
 
-namespace {
+namespace detail {
 
 // Post-convergence competing-channel survey (surrogate-only, zero
 // oracle cost). Re-relaxes perturbed copies of the INITIAL band on the
@@ -9289,6 +9289,10 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
                   << (col_distance > kDistinctColDistance ? 1 : 0) << "\n";
     }
 }
+
+}  // namespace detail
+
+namespace {
 
 // A fixed-point proposal parked across outer iterations: the acquisition it
 // waits on, the band positions it proposes, the interior signature of the path
@@ -18425,7 +18429,7 @@ GPNEBResult runGpOieNeb(
     (void)wallClockReached();
     if (config.channel_survey && result.converged &&
         !channel_survey_initial_band.empty()) {
-        runChannelSurvey(gp, channel_survey_initial_band, path,
+        detail::runChannelSurvey(gp, channel_survey_initial_band, path,
                          path.image(0).energy);
     }
     (void)wallClockReached();

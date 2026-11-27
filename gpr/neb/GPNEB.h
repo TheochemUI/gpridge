@@ -2112,6 +2112,13 @@ struct OieBandPosteriorReadiness {
 [[nodiscard]] double reverseBarrierEnergy(const NEBPath& path,
                                           int saddle_image);
 
+/// Surrogate-only competing-channel survey. Returns before indexing the
+/// certified column when that column is outside the band, including the
+/// -1 sentinel from a band with no finite interior energy.
+void runChannelSurvey(gpr::GaussianProcessRegression& gp,
+                      const std::vector<Eigen::VectorXd>& initial_band,
+                      const NEBPath& certified_path, double reactant_energy);
+
 void throwIfOracleSessionRestartRequested(
     const std::function<bool()>& restart_requested);
 
@@ -3730,7 +3737,7 @@ struct GPNEBResult {
     double returned_true_force = std::numeric_limits<double>::quiet_NaN();
     // Forward barrier: E_saddle - E_reactant (image[0]).
     // Quiet NaN when no saddle image exists.
-    double barrier_energy = 0.0;
+    double barrier_energy = std::numeric_limits<double>::quiet_NaN();
     // Reverse barrier: E_saddle - E_product (image[N-1]). For
     // exothermic reactions this is the larger number (the barrier the
     // product must climb to reach the saddle); for endothermic, it's
@@ -3738,7 +3745,7 @@ struct GPNEBResult {
     // picture (rate in either direction) is fully visible without
     // recomputing from the path. Quiet NaN when the path has fewer than
     // two images or no saddle image exists.
-    double reverse_barrier_energy = 0.0;
+    double reverse_barrier_energy = std::numeric_limits<double>::quiet_NaN();
     // The band's own saddle, retained when dimer refinement later
     // overwrites barrier_energy / reverse_barrier_energy with the
     // refined saddle's. Both directions are kept so each stage reports a

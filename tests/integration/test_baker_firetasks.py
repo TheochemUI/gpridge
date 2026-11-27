@@ -119,6 +119,51 @@ def test_parse_gprn_log_recovers_last_outer_state_after_timeout(monkeypatch):
         assert parsed == {"conv": "TO", "bar": 0.75, "oracle": 21}
 
 
+@pytest.mark.parametrize(
+    ("printed", "expected"),
+    [
+        ("2", 2.0),
+        ("0", 0.0),
+        ("9e-05", 9e-05),
+        ("1e-05", 1e-05),
+        ("-0.5", -0.5),
+    ],
+)
+def test_parse_gprn_log_reads_iostream_barrier_spellings(
+    monkeypatch, printed, expected
+):
+    text = (
+        f"Barrier energy (eV): {printed}  (forward: E_saddle - E_reactant)\n"
+        "Converged: yes\n"
+    )
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        parsed = baker.parse_gprn_log(text)
+
+        assert parsed["conv"] == "yes"
+        assert parsed["bar"] == pytest.approx(expected)
+
+
+def test_parse_gprn_log_nan_summary_does_not_keep_an_earlier_bar(monkeypatch):
+    text = "\n".join(
+        [
+            "[gp_oie] outer=7 inner=0 bar=1.25 oracle_calls=18 dt=0.5",
+            "[gp_oie] outer=8 inner=0 bar=0.75 oracle_calls=21 dt=0.6",
+            "Barrier energy (eV): nan  (forward: E_saddle - E_reactant)",
+            "Converged: yes",
+        ]
+    )
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        parsed = baker.parse_gprn_log(text)
+
+        assert parsed["conv"] == "yes"
+        assert parsed["bar"] is None
+        assert parsed["oracle"] == 21
+
+
 def test_run_guide_argv_keeps_so3_averaging_opt_in(monkeypatch):
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)

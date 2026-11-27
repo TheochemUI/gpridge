@@ -7,9 +7,11 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -269,6 +271,31 @@ TEST(GPNEBDiagnosticsTest, ReverseBarrierOnAOneImagePathIsNotANumber)
     EXPECT_EQ(path.numImages(), 1);
     EXPECT_EQ(path.highestEnergyImageIndex(), -1);
     EXPECT_TRUE(std::isnan(gpr::neb::detail::reverseBarrierEnergy(path, 0)));
+}
+
+// The survey returns before image() when the certified column is outside
+// the band. highestEnergyImageIndex is -1 with no finite interior energy,
+// and image(-1) is out of range.
+TEST(GPNEBDiagnosticsTest, ChannelSurveyOutsideTheBandDoesNotIndexTheColumn)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const Eigen::VectorXd reactant = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd product = Eigen::VectorXd::Ones(1);
+    gpr::neb::NEBPath path(reactant, product, /*n_images=*/3);
+    path.image(0).energy = -4.0;
+    path.image(4).energy = -6.0;
+    for (int i = 1; i <= 3; ++i) path.image(i).energy = nan;
+    EXPECT_EQ(path.numImages(), 5);
+    EXPECT_EQ(gpr::neb::detail::climbingStopImage(path), -1);
+
+    std::vector<Eigen::VectorXd> initial(
+        static_cast<std::size_t>(path.numImages()), Eigen::VectorXd::Zero(1));
+    gpr::GaussianProcessRegression gp;
+    std::ostringstream sink;
+    std::streambuf* previous = std::cout.rdbuf(sink.rdbuf());
+    gpr::neb::detail::runChannelSurvey(gp, initial, path, path.image(0).energy);
+    std::cout.rdbuf(previous);
+    EXPECT_EQ(sink.str().find("[channel-survey]"), std::string::npos);
 }
 
 TEST(GPNEBDiagnosticsTest, MeasuredForceSummaryExcludesPredictionsAndEndpoints)
