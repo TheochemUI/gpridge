@@ -1,7 +1,7 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 23
-@doc "C API constant `GPR_C_ABI_MINOR`, value 23." GPR_C_ABI_MINOR
+const GPR_C_ABI_MINOR = 24
+@doc "C API constant `GPR_C_ABI_MINOR`, value 24." GPR_C_ABI_MINOR
 
 # Status codes
 """C API constant `GPR_SUCCESS`, value 0."""
