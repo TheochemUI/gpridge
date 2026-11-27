@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -3057,6 +3058,106 @@ TEST(GPMinimizerTest, MaxInnerStepsRejectsNonPositive)
         }
     }
     EXPECT_EQ(calls, 0);
+}
+
+TEST(GPMinimizerTest, SeedWiderThanTheSearchIsRefused)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    gpr::Observation seed;
+    seed.R.resize(1, 3);
+    seed.R << 0.0, 0.0, 0.0;
+    seed.E.resize(1, 1);
+    seed.E << 1.0;
+    seed.G.resize(1, 3);
+    seed.G.setZero();
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 2);
+    atoms_config.atoms_mov.type.setConstant(0);
+    atoms_config.pairtype.resize(1, 1);
+    atoms_config.pairtype(0, 0) = 0;
+    atoms_config.n_pt = 1;
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 0;
+    config.n_initial_perturb = 0;
+    config.verbose = false;
+    EXPECT_THROW(gpr::optim::gp_minimize(harmonic_oracle, x_init, atoms_config,
+                                         config, nullptr, &seed),
+                 std::runtime_error);
+}
+
+TEST(GPMinimizerTest, ImportedKernelIsNotReseededOnTheNextObservation)
+{
+    auto atoms = pairConfiguration();
+    atoms.positions.resize(1, 6);
+    atoms.positions << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+    atoms.atomicNrs = gpr::FieldMatrixi::Ones(1, 2);
+    atoms.type = gpr::FieldMatrixIdx::Zero(1, 2);
+    atoms.is_frozen = gpr::FieldMatrixU8::Zero(1, 2);
+    atoms.atoms_mov.positions = atoms.positions;
+    atoms.atoms_mov.type = atoms.type;
+
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 8.0;
+    parameters.constSigma2.value = 0.3;
+    parameters.sigma2.value = 0.1;
+    parameters.gp_sigma2.value = 0.1;
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, atoms);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(8.0);
+    model.getLikGaussian().setSigma2(0.1);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.4);
+    model.markHyperparametersFitted();
+
+    gpr::Observation rows;
+    rows.R.resize(4, 6);
+    rows.E.resize(4, 1);
+    rows.G.resize(4, 6);
+    for (Eigen::Index row = 0; row < rows.R.rows(); ++row) {
+        Eigen::VectorXd x(6);
+        x << 0.0, 0.0, 0.0, 1.2 + 0.1 * row, 0.0, 0.0;
+        const auto [energy, gradient] = ljPair(x);
+        rows.R.row(row) = x.transpose();
+        rows.E(row, 0) = energy;
+        rows.G.row(row) = gradient.transpose();
+    }
+    const auto directory = std::filesystem::path(::testing::TempDir()) /
+                           "gp-minimize-imported-kernel";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "gp-state.npz";
+    gpr::io::saveTrainedGpState(path.string(), model, rows, atoms);
+    const auto state = gpr::io::loadTrainedGpState(path.string());
+    ASSERT_TRUE(state.has_pair_kernel);
+    ASSERT_DOUBLE_EQ(state.magn_sigma2, 8.0);
+
+    struct RecordSignal : gpr::policy::DefaultTrainingPolicy {
+        mutable double signal = -1.0;
+        bool should_call_oracle(
+            const gpr::policy::SearchState& search) const override
+        {
+            if (search.hyperparameter_refits >= 1 && signal < 0.0 &&
+                search.gp != nullptr) {
+                signal =
+                    search.gp->getSexpAtCovarianceFunction().getMagnSigma2();
+            }
+            return true;
+        }
+    } policy;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 0;
+    config.gp_train_iter = 1;
+    config.max_iter = 2;
+    config.max_oracle_calls = 8;
+    config.conv_tol = 1e-12;
+    config.trust_radius = 0.05;
+    config.max_move = 0.05;
+    const Eigen::VectorXd x_init = rows.R.row(0).transpose();
+    (void)gpr::optim::gp_minimize(ljPair, x_init, atoms, config, &policy,
+                                  nullptr, &state);
+    EXPECT_GT(policy.signal, 3.0) << policy.signal;
 }
 
 }  // namespace

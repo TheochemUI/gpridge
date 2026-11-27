@@ -256,8 +256,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         if (seed != nullptr && seed->R.rows() > 0)
             warm.observations = io::observationState(*seed).observations;
         if (warm.observations.R.rows() > 0 || warm.has_pair_kernel) {
-            result.prior_observations =
-                io::seedSession(session, warm, /*require_identity=*/true);
+            result.prior_observations = io::seedSession(
+                session, warm, /*require_identity=*/true, x_init.size());
             warm_kernel_pending = warm.has_pair_kernel;
         }
     }
@@ -423,9 +423,13 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         const double seeded_energy = session.training_obs.E(row, 0);
         const Eigen::VectorXd seeded_gradient =
             session.training_obs.G.row(row).transpose();
-        if (seeded_x.size() != d || !seeded_x.allFinite() ||
-            !std::isfinite(seeded_energy) || seeded_gradient.size() != d ||
-            !seeded_gradient.allFinite())
+        if (seeded_x.size() != d)
+            throw std::runtime_error(
+                "gp-state.npz coordinates do not match this search (" +
+                std::to_string(seeded_x.size()) + " columns, this search has " +
+                std::to_string(d) + ")");
+        if (!seeded_x.allFinite() || !std::isfinite(seeded_energy) ||
+            seeded_gradient.size() != d || !seeded_gradient.allFinite())
             continue;
         raw_oracle_obs.push_back({seeded_x, seeded_energy, seeded_gradient});
     }
@@ -502,6 +506,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             session.applySeededModel();
             if (session.gp.hasBeenOptimized()) {
                 session.noteExternalHyperparameterFit();
+                seeded_row_count = session.training_obs.R.rows();
                 has_fitted_gp = true;
                 has_conditioned_gp = true;
 #ifdef USE_RGMIN

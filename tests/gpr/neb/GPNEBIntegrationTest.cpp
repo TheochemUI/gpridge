@@ -27,9 +27,10 @@
 #include "../../../gpr/neb/BandStall.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/LazyPotentialOracle.h"
-#include "../../../gpr/neb/SubstrateFactor.h"
 #include "../../../gpr/neb/OCINEBController.h"
+#include "../../../gpr/neb/SubstrateFactor.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
+#include "../../../managers/io/GpState.h"
 #include "../../../managers/io/ReadConLoader.h"
 
 #ifdef USE_READCON
@@ -1048,6 +1049,81 @@ TEST(GPNEBTest, ClimbStopsWhenTheClimbingBeadIsAlreadyUnderTolerance)
     // pass would be the search continuing past the converged climb.
     EXPECT_EQ(*stepped_evaluations, 2) << "oracle calls " << (*evaluations - before);
     EXPECT_EQ(result.oracle_calls_validation, 0);
+}
+
+TEST(GPNEBTest, LocalBandKeepsDistinctSeedKernels)
+{
+    using namespace gpr::neb;
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    // The search oracle is flat, so a polished image is under any
+    // positive tolerance and the local band is what comes back. The
+    // seed row is not flat: its gradient is the only slope the
+    // surrogate can learn, and a short kernel does not carry it to
+    // the interior image the way a long one does.
+    const auto oracle = [](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        return {0.0, Eigen::VectorXd::Zero(positions.size())};
+    };
+    Eigen::VectorXd seed_x = initial;
+    seed_x(0) += 0.5;
+    gpr::Observation rows;
+    rows.R.resize(1, 6);
+    rows.R.row(0) = seed_x.transpose();
+    rows.E.resize(1, 1);
+    rows.E(0, 0) = 0.0;
+    rows.G.resize(1, 6);
+    rows.G.setZero();
+    rows.G(0, 0) = 40.0;
+
+    const auto run = [&](double signal, double length) {
+        gpr::io::TrainedGpState state;
+        state.observations = rows;
+        state.magn_sigma2 = signal;
+        state.length_scale.resize(1, 1);
+        state.length_scale(0, 0) = length;
+        ActiveLearningSession session;
+        (void)gpr::io::seedSession(session, state, false);
+        if (!session.localKernelSeed().present ||
+            std::abs(session.localKernelSeed().length_scale - length) > 1e-9)
+            throw std::runtime_error("seed kernel was not recorded");
+        GPNEBConfig config;
+        config.mode = NEBMode::GP_LOCAL;
+        config.n_atoms = 2;
+        config.moving_atoms = {1, 1};
+        config.use_idpp = false;
+        // The first outer polishes on the surrogate. The second sees the
+        // measured oracle force, which is zero, and returns that geometry
+        // instead of handing the chord to a fresh search.
+        config.max_outer_iter = 2;
+        config.climbing_image = false;
+        // The oracle force is zero, so this accepts the polished band.
+        // The inner tolerance is half of it, below the surrogate force
+        // the long kernel predicts, so the polish still takes a step.
+        // A tight tolerance that the surrogate misses falls through to
+        // a fresh search on the true forces and the kernel is no longer
+        // what the returned band shows.
+        config.conv_tol = 1e-4;
+        config.verbose = false;
+        config.gp_local_pair_cutoff = 0.0;
+        config.gp_local_refit_iters = 0;
+        config.gp_local_inner_max = 8;
+        config.gp_local_radius = 10.0;
+        // The interior image stays unmeasured, so the polish follows the
+        // seeded surrogate rather than the oracle.
+        config.gp_local_initial_sweep = false;
+        const auto result =
+            gpNEB(oracle, initial, final_state, 1, config, &session);
+        if (!result.path || result.path->numImages() < 3)
+            throw std::runtime_error("local band returned no interior image");
+        return result.path->image(1).positions;
+    };
+    const Eigen::VectorXd narrow = run(1.0, 0.2);
+    const Eigen::VectorXd wide = run(16.0, 8.0);
+    EXPECT_GT((narrow - wide).norm(), 1e-6)
+        << "narrow " << narrow.transpose() << " wide " << wide.transpose();
 }
 
 }  // namespace

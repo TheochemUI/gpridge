@@ -386,6 +386,7 @@ def install_dimer_kernel(dimer, gp, init_data=None):
         from gpr_optim._core import apply_saved_gp_state
 
         apply_saved_gp_state(model, path)
+        dimer.preserve_seed_kernel()
     finally:
         if temporary is not None:
             try:

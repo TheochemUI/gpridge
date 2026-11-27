@@ -76,6 +76,7 @@ def test_run_dimer_path_loads_rows_and_kernel(monkeypatch):
     assert applied["kernel"] == "warm/gp-state.npz"
     assert np.asarray(applied["rows"].E)[0, 0] == pytest.approx(-1.5)
     assert applied.get("executed") is True
+    assert applied.get("preserved") is True
 
 
 def test_run_dimer_fitted_gp_contributes_kernel(monkeypatch):
@@ -142,7 +143,7 @@ def test_gpdimer_run_applies_saved_kernel(monkeypatch):
             pass
 
         def preserve_seed_kernel(self):
-            pass
+            applied["preserved"] = True
 
         def get_final_coord_of_mid_point(self):
             return np.zeros(3)
@@ -227,3 +228,181 @@ def test_gpdimer_run_applies_saved_kernel(monkeypatch):
     dimer.run(fmax=0.05, steps=1)
     assert applied["loaded"] == "band/gp-state.npz"
     assert applied["kernel"] == "band/gp-state.npz"
+    assert applied.get("preserved") is True
+
+
+def _bowl(positions):
+    x = np.asarray(positions, dtype=np.float64)
+    return float(np.dot(x, x)), 2.0 * x
+
+
+def test_unsupported_gp_is_a_type_error_on_every_search():
+    import gpr_optim
+    from gpr_optim import GPNEBConfig, MinimizationConfig, NEBMode, gp_minimize
+    from gpr_optim._core import gp_neb
+
+    neb = GPNEBConfig()
+    neb.mode = NEBMode.GP_LOCAL
+    neb.max_outer_iter = 0
+    neb.gp_local_pair_cutoff = 0.0
+    neb.gp_local_inner_max = 1
+    neb.verbose = False
+    neb.n_atoms = 1
+    with pytest.raises(TypeError, match="not object"):
+        gp_neb(
+            _bowl,
+            np.zeros(3),
+            np.array([0.2, 0.0, 0.0]),
+            1,
+            neb,
+            gp=object(),
+        )
+
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.zeros((1, 3))
+    cfg.is_frozen = np.zeros((1, 1), dtype=np.uint8)
+    cfg.id = np.array([[0]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[1]], dtype=np.int32)
+    gpr_optim.initialize_atoms_config(
+        cfg, np.array([0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
+    )
+    mini = MinimizationConfig()
+    mini.max_iter = 0
+    mini.n_initial_perturb = 0
+    mini.max_oracle_calls = 1
+    mini.verbose = False
+    with pytest.raises(TypeError, match="not object"):
+        gp_minimize(_bowl, np.zeros(3), cfg, mini, gp=object())
+
+
+def test_search_local_reports_seeded_rows_and_refuses_a_bad_width():
+    from gpr_optim import InternalError, Observation
+    from gpr_optim.neb import search_local
+
+    obs = Observation()
+    obs.R = np.array([[0.05, 0.0, 0.0]])
+    obs.E = np.array([[0.01]])
+    obs.G = np.array([[0.05, 0.0, 0.0]])
+    result = search_local(
+        _bowl,
+        np.array([0.3, 0.0, 0.0]),
+        np.array([-0.2, 0.0, 0.0]),
+        n_images=1,
+        fmax=1.0,
+        steps=1,
+        init_data=obs,
+    )
+    assert result.prior_observations == 1
+
+    wide = Observation()
+    wide.R = np.zeros((1, 6))
+    wide.E = np.zeros((1, 1))
+    wide.G = np.zeros((1, 6))
+    with pytest.raises(InternalError, match="coordinates do not match"):
+        search_local(
+            _bowl,
+            np.zeros(3),
+            np.array([0.2, 0.0, 0.0]),
+            n_images=1,
+            fmax=1.0,
+            steps=1,
+            init_data=wide,
+        )
+
+
+def test_gpdimer_packed_seed_accepts_a_frozen_atom_that_is_not_a_suffix(
+    monkeypatch,
+):
+    captured = {}
+
+    class FakeDimer:
+        def initialize(self, params, init_obs, middle, orient, cfg):
+            captured["R"] = np.array(init_obs.R, copy=True)
+            captured["G"] = np.array(init_obs.G, copy=True)
+
+        def get_gpr_model(self):
+            return None
+
+        def set_vibrational_stencil(self, mode):
+            pass
+
+        def execute(self, potential):
+            pass
+
+        def get_final_coord_of_mid_point(self):
+            return np.zeros(6)
+
+        def get_total_force_calls(self):
+            return 0
+
+        def get_iterations(self):
+            return 0
+
+        def get_final_energy(self):
+            return 0.0
+
+        def get_converged(self):
+            return False
+
+        def get_termination_reason(self):
+            return "limit"
+
+    class Chain:
+        label = "test"
+
+        def _apply_to_gpr_model(self, model):
+            pass
+
+    class Fitted:
+        n_observations = 0
+        _is_fit = False
+        chain = Chain()
+
+        def to_observation(self):
+            return _Rows(count=0)
+
+        def fit(self):
+            pass
+
+    class Atoms:
+        constraints = []
+
+        def __len__(self):
+            return 3
+
+        def copy(self):
+            return self
+
+        def get_positions(self):
+            return np.zeros((3, 3))
+
+        def set_positions(self, positions):
+            pass
+
+    packed = np.arange(6, dtype=np.float64).reshape(1, 6)
+
+    def fake_load(path):
+        rows = _Rows(count=1, cols=6)
+        rows.R = packed.copy()
+        rows.G = packed.copy() + 10.0
+        return rows
+
+    monkeypatch.setattr(
+        "gpr_optim.dimer._driver._frozen_indices", lambda atoms: np.array([0])
+    )
+    monkeypatch.setattr("gpr_optim._core.AtomicDimer", FakeDimer)
+    monkeypatch.setattr("gpr_optim._core.PotentialWrapper", lambda fn: fn)
+    monkeypatch.setattr("gpr_optim._core.load_gp_observations", fake_load)
+    monkeypatch.setattr(
+        "gpr_optim.ase_bridge.make_atoms_configuration",
+        lambda *args, **kwargs: object(),
+    )
+
+    from gpr_optim.dimer import GPDimer
+
+    dimer = GPDimer(
+        Atoms(), oracle=object(), gp=Fitted(), init_data="packed/gp-state.npz"
+    )
+    dimer.run(fmax=0.05, steps=1)
+    np.testing.assert_allclose(captured["R"], packed)
+    np.testing.assert_allclose(captured["G"], packed + 10.0)

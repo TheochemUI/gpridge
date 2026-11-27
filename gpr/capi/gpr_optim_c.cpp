@@ -5819,7 +5819,8 @@ static gpr_neb_t run_configured_local_band(
     gpr::neb::ActiveLearningSession* session_ptr = nullptr;
     if (seed != nullptr &&
         (seed->observations.R.rows() > 0 || seed->has_pair_kernel)) {
-        gpr::io::seedSession(session, *seed, seed->has_pair_kernel);
+        gpr::io::seedSession(session, *seed, seed->has_pair_kernel,
+                             initial.size());
         session_ptr = &session;
     }
     result->result =
@@ -6672,6 +6673,7 @@ int gpr_neb_result_report(gpr_neb_t result, gpr_neb_report_t* report)
     local.certified = r.force_stop_certified ? 1 : 0;
     local.index = r.index_negative;
     local.n_certificate_calls = r.force_stop_certificate_calls;
+    local.prior_observations = r.prior_observations;
     std::memcpy(report, &local, std::min(report->struct_size, sizeof(local)));
     return GPR_SUCCESS;
     GPR_CATCH

@@ -30,7 +30,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 23
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 24
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -1216,6 +1216,8 @@ module gpr_optim
     !> Oracle evaluations the certificate spent. Not part of the
     !> search count (oracle_calls_to_convergence).
     integer(c_long) :: n_certificate_calls = 0
+    !> Rows loaded from a seed (ABI 1.24). Not part of oracle_calls.
+    integer(c_int) :: prior_observations = 0
   end type
 
   !> Options of the derivative primitives (gpr_derivative_options_t,
