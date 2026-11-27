@@ -4,8 +4,10 @@
 
 // Fails every allocation of a train in turn and checks that each failed
 // train leaves the previous posterior bit-identical. Eigen allocates with
-// malloc rather than operator new, so this executable interposes the glibc
-// malloc; it is built on Linux only and holds no other test.
+// malloc rather than operator new, so this executable interposes malloc.
+// ASan aborts at startup if the hook calls __libc_malloc, so a sanitized
+// build forwards to __interceptor_malloc. It is built on Linux only and
+// holds no other test.
 
 #include <gtest/gtest.h>
 
@@ -17,6 +19,7 @@
 #include "gpr/bo/FreeEnergySurrogate.h"
 
 extern "C" void* __libc_malloc(std::size_t size);
+extern "C" void* __interceptor_malloc(std::size_t size) __attribute__((weak));
 
 namespace {
 
@@ -33,6 +36,7 @@ extern "C" void* malloc(std::size_t size)
         --g_remaining;
         ++g_counted;
     }
+    if (__interceptor_malloc != nullptr) return __interceptor_malloc(size);
     return __libc_malloc(size);
 }
 
