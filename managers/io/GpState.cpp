@@ -568,8 +568,15 @@ bool applyTrainedGpState(GaussianProcessRegression& gp,
     return true;
 }
 
-void refuseNonFiniteSeedRows(const Observation& observations)
+void refuseNonFiniteSeedRows(const Observation& observations,
+                             Eigen::Index expected_cols)
 {
+    if (observations.R.rows() > 0 && expected_cols >= 0 &&
+        observations.R.cols() != expected_cols)
+        throw std::runtime_error(
+            "gp-state.npz coordinates do not match this search (" +
+            std::to_string(observations.R.cols()) +
+            " columns, this search has " + std::to_string(expected_cols) + ")");
     int kept = 0;
     int dropped = 0;
     for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
@@ -617,20 +624,12 @@ int seedSession(neb::ActiveLearningSession& session,
                 Eigen::Index expected_cols)
 {
     const auto& observations = state.observations;
-    if (observations.R.rows() > 0 && expected_cols >= 0 &&
-        observations.R.cols() != expected_cols)
-        throw std::runtime_error(
-            "gp-state.npz coordinates do not match this search (" +
-            std::to_string(observations.R.cols()) +
-            " columns, this search has " + std::to_string(expected_cols) + ")");
+    Eigen::Index width = expected_cols;
     if (observations.R.rows() > 0 && session.training_obs.R.rows() > 0 &&
-        observations.R.cols() != session.training_obs.R.cols())
-        throw std::runtime_error(
-            "gp-state.npz coordinates do not match this search (" +
-            std::to_string(observations.R.cols()) +
-            " columns, this search has " +
-            std::to_string(session.training_obs.R.cols()) + ")");
-    refuseNonFiniteSeedRows(observations);
+        observations.R.cols() != session.training_obs.R.cols() &&
+        (expected_cols < 0 || observations.R.cols() == expected_cols))
+        width = session.training_obs.R.cols();
+    refuseNonFiniteSeedRows(observations, width);
     const int kept = static_cast<int>(observations.R.rows());
     for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
         const Eigen::VectorXd positions = observations.R.row(row).transpose();
@@ -648,9 +647,10 @@ int seedSession(neb::ActiveLearningSession& session,
                 if (!applyTrainedGpState(gp, state, atoms, require_identity)) {
                     std::cerr << "saved GP kernel does not match this search; "
                                  "seed observations were loaded\n";
-                    return;
+                    return false;
                 }
                 if (training.R.rows() > 0) gp.updateModelWithFullData(training);
+                return true;
             });
     }
     return kept;

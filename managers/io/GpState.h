@@ -56,9 +56,11 @@ bool applyTrainedGpState(GaussianProcessRegression& gp,
                          const AtomsConfiguration& atoms,
                          bool require_identity);
 
-/// Refuse a seed that contains a non-finite row. The message names how
-/// many rows would have been kept and how many were dropped.
-void refuseNonFiniteSeedRows(const Observation& observations);
+/// Refuse a seed whose rows are non-finite, the wrong length, or a
+/// different width from this search. expected_cols < 0 skips the width
+/// check. The message names how many rows would have been kept.
+void refuseNonFiniteSeedRows(const Observation& observations,
+                             Eigen::Index expected_cols = -1);
 
 /// Copy seed rows into the session. They are prior data: append does not
 /// count an oracle call. The hook installs hyperparameters once the

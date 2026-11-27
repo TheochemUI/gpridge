@@ -323,19 +323,23 @@ class GPDimer(ObservableDriver):
             full_G = np.asarray(full.G)
             width = int(full_R.shape[1])
             # gprd stores one column per moving coordinate. A full-system
-            # table still lines up when every atom is present.
+            # table still lines up when every atom is present. Any other
+            # width is handed to AtomicDimer.initialize, which refuses it
+            # with the same error as every other seed entry.
             if width == 3 * n_moving:
                 cols = np.arange(width)
             elif width == 3 * n_atoms:
                 cols = (3 * moving[:, None] + np.arange(3)).reshape(-1)
             else:
-                raise ValueError(
-                    f"seed coordinates have {width} columns; this search has "
-                    f"{3 * n_moving} moving coordinates"
-                )
-            init_obs.R = np.ascontiguousarray(full_R[:, cols])
-            init_obs.E = np.asarray(full.E).reshape(-1, 1)
-            init_obs.G = np.ascontiguousarray(full_G[:, cols])
+                cols = None
+            if cols is None:
+                init_obs.R = np.ascontiguousarray(full_R)
+                init_obs.E = np.asarray(full.E).reshape(-1, 1)
+                init_obs.G = np.ascontiguousarray(full_G)
+            else:
+                init_obs.R = np.ascontiguousarray(full_R[:, cols])
+                init_obs.E = np.asarray(full.E).reshape(-1, 1)
+                init_obs.G = np.ascontiguousarray(full_G[:, cols])
         else:
             init_obs.R = np.zeros((0, 3 * n_moving), dtype=np.float64)
             init_obs.E = np.zeros((0, 1), dtype=np.float64)

@@ -2,13 +2,17 @@
 // Copyright (c) gpridge developers
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "../../../gpr/AtomicDimer.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/neb/Session.h"
 #include "../../../managers/io/GpState.h"
@@ -76,6 +80,82 @@ std::vector<unsigned char> fileBytes(const std::filesystem::path& path)
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in),
             std::istreambuf_iterator<char>()};
+}
+
+std::uint32_t zipCrc(const unsigned char* data, std::uint32_t count)
+{
+    std::uint32_t crc = 0xffffffffu;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        crc ^= data[i];
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+    }
+    return ~crc;
+}
+
+void writeLe32(std::vector<unsigned char>& bytes, std::size_t at,
+               std::uint32_t value)
+{
+    for (int shift = 0; shift < 32; shift += 8)
+        bytes[at + static_cast<std::size_t>(shift / 8)] =
+            static_cast<unsigned char>((value >> shift) & 0xffu);
+}
+
+std::uint32_t readLe32(const std::vector<unsigned char>& bytes, std::size_t at)
+{
+    return static_cast<std::uint32_t>(bytes[at]) |
+           (static_cast<std::uint32_t>(bytes[at + 1]) << 8) |
+           (static_cast<std::uint32_t>(bytes[at + 2]) << 16) |
+           (static_cast<std::uint32_t>(bytes[at + 3]) << 24);
+}
+
+std::uint16_t readLe16(const std::vector<unsigned char>& bytes, std::size_t at)
+{
+    return static_cast<std::uint16_t>(
+        bytes[at] | (static_cast<unsigned>(bytes[at + 1]) << 8));
+}
+
+// E.npy of twoRows() is shaped (2, 1). Swapping that text for (1, 2) keeps
+// the payload length; the local and central CRCs have to move with it.
+bool patchEnergyShape(std::vector<unsigned char>& bytes)
+{
+    const std::string from = "(2, 1)";
+    const std::string to = "(1, 2)";
+    bool patched = false;
+    std::uint32_t crc = 0;
+    std::size_t at = 0;
+    while (at + 30 <= bytes.size() && readLe32(bytes, at) == 0x04034b50u) {
+        const auto name_len = readLe16(bytes, at + 26);
+        const auto extra = readLe16(bytes, at + 28);
+        const auto size = readLe32(bytes, at + 18);
+        const std::size_t data =
+            at + 30 + static_cast<std::size_t>(name_len) + extra;
+        if (data + size > bytes.size()) return false;
+        const std::string name(
+            reinterpret_cast<const char*>(bytes.data() + at + 30), name_len);
+        if (name == "E.npy") {
+            auto start = bytes.begin() + static_cast<std::ptrdiff_t>(data);
+            auto end = start + static_cast<std::ptrdiff_t>(size);
+            auto found = std::search(start, end, from.begin(), from.end());
+            if (found == end) return false;
+            std::copy(to.begin(), to.end(), found);
+            crc = zipCrc(bytes.data() + data, size);
+            writeLe32(bytes, at + 14, crc);
+            patched = true;
+        }
+        at = data + size;
+    }
+    if (!patched) return false;
+    while (at + 46 <= bytes.size() && readLe32(bytes, at) == 0x02014b50u) {
+        const auto name_len = readLe16(bytes, at + 28);
+        const auto extra = readLe16(bytes, at + 30);
+        const auto comment = readLe16(bytes, at + 32);
+        const std::string name(
+            reinterpret_cast<const char*>(bytes.data() + at + 46), name_len);
+        if (name == "E.npy") writeLe32(bytes, at + 16, crc);
+        at += 46 + static_cast<std::size_t>(name_len) + extra + comment;
+    }
+    return true;
 }
 
 }  // namespace
@@ -231,4 +311,85 @@ TEST(GpState, EmptyObservationsRoundTripBesideAFittedKernel)
     EXPECT_EQ(loaded.observations.R.cols(), loaded.observations.G.cols());
     EXPECT_TRUE(loaded.has_pair_kernel);
     EXPECT_DOUBLE_EQ(loaded.magn_sigma2, 2.0);
+}
+
+TEST(GpState, DimerInitializeRefusesABadSeedRow)
+{
+    auto refuse = [](const gpr::Observation& rows, const char* expected) {
+        gpr::InputParameters parameters;
+        parameters.dimer_sep.value = 0.01;
+        parameters.T_anglerot_init.value = 0.0873;
+        parameters.T_anglerot_gp.value = 0.01;
+        gpr::Observation middle;
+        middle.R.resize(1, 6);
+        middle.R.setZero();
+        gpr::Coord orientation(1, 6);
+        orientation.setZero();
+        orientation(0, 0) = 1.0;
+        gpr::AtomsConfiguration atoms;
+        atmd::AtomicDimer dimer;
+        bool refused = false;
+        try {
+            dimer.initialize(parameters, rows, middle, orientation, atoms);
+        } catch (const std::runtime_error& error) {
+            refused =
+                std::string(error.what()).find(expected) != std::string::npos;
+        }
+        EXPECT_TRUE(refused) << expected;
+    };
+
+    gpr::Observation nonfinite;
+    nonfinite.R.resize(1, 6);
+    nonfinite.E.resize(1, 1);
+    nonfinite.G.resize(1, 6);
+    nonfinite.R.setZero();
+    nonfinite.G.setZero();
+    nonfinite.E(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    refuse(nonfinite, "non-finite");
+
+    gpr::Observation short_row;
+    short_row.R.resize(1, 6);
+    short_row.E.resize(1, 1);
+    short_row.G.resize(1, 3);
+    short_row.R.setZero();
+    short_row.G.setZero();
+    short_row.E.setZero();
+    refuse(short_row, "dropped 1");
+
+    gpr::Observation wide;
+    wide.R.resize(1, 4);
+    wide.E.resize(1, 1);
+    wide.G.resize(1, 4);
+    wide.R.setZero();
+    wide.G.setZero();
+    wide.E.setZero();
+    refuse(wide, "coordinates do not match");
+}
+
+TEST(GpState, MismatchedObservationShapeIsRefused)
+{
+    auto atoms = atomsWithCutoff(4.0, 0.2);
+    gpr::GaussianProcessRegression gp;
+    initialize(gp, atoms);
+    const auto path = std::filesystem::path(::testing::TempDir()) /
+                      "gp-state-shape-mismatch.npz";
+    std::filesystem::remove(path);
+    gpr::io::saveTrainedGpState(path.string(), gp, twoRows(), atoms);
+    auto bytes = fileBytes(path);
+    ASSERT_TRUE(patchEnergyShape(bytes));
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(out);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    }
+    bool refused = false;
+    try {
+        (void)gpr::io::loadTrainedGpState(path.string());
+    } catch (const std::runtime_error& error) {
+        refused = std::string(error.what())
+                      .find("gp-state.npz observations do not match") !=
+                  std::string::npos;
+    }
+    EXPECT_TRUE(refused);
 }
