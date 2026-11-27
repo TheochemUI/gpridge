@@ -1,0 +1,28 @@
+diff --git a/CppCore/meson.build b/CppCore/meson.build
+--- a/CppCore/meson.build
++++ b/CppCore/meson.build
+@@ -797,22 +797,13 @@
+             capnp_rpc_dep,
+             ptlrpc_dep,
+         ] + fortran_rt_deps
+-        _classical_whole = [lennard_jones, morse, zbl, model_pots]
+-        if has_cbe
+-            _classical_whole += [cbe_pot]
+-        endif
+-        if has_water
+-            _classical_whole += [water_pots]
+-        endif
+-        if has_fortran
+-            _classical_whole += [cuh2, fortran_pots, fortran_kernels]
+-        endif
++        # These archives are already inside librgpot. Linking them again
++        # emits a second rgpot::LJPot typeinfo and ASan aborts on ODR.
+         classical_engine = shared_library(
+             'classical_engine',
+             [_engine_common, files('rgpot/engine/ClassicalEngine.cc')],
+             dependencies: _engine_deps,
+             link_with: [rgpot],
+-            link_whole: _classical_whole,
+             cpp_args: _engine_args,
+             include_directories: _incdirs,
+             gnu_symbol_visibility: 'default',
