@@ -940,7 +940,7 @@ TEST(UnifiedConfigMessage, ReadsTheGprdParamsRootsAsLegacyDimerInput)
 }
 
 // params.capnp has had one data word in every revision, and from the 20
-// pointers of its first up to the current 23. Those roots are read as
+// pointers of its first up to the current 24. Those roots are read as
 // params.capnp. A root with fewer pointers, or with another data section,
 // is refused.
 TEST(UnifiedConfigMessage, ReadsTheParamsRootsAsUnifiedInput)
@@ -950,7 +950,7 @@ TEST(UnifiedConfigMessage, ReadsTheParamsRootsAsUnifiedInput)
     unified.setSeed(17);
     unified.initRunSelector().setIDist(5);
     unified.getMethod().initNeb().setNImages(9);
-    for (const std::uint16_t pointers: {20, 21, 22, 23}) {
+    for (const std::uint16_t pointers: {20, 21, 22, 23, 24}) {
         const auto path = writeRootOfSize(content, 1, pointers);
         {
             gpr::io::UnifiedConfigMessage reader(path);
@@ -970,6 +970,7 @@ TEST(UnifiedConfigMessage, ReadsTheParamsRootsAsUnifiedInput)
           {1, 16},
           {0, 20},
           {2, 20},
+          {2, 23},
           {50, 22}}) {
         const auto path = writeRootOfSize(content, data_words, pointers);
         const auto error = loadError(path);
@@ -991,8 +992,8 @@ TEST(UnifiedConfigMessage, ChecksTheSchemaVersionOfANewerParamsRoot)
     for (const auto& [data_words, pointers]:
          {std::pair<std::uint16_t, std::uint16_t>{1, 24},
           {1, 40},
-          {2, 23},
-          {2, 24}}) {
+          {2, 24},
+          {2, 40}}) {
         const auto path = writeRootOfSize(content, data_words, pointers);
         const auto error = loadError(path);
         EXPECT_NE(error.find("schema version"), std::string::npos)
