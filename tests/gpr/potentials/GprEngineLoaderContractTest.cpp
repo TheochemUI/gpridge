@@ -35,8 +35,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-#include <utility>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gpr/capi/gpr_optim_c.h"
@@ -281,8 +281,8 @@ TEST_F(GprEngineLoaderContract, ExportsGenericEngineAbiStampAndCompatibility)
 {
     using stamp_fn = RgpotEngineAbiStamp (*)();
     using compat_fn = int (*)(const RgpotEngineAbiStamp*);
-    auto stamp_sym =
-        reinterpret_cast<stamp_fn>(dlsym(suite_handle_, "rgpot_engine_abi_stamp"));
+    auto stamp_sym = reinterpret_cast<stamp_fn>(
+        dlsym(suite_handle_, "rgpot_engine_abi_stamp"));
     auto compat_sym = reinterpret_cast<compat_fn>(
         dlsym(suite_handle_, "rgpot_engine_abi_compatible"));
     ASSERT_NE(stamp_sym, nullptr);
@@ -338,8 +338,8 @@ TEST_F(GprEngineLoaderContract, ExportsGenericEngineAbiStampAndCompatibility)
         reinterpret_cast<caps_fn>(dlsym(suite_handle_, "rgpot_engine_caps"));
     auto name_sym =
         reinterpret_cast<name_fn>(dlsym(suite_handle_, "rgpot_engine_name"));
-    auto version_sym =
-        reinterpret_cast<version_fn>(dlsym(suite_handle_, "rgpot_engine_version"));
+    auto version_sym = reinterpret_cast<version_fn>(
+        dlsym(suite_handle_, "rgpot_engine_version"));
     auto digest_sym = reinterpret_cast<digest_fn>(
         dlsym(suite_handle_, "rgpot_engine_model_digest"));
     auto threads_sym = reinterpret_cast<threads_fn>(
@@ -352,13 +352,14 @@ TEST_F(GprEngineLoaderContract, ExportsGenericEngineAbiStampAndCompatibility)
         dlsym(suite_handle_, "rgpot_engine_copy_orbitals"));
     auto neighbor_options_sym = reinterpret_cast<neighbor_options_fn>(
         dlsym(suite_handle_, "rgpot_engine_neighbor_options"));
-    auto hvp_sym = reinterpret_cast<hvp_fn>(dlsym(suite_handle_, "rgpot_engine_hvp"));
+    auto hvp_sym =
+        reinterpret_cast<hvp_fn>(dlsym(suite_handle_, "rgpot_engine_hvp"));
     auto last_error_sym = reinterpret_cast<last_error_fn>(
         dlsym(suite_handle_, "rgpot_engine_last_error"));
-    auto create_sym =
-        reinterpret_cast<create_fn>(dlsym(suite_handle_, "rgpot_engine_create"));
-    auto destroy_sym =
-        reinterpret_cast<destroy_fn>(dlsym(suite_handle_, "rgpot_engine_destroy"));
+    auto create_sym = reinterpret_cast<create_fn>(
+        dlsym(suite_handle_, "rgpot_engine_create"));
+    auto destroy_sym = reinterpret_cast<destroy_fn>(
+        dlsym(suite_handle_, "rgpot_engine_destroy"));
 
     ASSERT_NE(caps_sym, nullptr);
     ASSERT_NE(name_sym, nullptr);
@@ -449,6 +450,7 @@ TEST_F(GprEngineLoaderContract, AcceptsTheInterimGateConfig)
     auto destroy = reinterpret_cast<destroy_fn>(
         dlsym(suite_handle_, "rgpot_engine_destroy"));
     ASSERT_NE(create, nullptr);
+    ASSERT_NE(destroy, nullptr);
 
     RgpotEngineGprGate gate{};
     gate.magic = RGPOT_ENGINE_GPR_GATE_MAGIC;
@@ -1143,8 +1145,9 @@ TEST(GprEngineResidualPrior,
         const double q = 2.0;
         double e_out = 0.0;
         double f_out = 0.0;
-        EXPECT_EQ(eng->forceBatch(1, 5, &q, z, nullptr, &f_out, &e_out, nullptr),
-                  RGPOT_ENGINE_ERR_EVAL);
+        EXPECT_EQ(
+            eng->forceBatch(1, 5, &q, z, nullptr, &f_out, &e_out, nullptr),
+            RGPOT_ENGINE_ERR_EVAL);
         EXPECT_NE(eng->lastError().find("non-finite energy"), std::string::npos)
             << eng->lastError();
 
@@ -1190,12 +1193,11 @@ TEST(GprEngineResidualPrior,
                                       1.79e308),
             err);
         ASSERT_NE(eng_hess, nullptr) << err;
-        ASSERT_EQ(
-            eng_hess->hint(
-                makeLearnHint1d({-0.2, 0.0, 0.2}, {8.0e306, 0.0, 8.0e306},
-                                {-8.0e307, 0.0, 8.0e307}),
-                err),
-            RGPOT_ENGINE_OK)
+        ASSERT_EQ(eng_hess->hint(
+                      makeLearnHint1d({-0.2, 0.0, 0.2}, {8.0e306, 0.0, 8.0e306},
+                                      {-8.0e307, 0.0, 8.0e307}),
+                      err),
+                  RGPOT_ENGINE_OK)
             << err;
         const double q0 = 0.0;
         double h_val = 0.0;
@@ -1386,18 +1388,17 @@ TEST(GprEngineResidualPrior, SurrogateForceReportsPredictiveVariance)
     void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
     ASSERT_NE(handle, nullptr) << dlerror();
 
-    using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
-                                          std::size_t);
+    using create_fn =
+        RgpotEnginePot* (*)(const void*, std::size_t, char*, std::size_t);
     using destroy_fn = void (*)(RgpotEnginePot*);
-    using hint_fn = int (*)(RgpotEnginePot*, const void*, std::size_t, char*,
-                            std::size_t);
+    using hint_fn =
+        int (*)(RgpotEnginePot*, const void*, std::size_t, char*, std::size_t);
     using force_fn = int (*)(RgpotEnginePot*, long, const double*, const int*,
                              double*, double*, double*, const double*,
                              rgpot_engine_coord_transform, void*);
-    using batch_fn = int (*)(RgpotEnginePot*, long, long, const double*,
-                             const int*, double*, double*, double*,
-                             const double*, rgpot_engine_coord_transform,
-                             void*);
+    using batch_fn = int (*)(
+        RgpotEnginePot*, long, long, const double*, const int*, double*,
+        double*, double*, const double*, rgpot_engine_coord_transform, void*);
     using var_fn = int (*)(RgpotEnginePot*, long, long, const double*,
                            std::size_t, const int*, double*, std::size_t,
                            double*, std::size_t, const double*);
@@ -1406,19 +1407,19 @@ TEST(GprEngineResidualPrior, SurrogateForceReportsPredictiveVariance)
 
     auto create =
         reinterpret_cast<create_fn>(dlsym(handle, "rgpot_engine_create"));
-    auto destroy = reinterpret_cast<destroy_fn>(
-        dlsym(handle, "rgpot_engine_destroy"));
+    auto destroy =
+        reinterpret_cast<destroy_fn>(dlsym(handle, "rgpot_engine_destroy"));
     auto hint = reinterpret_cast<hint_fn>(dlsym(handle, "rgpot_engine_hint"));
     auto force =
         reinterpret_cast<force_fn>(dlsym(handle, "rgpot_engine_force"));
-    auto batch = reinterpret_cast<batch_fn>(
-        dlsym(handle, "rgpot_engine_force_batch"));
+    auto batch =
+        reinterpret_cast<batch_fn>(dlsym(handle, "rgpot_engine_force_batch"));
     auto variance = reinterpret_cast<var_fn>(
         dlsym(handle, "rgpot_engine_predict_variance_checked"));
-    auto set_callbacks = reinterpret_cast<cb_fn>(
-        dlsym(handle, "rgpot_engine_set_callbacks"));
-    auto last_error = reinterpret_cast<err_fn>(
-        dlsym(handle, "rgpot_engine_last_error"));
+    auto set_callbacks =
+        reinterpret_cast<cb_fn>(dlsym(handle, "rgpot_engine_set_callbacks"));
+    auto last_error =
+        reinterpret_cast<err_fn>(dlsym(handle, "rgpot_engine_last_error"));
     ASSERT_NE(create, nullptr);
     ASSERT_NE(destroy, nullptr);
     ASSERT_NE(hint, nullptr);
@@ -1524,10 +1525,10 @@ TEST(GprEngineResidualPrior, SurrogateForceReportsPredictiveVariance)
         << guard.error();
     double checked_e[2] = {-1.0, -1.0};
     std::vector<double> checked_bg(2 * d, -1.0);
-    ASSERT_EQ(variance(guard.pot, 2, 2, queries.data(), queries.size(), z,
-                       checked_e, 2, checked_bg.data(), checked_bg.size(),
-                       nullptr),
-              RGPOT_ENGINE_OK)
+    ASSERT_EQ(
+        variance(guard.pot, 2, 2, queries.data(), queries.size(), z, checked_e,
+                 2, checked_bg.data(), checked_bg.size(), nullptr),
+        RGPOT_ENGINE_OK)
         << guard.error();
     EXPECT_GT(v_many[0], 0.0);
     EXPECT_GT(v_many[1], 0.0);
@@ -1551,8 +1552,7 @@ TEST(GprEngineResidualPrior, RejectsANonFiniteResidual)
     }
     std::string err;
     auto energy = pot::EnginePotential::open(
-        path,
-        makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -2.0),
+        path, makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -2.0),
         err);
     ASSERT_NE(energy, nullptr) << err;
     EXPECT_EQ(energy->hint(makeLearnHint1d({1.0e200}, {0.0}, {0.0}), err),
@@ -1682,8 +1682,7 @@ TEST(GprEngineResidualPrior, ResidualFitFiresOnModelUpdate)
     }
     std::string err;
     auto eng = pot::EnginePotential::open(
-        path,
-        makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -2.0),
+        path, makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -2.0),
         err);
     ASSERT_NE(eng, nullptr) << err;
     const std::vector<double> xs = {-0.2, 0.0, 0.2};
@@ -1700,16 +1699,14 @@ TEST(GprEngineResidualPrior, ResidualFitFiresOnModelUpdate)
     const int z[5] = {1, 1, 1, 1, 1};
     const double q = 0.05;
     double h = 0.0;
-    ASSERT_EQ(eng->hessianChecked(5, &q, 1, z, &h, 1, nullptr),
-              RGPOT_ENGINE_OK)
+    ASSERT_EQ(eng->hessianChecked(5, &q, 1, z, &h, 1, nullptr), RGPOT_ENGINE_OK)
         << eng->lastError();
     EXPECT_EQ(heard.first, 1);
     EXPECT_EQ(heard.second, 1u);
     ASSERT_EQ(eng->hint(makeLearnHint1d({0.4}, {-0.1}, {-0.5}), err),
               RGPOT_ENGINE_OK)
         << err;
-    ASSERT_EQ(eng->hessianChecked(5, &q, 1, z, &h, 1, nullptr),
-              RGPOT_ENGINE_OK)
+    ASSERT_EQ(eng->hessianChecked(5, &q, 1, z, &h, 1, nullptr), RGPOT_ENGINE_OK)
         << eng->lastError();
     EXPECT_EQ(heard.first, 2);
     EXPECT_EQ(heard.second, 2u);
@@ -1746,8 +1743,8 @@ TEST(GprEngineResidualPrior, WrapCarriesSurrogateVarianceAndExactOracleZeros)
         double e = 0.0;
         double energy_noise = -1.0;
         double force_noise = -1.0;
-        wrapper.forceWithUncertainty(2, x, z, f, &e, &energy_noise, &force_noise,
-                                     nullptr);
+        wrapper.forceWithUncertainty(2, x, z, f, &e, &energy_noise,
+                                     &force_noise, nullptr);
         EXPECT_DOUBLE_EQ(energy_noise, 0.0);
         EXPECT_DOUBLE_EQ(force_noise, 0.0);
     }
@@ -2007,12 +2004,12 @@ struct OverflowEngine {
             err = dlerror();
             return false;
         }
-        using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
-                                              std::size_t);
+        using create_fn =
+            RgpotEnginePot* (*)(const void*, std::size_t, char*, std::size_t);
         auto create =
             reinterpret_cast<create_fn>(dlsym(handle, "rgpot_engine_create"));
-        destroy = reinterpret_cast<destroy_fn>(
-            dlsym(handle, "rgpot_engine_destroy"));
+        destroy =
+            reinterpret_cast<destroy_fn>(dlsym(handle, "rgpot_engine_destroy"));
         hint = reinterpret_cast<hint_fn>(dlsym(handle, "rgpot_engine_hint"));
         batch = reinterpret_cast<batch_fn>(
             dlsym(handle, "rgpot_engine_force_batch"));
@@ -2105,4 +2102,418 @@ TEST(GprEngineResidualPrior, RejectsOverflowingVarianceBatch)
                            &var_e, static_cast<std::size_t>(kOverflowSystems),
                            &var_g, x.size(), nullptr),
               RGPOT_ENGINE_ERR_INVALID);
+}
+
+namespace {
+
+struct ScriptedOracle {
+    double energy = 0.0;
+    double force = 0.0;
+    int calls = 0;
+};
+
+int scriptedOracle(void* ctx, long, const double*, const int*, double* forces,
+                   double* energy, const double*)
+{
+    auto* script = static_cast<ScriptedOracle*>(ctx);
+    ++script->calls;
+    if (energy != nullptr) *energy = script->energy;
+    if (forces != nullptr) *forces = script->force;
+    return 0;
+}
+
+struct CartWalk {
+    std::size_t cart = 0;
+    int transforms = 0;
+    int oracles = 0;
+    double transform_sum[2] = {};
+    double seen_coord[2] = {};
+    bool padding_zero = true;
+    bool saw_marker = true;
+    std::ptrdiff_t transform_stride = -1;
+    std::ptrdiff_t position_stride = -1;
+    std::ptrdiff_t force_stride = -1;
+    double* transform_pos0 = nullptr;
+    const double* oracle_pos0 = nullptr;
+    double* oracle_force0 = nullptr;
+    double marker = 3.0;
+};
+
+int cartTransform(void* user, long nAtoms, double* positions, double*)
+{
+    auto* walk = static_cast<CartWalk*>(user);
+    const auto cart = static_cast<std::size_t>(nAtoms) * 3;
+    walk->cart = cart;
+    double sum = 0.0;
+    for (std::size_t i = 0; i < cart; ++i) {
+        sum += positions[i];
+        if (i != 0 && positions[i] != 0.0) walk->padding_zero = false;
+    }
+    if (walk->transforms < 2) walk->transform_sum[walk->transforms] = sum;
+    if (walk->transforms == 0) walk->transform_pos0 = positions;
+    if (walk->transforms == 1 && walk->transform_pos0 != nullptr) {
+        walk->transform_stride = positions - walk->transform_pos0;
+    }
+    positions[cart - 1] = walk->marker;
+    ++walk->transforms;
+    return 0;
+}
+
+int cartOracle(void* ctx, long nAtoms, const double* positions, const int*,
+               double* forces, double* energy, const double*)
+{
+    auto* walk = static_cast<CartWalk*>(ctx);
+    const auto cart = static_cast<std::size_t>(nAtoms) * 3;
+    const int call = walk->oracles;
+    if (call < 2) {
+        walk->seen_coord[call] = positions[0];
+        // The transform leaves a marker in the last slot. Everything
+        // between the packed coordinate and that slot stays the padding.
+        for (std::size_t i = 1; i + 1 < cart; ++i) {
+            if (positions[i] != 0.0) walk->padding_zero = false;
+        }
+        if (positions[cart - 1] != walk->marker) walk->saw_marker = false;
+    }
+    if (call == 0) {
+        walk->oracle_pos0 = positions;
+        walk->oracle_force0 = forces;
+    }
+    if (call == 1 && walk->oracle_pos0 != nullptr) {
+        walk->position_stride = positions - walk->oracle_pos0;
+    }
+    if (call == 1 && walk->oracle_force0 != nullptr && forces != nullptr) {
+        walk->force_stride = forces - walk->oracle_force0;
+    }
+    if (forces != nullptr) {
+        for (std::size_t i = 0; i < cart; ++i) {
+            forces[i] =
+                1.25 + static_cast<double>(call) + static_cast<double>(i);
+        }
+    }
+    if (energy != nullptr) *energy = 0.05;
+    ++walk->oracles;
+    return 0;
+}
+
+}  // namespace
+
+TEST(GprEngineResidualPrior, RejectsNonFiniteOracleSamples)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    struct Case {
+        const char* name;
+        bool hill;
+        bool batch;
+        bool null_forces;
+        double energy;
+        double force;
+        const char* message;
+    };
+    const Case cases[] = {
+        {"hill energy", true, false, false, nan, 1.0,
+         "gpr engine: oracle energy is not finite"},
+        {"hill energy null forces", true, false, true, nan, 1.0,
+         "gpr engine: oracle energy is not finite"},
+        {"hill force", true, false, false, 0.2, nan,
+         "gpr engine: oracle force is not finite"},
+        {"hill batch energy", true, true, false, inf, 1.0,
+         "gpr engine: oracle energy is not finite"},
+        {"hill batch null forces", true, true, true, nan, 1.0,
+         "gpr engine: oracle energy is not finite"},
+        {"hill batch force", true, true, false, 0.2, inf,
+         "gpr engine: oracle force is not finite"},
+        {"saddle energy", false, false, false, inf, 1.0,
+         "gpr engine: oracle energy is not finite"},
+        {"saddle null forces", false, false, true, inf, 1.0,
+         "gpr engine: oracle energy is not finite"},
+        {"saddle force", false, false, false, 1.0, nan,
+         "gpr engine: oracle force is not finite"},
+        {"saddle batch energy", false, true, false, nan, -0.4,
+         "gpr engine: oracle energy is not finite"},
+        {"saddle batch null forces", false, true, true, inf, 1.0,
+         "gpr engine: oracle energy is not finite"},
+        {"saddle batch force", false, true, false, 0.2, nan,
+         "gpr engine: oracle force is not finite"},
+    };
+
+    const int z[5] = {1, 1, 1, 1, 1};
+    const double x = 0.2;
+    const double xb[2] = {0.2, -0.3};
+    for (const auto& c: cases) {
+        SCOPED_TRACE(c.name);
+        auto header = makeResidualPriorHeader1d();
+        header.hill_policy = c.hill ? RGPOT_GPR_HILL_TRUE : RGPOT_GPR_HILL_GP;
+        std::string err;
+        auto eng = pot::EnginePotential::open(
+            path, makeResidualPriorConfig1d(header, 0.0, -2.0), err);
+        ASSERT_NE(eng, nullptr) << err;
+        if (c.hill) {
+            ASSERT_EQ(eng->hint(phaseHint(RGPOT_GPR_PHASE_HILL), err),
+                      RGPOT_ENGINE_OK)
+                << err;
+        }
+        ScriptedOracle bad{c.energy, c.force, 0};
+        RgpotEngineCallbacks cb{};
+        cb.ctx = &bad;
+        cb.oracle = scriptedOracle;
+        ASSERT_EQ(eng->setCallbacks(cb), RGPOT_ENGINE_OK);
+
+        double var = 4.5;
+        double vars[2] = {4.5, 4.5};
+        double f = 9.0;
+        double fb[2] = {9.0, 9.0};
+        double e = 0.0;
+        double eb[2] = {0.0, 0.0};
+        const int status =
+            c.batch ? eng->forceBatch(2, 5, xb, z, nullptr,
+                                      c.null_forces ? nullptr : fb, eb, vars)
+                    : eng->force(5, &x, z, nullptr,
+                                 c.null_forces ? nullptr : &f, &e, &var);
+        EXPECT_EQ(status, RGPOT_ENGINE_ERR_INVALID);
+        EXPECT_EQ(eng->lastError(), c.message);
+        EXPECT_EQ(eng->lastError().find("learn_points"), std::string::npos);
+        EXPECT_DOUBLE_EQ(var, 4.5);
+        EXPECT_DOUBLE_EQ(vars[0], 4.5);
+        EXPECT_DOUBLE_EQ(vars[1], 4.5);
+        if (!c.null_forces) {
+            EXPECT_DOUBLE_EQ(f, 9.0);
+            EXPECT_DOUBLE_EQ(fb[0], 9.0);
+            EXPECT_DOUBLE_EQ(fb[1], 9.0);
+        }
+        RgpotEngineGprStats st{};
+        ASSERT_EQ(eng->gprStats(st), RGPOT_ENGINE_OK);
+        EXPECT_EQ(st.true_energy_calls, 0u);
+        EXPECT_EQ(st.observations, 0u);
+
+        ScriptedOracle good{0.2, -0.4, 0};
+        cb.ctx = &good;
+        ASSERT_EQ(eng->setCallbacks(cb), RGPOT_ENGINE_OK);
+        double ok_var = -1.0;
+        double ok_f = 0.0;
+        double ok_e = 0.0;
+        EXPECT_EQ(eng->force(5, &x, z, nullptr, &ok_f, &ok_e, &ok_var),
+                  RGPOT_ENGINE_OK)
+            << eng->lastError();
+        EXPECT_DOUBLE_EQ(ok_var, 0.0);
+        EXPECT_DOUBLE_EQ(ok_e, 0.2);
+        EXPECT_DOUBLE_EQ(ok_f, -0.4);
+        EXPECT_EQ(good.calls, 1);
+        ASSERT_EQ(eng->gprStats(st), RGPOT_ENGINE_OK);
+        EXPECT_EQ(st.true_energy_calls, 1u);
+        EXPECT_EQ(st.observations, c.hill ? 0u : 1u);
+    }
+}
+
+TEST(GprEngineResidualPrior, MissingOracleIsNotFatal)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    std::string err;
+    auto eng = pot::EnginePotential::open(
+        path, makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -2.0),
+        err);
+    ASSERT_NE(eng, nullptr) << err;
+
+    const int z[5] = {1, 1, 1, 1, 1};
+    const double x = 0.2;
+    double e = 0.0;
+    double f = 9.0;
+    double var = 4.5;
+    EXPECT_EQ(eng->force(5, &x, z, nullptr, &f, &e, &var),
+              RGPOT_ENGINE_ERR_INVALID);
+    EXPECT_NE(eng->lastError().find("no oracle"), std::string::npos)
+        << eng->lastError();
+    EXPECT_DOUBLE_EQ(var, 4.5);
+    EXPECT_DOUBLE_EQ(f, 9.0);
+
+    const double xb[2] = {0.2, -0.3};
+    double eb[2] = {0.0, 0.0};
+    double fb[2] = {9.0, 9.0};
+    double vb[2] = {4.5, 4.5};
+    EXPECT_EQ(eng->forceBatch(2, 5, xb, z, nullptr, fb, eb, vb),
+              RGPOT_ENGINE_ERR_INVALID);
+    EXPECT_NE(eng->lastError().find("no oracle"), std::string::npos)
+        << eng->lastError();
+    EXPECT_DOUBLE_EQ(vb[0], 4.5);
+    EXPECT_DOUBLE_EQ(vb[1], 4.5);
+    EXPECT_DOUBLE_EQ(fb[0], 9.0);
+    EXPECT_DOUBLE_EQ(fb[1], 9.0);
+
+    ScriptedOracle good{0.2, -0.4, 0};
+    RgpotEngineCallbacks cb{};
+    cb.ctx = &good;
+    cb.oracle = scriptedOracle;
+    ASSERT_EQ(eng->setCallbacks(cb), RGPOT_ENGINE_OK);
+    var = -1.0;
+    EXPECT_EQ(eng->force(5, &x, z, nullptr, &f, &e, &var), RGPOT_ENGINE_OK)
+        << eng->lastError();
+    EXPECT_DOUBLE_EQ(var, 0.0);
+    EXPECT_DOUBLE_EQ(e, 0.2);
+    EXPECT_DOUBLE_EQ(f, -0.4);
+    EXPECT_EQ(good.calls, 1);
+}
+
+TEST(GprEngineResidualPrior, CallbackScratchIsCartesian)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+    ASSERT_NE(handle, nullptr) << dlerror();
+
+    using create_fn =
+        RgpotEnginePot* (*)(const void*, std::size_t, char*, std::size_t);
+    using destroy_fn = void (*)(RgpotEnginePot*);
+    using force_fn = int (*)(RgpotEnginePot*, long, const double*, const int*,
+                             double*, double*, double*, const double*,
+                             rgpot_engine_coord_transform, void*);
+    using batch_fn = int (*)(
+        RgpotEnginePot*, long, long, const double*, const int*, double*,
+        double*, double*, const double*, rgpot_engine_coord_transform, void*);
+    using cb_fn = int (*)(RgpotEnginePot*, const RgpotEngineCallbacks*);
+    using err_fn = std::size_t (*)(const RgpotEnginePot*, char*, std::size_t);
+
+    auto create =
+        reinterpret_cast<create_fn>(dlsym(handle, "rgpot_engine_create"));
+    auto destroy =
+        reinterpret_cast<destroy_fn>(dlsym(handle, "rgpot_engine_destroy"));
+    auto force =
+        reinterpret_cast<force_fn>(dlsym(handle, "rgpot_engine_force"));
+    auto batch =
+        reinterpret_cast<batch_fn>(dlsym(handle, "rgpot_engine_force_batch"));
+    auto set_callbacks =
+        reinterpret_cast<cb_fn>(dlsym(handle, "rgpot_engine_set_callbacks"));
+    auto last_error =
+        reinterpret_cast<err_fn>(dlsym(handle, "rgpot_engine_last_error"));
+    ASSERT_NE(create, nullptr);
+    ASSERT_NE(destroy, nullptr);
+    ASSERT_NE(force, nullptr);
+    ASSERT_NE(batch, nullptr);
+    ASSERT_NE(set_callbacks, nullptr);
+    ASSERT_NE(last_error, nullptr);
+
+    struct Guard {
+        destroy_fn destroy = nullptr;
+        RgpotEnginePot* pot = nullptr;
+        err_fn last_error = nullptr;
+        ~Guard()
+        {
+            if (pot != nullptr && destroy != nullptr) destroy(pot);
+        }
+        std::string error() const
+        {
+            char buf[256] = {0};
+            if (pot != nullptr && last_error != nullptr) {
+                last_error(pot, buf, sizeof buf);
+            }
+            return buf;
+        }
+    } guard{destroy, nullptr, last_error};
+
+    const auto cfg =
+        makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -2.0);
+    char buf[256] = {0};
+    guard.pot = create(cfg.data(), cfg.size(), buf, sizeof buf);
+    ASSERT_NE(guard.pot, nullptr) << buf;
+
+    CartWalk walk;
+    RgpotEngineCallbacks cb{};
+    cb.ctx = &walk;
+    cb.oracle = cartOracle;
+    ASSERT_EQ(set_callbacks(guard.pot, &cb), RGPOT_ENGINE_OK);
+
+    // The host buffer is one packed coordinate. Poison sits immediately
+    // after it, so a callback that reads 3*nAtoms from the host pointer
+    // sums those eights. The force poison sits after the one slot the
+    // caller owns; only a cartesian write into that buffer touches it.
+    struct Host1 {
+        double x;
+        double poison[32];
+    };
+    struct Force1 {
+        double f;
+        double poison[32];
+    };
+    Host1 host{};
+    host.x = 0.37;
+    Force1 out{};
+    out.f = 9.0;
+    for (double& slot: host.poison)
+        slot = 8.0;
+    for (double& slot: out.poison)
+        slot = 12345.0;
+    const int z[5] = {1, 1, 1, 1, 1};
+    double energy = 0.0;
+    double variance = -1.0;
+    ASSERT_EQ(force(guard.pot, 5, &host.x, z, &out.f, &energy, &variance,
+                    nullptr, cartTransform, &walk),
+              RGPOT_ENGINE_OK)
+        << guard.error();
+    EXPECT_EQ(walk.transforms, 1);
+    EXPECT_EQ(walk.oracles, 1);
+    EXPECT_EQ(walk.cart, 15u);
+    EXPECT_DOUBLE_EQ(walk.transform_sum[0], host.x);
+    EXPECT_DOUBLE_EQ(walk.seen_coord[0], host.x);
+    EXPECT_TRUE(walk.padding_zero);
+    EXPECT_TRUE(walk.saw_marker);
+    EXPECT_DOUBLE_EQ(out.f, 1.25);
+    EXPECT_DOUBLE_EQ(energy, 0.05);
+    EXPECT_DOUBLE_EQ(variance, 0.0);
+    for (double slot: host.poison)
+        EXPECT_DOUBLE_EQ(slot, 8.0);
+    for (double slot: out.poison)
+        EXPECT_DOUBLE_EQ(slot, 12345.0);
+
+    walk = CartWalk{};
+    struct Host2 {
+        double x[2];
+        double poison[32];
+    };
+    struct Force2 {
+        double f[2];
+        double poison[32];
+    };
+    Host2 hosts{};
+    hosts.x[0] = 0.41;
+    hosts.x[1] = -1.25;
+    Force2 outs{};
+    outs.f[0] = 9.0;
+    outs.f[1] = 9.0;
+    for (double& slot: hosts.poison)
+        slot = 8.0;
+    for (double& slot: outs.poison)
+        slot = 12345.0;
+    double energies[2] = {0.0, 0.0};
+    double variances[2] = {-1.0, -1.0};
+    ASSERT_EQ(batch(guard.pot, 2, 5, hosts.x, z, outs.f, energies, variances,
+                    nullptr, cartTransform, &walk),
+              RGPOT_ENGINE_OK)
+        << guard.error();
+    EXPECT_EQ(walk.transforms, 2);
+    EXPECT_EQ(walk.oracles, 2);
+    EXPECT_EQ(walk.transform_stride, static_cast<std::ptrdiff_t>(walk.cart));
+    EXPECT_EQ(walk.position_stride, static_cast<std::ptrdiff_t>(walk.cart));
+    EXPECT_EQ(walk.force_stride, static_cast<std::ptrdiff_t>(walk.cart));
+    EXPECT_DOUBLE_EQ(walk.transform_sum[0], hosts.x[0]);
+    EXPECT_DOUBLE_EQ(walk.transform_sum[1], hosts.x[1]);
+    EXPECT_DOUBLE_EQ(walk.seen_coord[0], hosts.x[0]);
+    EXPECT_DOUBLE_EQ(walk.seen_coord[1], hosts.x[1]);
+    EXPECT_TRUE(walk.padding_zero);
+    EXPECT_TRUE(walk.saw_marker);
+    EXPECT_DOUBLE_EQ(outs.f[0], 1.25);
+    EXPECT_DOUBLE_EQ(outs.f[1], 2.25);
+    EXPECT_DOUBLE_EQ(variances[0], 0.0);
+    EXPECT_DOUBLE_EQ(variances[1], 0.0);
+    for (double slot: hosts.poison)
+        EXPECT_DOUBLE_EQ(slot, 8.0);
+    for (double slot: outs.poison)
+        EXPECT_DOUBLE_EQ(slot, 12345.0);
 }

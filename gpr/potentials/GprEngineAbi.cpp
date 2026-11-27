@@ -19,8 +19,8 @@
 #include <limits>
 #include <memory>
 #include <new>
-#include <stdexcept>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -30,8 +30,8 @@
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/neb/Session.h"
-#include "gpr_optim_version.h"
 #include "gpr_engine_curvature.h"
+#include "gpr_optim_version.h"
 #include "rgpot_engine_c_abi.h"
 
 #if defined(USE_CAPNP) && __has_include("rgpot/rpc/Potentials.capnp.h")
@@ -554,8 +554,7 @@ struct ResidualSession {
                 return RGPOT_ENGINE_ERR_EVAL;
             }
         }
-        const bool changed =
-            training_window != window || fixed_refits != fixed;
+        const bool changed = training_window != window || fixed_refits != fixed;
         training_window = window;
         fixed_refits = fixed;
         // A fitted posterior would otherwise ignore the new window until
@@ -793,8 +792,7 @@ struct ResidualSession {
             std::size_t start_md = 0;
             if (!checked_mul_size(m, md, block) ||
                 !checked_mul_size(start, md, start_md)) {
-                error_out =
-                    "predict_variance: geometry batch length overflows";
+                error_out = "predict_variance: geometry batch length overflows";
                 return RGPOT_ENGINE_ERR_INVALID;
             }
             const int rc = gpr_model_predict_batch_checked(
@@ -813,15 +811,17 @@ struct ResidualSession {
         std::size_t moff = 0;
         for (std::size_t i = 0; i < n; ++i) {
             if (!std::isfinite(var_e[i]) || var_e[i] < 0.0) {
-                error_out = "predict_variance: gpridge returned a negative or "
-                            "non-finite variance";
+                error_out =
+                    "predict_variance: gpridge returned a negative or "
+                    "non-finite variance";
                 return RGPOT_ENGINE_ERR_EVAL;
             }
             for (std::size_t a = 0; a < d; ++a) {
                 const double vg = var_g_model[moff + a];
                 if (!std::isfinite(vg) || vg < 0.0) {
-                    error_out = "predict_variance: gpridge returned a negative "
-                                "or non-finite variance";
+                    error_out =
+                        "predict_variance: gpridge returned a negative "
+                        "or non-finite variance";
                     return RGPOT_ENGINE_ERR_EVAL;
                 }
                 var_g[off + a] = vg;
@@ -1023,8 +1023,9 @@ struct ResidualSession {
             project_vector(hv_model.data(), hv.data());
             for (std::size_t i = 0; i < d; ++i) {
                 if (!std::isfinite(hv[i])) {
-                    error_out = "hessian_action: gpridge returned a non-finite "
-                                "Hessian action";
+                    error_out =
+                        "hessian_action: gpridge returned a non-finite "
+                        "Hessian action";
                     return RGPOT_ENGINE_ERR_EVAL;
                 }
             }
@@ -1064,8 +1065,9 @@ struct ResidualSession {
         }
         for (std::size_t row = 0; row < d; ++row) {
             if (!std::isfinite(hv[row])) {
-                error_out = "hessian_action: gpridge returned a non-finite "
-                            "Hessian action";
+                error_out =
+                    "hessian_action: gpridge returned a non-finite "
+                    "Hessian action";
                 return RGPOT_ENGINE_ERR_EVAL;
             }
         }
@@ -1444,6 +1446,60 @@ bool create_residual_session(RgpotEnginePot* pot, const void* config,
         }
     }
     pot->residual = std::move(res);
+    return true;
+}
+
+// Host residual coordinates stay packed n_dof per system. The transform and
+// the oracle are promised a cartesian block of 3*nAtoms, so each system is
+// copied into the front of a zeroed block of that width.
+bool residual_callback_scratch(std::size_t n_atoms, std::size_t n_dof,
+                               std::size_t n_sys, const double* packed,
+                               std::size_t& cart,
+                               std::vector<double>& cartesian,
+                               std::string& error_out, bool batch)
+{
+    std::size_t cart_count = 0;
+    if (!checked_mul_size(n_atoms, 3, cart) || cart < n_dof ||
+        !checked_mul_size(cart, n_sys, cart_count)) {
+        error_out = batch ? "gpr engine: force_batch coordinate count overflows"
+                          : "gpr engine: force coordinate count overflows";
+        return false;
+    }
+    cartesian.assign(cart_count, 0.0);
+    for (std::size_t s = 0; s < n_sys; ++s) {
+        const double* src = packed + s * n_dof;
+        double* dst = cartesian.data() + s * cart;
+        std::copy(src, src + n_dof, dst);
+    }
+    return true;
+}
+
+void residual_pack_prefix(const std::vector<double>& cartesian,
+                          std::size_t n_sys, std::size_t n_dof,
+                          std::size_t cart, std::vector<double>& packed)
+{
+    packed.resize(n_sys * n_dof);
+    for (std::size_t s = 0; s < n_sys; ++s) {
+        const double* src = cartesian.data() + s * cart;
+        std::copy(src, src + n_dof, packed.data() + s * n_dof);
+    }
+}
+
+bool oracle_sample_finite(const double* energy, const double* forces,
+                          std::size_t n_force, std::string& error_out)
+{
+    if (energy == nullptr || !std::isfinite(*energy)) {
+        error_out = "gpr engine: oracle energy is not finite";
+        return false;
+    }
+    if (forces != nullptr) {
+        for (std::size_t i = 0; i < n_force; ++i) {
+            if (!std::isfinite(forces[i])) {
+                error_out = "gpr engine: oracle force is not finite";
+                return false;
+            }
+        }
+    }
     return true;
 }
 
@@ -1833,7 +1889,15 @@ try {
             return RGPOT_ENGINE_ERR_INVALID;
         }
         const std::size_t d = pot->residual->n_dof;
-        std::vector<double> R(positions, positions + d);
+        std::size_t cart = 0;
+        std::vector<double> R;
+        std::string scratch_err;
+        if (!residual_callback_scratch(static_cast<std::size_t>(nAtoms), d, 1,
+                                       positions, cart, R, scratch_err,
+                                       false)) {
+            pot->last_error = scratch_err;
+            return RGPOT_ENGINE_ERR_INVALID;
+        }
         std::vector<double> cell(9, 0.0);
         if (box != nullptr) std::copy(box, box + 9, cell.begin());
         if (transform != nullptr) {
@@ -1841,6 +1905,8 @@ try {
                 transform(transform_user, nAtoms, R.data(), cell.data());
             if (rc != 0) return rc;
         }
+        std::vector<double> geom;
+        residual_pack_prefix(R, 1, d, cart, geom);
         if (pot->residual->phase == RGPOT_GPR_PHASE_SURROGATE) {
             std::string err;
             // Zero would report the surrogate as exact and floor its
@@ -1850,14 +1916,14 @@ try {
             if (variance != nullptr && !pot->residual->rows_e.empty()) {
                 std::vector<double> var_g(d);
                 const int vrc = pot->residual->predict_variance(
-                    R.data(), d, 1, variance, 1, var_g.data(), d, err);
+                    geom.data(), d, 1, variance, 1, var_g.data(), d, err);
                 if (vrc != RGPOT_ENGINE_OK) {
                     pot->last_error = err;
                     return vrc;
                 }
             }
             const int rc =
-                pot->residual->predict(R.data(), 1, energy, forces, err);
+                pot->residual->predict(geom.data(), 1, energy, forces, err);
             if (rc != RGPOT_ENGINE_OK) {
                 pot->last_error = err;
                 return rc;
@@ -1871,12 +1937,23 @@ try {
         if (!pot->callbacks_set || pot->callbacks.oracle == nullptr) {
             pot->last_error =
                 "gpr engine: no oracle; call rgpot_engine_set_callbacks first";
-            return -1;
+            return RGPOT_ENGINE_ERR_INVALID;
+        }
+        std::vector<double> f_scratch;
+        double* f_oracle = nullptr;
+        if (forces != nullptr) {
+            f_scratch.assign(cart, 0.0);
+            f_oracle = f_scratch.data();
         }
         const int rc = pot->callbacks.oracle(
-            pot->callbacks.ctx, nAtoms, R.data(), atomicNrs, forces, energy,
+            pot->callbacks.ctx, nAtoms, R.data(), atomicNrs, f_oracle, energy,
             box != nullptr ? cell.data() : nullptr);
         if (rc != 0) return rc;
+        std::string finite_err;
+        if (!oracle_sample_finite(energy, f_oracle, cart, finite_err)) {
+            pot->last_error = finite_err;
+            return RGPOT_ENGINE_ERR_INVALID;
+        }
         pot->residual->stats.true_energy_calls += 1;
         if (forces != nullptr) {
             pot->residual->stats.true_gradient_calls += 1;
@@ -1884,12 +1961,16 @@ try {
         if (forces != nullptr && !pot->residual->hill_from_oracle()) {
             std::vector<double> grad(d);
             for (std::size_t i = 0; i < d; ++i)
-                grad[i] = -forces[i];
+                grad[i] = -f_scratch[i];
             std::string err;
-            if (!pot->residual->learn(R.data(), 1, energy, grad.data(), err)) {
+            if (!pot->residual->learn(geom.data(), 1, energy, grad.data(),
+                                      err)) {
                 pot->last_error = err;
                 return RGPOT_ENGINE_ERR_INVALID;
             }
+        }
+        if (forces != nullptr) {
+            std::copy(f_scratch.data(), f_scratch.data() + d, forces);
         }
         if (variance != nullptr) *variance = 0.0;
         pot->last_error.clear();
@@ -1954,18 +2035,25 @@ try {
             pot->last_error = "gpr engine: nAtoms mismatch with saddle";
             return RGPOT_ENGINE_ERR_INVALID;
         }
-        const std::size_t stride = pot->residual->n_dof;
+        const std::size_t d = pot->residual->n_dof;
         const std::size_t n_sys = static_cast<std::size_t>(nSystems);
-        std::size_t coord_count = 0;
+        std::size_t packed = 0;
         std::size_t cell_count = 0;
-        if (!checked_mul_size(stride, n_sys, coord_count) ||
-            !checked_mul_size(static_cast<std::size_t>(9), n_sys,
-                              cell_count)) {
+        if (!checked_mul_size(d, n_sys, packed) ||
+            !checked_mul_size(static_cast<std::size_t>(9), n_sys, cell_count)) {
             pot->last_error =
                 "gpr engine: force_batch coordinate count overflows";
             return RGPOT_ENGINE_ERR_INVALID;
         }
-        std::vector<double> R(positions, positions + coord_count);
+        std::size_t cart = 0;
+        std::vector<double> R;
+        std::string scratch_err;
+        if (!residual_callback_scratch(static_cast<std::size_t>(nAtoms), d,
+                                       n_sys, positions, cart, R, scratch_err,
+                                       true)) {
+            pot->last_error = scratch_err;
+            return RGPOT_ENGINE_ERR_INVALID;
+        }
         std::vector<double> cells(cell_count, 0.0);
         if (boxes != nullptr) {
             std::copy(boxes, boxes + cell_count, cells.begin());
@@ -1978,32 +2066,28 @@ try {
                     transform(transform_user, nAtoms, R.data() + coord_off,
                               cells.data() + cell_off);
                 if (rc != 0) return rc;
-                coord_off += stride;
+                coord_off += cart;
                 cell_off += 9;
             }
         }
+        std::vector<double> geom;
+        residual_pack_prefix(R, n_sys, d, cart, geom);
         if (pot->residual->phase == RGPOT_GPR_PHASE_SURROGATE) {
             std::string err;
             // Same variance rule as rgpot_engine_force: a trained posterior
             // reports its energy variance, and an untrained reference is 0.
             if (variances != nullptr && !pot->residual->rows_e.empty()) {
-                std::size_t grad_len = 0;
-                if (!checked_mul_size(n_sys, stride, grad_len)) {
-                    pot->last_error =
-                        "predict_variance: geometry batch length overflows";
-                    return RGPOT_ENGINE_ERR_INVALID;
-                }
-                std::vector<double> var_g(grad_len);
+                std::vector<double> var_g(packed);
                 const int vrc = pot->residual->predict_variance(
-                    R.data(), coord_count, n_sys, variances, n_sys,
-                    var_g.data(), grad_len, err);
+                    geom.data(), packed, n_sys, variances, n_sys, var_g.data(),
+                    packed, err);
                 if (vrc != RGPOT_ENGINE_OK) {
                     pot->last_error = err;
                     return vrc;
                 }
             }
-            const int rc =
-                pot->residual->predict(R.data(), n_sys, energies, forces, err);
+            const int rc = pot->residual->predict(geom.data(), n_sys, energies,
+                                                  forces, err);
             if (rc != RGPOT_ENGINE_OK) {
                 pot->last_error = err;
                 return rc;
@@ -2017,19 +2101,26 @@ try {
         if (!pot->callbacks_set || pot->callbacks.oracle == nullptr) {
             pot->last_error =
                 "gpr engine: no oracle; call rgpot_engine_set_callbacks first";
-            return -1;
+            return RGPOT_ENGINE_ERR_INVALID;
         }
-        std::size_t coord_off = 0;
+        std::vector<double> f_scratch;
+        if (forces != nullptr) f_scratch.assign(n_sys * cart, 0.0);
         std::size_t cell_off = 0;
         for (long s = 0; s < nSystems; ++s) {
-            double* f_ptr = forces != nullptr ? forces + coord_off : nullptr;
+            const std::size_t coord_off = static_cast<std::size_t>(s) * cart;
+            double* f_ptr =
+                forces != nullptr ? f_scratch.data() + coord_off : nullptr;
             const double* b_ptr =
                 boxes != nullptr ? cells.data() + cell_off : nullptr;
             const int rc = pot->callbacks.oracle(
                 pot->callbacks.ctx, nAtoms, R.data() + coord_off, atomicNrs,
                 f_ptr, energies + s, b_ptr);
             if (rc != 0) return rc;
-            coord_off += stride;
+            std::string finite_err;
+            if (!oracle_sample_finite(energies + s, f_ptr, cart, finite_err)) {
+                pot->last_error = finite_err;
+                return RGPOT_ENGINE_ERR_INVALID;
+            }
             cell_off += 9;
         }
         pot->residual->stats.true_energy_calls +=
@@ -2039,15 +2130,23 @@ try {
                 static_cast<unsigned long long>(n_sys);
         }
         if (forces != nullptr && !pot->residual->hill_from_oracle()) {
-            std::vector<double> grads(coord_count);
-            for (std::size_t i = 0; i < coord_count; ++i) {
-                grads[i] = -forces[i];
+            std::vector<double> grads(packed);
+            for (std::size_t s = 0; s < n_sys; ++s) {
+                for (std::size_t a = 0; a < d; ++a) {
+                    grads[s * d + a] = -f_scratch[s * cart + a];
+                }
             }
             std::string err;
-            if (!pot->residual->learn(R.data(), n_sys, energies, grads.data(),
-                                      err)) {
+            if (!pot->residual->learn(geom.data(), n_sys, energies,
+                                      grads.data(), err)) {
                 pot->last_error = err;
                 return RGPOT_ENGINE_ERR_INVALID;
+            }
+        }
+        if (forces != nullptr) {
+            for (std::size_t s = 0; s < n_sys; ++s) {
+                std::copy(f_scratch.data() + s * cart,
+                          f_scratch.data() + s * cart + d, forces + s * d);
             }
         }
         if (variances != nullptr) {
