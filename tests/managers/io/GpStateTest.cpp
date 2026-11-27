@@ -393,3 +393,78 @@ TEST(GpState, MismatchedObservationShapeIsRefused)
     }
     EXPECT_TRUE(refused);
 }
+
+TEST(GpState, ShapeProductOverflowIsRefused)
+{
+    auto atoms = atomsWithCutoff(4.0, 0.2);
+    gpr::GaussianProcessRegression gp;
+    initialize(gp, atoms);
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / "gp-state-overflow";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "gp-state.npz";
+    gpr::io::saveTrainedGpState(path.string(), gp, twoRows(), atoms);
+    auto bytes = fileBytes(path);
+    // twoRows() stores R as shape (2, 6). 2^62 * 4 does not fit in size_t.
+    // The longer text consumes header padding so the zip member length,
+    // and therefore every offset, stays put.
+    const std::string old_tail = "(2, 6), }";
+    const std::string new_tail = "(4611686018427387904, 4), }";
+    const auto extra_chars = new_tail.size() - old_tail.size();
+    bool patched = false;
+    std::uint32_t crc = 0;
+    std::size_t at = 0;
+    while (at + 30 <= bytes.size() && readLe32(bytes, at) == 0x04034b50u) {
+        const auto name_len = readLe16(bytes, at + 26);
+        const auto extra = readLe16(bytes, at + 28);
+        const auto size = readLe32(bytes, at + 18);
+        const std::size_t data =
+            at + 30 + static_cast<std::size_t>(name_len) + extra;
+        ASSERT_LE(data + size, bytes.size());
+        const std::string name(
+            reinterpret_cast<const char*>(bytes.data() + at + 30), name_len);
+        if (name == "R.npy") {
+            auto start = bytes.begin() + static_cast<std::ptrdiff_t>(data);
+            auto end = start + static_cast<std::ptrdiff_t>(size);
+            auto tail = std::search(start, end, old_tail.begin(), old_tail.end());
+            ASSERT_NE(tail, end);
+            auto spaces = tail + static_cast<std::ptrdiff_t>(old_tail.size());
+            std::size_t nspace = 0;
+            while (spaces + static_cast<std::ptrdiff_t>(nspace) < end &&
+                   *(spaces + static_cast<std::ptrdiff_t>(nspace)) == ' ')
+                ++nspace;
+            ASSERT_GE(nspace, extra_chars);
+            std::copy(new_tail.begin(), new_tail.end(), tail);
+            crc = zipCrc(bytes.data() + data, size);
+            writeLe32(bytes, at + 14, crc);
+            patched = true;
+        }
+        at = data + size;
+    }
+    ASSERT_TRUE(patched);
+    while (at + 46 <= bytes.size() && readLe32(bytes, at) == 0x02014b50u) {
+        const auto name_len = readLe16(bytes, at + 28);
+        const auto extra = readLe16(bytes, at + 30);
+        const auto comment = readLe16(bytes, at + 32);
+        const std::string name(
+            reinterpret_cast<const char*>(bytes.data() + at + 46), name_len);
+        if (name == "R.npy") writeLe32(bytes, at + 16, crc);
+        at += 46 + static_cast<std::size_t>(name_len) + extra + comment;
+    }
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(out);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    }
+    bool refused = false;
+    try {
+        (void)gpr::io::loadTrainedGpState(path.string());
+    } catch (const std::runtime_error& error) {
+        refused =
+            std::string(error.what()).find("overflow") != std::string::npos;
+    }
+    EXPECT_TRUE(refused)
+        << "an npy shape whose product overflows was accepted";
+}
