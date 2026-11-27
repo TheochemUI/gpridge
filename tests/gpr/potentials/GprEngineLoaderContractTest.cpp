@@ -204,7 +204,7 @@ TEST_F(GprEngineLoaderContract, ExportsTheSymbolsEonResolves)
           "rgpot_engine_predict_variance_checked", "rgpot_engine_gpr_stats",
           "rgpot_engine_last_error"}) {
         dlerror();
-        void* sym = dlsym(handle_, opt);
+        void* sym = dlsym(suite_handle_, opt);
         EXPECT_NE(sym, nullptr) << opt << " missing: " << dlerror();
     }
 }
@@ -246,7 +246,7 @@ TEST_F(GprEngineLoaderContract, ServesOlderPluginMinorAndRefusesNewerOrMismatch)
 {
     using compat_fn = int (*)(const RgpotEngineAbiStamp*);
     auto compat_sym = reinterpret_cast<compat_fn>(
-        dlsym(handle_, "rgpot_engine_abi_compatible"));
+        dlsym(suite_handle_, "rgpot_engine_abi_compatible"));
     ASSERT_NE(compat_sym, nullptr);
     static_assert(RGPOT_ENGINE_ABI_MINOR > 0,
                   "one minor behind the plugin must not wrap");
@@ -281,9 +281,9 @@ TEST_F(GprEngineLoaderContract, ExportsGenericEngineAbiStampAndCompatibility)
     using stamp_fn = RgpotEngineAbiStamp (*)();
     using compat_fn = int (*)(const RgpotEngineAbiStamp*);
     auto stamp_sym =
-        reinterpret_cast<stamp_fn>(dlsym(handle_, "rgpot_engine_abi_stamp"));
+        reinterpret_cast<stamp_fn>(dlsym(suite_handle_, "rgpot_engine_abi_stamp"));
     auto compat_sym = reinterpret_cast<compat_fn>(
-        dlsym(handle_, "rgpot_engine_abi_compatible"));
+        dlsym(suite_handle_, "rgpot_engine_abi_compatible"));
     ASSERT_NE(stamp_sym, nullptr);
     ASSERT_NE(compat_sym, nullptr);
 
@@ -334,30 +334,30 @@ TEST_F(GprEngineLoaderContract, ExportsGenericEngineAbiStampAndCompatibility)
     using destroy_fn = void (*)(RgpotEnginePot*);
 
     auto caps_sym =
-        reinterpret_cast<caps_fn>(dlsym(handle_, "rgpot_engine_caps"));
+        reinterpret_cast<caps_fn>(dlsym(suite_handle_, "rgpot_engine_caps"));
     auto name_sym =
-        reinterpret_cast<name_fn>(dlsym(handle_, "rgpot_engine_name"));
+        reinterpret_cast<name_fn>(dlsym(suite_handle_, "rgpot_engine_name"));
     auto version_sym =
-        reinterpret_cast<version_fn>(dlsym(handle_, "rgpot_engine_version"));
+        reinterpret_cast<version_fn>(dlsym(suite_handle_, "rgpot_engine_version"));
     auto digest_sym = reinterpret_cast<digest_fn>(
-        dlsym(handle_, "rgpot_engine_model_digest"));
+        dlsym(suite_handle_, "rgpot_engine_model_digest"));
     auto threads_sym = reinterpret_cast<threads_fn>(
-        dlsym(handle_, "rgpot_engine_set_num_threads"));
+        dlsym(suite_handle_, "rgpot_engine_set_num_threads"));
     auto charge_spin_sym = reinterpret_cast<charge_spin_fn>(
-        dlsym(handle_, "rgpot_engine_set_charge_spin"));
+        dlsym(suite_handle_, "rgpot_engine_set_charge_spin"));
     auto select_orbitals_sym = reinterpret_cast<select_orbitals_fn>(
-        dlsym(handle_, "rgpot_engine_select_orbitals"));
+        dlsym(suite_handle_, "rgpot_engine_select_orbitals"));
     auto copy_orbitals_sym = reinterpret_cast<copy_orbitals_fn>(
-        dlsym(handle_, "rgpot_engine_copy_orbitals"));
+        dlsym(suite_handle_, "rgpot_engine_copy_orbitals"));
     auto neighbor_options_sym = reinterpret_cast<neighbor_options_fn>(
-        dlsym(handle_, "rgpot_engine_neighbor_options"));
-    auto hvp_sym = reinterpret_cast<hvp_fn>(dlsym(handle_, "rgpot_engine_hvp"));
+        dlsym(suite_handle_, "rgpot_engine_neighbor_options"));
+    auto hvp_sym = reinterpret_cast<hvp_fn>(dlsym(suite_handle_, "rgpot_engine_hvp"));
     auto last_error_sym = reinterpret_cast<last_error_fn>(
-        dlsym(handle_, "rgpot_engine_last_error"));
+        dlsym(suite_handle_, "rgpot_engine_last_error"));
     auto create_sym =
-        reinterpret_cast<create_fn>(dlsym(handle_, "rgpot_engine_create"));
+        reinterpret_cast<create_fn>(dlsym(suite_handle_, "rgpot_engine_create"));
     auto destroy_sym =
-        reinterpret_cast<destroy_fn>(dlsym(handle_, "rgpot_engine_destroy"));
+        reinterpret_cast<destroy_fn>(dlsym(suite_handle_, "rgpot_engine_destroy"));
 
     ASSERT_NE(caps_sym, nullptr);
     ASSERT_NE(name_sym, nullptr);
