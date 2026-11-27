@@ -206,13 +206,18 @@ TEST_F(SexpAtTest, pcLengthScalePriorComposesWithClassicPriorWithoutNaNs)
         EXPECT_NEAR(gradient(0, 1), finite_difference,
                     1.0e-8 * std::max(1.0, std::abs(finite_difference)));
 
-        candidate.setLengthScale(-1.0);
-        EXPECT_EQ(candidate.calculateLogPrior(),
-                  -std::numeric_limits<double>::infinity());
-        EXPECT_TRUE(candidate.calculateLogPriorGradient().allFinite());
-        Eigen::Vector2d direction(0.0, 1.0);
-        EXPECT_THROW(candidate.calculateDirectionalLogPriorCurvature(direction),
-                     std::domain_error);
+        // A non-positive length is one error on the value, the gradient and
+        // the curvature. The value used to be -inf and the gradient finite.
+        for (const double illegal_length: {-1.0, 0.0}) {
+            candidate.setLengthScale(illegal_length);
+            EXPECT_THROW(candidate.calculateLogPrior(), std::domain_error);
+            EXPECT_THROW(candidate.calculateLogPriorGradient(),
+                         std::domain_error);
+            Eigen::Vector2d direction(0.0, 1.0);
+            EXPECT_THROW(
+                candidate.calculateDirectionalLogPriorCurvature(direction),
+                std::domain_error);
+        }
     }
 }
 
@@ -243,20 +248,25 @@ TEST_F(SexpAtTest, pcPriorCurvatureRejectsInvalidLengthScale)
         std::domain_error);
 }
 
-TEST_F(SexpAtTest, pcPriorSurvivesMalformedHierarchicalPriorShape)
+TEST_F(SexpAtTest, hierarchicalPriorRejectsMuLengthMismatch)
 {
     sexpat.setModelProfile(gpr::GPModelProfile::EXTENDED);
     sexpat.getLengthScaleRef().resize(1, 1);
     sexpat.setLengthScale(0.8);
     sexpat.setPcLengthScalePrior(Eigen::VectorXd::Constant(1, 1.7));
-    sexpat.setHierarchicalPrior(Eigen::VectorXd::Constant(1, 0.2), 0.5);
-    const double expected = std::log(1.7) - std::log(0.8) - 1.7 / 0.8;
-    EXPECT_NEAR(sexpat.calculateLogPrior(), expected, 1.0e-14);
-    EXPECT_NEAR(sexpat.calculateLogPriorGradient()(0, 1), -1.0 + 1.7 / 0.8,
-                1.0e-14);
+    // One length scale packs two parameters. A length-1 mu is rejected at
+    // configuration and is not stored.
+    EXPECT_THROW(
+        sexpat.setHierarchicalPrior(Eigen::VectorXd::Constant(1, 0.2), 0.5),
+        std::invalid_argument);
+    sexpat.setHierarchicalPrior(Eigen::VectorXd::Constant(2, 0.2), 0.5);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.getLengthScaleRef().setConstant(0.8);
     const Eigen::Vector2d direction(0.0, 0.6);
-    EXPECT_NEAR(sexpat.calculateDirectionalLogPriorCurvature(direction),
-                -1.7 / 0.8 * 0.36, 1.0e-14);
+    EXPECT_THROW(sexpat.calculateLogPrior(), std::logic_error);
+    EXPECT_THROW(sexpat.calculateLogPriorGradient(), std::logic_error);
+    EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(direction),
+                 std::logic_error);
 }
 
 TEST_F(SexpAtTest, classicSqrtTRejectsNonPositiveNu)

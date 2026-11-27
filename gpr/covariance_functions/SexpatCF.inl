@@ -129,6 +129,15 @@ inline void SexpatCF::setModelProfile(GPModelProfile profile)
 inline void SexpatCF::setHierarchicalPrior(const Eigen::VectorXd& mu_log,
                                            double s2_log)
 {
+    // Empty disables the prior. Any other length is checked against the
+    // length scales already configured, the same way a PC rate vector is.
+    // A later change in that count is reported by the value, gradient and
+    // curvature rather than stored as a second, silent shape.
+    if (mu_log.size() > 0 &&
+        mu_log.size() != 1 + getLengthScaleRef().size())
+        throw std::invalid_argument(
+            "hierarchical prior mu length must be 1 + the active length "
+            "scale count");
     hierarchical_mu_log_ = mu_log;
     hierarchical_s2_log_ = s2_log;
     hierarchical_s2_log_per_.resize(0);

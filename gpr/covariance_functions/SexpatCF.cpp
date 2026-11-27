@@ -267,6 +267,42 @@ inline void rejectInvalidClassicMagnitudePrior(bool use_lognormal,
     }
 }
 
+// An enabled hierarchical prior is packed as
+// [log(magnSigma2), log(lengthScale[0]), ...]. A length other than
+// 1 + the active length-scale count is the same class of error as a PC
+// rate-count mismatch: the value, gradient and curvature all throw, and
+// none of them drops the hierarchical density and keeps only the PC term.
+inline void rejectMismatchedHierarchicalMu(bool enabled, Eigen::Index mu_size,
+                                           Eigen::Index n_lengths)
+{
+    if (!enabled) return;
+    if (mu_size != 1 + n_lengths)
+        throw std::logic_error(
+            "hierarchical prior mu length no longer matches the active "
+            "length scales");
+}
+
+// The optimiser stores each length as exp(theta), so a non-positive length
+// is a configuration error, not an objective value. Value, gradient and
+// curvature share this rejection; -inf or a zero derivative would disagree
+// with the curvature, which already refuses the point.
+inline void rejectNonPositivePcLength(double rho)
+{
+    if (!(rho > 0.0) || !std::isfinite(rho))
+        throw std::domain_error(
+            "PC length-scale prior requires finite, positive active "
+            "length scales");
+}
+
+inline void rejectConfiguredPcLengths(bool enabled,
+                                      const Eigen::VectorXd& lambda,
+                                      const FieldMatrixd& lengths)
+{
+    if (!enabled || lambda.size() != lengths.size()) return;
+    for (Eigen::Index n = 0; n < lengths.size(); ++n)
+        rejectNonPositivePcLength(*(lengths.data() + n));
+}
+
 }  // namespace
 
 SexpatCF::SexpatCF()
@@ -282,6 +318,11 @@ SexpatCF::~SexpatCF()
 double SexpatCF::calculateLogPrior()
 {
     const auto& active_lengths = getLengthScaleRef();
+    rejectMismatchedHierarchicalMu(use_hierarchical_prior_,
+                                   hierarchical_mu_log_.size(),
+                                   active_lengths.size());
+    rejectConfiguredPcLengths(use_pc_lengthscale_prior_, pc_lambda_,
+                              active_lengths);
     const auto pc_log_prior = [&]() {
         if (!use_pc_lengthscale_prior_) return 0.0;
         if (pc_lambda_.size() != active_lengths.size())
@@ -293,8 +334,7 @@ double SexpatCF::calculateLogPrior()
             const double lam = pc_lambda_(n);
             if (!(lam > 0.0)) continue;
             const double rho = *(active_lengths.data() + n);
-            if (!(rho > 0.0) || !std::isfinite(rho))
-                return -std::numeric_limits<double>::infinity();
+            rejectNonPositivePcLength(rho);
             lp += lengthPriorWeight(n) *
                   (numerics::log(lam) - numerics::log(rho) - lam / rho);
         }
@@ -368,10 +408,6 @@ double SexpatCF::calculateLogPrior()
         // s2_log * I)~. The density operates in log-space directly
         // (the SCG optimiser runs on these packed log-parameters), so
         // no linear-to-log Jacobian terms are added.
-        const Eigen::Index expected = 1 + active_lengths.size();
-        if (hierarchical_mu_log_.size() != expected) {
-            return pc_log_prior();
-        }
         // Each packed parameter has its own variance (the shared one
         // unless the population prior set a pair type's width); a
         // parameter without a positive width carries no term.
@@ -418,6 +454,11 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
     const auto& active_lengths = getLengthScaleRef();
     FieldMatrixd lpg;
     Eigen::Index num_length_scales = active_lengths.size();
+    rejectMismatchedHierarchicalMu(use_hierarchical_prior_,
+                                   hierarchical_mu_log_.size(),
+                                   num_length_scales);
+    rejectConfiguredPcLengths(use_pc_lengthscale_prior_, pc_lambda_,
+                              active_lengths);
     const auto add_pc_gradient = [&](FieldMatrixd& gradient) {
         if (!use_pc_lengthscale_prior_) return;
         if (pc_lambda_.size() != num_length_scales)
@@ -425,10 +466,11 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
                 "PC length-scale prior rate count no longer matches the "
                 "active length scales");
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
-            const double rho = *(active_lengths.data() + n);
             const double lam = pc_lambda_(n);
-            if (lam > 0.0 && rho > 0.0 && std::isfinite(rho))
-                gradient(0, 1 + n) += lengthPriorWeight(n) * (-1.0 + lam / rho);
+            if (!(lam > 0.0)) continue;
+            const double rho = *(active_lengths.data() + n);
+            rejectNonPositivePcLength(rho);
+            gradient(0, 1 + n) += lengthPriorWeight(n) * (-1.0 + lam / rho);
         }
     };
 
@@ -498,12 +540,7 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         // already lives in log-space; this is the direct gradient that
         // the SCG optimiser adds to the data NLML gradient.
         lpg.resize(1, 1 + num_length_scales);
-        const Eigen::Index expected = 1 + num_length_scales;
         lpg.setZero();
-        if (hierarchical_mu_log_.size() != expected) {
-            add_pc_gradient(lpg);
-            return lpg;
-        }
         const double s2_m = hierarchicalPriorVariance(0);
         if (s2_m > 0.0 && magnSigma2 > 0.0 && std::isfinite(magnSigma2))
             lpg(0, 0) =
@@ -2596,6 +2633,11 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
     const Eigen::VectorXd& direction) const
 {
     const auto& active_lengths = getLengthScaleRef();
+    rejectMismatchedHierarchicalMu(use_hierarchical_prior_,
+                                   hierarchical_mu_log_.size(),
+                                   active_lengths.size());
+    rejectConfiguredPcLengths(use_pc_lengthscale_prior_, pc_lambda_,
+                              active_lengths);
     if (direction.size() == 0) return 0.0;
 
     const auto dirs = unpack_direction(*this, direction);
@@ -2610,10 +2652,7 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
             const double rho = *(active_lengths.data() + i);
             const double lambda = pc_lambda_(i);
             const double d = expanded_length_direction(dirs.length_dir, i);
-            if (!(rho > 0.0) || !std::isfinite(rho))
-                throw std::domain_error(
-                    "PC length-scale prior curvature requires finite, "
-                    "positive active length scales");
+            rejectNonPositivePcLength(rho);
             if (!(lambda > 0.0) || !std::isfinite(lambda))
                 throw std::logic_error(
                     "PC length-scale prior curvature requires finite, "
@@ -2625,8 +2664,6 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
 
     if (!usesClassicJointEnergyForcePrior(model_profile_)) {
         if (use_hierarchical_prior_) {
-            const Eigen::Index expected = 1 + active_lengths.size();
-            if (hierarchical_mu_log_.size() != expected) return pc_curvature();
             double curvature = 0.0;
             const double s2_m = hierarchicalPriorVariance(0);
             if (s2_m > 0.0) curvature -= dirs.sigma_dir * dirs.sigma_dir / s2_m;
