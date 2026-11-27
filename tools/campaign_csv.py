@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import importlib.util
 import json
 import re
 import sys
@@ -49,7 +50,20 @@ FIELDS = [
     "seed",
 ]
 
-NUMBER = r"([+-]?(?:[Nn][Aa][Nn]|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?))"
+
+def _iostream_float() -> str:
+    path = Path(__file__).resolve().parent / "iostream_float.py"
+    spec = importlib.util.spec_from_file_location("iostream_float", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.IOSTREAM_FLOAT
+
+
+# The same token tools/iostream_float.py gives the shell readers, so inf
+# and infinity are one capture instead of a second spelling.
+NUMBER = f"({_iostream_float()})"
 
 
 def grab(text: str, pattern: str) -> str:

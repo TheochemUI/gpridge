@@ -113,6 +113,13 @@ def test_printed_nan_barrier_is_nan(tmp_path):
     assert math.isnan(float(row["barrier_eV"]))
 
 
+@pytest.mark.parametrize("barrier", ["inf", "infinity"])
+def test_printed_inf_barrier_is_inf(tmp_path, barrier):
+    log = write_run(tmp_path / "run", barrier=barrier)
+    row = campaign.row_from_log(log)
+    assert math.isinf(float(row["barrier_eV"]))
+
+
 def test_invalid_run_preserves_existing_output(tmp_path, monkeypatch, capsys):
     log = tmp_path / "gprn.log"
     log.write_text("provider failed\n")

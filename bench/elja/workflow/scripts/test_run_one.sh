@@ -147,6 +147,9 @@ mkdir -p "$REPO/build"
     printf '    printf -- "-4182.89\\n"\n'
     printf '    printf "Saddle energy (eV): -4182.89\\n"\n'
     printf '    printf "Barrier energy (eV): %%s  (forward: E_saddle - E_reactant)\\n" "$FAKE_BARRIER"\n'
+    printf '    if [[ -n "${FAKE_REVERSE:-}" ]]; then\n'
+    printf '      printf "Reverse barrier (eV): %%s  (E_saddle - E_product)\\n" "$FAKE_REVERSE"\n'
+    printf '    fi\n'
     printf '    printf "Converged: yes\\n"\n'
     printf '    ;;\n'
     printf 'esac\n'
@@ -610,3 +613,81 @@ if grep -q 'negative_barrier' "$NAN_JSON"; then
     echo "nan barrier rejected as negative_barrier" >&2
     exit 1
 fi
+
+# The reverse barrier is the same iostream token. A decimal-only read
+# drops 2, 0, 9e-05, 1e-05, -2, and -9e-05, and it keeps 1.2345 from
+# 1.2345e-05 and -1.5 from -1.5e-05. The nonnegative check prints that
+# token, so a negative forward records it even when the reverse is
+# nonnegative.
+run_printed_reverse() {
+    local forward=$1
+    local reverse=$2
+    local slug=$3
+    local log="$TMP/printed-rev-$slug/run.log"
+    local json="$TMP/printed-rev-$slug/run.json"
+    FAKE_RUN_MODE=printedbarrier FAKE_BARRIER="$forward" FAKE_REVERSE="$reverse" \
+        MPI_RUN="$FAKE_MPI" "$WRAPPER" \
+        --repo "$REPO" \
+        --build-dir build \
+        --pixi-env scalapack \
+        --bin-name gprn \
+        --ranks 1 \
+        --system baker_14_vinyl_alcohol \
+        --cfg map_scg \
+        --trial 1 \
+        --log "$log" \
+        --json "$json" \
+        --sys-args "--reactant r --product p" \
+        --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg" \
+        --require-nonnegative-barriers
+    printf '%s\n' "$json"
+}
+
+assert_reverse_token() {
+    local json=$1
+    local forward=$2
+    local reverse=$3
+    local rc=$4
+    local body
+    body=$(cat "$json")
+    if ! grep -q "\"endpoint_eV\":${forward}," "$json"; then
+        echo "forward ${forward} missing: ${body}" >&2
+        exit 1
+    fi
+    if ! grep -q "\"rc\":${rc}" "$json"; then
+        echo "rc ${rc} missing: ${body}" >&2
+        exit 1
+    fi
+    if ! grep -Fq "reverse_eV=${reverse}\"" "$json"; then
+        echo "reverse ${reverse} missing: ${body}" >&2
+        exit 1
+    fi
+    if grep -q '4182.89' "$json"; then
+        echo "reverse barrier substituted the saddle energy: ${body}" >&2
+        exit 1
+    fi
+}
+
+REV_WHOLE=$(run_printed_reverse -0.25 2 rev-whole)
+assert_reverse_token "$REV_WHOLE" -0.25 2 125
+
+REV_ZERO=$(run_printed_reverse -0.25 0 rev-zero)
+assert_reverse_token "$REV_ZERO" -0.25 0 125
+
+REV_TINY=$(run_printed_reverse -0.25 9e-05 rev-tiny)
+assert_reverse_token "$REV_TINY" -0.25 9e-05 125
+
+REV_TINIER=$(run_printed_reverse -0.25 1e-05 rev-tinier)
+assert_reverse_token "$REV_TINIER" -0.25 1e-05 125
+
+REV_NEG_INT=$(run_printed_reverse 1.5 -2 rev-neg-int)
+assert_reverse_token "$REV_NEG_INT" 1.5 -2 125
+
+REV_NEG_EXP=$(run_printed_reverse 1.5 -9e-05 rev-neg-exp)
+assert_reverse_token "$REV_NEG_EXP" 1.5 -9e-05 125
+
+REV_TRUNC=$(run_printed_reverse -0.25 1.2345e-05 rev-trunc)
+assert_reverse_token "$REV_TRUNC" -0.25 1.2345e-05 125
+
+REV_NEG_TRUNC=$(run_printed_reverse 1.5 -1.5e-05 rev-neg-trunc)
+assert_reverse_token "$REV_NEG_TRUNC" 1.5 -1.5e-05 125

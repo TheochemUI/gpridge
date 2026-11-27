@@ -276,6 +276,30 @@ iostream_float_token() {
     printf '%s\n' "$IOSTREAM_FLOAT_TOKEN"
 }
 
+# Finite iostream token after a label, or null when that token is nan or inf.
+# Returns 1 when the label is absent so a caller can fall through.
+latest_labeled_float() {
+    local label=$1
+    local float_token value token lower
+    float_token=$(iostream_float_token)
+    value=$(grep -aoP "${label}:[[:space:]]*\\K${float_token}" "$LOG" \
+            | tail -1 || true)
+    if [[ -z "${value:-}" ]]; then
+        printf 'null\n'
+        return 1
+    fi
+    token=${value#+}
+    token=${token#-}
+    lower=$(printf '%s' "$token" | tr '[:upper:]' '[:lower:]')
+    case "$lower" in
+        nan|inf|infinity)
+            printf 'null\n'
+            return 2
+            ;;
+    esac
+    printf '%s\n' "$value"
+}
+
 latest_endpoint() {
     local value
     # gprn reports a barrier; take that line first. Its dimer-refinement
@@ -288,21 +312,9 @@ latest_endpoint() {
         # iostream defaultfloat prints 2, 0, 9e-05, and nan. A non-finite
         # token is a missing barrier. The following reads are a saddle
         # total energy and must not stand in for that line.
-        local float_token
-        float_token=$(iostream_float_token)
-        value=$(grep -aoP "Barrier energy \\(eV\\):[[:space:]]*\\K${float_token}" "$LOG" \
-                | tail -1 || true)
-        if [[ -n "${value:-}" ]]; then
-            local token=${value#+}
-            token=${token#-}
-            local lower
-            lower=$(printf '%s' "$token" | tr '[:upper:]' '[:lower:]')
-            case "$lower" in
-                nan|inf|infinity)
-                    printf 'null\n'
-                    return
-                    ;;
-            esac
+        local status=0
+        value=$(latest_labeled_float 'Barrier energy \(eV\)') || status=$?
+        if [[ "$status" -ne 1 ]]; then
             printf '%s\n' "$value"
             return
         fi
@@ -323,10 +335,13 @@ latest_endpoint() {
 }
 
 latest_reverse_barrier() {
-    local value
-    value=$(grep -aoE 'Reverse barrier \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
-            | tail -1 | grep -aoE '\-?[0-9]+\.[0-9]+' || true)
-    [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
+    local value status=0
+    value=$(latest_labeled_float 'Reverse barrier \(eV\)') || status=$?
+    if [[ "$status" -eq 1 || -z "${value:-}" ]]; then
+        printf 'null\n'
+        return
+    fi
+    printf '%s\n' "$value"
 }
 
 latest_converged() {
