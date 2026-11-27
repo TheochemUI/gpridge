@@ -1195,7 +1195,8 @@ TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
 {
     // An omitted --hyperparameter-mode on the extended profile must not
     // select INLA. That Newton Hessian is the stall on the larger cells.
-    // The publication command is rgmin:lbfgs, and that is the unset default.
+    // With rgmin the publication command is rgmin:lbfgs. Without it the
+    // omission is builtin SCG, the solver that build has.
     std::array<char*, 5> argv = {
         const_cast<char*>("gprn"),
         const_cast<char*>("--reactant"),
@@ -1209,11 +1210,14 @@ TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
     LoadedFrame frame;
     gpr::neb::GPNEBConfig config;
     applyCliToNebConfig(cli, frame, frame, config);
+#ifdef USE_RGMIN
     EXPECT_EQ(config.hyperparameter_mode,
               gpr::HyperparameterOptimizationMode::RGMIN_OPT);
-#ifdef USE_RGMIN
     EXPECT_TRUE(config.rgmin_method_set);
     EXPECT_EQ(config.rgmin_method, RGMIN_LBFGS);
+#else
+    EXPECT_EQ(config.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::SCG);
 #endif
 }
 
@@ -1277,7 +1281,7 @@ TEST(GprnCliTest, AnnealStageIsCompiledByDefault)
 #ifdef USE_ANNEAL
     SUCCEED();
 #else
-    FAIL() << "use_anneal is enabled in meson_options.txt";
+    FAIL() << "auto use_anneal follows use_rgmin; this build has rgmin";
 #endif
 }
 

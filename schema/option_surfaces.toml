@@ -275,6 +275,16 @@ capnp = "NebLbfgs.memory"
 cli = "`--neb-lbfgs-memory`"
 surfaces = ["toml", "capnp", "cli"]
 
+
+[[option]]
+key = "band.lbfgs.newton_agreement"
+type = "float"
+default = "`2.0`"
+doc = "Force residual above which a 1/kappa step undershoots the Newton step and the configured band trust is kept."
+capnp = "NebLbfgs.newtonAgreement"
+cli = "`--neb-lbfgs-newton-agreement`"
+surfaces = ["toml", "capnp", "cli"]
+
 [[option]]
 key = "band.lbfgs.sketch_h0_eps"
 type = "float"

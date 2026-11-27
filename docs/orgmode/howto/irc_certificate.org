@@ -57,7 +57,7 @@ test -s reactant.con -a -s product.con
 Run the band. The IRC certificate is on by default, so no extra flag is
 needed. The run takes about 15 s on one core.
 
-#+begin_src bash :expect "Certified: yes"
+#+begin_src bash :needs-option use_rgmin :expect "Certified: yes"
 gprn --reactant reactant.con --product product.con \
      --potential lj --nimages 7 --gp-model-profile gprd_zbl \
      --output neb.h5 > gprn.log 2>&1
@@ -90,7 +90,7 @@ The log carries the walk's result in four places.
 The pentamer's five atoms are neon, an element the bond-graph table has
 no radius for, so the bond graphs are empty and the geometric balls decide:
 
-#+begin_src bash :expect "ball=yes graph=na"
+#+begin_src bash :needs-option use_rgmin :expect "ball=yes graph=na"
 grep -o 'ball=[a-z]* graph=[a-z]*' gprn.log
 grep -q 'negative=1 unresolved=0' gprn.log
 #+end_src
@@ -115,7 +115,7 @@ the kick length in Angstrom, and both walk ends with their energies in
 eV, maximum atomic forces in eV/Angstrom, step counts and oracle-call
 counts. Coordinates are in Angstrom.
 
-#+begin_src python
+#+begin_src python :needs-option use_rgmin
 from pathlib import Path
 
 record = {}
@@ -161,7 +161,7 @@ the sign, or else by making the first component within a relative
 the reverse end the negative one. The record stores atomic numbers, not
 element symbols. To look at a walk end, build a structure from it:
 
-#+begin_src python :requires ase
+#+begin_src python :needs-option use_rgmin :requires ase
 from pathlib import Path
 
 from ase import Atoms
