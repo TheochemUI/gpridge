@@ -4687,11 +4687,14 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                       neb_config, &session);
         }
         result.barrier_energy = result.neb_result.barrier_energy;
+        // No saddle is max_energy_image -1. Leave ci_final_position empty,
+        // the same as a run that returned no path.
         if (result.neb_result.path) {
-            result.ci_final_position =
-                result.neb_result.path
-                    ->image(result.neb_result.max_energy_image)
-                    .positions;
+            const int image = result.neb_result.max_energy_image;
+            if (image >= 0 && image < result.neb_result.path->numImages()) {
+                result.ci_final_position =
+                    result.neb_result.path->image(image).positions;
+            }
         }
         return result;
     }
@@ -4926,10 +4929,14 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     result.mmf_bursts = bursts_fired;
     result.dimer_converged = result.neb_result.converged;
 
+    // No saddle is max_energy_image -1. Leave ci_final_position empty,
+    // the same as a run that returned no path.
     if (result.neb_result.path) {
-        result.ci_final_position =
-            result.neb_result.path->image(result.neb_result.max_energy_image)
-                .positions;
+        const int image = result.neb_result.max_energy_image;
+        if (image >= 0 && image < result.neb_result.path->numImages()) {
+            result.ci_final_position =
+                result.neb_result.path->image(image).positions;
+        }
     }
     return result;
 }
