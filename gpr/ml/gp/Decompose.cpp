@@ -1800,9 +1800,25 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         prepared.energy_kernel_weights, prepared.force_kernel_weights,
         prepared.force_residual_dots, prepared.energy_kernel_weight_sum,
         prepared.force_kernel_residual_dot_sum, directions);
-    if (!prepared.descriptor_hessian_pairs.empty())
-        cartesian.noalias() += priors::applyPriorHessianPairs(
-            prepared.descriptor_hessian_pairs, directions);
+    // The stored pairs are the same curvature, kept so a non-finite
+    // descriptor gradient can refuse the block. The search pins were
+    // measured with this directional contraction: folding the pairs
+    // changes the sum and the builtin-SCG escape counts.
+    for (Eigen::Index column = 0; column < directions.cols(); ++column) {
+        EigenMatrix HJ_direction;
+        const Eigen::VectorXd direction = directions.col(column);
+        InverseDistanceDescriptor::computeDirectionalHessian(
+            prepared.R.row(0), sexpat_cov_func->getConfInfo(), direction,
+            HJ_direction, sexpat_cov_func->farFieldRadius());
+        if (HJ_direction.rows() != prepared.Jtil.rows() ||
+            HJ_direction.cols() != directions.rows()) {
+            return false;
+        }
+        for (Eigen::Index k = 0; k < HJ_direction.rows(); ++k)
+            HJ_direction.row(k) /= prepared.length_scales(k);
+        cartesian.col(column).noalias() +=
+            HJ_direction.transpose() * prepared.desc_grad.transpose();
+    }
     hessian_block = cartesian * prepared.y_scale;
     if (!prepared.prior_hessian_pairs.empty())
         hessian_block += priors::applyPriorHessianPairs(
