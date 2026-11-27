@@ -278,7 +278,7 @@ burst. The run that checked this page printed:
 CI-NEB   barrier 1.3389  oracle calls <n>
 GP-OIE   barrier 1.3389  oracle calls <n>  outer iterations <n>
 ...
-[ocineb] burst: status=0 force <s> -> <s> alignment=<s> threshold=<s> oracle+=<n>
+[ocineb] burst: status=-1 force <s> -> <s> alignment=<s> threshold=<s> oracle+=<n>
 OCI-NEB  barrier 1.3389  oracle calls <n>  (band <n>, dimer <n>)  bursts <n>
 both GP bands used fewer oracle calls than CI-NEB
 #+end_example
@@ -286,11 +286,14 @@ both GP bands used fewer oracle calls than CI-NEB
 * Reading the result
 
 In the run that checked this page, plain CI-NEB took 137 oracle calls, the
-GP-OIE band 32, and OCI-NEB 55: 40 for the band and 15 for three bursts. The
-first two bursts ended with =status=-1=: the true force at the climbing image
-rose, so the controller handed the image back and the band went on. The
-third ended with =status=0= (=Helped=): the dimer converged on the saddle and
-the band converged from there.
+GP-OIE band 22, and OCI-NEB 31: 25 for the band and 6 for two bursts. Both
+bursts ended with =status=-1=. The two symmetry-equivalent endpoints tie, so
+the signal-variance prior is the variance of the energies rather than their
+round-off median absolute deviation; the dimer steps then fall outside the
+surrogate's displacement trust, the controller hands the image back, and the
+band goes on. It still converges to the same bridge saddle. A prior centred
+on that round-off used to hold the signal variance near 1e-28 eV², and that
+longer search was the one whose third burst ended at =status=0=.
 
 The fields of =gpr_neb_report_t=, from =gpr_neb_result_report=, that matter
 here:
@@ -307,11 +310,11 @@ here:
 | =outer_iterations=    | Outer iterations of the band                                     |
 
 On this small system the GP band alone already converges in fewer calls than
-OCI-NEB; the bursts pay for a climbing image that a dimer has placed on the
-saddle along the lowest mode. When a GP band stalls next to the saddle, or
-its climbing image converges onto a ridge instead of the saddle, that
-refinement is what the bursts add. Measure both on your system before
-choosing.
+OCI-NEB, and on this symmetric hop the bursts are rejected while the band's
+own climbing image is the saddle. When a GP band stalls next to the saddle,
+or its climbing image converges onto a ridge instead of the saddle, a burst
+the surrogate trusts is what moves the image. Measure both on your system
+before choosing.
 
 * Where to go next
 
