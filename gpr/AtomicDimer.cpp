@@ -36,6 +36,7 @@
 #include <numeric>
 #include <ostream>
 #include <sstream>
+#include <vector>
 
 #include "../managers/io/FileManager.h"
 #include "auxiliary/Distance.h"
@@ -6512,8 +6513,21 @@ void AtomicDimer::callGeneralPotentialFromEON(
     // Energy at middle point
     U = mid_point.E.data();
 
-    // Atom types live in atomicNrs; is_frozen is the mobility mask.
-    atomicNrs = atoms_config.atomicNrs.data();
+    // eOn and rgpot pass one species per coordinate atom, the moving set.
+    // A loaded configuration stores frozen atoms first, so the full
+    // atomicNrs pointer would compare those species with the moving ones.
+    std::vector<int> moving_species;
+    const Eigen::Index species_n = atoms_config.atomicNrs.size();
+    if (species_n > 0 && atoms_config.is_frozen.size() == species_n) {
+        moving_species.reserve(static_cast<std::size_t>(species_n));
+        for (Eigen::Index atom = 0; atom < species_n; ++atom) {
+            if (atoms_config.is_frozen(0, atom) != MOVING_ATOM) continue;
+            moving_species.push_back(atoms_config.atomicNrs(0, atom));
+        }
+        atomicNrs = moving_species.data();
+    } else {
+        atomicNrs = atoms_config.atomicNrs.data();
+    }
 
     // Call for the potential calculations
     gpr::requireWallClock(wall_clock_limit_);
