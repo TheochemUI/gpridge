@@ -19045,6 +19045,8 @@ TEST(ActivePosteriorTest, ExactRefusalDoesNotCrossCallsOrModels)
     ASSERT_TRUE(left_hessian(accepted, action));
     EXPECT_TRUE(nested_refused);
     EXPECT_LT((action - direct).norm(), 1e-12 * std::max(1.0, direct.norm()));
+    // The installed action captures hold, and hold stores that action.
+    *hold = {};
 }
 
 TEST(ActivePosteriorTest, DenseMeanHessianMatchesThePreparedActionColumns)
