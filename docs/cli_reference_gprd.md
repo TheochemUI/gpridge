@@ -106,7 +106,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-hssvd-objective-contractions [<BOOL>]` | bool | `true` | Use HS-SVD contractions in the hyperparameter objective. |
 | `--gp-hssvd-dual-chop-tol <TOL>` | float | `1e-6` | Spectrum-rank truncation tolerance for the dual HS-SVD basis. |
 | `--gp-hssvd-dual-randomized-sketch <N>` | int | `0` | Randomized sketch size for the dual eigendecomposition; 0 disables sketching. |
-| `--gp-hssvd-dual-lapack-rrr [<BOOL>]` | bool | `true` | Use LAPACK RRR for the dual eigendecomposition (production default). |
+| `--gp-hssvd-dual-lapack-rrr [<BOOL>]` | bool | `true` | Dual eigendecomposition with the arrowhead border and the value-range cut. The host solver is Eigen's self-adjoint solver; cuSOLVER is used at one rank when a GPU is present. The flag name is historical. |
 | `--gp-hssvd-local-active-set-size <N>` | int | `0` | Local active-set size for per-image HS-SVD; 0 uses the default. |
 | `--gp-hssvd-local-posterior-active-set-size <N>` | int | `0` | Local posterior active-set size; 0 uses the default. |
 | `--gp-no-output-norm [<BOOL>]` | bool | `false` | Disable output (energy/force target) normalization. |
@@ -194,7 +194,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | --- | --- | --- | --- |
 | `--linalg-threads <N>` | int | `1` | Dense linear-algebra threads: Eigen, OpenBLAS, OpenMP. |
 | `--max-wall-seconds <S>` | float | `0.0` | Absolute wall-clock budget for the search, oracle calls and certificates; expiry returns the best measured state with stop reason wall-clock limit; 0 disables. |
-| `--linalg-mode <NAME>` | choice | `reproducible` | Distributed factorization: reproducible (tile-ordered kernels, same bits at every rank and thread count) or library (ScaLAPACK/SLATE routines); in-process Eigen and BLAS products remain single-threaded in both modes; default reproducible. |
+| `--linalg-mode <NAME>` | choice | `reproducible` | Distributed factorization: reproducible (tile-ordered kernels, same bits at every rank and thread count) or library (ScaLAPACK/SLATE routines); the HS-SVD kernel eigensolve runs Eigen's self-adjoint solver on the host in both modes; library mode uses cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained reductions are enabled; in-process Eigen and BLAS products remain single-threaded in both modes; default reproducible. |
 | `--oracle-batch-chunk <K>` | int | `0` | Oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K. |
 | `--kernel-threads <N>` | int | `1` | Independent kernel-block threads per MPI rank. |
 | `--environment-gpu-library <PATH>` | path | unset | Stdpar GPU library for environment GP fitting and prediction. |

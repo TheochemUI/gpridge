@@ -30,6 +30,13 @@ def _find_gprn() -> Path | None:
             return cand
         raise AssertionError(f"GPRN_BIN is not executable: {cand}")
 
+    build_dir = os.environ.get("GPRIDGE_BUILD_DIR")
+    if build_dir:
+        cand = Path(build_dir) / "gprn"
+        if cand.exists() and os.access(cand, os.X_OK):
+            return cand
+        raise AssertionError(f"GPRIDGE_BUILD_DIR has no executable gprn: {cand}")
+
     candidates = [
         repo / "bld-gprn" / "gprn",
         repo / "bld-neb-tests" / "gprn",
@@ -38,8 +45,6 @@ def _find_gprn() -> Path | None:
         repo / "build" / "gprn",
         repo / "build-debug" / "gprn",
     ]
-    candidates.extend(sorted(repo.glob("bld*/gprn")))
-    candidates.extend(sorted(repo.glob("build*/gprn")))
     for cand in candidates:
         if cand.exists() and os.access(cand, os.X_OK):
             return cand

@@ -1541,7 +1541,7 @@ public:
     {
         if (!active_) return;
         setTileThreads(previous_);
-        configureProductThreads(configuredLinalgThreads());
+        configureProductThreads(1);
     }
     ScopedTileKernelThreads(const ScopedTileKernelThreads&) = delete;
     ScopedTileKernelThreads& operator=(const ScopedTileKernelThreads&) = delete;

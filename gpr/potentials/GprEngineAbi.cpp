@@ -361,11 +361,13 @@ RgpotEnginePot* rgpot_engine_create(const void* config, std::size_t config_len,
                         return nullptr;
                     }
                     return pot.release();
-                } catch (const std::exception&) {
+                } catch (const kj::Exception&) {
                     // A zero-filled buffer is not a Cap'n Proto root. The
-                    // exception text includes a process-specific stack, so the
-                    // caller receives the same stable diagnosis as the
-                    // non-Cap'n Proto size check.
+                    // KJ exception text includes a process-specific stack, so
+                    // malformed wire data receives the stable diagnosis below.
+                    // Standard exceptions from GprParams validation and nested
+                    // engine construction escape to the outer handler with
+                    // their actionable message intact.
                     set_err(errbuf, errlen,
                             "gpr engine: config is neither an "
                             "RgpotEngineGprGate nor a GprParams message");

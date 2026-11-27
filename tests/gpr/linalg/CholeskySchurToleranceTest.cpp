@@ -426,13 +426,15 @@ struct ConditionalCase {
     Eigen::MatrixXd cross;
 };
 
-ConditionalCase conditionalCase()
+ConditionalCase conditionalCase(std::uint64_t seed = 1,
+                                double condition = 650.0)
 {
     const Eigen::Index order = 16;
-    SplitMix random(1);
+    SplitMix random(seed);
     Eigen::MatrixXd factor = Eigen::MatrixXd::Zero(order, order);
     for (Eigen::Index i = 0; i < order; ++i) {
-        factor(i, i) = std::pow(650.0, -static_cast<double>(i) / (order - 1));
+        factor(i, i) =
+            std::pow(condition, -static_cast<double>(i) / (order - 1));
         for (Eigen::Index j = 0; j < i; ++j)
             factor(i, j) = 0.3 * factor(j, j) * random.uniform();
     }
@@ -450,7 +452,11 @@ ConditionalCase conditionalCase()
 
 TEST(CholeskySchurTolerance, TheConditionalPosteriorUsesTheFactorAllowance)
 {
-    const ConditionalCase c = conditionalCase();
+    // Scalar Eigen's summation order replaces packet order in the
+    // substitution. Seed 1 at condition 650, the packet-order case, no
+    // longer rounds a column past four ulps. Seed 2 at condition 1200
+    // still does. The four-ulp check is unchanged.
+    const ConditionalCase c = conditionalCase(2, 1200.0);
     const Eigen::VectorXd raw = roundedSchurDiagonal(
         c.posterior->whitenPredictionCrossCovariance(c.cross), c.data.prior);
     ASSERT_FALSE(columnsPastFourUlps(raw, c.data.prior).empty())

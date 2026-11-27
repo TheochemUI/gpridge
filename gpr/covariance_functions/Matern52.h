@@ -51,6 +51,37 @@ public:
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const override;
 
+    [[nodiscard]] MeanFunction prepareMean(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] Eigen::VectorXd applyJointCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
+
+    /// Same contract as Pullback: Exact when the chart supplies a directional
+    /// Jacobian, Refused when it does not. Unknown would leave an empty
+    /// preparation for the fourth-order stencil.
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return chart_->providesDirectionalJacobian() ? MeanCurvature::Exact
+                                                     : MeanCurvature::Refused;
+    }
+
 private:
     struct ChartPoint {
         Eigen::VectorXd coordinates;

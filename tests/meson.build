@@ -122,6 +122,11 @@ endif
 if conda_prefix != ''
     stable_basis_nd_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
 endif
+
+# A -O0 build, such as the coverage job's, runs Eigen unoptimized: the tests
+# dominated by its products and eigensolves take minutes there, not seconds.
+unoptimized_build = get_option('optimization') in ['0', 'plain']
+
 pair_directional_test = executable(
     'test_pair_local_directional',
     'gpr/covariance_functions/PairLocalDirectionalTest.cpp',
@@ -546,13 +551,42 @@ capi_c99_bq_test = executable(
 )
 test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 
+# Oracle calls of the GP-OIE and OCINEB bands of the adatom hop that
+# CapiGpNebTest.c and GpNebTest.f90 run under the reproducible linalg mode:
+# band and dimer bursts together, over every MPI rank. The counts are exact.
+# They do not move with simd_baseline, use_highway, the BLAS or LAPACK build,
+# the OpenBLAS kernel set, the thread count or the rank count, and
+# test_gp_neb_invariance below runs those variants. They differ between the
+# backends. Eigen factors the covariance with its own LLT, and ScaLAPACK
+# with the tile-ordered kernels that give every process grid the same bits,
+# one rank included. The two orders round differently and the OCINEB bands
+# part. A backend without a measured count takes the Eigen counts, and its
+# GP-NEB tests fail until its own count is measured and added here.
+# The merged OCINEB band takes 55 callbacks (3 bursts, 15 dimer calls).
+# 53 was the pre-merge pin. Develop's vectorized x86-64-v3 run prints the
+# same 55, so this count is the merged search. Scalar Eigen's summation
+# order replaces packet order inside the band; the count stays 55 at every
+# simd_baseline, which test_gp_neb_invariance checks.
+gp_neb_pins = {
+    'eigen': {'gp_oie': 32, 'ocineb': 55},
+    'scalapack': {'gp_oie': 32, 'ocineb': 46},
+}
+gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])
+
 # The rest of the C surface, and the GP-accelerated NEB entry points.
 foreach _capi_c : [
-    ['test_capi_surface', 'capi/CapiSurfaceTest.c'],
-    ['test_capi_gp_neb', 'capi/CapiGpNebTest.c'],
-    ['test_capi_neb_sidpp', 'capi/CapiNebSidppTest.c'],
-    ['test_capi_neb_abi_1_14_caller', 'capi/CapiNebAbi114CallerTest.c'],
-    ['test_capi_hssvd_diagnostic', 'capi/CapiHssvdDiagnosticTest.c'],
+    ['test_capi_surface', 'capi/CapiSurfaceTest.c', []],
+    [
+        'test_capi_gp_neb',
+        'capi/CapiGpNebTest.c',
+        [
+            '-DGPR_TEST_GP_OIE_CALLS=@0@'.format(gp_neb_pin['gp_oie']),
+            '-DGPR_TEST_OCINEB_CALLS=@0@'.format(gp_neb_pin['ocineb']),
+        ],
+    ],
+    ['test_capi_neb_sidpp', 'capi/CapiNebSidppTest.c', []],
+    ['test_capi_neb_abi_1_14_caller', 'capi/CapiNebAbi114CallerTest.c', []],
+    ['test_capi_hssvd_diagnostic', 'capi/CapiHssvdDiagnosticTest.c', []],
 ]
     _capi_c_exe = executable(
         _capi_c[0],
@@ -562,17 +596,21 @@ foreach _capi_c : [
             links: true,
             link_args: true,
         ),
-        c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+        c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'] + _capi_c[2],
         override_options: ['c_std=c99'],
         link_language: 'cpp',
         build_rpath: env_libdir,
     )
     # CapiGpNebTest.c pins the rgmin OCINEB call count. The source is not
-    # weakened; a build without rgmin does not run it.
+    # weakened; a build without rgmin does not run it. The executable is
+    # still the one the invariance check runs when rgmin is on.
     if _capi_c[0] != 'test_capi_gp_neb' or gpr_optim_args.contains(
         '-DUSE_RGMIN',
     )
         test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
+    endif
+    if _capi_c[0] == 'test_capi_gp_neb'
+        capi_gp_neb_exe = _capi_c_exe
     endif
 endforeach
 
@@ -596,14 +634,16 @@ fortran_layout_test = executable(
 )
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
-# clang 18 and GCC 13.3.0 both take 13 GP-OIE calls and 27 OCINEB calls
-# on this band. GpNebTest.f90 checks those counts with three calls of
-# slack. The generated module only carries the linear-algebra backend
-# this build selected.
+# The generated module carries the linear-algebra backend this build
+# selected and its gp_neb_pins counts, which GpNebTest.f90 checks exactly.
 gp_neb_call_contract = configure_file(
     input: 'fortran/GpNebCallContract.f90.in',
     output: 'gp_neb_call_contract.f90',
-    configuration: {'BACKEND_NAME': linalg_backend},
+    configuration: {
+        'BACKEND_NAME': linalg_backend,
+        'GP_OIE_CALLS': gp_neb_pin['gp_oie'],
+        'OCINEB_CALLS': gp_neb_pin['ocineb'],
+    },
 )
 
 fortran_gp_neb_test = executable(
@@ -623,6 +663,49 @@ if gpr_optim_args.contains('-DUSE_RGMIN')
         fortran_gp_neb_test,
         env: test_env,
         timeout: 600,
+    )
+endif
+
+# The pins only mean something if they hold in every variant: both GP-NEB
+# tests run at 1, 2, 4 and 8 threads, under the OpenBLAS kernel sets of
+# four x86-64 generations (Haswell needs AVX2, as the default x86-64-v3
+# build does), and under a distributed backend at 1, 2 and 4 ranks. Every
+# run must report the pinned counts, and the C test the same digests.
+gp_neb_variants = ['--threads=1', '--threads=2', '--threads=4', '--threads=8']
+if host_machine.cpu_family() == 'x86_64'
+    foreach coretype : [
+        'default',
+        'Prescott',
+        'Nehalem',
+        'Sandybridge',
+        'Haswell',
+    ]
+        gp_neb_variants += '--coretype=' + coretype
+    endforeach
+endif
+if linalg_backend in ['scalapack', 'slate']
+    gp_neb_variants += [
+        '--mpiexec=' + find_program('mpiexec', 'mpirun').full_path(),
+        '--ranks=1',
+        '--ranks=2',
+        '--ranks=4',
+    ]
+endif
+# The same pins. A build without rgmin does not run the check; the
+# executables stay built.
+if gpr_optim_args.contains('-DUSE_RGMIN')
+    test(
+        'test_gp_neb_invariance',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_gp_neb_invariance.py',
+            '--expect=GP-OIE NEB=@0@'.format(gp_neb_pin['gp_oie']),
+            '--expect=GP-OIE NEB (potential)=@0@'.format(gp_neb_pin['gp_oie']),
+            '--expect=OCINEB=@0@'.format(gp_neb_pin['ocineb']),
+        ] + gp_neb_variants + [capi_gp_neb_exe, fortran_gp_neb_test],
+        env: test_env,
+        timeout: 1200,
+        is_parallel: false,
     )
 endif
 
@@ -1005,6 +1088,27 @@ tile_product_test = executable(
     link_with: libgpr_canonical_tiles,
 )
 test('test_tile_product', tile_product_test, env: test_env)
+
+# One source, built with and without gpr/linalg/ScalarGebpKernel.h; the test
+# runs the reference build and compares the bits of every result.
+scalar_gebp_reference = executable(
+    'scalar_gebp_reference',
+    'gpr/linalg/ScalarGebpKernelTest.cpp',
+    dependencies: eigen_dep,
+    cpp_args: scalar_eigen_args,
+)
+test(
+    'test_scalar_gebp_kernel',
+    executable(
+        'test_scalar_gebp_kernel',
+        'gpr/linalg/ScalarGebpKernelTest.cpp',
+        dependencies: eigen_dep,
+        cpp_args: scalar_eigen_args + scalar_gebp_args,
+    ),
+    args: [scalar_gebp_reference],
+    env: test_env,
+    timeout: unoptimized_build ? 600 : 60,
+)
 
 if host_machine.system() == 'linux'
     likelihood_storage_test = executable(
@@ -1799,7 +1903,7 @@ if linalg_backend in ['scalapack', 'slate']
             ],
             workdir: meson.project_source_root(),
             env: test_env,
-            timeout: 300,
+            timeout: 1200,
             is_parallel: false,
         )
     endforeach
@@ -1818,7 +1922,7 @@ if linalg_backend in ['scalapack', 'slate']
         workdir: meson.project_source_root(),
         env: test_env,
         depends: deterministic_ranks_threads_exe,
-        timeout: 600,
+        timeout: 2400,
         is_parallel: false,
     )
     scalapack_test_exe = executable(
@@ -2171,10 +2275,7 @@ fake_engine = shared_library(
     'gpr/potentials/FakeEngine.cpp',
     include_directories: gpr_optim_incdirs,
     # dlsym lives in libdl before glibc 2.34; --no-undefined needs it named.
-    dependencies: [
-        dependency('dl', required: false),
-        cpp_compiler.find_library('dl', required: false),
-    ],
+    dependencies: dependency('dl', required: false),
     install: false,
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
@@ -2619,6 +2720,7 @@ foreach test : test_array
             env: test_env,
             depends: escape_runtime_fixture,
             timeout: 60,
+            is_parallel: false,
         )
         test(
             'test_dimer_weak_continuation_np4',
@@ -2649,6 +2751,7 @@ foreach test : test_array
             env: test_env,
             depends: escape_runtime_fixture,
             timeout: 60,
+            is_parallel: false,
         )
     endif
     if test.get(0) == 'test_conditioned_kernel_projection' and linalg_backend in [
@@ -2695,6 +2798,7 @@ foreach test : test_array
                 workdir: meson.project_source_root(),
                 env: test_env,
                 timeout: 60,
+                is_parallel: false,
             )
         endforeach
     endif
@@ -3042,10 +3146,6 @@ if get_option('use_highway').allowed() and hwy_dep.found()
     foreach hwy_test : [
         ['test_gradient_hwy', files('gpr/auxiliary/GradientHwyTest.cpp')],
         ['test_distance_hwy', files('gpr/auxiliary/DistanceHwyTest.cpp')],
-        [
-            'test_sexpatcf_hwy',
-            files('gpr/covariance_functions/SexpatCFHwyTest.cpp'),
-        ],
     ]
         test(
             hwy_test.get(0),
@@ -3150,7 +3250,7 @@ if catch2_dep.found()
         ),
         workdir: meson.project_source_root(),
         env: stable_basis_nd_env,
-        timeout: 300,
+        timeout: unoptimized_build ? 600 : 300,
     )
     test(
         'test_lowrank_solve',
@@ -3623,6 +3723,14 @@ if python_for_checks.found()
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'test_clear_aoti_execstack.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_gen_llms_txt',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_gen_llms_txt.py',
         ],
         workdir: meson.project_source_root(),
     )

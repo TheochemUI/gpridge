@@ -18,6 +18,13 @@
 #include <sched.h>
 #endif
 
+// Packet width and fused multiply-adds would make every Eigen reduction
+// round by instruction set. meson.build passes EIGEN_DONT_VECTORIZE to each
+// library translation unit (eigen_policy_args).
+#ifdef EIGEN_VECTORIZE
+#error "the library builds Eigen with EIGEN_DONT_VECTORIZE"
+#endif
+
 #ifdef GPR_HAVE_OPENBLAS
 extern "C" int openblas_get_num_threads();
 extern "C" void openblas_set_num_threads(int);
@@ -118,21 +125,10 @@ int configuredLinalgThreads() noexcept
 void configureLinalgThreads(int threads)
 {
     if (threads < 1) threads = 1;
-    // Eigen picks its GEMM and TRSM blocking from the thread count, which
-    // changes the summation order inside a product. A threaded OpenBLAS
-    // GEMM does the same. Either one moves a band or saddle search onto a
-    // different oracle-call count, so products stay single threaded under
-    // both selections. The requested count is still recorded; reproducible
-    // mode spends it on independent tiles.
-    {
-        const std::lock_guard<std::recursive_mutex> lock(
-            serialEigenThreadState().mutex);
-        Eigen::setNbThreads(1);
-    }
-#ifdef GPR_HAVE_OPENBLAS
-    openblas_set_num_threads(1);
-#endif
     configured_threads.store(threads, std::memory_order_relaxed);
+    // Search products keep one fixed reduction order. The requested budget
+    // is spent by the canonical tile and panel executors instead.
+    configureProductThreads(1);
 #if defined(_OPENMP)
     omp_set_dynamic(0);
     // One active level: an assembly worker must not start another team on
@@ -145,17 +141,14 @@ void configureLinalgThreads(int threads)
 
 void configureProductThreads(int threads)
 {
-    // A restore of the configured count used to hand that count back to
-    // BLAS. Products stay at one thread so the restore cannot reintroduce
-    // a thread-count-dependent reduction.
-    (void)threads;
+    if (threads < 1) threads = 1;
     {
         const std::lock_guard<std::recursive_mutex> lock(
             serialEigenThreadState().mutex);
-        Eigen::setNbThreads(1);
+        Eigen::setNbThreads(threads);
     }
 #ifdef GPR_HAVE_OPENBLAS
-    openblas_set_num_threads(1);
+    openblas_set_num_threads(threads);
 #endif
 }
 

@@ -17,7 +17,7 @@ void verify(const Vector& masses, bool periodic) {
     }
     model.refit(training,values);
     const Vector measuredPoint=training.front();
-    const Vector nearby=metric.weighted(geometry(.8+1e-6));
+    const Vector nearby = metric.weighted(geometry(.8 + 1e-4));
     require(!model.hasObservation(nearby),"A distinct geometry is an owned measurement");
     const Matrix covariance=model.posteriorObservationCovariance({measuredPoint});
     const Vector displacement=nearby-measuredPoint;

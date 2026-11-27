@@ -411,7 +411,37 @@ TEST(ReadConLoaderTest, CubicLatticeCellDimensionsCopyOntoAtomsConfig)
     EXPECT_EQ(atoms_config.cell[8], 10.0);
 }
 
+TEST(ReadConLoaderTest, ElementAtomTypesNumberElementsInOrderOfFirstAppearance)
+{
+    const int atomic_nrs[6] = {8, 1, 1, 8, 6, 1};
+    EXPECT_EQ(gpr::io::elementAtomTypes<int>(atomic_nrs, 6),
+              (std::vector<int>{0, 1, 1, 0, 2, 1}));
+    EXPECT_TRUE(gpr::io::elementAtomTypes<int>(atomic_nrs, 0).empty());
+}
+
 #ifdef USE_READCON
+TEST(ReadConLoaderTest, TypesAFrameByElementInOrderOfFirstAppearance)
+{
+    readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(
+        "bench_data/baker/endpoints/03_h2co/reactant.con");
+    ASSERT_NE(frame, nullptr);
+    readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+    ASSERT_NE(cf, nullptr);
+    gpr::AtomsConfiguration config;
+    gpr::Coord position;
+    gpr::InputParameters parameters;
+    gpr::io::loadAtomsConfigurationFromFrame(*cf, config, position, parameters);
+    readcon::free_c_frame(cf);
+    readcon::free_rkr_frame(frame);
+    const std::vector<gpr::Index_t> atomic_nrs(
+        config.atomicNrs.data(),
+        config.atomicNrs.data() + config.atomicNrs.size());
+    const std::vector<gpr::Index_t> types(
+        config.type.data(), config.type.data() + config.type.size());
+    EXPECT_EQ(atomic_nrs, (std::vector<gpr::Index_t>{6, 8, 1, 1}));
+    EXPECT_EQ(types, (std::vector<gpr::Index_t>{0, 1, 2, 2}));
+}
+
 TEST(ReadConLoaderTest, RetainsInputIsotopeMassesThroughConfigurationCopy)
 {
     readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(
