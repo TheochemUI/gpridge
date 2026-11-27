@@ -58,8 +58,28 @@ VALUE_OVERRIDES: dict[str, list[str]] = {
 LOADER_CONSTRAINTS = {
     "linalg.threads": "value < 1",
     "uncertainty.rff_features": "value < 0",
-    "uncertainty.rff_force_tol_fraction": "value >= 1.0",
+    "uncertainty.rff_force_tol_fraction": (
+        "!std::isfinite(value) || value < 0.0 || value >= 1.0"
+    ),
 }
+
+# Largest finite binary64. jsonschema 4.26 rejects +inf against a finite
+# maximum (inf > maximum) and -inf against a finite minimum, but every
+# comparison with nan is false, so nan slips past both. The negated schema
+# matches only nan: minimum 0 and exclusiveMaximum 0 both pass for it and
+# for no other number.
+_LARGEST_FINITE = 1.7976931348623157e308
+_NAN_ONLY = {"type": "number", "minimum": 0, "exclusiveMaximum": 0}
+
+
+def _reject_nonfinite(schema: dict[str, Any]) -> dict[str, Any]:
+    bounded = dict(schema)
+    if "maximum" not in bounded and "exclusiveMaximum" not in bounded:
+        bounded["maximum"] = _LARGEST_FINITE
+    if "minimum" not in bounded and "exclusiveMinimum" not in bounded:
+        bounded["minimum"] = -_LARGEST_FINITE
+    bounded["not"] = dict(_NAN_ONLY)
+    return bounded
 
 
 def _integral_schema(cpp_type: str, minimum: int | None = None) -> dict[str, Any]:
@@ -93,10 +113,13 @@ def _schema_for_leaf(key: config.Key, loader_text: str) -> dict[str, Any]:
             ]
         }
     if key.path == "uncertainty.rff_force_tol_fraction":
-        return {"type": "number", "minimum": 0, "exclusiveMaximum": 1}
+        # Loader: finite and in [0, 1). exclusiveMaximum rejects +inf;
+        # the negated nan schema rejects nan.
+        return _reject_nonfinite(
+            {"type": "number", "minimum": 0, "exclusiveMaximum": 1}
+        )
     if key.path == "band.lbfgs.newton_agreement":
         # GPNEBConfig::requireLbfgsNewtonAgreement: finite and >= 0.
-        # JSON numbers are finite, so the schema bound is the minimum.
         header = (ROOT / "gpr" / "neb" / "GPNEB.h").read_text(encoding="utf-8")
         if (
             "requireLbfgsNewtonAgreement" not in loader_text
@@ -106,7 +129,7 @@ def _schema_for_leaf(key: config.Key, loader_text: str) -> dict[str, Any]:
                 "Schema bound for band.lbfgs.newton_agreement no longer "
                 "matches GPNEBConfig::requireLbfgsNewtonAgreement"
             )
-        return {"type": "number", "minimum": 0}
+        return _reject_nonfinite({"type": "number", "minimum": 0})
     if key.path == "oracle.metatomic.so3_policy":
         return {
             "type": "string",

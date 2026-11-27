@@ -488,9 +488,8 @@ TEST(TomlConfigLoader, RejectsUnknownKeysAtEveryFixedSchemaLevel)
             ADD_FAILURE() << "the unknown key was accepted";
         } catch (const std::invalid_argument& error) {
             const std::string text_error(error.what());
-            EXPECT_NE(text_error.find("Unknown configuration key: " +
-                                      std::string(key)),
-                      std::string::npos)
+            EXPECT_TRUE(text_error.starts_with(
+                "Unknown configuration key: " + std::string(key) + "."))
                 << text_error;
             EXPECT_NE(text_error.find("Valid keys:"), std::string::npos)
                 << text_error;
@@ -508,9 +507,8 @@ TEST(TomlConfigLoader, UnknownKeysSuggestTheClosestKnownKey)
         ADD_FAILURE() << "the unknown key was accepted";
     } catch (const std::invalid_argument& error) {
         const std::string text_error(error.what());
-        EXPECT_NE(
-            text_error.find("Unknown configuration key: band.max_iteration"),
-            std::string::npos)
+        EXPECT_TRUE(text_error.starts_with(
+            "Unknown configuration key: band.max_iteration."))
             << text_error;
         EXPECT_NE(text_error.find("Did you mean 'max_iterations'?"),
                   std::string::npos)
@@ -1599,7 +1597,27 @@ TEST(TomlConfigLoader, NewtonAgreementRejectsNegativeAndNonFinite)
         std::remove(path.c_str());
     };
     expect_rejected("[band.lbfgs]\nnewton_agreement = -1\n");
+    expect_rejected("[band.lbfgs]\nnewton_agreement = inf\n");
+    expect_rejected("[band.lbfgs]\nnewton_agreement = -inf\n");
     expect_rejected("[band.lbfgs]\nnewton_agreement = nan\n");
+
+    const auto expect_rff_rejected = [](const char* text) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        try {
+            gpr::io::loadInputParametersFromToml(path, message);
+            ADD_FAILURE() << "the value was accepted";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_STREQ(
+                error.what(),
+                "uncertainty.rff_force_tol_fraction must be in [0, 1)");
+        }
+        std::remove(path.c_str());
+    };
+    expect_rff_rejected("[uncertainty]\nrff_force_tol_fraction = inf\n");
+    expect_rff_rejected("[uncertainty]\nrff_force_tol_fraction = -inf\n");
+    expect_rff_rejected("[uncertainty]\nrff_force_tol_fraction = nan\n");
 
     const auto expect_accepted = [](const char* text, double expected) {
         SCOPED_TRACE(text);

@@ -155,7 +155,13 @@
               ]
             },
             "newton_agreement": {
+              "maximum": 1.7976931348623157e+308,
               "minimum": 0,
+              "not": {
+                "exclusiveMaximum": 0,
+                "minimum": 0,
+                "type": "number"
+              },
               "type": "number"
             },
             "sketch_h0_eps": {
@@ -719,6 +725,11 @@
         "rff_force_tol_fraction": {
           "exclusiveMaximum": 1,
           "minimum": 0,
+          "not": {
+            "exclusiveMaximum": 0,
+            "minimum": 0,
+            "type": "number"
+          },
           "type": "number"
         },
         "stable_posterior_variance": {
