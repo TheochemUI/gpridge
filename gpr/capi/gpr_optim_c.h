@@ -3650,10 +3650,11 @@ void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
  * @brief Select the distributed factorization: "reproducible" (tile-ordered
  * kernels, the same bits at every rank and thread count; the default) or
  * "library" (ScaLAPACK or SLATE routines with threaded BLAS). The mode also
- * selects the symmetric eigensolver of the HS-SVD kernel factorization:
- * "reproducible" runs Eigen's own solver, which gives the same bits from any
- * BLAS or LAPACK build and at every rank count, and "library" runs the
- * linked LAPACK dsyevr, ScaLAPACK pdsyev or cuSOLVER. The Cholesky routines
+ * selects the symmetric eigensolver of the HS-SVD kernel factorization.
+ * Both modes run Eigen's self-adjoint solver on the host (driver
+ * eigen_selfadjoint). "library" uses cuSOLVER at one rank when a GPU is
+ * present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained
+ * reductions are enabled. The Cholesky routines
  * of single-process backends do not depend on the mode. GPR_ERR_INVALID_ARG
  * for any other name.
  */

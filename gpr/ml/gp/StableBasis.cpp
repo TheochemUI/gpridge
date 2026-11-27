@@ -461,7 +461,8 @@ namespace {
 // Every rank owns the replicated dual-kernel solve. Sharing one visible GPU
 // across ranks adds CUDA-context contention without distributing the work.
 /// Reproducible mode stays on the host Eigen solver at every rank count.
-/// cuSOLVER, pdsyev and the linked LAPACK each round by their own blocking.
+/// Library mode uses that same self-adjoint solver on the host. cuSOLVER
+/// and pdsyev each round by their own blocking.
 bool reproducibleBasis() noexcept
 {
     return linalg::distributedFactorization() ==
