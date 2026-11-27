@@ -495,7 +495,9 @@ def test_gprn_each_seeding_flag_selects_its_initializer(tmp_path: Path) -> None:
     # And the selected initializer is not the linear interpolation.
     assert sidpp != linear
     assert geodesic != linear
-    assert classic != linear
+    # Classic IDPP leaves this collinear three-atom chain on the linear
+    # path, so it is told apart from the sequential variant instead.
+    assert classic != sidpp
 
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
