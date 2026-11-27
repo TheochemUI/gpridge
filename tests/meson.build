@@ -63,6 +63,18 @@ rgmin_abi_floor_pytest_probe = run_command(
     check: false,
 )
 if rgmin_abi_floor_pytest_probe.returncode() == 0
+    test(
+        'test_check_rgmin_disabled_build',
+        find_program('python3'),
+        args: [
+            '-m',
+            'pytest',
+            '--noconftest',
+            meson.project_source_root() / 'tests/scripts/test_check_rgmin_disabled_build.py',
+        ],
+        workdir: meson.project_source_root(),
+        timeout: 60,
+    )
     # CXX belongs to this test alone. Setting it on test_env would hand the
     # project's compiler command to every test that shares that object.
     rgmin_abi_floor_env = environment(test_thread_env)
@@ -620,7 +632,13 @@ foreach _capi_c : [
         link_language: 'cpp',
         build_rpath: env_libdir,
     )
-    test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
+    # CapiGpNebTest.c pins the rgmin OCINEB call count. The source is not
+    # weakened; a build without rgmin does not run it.
+    if _capi_c[0] != 'test_capi_gp_neb' or gpr_optim_args.contains(
+        '-DUSE_RGMIN',
+    )
+        test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
+    endif
     if _capi_c[0] == 'test_capi_gp_neb'
         capi_gp_neb_exe = _capi_c_exe
     endif
@@ -667,7 +685,16 @@ fortran_gp_neb_test = executable(
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
-test('test_fortran_gp_neb', fortran_gp_neb_test, env: test_env, timeout: 600)
+# GpNebTest.f90 pins the rgmin GP-OIE and OCINEB call counts. The source
+# is not edited; a build without rgmin does not run it.
+if gpr_optim_args.contains('-DUSE_RGMIN')
+    test(
+        'test_fortran_gp_neb',
+        fortran_gp_neb_test,
+        env: test_env,
+        timeout: 600,
+    )
+endif
 
 # The pins only mean something if they hold in every variant: both GP-NEB
 # tests run at 1, 2, 4 and 8 threads, under the OpenBLAS kernel sets of
@@ -694,19 +721,22 @@ if linalg_backend in ['scalapack', 'slate']
         '--ranks=4',
     ]
 endif
-test(
-    'test_gp_neb_invariance',
-    find_program('python3'),
-    args: [
-        meson.project_source_root() / 'scripts' / 'check_gp_neb_invariance.py',
-        '--expect=GP-OIE NEB=@0@'.format(gp_neb_pin['gp_oie']),
-        '--expect=GP-OIE NEB (potential)=@0@'.format(gp_neb_pin['gp_oie']),
-        '--expect=OCINEB=@0@'.format(gp_neb_pin['ocineb']),
-    ] + gp_neb_variants + [capi_gp_neb_exe, fortran_gp_neb_test],
-    env: test_env,
-    timeout: 1200,
-    is_parallel: false,
-)
+# Same pinned binaries as test_capi_gp_neb and test_fortran_gp_neb.
+if gpr_optim_args.contains('-DUSE_RGMIN')
+    test(
+        'test_gp_neb_invariance',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_gp_neb_invariance.py',
+            '--expect=GP-OIE NEB=@0@'.format(gp_neb_pin['gp_oie']),
+            '--expect=GP-OIE NEB (potential)=@0@'.format(gp_neb_pin['gp_oie']),
+            '--expect=OCINEB=@0@'.format(gp_neb_pin['ocineb']),
+        ] + gp_neb_variants + [capi_gp_neb_exe, fortran_gp_neb_test],
+        env: test_env,
+        timeout: 1200,
+        is_parallel: false,
+    )
+endif
 
 fortran_invalid_band_inputs_test = executable(
     'test_fortran_invalid_band_inputs',
@@ -965,6 +995,25 @@ test(
         'sh ' + meson.project_source_root() / 'scripts' / 'abidiff_capi.sh' + '; test $? -eq 2',
     ],
 )
+
+# Every USE_RGMIN-guarded source still compiles in a use_rgmin=disabled
+# build. A disabled build proves that by compiling, so the check belongs to
+# the rgmin builds, which would otherwise never compile the other arm.
+if gpr_optim_args.contains('-DUSE_RGMIN')
+    test(
+        'test_rgmin_disabled_compiles',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_rgmin_disabled_build.py',
+            meson.project_source_root(),
+            meson.project_build_root(),
+            '--ninja',
+            find_program('ninja', 'samu').full_path(),
+        ],
+        is_parallel: false,
+        timeout: 1800,
+    )
+endif
 
 # The header, the recorded symbol list and the built library agree.
 test(
@@ -2423,6 +2472,39 @@ foreach abi_minor : [13, 14]
         abi_fixture.full_path(),
     )
 endforeach
+# Cases whose measured counts, golden traces, or connectivity walk are the
+# rgmin implementation. The binaries still run; these cases do not.
+rgmin_only_cases = {
+    'test_endpoint_connectivity': [
+        'EndpointConnectivity.DepositedShiftPastPointThreeStillConnects',
+        'EndpointConnectivity.DepositedSaddleIsLeftForTheMinimum',
+        'EndpointConnectivity.RigidRotationIsRemovedFromTheImaginaryMode',
+        'EndpointConnectivity.StiffValleyReachesBothMinima',
+        'EndpointConnectivity.StiffTransverseCurvatureDoesNotSpendTheReach',
+        'EndpointConnectivity.StoppedDescentEnergyMatchesTheWrittenEnd',
+        'EndpointConnectivity.ExpiredBudgetPrintsUnresolved',
+        'EndpointConnectivity.WalksToOneBasinAreNotAConnection',
+        'EndpointConnectivity.SameGraphRotamerLetsTheBallDecide',
+        'EndpointConnectivity.DegenerateLabelSwapUsesFixedAtomLabels',
+        'EndpointConnectivity.ConformerOutsideTheBallKeepsTheGraph',
+        'EndpointConnectivity.FarEndOutsideBothBallsIsNotConnected',
+        'EndpointConnectivity.ReplayFromWrittenSaddleMatchesBitwise',
+        'EndpointConnectivity.EachGeometryIsOneOracleCall',
+        'EndpointConnectivity.SuppliedOracleRowsAreNotEvaluatedAgain',
+        'EndpointConnectivity.ModelHessianSkipsTheConfirmedStencil',
+        'EndpointConnectivity.MinimumChecksCostLessThanTheCartesianStencil',
+        'EndpointConnectivity.SymmetricSaddlePerturbationKeepsForwardReverseLabels',
+    ],
+    'test_ocineb_curvature': [
+        'OcinebCurvature.HelpedBurstMatchesFactorSolve',
+    ],
+    'test_outer_iter_composition_trace': [
+        'OuterIterCompositionTraceGolden.HarmonicGpOie',
+    ],
+    'test_vibrational_index_path': [
+        'VibrationalIndexPath.OcinebRefusesAnIndexTwoClimbingImage',
+    ],
+}
 foreach test : test_array
     runtime_dependencies = []
     if test.get(0) in [
@@ -2503,9 +2585,16 @@ foreach test : test_array
             timeout: 300,
         )
     endif
+    gtest_args = []
+    if not gpr_optim_args.contains('-DUSE_RGMIN') and test.get(0) in rgmin_only_cases
+        gtest_args = [
+            '--gtest_filter=-' + ':'.join(rgmin_only_cases[test.get(0)]),
+        ]
+    endif
     test(
         test.get(0),
         test_executable,
+        args: gtest_args,
         workdir: meson.project_source_root(),
         env: test_env,
         depends: runtime_dependencies,
@@ -2831,9 +2920,19 @@ training_policy_test = executable(
     cpp_args: test_args,
     link_language: 'cpp',
 )
+# MinimizerRetainRowsDeduplicatesRepeatedIndicesDeterministically counts
+# three unfinished outer cycles. The disabled path's exact-gradient step
+# meets the tolerance during the second cycle, so that case stays with rgmin.
+training_policy_args = []
+if not gpr_optim_args.contains('-DUSE_RGMIN')
+    training_policy_args = [
+        '--gtest_filter=-TrainingPolicyTest.MinimizerRetainRowsDeduplicatesRepeatedIndicesDeterministically',
+    ]
+endif
 test(
     'test_training_policy',
     training_policy_test,
+    args: training_policy_args,
     workdir: meson.project_source_root(),
     env: test_env,
     timeout: 180,
@@ -2941,9 +3040,35 @@ foreach slow_test : [
         cpp_args: test_args,
         link_language: 'cpp',
     )
+    slow_test_args = []
+    # The rgmin inner L-BFGS is what these cases measure: curvature-reset
+    # counts, or convergence inside that stepper's budget. The compatibility
+    # steepest step has no curvature history, so they belong to rgmin builds.
+    if slow_test.get(0) == 'test_gpminimizer' and not gpr_optim_args.contains(
+        '-DUSE_RGMIN',
+    )
+        slow_test_args = [
+            '--gtest_filter=-' + ':'.join(
+                [
+                    'GPMinimizerTest.LjClusterRetrainsAtMostPostDesignOracleCalls',
+                    'GPMinimizerTest.SurrogateOvershootAndRejectedOracleResetStepperAndConvergeQuickly',
+                    'GPMinimizerTest.InvalidInitialOracleDoesNotPoisonBestObservation',
+                    'GPMinimizerTest.MaxTrainingPointsRetainsNewestObservation',
+                    'GPMinimizerTest.LbfgsHistoryResetPreventsStaleCurvatureStallingAndConverges',
+                    'GPMinimizerTest.DeclinedInitialRefitDoesNotAdvanceSeedTracking',
+                    'GPMinimizerTest.PostRefitResetClearsStepperAcrossAcceptedCycles',
+                    'GPMinimizerTest.SurrogateOvershootResetClearsStepper',
+                    'GPMinimizerTest.SurrogateConvergedRollbackResetClearsStepperOnDeclinedAdmission',
+                    'GPMinimizerTest.SurrogateToExactGradientSwitchResetsStepper',
+                    'GPMinimizerTest.TrustExitRollbackResetClearsStepperOnDeclinedAdmission',
+                ],
+            ),
+        ]
+    endif
     test(
         slow_test.get(0),
         slow_executable,
+        args: slow_test_args,
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 600,
