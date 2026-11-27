@@ -3543,6 +3543,14 @@ protected:
         return 1.0;
     }
 
+    /// Rows and y^T C^{-1} y of the posterior weights just written. The
+    /// Student-t gradient scale reads them, so a later update, append,
+    /// retain or refit cannot keep an earlier training vector's weight.
+    virtual void recordHyperparameterDataTerm(double /*rows*/,
+                                              double /*quadratic*/)
+    {
+    }
+
     /// False when `evaluateEnergy(x, x_ind, y)` is not the Gaussian marginal
     /// likelihood, so the HS-SVD energy that reads only the geometry cannot
     /// stand in for it.
