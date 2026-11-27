@@ -832,8 +832,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "relaxation. Default false, which leaves the linear interpolation. "
      "With --idpp true and no --sidpp, the sequential variant is used."},
     {"Path initialization", "--sidpp <bool>",
-     "Sequential IDPP seeding (eOn default). --sidpp true selects it on "
-     "its own; --sidpp false with --idpp true selects classic IDPP."},
+     "Sequential IDPP seeding (eOn default). Default true. --sidpp true "
+     "selects it on its own; --sidpp false with --idpp true selects classic "
+     "IDPP."},
     {"Path initialization", "--sidpp-alpha <a>",
      "SIDPP step-size parameter. Default 0.33."},
     {"Path initialization", "--sidpp-geodesic <bool>",
