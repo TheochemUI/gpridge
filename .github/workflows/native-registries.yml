@@ -169,7 +169,11 @@ jobs:
       - name: R CMD build and R CMD check --as-cran
         run: |
           set -eux
-          pc=$(find cinstall-root -name gpr_optim.pc -print -quit)
+          # find's path has to be absolute. R CMD check runs configure
+          # from the unpacked tarball, and a relative PKG_CONFIG_PATH is
+          # resolved from that directory, so pkg-config no longer sees
+          # the staged gpr_optim.pc.
+          pc=$(find "$(pwd)/cinstall-root" -name gpr_optim.pc -print -quit)
           test -n "${pc}"
           export PKG_CONFIG_PATH="$(dirname "${pc}")"
           libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
