@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/auxiliary/InverseDistanceDescriptor.h"
 #include "../../../gpr/covariance_functions/ConditionedKernel.h"
 #include "../../../gpr/covariance_functions/KernelOperator.h"
 #include "../../../gpr/covariance_functions/Matern52.h"
@@ -1701,6 +1702,90 @@ TEST_F(GaussianProcessRegressionTest,
             }
         }
     }
+}
+
+void GaussianProcessRegressionTest::
+    verifyNonFiniteDescriptorGradientRefusesPreparedMeanHessian()
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.positions = h2ZblPositions(0.80);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    cfg.type = cfg.atoms_mov.type;
+
+    gpr::InputParameters params;
+    initialize(params, cfg);
+    setDisableOutputNormalization(true);
+    getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    ASSERT_EQ(getSexpAtCovarianceFunction().getMagnSigma2(), 1.0);
+
+    const gpr::Coord position = h2ZblPositions(0.80);
+    Eigen::VectorXd phi;
+    gpr::EigenMatrix jacobian;
+    gpr::InverseDistanceDescriptor::computeWithJacobian(
+        position, getSexpAtCovarianceFunction().getConfInfo(), phi, jacobian);
+    ASSERT_GT(phi.size(), 0);
+    ASSERT_EQ(jacobian.rows(), phi.size());
+    ASSERT_EQ(jacobian.cols(), position.cols());
+    ASSERT_TRUE(phi.allFinite());
+    ASSERT_TRUE(jacobian.allFinite());
+
+    hssvd_l_feat_ = Eigen::VectorXd::Ones(phi.size());
+    hssvd_mean_feat_ = phi.transpose();
+
+    const Eigen::Index ntrain = 1;
+    const Eigen::Index dfeat = phi.size();
+    const Eigen::Index dof = position.cols();
+    const Eigen::MatrixXd train_qtil = Eigen::MatrixXd::Zero(ntrain, dfeat);
+    const std::vector<Eigen::MatrixXd> train_jtil{Eigen::MatrixXd(jacobian)};
+    const Eigen::VectorXd predict_weights =
+        Eigen::VectorXd::Zero(ntrain * (dof + 1));
+    const auto prepare_at = [&](double feature_weight,
+                                PreparedHssvdHessianVector& prepared) {
+        Eigen::MatrixXd force_jacobian_weights(ntrain, dfeat);
+        force_jacobian_weights.setConstant(feature_weight);
+        return prepareMeanHessianVectorHssvdDualFromWeights(
+            position, train_qtil, train_jtil, predict_weights,
+            force_jacobian_weights, prepared);
+    };
+
+    // The query sits on the training feature, so the kernel Hessian of the
+    // squared exponential is zero. A finite feature weight still contributes
+    // the inverse-distance pair curvature, and a bond stretch sees it.
+    PreparedHssvdHessianVector finite;
+    ASSERT_TRUE(prepare_at(1.0, finite));
+    EXPECT_TRUE(finite.valid);
+    EXPECT_FALSE(finite.descriptor_hessian_pairs.empty());
+    Eigen::MatrixXd direction = Eigen::MatrixXd::Zero(dof, 1);
+    direction(3) = 1.0e-20;
+    Eigen::MatrixXd finite_hessian;
+    ASSERT_TRUE(applyMeanHessianBlockHssvd(finite, direction, finite_hessian));
+    EXPECT_TRUE(finite_hessian.allFinite());
+    EXPECT_GT(finite_hessian.norm(), 0.0);
+
+    // 2 * gi * k with k = 1 exceeds the double range, which is the scaled
+    // descriptor gradient this preparation contracts into pair blocks.
+    const long double overflow =
+        2.0L * static_cast<long double>(std::numeric_limits<double>::max());
+    ASSERT_FALSE(std::isfinite(static_cast<double>(overflow)));
+
+    PreparedHssvdHessianVector prepared;
+    // The block is prepared, and it is invalid: apply refuses rather than
+    // returning the finite kernel term with the pair curvature omitted.
+    EXPECT_TRUE(prepare_at(std::numeric_limits<double>::max(), prepared));
+    EXPECT_FALSE(prepared.valid);
+    EXPECT_TRUE(prepared.descriptor_hessian_pairs.empty());
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Ones(dof, 1);
+    EXPECT_FALSE(applyMeanHessianBlockHssvd(prepared, direction, hessian));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       NonFiniteDescriptorGradientRefusesPreparedMeanHessian)
+{
+    verifyNonFiniteDescriptorGradientRefusesPreparedMeanHessian();
 }
 
 TEST_F(GaussianProcessRegressionTest,
