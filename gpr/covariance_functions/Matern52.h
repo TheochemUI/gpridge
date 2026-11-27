@@ -68,6 +68,14 @@ public:
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
+    /// Exact when the chart supplies an analytic directional Jacobian, which
+    /// an affine chart does. Otherwise the Cartesian Hessian is refused.
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return chart_->providesDirectionalJacobian() ? MeanCurvature::Exact
+                                                     : MeanCurvature::Refused;
+    }
+
 private:
     struct ChartPoint {
         Eigen::VectorXd coordinates;

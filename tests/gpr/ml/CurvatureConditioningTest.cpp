@@ -10,16 +10,34 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <vector>
 
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
+#include "gpr/capi/gpr_optim_c.h"
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/covariance_functions/SexpatCF.h"
 #include "gpr/ml/CurvatureConditioning.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
+
+// Same member order as gpr_model_s in gpr/capi/gpr_optim_c.cpp. The C entry
+// points below are called on a live handle whose regression is this object.
+struct gpr_model_s {
+    gpr_model_type_t type;
+    std::unique_ptr<gpr::GaussianProcessRegression> model;
+    gpr::AtomsConfiguration atoms_config;
+    gpr::Observation training_data;
+    bool initialized = false;
+    bool trained = false;
+    int n_coords = 0;
+    /// Last gpr_hssvd_backend_t stored by init or the setter.
+    int hssvd_backend = GPR_HSSVD_BACKEND_DEFAULT;
+    /// Serializes the Section 6c derivative calls on this model.
+    std::mutex derivative_mutex;
+};
 
 namespace {
 
@@ -1018,4 +1036,162 @@ TEST(CurvatureConditioningTest, RejectsNonzeroObservationAlongZeroDirection)
             query, Eigen::VectorXd::Zero(dof), Eigen::VectorXd::Ones(dof),
             1e-4)}));
     EXPECT_FALSE(gp.hasCurvatureObservations());
+}
+
+// Live C handle around one regression. Destroying the handle destroys it.
+struct LiveCapiModel {
+    gpr_atoms_t atoms = nullptr;
+    gpr_model_t model = nullptr;
+    ~LiveCapiModel()
+    {
+        gpr_model_destroy(model);
+        gpr_atoms_destroy(atoms);
+    }
+};
+
+// The dense assemblies and the action are one operator: the kernel
+// contraction, the secant quadratic, and one Schur curvature update. They
+// are not a finite-difference approximation. On this 3-point, 12-coordinate
+// fit the rounding gap of that operator, including the symmetrized Schur
+// update, stays under 1e-8 * max(1, ||H||_F). The secant block has norm
+// greater than 5 and the curvature observation moves v^T H v to -25, so a
+// missing term exceeds the tolerance.
+//
+// calculateMeanHessian is the matrix returned by Python predict_hessian.
+// gpr_model_predict_hessian writes its symmetric part.
+// gpr_model_predict_hessian_action and Python predict_hessian_action both
+// apply prepareMeanHessian.
+TEST(CurvatureConditioningTest,
+     ConditionedSecantHessianAgreesOnEveryDenseAndActionPath)
+{
+    const auto conf = makeSystemConfig(/*with_frozen=*/false,
+                                       /*periodic=*/false);
+    const auto train = makeSyntheticTraining(conf, 3);
+    const gpr::Coord query = curvatureQuery(conf);
+    const Eigen::Index dof = query.cols();
+    const Eigen::VectorXd direction = curvatureDirection(dof);
+    Eigen::VectorXd other = direction.reverse();
+    other(0) += 0.3;
+    other.normalize();
+    const std::vector<gpr::CurvatureObservation> observations = {
+        gpr::CurvatureObservation::fromDirectionalCurvature(query, direction,
+                                                            -25.0, 1e-8)};
+    Eigen::MatrixXd secant = Eigen::MatrixXd::Zero(dof, dof);
+    secant.diagonal().setConstant(1.5);
+    secant(0, 3) = secant(3, 0) = -0.4;
+    ASSERT_GT(secant.norm(), 5.0);
+
+    using RowMatrix =
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+
+    for (const bool use_hssvd: {false, true}) {
+        SCOPED_TRACE(use_hssvd ? "hssvd" : "cholesky");
+        auto owned = std::make_unique<gpr::GaussianProcessRegression>();
+        setupFittedGP(*owned, conf, train, use_hssvd);
+        ASSERT_TRUE(owned->conditionOnCurvatureObservations(observations));
+        owned->setSecantQuadraticPrior(query.row(0).transpose(),
+                                       Eigen::VectorXd::Zero(dof), secant, 0.0);
+        ASSERT_TRUE(owned->hasCurvatureObservations());
+        ASSERT_TRUE(owned->secantQuadraticPriorActive());
+
+        gpr::GaussianProcessRegression::PreparedHssvdHessianVector fast_path;
+        EXPECT_FALSE(owned->prepareMeanHessianVectorHssvd(query, fast_path));
+
+        const auto action = owned->prepareMeanHessian(query);
+        ASSERT_TRUE(static_cast<bool>(action));
+        Eigen::MatrixXd from_action(dof, dof);
+        for (Eigen::Index column = 0; column < dof; ++column) {
+            Eigen::VectorXd entry;
+            ASSERT_TRUE(action(Eigen::VectorXd::Unit(dof, column), entry));
+            ASSERT_EQ(entry.size(), dof);
+            from_action.col(column) = entry;
+        }
+        Eigen::VectorXd action_direction;
+        Eigen::VectorXd action_other;
+        ASSERT_TRUE(action(direction, action_direction));
+        ASSERT_TRUE(action(other, action_other));
+
+        Eigen::MatrixXd from_block;
+        const auto block = owned->prepareMeanHessianBlock(query);
+        ASSERT_TRUE(static_cast<bool>(block));
+        ASSERT_TRUE(block(Eigen::MatrixXd::Identity(dof, dof), from_block));
+
+        Eigen::MatrixXd from_predict;
+        ASSERT_TRUE(owned->predictMeanHessian(query, from_predict));
+        Eigen::MatrixXd from_calculate;
+        ASSERT_TRUE(owned->calculateMeanHessian(query, from_calculate));
+        Eigen::VectorXd from_dispatch;
+        ASSERT_TRUE(owned->calculateMeanHessianVectorDispatched(
+            query, direction, from_dispatch));
+
+        const double scale = std::max(1.0, from_action.norm());
+        const double tolerance = 1e-8 * scale;
+        ASSERT_GT(from_action.norm(), 1.0);
+        ASSERT_GT((secant * direction).norm(), 100.0 * tolerance);
+        ASSERT_GT(std::abs(direction.dot(from_action * direction)), 1.0);
+
+        const auto expect_matrix = [&](const char* name,
+                                       const Eigen::MatrixXd& got) {
+            ASSERT_EQ(got.rows(), dof);
+            ASSERT_EQ(got.cols(), dof);
+            EXPECT_LE((got - from_action).norm(), tolerance) << name;
+        };
+        expect_matrix("prepareMeanHessianBlock", from_block);
+        expect_matrix("predictMeanHessian", from_predict);
+        expect_matrix("calculateMeanHessian", from_calculate);
+        expect_matrix("Python predict_hessian", from_calculate);
+        const Eigen::MatrixXd symmetric =
+            0.5 * (from_calculate + from_calculate.transpose());
+        expect_matrix("symmetric calculateMeanHessian", symmetric);
+
+        EXPECT_LE((action_direction - from_action * direction).norm(),
+                  tolerance);
+        EXPECT_LE((action_other - from_action * other).norm(), tolerance);
+        EXPECT_LE((from_block * direction - action_direction).norm(),
+                  tolerance);
+        EXPECT_LE((from_predict * other - action_other).norm(), tolerance);
+        EXPECT_LE((from_calculate * direction - action_direction).norm(),
+                  tolerance);
+        EXPECT_LE((from_dispatch - action_direction).norm(), tolerance);
+
+        LiveCapiModel capi;
+        capi.atoms = gpr_atoms_create_simple(static_cast<int>(dof / 3));
+        ASSERT_NE(capi.atoms, nullptr);
+        const gpr_model_config_t config = gpr_model_config_defaults();
+        capi.model = gpr_model_create(GPR_MODEL_GP);
+        ASSERT_NE(capi.model, nullptr);
+        ASSERT_EQ(gpr_model_init(capi.model, &config, capi.atoms), GPR_SUCCESS)
+            << gpr_last_error();
+        capi.model->model = std::move(owned);
+        capi.model->initialized = true;
+        capi.model->trained = true;
+        capi.model->n_coords = static_cast<int>(dof);
+        ASSERT_TRUE(capi.model->model->hasCurvatureObservations());
+
+        std::vector<double> positions(static_cast<std::size_t>(dof));
+        std::vector<double> probe(static_cast<std::size_t>(dof));
+        for (Eigen::Index i = 0; i < dof; ++i) {
+            positions[static_cast<std::size_t>(i)] = query(0, i);
+            probe[static_cast<std::size_t>(i)] = direction(i);
+        }
+        std::vector<double> hessian_out(static_cast<std::size_t>(dof * dof));
+        std::vector<double> product_out(static_cast<std::size_t>(dof));
+        ASSERT_EQ(gpr_model_predict_hessian(capi.model, positions.data(),
+                                            hessian_out.data(),
+                                            static_cast<int>(dof)),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        ASSERT_EQ(gpr_model_predict_hessian_action(
+                      capi.model, positions.data(), probe.data(),
+                      product_out.data(), static_cast<int>(dof)),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        const Eigen::MatrixXd from_capi =
+            Eigen::Map<const RowMatrix>(hessian_out.data(), dof, dof);
+        const Eigen::VectorXd from_capi_action =
+            Eigen::Map<const Eigen::VectorXd>(product_out.data(), dof);
+        expect_matrix("gpr_model_predict_hessian", from_capi);
+        EXPECT_LE((from_capi_action - from_capi * direction).norm(), tolerance);
+        EXPECT_LE((from_capi_action - action_direction).norm(), tolerance);
+    }
 }

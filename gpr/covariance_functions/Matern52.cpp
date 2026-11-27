@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -123,36 +124,45 @@ void applyMatern52ChartHessianBlock(const Matern52PreparedHessian& state,
     result_out.noalias() = state.jacobian.transpose() * hq;
 }
 
-void addNonAffineChartCurvature(const geometry::CoordinateChart& chart,
+// d/dt |_{0} J(x + t v)^T grad_q, from the chart's analytic directional
+// Jacobian. A missing or undefined derivative refuses; the Jacobian is not
+// differenced.
+bool addNonAffineChartCurvature(const geometry::CoordinateChart& chart,
                                 const Eigen::VectorXd& position,
                                 const Eigen::VectorXd& gradient_q,
                                 const Eigen::VectorXd& direction,
                                 Eigen::Ref<Eigen::VectorXd> out)
 {
-    const double norm = direction.norm();
-    if (!(norm > 0.0)) return;
-    const Eigen::VectorXd unit = direction / norm;
-    const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2);
-    const Eigen::MatrixXd curvature =
-        (norm / (12.0 * step)) *
-        (8.0 * (chart.jacobian(position + step * unit) -
-                chart.jacobian(position - step * unit)) -
-         (chart.jacobian(position + 2.0 * step * unit) -
-          chart.jacobian(position - 2.0 * step * unit)));
+    if (!(direction.norm() > 0.0)) return true;
+    if (!chart.providesDirectionalJacobian()) return false;
+    Eigen::MatrixXd curvature;
+    try {
+        curvature = chart.directionalJacobian(position, direction);
+    } catch (const geometry::UndefinedInternalCoordinate&) {
+        return false;
+    }
+    if (curvature.rows() != gradient_q.size() ||
+        curvature.cols() != out.size() || !curvature.allFinite())
+        return false;
     out.noalias() += curvature.transpose() * gradient_q;
+    return out.allFinite();
 }
 
-Eigen::MatrixXd nonAffineChartHessian(const geometry::CoordinateChart& chart,
-                                      const Eigen::VectorXd& position,
-                                      const Eigen::VectorXd& gradient_q,
-                                      Eigen::Index dof)
+std::optional<Eigen::MatrixXd> nonAffineChartHessian(
+    const geometry::CoordinateChart& chart, const Eigen::VectorXd& position,
+    const Eigen::VectorXd& gradient_q, Eigen::Index dof)
 {
+    if (!chart.providesDirectionalJacobian()) return std::nullopt;
     Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(dof, dof);
-    for (Eigen::Index c = 0; c < dof; ++c)
-        addNonAffineChartCurvature(chart, position, gradient_q,
-                                   Eigen::VectorXd::Unit(dof, c),
-                                   hessian.col(c));
-    return 0.5 * (hessian + hessian.transpose()).eval();
+    for (Eigen::Index c = 0; c < dof; ++c) {
+        if (!addNonAffineChartCurvature(chart, position, gradient_q,
+                                        Eigen::VectorXd::Unit(dof, c),
+                                        hessian.col(c)))
+            return std::nullopt;
+    }
+    hessian = 0.5 * (hessian + hessian.transpose()).eval();
+    if (!hessian.allFinite()) return std::nullopt;
+    return hessian;
 }
 
 }  // namespace
@@ -305,9 +315,9 @@ KernelOperator::MeanHessianBlockPreparation Matern52::prepareMeanHessianBlock(
 {
     const Eigen::Index n = training.rows();
     const Eigen::Index dof = training.cols();
-    if (n <= 0 || dof <= 0 || dof != chart_->anchor().size() ||
-        weights.size() != n * (dof + 1) || !training.allFinite() ||
-        !weights.allFinite())
+    if (!chart_->providesDirectionalJacobian() || n <= 0 || dof <= 0 ||
+        dof != chart_->anchor().size() || weights.size() != n * (dof + 1) ||
+        !training.allFinite() || !weights.allFinite())
         return {};
     struct Basis {
         std::vector<Eigen::VectorXd> train_q;
@@ -337,10 +347,13 @@ KernelOperator::MeanHessianBlockPreparation Matern52::prepareMeanHessianBlock(
         buildMatern52PreparedHessian(*chart, sf2, ls, basis->train_q,
                                      basis->train_b, basis->energy_weights,
                                      position, *state);
-        const Eigen::MatrixXd chart_hessian =
-            state->affine_chart ? Eigen::MatrixXd::Zero(dof, dof)
-                                : nonAffineChartHessian(*chart, position,
-                                                        state->gradient_q, dof);
+        Eigen::MatrixXd chart_hessian = Eigen::MatrixXd::Zero(dof, dof);
+        if (!state->affine_chart) {
+            const auto chart_term =
+                nonAffineChartHessian(*chart, position, state->gradient_q, dof);
+            if (!chart_term) return {};
+            chart_hessian = *chart_term;
+        }
         return
             [chart_hessian, state = std::move(state), dof](
                 const Eigen::MatrixXd& directions, Eigen::MatrixXd& actions) {
@@ -359,9 +372,9 @@ KernelOperator::MeanHessianMatrixFunction Matern52::prepareMeanHessianMatrix(
 {
     const Eigen::Index n = training.rows();
     const Eigen::Index dof = training.cols();
-    if (n <= 0 || dof <= 0 || dof != chart_->anchor().size() ||
-        weights.size() != n * (dof + 1) || !training.allFinite() ||
-        !weights.allFinite())
+    if (!chart_->providesDirectionalJacobian() || n <= 0 || dof <= 0 ||
+        dof != chart_->anchor().size() || weights.size() != n * (dof + 1) ||
+        !training.allFinite() || !weights.allFinite())
         return {};
     struct Basis {
         std::vector<Eigen::VectorXd> train_q;
@@ -407,9 +420,12 @@ KernelOperator::MeanHessianMatrixFunction Matern52::prepareMeanHessianMatrix(
             -(DJ.array().colwise() * state.psi_vec.array()).matrix();
         hessian.noalias() += DJ.transpose() * d_weighted;
         hessian.noalias() += BJ.transpose() * b_weighted;
-        if (!state.affine_chart)
-            hessian.noalias() +=
+        if (!state.affine_chart) {
+            const auto chart_term =
                 nonAffineChartHessian(*chart, position, state.gradient_q, dof);
+            if (!chart_term) return MeanHessianStatus::Refused;
+            hessian.noalias() += *chart_term;
+        }
         hessian = 0.5 * (hessian + hessian.transpose()).eval();
         return hessian.allFinite() ? MeanHessianStatus::Computed
                                    : MeanHessianStatus::Refused;

@@ -2919,7 +2919,14 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
                 }
                 hessian += secant;
             }
-            if (hessian.allFinite()) return true;
+            if (hessian.allFinite()) {
+                if (!applyCurvatureConditioningToHessianMatrix(R, hessian) ||
+                    !hessian.allFinite()) {
+                    hessian.resize(0, 0);
+                    return false;
+                }
+                return true;
+            }
         }
         hessian.resize(0, 0);
         return false;
@@ -2941,12 +2948,15 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
         }
     }
     if (!atomic_environment_model_ && !active_posterior_ &&
+        !hasCurvatureObservations() &&
         !optimizer_state_->mean_hessian.map_kernel_overrides_hssvd) {
         PreparedHssvdHessianVector prepared;
         if (prepareMeanHessianVectorHssvd(R, prepared)) {
             if (applyMeanHessianBlockHssvd(
                     prepared, Eigen::MatrixXd::Identity(dof, dof), hessian) &&
                 hessian.rows() == dof && hessian.cols() == dof &&
+                hessian.allFinite() &&
+                applyCurvatureConditioningToHessianMatrix(R, hessian) &&
                 hessian.allFinite())
                 return true;
             // A prepared block that does not apply has refused. The action
@@ -3145,6 +3155,12 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
                 if (!prior_pairs.empty())
                     actions +=
                         priors::applyPriorHessianPairs(prior_pairs, directions);
+                if (secantQuadraticPriorActive()) {
+                    const Eigen::MatrixXd& secant = secantQuadraticHessian();
+                    if (secant.rows() != dof || secant.cols() != dof)
+                        return false;
+                    actions.noalias() += secant * directions;
+                }
                 return actions.allFinite();
             };
         }
@@ -3192,7 +3208,7 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
             if (block_action) {
                 auto fallback = prepareMeanHessian(R);
                 auto structured =
-                    [block_action = std::move(block_action), prior_pairs,
+                    [this, block_action = std::move(block_action), prior_pairs,
                      curvature_hessian = std::move(curvature_hessian),
                      dof](const Eigen::MatrixXd& directions,
                           Eigen::MatrixXd& actions) {
@@ -3203,6 +3219,13 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
                         if (!prior_pairs.empty())
                             actions += priors::applyPriorHessianPairs(
                                 prior_pairs, directions);
+                        if (secantQuadraticPriorActive()) {
+                            const Eigen::MatrixXd& secant =
+                                secantQuadraticHessian();
+                            if (secant.rows() != dof || secant.cols() != dof)
+                                return false;
+                            actions.noalias() += secant * directions;
+                        }
                         if (curvature_hessian.size() > 0)
                             actions.noalias() += curvature_hessian * directions;
                         return actions.allFinite();
@@ -3253,6 +3276,13 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
         ffPriorMeanActive()    ? ff_prior_mean_->hessianPairs(R.row(0))
         : zblPriorMeanActive() ? zbl_prior_mean_->hessianPairs(R.row(0))
                                : std::vector<priors::PriorHessianPair>{};
+    const auto add_secant = [&]() {
+        if (!secantQuadraticPriorActive()) return true;
+        const Eigen::MatrixXd& secant = secantQuadraticHessian();
+        if (secant.rows() != dof || secant.cols() != dof) return false;
+        hessian += secant;
+        return true;
+    };
     const bool rff_active =
         !atomic_environment_model_ && rff_model_.isBuilt() &&
         (rff_replaces_exact_ ||
@@ -3269,6 +3299,10 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
             if (scale != 1.0) hessian *= scale;
             if (!prior_pairs.empty())
                 priors::addPriorHessianPairsMatrix(prior_pairs, hessian);
+            if (!add_secant()) {
+                hessian.resize(0, 0);
+                return false;
+            }
             hessian = 0.5 * (hessian + hessian.transpose()).eval();
             return hessian.allFinite();
         }
@@ -3310,6 +3344,10 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
                 hessian.allFinite()) {
                 if (!prior_pairs.empty())
                     priors::addPriorHessianPairsMatrix(prior_pairs, hessian);
+                if (!add_secant()) {
+                    hessian.resize(0, 0);
+                    return false;
+                }
                 if (hasCurvatureObservations() &&
                     !applyCurvatureConditioningToHessianMatrix(R, hessian))
                     return false;
@@ -3429,6 +3467,12 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                             zbl_prior_mean_->hessianPairs(R.row(0)), direction);
                     if (secantQuadraticPriorActive())
                         hessian_vector += secantQuadraticHessian() * direction;
+                    if (hasCurvatureObservations() &&
+                        !applyCurvatureConditioningToHessianVector(
+                            R, direction, hessian_vector)) {
+                        hessian_vector.resize(0);
+                        return false;
+                    }
                     if (!hessian_vector.allFinite()) {
                         hessian_vector.resize(0);
                         return false;
@@ -3443,28 +3487,6 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     if (norm == 0.0) {
         hessian_vector = Eigen::VectorXd::Zero(direction.size());
         return true;
-    }
-    const bool rff_active =
-        !atomic_environment_model_ && rff_model_.isBuilt() &&
-        (rff_replaces_exact_ ||
-         (uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
-          rff_features_ > 0));
-    if (rff_active) {
-        if (rff_model_.calculateMeanHessianVector(R, direction,
-                                                  hessian_vector)) {
-            const double scale = (rff_standardized_targets_ &&
-                                  std::isfinite(y_scale_) && y_scale_ > 0.0)
-                                     ? y_scale_
-                                     : 1.0;
-            if (scale != 1.0) hessian_vector *= scale;
-            if (ffPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    ff_prior_mean_->hessianPairs(R.row(0)), direction);
-            else if (zblPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    zbl_prior_mean_->hessianPairs(R.row(0)), direction);
-            return hessian_vector.allFinite();
-        }
     }
     if (!atomic_environment_model_ && !active_posterior_ &&
         !optimizer_state_->mean_hessian.map_kernel &&

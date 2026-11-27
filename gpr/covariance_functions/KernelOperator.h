@@ -111,7 +111,6 @@ public:
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const;
 
-    /// Covariance between one channel at each set of geometry rows.
     /// Own fitted mean coefficients and construct a batched block Hessian
     /// operator H(x) * Q (dof x K) at each requested geometry. An empty
     /// preparation falls back to column-wise prepareMeanHessian.
@@ -489,7 +488,7 @@ public:
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
-    /// @brief Dense Sexpat mean Hessian from two GEMMs and the pair blocks.
+    /// @brief Dense Sexpat mean Hessian: the prepared action on the identity.
     [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;

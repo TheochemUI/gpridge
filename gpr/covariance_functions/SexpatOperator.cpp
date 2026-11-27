@@ -292,17 +292,6 @@ void forEachPairUnion(const LeftRow& left, const CutoffPairFeatures& right,
 
 // k = sigma^2 exp(-d) vanishes identically at sigma^2 = 0, so its Hessian is
 // exactly zero for every length scale and coefficient.
-Sexpat::MeanHessianMatrixFunction zeroSexpatMeanHessianMatrix(Eigen::Index dof)
-{
-    using Status = KernelOperator::MeanHessianStatus;
-    return [dof](const Eigen::VectorXd& position,
-                 Eigen::MatrixXd& hessian) -> Status {
-        if (position.size() != dof || !position.allFinite())
-            return Status::Refused;
-        hessian = Eigen::MatrixXd::Zero(dof, dof);
-        return Status::Computed;
-    };
-}
 
 KernelOperator::MeanHessianPreparation zeroSexpatMeanHessian(Eigen::Index dof)
 {
@@ -762,37 +751,6 @@ bool applySexpatMeanHessianDouble(const SexpatMeanHessianDouble& hessian,
     return action.allFinite();
 }
 
-bool assembleSexpatMeanHessianDouble(const SexpatMeanHessianDouble& hessian,
-                                     Eigen::Index dof, Eigen::MatrixXd& result)
-{
-    const Eigen::MatrixXd left =
-        hessian.weighted_scalar.asDiagonal() * hessian.u +
-        hessian.kernel.asDiagonal() * hessian.v;
-    result.noalias() = hessian.u.transpose() * left;
-    result.noalias() +=
-        hessian.v.transpose() * (hessian.kernel.asDiagonal() * hessian.u);
-    for (std::size_t p = 0; p < hessian.pairs.size(); ++p) {
-        const auto& pair = hessian.pairs[p];
-        const Eigen::Matrix3d& block = hessian.local[p];
-        const Eigen::Index a = 3 * pair.first, b = 3 * pair.second;
-        result.block<3, 3>(a, a) += block;
-        if (pair.second < dof / 3) {
-            result.block<3, 3>(a, b) -= block;
-            result.block<3, 3>(b, a) -= block;
-            result.block<3, 3>(b, b) += block;
-        }
-    }
-    // The action applies H to velocities relative to the first atom; the
-    // dense columns are H (I - E_0) for the same exact translation nullspace.
-    if (hessian.translation_invariant) {
-        Eigen::MatrixXd translation = Eigen::MatrixXd::Zero(dof, 3);
-        for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
-            translation += result.middleCols(3 * atom, 3);
-        result.leftCols(3) -= translation;
-    }
-    return result.allFinite();
-}
-
 std::shared_ptr<const SexpatMeanBasisLong> prepareSexpatMeanBasisLong(
     const SexpatCF& source, const Eigen::MatrixXd& training,
     const Eigen::VectorXd& weights)
@@ -955,39 +913,6 @@ bool applySexpatMeanHessianLong(const SexpatMeanHessianLong& hessian,
     }
     action = result.cast<double>();
     return action.allFinite();
-}
-
-bool assembleSexpatMeanHessianLong(const SexpatMeanHessianLong& hessian,
-                                   Eigen::Index dof, Eigen::MatrixXd& result)
-{
-    const Eigen::MatrixXd u = hessian.u.cast<double>();
-    const Eigen::MatrixXd v = hessian.v.cast<double>();
-    const Eigen::VectorXd kernel = hessian.kernel.cast<double>();
-    const Eigen::VectorXd scalar = hessian.weighted_scalar.cast<double>();
-    const Eigen::MatrixXd left =
-        scalar.asDiagonal() * u + kernel.asDiagonal() * v;
-    result.noalias() = u.transpose() * left;
-    result.noalias() += v.transpose() * (kernel.asDiagonal() * u);
-    for (std::size_t p = 0; p < hessian.pairs.size(); ++p) {
-        const auto& pair = hessian.pairs[p];
-        const Eigen::Matrix3d block = hessian.local[p].cast<double>();
-        const Eigen::Index a = 3 * pair.first, b = 3 * pair.second;
-        result.block<3, 3>(a, a) += block;
-        if (pair.second < dof / 3) {
-            result.block<3, 3>(a, b) -= block;
-            result.block<3, 3>(b, a) -= block;
-            result.block<3, 3>(b, b) += block;
-        }
-    }
-    // The action applies H to velocities relative to the first atom; the
-    // dense columns are H (I - E_0) for the same exact translation nullspace.
-    if (hessian.translation_invariant) {
-        Eigen::MatrixXd translation = Eigen::MatrixXd::Zero(dof, 3);
-        for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
-            translation += result.middleCols(3 * atom, 3);
-        result.leftCols(3) -= translation;
-    }
-    return result.allFinite();
 }
 
 }  // namespace

@@ -15070,6 +15070,35 @@ void expectStencilHessian(std::shared_ptr<const KernelOperator> kernel)
               1e-12 * std::max(1.0, action.norm()));
 }
 
+// A chart that cannot supply its second derivative refuses the mean Hessian.
+// The stencil is not a substitute for that refusal.
+void expectRefusedMeanHessian(std::shared_ptr<const KernelOperator> kernel)
+{
+    ASSERT_EQ(kernel->meanCurvature(), KernelOperator::MeanCurvature::Refused);
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.conditionActivePosterior(full, std::move(kernel)));
+
+    const Coord position = h2ZblPositions(1.17);
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    Eigen::VectorXd action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                            action));
+    EXPECT_EQ(action.size(), 0);
+    const auto prepared = model.prepareMeanHessian(position);
+    ASSERT_TRUE(prepared);
+    action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(prepared(direction, action));
+    EXPECT_EQ(action.size(), 0);
+}
+
 std::shared_ptr<const KernelOperator> matern52Residual()
 {
     return std::make_shared<gpr::Matern52>(
@@ -15086,16 +15115,16 @@ std::shared_ptr<const KernelOperator> exactPullbackResidual()
 
 }  // namespace
 
-TEST(ActivePosteriorTest, ConditionedMaternFallsBackToTheStencil)
+TEST(ActivePosteriorTest, ConditionedMaternWithoutChartCurvatureRefuses)
 {
     const Coord anchors = activePosteriorTraining().R.topRows(2);
-    expectStencilHessian(std::make_shared<gpr::ConditionedKernel>(
+    expectRefusedMeanHessian(std::make_shared<gpr::ConditionedKernel>(
         matern52Residual(), anchors, Eigen::VectorXd::Constant(14, 1e-5)));
 }
 
-TEST(ActivePosteriorTest, PullbackPlusMaternFallsBackToTheStencil)
+TEST(ActivePosteriorTest, PullbackPlusMaternWithoutChartCurvatureRefuses)
 {
-    expectStencilHessian(std::make_shared<gpr::Sum>(
+    expectRefusedMeanHessian(std::make_shared<gpr::Sum>(
         std::vector<std::shared_ptr<const KernelOperator>>{
             exactPullbackResidual(), matern52Residual()}));
 }
@@ -15164,9 +15193,9 @@ TEST(ActivePosteriorTest, RefusedChartBesideAnExactKernelStillRefuses)
     EXPECT_EQ(action.size(), 0);
 }
 
-TEST(ActivePosteriorTest, MaternPlusMaternFallsBackToTheStencil)
+TEST(ActivePosteriorTest, MaternPlusMaternWithoutChartCurvatureRefuses)
 {
-    expectStencilHessian(std::make_shared<gpr::Sum>(
+    expectRefusedMeanHessian(std::make_shared<gpr::Sum>(
         std::vector<std::shared_ptr<const KernelOperator>>{
             matern52Residual(), matern52Residual()}));
 }

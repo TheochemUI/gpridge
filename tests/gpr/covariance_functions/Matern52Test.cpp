@@ -36,6 +36,49 @@ std::shared_ptr<const gpr::geometry::InternalCoordinateChart> waterChart()
                                                                     anchor);
 }
 
+class ChartWithoutDirectionalJacobian final
+    : public gpr::geometry::CoordinateChart {
+public:
+    explicit ChartWithoutDirectionalJacobian(Eigen::Index dof)
+        : anchor_(Eigen::VectorXd::Zero(dof)),
+          basis_(Eigen::MatrixXd::Identity(dof, dof)),
+          projector_(basis_)
+    {
+    }
+    [[nodiscard]] Eigen::Index rank() const noexcept override
+    {
+        return anchor_.size();
+    }
+    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept override
+    {
+        return anchor_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept override
+    {
+        return basis_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector()
+        const noexcept override
+    {
+        return projector_;
+    }
+    [[nodiscard]] Eigen::VectorXd coordinates(
+        const Eigen::VectorXd& positions) const override
+    {
+        return positions - anchor_;
+    }
+    [[nodiscard]] Eigen::MatrixXd jacobian(
+        const Eigen::VectorXd&) const override
+    {
+        return basis_;
+    }
+
+private:
+    Eigen::VectorXd anchor_;
+    Eigen::MatrixXd basis_;
+    Eigen::MatrixXd projector_;
+};
+
 double closedForm(double radius, double signal_variance, double length)
 {
     const double scaled = std::sqrt(5.0) * radius / length;
@@ -120,6 +163,8 @@ TEST(Matern52Test, GradientChannelMatchesFiniteDifference)
 TEST(Matern52Test, MeanHessianMatchesFiniteDifferenceIncludingZeroSeparation)
 {
     const gpr::Matern52 kernel(identityChart(), 1.9, 0.85);
+    EXPECT_EQ(kernel.meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Exact);
     Eigen::MatrixXd training(3, 2);
     training << 0.1, -0.2, -0.5, 0.4, 0.7, 0.6;
     Eigen::VectorXd weights(9);
@@ -219,4 +264,80 @@ TEST(Matern52Test, NonAffineActionsUseTheSymmetricAssembledHessian)
     ASSERT_TRUE(static_cast<bool>(block));
     ASSERT_TRUE(block(directions, actions));
     EXPECT_NEAR((actions - hessian * directions).norm(), 0.0, 1.0e-11);
+}
+
+TEST(Matern52Test, AnalyticChartCurvatureMatchesFiniteDifferences)
+{
+    const auto chart = waterChart();
+    ASSERT_TRUE(chart->valid());
+    ASSERT_TRUE(chart->providesDirectionalJacobian());
+    const gpr::Matern52 kernel(chart, 1.9, 0.85);
+    EXPECT_EQ(kernel.meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Exact);
+    const Eigen::VectorXd anchor = chart->anchor();
+    const Eigen::Index dof = anchor.size();
+
+    Eigen::MatrixXd training(3, dof);
+    training.row(0) = anchor.transpose();
+    training.row(1) = anchor.transpose();
+    training.row(2) = anchor.transpose();
+    training(1, 0) += 0.04;
+    training(1, 4) -= 0.03;
+    training(2, 3) -= 0.05;
+    training(2, 7) += 0.02;
+    const Eigen::VectorXd weights =
+        Eigen::VectorXd::LinSpaced(training.rows() * (dof + 1), -0.4, 0.7);
+
+    const auto mean_fn = kernel.prepareMean(training, weights);
+    const auto mean_eval = [&](const Eigen::VectorXd& pos) {
+        Eigen::MatrixXd query(1, dof);
+        query.row(0) = pos.transpose();
+        return mean_fn
+                   ? mean_fn(query)
+                   : kernel.applyJointCrossCovariance(query, training, weights);
+    };
+    Eigen::VectorXd position = anchor;
+    position(0) += 0.02;
+    position(4) -= 0.01;
+    const auto matrix = kernel.prepareMeanHessianMatrix(training, weights);
+    ASSERT_TRUE(static_cast<bool>(matrix));
+    Eigen::MatrixXd analytic;
+    ASSERT_EQ(matrix(position, analytic),
+              gpr::KernelOperator::MeanHessianStatus::Computed);
+
+    // Fourth-order difference of the posterior gradient. The step is large
+    // enough that truncation of this smooth chart map stays under 1e-6 of
+    // ||H||, and small enough that the analytic directional Jacobian is not
+    // hidden by it.
+    constexpr double step = 1.0e-4;
+    Eigen::MatrixXd finite(dof, dof);
+    for (Eigen::Index j = 0; j < dof; ++j) {
+        const Eigen::VectorXd axis = Eigen::VectorXd::Unit(dof, j);
+        const Eigen::VectorXd gp1 = mean_eval(position + step * axis).tail(dof);
+        const Eigen::VectorXd gm1 = mean_eval(position - step * axis).tail(dof);
+        const Eigen::VectorXd gp2 =
+            mean_eval(position + 2.0 * step * axis).tail(dof);
+        const Eigen::VectorXd gm2 =
+            mean_eval(position - 2.0 * step * axis).tail(dof);
+        finite.col(j) = (8.0 * (gp1 - gm1) - (gp2 - gm2)) / (12.0 * step);
+    }
+    const double tolerance = 1.0e-6 * std::max(1.0, analytic.norm());
+    EXPECT_LE((analytic - finite).norm(), tolerance);
+}
+
+TEST(Matern52Test, MissingChartCurvatureRefusesTheMeanHessian)
+{
+    const gpr::Matern52 kernel(
+        std::make_shared<ChartWithoutDirectionalJacobian>(2), 1.9, 0.85);
+    EXPECT_EQ(kernel.meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Refused);
+    Eigen::MatrixXd training(2, 2);
+    training << 0.1, -0.2, -0.4, 0.3;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(6, -0.4, 0.5);
+    EXPECT_FALSE(
+        static_cast<bool>(kernel.prepareMeanHessian(training, weights)));
+    EXPECT_FALSE(
+        static_cast<bool>(kernel.prepareMeanHessianBlock(training, weights)));
+    EXPECT_FALSE(
+        static_cast<bool>(kernel.prepareMeanHessianMatrix(training, weights)));
 }
