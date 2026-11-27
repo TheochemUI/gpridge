@@ -7,6 +7,7 @@
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <random>
+#include <stdexcept>
 
 #include "../../../gpr/linalg/TileCholesky.h"
 
@@ -83,5 +84,25 @@ TEST(TileCholeskyTest, NonPDReturnsFalse)
     tc.load(C);
     EXPECT_FALSE(tc.factor());
 }
+
+// A rank outside [0, nprocs) owns no tiles. Construction used to succeed,
+// and factor() then returned true without reading the matrix.
+TEST(TileCholeskyTest, RejectsRankOutsideTheGroup)
+{
+    EXPECT_THROW(gpr::linalg::TileCholesky(8, 4, 1, 1), std::invalid_argument);
+    EXPECT_THROW(gpr::linalg::TileCholesky(8, 4, 1, -1), std::invalid_argument);
+    EXPECT_THROW(gpr::linalg::TileCholesky(8, 4, 2, 2), std::invalid_argument);
+}
+
+// Without MPI the panel broadcasts are compiled out, so a second rank
+// factors only the rows it owns and gather_L copies tiles that were never
+// filled. Construction must fail instead of reporting success.
+#ifndef GPR_HAVE_MPI
+TEST(TileCholeskyTest, RejectsMultipleRanksWithoutMpi)
+{
+    EXPECT_THROW(gpr::linalg::TileCholesky(8, 4, 2, 0), std::invalid_argument);
+    EXPECT_THROW(gpr::linalg::TileCholesky(8, 4, 2, 1), std::invalid_argument);
+}
+#endif
 
 }  // namespace
