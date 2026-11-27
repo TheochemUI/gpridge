@@ -266,6 +266,129 @@ Eigen::MatrixXd Matern52::covarianceBlock(
     return block;
 }
 
+namespace {
+
+using ExtendedVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+
+struct Matern52TrainingSite {
+    Eigen::VectorXd coordinates;
+    ExtendedVector contraction;
+    long double energy_weight = 0.0L;
+};
+
+bool buildMatern52TrainingSites(const geometry::CoordinateChart& chart,
+                                const Eigen::MatrixXd& training,
+                                const Eigen::VectorXd& weights,
+                                std::vector<Matern52TrainingSite>& sites)
+{
+    const Eigen::Index n = training.rows();
+    const Eigen::Index dof = chart.anchor().size();
+    if (n <= 0 || dof <= 0 || training.cols() != dof ||
+        weights.size() != n * (dof + 1) || !training.allFinite() ||
+        !weights.allFinite()) {
+        return false;
+    }
+    sites.clear();
+    sites.reserve(static_cast<std::size_t>(n));
+    for (Eigen::Index row = 0; row < n; ++row) {
+        Eigen::VectorXd coefficients(dof);
+        for (Eigen::Index d = 0; d < dof; ++d)
+            coefficients(d) = weights((d + 1) * n + row);
+        const Eigen::VectorXd x = training.row(row).transpose();
+        const Eigen::VectorXd q_train = chart.coordinates(x);
+        const Eigen::MatrixXd j_train = chart.jacobian(x);
+        if (q_train.size() != chart.rank() || j_train.rows() != chart.rank() ||
+            j_train.cols() != dof || !q_train.allFinite() ||
+            !j_train.allFinite()) {
+            return false;
+        }
+        sites.push_back({q_train, (j_train * coefficients).cast<long double>(),
+                         static_cast<long double>(weights(row))});
+    }
+    return true;
+}
+
+}  // namespace
+
+KernelOperator::MeanFunction Matern52::prepareMean(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    const Eigen::Index n = training.rows();
+    const Eigen::Index dof = chart_->anchor().size();
+    if (training.cols() != dof || !training.allFinite() ||
+        weights.size() != n * (dof + 1) || !weights.allFinite()) {
+        throw std::invalid_argument(
+            "Matern 5/2 mean preparation inputs have invalid shape or values");
+    }
+    if (n == 0) {
+        return [dof](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+            if (query.cols() != dof || !query.allFinite()) {
+                throw std::invalid_argument(
+                    "Matern 5/2 query positions have invalid shape or values");
+            }
+            return Eigen::VectorXd::Zero(query.rows() * (dof + 1));
+        };
+    }
+
+    std::vector<Matern52TrainingSite> sites;
+    if (!buildMatern52TrainingSites(*chart_, training, weights, sites)) {
+        throw std::runtime_error(
+            "Matern 5/2 training chart evaluation is invalid");
+    }
+    const long double rho =
+        std::sqrt(5.0L) / static_cast<long double>(length_scale_);
+    const long double magnitude = static_cast<long double>(magnitude_variance_);
+    auto sites_ptr = std::make_shared<const std::vector<Matern52TrainingSite>>(
+        std::move(sites));
+
+    return [kernel = *this, sites = std::move(sites_ptr), dof, rho,
+            magnitude](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+        const auto query_points = kernel.evaluatePoints(query);
+        const Eigen::Index m = query.rows();
+        Eigen::VectorXd prediction = Eigen::VectorXd::Zero(m * (dof + 1));
+        for (Eigen::Index q_idx = 0; q_idx < m; ++q_idx) {
+            const auto& qp = query_points[static_cast<std::size_t>(q_idx)];
+            long double energy = 0.0L;
+            ExtendedVector chart_grad =
+                ExtendedVector::Zero(qp.coordinates.size());
+            for (const auto& site: *sites) {
+                const ExtendedVector delta =
+                    (qp.coordinates - site.coordinates).cast<long double>();
+                const long double radius = std::sqrt(delta.squaredNorm());
+                const long double u = rho * radius;
+                const long double exp_term = magnitude * std::exp(-u);
+                const long double k_val =
+                    exp_term * (1.0L + u + (u * u) / 3.0L);
+                const long double phi =
+                    exp_term * (rho * rho / 3.0L) * (1.0L + u);
+                const long double psi =
+                    exp_term * (rho * rho * rho * rho / 3.0L);
+                const long double delta_dot_g = delta.dot(site.contraction);
+                energy += site.energy_weight * k_val + phi * delta_dot_g;
+                const long double s1 =
+                    site.energy_weight * phi + psi * delta_dot_g;
+                chart_grad += -s1 * delta + phi * site.contraction;
+            }
+            prediction(q_idx) = static_cast<double>(energy);
+            const ExtendedVector cartesian_grad =
+                qp.jacobian.transpose().cast<long double>() * chart_grad;
+            for (Eigen::Index d = 0; d < dof; ++d) {
+                prediction((d + 1) * m + q_idx) =
+                    static_cast<double>(cartesian_grad(d));
+            }
+        }
+        return prediction;
+    };
+}
+
+Eigen::VectorXd Matern52::applyJointCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions,
+    const Eigen::VectorXd& weights) const
+{
+    return prepareMean(right_positions, weights)(left_positions);
+}
+
 bool Matern52::meanHessianVector(const Coord& training,
                                  const Eigen::VectorXd& weights,
                                  const Eigen::VectorXd& position,
@@ -429,6 +552,19 @@ KernelOperator::MeanHessianMatrixFunction Matern52::prepareMeanHessianMatrix(
         hessian = 0.5 * (hessian + hessian.transpose()).eval();
         return hessian.allFinite() ? MeanHessianStatus::Computed
                                    : MeanHessianStatus::Refused;
+    };
+}
+
+KernelOperator::MeanHessianFunction Matern52::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    auto prepare = prepareMeanHessian(training, weights);
+    if (!prepare) return {};
+    return [prepare = std::move(prepare)](const Eigen::VectorXd& position,
+                                          const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& action) {
+        const auto apply = prepare(position);
+        return static_cast<bool>(apply) && apply(direction, action);
     };
 }
 

@@ -11,6 +11,7 @@
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
+#include "../prior/PriorMeanHessian.h"
 
 namespace gpr {
 
@@ -215,6 +216,23 @@ public:
     static void addWeightedPairCurvatureMatrix(
         const std::vector<WeightedPairCurvatureBlock>& blocks,
         Eigen::MatrixXd& hessian);
+
+    /**
+     * @brief Precompute weighted 3x3 Cartesian pair-Hessian blocks for
+     *        sum_f feature_weights(f) * nabla^2_x phi_f(x).
+     *
+     * Each active radial feature f depends on a single atom pair (a_f, b_f),
+     * so its Cartesian Hessian acts only on x_{a_f} - x_{b_f} (or x_{a_f}
+     * alone when b_f is frozen) through a symmetric 3x3 block. Precomputing
+     * these blocks once per query geometry allows repeated Hessian-vector and
+     * Hessian-block contractions in O(d_feat) per column without allocating
+     * the dense d_feat x 3*N_mov directional Hessian matrix.
+     */
+    static void computeWeightedHessianPairs(
+        const Coord& x, const AtomsConfiguration& conf_info,
+        const Eigen::VectorXd& feature_weights,
+        std::vector<priors::PriorHessianPair>& hessian_pairs,
+        double far_radius = 0.0);
 };
 
 }  // namespace gpr

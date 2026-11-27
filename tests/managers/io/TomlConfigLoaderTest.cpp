@@ -542,6 +542,52 @@ TEST(TomlConfigLoader, IntegerKeysRejectNumbersTheyCannotHold)
     }
 }
 
+// A potential table is applied through the dynamic schema, so an integer
+// node has to be judged against the destination field. 2^53+1 is a TOML
+// integer that binary64 cannot hold, and 2^31 does not fit in Int32.
+TEST(TomlConfigLoader, PotentialScalarsRespectTheDestinationField)
+{
+    const auto accepted = writeTempToml(
+        "[oracle.parameters.metatomic]\n"
+        "uncertainty_threshold = 1\n"
+        "intraop_threads = 2\n");
+    capnp::MallocMessageBuilder accepted_message;
+    ASSERT_NO_THROW(
+        gpr::io::loadInputParametersFromToml(accepted, accepted_message));
+    std::remove(accepted.c_str());
+    const auto stored =
+        accepted_message.getRoot<gpr::schema::InputParameters>().asReader();
+    EXPECT_DOUBLE_EQ(
+        stored.getPotentialConfig().getMetatomic().getUncertaintyThreshold(),
+        1.0);
+    EXPECT_EQ(stored.getPotentialConfig().getMetatomic().getIntraopThreads(),
+              2);
+
+    const auto rounded = writeTempToml(
+        "[oracle.parameters.metatomic]\n"
+        "uncertainty_threshold = 9007199254740993\n");
+    capnp::MallocMessageBuilder rounded_message;
+    EXPECT_THROW(gpr::io::loadInputParametersFromToml(rounded, rounded_message),
+                 std::invalid_argument);
+    std::remove(rounded.c_str());
+
+    const auto overflow = writeTempToml(
+        "[oracle.parameters.metatomic]\n"
+        "intraop_threads = 2147483648\n");
+    capnp::MallocMessageBuilder overflow_message;
+    try {
+        gpr::io::loadInputParametersFromToml(overflow, overflow_message);
+        ADD_FAILURE() << "the value was accepted";
+    } catch (const gpr::io::ConfigValueRangeError& error) {
+        EXPECT_EQ(error.key(), "intraop_threads");
+        EXPECT_EQ(error.reason(),
+                  gpr::io::ConfigValueRangeError::Reason::OutOfRange);
+    } catch (const std::exception& error) {
+        ADD_FAILURE() << "untyped error: " << error.what();
+    }
+    std::remove(overflow.c_str());
+}
+
 TEST(TomlConfigLoader, LocalLooUsesTheLocalObjectiveAndRunAcceptsIntegerForce)
 {
     const auto path = writeTempToml(
@@ -1041,6 +1087,66 @@ TEST(TomlConfigLoader, CopiesStablePosteriorVarianceIntoGpnebConfig)
     EXPECT_ANY_THROW(
         gpr::io::loadInputParametersFromToml(bad_path, bad_message));
     std::remove(bad_path.c_str());
+}
+
+TEST(TomlConfigLoader, NewtonAgreementRejectsNegativeAndNonFinite)
+{
+    const auto expect_rejected = [](const char* text) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        try {
+            gpr::io::loadInputParametersFromToml(path, message);
+            ADD_FAILURE() << "the value was accepted";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_STREQ(error.what(),
+                         "band.lbfgs.newton_agreement must be finite and "
+                         "non-negative");
+        }
+        std::remove(path.c_str());
+    };
+    expect_rejected("[band.lbfgs]\nnewton_agreement = -1\n");
+    expect_rejected("[band.lbfgs]\nnewton_agreement = nan\n");
+
+    const auto expect_accepted = [](const char* text, double expected) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        const auto agreement = message.getRoot<gpr::schema::InputParameters>()
+                                   .asReader()
+                                   .getMethod()
+                                   .getNeb()
+                                   .getLbfgs()
+                                   .getNewtonAgreement();
+        EXPECT_DOUBLE_EQ(agreement, expected);
+        gpr::neb::GPNEBConfig config;
+        ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(
+            message.getRoot<gpr::schema::InputParameters>(), config));
+        EXPECT_DOUBLE_EQ(config.lbfgs_newton_agreement, expected);
+    };
+    expect_accepted("[band.lbfgs]\nnewton_agreement = 0\n", 0.0);
+    expect_accepted("[band.lbfgs]\nnewton_agreement = 1.25\n", 1.25);
+}
+
+TEST(TomlConfigLoader, NewtonAgreementRoundTrip)
+{
+    const auto path = writeTempToml(
+        "[band.lbfgs]\nnewton_agreement = 0\n"
+        "[band]\nnimages = 9\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+    const auto root =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+    EXPECT_DOUBLE_EQ(root.getMethod().getNeb().getLbfgs().getNewtonAgreement(),
+                     0.0);
+    gpr::neb::GPNEBConfig config;
+    config.lbfgs_newton_agreement = 9.0;
+    ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(root, config));
+    EXPECT_DOUBLE_EQ(config.lbfgs_newton_agreement, 0.0);
+    EXPECT_EQ(root.getMethod().getNeb().getNImages(), 9);
 }
 
 }  // namespace

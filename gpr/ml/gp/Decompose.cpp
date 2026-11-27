@@ -1203,7 +1203,8 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
     ++num_of_potential_calls;
 }
 
-bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
+GaussianProcessRegression::MeanHessianProductStatus
+GaussianProcessRegression::meanHessianProductHssvd(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
 {
@@ -1220,7 +1221,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     if (!map_mean || active_posterior_ || feature_mean || !sexpat_cov_func ||
         sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel())
-        return false;
+        return MeanHessianProductStatus::Unavailable;
     ++hssvd_hessian_vector_calls_for_testing_;
     const auto add_physical_prior = [&]() {
         if (ffPriorMeanActive())
@@ -1244,7 +1245,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || hssvd_p_.size() == 0 ||
         hssvd_mean_feat_.size() == 0 || R.rows() != 1 ||
         direction.size() != R.cols())
-        return false;
+        return MeanHessianProductStatus::Unavailable;
 
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     Coord xr = R.row(0);
@@ -1283,8 +1284,18 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     hessian_vector = Jtil.transpose() * Hdesc_direction.row(0).transpose() +
                      HJtil.transpose() * Gdesc.row(0).transpose();
     hessian_vector *= y_scale_;
-    return add_physical_prior() && applyCurvatureConditioningToHessianVector(
-                                       R, direction, hessian_vector);
+    if (!add_physical_prior() || !applyCurvatureConditioningToHessianVector(
+                                     R, direction, hessian_vector))
+        return MeanHessianProductStatus::Unavailable;
+    return MeanHessianProductStatus::Computed;
+}
+
+bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector) const
+{
+    return meanHessianProductHssvd(R, direction, hessian_vector) ==
+           MeanHessianProductStatus::Computed;
 }
 
 std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
@@ -1582,6 +1593,20 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     prepared.force_kernel_weights = std::move(force_kernel_weights);
     prepared.force_residual_dots = std::move(force_residual_dots);
     prepared.length_scales = hssvd_l_feat_;
+    const Eigen::VectorXd scaled_desc_grad =
+        prepared.desc_grad.transpose().cwiseQuotient(hssvd_l_feat_);
+    // A non-finite descriptor gradient is the inverse-distance pole. Pair
+    // blocks are undefined there. The preparation stays in place so the
+    // caller does not substitute another Hessian, and it is invalid so
+    // apply refuses instead of publishing the remaining finite terms.
+    if (!scaled_desc_grad.allFinite()) {
+        prepared.descriptor_hessian_pairs.clear();
+        prepared.valid = false;
+        return true;
+    }
+    InverseDistanceDescriptor::computeWeightedHessianPairs(
+        R.row(0), sexpat_cov_func->getConfInfo(), scaled_desc_grad,
+        prepared.descriptor_hessian_pairs, sexpat_cov_func->farFieldRadius());
     prepared.energy_kernel_weight_sum = energy_kernel_weight_sum;
     prepared.force_kernel_residual_dot_sum = force_kernel_residual_dot_sum;
     prepared.y_scale = y_scale_;
@@ -1823,25 +1848,33 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
     return hessian_block.allFinite();
 }
 
-bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
+GaussianProcessRegression::MeanHessianProductStatus
+GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
 {
     if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
         !direction.allFinite())
-        return false;
+        return MeanHessianProductStatus::Unavailable;
 
     PreparedHssvdHessianVector prepared;
-    if (!prepareMeanHessianVectorHssvdBase(R, prepared)) return false;
+    // Not prepared: another source may answer. Prepared and unable to apply:
+    // this block owns the product, including a non-finite descriptor gradient.
+    // Base, not the public wrapper: curvature observations are applied below
+    // and must not make this product unavailable.
+    if (!prepareMeanHessianVectorHssvdBase(R, prepared))
+        return MeanHessianProductStatus::Unavailable;
     Eigen::MatrixXd directions(direction.size(), 1);
     directions.col(0) = direction;
     Eigen::MatrixXd hessian_block;
     if (!applyMeanHessianBlockHssvdImpl(prepared, directions, hessian_block))
-        return false;
+        return MeanHessianProductStatus::Refused;
     hessian_vector = hessian_block.col(0);
-    return applyCurvatureConditioningToHessianVector(R, direction,
-                                                     hessian_vector) &&
-           hessian_vector.allFinite();
+    if (!applyCurvatureConditioningToHessianVector(R, direction,
+                                                   hessian_vector))
+        return MeanHessianProductStatus::Unavailable;
+    return hessian_vector.allFinite() ? MeanHessianProductStatus::Computed
+                                      : MeanHessianProductStatus::Refused;
 }
 
 bool GaussianProcessRegression::canUseHssvdVariance() const noexcept
