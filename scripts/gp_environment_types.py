@@ -228,25 +228,81 @@ def _soap_features(frames, cutoff):
     return result
 
 
-DESCRIPTORS = ("knn", "soap", "knn+soap", "topology", "bonds")
+def _decaf_features(frames, cutoff, radius):
+    """Encode each atom by its DECAF class in each endpoint, from anneal.
+
+    anneal pools the per-atom DECAF rows (SOAP power spectrum and four-body
+    scalars, species-resolved, within the cutoff) of every endpoint and
+    leader-clusters them; without a radius it takes half the median distance
+    between pooled rows. Classes are shared across endpoints, so an atom is
+    keyed by its class in each one. The rows see no periodic image, so a
+    periodic frame is accepted only when no atom has an image within the
+    cutoff (a molecule in a large box).
+    """
+    try:
+        import anneal
+    except ImportError as error:
+        raise RuntimeError(
+            "the decaf descriptor needs the anneal Python package"
+        ) from error
+    if not hasattr(anneal, "decaf_atom_classes"):
+        raise RuntimeError(
+            "the installed anneal package has no decaf_atom_classes; "
+            "install a build that provides it"
+        )
+    for frame in frames:
+        if frame.pbc.any():
+            shifts = neighbor_list("S", frame, cutoff)
+            if np.any(shifts != 0):
+                raise ValueError(
+                    "the decaf descriptor supports non-periodic frames only: "
+                    "an atom sees a periodic image within the cutoff"
+                )
+    result = anneal.decaf_atom_classes(
+        [frame.positions for frame in frames],
+        frames[0].numbers,
+        rcut=cutoff,
+        radius=radius,
+    )
+    classes = np.asarray(result["classes"], dtype=np.int64)
+    values = np.zeros((len(frames), len(frames[0]), int(result["leaders"])))
+    for frame, row in enumerate(classes):
+        values[frame, np.arange(len(row)), row] = 1.0
+    info = {
+        "radius": float(result["radius"]),
+        "leaders": int(result["leaders"]),
+        # "featomic" when anneal takes the expansion from featomic, "anneal"
+        # for its own; both give the same rows to rounding.
+        "expansion": str(result.get("descriptor", "anneal")),
+    }
+    return values, info
+
+
+DESCRIPTORS = ("knn", "soap", "knn+soap", "topology", "bonds", "decaf")
 # Descriptors whose features are exact keys: atoms share a type only on a match.
-EXACT_DESCRIPTORS = ("topology", "bonds")
+EXACT_DESCRIPTORS = ("topology", "bonds", "decaf")
+# DECAF's own neighbour cutoff; the other geometric descriptors use 4 A.
+DEFAULT_CUTOFF = {"decaf": 3.5}
 
 
-def describe_environments(
-    frames, descriptor="knn+soap", cutoff=4.0, neighbors=4, hops=1
-):
-    """Return frame/atom/features arrays, respecting each frame's cell and PBC."""
+def _cutoff_for(descriptor, cutoff):
+    return DEFAULT_CUTOFF.get(descriptor, 4.0) if cutoff is None else cutoff
+
+
+def _describe(frames, descriptor, cutoff, neighbors, hops, decaf_radius):
     frames = _without_empty_axes(frames)
     _validate_frames(frames)
+    cutoff = _cutoff_for(descriptor, cutoff)
     if not np.isfinite(cutoff) or cutoff <= 0 or neighbors < 1 or hops < 1:
         raise ValueError("cutoff, neighbor count and hops must be positive")
     if descriptor not in DESCRIPTORS:
         raise ValueError("descriptor must be one of " + ", ".join(DESCRIPTORS))
+    if descriptor == "decaf":
+        return _decaf_features(frames, cutoff, decaf_radius)
     if descriptor == "topology":
-        return _topology_features(frames)
+        return _topology_features(frames), None
     if descriptor == "bonds":
-        return _bond_graph_features(frames, hops)
+        return _bond_graph_features(frames, hops), None
     blocks = []
     if descriptor in ("knn", "knn+soap"):
         radial = _knn_features(frames, cutoff, neighbors)
@@ -256,7 +312,17 @@ def describe_environments(
         blocks.append(_normalize(radial))
     if descriptor in ("soap", "knn+soap"):
         blocks.append(_normalize(_soap_features(frames, cutoff)))
-    return np.concatenate(blocks, axis=-1) / np.sqrt(len(blocks))
+    return np.concatenate(blocks, axis=-1) / np.sqrt(len(blocks)), None
+
+
+def describe_environments(
+    frames, descriptor="knn+soap", cutoff=None, neighbors=4, hops=1, decaf_radius=None
+):
+    """Return frame/atom/features arrays, respecting each frame's cell and PBC.
+
+    A cutoff of None is 4 A, or 3.5 A for decaf.
+    """
+    return _describe(frames, descriptor, cutoff, neighbors, hops, decaf_radius)[0]
 
 
 def reactive_atoms(frames):
@@ -342,7 +408,13 @@ def largest_gap_threshold(distances):
 
 
 def environment_types(
-    frames, descriptor="knn+soap", cutoff=4.0, neighbors=4, threshold=None, hops=1
+    frames,
+    descriptor="knn+soap",
+    cutoff=None,
+    neighbors=4,
+    threshold=None,
+    hops=1,
+    decaf_radius=None,
 ):
     """Group matching elements and reaction roles using endpoint descriptor distance.
 
@@ -353,7 +425,8 @@ def environment_types(
     its associated length scales are identifiable from the observations.
     """
     frames = _without_empty_axes(frames)
-    values = describe_environments(frames, descriptor, cutoff, neighbors, hops)
+    cutoff = _cutoff_for(descriptor, cutoff)
+    values, decaf = _describe(frames, descriptor, cutoff, neighbors, hops, decaf_radius)
     features = values.transpose(1, 0, 2).reshape(len(frames[0]), -1) / np.sqrt(
         len(frames)
     )
@@ -406,6 +479,7 @@ def environment_types(
         "cutoff_angstrom": cutoff,
         "neighbors_per_species": neighbors,
         "bond_hops": hops if descriptor == "bonds" else None,
+        "decaf": decaf,
         "threshold": threshold,
         "atomic_numbers": numbers.tolist(),
         "types": labels.tolist(),
@@ -474,9 +548,15 @@ def main():
         choices=DESCRIPTORS,
         default="knn+soap",
         help="bonds types atoms by element and bonded neighbourhood only; "
-        "it keeps the pair length-scale count small on large molecules",
+        "decaf by anneal's DECAF classes (needs the anneal package); both "
+        "keep the pair length-scale count small on large molecules",
     )
-    parser.add_argument("--cutoff", type=float, default=4.0)
+    parser.add_argument(
+        "--cutoff",
+        type=float,
+        default=None,
+        help="neighbour cutoff in Angstrom (default 4, or 3.5 for decaf)",
+    )
     parser.add_argument("--neighbors", type=int, default=4)
     parser.add_argument(
         "--hops",
@@ -484,6 +564,13 @@ def main():
         default=1,
         help="bond depth of the bonds descriptor (1: element and bonded "
         "neighbour elements)",
+    )
+    parser.add_argument(
+        "--decaf-radius",
+        type=float,
+        default=None,
+        help="leader radius of the decaf descriptor; the default is half the "
+        "median distance between pooled DECAF rows",
     )
     parser.add_argument(
         "--threshold",
@@ -500,7 +587,13 @@ def main():
     args = parser.parse_args()
     frames = [_con_io().read_structure(path) for path in args.structures]
     labels, report = environment_types(
-        frames, args.descriptor, args.cutoff, args.neighbors, args.threshold, args.hops
+        frames,
+        args.descriptor,
+        args.cutoff,
+        args.neighbors,
+        args.threshold,
+        args.hops,
+        args.decaf_radius,
     )
     if args.types_output:
         write_types_file(args.types_output, report)
