@@ -44,7 +44,11 @@ def test_run_dimer_and_gpdimer_refuse_a_bad_seed(tmp_path):
     wide.G = np.zeros((1, 6), dtype=np.float64)
     with pytest.raises(InternalError, match="coordinates do not match"):
         gpr_optim.run_dimer(
-            {}, wide, middle, orientation, gpr_optim.AtomsConfiguration(),
+            {},
+            wide,
+            middle,
+            orientation,
+            gpr_optim.AtomsConfiguration(),
             lambda *_args, **_kwargs: 0.0,
         )
 
@@ -54,7 +58,11 @@ def test_run_dimer_and_gpdimer_refuse_a_bad_seed(tmp_path):
     nan_row.G = np.zeros((1, 3), dtype=np.float64)
     with pytest.raises(InternalError, match="non-finite"):
         gpr_optim.run_dimer(
-            {}, nan_row, middle, orientation, gpr_optim.AtomsConfiguration(),
+            {},
+            nan_row,
+            middle,
+            orientation,
+            gpr_optim.AtomsConfiguration(),
             lambda *_args, **_kwargs: 0.0,
         )
 
@@ -68,18 +76,18 @@ def test_run_dimer_and_gpdimer_refuse_a_bad_seed(tmp_path):
     short.E = np.zeros((1, 1), dtype=np.float64)
     short.G = np.zeros((1, 4), dtype=np.float64)
     with pytest.raises(InternalError, match="coordinates do not match"):
-        GPDimer(
-            atoms, oracle=object(), gp=GaussianProcess(), init_data=short
-        ).run(fmax=0.5, steps=1)
+        GPDimer(atoms, oracle=object(), gp=GaussianProcess(), init_data=short).run(
+            fmax=0.5, steps=1
+        )
 
     moved = Observation()
     moved.R = np.zeros((1, 6), dtype=np.float64)
     moved.E = np.array([[np.nan]])
     moved.G = np.zeros((1, 6), dtype=np.float64)
     with pytest.raises(InternalError, match="non-finite"):
-        GPDimer(
-            atoms, oracle=object(), gp=GaussianProcess(), init_data=moved
-        ).run(fmax=0.5, steps=1)
+        GPDimer(atoms, oracle=object(), gp=GaussianProcess(), init_data=moved).run(
+            fmax=0.5, steps=1
+        )
 
 
 def test_gp_and_init_data_of_different_widths_are_refused(tmp_path):

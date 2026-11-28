@@ -281,8 +281,7 @@ ParsedNpy parseNpy(const std::vector<unsigned char>& bytes,
     for (const auto dim: parsed.shape) {
         if (dim < 0) throw std::runtime_error(name + " has a negative shape");
         const auto wide = static_cast<std::size_t>(dim);
-        if (wide != 0 &&
-            count > std::numeric_limits<std::size_t>::max() / wide)
+        if (wide != 0 && count > std::numeric_limits<std::size_t>::max() / wide)
             throw std::runtime_error(name + " shape overflows");
         count *= wide;
     }
@@ -611,10 +610,10 @@ void refuseNonFiniteSeedRows(const Observation& observations,
             ++kept;
     }
     if (dropped > 0)
-        throw std::runtime_error(
-            "gp-state.npz: kept " + std::to_string(kept) +
-            " observation(s), dropped " + std::to_string(dropped) +
-            " non-finite row(s)");
+        throw std::runtime_error("gp-state.npz: kept " + std::to_string(kept) +
+                                 " observation(s), dropped " +
+                                 std::to_string(dropped) +
+                                 " non-finite row(s)");
 }
 
 void noteLocalKernel(neb::ActiveLearningSession& session,
@@ -649,9 +648,9 @@ int seedSession(neb::ActiveLearningSession& session,
                                           : Eigen::Index(-1);
     for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
         const Eigen::Index row_cols = observations.R.row(row).size();
-        const Eigen::Index grad_cols =
-            row < observations.G.rows() ? observations.G.row(row).size()
-                                        : Eigen::Index(-1);
+        const Eigen::Index grad_cols = row < observations.G.rows()
+                                           ? observations.G.row(row).size()
+                                           : Eigen::Index(-1);
         const Eigen::Index want =
             expected_cols >= 0 ? expected_cols : session_cols;
         if (want >= 0 && (row_cols != want || grad_cols != want))
@@ -659,8 +658,7 @@ int seedSession(neb::ActiveLearningSession& session,
                 "gp-state.npz coordinates do not match this search (" +
                 std::to_string(row_cols) + " columns, this search has " +
                 std::to_string(want) + ")");
-        if (expected_cols >= 0 && session_cols >= 0 &&
-            row_cols != session_cols)
+        if (expected_cols >= 0 && session_cols >= 0 && row_cols != session_cols)
             throw std::runtime_error(
                 "gp-state.npz coordinates do not match this search (" +
                 std::to_string(row_cols) + " columns, this search has " +

@@ -208,9 +208,7 @@ def test_gpdimer_run_applies_saved_kernel(monkeypatch):
         applied["loaded"] = path
         return _Rows()
 
-    monkeypatch.setattr(
-        "gpr_optim.dimer._driver._frozen_indices", lambda atoms: []
-    )
+    monkeypatch.setattr("gpr_optim.dimer._driver._frozen_indices", lambda atoms: [])
     monkeypatch.setattr("gpr_optim._core.AtomicDimer", FakeDimer)
     monkeypatch.setattr("gpr_optim._core.PotentialWrapper", lambda fn: fn)
     monkeypatch.setattr("gpr_optim._core.load_gp_observations", fake_load)
@@ -224,7 +222,9 @@ def test_gpdimer_run_applies_saved_kernel(monkeypatch):
 
     from gpr_optim.dimer import GPDimer
 
-    dimer = GPDimer(Atoms(), oracle=object(), gp=Fitted(), init_data="band/gp-state.npz")
+    dimer = GPDimer(
+        Atoms(), oracle=object(), gp=Fitted(), init_data="band/gp-state.npz"
+    )
     dimer.run(fmax=0.05, steps=1)
     assert applied["loaded"] == "band/gp-state.npz"
     assert applied["kernel"] == "band/gp-state.npz"
