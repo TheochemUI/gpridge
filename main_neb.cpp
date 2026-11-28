@@ -918,8 +918,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "keeps it only when the true force says it is downhill, and labels "
      "the index as not measured. TOML: [band] irc_saddle_hessian."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
-     "Inner-band stepper: rg-lbfgs (production default when rgmin "
-     "is linked), rg-fire (rgmin FIRE2), rg-saddle "
+     "Inner-band stepper: rg-lbfgs (production default), rg-fire "
+     "(rgmin FIRE2), rg-saddle "
      "(rgsaddle BandSession, needs --rgsaddle-library), rg-saddle-rtr "
      "(rgsaddle Riemannian trust region RTR-tCG on the band, same "
      "library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on "
@@ -1049,11 +1049,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "bma. Default map when unset. Unknown non-null values exit with an "
      "error."},
     {"GP model", "--hyperparameter-mode <mode>",
-     "One of map_lbfgs (or lbfgs, bb), scg, inla. A build that links "
-     "rgmin also accepts rgmin_scg and rgmin:<method>, where method is "
+     "One of map_lbfgs (or lbfgs, bb), scg, inla. Also accepts "
+     "rgmin_scg and rgmin:<method>, where method is "
      "one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or "
-     "an NLCG rule. Default scg for classic profiles, rgmin:lbfgs "
-     "otherwise when rgmin is linked, and inla otherwise."},
+     "an NLCG rule. Default scg for classic profiles and rgmin:lbfgs "
+     "otherwise."},
     {"GP model", "--rgsaddle-library <FILE>",
      "Path to librgsaddle.so. When set, the converged saddle is tested "
      "for index 1 by a lowest-mode session on the true surface and the "
@@ -4198,9 +4198,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         hyperparameter_mode_chosen = true;
     }
     if (!hyperparameter_mode_chosen) {
-        // No named solver, and no rgmin on this build (or a classic profile,
-        // which keeps SCG). parseHyperparameterMode(nullptr) is INLA, and
-        // that Hessian does not return on the larger cells.
+        // Classic profiles keep SCG when the flag is omitted. A named
+        // mode is parsed from the flag. parseHyperparameterMode(nullptr)
+        // still returns INLA, and this branch does not call it.
         if (cli.hyperparameter_mode == nullptr) {
             config.hyperparameter_mode =
                 gpr::HyperparameterOptimizationMode::SCG;

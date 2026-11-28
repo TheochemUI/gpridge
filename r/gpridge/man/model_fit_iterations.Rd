@@ -10,8 +10,8 @@ model_fit_iterations(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-The SCG steps plus the L-BFGS fallback steps with rgmin, and the
-  SCG steps only with the builtin SCG. After a restarted
+The SCG steps plus the L-BFGS fallback steps that finish a stalled
+  SCG fit. After a restarted
   marginal-likelihood fit the count covers both passes.
 }
 \description{

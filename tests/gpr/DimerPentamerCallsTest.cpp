@@ -199,8 +199,6 @@ TEST_P(PentamerPinTest, CertifiedSaddleAtThePinnedCallCount)
               atmd::DimerRelaxationTerminationReason::ForceConverged)
         << pin.name;
     // Rgmin's L-BFGS meets the gradient tolerance inside this window.
-    // Builtin SCG does not, so the window is not built when USE_RGMIN
-    // is off.
     EXPECT_GE(calls, pin.lower) << pin.name;
     EXPECT_LE(calls, pin.lower + 3) << pin.name;
 

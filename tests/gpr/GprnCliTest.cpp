@@ -1239,8 +1239,7 @@ TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
 {
     // An omitted --hyperparameter-mode on the extended profile must not
     // select INLA. That Newton Hessian is the stall on the larger cells.
-    // With rgmin the publication command is rgmin:lbfgs. Without it the
-    // omission is builtin SCG, the solver that build has.
+    // The omission is rgmin L-BFGS.
     std::array<char*, 5> argv = {
         const_cast<char*>("gprn"),
         const_cast<char*>("--reactant"),

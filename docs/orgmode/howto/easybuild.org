@@ -261,12 +261,10 @@ Keep the module list, the configure, build and test logs, the generated
 recipe and the provenance file with the installation record. The recipe
 fixes the source, and only the logs show that the build and tests passed.
 
-The pinned rgmin source carries
-=subprojects/packagefiles/rgmin/scale-cap-comparison.patch=, listed in
-=subprojects/rgmin.wrap=. LLVM 21 crashes in its loop vectorizer on the
-stride-three maximum reduction in the rgmin step cap, and the patch
-replaces the =f64::max= reduction with a comparison that ignores NaN
-distances in the same way.
+The pinned rgmin source is the revision in =subprojects/rgmin.wrap=
+(=2e77a578=, ABI 1.52). That revision computes the FIRE fill step cap
+with iterators, so the wrap no longer lists
+=scale-cap-comparison.patch=.
 
 ** Check the installation
 

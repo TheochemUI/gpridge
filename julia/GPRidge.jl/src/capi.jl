@@ -1567,8 +1567,8 @@ model_type(model::Model) =
 """
     model_fit_iterations(model)
 
-Optimizer iterations of the last train: with rgmin the SCG steps plus the
-L-BFGS fallback steps, with the builtin SCG the SCG steps only.
+Optimizer iterations of the last train: the SCG steps plus the L-BFGS
+fallback steps that finish a stalled SCG fit.
 """
 model_fit_iterations(model::Model) =
     Int(ccall((:gpr_model_fit_iterations, lib[]), Cint, (Ptr{Cvoid},), handle(model)))

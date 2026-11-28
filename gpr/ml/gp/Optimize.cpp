@@ -2333,8 +2333,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         std::isfinite(prior_s2) && prior_s2 > 0.0 ? std::sqrt(prior_s2) : 1.0;
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
-        // Visible for the builtin SCG fallback note as well as the
-        // rgmin attempts below.
+        // The selected optimizer is rgmin. A stall falls back to rgmin L-BFGS.
         using Optimizer = std::decay_t<decltype(optimizer)>;
         // Each attempt reports its own SCG steps plus, when it falls
         // back, that fallback. A previous attempt's latch must not

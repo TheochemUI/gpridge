@@ -171,7 +171,7 @@ random-feature regulariser once every interior image is local.
 
 An option named on the command line wins over the profile. When
 =--hyperparameter-mode= is absent, the classic profiles use SCG and every
-other profile uses rgmin L-BFGS if the build links rgmin
+other profile uses rgmin L-BFGS
 (=main_neb.cpp=). =--hyperparameter-objective= (default =nlml= when unset)
 and =--hyperparameter-mode= choose the objective and the solver explicitly.
 =--gp-lognormal-magn-prior= (default =false=) replaces the magnitude prior

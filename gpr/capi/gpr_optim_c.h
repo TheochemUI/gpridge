@@ -550,9 +550,9 @@ typedef struct {
     double signal_variance;
     double noise_variance;
     int n_lengthscales;
-    /** Optimizer iterations of the fit. With rgmin this is the SCG steps plus
-     * the L-BFGS fallback steps; with the builtin SCG it is the SCG steps.
-     * After a restarted marginal-likelihood fit the count covers both passes.
+    /** Optimizer iterations of the fit: the SCG steps plus the L-BFGS
+     * fallback steps that finish a stalled SCG fit. After a restarted
+     * marginal-likelihood fit the count covers both passes.
      */
     int optimizer_iterations;
 } gpr_marginal_likelihood_report_t;
@@ -1272,10 +1272,9 @@ void gpr_train_phase_reset(void);
 /**
  * @brief Iterations the last train ran, or -1 when the model is missing.
  *
- * With rgmin the count is the SCG steps plus the L-BFGS fallback steps that
- * finish a stalled SCG fit. With the builtin SCG it is the SCG steps only:
- * that build has no fallback. After a restarted marginal-likelihood fit this
- * sums both passes.
+ * The count is the SCG steps plus the L-BFGS fallback steps that finish a
+ * stalled SCG fit. After a restarted marginal-likelihood fit this sums both
+ * passes.
  */
 int gpr_model_fit_iterations(gpr_model_t model);
 /**

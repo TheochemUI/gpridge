@@ -1328,9 +1328,9 @@ CliArgs parseCli(int argc, char** argv)
         Option("--hyperparameter-mode")
             .argName("MODE")
             .help("hyperparameter-mode "
-                  "scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> (rgmin needs a "
-                  "build that links it; methods: lbfgs bfgs sr1 sr2 steepest "
-                  "adam bb fire fire2 dogleg and the NLCG family)")
+                  "scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> (methods: "
+                  "lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg "
+                  "and the NLCG family)")
             .handler([&](std::string_view value) {
                 args.hyperparameter_mode = value;
             }));
@@ -1467,7 +1467,7 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--dimer-rgmin-translation")
                    .argName("BOOL")
                    .help("take the dimer translation step from a bounded rgmin "
-                         "session (default true when rgmin is linked)")
+                         "session (default true)")
                    .handler([&](std::string_view value) {
                        args.dimer_rgmin_translation =
                            parseCliBool("--dimer-rgmin-translation", value);

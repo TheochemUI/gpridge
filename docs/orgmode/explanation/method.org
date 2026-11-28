@@ -214,9 +214,9 @@ benchmark data that would answer it are in the Zenodo record
 ** The optimizer
 
 =--hyperparameter-mode= selects the optimizer: =scg= (scaled conjugate
-gradient), =map_lbfgs=, =inla=, and, in builds that link rgmin, =rgmin_scg=
-and =rgmin:<method>=. In =gprn= the default is =scg= for the classic profiles
-and =rgmin:lbfgs= for =extended= (=main_neb.cpp=). Without the flag =gprd= uses
+gradient), =map_lbfgs=, =inla=, =rgmin_scg= and =rgmin:<method>=. In =gprn=
+the default is =scg= for the classic profiles and =rgmin:lbfgs= for
+=extended= (=main_neb.cpp=). Without the flag =gprd= uses
 the SCG settings of =applyGprdDimerDefaults= (at most 400 iterations, tolerance
 1e-3; =gpr/ParameterDefaults.cpp=). The source records that the
 exact Hessian of =inla= does not return inside the campaign wall time on the

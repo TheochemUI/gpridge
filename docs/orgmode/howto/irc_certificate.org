@@ -12,9 +12,8 @@ each verdict other than =connected=. The reasoning behind the check is in
 
 * What you need
 
-- A =gprn= built with =-Duse_rgmin=enabled= (the default). Without rgmin
-  the walk is not compiled in and the log reads
-  =Endpoint connectivity: unavailable=.
+- A =gprn= binary. rgmin is required, and the downhill walk is part of
+  every build.
 - The certificate belongs to =gprn=. =gprd= has no IRC walk.
 - A band that converged. The walk starts from the highest-energy image
   of the returned band.
@@ -102,7 +101,7 @@ grep -q 'negative=1 unresolved=0' gprn.log
 | =ambiguous= | A walk end still has a negative mode after a step off it. | No |
 | =unresolved= | The IRC wall (=--max-wall-seconds=) expired before the walk finished. | No |
 | =not applicable= | Neither the bond graphs nor the geometric balls separate the endpoints. | No |
-| =unavailable= | The walk could not be built: no rgmin, an endpoint that did not relax to the force tolerance, no resolved negative curvature at the saddle, or an oracle call that failed. | No |
+| =unavailable= | The walk could not be built: an endpoint that did not relax to the force tolerance, no resolved negative curvature at the saddle, or an oracle call that failed. | No |
 | =skipped= | =--irc-certificate false=. | No |
 
 * Step 3: read the record file
@@ -245,7 +244,7 @@ them apart. The saddle stays. Decide by hand from the two walk ends.
 
 ** =unavailable=
 
-Check that the build has rgmin, that the oracle did not fail during the
+Check that the oracle did not fail during the
 walk, that both endpoint files are close enough to minima to relax
 within the step cap, and that the saddle Hessian has a negative
 eigenvalue below minus its resolution. A returned point without one is
