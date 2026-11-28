@@ -841,20 +841,110 @@ std::vector<bool> decisionsOn(gpr::optim::SecantHessian& secant,
     return decisions;
 }
 
+// `rgmin_bfgs_hessian_update` refuses a pair unless both y·s and
+// |sᵀ B s| exceed 1e-12. That floor is absolute, so a BFGS accept/refuse
+// decision changes when length and gradient units change. SR1 and Bofill
+// keep a relative resolution and stay in
+// DecisionsAndEstimateDoNotDependOnTheUnits.
+TEST(SecantHessianTest, BfgsFollowsRgminAbsoluteCurvature)
+{
+    const SecantTrace trace = skewTrace();
+    gpr::optim::SecantHessian reference(gpr::optim::SecantHessianMethod::BFGS);
+    const std::vector<bool> unit = decisionsOn(reference, trace, 1.0, 1.0);
+    EXPECT_EQ(unit, (std::vector<bool>{false, true, true, true, true, false}));
+    EXPECT_EQ(reference.pairs(), 4u);
+
+    gpr::optim::SecantHessian tiny(gpr::optim::SecantHessianMethod::BFGS);
+    EXPECT_EQ(decisionsOn(tiny, trace, 1.0e-8, 1.0e-8),
+              (std::vector<bool>{false, false, false, false, false, false}));
+    EXPECT_EQ(tiny.pairs(), 0u);
+
+    // The third step is the near-orthogonal pair. At unit scale its y·s
+    // clears 1e-12; shrinking the length by 1e-8 drops it under the floor
+    // while the other positive pairs stay above it.
+    gpr::optim::SecantHessian scaled(gpr::optim::SecantHessianMethod::BFGS);
+    EXPECT_EQ(decisionsOn(scaled, trace, 1.0e-8, 1.0),
+              (std::vector<bool>{false, true, true, false, true, false}));
+    EXPECT_EQ(scaled.pairs(), 3u);
+}
+
+#if defined(USE_RGMIN) && defined(GPR_RGMIN_BFGS_HESSIAN)
+#include <rgmin.h>
+
+// Length-16 identity. ndarray's dot of this pair is just above 1e-12 and
+// vecops::dot, the dot bfgs_hessian_update uses, is just below it.
+// |sᵀ B s| on the identity is far above the floor. A wrapper that trusts
+// the other dot returns success and leaves every entry in place.
+void bfgsStraddle(Eigen::VectorXd& step, Eigen::VectorXd& gradient_change)
+{
+    const double steps[16] = {
+        1.2666071617557888,    -1.2273154119774317,  -0.25422040745140828,
+        0.16198389993436857,   0.080073837284246441, -0.91689509147767145,
+        -1.5809343524244004,   1.1766259498660667,   1.5101401275288513,
+        -1.6811348739361129,   0.53866885792586849,  -0.58613578866463945,
+        -0.099179476815597134, -0.35257634722775855, -0.86236742680583056,
+        -1.4561600068711686};
+    const double gradients[16] = {
+        -3.8125764727680329e-11, -1.2702971140291139e-11,
+        1.8225484715049342e-11,  1.3450498669497001e-11,
+        -3.7868516438524823e-11, -2.0425911112519662e-11,
+        3.8401148207888616e-11,  -3.3813772384736367e-12,
+        -3.2436727243091721e-12, -2.3830360710920585e-11,
+        -2.2943361250250972e-11, -2.0000044139832496e-11,
+        4.6607778477876221e-12,  -2.9726530498577153e-11,
+        -3.0209982174976217e-11, -9.9908460848721265e-12};
+    step.resize(16);
+    gradient_change.resize(16);
+    for (int i = 0; i < 16; ++i) {
+        step[i] = steps[i];
+        gradient_change[i] = gradients[i];
+    }
+}
+
+TEST(SecantHessianTest, BfgsStraddleReturnsSkippedAndDoesNotWrite)
+{
+    Eigen::VectorXd step, gradient_change;
+    bfgsStraddle(step, gradient_change);
+    std::vector<double> hessian(256, 0.0);
+    for (int i = 0; i < 16; ++i)
+        hessian[static_cast<std::size_t>(i * 16 + i)] = 1.0;
+    const std::vector<double> before = hessian;
+    EXPECT_EQ(rgmin_bfgs_hessian_update(16, hessian.data(), step.data(),
+                                        gradient_change.data()),
+              RGMIN_HESSIAN_UPDATE_SKIPPED);
+    EXPECT_EQ(hessian, before);
+
+    Eigen::MatrixXd matrix = Eigen::MatrixXd::Identity(16, 16);
+    EXPECT_FALSE(gpr::optim::SecantHessian::update(
+        matrix, gpr::optim::SecantHessianMethod::BFGS, step, gradient_change));
+    EXPECT_TRUE(matrix.isIdentity(0.0));
+}
+
+TEST(SecantHessianTest, BfgsSkippedPairDoesNotAdvanceTheReference)
+{
+    Eigen::VectorXd step, gradient_change;
+    bfgsStraddle(step, gradient_change);
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::BFGS);
+    const Eigen::VectorXd origin = Eigen::VectorXd::Zero(16);
+    ASSERT_FALSE(secant.observe(origin, origin));
+    // The library skips this pair. The reference stays on the first
+    // geometry and the pair is not counted.
+    EXPECT_FALSE(secant.observe(step, gradient_change));
+    EXPECT_EQ(secant.pairs(), 0u);
+    EXPECT_TRUE(secant.referencePosition().isApprox(origin, 0.0));
+}
+#endif
+
 TEST(SecantHessianTest, DecisionsAndEstimateDoNotDependOnTheUnits)
 {
     const SecantTrace trace = skewTrace();
-    for (const auto method: {gpr::optim::SecantHessianMethod::BFGS,
-                             gpr::optim::SecantHessianMethod::SR1,
+    for (const auto method: {gpr::optim::SecantHessianMethod::SR1,
                              gpr::optim::SecantHessianMethod::Bofill}) {
         SCOPED_TRACE(static_cast<int>(method));
         gpr::optim::SecantHessian reference(method);
         const std::vector<bool> expected =
             decisionsOn(reference, trace, 1.0, 1.0);
         ASSERT_GT(reference.pairs(), 0u);
-        if (method == gpr::optim::SecantHessianMethod::BFGS)
-            ASSERT_LT(reference.pairs(), trace.positions.size() - 1)
-                << "the trace must hold a refused pair";
         for (const double length: {1.0e-8, 1.0, 1.0e8}) {
             for (const double gradient: {1.0e-8, 1.0, 1.0e8}) {
                 SCOPED_TRACE(::testing::Message() << "length " << length

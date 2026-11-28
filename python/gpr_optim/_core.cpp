@@ -5685,15 +5685,20 @@ NB_MODULE(_core, m) {
   // --- Minimizer ---
   nb::enum_<gpr::optim::SecantHessianMethod>(
       m, "SecantHessianMethod",
-      "True-gradient secant update. BFGS keeps positive curvature and is the "
+      "True-gradient secant update. BFGS is rgmin_bfgs_hessian_update and "
+      "keeps a pair only when y·s and |sᵀ B s| both exceed the absolute "
+      "1e-12 floor. A skipped pair does not move the reference. BFGS is the "
       "only method a minimization Newton seed accepts. SR1 and Bofill keep "
-      "indefinite curvature.")
+      "indefinite curvature. Bofill is rgsaddle_hessian_bofill and requires "
+      "a loaded rgsaddle library.")
       .value("BFGS", gpr::optim::SecantHessianMethod::BFGS,
-             "Positive-definite BFGS update.")
+             "rgmin BFGS update. Skipped when y·s or |sᵀ B s| is at most "
+             "1e-12 (RGMIN_HESSIAN_UPDATE_SKIPPED).")
       .value("SR1", gpr::optim::SecantHessianMethod::SR1,
              "Symmetric rank-one update.")
       .value("Bofill", gpr::optim::SecantHessianMethod::Bofill,
-             "Bofill mix of SR1 and BFGS. Default.");
+             "Bofill mix of SR1 and BFGS through rgsaddle_hessian_bofill. "
+             "Requires a loaded rgsaddle library. Default.");
 
   nb::enum_<gpr::optim::SecantSeedStatus>(
       m, "SecantSeedStatus",

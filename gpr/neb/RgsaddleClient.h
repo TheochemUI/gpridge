@@ -140,6 +140,15 @@ public:
                         int64_t n_excluded, const double* excluded,
                         rgsaddle_hessian_fn hessian, void* user, double* force,
                         rgsaddle_kappa_report_t* report);
+    /// rgsaddle_hessian_bofill. Optional: an older library may omit it.
+    [[nodiscard]] bool hasHessianBofill() const noexcept
+    {
+        return bofill_ != nullptr;
+    }
+    /// Returns the runtime status, or -1 when the symbol was not loaded.
+    /// `hessian` is row-major n by n and is updated only on success.
+    int hessianBofill(int64_t n, const double* step, const double* dgradient,
+                      double* hessian);
     [[nodiscard]] uint32_t abiMajor() const noexcept
     {
         return major_;
@@ -186,6 +195,7 @@ private:
     using idpp_fixed_path_fn = decltype(&rgsaddle_idpp_fixed_path);
     using sidpp_alternating_path_fn =
         decltype(&rgsaddle_sidpp_alternating_path);
+    using bofill_fn = decltype(&rgsaddle_hessian_bofill);
 
     band_create_fn band_create_ = nullptr;
     band_step_fn band_step_ = nullptr;
@@ -216,6 +226,7 @@ private:
     idpp_fixed_path_fn idpp_fixed_path_ = nullptr;
     sidpp_alternating_path_fn sidpp_alternating_path_ = nullptr;
     sidpp_alternating_path_fn sidpp_alternating_inverse_path_ = nullptr;
+    bofill_fn bofill_ = nullptr;
 };
 
 /// ActiveGP as dest PointSurface. user is ActiveGpRgsaddleUser*.

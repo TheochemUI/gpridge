@@ -94,6 +94,12 @@ meson.add_dist_script('scripts/dist_sbom.py')
 # again. This puts the overlays back before the tarball is packed.
 meson.add_dist_script('scripts/apply_wrap_overlays.py')
 
+# libzstd.pc, probed before any zstd-sys crate is built. Found: every OS
+# points zstd-sys at that system library and the link below adds it once.
+# Missing: zstd-sys keeps its own objects. Two such archives cannot be
+# linked; configure errors in that case. One archive does not.
+zstd_pc = dependency('libzstd', required: false)
+
 # Every Cargo invocation stamps archive members from SOURCE_DATE_EPOCH.
 # The same wrapper points a wheel sdist at subprojects/cargo-home. Meson
 # refuses to override a program it has already found, so find_program('cargo')
@@ -139,6 +145,7 @@ if add_languages('rust', native: false, required: false)
                     'CARGO': _cargo_path,
                     'RUSTC': _rustc_path,
                     'SOURCE_ROOT': _source_root,
+                    'ZSTD_PKGCONFIG': zstd_pc.found() ? '1' : '',
                 },
             ),
         ),
@@ -200,6 +207,35 @@ gpr_optim_deps += dependency(
     'rgsaddle-headers',
     fallback: ['rgsaddle-headers', 'rgsaddle_headers_dep'],
 )
+
+# The headers wrap does not build librgsaddle.so. Bofill calls
+# rgsaddle_hessian_bofill, so the default build produces the capi cdylib
+# of this pin and the client dlopens it when no path was configured.
+# Cargo.toml lives in the wrap checkout. Listing it as an input is a
+# sandbox violation, so the command receives the checkout as a path.
+# cargo itself decides when the cdylib is stale.
+rgsaddle_checkout = meson.current_source_dir() / 'subprojects' / 'rgsaddle-headers'
+if fs.is_file(rgsaddle_checkout / 'Cargo.toml')
+    rgsaddle_capi = custom_target(
+        'rgsaddle-capi',
+        output: 'librgsaddle.so',
+        command: [
+            find_program('sh'),
+            meson.current_source_dir() / 'scripts' / 'build_rgsaddle_capi.sh',
+            meson.current_build_dir() / 'cargo_with_cache.sh',
+            rgsaddle_checkout,
+            meson.current_build_dir() / 'rgsaddle-capi-target',
+            '@OUTPUT@',
+        ],
+        build_by_default: true,
+        build_always_stale: true,
+        console: true,
+    )
+    gpr_optim_args += [
+        '-DGPR_RGSADDLE_CAPI="' + rgsaddle_capi.full_path() + '"',
+    ]
+    gpr_optim_deps += declare_dependency(sources: rgsaddle_capi)
+endif
 
 # Pixi/conda gcc does not list /usr/lib as a system library dir, so meson
 # embeds any later absolute /usr/lib/*.so (system HDF5 when pkg-config
@@ -1061,6 +1097,7 @@ gpr_optim_sources = files(
     'gpr/ml/TrustRadius.cpp',
     'gpr/observation_models/LikGaussian.cpp',
     'gpr/optimization/GPMinimizer.cpp',
+    'gpr/optimization/SecantHessian.cpp',
     'gpr/optimization/HarmonicPrefactor.cpp',
     'gpr/optimization/LBFGS.cpp',
     'gpr/optimization/SketchedHessianH0.cpp',
@@ -1417,6 +1454,7 @@ endif
 
 readcon_db_opt = get_option('use_readcon_db')
 use_readcon_db = false
+readcon_db_built_here = false
 if not readcon_db_opt.disabled()
     if not get_option('use_readcon')
         if readcon_db_opt.enabled()
@@ -1436,6 +1474,9 @@ if not readcon_db_opt.disabled()
         if readcon_db_dep.found()
             gpr_optim_args += ['-DUSE_READCON_DB']
             gpr_optim_deps += readcon_db_dep
+            if readcon_db_dep.type_name() == 'internal'
+                readcon_db_built_here = true
+            endif
             use_readcon_db = true
         endif
     endif
@@ -1506,6 +1547,30 @@ if rgmin_dep.found()
         endif
         gpr_optim_args += ['-DUSE_RGMIN']
         gpr_optim_deps += rgmin_dep
+        # bfgs_hessian_update is not in the pinned C header. The guard
+        # turns the call on only after a pin exports it. An internal
+        # dependency cannot be passed to has_header_symbol.
+        has_bfgs_export = false
+        if rgmin_dep.type_name() == 'internal'
+            if is_variable('rgmin_incdir')
+                has_bfgs_export = cpp_compiler.has_header_symbol(
+                    'rgmin.h',
+                    'rgmin_bfgs_hessian_update',
+                    prefix: '#include <stdint.h>',
+                    include_directories: rgmin_incdir,
+                )
+            endif
+        else
+            has_bfgs_export = cpp_compiler.has_header_symbol(
+                'rgmin.h',
+                'rgmin_bfgs_hessian_update',
+                prefix: '#include <stdint.h>',
+                dependencies: rgmin_dep,
+            )
+        endif
+        if has_bfgs_export
+            gpr_optim_args += ['-DGPR_RGMIN_BFGS_HESSIAN']
+        endif
     endif
 
 # Installed files no test links. The install consumer runs
@@ -1520,6 +1585,7 @@ cinstall_targets = []
 # enabled is what reaches the wrap: a dependency left at auto does not,
 # and the stage would vanish with no error.
 anneal_opt = get_option('use_anneal')
+anneal_built_here = false
 rgmin_found = false
 if is_variable('rgmin_dep')
     rgmin_found = rgmin_dep.found()
@@ -1583,6 +1649,7 @@ if anneal_opt.enabled() and rgmin_found
         # The partial above drops the archive path and, with it, the nested
         # Rust system libraries. Restore the ones the pin's dependency adds.
         if anneal_dep.type_name() == 'internal'
+            anneal_built_here = true
             gpr_optim_deps += dependency('threads')
             if host_machine.system() == 'linux'
                 gpr_optim_deps += [
@@ -1638,6 +1705,35 @@ elif anneal_opt.enabled()
     error(
         'use_anneal=enabled needs rgmin, which is a required dependency of gpridge',
     )
+endif
+# zstd follows the archives this build actually compiles. System libzstd
+# is one link, on every OS, and only when pkg-config found it so the
+# cargo wrapper did not vendor the objects. A missing development package
+# is fine for a single archive. Two archives would each define the ZSTD
+# symbols, so that configuration stops here with the package name.
+zstd_archives = []
+if readcon_db_built_here
+    zstd_archives += ['readcon-db']
+endif
+if anneal_built_here
+    zstd_archives += ['anneal']
+endif
+if zstd_archives.length() > 0
+    if zstd_pc.found()
+        gpr_optim_deps += zstd_pc
+    elif zstd_archives.length() > 1
+        error(
+            'libzstd.pc was not found. @0@ each link zstd-sys. Install the libzstd development files (pkg-config name libzstd) so both archives use one system library. Without that, each archive embeds its own ZSTD objects and the shared library link fails with duplicate symbols.'.format(
+                ' and '.join(zstd_archives),
+            ),
+        )
+    else
+        message(
+            'libzstd.pc was not found; @0@ keeps the zstd-sys objects inside its archive.'.format(
+                zstd_archives[0],
+            ),
+        )
+    endif
 endif
 _rgpot_opts = [
     'pure_lib=true',
@@ -3309,7 +3405,6 @@ if get_option('with_tests')
             shutdown_probe,
         ]
         shutdown_env = environment(test_thread_env)
-        shutdown_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
         if conda_prefix != ''
             shutdown_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
             shutdown_env.set('CONDA_PREFIX', conda_prefix)
@@ -3327,7 +3422,6 @@ if get_option('with_tests')
         endif
 
         doc_env = environment(test_thread_env)
-        doc_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
         if conda_prefix != ''
             doc_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
             doc_env.set('CONDA_PREFIX', conda_prefix)
