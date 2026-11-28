@@ -33,6 +33,7 @@ double medianPositive(std::vector<double> values);
 double measuredVarianceCalibration(double force_error,
                                    double reported_force_variance,
                                    Eigen::Index dof, double noise_variance);
+double posteriorSquaredErrorBound(Eigen::Index dof);
 bool driftAdvanceOutsidePosterior(double force_error,
                                   double reported_force_variance,
                                   Eigen::Index dof, double noise_variance);
@@ -161,6 +162,24 @@ TEST(BandVarianceResolved, DriftOutsideThePosteriorIsNotKept)
     const double nan = std::numeric_limits<double>::quiet_NaN();
     EXPECT_FALSE(driftAdvanceOutsidePosterior(nan, 25.7981, 24, 0.0));
     EXPECT_FALSE(driftAdvanceOutsidePosterior(0.0, 25.7981, 24, 0.0));
+}
+
+// A calibrated posterior has a squared error over its variance trace of
+// mean one, so half of its steps sit above one. On a 78-atom band (234
+// components) an error of 4.87092 against a trace of 23.5725 is a ratio
+// of 1.0065 and stays; 19.097 against 50.4602 is 7.2 and does not. The
+// bound narrows with the number of components.
+TEST(BandVarianceResolved, TheCutIsAQuantileOfACalibratedPosterior)
+{
+    using gpr::neb::detail::driftAdvanceOutsidePosterior;
+    using gpr::neb::detail::posteriorSquaredErrorBound;
+    EXPECT_NEAR(posteriorSquaredErrorBound(6), 2.0948, 1e-3);
+    EXPECT_NEAR(posteriorSquaredErrorBound(24), 1.5170, 1e-3);
+    EXPECT_NEAR(posteriorSquaredErrorBound(234), 1.1568, 1e-3);
+    EXPECT_GT(posteriorSquaredErrorBound(6), posteriorSquaredErrorBound(234));
+    EXPECT_FALSE(driftAdvanceOutsidePosterior(4.87092, 23.5725, 234, 0.0));
+    EXPECT_TRUE(driftAdvanceOutsidePosterior(19.097, 50.4602, 234, 0.0));
+    EXPECT_FALSE(driftAdvanceOutsidePosterior(0.21, 0.04, 6, 0.0));
 }
 
 // Restoration requires a certified drift measured on that band whose
