@@ -1,0 +1,7 @@
+#+TITLE: Environment types of the pair kernel
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+.. include:: ../../environment_types.md
+   :parser: myst_parser.sphinx_
+#+end_export
