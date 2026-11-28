@@ -246,6 +246,9 @@ public:
     void verifyExecuteRejectsIncorrectAtoms();
     void verifyRefinementRejectsInaccurateTrialBelowFloor();
     void verifyFailedRetractionRejectsCartesianTrial();
+    void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
+    void verifyMeasuredFallbackConsumesFittedCurvature(
+        bool restart, bool external = false, bool unequal_masses = false);
 
     atmd::AtomicDimer dimer;
 
