@@ -57,6 +57,22 @@ using force_fn = int (*)(RgpotEnginePot*, long, const double*, const int*,
 using batch_fn = int (*)(RgpotEnginePot*, long, long, const double*, const int*,
                          double*, double*, double*, const double*,
                          rgpot_engine_coord_transform, void*);
+using set_callbacks_fn = int (*)(RgpotEnginePot*, const RgpotEngineCallbacks*);
+using hessian_checked_fn = int (*)(RgpotEnginePot*, long, const double*,
+                                   std::size_t, const int*, double*,
+                                   std::size_t, const double*);
+using hessian_action_checked_fn = int (*)(RgpotEnginePot*, long, const double*,
+                                          std::size_t, const int*,
+                                          const double*, std::size_t, double*,
+                                          std::size_t, const double*,
+                                          unsigned long long*, double*);
+using prediction_supported_checked_fn = int (*)(RgpotEnginePot*, long,
+                                                const double*, std::size_t,
+                                                const int*, const double*,
+                                                int*);
+using gpr_stats_fn = int (*)(const RgpotEnginePot*, RgpotEngineGprStats*);
+using last_error_fn = std::size_t (*)(const RgpotEnginePot*, char*,
+                                      std::size_t);
 using state_fn = unsigned long long (*)(const RgpotEnginePot*);
 using hint_fn = int (*)(RgpotEnginePot*, const void*, std::size_t, char*,
                         std::size_t);
@@ -71,8 +87,6 @@ using set_cache_fn = int (*)(RgpotEnginePot*, const char*);
 using cache_counts_fn = int (*)(RgpotEnginePot*, std::uint64_t*,
                                 std::uint64_t*);
 using unload_fn = int (*)();
-using last_error_fn = std::size_t (*)(const RgpotEnginePot*, char*,
-                                      std::size_t);
 using stamp_fn = RgpotEngineAbiStamp (*)();
 using available_fn = int (*)();
 
@@ -301,6 +315,13 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
     self->pot_ = pot;
     self->force_ = reinterpret_cast<void*>(force);
     self->batch_ = dlsym(handle, "rgpot_engine_force_batch");
+    self->set_callbacks_ = dlsym(handle, "rgpot_engine_set_callbacks");
+    self->hessian_checked_ = dlsym(handle, "rgpot_engine_hessian_checked");
+    self->hessian_action_checked_ =
+        dlsym(handle, "rgpot_engine_hessian_action_checked");
+    self->prediction_supported_checked_ =
+        dlsym(handle, "rgpot_engine_prediction_supported_checked");
+    self->gpr_stats_ = dlsym(handle, "rgpot_engine_gpr_stats");
     self->torch_cuda_ = cuda_runtime;
     self->destroy_ = reinterpret_cast<void*>(destroy);
     self->model_state_ = dlsym(handle, "rgpot_engine_model_state");
@@ -390,6 +411,67 @@ int EnginePotential::forceBatch(long n_systems, long n_atoms,
     return status;
 }
 
+int EnginePotential::setCallbacks(const RgpotEngineCallbacks& callbacks)
+{
+    if (set_callbacks_ == nullptr || dead_) return -1;
+    return reinterpret_cast<set_callbacks_fn>(set_callbacks_)(
+        static_cast<RgpotEnginePot*>(pot_), &callbacks);
+}
+
+int EnginePotential::hessianChecked(long n_atoms, const double* positions,
+                                    std::size_t positions_len,
+                                    const int* atomic_nrs, double* hessian_out,
+                                    std::size_t hessian_len, const double* box)
+{
+    if (hessian_checked_ == nullptr) return RGPOT_ENGINE_ERR_UNSUPPORTED;
+    if (dead_) return -1;
+    const int status = reinterpret_cast<hessian_checked_fn>(hessian_checked_)(
+        static_cast<RgpotEnginePot*>(pot_), n_atoms, positions, positions_len,
+        atomic_nrs, hessian_out, hessian_len, box);
+    if (status < 0) dead_ = true;
+    return status;
+}
+
+int EnginePotential::hessianActionChecked(
+    long n_atoms, const double* positions, std::size_t positions_len,
+    const int* atomic_nrs, const double* direction, std::size_t direction_len,
+    double* hv_out, std::size_t hv_len, const double* box,
+    unsigned long long* ops_out, double* scale_out)
+{
+    if (hessian_action_checked_ == nullptr) return RGPOT_ENGINE_ERR_UNSUPPORTED;
+    if (dead_) return -1;
+    const int status =
+        reinterpret_cast<hessian_action_checked_fn>(hessian_action_checked_)(
+            static_cast<RgpotEnginePot*>(pot_), n_atoms, positions,
+            positions_len, atomic_nrs, direction, direction_len, hv_out, hv_len,
+            box, ops_out, scale_out);
+    if (status < 0) dead_ = true;
+    return status;
+}
+
+int EnginePotential::predictionSupportedChecked(
+    long n_atoms, const double* positions, std::size_t positions_len,
+    const int* atomic_nrs, const double* box, int* supported_out)
+{
+    if (prediction_supported_checked_ == nullptr)
+        return RGPOT_ENGINE_ERR_UNSUPPORTED;
+    if (dead_) return -1;
+    const int status = reinterpret_cast<prediction_supported_checked_fn>(
+        prediction_supported_checked_)(static_cast<RgpotEnginePot*>(pot_),
+                                       n_atoms, positions, positions_len,
+                                       atomic_nrs, box, supported_out);
+    if (status < 0) dead_ = true;
+    return status;
+}
+
+int EnginePotential::gprStats(RgpotEngineGprStats& stats_out) const
+{
+    if (gpr_stats_ == nullptr) return RGPOT_ENGINE_ERR_UNSUPPORTED;
+    stats_out.struct_size = sizeof(RgpotEngineGprStats);
+    return reinterpret_cast<gpr_stats_fn>(gpr_stats_)(
+        static_cast<const RgpotEnginePot*>(pot_), &stats_out);
+}
+
 unsigned long long EnginePotential::modelState() const
 {
     if (model_state_ == nullptr) return 0;
@@ -406,8 +488,9 @@ int EnginePotential::hint(const std::vector<unsigned char>& message,
     }
     char errbuf[1024]{};
     const int status = reinterpret_cast<hint_fn>(hint_)(
-        static_cast<RgpotEnginePot*>(pot_), message.data(), message.size(),
-        errbuf, sizeof errbuf);
+        static_cast<RgpotEnginePot*>(pot_),
+        message.empty() ? nullptr : message.data(), message.size(), errbuf,
+        sizeof errbuf);
     if (status != 0) err = library_ + ": hint rejected: " + errbuf;
     return status;
 }
@@ -710,8 +793,9 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
                 throw EngineError(engine->library(), status,
                                   describeStatus(engine->library(), status));
             }
-            // The engine reports one variance scalar; the host's channel for
-            // an oracle's own uncertainty is the force noise.
+            // The engine reports one variance scalar. An exact oracle writes
+            // 0. A surrogate writes its posterior energy variance, and that
+            // is the host's force-noise channel.
             if (energy_noise_rms) *energy_noise_rms = 0.0;
             if (force_noise_rms) *force_noise_rms = variance;
         });

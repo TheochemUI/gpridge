@@ -1803,6 +1803,13 @@ TEST_CASE("StableBasisND: dual spectrum chop keeps posterior weights accurate",
                        << " alpha_rel=" << alpha_rel
                        << " cond(Psi)=" << chopped.conditionNumber());
     CHECK(chopped.rank() < exact.rank());
+    CHECK(exact.droppedEigenvalueMax() == 0.0);
+    const double s_kept_min =
+        chopped.singularValues()(chopped.singularValues().size() - 1);
+    const double eig_kept_min = s_kept_min * s_kept_min;
+    const double eig_dropped_max = chopped.droppedEigenvalueMax();
+    CHECK(eig_dropped_max > 0.0);
+    CHECK(eig_dropped_max < eig_kept_min);
     CHECK(chopped.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
     CHECK(alpha_rel < 1e-6);
 }

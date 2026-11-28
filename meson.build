@@ -3504,6 +3504,12 @@ if get_option('with_tests')
             args: [meson.project_source_root() / 'scripts/check_bq_test_coverage.py'],
             suite: 'docs',
         )
+        test(
+            'verify_goldens',
+            find_program('python3'),
+            args: [meson.project_source_root() / 'scripts/verify_goldens.py'],
+            suite: 'docs',
+        )
     endif
 
     run_command(
@@ -3799,6 +3805,8 @@ if get_option('do_install')
             'OracleBatch.h',
             'PotentialWrapper.h',
             'TersoffPotential.h',
+            'gpr_engine_curvature.h',
+            'rgpot_engine_c_abi.h',
         ],
         'gpr/prior': [
             'CovalentBondPrior.h',

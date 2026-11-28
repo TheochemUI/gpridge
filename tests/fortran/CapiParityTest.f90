@@ -180,6 +180,30 @@ program capi_parity_test
   call model%get_rff_selection(rff_sel, ierr)
   if (ierr /= GPR_SUCCESS .or. rff_sel%automatic /= 0) &
       error stop 'get_rff_selection failed'
+
+  ! A refused predict_hessian clears H_out. The model is still trained
+  ! here: a later rigid-null toggle drops the factorization, and an
+  ! untrained model reports that instead of the bad count.
+  H = -99.0d0
+  call model%predict_hessian(query, H, -1, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'expected invalid arg for predict_hessian'
+  if (any(H /= 0.0d0)) error stop 'predict_hessian left H stale on failure'
+
+  pf_e = -99.0d0
+  pf_scale = -99.0d0
+  pf_mean = -99.0d0
+  kstar = -99.0d0
+  weights = -99.0d0
+  order = -99
+  call model%prediction_factors(query, -1, pf_e, pf_scale, pf_mean, &
+      kstar, weights, order, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'expected invalid arg for prediction_factors'
+  if (order /= 0 .or. abs(pf_e) > 0.0d0 .or. abs(pf_scale) > 0.0d0 .or. &
+      abs(pf_mean) > 0.0d0) &
+      error stop 'prediction_factors left scalar outputs undefined on failure'
+  if (any(abs(kstar) > 0.0d0) .or. any(abs(weights) > 0.0d0)) &
+      error stop 'prediction_factors left vector outputs undefined on failure'
+
   if (model%get_rigid_null_deflation(ierr)) &
       error stop 'rigid_null_deflation default /= false'
   if (ierr /= GPR_SUCCESS) error stop 'get_rigid_null_deflation failed'
@@ -210,27 +234,6 @@ program capi_parity_test
       error stop 'expected uncertified_force_stop'
 
   if (len_trim(gpr_last_error()) > 10000) error stop 'unreachable'
-
-  ! Refused predict_hessian and prediction_factors must define all intent(out) outputs.
-  H = -99.0d0
-  call model%predict_hessian(query, H, -1, ierr)
-  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'expected invalid arg for predict_hessian'
-  if (any(abs(H) > 0.0d0)) error stop 'predict_hessian left H undefined/non-zero on failure'
-
-  pf_e = -99.0d0
-  pf_scale = -99.0d0
-  pf_mean = -99.0d0
-  kstar = -99.0d0
-  weights = -99.0d0
-  order = -99
-  call model%prediction_factors(query, -1, pf_e, pf_scale, pf_mean, &
-      kstar, weights, order, ierr)
-  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'expected invalid arg for prediction_factors'
-  if (order /= 0 .or. abs(pf_e) > 0.0d0 .or. abs(pf_scale) > 0.0d0 .or. &
-      abs(pf_mean) > 0.0d0) &
-      error stop 'prediction_factors left scalar outputs undefined on failure'
-  if (any(abs(kstar) > 0.0d0) .or. any(abs(weights) > 0.0d0)) &
-      error stop 'prediction_factors left vector outputs undefined on failure'
 
   rff_sel%accepted = -99
   rff_sel%automatic = -99

@@ -378,7 +378,7 @@ static void test_model_hessian(void)
     gpr_atoms_t atoms = gpr_atoms_create_simple(2);
     gpr_model_t model = trained_model(GPR_MODEL_GP, atoms);
     gpr_model_t untrained = gpr_model_create(GPR_MODEL_GP);
-    double h[N_COORDS * N_COORDS];
+    double h[N_COORDS * N_COORDS], checked_h[N_COORDS * N_COORDS];
     double shifted[N_COORDS], e, g_plus[N_COORDS], g_minus[N_COORDS];
     double hv[N_COORDS], checked_hv[N_COORDS];
     double unsupported_query[N_COORDS];
@@ -413,6 +413,21 @@ static void test_model_hessian(void)
     CHECK(gpr_model_predict_hessian(model, query, h, 3) == GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_predict_hessian(untrained, query, h, N_COORDS) ==
           GPR_ERR_NOT_TRAINED);
+    CHECK(gpr_model_predict_hessian_checked(model, query, N_COORDS, checked_h,
+                                            N_COORDS * N_COORDS,
+                                            N_COORDS) == GPR_SUCCESS);
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        CHECK(checked_h[i] == h[i]);
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        checked_h[i] = 12345.0;
+    CHECK(gpr_model_predict_hessian_checked(model, query, N_COORDS - 1,
+                                            checked_h, N_COORDS * N_COORDS,
+                                            N_COORDS) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_hessian_checked(model, query, N_COORDS, checked_h,
+                                            N_COORDS * N_COORDS - 1,
+                                            N_COORDS) == GPR_ERR_INVALID_ARG);
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        CHECK(checked_h[i] == 12345.0);
 
     CHECK(gpr_model_predict_hessian_action(model, query, v, hv, N_COORDS) ==
           GPR_SUCCESS);
