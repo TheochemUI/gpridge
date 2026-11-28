@@ -7,6 +7,7 @@
 #include <limits>
 
 #include "gpr/linalg/Backend.h"
+#include "gpr/linalg/LinalgThreads.h"
 
 TEST(KokkosBackend, RejectedCovarianceRetainsOutputAndCanBeShifted)
 {
@@ -85,6 +86,32 @@ TEST(KokkosBackend, IncompatibleSolveShapesThrowWithoutDeviceAbort)
                  std::invalid_argument);
     EXPECT_THROW(gpr::linalg::back_solve_mat(factor, rhs),
                  std::invalid_argument);
+}
+
+TEST(KokkosBackend, OneThreadHostFactorMatchesEigen)
+{
+    // The panel factor rounds differently from Eigen's LLT even with one
+    // worker. A single configured thread stays on LLT, the same predicate
+    // as teamPanelKernels().
+    const int threads = gpr::linalg::configuredLinalgThreads();
+    const bool serial = gpr::linalg::librarySerialKernels();
+    gpr::linalg::configureLinalgThreads(1);
+    gpr::linalg::configureLibrarySerialKernels(false);
+    constexpr int n = 8;
+    gpr::EigenMatrix covariance(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            covariance(i, j) = std::exp(-0.35 * std::abs(i - j));
+    gpr::EigenMatrix factor;
+    ASSERT_TRUE(gpr::linalg::cholesky(covariance, factor));
+    Eigen::LLT<gpr::EigenMatrix> eigen(covariance);
+    ASSERT_EQ(eigen.info(), Eigen::Success);
+    const gpr::EigenMatrix lower = eigen.matrixL();
+    for (int j = 0; j < n; ++j)
+        for (int i = j; i < n; ++i)
+            EXPECT_EQ(factor(i, j), lower(i, j)) << i << "," << j;
+    gpr::linalg::configureLibrarySerialKernels(serial);
+    gpr::linalg::configureLinalgThreads(threads);
 }
 
 TEST(KokkosBackend, SolverIntegerOverflowIsRejected)

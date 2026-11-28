@@ -2,15 +2,24 @@
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
 The Kokkos backend selects the execution space of its installed Kokkos
-library. A CPU installation uses Eigen for Cholesky and Kokkos Kernels for
-solves and matrix products. A CUDA installation uses cuSOLVER and cuBLAS;
-a HIP installation uses rocSOLVER and rocBLAS. Select the backend with
+library. A CPU installation (Serial or OpenMP) runs the Eigen backend's
+Cholesky, triangular solves and inverse in place on the host matrices, so
+those results have the Eigen backend's bits; Kokkos Kernels serves the
+Kokkos posterior and the explicit workspace and factor objects. A CUDA
+installation uses cuSOLVER and cuBLAS; a HIP installation uses rocSOLVER
+and rocBLAS. Select the backend with
 =-Dlinalg_backend=kokkos= when configuring GPRidge. The choice applies to
 both GP dimer and GP-NEB calculations in that build.
 
-The dense GP operations accept and return host Eigen matrices. Each GP
-model retains an immutable physical Cholesky factor on the device across
-solves and variance queries. Factorization or an incremental factor update
+The dense GP operations accept and return host Eigen matrices. On a CPU
+installation the host factor already lives in execution memory, so a GP
+model keeps no second copy. Solves, whitening and the log determinant use
+that Eigen factor. The log determinant is the sum of the logarithms of the
+factor diagonal. A failed factorization releases a device posterior together
+with any resident factor, so a later query does not follow a null factor.
+On a device installation each GP model retains
+an immutable physical Cholesky factor on the device across solves and
+variance queries. Factorization or an incremental factor update
 creates a new owner; clearing the training factor releases it. Queries do
 not compare or upload the host factor. A covariance solve uploads its
 right-hand side once, runs both

@@ -173,3 +173,18 @@ TEST(LapackSaddleCount, OpenBlasAndReferenceTakeTheSameSteps)
     EXPECT_EQ(gpr::linalg::resolvedSingularRank(just_above, cutoff),
               gpr::linalg::resolvedSingularRank(just_below, cutoff));
 }
+
+// A large eigenvalue must not widen the component tie. The unique maximum
+// here is the second entry; an eigenvalue-scale floor swallows it and
+// leaves that entry negative.
+TEST(CanonicalEigenSign, LargeEigenvalueDoesNotHideNegativeMaximum)
+{
+    Eigen::VectorXd evals(1);
+    evals << 1.0e20;
+    Eigen::MatrixXd evecs(2, 1);
+    evecs(0, 0) = 1.0e-16;
+    evecs(1, 0) = -1.0;
+    gpr::linalg::canonicalizeEigenpairs(evals, evecs);
+    EXPECT_GT(evecs(1, 0), 0.0);
+    EXPECT_EQ(evals(0), 1.0e20);
+}

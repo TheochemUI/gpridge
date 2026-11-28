@@ -178,8 +178,10 @@ int main()
         const double cancellation_bound =
             kCancellationUlps * std::numeric_limits<double>::epsilon() *
             local_scale;
+        // The polar factor can cancel an in-range query exactly. A negative
+        // residue stays, and either result matches the legacy subtraction.
         cancel_ok = ran && bitwise_legacy && cancellation_bound > 0.0 &&
-                    posterior(0, 0) < 0.0 &&
+                    posterior(0, 0) <= 0.0 &&
                     posterior(0, 0) >= -static_cast<double>(psi.rows()) * ulp &&
                     posterior(0, 0) >= -cancellation_bound;
         const double ratio =
