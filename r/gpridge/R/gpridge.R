@@ -1,7 +1,7 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpr_optim` C library. The solvers stay in that
-#' library. The exported wrappers cover C ABI 1.23. A failed library call
+#' library. The exported wrappers cover C ABI 1.24. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
@@ -805,7 +805,7 @@ fes_rate_path <- function(fes, path, reactant, product, diffusion,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 23L,
+    GPR_C_ABI_MINOR = 24L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -1259,10 +1259,12 @@ model_noise_floor_report <- function(model) .Call("gpridge_model_noise_floor_rep
 #'
 #' @param model A trained `gpr_model`.
 #' @param query Numeric coordinates.
+#' @param checked Use the extent-checked C entry point.
 #' @return A numeric matrix, the Hessian at `query`.
 #' @export
-model_predict_hessian <- function(model, query) {
-  .Call("gpridge_model_predict_hessian", model, as.numeric(query), PACKAGE = "gpridge")
+model_predict_hessian <- function(model, query, checked = TRUE) {
+  .Call("gpridge_model_predict_hessian", model, as.numeric(query),
+        isTRUE(checked), PACKAGE = "gpridge")
 }
 
 #' Predict a Hessian-vector product

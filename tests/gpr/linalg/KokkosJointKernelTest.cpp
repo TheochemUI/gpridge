@@ -422,7 +422,6 @@ void test_validation(const Exec& exec)
            expected ? 0.0 : 1.0, 0.0);
 }
 
-
 // Compact molecular rows with the pair topology visit only the pairs of an
 // entry's two atoms. Every term they leave out is a product with a zero
 // slope, so the assembled matrices equal the sums over all pairs bit for bit.
@@ -495,8 +494,8 @@ void test_pair_topology_matches_all_pairs(const Exec& exec)
     ASSERT_TRUE(indexed.indexed());
     ASSERT_FALSE(all_pairs.indexed());
 
-    const auto index = kj::build_pair_type_index(
-        exec, V::const_ivector(dtype), types);
+    const auto index =
+        kj::build_pair_type_index(exec, V::const_ivector(dtype), types);
     const Hyper hyper{upload_vector<double>(exec, "s", {1.3, 0.45}), 0.9, 0.2};
     const double eta = 1e-3;
     const auto noise =
@@ -515,14 +514,14 @@ void test_pair_topology_matches_all_pairs(const Exec& exec)
         kj::contract_kernel_derivatives(exec, rows, index, hyper, eta, weights,
                                         out);
         exec.fence();
-        const auto hk = Kokkos::create_mirror_view_and_copy(
-            Kokkos::HostSpace{}, K);
-        const auto hx = Kokkos::create_mirror_view_and_copy(
-            Kokkos::HostSpace{}, X);
-        const auto hd = Kokkos::create_mirror_view_and_copy(
-            Kokkos::HostSpace{}, d);
-        const auto ho = Kokkos::create_mirror_view_and_copy(
-            Kokkos::HostSpace{}, out);
+        const auto hk =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, K);
+        const auto hx =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, X);
+        const auto hd =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, d);
+        const auto ho =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, out);
         for (int j = 0; j < n; ++j)
             for (int i = 0; i < n; ++i) {
                 training.push_back(hk(i, j));
@@ -629,9 +628,9 @@ void test_many_pair_types_contract_in_passes(const Exec& exec)
         rows.pair_types = dtype;
         const auto index =
             kj::build_pair_type_index(exec, V::const_ivector(dtype), types);
-        const Hyper hyper{
-            upload_vector<double>(exec, "s", std::vector<double>(types, length)),
-            0.9, 0.2};
+        const Hyper hyper{upload_vector<double>(
+                              exec, "s", std::vector<double>(types, length)),
+                          0.9, 0.2};
         V::vector out("out", 2 + types);
         kj::contract_kernel_derivatives(exec, rows, index, hyper, eta, weights,
                                         out);
@@ -662,9 +661,9 @@ void test_many_pair_types_contract_in_passes(const Exec& exec)
         rows.pair_types = dtype;
         const auto index =
             kj::build_pair_type_index(exec, V::const_ivector(dtype), pairs);
-        const Hyper hyper{
-            upload_vector<double>(exec, "s", std::vector<double>(pairs, length)),
-            0.9, 0.2};
+        const Hyper hyper{upload_vector<double>(
+                              exec, "s", std::vector<double>(pairs, length)),
+                          0.9, 0.2};
         std::vector<int> group(pairs);
         for (int g = 0; g < pairs; ++g)
             group[g] = g % 2;
@@ -672,8 +671,8 @@ void test_many_pair_types_contract_in_passes(const Exec& exec)
         kj::contract_kernel_derivatives(
             exec, rows, index, hyper, eta, weights, out,
             V::const_ivector(upload_vector<int>(exec, "group", group)),
-            V::const_ivector(
-                upload_vector<int>(exec, "group type", std::vector<int>{0, 1})));
+            V::const_ivector(upload_vector<int>(exec, "group type",
+                                                std::vector<int>{0, 1})));
         exec.fence();
         const auto h =
             Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, out);

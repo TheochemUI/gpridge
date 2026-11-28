@@ -135,6 +135,13 @@ bool RgsaddleClient::load(const std::string& path)
         dlsym(lib_, "rgsaddle_minmode_set_force_gate"));
     kappa_force_ = reinterpret_cast<kappa_force_fn>(
         dlsym(lib_, "rgsaddle_kappa_dimer_force"));
+    idpp_fixed_path_ = reinterpret_cast<idpp_fixed_path_fn>(
+        dlsym(lib_, "rgsaddle_idpp_fixed_path"));
+    sidpp_alternating_path_ = reinterpret_cast<sidpp_alternating_path_fn>(
+        dlsym(lib_, "rgsaddle_sidpp_alternating_path"));
+    sidpp_alternating_inverse_path_ =
+        reinterpret_cast<sidpp_alternating_path_fn>(dlsym(
+            lib_, "rgsaddle_sidpp_alternating_inverse_distance_path"));
     if (band_create_ == nullptr || band_step_ == nullptr ||
         band_pos_ == nullptr || band_set_ == nullptr ||
         band_reset_ == nullptr || band_free_ == nullptr ||
@@ -149,6 +156,32 @@ bool RgsaddleClient::load(const std::string& path)
     minor_ = ver.minor;
     message_.clear();
     return true;
+}
+
+int RgsaddleClient::idppFixedPath(int64_t n_images, int64_t n_atoms,
+                                  const double* reactant, const double* product,
+                                  const double* cell, const uint8_t* mask,
+                                  int64_t max_iterations, double grad_tol,
+                                  double max_move, double* out)
+{
+    if (!hasPathSeeds()) return -1;
+    return idpp_fixed_path_(n_images, n_atoms, reactant, product, cell, mask,
+                            max_iterations, grad_tol, max_move, out);
+}
+
+int RgsaddleClient::sidppAlternatingPath(
+    bool inverse_distance, int64_t n_images, int64_t n_atoms,
+    const double* reactant, const double* product, const double* cell,
+    const uint8_t* mask, double alpha, int64_t short_iterations,
+    int64_t final_iterations, double force_tol, double max_move, double spring,
+    double* out)
+{
+    if (!hasPathSeeds()) return -1;
+    auto* fn = inverse_distance ? sidpp_alternating_inverse_path_
+                                : sidpp_alternating_path_;
+    return fn(n_images, n_atoms, reactant, product, cell, mask, alpha,
+              short_iterations, final_iterations, force_tol, max_move, spring,
+              out);
 }
 
 int RgsaddleClient::kappaDimerForce(const rgsaddle_kappa_config_t* config,

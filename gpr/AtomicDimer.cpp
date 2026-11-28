@@ -12,6 +12,23 @@
 
 #include "AtomicDimer.h"
 
+#ifndef USE_RGMIN
+// The public header only forward-declares RgminStep unless USE_RGMIN. The
+// unique_ptr destructor needs a complete type in this translation unit.
+namespace gpr::optim {
+class RgminStep {
+public:
+    void forget() noexcept { }
+};
+}  // namespace gpr::optim
+#endif
+
+#ifndef USE_READCON_DB
+namespace readcon_db {
+class Corpus { };
+}  // namespace readcon_db
+#endif
+
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
@@ -589,6 +606,9 @@ AtomicDimer::AtomicDimer()
     early_params._adaptive_delta_explore = 0.35;
     early_params._adaptive_half_life = 50;
     early_params._dist_metric = DistanceMetricType::EMD;
+#ifdef USE_RGMIN
+    rgmin_trans_ = std::make_unique<gpr::optim::RgminStep>();
+#endif
 }
 
 AtomicDimer::~AtomicDimer()
@@ -621,7 +641,7 @@ void AtomicDimer::attachExternalGP(
 void AtomicDimer::clear()
 {
 #ifdef USE_RGMIN
-    rgmin_trans_.forget();
+    if (rgmin_trans_) rgmin_trans_->forget();
 #endif
     surrogate_spectrum_ = SurrogateSpectrum{};
     higher_order_restart_ = false;
@@ -4135,7 +4155,7 @@ bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
 {
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
 #ifdef USE_RGMIN
-    dimer.bindRgminTranslation(&rgmin_trans_);
+    dimer.bindRgminTranslation(rgmin_trans_.get());
 #endif
     dimer.setUseRgminTranslation(use_rgmin_translation_);
     gpr::Coord F_rot;
@@ -4169,7 +4189,7 @@ bool AtomicDimer::isApproximateRotationalConvergenceReached(
 
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
 #ifdef USE_RGMIN
-    dimer.bindRgminTranslation(&rgmin_trans_);
+    dimer.bindRgminTranslation(rgmin_trans_.get());
 #endif
     dimer.setUseRgminTranslation(use_rgmin_translation_);
     gpr::Coord F_rot;
@@ -4187,7 +4207,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
 {
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
 #ifdef USE_RGMIN
-    dimer.bindRgminTranslation(&rgmin_trans_);
+    dimer.bindRgminTranslation(rgmin_trans_.get());
 #endif
     dimer.setUseRgminTranslation(use_rgmin_translation_);
     // UA-Dimer: hand the rotation the surrogate's per-degree-of-freedom force
@@ -4373,7 +4393,7 @@ void AtomicDimer::setKappaDimer(double beta)
     }
     kappa_dimer_beta_ = beta;
 #ifdef USE_RGMIN
-    rgmin_trans_.forget();
+    if (rgmin_trans_) rgmin_trans_->forget();
 #endif
 }
 
@@ -4383,7 +4403,7 @@ void AtomicDimer::resetTranslationHistory(gpr::LBFGSInfo& history)
     // translation sequence, independently of the selected L-BFGS backend.
     history.clear();
 #ifdef USE_RGMIN
-    rgmin_trans_.forget();
+    if (rgmin_trans_) rgmin_trans_->forget();
 #endif
 }
 
@@ -4397,7 +4417,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
     dimer.setProjectRotations(
         !gpr::geometry::cellIsMicLattice(atoms_config.cell));
 #ifdef USE_RGMIN
-    dimer.bindRgminTranslation(&rgmin_trans_);
+    dimer.bindRgminTranslation(rgmin_trans_.get());
 #endif
     dimer.setUseRgminTranslation(use_rgmin_translation_);
     gpr::Coord G01_approx_negative;

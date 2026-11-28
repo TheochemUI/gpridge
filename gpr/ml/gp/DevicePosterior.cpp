@@ -284,4 +284,33 @@ void GaussianProcessRegression::materializeDeviceAlpha() const
 }
 
 }  // namespace gpr
+#else
+namespace gpr {
+
+bool GaussianProcessRegression::canUseDevicePosterior() const
+{
+    return false;
+}
+bool GaussianProcessRegression::hasDevicePosterior() const noexcept
+{
+    return false;
+}
+std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
+    const EigenMatrix&, const Eigen::VectorXd&, const Eigen::VectorXd&, bool)
+{
+    return std::nullopt;
+}
+bool GaussianProcessRegression::devicePosteriorGradient(Eigen::VectorXd&)
+{
+    return false;
+}
+bool GaussianProcessRegression::predictDevicePosterior(Observation&, bool)
+{
+    return false;
+}
+void GaussianProcessRegression::refreshDeviceVarianceCalibration() { }
+void GaussianProcessRegression::materializeDeviceFactor() const { }
+void GaussianProcessRegression::materializeDeviceAlpha() const { }
+
+}  // namespace gpr
 #endif

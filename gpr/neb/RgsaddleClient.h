@@ -108,6 +108,29 @@ public:
         return message_;
     }
 
+    /// The IDPP and alternating S-IDPP path seeds (ABI minor 71) are in
+    /// the library.
+    [[nodiscard]] bool hasPathSeeds() const noexcept
+    {
+        return loaded() && idpp_fixed_path_ != nullptr &&
+               sidpp_alternating_path_ != nullptr &&
+               sidpp_alternating_inverse_path_ != nullptr;
+    }
+    /// rgsaddle_idpp_fixed_path. `mask` is NULL or one byte per atom, 1 for
+    /// an atom held at the reactant coordinates. `out` holds n_images rows.
+    int idppFixedPath(int64_t n_images, int64_t n_atoms, const double* reactant,
+                      const double* product, const double* cell,
+                      const uint8_t* mask, int64_t max_iterations,
+                      double grad_tol, double max_move, double* out);
+    /// rgsaddle_sidpp_alternating_path, or its inverse-distance variant.
+    int sidppAlternatingPath(bool inverse_distance, int64_t n_images,
+                             int64_t n_atoms, const double* reactant,
+                             const double* product, const double* cell,
+                             const uint8_t* mask, double alpha,
+                             int64_t short_iterations, int64_t final_iterations,
+                             double force_tol, double max_move, double spring,
+                             double* out);
+
     [[nodiscard]] bool hasKappaDimer() const noexcept
     {
         return loaded() && kappa_force_ != nullptr;
@@ -160,6 +183,9 @@ private:
     using mmode_free_fn = decltype(&rgsaddle_minmode_free);
     using mmode_force_gate_fn = decltype(&rgsaddle_minmode_set_force_gate);
     using kappa_force_fn = decltype(&rgsaddle_kappa_dimer_force);
+    using idpp_fixed_path_fn = decltype(&rgsaddle_idpp_fixed_path);
+    using sidpp_alternating_path_fn =
+        decltype(&rgsaddle_sidpp_alternating_path);
 
     band_create_fn band_create_ = nullptr;
     band_step_fn band_step_ = nullptr;
@@ -187,6 +213,9 @@ private:
     mmode_free_fn mmode_free_ = nullptr;
     mmode_force_gate_fn mmode_force_gate_ = nullptr;
     kappa_force_fn kappa_force_ = nullptr;
+    idpp_fixed_path_fn idpp_fixed_path_ = nullptr;
+    sidpp_alternating_path_fn sidpp_alternating_path_ = nullptr;
+    sidpp_alternating_path_fn sidpp_alternating_inverse_path_ = nullptr;
 };
 
 /// ActiveGP as dest PointSurface. user is ActiveGpRgsaddleUser*.
