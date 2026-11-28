@@ -112,8 +112,10 @@ public:
     ///
     /// Returns false and leaves x untouched when the direction is
     /// unusable, so the caller falls back rather than propagating a
-    /// non-finite geometry. The curvature pair pushed for this call is
-    /// dropped with the refusal.
+    /// non-finite geometry. A refusal after this call pushed a pair
+    /// forgets the whole session: rgmin cannot pop a single pair, so every
+    /// stored pair and the previous-point anchor are cleared and the next
+    /// step starts from empty memory.
     ///
     /// `objective` names the function `gradient` belongs to. When it differs
     /// from the objective of the previous step the curvature history is
