@@ -57,8 +57,7 @@ when it collapses them.
 
 ## rgmin
 
-`rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls when
-`USE_RGMIN` is on. The pin is `fix/highs-capi-callback-060` `4ee5151`
+`rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls. The pin is `fix/highs-capi-callback-060` `4ee5151`
 (ABI minor 43). It contains `6b8a9fc3` and the SCG plateau stop
 `67e5b64` in `run_scg`, plus the docs section for that stop, and is
 not on rgmin develop. It still carries the roundoff window under every
@@ -74,10 +73,11 @@ budget. `RgminLbfgs` passes 0 through as zero one-shot iterations.
 Callers pass the settings budget, 400 unless a test sets another
 value, and a damping limit below `1e100`. Pairs go in through
 `rgmin_lbfgs_pairs_push_rho`. A failed call throws
-`rgmin_last_error()` and does not run another two-loop. A pair the
-relative gate declines is not dropped: the direction is the reference
-recursion, which keeps every finite positive `s·y` and the caller's
-`rho`.
+`rgmin_last_error()` and does not run another two-loop. A pair the relative gate declines (`stored == 0`) is omitted.
+`twoLoopRecursion` does not keep a second recursion. Until
+`rgmin_lbfgs_pairs_push_rho` accepts a caller-supplied positive finite
+`rho` without the `1e-8` relative-curvature gate, a pair below that
+gate is left out of the direction.
 
 For Saddle, already sent, not pushed: `LbfgsPairs::push_rho` at `4d516643`
 still runs `stored_pair`, which declines `s·y <= 1e-8 ||s|| ||y||`

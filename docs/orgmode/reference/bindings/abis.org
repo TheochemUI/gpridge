@@ -25,8 +25,8 @@ gprn --dump-cli-args | grep '^\[startup\] abi '
 GPRidge accepts rgmin C ABI major 1, minor 43 or later. The in-tree rgmin
 wrap currently pins a revision that declares ABI 1.52 with layout revision
 5. A build with that wrap, readcon-core and readcon-db and without the
-Rust core of rgpot prints the stamps below. A build without rgmin lists
-that library as not built, which the command above still prints.
+Rust core of rgpot prints the stamps below. rgmin is required, so every
+build lists it; a missing rgmin is a configure error.
 
 #+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.52/5"
 gprn --dump-cli-args | grep '^\[startup\] abi '

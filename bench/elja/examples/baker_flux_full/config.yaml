@@ -24,7 +24,7 @@ configs:
     # ~LaplaceINLA::buildGrid()~ with K = 2^p + 2p + 1 CCD nodes per
     # outer iter). Combined with the half-Cauchy(0, sqrt(2)) prior on
     # sigma_m + half-Student-t(4, 1) prior on lengthscales in the SCG
-    # MAP objective (~gpr/ml/SCG.inl~), this is the Gelman 2006 +
+    # MAP objective, this is the Gelman 2006 +
     # Polson-Scott 2012 + Koistinen 2017/2019 + Snoek 2012 / Garnett
     # 2023 stack: smooth weakly-informative priors regularise the MAP
     # fit, CCD marginalisation gives a predictive distribution that

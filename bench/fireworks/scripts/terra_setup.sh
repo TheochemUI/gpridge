@@ -44,8 +44,8 @@ sys.exit(0 if opts.get("use_rgmin") == "enabled" else 2)
 PY
 }
 
-# An existing gprn without rgmin is the in-tree INLA BFGS arm (w486).
-# Prefer a rg-linked fallback; otherwise build rgmin into BUILD_DIR.
+# Prefer a build whose use_rgmin option is enabled. A configure with
+# use_rgmin disabled is not a supported gprn.
 if [[ -x $BUILD_DIR/gprn ]] && rgmin_enabled "$BUILD_DIR"; then
   :
 elif [[ -x build-slate-real/gprn ]] && rgmin_enabled build-slate-real; then
