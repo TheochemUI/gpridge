@@ -17,10 +17,14 @@
  * rgsaddle's launch direction. hessian_sketch_rank > 0 ignores that matrix
  * and launches with rgsaddle_irc_create_from_surface (Lanczos on the
  * gradient). The path sample stored for each step is that step's first
- * surface evaluation. When the library then accepts a later geometry
- * whose mass-weighted force is inside conv_tol, that geometry is stored
- * too and the branch stops. A converged library status does not by
- * itself end the branch.
+ * surface evaluation. The kick sample is the geometry after the launch
+ * displacement; a small force there is still the saddle neighborhood,
+ * and the branch does not stop on it. A later step that is already
+ * inside conv_tol comes back from the library without moving, and that
+ * sample ends the branch. When the library then accepts a different
+ * geometry whose mass-weighted force is inside conv_tol, that geometry
+ * is stored too and the branch stops. A converged library status does
+ * not by itself end the branch.
  *
  * Coordinates: the library mass-weights Cartesian positions. Returned
  * geometries are plain Cartesians.
@@ -71,8 +75,12 @@ struct IRCOptions {
     // (hessian_sketch_rank > 0) has only the lowest mode.
     int mode_to_follow = 1;
     // Above 0, launch from rgsaddle_irc_create_from_surface instead of the
-    // supplied Hessian. hv_eps is the library's Lanczos finite-difference
-    // step. The rank is not a mode index and sketch_seed is not read.
+    // supplied Hessian. The seed is a splitmix64 Box-Muller draw from
+    // sketch_seed (0 maps to 1), mass-weighted like the surface, then
+    // projected off rigid translations. A non-periodic system of three or
+    // more atoms also drops rotations. hv_eps is the library's Lanczos
+    // finite-difference step. The rank is not a mode index. A returned
+    // mode whose curvature is not negative is rejected.
     int hessian_sketch_rank = 0;
     double hv_eps = 1e-3;
     uint64_t sketch_seed = 1;
