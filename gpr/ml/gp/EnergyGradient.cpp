@@ -848,17 +848,14 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     backend(), C, factor_constant, L);
 #endif
 #ifdef GPR_LINALG_KOKKOS
-            // Host execution memory keeps the factor in L; a resident copy
-            // would only duplicate it. retainTrainingCholeskyFactor is what
-            // drops a previous device posterior. Skipping that clear leaves
-            // the posterior live while resident_training_factor_ is null,
-            // and hasTrainingCholeskyFactor then dereferences it.
-            if (chol_ok && !linalg::kokkosHostExecutionMemory()) {
+            // Host versus device retention is decided in
+            // retainTrainingCholeskyFactor. A failed factor must release the
+            // device posterior as well: clearing only the resident pointer
+            // leaves hasTrainingCholeskyFactor to dereference it.
+            if (chol_ok)
                 retainTrainingCholeskyFactor();
-            } else {
-                resident_training_factor_.reset();
-                device_posterior_.reset();
-            }
+            else
+                releaseTrainingKokkosFactor();
 #endif
             double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
 #ifdef GPR_LINALG_SCALAPACK
@@ -1065,8 +1062,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         backend(), C, factor_constant, L);
 #endif
 #ifdef GPR_LINALG_KOKKOS
-    resident_training_factor_.reset();
-    if (is_decomposed_succesfully) retainTrainingCholeskyFactor();
+    if (is_decomposed_succesfully)
+        retainTrainingCholeskyFactor();
+    else
+        releaseTrainingKokkosFactor();
 #endif
     if (is_decomposed_succesfully && !distributed_covariance)
         C.noalias() += factor_constant * factor_constant.transpose();

@@ -2532,10 +2532,10 @@ public:
         wall_clock_limit_ = std::move(limit);
         scg_opt_settings.common.stop_requested =
             wall_clock_limit_
-                ? std::function<bool()>(
-                      [limit = wall_clock_limit_, execution = backend_context_] {
-                          return optimizationDeadlineReached(limit, execution);
-                      })
+                ? std::function<bool()>([limit = wall_clock_limit_,
+                                         execution = backend_context_] {
+                      return optimizationDeadlineReached(limit, execution);
+                  })
                 : std::function<bool()>{};
     }
     /// Collective on the model's process group for distributed fitters.
@@ -2715,6 +2715,17 @@ public:
     {
 #ifdef GPR_LINALG_KOKKOS
         return hasDevicePosterior();
+#else
+        return false;
+#endif
+    }
+    /// True while a Kokkos copy of the training factor is retained beside L.
+    /// Host execution memory keeps the single Eigen factor and leaves this
+    /// false. Device memory retains the copy.
+    [[nodiscard]] bool residentTrainingFactorRetainedForTesting() const noexcept
+    {
+#ifdef GPR_LINALG_KOKKOS
+        return static_cast<bool>(resident_training_factor_);
 #else
         return false;
 #endif
@@ -5282,6 +5293,7 @@ protected:
         return {backend(), L, &dense_results_, resident_training_factor_};
     }
     void retainTrainingCholeskyFactor();
+    void releaseTrainingKokkosFactor();
     void clearTrainingCholeskyFactor();
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
@@ -5448,7 +5460,7 @@ protected:
     /// Kernel, constant and likelihood parameters the objective was
     /// evaluated at, to tie a gradient call to it.
     [[nodiscard]] Eigen::VectorXd objectiveParameterStamp() const;
-    EigenMatrix C;      // Auxiliary matrix
+    EigenMatrix C;  // Auxiliary matrix
     mutable EigenMatrix
         L;              // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;  // Auxiliary vector

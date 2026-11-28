@@ -1627,6 +1627,10 @@ if linalg_backend == 'kokkos'
             'test_environment_kokkos_assembly',
             files('gpr/covariance_functions/EnvironmentKokkosAssemblyTest.cpp'),
         ],
+        [
+            'test_kokkos_host_factor',
+            files('gpr/ml/gp/KokkosHostFactorTest.cpp'),
+        ],
     ]
     kokkos_lifetime_source = files('gpr/linalg/KokkosLifetimeProbe.cpp')
     kokkos_lifetime_deps = [gpr_optim_dep]
