@@ -4,11 +4,8 @@ using GPRidge
 include("compiled_modules.jl")
 
 # Optimizer iterations of the five-row Lennard-Jones fit at max_iter = 25: the
-# MAP fit, and the marginal-likelihood fit that follows it. Rgmin counts the
-# SCG steps plus the L-BFGS fallback; the builtin SCG has no fallback. The
-# package has no build query, but each optimizer ends this fit with its own
-# stop reason: rgmin with "library", the builtin SCG with "tolerances". Any
-# other reason fails, so neither pair is accepted for the other optimizer.
+# MAP fit, and the marginal-likelihood fit that follows it. The count is the
+# SCG steps plus the L-BFGS fallback. This fit stops with "library".
 function fit_pins(stop_reason)
     stop_reason == "library" && return (map=18, marginal_likelihood=28)
     stop_reason == "tolerances" && return (map=14, marginal_likelihood=18)
@@ -540,7 +537,7 @@ end
     train_phase_reset()
     model_train(model, positions, energies, gradients)
     set_library_serial(false)
-    # MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
+    # MAP pin for stop reason "library": 18.
     pins = fit_pins(model_fit_stop_reason(model))
     @test model_fit_iterations(model) == pins.map
     @test !isempty(model_fit_stop_reason(model))
@@ -588,7 +585,7 @@ end
 
     ml = model_train_marginal_likelihood(model, positions, energies, gradients)
     @test ml.n_lengthscales > 0
-    # Marginal-likelihood pin: rgmin "library" 28, builtin SCG "tolerances" 18.
+    # Marginal-likelihood pin for stop reason "library": 28.
     @test ml.optimizer_iterations == pins.marginal_likelihood
     @test model_fit_iterations(model) == pins.marginal_likelihood
     @test model_fit_restarts(model) == 0

@@ -9455,9 +9455,8 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest, FitIterationsCountEveryOptimizerRun)
 {
     // The SCG run spends its whole budget of three iterations against an
-    // unreachable tolerance. Under rgmin the L-BFGS run that follows spends
-    // its three as well, and the fit has taken both: six iterations. The
-    // builtin SCG has no second run.
+    // unreachable tolerance. The L-BFGS run that follows spends its three
+    // as well, and the fit has taken both: six iterations.
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     gpr::GaussianProcessRegression model;
     configureOneStepFit(model, cfg);
@@ -9673,9 +9672,8 @@ std::size_t skipsAfterChange(const gpr::AtomsConfiguration& cfg, Change change,
 TEST_F(GaussianProcessRegressionTest, UnchangedFitSkipKeyCoversTheFitSettings)
 {
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
-    // The reference: nothing changes. The rgmin fit meets the gradient
-    // tolerance and the append is skipped. Builtin SCG does not, so that
-    // count is not built when USE_RGMIN is off and the append refits.
+    // The reference: nothing changes. The fit meets the gradient tolerance
+    // and the append is skipped.
     EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}),
               1u);
     // Each input that defines the minimized objective or its start refuses

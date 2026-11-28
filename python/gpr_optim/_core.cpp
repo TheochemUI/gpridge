@@ -3507,10 +3507,9 @@ NB_MODULE(_core, m) {
           },
           "Number of kernel lengthscale parameters.")
       .def("fit_iterations", &gpr::GaussianProcessRegression::lastFitIterations,
-           "Optimizer iterations the last fit ran: with rgmin the SCG steps "
-           "plus the L-BFGS fallback steps, with the builtin SCG the SCG "
-           "steps. After a restarted marginal-likelihood fit the count covers "
-           "both passes.")
+           "Optimizer iterations the last fit ran: the SCG steps plus the "
+           "L-BFGS fallback steps that finish a stalled SCG fit. After a "
+           "restarted marginal-likelihood fit the count covers both passes.")
       .def("fit_restarts", &gpr::GaussianProcessRegression::lastFitRestarts,
            "Restarts the last fit needed: 1 after a restarted "
            "marginal-likelihood fit, otherwise 0.")
@@ -3948,8 +3947,8 @@ NB_MODULE(_core, m) {
 
   nb::enum_<gpr::neb::GPNEBConfig::BandEngineKind>(
       m, "BandEngineKind", nb::is_arithmetic(),
-      "Inner-band stepper. Production default is RgLbfgs when rgmin "
-      "is linked, else InternalLbfgs. RgFire is rgmin FIRE2. "
+      "Inner-band stepper. Production default is RgLbfgs. "
+      "InternalLbfgs is the parity harness. RgFire is rgmin FIRE2. "
       "Rgsaddle is rgsaddle when rgsaddle_library loads.")
       .value("InternalLbfgs",
              gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs)
@@ -4091,9 +4090,9 @@ NB_MODULE(_core, m) {
       .def_rw("lbfgs_max_move", &gpr::neb::GPNEBConfig::lbfgs_max_move)
       .def_rw("lbfgs_memory", &gpr::neb::GPNEBConfig::lbfgs_memory)
       .def_rw("band_engine", &gpr::neb::GPNEBConfig::band_engine,
-              "Inner-band stepper. Default RgLbfgs when rgmin is "
-              "linked, else InternalLbfgs. RgFire is rgmin FIRE2. "
-              "Rgsaddle is rgsaddle when rgsaddle_library loads.")
+              "Inner-band stepper. Default RgLbfgs. InternalLbfgs is the "
+              "parity harness. RgFire is rgmin FIRE2. Rgsaddle is "
+              "rgsaddle when rgsaddle_library loads.")
       .def_rw("rgsaddle_library", &gpr::neb::GPNEBConfig::rgsaddle_library,
               "Path to librgsaddle.so. Rg-first rg_minmode_dimer and "
               "Rgsaddle need a non-empty path.")

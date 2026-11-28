@@ -444,9 +444,9 @@ class FreeEnergySurrogate:
 class BandEngineKind(IntEnum):
     """Inner-band stepper.
 
-    Production default is RgLbfgs when rgmin is linked, else
-    InternalLbfgs. RgFire is rgmin FIRE2. Rgsaddle is dest
-    rgsaddle when rgsaddle_library loads.
+    Production default is RgLbfgs. InternalLbfgs is the parity
+    harness. RgFire is rgmin FIRE2. Rgsaddle is rgsaddle when
+    rgsaddle_library loads.
     """
 
     InternalLbfgs = 0
@@ -1313,8 +1313,8 @@ class GaussianProcessRegression:
         """Number of kernel lengthscale parameters."""
         ...
     def fit_iterations(self) -> int:
-        """Optimizer iterations the last fit ran: with rgmin the SCG steps plus
-        the L-BFGS fallback steps, with the builtin SCG the SCG steps. After a
+        """Optimizer iterations the last fit ran: the SCG steps plus the
+        L-BFGS fallback steps that finish a stalled SCG fit. After a
         restarted marginal-likelihood fit the count covers both passes.
         """
         ...

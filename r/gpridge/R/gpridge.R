@@ -285,7 +285,7 @@ model_train <- function(model, positions, energies, gradients, checked = TRUE) {
 #' @param gradients Numeric matrix with the same shape as `positions`.
 #' @return A list with the fit report and fitted lengthscales. The report's
 #'   `optimizer_iterations` counts the SCG steps plus the L-BFGS fallback
-#'   steps with rgmin, and the SCG steps only with the builtin SCG.
+#'   steps that finish a stalled SCG fit.
 #' @export
 model_train_marginal_likelihood <- function(model, positions, energies, gradients) {
   .Call(
@@ -1309,9 +1309,9 @@ model_prediction_factors <- function(model, query, capacity = 1024L) {
 #' Iterations of the last fit
 #'
 #' @param model A `gpr_model` handle.
-#' @return The SCG steps plus the L-BFGS fallback steps with rgmin, and the
-#'   SCG steps only with the builtin SCG. After a restarted
-#'   marginal-likelihood fit the count covers both passes.
+#' @return The SCG steps plus the L-BFGS fallback steps that finish a stalled
+#'   SCG fit. After a restarted marginal-likelihood fit the count covers both
+#'   passes.
 #' @export
 model_fit_iterations <- function(model) .Call("gpridge_model_fit_iterations", model, PACKAGE = "gpridge")
 

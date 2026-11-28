@@ -1224,8 +1224,7 @@ TEST_F(SCGTest, exactCurvatureMatchesDirectionalFiniteDifference)
 // barrier_strength) and MAP-LBFGS failed on the very first evaluation. The
 // fix gates the ceiling on have_signal_variance (y actually carries spread);
 // with degenerate y the ceiling is inactive, so this stationary base
-// objective (zero gradient, energy=1.0, same fixture as
-// mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch) converges immediately
+// objective (zero gradient, energy=1.0) converges immediately
 // instead of failing.
 
 TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)

@@ -401,12 +401,11 @@ The library prints a diagnostic line starting with =[hssvd]= on standard
 error during a train; it does not affect the result.
 
 =gpr_model_fit_iterations= returns the optimizer iterations of the last
-train. With rgmin that is the SCG steps plus the L-BFGS fallback steps that
-finish a stalled SCG fit; with the builtin SCG it is the SCG steps only,
-because that build has no fallback. After a restarted marginal-likelihood
-fit the count covers both passes. =gpr_model_fit_stop_reason= names the
-optimizer that ended the fit: "library" or "budget" when the rgmin fallback
-ended it, and "tolerances", "gradient", "budget" or "numerical" when SCG did.
+train. The count is the SCG steps plus the L-BFGS fallback steps that
+finish a stalled SCG fit. After a restarted marginal-likelihood fit the
+count covers both passes. =gpr_model_fit_stop_reason= names why the fit
+stopped: "budget" or "library" after an rgmin fit, "unset" before any
+train, and "missing" for a NULL handle.
 
 * Marginal likelihood, residual calibration and fixed-parameter appends
 
@@ -419,7 +418,7 @@ The report returns the selected objective and its log-determinant and
 quadratic components in physical output coordinates, together with physical
 signal and noise variances, optimizer iteration count and number of length
 scales. The iteration count is the SCG steps plus the L-BFGS fallback steps
-with rgmin, and the SCG steps only with the builtin SCG. The caller supplies
+that finish a stalled SCG fit. The caller supplies
 the length-scale output buffer and its extent.
 
 =gpr_model_calibrate_forces_checked= takes positions and true held-out energy

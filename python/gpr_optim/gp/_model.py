@@ -771,8 +771,8 @@ class GaussianProcess(_CALC_BASE):
     def fit_iterations(self) -> int:
         """Optimizer iterations of the last fit, or -1 if unfitted.
 
-        With rgmin this is the SCG steps plus the L-BFGS fallback steps; with
-        the builtin SCG it is the SCG steps only.
+        The count is the SCG steps plus the L-BFGS fallback steps that
+        finish a stalled SCG fit.
         """
         if not self._is_fit:
             return -1
