@@ -12,15 +12,12 @@
 #include <string>
 #include <vector>
 
-#ifdef USE_RGMIN
-#include "../../../gpr/neb/RgFireEngine.h"
-#endif
 #include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/neb/RgFireEngine.h"
 #include "BandObjectiveHelpers.h"
 
 namespace {
 
-#ifdef USE_RGMIN
 class BowlBand : public gpr::neb::detail::GlobalLBFGSObjective {
 public:
     explicit BowlBand(Eigen::VectorXd x) : x_(std::move(x)) { }
@@ -49,11 +46,9 @@ public:
 private:
     Eigen::VectorXd x_;
 };
-#endif
 
 }  // namespace
 
-#ifdef USE_RGMIN
 TEST(RgFireEngineTest, OneStepDecreasesBowlNorm)
 {
     Eigen::VectorXd x(2);
@@ -536,7 +531,6 @@ TEST(RgFireEngineTest, NebBandRefreshFalseFailsClosed)
     EXPECT_TRUE(path.image(1).positions.isApprox(p0, 1e-15))
         << "failed dest refresh adopted the rgmin trial";
 }
-#endif
 
 TEST(RgFireEngineTest, ProductionGpnebConstructsRgLbfgsAndParityInternal)
 {
@@ -560,11 +554,7 @@ TEST(RgFireEngineTest, ParseBandEngineKind)
     using Kind = gpr::neb::GPNEBConfig::BandEngineKind;
     Kind kind = Kind::RgFire;
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("", kind));
-#ifdef USE_RGMIN
     EXPECT_EQ(kind, Kind::RgLbfgs);
-#else
-    EXPECT_EQ(kind, Kind::InternalLbfgs);
-#endif
     EXPECT_TRUE(
         gpr::neb::GPNEBConfig::parseBandEngineKind("internal-lbfgs", kind));
     EXPECT_EQ(kind, Kind::InternalLbfgs);
@@ -594,10 +584,5 @@ TEST(RgFireEngineTest, ParseBandEngineKind)
 TEST(RgFireEngineTest, DefaultConfigIsProductionRgWhenRgmin)
 {
     const gpr::neb::GPNEBConfig cfg;
-#ifdef USE_RGMIN
     EXPECT_EQ(cfg.band_engine, gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
-#else
-    EXPECT_EQ(cfg.band_engine,
-              gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs);
-#endif
 }

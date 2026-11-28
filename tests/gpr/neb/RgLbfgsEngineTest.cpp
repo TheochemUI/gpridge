@@ -13,22 +13,19 @@
 #include <numeric>
 #include <vector>
 
-#ifdef USE_RGMIN
 #define GPR_RG_LBFGS_ENGINE_TEST
-#include "../../../gpr/neb/RgLbfgsEngine.h"
-#endif
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
 #include <string>
 
 #include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/neb/RgLbfgsEngine.h"
 #include "../../../gpr/optimization/LBFGS.h"
 #include "BandObjectiveHelpers.h"
 
 namespace {
 
-#ifdef USE_RGMIN
 gpr::neb::detail::GlobalLBFGSOptions twoLoopOnlyOptions()
 {
     gpr::neb::detail::GlobalLBFGSOptions options;
@@ -135,11 +132,9 @@ Eigen::VectorXd rgKeptPairDir(const Eigen::VectorXd& x0,
 }
 
 constexpr double kUnclippedMove = 100.0;
-#endif
 
 }  // namespace
 
-#ifdef USE_RGMIN
 TEST(RgLbfgsEngineTest, OneStepDecreasesBowlNorm)
 {
     Eigen::VectorXd x(2);
@@ -2091,7 +2086,6 @@ TEST(RgLbfgsEngineTest, SketchHistoryMatchesHostTwoLoopOnSketchedPairs)
         << "sketched dest two-loop still used every dest pair";
 }
 
-#ifdef USE_RGMIN
 TEST(TwoLoopRecursion, LengthMismatchSurfacesRgminLastError)
 {
     Eigen::VectorXd force(2);
@@ -2111,7 +2105,6 @@ TEST(TwoLoopRecursion, LengthMismatchSurfacesRgminLastError)
         EXPECT_EQ(std::string(err.what()), detail);
     }
 }
-#endif
 
 TEST(RgLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
 {
@@ -2119,9 +2112,3 @@ TEST(RgLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
         << "PETSc TAOLMVM is not linked into test_rg_lbfgs_engine; "
            "oracles are gpmin twoLoopRecursion and InternalLbfgsEngine";
 }
-#else
-TEST(RgLbfgsEngineTest, RequiresRgAbi)
-{
-    SUCCEED();
-}
-#endif

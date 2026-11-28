@@ -1204,7 +1204,6 @@ void AtomicDimerTest::purchaseSecantConsistencyForTest(
     dimer.purchaseSecantConsistency(potential);
 }
 
-#ifdef USE_RGMIN
 void AtomicDimerTest::verifyInitialRotationResidualFit()
 {
     gpr::InputParameters params;
@@ -1298,7 +1297,6 @@ TEST_F(AtomicDimerTest, InitialRotationsFitTheMeasuredCartesianResidual)
 {
     verifyInitialRotationResidualFit();
 }
-#endif
 
 TEST_F(AtomicDimerTest, SuppliedMidpointKeepsOneTrainingRowAndSharedEnergyZero)
 {
@@ -6100,7 +6098,6 @@ TEST_F(AtomicDimerTest, PureStepRequiresAngleCertificateForHssvdSkip)
     EXPECT_GT(hvp_delta, certificate_hvp);
 }
 
-#ifdef USE_RGMIN
 void AtomicDimerTest::verifyAnalyticHessianRotation()
 {
     gpr::Coord reference(1, 9);
@@ -6179,7 +6176,6 @@ TEST_F(AtomicDimerTest, RotationMinimizesTheAnalyticHessianInItsPlane)
 {
     verifyAnalyticHessianRotation();
 }
-#endif
 
 TEST_F(AtomicDimerTest, PureStepUsesTrialRotationForUncertifiedHssvdMode)
 {
@@ -12355,10 +12351,8 @@ void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()
     ::dimer::Dimer configured(dimer.dimer_sep, false);
     configured.setProjectRotations(true);
     configured.setUseRgminTranslation(true);
-#ifdef USE_RGMIN
     if (dimer.rgmin_trans_) dimer.rgmin_trans_->forget();
     configured.bindRgminTranslation(dimer.rgmin_trans_.get());
-#endif
     gpr::LBFGSInfo expected_history;
     gpr::Coord expected;
     configured.translate(midpoint.R, orient, -approximate.G.topRows(1),

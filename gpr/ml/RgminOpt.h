@@ -5,11 +5,9 @@
 #ifndef GPR_ML_RGMIN_OPT_H_
 #define GPR_ML_RGMIN_OPT_H_
 
-#ifdef USE_RGMIN
-
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires rgmin include/rgmin.h"
+#error "gpridge requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>
@@ -29,8 +27,8 @@
 
 namespace funcmin {
 
-/// Gradient-only rgmin session on the same MAP objective the
-/// in-tree SCG minimises. The solver axis is rgmin::optimize::Method.
+/// Gradient-only rgmin session on the MAP objective. The solver axis
+/// is rgmin::optimize::Method. MAP_LBFGS selects L-BFGS.
 /// The C ABI is the hourglass; this class drives the RAII wrap.
 /// RgminScg stays separate: rgmin_minimize_scg takes SCG parameters
 /// and a curvature callback the generic entry does not carry.
@@ -272,7 +270,5 @@ private:
 }  // namespace funcmin
 
 #include "RgminOpt.inl"
-
-#endif /* USE_RGMIN */
 
 #endif  // GPR_ML_RGMIN_OPT_H_

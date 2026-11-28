@@ -45,16 +45,10 @@
 #include "neb/RgSellaSaddle.h"
 #include "neb/RgsaddleClient.h"
 #include "optimization/CoordinateResolution.h"
+#include "optimization/RgminStep.h"
 #include "optimization/SecantCurvature.h"
 #include "optimization/StencilIndex.h"
 #include "optimization/VibrationalStencil.h"
-#ifdef USE_RGMIN
-#include "optimization/RgminStep.h"
-#else
-namespace gpr::optim {
-class RgminStep;
-}
-#endif
 #include "potentials/PotentialWrapper.h"
 
 namespace readcon_db {
@@ -2084,16 +2078,12 @@ private:
     /// one (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe
     /// per rotation, so it is off unless asked for.
     bool uncertainty_aware_rotation_ = false;
-#ifdef USE_RGMIN
     bool use_rgmin_translation_ = true;
-#else
-    bool use_rgmin_translation_ = false;
-#endif
     double kappa_dimer_beta_ = 0.0;
     bool kappa_dimer_refining_ = false;
     std::unique_ptr<gpr::neb::RgsaddleClient> kappa_dimer_client_;
-    // Owned session when this build links rgmin; empty otherwise. A pointer
-    // keeps AtomicDimer the same size with and without USE_RGMIN.
+    // Owned rgmin translation session. A pointer keeps the public layout
+    // stable.
     std::unique_ptr<gpr::optim::RgminStep> rgmin_trans_;
     HssvdModeSelectionPolicy hssvd_mode_selection_policy_ =
         HssvdModeSelectionPolicy::LowestCurvature;
@@ -2549,9 +2539,7 @@ public:
     void setUseRgminTranslation(bool enabled) noexcept
     {
         use_rgmin_translation_ = enabled;
-#ifdef USE_RGMIN
         if (!enabled && rgmin_trans_) rgmin_trans_->forget();
-#endif
     }
     [[nodiscard]] bool usesRgminTranslation() const noexcept
     {

@@ -26,17 +26,14 @@
 extern "C" void openblas_set_num_threads(int);
 #endif
 
+#include <rgmin.h>
+
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/IRAAlign.h"
+#include "../ml/RgminAbi.h"
 #include "PhysicalCurvatureBasis.h"
 #include "StencilIndex.h"
-
-#ifdef USE_RGMIN
-#include <rgmin.h>
-
-#include "../ml/RgminAbi.h"
-#endif
 
 namespace gpr::optim {
 
@@ -1044,8 +1041,6 @@ inline bool insideEndpointBall(double to_this, double to_other,
            to_this < ball;
 }
 
-#ifdef USE_RGMIN
-
 namespace endpoint_detail {
 
 struct MinimizerState {
@@ -2018,23 +2013,6 @@ EndpointConnectivityReport reportEndpointConnectivity(
     return report;
 
 }
-
-#else
-
-template <typename Oracle>
-EndpointConnectivityReport reportEndpointConnectivity(
-    const Eigen::VectorXd&, const Eigen::VectorXd&, double,
-    const Eigen::VectorXd&, const Eigen::VectorXd&, const std::vector<int>&,
-    Oracle, RelaxedEndpointCache* = nullptr, double = defaultStencilStep(),
-    const std::function<bool()>* = nullptr,
-    const std::vector<KnownOracleRow>* = nullptr,
-    const Eigen::MatrixXd* = nullptr, const Eigen::MatrixXd* = nullptr,
-    VibrationalStencil = VibrationalStencil::Full)
-{
-    return {};
-}
-
-#endif
 
 /// Exact record of the saddle, the mode, and both walk ends. Hex
 /// floating point round-trips, so a replay from the written saddle

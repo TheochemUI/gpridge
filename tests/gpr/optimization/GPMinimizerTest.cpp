@@ -15,9 +15,7 @@
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/optimization/GPMinimizer.h"
-#ifdef USE_RGMIN
 #include "../../../gpr/optimization/RgminStep.h"
-#endif
 #include "../../../gpr/optimization/SecantCurvature.h"
 #include "../../../gpr/optimization/SecantHessian.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
@@ -2801,7 +2799,6 @@ TEST(GPMinimizerTest, SurrogateToExactGradientSwitchResetsStepper)
     EXPECT_EQ(policy.check_iters[1], 20);
 }
 
-#ifdef USE_RGMIN
 TEST(GPMinimizerTest, CurvatureHistoryNeverPairsAcrossObjectives)
 {
     // The trap oracle makes the inner trajectory land on a held exact
@@ -2863,7 +2860,6 @@ TEST(GPMinimizerTest, CurvatureHistoryNeverPairsAcrossObjectives)
         EXPECT_EQ(pair.from, pair.to);
     }
 }
-#endif
 
 TEST(GPMinimizerTest, TrustExitRollbackResetClearsStepperOnDeclinedAdmission)
 {

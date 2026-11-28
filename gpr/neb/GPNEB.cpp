@@ -2,26 +2,24 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-#include "BandStall.h"
 #include "GPNEB.h"
-#include "SubstrateFactor.h"
-#include "VibrationalIndexGate.h"
 
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/PairDistanceDomain.h"
-#include "../numerics/DecisionBand.h"
 #include "../ml/PhaseTimers.h"
+#include "../numerics/DecisionBand.h"
+#include "BandStall.h"
 #include "IDPP.h"
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
-#include "gpr/potentials/OracleBatch.h"
-#include "oie/AcquisitionPolicy.h"
-#ifdef USE_RGMIN
 #include "RgFireEngine.h"
 #include "RgLbfgsEngine.h"
-#endif
 #include "RgsaddleBandEngine.h"
 #include "RgsaddleClient.h"
+#include "SubstrateFactor.h"
+#include "VibrationalIndexGate.h"
+#include "gpr/potentials/OracleBatch.h"
+#include "oie/AcquisitionPolicy.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -8644,10 +8642,8 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setPairLocalDirectionalTiles(true);
     const bool objective_requires_hssvd = config.hyperparameter_objective ==
                                           gpr::HyperparameterObjectiveMode::LOO;
-#ifdef USE_RGMIN
     if (config.rgmin_method_set)
         gp.setRgminMethod(static_cast<rgmin_method_t>(config.rgmin_method));
-#endif
     gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
     gp.setHyperparameterObjectiveMode(config.hyperparameter_objective);
     gp.setUncertaintyMode(config.uncertainty_mode);
@@ -8687,9 +8683,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setRgminInitialLogMove(config.rgmin_initial_log_move);
     gp.setRgminInitialLogMoveWholeSession(
         config.rgmin_initial_log_move_whole_session);
-#ifdef USE_RGMIN
     gp.setRgminWarmStart(config.rgmin_warm_start);
-#endif
     gp.setSkipUnchangedSubsetFit(config.skip_unchanged_subset_fit);
     gp.setKappaMax(config.kappa_max);
     if (gpr::linalg::distributedFactorization() != config.linalg_mode)
@@ -10313,7 +10307,6 @@ GPNEBResult runGpOieNeb(
         rgsaddle_user.gp = &gp;
         rgsaddle_engine.setSurface(&gprRgsaddleSurface, &rgsaddle_user);
     }
-#ifdef USE_RGMIN
     detail::RgFireEngine rg_fire_engine;
     detail::RgLbfgsEngine rg_lbfgs_engine(band_options);
     detail::BandRelaxationEngine& band_stepper =
@@ -10324,20 +10317,6 @@ GPNEBResult runGpOieNeb(
         : (config.band_engine == GPNEBConfig::BandEngineKind::RgLbfgs)
             ? static_cast<detail::BandRelaxationEngine&>(rg_lbfgs_engine)
             : static_cast<detail::BandRelaxationEngine&>(band_optimizer);
-#else
-    if (config.band_engine == GPNEBConfig::BandEngineKind::RgLbfgs ||
-        config.band_engine == GPNEBConfig::BandEngineKind::RgFire) {
-        neb_log() << "rgmin band engine requested without rgmin\n";
-        // GPNEBResult owns a unique_ptr<NEBPath>, so it moves rather than
-        // copies. Only rg-lbfgs / rg-fire without rgmin reach this
-        // line. rg-saddle is selected below.
-        return std::move(result);
-    }
-    detail::BandRelaxationEngine& band_stepper =
-        use_rgsaddle
-            ? static_cast<detail::BandRelaxationEngine&>(rgsaddle_engine)
-            : static_cast<detail::BandRelaxationEngine&>(band_optimizer);
-#endif
     int active_oie_fixed_image = -1;
     // The climbing image held through the surrogate relaxation that follows
     // a measured climbing-image step, so the oracle measures the step.

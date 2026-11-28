@@ -23,6 +23,8 @@ sources = [
 
 script = raw"""
 cd ${WORKSPACE}/srcdir/gpridge
+# rgmin is required. The build environment needs Rust 1.88 or newer
+# and libclang, with LIBCLANG_PATH set to the directory of libclang.so.
 meson setup build \
     --prefix=${prefix} \
     --buildtype=release \
@@ -40,7 +42,6 @@ meson setup build \
     -Duse_mpi=false \
     -Duse_readcon=false \
     -Duse_readcon_db=disabled \
-    -Duse_rgmin=disabled \
     -Duse_anneal=disabled \
     -Duse_highway=disabled \
     -Duse_featomic=disabled \

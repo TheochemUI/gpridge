@@ -937,7 +937,6 @@ TEST(CapiEvidenceCalibrationApi,
 {
     constexpr int n_coords = 6;
     constexpr int n_train = 5;
-#ifdef USE_RGMIN
     // Rgmin SCG hands a stalled step to L-BFGS, and the reported count is
     // the SCG steps plus that fallback. Pass 0 follows MAP and set_sigma2.
     // Pass 1 follows gpr_model_init, which rebuilds the model: it fits from
@@ -945,11 +944,6 @@ TEST(CapiEvidenceCalibrationApi,
     // number of steps.
     constexpr int expected_map_iterations = 18;
     constexpr int expected_ml_iterations[2] = {28, 28};
-#else
-    // Builtin SCG has no fallback, so these are its own steps.
-    constexpr int expected_map_iterations = 14;
-    constexpr int expected_ml_iterations[2] = {18, 18};
-#endif
     double positions[n_train * n_coords] = {};
     double energies[n_train] = {};
     double gradients[n_train * n_coords] = {};
@@ -974,9 +968,7 @@ TEST(CapiEvidenceCalibrationApi,
               GPR_SUCCESS)
         << gpr_last_error();
     EXPECT_EQ(gpr_model_fit_iterations(model), expected_map_iterations);
-#ifdef USE_RGMIN
     EXPECT_STREQ(gpr_model_fit_stop_reason(model), "library");
-#endif
     ASSERT_EQ(gpr_model_set_sigma2(model, 1.0e-4), GPR_SUCCESS);
 
     for (int pass = 0; pass < 2; ++pass) {
@@ -1001,9 +993,7 @@ TEST(CapiEvidenceCalibrationApi,
                     static_cast<double>(expected_ml_iterations[pass]), 3.0);
         EXPECT_EQ(gpr_model_fit_iterations(model),
                   static_cast<int>(fit.optimizer_iterations));
-#ifdef USE_RGMIN
         EXPECT_STREQ(gpr_model_fit_stop_reason(model), "library");
-#endif
         int restarts = -1;
         EXPECT_EQ(gpr_model_fit_restarts(model, &restarts), GPR_SUCCESS);
         EXPECT_EQ(restarts, 0);
@@ -1145,13 +1135,8 @@ void fitMarginalLikelihoodOf(gpr_model_t model, const double* positions,
 // before.
 TEST(CapiEvidenceCalibrationApi, ReinitialisedModelFitsLikeAFreshModel)
 {
-#ifdef USE_RGMIN
     // rgmin: the SCG steps plus the L-BFGS fallback steps.
     constexpr int expected_ml_iterations = 28;
-#else
-    // Builtin SCG (-Duse_rgmin=disabled): SCG steps only.
-    constexpr int expected_ml_iterations = 18;
-#endif
     double positions[kReinitTrain * kReinitCoords] = {};
     double energies[kReinitTrain] = {};
     double gradients[kReinitTrain * kReinitCoords] = {};

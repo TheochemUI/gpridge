@@ -16,11 +16,9 @@ from gpr_optim import PotentialWrapper, RgpotGPSurface, default_gpr_parameters
 from gpr_optim.gp import GaussianProcess
 
 
-# Iterations of the four-row fit of fitted_surface (max_iter=0), selected by the
-# stop reason that names the optimizer configuration: "library" is rgmin (SCG
-# steps plus the L-BFGS fallback steps), "tolerances" is the builtin SCG
-# (-Duse_rgmin=disabled, SCG steps only).
-SURFACE_FIT_ITERATIONS = {"library": 15, "tolerances": 11}
+# Iterations of the four-row fit of fitted_surface (max_iter=0). rgmin
+# reports "library": SCG steps plus the L-BFGS fallback steps.
+SURFACE_FIT_ITERATIONS = {"library": 15}
 
 
 def fitted_surface() -> GaussianProcess:

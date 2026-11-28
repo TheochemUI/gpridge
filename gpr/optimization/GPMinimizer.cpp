@@ -18,11 +18,9 @@
 #include "../auxiliary/AdditionalFunctionality.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../neb/Session.h"
-#include "TrustRegionSegment.h"
-#ifdef USE_RGMIN
-#include "RgminStep.h"
-#endif
 #include "LBFGS.h"
+#include "RgminStep.h"
+#include "TrustRegionSegment.h"
 
 namespace gpr {
 namespace optim {
@@ -448,9 +446,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     }
 
     Eigen::VectorXd x_curr = best_observed_x;
-#ifdef USE_RGMIN
     RgminStep gp_stepper;
-#endif
 
     // Step 2: Main outer loop
     for (int outer = 0; outer < config.max_iter; ++outer) {
@@ -481,9 +477,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         if (!session.hyperparametersNeedRefit() && secant_prior_moved) {
             session.conditionGPOnTrainingData();
             has_conditioned_gp = true;
-#ifdef USE_RGMIN
             gp_stepper.forget();
-#endif
         }
         if (session.hyperparametersNeedRefit()) {
             session.gp.setOptimizationSubsetHistory(config.fps_history);
@@ -500,9 +494,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 }
             }
             has_conditioned_gp = true;
-#ifdef USE_RGMIN
             gp_stepper.forget();
-#endif
         }
 
         // Compare the posterior Hessian action with the latest true-gradient
@@ -559,9 +551,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                     retain_admitted();
                     result.energy_trajectory.push_back(probe_energy);
                     ++result.finite_difference_hvp_calls;
-#ifdef USE_RGMIN
                     gp_stepper.forget();
-#endif
                     if (probe_energy <= best_observed_energy) {
                         best_observed_energy = probe_energy;
                         best_observed_x = probe;
@@ -606,13 +596,11 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 break;
             }
 
-#ifdef USE_RGMIN
             // The gradient the step is taken from belongs to the surrogate
             // unless a held exact evaluation replaces it below. The stepper
             // drops its curvature history when this changes between steps.
             RgminStep::Objective step_objective =
                 RgminStep::Objective::Surrogate;
-#endif
 
             // The surrogate gradient only proposes a stop. Convergence,
             // x_final, e_final and g_final must come from an actual oracle
@@ -629,10 +617,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                         inner_stopped = true;
                         break;
                     }
-#ifdef USE_RGMIN
                     gp_stepper.forget();
                     step_objective = RgminStep::Objective::Exact;
-#endif
                     g_pred = held->gradient;
                     g_norm = g_pred.norm();
                 } else {
@@ -690,25 +676,12 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 g_atom_max > probe_cap) {
                 empty_scale = probe_cap / g_atom_max;
             }
-#ifdef USE_RGMIN
             if (!secant_step && !gp_stepper.step(x_trial, g_pred, 0.0,
                                                  empty_scale, step_objective)) {
                 inner_stopped = true;
                 break;
             }
             Eigen::VectorXd step = x_trial - x_inner;
-#else
-            // Without an rgmin curvature memory, an unscaled -g clipped
-            // to max_move lands on the trust boundary, so the cycle spends
-            // an oracle call and, when the covered fraction clamps that
-            // step back onto a trained row, the search stops. The
-            // empty-memory cap keeps that surrogate step inside. A resolved
-            // secant seed is the step instead, so a cap of one inner step
-            // does not spend the call it withholds.
-            Eigen::VectorXd step =
-                secant_step ? Eigen::VectorXd(x_trial - x_inner)
-                            : Eigen::VectorXd(empty_scale * (-g_pred));
-#endif
             if (!step.allFinite()) {
                 inner_stopped = true;
                 break;
@@ -751,9 +724,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                     const Eigen::VectorXd g_next = probe.G.row(0).transpose();
                     if (std::isfinite(e_next) && g_next.allFinite() &&
                         e_next > e_curr && g_next.dot(step) > 0.0) {
-#ifdef USE_RGMIN
                         gp_stepper.forget();
-#endif
                         const double dg0 = -g_pred.dot(step);
                         const double dg1 = g_next.dot(step);
                         const double alpha =
@@ -808,9 +779,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 best_observed_x = x_inner;
                 best_observed_g = g_true;
             } else {
-#ifdef USE_RGMIN
                 gp_stepper.forget();
-#endif
                 x_curr = best_observed_x;
             }
             if (g_true.norm() < config.conv_tol) {
@@ -825,65 +794,6 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 
         if (!left_trust_region) {
             if (neb::detail::positionsCoincide(x_inner, x_curr)) {
-#ifndef USE_RGMIN
-                // The surrogate step vanished before the oracle gradient
-                // was under the tolerance. Follow that gradient, halving
-                // until the energy drops. A cap of one inner step is the
-                // contract that withholds this call.
-                if (config.max_inner_steps > 1 && best_observed_g.size() == d &&
-                    best_observed_g.allFinite() &&
-                    best_observed_g.norm() >= config.conv_tol) {
-                    Eigen::VectorXd descent = -best_observed_g;
-                    const double g_atom = maxAtomDisplacement(descent);
-                    const double cap = 0.5 * config.max_move;
-                    if (cap > 0.0 && std::isfinite(cap) && g_atom > cap) {
-                        descent *= cap / g_atom;
-                    }
-                    clipAtomMaxMove(descent, config.max_move);
-                    bool improved = false;
-                    for (int halve = 0; halve < 8 && descent.allFinite();
-                         ++halve) {
-                        if (maxAtomDisplacement(descent) < 1e-8) break;
-                        const Eigen::VectorXd x_try = best_observed_x + descent;
-                        const double min_dist = minTrainingAtomDistance(
-                            session.training_obs, x_try);
-                        const double variance =
-                            energyVarianceAt(session.gp, x_try);
-                        if (!budget_allows()) break;
-                        if (!allow_call(policy::OracleRole::ConvergenceCheck,
-                                        x_try, variance, min_dist, false,
-                                        true)) {
-                            break;
-                        }
-                        auto [e_try, g_try] = measure(x_try);
-                        if (!std::isfinite(e_try) || g_try.size() != d ||
-                            !g_try.allFinite()) {
-                            break;
-                        }
-                        raw_oracle_obs.push_back({x_try, e_try, g_try});
-                        admit(x_try, e_try, g_try, true);
-                        retain_admitted();
-                        result.energy_trajectory.push_back(e_try);
-                        if (e_try < best_observed_energy) {
-                            best_observed_energy = e_try;
-                            best_observed_x = x_try;
-                            best_observed_g = g_try;
-                            x_curr = x_try;
-                            improved = true;
-                            if (g_try.norm() < config.conv_tol) {
-                                result.converged = true;
-                                result.x_final = x_try;
-                                result.e_final = e_try;
-                                result.g_final = g_try;
-                            }
-                            break;
-                        }
-                        descent *= 0.5;
-                    }
-                    if (result.converged) break;
-                    if (improved) continue;
-                }
-#endif
                 break;
             }
             x_curr = x_inner;
@@ -909,9 +819,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             if (record.energy <= best_observed_energy) {
                 x_curr = x_inner;
             } else {
-#ifdef USE_RGMIN
                 gp_stepper.forget();
-#endif
                 x_curr = best_observed_x;
             }
             continue;
@@ -940,9 +848,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             best_observed_x = x_inner;
             best_observed_g = g_new;
         } else {
-#ifdef USE_RGMIN
             gp_stepper.forget();
-#endif
             x_curr = best_observed_x;
         }
 

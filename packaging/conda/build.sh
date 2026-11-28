@@ -13,6 +13,14 @@ fi
 echo "host_python=${host_python} ($("${host_python}" -c 'import sys; print(sys.prefix)'))"
 echo "PREFIX=${PREFIX}"
 echo "LDFLAGS=${LDFLAGS-}"
+if [ -z "${LIBCLANG_PATH:-}" ]; then
+    for dir in "${BUILD_PREFIX:-}/lib" "${PREFIX}/lib"; do
+        if [ -e "${dir}/libclang.so" ] || [ -e "${dir}/libclang.so.1" ]; then
+            export LIBCLANG_PATH="${dir}"
+            break
+        fi
+    done
+fi
 cat > native-python.ini <<EOF
 [binaries]
 python = '${host_python}'
@@ -42,7 +50,6 @@ meson setup builddir \
     -Duse_mpi=false \
     -Duse_readcon=false \
     -Duse_readcon_db=disabled \
-    -Duse_rgmin=disabled \
     -Duse_anneal=disabled \
     -Duse_highway=disabled \
     -Duse_featomic=disabled \

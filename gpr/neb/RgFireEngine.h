@@ -5,11 +5,9 @@
 #ifndef GPR_NEB_RG_FIRE_ENGINE_H_
 #define GPR_NEB_RG_FIRE_ENGINE_H_
 
-#ifdef USE_RGMIN
-
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires rgmin include/rgmin.h"
+#error "gpridge requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>
@@ -35,7 +33,7 @@ namespace detail {
 /// FIRE velocity is then the host-retracted plant / dest dt, so dest
 /// FIRE velocity and host x live on the same geometry. dest never
 /// records rg_trial - origin against a retracted host plant.
-/// Production gpNEB constructs RgLbfgsEngine when USE_RGMIN;
+/// Production gpNEB constructs RgLbfgsEngine;
 /// select this engine at the BandRelaxationEngine seam.
 class RgFireEngine final : public BandRelaxationEngine {
 public:
@@ -247,5 +245,4 @@ private:
 }  // namespace neb
 }  // namespace gpr
 
-#endif /* USE_RGMIN */
 #endif /* GPR_NEB_RG_FIRE_ENGINE_H_ */

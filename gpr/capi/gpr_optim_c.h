@@ -254,7 +254,7 @@ int gpr_last_status(void);
 
 /** @brief Hyperparameter optimization algorithm. */
 typedef enum {
-    GPR_OPT_SCG = 0,       /**< Scaled conjugate gradient (default) */
+    GPR_OPT_SCG = 0,       /**< Scaled conjugate gradient, run by rgmin */
     GPR_OPT_FACTORIZED = 2 /**< Not implemented; gpr_model_init rejects it
                                 with GPR_ERR_INVALID_ARG. */
 } gpr_optim_alg_t;
@@ -878,7 +878,8 @@ typedef enum {
     GPR_UQ_LAPLACE_SLICE = 5 /* PSIS-Laplace + INLA-Delta variance arm */
 } gpr_uncertainty_mode_t;
 
-/* Hyperparameter optimiser. Use with gpr_neb_config_t.hyperparameter_mode. */
+/* Hyperparameter optimiser. Use with gpr_neb_config_t.hyperparameter_mode.
+ * GPR_HOPT_SCG selects rgmin's scaled conjugate gradient. */
 typedef enum { GPR_HOPT_SCG = 0, GPR_HOPT_INLA = 1 } gpr_hyperparameter_mode_t;
 
 /* Hyperparameter objective. Use with gpr_neb_config_t.hyperparameter_objective.
@@ -1291,9 +1292,9 @@ int gpr_model_fit_restarts(gpr_model_t model, int* out);
 /**
  * @brief Why the last train stopped, as a static string.
  *
- * "tolerances", "gradient", "budget" or "numerical" after SCG; "budget" or
- * "library" after another optimiser; "unset" before any train has run;
- * "missing" for a NULL handle. Never NULL. Do not free.
+ * "budget" or "library" after an rgmin fit (SCG and L-BFGS); "unset"
+ * before any train has run; "missing" for a NULL handle. Never NULL.
+ * Do not free.
  */
 const char* gpr_model_fit_stop_reason(gpr_model_t model);
 

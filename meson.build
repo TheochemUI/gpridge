@@ -99,8 +99,11 @@ meson.add_dist_script('scripts/apply_wrap_overlays.py')
 # refuses to override a program it has already found, so find_program('cargo')
 # cannot name the cargo to wrap. The wrapper runs the cargo and rustc of the
 # Rust toolchain Meson found ([binaries] rust, RUSTC, or PATH) and no others;
-# a toolchain without them is an error. Without a Rust compiler nothing is
-# overridden, and a subproject that needs cargo fails on its own lookup.
+# a toolchain without them is an error. Rust is required: rgmin, minimage
+# and linkcell call cargo.
+if not add_languages('rust', native: false, required: false)
+    error('gpridge requires Rust 1.88 or newer, with rustc and cargo on PATH, to build rgmin')
+endif
 if add_languages('rust', native: false, required: false)
     _rust_sysroot = run_command(
         meson.get_compiler('rust').cmd_array(),
@@ -1043,7 +1046,6 @@ gpr_optim_sources = files(
     'gpr/ml/gp/Variance.cpp',
     'gpr/ml/NoiseGridSearch.cpp',
     'gpr/ml/PosteriorDerivatives.cpp',
-    'gpr/ml/SCG.cpp',
     'gpr/ml/BayesianModelAveraging.cpp',
     'gpr/ml/LaplaceINLA.cpp',
     'gpr/ml/laplace/TCovSecondOrder.cpp',
@@ -1439,9 +1441,16 @@ if not readcon_db_opt.disabled()
 endif
 
 rgmin_opt = get_option('use_rgmin')
-if not rgmin_opt.disabled()
-    rgmin_dep = dependency('rgmin', required: rgmin_opt.enabled())
-    if rgmin_dep.found()
+if rgmin_opt.disabled()
+    error('rgmin is a required dependency of gpridge. -Duse_rgmin=disabled is not a supported build; leave use_rgmin enabled (the default).')
+endif
+# required: false so a missing rgmin raises the message below. allow_fallback
+# builds the wrap when no installed rgmin provides the dependency name.
+rgmin_dep = dependency('rgmin', required: false, allow_fallback: true)
+if not rgmin_dep.found()
+    error('rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs Rust 1.88 or newer and libclang; set LIBCLANG_PATH to the directory that contains libclang.so.')
+endif
+if rgmin_dep.found()
         # The C ABI gpr_optim calls: major 1, minor 43 or newer (43 adds
         # rgmin_lbfgs_pairs_push_rho). Keep in step with GPR_RGMIN_ABI_*
         # in gpr/ml/RgminAbi.h.
@@ -1497,7 +1506,6 @@ if not rgmin_opt.disabled()
         gpr_optim_args += ['-DUSE_RGMIN']
         gpr_optim_deps += rgmin_dep
     endif
-endif
 
 # Installed files no test links. The install consumer runs
 # `meson install --no-rebuild`, so these have to be in its depends or
@@ -1627,7 +1635,7 @@ if anneal_opt.enabled() and rgmin_found
     endif
 elif anneal_opt.enabled()
     error(
-        'use_anneal=enabled needs use_rgmin; configure use_rgmin=disabled with -Duse_anneal=disabled',
+        'use_anneal=enabled needs rgmin, which is a required dependency of gpridge',
     )
 endif
 _rgpot_opts = [
@@ -3251,9 +3259,6 @@ if get_option('with_tests')
     if not gpr_optim_args.contains('-DUSE_ANNEAL')
         gprn_cli_exclude += ['GprnCliTest.AnnealStageIsCompiledByDefault']
     endif
-    if not gpr_optim_args.contains('-DUSE_RGMIN')
-        gprn_cli_exclude += ['GprnCliTest.CanonicalArgvIsThePublicationBand']
-    endif
     gprn_cli_args = []
     if gprn_cli_exclude.length() > 0
         gprn_cli_args = ['--gtest_filter=-' + ':'.join(gprn_cli_exclude)]
@@ -3270,15 +3275,7 @@ if get_option('with_tests')
     if get_option('use_readcon')
         gprn_lj_env = test_env
         gprn_lj_env.set('GPRN_BIN', gprn.full_path())
-        # DocumentationPentamerCertifiesReferenceTrajectory pins the rgmin
-        # search's oracle count and barrier. The other cases converge
-        # without that stepper.
         gprn_lj_args = []
-        if not gpr_optim_args.contains('-DUSE_RGMIN')
-            gprn_lj_args = [
-                '--gtest_filter=-GprnLennardJones.DocumentationPentamerCertifiesReferenceTrajectory',
-            ]
-        endif
         test(
             'test_gprn_lennard_jones',
             executable(
@@ -3725,8 +3722,6 @@ if get_option('do_install')
             'Ceres.inl',
             'GaussianProcessRegression.h',
             'GaussianProcessRegression.inl',
-            'MapLBFGS.h',
-            'MapLBFGS.inl',
             'MapObjective.h',
             'MapPriorBarrier.h',
             'ModeRefitPolicy.h',
@@ -3744,8 +3739,6 @@ if get_option('do_install')
             'RgminOpt.inl',
             'RgminScg.h',
             'RgminScg.inl',
-            'SCG.h',
-            'SCG.inl',
             'ScaleFreeTrustRegion.h',
             'StudentTProcessRegression.h',
             'TrustRadius.h',

@@ -16,7 +16,7 @@
 #include "gpr/derivatives/RadialMeanDerivatives.h"
 #include "gpr/linalg/Backend.h"
 #include "gpr/ml/MapObjective.h"
-#include "gpr/ml/SCG.h"
+#include "gpr/ml/RgminScg.h"
 
 namespace gpr::bo {
 namespace {
@@ -699,7 +699,7 @@ void FreeEnergySurrogate::train(const FreeEnergyObservations& observations)
         settings.common.report_level =
             static_cast<std::uint8_t>(config_.report_level);
         settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
-        funcmin::SCG optimizer;
+        funcmin::RgminScg optimizer;
         optimizer.setAlgorithmSettings(settings);
         const EigenMatrix unused_inputs = design.points;
         optimizer.optimize(unused_inputs, Eigen::VectorXd{}, design.targets, w,
@@ -710,7 +710,9 @@ void FreeEnergySurrogate::train(const FreeEnergyObservations& observations)
                 "free-energy hyperparameter optimization diverged");
         }
         report.iterations = optimizer.completedIterations;
-        report.stop_reason = optimizer.stopReason;
+        report.stop_reason = optimizer.exhaustedIterationBudget ? "budget"
+                             : optimizer.failedOptim            ? "numerical"
+                                                                : "library";
     } else {
         report.stop_reason = "fixed";
     }
