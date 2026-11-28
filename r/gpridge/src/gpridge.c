@@ -1926,16 +1926,24 @@ static SEXP gpridge_model_noise_floor_report(SEXP model)
     return out;
 }
 
-static SEXP gpridge_model_predict_hessian(SEXP model, SEXP query)
+static SEXP gpridge_model_predict_hessian(SEXP model, SEXP query, SEXP checked)
 {
-    int n, i, j, status;
+    int n, i, j, status, use_checked;
     double* h_flat;
     SEXP out;
     if (TYPEOF(query) != REALSXP || Rf_length(query) <= 0)
         Rf_error("query must be a non-empty numeric vector");
     n = Rf_length(query);
     h_flat = (double*)R_alloc((size_t)n * (size_t)n, sizeof(double));
-    status = gpr_model_predict_hessian(as_model(model), REAL(query), h_flat, n);
+    use_checked = (checked == R_NilValue) ? 1 : (Rf_asLogical(checked) != 0);
+    if (use_checked) {
+        status = gpr_model_predict_hessian_checked(as_model(model), REAL(query),
+                                                   (size_t)n, h_flat,
+                                                   (size_t)n * (size_t)n, n);
+    } else {
+        status =
+            gpr_model_predict_hessian(as_model(model), REAL(query), h_flat, n);
+    }
     if (status != GPR_SUCCESS) gpr_r_error(status);
     PROTECT(out = Rf_allocMatrix(REALSXP, n, n));
     for (i = 0; i < n; ++i)
@@ -4747,7 +4755,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_model_noise_floor_report",
      (DL_FUNC)&gpridge_model_noise_floor_report, 1},
     {"gpridge_model_predict_hessian", (DL_FUNC)&gpridge_model_predict_hessian,
-     2},
+     3},
     {"gpridge_model_predict_hessian_action",
      (DL_FUNC)&gpridge_model_predict_hessian_action, 4},
     {"gpridge_model_prediction_supported",

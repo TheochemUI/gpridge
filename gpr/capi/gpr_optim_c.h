@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 25
+#define GPR_C_ABI_MINOR 26
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -541,7 +541,7 @@ typedef struct {
 gpr_model_config_t gpr_model_config_defaults(void);
 
 /**
- * @brief Direct-fit optimizer configuration (ABI 1.25).
+ * @brief Direct-fit optimizer configuration (ABI 1.26).
  *
  * gpr_model_config_t stays 120 bytes, with use_hssvd_backend at offset 112,
  * the layout fixed in ABI 1.19. The optimizer is carried here so
@@ -1269,7 +1269,7 @@ int gpr_model_get_hyperparameter_optimizer(
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);
 
-/** @brief Initialize a model with the ABI 1.25 extended configuration. */
+/** @brief Initialize a model with the ABI 1.26 extended configuration. */
 int gpr_model_init_v15(gpr_model_t model, const gpr_model_config_v15_t* config,
                        gpr_atoms_t atoms);
 
@@ -1426,6 +1426,7 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
  *
  * - R, G (train, update): n_obs * n_coords, E: n_obs;
  * - R_query, v, G_out, var_G_out, Hv_out: n_coords;
+ * - H_out: n_coords * n_coords;
  * - R_queries, G_out, var_G_out (batch): n_queries * n_coords, E_out and
  *   var_E_out: n_queries.
  *
@@ -1542,6 +1543,17 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
  */
 int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
                               double* H_out, int n_coords);
+
+/**
+ * @brief Extent-checked mean-Hessian prediction (ABI 1.24).
+ *
+ * R_query must hold at least n_coords doubles and H_out at least
+ * n_coords * n_coords doubles. A short buffer returns GPR_ERR_INVALID_ARG
+ * before H_out is written.
+ */
+int gpr_model_predict_hessian_checked(gpr_model_t model, const double* R_query,
+                                      size_t R_len, double* H_out, size_t H_len,
+                                      int n_coords);
 
 /**
  * @brief One action of the prepared posterior-mean Hessian (ABI 1.8):
@@ -3478,7 +3490,7 @@ typedef struct {
     long n_certificate_calls;         /**< (ABI 1.6) True oracle evaluations the
                                            certificate spent. Not part of
                                            oracle_calls_to_convergence */
-    /** (ABI 1.24) Rows loaded from a seed. Not part of oracle_calls. */
+    /** (ABI 1.25) Rows loaded from a seed. Not part of oracle_calls. */
     int prior_observations;
 } gpr_neb_report_t;
 

@@ -1893,6 +1893,26 @@ impl Model {
             .ok_or_else(|| invalid_arg("hessian buffer size overflows"))?;
         let mut h = vec![0.0f64; h_len];
         check(unsafe {
+            raw::gpr_model_predict_hessian_checked(
+                self.ptr,
+                r_query.as_ptr(),
+                r_query.len(),
+                h.as_mut_ptr(),
+                h.len(),
+                n_coords,
+            )
+        })?;
+        Ok(h)
+    }
+
+    pub fn predict_hessian_unchecked(&self, r_query: &[f64]) -> Result<Vec<f64>> {
+        let n_coords = len_to_i32(r_query.len(), "r_query")?;
+        let h_len = r_query
+            .len()
+            .checked_mul(r_query.len())
+            .ok_or_else(|| invalid_arg("hessian buffer size overflows"))?;
+        let mut h = vec![0.0f64; h_len];
+        check(unsafe {
             raw::gpr_model_predict_hessian(self.ptr, r_query.as_ptr(), h.as_mut_ptr(), n_coords)
         })?;
         Ok(h)

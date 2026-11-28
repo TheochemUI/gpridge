@@ -9,9 +9,11 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "IDPP.h"
+#include "RgsaddleClient.h"
 #include "gpr/auxiliary/ForceNorm.h"
 #include "gpr/auxiliary/IRAAlign.h"
 #include "gpr/auxiliary/MinImage.h"
@@ -627,6 +629,60 @@ void NEBPath::interpolateFromEndpoints()
     }
 }
 
+bool NEBPath::seedFromRuntime(RuntimeSeed kind, int n_atoms,
+                              const std::vector<char>& moving_atoms,
+                              double alpha)
+{
+    if (seed_runtime_ == nullptr || !seed_runtime_->hasPathSeeds()) {
+        return false;
+    }
+    const int n_int = numIntermediate();
+    const int64_t n_images = n_int + 2;
+    const Eigen::Index dof = 3 * static_cast<Eigen::Index>(n_atoms);
+    if (images_[0].positions.size() != dof ||
+        images_.back().positions.size() != dof) {
+        throw std::invalid_argument(
+            "rgsaddle path seed: endpoint size does not match n_atoms");
+    }
+    // rgsaddle marks the atoms it holds; moving_atoms marks the others.
+    std::vector<uint8_t> mask;
+    if (!moving_atoms.empty()) {
+        if (static_cast<int>(moving_atoms.size()) != n_atoms) {
+            throw std::invalid_argument(
+                "rgsaddle path seed: moving_atoms size does not match n_atoms");
+        }
+        mask.resize(moving_atoms.size());
+        for (size_t i = 0; i < moving_atoms.size(); ++i) {
+            mask[i] = moving_atoms[i] ? 0 : 1;
+        }
+    }
+    const uint8_t* mask_ptr = mask.empty() ? nullptr : mask.data();
+    const double* cell = periodic_ ? cell_.data() : nullptr;
+    std::vector<double> out(static_cast<size_t>(n_images * dof));
+    const double* reactant = images_[0].positions.data();
+    const double* product = images_.back().positions.data();
+    int status = -1;
+    if (kind == RuntimeSeed::Idpp) {
+        status = seed_runtime_->idppFixedPath(n_images, n_atoms, reactant,
+                                              product, cell, mask_ptr, 200,
+                                              0.01, 0.1, out.data());
+    } else {
+        status = seed_runtime_->sidppAlternatingPath(
+            kind == RuntimeSeed::SidppInverseDistance, n_images, n_atoms,
+            reactant, product, cell, mask_ptr, alpha, 100, 500, 0.01, 0.05, 1.0,
+            out.data());
+    }
+    if (status != 0) {
+        throw std::runtime_error("rgsaddle path seed failed with status " +
+                                 std::to_string(status));
+    }
+    for (int i = 0; i < n_int; ++i) {
+        images_[i + 1].positions = Eigen::Map<const Eigen::VectorXd>(
+            out.data() + static_cast<size_t>(i + 1) * dof, dof);
+    }
+    return true;
+}
+
 void NEBPath::initializeIDPP(int n_atoms, bool collective)
 {
     initializeIDPP(n_atoms, {}, collective);
@@ -638,6 +694,10 @@ void NEBPath::initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
     int n_int = numIntermediate();
     if (n_int <= 0 || n_atoms <= 0) return;
 
+    if (!collective &&
+        seedFromRuntime(RuntimeSeed::Idpp, n_atoms, moving_atoms, 0.0)) {
+        return;
+    }
     const std::array<double, 9>* cell = periodic_ ? &cell_ : nullptr;
     if (collective) {
         auto new_positions = collectiveIdppInterpolation(
@@ -674,6 +734,9 @@ void NEBPath::initializeSIDPP(int n_atoms,
     // distorted initial path that drops the band into a higher-saddle basin.
     // Use the standard unit IDPP spring, decoupled from the NEB spring.
     constexpr double kIdppSpring = 1.0;
+    if (seedFromRuntime(RuntimeSeed::Sidpp, n_atoms, moving_atoms, alpha)) {
+        return;
+    }
     auto new_positions =
         sidppInterpolation(images_[0].positions, images_.back().positions,
                            n_int, n_atoms, moving_atoms, kIdppSpring, alpha,
@@ -699,6 +762,10 @@ void NEBPath::initializeSIDPPGeodesic(int n_atoms,
     // surface, so feeding the physical NEB k_max (up to ~9.72) over-stiffens
     // it and distorts the path into a higher-saddle basin.
     constexpr double kIdppSpring = 1.0;
+    if (seedFromRuntime(RuntimeSeed::SidppInverseDistance, n_atoms,
+                        moving_atoms, alpha)) {
+        return;
+    }
     auto new_positions = geodesicSidppInterpolation(
         images_[0].positions, images_.back().positions, n_int, n_atoms,
         moving_atoms, kIdppSpring, alpha, 100, 500, 0.01, 0.05,

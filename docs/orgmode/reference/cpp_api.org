@@ -10,7 +10,7 @@ The pages under /C++ API reference/ are generated from the Doxygen
 comments in the headers, so they change when the headers change. This
 page says where to start in them and how the installed header names map
 to the source tree. The C API in =gpr/capi/gpr_optim_c.h= is the
-versioned boundary (ABI 1.25, see [[file:bindings/c.org][C API]]); the C++
+versioned boundary (ABI 1.26, see [[file:bindings/c.org][C API]]); the C++
 classes are the same code without a version contract.
 
 * Where the headers are

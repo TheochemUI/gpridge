@@ -30,7 +30,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 25
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 26
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -1023,7 +1023,7 @@ module gpr_optim
     integer(c_int) :: use_hssvd_backend = 1  ! GPR_HSSVD_BACKEND_HSSVD
   end type
 
-  !> ABI 1.25 extension of gpr_model_config_t.
+  !> ABI 1.26 extension of gpr_model_config_t.
   type, public, bind(C) :: ModelConfigV15
     type(ModelConfig) :: base
     integer(c_int) :: hyperparameter_optimizer = GPR_HYPEROPT_SCG
@@ -1248,7 +1248,7 @@ module gpr_optim
     !> Oracle evaluations the certificate spent. Not part of the
     !> search count (oracle_calls_to_convergence).
     integer(c_long) :: n_certificate_calls = 0
-    !> Rows loaded from a seed (ABI 1.24). Not part of oracle_calls.
+    !> Rows loaded from a seed (ABI 1.25). Not part of oracle_calls.
     integer(c_int) :: prior_observations = 0
   end type
 
@@ -1825,6 +1825,18 @@ module gpr_optim
       type(c_ptr), value :: vE, vG
       integer(c_size_t), value :: vE_len, vG_len
       integer(c_int), value :: n_queries, n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_predict_hessian_checked( &
+        model, R_q, R_len, H, H_len, n_coords) &
+        bind(C, name='gpr_model_predict_hessian_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      integer(c_size_t), value :: R_len
+      real(c_double) :: H(*)
+      integer(c_size_t), value :: H_len
+      integer(c_int), value :: n_coords
     end function
 
     integer(c_int) function c_gpr_model_predict_hessian_action_checked( &
@@ -3213,14 +3225,9 @@ contains
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
-    if (n_coords <= 0 .or. size(R_query) < n_coords .or. &
-        size(H_out, kind=c_size_t) < &
-        int(n_coords, c_size_t) * int(n_coords, c_size_t)) then
-      rc = GPR_ERR_INVALID_ARG
-    else
-      rc = c_gpr_model_predict_hessian(self%handle, R_query, H_out, &
-          int(n_coords, c_int))
-    end if
+    rc = c_gpr_model_predict_hessian_checked(self%handle, &
+        R_query, size(R_query, kind=c_size_t), &
+        H_out, size(H_out, kind=c_size_t), int(n_coords, c_int))
     if (rc /= GPR_SUCCESS) H_out = 0.0_c_double
     call report_status(rc, ierr)
   end subroutine

@@ -692,6 +692,7 @@ def check_python(spec: dict) -> dict:
         "gpr_model_predict_batch": ("core_cls", "_core", "GaussianProcessRegression.predict_batch", ("positions", "with_variance"), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
         "gpr_model_predict_batch_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_batch", ("positions", "with_variance"), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
         "gpr_model_predict_hessian": ("core_cls", "_core", "GaussianProcessRegression.predict_hessian", ("positions",), "NDArray[np.float64]", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError")),
+        "gpr_model_predict_hessian_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_hessian", ("positions",), "NDArray[np.float64]", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError")),
         "gpr_model_predict_hessian_action": ("core_cls", "_core", "GaussianProcessRegression.predict_hessian_action", ("positions", "direction"), "NDArray[np.float64]", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError")),
         "gpr_model_predict_hessian_action_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_hessian_action", ("positions", "direction"), "NDArray[np.float64]", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError")),
         "gpr_model_prediction_supported": ("core_cls", "_core", "GaussianProcessRegression.prediction_supported", ("positions", "atoms_config", "observations"), "bool", ("InvalidArgumentError",)),

@@ -23,7 +23,13 @@ keywords = [
     "dimer-method",
 ]
 
+[features]
+default = ["link", "runtime"]
+link = []
+runtime = ["dep:libloading"]
+
 [dependencies]
+libloading = { version = "0.8", optional = true }
 
 [build-dependencies]
 bindgen = "=0.70.1"

@@ -1423,13 +1423,27 @@ double measuredVarianceCalibration(double force_error,
     return std::max(1.0, force_error * force_error / reported);
 }
 
+double posteriorSquaredErrorBound(Eigen::Index dof)
+{
+    // Upper 95% point of a chi-square variable over its degrees of freedom,
+    // by the Wilson-Hilferty cube: with a calibrated posterior the squared
+    // error over the variance trace has mean one and a spread of
+    // sqrt(2 / dof), so the bound falls toward one as the molecule grows.
+    constexpr double kNormalUpper95 = 1.6448536269514722;
+    const double nu = static_cast<double>(std::max<Eigen::Index>(dof, 1));
+    const double spread = 2.0 / (9.0 * nu);
+    const double root = 1.0 - spread + kNormalUpper95 * std::sqrt(spread);
+    return root * root * root;
+}
+
 bool driftAdvanceOutsidePosterior(double force_error,
                                   double reported_force_variance,
                                   Eigen::Index dof, double noise_variance)
 {
     if (!std::isfinite(force_error) || !(force_error > 0.0)) return false;
     if (measuredVarianceCalibration(force_error, reported_force_variance, dof,
-                                    noise_variance) > 1.0) {
+                                    noise_variance) >
+        posteriorSquaredErrorBound(dof)) {
         return true;
     }
     if (!std::isfinite(reported_force_variance)) return false;
@@ -20196,6 +20210,25 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                  config.frozen_positions.size() == 0);
     path.alignMolecularFrames();
     if (!config.has_initial_path) path.interpolateFromEndpoints();
+    // One implementation of the seeds: a loaded rgsaddle runtime that has
+    // them builds the initial band, the routines of IDPP.h otherwise.
+    RgsaddleClient seed_runtime;
+    if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0 &&
+        !config.rgsaddle_library.empty() &&
+        seed_runtime.load(config.rgsaddle_library) &&
+        seed_runtime.hasPathSeeds()) {
+        path.setSeedRuntime(&seed_runtime);
+    }
+    std::cout << "[startup] path_seed engine="
+              << (seed_runtime.hasPathSeeds() ? "rgsaddle" : "internal")
+              << "\n";
+    struct SeedRuntimeReset {
+        NEBPath& path;
+        ~SeedRuntimeReset()
+        {
+            path.setSeedRuntime(nullptr);
+        }
+    } seed_runtime_reset{path};
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
         if (config.use_sidpp) {
             if (config.sidpp_geodesic) {
