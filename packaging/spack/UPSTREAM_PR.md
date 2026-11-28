@@ -78,17 +78,17 @@ Stand-alone install tests (`spack test run gpridge`):
 
 ### Companion recipes
 
-These projects are not in `spack-packages` yet. This commit adds recipes for the exact revisions pinned by `subprojects/*.wrap` (plus `ira`), each verified with `spack install` and `spack audit packages`:
+These projects are not in `spack-packages` yet. This commit adds companion recipes. Anneal, IRA, readcon-core, readcon-db, and rgmin are the revisions pinned by `subprojects/*.wrap`. linkcell, minimage, rgpot, and rgsaddle-headers are not: each of those bullets names the recipe archive and the wrap revision. Recipes were checked with `spack install` and `spack audit packages` when added; where a bullet says the archive sha256 is checked, `spack install` has not been re-run since that bump:
 
 - `anneal@0.12.0` (`071a501b62988256b8960722010c15ae96886f08`)
 - `ira@2.2.0` (`4bfee92d9cb3e5fced982549646cd2d2a04dac97`, `Apache-2.0 OR GPL-3.0-or-later`)
-- `linkcell@0.4.3` (`f345776edab1259a6cd6401da4ed1ca5d75ccb03`; the archive sha256 is checked, `spack install` has not been re-run since the bump from 0.4.0)
-- `minimage@0.2.0` (`78246fa3e9bdd1c392560674125189de790eaa1a`)
+- `linkcell@0.4.3` (recipe `f345776edab1259a6cd6401da4ed1ca5d75ccb03`; wrap `36ae8eb7ec071bcbaa2f70990c9ebe418169a5a1`; the archive sha256 is checked, `spack install` has not been re-run since the bump from 0.4.0)
+- `minimage@0.2.0` (recipe `78246fa3e9bdd1c392560674125189de790eaa1a`; wrap `af5ae544a5016a5fe14f5fb09fa8d3de8a81b6fb`)
 - `readcon-core@0.23.2` (`524d878f93539f19e442490c934b53e2d96758db` + `frame-energy.patch`, `local-dynamic-staticlib.patch`)
 - `readcon-db@0.2.1` (`8c09078ef55210d5272bb0ca812c3d2ad25be2c8` + `local-dynamic-staticlib.patch`)
-- `rgmin@0.6.0` (`4ee5151f437380ae0f47ea18d289e9e9d0117157` + `scale-cap-comparison.patch`)
-- `rgpot@3.7.0` (`eb3576308e9d31df8ebfc573c206ebe3da69805d` + 5 wrap patches)
-- `rgsaddle-headers@0.3.2` (`31f48d2cb0f196bd28b2ac9774fecdaad8571688`)
+- `rgmin@0.6.0` (`2e77a578a9967d1ca28b9951c6c957229863d5ab`; the archive sha256 is checked, `spack install` has not been re-run since the revision bump from `4ee5151f437380ae0f47ea18d289e9e9d0117157`)
+- `rgpot@3.7.0` (recipe `eb3576308e9d31df8ebfc573c206ebe3da69805d` + 5 recipe patches; wrap `4a5a73212d650c73733c6b6751bc6d3d84675120`)
+- `rgsaddle-headers@0.3.2` (recipe `31f48d2cb0f196bd28b2ac9774fecdaad8571688`; wrap `e75745f73d75297dcf7ec96d1aacaac17ed294d2`)
 
 `gpridge` does not declare `depends_on()` on these companion recipes because `rgpot` and `readcon-core` are unconditional `subproject()` calls and several wraps apply local `diff_files` patches that a `pkg-config` match would bypass; `MesonPackage`'s `-Dwrap_mode=nodownload` is overridden with `-Dwrap_mode=default`. Splitting companion packages into separate follow-up PRs is straightforward.
 

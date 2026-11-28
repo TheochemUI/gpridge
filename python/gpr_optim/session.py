@@ -555,8 +555,7 @@ class GPNEBSession(ObservableDriver):
             Number of stored L-BFGS correction pairs.
         band_engine : BandEngineKind or None
             Inner band stepper. ``None`` keeps the library default
-            (``RgLbfgs`` in builds with the rgmin library, ``InternalLbfgs``
-            otherwise).
+            (``RgLbfgs``). ``InternalLbfgs`` is the parity harness.
         lbfgs_inverse_curvature : float, default 0.01
             Initial inverse-Hessian scale of the band L-BFGS.
         lbfgs_finite_difference : float, default 1e-6

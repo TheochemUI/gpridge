@@ -3244,7 +3244,12 @@ contains
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
-  !> Why the last train stopped ("library", "budget", ...).
+  !> Why the last train stopped: "budget" when an rgmin fit exhausts its
+  !> iteration budget, "library" when it does not, "restored scg point" when
+  !> a rejected L-BFGS fallback restores the SCG point, "wall-clock limit"
+  !> when the wall is already spent, "non-finite marginal likelihood" when a
+  !> failed fit keeps a non-finite input marginal likelihood, "unset" before
+  !> any train, and "missing" for a NULL handle.
   function gpmodel_fit_stop_reason(self) result(reason)
     class(GPModel), intent(in) :: self
     character(len=:), allocatable :: reason

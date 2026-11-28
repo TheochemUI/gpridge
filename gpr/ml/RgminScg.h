@@ -31,8 +31,8 @@ public:
     bool failedOptim = false;
     bool exhaustedIterationBudget = false;
     int completedIterations = 0;
-    /// As SCG::hessianVectorFallback: nlml_hessian_vector continued with
-    /// rgmin's finite-difference curvature probe.
+    /// True when nlml_hessian_vector continued with rgmin's
+    /// finite-difference curvature probe.
     bool hessianVectorFallback = false;
 
     void setAlgorithmSettings(const gpr::ScgOptimizationSettings& s)

@@ -1073,9 +1073,7 @@ Minimized minimize(Counted& oracle, gpr_atoms_t atoms,
 }
 
 // MinimizerComputesItsHalfByDefault pins rgmin L-BFGS convergence and the
-// refined call counts of that minimum. It is not built when USE_RGMIN is
-// off. The builtin steepest descent still stores a surrogate half, or a
-// stated reason it could not.
+// refined call counts of that minimum.
 TEST(CapiHarmonicPrefactor, MinimizerComputesItsHalfByDefault)
 {
     Counted oracle;
@@ -1419,9 +1417,7 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
     // the residual (kappa about 18.32 eV/A^2, force motion about 1.19).
     // The next cap is 1/kappa, about 0.0546 Å, and that shorter step
     // needs one more true-force evaluation. With the cap disabled this
-    // search stops at 17. InternalLbfgs takes a different number of
-    // potential evaluations, so this count is not built when USE_RGMIN
-    // is off.
+    // search stops at 17.
     EXPECT_EQ(oracle.calls, 18);
     std::printf("[htst] neb calls %d\n", oracle.calls);
     gpr_htst_half_t halves[3];
