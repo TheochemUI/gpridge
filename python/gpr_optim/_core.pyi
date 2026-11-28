@@ -354,11 +354,13 @@ class FESRateConfig:
 class FESRateReport:
     """Summary of the accepted posterior rate draws (`gpr_fes_rate_report_t`).
 
-    Means, sample standard deviations and equal-tailed intervals cover the
-    barrier, the prefactor and the rate. `samples_accepted` counts draws with
-    a positive barrier, a positive-definite reactant Hessian and a saddle
-    Hessian of index one. `saddle_gradient_norm` is the scaled gradient of
-    the posterior mean at the saddle.
+    Means and sample standard deviations cover the barrier, the prefactor
+    and the rate; equal-tailed intervals cover the barrier and the rate
+    only. `samples_accepted` counts draws with a positive barrier, a
+    positive-definite reactant Hessian and a saddle Hessian of index one.
+    `saddle_gradient_norm` is ||l .* grad F|| / sqrt(signal variance) of the
+    posterior mean at the saddle, the ratio the search compares against
+    `saddle_tolerance`.
     """
     struct_size: int
     barrier_mean: float
@@ -435,7 +437,8 @@ class FreeEnergySurrogate:
         """Overdamped Kramers-Langer rate from reactant_index to product_index.
 
         The saddle is the index-one stationary point of the posterior mean of
-        F on the path. Uncertainty comes from joint posterior draws of F and
+        F within one length-scale-scaled unit of the path polyline.
+        Uncertainty comes from joint posterior draws of F and
         its Hessian at the reactant and the saddle. ``diffusion`` is the
         positive diagonal of the diffusion tensor.
         """

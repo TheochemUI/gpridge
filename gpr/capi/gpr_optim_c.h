@@ -2835,8 +2835,8 @@ typedef struct {
     /** Probability inside the equal-tailed intervals; in (0, 1). Default
      *  0.95. */
     double credible_mass;
-    /** The saddle search stops when abs(l .* grad F) <= saddle_tolerance *
-     *  sqrt(signal variance), with grad F the gradient of the posterior mean
+    /** The saddle search stops when ||l .* grad F|| / sqrt(signal variance)
+     *  <= saddle_tolerance, with grad F the gradient of the posterior mean
      *  and l the length scales; positive. Default 1e-6. */
     double saddle_tolerance;
 } gpr_fes_rate_config_t;
@@ -2856,7 +2856,7 @@ typedef struct {
     double rate_upper;
     int samples_requested;
     int samples_accepted;
-    /** abs(l .* grad F) / sqrt(signal variance) of the posterior mean at the
+    /** ||l .* grad F|| / sqrt(signal variance) of the posterior mean at the
      *  saddle; at most saddle_tolerance. */
     double saddle_gradient_norm;
 } gpr_fes_rate_report_t;
