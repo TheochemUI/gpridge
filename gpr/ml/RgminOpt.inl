@@ -55,6 +55,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
                             double* opening_value_out, double* last_value_out)
 {
     failedOptim = false;
+    step_refused = false;
     exhaustedIterationBudget = false;
     completedIterations = 0;
     newton_route =
@@ -78,6 +79,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
                 "rgmin exact Newton requires an objective with "
                 "assembleExactHessian; refusing a first-order fallback\n");
             failedOptim = true;
+            step_refused = true;
             newton_route = NewtonRoute::UnavailableHessian;
             return;
         }
@@ -107,6 +109,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
         !intersect(map_cfg.parameter_lower, true) ||
         !intersect(map_cfg.parameter_upper, false)) {
         failedOptim = true;
+        step_refused = true;
         if (exact_newton) newton_route = NewtonRoute::InvalidConfiguration;
         return;
     }
@@ -119,6 +122,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
     }
     if ((lower.array() > upper.array()).any()) {
         failedOptim = true;
+        step_refused = true;
         if (exact_newton) newton_route = NewtonRoute::InvalidConfiguration;
         return;
     }
@@ -141,6 +145,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
         rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size()));
     if (!xt) {
         failedOptim = true;
+        step_refused = true;
         if (exact_newton) newton_route = NewtonRoute::SolverFailure;
         return;
     }
@@ -167,6 +172,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
     if (!map_cfg.active_parameters.empty() &&
         map_cfg.active_parameters.size() != dim) {
         failedOptim = true;
+        step_refused = true;
         if (exact_newton) newton_route = NewtonRoute::InvalidConfiguration;
         return;
     }
@@ -224,6 +230,16 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
         }
     }
     session = std::make_unique<rgmin::Solver>(method, ctrl.to_control(), dim);
+    // Refusal is this session's outcome, not an objective-evaluation
+    // count. NeedHessian and any other non-success step status leave
+    // rgmin_solver_steps at zero when they return before a callback. The
+    // opening probe is not one of those steps. A later failure keeps the
+    // steps the session already accepted.
+    const auto note_refused_step = [&] {
+        const std::size_t accepted =
+            session ? rgmin_solver_steps(session->raw()) : 0;
+        if (accepted == 0) step_refused = true;
+    };
     // The roundoff window below is now consulted under every acceptance.
     // The fit still requests no energy acceptance: that is the mode the
     // window was defined for, and a 0.6 session is created with energy
@@ -238,6 +254,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
     // value window with the endpoint slope conditions near a minimum.
     // It is an acceptance policy; gradient stopping remains independent.
     if (session->set_objective_roundoff(1e-6) != RGMIN_SUCCESS) {
+        note_refused_step();
         session.reset();
         failedOptim = true;
         if (exact_newton) newton_route = NewtonRoute::InvalidConfiguration;
@@ -249,6 +266,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
         const int box_status =
             session->set_box(lower.data(), upper.data(), dim);
         if (highs_status != 0 || box_status != 0) {
+            note_refused_step();
             session.reset();
             failedOptim = true;
             if (exact_newton) newton_route = NewtonRoute::InvalidConfiguration;
@@ -369,13 +387,27 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
             ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
             // exact_newton selects the Hessian step. The gradient-only
             // step is the first-order method installed above, not Newton
-            // or RFO.
-            report =
-                exact_newton
-                    ? session->step_hess_fg(&rgminEvalGrad<Ctx>,
-                                            &rgminHess<Ctx>, &ctx, xt.get())
-                    : session->step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx,
-                                    xt.get());
+            // or RFO. The C status is the session's own outcome. A
+            // gradient-only dogleg step returns NeedHessian before the
+            // callback, and that status is not a successful step.
+            rgmin_report_t raw_report{};
+            const rgmin_status_t step_result =
+                exact_newton ? rgmin_solver_step_hess_fg(
+                                   session->raw(), &rgminEvalGrad<Ctx>,
+                                   &rgminHess<Ctx>, &ctx, xt.get(), &raw_report)
+                             : rgmin_solver_step(session->raw(),
+                                                 &rgminEval<Ctx>,
+                                                 &rgminGrad<Ctx>, &ctx,
+                                                 xt.get(), &raw_report);
+            if (step_result != RGMIN_SUCCESS) {
+                note_refused_step();
+                rgmin::detail::raise(
+                    step_result, exact_newton
+                                     ? "rgmin_solver_step_hess_fg failed"
+                                     : "rgmin_solver_step failed");
+            }
+            report = rgmin::Report{raw_report.value, raw_report.steps,
+                                   raw_report.grad_norm, raw_report.stop};
             last_steps = report.steps;
             const Eigen::Map<const Eigen::VectorXd> accepted(
                 wbuf.data(), static_cast<Eigen::Index>(wbuf.size()));
@@ -515,6 +547,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
                 std::fprintf(stderr, "rgmin MAP optimizer (%d) failed: %s\n",
                              static_cast<int>(method), error.what());
         }
+        note_refused_step();
         session.reset();
         newton_route = exact_newton ? NewtonRoute::SolverFailure : newton_route;
         failedOptim = true;
@@ -524,6 +557,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
     completedIterations = static_cast<int>(report.steps);
     if (last_value_out != nullptr) *last_value_out = report.value;
     if (wall_clock_stopped) {
+        note_refused_step();
         session.reset();
         failedOptim = true;
         exhaustedIterationBudget = false;
@@ -532,6 +566,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
     }
     if (ctx.failure.failed()) {
         if (settings.common.report_level >= 1) ctx.failure.report();
+        note_refused_step();
         session.reset();
         newton_route = exact_newton ? NewtonRoute::SolverFailure : newton_route;
         failedOptim = true;
@@ -539,6 +574,7 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
     }
     if (ctx.hessian_failed) {
         newton_route = NewtonRoute::UnavailableHessian;
+        note_refused_step();
         session.reset();
         failedOptim = true;
         return;
@@ -593,7 +629,10 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
                                                   : NewtonRoute::NotConverged);
     }
     // A fit that did not converge leaves no memory the next fit trusts.
+    // Zero accepted steps here is still a refusal: the session reported
+    // no step, so the start was not a fit.
     if (failedOptim) {
+        note_refused_step();
         session.reset();
         retained_s.clear();
         retained_y.clear();

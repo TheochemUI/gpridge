@@ -17507,6 +17507,49 @@ TEST(ActivePosteriorTest, RefusedSolverIsNotASelectedFit)
     }
 }
 
+// One LBFGS step on the measured rows stores an amplitude that the same
+// geometries, replaced by the background prediction, rank below the
+// background start. That rejected warm start leaves the pair-objective
+// cache on the warm point, so the fit's opening probe is not a cache
+// hit. Dogleg then returns NeedHessian before any solver callback. The
+// unfitted background is not a selected fit.
+TEST(ActivePosteriorTest, RefusedWarmStartIsNotASelectedFit)
+{
+    const Observation full = activeNewtonObservations();
+    GaussianProcessRegression model;
+    prepareActiveNewtonBackground(model, full);
+    ASSERT_TRUE(model.isDecomposedSuccessfully());
+    Observation predicted;
+    predicted.R = full.R.bottomRows(3);
+    model.calculatePotentialDispatched(predicted);
+    model.setHyperparameterOptimizationMode(
+        HyperparameterOptimizationMode::RGMIN_OPT);
+    model.setRgminMethod(RGMIN_LBFGS);
+    model.setScgMaxIterationsForTesting(1);
+    ASSERT_TRUE(
+        model.fitActivePosterior(full, std::vector<bool>(1, true), false));
+    const auto stored = model.activeKernelEvidence();
+    ASSERT_EQ(stored.size(), 1u);
+    ASSERT_LT(stored.front().final_map, stored.front().initial_map);
+    model.setScgMaxIterationsForTesting(0);
+    model.setRgminMethod(RGMIN_DOGLEG);
+    Observation matched = full;
+    for (Eigen::Index row = 0; row < 3; ++row) {
+        matched.E(row + 3, 0) = predicted.E(0, row);
+        matched.G.row(row + 3) = predicted.G.row(row);
+    }
+    const bool fitted =
+        model.fitActivePosterior(matched, std::vector<bool>(1, true), false);
+    EXPECT_FALSE(fitted);
+    EXPECT_TRUE(model.failedOptim());
+    const auto& evidence = model.activeKernelEvidence();
+    ASSERT_EQ(evidence.size(), 1u);
+    EXPECT_EQ(evidence.front().kernel, "pair");
+    EXPECT_FALSE(evidence.front().warm_start_used);
+    EXPECT_FALSE(evidence.front().optimized);
+    EXPECT_FALSE(evidence.front().selected);
+}
+
 TEST(ActivePosteriorTest, SingleLengthModeRetainsTheConditionalFit)
 {
     GaussianProcessRegression model;
@@ -18346,6 +18389,49 @@ TEST(ActivePosteriorTest, CompositeCandidateUsesTheFittedStandaloneStart)
     }
 }
 
+// Dogleg returns NeedHessian before any solver callback. The additive
+// objective counts the opening probe, and its unfitted start already
+// beats the baseline NLML and geometry LOO. That start is not a
+// selected fit.
+TEST(ActivePosteriorTest, RefusedAdditiveSolverIsNotASelectedFit)
+{
+    GaussianProcessRegression model;
+    configureC3Model(model);
+    model.setAdditivePairResiduals(true);
+    model.setHyperparameterOptimizationMode(
+        HyperparameterOptimizationMode::RGMIN_OPT);
+    model.setRgminMethod(RGMIN_DOGLEG);
+    Observation full;
+    full.R.resize(5, 9);
+    full.E.resize(5, 1);
+    full.G = Coord::Zero(5, 9);
+    c3TwoBodyRow(full, 0, 1.5, 1.5);
+    c3TwoBodyRow(full, 1, 1.6, 1.6);
+    c3TwoBodyRow(full, 2, 1.1, 1.5);
+    c3TwoBodyRow(full, 3, 1.2, 1.5);
+    c3TwoBodyRow(full, 4, 1.5, 1.1);
+    Observation old;
+    old.R = full.R.topRows(2);
+    old.E = full.E.topRows(2);
+    old.G = full.G.topRows(2);
+    model.updateModelWithFullData(old);
+    const bool fitted =
+        model.fitActivePosterior(full, std::vector<bool>(1, true), false);
+    EXPECT_FALSE(fitted);
+    EXPECT_TRUE(model.failedOptim());
+    const auto& evidence = model.activeKernelEvidence();
+    ASSERT_GE(evidence.size(), 2u);
+    bool saw_additive = false;
+    for (const auto& score: evidence) {
+        EXPECT_FALSE(score.selected) << score.kernel;
+        if (score.kernel.find("additive") != std::string::npos) {
+            saw_additive = true;
+            EXPECT_FALSE(score.optimized) << score.kernel;
+        }
+    }
+    EXPECT_TRUE(saw_additive);
+}
+
 TEST(ActivePosteriorTest, AdditivePairResidualTransfersOneBondWallToTheOther)
 {
     GaussianProcessRegression model;
@@ -18618,6 +18704,59 @@ TEST(ActivePosteriorTest, TrustedModeRefitRetainsThePairKernelFamily)
                       0.0);
         }
     }
+}
+
+// L-BFGS stores a SOAP kernel that beats the pair baseline. That kernel
+// is the next fit's warm start. The step tolerance is tightened so the
+// warm point is not stationary and dogleg actually runs; it returns
+// NeedHessian before a callback. The environment objective counts the
+// opening probe, and the unfitted warm point is not a selected fit.
+TEST(ActivePosteriorTest, RefusedEnvironmentSolverIsNotASelectedFit)
+{
+    GaussianProcessRegression model;
+    configureC3Model(model);
+    model.setEnvironmentResiduals(true);
+    model.setHyperparameterOptimizationMode(
+        HyperparameterOptimizationMode::RGMIN_OPT);
+    model.setRgminMethod(RGMIN_LBFGS);
+    Observation full;
+    full.R.resize(5, 9);
+    full.E.resize(5, 1);
+    full.G = Coord::Zero(5, 9);
+    c3TwoBodyRow(full, 0, 1.5, 1.5);
+    c3TwoBodyRow(full, 1, 1.6, 1.6);
+    c3TwoBodyRow(full, 2, 1.1, 1.5);
+    c3TwoBodyRow(full, 3, 1.2, 1.5);
+    c3TwoBodyRow(full, 4, 1.5, 1.1);
+    Observation old;
+    old.R = full.R.topRows(2);
+    old.E = full.E.topRows(2);
+    old.G = full.G.topRows(2);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}, false));
+    bool stored_environment = false;
+    for (const auto& score: model.activeKernelEvidence())
+        stored_environment =
+            stored_environment ||
+            (score.selected && score.kernel.find("soap") != std::string::npos);
+    ASSERT_TRUE(stored_environment);
+    model.setFitTolerancesForTesting(1e-12, 1e-30);
+    model.setRgminMethod(RGMIN_DOGLEG);
+    const bool fitted = model.fitActivePosterior(full, {true}, false);
+    EXPECT_FALSE(fitted);
+    EXPECT_TRUE(model.failedOptim());
+    const auto& evidence = model.activeKernelEvidence();
+    ASSERT_GE(evidence.size(), 2u);
+    bool saw_environment = false;
+    for (const auto& score: evidence) {
+        EXPECT_FALSE(score.selected) << score.kernel;
+        if (score.kernel.find("soap") != std::string::npos) {
+            saw_environment = true;
+            EXPECT_TRUE(score.warm_start_used) << score.kernel;
+            EXPECT_FALSE(score.optimized) << score.kernel;
+        }
+    }
+    EXPECT_TRUE(saw_environment);
 }
 
 TEST(ActivePosteriorTest,

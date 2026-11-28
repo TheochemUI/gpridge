@@ -268,6 +268,16 @@ public:
     {
         return last_steps;
     }
+    /// The last fit failed before the session accepted a step. That is
+    /// the session's own outcome: a non-success step status, including
+    /// NeedHessian, while the session's step count is still zero, or a
+    /// refusal before the session exists. An iteration budget that stops
+    /// after an accepted step is not a refusal. The opening objective
+    /// probe is not a step and does not clear this.
+    [[nodiscard]] bool refusedStep() const noexcept
+    {
+        return step_refused;
+    }
     /// Bit-exact accepted parameter path of the most recent fit, including
     /// its initial point. Exposed for deterministic distributed regression
     /// tests.
@@ -332,6 +342,7 @@ private:
     std::size_t warm_starts = 0;
     std::size_t last_warm_pairs = 0;
     std::size_t last_steps = 0;
+    bool step_refused = false;
     std::size_t logical_objective_work = 0;
     std::size_t physical_objective_work = 0;
     std::vector<Eigen::VectorXd> accepted_path;

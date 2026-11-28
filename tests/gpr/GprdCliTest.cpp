@@ -758,7 +758,7 @@ TEST(GprdCliTest, ClassicProfilesRetainAnExplicitRgminOptimizer)
     }
 }
 
-TEST(GprdCliTest, ExactRgminAliasesSelectRfo)
+TEST(GprdCliTest, ExactRgminAliasesSelectNewtonAndRfo)
 {
     struct Case {
         const char* mode;

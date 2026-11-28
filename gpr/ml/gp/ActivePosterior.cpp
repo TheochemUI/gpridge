@@ -1437,17 +1437,28 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
 #endif
     optimizer.setAlgorithmSettings(settings);
     const Eigen::VectorXd initial_reduced = reduced;
-    // A solver that returns before evaluating the objective refused the
-    // step. That point is not a selected fit. A budget that stops after
-    // real evaluations still conditions the point it reached.
+    // Refusal is the rgmin session's outcome: NeedHessian or any other
+    // non-success status before an accepted step. The opening probe is
+    // not a step, and a rejected warm start must not make that probe
+    // look like a solver evaluation. A budget that stops after an
+    // accepted step still conditions the point it reached. Without
+    // rgmin the built-in solver has no session, so a failure that never
+    // evaluated the objective is the same refusal.
+#ifndef USE_RGMIN
     const auto evaluations_before_solver = objective.evaluations;
+#endif
     if (!stationary_warm_start)
         optimizer.optimize(rows, indices, targets, reduced,
                            &ActiveFitObjective::evaluate, objective, strength,
                            rho0, &config);
+#ifdef USE_RGMIN
+    const bool solver_refused =
+        !stationary_warm_start && optimizer.refusedStep();
+#else
     const bool solver_refused =
         !stationary_warm_start && optimizer.failedOptim &&
         objective.evaluations == evaluations_before_solver;
+#endif
     bool pair_optimized = stationary_warm_start || !optimizer.failedOptim;
     double value = initial_value;
     // The posterior is conditioned at the last evaluated point: the warm
@@ -1796,13 +1807,11 @@ void GaussianProcessRegression::selectCartesianResidual(
             optimizer.setMethod(rgmin_method_set_
                                     ? static_cast<rgmin_method_t>(rgmin_method_)
                                     : RGMIN_LBFGS);
-            const auto evaluations_before_solver = objective.evaluations;
             optimizer.optimize(rows, indices, targets, theta,
                                &ChartFitObjective::evaluate, objective,
                                strength, rho0, &config);
             optimized = !optimizer.failedOptim;
-            solver_refused = optimizer.failedOptim &&
-                             objective.evaluations == evaluations_before_solver;
+            solver_refused = optimizer.refusedStep();
         }
         double value = initial;
         if (!stationary_warm_start) {
@@ -1821,9 +1830,8 @@ void GaussianProcessRegression::selectCartesianResidual(
         const double loo = feasible
                                ? posterior.negativeLogLeaveOneGeometryOut(count)
                                : std::numeric_limits<double>::infinity();
-        // Model evidence compares feasible candidates. A solver that
-        // refused the step before evaluating the objective is not one.
-        // Stationarity is the optimized flag.
+        // Model evidence compares feasible candidates. A session that
+        // accepted no step is not one. Stationarity is the optimized flag.
         const bool selected = !solver_refused && feasible && nlml < best_nlml &&
                               loo < baseline_loo;
         if (selected) {
@@ -2046,13 +2054,11 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             optimizer.setMethod(rgmin_method_set_
                                     ? static_cast<rgmin_method_t>(rgmin_method_)
                                     : RGMIN_LBFGS);
-            const auto evaluations_before_solver = objective.evaluations;
             optimizer.optimize(rows, indices, targets, theta,
                                &EnvironmentFitObjective::evaluate, objective,
                                strength, rho0, &config);
             optimized = !optimizer.failedOptim;
-            solver_refused = optimizer.failedOptim &&
-                             objective.evaluations == evaluations_before_solver;
+            solver_refused = optimizer.refusedStep();
         }
         double value = initial;
         if (!stationary_warm_start) {
@@ -2111,9 +2117,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
         const double loo = feasible
                                ? posterior.negativeLogLeaveOneGeometryOut(count)
                                : std::numeric_limits<double>::infinity();
-        // Model evidence compares feasible candidates. A solver that
-        // refused the step before evaluating the objective is not one.
-        // Stationarity is the optimized flag.
+        // Model evidence compares feasible candidates. A session that
+        // accepted no step is not one. Stationarity is the optimized flag.
         const bool selected = !solver_refused && feasible && nlml < best_nlml &&
                               loo < baseline_loo;
         if (selected) {
@@ -2342,13 +2347,11 @@ void GaussianProcessRegression::selectAdditivePairResidual(
             optimizer.setMethod(rgmin_method_set_
                                     ? static_cast<rgmin_method_t>(rgmin_method_)
                                     : RGMIN_LBFGS);
-            const auto evaluations_before_solver = objective.evaluations;
             optimizer.optimize(rows, indices, targets, theta,
                                &AdditivePairFitObjective::evaluate, objective,
                                strength, rho0, &config);
             optimized = !optimizer.failedOptim;
-            solver_refused = optimizer.failedOptim &&
-                             objective.evaluations == evaluations_before_solver;
+            solver_refused = optimizer.refusedStep();
         }
         double value = initial;
         if (!stationary_warm_start) {
