@@ -42,7 +42,8 @@ DeviceArray<T> copy(const T* source, std::size_t count,
     Kokkos::View<const T*, Kokkos::HostSpace,
                  Kokkos::MemoryTraits<Kokkos::Unmanaged>>
         host(source, count);
-    Kokkos::deep_copy(device, host);
+    kd::audited_deep_copy(device, host, count * sizeof(T),
+                          kd::CopyRole::ToExecution);
     return device;
 }
 
@@ -205,9 +206,10 @@ Eigen::VectorXd assemble(const DeviceEnvironments& left_environments,
         Kokkos::View<double*, Kokkos::HostSpace,
                      Kokkos::MemoryTraits<Kokkos::Unmanaged>>
             host(result.data() + first * block_size, length);
-        Kokkos::deep_copy(
+        kd::audited_deep_copy(
             host,
-            Kokkos::subview(blocks, std::make_pair(std::size_t(0), length)));
+            Kokkos::subview(blocks, std::make_pair(std::size_t(0), length)),
+            length * sizeof(double), kd::CopyRole::ToHost);
     }
     return result;
 }

@@ -199,7 +199,8 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     const Eigen::Index n = activeFactorOrder(expected_rows);
     if (n <= 0) return false;
 #ifdef GPR_LINALG_KOKKOS
-    if (hasDevicePosterior() && resident_training_factor_->order() == n)
+    if (hasDevicePosterior() && resident_training_factor_ &&
+        resident_training_factor_->order() == n)
         return true;
 #endif
     if (L.rows() == n && L.cols() == n) return true;
@@ -213,9 +214,27 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     return false;
 }
 
+void GaussianProcessRegression::releaseTrainingKokkosFactor()
+{
+#ifdef GPR_LINALG_KOKKOS
+    resident_training_factor_.reset();
+    device_posterior_.reset();
+#endif
+}
+
 void GaussianProcessRegression::retainTrainingCholeskyFactor()
 {
 #ifdef GPR_LINALG_KOKKOS
+    // Host execution memory already holds the factor in L. Copying it into
+    // a KokkosFactor makes every later solve, whiten and log determinant
+    // skip BackendContext's in-place Eigen kernels. One check here covers
+    // every caller. Device memory keeps the copy. Either way a previous
+    // device posterior is released, so a query never sees a posterior
+    // whose resident factor is null.
+    if (linalg::kokkosHostExecutionMemory()) {
+        releaseTrainingKokkosFactor();
+        return;
+    }
     device_posterior_.reset();
     resident_training_factor_ = std::make_shared<linalg::KokkosFactor>(L);
 #endif
@@ -1800,9 +1819,25 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         prepared.energy_kernel_weights, prepared.force_kernel_weights,
         prepared.force_residual_dots, prepared.energy_kernel_weight_sum,
         prepared.force_kernel_residual_dot_sum, directions);
-    if (!prepared.descriptor_hessian_pairs.empty())
-        cartesian.noalias() += priors::applyPriorHessianPairs(
-            prepared.descriptor_hessian_pairs, directions);
+    // The stored pairs are the same curvature, kept so a non-finite
+    // descriptor gradient can refuse the block. The search pins were
+    // measured with this directional contraction: folding the pairs
+    // changes the sum and the builtin-SCG escape counts.
+    for (Eigen::Index column = 0; column < directions.cols(); ++column) {
+        EigenMatrix HJ_direction;
+        const Eigen::VectorXd direction = directions.col(column);
+        InverseDistanceDescriptor::computeDirectionalHessian(
+            prepared.R.row(0), sexpat_cov_func->getConfInfo(), direction,
+            HJ_direction, sexpat_cov_func->farFieldRadius());
+        if (HJ_direction.rows() != prepared.Jtil.rows() ||
+            HJ_direction.cols() != directions.rows()) {
+            return false;
+        }
+        for (Eigen::Index k = 0; k < HJ_direction.rows(); ++k)
+            HJ_direction.row(k) /= prepared.length_scales(k);
+        cartesian.col(column).noalias() +=
+            HJ_direction.transpose() * prepared.desc_grad.transpose();
+    }
     hessian_block = cartesian * prepared.y_scale;
     if (!prepared.prior_hessian_pairs.empty())
         hessian_block += priors::applyPriorHessianPairs(
@@ -2548,10 +2583,16 @@ void GaussianProcessRegression::maybeDiagnoseHssvd()
     }
     // Only the dual-kernel path reaches this line, and that basis keeps no
     // Mercer modes, so numBasis() would print a 0 that reads as the rank.
-    std::fprintf(
-        stderr, "[hssvd] dual-kernel rank=%d of nobs=%lld cond(Psi)=%.6f\n",
-        hssvd_basis_.rank(), static_cast<long long>(hssvd_basis_.numObs()),
-        hssvd_basis_.conditionNumber());
+    const Eigen::VectorXd& sr = hssvd_basis_.singularValues();
+    const double eig_kept_min =
+        sr.size() > 0 ? sr(sr.size() - 1) * sr(sr.size() - 1) : 0.0;
+    std::fprintf(stderr,
+                 "[hssvd] dual-kernel rank=%d of nobs=%lld cond(Psi)=%.6f"
+                 " eig_kept_min=%.6e eig_dropped_max=%.6e\n",
+                 hssvd_basis_.rank(),
+                 static_cast<long long>(hssvd_basis_.numObs()),
+                 hssvd_basis_.conditionNumber(), eig_kept_min,
+                 hssvd_basis_.droppedEigenvalueMax());
 }
 
 void GaussianProcessRegression::extendTrainingInverseDiagonal(
@@ -3256,10 +3297,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
         const bool accepted = linalg::linop::DenseCholeskySolver::factorize(
             backend(), matrix, factor_constant, L);
-#ifdef GPR_LINALG_KOKKOS
-        resident_training_factor_.reset();
-#endif
-        if (accepted) retainTrainingCholeskyFactor();
+        if (accepted)
+            retainTrainingCholeskyFactor();
+        else
+            releaseTrainingKokkosFactor();
         return accepted;
     };
 #ifdef GPR_LINALG_SCALAPACK

@@ -130,7 +130,7 @@ TEST(EnginePotential, ThreeValuedStatusMarksOnlyFatalHandlesDead)
     EXPECT_LT(engine->force(1, fine, kZ, kBox.data(), f, &e, nullptr), 0);
 }
 
-TEST(EnginePotential, WrapperConvertsVarianceToForceNoiseRms)
+TEST(EnginePotential, WrapperPublishesValidatedEngineVariance)
 {
     auto engine = openFake(1.0);
     ASSERT_NE(engine, nullptr);
@@ -141,8 +141,8 @@ TEST(EnginePotential, WrapperConvertsVarianceToForceNoiseRms)
                                  kBox.data());
     EXPECT_DOUBLE_EQ(e, 4.5);
     EXPECT_DOUBLE_EQ(energy_noise, 0.0);
-    // This is the forceWithUncertainty path that dimer and NEB use.
-    EXPECT_DOUBLE_EQ(force_noise, 0.5);
+    // The engine variance is the host force-noise channel.
+    EXPECT_DOUBLE_EQ(force_noise, 0.25);
 
     const double bad[3] = {2.0e6, 0, 0};
     try {
@@ -325,7 +325,7 @@ TEST(EnginePotential, BatchNullBoxIsForwardedAsNoCell)
     EXPECT_EQ(engine->modelState(), state + 1);
     EXPECT_DOUBLE_EQ(ref_var, 0.25);
     EXPECT_DOUBLE_EQ(energy, ref_e);
-    EXPECT_DOUBLE_EQ(force_noise, 0.5);
+    EXPECT_DOUBLE_EQ(force_noise, ref_var);
     EXPECT_DOUBLE_EQ(energy_noise, 0.0);
     for (int i = 0; i < 6; ++i)
         EXPECT_DOUBLE_EQ(forces[i], ref_f[i]);
@@ -342,8 +342,8 @@ TEST(EnginePotential, BatchSurfaceMatchesSingleCallsAndSharesTheBox)
     double fb[12] = {}, eb[2] = {}, force_noise[2] = {};
     wrapper.forceBatchWithUncertainty(2, 2, x, kZ, fb, eb, nullptr, force_noise,
                                       kBox.data());
-    EXPECT_DOUBLE_EQ(force_noise[0], 0.5);
-    EXPECT_DOUBLE_EQ(force_noise[1], 0.5);
+    EXPECT_DOUBLE_EQ(force_noise[0], 0.25);
+    EXPECT_DOUBLE_EQ(force_noise[1], 0.25);
     for (int s = 0; s < 2; ++s) {
         double f[6] = {}, e = 0.0;
         ASSERT_EQ(engine->force(2, x + 6 * s, kZ, kBox.data(), f, &e, nullptr),

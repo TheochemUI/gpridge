@@ -87,7 +87,9 @@ Platform notes:
   other CPU families. On an older x86-64 CPU pass =-Dsimd_baseline=x86-64-v2=
   or an empty value (=-Dsimd_baseline==) to keep the compiler default. A level
   the compiler rejects stops =meson setup= with an error. The level changes
-  speed only: every level gives the same results.
+  speed only: every level gives the same results while Eigen stays
+  unvectorized, which is the default (=scalar_eigen=true=).
+  =-Dscalar_eigen=false= opts into vectorized Eigen and can change results.
 - The pixi manifest solves for Linux x86-64 only. There is no pixi route on
   macOS or aarch64.
 - CI builds macOS wheels. It builds no drivers and no pixi environment on macOS.

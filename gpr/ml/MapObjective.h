@@ -58,6 +58,10 @@ struct MapObjectiveConfig {
     /// entry is missing, non-finite, or non-positive (degenerate descriptor
     /// spread for that pairtype only).
     Eigen::VectorXd lengthscale_rho0;
+    /// Length-scale coordinates after the magnitude. Negative means every
+    /// coordinate after the magnitude is a length scale. A learned
+    /// log(sigma2) appended past this count is not a length scale.
+    Eigen::Index lengthscale_count = -1;
     /// Weight of each parameter's prior term (empty: every weight one). A
     /// group of tied length scales shares one prior, weighted 1/k over its
     /// k members so that the penalty gradient stays equal within the group.
@@ -155,6 +159,17 @@ inline double mapLengthscaleRho0(const MapObjectiveConfig& cfg,
         if (std::isfinite(rho0) && rho0 > 0.0) return rho0;
     }
     return 1.0;
+}
+
+/// One past the last length-scale coordinate. A negative count keeps the
+/// historical rule that every coordinate after the magnitude is a length scale.
+inline Eigen::Index mapLengthscaleEnd(const MapObjectiveConfig& cfg,
+                                      Eigen::Index size) noexcept
+{
+    if (cfg.lengthscale_count < 0) return size;
+    const Eigen::Index end = 1 + cfg.lengthscale_count;
+    if (end < 1) return 1;
+    return end < size ? end : size;
 }
 
 /// Standard-normal consistency constant for the median absolute deviation:
@@ -454,7 +469,7 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
         else
             prior_g.setParameters(cfg.lengthscale_prior);
 
-        for (Eigen::Index i = 1; i < w.size(); ++i) {
+        for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double ell = std::exp(w(i));
             if (!(ell > 0.0) || !std::isfinite(ell)) continue;
             const double weight =
@@ -486,7 +501,7 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
         // ratio and this prior are not). rho0=1 (the no-descriptor-scale
         // fallback) makes log(rho0)=0 and r=ell, reproducing the historical
         // formula exactly.
-        for (Eigen::Index i = 1; i < w.size(); ++i) {
+        for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double rho0 = mapLengthscaleRho0(cfg, i);
             const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
@@ -519,7 +534,7 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
     if (!std::isfinite(energy)) return;
 
     if (cfg.use_tail_lower_barrier && w.size() > 1) {
-        for (Eigen::Index i = 1; i < w.size(); ++i) {
+        for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double gap = w(i) - cfg.tail_lower_barrier;
             double* gradi = gradient != nullptr ? &(*gradient)(i) : nullptr;
             if (!detail::addLogBarrierPenalty(gap, 1.0, cfg.barrier_strength,
@@ -574,7 +589,7 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
             prior_t.setParameters(cfg.lengthscale_prior);
         else
             prior_g.setParameters(cfg.lengthscale_prior);
-        for (Eigen::Index i = 1; i < w.size(); ++i) {
+        for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double ell = std::exp(w(i));
             if (!(ell > 0.0) || !std::isfinite(ell)) continue;
             gpr::FieldMatrixd x(1, 1);
@@ -590,7 +605,7 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
         // Mirrors the applyMapPenalty default branch: r = ell/rho0, the
         // +log(rho0) energy term is a constant in w(i) so the gradient is
         // unaffected by it (see applyMapPenalty for the full derivation).
-        for (Eigen::Index i = 1; i < w.size(); ++i) {
+        for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double rho0 = mapLengthscaleRho0(cfg, i);
             const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
@@ -615,7 +630,7 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
     }
 
     if (cfg.use_tail_lower_barrier && w.size() > 1) {
-        for (Eigen::Index i = 1; i < w.size(); ++i) {
+        for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double gap = w(i) - cfg.tail_lower_barrier;
             double ignored_energy = 0.0;
             double* gradi = &gradient(i);
@@ -671,7 +686,7 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
         const double mu = cfg.lengthscale_prior.getMu();
         const double s2 = cfg.lengthscale_prior.getS2();
         const double nu = cfg.lengthscale_prior.getNu();
-        for (Eigen::Index i = 1; i < w.size(); ++i) {
+        for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double ell = std::exp(w(i));
             double curvature = ell * (2.0 * ell - mu) / s2;
             if (nu > 0.0) {
@@ -690,7 +705,7 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
         // r = ell/rho0 in place of ell (see applyMapPenalty); the constant
         // +log(rho0) energy term has zero second derivative so it drops out
         // of the curvature entirely.
-        for (Eigen::Index i = 1; i < w.size(); ++i) {
+        for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double rho0 = mapLengthscaleRho0(cfg, i);
             const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
@@ -711,7 +726,7 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
             boundary_gap, -direction(0), cfg.barrier_strength);
     }
     if (cfg.use_tail_lower_barrier && w.size() > 1) {
-        for (Eigen::Index i = 1; i < w.size(); ++i) {
+        for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double gap = w(i) - cfg.tail_lower_barrier;
             barrier_curvature += detail::logBarrierDirectionalCurvature(
                 gap, direction(i), cfg.barrier_strength);

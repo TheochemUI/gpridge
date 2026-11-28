@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 23
+#define GPR_C_ABI_MINOR 24
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -1385,6 +1385,7 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
  *
  * - R, G (train, update): n_obs * n_coords, E: n_obs;
  * - R_query, v, G_out, var_G_out, Hv_out: n_coords;
+ * - H_out: n_coords * n_coords;
  * - R_queries, G_out, var_G_out (batch): n_queries * n_coords, E_out and
  *   var_E_out: n_queries.
  *
@@ -1501,6 +1502,17 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
  */
 int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
                               double* H_out, int n_coords);
+
+/**
+ * @brief Extent-checked mean-Hessian prediction (ABI 1.24).
+ *
+ * R_query must hold at least n_coords doubles and H_out at least
+ * n_coords * n_coords doubles. A short buffer returns GPR_ERR_INVALID_ARG
+ * before H_out is written.
+ */
+int gpr_model_predict_hessian_checked(gpr_model_t model, const double* R_query,
+                                      size_t R_len, double* H_out, size_t H_len,
+                                      int n_coords);
 
 /**
  * @brief One action of the prepared posterior-mean Hessian (ABI 1.8):
