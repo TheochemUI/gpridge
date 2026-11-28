@@ -10,8 +10,7 @@
  * a low-rank Nystrom approximation built from k Hessian-vector
  * products at the current band position. Follows Frangella, Tropp, &
  * Udell, "Randomized Nystrom Preconditioning", SIAM J. Matrix Anal.
- * Appl. 44, 718 (2023), doi:10.1137/21M1466244. The same construction
- * underpins the saddle-Hessian seed in gpr/irc/IRCDriver.
+ * Appl. 44, 718 (2023), doi:10.1137/21M1466244.
  *
  * Distributed math layout for true strong scaling on the chain HvP
  * phase (no duplicated work in the rate-limiting step):
