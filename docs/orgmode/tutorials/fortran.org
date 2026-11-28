@@ -235,8 +235,7 @@ the whole set. It is not a rank-one update. The arrays have the same layout
 as for =train=: with =n_new = 1=, =R_new= and =G_new= each hold
 \(n_{\mathrm{coords}}\) values and =E_new= holds one.
 
-The reproduction check below is the reference optimizer's posterior. A build
-without rgmin does not run this program.
+The reproduction check below is the rgmin optimizer's posterior.
 
 #+begin_src fortran :needs-option use_rgmin :needs-bin gfortran :expect "now 7 observations"
 program hyperparameters_and_update

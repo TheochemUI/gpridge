@@ -24,9 +24,10 @@ finite-difference probe in SCG.
 
 * Current SCG Bottleneck
 
-The current implementation in
-[[https://github.com/TheochemUI/gpridge/blob/main/gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
-computes
+The finite-difference probe used to live in =gpr/ml/SCG.inl=. That file
+is gone; SCG mode calls rgmin through
+[[file:../../gpr/ml/RgminScg.inl][gpr/ml/RgminScg.inl]].
+The probe computes
 
 #+BEGIN_EXPORT latex
 \[
@@ -340,8 +341,8 @@ The implementation must:
 
 ** 3. SCG curvature oracle replacement
 
-The SCG step in
-[[https://github.com/TheochemUI/gpridge/blob/main/gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
+The SCG step, now the rgmin loop called from
+[[file:../../gpr/ml/RgminScg.inl][gpr/ml/RgminScg.inl]],
 should replace the probe-point block
 
 - build $x_+ = \theta + \sigma p$

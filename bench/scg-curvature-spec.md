@@ -34,10 +34,8 @@ hashes with each result.
 
 ## Part A: arithmetic gate (before any timing)
 
-Arms 3 and 4 against arms 1 and 2: the final hyperparameters of in-tree SCG
-and rgmin SCG on the `bench_scg_curvature` fixture, and of a tied
-pair-local fit, are bit-identical (compare `%a` prints; the handoff NOTES
-give the probe used for the report). A difference stops the study.
+`BM_SCGOptimization` times rgmin SCG, the only SCG the library builds.
+The in-tree SCG this note used to compare against is gone.
 
 ## Part B: optimizer cost
 

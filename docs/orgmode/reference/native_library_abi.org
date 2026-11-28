@@ -37,9 +37,10 @@ header is the one source of both numbers, so this page does not copy them;
 the start-up report below prints them for the build at hand.
 
 The Meson check stops configuration with the required and the found version
-when the major differs or the minor is lower. The check does not run when
-=-Duse_rgmin=disabled=. No fallback exists once a run has started: a mismatch
-raises an error that names the header stamp and the library stamp.
+when the major differs or the minor is lower. It runs on every build:
+=-Duse_rgmin=disabled= is a configure error. No fallback exists once a run
+has started: a mismatch raises an error that names the header stamp and
+the library stamp.
 
 ** rgpot-core
 
