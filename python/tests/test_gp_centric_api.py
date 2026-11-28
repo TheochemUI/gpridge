@@ -167,6 +167,22 @@ def test_public_modules_reexport_class_api_under_coverage():
     assert "GPRCalculator" in root.__all__
 
 
+def test_public_gaussian_process_method_annotations_resolve():
+    import inspect
+    import typing
+
+    from gpr_optim.gp import GaussianProcess
+
+    public_methods = {
+        name: member
+        for name, member in GaussianProcess.__dict__.items()
+        if not name.startswith("_") and inspect.isfunction(member)
+    }
+    assert public_methods
+    for method in public_methods.values():
+        typing.get_type_hints(method)
+
+
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_constructable_with_chain():
     from gpr_optim.gp import GaussianProcess

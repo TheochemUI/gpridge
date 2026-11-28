@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -30,6 +31,35 @@ class PotentialBase;
 }
 
 namespace pot {
+
+/// Negative energy variances at least this large, relative to 1 eV^2, are
+/// cancellation between the prior diagonal and the solved quadratic form.
+/// They are clamped to zero. A more negative value is an error.
+inline constexpr double kEnergyVarianceNegativeRtol = 1.0e-8;
+
+/// True when a raw energy variance may be kept.
+///
+/// A non-finite value, or one below -kEnergyVarianceNegativeRtol, is
+/// rejected. A value in [-kEnergyVarianceNegativeRtol, 0) is cancellation
+/// and may stay negative on a raw-variance slot.
+inline bool energyVarianceAccepted(const double variance) noexcept
+{
+    return std::isfinite(variance) && variance >= -kEnergyVarianceNegativeRtol;
+}
+
+/// Convert rgpot's energy-variance slot to the wrapper's RMS contract.
+///
+/// A variance energyVarianceAccepted rejects is reported to the caller.
+/// A smaller negative value is clamped to zero before the square root.
+inline double energyVarianceToRms(const double variance)
+{
+    if (!energyVarianceAccepted(variance))
+        throw std::domain_error(
+            "PotentialWrapper: rgpot energy variance must be finite and "
+            "non-negative");
+    if (variance < 0.0) return 0.0;
+    return std::sqrt(variance);
+}
 
 /// One count of oracle evaluations for the whole process. It is not a
 /// variable of any search loop: every potential evaluation, including
@@ -98,8 +128,11 @@ public:
                                  double* F, double* U, double* energy_noise_rms,
                                  double* force_noise_rms,
                                  const double* box) mutable {
-                if (force_noise_rms) *force_noise_rms = 0.0;
                 fn(N, R, atomicNrs, F, U, energy_noise_rms, box);
+                // This adapter has no force-noise channel. Publish the
+                // zero only after fn returns, so a throw leaves the
+                // caller buffer untouched.
+                if (force_noise_rms) *force_noise_rms = 0.0;
             };
     }
 
@@ -163,8 +196,11 @@ public:
                                  const int* atomicNrs, double* F, double* U,
                                  double* energy_noise, double* force_noise,
                                  const double* box) {
-                if (energy_noise) std::fill_n(energy_noise, B, 0.0);
                 fn(N, B, R, atomicNrs, F, U, force_noise, box);
+                // This adapter has no energy-noise channel. Zero it only
+                // after the batch returns so a throw leaves the caller
+                // buffer untouched.
+                if (energy_noise) std::fill_n(energy_noise, B, 0.0);
             });
     }
 
@@ -216,22 +252,50 @@ public:
                                            energy_noise, force_noise, box);
             return;
         }
-        const auto stride = static_cast<std::size_t>(3 * N);
+        // No uncertainty batch: each image is its own call. Hold every
+        // image until the last call returns, so a failed check on a
+        // later image leaves the caller buffers untouched. A negative
+        // count casts 3*N to a huge size_t; reject it before any image
+        // is evaluated, as the native batch does.
+        if (N <= 0) {
+            throw std::invalid_argument(
+                "PotentialWrapper: n_atoms must be positive");
+        }
+        const auto stride = static_cast<std::size_t>(N) * 3;
+        const bool write_forces = F != nullptr && stride > 0;
+        const bool write_energy = U != nullptr;
+        const bool write_energy_noise = energy_noise != nullptr;
+        const bool write_force_noise = force_noise != nullptr;
+        std::vector<double> scratch_forces(write_forces ? B * stride : 0);
+        std::vector<double> scratch_energy(write_energy ? B : 0);
+        std::vector<double> scratch_energy_noise(write_energy_noise ? B : 0);
+        std::vector<double> scratch_force_noise(write_force_noise ? B : 0);
         for (std::size_t b = 0; b < B; ++b) {
             forceWithUncertainty(
-                N, R + b * stride, atomicNrs, F ? F + b * stride : nullptr,
-                U ? U + b : nullptr, energy_noise ? energy_noise + b : nullptr,
-                force_noise ? force_noise + b : nullptr, box);
+                N, R + b * stride, atomicNrs,
+                write_forces ? scratch_forces.data() + b * stride : nullptr,
+                write_energy ? scratch_energy.data() + b : nullptr,
+                write_energy_noise ? scratch_energy_noise.data() + b : nullptr,
+                write_force_noise ? scratch_force_noise.data() + b : nullptr,
+                box);
         }
+        if (write_forces && B > 0)
+            std::copy_n(scratch_forces.data(), scratch_forces.size(), F);
+        if (write_energy && B > 0) std::copy_n(scratch_energy.data(), B, U);
+        if (write_energy_noise && B > 0)
+            std::copy_n(scratch_energy_noise.data(), B, energy_noise);
+        if (write_force_noise && B > 0)
+            std::copy_n(scratch_force_noise.data(), B, force_noise);
     }
 
     /**
      * @brief Compose geometry output with an independent energy-uncertainty
      * source.
      *
-     * Energy, forces, and force noise come from @p geometry. The second
-     * potential is evaluated only when energy noise is requested; its energy
-     * and forces are discarded.
+     * Energy, forces, and force noise come from @p geometry. Energy noise
+     * is published from the second potential only after that call returns.
+     * The second potential is evaluated only when energy noise is requested;
+     * its energy and forces are discarded.
      */
     static PotentialWrapper composeGeometryAndEnergyUncertainty(
         PotentialWrapper geometry, PotentialWrapper uncertainty)
@@ -242,9 +306,15 @@ public:
                 long N, const double* R, const int* atomicNrs, double* F,
                 double* U, double* energy_noise_rms, double* force_noise_rms,
                 const double* box) mutable {
+                // Geometry may report its own energy noise. Keep that off
+                // the caller pointer until the uncertainty source accepts
+                // its variance; a throw there must leave this channel.
+                double geometry_energy_noise = 0.0;
                 geometry.forceWithUncertainty(N, R, atomicNrs, F, U,
-                                              energy_noise_rms, force_noise_rms,
-                                              box);
+                                              energy_noise_rms != nullptr
+                                                  ? &geometry_energy_noise
+                                                  : nullptr,
+                                              force_noise_rms, box);
                 if (!energy_noise_rms) return;
 
                 const std::size_t n_components =
@@ -339,7 +409,19 @@ public:
                                        const int* atomicNrs, double* F,
                                        double* U, double* energy_noise,
                                        double* force_noise, const double* box) {
+                    // A non-positive count would hand the caller force
+                    // pointer to the backend, and a negative count casts
+                    // to a huge size_t. Reject it before any call.
+                    if (N <= 0) {
+                        throw std::invalid_argument(
+                            "PotentialWrapper: n_atoms must be positive");
+                    }
                     // ForceInput carries const members: build in place.
+                    // rgpot writes forces through ForceOut::F. Keep forces,
+                    // energies, and both noise channels in scratch until
+                    // every system's variance validates.
+                    const std::size_t stride = static_cast<std::size_t>(N) * 3;
+                    std::vector<double> scratch_forces(B * stride);
                     std::vector<rgpot::ForceInput> in;
                     std::vector<rgpot::ForceOut> out;
                     in.reserve(B);
@@ -349,20 +431,35 @@ public:
                             rgpot::ForceInput{static_cast<std::size_t>(N),
                                               R + b * 3 * N, atomicNrs, box});
                         out.emplace_back();
-                        out.back().F = F + b * 3 * N;
+                        out.back().F = scratch_forces.data() + b * stride;
                     }
                     rgpot::ForceBatch batch{B, in.data(), out.data()};
                     pot->forceBatch(batch);
-                    for (std::size_t b = 0; b < B; ++b) {
-                        U[b] = out[b].energy;
-                        if (energy_noise) {
+                    std::vector<double> energy_rms;
+                    if (energy_noise != nullptr) {
+                        energy_rms.resize(B);
+                        for (std::size_t b = 0; b < B; ++b) {
                             if constexpr (arity >= 3)
-                                energy_noise[b] = out[b].variance;
+                                energy_rms[b] =
+                                    energyVarianceToRms(out[b].variance);
                             else
-                                energy_noise[b] = 0.0;
+                                energy_rms[b] = 0.0;
                         }
-                        if (force_noise) force_noise[b] = 0.0;
                     }
+                    if (F != nullptr) {
+                        std::copy_n(scratch_forces.data(),
+                                    scratch_forces.size(), F);
+                    }
+                    // A null energy pointer is left untouched, as the
+                    // means-only fallback does.
+                    if (U != nullptr) {
+                        for (std::size_t b = 0; b < B; ++b)
+                            U[b] = out[b].energy;
+                    }
+                    if (energy_noise != nullptr)
+                        std::copy_n(energy_rms.data(), B, energy_noise);
+                    if (force_noise != nullptr)
+                        std::fill_n(force_noise, B, 0.0);
                 };
             if constexpr (arity <= 3) {
                 // rgpot's third tuple value is ForceOut::variance, which
@@ -389,6 +486,13 @@ public:
                                         long N, std::size_t B, const double* R,
                                         const int* atomicNrs, double* F,
                                         double* U, const double* box) {
+                // A negative count casts to a huge size_t and builds a
+                // bogus type range. Reject it before any call, as the
+                // native batch does.
+                if (N <= 0) {
+                    throw std::invalid_argument(
+                        "PotentialWrapper: n_atoms must be positive");
+                }
                 const auto n = static_cast<std::size_t>(N);
                 std::array<std::array<double, 3>, 3> cell{};
                 if (box != nullptr) {
@@ -397,6 +501,11 @@ public:
                             cell[r][c] = box[r * 3 + c];
                 }
                 const std::vector<int> types(atomicNrs, atomicNrs + n);
+                // Compute every image before writing. A throw on a later
+                // image must leave the caller buffers untouched.
+                const std::size_t stride = 3 * n;
+                std::vector<double> scratch_energies(B);
+                std::vector<double> scratch_forces(B * stride);
                 for (std::size_t b = 0; b < B; ++b) {
                     rgpot::types::AtomMatrix pos(n, 3);
                     for (std::size_t a = 0; a < n; ++a)
@@ -407,11 +516,22 @@ public:
                     // PotentialBase does, and only the first two
                     // elements are wanted either way.
                     const auto result = (*pot)(pos, types, cell);
-                    U[b] = std::get<0>(result);
+                    scratch_energies[b] = std::get<0>(result);
                     const auto& forces = std::get<1>(result);
+                    if (stride == 0) continue;
                     for (std::size_t a = 0; a < n; ++a)
                         for (std::size_t d = 0; d < 3; ++d)
-                            F[b * 3 * n + a * 3 + d] = forces(a, d);
+                            scratch_forces[b * stride + a * 3 + d] =
+                                forces(a, d);
+                }
+                if (B > 0) {
+                    // A null energy or force pointer is left untouched,
+                    // as the native batch does.
+                    if (U != nullptr)
+                        std::copy_n(scratch_energies.data(), B, U);
+                    if (F != nullptr && stride > 0)
+                        std::copy_n(scratch_forces.data(),
+                                    scratch_forces.size(), F);
                 }
             };
         }
@@ -447,19 +567,19 @@ private:
             auto [energy, forces] = std::forward<Result>(result);
             return {energy, std::move(forces), 0.0, 0.0};
         } else if constexpr (arity == 3) {
-            auto [energy, forces, energy_noise_rms] =
+            auto [energy, forces, energy_variance] =
                 std::forward<Result>(result);
-            return {energy, std::move(forces), energy_noise_rms, 0.0};
+            return {energy, std::move(forces), energy_variance, 0.0};
         } else if constexpr (arity == 4) {
-            auto [energy, forces, energy_noise_rms, force_noise_rms] =
+            auto [energy, forces, energy_variance, force_noise_rms] =
                 std::forward<Result>(result);
-            return {energy, std::move(forces), energy_noise_rms,
+            return {energy, std::move(forces), energy_variance,
                     force_noise_rms};
         } else {
             static_assert(dependent_false<Decayed>::value,
                           "rgpot potential must return (energy, forces) or "
-                          "(energy, forces, energy_noise_rms) or "
-                          "(energy, forces, energy_noise_rms, "
+                          "(energy, forces, energy_variance) or "
+                          "(energy, forces, energy_variance, "
                           "force_noise_rms)");
         }
     }
@@ -493,11 +613,27 @@ private:
                 }
 
                 // Call the rgpot potential and normalize optional variance.
-                auto [energy, forces, pot_energy_noise_rms,
+                auto [energy, forces, pot_energy_variance,
                       pot_force_noise_rms] =
                     normalize_rgpot_result(caller(positions, atmtypes, cell));
 
-                // Write back energy
+                // Validate before publishing. A bad variance throws and
+                // must leave energy, forces, and both noise channels as
+                // the caller passed them.
+                const bool publish_energy_noise = energy_noise_rms != nullptr;
+                const double energy_rms =
+                    publish_energy_noise
+                        ? energyVarianceToRms(pot_energy_variance)
+                        : 0.0;
+                // A non-finite or negative force RMS is the same class of
+                // failure as a rejected energy variance: publish nothing.
+                if (force_noise_rms != nullptr &&
+                    (!std::isfinite(pot_force_noise_rms) ||
+                     pot_force_noise_rms < 0.0))
+                    throw std::domain_error(
+                        "PotentialWrapper: rgpot force noise RMS must be "
+                        "finite and non-negative");
+
                 if (U) *U = energy;
 
                 // Write back forces (row-major N x 3)
@@ -508,7 +644,7 @@ private:
                         F[3 * i + 2] = forces(static_cast<size_t>(i), 2);
                     }
                 }
-                if (energy_noise_rms) *energy_noise_rms = pot_energy_noise_rms;
+                if (publish_energy_noise) *energy_noise_rms = energy_rms;
                 if (force_noise_rms) *force_noise_rms = pot_force_noise_rms;
             });
     }

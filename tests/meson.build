@@ -1274,6 +1274,10 @@ test_array = [  #
         'test_potential_collective_failure',
         'gpr/auxiliary/PotentialCollectiveFailureTest.cpp',
     ],
+    [
+        'test_gpneb_oie_consensus',
+        files('gpr/neb/OieOracleConsensusTest.cpp'),
+    ],
     ['test_oracle_batch', 'gpr/potentials/OracleBatchTest.cpp'],
     ['test_force_norm', 'gpr/auxiliary/ForceNormTest.cpp'],
     [
@@ -1467,6 +1471,10 @@ test_array = [  #
     ['test_rg_fire_engine', files('gpr/neb/RgFireEngineTest.cpp')],
     ['test_rgsaddle_client', files('gpr/neb/RgsaddleClientTest.cpp')],
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
+    [
+        'test_dimer_moving_species',
+        files('gpr/DimerMovingSpeciesTest.cpp'),
+    ],
     ['test_rg_eon_neb_engine', files('gpr/neb/RgEonNebEngineTest.cpp')],
     ['test_active_gp', files('gpr/potentials/ActiveGPTest.cpp')],
     [
@@ -2194,24 +2202,6 @@ if linalg_backend in ['scalapack', 'slate']
         timeout: 60,
     )
 
-    gpneb_oie_consensus_test_exe = executable(
-        'test_gpneb_oie_consensus',
-        sources: files('gpr/neb/OieOracleConsensusTest.cpp'),
-        dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
-        cpp_args: test_args,
-        link_language: 'cpp',
-    )
-    test(
-        'test_gpneb_oie_consensus_np4',
-        mpiexec,
-        args: ['-np', '4', '--oversubscribe', gpneb_oie_consensus_test_exe],
-        workdir: meson.project_source_root(),
-        env: test_env,
-        timeout: 60,
-    )
-
     distributed_index_test_exe = executable(
         'test_distributed_index_certificate',
         sources: files('gpr/neb/DistributedIndexCertificateTest.cpp'),
@@ -2695,6 +2685,19 @@ foreach test : test_array
             workdir: meson.project_source_root(),
             env: test_env,
             timeout: 30,
+        )
+    endif
+    if test.get(0) == 'test_gpneb_oie_consensus' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        test(
+            'test_gpneb_oie_consensus_np4',
+            mpiexec,
+            args: ['-np', '4', '--oversubscribe', test_executable],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
         )
     endif
     if test.get(0) == 'test_oracle_batch' and linalg_backend in [

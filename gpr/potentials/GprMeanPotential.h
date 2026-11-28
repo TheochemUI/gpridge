@@ -25,8 +25,9 @@ namespace pot {
 ///
 /// Mean energy and gradient come from the cached factorization. Energy
 /// variance uses tryGateEnergyVariance (cheap Pmat) and falls back to
-/// calculateVariance. surfaceEpoch() is the model's factor epoch so a
-/// host cache key cannot reuse a stale PES.
+/// calculateVariance. surfaceEpoch() is epoch_base_ plus the factor delta
+/// (factorEpoch() - base_factor_epoch_), or the session surface epoch when
+/// this surface follows one, so a host cache key cannot reuse a stale PES.
 class GprMeanPotential : public rgpot::Potential<GprMeanPotential> {
 public:
     using rgpot::Potential<GprMeanPotential>::forceBatch;
@@ -38,6 +39,7 @@ public:
     void resetModel(std::shared_ptr<gpr::GaussianProcessRegression> model);
 
     [[nodiscard]] std::uint64_t surfaceEpoch() const noexcept;
+    [[nodiscard]] std::uint64_t paramsKey() const noexcept override;
     [[nodiscard]] rgpot::PotCaps caps() const noexcept override;
     void forceImpl(const rgpot::ForceInput& in,
                    rgpot::ForceOut* out) const override;
@@ -55,11 +57,15 @@ public:
 
 private:
     std::shared_ptr<gpr::GaussianProcessRegression> owned_model_;
-    std::uint64_t model_generation_ = 0;
+    std::uint64_t epoch_base_ = 0;
+    std::uint64_t base_factor_epoch_ = 0;
     gpr::GaussianProcessRegression* model_ = nullptr;
     gpr::neb::ActiveLearningSession* session_ = nullptr;
 
     [[nodiscard]] gpr::GaussianProcessRegression& model();
+    [[nodiscard]] const gpr::GaussianProcessRegression& model() const;
+    void validateSystem(long N, const int* atomicNrs, const double* box,
+                        const char* caller) const;
 };
 
 }  // namespace pot

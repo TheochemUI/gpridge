@@ -4,10 +4,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <vector>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
@@ -88,7 +91,8 @@ TEST(EonRelaxClientTest, SurfaceCallbackServesFrozenGp)
     const std::int32_t atomic_nrs[2] = {1, 1};
     std::vector<double> boxes(9 * n_images, 0.0);
     for (long i = 0; i < n_images; ++i) {
-        boxes[i * 9 + 0] = boxes[i * 9 + 4] = boxes[i * 9 + 8] = 25.0;
+        for (int entry = 0; entry < 9; ++entry)
+            boxes[i * 9 + entry] = model.getAtomsConfig().cell[entry];
     }
     std::vector<double> energies(n_images, 0.0);
     std::vector<double> forces(3 * n_atoms * n_images, 0.0);
@@ -120,6 +124,215 @@ TEST(EonRelaxClientTest, SurfaceCallbackServesFrozenGp)
     for (long c = 0; c < 6; ++c) {
         EXPECT_TRUE(std::isfinite(forces[c]));
     }
+}
+
+TEST(EonRelaxClientTest, SurfaceCallbackAcceptsFrozenCopperSlab)
+{
+    gpr::GaussianProcessRegression model;
+    const gpr::Observation train = twoPoint();
+    fitCholesky(model, train);
+    gpr::AtomsConfiguration full = model.getAtomsConfig();
+    gpr::tests::setCuH2FullSlabSpecies(full);
+    model.updateConfiguration(full);
+    pot::GprMeanPotential surface(model);
+
+    const long n_atoms = 2;
+    std::vector<double> positions(6);
+    for (long c = 0; c < 6; ++c)
+        positions[static_cast<std::size_t>(c)] = train.R(0, c);
+    const std::int32_t atomic_nrs[2] = {1, 1};
+    std::vector<double> boxes(9, 0.0);
+    for (int entry = 0; entry < 9; ++entry)
+        boxes[static_cast<std::size_t>(entry)] =
+            model.getAtomsConfig().cell[entry];
+    std::vector<double> energies(1, 0.0);
+    std::vector<double> forces(6, 0.0);
+    std::uint64_t epoch = 0;
+
+    eon_relax_surface_request_t req{};
+    req.version.major = EON_RELAX_ABI_MAJOR;
+    req.version.minor = EON_RELAX_ABI_MINOR;
+    req.n_images = 1;
+    req.n_atoms = n_atoms;
+    req.positions = positions.data();
+    req.atomic_nrs = atomic_nrs;
+    req.boxes = boxes.data();
+    req.energies = energies.data();
+    req.forces = forces.data();
+    req.variances = nullptr;
+    req.epoch_out = &epoch;
+
+    const int rc = gpr::neb::gprMeanSurfaceCallback(&surface, &req);
+    EXPECT_EQ(rc, 0);
+    EXPECT_NEAR(energies[0], train.E(0, 0), 1e-6);
+}
+
+TEST(EonRelaxClientTest, SurfaceCallbackConvertsExceptionsToErrorStatus)
+{
+    gpr::GaussianProcessRegression model;
+    const gpr::Observation train = twoPoint();
+    fitCholesky(model, train);
+    pot::GprMeanPotential surface(model);
+
+    const long n_images = 1;
+    const long n_atoms = 2;
+    std::vector<double> positions(6);
+    for (long c = 0; c < 6; ++c)
+        positions[c] = train.R(0, c);
+    const std::int32_t wrong_atomic_nrs[2] = {29, 1};
+    std::vector<double> boxes(9, 0.0);
+    for (int entry = 0; entry < 9; ++entry)
+        boxes[entry] = model.getAtomsConfig().cell[entry];
+    std::vector<double> energies(1, 0.0);
+    std::vector<double> forces(6, 0.0);
+    std::uint64_t epoch = 99;
+
+    eon_relax_surface_request_t req{};
+    req.version.major = EON_RELAX_ABI_MAJOR;
+    req.version.minor = EON_RELAX_ABI_MINOR;
+    req.n_images = n_images;
+    req.n_atoms = n_atoms;
+    req.positions = positions.data();
+    req.atomic_nrs = wrong_atomic_nrs;
+    req.boxes = boxes.data();
+    req.energies = energies.data();
+    req.forces = forces.data();
+    req.epoch_out = &epoch;
+
+    int rc = 0;
+    EXPECT_NO_THROW(rc = gpr::neb::gprMeanSurfaceCallback(&surface, &req));
+    EXPECT_EQ(rc, -1);
+    EXPECT_EQ(epoch, 99u);
+}
+
+TEST(EonRelaxClientTest, LaterImageFailureLeavesOutputsUntouched)
+{
+    const gpr::Observation train = twoPoint();
+    const std::array<double, 9> slab_box{3.0, 0.0, 0.0, 0.0, 3.0,
+                                         0.0, 0.0, 0.0, 30.0};
+    gpr::InputParameters params;
+    params.cell_periodic.value[0] = 1;
+    params.cell_periodic.value[1] = 1;
+    params.cell_periodic.value[2] = 0;
+    gpr::AtomsConfiguration cfg = gpr::tests::cuH2Config(train);
+    std::copy(slab_box.begin(), slab_box.end(), cfg.cell);
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(params, cfg);
+    model.setHssvdBackend(false);
+    model.setDisableOutputNormalization(true);
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = 0.0;
+    model.setParameters(setup);
+    gpr::tests::configureCuH2Kernel(model, model.getAtomsConfig());
+    model.updateModelWithFullData(train);
+    pot::GprMeanPotential surface(model);
+
+    const long n_images = 2;
+    const long n_atoms = 2;
+    const long dof = 3 * n_atoms;
+    std::vector<double> positions(static_cast<std::size_t>(dof * n_images));
+    for (long c = 0; c < dof; ++c) {
+        positions[static_cast<std::size_t>(c)] = train.R(0, c);
+        positions[static_cast<std::size_t>(dof + c)] = train.R(0, c);
+    }
+    const std::int32_t atomic_nrs[2] = {1, 1};
+    const auto& cell = model.getAtomsConfig().cell;
+    std::vector<double> boxes(static_cast<std::size_t>(9 * n_images));
+    for (int entry = 0; entry < 9; ++entry) {
+        boxes[static_cast<std::size_t>(entry)] = cell[entry];
+        boxes[static_cast<std::size_t>(9 + entry)] = cell[entry];
+    }
+    // Image 0 matches the fitted periodic axes. Image 1 does not.
+    boxes[9] += 1.0;
+
+    constexpr double kEnergy = 41.0;
+    constexpr double kForce = -17.0;
+    constexpr double kVariance = -3.0;
+    std::vector<double> energies(static_cast<std::size_t>(n_images), kEnergy);
+    std::vector<double> forces(static_cast<std::size_t>(dof * n_images),
+                               kForce);
+    std::vector<double> variances(static_cast<std::size_t>(n_images),
+                                  kVariance);
+    std::uint64_t epoch = 99;
+
+    eon_relax_surface_request_t req{};
+    req.version.major = EON_RELAX_ABI_MAJOR;
+    req.version.minor = EON_RELAX_ABI_MINOR;
+    req.n_images = n_images;
+    req.n_atoms = n_atoms;
+    req.positions = positions.data();
+    req.atomic_nrs = atomic_nrs;
+    req.boxes = boxes.data();
+    req.energies = energies.data();
+    req.forces = forces.data();
+    req.variances = variances.data();
+    req.epoch_out = &epoch;
+
+    int rc = 0;
+    EXPECT_NO_THROW(rc = gpr::neb::gprMeanSurfaceCallback(&surface, &req));
+    EXPECT_EQ(rc, -1);
+    EXPECT_EQ(epoch, 99u);
+    for (double energy: energies)
+        EXPECT_DOUBLE_EQ(energy, kEnergy);
+    for (double force: forces)
+        EXPECT_DOUBLE_EQ(force, kForce);
+    for (double variance: variances)
+        EXPECT_DOUBLE_EQ(variance, kVariance);
+}
+
+TEST(EonRelaxClientTest, InvalidEnergyVarianceLeavesEonOutputsUntouched)
+{
+    gpr::GaussianProcessRegression model;
+    const gpr::Observation train = twoPoint();
+    fitCholesky(model, train);
+    model.setHssvdVarianceCalibrationFactorForTesting(
+        std::numeric_limits<double>::quiet_NaN());
+    pot::GprMeanPotential surface(model);
+
+    const long n_images = 2;
+    const long n_atoms = 2;
+    const long dof = 3 * n_atoms;
+    std::vector<double> positions(static_cast<std::size_t>(dof * n_images));
+    for (long c = 0; c < dof; ++c) {
+        positions[static_cast<std::size_t>(c)] = train.R(0, c);
+        positions[static_cast<std::size_t>(dof + c)] = train.R(1, c);
+    }
+    const std::int32_t atomic_nrs[2] = {1, 1};
+    std::vector<double> boxes(static_cast<std::size_t>(9 * n_images), 0.0);
+    constexpr double kEnergy = 41.0;
+    constexpr double kForce = -17.0;
+    constexpr double kVariance = -3.0;
+    std::vector<double> energies(static_cast<std::size_t>(n_images), kEnergy);
+    std::vector<double> forces(static_cast<std::size_t>(dof * n_images),
+                               kForce);
+    std::vector<double> variances(static_cast<std::size_t>(n_images),
+                                  kVariance);
+    std::uint64_t epoch = 99;
+
+    eon_relax_surface_request_t req{};
+    req.version.major = EON_RELAX_ABI_MAJOR;
+    req.version.minor = EON_RELAX_ABI_MINOR;
+    req.n_images = n_images;
+    req.n_atoms = n_atoms;
+    req.positions = positions.data();
+    req.atomic_nrs = atomic_nrs;
+    req.boxes = boxes.data();
+    req.energies = energies.data();
+    req.forces = forces.data();
+    req.variances = variances.data();
+    req.epoch_out = &epoch;
+
+    int rc = 0;
+    EXPECT_NO_THROW(rc = gpr::neb::gprMeanSurfaceCallback(&surface, &req));
+    EXPECT_EQ(rc, -1);
+    EXPECT_EQ(epoch, 99u);
+    for (double energy: energies)
+        EXPECT_DOUBLE_EQ(energy, kEnergy);
+    for (double force: forces)
+        EXPECT_DOUBLE_EQ(force, kForce);
+    for (double variance: variances)
+        EXPECT_DOUBLE_EQ(variance, kVariance);
 }
 
 TEST(EonRelaxClientTest, EonNebRelaxesFrozenGpBand)
@@ -154,10 +367,15 @@ TEST(EonRelaxClientTest, EonNebRelaxesFrozenGpBand)
         positions[0],  positions[1],  positions[2],  positions[3],
         positions[4],  positions[5],  positions[36], positions[37],
         positions[38], positions[39], positions[40], positions[41]};
-    const std::int32_t atomic_nrs[2] = {1, 1};
+    const auto& config = model.getAtomsConfig();
+    ASSERT_EQ(config.atomicNrs.size(), n_atoms);
+    const std::int32_t atomic_nrs[2] = {
+        static_cast<std::int32_t>(config.atomicNrs(0, 0)),
+        static_cast<std::int32_t>(config.atomicNrs(0, 1))};
     std::vector<double> boxes(9 * n_images, 0.0);
     for (long i = 0; i < n_images; ++i) {
-        boxes[i * 9 + 0] = boxes[i * 9 + 4] = boxes[i * 9 + 8] = 25.0;
+        for (int entry = 0; entry < 9; ++entry)
+            boxes[i * 9 + entry] = config.cell[entry];
     }
 
     eon_relax_band_t band{};

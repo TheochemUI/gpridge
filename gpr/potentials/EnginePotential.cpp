@@ -169,6 +169,15 @@ std::string describeStatus(const std::string& library, int status)
            " (status " + std::to_string(status) + ")";
 }
 
+double validatedForceVariance(const std::string& library, double variance)
+{
+    if (!std::isfinite(variance) || variance < 0.0) {
+        throw std::domain_error(library +
+                                ": engine reported an invalid force variance");
+    }
+    return variance;
+}
+
 }  // namespace
 
 EngineError::EngineError(std::string library, int status,
@@ -786,39 +795,96 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
         [engine](long n, const double* positions, const int* atomic_nrs,
                  double* forces, double* energy, double* energy_noise_rms,
                  double* force_noise_rms, const double* box) {
+            if (n <= 0) {
+                throw std::invalid_argument(
+                    "EnginePotential::wrap: n_atoms must be positive");
+            }
+            // The engine writes forces and energy as it evaluates. Hold
+            // those in scratch until the variance validates. A null force
+            // pointer is not a caller buffer; never pass one through.
+            const std::size_t n_coord =
+                forces != nullptr ? static_cast<std::size_t>(n) * 3 : 0;
+            std::vector<double> scratch_forces(n_coord);
+            double scratch_energy = 0.0;
             double variance = 0.0;
-            const int status = engine->force(n, positions, atomic_nrs, box,
-                                             forces, energy, &variance);
+            const int status = engine->force(
+                n, positions, atomic_nrs, box,
+                n_coord > 0 ? scratch_forces.data() : nullptr,
+                energy != nullptr ? &scratch_energy : nullptr, &variance);
             if (status != 0) {
                 throw EngineError(engine->library(), status,
                                   describeStatus(engine->library(), status));
             }
             // The engine reports one variance scalar. An exact oracle writes
             // 0. A surrogate writes its posterior energy variance, and that
-            // is the host's force-noise channel.
+            // is the host's force-noise channel. Publish the caller buffers
+            // only after that variance validates.
+            const double force_noise =
+                validatedForceVariance(engine->library(), variance);
+            if (n_coord > 0)
+                std::copy_n(scratch_forces.data(), n_coord, forces);
+            if (energy != nullptr) *energy = scratch_energy;
             if (energy_noise_rms) *energy_noise_rms = 0.0;
-            if (force_noise_rms) *force_noise_rms = variance;
+            if (force_noise_rms) *force_noise_rms = force_noise;
         });
     if (engine->hasBatch()) {
         wrapper.setForceBatch([engine](long n, std::size_t systems,
                                        const double* positions,
                                        const int* atomic_nrs, double* forces,
-                                       double* energies, double* variances,
+                                       double* energies,
+                                       double* force_noise_rms,
                                        const double* box) {
-            // The host's batch surface shares one box; the engine takes one
-            // per system.
-            std::vector<double> boxes(9 * systems);
-            for (std::size_t s = 0; s < systems; ++s) {
-                std::copy(box, box + 9, boxes.begin() + 9 * s);
+            if (n <= 0) {
+                throw std::invalid_argument(
+                    "EnginePotential::wrap: n_atoms must be positive");
             }
-            // The engine's variance is the host's force noise channel, as
-            // in the single call above.
+            // The host's batch surface shares one box; the engine takes one
+            // per system. A null box is no cell: the single call forwards
+            // it, and the engine ABI copies a box only when it is present.
+            std::vector<double> boxes;
+            const double* engine_boxes = nullptr;
+            if (box != nullptr) {
+                boxes.resize(9 * systems);
+                for (std::size_t s = 0; s < systems; ++s)
+                    std::copy(box, box + 9, boxes.begin() + 9 * s);
+                engine_boxes = boxes.data();
+            }
+            // Publish nothing until every system validates. The engine
+            // writes forces and energies as it goes, and a later invalid
+            // variance must leave the caller buffers as they were. A null
+            // caller pointer is not a caller buffer: scratch exists only
+            // for a pointer the caller passed, and nullptr is forwarded,
+            // as the single call does.
+            const std::size_t dof = static_cast<std::size_t>(n) * 3;
+            std::vector<double> scratch_forces;
+            std::vector<double> scratch_energies;
+            if (forces != nullptr) scratch_forces.resize(systems * dof);
+            if (energies != nullptr) scratch_energies.resize(systems);
+            std::vector<double> variances(systems);
             const int status = engine->forceBatch(
                 static_cast<long>(systems), n, positions, atomic_nrs,
-                boxes.data(), forces, energies, variances);
+                engine_boxes,
+                forces != nullptr ? scratch_forces.data() : nullptr,
+                energies != nullptr ? scratch_energies.data() : nullptr,
+                variances.data());
             if (status != 0) {
                 throw EngineError(engine->library(), status,
                                   describeStatus(engine->library(), status));
+            }
+            std::vector<double> scratch_noise(systems);
+            for (std::size_t s = 0; s < systems; ++s) {
+                scratch_noise[s] =
+                    validatedForceVariance(engine->library(), variances[s]);
+            }
+            if (forces != nullptr) {
+                std::copy_n(scratch_forces.data(), scratch_forces.size(),
+                            forces);
+            }
+            if (energies != nullptr) {
+                std::copy_n(scratch_energies.data(), systems, energies);
+            }
+            if (force_noise_rms != nullptr) {
+                std::copy_n(scratch_noise.data(), systems, force_noise_rms);
             }
         });
     }

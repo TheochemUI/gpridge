@@ -110,7 +110,8 @@ private:
 /// request's epoch_out carries surfaceEpoch() so eOn's Matter cache
 /// keys on the model generation. A request whose version major is
 /// unknown is refused.
-int gprMeanSurfaceCallback(void* user, eon_relax_surface_request_t* req);
+int gprMeanSurfaceCallback(void* user,
+                           eon_relax_surface_request_t* req) noexcept;
 
 }  // namespace neb
 }  // namespace gpr
