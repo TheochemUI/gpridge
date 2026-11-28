@@ -6,6 +6,7 @@ url = https://github.com/OmniPotentRPC/rgsaddle.git
 revision = e75745f73d75297dcf7ec96d1aacaac17ed294d2
 depth = 1
 patch_directory = rgsaddle-headers
+diff_files = rgsaddle/irc-controls.patch
 
 [provide]
 dependency_names = rgsaddle-headers
