@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -171,6 +172,36 @@ TEST(EnginePotential, WrapperRejectsInvalidForceVariance)
                                               &force_noise, kBox.data()),
             std::domain_error);
     }
+}
+
+TEST(EnginePotential, LaterSystemInvalidVarianceLeavesBatchOutputsUntouched)
+{
+    auto engine = openFake(1.0);
+    ASSERT_NE(engine, nullptr);
+    auto wrapper = pot::EnginePotential::wrap(engine);
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    // System 0 is an ordinary spring. System 1 evaluates and reports a
+    // negative force variance (first coordinate exactly 5.0e5).
+    const double x[6] = {3.0, 0.0, 0.0, 5.0e5, 0.0, 0.0};
+    constexpr double kEnergy = 41.0;
+    constexpr double kForce = -17.0;
+    constexpr double kNoise = -3.0;
+    double forces[6];
+    double energies[2];
+    double force_noise[2];
+    std::fill_n(forces, 6, kForce);
+    std::fill_n(energies, 2, kEnergy);
+    std::fill_n(force_noise, 2, kNoise);
+    EXPECT_THROW(
+        wrapper.forceBatchWithUncertainty(1, 2, x, kZ, forces, energies,
+                                          nullptr, force_noise, kBox.data()),
+        std::domain_error);
+    for (const double value: forces)
+        EXPECT_DOUBLE_EQ(value, kForce);
+    for (const double value: energies)
+        EXPECT_DOUBLE_EQ(value, kEnergy);
+    for (const double value: force_noise)
+        EXPECT_DOUBLE_EQ(value, kNoise);
 }
 
 TEST(EnginePotential, BatchSurfaceMatchesSingleCallsAndSharesTheBox)

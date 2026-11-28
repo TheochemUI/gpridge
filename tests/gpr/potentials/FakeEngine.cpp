@@ -8,7 +8,8 @@
 // the reported force variance. A longer message is accepted and ignored.
 // The model-state counter counts evaluations.
 // A first coordinate above 1e6 fails recoverably (status 3), below -1e6
-// fatally (status -2).
+// fatally (status -2). A first coordinate of exactly 5.0e5 succeeds and
+// reports a negative force variance for that system.
 
 #define RGPOT_ENGINE_BUILD
 #ifndef _WIN32
@@ -55,6 +56,16 @@ int evaluate(RgpotEnginePot* pot, long n, const double* x, double* f, double* e)
     *e = energy;
     ++pot->state;
     return 0;
+}
+
+double reportedVariance(const RgpotEnginePot* pot, long n, const double* x)
+{
+    if (pot->k == 999.0) {
+        return static_cast<double>(10 * pot->configured_threads +
+                                   pot->last_omp_max_threads);
+    }
+    if (n > 0 && x != nullptr && x[0] == 5.0e5) return -1.0;
+    return pot->variance;
 }
 
 }  // namespace
@@ -105,10 +116,7 @@ int rgpot_engine_force(RgpotEnginePot* pot, long n, const double* x, const int*,
 {
     const int status = evaluate(pot, n, x, f, e);
     if (status == 0 && variance != nullptr) {
-        *variance = (pot->k == 999.0)
-                        ? static_cast<double>(10 * pot->configured_threads +
-                                              pot->last_omp_max_threads)
-                        : pot->variance;
+        *variance = reportedVariance(pot, n, x);
     }
     return status;
 }
@@ -123,11 +131,7 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long systems, long n,
             evaluate(pot, n, x + 3 * n * s, f + 3 * n * s, e + s);
         if (status != 0) return status;
         if (variances != nullptr) {
-            variances[s] =
-                (pot->k == 999.0)
-                    ? static_cast<double>(10 * pot->configured_threads +
-                                          pot->last_omp_max_threads)
-                    : pot->variance;
+            variances[s] = reportedVariance(pot, n, x + 3 * n * s);
         }
     }
     return 0;

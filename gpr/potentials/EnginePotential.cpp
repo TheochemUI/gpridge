@@ -739,18 +739,35 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
             for (std::size_t s = 0; s < systems; ++s) {
                 std::copy(box, box + 9, boxes.begin() + 9 * s);
             }
+            // Publish nothing until every system validates. The engine
+            // writes forces and energies as it goes, and a later invalid
+            // variance must leave the caller buffers as they were.
+            const std::size_t dof = static_cast<std::size_t>(3 * n);
+            std::vector<double> scratch_forces(systems * dof);
+            std::vector<double> scratch_energies(systems);
             std::vector<double> variances(systems);
             const int status = engine->forceBatch(
                 static_cast<long>(systems), n, positions, atomic_nrs,
-                boxes.data(), forces, energies, variances.data());
+                boxes.data(), scratch_forces.data(), scratch_energies.data(),
+                variances.data());
             if (status != 0) {
                 throw EngineError(engine->library(), status,
                                   describeStatus(engine->library(), status));
             }
+            std::vector<double> scratch_rms(systems);
             for (std::size_t s = 0; s < systems; ++s) {
-                const double rms =
+                scratch_rms[s] =
                     forceVarianceToRms(engine->library(), variances[s]);
-                if (force_noise_rms) force_noise_rms[s] = rms;
+            }
+            if (forces != nullptr) {
+                std::copy_n(scratch_forces.data(), scratch_forces.size(),
+                            forces);
+            }
+            if (energies != nullptr) {
+                std::copy_n(scratch_energies.data(), systems, energies);
+            }
+            if (force_noise_rms != nullptr) {
+                std::copy_n(scratch_rms.data(), systems, force_noise_rms);
             }
         });
     }
