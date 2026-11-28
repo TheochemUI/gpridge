@@ -12611,9 +12611,106 @@ TEST_F(AtomicDimerTest, MeasuredRotationIgnoresEnergyResolution)
     verifyMeasuredRotationIgnoresEnergyResolution();
 }
 
+// The rows a search measures can lie a few thousandths of an angstrom
+// apart. They do not identify a length scale, so a refit drawn from them
+// alone moves it on the priors. The fit holds the length scales its rows
+// do not resolve, and the curvature the seed rows give at the center
+// stays.
+void AtomicDimerTest::verifyFootprintRefitKeepsTheMeasuredCurvature()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setDisableOutputNormalization(true);
+    // Enough iterations that the subset fit converges on its own rows.
+    model->setScgMaxIterationsForTesting(200);
+    // Seed rows: the stencil around the reference geometry.
+    const gpr::Observation seed = surface.stencilTraining(reference);
+    setObservedDataAndFitGPR(seed);
+    model->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.N_obs_init = seed.R.rows();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseRgminTranslation(false);
+    dimer.stop_citeria_dimer.force = 0.0514221;
+    // The search sits off the stationary point, where the forces it
+    // measures are not small.
+    gpr::Coord center = reference;
+    center(0, 3) += 0.03;
+    // The surrogate spectrum the dimer rotates on.
+    const auto lowest_curvature = [&]() {
+        return dimer
+            .estimateLowestModeAndCurvatureFromGP(
+                center, nullptr,
+                atmd::AtomicDimer::SurrogateSpectrumRequest::Spectrum)
+            .second;
+    };
+    const double before = lowest_curvature();
+    ASSERT_LT(before, 0.0);
+    gpr::Coord axis = gpr::Coord::Zero(1, reference.cols());
+    axis(0, 3) = 1.0;
+    axis(0, 6) = -1.0;
+    axis.normalize();
+    // Two rows the search measured 0.002 angstrom from the center, after a
+    // rejected trial: the refit runs whatever the rows say.
+    gpr::Observation measured;
+    for (double step: {0.002, -0.002}) {
+        gpr::Observation row;
+        row.R = center;
+        row.R(0, 4) += step;
+        const auto [energy, gradient] = surface(row.R.row(0).transpose());
+        row.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+        row.G = gradient.transpose();
+        measured.append(row);
+    }
+    dimer.all_obs.append(measured);
+    dimer.refit_oracle_batch_ = measured;
+    dimer.markObservedDataChanged();
+    gpr::Observation witness;
+    witness.R = measured.R.row(0);
+    witness.G = measured.G.row(0);
+    const Eigen::VectorXd theta_before = model->fittedKernelParameters();
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    dimer.refitGPRModel(false, witness, axis, true);
+    const std::string output =
+        recoveryRootLog(testing::internal::GetCapturedStdout() +
+                        testing::internal::GetCapturedStderr());
+    EXPECT_NE(output.find("rejected force trial 1"), std::string::npos)
+        << output;
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData()) << output;
+    const double after = lowest_curvature();
+    const Eigen::VectorXd theta_after = model->fittedKernelParameters();
+    // The rows span less than one length scale: the length scales keep
+    // their values, the signal variance still fits, and the curvature at
+    // the center stays the one the seed rows measured.
+    EXPECT_NE(output.find("span less than one length scale"), std::string::npos)
+        << output;
+    ASSERT_EQ(theta_after.size(), theta_before.size());
+    const Eigen::Index lengths = theta_before.size() - 1;
+    EXPECT_TRUE((theta_after.tail(lengths).array() ==
+                 theta_before.tail(lengths).array())
+                    .all())
+        << "before " << theta_before.transpose() << " after "
+        << theta_after.transpose() << "\n"
+        << output;
+    EXPECT_NEAR(after, before, 0.5 * std::abs(before))
+        << "before " << theta_before.transpose() << " after "
+        << theta_after.transpose() << "\n"
+        << output;
+}
+
 TEST_F(AtomicDimerTest, HyperparameterPoolFollowsTheSearchFootprint)
 {
     verifyHyperparameterPoolFollowsTheFootprint();
+}
+
+TEST_F(AtomicDimerTest, FootprintRefitKeepsTheMeasuredCurvature)
+{
+    verifyFootprintRefitKeepsTheMeasuredCurvature();
 }
 
 TEST_F(AtomicDimerTest, FixedThetaRefreshConditionsWithoutRebuild)

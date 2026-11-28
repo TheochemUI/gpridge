@@ -31,6 +31,7 @@
 #include "../../../backend/DistributionFunctions.h"
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/ForceNorm.h"
+#include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../linalg/TeamFactor.h"
 #include "../../numerics/DecisionBand.h"
 #include "../PhaseTimers.h"
@@ -84,6 +85,48 @@ std::vector<bool> fullRefitMask(const SexpatCF* kernel,
         1 + kernel->getLengthScaleRef().size() +
             (likelihood != nullptr && likelihood->getOptimizeSigma2()),
         true);
+}
+
+// A pair type's length scale is resolved by the fit rows when their
+// inverse-distance features of that type span at least one length scale,
+// where the kernel has fallen by 1/e. Rows that span less see only the
+// quadratic part of the kernel, so the marginal likelihood does not
+// identify the length scale and the MAP point is set by the priors.
+std::vector<bool> lengthScalesResolvedByRows(const SexpatCF& kernel,
+                                             const Coord& rows)
+{
+    const auto& length_scales = kernel.getLengthScaleRef();
+    const Eigen::Index count = length_scales.size();
+    std::vector<bool> resolved(static_cast<std::size_t>(count), false);
+    const auto& configuration = kernel.getConfInfo();
+    const double far_radius = kernel.farFieldRadius();
+    const std::vector<int> pair_types =
+        InverseDistanceDescriptor::featurePairtypes(configuration, far_radius);
+    Eigen::VectorXd low, high, features;
+    for (Eigen::Index row = 0; row < rows.rows(); ++row) {
+        const Coord position = rows.row(row);
+        InverseDistanceDescriptor::compute(position, configuration, features,
+                                           far_radius);
+        if (features.size() != static_cast<Eigen::Index>(pair_types.size()) ||
+            !features.allFinite())
+            return std::vector<bool>(static_cast<std::size_t>(count), true);
+        if (row == 0) {
+            low = features;
+            high = features;
+        } else {
+            low = low.cwiseMin(features);
+            high = high.cwiseMax(features);
+        }
+    }
+    if (rows.rows() < 2) return resolved;
+    for (std::size_t feature = 0; feature < pair_types.size(); ++feature) {
+        const int type = pair_types[feature];
+        if (type < 0 || type >= count) continue;
+        const auto f = static_cast<Eigen::Index>(feature);
+        if (high(f) - low(f) >= *(length_scales.data() + type))
+            resolved[static_cast<std::size_t>(type)] = true;
+    }
+    return resolved;
 }
 
 struct TrainingGeometryObjective {
@@ -575,6 +618,24 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     }
     has_been_optimized_ = true;
     last_warm_start_infeasible_ = false;
+    // A length scale held for a pooled subset is held for that fit only.
+    struct ReleaseHeldLengthScales {
+        std::vector<bool>& mask;
+        const bool entry_empty;
+        std::vector<std::size_t> slots;
+        ~ReleaseHeldLengthScales()
+        {
+            if (slots.empty()) return;
+            if (entry_empty) {
+                mask.clear();
+                return;
+            }
+            for (const std::size_t slot: slots)
+                if (slot < mask.size()) mask[slot] = true;
+        }
+    } held_length_scales{scg_opt_settings.active_parameters,
+                         scg_opt_settings.active_parameters.empty(),
+                         {}};
 
     if (hyperparameter_optimization_mode_ ==
         HyperparameterOptimizationMode::INLA) {
@@ -606,6 +667,12 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         Observation optimization_observation =
             retry_full_observation ? observation
                                    : selectOptimizationSubset(observation);
+        if (!retry_full_observation &&
+            optimization_row_pool_.size() ==
+                static_cast<std::size_t>(observation.R.rows()))
+            for (const std::size_t slot:
+                 holdLengthScalesUnresolvedBySubset(optimization_observation))
+                held_length_scales.slots.push_back(slot);
 
         // The minimizer depends on the selected rows and the start alone: an
         // append that leaves both as the last converged fit left them has no
@@ -1307,6 +1374,58 @@ std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
 
     std::sort(selected_indices.begin(), selected_indices.end());
     return selected_indices;
+}
+
+std::vector<std::size_t>
+GaussianProcessRegression::holdLengthScalesUnresolvedBySubset(
+    const Observation& subset)
+{
+    // A pooled subset is the search's own footprint, and those rows can
+    // lie a few thousandths of an angstrom apart. Fitting a length scale
+    // they do not resolve moves it by an order of magnitude on the priors
+    // alone; the posterior conditioned at those parameters is flat beside
+    // the rows, and its curvature is the prior mean's. Such a length scale
+    // keeps its value. Signal and likelihood variances still fit.
+    if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel())
+        return {};
+    std::vector<bool> resolved =
+        lengthScalesResolvedByRows(*sexpat_cov_func, subset.R);
+    const Eigen::Index count = static_cast<Eigen::Index>(resolved.size());
+    if (lengthScaleTiesActive(count)) {
+        // A tie group moves as one length scale.
+        std::vector<bool> group(resolved.size(), false);
+        for (Eigen::Index t = 0; t < count; ++t)
+            if (resolved[static_cast<std::size_t>(t)])
+                group[static_cast<std::size_t>(
+                    length_scale_ties_.leader[static_cast<std::size_t>(t)])] =
+                    true;
+        for (Eigen::Index t = 0; t < count; ++t)
+            resolved[static_cast<std::size_t>(t)] =
+                group[static_cast<std::size_t>(
+                    length_scale_ties_.leader[static_cast<std::size_t>(t)])];
+    }
+    if (std::all_of(resolved.begin(), resolved.end(),
+                    [](bool value) { return value; }))
+        return {};
+    std::vector<bool>& mask = scg_opt_settings.active_parameters;
+    if (mask.empty())
+        mask = fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
+    if (mask.size() < 1 + resolved.size()) return {};
+    std::vector<std::size_t> held_slots;
+    for (Eigen::Index k = 0; k < count; ++k) {
+        const std::size_t slot = static_cast<std::size_t>(1 + k);
+        if (resolved[static_cast<std::size_t>(k)] || !mask[slot]) continue;
+        mask[slot] = false;
+        held_slots.push_back(slot);
+    }
+    const auto held = held_slots.size();
+    if (held > 0 && report_level >= 1)
+        log_man << "Hyperparameter subset: " << subset.R.rows()
+                << " rows span less than one length scale in " << held << " of "
+                << count
+                << " pair types; those length scales keep their values.\n";
+    return held_slots;
 }
 
 /**
