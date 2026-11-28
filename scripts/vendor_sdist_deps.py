@@ -45,7 +45,7 @@ WHEEL_WRAPS = (
     "readcon-db",
     "rgmin",
     "rgpot",
-    "rgsaddle-headers",
+    "rgsaddle",
 )
 
 VENDOR_CONFIG = """
@@ -122,6 +122,7 @@ def cargo_roots() -> list[Path]:
         # papers and fuzz targets inside a wrap are not compiled.
         if crate.name not in {
             "rgmin",
+            "rgsaddle",
             "anneal",
             "linkcell",
             "minimage",
@@ -249,6 +250,7 @@ CRATE_FEATURES = {
     "anneal": "capi",
     "linkcell": "capi",
     "minimage": "capi",
+    "rgsaddle": "capi",
 }
 WHEEL_PLATFORMS = (
     "x86_64-unknown-linux-gnu",

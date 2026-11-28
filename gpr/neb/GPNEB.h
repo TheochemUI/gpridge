@@ -698,13 +698,12 @@ struct GPNEBConfig {
     //   GPR_KAPPA_MAX).
     // Default ON: Karvonen–Oates (NLML ill-posed on noiseless stationary
     // kernels) + Baker trajectory audit (kappa thrash without prior).
-    // Path to librgsaddle.so for the post-convergence index test. The
-    // client resolves an empty path through RGSADDLE_LIBRARY, which is
-    // an env toggle; naming it here keeps the selection in the config
-    // layer with every other knob. Empty leaves the test off.
+    // Selects the post-convergence index test. librgsaddle is linked,
+    // so this string is not a dlopen path. Empty leaves the test off.
+    // CLI --rgsaddle-library and RGSADDLE_LIBRARY still fill it.
     std::string rgsaddle_library;
     /// Refine the converged band maximum with order-1 P-RFO on
-    /// the true surface. Needs rgsaddle_library.
+    /// the true surface. The linked rgsaddle library runs it.
     bool rgsaddle_refine = false;
     bool use_ls_prior = true;
     /// Opt-in log-normal prior on the positive signal variance
@@ -975,9 +974,8 @@ struct GPNEBConfig {
     /// (dest search_direction + host stepPositions). InternalLbfgs
     /// stays the parity harness. RgFire is rgmin FIRE2 (dest
     /// FIRE search + host stepPositions), eOn's band default, opt-in
-    /// on the rgmin seam. Rgsaddle is rgsaddle
-    /// BandSession when rgsaddle_library loads; it does not need
-    /// rgmin.
+    /// on the rgmin seam. Rgsaddle is the linked rgsaddle
+    /// BandSession; it does not need rgmin.
     enum class BandEngineKind {
         InternalLbfgs,
         RgLbfgs,

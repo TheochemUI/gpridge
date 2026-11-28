@@ -4439,9 +4439,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         // engines and the index test read it without the flag.
         config.rgsaddle_library = env;
     }
-    // Bofill reads this before its first call. An empty string falls
-    // through to RGSADDLE_LIBRARY, then a harness that exports
-    // rgsaddle_hessian_bofill, then the capi library this build produced.
+    // Bofill reads this before its first call. The update is the linked
+    // rgsaddle_hessian_bofill; the string is not a path the process opens.
     gpr::optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
     config.rgsaddle_refine = cli.rgsaddle_refine;
     config.principled_nugget = cli.principled_nugget;
@@ -6128,8 +6127,8 @@ static int runGprn(int argc, char** argv)
         // it finished.
         if (!config.rgsaddle_library.empty() && !setup_only) {
             gpr::neb::RgsaddleClient rgsaddle;
-            if (!rgsaddle.load(config.rgsaddle_library)) {
-                std::cout << "Index test: rgsaddle not loaded ("
+            if (!rgsaddle.load()) {
+                std::cout << "Index test: rgsaddle ABI stamp rejected ("
                           << rgsaddle.lastMessage() << ")\n";
             } else if (result.path == nullptr || result.max_energy_image <= 0 ||
                        result.max_energy_image >=

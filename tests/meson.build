@@ -2291,13 +2291,6 @@ if sympy_pytest_probe.returncode() == 0
     )
 endif
 
-escape_runtime_fixture = shared_library(
-    'escape_runtime_fixture',
-    'gpr/neb/EscapeRuntimeFixture.cpp',
-    dependencies: gpr_optim_dep.partial_dependency(includes: true),
-    install: false,
-)
-test_env.set('GPR_TEST_RGSADDLE_LIBRARY', escape_runtime_fixture.full_path())
 fake_engine = shared_library(
     'fake_engine',
     'gpr/potentials/FakeEngine.cpp',
@@ -2401,42 +2394,6 @@ if not is_disabler(cpmd_engine_lib)
         timeout: 300,
     )
 endif
-rgsaddle_abi_fixtures = []
-foreach abi_minor : [13, 14]
-    abi_fixture = shared_library(
-        'rgsaddle_abi_' + abi_minor.to_string() + '_fixture',
-        'gpr/neb/RgsaddleAbiFixture.cpp',
-        dependencies: gpr_optim_dep.partial_dependency(includes: true),
-        cpp_args: ['-DGPR_TEST_RGSADDLE_ABI_MINOR=' + abi_minor.to_string()],
-        install: false,
-    )
-    rgsaddle_abi_fixtures += abi_fixture
-    test_env.set(
-        'GPR_TEST_RGSADDLE_ABI_' + abi_minor.to_string(),
-        abi_fixture.full_path(),
-    )
-endforeach
-# IRC tests dlopen librgsaddle. The headers wrap does not build it, and
-# GPR_TEST_RGSADDLE_LIBRARY is the escape fixture, which has no IRC
-# session. This target is the patched pin; the IRC test points
-# RGSADDLE_LIBRARY at it.
-cargo_bin = find_program('cargo', '/usr/local/cargo/bin/cargo', required: true)
-rgsaddle_capi = custom_target(
-    'rgsaddle-capi-cdylib',
-    output: 'librgsaddle-capi.so',
-    command: [
-        find_program('sh'),
-        '-c',
-        '"$1" build --release --features capi --manifest-path "$2" --target-dir "$3" && cp "$3/release/librgsaddle.so" "$4"',
-        'sh',
-        cargo_bin.full_path(),
-        meson.project_source_root() / 'subprojects' / 'rgsaddle-headers' / 'Cargo.toml',
-        meson.project_build_root() / 'rgsaddle-cargo',
-        '@OUTPUT@',
-    ],
-    build_always_stale: true,
-    console: true,
-)
 foreach test : test_array
     runtime_dependencies = []
     if test.get(0) in [
@@ -2448,10 +2405,6 @@ foreach test : test_array
         runtime_dependencies += fake_engine
     elif test.get(0) == 'test_engine_loader_abi'
         runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
-    elif test.get(0) == 'test_atomic_dimer'
-        runtime_dependencies += escape_runtime_fixture
-    elif test.get(0) == 'test_rgsaddle_client'
-        runtime_dependencies += rgsaddle_abi_fixtures
     endif
     test_executable = executable(
         test.get(0),
@@ -2518,21 +2471,6 @@ foreach test : test_array
     gtest_args = []
     test_case_env = test_env
     test_case_depends = runtime_dependencies
-    if test.get(0) == 'test_irc_driver'
-        # environment() returns an existing environment object unchanged, so
-        # this is a new one. RGSADDLE_LIBRARY stays off the shared test_env.
-        test_case_env = environment(test_thread_env)
-        test_case_env.set('GPR_TEST_RGSADDLE_LIBRARY',
-                          escape_runtime_fixture.full_path())
-        test_case_env.set('RGSADDLE_LIBRARY', rgsaddle_capi.full_path())
-        if conda_prefix != ''
-            test_case_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
-        endif
-        if compiler_runtime_dir != ''
-            test_case_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
-        endif
-        test_case_depends += rgsaddle_capi
-    endif
     test(
         test.get(0),
         test_executable,
@@ -2723,7 +2661,6 @@ foreach test : test_array
                 ],
                 workdir: meson.project_source_root(),
                 env: test_env,
-                depends: escape_runtime_fixture,
                 timeout: 30,
             )
         endforeach
@@ -2740,7 +2677,6 @@ foreach test : test_array
                 ],
                 workdir: meson.project_source_root(),
                 env: test_env,
-                depends: escape_runtime_fixture,
                 timeout: 120,
             )
         endforeach
@@ -2756,7 +2692,6 @@ foreach test : test_array
             ],
             workdir: meson.project_source_root(),
             env: test_env,
-            depends: escape_runtime_fixture,
             timeout: 60,
             is_parallel: false,
         )
@@ -2772,7 +2707,6 @@ foreach test : test_array
             ],
             workdir: meson.project_source_root(),
             env: test_env,
-            depends: escape_runtime_fixture,
             timeout: 60,
         )
         test(
@@ -2783,11 +2717,10 @@ foreach test : test_array
                 '4',
                 '--oversubscribe',
                 test_executable,
-                '--gtest_filter=AtomicDimerTest.AnalyticCholeskyRefinementOmitsContourVariance:AtomicDimerTest.AnalyticActiveRefinementOmitsContourVariance:AtomicDimerTest.AnalyticCholeskySpectrumSurvivesAlignedStencil:AtomicDimerTest.AnalyticActiveSpectrumSurvivesAlignedStencil:AtomicDimerTest.FlatResidualCurvatureContradictionRefitsTheFullModel:AtomicDimerTest.PhaseCurvatureContradictionRefitsTheFullModel:AtomicDimerTest.SuccessfulSurrogateEscapeConditionsEndpoint:AtomicDimerTest.SuccessfulIndexOneEscapeConditionsEndpoint:AtomicDimerTest.MeasuredFallbackConditionsCompletedSurrogatePrefit:AtomicDimerTest.HigherOrderFallbackConditionsCompletedSurrogatePrefit:AtomicDimerTest.UnavailableSurrogateEscapeRetainsUnconsumedCurvature:AtomicDimerTest.HigherOrderFallbackWithoutRuntimeConditionsPrefit:AtomicDimerTest.IdenticalSuppliedMidpointRetainsFittedModel:AtomicDimerTest.IdenticalOracleMidpointRetainsFittedModel:AtomicDimerTest.ObservationBroadcastRetainsFittedRows:AtomicDimerTest.HigherIndexCannotConvergeAfterOneRecoveryStep:AtomicDimerTest.ForceQuietStartCannotBypassHigherIndexRecovery:AtomicDimerTest.PositiveGpSecondModeDoesNotSkipMeasuredCurvature:AtomicDimerTest.PositiveRitzPairCannotHideNegativeComplement:AtomicDimerTest.ResolvedNegativeRitzPairEscapesAnUnresolvedFullStencil:AtomicDimerTest.UnresolvedComplementCannotRequestAnEscape:AtomicDimerTest.MeasuredIndexEscapeReanchorsItsTrustRegion:AtomicDimerTest.MeasuredNegativeModeEscapeUsesOracleAcceptance:AtomicDimerTest.WeakNegativeModelComplement*:AtomicDimerTest.TransportedRitzPairKeepsItsComponentwiseError:AtomicDimerTest.CenteredIndexSpectrumResolvesCubicAxisCoupling:AtomicDimerTest.HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases:AtomicDimerTest.MeasuredNegativeSubspaceStopsComplementAcquisition:AtomicDimerTest.MeasuredPositiveSubspaceStillAcquiresWholeComplement:AtomicDimerTest.MeasuredRitzResidualFindsCoupledNegativeComplement:AtomicDimerTest.RefinedPositiveComplementResolvesAnisotropicError:AtomicDimerTest.FiniteForceIndexUsesTheInputMassMetric:AtomicDimerTest.UnstableDirectionsAreRemeasuredBeforeRepeatingAnEscape:AtomicDimerTest.TransportedDirectionsCannotCertifyTheUnmeasuredComplement:AtomicDimerTest.FullStencilPrecheck*:AtomicDimerTest.HigherOrderRestartUsesThePhysicalMassMetric:AtomicDimerTest.SoftSecondModeRefinement*',
+                '--gtest_filter=AtomicDimerTest.AnalyticCholeskyRefinementOmitsContourVariance:AtomicDimerTest.AnalyticActiveRefinementOmitsContourVariance:AtomicDimerTest.AnalyticCholeskySpectrumSurvivesAlignedStencil:AtomicDimerTest.AnalyticActiveSpectrumSurvivesAlignedStencil:AtomicDimerTest.FlatResidualCurvatureContradictionRefitsTheFullModel:AtomicDimerTest.PhaseCurvatureContradictionRefitsTheFullModel:AtomicDimerTest.IdenticalSuppliedMidpointRetainsFittedModel:AtomicDimerTest.IdenticalOracleMidpointRetainsFittedModel:AtomicDimerTest.ObservationBroadcastRetainsFittedRows:AtomicDimerTest.HigherIndexCannotConvergeAfterOneRecoveryStep:AtomicDimerTest.ForceQuietStartCannotBypassHigherIndexRecovery:AtomicDimerTest.PositiveGpSecondModeDoesNotSkipMeasuredCurvature:AtomicDimerTest.PositiveRitzPairCannotHideNegativeComplement:AtomicDimerTest.ResolvedNegativeRitzPairEscapesAnUnresolvedFullStencil:AtomicDimerTest.UnresolvedComplementCannotRequestAnEscape:AtomicDimerTest.MeasuredIndexEscapeReanchorsItsTrustRegion:AtomicDimerTest.MeasuredNegativeModeEscapeUsesOracleAcceptance:AtomicDimerTest.WeakNegativeModelComplement*:AtomicDimerTest.TransportedRitzPairKeepsItsComponentwiseError:AtomicDimerTest.CenteredIndexSpectrumResolvesCubicAxisCoupling:AtomicDimerTest.HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases:AtomicDimerTest.MeasuredNegativeSubspaceStopsComplementAcquisition:AtomicDimerTest.MeasuredPositiveSubspaceStillAcquiresWholeComplement:AtomicDimerTest.MeasuredRitzResidualFindsCoupledNegativeComplement:AtomicDimerTest.RefinedPositiveComplementResolvesAnisotropicError:AtomicDimerTest.FiniteForceIndexUsesTheInputMassMetric:AtomicDimerTest.UnstableDirectionsAreRemeasuredBeforeRepeatingAnEscape:AtomicDimerTest.TransportedDirectionsCannotCertifyTheUnmeasuredComplement:AtomicDimerTest.FullStencilPrecheck*:AtomicDimerTest.SoftSecondModeRefinement*',
             ],
             workdir: meson.project_source_root(),
             env: test_env,
-            depends: escape_runtime_fixture,
             timeout: 60,
             is_parallel: false,
         )

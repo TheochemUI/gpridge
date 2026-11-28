@@ -30,8 +30,6 @@
 namespace gpr {
 namespace neb {
 
-class RgsaddleClient;
-
 /** Maximum atomic force for Cartesian systems, Euclidean norm for toy PESs. */
 double saddleForceMagnitude(const Eigen::VectorXd& gradient);
 
@@ -82,49 +80,32 @@ public:
      * interpolation.
      *
      * Better initial path than linear interpolation for molecular systems.
-     * Minimizes deviation of pairwise distances from linearly interpolated
-     * endpoint distances. Ported from eOn IDPPObjectiveFunction.
+     * The per-image seed is rgsaddle_idpp_fixed_path. collective is the
+     * alternating S-IDPP seed with the insertion stage skipped; rgsaddle
+     * has no collective entry of its own.
      *
      * @param n_atoms Number of atoms (positions.size() / 3)
-     * @param collective If true, use collective IDPP with spring forces
-     * (S-IDPP). If false, optimize each image independently.
+     * @param collective If true, relax the whole chain together.
      */
     void initializeIDPP(int n_atoms, bool collective = false);
-    /**
-     * @brief Take the per-image IDPP and the sequential IDPP seeds from a
-     * loaded rgsaddle runtime.
-     *
-     * With a client whose library has the path seeds, initializeIDPP
-     * (per-image), initializeSIDPP and initializeSIDPPGeodesic call
-     * rgsaddle_idpp_fixed_path, rgsaddle_sidpp_alternating_path and
-     * rgsaddle_sidpp_alternating_inverse_distance_path with the settings
-     * of the routines in IDPP.h. nullptr restores those routines. The
-     * client must outlive the initialize calls.
-     */
-    void setSeedRuntime(RgsaddleClient* client)
-    {
-        seed_runtime_ = client;
-    }
     void initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
                         bool collective = false);
 
     /**
      * @brief Initialize via Sequential IDPP (SIDPP).
-     * Images placed one by one with collective IDPP relaxation
-     * between insertions. See sidppInterpolation in IDPP.h.
+     * rgsaddle_sidpp_alternating_path. The spring on that call is the
+     * unit IDPP spring, not the physical NEB spring.
      */
     void initializeSIDPP(int n_atoms, double alpha = 0.33);
     void initializeSIDPP(int n_atoms, const std::vector<char>& moving_atoms,
                          double alpha = 0.33);
 
     /**
-     * @brief Initialize via Geodesic-SIDPP (Zhu-Thompson-Martinez 2019).
-     * Same sequential-insertion pattern as initializeSIDPP, but the
-     * per-image distance-target interpolation uses inverse-distance
-     * coordinates so close bonded pairs stay close for a larger fraction
-     * of the chain index. Better suited to bond breaking / forming
-     * reactions where linear-distance interpolation overshoots to
-     * non-bonded geometries mid-chain.
+     * @brief Initialize via inverse-distance S-IDPP.
+     * rgsaddle_sidpp_alternating_inverse_distance_path. This is the
+     * --sidpp-geodesic blend (close pairs stay close longer). It is not
+     * rgsaddle_geodesic_path, which minimises a redundant-coordinate
+     * length and needs a chart.
      */
     void initializeSIDPPGeodesic(int n_atoms, double alpha = 0.33);
     void initializeSIDPPGeodesic(int n_atoms,
@@ -657,8 +638,7 @@ private:
     double posterior_variance_threshold_ =
         std::numeric_limits<double>::infinity();
     double spring_constant_;  // k_max for the energy-weighted spring
-    RgsaddleClient* seed_runtime_ = nullptr;
-    enum class RuntimeSeed { Idpp, Sidpp, SidppInverseDistance };
+    enum class RuntimeSeed { Idpp, Collective, Sidpp, SidppInverseDistance };
     // True when the runtime wrote the interior images.
     bool seedFromRuntime(RuntimeSeed kind, int n_atoms,
                          const std::vector<char>& moving_atoms, double alpha);

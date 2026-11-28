@@ -100,12 +100,21 @@ void expectBranch(const gpr::irc::IRCBranch& branch, double cart_step,
     EXPECT_NEAR(branch.final_energy, branch.path.back().energy, 0.0);
 }
 
-struct RestoreLibrary {
+struct RestoreEnv {
+    const char* name;
     std::string value;
     bool had = false;
-    ~RestoreLibrary()
+    explicit RestoreEnv(const char* name) : name(name)
     {
-        if (had) setenv("RGSADDLE_LIBRARY", value.c_str(), 1);
+        if (const char* saved = std::getenv(name)) {
+            had = true;
+            value = saved;
+        }
+        unsetenv(name);
+    }
+    ~RestoreEnv()
+    {
+        if (had) setenv(name, value.c_str(), 1);
     }
 };
 
@@ -212,33 +221,18 @@ TEST(IRCDriverTest, MorokumaExtendedGrowsStepOnConcaveReactionCoordinate)
               fixed.forward.path.back().cumulative_arc);
 }
 
-TEST(IRCDriverTest, MissingRgsaddleThrows)
+TEST(IRCDriverTest, UnsetLibraryUsesTheLinkedRuntime)
 {
-    const char* saved = std::getenv("RGSADDLE_LIBRARY");
-    RestoreLibrary restore;
-    restore.had = saved != nullptr;
-    if (saved != nullptr) restore.value = saved;
-    unsetenv("RGSADDLE_LIBRARY");
+    const RestoreEnv library("RGSADDLE_LIBRARY");
+    const RestoreEnv test_library("GPR_TEST_RGSADDLE_LIBRARY");
+    (void)library;
+    (void)test_library;
 
     Eigen::VectorXd masses(1);
     masses << 1.0;
-    gpr::irc::IRCDriver driver(saddleEnergyGradient, masses);
-    Eigen::VectorXd saddle = Eigen::VectorXd::Zero(3);
-    Eigen::MatrixXd hessian = Eigen::MatrixXd::Identity(3, 3);
-    hessian(0, 0) = -1.0;
-    try {
-        const gpr::irc::IRCResult result = driver.run(saddle, hessian);
-        FAIL() << "run returned a path of "
-               << result.forward.path.size() + result.reverse.path.size()
-               << " samples without rgsaddle";
-    } catch (const std::runtime_error& ex) {
-        const std::string message = ex.what();
-        EXPECT_NE(message.find("rgsaddle"), std::string::npos) << message;
-        EXPECT_NE(message.find("RGSADDLE_LIBRARY"), std::string::npos)
-            << message;
-        EXPECT_NE(message.find("does not fall back"), std::string::npos)
-            << message;
-    }
+    const gpr::irc::IRCResult result = runQuadratic(masses);
+    expectBranch(result.forward, 0.1, 1.0);
+    expectBranch(result.reverse, 0.1, -1.0);
 }
 
 TEST(IRCDriverTest, UnitMassBothDirectionsFollowTheFixedMorokumaStep)

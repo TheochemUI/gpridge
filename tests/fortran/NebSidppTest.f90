@@ -47,33 +47,34 @@ program neb_sidpp_test
        0.5612310241546865d0, 0.0d0, 0.0d0, &
        0.75d0, -0.95d0, 0.35d0]
 
+  ! Linked rgsaddle path (L-BFGS per image, quick-min S-IDPP).
   real(c_double), parameter :: idpp_atom2(3, n_interior) = reshape([ &
-      -0.549425849352d0,  0.871796539834d0, 0.252362156268d0, &
-      -0.276747231380d0,  0.735240789065d0, 0.503059487255d0, &
-      -0.005276116288d0,  0.000000000000d0, 0.874271888949d0, &
-       0.271201572763d0, -0.682443989795d0, 0.610607780343d0, &
-       0.543413045257d0, -0.847656360236d0, 0.423828180118d0], [3, n_interior])
+      -0.559626833787d0,  0.877383423003d0, 0.253979411922d0, &
+      -0.279735913464d0,  0.738696003525d0, 0.505423581360d0, &
+      -0.005923784633d0,  0.000000000000d0, 0.880371980972d0, &
+       0.282131138220d0, -0.686752396341d0, 0.614462670411d0, &
+       0.550785788406d0, -0.851515872081d0, 0.425757936040d0], [3, n_interior])
   real(c_double), parameter :: idpp_energies(n_interior) = [ &
-      -2.307739917090d0, -2.326913156400d0, -2.246670310989d0, &
-      -2.267492929418d0, -2.308091365361d0]
+      -2.299646074310d0, -2.314683112288d0, -2.210720068513d0, &
+      -2.239832452427d0, -2.292120404370d0]
 
   real(c_double), parameter :: sidpp_atom2(3, n_interior) = reshape([ &
-      -0.464952547752d0,  0.797255807189d0, 0.439981072727d0, &
-      -0.187315733319d0,  0.509432492205d0, 0.710275479271d0, &
-       0.091166939153d0,  0.121016409512d0, 0.865368899772d0, &
-       0.352959293011d0, -0.305998493898d0, 0.855910845991d0, &
-       0.578115648024d0, -0.691217067436d0, 0.671661445087d0], [3, n_interior])
+      -0.467124053524d0,  0.798253853382d0, 0.443868271495d0, &
+      -0.185200803395d0,  0.510718654303d0, 0.710951416987d0, &
+       0.099028323748d0,  0.124153818814d0, 0.864463092135d0, &
+       0.367322073223d0, -0.302009414395d0, 0.857549329518d0, &
+       0.592868863864d0, -0.689795646494d0, 0.675217579019d0], [3, n_interior])
   real(c_double), parameter :: sidpp_energies(n_interior) = [ &
-      -2.252352126975d0, -2.292865219533d0, -2.219091476015d0, &
-      -2.240829625281d0, -2.270918467960d0]
+      -2.255219563413d0, -2.289674751294d0, -2.216796247043d0, &
+      -2.233275848774d0, -2.267294673024d0]
 
   real(c_double), parameter :: linear_mid_energy = 2615.453971743676d0
-  real(c_double), parameter :: sidpp_vs_idpp_linf = 0.376445495897d0
-  real(c_double), parameter :: sidpp_vs_idpp_l2 = 0.890717601899d0
-  real(c_double), parameter :: sidpp_vs_linear_linf = 0.615368899772d0
-  real(c_double), parameter :: sidpp_vs_linear_l2 = 1.407978599556d0
-  real(c_double), parameter :: idpp_vs_linear_linf = 0.624271888949d0
-  real(c_double), parameter :: idpp_vs_linear_l2 = 1.240962135742d0
+  real(c_double), parameter :: sidpp_vs_idpp_linf = 0.384742981946d0
+  real(c_double), parameter :: sidpp_vs_idpp_l2 = 0.911689850663d0
+  real(c_double), parameter :: sidpp_vs_linear_linf = 0.614463092135d0
+  real(c_double), parameter :: sidpp_vs_linear_l2 = 1.416346023040d0
+  real(c_double), parameter :: idpp_vs_linear_linf = 0.630371980972d0
+  real(c_double), parameter :: idpp_vs_linear_l2 = 1.255828072227d0
 
   type(NEBConfig) :: cfg
   type(AtomsConfig) :: atoms

@@ -1,0 +1,15 @@
+[wrap-git]
+directory = rgsaddle
+url = https://github.com/OmniPotentRPC/rgsaddle.git
+# develop pin. The parent cargo-builds this revision with --features capi
+# and links the shared library. The checkout's own meson file installs
+# headers only; it does not build the runtime.
+revision = e75745f73d75297dcf7ec96d1aacaac17ed294d2
+depth = 1
+# ABI minor 72: adaptive Morokuma lengths and rgsaddle_irc_set_lengths.
+# The same patch the IRC kit applied to the headers checkout. This wrap
+# cargo-builds the patched pin and links it.
+diff_files = rgsaddle/irc-controls.patch
+
+[provide]
+dependency_names = rgsaddle, rgsaddle-headers
