@@ -110,7 +110,10 @@ public:
     ///
     /// Returns false and leaves x untouched when the direction is
     /// unusable, so the caller falls back rather than propagating a
-    /// non-finite geometry.
+    /// non-finite geometry. A refusal after this call pushed a pair
+    /// forgets the whole session: rgmin cannot pop a single pair, so every
+    /// stored pair and the previous-point anchor are cleared and the next
+    /// step starts from empty memory.
     ///
     /// `objective` names the function `gradient` belongs to. When it differs
     /// from the objective of the previous step the curvature history is
@@ -130,8 +133,13 @@ public:
 
         // The pair from the caller's own previous outer. Recording it
         // here rather than letting the session evaluate for it is what
-        // keeps a frozen gradient from writing y = 0.
-        if (have_previous_) {
+        // keeps a frozen gradient from writing y = 0. A step that is
+        // not applied forgets the whole session: every stored pair is
+        // cleared, not only the pair just pushed, and the previous-point
+        // anchor is cleared with them. Otherwise a retry pushes the
+        // same (s, y) and two-loops a step the caller did not take.
+        const bool pushed_pair = have_previous_;
+        if (pushed_pair) {
             const Eigen::VectorXd s_vec = x - previous_x_;
             const Eigen::VectorXd y_vec = gradient - previous_g_;
             rgmin_solver_push_pair(solver_, s_vec.data(), y_vec.data(), n);
@@ -140,10 +148,15 @@ public:
             }
         }
 
+        const auto refuse = [&]() {
+            if (pushed_pair) forget();
+            return false;
+        };
+
         Eigen::VectorXd direction(x.size());
         const rgmin_status_t st = rgmin_solver_search_direction(
             solver_, gradient.data(), direction.data(), n);
-        if (st != RGMIN_SUCCESS || !direction.allFinite()) return false;
+        if (st != RGMIN_SUCCESS || !direction.allFinite()) return refuse();
 
         if (rgmin_solver_pair_count(solver_) == 0) direction *= empty_scale;
 
@@ -151,18 +164,22 @@ public:
         // has an infinite length. The length itself is finite; the sum
         // with x is what can overflow.
         const double length = direction.stableNorm();
-        if (!std::isfinite(length) || !(length > 0.0)) return false;
+        if (!std::isfinite(length) || !(length > 0.0)) return refuse();
         if (max_move > 0.0 && length > max_move) {
             direction *= max_move / length;
         }
+
+        // Finite addends can still overflow. Refuse before x or the
+        // anchor is written, so the caller keeps the point it offered.
+        const Eigen::VectorXd stepped = x + direction;
+        if (!stepped.allFinite()) return refuse();
 
         previous_x_ = x;
         previous_g_ = gradient;
         previous_objective_ = objective;
         have_previous_ = true;
-
-        x += direction;
-        return x.allFinite();
+        x = stepped;
+        return true;
     }
 
 private:
