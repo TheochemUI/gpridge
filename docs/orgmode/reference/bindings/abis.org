@@ -79,16 +79,14 @@ gpr_optim.check_abi()
 | readcon-core     | =.con= input and output                                         | header and loaded stamps at start                                          |
 | readcon-db       | observation archive (LMDB-backed CON frames), dimer trace corpus | header and loaded stamps at start                                          |
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |
-| rgsaddle         | band and saddle sessions, the index-1 test of a converged saddle | major 1, minor 15 or later at compile time and when the library is opened  |
+| rgsaddle         | band and saddle sessions, the index-1 test of a converged saddle | major 1, minor 71 or later; the library is linked at build time             |
 | anneal, minimage | box-ensemble stage, minimum-image distances                    | through their C headers (=anneal-core.h=, the =mi_*= functions)            |
 
 The libraries are Meson subprojects pinned in =subprojects/*.wrap=. rgsaddle
-differs from the others: only its headers are built in, and the library is
-opened with =dlopen= when =gprn --rgsaddle-library FILE= or the
-=RGSADDLE_LIBRARY= environment variable names it. A mismatch at start ends
-the run with exit status 2, on every MPI rank, with
-=[startup] abi-error= and both stamps on standard error, before any
-collective call.
+is linked (ABI major 1, minor 71 or later). =RgsaddleClient::load= checks
+that stamp and does not open a file. =gprn --rgsaddle-library= and
+=RGSADDLE_LIBRARY= select the index test; they are not a path the process
+opens.
 
 ** Rust crate
 
