@@ -76,6 +76,28 @@ def _slice_indexes(index: Any, n: int) -> range:
     raise TypeError(f"unsupported index {index!r}")
 
 
+def without_empty_periodic_axes(atoms: Any) -> Any:
+    """Clear periodicity along cell vectors of zero length, in place.
+
+    A ``.con`` file stores a gas-phase molecule with a zero box and no
+    periodicity flags, and :meth:`readcon.ConFrame.to_ase` reports such a
+    frame periodic along all three axes. A zero lattice vector repeats
+    nothing; left periodic, it changes ASE neighbour lists. Returns ``atoms``.
+    """
+    import numpy as np
+
+    pbc = np.asarray(atoms.pbc, dtype=bool)
+    lengths = np.linalg.norm(np.asarray(atoms.cell), axis=1)
+    if np.any(pbc & (lengths == 0)):
+        atoms.pbc = pbc & (lengths > 0)
+    return atoms
+
+
+def atoms_from_frame(frame: Any) -> Any:
+    """:meth:`readcon.ConFrame.to_ase`, non-periodic along zero cell vectors."""
+    return without_empty_periodic_axes(frame.to_ase())
+
+
 def read_readcon_con(filename: Any, index: Any = -1, **kwargs: Any) -> Iterator[Any]:
     """ASE hook for ``format='readcon-con'``. Yields one Atoms per frame."""
     import readcon
@@ -84,7 +106,7 @@ def read_readcon_con(filename: Any, index: Any = -1, **kwargs: Any) -> Iterator[
     path = os.fspath(filename)
     traj = readcon.ConTrajectory(path, write_index=False)
     for frame_index in _slice_indexes(index, len(traj)):
-        yield traj[frame_index].to_ase()
+        yield atoms_from_frame(traj[frame_index])
 
 
 def read_atoms(path: Any, index: Any = -1) -> Any:
@@ -92,7 +114,12 @@ def read_atoms(path: Any, index: Any = -1) -> Any:
     ensure_readcon_format()
     from ase.io import read
 
-    return read(os.fspath(path), index=index, format="readcon-con")
+    # The ase-readcon plugin, when installed, reads this format instead of
+    # read_readcon_con, so the result is corrected here as well.
+    result = read(os.fspath(path), index=index, format="readcon-con")
+    if isinstance(result, list):
+        return [without_empty_periodic_axes(atoms) for atoms in result]
+    return without_empty_periodic_axes(result)
 
 
 def read_frame_atoms(path: Any, index: int = 0) -> Any:
@@ -106,13 +133,13 @@ def read_frame_atoms(path: Any, index: int = 0) -> Any:
     path = os.fspath(path)
     index = int(index)
     if index < 0:
-        return readcon.ConTrajectory(path, write_index=False)[index].to_ase()
+        return atoms_from_frame(readcon.ConTrajectory(path, write_index=False)[index])
     frames = readcon.iter_con(path, stream=True)
     skipped = frames.skip(index) if index else 0
     frame = next(frames, None)
     if frame is None or skipped < index:
         raise IndexError(index)
-    return frame.to_ase()
+    return atoms_from_frame(frame)
 
 
 def iter_frames(path: Any) -> Any:
@@ -130,7 +157,7 @@ def read_structure(path: Any, index: Any = -1) -> Any:
     import readcon
 
     frames = readcon.read_chemfiles(path)
-    atoms = [frame.to_ase() for frame in frames]
+    atoms = [atoms_from_frame(frame) for frame in frames]
     chosen = list(_slice_indexes(index, len(atoms)))
     selected = [atoms[i] for i in chosen]
     if isinstance(index, int) or index is None or index == -1:
