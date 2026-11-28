@@ -51,12 +51,18 @@ int evaluate(RgpotEnginePot* pot, long n, const double* x, double* f, double* e)
     double energy = 0.0;
     for (long i = 0; i < 3 * n; ++i) {
         energy += 0.5 * pot->k * x[i] * x[i];
-        f[i] = -pot->k * x[i];
+        if (f != nullptr) f[i] = -pot->k * x[i];
     }
-    *e = energy;
+    if (e != nullptr) *e = energy;
     ++pot->state;
     return 0;
 }
+
+// The host batch passes scratch, or nullptr when the caller pointer is
+// null. Tests read this record; a numeric comparison cannot see which.
+double* g_last_batch_forces = nullptr;
+double* g_last_batch_energies = nullptr;
+const double* g_last_batch_boxes = nullptr;
 
 double reportedVariance(const RgpotEnginePot* pot, long n, const double* x)
 {
@@ -123,18 +129,30 @@ int rgpot_engine_force(RgpotEnginePot* pot, long n, const double* x, const int*,
 
 int rgpot_engine_force_batch(RgpotEnginePot* pot, long systems, long n,
                              const double* x, const int*, double* f, double* e,
-                             double* variances, const double*,
+                             double* variances, const double* boxes,
                              rgpot_engine_coord_transform, void*)
 {
+    g_last_batch_forces = f;
+    g_last_batch_energies = e;
+    g_last_batch_boxes = boxes;
     for (long s = 0; s < systems; ++s) {
-        const int status =
-            evaluate(pot, n, x + 3 * n * s, f + 3 * n * s, e + s);
+        double* forces = f != nullptr ? f + 3 * n * s : nullptr;
+        double* energy = e != nullptr ? e + s : nullptr;
+        const int status = evaluate(pot, n, x + 3 * n * s, forces, energy);
         if (status != 0) return status;
         if (variances != nullptr) {
             variances[s] = reportedVariance(pot, n, x + 3 * n * s);
         }
     }
     return 0;
+}
+
+void rgpot_fake_last_batch_pointers(double** forces, double** energies,
+                                    const double** boxes)
+{
+    if (forces != nullptr) *forces = g_last_batch_forces;
+    if (energies != nullptr) *energies = g_last_batch_energies;
+    if (boxes != nullptr) *boxes = g_last_batch_boxes;
 }
 
 unsigned long long rgpot_engine_model_state(const RgpotEnginePot* pot)

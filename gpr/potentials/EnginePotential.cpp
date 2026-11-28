@@ -851,14 +851,21 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
             }
             // Publish nothing until every system validates. The engine
             // writes forces and energies as it goes, and a later invalid
-            // variance must leave the caller buffers as they were.
+            // variance must leave the caller buffers as they were. A null
+            // caller pointer is not a caller buffer: scratch exists only
+            // for a pointer the caller passed, and nullptr is forwarded,
+            // as the single call does.
             const std::size_t dof = static_cast<std::size_t>(n) * 3;
-            std::vector<double> scratch_forces(systems * dof);
-            std::vector<double> scratch_energies(systems);
+            std::vector<double> scratch_forces;
+            std::vector<double> scratch_energies;
+            if (forces != nullptr) scratch_forces.resize(systems * dof);
+            if (energies != nullptr) scratch_energies.resize(systems);
             std::vector<double> variances(systems);
             const int status = engine->forceBatch(
                 static_cast<long>(systems), n, positions, atomic_nrs,
-                engine_boxes, scratch_forces.data(), scratch_energies.data(),
+                engine_boxes,
+                forces != nullptr ? scratch_forces.data() : nullptr,
+                energies != nullptr ? scratch_energies.data() : nullptr,
                 variances.data());
             if (status != 0) {
                 throw EngineError(engine->library(), status,
