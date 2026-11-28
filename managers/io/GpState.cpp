@@ -267,7 +267,15 @@ ParsedNpy parseNpy(const std::vector<unsigned char>& bytes,
         header.substr(shape_at + 1, shape_end - shape_at - 1));
     for (std::string token; std::getline(shape_text, token, ',');) {
         if (token.find_first_not_of(" \t") == std::string::npos) continue;
-        parsed.shape.push_back(static_cast<Eigen::Index>(std::stoll(token)));
+        long long raw = 0;
+        try {
+            raw = std::stoll(token);
+        } catch (const std::out_of_range&) {
+            throw std::runtime_error(name + " shape overflows");
+        }
+        if (raw > std::numeric_limits<Eigen::Index>::max())
+            throw std::runtime_error(name + " shape overflows");
+        parsed.shape.push_back(static_cast<Eigen::Index>(raw));
     }
     std::size_t count = 1;
     for (const auto dim: parsed.shape) {
@@ -278,11 +286,16 @@ ParsedNpy parseNpy(const std::vector<unsigned char>& bytes,
             throw std::runtime_error(name + " shape overflows");
         count *= wide;
     }
+    if (count >
+        static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max()))
+        throw std::runtime_error(name + " shape overflows");
     const std::size_t width = parsed.descr == "<f8" || parsed.descr == "<i8"
                                   ? 8
                                   : (parsed.descr == "|u1" ? 1 : 0);
     if (width == 0)
         throw std::runtime_error(name + " has descr " + parsed.descr);
+    if (count > std::numeric_limits<std::size_t>::max() / width)
+        throw std::runtime_error(name + " shape overflows");
     parsed.nbytes = count * width;
     parsed.data = bytes.data() + 10 + header_len;
     if (10 + header_len + parsed.nbytes != bytes.size())
