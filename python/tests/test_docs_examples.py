@@ -134,6 +134,11 @@ def test_doxygen_header_comments_avoid_rst_substitutions():
     rst_substitution = re.compile(
         r"""(?<![^\s\-:/'"<(\[{])\|(?!\|)(?:[^\s|\n]|[^\s|\n][^|\n]*[^\s|\n])\|(?!\|)(?=$|[\s\-.,:;!?\\/'"\)\]\}>^])"""
     )
+    # docutils does not end a substitution at a bar followed by another bar,
+    # so `|L||L^T|` is one reference named L||L^T. `||norm||` does not match.
+    rst_adjacent = re.compile(
+        r"""(?<![^\s\-:/'"<(\[{])\|(?!\|)[^\s|\n][^|\n]*\|(?:\|[^\s|\n][^|\n]*)+\|(?!\|)(?=$|[\s\-.,:;!?\\/'"\)\]\}>^])"""
+    )
 
     def _blank(match: re.Match[str]) -> str:
         return re.sub(r"[^\n]", " ", match.group(0))
@@ -145,10 +150,11 @@ def test_doxygen_header_comments_avoid_rst_substitutions():
         text = header.read_text(encoding="utf-8")
         for comment in dox_comment.finditer(text):
             cleaned = markdown_table_row.sub(_blank, inline_verbatim.sub(_blank, comment.group(0)))
-            for match in rst_substitution.finditer(cleaned):
-                line = text.count("\n", 0, comment.start() + match.start()) + 1
-                rel = header.relative_to(ROOT)
-                findings.append(f"{rel}:{line}: {match.group(0)}")
+            for pattern in (rst_substitution, rst_adjacent):
+                for match in pattern.finditer(cleaned):
+                    line = text.count("\n", 0, comment.start() + match.start()) + 1
+                    rel = header.relative_to(ROOT)
+                    findings.append(f"{rel}:{line}: {match.group(0)}")
 
     assert not findings, (
         "Doxygen comments contain reST substitution syntax (write abs(...) or norm(...) instead): "
