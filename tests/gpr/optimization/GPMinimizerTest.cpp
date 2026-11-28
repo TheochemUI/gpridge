@@ -443,9 +443,13 @@ TEST(SecantCurvatureTest, SeedFollowsTheCurrentSignOnly)
     EXPECT_NEAR(against.direction(1), -1.0, 1.0e-12);
 }
 
-TEST(SecantCurvatureTest, NegativeModeResolutionHasNoUnits)
+// SR1's 1e-12 floor is absolute. Above it, this saddle's negative mode
+// still resolves when the Hessian and the gradient share a scale. At the
+// floor, |δ·s| does not clear 1e-12, the pair is not stored, and there is
+// no seed. 807abdcc accepted that pair: its check was sqrt(eps), not 1e-12.
+TEST(SecantCurvatureTest, NegativeModeResolutionClearsTheAbsoluteFloor)
 {
-    for (const double unit: {1.0e-12, 1.0e-6, 1.0, 1.0e6, 1.0e12}) {
+    for (const double unit: {1.0e-6, 1.0, 1.0e6, 1.0e12}) {
         SCOPED_TRACE(unit);
         const Eigen::Matrix2d exact = unit * kSkewSaddle;
         const gpr::optim::SecantHessian secant =
@@ -455,6 +459,17 @@ TEST(SecantCurvatureTest, NegativeModeResolutionHasNoUnits)
             gpr::optim::secantSeedDirection(secant, Eigen::Vector2d(0.3, 0.9));
         EXPECT_EQ(seed.status, gpr::optim::SecantSeedStatus::Seeded);
     }
+
+    gpr::optim::SecantHessian skipped(gpr::optim::SecantHessianMethod::SR1);
+    const Eigen::Matrix2d at_floor = 1.0e-12 * kSkewSaddle;
+    Eigen::Vector2d position = Eigen::Vector2d::Zero();
+    EXPECT_FALSE(skipped.observe(position, at_floor * position));
+    position += Eigen::Vector2d(1.0, 0.0);
+    EXPECT_FALSE(skipped.observe(position, at_floor * position));
+    EXPECT_EQ(skipped.pairs(), 0u);
+    const auto refused =
+        gpr::optim::secantSeedDirection(skipped, Eigen::Vector2d(0.3, 0.9));
+    EXPECT_EQ(refused.status, gpr::optim::SecantSeedStatus::NoAcceptedPair);
 }
 
 TEST(SecantCurvatureTest, WithoutNegativeCurvatureTheDirectionIsKept)
@@ -807,8 +822,9 @@ TEST(SecantHessianTest, BfgsStillRefusesCurvatureBelowRoundoff)
 
 // Positions and gradients of a pair sequence with every kind of decision in
 // it: two resolved pairs, a pair whose gradient change is nearly orthogonal to
-// its step (refused by BFGS), a pair on a repeated relation, and a pair
-// along a falling gradient.
+// its step (accepted by BFGS at unit scale, because y·s clears 1e-12, and
+// refused when a smaller length drops that product to the floor), a pair on
+// a repeated relation, and a pair along a falling gradient.
 struct SecantTrace {
     std::vector<Eigen::VectorXd> positions;
     std::vector<Eigen::VectorXd> gradients;
@@ -843,9 +859,10 @@ std::vector<bool> decisionsOn(gpr::optim::SecantHessian& secant,
 
 // `rgmin_bfgs_hessian_update` refuses a pair unless both y·s and
 // |sᵀ B s| exceed 1e-12. That floor is absolute, so a BFGS accept/refuse
-// decision changes when length and gradient units change. SR1 and Bofill
-// keep a relative resolution and stay in
-// DecisionsAndEstimateDoNotDependOnTheUnits.
+// decision changes when length and gradient units change. SR1 uses
+// `rgmin_sr1_hessian_update`, whose 1e-12 floor is absolute too, so it is
+// not in DecisionsAndEstimateDoNotDependOnTheUnits. Bofill keeps a
+// relative resolution and stays in that test.
 TEST(SecantHessianTest, BfgsFollowsRgminAbsoluteCurvature)
 {
     const SecantTrace trace = skewTrace();
@@ -935,11 +952,64 @@ TEST(SecantHessianTest, BfgsSkippedPairDoesNotAdvanceTheReference)
 }
 #endif
 
+// The local SR1 check on 807abdcc accepts a parallel pair whose |δᵀs| is
+// 5e-13, because that product clears sqrt(eps) ‖δ‖ ‖s‖. rgmin skips it:
+// |δᵀs| <= 1e-12. The same library writes a pair whose cosine sits between
+// 1e-8 and sqrt(eps); the local check refuses that pair.
+TEST(SecantHessianTest, Sr1FollowsRgminSkip)
+{
+    Eigen::MatrixXd matrix = Eigen::MatrixXd::Identity(2, 2);
+    const Eigen::Vector2d step(1.0, 0.0);
+    const Eigen::Vector2d below_floor(1.0 + 5.0e-13, 0.0);
+    const Eigen::MatrixXd before = matrix;
+    EXPECT_FALSE(gpr::optim::SecantHessian::update(
+        matrix, gpr::optim::SecantHessianMethod::SR1, step, below_floor));
+    EXPECT_TRUE(matrix.isApprox(before, 0.0));
+
+    // The first stored SR1 matrix is zero, so the absolute floor is on
+    // y·s itself. 1e-13 is under 1e-12 and above the old sqrt(eps) check.
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::SR1);
+    const Eigen::Vector2d origin = Eigen::Vector2d::Zero();
+    ASSERT_FALSE(secant.observe(origin, origin));
+    EXPECT_FALSE(secant.observe(step, Eigen::Vector2d(1.0e-13, 0.0)));
+    EXPECT_EQ(secant.pairs(), 0u);
+    EXPECT_TRUE(secant.referencePosition().isApprox(origin, 0.0));
+
+    Eigen::MatrixXd written = Eigen::MatrixXd::Zero(2, 2);
+    const Eigen::Vector2d wide_step(1.0, 0.0);
+    const Eigen::Vector2d between(1.2e-8, 1.0);
+    EXPECT_TRUE(gpr::optim::SecantHessian::update(
+        written, gpr::optim::SecantHessianMethod::SR1, wide_step, between));
+    EXPECT_FALSE(written.isZero(0.0));
+
+    Eigen::MatrixXd orthogonal = Eigen::MatrixXd::Zero(2, 2);
+    const Eigen::Vector2d nearly(1.0e-9, 1.0);
+    EXPECT_FALSE(gpr::optim::SecantHessian::update(
+        orthogonal, gpr::optim::SecantHessianMethod::SR1, wide_step, nearly));
+    EXPECT_TRUE(orthogonal.isZero(0.0));
+}
+
+#if defined(USE_RGMIN) && defined(GPR_RGMIN_SR1_HESSIAN)
+#include <rgmin.h>
+
+TEST(SecantHessianTest, Sr1AbsoluteFloorReturnsSkippedAndDoesNotWrite)
+{
+    std::vector<double> hessian(4, 0.0);
+    hessian[0] = 1.0;
+    hessian[3] = 1.0;
+    const double step[2] = {1.0, 0.0};
+    const double gradient[2] = {1.0 + 5.0e-13, 0.0};
+    const std::vector<double> before = hessian;
+    EXPECT_EQ(rgmin_sr1_hessian_update(2, hessian.data(), step, gradient),
+              RGMIN_HESSIAN_UPDATE_SKIPPED);
+    EXPECT_EQ(hessian, before);
+}
+#endif
+
 TEST(SecantHessianTest, DecisionsAndEstimateDoNotDependOnTheUnits)
 {
     const SecantTrace trace = skewTrace();
-    for (const auto method: {gpr::optim::SecantHessianMethod::SR1,
-                             gpr::optim::SecantHessianMethod::Bofill}) {
+    for (const auto method: {gpr::optim::SecantHessianMethod::Bofill}) {
         SCOPED_TRACE(static_cast<int>(method));
         gpr::optim::SecantHessian reference(method);
         const std::vector<bool> expected =

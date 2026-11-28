@@ -21,10 +21,10 @@
 /// adds rgmin_lbfgs_pairs_push_rho, which LBFGS.cpp uses to preserve the
 /// caller-computed reciprocal curvature.
 ///
-/// rgmin_bfgs_hessian_update is not part of minor 43, and minor 52's
-/// changelog does not include it. has_header_symbol is the gate until
-/// Saddle tags the minor that adds the export. This floor must move to
-/// that minor once the tag exists.
+/// rgmin_bfgs_hessian_update and rgmin_sr1_hessian_update are not part of
+/// minor 43, and minor 52's changelog does not include them.
+/// has_header_symbol is the gate until Saddle tags the minor that adds
+/// the exports. This floor must move to that minor once the tag exists.
 #define GPR_RGMIN_ABI_MIN_MINOR 43
 
 static_assert(RGMIN_ABI_VERSION_MAJOR == GPR_RGMIN_ABI_MAJOR,

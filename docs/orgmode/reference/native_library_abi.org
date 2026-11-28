@@ -31,12 +31,20 @@ GPRidge calls the rgmin C ABI of one major version and needs a minimum minor.
 The source file states why that minor is the floor. Minor 43 declares
 =rgmin_lbfgs_pairs_push_rho=, which =gpr/optimization/LBFGS.cpp= calls to
 preserve the caller-computed reciprocal curvature. =rgmin_bfgs_hessian_update=
-is the BFGS Hessian update gpridge calls. It is not in minor 43, and the
-changelog of the pinned minor 52 does not list it. Meson turns the call on
-with =has_header_symbol= until Saddle tags the minor that adds the export.
+is the BFGS Hessian update gpridge calls, and =rgmin_sr1_hessian_update= is
+the SR1 update. Neither is in minor 43, and the changelog of the pinned
+minor 52 does not list them. Meson turns each call on with
+=has_header_symbol= until Saddle tags the minor that adds the export.
 =GPR_RGMIN_ABI_MIN_MINOR= must require that minor once the tag exists. A
 skipped update returns =RGMIN_HESSIAN_UPDATE_SKIPPED=. Callers compare
-that name. The revision pinned in
+that name. Upstream reserves 7 for =RGMIN_NOT_CONVERGED=, so the carried
+name is 8. BFGS skips when =y·s= or =|sᵀ B s|= is at most 1e-12. SR1 skips
+when an entry of =s= or =y= is non-finite, when =δ·s= is non-finite, when
+=|δᵀs|= is at most 1e-12, or when =|δᵀs|= is below =1e-8 ‖δ‖ ‖s‖=. =δ·s= is
+the ndarray dot. A repeated BFGS
+relation can still be accepted when a pair is already stored, the residual
+is inside the relative resolution, and =y·s= is positive, without calling
+the library. The revision pinned in
 =subprojects/rgmin.wrap= declares its own minor and layout revision in
 =subprojects/rgmin/include/rgmin.h=, which Meson fetches with the wrap. That
 header is the one source of both numbers, so this page does not copy them;
