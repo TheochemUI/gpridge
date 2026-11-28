@@ -90,6 +90,20 @@ struct LaterImageThrowCallable {
     }
 };
 
+// A callable with no forceBatch. `calls` counts entries so a rejected
+// count can be shown not to evaluate.
+struct CallCountRgPot {
+    int* calls = nullptr;
+
+    std::pair<double, rgpot::types::AtomMatrix> operator()(
+        const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
+        const std::array<std::array<double, 3>, 3>&) const
+    {
+        if (calls != nullptr) ++(*calls);
+        return {3.5, constantForces(positions.rows(), 2.0)};
+    }
+};
+
 struct InvalidVarianceRgPot {
     explicit InvalidVarianceRgPot(const double variance)
         : variance(variance) { }
@@ -420,6 +434,100 @@ TEST(PotentialWrapperTest, LaterCallableImageThrowLeavesBatchOutputsUntouched)
         EXPECT_DOUBLE_EQ(value, kForce);
     for (const double value: energy)
         EXPECT_DOUBLE_EQ(value, kEnergy);
+}
+
+TEST(PotentialWrapperTest, CallableBatchNullEnergyLeavesForcesPublished)
+{
+    auto wrapper =
+        pot::PotentialWrapper::from_rgpot(std::make_shared<PairRgPot>());
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    ASSERT_FALSE(wrapper.hasForceBatchWithUncertainty());
+    const double positions[6] = {1, 2, 3, 4, 5, 6};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    double forces[6];
+    std::fill_n(forces, 6, -17.0);
+    EXPECT_NO_THROW(
+        wrapper.forceBatch(1, 2, positions, types, forces, nullptr, box));
+    for (const double value: forces)
+        EXPECT_DOUBLE_EQ(value, 2.0);
+}
+
+TEST(PotentialWrapperTest, CallableBatchNullForcesLeavesEnergiesPublished)
+{
+    auto wrapper =
+        pot::PotentialWrapper::from_rgpot(std::make_shared<PairRgPot>());
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    const double positions[6] = {1, 2, 3, 4, 5, 6};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    double energy[2];
+    std::fill_n(energy, 2, 41.0);
+    EXPECT_NO_THROW(
+        wrapper.forceBatch(1, 2, positions, types, nullptr, energy, box));
+    for (const double value: energy)
+        EXPECT_DOUBLE_EQ(value, 3.5);
+}
+
+TEST(PotentialWrapperTest, CallableBatchRejectsNonPositiveAtomCount)
+{
+    int calls = 0;
+    auto source = std::make_shared<CallCountRgPot>();
+    source->calls = &calls;
+    auto wrapper = pot::PotentialWrapper::from_rgpot(source);
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    ASSERT_FALSE(wrapper.hasForceBatchWithUncertainty());
+    const double positions[3] = {1, 0, 0};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    for (const long n: {0L, -1L}) {
+        double forces[3];
+        double energy = kEnergy;
+        std::fill_n(forces, 3, kForce);
+        const int before = calls;
+        EXPECT_THROW(
+            wrapper.forceBatch(n, 1, positions, types, forces, &energy, box),
+            std::invalid_argument);
+        EXPECT_EQ(calls, before);
+        EXPECT_DOUBLE_EQ(energy, kEnergy);
+        for (const double value: forces)
+            EXPECT_DOUBLE_EQ(value, kForce);
+    }
+}
+
+TEST(PotentialWrapperTest, CallableImageWalkRejectsNonPositiveAtomCount)
+{
+    int calls = 0;
+    auto source = std::make_shared<CallCountRgPot>();
+    source->calls = &calls;
+    auto wrapper = pot::PotentialWrapper::from_rgpot(source);
+    ASSERT_FALSE(wrapper.hasForceBatchWithUncertainty());
+    const double positions[3] = {1, 0, 0};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    constexpr double kNoise = -3.0;
+    for (const long n: {0L, -1L}) {
+        double forces[3];
+        double energy = kEnergy;
+        double energy_noise = kNoise;
+        double force_noise = kNoise;
+        std::fill_n(forces, 3, kForce);
+        const int before = calls;
+        EXPECT_THROW(wrapper.forceBatchWithUncertainty(
+                         n, 1, positions, types, forces, &energy, &energy_noise,
+                         &force_noise, box),
+                     std::invalid_argument);
+        EXPECT_EQ(calls, before);
+        EXPECT_DOUBLE_EQ(energy, kEnergy);
+        EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+        EXPECT_DOUBLE_EQ(force_noise, kNoise);
+        for (const double value: forces)
+            EXPECT_DOUBLE_EQ(value, kForce);
+    }
 }
 
 TEST(PotentialWrapperTest, NativeBatchRejectsNonPositiveAtomCount)

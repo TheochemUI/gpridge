@@ -300,6 +300,37 @@ TEST(EnginePotential, BatchRejectsNonPositiveAtomCount)
     }
 }
 
+TEST(EnginePotential, BatchNullBoxIsForwardedAsNoCell)
+{
+    auto engine = openFake(1.5);
+    ASSERT_NE(engine, nullptr);
+    auto wrapper = pot::EnginePotential::wrap(engine);
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    const double x[6] = {1, 0, 0, 0, 2, 0};
+    double ref_f[6] = {};
+    double ref_e = 0.0;
+    double ref_var = 0.0;
+    ASSERT_EQ(engine->force(2, x, kZ, nullptr, ref_f, &ref_e, &ref_var), 0);
+    const auto state = engine->modelState();
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    constexpr double kNoise = -3.0;
+    double forces[6];
+    double energy = kEnergy;
+    double force_noise = kNoise;
+    double energy_noise = kNoise;
+    std::fill_n(forces, 6, kForce);
+    EXPECT_NO_THROW(wrapper.forceBatchWithUncertainty(
+        2, 1, x, kZ, forces, &energy, &energy_noise, &force_noise, nullptr));
+    EXPECT_EQ(engine->modelState(), state + 1);
+    EXPECT_DOUBLE_EQ(ref_var, 0.25);
+    EXPECT_DOUBLE_EQ(energy, ref_e);
+    EXPECT_DOUBLE_EQ(force_noise, 0.5);
+    EXPECT_DOUBLE_EQ(energy_noise, 0.0);
+    for (int i = 0; i < 6; ++i)
+        EXPECT_DOUBLE_EQ(forces[i], ref_f[i]);
+}
+
 TEST(EnginePotential, BatchSurfaceMatchesSingleCallsAndSharesTheBox)
 {
     auto engine = openFake(1.5);

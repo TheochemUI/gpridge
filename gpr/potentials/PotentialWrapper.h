@@ -254,8 +254,14 @@ public:
         }
         // No uncertainty batch: each image is its own call. Hold every
         // image until the last call returns, so a failed check on a
-        // later image leaves the caller buffers untouched.
-        const auto stride = static_cast<std::size_t>(3 * N);
+        // later image leaves the caller buffers untouched. A negative
+        // count casts 3*N to a huge size_t; reject it before any image
+        // is evaluated, as the native batch does.
+        if (N <= 0) {
+            throw std::invalid_argument(
+                "PotentialWrapper: n_atoms must be positive");
+        }
+        const auto stride = static_cast<std::size_t>(N) * 3;
         const bool write_forces = F != nullptr && stride > 0;
         const bool write_energy = U != nullptr;
         const bool write_energy_noise = energy_noise != nullptr;
@@ -480,6 +486,13 @@ public:
                                         long N, std::size_t B, const double* R,
                                         const int* atomicNrs, double* F,
                                         double* U, const double* box) {
+                // A negative count casts to a huge size_t and builds a
+                // bogus type range. Reject it before any call, as the
+                // native batch does.
+                if (N <= 0) {
+                    throw std::invalid_argument(
+                        "PotentialWrapper: n_atoms must be positive");
+                }
                 const auto n = static_cast<std::size_t>(N);
                 std::array<std::array<double, 3>, 3> cell{};
                 if (box != nullptr) {
@@ -512,8 +525,11 @@ public:
                                 forces(a, d);
                 }
                 if (B > 0) {
-                    std::copy_n(scratch_energies.data(), B, U);
-                    if (stride > 0)
+                    // A null energy or force pointer is left untouched,
+                    // as the native batch does.
+                    if (U != nullptr)
+                        std::copy_n(scratch_energies.data(), B, U);
+                    if (F != nullptr && stride > 0)
                         std::copy_n(scratch_forces.data(),
                                     scratch_forces.size(), F);
                 }
