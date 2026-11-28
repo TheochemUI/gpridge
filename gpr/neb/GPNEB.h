@@ -3602,12 +3602,18 @@ struct MeasuredBandProposalAssessment {
                                                  Eigen::Index dof,
                                                  double noise_variance);
 
+/// Largest ratio of squared force error to reported variance that a
+/// calibrated posterior produces 95 times in 100, for `dof` force
+/// components: the upper 95% point of a chi-square variable over its
+/// degrees of freedom. 2.1 at 6 components, 1.52 at 24, 1.16 at 234.
+[[nodiscard]] double posteriorSquaredErrorBound(Eigen::Index dof);
+
 /// A drift step is not a move the posterior supports when the measured
-/// squared force error exceeds the posterior's expected squared error
-/// (the gradient-variance trace plus the likelihood noise on each
-/// coordinate), or when that expected error is zero and the residual is
-/// not. The scale is the same maximum-likelihood factor as
-/// measuredVarianceCalibration, so the cut is one with no extra threshold.
+/// squared force error, over the posterior's expected squared error (the
+/// gradient-variance trace plus the likelihood noise on each coordinate),
+/// exceeds posteriorSquaredErrorBound, or when that expected error is zero
+/// and the residual is not. A ratio of one is the mean of a calibrated
+/// posterior, which half of its own steps exceed, so one is not the cut.
 [[nodiscard]] bool driftAdvanceOutsidePosterior(
     double force_error, double reported_force_variance, Eigen::Index dof,
     double noise_variance);
