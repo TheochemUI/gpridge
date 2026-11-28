@@ -6082,8 +6082,7 @@ NB_MODULE(_core, m) {
         const auto state = gpr::io::loadTrainedGpState(path);
         if (!state.has_pair_kernel || state.kernel_text.empty())
           throw std::runtime_error("gp-state.npz has no fitted kernel");
-        if (!gpr::io::applyTrainedGpState(gp, state, gp.getAtomsConfig(),
-                                          true))
+        if (!gpr::io::applyTrainedGpState(gp, state, gp.getAtomsConfig(), true))
           throw std::runtime_error(
               "saved GP kernel does not match this search; seed "
               "observations were loaded");

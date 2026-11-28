@@ -950,8 +950,16 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
     captured = {}
 
     def _fake_run_ocineb(
-        oracle, initial, final_state, n_images, cfg, oci_cfg, gp_params, atoms_config,
-        gp=None, init_data=None,
+        oracle,
+        initial,
+        final_state,
+        n_images,
+        cfg,
+        oci_cfg,
+        gp_params,
+        atoms_config,
+        gp=None,
+        init_data=None,
     ):
         del oracle, gp_params, gp, init_data
         captured["initial"] = initial.copy()
@@ -1071,8 +1079,16 @@ def test_gpneb_prepare_threads_dest_minmode_dimer(monkeypatch):
     captured = {}
 
     def _fake_run_ocineb(
-        oracle, initial, final_state, n_images, cfg, oci_cfg, gp_params, atoms_config,
-        gp=None, init_data=None,
+        oracle,
+        initial,
+        final_state,
+        n_images,
+        cfg,
+        oci_cfg,
+        gp_params,
+        atoms_config,
+        gp=None,
+        init_data=None,
     ):
         del oracle, gp_params, atoms_config, n_images, gp, init_data
         captured["oci_cfg"] = oci_cfg

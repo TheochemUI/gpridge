@@ -387,7 +387,8 @@ TEST(GpState, RejectsABadChecksum)
     try {
         (void)gpr::io::loadTrainedGpState(path.string());
     } catch (const std::runtime_error& error) {
-        refused = std::string(error.what()).find("checksum") != std::string::npos;
+        refused =
+            std::string(error.what()).find("checksum") != std::string::npos;
     }
     EXPECT_TRUE(refused) << "a gp-state.npz with a bad CRC was accepted";
 }
@@ -528,7 +529,8 @@ TEST(GpState, ShapeProductOverflowIsRefused)
         if (name == "R.npy") {
             auto start = bytes.begin() + static_cast<std::ptrdiff_t>(data);
             auto end = start + static_cast<std::ptrdiff_t>(size);
-            auto tail = std::search(start, end, old_tail.begin(), old_tail.end());
+            auto tail =
+                std::search(start, end, old_tail.begin(), old_tail.end());
             ASSERT_NE(tail, end);
             auto spaces = tail + static_cast<std::ptrdiff_t>(old_tail.size());
             std::size_t nspace = 0;
@@ -566,8 +568,7 @@ TEST(GpState, ShapeProductOverflowIsRefused)
         refused =
             std::string(error.what()).find("overflow") != std::string::npos;
     }
-    EXPECT_TRUE(refused)
-        << "an npy shape whose product overflows was accepted";
+    EXPECT_TRUE(refused) << "an npy shape whose product overflows was accepted";
 }
 
 TEST(GpState, Float64ByteCountWrapsToZeroIsRefused)

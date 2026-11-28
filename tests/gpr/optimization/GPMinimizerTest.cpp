@@ -18,11 +18,11 @@
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/optimization/GPMinimizer.h"
-#include "../../../managers/io/GpState.h"
 #include "../../../gpr/optimization/RgminStep.h"
 #include "../../../gpr/optimization/SecantCurvature.h"
 #include "../../../gpr/optimization/SecantHessian.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
+#include "../../../managers/io/GpState.h"
 
 namespace {
 
@@ -3182,8 +3182,8 @@ TEST(GPMinimizerTest, NonFiniteSeedRowIsRefused)
         (void)gpr::optim::gp_minimize(harmonic_oracle, x_init, atoms_config,
                                       config, nullptr, &seed);
     } catch (const std::runtime_error& error) {
-        refused = std::string(error.what()).find("non-finite") !=
-                  std::string::npos;
+        refused =
+            std::string(error.what()).find("non-finite") != std::string::npos;
     }
     EXPECT_TRUE(refused) << "a non-finite seed row was not refused";
 }
