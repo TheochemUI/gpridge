@@ -62,11 +62,12 @@ gprn --reactant reactant.con --product product.con \
 #+end_src
 
 =--potential= names the oracle (default =lj=); =gprn --list-potentials= lists
-the backends this binary has. =--output= names the HDF5 result (default
-=gpr_neb_out.h5=), and =--write-con= writes the final band as a multi-frame
-=.con= file with the energy of each image. The log reports =Oracle calls:=,
-=Path written to:= and =Certified: yes= or =Certified: no=. By default every
-oracle evaluation is also stored in an observation archive in a directory
+the backends this binary has. =--output= names the HDF5 file (default
+=gpr_neb_out.h5=; the GP trace, or the whole band with =--full-h5 true=),
+and =--write-con= writes the final band as a multi-frame =.con= file with the
+energy and forces of each image and the run summary on the first frame. The
+log reports =Oracle calls:=, =GP trace written to:= and =Certified: yes= or
+=Certified: no=. By default every oracle evaluation is also stored in an observation archive in a directory
 beside the output; without a readcon-db build, =gprn= exits with status 2
 unless you pass =--gp-observation-archive off=.
 
