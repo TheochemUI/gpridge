@@ -14622,7 +14622,9 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
     ASSERT_LT(recovery.E(0), midpoint.E(0));
     const auto prefit_count = restart ? 2 : 1;
     EXPECT_EQ(dimer.gp_optimize_calls_, fits + prefit_count);
-    if (restart) EXPECT_GE(totalRecoveryCalls(calls), 2u);
+    if (restart) {
+        EXPECT_GE(totalRecoveryCalls(calls), 2u);
+    }
     const auto measured = totalRecoveryCalls(calls);
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
     EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + measured -
