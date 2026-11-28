@@ -112,6 +112,33 @@ class EnvironmentTypesTest(unittest.TestCase):
         separated = np.array([[0, 1e-16, 0.5], [1e-16, 0, 0.5], [0.5, 0.5, 0]])
         self.assertEqual(env.largest_gap_threshold(separated), 1e-16)
 
+    def test_zero_box_is_not_periodic(self):
+        # A .con file stores a molecule with a zero box; a periodic read of
+        # it must type the molecule as the same molecule without a cell.
+        frame = Atoms(
+            "CCHHHH",
+            positions=[
+                [0, 0, 0.67],
+                [0, 0, -0.67],
+                [0, 0.92, 1.23],
+                [0, -0.92, 1.23],
+                [0, 0.92, -1.23],
+                [0, -0.92, -1.23],
+            ],
+        )
+        boxed = frame.copy()
+        boxed.pbc = True
+        for descriptor in ("knn", "soap", "knn+soap"):
+            with self.subTest(descriptor=descriptor):
+                require_descriptor(descriptor)
+                np.testing.assert_allclose(
+                    env.describe_environments([boxed], descriptor=descriptor),
+                    env.describe_environments([frame], descriptor=descriptor),
+                    atol=1e-12,
+                )
+        _, report = env.environment_types([boxed])
+        self.assertEqual(report["frames"][0]["pbc"], [False, False, False])
+
     def test_endpoint_correspondence_is_validated(self):
         frame = Atoms("OH", positions=[[0, 0, 0], [1, 0, 0]])
         with self.assertRaisesRegex(ValueError, "atom order"):

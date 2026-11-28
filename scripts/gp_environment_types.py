@@ -16,6 +16,23 @@ from ase.neighborlist import neighbor_list
 import numpy as np
 
 
+def _without_empty_axes(frames):
+    """Copy frames, dropping periodicity along cell vectors of zero length.
+
+    A .con file stores a gas-phase molecule with a zero box, which the
+    reader returns as periodic; a zero lattice vector repeats nothing, and
+    treating it as periodic changes the neighbour lists and the types.
+    """
+    result = []
+    for frame in frames:
+        lengths = np.linalg.norm(np.asarray(frame.cell), axis=1)
+        if np.any(frame.pbc & (lengths == 0)):
+            frame = frame.copy()
+            frame.pbc = frame.pbc & (lengths > 0)
+        result.append(frame)
+    return result
+
+
 def _validate_frames(frames):
     if not frames or len(frames[0]) == 0:
         raise ValueError("at least one nonempty structure is required")
@@ -169,6 +186,7 @@ def _soap_features(frames, cutoff):
 
 def describe_environments(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4):
     """Return frame/atom/features arrays, respecting each frame's cell and PBC."""
+    frames = _without_empty_axes(frames)
     _validate_frames(frames)
     if not np.isfinite(cutoff) or cutoff <= 0 or neighbors < 1:
         raise ValueError("cutoff and neighbor count must be positive")
@@ -190,6 +208,7 @@ def describe_environments(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4
 
 def reactive_atoms(frames):
     """Compare bonded atom identities, including neighbors across cell boundaries."""
+    frames = _without_empty_axes(frames)
     neighborhoods = []
     for frame in (frames[0], frames[-1]):
         radii = 1.25 * covalent_radii[frame.numbers]
@@ -280,6 +299,7 @@ def environment_types(
     normalized descriptor space. A type count alone does not establish that
     its associated length scales are identifiable from the observations.
     """
+    frames = _without_empty_axes(frames)
     values = describe_environments(frames, descriptor, cutoff, neighbors)
     features = values.transpose(1, 0, 2).reshape(len(frames[0]), -1) / np.sqrt(
         len(frames)
