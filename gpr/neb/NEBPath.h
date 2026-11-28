@@ -30,6 +30,8 @@
 namespace gpr {
 namespace neb {
 
+class RgsaddleClient;
+
 /** Maximum atomic force for Cartesian systems, Euclidean norm for toy PESs. */
 double saddleForceMagnitude(const Eigen::VectorXd& gradient);
 
@@ -88,6 +90,18 @@ public:
      * (S-IDPP). If false, optimize each image independently.
      */
     void initializeIDPP(int n_atoms, bool collective = false);
+    /**
+     * @brief Take the per-image IDPP and the sequential IDPP seeds from a
+     * loaded rgsaddle runtime.
+     *
+     * With a client whose library has the path seeds, initializeIDPP
+     * (per-image), initializeSIDPP and initializeSIDPPGeodesic call
+     * rgsaddle_idpp_fixed_path, rgsaddle_sidpp_alternating_path and
+     * rgsaddle_sidpp_alternating_inverse_distance_path with the settings
+     * of the routines in IDPP.h. nullptr restores those routines. The
+     * client must outlive the initialize calls.
+     */
+    void setSeedRuntime(RgsaddleClient* client) { seed_runtime_ = client; }
     void initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
                         bool collective = false);
 
@@ -640,6 +654,11 @@ private:
     double posterior_variance_threshold_ =
         std::numeric_limits<double>::infinity();
     double spring_constant_;  // k_max for the energy-weighted spring
+    RgsaddleClient* seed_runtime_ = nullptr;
+    enum class RuntimeSeed { Idpp, Sidpp, SidppInverseDistance };
+    // True when the runtime wrote the interior images.
+    bool seedFromRuntime(RuntimeSeed kind, int n_atoms,
+                         const std::vector<char>& moving_atoms, double alpha);
     std::vector<double> spring_rest_lengths_;  // per segment; empty = zero
     double spring_constant_min_ = -1.0;        // k_min; if < 0, falls back
                                                // to 0.1 * spring_constant_

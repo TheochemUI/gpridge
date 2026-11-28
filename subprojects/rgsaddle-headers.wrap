@@ -3,7 +3,7 @@ directory = rgsaddle-headers
 url = https://github.com/OmniPotentRPC/rgsaddle.git
 # The public band API includes preconditioning, spring controls and
 # climbing-image handoff.
-revision = 31f48d2cb0f196bd28b2ac9774fecdaad8571688
+revision = e75745f73d75297dcf7ec96d1aacaac17ed294d2
 depth = 1
 patch_directory = rgsaddle-headers
 
