@@ -270,8 +270,8 @@ def from_rgpot(pot):
     rgpot ``operator()``::
 
         pot(positions, atomic_numbers, cell) -> (energy, forces)
-        # or (energy, forces, energy_noise_rms)
-        # or (energy, forces, energy_noise_rms, force_noise_rms)
+        # or (energy, forces, energy_variance)
+        # or (energy, forces, energy_variance, force_noise_rms)
 
     This is the Python hook for ``PotentialWrapper::from_rgpot``. C++
     callers use the templated ``from_rgpot(RgPot&)`` /

@@ -719,7 +719,8 @@ ForceFn = Callable[
 returns the total energy."""
 
 # rgpot-style callable: (positions [N,3], atomic_numbers [N], cell [3,3])
-# -> (energy, forces) or 3-tuple or 4-tuple with noise RMS channels.
+# -> (energy, forces) or (energy, forces, energy_variance) or
+# (energy, forces, energy_variance, force_noise_rms).
 RgPotFn = Callable[
     [NDArray[np.float64], NDArray[np.int32], NDArray[np.float64]],
     tuple[float, NDArray[np.float64]]
@@ -727,7 +728,7 @@ RgPotFn = Callable[
     | tuple[float, NDArray[np.float64], float, float],
 ]
 """rgpot-style callable returning (energy, forces), optionally followed by
-one or two noise RMS channels."""
+energy_variance and force_noise_rms."""
 
 class PotentialWrapper:
     """Plug-in oracle wrapper.
@@ -770,7 +771,7 @@ class NoiseFloorReport:
     certified: bool
 
 class RgpotGPSurface:
-    """Trained GPRidge posterior mean implementing rgpot::PotentialBase."""
+    """Trained GPRidge posterior mean; prefer ``GaussianProcess.as_rgpot``."""
 
     def __init__(self, model: GaussianProcessRegression) -> None: ...
     def _reset_model(self, model: GaussianProcessRegression) -> None: ...
@@ -789,8 +790,8 @@ class RgpotGPSurface:
         """Evaluate the rgpot surface and return energy, forces and variance."""
         ...
     def surface_epoch(self) -> int:
-        """surfaceEpoch() is the model's factor epoch so a host cache key cannot
-        reuse a stale PES.
+        """surface_epoch is epoch_base_ plus the factor delta (factorEpoch() -
+        base_factor_epoch_), so a host cache key cannot reuse a stale PES.
         """
         ...
 

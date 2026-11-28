@@ -37,6 +37,8 @@ inline AtomsConfiguration cuH2Config(const Observation& train)
     cfg.atoms_froz_active.positions.resize(1, 26 * 3);
     cfg.atoms_froz_active.type.resize(1, 26);
     cfg.atoms_mov.resize(2);
+    cfg.atomicNrs.resize(1, 2);
+    cfg.atomicNrs << 1, 1;
     cfg.pairtype.resize(2, 2);
     io_manager.readFromPlainFile(
         "tests/reference/gpr/ml/ConfigurationFrozen.dat",
@@ -50,6 +52,25 @@ inline AtomsConfiguration cuH2Config(const Observation& train)
     cfg.pairtype(1, 1) = EMPTY;
     cfg.n_pt = 2;
     return cfg;
+}
+
+/// Atomic numbers for the whole slab: 26 frozen Cu, then the two moving H.
+/// is_frozen and atomicNrs have the same length, as a loaded configuration
+/// stores them. The kernel geometry is left as cuH2Config set it.
+inline void setCuH2FullSlabSpecies(AtomsConfiguration& cfg)
+{
+    constexpr int n_cu = 26;
+    constexpr int n_h = 2;
+    cfg.is_frozen.resize(1, n_cu + n_h);
+    cfg.atomicNrs.resize(1, n_cu + n_h);
+    for (int atom = 0; atom < n_cu; ++atom) {
+        cfg.is_frozen(0, atom) = static_cast<std::uint8_t>(FROZEN_ATOM);
+        cfg.atomicNrs(0, atom) = 29;
+    }
+    for (int atom = 0; atom < n_h; ++atom) {
+        cfg.is_frozen(0, n_cu + atom) = static_cast<std::uint8_t>(MOVING_ATOM);
+        cfg.atomicNrs(0, n_cu + atom) = 1;
+    }
 }
 
 inline void configureCuH2Kernel(GaussianProcessRegression& model,

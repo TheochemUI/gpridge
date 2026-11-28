@@ -207,7 +207,7 @@ class TestFromRgpot:
         assert energy == pytest.approx(3.5)
         np.testing.assert_allclose(forces, 2.0)
 
-    def test_tuple_return_preserves_energy_noise(self):
+    def test_tuple_return_converts_energy_variance_to_rms(self):
         def rgpot_style(positions, atomic_numbers, cell):
             pos = np.asarray(positions)
             return 7.25, np.full_like(pos, -4.0), 0.125
@@ -217,7 +217,7 @@ class TestFromRgpot:
         energy, forces, e_rms, f_rms = pot.force_with_uncertainty(positions, atnrs, box)
         assert energy == pytest.approx(7.25)
         np.testing.assert_allclose(forces, -4.0)
-        assert e_rms == pytest.approx(0.125)
+        assert e_rms == pytest.approx(np.sqrt(0.125))
         assert f_rms == pytest.approx(0.0)
 
     def test_quad_return_preserves_both_noise_channels(self):
@@ -230,7 +230,7 @@ class TestFromRgpot:
         energy, forces, e_rms, f_rms = pot.force_with_uncertainty(positions, atnrs, box)
         assert energy == pytest.approx(2.5)
         np.testing.assert_allclose(forces, 1.5)
-        assert e_rms == pytest.approx(0.03)
+        assert e_rms == pytest.approx(np.sqrt(0.03))
         assert f_rms == pytest.approx(0.07)
 
     def test_none_raises(self):
@@ -250,8 +250,17 @@ class TestFromRgpot:
         energy, forces, e_rms, f_rms = pot.force_with_uncertainty(positions, atnrs, box)
         assert energy == pytest.approx(3.5)
         np.testing.assert_allclose(forces, 2.0)
-        assert e_rms == pytest.approx(0.125)
+        assert e_rms == pytest.approx(np.sqrt(0.125))
         assert f_rms == pytest.approx(0.0)
+
+    def test_from_rgpot_docstrings_describe_energy_variance(self):
+        for doc in (
+            gpr_optim.PotentialWrapper.from_rgpot.__doc__,
+            gpr_optim.from_rgpot.__doc__,
+        ):
+            assert doc is not None
+            assert "energy_variance" in doc
+            assert "energy_noise_rms" not in doc
 
 
 class TestDefaultParameters:

@@ -918,7 +918,7 @@ static nb::dict canonical_dimer_parameters(int report_level) {
 }
 
 // rgpot-style Python callable: (positions, atmtypes, cell) ->
-// (energy, forces[, energy_noise_rms[, force_noise_rms]]).
+// (energy, forces[, energy_variance[, force_noise_rms]]).
 struct PyRgPotAdapter {
   nb::object pot;
 
@@ -951,8 +951,8 @@ struct PyRgPotAdapter {
     if (arity < 2 || arity > 4)
       throw nb::value_error(
           "from_rgpot: callable must return (energy, forces) or "
-          "(energy, forces, energy_noise_rms) or "
-          "(energy, forces, energy_noise_rms, force_noise_rms)");
+          "(energy, forces, energy_variance) or "
+          "(energy, forces, energy_variance, force_noise_rms)");
 
     const double energy = nb::cast<double>(result[0]);
     auto forces_nd = nb::cast<nb::ndarray<const double, nb::numpy>>(result[1]);
@@ -963,11 +963,11 @@ struct PyRgPotAdapter {
     rgpot::types::AtomMatrix forces(n, 3);
     copy_ndarray_packed(forces_nd, forces.data());
 
-    const double energy_noise_rms =
+    const double energy_variance =
         arity >= 3 ? nb::cast<double>(result[2]) : 0.0;
     const double force_noise_rms =
         arity >= 4 ? nb::cast<double>(result[3]) : 0.0;
-    return {energy, std::move(forces), energy_noise_rms, force_noise_rms};
+    return {energy, std::move(forces), energy_variance, force_noise_rms};
   }
 };
 
@@ -1932,14 +1932,24 @@ NB_MODULE(_core, m) {
             std::make_shared<ConstantPotentialBase>());
       },
       "Test helper: a constant rgpot::PotentialBase (energy=3.5, forces=2,\n"
-      "energy_noise_rms=0.125) so from_rgpot can wrap a real C++ pot\n"
+      "energy_variance=0.125) so from_rgpot can wrap a real C++ pot\n"
       "without a heavy PES.");
+
+  m.def(
+      "_make_rgpot_gp_surface",
+      [](std::shared_ptr<gpr::GaussianProcessRegression> model) {
+        return std::make_shared<pot::GprMeanPotential>(std::move(model));
+      },
+      "model"_a);
 
   nb::class_<pot::GprMeanPotential, rgpot::PotentialBase>(
       m, "RgpotGPSurface",
-      "A trained GPRidge posterior mean implementing rgpot::PotentialBase.")
+      "A trained GPRidge posterior mean implementing rgpot::PotentialBase.\n"
+      "Prefer GaussianProcess.as_rgpot() so the surface follows refits.")
       .def(nb::init<std::shared_ptr<gpr::GaussianProcessRegression>>(),
-           "model"_a)
+           "model"_a,
+           "Construct from a trained core model. Prefer "
+           "GaussianProcess.as_rgpot() for refit tracking.")
       .def("_reset_model", &pot::GprMeanPotential::resetModel, "model"_a)
       .def(
           "__call__",
@@ -1971,7 +1981,8 @@ NB_MODULE(_core, m) {
           "Evaluate the rgpot surface and return energy, forces and "
           "variance.")
       .def("surface_epoch", &pot::GprMeanPotential::surfaceEpoch,
-           "surfaceEpoch() is the model's factor epoch so a host cache key "
+           "surface_epoch is epoch_base_ plus the factor delta "
+           "(factorEpoch() - base_factor_epoch_), so a host cache key "
            "cannot reuse a stale PES.");
 
   // --- PotentialWrapper ---
@@ -2052,7 +2063,7 @@ NB_MODULE(_core, m) {
                   "from_rgpot: pot must be an rgpot::PotentialBase or an "
                   "rgpot-style callable "
                   "(positions, atomic_numbers, cell) -> "
-                  "(energy, forces[, energy_noise_rms[, force_noise_rms]])");
+                  "(energy, forces[, energy_variance[, force_noise_rms]])");
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<PyRgPotAdapter>(
                     PyRgPotAdapter{nb::object(pot)}));
@@ -2068,8 +2079,8 @@ NB_MODULE(_core, m) {
           "accepted:\n"
           "  pot(positions: ndarray[N,3], atomic_numbers: ndarray[N],\n"
           "      cell: ndarray[3,3]) -> (energy, forces)\n"
-          "      or (energy, forces, energy_noise_rms)\n"
-          "      or (energy, forces, energy_noise_rms, force_noise_rms)\n\n"
+          "      or (energy, forces, energy_variance)\n"
+          "      or (energy, forces, energy_variance, force_noise_rms)\n\n"
           "The returned wrapper is the same type-erased PES the CLI attaches\n"
           "via from_rgpot.")
       .def(
