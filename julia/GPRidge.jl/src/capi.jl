@@ -1,7 +1,7 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 24
-@doc "C API constant `GPR_C_ABI_MINOR`, value 24." GPR_C_ABI_MINOR
+const GPR_C_ABI_MINOR = 25
+@doc "C API constant `GPR_C_ABI_MINOR`, value 25." GPR_C_ABI_MINOR
 
 # Status codes
 """C API constant `GPR_SUCCESS`, value 0."""
@@ -2149,6 +2149,7 @@ function _consume_neb(path::Ptr{Cvoid}, n_coords::Int)
             dimer_oracle_calls=Int(filled.dimer_oracle_calls),
             mmf_bursts=Int(filled.mmf_bursts),
             n_certificate_calls=Int(filled.n_certificate_calls),
+            prior_observations=Int(filled.prior_observations),
             index=Int(filled.index),
             certified=filled.certified != 0,
             outer_iterations=res_iters,

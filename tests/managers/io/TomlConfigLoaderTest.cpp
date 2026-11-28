@@ -986,7 +986,7 @@ TEST(UnifiedConfigMessage, ReadsTheGprdParamsRootsAsLegacyDimerInput)
 }
 
 // params.capnp has had one data word in every revision, and from the 20
-// pointers of its first up to the current 24. Those roots are read as
+// pointers of its first up to the current 25. Those roots are read as
 // params.capnp. A root with fewer pointers, or with another data section,
 // is refused.
 TEST(UnifiedConfigMessage, ReadsTheParamsRootsAsUnifiedInput)
@@ -996,7 +996,7 @@ TEST(UnifiedConfigMessage, ReadsTheParamsRootsAsUnifiedInput)
     unified.setSeed(17);
     unified.initRunSelector().setIDist(5);
     unified.getMethod().initNeb().setNImages(9);
-    for (const std::uint16_t pointers: {20, 21, 22, 23, 24}) {
+    for (const std::uint16_t pointers: {20, 21, 22, 23, 24, 25}) {
         const auto path = writeRootOfSize(content, 1, pointers);
         {
             gpr::io::UnifiedConfigMessage reader(path);
@@ -1036,9 +1036,9 @@ TEST(UnifiedConfigMessage, ChecksTheSchemaVersionOfANewerParamsRoot)
     content.initRoot<gpr::schema::InputParameters>().setSchemaVersion(
         gpr::schema::CURRENT_SCHEMA_VERSION + 1);
     for (const auto& [data_words, pointers]:
-         {std::pair<std::uint16_t, std::uint16_t>{1, 24},
+         {std::pair<std::uint16_t, std::uint16_t>{1, 25},
           {1, 40},
-          {2, 24},
+          {2, 25},
           {2, 40}}) {
         const auto path = writeRootOfSize(content, data_words, pointers);
         const auto error = loadError(path);
@@ -1047,7 +1047,7 @@ TEST(UnifiedConfigMessage, ChecksTheSchemaVersionOfANewerParamsRoot)
             << error << "\"";
         std::remove(path.c_str());
     }
-    for (const std::uint16_t pointers: {23, 24}) {
+    for (const std::uint16_t pointers: {24, 25}) {
         const auto path = writeRootOfSize(content, 0, pointers);
         const auto error = loadError(path);
         EXPECT_NE(error.find(kNoRevision), std::string::npos)
@@ -1058,8 +1058,8 @@ TEST(UnifiedConfigMessage, ChecksTheSchemaVersionOfANewerParamsRoot)
 }
 
 // A known schema version wrote one of the roots above. A larger root
-// stamped with such a version matches no revision: 1 data word and 25
-// pointers, 2 data words and 24 pointers, and one of those per version
+// stamped with such a version matches no revision: 1 data word and 26
+// pointers, 2 data words and 25 pointers, and one of those per version
 // this build knows. A newer version still reaches the schema version check.
 TEST(UnifiedConfigMessage, RejectsOversizedRootsStampedWithAKnownSchemaVersion)
 {
@@ -1070,7 +1070,7 @@ TEST(UnifiedConfigMessage, RejectsOversizedRootsStampedWithAKnownSchemaVersion)
         content.getRoot<gpr::schema::InputParameters>().setSchemaVersion(
             version);
         for (const auto& [data_words, pointers]:
-             {std::pair<std::uint16_t, std::uint16_t>{1, 25}, {2, 24}}) {
+             {std::pair<std::uint16_t, std::uint16_t>{1, 26}, {2, 25}}) {
             const auto path = writeRootOfSize(content, data_words, pointers);
             const auto error = loadError(path);
             const auto shape =
@@ -1208,9 +1208,9 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
     }
 }
 
-TEST(TomlConfigLoader, SchemaVersionBumpedToSixAndBackwardCompatibleThroughV4)
+TEST(TomlConfigLoader, SchemaVersionBumpedToSevenAndBackwardCompatibleThroughV4)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7u);
 
     const auto path = writeTempToml(
         "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = false\n");
@@ -1219,7 +1219,7 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToSixAndBackwardCompatibleThroughV4)
     std::remove(path.c_str());
     const auto reader =
         message.getRoot<gpr::schema::InputParameters>().asReader();
-    EXPECT_EQ(reader.getSchemaVersion(), 6u);
+    EXPECT_EQ(reader.getSchemaVersion(), 7u);
     EXPECT_TRUE(reader.getGpr().getUseRigidNullDeflation());
     EXPECT_FALSE(reader.getHsSvd().getPrincipledNugget());
 
@@ -1245,24 +1245,24 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToSixAndBackwardCompatibleThroughV4)
         EXPECT_FALSE(loaded.reader().getGpr().getUseRigidNullDeflation());
     }
 
-    // A v7 message (newer than currentSchemaVersion 6) must be rejected.
+    // A v8 message (newer than currentSchemaVersion 7) must be rejected.
     {
-        capnp::MallocMessageBuilder v6_msg;
-        auto v7_root = v6_msg.initRoot<gpr::schema::InputParameters>();
-        v7_root.setSchemaVersion(7u);
-        v7_root.getMethod().initNeb();
-        const auto words = capnp::messageToFlatArray(v6_msg);
+        capnp::MallocMessageBuilder v8_msg;
+        auto v8_root = v8_msg.initRoot<gpr::schema::InputParameters>();
+        v8_root.setSchemaVersion(8u);
+        v8_root.getMethod().initNeb();
+        const auto words = capnp::messageToFlatArray(v8_msg);
         const auto bytes = words.asBytes();
-        const auto v6_path = writeTempToml("");
+        const auto v8_path = writeTempToml("");
         {
-            std::ofstream out(v6_path, std::ios::binary);
+            std::ofstream out(v8_path, std::ios::binary);
             out.write(reinterpret_cast<const char*>(bytes.begin()),
                       bytes.size());
             ASSERT_TRUE(out);
         }
-        EXPECT_THROW(gpr::io::UnifiedConfigMessage{v6_path},
+        EXPECT_THROW(gpr::io::UnifiedConfigMessage{v8_path},
                      std::runtime_error);
-        std::remove(v6_path.c_str());
+        std::remove(v8_path.c_str());
     }
 }
 

@@ -3700,6 +3700,9 @@ struct GPNEBResult {
     // Use oracle_calls_to_convergence for the algorithmic-cost number
     // (excludes the post-convergence PES validation pass).
     int oracle_calls = 0;
+    /// Rows loaded from a seed file before the search. They are not
+    /// included in oracle_calls.
+    int prior_observations = 0;
     // Endpoint evaluations (always 2 in standard runs, evaluated once
     // before the outer loop).
     int oracle_calls_endpoints = 0;

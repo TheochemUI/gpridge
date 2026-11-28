@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <type_traits>
 
+#include "../../managers/io/GpState.h"
 #include "../auxiliary/AdditionalFunctionality.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../neb/Session.h"
@@ -203,7 +204,9 @@ MinimizationLayoutStamp libraryMinimizationLayout()
 MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const AtomsConfiguration& atoms_config,
                                const MinimizationConfig& config,
-                               const policy::TrainingPolicy* policy)
+                               const policy::TrainingPolicy* policy,
+                               const Observation* seed,
+                               const io::TrainedGpState* gp_state)
 {
     refuseStaleMinimizationConfig(config);
     if (config.max_inner_steps < 1) {
@@ -246,6 +249,19 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     session.gp.setObjectiveStationaritySkipAuto(true);
     session.gp.setOptimizationSubsetHistory(config.fps_history);
 
+    bool warm_kernel_pending = false;
+    if (seed != nullptr || gp_state != nullptr) {
+        io::TrainedGpState warm;
+        if (gp_state != nullptr) warm = *gp_state;
+        if (seed != nullptr && seed->R.rows() > 0)
+            warm.observations = io::observationState(*seed).observations;
+        if (warm.observations.R.rows() > 0 || warm.has_pair_kernel) {
+            result.prior_observations = io::seedSession(
+                session, warm, /*require_identity=*/true, x_init.size());
+            warm_kernel_pending = warm.has_pair_kernel;
+        }
+    }
+
     int hyperparameter_refits = 0;
     bool has_fitted_gp = false;
     bool has_conditioned_gp = false;
@@ -287,30 +303,30 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         }
         return measured;
     };
-    const auto allow_call =
-        [&](policy::OracleRole role, const Eigen::VectorXd& x, double variance,
-            double distance, bool within_trust, bool surrogate_stop) {
-            if (!budget_allows()) return false;
-            if (policy == nullptr) return true;
-            policy::SearchState state;
-            state.kind = policy::SearchKind::Minimize;
-            state.role = role;
-            state.iteration = result.total_iterations;
-            state.oracle_calls = result.oracle_calls;
-            state.training_size =
-                static_cast<int>(session.training_obs.R.rows());
-            state.hyperparameter_refits = hyperparameter_refits;
-            state.posterior_variance = variance;
-            state.trust_radius = config.trust_radius;
-            state.distance_to_training = distance;
-            state.within_trust = within_trust;
-            state.surrogate_proposes_stop = surrogate_stop;
-            state.engine_would_call_oracle = true;
-            state.positions = x.data();
-            state.n_coords = d;
-            state.gp = has_conditioned_gp ? &session.gp : nullptr;
-            return policy::consensusShouldCallOracle(*policy, state);
-        };
+    const auto allow_call = [&](policy::OracleRole role,
+                                const Eigen::VectorXd& x, double variance,
+                                double distance, bool within_trust,
+                                bool surrogate_stop) {
+        if (!budget_allows()) return false;
+        if (policy == nullptr) return true;
+        policy::SearchState state;
+        state.kind = policy::SearchKind::Minimize;
+        state.role = role;
+        state.iteration = result.total_iterations;
+        state.oracle_calls = result.oracle_calls;
+        state.training_size = static_cast<int>(session.training_obs.R.rows());
+        state.hyperparameter_refits = hyperparameter_refits;
+        state.posterior_variance = variance;
+        state.trust_radius = config.trust_radius;
+        state.distance_to_training = distance;
+        state.within_trust = within_trust;
+        state.surrogate_proposes_stop = surrogate_stop;
+        state.engine_would_call_oracle = true;
+        state.positions = x.data();
+        state.n_coords = d;
+        state.gp = has_conditioned_gp ? &session.gp : nullptr;
+        return policy::consensusShouldCallOracle(*policy, state);
+    };
     double best_observed_energy = std::numeric_limits<double>::infinity();
     Eigen::VectorXd best_observed_x = x_init;
     Eigen::VectorXd best_observed_g = Eigen::VectorXd::Zero(d);
@@ -401,14 +417,45 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             return admit(x, energy, gradient, true);
         };
 
-    // Step 1: Initial oracle evaluations
-    if (allow_call(policy::OracleRole::InitialDesign, x_init,
-                   std::numeric_limits<double>::quiet_NaN(),
-                   std::numeric_limits<double>::infinity(), false, false)) {
+    for (Eigen::Index row = 0; row < session.training_obs.R.rows(); ++row) {
+        const Eigen::VectorXd seeded_x =
+            session.training_obs.R.row(row).transpose();
+        const double seeded_energy = session.training_obs.E(row, 0);
+        const Eigen::VectorXd seeded_gradient =
+            session.training_obs.G.row(row).transpose();
+        if (seeded_x.size() != d)
+            throw std::runtime_error(
+                "gp-state.npz coordinates do not match this search (" +
+                std::to_string(seeded_x.size()) + " columns, this search has " +
+                std::to_string(d) + ")");
+        if (!seeded_x.allFinite() || !std::isfinite(seeded_energy) ||
+            seeded_gradient.size() != d || !seeded_gradient.allFinite())
+            throw std::runtime_error(
+                "gp-state.npz seed row " + std::to_string(row) +
+                " is non-finite");
+        raw_oracle_obs.push_back({seeded_x, seeded_energy, seeded_gradient});
+    }
+
+    // Step 1: Initial oracle evaluations. A seed row at x_init is prior
+    // data and is not an oracle call.
+    if (const RawOracleObservation* seeded =
+            find_exact_raw_observation(x_init)) {
+        result.energy_trajectory.push_back(seeded->energy);
+        best_observed_energy = seeded->energy;
+        best_observed_x = seeded->x;
+        best_observed_g = seeded->gradient;
+        has_best_observed = true;
+        result.x_final = seeded->x;
+        result.e_final = seeded->energy;
+        result.g_final = seeded->gradient;
+    } else if (allow_call(policy::OracleRole::InitialDesign, x_init,
+                          std::numeric_limits<double>::quiet_NaN(),
+                          std::numeric_limits<double>::infinity(), false,
+                          false)) {
         auto [e_init, g_init] = measure(x_init);
         record_initial_observation(x_init, e_init, g_init);
     }
-    if (result.oracle_calls == 0) return result;
+    if (!has_best_observed && result.oracle_calls == 0) return result;
 
     // Optional initial perturbations for GP diversity
     std::mt19937 rng(config.seed);
@@ -456,6 +503,20 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     for (int outer = 0; outer < config.max_iter; ++outer) {
         if (!budget_allows()) break;
         if (session.training_obs.R.rows() == 0) break;
+
+        if (warm_kernel_pending) {
+            session.applySeededModel();
+            if (session.gp.hasBeenOptimized()) {
+                session.noteExternalHyperparameterFit();
+                seeded_row_count = session.training_obs.R.rows();
+                has_fitted_gp = true;
+                has_conditioned_gp = true;
+#ifdef USE_RGMIN
+                gp_stepper.forget();
+#endif
+            }
+            warm_kernel_pending = false;
+        }
 
         session.publishPolicyProgress(
             result.total_iterations, result.oracle_calls, hyperparameter_refits,

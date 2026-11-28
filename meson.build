@@ -1064,6 +1064,7 @@ gpr_optim_sources = files(
     'managers/io/FileManager.cpp',
     'managers/io/ReadConLoader.cpp',
     'managers/io/SeedKernel.cpp',
+    'managers/io/GpState.cpp',
 )
 gpr_optim_sources += gpr_optim_extra_sources
 

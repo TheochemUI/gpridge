@@ -1727,6 +1727,10 @@ class GPNEBResult:
         certificate."""
         ...
     @property
+    def prior_observations(self) -> int:
+        """Rows loaded from a seed. They are not included in ``oracle_calls``."""
+        ...
+    @property
     def oracle_calls_endpoints(self) -> int:
         """Evaluations that measured the two endpoints."""
         ...
@@ -2131,9 +2135,11 @@ def neb_search_local(
     box: NDArray[np.float64] | None = None,
     config: GPNEBConfig | None = None,
     local_config: LocalBandConfig | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> GPNEBResult:
     """Run gpr_neb_search_local with optional atoms_config, box, config, and
-    LocalBandConfig.
+    LocalBandConfig. ``gp`` and ``init_data`` seed the search.
     """
     ...
 def neb_search_local_potential(
@@ -2158,9 +2164,12 @@ def neb_search_periodic(
     box: NDArray[np.float64] | None = None,
     periodic_config: PeriodicBandConfig | None = None,
     local_config: LocalBandConfig | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> GPNEBResult:
     """Run gpr_neb_search_periodic with optional atoms_config, box,
-    PeriodicBandConfig, and LocalBandConfig.
+    PeriodicBandConfig, and LocalBandConfig. ``gp`` and ``init_data`` seed
+    the search.
     """
     ...
 def neb_search_periodic_potential(
@@ -2185,10 +2194,13 @@ def gp_neb(
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
     policy: object | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> GPNEBResult:
     """Run the gpr::neb::gpNEB driver. Config uses GPNEBConfig field
     initializers, not the gprn CLI defaults. ``policy`` is a training
-    policy, or None for the engine's own decisions."""
+    policy, or None for the engine's own decisions. ``gp`` and
+    ``init_data`` seed the search."""
     ...
 
 def run_ocineb(
@@ -2201,6 +2213,8 @@ def run_ocineb(
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
     policy: object | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> OCINEBResult:
     """Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF dimer burst.
     ``policy`` is a training policy, or None for the engine's own decisions."""
@@ -2524,6 +2538,10 @@ class MinimizationResult:
         """The `oracle_calls` member of `MinimizationResult`."""
         ...
     @property
+    def prior_observations(self) -> int:
+        """Rows supplied by the caller. They are not included in oracle_calls."""
+        ...
+    @property
     def total_iterations(self) -> int:
         """Inner surrogate steps taken across outer cycles."""
         ...
@@ -2612,9 +2630,29 @@ def gp_minimize(
     atoms_config: AtomsConfiguration,
     config: MinimizationConfig = ...,
     policy: object | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> MinimizationResult:
     """Run GP-accelerated geometry minimization. ``policy`` is a training
-    policy, or None for the engine's own decisions."""
+    policy, or None for the engine's own decisions. ``gp`` and ``init_data``
+    are prior observations and are not counted as oracle calls."""
+    ...
+
+def save_gp_state(
+    path: str,
+    gp: GaussianProcessRegression,
+    observations: Observation,
+    atoms: AtomsConfiguration,
+) -> None:
+    """Write a trained GP to ``gp-state.npz``."""
+    ...
+
+def load_gp_observations(path: str) -> Observation:
+    """Read the observation rows of a ``gp-state.npz`` file."""
+    ...
+
+def apply_saved_gp_state(gp: GaussianProcessRegression, path: str) -> None:
+    """Install the fitted kernel of a ``gp-state.npz`` onto an initialized model."""
     ...
 
 def train_phase_reset() -> None:

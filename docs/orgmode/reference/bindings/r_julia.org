@@ -9,7 +9,7 @@ R and Julia bindings
 The packages in =r/gpridge= and =julia/GPRidge.jl= call the installed
 =libgpr_optim= through its [[file:c.org][C API]]. They implement no search
 themselves: each function converts its arguments, calls the C entry point
-and converts the result. Both packages expose the ABI 1.24 binding surface
+and converts the result. Both packages expose the ABI 1.25 binding surface
 summarized below. Neither is on a package registry; build the library,
 select its
 installation and install the package as described in
@@ -75,7 +75,7 @@ check accepts a library with the same major and an equal or higher minor.
 | Prediction                       | =model_predict=, =model_predict_variance= | same names          | =gpr_model_predict=, =gpr_model_predict_variance= |
 | Model state                      | =model_n_observations=, =model_lengthscales=, =model_magn_sigma2= | same names | =gpr_model_n_observations=, =gpr_model_get_lengthscales=, =gpr_model_get_magn_sigma2= |
 | Posterior solver (ABI 1.19)      | =model_init(..., use_hssvd_backend = 2L)=, =model_hssvd_backend=, =model_set_hssvd_backend(model, 2L)= | =model_init(...; use_hssvd_backend=GPR_HSSVD_BACKEND_CHOLESKY)=, =model_hssvd_backend=, =model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_CHOLESKY)= | =gpr_model_config_t= =use_hssvd_backend=, =gpr_model_get_hssvd_backend=, =gpr_model_set_hssvd_backend= |
-| Direct-fit optimizer (ABI 1.24) | =model_init(..., hyperparameter_optimizer = "map_lbfgs")=, =model_get_hyperparameter_optimizer=, =model_set_hyperparameter_optimizer(model, "rgmin_lbfgs")= | =model_init(...; hyperparameter_optimizer=GPR_HYPEROPT_MAP_LBFGS)=, =model_get_hyperparameter_optimizer=, =model_set_hyperparameter_optimizer= | =gpr_model_init_v15=, =gpr_model_get_hyperparameter_optimizer=, =gpr_model_set_hyperparameter_optimizer= |
+| Direct-fit optimizer (ABI 1.25) | =model_init(..., hyperparameter_optimizer = "map_lbfgs")=, =model_get_hyperparameter_optimizer=, =model_set_hyperparameter_optimizer(model, "rgmin_lbfgs")= | =model_init(...; hyperparameter_optimizer=GPR_HYPEROPT_MAP_LBFGS)=, =model_get_hyperparameter_optimizer=, =model_set_hyperparameter_optimizer= | =gpr_model_init_v15=, =gpr_model_get_hyperparameter_optimizer=, =gpr_model_set_hyperparameter_optimizer= |
 | Rigid-null deflation (ABI 1.22) | =model_set_rigid_null_deflation(model, TRUE)=, =model_rigid_null_deflation= | =model_set_rigid_null_deflation(model, true)=, =model_rigid_null_deflation= | =gpr_model_set_rigid_null_deflation=, =gpr_model_get_rigid_null_deflation= |
 | Test potentials                  | =muller_brown(xy)=, =lennard_jones(x, n_atoms, epsilon, sigma)= | =muller_brown(xy)=, =lennard_jones(x; n_atoms, epsilon, sigma)= | =gpr_potential_muller_brown=, =gpr_potential_lj= |
 | Nudged elastic band              | =neb_search=              | =neb_search=                | =gpr_neb_search=                       |

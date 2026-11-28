@@ -198,6 +198,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~reactant~ | string | ~--reactant~ | required | Reactant endpoint geometry (required). Required in the file or on the command line. |
 | ~product~ | string | ~--product~ | required | Product endpoint geometry (required). Required in the file or on the command line. |
 | ~output~ | string | ~--output~ | ~gpr_neb_out.h5~ | HDF5 output path. |
+| ~gp_init~ | string | ~--gp-init~ | unset | Load a trained GP from this gp-state.npz before the search. Its observations are prior data and are not counted as oracle calls. |
 | ~con_output~ | string | ~--write-con~ | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. |
 | ~seed~ | integer | ~--seed~ | ~42~ | RNG seed. |
 | ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |

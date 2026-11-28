@@ -57,9 +57,10 @@ $Cxx.namespace("gpr::schema");
 # as those defaults. Nothing converts an older omitted prior, and GP
 # initialization rejects a non-positive nu or s2 by name.
 # 6, Uncertainty.stablePosteriorVariance and GprModel.useRigidNullDeflation.
+# 7, InputParameters.gpInit.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 6;
+const currentSchemaVersion :UInt16 = 7;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -707,6 +708,9 @@ struct InputParameters {
   # Engine plugin for the oracle. Set, it selects the engine path whatever
   # the potential name.
   oraclePlugin @26 :OraclePlugin;
+
+  # Trained GP file (--gp-init). Empty starts from no seed.
+  gpInit @27 :Text;
 
   # --- Method selection: a run is either a dimer search or a NEB. ---
   method :union {

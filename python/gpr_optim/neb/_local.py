@@ -338,6 +338,8 @@ def search_local(
     box=None,
     config=None,
     local_config=None,
+    gp=None,
+    init_data=None,
 ):
     """Run the local band, the Python binding of ``gpr_neb_search_local``."""
     from gpr_optim._core import GPNEBConfig, NEBMode, neb_search_local
@@ -365,6 +367,8 @@ def search_local(
         box=box_arr,
         config=config,
         local_config=local_config,
+        gp=gp,
+        init_data=init_data,
     )
 
 
@@ -378,6 +382,8 @@ def search_periodic(
     box=None,
     periodic_config=None,
     local_config=None,
+    gp=None,
+    init_data=None,
 ):
     """Run the periodic local band, the Python binding of ``gpr_neb_search_periodic``."""
     from gpr_optim._core import neb_search_periodic
@@ -398,4 +404,6 @@ def search_periodic(
         box=box_arr,
         periodic_config=periodic_config,
         local_config=local_config,
+        gp=gp,
+        init_data=init_data,
     )

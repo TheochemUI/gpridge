@@ -30,7 +30,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 24
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 25
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -1023,7 +1023,7 @@ module gpr_optim
     integer(c_int) :: use_hssvd_backend = 1  ! GPR_HSSVD_BACKEND_HSSVD
   end type
 
-  !> ABI 1.24 extension of gpr_model_config_t.
+  !> ABI 1.25 extension of gpr_model_config_t.
   type, public, bind(C) :: ModelConfigV15
     type(ModelConfig) :: base
     integer(c_int) :: hyperparameter_optimizer = GPR_HYPEROPT_SCG
@@ -1248,6 +1248,8 @@ module gpr_optim
     !> Oracle evaluations the certificate spent. Not part of the
     !> search count (oracle_calls_to_convergence).
     integer(c_long) :: n_certificate_calls = 0
+    !> Rows loaded from a seed (ABI 1.24). Not part of oracle_calls.
+    integer(c_int) :: prior_observations = 0
   end type
 
   !> Options of the derivative primitives (gpr_derivative_options_t,

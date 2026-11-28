@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 24
+#define GPR_C_ABI_MINOR 25
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -541,7 +541,7 @@ typedef struct {
 gpr_model_config_t gpr_model_config_defaults(void);
 
 /**
- * @brief Direct-fit optimizer configuration (ABI 1.24).
+ * @brief Direct-fit optimizer configuration (ABI 1.25).
  *
  * gpr_model_config_t stays 120 bytes, with use_hssvd_backend at offset 112,
  * the layout fixed in ABI 1.19. The optimizer is carried here so
@@ -1268,7 +1268,7 @@ int gpr_model_get_hyperparameter_optimizer(
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);
 
-/** @brief Initialize a model with the ABI 1.24 extended configuration. */
+/** @brief Initialize a model with the ABI 1.25 extended configuration. */
 int gpr_model_init_v15(gpr_model_t model, const gpr_model_config_v15_t* config,
                        gpr_atoms_t atoms);
 
@@ -3477,6 +3477,8 @@ typedef struct {
     long n_certificate_calls;         /**< (ABI 1.6) True oracle evaluations the
                                            certificate spent. Not part of
                                            oracle_calls_to_convergence */
+    /** (ABI 1.24) Rows loaded from a seed. Not part of oracle_calls. */
+    int prior_observations;
 } gpr_neb_report_t;
 
 /**

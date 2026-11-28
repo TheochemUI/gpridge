@@ -39,10 +39,10 @@
 namespace gpr {
 namespace optim {
 
-/// First layout of MinimizationConfig and MinimizationResult that carries
-/// its own size. Bump when either struct's layout changes, including a
-/// reorder that keeps the size.
-inline constexpr std::uint32_t kMinimizationLayoutVersion = 1;
+/// Layout of MinimizationConfig and MinimizationResult. Bump when either
+/// struct's layout changes, including a reorder that keeps the size.
+/// 2: MinimizationResult::prior_observations.
+inline constexpr std::uint32_t kMinimizationLayoutVersion = 2;
 
 struct MinimizationResult;
 
@@ -99,6 +99,8 @@ struct MinimizationResult {
     Eigen::VectorXd g_final;
     bool converged = false;
     int oracle_calls = 0;
+    /// Rows supplied by the caller. They are not included in oracle_calls.
+    int prior_observations = 0;
     int total_iterations =
         0;  // inner surrogate steps taken across outer cycles
     int secant_pairs = 0;
@@ -191,15 +193,28 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const AtomsConfiguration& atoms_config,
                                const MinimizationConfig& config = {});
 
+}  // namespace optim
+
+namespace io {
+struct TrainedGpState;
+}
+
+namespace optim {
+
 /**
  * @brief GP-accelerated geometry minimization with a training policy.
  *
  * @param policy Training policy. Null keeps the engine's decisions.
+ * @param seed Observations already paid for. A row at x_init is reused
+ *        and is not an oracle call. Null starts from the oracle.
+ * @param gp_state Saved hyperparameters. Null keeps a cold first fit.
  */
 MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const AtomsConfiguration& atoms_config,
                                const MinimizationConfig& config,
-                               const policy::TrainingPolicy* policy);
+                               const policy::TrainingPolicy* policy,
+                               const Observation* seed = nullptr,
+                               const io::TrainedGpState* gp_state = nullptr);
 
 }  // namespace optim
 }  // namespace gpr

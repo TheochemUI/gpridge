@@ -1260,6 +1260,76 @@ struct ActiveLearningSession {
         initialised = true;
     }
 
+    /// Install a warm-start kernel after the search has applied its model
+    /// profile and pair cutoff. initialise() leaves the GP on the profile
+    /// default, so the saved kernel would not match yet. False when this
+    /// search had no seed or the seed hook refused to install the kernel.
+    bool applySeededModel()
+    {
+        if (!after_initialise_) return false;
+        const bool installed =
+            after_initialise_(gp, atoms_config, training_obs);
+        after_initialise_ = nullptr;
+        return installed;
+    }
+
+    using AfterInitialise =
+        std::function<bool(GaussianProcessRegression&,
+                           const AtomsConfiguration&, const Observation&)>;
+
+    /// Runs from applySeededModel(), after the search profile and the pair
+    /// cutoff are on the GP. A warm start installs saved hyperparameters here.
+    void setAfterInitialise(AfterInitialise hook)
+    {
+        after_initialise_ = std::move(hook);
+    }
+
+    /// Rows loaded from a seed file. Not an oracle-call count.
+    [[nodiscard]] int priorObservations() const noexcept
+    {
+        return prior_observations_;
+    }
+
+    void notePriorObservations(int count) noexcept
+    {
+        prior_observations_ = count;
+    }
+
+    /// Isotropic stand-in for a saved kernel: signal variance and the
+    /// geometric mean of the positive length scales. The local band has
+    /// one length scale, so this is the kernel it can install.
+    struct LocalKernelSeed {
+        bool present = false;
+        double signal_variance = 1.0;
+        double length_scale = 1.0;
+    };
+
+    void noteLocalKernelSeed(double signal_variance,
+                             double length_scale) noexcept
+    {
+        if (!(std::isfinite(signal_variance) && signal_variance > 0.0 &&
+              std::isfinite(length_scale) && length_scale > 0.0))
+            return;
+        local_kernel_seed_.present = true;
+        local_kernel_seed_.signal_variance = signal_variance;
+        local_kernel_seed_.length_scale = length_scale;
+    }
+
+    [[nodiscard]] const LocalKernelSeed& localKernelSeed() const noexcept
+    {
+        return local_kernel_seed_;
+    }
+
+    /// applySeededModel() installed hyperparameters for the rows held now.
+    /// Later appends still request a refit.
+    void noteExternalHyperparameterFit() noexcept
+    {
+        gp_model_ready_ = training_obs.R.rows() > 0;
+        fitted_training_revision_ = training_revision_;
+        conditioned_training_revision_ = training_revision_;
+        kernel_requires_refit_ = false;
+    }
+
     /// Select one frozen environment over every image, retaining physical
     /// observations and invalidating models that depend on its pair features.
     bool updateFrozenEnvironment(const gpr::Coord& band)
@@ -3785,6 +3855,10 @@ private:
 
     double likelihood_noise_floor_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
+
+    AfterInitialise after_initialise_;
+    int prior_observations_ = 0;
+    LocalKernelSeed local_kernel_seed_{};
 
     int active_model_owner_ = -1;
 

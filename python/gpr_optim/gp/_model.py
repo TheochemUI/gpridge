@@ -427,6 +427,14 @@ class GaussianProcess(_CALC_BASE):
         self._is_fit = True
         return self
 
+    def save(self, path):
+        """Write this fitted GP to a ``gp-state.npz`` file."""
+        if not self._is_fit or self._atoms_config is None:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        from gpr_optim._core import save_gp_state
+
+        save_gp_state(str(path), self._gp, self.to_observation(), self._atoms_config)
+
     def to_observation(self):
         """Materialise accumulated training rows as a core Observation."""
         from gpr_optim._core import Observation

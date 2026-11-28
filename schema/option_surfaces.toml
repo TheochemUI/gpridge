@@ -925,6 +925,15 @@ cli = "`--converged-force`"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
+key = "run.gp_init"
+type = "string"
+default = "unset"
+doc = "Load a trained GP from this gp-state.npz before the search. Its observations are prior data and are not counted as oracle calls."
+capnp = "InputParameters.gpInit"
+cli = "`--gp-init`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
 key = "run.max_iterations"
 type = "integer"
 default = "`200`"

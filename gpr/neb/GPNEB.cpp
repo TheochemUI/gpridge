@@ -9697,6 +9697,12 @@ GPNEBResult runGpOieNeb(
     gpr::Observation local_training_obs;
     gpr::Observation& training_obs =
         session ? session->training_obs : local_training_obs;
+    // Set only when this entry's seed hook installed a kernel, before
+    // the initial fit (which also marks the model optimized). A reused
+    // session is already optimized, and a hook that ran and refused
+    // must not keep that stale kernel: hasBeenOptimized() alone cannot
+    // tell the two apart.
+    bool preserve_imported_kernel = false;
 
     if (session) {
         // Session owns gp_setup; ensure it has run once. If the
@@ -9737,6 +9743,8 @@ GPNEBResult runGpOieNeb(
                 }
             }
         }
+        preserve_imported_kernel =
+            session->applySeededModel() && gp.hasBeenOptimized();
     } else {
         config.gp_setup(parameters, local_atoms_config);
         atoms_config.pair_cutoff = bandPairCutoff(config);
@@ -15556,7 +15564,8 @@ GPNEBResult runGpOieNeb(
         // does this for the dimer; without it the gprn NEB chain
         // oscillates between unrelated configurations even when
         // climbing-image marker reassignment is correct.
-        const bool reinit_hyperparams = (outer < config.num_bigiter_initparam);
+        const bool reinit_hyperparams =
+            outer < config.num_bigiter_initparam && !preserve_imported_kernel;
         const bool fixed_theta_refresh =
             detail::shouldUseFixedThetaRefreshForOracleBatch(
                 config, config.acquisition, oracle_positions_batch.size(),
@@ -18820,7 +18829,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         int slot;  // band image the geometry belongs to, for its pair list
     };
     std::deque<Raw> raw;
+    // A fit has happened. This is not an imported kernel.
     bool gp_seeded = false;
+    // Set only by the seed hook. An ordinary rebuild must not latch it.
+    bool kernel_imported = false;
     auto residual_targets = [&](const Raw& r, double& energy,
                                 Eigen::VectorXd& local_gradient) {
         energy = r.energy;
@@ -18832,6 +18844,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         }
     };
     double seeded_sf2 = 1.0, seeded_ell = 1.0;
+    if (session && session->localKernelSeed().present) {
+        seeded_sf2 = session->localKernelSeed().signal_variance;
+        seeded_ell = session->localKernelSeed().length_scale;
+        kernel_imported = true;
+    }
     auto rebuild_gp = [&]() {
         gp = LocalCartesianGP(band_dof, local_dofs);
         gp.setWindow(config.gp_local_window);
@@ -18851,23 +18868,59 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         // With a pair baseline the residual is small and the data-spacing
         // seed suffices; without one the model carries the whole surface
         // and fits its hyperparameters on every rebuild.
+        // An imported kernel is the warm start. Data spacing must not
+        // replace it, and a default refit count of zero leaves it in place.
+        // A fit that already happened is not that kernel.
+        const bool imported = kernel_imported;
         const int fit_iterations =
-            pair ? config.gp_local_refit_iters
-                 : std::max(config.gp_local_refit_iters, 20);
-        if (!gp_seeded || !pair) {
-            gp.setHyperparametersFromData(3.0);
+            imported ? config.gp_local_refit_iters
+                     : (pair ? config.gp_local_refit_iters
+                             : std::max(config.gp_local_refit_iters, 20));
+        const bool refit = !pair || (!imported && !gp_seeded);
+        if (refit) {
+            if (!imported) gp.setHyperparametersFromData(3.0);
             if (fit_iterations > 0) {
                 (void)gp.fit(fit_iterations, fit_stop_requested);
                 ++result.hyperparameter_refits;
             } else {
                 gp.condition();
             }
-            seeded_sf2 = gp.signalVariance();
-            seeded_ell = gp.lengthScale();
+            if (!imported || fit_iterations > 0) {
+                seeded_sf2 = gp.signalVariance();
+                seeded_ell = gp.lengthScale();
+            }
             gp_seeded = true;
         } else {
             gp.condition();
         }
+    };
+    auto append_session_seed = [&]() {
+        if (!session) return;
+        const auto& obs = session->training_obs;
+        if (obs.R.rows() == 0) return;
+        if (obs.R.cols() != band_dof)
+            throw std::runtime_error(
+                "gp-state.npz coordinates do not match this search (" +
+                std::to_string(obs.R.cols()) + " columns, this search has " +
+                std::to_string(band_dof) + ")");
+        for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+            if (obs.E.rows() <= row || obs.E.cols() < 1 ||
+                obs.G.rows() <= row || obs.G.cols() != obs.R.cols())
+                continue;
+            const Eigen::VectorXd x = obs.R.row(row).transpose();
+            bool seen = false;
+            for (const auto& have: raw) {
+                if (have.x.size() == x.size() && (have.x - x).norm() <= 1e-7) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (seen) continue;
+            raw.push_back({x, obs.E(row, 0), obs.G.row(row).transpose(), 0});
+        }
+        while (static_cast<int>(raw.size()) > config.gp_local_window &&
+               !raw.empty())
+            raw.pop_front();
     };
     // A measurement joins the baseline fit while the baseline still misses
     // its forces by more than a fifth of the tolerance anywhere; once the
@@ -18944,6 +18997,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         if (pair)
             pair->observe(image.positions, image.energy, image.gradient, i);
     }
+    append_session_seed();
     refit_models();
     // Only the retry after a stalled local band carries these springs.
     // A search that converges on the atoms that move between the endpoints
@@ -19975,6 +20029,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     if (!img.evaluated) continue;
                     raw.push_back({img.positions, img.energy, img.gradient, i});
                 }
+                append_session_seed();
                 rebuild_gp();
                 double restored_max = 0.0;
                 for (int i = 1; i < n_images - 1; ++i)
@@ -21358,6 +21413,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     int carried_certificate = 0;
     Eigen::VectorXd refused_at;
     GPNEBResult result;
+    const auto finish = [&](GPNEBResult done) {
+        if (session) done.prior_observations = session->priorObservations();
+        return done;
+    };
     for (int guard = 0; guard < gpr::optim::forceStopMinModeEscapes();
          ++guard) {
         result = gpNEBUngated(oracle, initial, final_state, n_images, cfg,
@@ -21404,7 +21463,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 applyVibrationalIndexDecision(result, decision, budget);
             }
         }
-        if (!result.index_continue || !result.path) return result;
+        if (!result.index_continue || !result.path)
+            return finish(std::move(result));
         if (cap < 0)
             cap = vibrationalIndexOuterBudget(config,
                                              result.path->numImages());
@@ -21419,7 +21479,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.convergence_status = GPNEBConvergenceStatus::NotConverged;
             result.index_refused = true;
             result.index_continue = false;
-            return result;
+            return finish(std::move(result));
         }
         refused_at = claimed;
         carried_oracle = result.oracle_calls;
@@ -21432,7 +21492,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     result.convergence_status = GPNEBConvergenceStatus::NotConverged;
     result.index_refused = true;
     result.index_continue = false;
-    return result;
+    return finish(std::move(result));
 }
 
 }  // namespace neb

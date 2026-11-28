@@ -159,7 +159,7 @@ integer(c_int) :: use_hssvd_backend = 1
 
 ** ~ModelConfigV15~
 
-ABI 1.24 extension of gpr_model_config_t.
+ABI 1.25 extension of gpr_model_config_t.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -407,6 +407,7 @@ integer(c_long) :: mmf_bursts = 0
 integer(c_int) :: certified = 0
 integer(c_int) :: index = 0
 integer(c_long) :: n_certificate_calls = 0
+integer(c_int) :: prior_observations = 0
 #+end_src
 
 ** ~DerivativeOptions~
@@ -2986,7 +2987,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 24 |
+| ~GPR_C_ABI_MINOR~ | 25 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

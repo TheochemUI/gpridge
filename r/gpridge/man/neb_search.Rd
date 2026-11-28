@@ -32,7 +32,9 @@ default from `gpr_neb_config_defaults`.}
 A list with `converged`, `convergence_status`, `n_images`,
   `energies`, `positions`, `barrier`, `oracle_calls`,
   `oracle_calls_to_convergence`, `n_certificate_calls`, `index`,
-  `certified`, and `outer_iterations`.
+  `certified`, `prior_observations`, and `outer_iterations`.
+  `prior_observations` counts rows loaded from a seed and is not part
+  of `oracle_calls`.
 }
 \description{
 `oracle` is `function(positions)` and returns a list with numeric
