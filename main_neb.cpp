@@ -369,6 +369,9 @@ struct CliArgs {
                                         // gpr/auxiliary/ChainRealign.h)
     bool use_idpp = false;              // --idpp
     bool use_sidpp = true;             // --sidpp (sequential IDPP; eOn default)
+    bool sidpp_requested = false;      // --sidpp true was given on the
+                                       // command line; selects SIDPP
+                                       // seeding without --idpp
     double sidpp_alpha = 0.33;         // --sidpp-alpha
     bool geodesic_retraction = false;  // --geodesic-retraction <bool>
     bool sidpp_geodesic = false;       // --sidpp-geodesic (inverse-
@@ -826,14 +829,16 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- Path initialization ----------------------------------------
     {"Path initialization", "--idpp <bool>",
      "Seed the initial band with image-dependent pair potential (IDPP) "
-     "relaxation. Default false."},
+     "relaxation. Default false, which leaves the linear interpolation. "
+     "With --idpp true and no --sidpp, the sequential variant is used."},
     {"Path initialization", "--sidpp <bool>",
-     "Sequential IDPP seeding (eOn default). Default true."},
+     "Sequential IDPP seeding (eOn default). --sidpp true selects it on "
+     "its own; --sidpp false with --idpp true selects classic IDPP."},
     {"Path initialization", "--sidpp-alpha <a>",
      "SIDPP step-size parameter. Default 0.33."},
     {"Path initialization", "--sidpp-geodesic <bool>",
      "Use inverse-distance geodesic interpolation for SIDPP instead of "
-     "Cartesian. Default false."},
+     "Cartesian. true selects geodesic SIDPP on its own. Default false."},
     {"Path initialization", "--geodesic-retraction <bool>",
      "With a geodesic path, retract every band step in the image's "
      "internal coordinates (true) or take the Cartesian step (false). "
@@ -2227,7 +2232,11 @@ CliArgs parseCli(int argc, char** argv)
 
     // -- Path initialization --
     boolOpt("--idpp", a.use_idpp);
-    boolOpt("--sidpp", a.use_sidpp);
+    parser.add(Option("--sidpp").argName("BOOL").handler(
+        [&a, bopt](std::string_view v) {
+            a.use_sidpp = bopt("--sidpp", v);
+            a.sidpp_requested = a.use_sidpp;
+        }));
     doubleOpt("--sidpp-alpha", a.sidpp_alpha);
     boolOpt("--sidpp-geodesic", a.sidpp_geodesic);
     boolOpt("--geodesic-retraction", a.geodesic_retraction);
@@ -2631,6 +2640,17 @@ CliArgs parseCli(int argc, char** argv)
     } catch (const Argum::ParsingException& ex) {
         std::cerr << colorizer.error(ex.message()) << '\n';
         std::exit(1);
+    }
+    // Each seeding flag selects its initializer on its own. The band
+    // builder gates every IDPP variant on use_idpp and reads use_sidpp
+    // and sidpp_geodesic as the variant, so a request for SIDPP or for the
+    // geodesic SIDPP turns the gate on. Without this, --sidpp-geodesic true
+    // alone left the band at the linear interpolation.
+    if (a.sidpp_geodesic) {
+        a.use_sidpp = true;
+        a.use_idpp = true;
+    } else if (a.sidpp_requested) {
+        a.use_idpp = true;
     }
 
 #ifndef USE_CAPNP
@@ -6134,8 +6154,15 @@ static int runGprn(int argc, char** argv)
         std::cout << "Search time: " << elapsed_s << "s\n" << std::flush;
         gpr::optim::EndpointConnectivityReport endpoint_report;
         double irc_seconds = 0.0;
-        if (!cli.irc_certificate || wall_clock_stopped || setup_only) {
-            // The search has converged, or never ran. Do not start the walk.
+        if (!cli.irc_certificate || wall_clock_stopped || setup_only ||
+            !overall_converged) {
+            // The walk starts from a converged saddle. An unconverged band
+            // has no saddle to certify, and the measured Hessian the walk
+            // opens with costs 6N oracle calls.
+            if (cli.irc_certificate && !wall_clock_stopped && !setup_only) {
+                std::cout << "IRC certificate skipped: the search did not "
+                             "converge\n";
+            }
             endpoint_report.skipped = true;
             std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                       << "\n";

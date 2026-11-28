@@ -9,7 +9,7 @@ R and Julia bindings
 The packages in =r/gpridge= and =julia/GPRidge.jl= call the installed
 =libgpr_optim= through its [[file:c.org][C API]]. They implement no search
 themselves: each function converts its arguments, calls the C entry point
-and converts the result. Both packages expose the ABI 1.24 binding surface
+and converts the result. Both packages expose the ABI 1.25 binding surface
 summarized below. Neither is on a package registry; build the library,
 select its
 installation and install the package as described in

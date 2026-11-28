@@ -426,6 +426,19 @@ TEST(GprnLennardJones, ZeroMaxIterationsExitsZeroAndNonzeroUnconvergedExitsTwo)
                   "setup only (max-iterations 0): band built, not relaxed"),
               std::string::npos)
         << unconverged.output;
+    // The IRC certificate walks from a converged saddle. An unconverged
+    // search has none, so the walk and its measured Hessian must not start.
+    EXPECT_NE(unconverged.output.find(
+                  "IRC certificate skipped: the search did not converge"),
+              std::string::npos)
+        << unconverged.output;
+    EXPECT_NE(unconverged.output.find("\nIRC time: 0s\n"), std::string::npos)
+        << unconverged.output;
+    EXPECT_FALSE(std::filesystem::exists(
+        std::filesystem::path(::testing::TempDir()) /
+        ("gprn-lj-adatom-unconverged-" + std::to_string(::getpid())) /
+        "irc_certificate.txt"))
+        << unconverged.output;
 }
 
 int secantCount(const std::string& output, const std::string& label)

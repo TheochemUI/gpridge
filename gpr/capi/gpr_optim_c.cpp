@@ -616,6 +616,25 @@ static gpr::AtomsConfiguration make_atoms_config(const gpr_atoms_config_t* cfg)
         for (int i = 0; i < 3 * n; ++i) {
             ac.positions(0, i) = cfg->positions[i];
         }
+        const int n_frozen = n - n_moving;
+        if (n_frozen > 0) {
+            ac.atoms_froz_active.resize(n_frozen);
+            ac.atoms_mov.positions.resize(1, 3 * n_moving);
+            int mov_idx = 0;
+            int froz_idx = 0;
+            for (int i = 0; i < n; ++i) {
+                const auto pos = gpr::coord::at(ac.positions, i);
+                if (frozen[i]) {
+                    gpr::coord::set(ac.atoms_froz_active.positions, 0, froz_idx,
+                                    pos);
+                    ac.atoms_froz_active.type(0, froz_idx) = types[i];
+                    ++froz_idx;
+                } else {
+                    gpr::coord::set(ac.atoms_mov.positions, 0, mov_idx, pos);
+                    ++mov_idx;
+                }
+            }
+        }
     }
 
     // Atomic numbers
@@ -678,6 +697,7 @@ static gpr::AtomsConfiguration search_atoms_config(const gpr_atoms_s& atoms,
     gpr::FieldMatrixIdx moving_types = atoms_config.atoms_mov.type;
     atoms_config.atoms_mov.resize(n_moving);
     atoms_config.atoms_mov.type = moving_types;
+    atoms_config.atoms_froz_active.clear();
     if (n_frozen > 0) atoms_config.atoms_froz_inactive.resize(n_frozen);
     gpr::Index_t moving = 0;
     gpr::Index_t frozen = 0;
@@ -2190,6 +2210,17 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
     GPR_CHECK_EXTENT("var_G_out", var_G_out, var_G_len, grid);
     return gpr_model_predict_batch(model, R_queries, E_out, G_out, var_E_out,
                                    var_G_out, n_queries, n_coords);
+}
+
+int gpr_model_predict_hessian_checked(gpr_model_t model, const double* R_query,
+                                      size_t R_len, double* H_out, size_t H_len,
+                                      int n_coords)
+{
+    const long long extent = n_coords > 0 ? n_coords : -1;
+    const long long grid = extent_product(n_coords, n_coords);
+    GPR_CHECK_EXTENT("R_query", R_query, R_len, extent);
+    GPR_CHECK_EXTENT("H_out", H_out, H_len, grid);
+    return gpr_model_predict_hessian(model, R_query, H_out, n_coords);
 }
 
 int gpr_model_predict_hessian_action_checked(gpr_model_t model,
