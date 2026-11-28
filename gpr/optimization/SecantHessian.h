@@ -264,7 +264,8 @@ public:
 
 private:
     /// y.s > 0 only resolves positive curvature when it exceeds the rounding
-    /// of the products that formed it. Cauchy-Schwarz bounds y.s by |y||s|, so
+    /// of the products that formed it. Cauchy-Schwarz bounds y.s by abs(y)
+    /// abs(s), so
     /// the resolution is that product scaled by the square root of epsilon: it
     /// carries the units of y and s and does not reject a small step whose
     /// curvature is exact.
