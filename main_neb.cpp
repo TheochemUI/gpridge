@@ -1083,8 +1083,17 @@ constexpr FlagDoc kFlagDocs[] = {
      "only the endpoints. Default false."},
     {"GP model", "--secant-hessian-method <bfgs|sr1|bofill>",
      "True-gradient secant update for the band relaxation, the climbing "
-     "image and a climbing-image dimer. Default bofill. The summary always "
-     "prints the secant counters."},
+     "image and a climbing-image dimer. Default bofill. BFGS is "
+     "rgmin_bfgs_hessian_update. The library skips a pair when y.s or "
+     "|s^T B s| is at most the absolute 1e-12 floor, and that skip does "
+     "not move the reference. A repeated relation can still be accepted "
+     "when a pair is already stored, the residual is inside the relative "
+     "resolution, and y.s is positive, without calling the library. SR1 "
+     "is rgmin_sr1_hessian_update and skips when |d.s| is at most 1e-12 "
+     "or below 1e-8 |d| |s|. Bofill is Powell symmetric Broyden plus the "
+     "symmetric rank-one term through rgsaddle_hessian_bofill and needs "
+     "a loaded rgsaddle library. The summary always prints the secant "
+     "counters."},
     {"GP model", "--secant-hessian-consistency <bool>",
      "Compare the band GP's Hessian action with the true-force secant and "
      "buy one force probe on mismatch. Default false."},

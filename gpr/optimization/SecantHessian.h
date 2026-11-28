@@ -317,26 +317,12 @@ private:
     static bool updateBfgs(Eigen::MatrixXd& matrix, const Eigen::VectorXd& step,
                            const Eigen::VectorXd& gradient_change);
 
-    /// Nocedal–Wright 6.24. This is not Powell symmetric Broyden
-    /// (`rgsaddle_hessian_powell`) and rgmin's `sr1_hessian_update` is
-    /// `pub(crate)`, so neither library exports this update.
+    /// Nocedal–Wright 6.24 through `rgmin_sr1_hessian_update`. There is
+    /// no local copy. The library skips when `|δᵀs|` is at most 1e-12 or
+    /// below `1e-8 ‖δ‖ ‖s‖`. This is not Powell symmetric Broyden
+    /// (`rgsaddle_hessian_powell`).
     static bool updateSr1(Eigen::MatrixXd& matrix, const Eigen::VectorXd& step,
-                          const Eigen::VectorXd& gradient_change)
-    {
-        const Eigen::VectorXd residual = gradient_change - matrix * step;
-        const double denominator = residual.dot(step);
-        const double resolution =
-            std::sqrt(std::numeric_limits<double>::epsilon()) *
-            residual.norm() * step.norm();
-        if (!(std::abs(denominator) > resolution) ||
-            !std::isfinite(denominator))
-            return false;
-        const Eigen::MatrixXd candidate =
-            matrix + residual * residual.transpose() / denominator;
-        if (!candidate.allFinite()) return false;
-        matrix = candidate;
-        return true;
-    }
+                          const Eigen::VectorXd& gradient_change);
 
     /// Murtagh-Sargent/Powell symmetric Broyden mix through
     /// `rgsaddle_hessian_bofill`. There is no local copy. The library

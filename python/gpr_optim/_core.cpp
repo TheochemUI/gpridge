@@ -5685,20 +5685,27 @@ NB_MODULE(_core, m) {
   // --- Minimizer ---
   nb::enum_<gpr::optim::SecantHessianMethod>(
       m, "SecantHessianMethod",
-      "True-gradient secant update. BFGS is rgmin_bfgs_hessian_update and "
-      "keeps a pair only when y·s and |sᵀ B s| both exceed the absolute "
-      "1e-12 floor. A skipped pair does not move the reference. BFGS is the "
-      "only method a minimization Newton seed accepts. SR1 and Bofill keep "
-      "indefinite curvature. Bofill is rgsaddle_hessian_bofill and requires "
-      "a loaded rgsaddle library.")
+      "True-gradient secant update. BFGS is rgmin_bfgs_hessian_update. "
+      "The library skips a pair when y·s or |sᵀ B s| is at most the absolute "
+      "1e-12 floor, and that skip does not move the reference. A repeated "
+      "relation can still be accepted when a pair is already stored, the "
+      "residual is inside the relative resolution, and y·s is positive, "
+      "without calling the library. BFGS is the only method a minimization "
+      "Newton seed accepts. SR1 is rgmin_sr1_hessian_update and skips when "
+      "|δᵀs| is at most 1e-12 or below 1e-8 ‖δ‖ ‖s‖. Bofill is "
+      "rgsaddle_hessian_bofill: Powell symmetric Broyden plus the symmetric "
+      "rank-one term, and it needs a loaded rgsaddle library.")
       .value("BFGS", gpr::optim::SecantHessianMethod::BFGS,
-             "rgmin BFGS update. Skipped when y·s or |sᵀ B s| is at most "
-             "1e-12 (RGMIN_HESSIAN_UPDATE_SKIPPED).")
+             "rgmin BFGS update. The library skips when y·s or |sᵀ B s| is "
+             "at most 1e-12 (RGMIN_HESSIAN_UPDATE_SKIPPED). A repeated "
+             "positive y·s relation can still be accepted without that call.")
       .value("SR1", gpr::optim::SecantHessianMethod::SR1,
-             "Symmetric rank-one update.")
+             "rgmin symmetric rank-one update. Skipped when |δᵀs| is at most "
+             "1e-12 or below 1e-8 ‖δ‖ ‖s‖ (RGMIN_HESSIAN_UPDATE_SKIPPED).")
       .value("Bofill", gpr::optim::SecantHessianMethod::Bofill,
-             "Bofill mix of SR1 and BFGS through rgsaddle_hessian_bofill. "
-             "Requires a loaded rgsaddle library. Default.");
+             "Powell symmetric Broyden plus the symmetric rank-one term, "
+             "through rgsaddle_hessian_bofill. Requires a loaded rgsaddle "
+             "library. Default.");
 
   nb::enum_<gpr::optim::SecantSeedStatus>(
       m, "SecantSeedStatus",

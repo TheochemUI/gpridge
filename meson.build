@@ -1571,6 +1571,30 @@ if rgmin_dep.found()
         if has_bfgs_export
             gpr_optim_args += ['-DGPR_RGMIN_BFGS_HESSIAN']
         endif
+        # sr1_hessian_update is pub(crate) on the pin. The same patch
+        # exports it. The guard turns the call on only after the header
+        # declares the symbol.
+        has_sr1_export = false
+        if rgmin_dep.type_name() == 'internal'
+            if is_variable('rgmin_incdir')
+                has_sr1_export = cpp_compiler.has_header_symbol(
+                    'rgmin.h',
+                    'rgmin_sr1_hessian_update',
+                    prefix: '#include <stdint.h>',
+                    include_directories: rgmin_incdir,
+                )
+            endif
+        else
+            has_sr1_export = cpp_compiler.has_header_symbol(
+                'rgmin.h',
+                'rgmin_sr1_hessian_update',
+                prefix: '#include <stdint.h>',
+                dependencies: rgmin_dep,
+            )
+        endif
+        if has_sr1_export
+            gpr_optim_args += ['-DGPR_RGMIN_SR1_HESSIAN']
+        endif
     endif
 
 # Installed files no test links. The install consumer runs

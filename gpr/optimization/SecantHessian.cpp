@@ -9,9 +9,9 @@
 
 // BFGS has no local update. rgmin is required, and the export has to be
 // visible. A header that does not declare it stops the build here.
-#if !defined(GPR_RGMIN_BFGS_HESSIAN)
+#if !defined(GPR_RGMIN_BFGS_HESSIAN) || !defined(GPR_RGMIN_SR1_HESSIAN)
 #error \
-    "gpridge requires rgmin_bfgs_hessian_update. The local BFGS update was removed."
+    "gpridge requires rgmin_bfgs_hessian_update and rgmin_sr1_hessian_update. The local BFGS and SR1 updates were removed."
 #endif
 #if !__has_include(<rgsaddle.h>)
 #error \
@@ -61,6 +61,21 @@ bool SecantHessian::updateBfgs(Eigen::MatrixXd& matrix,
     std::vector<double> packed;
     packRowMajor(matrix, packed);
     const auto applied = rgmin_bfgs_hessian_update(
+        static_cast<std::int64_t>(matrix.rows()), packed.data(), step.data(),
+        gradient_change.data());
+    // A skip leaves the Hessian and, through observe, the reference.
+    if (applied == RGMIN_HESSIAN_UPDATE_SKIPPED) return false;
+    if (applied != RGMIN_SUCCESS) return false;
+    return finiteRowMajor(matrix, packed);
+}
+
+bool SecantHessian::updateSr1(Eigen::MatrixXd& matrix,
+                              const Eigen::VectorXd& step,
+                              const Eigen::VectorXd& gradient_change)
+{
+    std::vector<double> packed;
+    packRowMajor(matrix, packed);
+    const auto applied = rgmin_sr1_hessian_update(
         static_cast<std::int64_t>(matrix.rows()), packed.data(), step.data(),
         gradient_change.data());
     // A skip leaves the Hessian and, through observe, the reference.
