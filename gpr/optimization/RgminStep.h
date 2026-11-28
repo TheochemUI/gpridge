@@ -136,9 +136,10 @@ public:
         // The pair from the caller's own previous outer. Recording it
         // here rather than letting the session evaluate for it is what
         // keeps a frozen gradient from writing y = 0. A step that is
-        // not applied drops that pair and the previous-point anchor:
-        // otherwise a retry pushes the same (s, y) and two-loops a
-        // step the caller did not take.
+        // not applied forgets the whole session: every stored pair is
+        // cleared, not only the pair just pushed, and the previous-point
+        // anchor is cleared with them. Otherwise a retry pushes the
+        // same (s, y) and two-loops a step the caller did not take.
         const bool pushed_pair = have_previous_;
         if (pushed_pair) {
             const Eigen::VectorXd s_vec = x - previous_x_;
