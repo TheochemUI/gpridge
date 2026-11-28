@@ -854,8 +854,18 @@ TEST(GprEngineResidualPrior, SupportsNonCartesianAndHeterogeneousSystems)
               RGPOT_ENGINE_OK);
     ASSERT_EQ(eng2->hessianChecked(5, qh_neg, 2, z_emb, h_neg, 4, nullptr),
               RGPOT_ENGINE_OK);
+#ifdef USE_RGMIN
+    // Golden GP posterior from the rgmin hyperparameter fit, not the
+    // analytic curvatures 4.3 and 3.7.
     EXPECT_NEAR(h_pos[3], 4.435632142, 5.0e-6);
     EXPECT_NEAR(h_neg[3], 3.568679414, 5.0e-6);
+#else
+    // Builtin SCG stops inside tol_sol at a different hyperparameter
+    // point. The cubic residual still puts +y above the reference
+    // curvature 4 and -y below it.
+    EXPECT_GT(h_pos[3], 4.0);
+    EXPECT_LT(h_neg[3], 4.0);
+#endif
     EXPECT_GT(h_pos[3] - h_neg[3], 0.3);
 
     // Batch-order insensitivity: staged learning with an intermediate fit on a
