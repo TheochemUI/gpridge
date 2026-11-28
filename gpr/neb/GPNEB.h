@@ -46,6 +46,7 @@
 #include "OuterIterCompositionTrace.h"
 #include "Session.h"    // gpr::neb::ActiveLearningSession
 #include "gpr/Enums.h"  // gpr::HyperparameterOptimizationMode
+#include "gpr/PublicLayout.h"
 #include "gpr/auxiliary/ElementPairContactFloor.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/linalg/LinalgThreads.h"
@@ -784,12 +785,12 @@ struct GPNEBConfig {
     // Use the GP optimizer's displacement tolerance as the fixed-theta
     // stationarity threshold.
     bool theta_shift_skip_auto = false;
-#ifdef USE_RGMIN
     // Solver axis for hyperparameter_mode == RGMIN_OPT. Ignored
     // otherwise. Set from --hyperparameter-mode rgmin:<method>.
-    rgmin_method_t rgmin_method = RGMIN_LBFGS;
+    // RGMIN_LBFGS is 3. An int keeps this header free of rgmin.h and
+    // keeps the member in builds that do not link rgmin.
+    int rgmin_method = 3;
     bool rgmin_method_set = false;
-#endif
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
     gpr::HyperparameterObjectiveMode hyperparameter_objective =

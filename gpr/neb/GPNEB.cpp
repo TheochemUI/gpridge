@@ -8631,7 +8631,8 @@ void applyConfigToGP(const GPNEBConfig& config,
     const bool objective_requires_hssvd = config.hyperparameter_objective ==
                                           gpr::HyperparameterObjectiveMode::LOO;
 #ifdef USE_RGMIN
-    if (config.rgmin_method_set) gp.setRgminMethod(config.rgmin_method);
+    if (config.rgmin_method_set)
+        gp.setRgminMethod(static_cast<rgmin_method_t>(config.rgmin_method));
 #endif
     gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
     gp.setHyperparameterObjectiveMode(config.hyperparameter_objective);
@@ -16138,9 +16139,8 @@ GPNEBResult runGpOieNeb(
                     have_best_climb_positions, best_climb_ci_idx,
                     best_climb_barrier, best_climb_oracle_force, cur_bar_now,
                     current_evidence,
-                    climb_measured
-                        ? std::numeric_limits<double>::quiet_NaN()
-                        : band_spread),
+                    climb_measured ? std::numeric_limits<double>::quiet_NaN()
+                                   : band_spread),
                 continuationMerit());
             if (lower_barrier_action ==
                     detail::OieLowerBarrierAction::RestoreCertifiedBest &&
