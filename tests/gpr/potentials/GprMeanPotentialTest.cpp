@@ -337,14 +337,71 @@ TEST(GprMeanPotentialTest, InvalidEnergyVarianceLeavesWrapperOutputsUntouched)
     forces.fill(kForce);
     double energy = kEnergy;
     double energy_noise = kNoise;
-    EXPECT_THROW(
-        wrapper.force(2, positions.data(), species.data(), forces.data(),
-                      &energy, &energy_noise, box.data()),
-        std::domain_error);
+    double force_noise = kNoise;
+    EXPECT_THROW(wrapper.forceWithUncertainty(
+                     2, positions.data(), species.data(), forces.data(),
+                     &energy, &energy_noise, &force_noise, box.data()),
+                 std::domain_error);
     EXPECT_DOUBLE_EQ(energy, kEnergy);
     EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+    EXPECT_DOUBLE_EQ(force_noise, kNoise);
     for (const double value: forces)
         EXPECT_DOUBLE_EQ(value, kForce);
+}
+
+TEST(GprMeanPotentialTest, LaterImageInvalidVarianceLeavesBatchOutputsUntouched)
+{
+    // asWrapper() installs a means batch and no uncertainty batch, so a
+    // batch with noise evaluates one image at a time. A non-finite
+    // variance on a later image must leave every earlier image unwritten.
+    bool means_batch_called = false;
+    auto wrapper = pot::PotentialWrapper(
+        [](long N, const double* R, const int*, double* F, double* U,
+           double* energy_noise, const double*) {
+            if (R[0] > 1.0e5)
+                (void)pot::energyVarianceToRms(
+                    std::numeric_limits<double>::quiet_NaN());
+            for (long i = 0; i < 3 * N; ++i)
+                F[i] = 1.25;
+            *U = 3.5;
+            if (energy_noise != nullptr) *energy_noise = 0.5;
+        });
+    wrapper.setForceBatch(
+        [&means_batch_called](long, std::size_t, const double*, const int*,
+                              double*, double*,
+                              const double*) { means_batch_called = true; });
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    ASSERT_FALSE(wrapper.hasForceBatchWithUncertainty());
+
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    constexpr double kNoise = -9.0;
+    const std::array<double, 12> positions{0.0,   0.0, 0.0, 1.0, 0.0, 0.0,
+                                           2.0e5, 0.0, 0.0, 0.0, 0.0, 0.0};
+    const std::array<int, 2> species{1, 1};
+    const std::array<double, 9> box{};
+    std::array<double, 12> forces;
+    std::array<double, 2> energy;
+    std::array<double, 2> energy_noise;
+    std::array<double, 2> force_noise;
+    forces.fill(kForce);
+    energy.fill(kEnergy);
+    energy_noise.fill(kNoise);
+    force_noise.fill(kNoise);
+    EXPECT_THROW(
+        wrapper.forceBatchWithUncertainty(
+            2, 2, positions.data(), species.data(), forces.data(),
+            energy.data(), energy_noise.data(), force_noise.data(), box.data()),
+        std::domain_error);
+    EXPECT_FALSE(means_batch_called);
+    for (const double value: forces)
+        EXPECT_DOUBLE_EQ(value, kForce);
+    for (const double value: energy)
+        EXPECT_DOUBLE_EQ(value, kEnergy);
+    for (const double value: energy_noise)
+        EXPECT_DOUBLE_EQ(value, kNoise);
+    for (const double value: force_noise)
+        EXPECT_DOUBLE_EQ(value, kNoise);
 }
 
 TEST(GprMeanPotentialTest, RejectsWrongSpeciesAndCell)

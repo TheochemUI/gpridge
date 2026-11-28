@@ -119,8 +119,11 @@ public:
                                  double* F, double* U, double* energy_noise_rms,
                                  double* force_noise_rms,
                                  const double* box) mutable {
-                if (force_noise_rms) *force_noise_rms = 0.0;
                 fn(N, R, atomicNrs, F, U, energy_noise_rms, box);
+                // This adapter has no force-noise channel. Publish the
+                // zero only after fn returns, so a throw leaves the
+                // caller buffer untouched.
+                if (force_noise_rms) *force_noise_rms = 0.0;
             };
     }
 
@@ -240,13 +243,34 @@ public:
                                            energy_noise, force_noise, box);
             return;
         }
+        // No uncertainty batch: each image is its own call. Hold every
+        // image until the last call returns, so a failed check on a
+        // later image leaves the caller buffers untouched.
         const auto stride = static_cast<std::size_t>(3 * N);
+        const bool write_forces = F != nullptr && stride > 0;
+        const bool write_energy = U != nullptr;
+        const bool write_energy_noise = energy_noise != nullptr;
+        const bool write_force_noise = force_noise != nullptr;
+        std::vector<double> scratch_forces(write_forces ? B * stride : 0);
+        std::vector<double> scratch_energy(write_energy ? B : 0);
+        std::vector<double> scratch_energy_noise(write_energy_noise ? B : 0);
+        std::vector<double> scratch_force_noise(write_force_noise ? B : 0);
         for (std::size_t b = 0; b < B; ++b) {
             forceWithUncertainty(
-                N, R + b * stride, atomicNrs, F ? F + b * stride : nullptr,
-                U ? U + b : nullptr, energy_noise ? energy_noise + b : nullptr,
-                force_noise ? force_noise + b : nullptr, box);
+                N, R + b * stride, atomicNrs,
+                write_forces ? scratch_forces.data() + b * stride : nullptr,
+                write_energy ? scratch_energy.data() + b : nullptr,
+                write_energy_noise ? scratch_energy_noise.data() + b : nullptr,
+                write_force_noise ? scratch_force_noise.data() + b : nullptr,
+                box);
         }
+        if (write_forces && B > 0)
+            std::copy_n(scratch_forces.data(), scratch_forces.size(), F);
+        if (write_energy && B > 0) std::copy_n(scratch_energy.data(), B, U);
+        if (write_energy_noise && B > 0)
+            std::copy_n(scratch_energy_noise.data(), B, energy_noise);
+        if (write_force_noise && B > 0)
+            std::copy_n(scratch_force_noise.data(), B, force_noise);
     }
 
     /**
