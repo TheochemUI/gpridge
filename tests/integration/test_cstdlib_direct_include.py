@@ -357,6 +357,12 @@ def test_cstdlib_users_include_cstdlib_directly() -> None:
     assert report == []
 
 
+def test_free_energy_train_guarantee_includes_cstdlib() -> None:
+    """The malloc interposer names malloc, so that TU includes cstdlib."""
+    relative = "tests/gpr/bo/FreeEnergyTrainGuaranteeTest.cpp"
+    assert relative not in missing_direct_includes()
+
+
 def test_scan_covers_known_first_party_users() -> None:
     sources = {p.relative_to(ROOT).as_posix() for p in first_party_sources()}
     assert "managers/io/FileManager.inl" in sources
