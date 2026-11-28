@@ -184,8 +184,11 @@ public:
                                  const int* atomicNrs, double* F, double* U,
                                  double* energy_noise, double* force_noise,
                                  const double* box) {
-                if (energy_noise) std::fill_n(energy_noise, B, 0.0);
                 fn(N, B, R, atomicNrs, F, U, force_noise, box);
+                // This adapter has no energy-noise channel. Zero it only
+                // after the batch returns so a throw leaves the caller
+                // buffer untouched.
+                if (energy_noise) std::fill_n(energy_noise, B, 0.0);
             });
     }
 
@@ -361,6 +364,12 @@ public:
                                        double* U, double* energy_noise,
                                        double* force_noise, const double* box) {
                     // ForceInput carries const members: build in place.
+                    // rgpot writes forces through ForceOut::F. Keep forces,
+                    // energies, and both noise channels in scratch until
+                    // every system's variance validates.
+                    const std::size_t stride =
+                        N > 0 ? static_cast<std::size_t>(N) * 3 : 0;
+                    std::vector<double> scratch_forces(B * stride);
                     std::vector<rgpot::ForceInput> in;
                     std::vector<rgpot::ForceOut> out;
                     in.reserve(B);
@@ -370,21 +379,33 @@ public:
                             rgpot::ForceInput{static_cast<std::size_t>(N),
                                               R + b * 3 * N, atomicNrs, box});
                         out.emplace_back();
-                        out.back().F = F + b * 3 * N;
+                        out.back().F = stride > 0
+                                           ? scratch_forces.data() + b * stride
+                                           : F + b * 3 * N;
                     }
                     rgpot::ForceBatch batch{B, in.data(), out.data()};
                     pot->forceBatch(batch);
-                    for (std::size_t b = 0; b < B; ++b) {
-                        U[b] = out[b].energy;
-                        if (energy_noise) {
+                    std::vector<double> energy_rms;
+                    if (energy_noise != nullptr) {
+                        energy_rms.resize(B);
+                        for (std::size_t b = 0; b < B; ++b) {
                             if constexpr (arity >= 3)
-                                energy_noise[b] =
+                                energy_rms[b] =
                                     energyVarianceToRms(out[b].variance);
                             else
-                                energy_noise[b] = 0.0;
+                                energy_rms[b] = 0.0;
                         }
-                        if (force_noise) force_noise[b] = 0.0;
                     }
+                    if (stride > 0 && F != nullptr) {
+                        std::copy_n(scratch_forces.data(),
+                                    scratch_forces.size(), F);
+                    }
+                    for (std::size_t b = 0; b < B; ++b)
+                        U[b] = out[b].energy;
+                    if (energy_noise != nullptr)
+                        std::copy_n(energy_rms.data(), B, energy_noise);
+                    if (force_noise != nullptr)
+                        std::fill_n(force_noise, B, 0.0);
                 };
             if constexpr (arity <= 3) {
                 // rgpot's third tuple value is ForceOut::variance, which
@@ -519,7 +540,15 @@ private:
                       pot_force_noise_rms] =
                     normalize_rgpot_result(caller(positions, atmtypes, cell));
 
-                // Write back energy
+                // Validate before publishing. A bad variance throws and
+                // must leave energy, forces, and both noise channels as
+                // the caller passed them.
+                const bool publish_energy_noise = energy_noise_rms != nullptr;
+                const double energy_rms =
+                    publish_energy_noise
+                        ? energyVarianceToRms(pot_energy_variance)
+                        : 0.0;
+
                 if (U) *U = energy;
 
                 // Write back forces (row-major N x 3)
@@ -530,9 +559,7 @@ private:
                         F[3 * i + 2] = forces(static_cast<size_t>(i), 2);
                     }
                 }
-                if (energy_noise_rms)
-                    *energy_noise_rms =
-                        energyVarianceToRms(pot_energy_variance);
+                if (publish_energy_noise) *energy_noise_rms = energy_rms;
                 if (force_noise_rms) *force_noise_rms = pot_force_noise_rms;
             });
     }

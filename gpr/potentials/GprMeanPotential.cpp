@@ -267,11 +267,27 @@ PotentialWrapper GprMeanPotential::asWrapper()
     auto wrapper = PotentialWrapper(
         [self](long N, const double* R, const int* atomicNrs, double* F,
                double* U, double* energy_noise_rms, const double* box) {
+            // force() stores energy and forces as it goes. Hold them until
+            // the variance converts, so a throw leaves the caller buffers
+            // untouched. N <= 0 or a null output still hits force()'s own
+            // rejection, which writes nothing.
+            const bool scratch = N > 0 && F != nullptr && U != nullptr;
+            const std::size_t n_coord =
+                scratch ? static_cast<std::size_t>(N) * 3 : 0;
+            std::vector<double> scratch_forces(n_coord);
+            double scratch_energy = 0.0;
             double variance = 0.0;
-            self->force(N, R, atomicNrs, F, U,
-                        energy_noise_rms ? &variance : nullptr, box);
-            if (energy_noise_rms)
-                *energy_noise_rms = energyVarianceToRms(variance);
+            self->force(N, R, atomicNrs, scratch ? scratch_forces.data() : F,
+                        scratch ? &scratch_energy : U,
+                        energy_noise_rms != nullptr ? &variance : nullptr, box);
+            const double energy_rms = energy_noise_rms != nullptr
+                                          ? energyVarianceToRms(variance)
+                                          : 0.0;
+            if (scratch) {
+                std::copy_n(scratch_forces.data(), n_coord, F);
+                *U = scratch_energy;
+            }
+            if (energy_noise_rms != nullptr) *energy_noise_rms = energy_rms;
         });
     wrapper.setForceBatch([self](long N, std::size_t B, const double* R,
                                  const int* atomicNrs, double* F, double* U,
