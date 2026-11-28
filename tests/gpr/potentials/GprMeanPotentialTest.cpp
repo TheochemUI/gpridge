@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -312,6 +313,38 @@ TEST(GprMeanPotentialTest, WrapperExposesBatchSurface)
         EXPECT_DOUBLE_EQ(batch_energy_rms[b], std::sqrt(direct_variance));
         EXPECT_DOUBLE_EQ(batch_force_rms[b], 0.0);
     }
+}
+
+TEST(GprMeanPotentialTest, InvalidEnergyVarianceLeavesWrapperOutputsUntouched)
+{
+    gpr::GaussianProcessRegression model;
+    const gpr::Observation train = twoPoint();
+    fitCholesky(model, train);
+    model.setHssvdVarianceCalibrationFactorForTesting(
+        std::numeric_limits<double>::quiet_NaN());
+    pot::GprMeanPotential surface(model);
+    auto wrapper = surface.asWrapper();
+
+    std::array<double, 6> positions{};
+    for (int i = 0; i < 6; ++i)
+        positions[static_cast<std::size_t>(i)] = train.R(0, i);
+    const std::array<int, 2> species{1, 1};
+    const std::array<double, 9> box{};
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    constexpr double kNoise = -9.0;
+    std::array<double, 6> forces;
+    forces.fill(kForce);
+    double energy = kEnergy;
+    double energy_noise = kNoise;
+    EXPECT_THROW(
+        wrapper.force(2, positions.data(), species.data(), forces.data(),
+                      &energy, &energy_noise, box.data()),
+        std::domain_error);
+    EXPECT_DOUBLE_EQ(energy, kEnergy);
+    EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+    for (const double value: forces)
+        EXPECT_DOUBLE_EQ(value, kForce);
 }
 
 TEST(GprMeanPotentialTest, RejectsWrongSpeciesAndCell)

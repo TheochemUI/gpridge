@@ -712,9 +712,18 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
         [engine](long n, const double* positions, const int* atomic_nrs,
                  double* forces, double* energy, double* energy_noise_rms,
                  double* force_noise_rms, const double* box) {
+            // The engine writes forces and energy as it evaluates. Hold
+            // those in scratch until the variance validates.
+            const std::size_t n_coord = (n > 0 && forces != nullptr)
+                                            ? static_cast<std::size_t>(n) * 3
+                                            : 0;
+            std::vector<double> scratch_forces(n_coord);
+            double scratch_energy = 0.0;
             double variance = 0.0;
-            const int status = engine->force(n, positions, atomic_nrs, box,
-                                             forces, energy, &variance);
+            const int status = engine->force(
+                n, positions, atomic_nrs, box,
+                n_coord > 0 ? scratch_forces.data() : forces,
+                energy != nullptr ? &scratch_energy : nullptr, &variance);
             if (status != 0) {
                 throw EngineError(engine->library(), status,
                                   describeStatus(engine->library(), status));
@@ -723,6 +732,9 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
             // an oracle's own uncertainty is the force noise.
             const double force_noise =
                 forceVarianceToRms(engine->library(), variance);
+            if (n_coord > 0)
+                std::copy_n(scratch_forces.data(), n_coord, forces);
+            if (energy != nullptr) *energy = scratch_energy;
             if (energy_noise_rms) *energy_noise_rms = 0.0;
             if (force_noise_rms) *force_noise_rms = force_noise;
         });
@@ -733,6 +745,10 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
                                        double* energies,
                                        double* force_noise_rms,
                                        const double* box) {
+            if (n <= 0) {
+                throw std::invalid_argument(
+                    "EnginePotential::wrap: n_atoms must be positive");
+            }
             // The host's batch surface shares one box; the engine takes one
             // per system.
             std::vector<double> boxes(9 * systems);
@@ -742,7 +758,7 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
             // Publish nothing until every system validates. The engine
             // writes forces and energies as it goes, and a later invalid
             // variance must leave the caller buffers as they were.
-            const std::size_t dof = static_cast<std::size_t>(3 * n);
+            const std::size_t dof = static_cast<std::size_t>(n) * 3;
             std::vector<double> scratch_forces(systems * dof);
             std::vector<double> scratch_energies(systems);
             std::vector<double> variances(systems);
