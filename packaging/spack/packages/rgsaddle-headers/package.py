@@ -10,9 +10,10 @@ from spack.package import *
 class RgsaddleHeaders(Package):
     """C ABI headers for rgsaddle band and index-1 sessions.
 
-    This is the rgsaddle revision pinned by the gpridge wrap
-    (OmniPotentRPC/rgsaddle 31f48d2cb0f196bd28b2ac9774fecdaad8571688, crate
-    0.3.2). The wrap overlays a headers-only Meson project that installs
+    This recipe builds OmniPotentRPC/rgsaddle
+    31f48d2cb0f196bd28b2ac9774fecdaad8571688 (crate 0.3.2). The gpridge wrap
+    pins a different revision, e75745f73d75297dcf7ec96d1aacaac17ed294d2, and
+    overlays a headers-only Meson project that installs
     include/rgsaddle.h and provides the rgsaddle-headers dependency.
     gpridge builds that overlay and does not depend on this package.
     """

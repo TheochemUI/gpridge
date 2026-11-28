@@ -10,11 +10,12 @@ from spack.package import *
 class Rgpot(MesonPackage):
     """Potential-energy backends used by the gprd and gprn drivers.
 
-    This is the rgpot revision pinned by the gpridge Meson wrap
-    (OmniPotentRPC/rgpot eb3576308e9d31df8ebfc573c206ebe3da69805d, Meson
-    project 3.7.0). The patches are the wrap's diff_files, in that order.
-    gpridge calls subproject() unconditionally, so an installed rgpot is
-    not used. This recipe records the pin.
+    This recipe builds OmniPotentRPC/rgpot
+    eb3576308e9d31df8ebfc573c206ebe3da69805d (Meson project 3.7.0) with five
+    patches of its own. The gpridge Meson wrap pins a different revision,
+    4a5a73212d650c73733c6b6751bc6d3d84675120, and applies only
+    fastnlist-local-runtime.patch. gpridge calls subproject()
+    unconditionally, so an installed rgpot is not used.
     """
 
     homepage = "https://github.com/OmniPotentRPC/rgpot"
