@@ -3541,8 +3541,10 @@ constexpr const char* kElementSymbols[] = {
     "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu", "Am",
     "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"};
 
-// Flat gradient onto the template atom count. A moving-only gradient is
-// written on the mobile atoms and the fixed atoms get a zero force.
+// Forces (minus the flat gradient) onto the template atom count. A
+// moving-only gradient is written on the mobile atoms and the fixed atoms
+// get a zero force. The CON forces section holds forces, as the observation
+// archive does.
 bool placeImageForces(const Eigen::VectorXd& gradient, const readcon::CFrame& tmpl,
                       std::vector<double>& out)
 {
@@ -3553,7 +3555,7 @@ bool placeImageForces(const Eigen::VectorXd& gradient, const readcon::CFrame& tm
     out.assign(3 * n_atoms, 0.0);
     if (gradient.size() == static_cast<Eigen::Index>(3 * n_atoms)) {
         for (Eigen::Index k = 0; k < gradient.size(); ++k)
-            out[static_cast<std::size_t>(k)] = gradient[k];
+            out[static_cast<std::size_t>(k)] = -gradient[k];
         return gradient.allFinite();
     }
     if (n_moving > 0 &&
@@ -3561,9 +3563,9 @@ bool placeImageForces(const Eigen::VectorXd& gradient, const readcon::CFrame& tm
         int moving = 0;
         for (std::size_t a = 0; a < n_atoms; ++a) {
             if (tmpl.atoms[a].is_fixed) continue;
-            out[3 * a] = gradient[3 * moving];
-            out[3 * a + 1] = gradient[3 * moving + 1];
-            out[3 * a + 2] = gradient[3 * moving + 2];
+            out[3 * a] = -gradient[3 * moving];
+            out[3 * a + 1] = -gradient[3 * moving + 1];
+            out[3 * a + 2] = -gradient[3 * moving + 2];
             ++moving;
         }
         return gradient.allFinite();
