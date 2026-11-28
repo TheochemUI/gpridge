@@ -63,6 +63,33 @@ struct QuadRgPot {
     }
 };
 
+struct InvalidForceNoiseRgPot {
+    explicit InvalidForceNoiseRgPot(const double force_noise)
+        : force_noise(force_noise)
+    {
+    }
+
+    std::tuple<double, rgpot::types::AtomMatrix, double, double> operator()(
+        const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
+        const std::array<std::array<double, 3>, 3>&) const
+    {
+        return {1.0, constantForces(positions.rows(), 0.0), 0.25, force_noise};
+    }
+
+    double force_noise;
+};
+
+struct LaterImageThrowCallable {
+    std::pair<double, rgpot::types::AtomMatrix> operator()(
+        const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
+        const std::array<std::array<double, 3>, 3>&) const
+    {
+        if (positions.rows() > 0 && positions(0, 0) > 10.0)
+            throw std::runtime_error("later image");
+        return {4.0, constantForces(positions.rows(), 2.0)};
+    }
+};
+
 struct InvalidVarianceRgPot {
     explicit InvalidVarianceRgPot(const double variance)
         : variance(variance) { }
@@ -342,6 +369,106 @@ TEST(PotentialWrapperTest, RgpotRejectsInvalidEnergyVariance)
     }
 }
 
+TEST(PotentialWrapperTest, RgpotRejectsInvalidForceNoiseRms)
+{
+    const double positions[3] = {};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    constexpr double kNoise = -3.0;
+    for (const double invalid:
+         {-0.2, std::numeric_limits<double>::quiet_NaN()}) {
+        double forces[3];
+        double energy = kEnergy;
+        double energy_noise = kNoise;
+        double force_noise = kNoise;
+        std::fill_n(forces, 3, kForce);
+        InvalidForceNoiseRgPot source(invalid);
+        auto wrapper = pot::PotentialWrapper::from_rgpot(source);
+        EXPECT_THROW(
+            wrapper.forceWithUncertainty(1, positions, types, forces, &energy,
+                                         &energy_noise, &force_noise, box),
+            std::domain_error);
+        EXPECT_DOUBLE_EQ(energy, kEnergy);
+        EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+        EXPECT_DOUBLE_EQ(force_noise, kNoise);
+        for (const double value: forces)
+            EXPECT_DOUBLE_EQ(value, kForce);
+    }
+}
+
+TEST(PotentialWrapperTest, LaterCallableImageThrowLeavesBatchOutputsUntouched)
+{
+    auto source = std::make_shared<LaterImageThrowCallable>();
+    auto wrapper = pot::PotentialWrapper::from_rgpot(source);
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    ASSERT_FALSE(wrapper.hasForceBatchWithUncertainty());
+    const double positions[6] = {0, 0, 0, 20, 0, 0};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    double forces[6];
+    double energy[2];
+    std::fill_n(forces, 6, kForce);
+    std::fill_n(energy, 2, kEnergy);
+    EXPECT_THROW(
+        wrapper.forceBatch(1, 2, positions, types, forces, energy, box),
+        std::runtime_error);
+    for (const double value: forces)
+        EXPECT_DOUBLE_EQ(value, kForce);
+    for (const double value: energy)
+        EXPECT_DOUBLE_EQ(value, kEnergy);
+}
+
+TEST(PotentialWrapperTest, NativeBatchRejectsNonPositiveAtomCount)
+{
+    auto source = std::make_shared<LaterInvalidBatchRgPot>();
+    auto wrapper = pot::PotentialWrapper::from_rgpot(source);
+    ASSERT_TRUE(wrapper.hasForceBatchWithUncertainty());
+    const double positions[3] = {};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    constexpr double kNoise = -3.0;
+    double forces[3];
+    double energy = kEnergy;
+    double energy_noise = kNoise;
+    double force_noise = kNoise;
+    std::fill_n(forces, 3, kForce);
+    EXPECT_THROW(wrapper.forceBatchWithUncertainty(
+                     0, 1, positions, types, forces, &energy, &energy_noise,
+                     &force_noise, box),
+                 std::invalid_argument);
+    EXPECT_DOUBLE_EQ(energy, kEnergy);
+    EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+    EXPECT_DOUBLE_EQ(force_noise, kNoise);
+    for (const double value: forces)
+        EXPECT_DOUBLE_EQ(value, kForce);
+}
+
+TEST(PotentialWrapperTest, NativeBatchNullEnergyLeavesForcesPublished)
+{
+    auto source = std::make_shared<LaterInvalidBatchRgPot>();
+    auto wrapper = pot::PotentialWrapper::from_rgpot(source);
+    const double positions[3] = {1, 0, 0};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    double forces[3];
+    std::fill_n(forces, 3, -17.0);
+    double energy_noise = -3.0;
+    double force_noise = -3.0;
+    EXPECT_NO_THROW(wrapper.forceBatchWithUncertainty(
+        1, 1, positions, types, forces, nullptr, &energy_noise, &force_noise,
+        box));
+    for (const double value: forces)
+        EXPECT_DOUBLE_EQ(value, 0.0);
+    EXPECT_DOUBLE_EQ(energy_noise, 0.5);
+    EXPECT_DOUBLE_EQ(force_noise, 0.0);
+}
+
 TEST(PotentialWrapperTest, NativeBatchRejectsInvalidEnergyVariance)
 {
     const double positions[3] = {};
@@ -587,6 +714,42 @@ TEST(PotentialWrapperTest, ComposeGeometryAndEnergyUncertaintyKeepsChannels)
     EXPECT_DOUBLE_EQ(energy_noise, 0.2);
     EXPECT_DOUBLE_EQ(force_noise, 0.08);
     for (double value: forces)
+        EXPECT_DOUBLE_EQ(value, 2.0);
+}
+
+TEST(PotentialWrapperTest, ComposedUncertaintyRejectLeavesEnergyNoiseUntouched)
+{
+    auto geometry = pot::PotentialWrapper::from_force_with_uncertainty(
+        [](long N, const double*, const int*, double* F, double* U,
+           double* energy_noise, double* force_noise, const double*) {
+            for (long i = 0; i < 3 * N; ++i)
+                F[i] = 2.0;
+            *U = 4.0;
+            if (energy_noise) *energy_noise = 0.01;
+            if (force_noise) *force_noise = 0.08;
+        });
+    InvalidVarianceRgPot source(std::numeric_limits<double>::quiet_NaN());
+    auto uncertainty = pot::PotentialWrapper::from_rgpot(source);
+    auto composed = pot::PotentialWrapper::composeGeometryAndEnergyUncertainty(
+        std::move(geometry), std::move(uncertainty));
+
+    const double positions[3] = {1.0, 2.0, 3.0};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    constexpr double kNoise = -3.0;
+    double forces[3];
+    double energy = 41.0;
+    double energy_noise = kNoise;
+    double force_noise = kNoise;
+    std::fill_n(forces, 3, -17.0);
+    EXPECT_THROW(
+        composed.forceWithUncertainty(1, positions, types, forces, &energy,
+                                      &energy_noise, &force_noise, box),
+        std::domain_error);
+    EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+    EXPECT_DOUBLE_EQ(energy, 4.0);
+    EXPECT_DOUBLE_EQ(force_noise, 0.08);
+    for (const double value: forces)
         EXPECT_DOUBLE_EQ(value, 2.0);
 }
 

@@ -198,6 +198,12 @@ int gprMeanSurfaceCallback(void* user,
                            &scratch_energies[static_cast<std::size_t>(i)],
                            req->variances != nullptr ? &variance : nullptr,
                            req->boxes + i * 9);
+            // Same acceptance rule as energyVarianceToRms. A rejected
+            // raw variance must fail before any caller buffer or the
+            // epoch is written. A tiny negative value may stay raw.
+            if (req->variances != nullptr &&
+                !pot::energyVarianceAccepted(variance))
+                return -1;
             if (req->variances != nullptr)
                 scratch_variances[static_cast<std::size_t>(i)] = variance;
         }
