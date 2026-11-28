@@ -458,7 +458,7 @@ index c776b5ad..5f8cfdb8 100644
  
      #[test]
 diff --git a/src/irc.rs b/src/irc.rs
-index 2d8ffe2d..6b2edcdb 100644
+index 2d8ffe2d..d58d60a9 100644
 --- a/src/irc.rs
 +++ b/src/irc.rs
 @@ -127,6 +127,19 @@ pub struct IrcConfig {
@@ -654,16 +654,77 @@ index 2d8ffe2d..6b2edcdb 100644
          if !kicked && max_force0 <= self.config.force_tol {
              return Ok(IrcReport {
                  energy: energy0,
-@@ -779,7 +880,7 @@ impl IrcSession {
-                 // the last downhill geometry.
-                 axpy(-1.0, prev.view(), &mut self.x);
-                 let (energy, g) = surface.eval(self.x.view())?;
+@@ -763,11 +864,11 @@ impl IrcSession {
+                 at_minimum: true,
+             });
+         }
+-        // Averaged-gradient corrector can keep pointing downhill
+-        // after the well is passed. A force flip against the last
+-        // accepted step past the 8-dx window is that overshoot;
+-        // |g| has often already grown on the far wall. The 8-dx
+-        // gate keeps the kick and the first downhill steps alive.
++        // A flip against the last accepted step, past the 8-dx window,
++        // is an overshoot onto the far wall only when the restored
++        // geometry is already inside the force tolerance. A flip whose
++        // force is still large is the length shrinking back toward the
++        // basin, so the predictor-corrector continues.
+         if !kicked
+             && self.arc > 8.0 * self.config.dx
+             && let Some(prev) = &self.last_outer
+@@ -775,18 +876,20 @@ impl IrcSession {
+             let mut force = g0.clone();
+             force.mapv_inplace(|v| -v);
+             if dot(prev.view(), force.view()) < 0.0 {
+-                // Current point is already on the far wall. Keep
+-                // the last downhill geometry.
+-                axpy(-1.0, prev.view(), &mut self.x);
+-                let (energy, g) = surface.eval(self.x.view())?;
 -                let max_force = self.config.force_gate.value(g.view());
+-                return Ok(IrcReport {
+-                    energy,
+-                    max_force,
+-                    arc: self.arc,
+-                    inner_steps: 0,
+-                    at_minimum: true,
+-                });
++                let mut reverted = self.x.clone();
++                axpy(-1.0, prev.view(), &mut reverted);
++                let (energy, g) = surface.eval(reverted.view())?;
 +                let max_force = self.force_scalar(g.view());
-                 return Ok(IrcReport {
-                     energy,
-                     max_force,
-@@ -853,10 +954,11 @@ impl IrcSession {
++                if max_force <= self.config.force_tol {
++                    self.x = reverted;
++                    return Ok(IrcReport {
++                        energy,
++                        max_force,
++                        arc: self.arc,
++                        inner_steps: 0,
++                        at_minimum: true,
++                    });
++                }
+             }
+         }
+ 
+@@ -836,27 +939,19 @@ impl IrcSession {
+             *slot = dmw;
+         }
+         let s = self.metric.divide_sqrt(weighted_step.view())?;
+-        if let Some(prev) = &self.last_outer
+-            && self.arc > 8.0 * h
+-            && dot(prev.view(), s.view()) < 0.0
+-        {
+-            return Ok(IrcReport {
+-                energy: energy0,
+-                max_force: max_force0,
+-                arc: self.arc,
+-                inner_steps: 1,
+-                at_minimum: true,
+-            });
+-        }
++        // A backward corrector stays while the force is above the
++        // tolerance. Declaring that point a minimum stops the path short
++        // of the basin the length update is still walking toward.
+         axpy(1.0, s.view(), &mut self.x);
+         let ev = surface.eval(self.x.view())?;
          if !ev.1.iter().all(|v| v.is_finite()) {
              return Err(SaddleError::NonFinite("irc gradient"));
          }
@@ -676,7 +737,7 @@ index 2d8ffe2d..6b2edcdb 100644
          Ok(IrcReport {
              energy: ev.0,
              max_force,
-@@ -1224,6 +1326,133 @@ mod tests {
+@@ -1224,6 +1319,198 @@ mod tests {
          );
      }
  
@@ -768,6 +829,71 @@ index 2d8ffe2d..6b2edcdb 100644
 +            "set_direction restores the requested corrector length, got {}",
 +            irc.position()[0]
 +        );
++    }
++
++    /// E = -0.5 x^2 + 0.5 x^4. Minima at ±1/sqrt(2). A reversal that
++    /// stops above the force tolerance never reaches them.
++    struct QuarticWell;
++
++    impl PointSurface for QuarticWell {
++        fn eval(&self, x: ArrayView1<f64>) -> Result<(f64, Array1<f64>), SaddleError> {
++            let x0 = x[0];
++            let mut g = Array1::zeros(x.len());
++            g[0] = -x0 + 2.0 * x0 * x0 * x0;
++            let mut energy = -0.5 * x0 * x0 + 0.5 * x0 * x0 * x0 * x0;
++            for i in 1..x.len() {
++                g[i] = x[i];
++                energy += 0.5 * x[i] * x[i];
++            }
++            Ok((energy, g))
++        }
++    }
++
++    fn quartic_session(adaptive: bool) -> IrcSession {
++        let mut mode = Array1::zeros(3);
++        mode[0] = 1.0;
++        IrcSession::new(
++            IrcConfig::default()
++                .with_dx(0.1)
++                .with_kick(0.1)
++                .with_max_step(0.2)
++                .with_min_step(0.01)
++                .with_adaptive(adaptive)
++                .with_force_tol(0.05)
++                .with_force_gate(crate::ForceGate::MassWeightedL2)
++                .with_kind(IrcKind::Morokuma),
++            Array1::zeros(3),
++            Array1::ones(1),
++            mode,
++            IrcDirection::Forward,
++        )
++        .unwrap()
++    }
++
++    #[test]
++    fn morokuma_reaches_the_quartic_double_well() {
++        for adaptive in [false, true] {
++            let mut irc = quartic_session(adaptive);
++            let mut report = irc.step(&QuarticWell).unwrap();
++            for _ in 0..40 {
++                if report.at_minimum {
++                    break;
++                }
++                report = irc.step(&QuarticWell).unwrap();
++            }
++            let x = irc.position()[0];
++            assert!(report.at_minimum, "adaptive={adaptive} x={x}");
++            assert!(
++                report.max_force <= 0.05,
++                "adaptive={adaptive} force {} at {x}",
++                report.max_force
++            );
++            let expect = if adaptive { 0.7192 } else { 0.7 };
++            assert!(
++                (x - expect).abs() < 1e-8,
++                "adaptive={adaptive} x={x} expect={expect}"
++            );
++        }
 +    }
 +
 +    #[test]
