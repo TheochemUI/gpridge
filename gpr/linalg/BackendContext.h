@@ -11,8 +11,10 @@
 #include "CholeskyUpdate.h"
 #include "EnvironmentGpuExecutor.h"
 #include "ExactSchur.h"
+#include "KokkosWorkspace.h"
 #include "LocalExecutor.h"
 #include "MpiCommunicator.h"
+#include "gpr/PublicLayout.h"
 
 namespace gpr::linalg {
 
@@ -27,6 +29,8 @@ public:
     BackendContext() = default;
     explicit BackendContext(
         std::shared_ptr<const MpiCommunicator> communication);
+    friend PublicLayoutBytes gpr::libraryPublicLayout();
+    friend PublicLayoutBytes gpr::consumerPublicLayout();
     BackendContext(const BackendContext&) = delete;
     BackendContext& operator=(const BackendContext&) = delete;
 
@@ -71,6 +75,7 @@ public:
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::forward_solve_mat(L, B, distributed());
 #elif defined(GPR_LINALG_KOKKOS)
+        if (kokkosHostExecutionMemory()) return linalg::forward_solve_mat(L, B);
         return kokkos_.forward(L, B);
 #else
         return linalg::forward_solve_mat(L, B);
@@ -83,6 +88,7 @@ public:
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::back_solve_mat(L, B, distributed());
 #elif defined(GPR_LINALG_KOKKOS)
+        if (kokkosHostExecutionMemory()) return linalg::back_solve_mat(L, B);
         return kokkos_.backward(L, B);
 #else
         return linalg::back_solve_mat(L, B);
@@ -94,6 +100,8 @@ public:
                                                    const EigenMatrix& B)
     {
 #ifdef GPR_LINALG_KOKKOS
+        if (kokkosHostExecutionMemory())
+            return linalg::back_solve_mat(L, linalg::forward_solve_mat(L, B));
         return kokkos_.solve(L, B);
 #else
         return back_solve_mat(L, forward_solve_mat(L, B));
@@ -104,6 +112,8 @@ public:
                                                    const Eigen::VectorXd& b)
     {
 #ifdef GPR_LINALG_KOKKOS
+        if (kokkosHostExecutionMemory())
+            return linalg::back_solve(L, linalg::forward_solve(L, b));
         const EigenMatrix rhs = b;
         return kokkos_.solve(L, rhs).col(0);
 #else
@@ -118,6 +128,8 @@ public:
         return linalg::forward_solve_mat_colwise_squared_norm(L, B,
                                                               distributed());
 #elif defined(GPR_LINALG_KOKKOS)
+        if (kokkosHostExecutionMemory())
+            return linalg::forward_solve_mat_colwise_squared_norm(L, B);
         return kokkos_.squaredNorms(L, B);
 #else
         return linalg::forward_solve_mat_colwise_squared_norm(L, B);
@@ -152,6 +164,7 @@ public:
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::forward_solve(L, b, distributed());
 #elif defined(GPR_LINALG_KOKKOS)
+        if (kokkosHostExecutionMemory()) return linalg::forward_solve(L, b);
         const EigenMatrix rhs = b;
         return kokkos_.forward(L, rhs).col(0);
 #else
@@ -165,6 +178,7 @@ public:
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::back_solve(L, b, distributed());
 #elif defined(GPR_LINALG_KOKKOS)
+        if (kokkosHostExecutionMemory()) return linalg::back_solve(L, b);
         const EigenMatrix rhs = b;
         return kokkos_.backward(L, rhs).col(0);
 #else
@@ -177,6 +191,7 @@ public:
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::cholesky_inverse(L, distributed());
 #elif defined(GPR_LINALG_KOKKOS)
+        if (kokkosHostExecutionMemory()) return linalg::cholesky_inverse(L);
         return kokkos_.inverse(L);
 #else
         return linalg::cholesky_inverse(L);
@@ -391,9 +406,10 @@ public:
 #endif
 
 private:
-#ifdef GPR_LINALG_KOKKOS
+    // Present in every build. The execution-space state stays behind
+    // KokkosWorkspace::impl_ and is created only by a Kokkos call, so a
+    // consumer compiled without GPR_LINALG_KOKKOS matches this layout.
     KokkosWorkspace kokkos_;
-#endif
     LocalExecutor local_;
     std::shared_ptr<const EnvironmentGpuExecutor> environment_gpu_ =
         configuredEnvironmentGpu();
