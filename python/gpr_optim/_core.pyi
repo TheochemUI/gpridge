@@ -1852,7 +1852,7 @@ class GPNEBResult:
         ...
     @property
     def reverse_barrier_energy(self) -> float:
-        """Reverse barrier: E_saddle - E_product (image[N-1])."""
+        """Reverse barrier, E_saddle - E_product (image[N-1])."""
         ...
     @property
     def ci_barrier_energy(self) -> float:

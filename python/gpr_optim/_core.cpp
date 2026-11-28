@@ -4630,7 +4630,7 @@ NB_MODULE(_core, m) {
       .def_ro("barrier_energy", &gpr::neb::GPNEBResult::barrier_energy)
       .def_ro("reverse_barrier_energy",
               &gpr::neb::GPNEBResult::reverse_barrier_energy,
-              "Reverse barrier: E_saddle - E_product (image[N-1]).")
+              "Reverse barrier, E_saddle - E_product (image[N-1]).")
       .def_ro("ci_barrier_energy", &gpr::neb::GPNEBResult::ci_barrier_energy,
               "The band's own saddle, retained when dimer refinement later "
               "overwrites barrier_energy / reverse_barrier_energy with the "
