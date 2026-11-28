@@ -184,19 +184,22 @@ classic_rff8  exit=0 calls=17   barrier=0.623237 eV converged=yes
 extended_rff8 exit=2 calls=49   barrier=1.72107 eV converged=no
 #+end_example
 
-The first three runs agree on the barrier to 2e-5 eV and differ in the
-number of oracle calls. Neither the profile nor the prior changes what
-the converged band is on this cluster. Assert that, and the two RFF
-results discussed below.
+The default row prints 41 oracle calls and a barrier of 0.623256 eV.
+Classic and published both print a barrier of 0.623237 eV. The block
+below pins that default call count and barrier, checks that classic and
+published agree to 1e-10, and checks the two RFF results discussed below.
 
 #+begin_src bash
 read_barrier() { sed -n 's/^Barrier energy (eV): \([-0-9.e+]*\).*/\1/p' "$1/gprn.log"; }
+read_calls() { sed -n 's/^Oracle calls (to convergence): \([0-9]*\).*/\1/p' "$1/gprn.log"; }
 for name in classic default published; do
   grep -q '^Converged: yes' "$name/gprn.log"
   test "$(cat "$name/exit_status")" = 0
 done
-awk -v a="$(read_barrier classic)" -v b="$(read_barrier default)" -v c="$(read_barrier published)" \
-    'BEGIN { exit !((a-b)^2 < 4e-10 && (a-c)^2 < 1e-10) }'
+test "$(read_calls default)" = 41
+test "$(read_barrier default)" = 0.623256
+awk -v a="$(read_barrier classic)" -v c="$(read_barrier published)" \
+    'BEGIN { exit !((a-c)^2 < 1e-10) }'
 cmp classic/band.con classic_rff8/band.con
 grep -q '^Converged: no' extended_rff8/gprn.log
 test "$(cat extended_rff8/exit_status)" = 2
