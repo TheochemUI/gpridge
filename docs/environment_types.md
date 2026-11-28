@@ -4,7 +4,7 @@
 The inverse-distance kernel fits one length scale per pair of atom types, so the type file sets the number of length-scale hyperparameters.
 `scripts/gp_environment_types.py` writes the file from the endpoint structures of a search:
 
-```bash
+```bash :eval no :why needs the reactant.con and product.con of a search, which the page does not provide
 python scripts/gp_environment_types.py reactant.con product.con \
   --types-output types.dat
 ```
@@ -51,7 +51,7 @@ Every one that gives more than 13 splits all five methyls; at 13, two methyls ar
 With `--hops 1` an atom's type is its element and the elements of its bonded neighbours; each further hop adds the types of those neighbours.
 Atoms that only a conformation distinguishes share a type, and the type of an atom is the same on both endpoints unless its bonds change.
 
-```bash
+```bash :eval no :why needs the reactant.con and product.con of a search, which the page does not provide
 python scripts/gp_environment_types.py reactant.con product.con \
   --descriptor bonds --hops 2 --types-output types.dat
 ```
