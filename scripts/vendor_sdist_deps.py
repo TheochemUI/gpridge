@@ -125,7 +125,9 @@ def cargo_roots() -> list[Path]:
             "anneal",
             "linkcell",
             "minimage",
-        } and not crate.name.startswith(("readcon-core", "readcon-db")):
+        } and not crate.name.startswith(
+            ("readcon-core", "readcon-db", "rgsaddle")
+        ):
             continue
         if (crate / "meson.build").is_file():
             roots.append(crate)
@@ -688,6 +690,10 @@ def _wheel_features(crate: Path) -> str:
         return "local_dynamic_tls"
     if crate.name == "rgmin" or crate.name.startswith("rgmin-"):
         return "capi,highs"
+    # The capi cdylib is what the default build compiles. The checkout
+    # directory is rgsaddle-headers here and rgsaddle when the wrap is renamed.
+    if crate.name == "rgsaddle" or crate.name.startswith("rgsaddle-"):
+        return "capi"
     return _features_for(crate)
 
 
