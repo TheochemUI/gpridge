@@ -93,6 +93,51 @@ H5Dumper::~H5Dumper()
 void H5Dumper::dump(const std::string& dataset_path, const double* data,
                     std::size_t n)
 {
+    const hsize_t dims[1] = {static_cast<hsize_t>(n)};
+    write(dataset_path, H5T_NATIVE_DOUBLE, 1, dims, data);
+}
+
+void H5Dumper::dump2d(const std::string& dataset_path, const double* data,
+                      std::size_t rows, std::size_t cols)
+{
+    const hsize_t dims[2] = {static_cast<hsize_t>(rows),
+                             static_cast<hsize_t>(cols)};
+    write(dataset_path, H5T_NATIVE_DOUBLE, 2, dims, data);
+}
+
+void H5Dumper::dumpInt32(const std::string& dataset_path,
+                         const std::int32_t* data, std::size_t n)
+{
+    const hsize_t dims[1] = {static_cast<hsize_t>(n)};
+    write(dataset_path, H5T_NATIVE_INT32, 1, dims, data);
+}
+
+void H5Dumper::rootAttribute(const std::string& name, const std::string& value)
+{
+    if (H5Aexists(file_, name.c_str()) > 0) H5Adelete(file_, name.c_str());
+    const hid_t type = H5Tcopy(H5T_C_S1);
+    H5Tset_size(type, H5T_VARIABLE);
+    H5Tset_cset(type, H5T_CSET_UTF8);
+    const hid_t space = H5Screate(H5S_SCALAR);
+    const hid_t attr =
+        H5Acreate2(file_, name.c_str(), type, space, H5P_DEFAULT, H5P_DEFAULT);
+    herr_t status = -1;
+    if (attr >= 0) {
+        const char* text = value.c_str();
+        status = H5Awrite(attr, type, &text);
+        H5Aclose(attr);
+    }
+    H5Sclose(space);
+    H5Tclose(type);
+    if (status < 0) {
+        throw std::runtime_error("H5Dump: failed to write attribute '" + name +
+                                 "'");
+    }
+}
+
+void H5Dumper::write(const std::string& dataset_path, hid_t type, int rank,
+                     const hsize_t* dims, const void* data)
+{
     auto parts = split_path(dataset_path);
     if (parts.empty()) {
         throw std::runtime_error("H5Dump: empty dataset path");
@@ -108,10 +153,9 @@ void H5Dumper::dump(const std::string& dataset_path, const double* data,
         H5Ldelete(parent, dset_name.c_str(), H5P_DEFAULT);
     }
 
-    hsize_t dims[1] = {static_cast<hsize_t>(n)};
-    hid_t space = H5Screate_simple(1, dims, nullptr);
-    hid_t dset = H5Dcreate2(parent, dset_name.c_str(), H5T_NATIVE_DOUBLE, space,
-                            H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    hid_t space = H5Screate_simple(rank, dims, nullptr);
+    hid_t dset = H5Dcreate2(parent, dset_name.c_str(), type, space, H5P_DEFAULT,
+                            H5P_DEFAULT, H5P_DEFAULT);
     if (dset < 0) {
         H5Sclose(space);
         if (parent_owned) H5Gclose(parent);
@@ -119,8 +163,7 @@ void H5Dumper::dump(const std::string& dataset_path, const double* data,
                                  dataset_path + "'");
     }
 
-    herr_t status =
-        H5Dwrite(dset, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, data);
+    herr_t status = H5Dwrite(dset, type, H5S_ALL, H5S_ALL, H5P_DEFAULT, data);
     H5Dclose(dset);
     H5Sclose(space);
     if (parent_owned) H5Gclose(parent);
