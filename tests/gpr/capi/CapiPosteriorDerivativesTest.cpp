@@ -477,6 +477,9 @@ TEST_P(CapiPosteriorDerivatives, PosteriorVarianceBatchMatchesPointVariance)
     EXPECT_EQ(report.max_energy_std_point, peak_at);
 }
 
+// One left vector and a two-column panel of (v, -v) are the same bilinear
+// form. EXPECT_DOUBLE_EQ pins that identity to 4 ulps on the Eckart surface.
+
 TEST_P(CapiPosteriorDerivatives,
        BilinearCovarianceIsSymmetricPsdAndMatchesTrace)
 {

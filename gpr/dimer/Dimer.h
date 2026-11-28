@@ -20,6 +20,7 @@
 #include "../../structures/Structures.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../optimization/RgminStep.h"
+#include "gpr/PublicLayout.h"
 
 namespace dimer {
 
@@ -251,12 +252,13 @@ public:
         use_rgmin_translation_ = on;
     }
 
-#ifdef USE_RGMIN
     void bindRgminTranslation(gpr::optim::RgminStep* session) noexcept
     {
         rgmin_trans_ = session;
     }
-#endif
+
+    friend gpr::PublicLayoutBytes gpr::libraryPublicLayout();
+    friend gpr::PublicLayoutBytes gpr::consumerPublicLayout();
 
     [[nodiscard]] bool usesRgminTranslation() const noexcept
     {
@@ -284,9 +286,8 @@ private:
     bool use_rgmin_rotation_ = true;
     Eigen::MatrixXd rotation_basis_;
     const gpr::Observation* rotation_observation_ = nullptr;
-#ifdef USE_RGMIN
+    // Always present. Null unless the owner bound a session (USE_RGMIN).
     gpr::optim::RgminStep* rgmin_trans_ = nullptr;
-#endif
 
     /**
      * @brief Translate dimer for negative curvature.

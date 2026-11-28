@@ -20,6 +20,12 @@
 /// domain convention: CON stores forces, the GP trains on gradients,
 /// and the sign flips exactly once in each direction, here.
 
+namespace gpr {
+namespace neb {
+class ObservationArchive;
+}
+}  // namespace gpr
+
 #ifdef USE_READCON_DB
 
 #include <Eigen/Dense>

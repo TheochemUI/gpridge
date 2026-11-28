@@ -682,8 +682,9 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
         result.returned_true_force = force;
         if (!(std::isfinite(force) && force < config.conv_tol)) {
             std::cout << "[neb] force-stop stencil: the stepped image has"
-                      << " force=" << force << " above tolerance="
-                      << config.conv_tol << "; the band resumes\n";
+                      << " force=" << force
+                      << " above tolerance=" << config.conv_tol
+                      << "; the band resumes\n";
             result.force_stop_certified = false;
             result.index_checked = outcome.measured;
             result.index_negative = latest.negative;
