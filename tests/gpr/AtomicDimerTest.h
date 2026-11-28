@@ -232,6 +232,7 @@ public:
     void verifyIndexStencilSeedsTerminalRotation();
     void verifyStationaryEnergyBoundHandback();
     void verifyHyperparameterPoolFollowsTheFootprint();
+    void verifyFootprintRefitKeepsTheMeasuredCurvature();
     void verifyPositiveDispMaxCapsFixedTrustThreshold();
     void verifySurrogateForceStopIgnoresUnreadMember();
     void verifyPositiveLargeIterationCountAssumesManyIterations();

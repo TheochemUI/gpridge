@@ -185,16 +185,20 @@ class GPLocalBand:
         """Band between two ``.con`` files read with readcon.
 
         The first frame of each file is the endpoint; the fixed-atom flags
-        become ``FixAtoms`` constraints and the cell is periodic.
+        become ``FixAtoms`` constraints and the cell is periodic along its
+        nonzero vectors.
         """
         import readcon
 
-        return cls(
-            readcon.read_first_frame(str(reactant)).to_ase(),
-            readcon.read_first_frame(str(product)).to_ase(),
-            calculator,
-            **kwargs,
-        )
+        def endpoint(path: Any) -> Any:
+            # readcon reports a zero box periodic; a zero lattice vector
+            # repeats nothing, so the band stays non-periodic along it.
+            atoms = readcon.read_first_frame(str(path)).to_ase()
+            lengths = np.linalg.norm(atoms.cell.array, axis=1)
+            atoms.pbc = np.asarray(atoms.pbc, dtype=bool) & (lengths > 0)
+            return atoms
+
+        return cls(endpoint(reactant), endpoint(product), calculator, **kwargs)
 
     # -- pieces ---------------------------------------------------------
 

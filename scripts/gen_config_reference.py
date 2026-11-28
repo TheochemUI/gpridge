@@ -3,8 +3,10 @@
 
 Sources, all read from the working tree:
 
-* managers/io/TomlConfigLoader.cpp: every setIfPresent call is a key, and the
-  rejectUnknownKeys allow-lists must name exactly those keys.
+* managers/io/TomlConfigLoader.cpp: every distinct key of a setIfPresent call
+  is a key, and the rejectUnknownKeys allow-lists must name exactly those
+  keys. A later call on the same key that only writes a related field is a
+  side effect of that key, not a second option.
 * schema/params.capnp: the field a key writes, its default and the flag named
   in its comment.
 * docs/cli_reference.md: the gprn rows of the mapped flags, taken in process
@@ -149,7 +151,41 @@ def parse_schema(text: str) -> dict[str, dict[str, tuple[str, str, str]]]:
     return structs
 
 
-def parse_loader(text: str, structs) -> list[Key]:
+def schema_field_key(field: str) -> str:
+    """Cap'n Proto field name as the TOML key that names it."""
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", field).lower()
+
+
+def one_row_per_key(keys: list[Key]) -> list[Key]:
+    """One catalogue row per TOML key.
+
+    The loader may read a key twice so that setting it also turns on a
+    related field. ``sidpp = true`` also sets the IDPP gate, and
+    ``sidpp_geodesic = true`` also selects sequential IDPP. Those later
+    calls are not new keys. Binding a key to the first setter of the
+    later call would document it as the neighbour: ``band.sidpp`` would
+    take ``idpp``'s default, schema field and flag, and
+    ``band.sidpp_geodesic`` would take ``sidpp``'s. Keep the call whose
+    setter names the key's own field.
+    """
+    grouped: dict[str, list[Key]] = {}
+    order: list[str] = []
+    for key in keys:
+        if key.path not in grouped:
+            order.append(key.path)
+            grouped[key.path] = []
+        grouped[key.path].append(key)
+    chosen: list[Key] = []
+    for path in order:
+        calls = grouped[path]
+        owners = [
+            call for call in calls if call.field and schema_field_key(call.field) == call.name
+        ]
+        chosen.append(owners[0] if owners else calls[0])
+    return chosen
+
+
+def parse_set_if_present(text: str, structs) -> list[Key]:
     keys: list[Key] = []
     tables: dict[str, str] = {}
     builders: dict[str, str] = dict(ROOT_BUILDERS)
@@ -183,6 +219,10 @@ def parse_loader(text: str, structs) -> list[Key]:
                 field = setter.group(2)[0].lower() + setter.group(2)[1:]
             keys.append(Key(tables[m.group("svar")], m.group("skey"), m.group("type"), field, struct))
     return keys
+
+
+def parse_loader(text: str, structs) -> list[Key]:
+    return one_row_per_key(parse_set_if_present(text, structs))
 
 
 def parse_allow_lists(text: str) -> dict[str, set[str]]:
@@ -454,12 +494,13 @@ def generate() -> tuple[str, int, Problems]:
     problems.extend(cli.verify_strings(ov))
     loader_text = LOADER.read_text()
     structs = parse_schema(SCHEMA.read_text())
-    keys = parse_loader(loader_text, structs)
+    calls = parse_set_if_present(loader_text, structs)
     n_calls = loader_text.count("setIfPresent<")
-    if len(keys) != n_calls:
+    if len(calls) != n_calls:
         problems.add(
-            f"parsed {len(keys)} keys from {n_calls} setIfPresent calls; extend parse_loader for the new call shape"
+            f"parsed {len(calls)} keys from {n_calls} setIfPresent calls; extend parse_loader for the new call shape"
         )
+    keys = one_row_per_key(calls)
     check_allow_lists(keys, parse_allow_lists(loader_text), problems)
     rows = build_rows(keys, structs, loader_text, ov, problems)
     return render(rows) + "\n", len(keys), problems

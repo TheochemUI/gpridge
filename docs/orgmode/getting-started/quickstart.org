@@ -136,7 +136,9 @@ The files are:
 
 - =band.con=: the final band, nine frames, each with its energy in the
   frame header and the forces in a second block.
-- =neb.h5=: the same band and run metadata in HDF5.
+- =neb.h5=: the GP trace in HDF5 (schema =gprn-gp-trace/1=; empty unless
+  =--trace-band-history true=). =--full-h5 true= writes the band, the run
+  summary and the training set there as well.
 - =obs-archive/=: every energy and gradient the oracle returned, which is
   the GP training set, and the certificate record.
 

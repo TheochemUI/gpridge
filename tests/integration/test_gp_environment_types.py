@@ -1,5 +1,6 @@
 """Environment types preserve chemistry, periodicity, and atom correspondence."""
 
+import importlib
 import importlib.util
 from pathlib import Path
 import unittest
@@ -202,6 +203,43 @@ class EnvironmentTypesTest(unittest.TestCase):
         wrapped.positions[0, 0] += 4
         features = env.describe_environments([surface, wrapped], descriptor="bonds")
         np.testing.assert_array_equal(features[0], features[1])
+
+    def test_decaf_types_need_anneal_and_join_symmetric_atoms(self):
+        # Staggered ethane, exactly symmetric: with few environments the
+        # default radius is set by the spread within one class, so the six
+        # hydrogens must be equivalent to rounding.
+        hydrogens = [
+            [1.018 * np.cos(angle), 1.018 * np.sin(angle), z]
+            for offset, z in ((0.0, 1.164), (60.0, -1.164))
+            for angle in np.radians(offset + 120.0 * np.arange(3))
+        ]
+        ethane = Atoms(
+            "CCHHHHHH", positions=[[0, 0, 0.765], [0, 0, -0.765], *hydrogens]
+        )
+        anneal = importlib.util.find_spec("anneal")
+        has_decaf = anneal is not None and hasattr(
+            importlib.import_module("anneal"), "decaf_atom_classes"
+        )
+        if not has_decaf:
+            with self.assertRaisesRegex(RuntimeError, "anneal"):
+                env.environment_types([ethane], descriptor="decaf")
+            raise unittest.SkipTest("anneal with decaf_atom_classes is not installed")
+        types, report = env.environment_types([ethane], descriptor="decaf")
+        self.assertEqual(report["cutoff_angstrom"], 3.5)
+        self.assertGreater(report["decaf"]["radius"], 0)
+        self.assertEqual(types[0], types[1])
+        self.assertEqual(len(set(types[2:])), 1)
+        self.assertNotEqual(types[0], types[2])
+        boxed = ethane.copy()
+        boxed.cell = [20, 20, 20]
+        boxed.pbc = True
+        boxed_types, _ = env.environment_types([boxed], descriptor="decaf")
+        np.testing.assert_array_equal(boxed_types, types)
+        periodic = ethane.copy()
+        periodic.cell = [4, 4, 4]
+        periodic.pbc = True
+        with self.assertRaisesRegex(ValueError, "non-periodic"):
+            env.environment_types([periodic], descriptor="decaf")
 
     def test_radial_features_preserve_bond_length_information(self):
         frame = Atoms("H4", positions=[[0, 0, 0], [0.74, 0, 0], [8, 0, 0], [9.4, 0, 0]])
