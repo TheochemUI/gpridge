@@ -132,6 +132,7 @@ ORG_SOURCES = [
 ]
 MD_SOURCES = [
     "README.md",
+    "AGENTS.md",
     "docs/*.md",
     "docs/design/*.md",
     "docs/dev/*.md",
@@ -485,6 +486,17 @@ def build_cxx_flags(build: Path) -> list[str]:
             flags.append(a)
         i += 1
     return flags
+
+
+def build_dependency_libs(build: Path, name: str) -> list[str]:
+    """Link arguments of one dependency as meson resolved it for the build."""
+    try:
+        deps = json.loads(
+            (build / "meson-info" / "intro-dependencies.json").read_text()
+        )
+    except (OSError, ValueError):
+        return []
+    return next((list(d["link_args"]) for d in deps if d["name"] == name), [])
 
 
 def compiler(name: str, fallback: str) -> str:
@@ -915,8 +927,10 @@ class Session:
                     str(libdir),
                 ]
                 flags += build_cxx_flags(libdir)
+                # Under GPR_USE_STDPAR the library headers instantiate the
+                # parallel algorithms of libstdc++, which run on oneTBB.
                 if "-DGPR_USE_STDPAR" in flags:
-                    link.append("-ltbb")
+                    link += build_dependency_libs(libdir, "tbb")
             else:
                 flags = ["-I", str(ROOT / "fortran"), "-J", str(self.workdir)]
                 fsrc = ROOT / "fortran" / "gpr_optim.f90"

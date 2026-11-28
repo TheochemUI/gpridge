@@ -46,6 +46,7 @@
 #include "OuterIterCompositionTrace.h"
 #include "Session.h"    // gpr::neb::ActiveLearningSession
 #include "gpr/Enums.h"  // gpr::HyperparameterOptimizationMode
+#include "gpr/PublicLayout.h"
 #include "gpr/auxiliary/ElementPairContactFloor.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/linalg/LinalgThreads.h"
@@ -752,7 +753,8 @@ struct GPNEBConfig {
     bool use_hssvd_solver = true;
     bool use_hssvd_objective_contractions = true;
     // The struct defaults are the gprn CLI defaults: chop at 1e-6 and
-    // take the dual LAPACK RRR route (nobs x nobs instead of N x N).
+    // take the dual route (nobs x nobs instead of N x N). The host
+    // eigensolver is Eigen's self-adjoint solver.
     double hssvd_dual_chop_tol = 1e-6;
     int hssvd_dual_randomized_sketch = 0;
     bool hssvd_dual_lapack_rrr = true;
@@ -783,12 +785,12 @@ struct GPNEBConfig {
     // Use the GP optimizer's displacement tolerance as the fixed-theta
     // stationarity threshold.
     bool theta_shift_skip_auto = false;
-#ifdef USE_RGMIN
     // Solver axis for hyperparameter_mode == RGMIN_OPT. Ignored
     // otherwise. Set from --hyperparameter-mode rgmin:<method>.
-    rgmin_method_t rgmin_method = RGMIN_LBFGS;
+    // RGMIN_LBFGS is 3. An int keeps this header free of rgmin.h and
+    // keeps the member in builds that do not link rgmin.
+    int rgmin_method = 3;
     bool rgmin_method_set = false;
-#endif
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
     gpr::HyperparameterObjectiveMode hyperparameter_objective =
@@ -3600,12 +3602,18 @@ struct MeasuredBandProposalAssessment {
                                                  Eigen::Index dof,
                                                  double noise_variance);
 
+/// Largest ratio of squared force error to reported variance that a
+/// calibrated posterior produces 95 times in 100, for `dof` force
+/// components: the upper 95% point of a chi-square variable over its
+/// degrees of freedom. 2.1 at 6 components, 1.52 at 24, 1.16 at 234.
+[[nodiscard]] double posteriorSquaredErrorBound(Eigen::Index dof);
+
 /// A drift step is not a move the posterior supports when the measured
-/// squared force error exceeds the posterior's expected squared error
-/// (the gradient-variance trace plus the likelihood noise on each
-/// coordinate), or when that expected error is zero and the residual is
-/// not. The scale is the same maximum-likelihood factor as
-/// measuredVarianceCalibration, so the cut is one with no extra threshold.
+/// squared force error, over the posterior's expected squared error (the
+/// gradient-variance trace plus the likelihood noise on each coordinate),
+/// exceeds posteriorSquaredErrorBound, or when that expected error is zero
+/// and the residual is not. A ratio of one is the mean of a calibrated
+/// posterior, which half of its own steps exceed, so one is not the cut.
 [[nodiscard]] bool driftAdvanceOutsidePosterior(
     double force_error, double reported_force_variance, Eigen::Index dof,
     double noise_variance);

@@ -62,9 +62,18 @@ inline void canonicalizeEigenvectorSign(Eigen::Ref<Eigen::VectorXd> vector,
         max_abs = std::max(max_abs, std::abs(vector(i)));
     }
     if (!(max_abs > 0.0)) return;
+    // The tie is the rounding of this vector. An eigenvalue backward error
+    // grows with |lambda| and is not a component tolerance: past the vector
+    // scale it marks a smaller leading entry as tied and leaves the true
+    // maximum negative.
+    const double entry_roundoff =
+        16.0 * std::numeric_limits<double>::epsilon() * max_abs;
+    const double vector_backward =
+        symmetricBackwardError(vector.size(), max_abs);
+    const double requested =
+        (std::isfinite(tolerance) && tolerance > 0.0) ? tolerance : 0.0;
     const double floor =
-        std::max(tolerance, 16.0 * std::numeric_limits<double>::epsilon() *
-                                max_abs);
+        std::max(entry_roundoff, std::min(requested, vector_backward));
     for (Eigen::Index i = 0; i < vector.size(); ++i) {
         if (std::abs(vector(i)) + floor < max_abs) continue;
         if (vector(i) < 0.0) vector *= -1.0;

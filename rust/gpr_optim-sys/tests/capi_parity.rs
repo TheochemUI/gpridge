@@ -290,14 +290,18 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     let mut restart_cfg = safe::model_config_defaults();
     restart_cfg.max_iter = 15;
     restart_cfg.report_level = 0;
-    let mut restart_model =
-        safe::Model::create(gpr::gpr_model_type_t_GPR_MODEL_GP).expect("model");
-    restart_model.init(&restart_cfg, &atoms).expect("restart init");
+    let mut restart_model = safe::Model::create(gpr::gpr_model_type_t_GPR_MODEL_GP).expect("model");
+    restart_model
+        .init(&restart_cfg, &atoms)
+        .expect("restart init");
     let (ml_restart, _) = restart_model
         .train_marginal_likelihood(&r, &e, &g, n_obs as i32, n_coords as i32)
         .expect("restart train_marginal_likelihood");
     assert_eq!(restart_model.fit_restarts().expect("fit_restarts"), 1);
-    assert_eq!(ml_restart.optimizer_iterations, restart_model.fit_iterations());
+    assert_eq!(
+        ml_restart.optimizer_iterations,
+        restart_model.fit_iterations()
+    );
     let held_out = model
         .calibrate_forces(&r[..n_coords], &g[..n_coords], 1, n_coords as i32, 0.8)
         .expect("calibrate_forces");
@@ -446,4 +450,212 @@ fn safe_wrappers_reject_undersized_and_negative_dims() {
         .force_with_uncertainty(-1, &r[..6], &z, &mut f, None)
         .expect_err("negative n_atoms in force_with_uncertainty must error");
     assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
+}
+
+#[cfg(feature = "runtime")]
+#[test]
+fn residual_session_embedding_invariance_training_gradients_and_validation() {
+    use gpr_optim_sys::session::{GprCurvatureEngineSession, GprEngineError, HillPolicy};
+    use std::path::PathBuf;
+
+    let require_engine = std::env::var_os("GPR_OPTIM_REQUIRE_ENGINE").is_some();
+    let lib_path = if let Some(explicit) = std::env::var_os("GPR_ENGINE_LIBRARY") {
+        let p = PathBuf::from(explicit);
+        assert!(
+            p.is_file(),
+            "GPR_ENGINE_LIBRARY was set but does not point to an existing file: {}",
+            p.display()
+        );
+        p
+    } else if let Some(dir) =
+        std::env::var_os("GPR_OPTIM_LIBDIR").or_else(|| std::env::var_os("GPR_OPTIM_LIB_DIR"))
+    {
+        let p = PathBuf::from(&dir).join(if cfg!(target_os = "macos") {
+            "libgpr_engine.dylib"
+        } else {
+            "libgpr_engine.so"
+        });
+        assert!(
+            p.is_file(),
+            "GPR_OPTIM_LIBDIR was set ({}) but engine library was not found at {}",
+            PathBuf::from(dir).display(),
+            p.display()
+        );
+        p
+    } else if require_engine {
+        panic!("GPR_OPTIM_REQUIRE_ENGINE is set, but neither GPR_ENGINE_LIBRARY nor GPR_OPTIM_LIBDIR was provided");
+    } else {
+        return;
+    };
+
+    // 1. Reject non-finite inputs at open and learn_points.
+    let err_nan = GprCurvatureEngineSession::open(
+        &lib_path,
+        &[f64::NAN],
+        0.0,
+        &[-2.0],
+        HillPolicy::Gp,
+        |_| {},
+    );
+    assert!(matches!(err_nan, Err(GprEngineError::Value(_))));
+
+    let mut sess_val =
+        GprCurvatureEngineSession::open(&lib_path, &[0.0], 0.0, &[-2.0], HillPolicy::Gp, |_| {})
+            .expect("open valid 1D session");
+    assert!(matches!(
+        sess_val.learn_points(&[f64::INFINITY], 1, &[0.0], &[0.0]),
+        Err(GprEngineError::Value(_))
+    ));
+    assert!(matches!(
+        sess_val.hessian(&[f64::NAN]),
+        Err(GprEngineError::Value(_))
+    ));
+
+    // 2. 1D training gradient reproduction (frozen anchors do not dilute gradients).
+    let mut sess_1d =
+        GprCurvatureEngineSession::open(&lib_path, &[0.0], 0.0, &[-2.0], HillPolicy::Gp, |cfg| {
+            cfg.sigma2 = 1.0e-8;
+            cfg.jitter_sigma2 = 1.0e-5;
+        })
+        .expect("open 1D session");
+    let pts_1d = [-0.2_f64, -0.1, 0.0, 0.1, 0.2];
+    for &x in &pts_1d {
+        let e = -x * x + 0.5 * x.powi(3);
+        let g = -2.0 * x + 1.5 * x.powi(2);
+        sess_1d.learn_points(&[x], 1, &[e], &[g]).expect("learn 1D");
+    }
+    let (e_pred_1d, g_pred_1d) = sess_1d.predict(&pts_1d, pts_1d.len()).expect("predict 1D");
+    for (i, &x) in pts_1d.iter().enumerate() {
+        let e_true = -x * x + 0.5 * x.powi(3);
+        let g_true = -2.0 * x + 1.5 * x.powi(2);
+        assert!(
+            (e_pred_1d[i] - e_true).abs() < 5.0e-4,
+            "1D energy mismatch at {x}: got {}, expected {e_true}",
+            e_pred_1d[i]
+        );
+        assert!(
+            (g_pred_1d[i] - g_true).abs() < 5.0e-3,
+            "1D gradient mismatch at {x}: got {}, expected {g_true}",
+            g_pred_1d[i]
+        );
+    }
+
+    // 3. 2D origin invariance and energy-unit scale invariance.
+    let run_2d = |s: f64, origin: [f64; 2]| -> (f64, Vec<f64>, Vec<f64>) {
+        let x_ts = [origin[0], origin[1]];
+        let h_ts = [-2.0 * s, 0.0, 0.0, 4.0 * s];
+        let mut sess =
+            GprCurvatureEngineSession::open(&lib_path, &x_ts, 0.0, &h_ts, HillPolicy::Gp, |cfg| {
+                cfg.sigma2 = 1.0e-8;
+                cfg.jitter_sigma2 = 1.0e-5;
+            })
+            .expect("open 2D");
+        let pts = [
+            [0.0, 0.0],
+            [0.2, 0.0],
+            [-0.2, 0.0],
+            [0.0, 0.2],
+            [0.0, -0.2],
+            [0.1, 0.1],
+            [0.1, -0.1],
+            [-0.1, 0.1],
+            [-0.1, -0.1],
+        ];
+        for [dx, dy] in pts {
+            let x = [origin[0] + dx, origin[1] + dy];
+            let e = s * (-dx * dx + 2.0 * dy * dy + 0.5 * (dx.powi(3) + dy.powi(3)));
+            let g = [
+                s * (-2.0 * dx + 1.5 * dx * dx),
+                s * (4.0 * dy + 1.5 * dy * dy),
+            ];
+            sess.learn_points(&x, 1, &[e], &g).expect("learn 2D");
+        }
+        let q = [origin[0] + 0.05, origin[1] + 0.12];
+        let (e_p, g_p) = sess.predict(&q, 1).expect("predict 2D");
+        let h_p = sess
+            .hessian(&[origin[0], origin[1] + 0.1])
+            .expect("hessian 2D");
+        (
+            e_p[0] / s,
+            g_p.into_iter().map(|v| v / s).collect(),
+            h_p.into_iter().map(|v| v / s).collect(),
+        )
+    };
+    let (e_base, g_base, h_base) = run_2d(1.0, [0.0, 0.0]);
+    let (e_shift, g_shift, h_shift) = run_2d(1.0, [100.0, -50.0]);
+    let (e_scale, g_scale, h_scale) = run_2d(1000.0, [0.0, 0.0]);
+    assert!(
+        (e_base - e_shift).abs() < 1.0e-12,
+        "origin shift energy diff"
+    );
+    for k in 0..2 {
+        assert!(
+            (g_base[k] - g_shift[k]).abs() < 1.0e-12,
+            "origin shift grad diff"
+        );
+    }
+    for k in 0..4 {
+        assert!(
+            (h_base[k] - h_shift[k]).abs() < 1.0e-11,
+            "origin shift hess diff"
+        );
+    }
+    assert!(
+        (e_base - e_scale).abs() < 2.0e-3,
+        "unit scale energy diff: base={e_base} scale={e_scale}"
+    );
+    for k in 0..2 {
+        assert!(
+            (g_base[k] - g_scale[k]).abs() < 2.0e-2,
+            "unit scale grad diff: base={} scale={}",
+            g_base[k],
+            g_scale[k]
+        );
+    }
+    assert!(
+        (h_base[3] - 4.3).abs() < 0.1 && (h_scale[3] - 4.3).abs() < 0.1,
+        "unit scale hess: base={} scale={}",
+        h_base[3],
+        h_scale[3]
+    );
+
+    // 4. 3D out-of-plane mirror asymmetry (4 non-coplanar anchors distinguish +z and -z).
+    let mut sess_3d = GprCurvatureEngineSession::open(
+        &lib_path,
+        &[0.0, 0.0, 0.0],
+        0.0,
+        &[-2.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 6.0],
+        HillPolicy::Gp,
+        |cfg| {
+            cfg.sigma2 = 1.0e-8;
+            cfg.jitter_sigma2 = 1.0e-5;
+        },
+    )
+    .expect("open 3D");
+    let pts_3d: [[f64; 3]; 7] = [
+        [0.0, 0.0, 0.0],
+        [0.2, 0.0, 0.0],
+        [-0.2, 0.0, 0.0],
+        [0.0, 0.2, 0.0],
+        [0.0, -0.2, 0.0],
+        [0.0, 0.0, 0.2],
+        [0.0, 0.0, -0.2],
+    ];
+    for [x, y, z] in pts_3d {
+        let e = -x * x + 2.0 * y * y + 3.0 * z * z + 0.5 * (x.powi(3) + y.powi(3) + z.powi(3));
+        let g = [
+            -2.0 * x + 1.5 * x * x,
+            4.0 * y + 1.5 * y * y,
+            6.0 * z + 1.5 * z * z,
+        ];
+        sess_3d
+            .learn_points(&[x, y, z], 1, &[e], &g)
+            .expect("learn 3D");
+    }
+    let (ep_z, gp_z) = sess_3d.predict(&[0.0, 0.0, 0.2], 1).expect("pred +z");
+    let (en_z, gn_z) = sess_3d.predict(&[0.0, 0.0, -0.2], 1).expect("pred -z");
+    assert!((ep_z[0] - 0.124).abs() < 1.0e-3);
+    assert!((en_z[0] - 0.116).abs() < 1.0e-3);
+    assert!((gp_z[2] - 1.26).abs() < 5.0e-3);
+    assert!((gn_z[2] - (-1.14)).abs() < 5.0e-3);
 }

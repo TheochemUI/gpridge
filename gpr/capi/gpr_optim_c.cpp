@@ -34,6 +34,7 @@
 #include <omp.h>
 #endif
 
+#include "../../managers/io/ReadConLoader.h"
 #include "../../structures/Structures.h"
 #include "../AtomicDimer.h"
 #include "../ParameterDefaults.h"
@@ -614,6 +615,25 @@ static gpr::AtomsConfiguration make_atoms_config(const gpr_atoms_config_t* cfg)
         for (int i = 0; i < 3 * n; ++i) {
             ac.positions(0, i) = cfg->positions[i];
         }
+        const int n_frozen = n - n_moving;
+        if (n_frozen > 0) {
+            ac.atoms_froz_active.resize(n_frozen);
+            ac.atoms_mov.positions.resize(1, 3 * n_moving);
+            int mov_idx = 0;
+            int froz_idx = 0;
+            for (int i = 0; i < n; ++i) {
+                const auto pos = gpr::coord::at(ac.positions, i);
+                if (frozen[i]) {
+                    gpr::coord::set(ac.atoms_froz_active.positions, 0, froz_idx,
+                                    pos);
+                    ac.atoms_froz_active.type(0, froz_idx) = types[i];
+                    ++froz_idx;
+                } else {
+                    gpr::coord::set(ac.atoms_mov.positions, 0, mov_idx, pos);
+                    ++mov_idx;
+                }
+            }
+        }
     }
 
     // Atomic numbers
@@ -676,6 +696,7 @@ static gpr::AtomsConfiguration search_atoms_config(const gpr_atoms_s& atoms,
     gpr::FieldMatrixIdx moving_types = atoms_config.atoms_mov.type;
     atoms_config.atoms_mov.resize(n_moving);
     atoms_config.atoms_mov.type = moving_types;
+    atoms_config.atoms_froz_active.clear();
     if (n_frozen > 0) atoms_config.atoms_froz_inactive.resize(n_frozen);
     gpr::Index_t moving = 0;
     gpr::Index_t frozen = 0;
@@ -2188,6 +2209,17 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
     GPR_CHECK_EXTENT("var_G_out", var_G_out, var_G_len, grid);
     return gpr_model_predict_batch(model, R_queries, E_out, G_out, var_E_out,
                                    var_G_out, n_queries, n_coords);
+}
+
+int gpr_model_predict_hessian_checked(gpr_model_t model, const double* R_query,
+                                      size_t R_len, double* H_out, size_t H_len,
+                                      int n_coords)
+{
+    const long long extent = n_coords > 0 ? n_coords : -1;
+    const long long grid = extent_product(n_coords, n_coords);
+    GPR_CHECK_EXTENT("R_query", R_query, R_len, extent);
+    GPR_CHECK_EXTENT("H_out", H_out, H_len, grid);
+    return gpr_model_predict_hessian(model, R_query, H_out, n_coords);
 }
 
 int gpr_model_predict_hessian_action_checked(gpr_model_t model,
@@ -5158,9 +5190,10 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
     auto final_coord = dimer.getFinalCoordOfMidPoint();
     *E_saddle = dimer.getFinalEnergy();
 
-    // Map moving coords back to full coords
+    // Map moving coords back to full coords while preserving the frozen atoms
+    // at their caller-provided positions.
     if (R_saddle) {
-        // Start from initial positions
+        // Start from the input geometry so frozen atoms stay unchanged.
         std::memcpy(R_saddle, R_init, 3 * n_total * sizeof(double));
         // Overwrite moving atoms
         int idx = 0;
@@ -5599,7 +5632,10 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
     }
     if (is_gp_neb_mode(config->mode)) {
         const int n_atoms = n_coords / 3;
+        const std::vector<int> atom_types = gpr::io::elementAtomTypes<int>(
+            atomic_nrs, static_cast<std::size_t>(n_atoms));
         gpr_atoms_config_t atoms_cfg = gpr_atoms_simple(n_atoms);
+        atoms_cfg.atom_types = atom_types.data();
         atoms_cfg.atomic_nrs = atomic_nrs;
         gpr_atoms_t atoms = gpr_atoms_create(&atoms_cfg);
         if (!atoms) return nullptr;
@@ -6637,12 +6673,17 @@ int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
 
-    // A band over the moving atoms returns the full layout the caller
-    // passed in.
+    // A band over the moving atoms returns the full layout. The count
+    // has to be that length, or the buffer is a truncated geometry.
     const Eigen::VectorXd pos =
         result->layout.unpack(result->result.path->image(image_idx).positions);
-    int copy_n = std::min(n_coords, static_cast<int>(pos.size()));
-    if (copy_n > 0) std::memcpy(out, pos.data(), copy_n * sizeof(double));
+    if (n_coords < 0 || static_cast<Eigen::Index>(n_coords) != pos.size()) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "n_coords must equal the full image length");
+    }
+    if (n_coords > 0)
+        std::memcpy(out, pos.data(),
+                    static_cast<std::size_t>(n_coords) * sizeof(double));
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -6669,11 +6710,13 @@ int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total)
     if (!result->result.path) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
-    int n = result->result.path->numImages();
-    int copy_n = std::min(n_total, n);
-    for (int i = 0; i < copy_n; ++i) {
-        out[i] = result->result.path->image(i).energy;
+    const int n = result->result.path->numImages();
+    if (n_total != n) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "n_total must equal the number of images");
     }
+    for (int i = 0; i < n; ++i)
+        out[i] = result->result.path->image(i).energy;
     return GPR_SUCCESS;
     GPR_CATCH
 }

@@ -13,6 +13,9 @@
 //   K(X,X) = Phi Lambda Phi^T = A A^T,  A = Phi diag(sqrt(lambda))  (M x N)
 //   thin SVD  A = U S V^T
 //   stable basis  Psi(x) = A(x) V S^{-1}     (= U at the nodes, orthonormal)
+//   The nearest orthonormal polar factor of the retained columns is computed
+//   only in StableBasisND::factorize. The dual-kernel paths and
+//   factorizeGPCartesian keep the SVD factor.
 //   drop the Mercer tail  S_i <= sv_rtol * S_0  (else 1/S reinjects cond)
 // The eigenfunctions phi_n / eigenvalues lambda_n are the Fasshauer-McCourt
 // Gaussian Mercer pair (symbolically verified in scripts/derive_hssvd_gradient
@@ -277,6 +280,9 @@ public:
     // max_degree); gradient_enhanced stacks the d gradient rows per point;
     // sv_rtol drops the Mercer tail. Observation order: M energy rows, then for
     // each point its d gradient-component rows (matches a [E ; G] target).
+    // The nearest orthonormal polar factor of the retained columns is
+    // computed only in this function. factorizeGPCartesian and the dual
+    // kernel paths keep the SVD factor.
     void factorize(const Eigen::MatrixXd& X, const Eigen::VectorXd& eps,
                    double alpha, int max_degree, bool gradient_enhanced,
                    double sv_rtol = 1e-13);
@@ -378,15 +384,17 @@ public:
     // the quadratic form and logdet are exact eigen-contractions.
     void factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
                               double sigma2);
-    // LAPACK RRR variant of factorizeNoisyKernel; returns false when the
-    // runtime symbol is unavailable so callers keep the Eigen fallback.
+    // Same host eigensolver as factorizeKernelLapackRrr (Eigen's
+    // self-adjoint solver, or cuSOLVER at one rank when a GPU is present).
+    // The name is historical. Returns false when the eigensolver fails.
     bool factorizeNoisyKernelLapackRrr(const Eigen::MatrixXd& noisy_kernel,
                                        double sigma2);
 #ifdef GPR_LINALG_SCALAPACK
-    // Distributed exact dual-kernel factorization. Orders at or above
-    // kMinDistributedSymmetricEigenOrder use PDSYEV/PDSYEVR (or SLATE
-    // heev). Smaller dual kernels stay on a rank-0 LAPACK eigensolve plus
-    // broadcast: pdsyev of n~200 on 16 ranks is slower than serial.
+    // Distributed exact dual-kernel factorization. The order threshold is
+    // kMinDistributedSymmetricEigenOrder (1). At or above that order, with
+    // more than one rank and unconstrained library reductions enabled, the
+    // eigensolve is PDSYEV, then PDSYEVR or PDSYEVD, or SLATE heev. Otherwise
+    // the host path is Eigen's self-adjoint solver.
     bool factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
                                     double sv_rtol = 1e-13,
                                     double sv_abs_tol = 0.0,
@@ -486,7 +494,7 @@ public:
     ///
     /// The value is prior_j - z_j^T diag(1/(S^2+sigma2)) z_j with
     /// z_j = Psi^T rhs_j, the contraction noisyRangeSelfQuadratic subtracts,
-    /// evaluated as the unresolved tail prior_j - |S^-1 z_j|^2 plus the
+    /// evaluated as the unresolved tail prior_j - norm(S^-1 z_j)^2 plus the
     /// noise-damped terms sigma2/(S^2+sigma2) (S^-1 z_j)^2 in ExactSum.
     /// signal_j is the variance of the diagonal that entered the sum and
     /// sets the roundoff allowance of linalg::requireStablePosteriorVariance.
@@ -1155,10 +1163,11 @@ private:
 };
 
 /// Posterior cross covariance K(q, q') - k*^T (K + sigma2 I)^{-1} k*'
-/// on a stable basis. For a self-covariance (&Kstar == &Kright and not a
-/// contracted mean), a negative diagonal cancellation residue is bounded by
-/// 2 * eps * local_scale; cross-covariances and contracted means are left
-/// unclamped.
+/// on a stable basis. An in-range query cancels to a diagonal a few ulps
+/// of the prior diagonal from zero, the rounding of the basis column norms.
+/// For a self-covariance (&Kstar == &Kright and not a contracted mean), a
+/// negative diagonal cancellation residue is bounded by 2 * eps * local_scale;
+/// cross-covariances and contracted means are left unclamped.
 bool subtractStableBasisProjectedCrossCovariance(
     const StableBasisND& basis, const Eigen::MatrixXd& Kstar,
     const Eigen::MatrixXd& Kright, const Eigen::MatrixXd& prior,

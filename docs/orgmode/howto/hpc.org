@@ -52,9 +52,11 @@ Two rules apply to every route.
   binaries for the CPU it finds when it loads, and eb-local keeps one tree
   per CPU target, so a build on one node type is not found on another.
   The default pixi build and the Meson option =simd_baseline= target
-  x86-64-v3 (AVX2 and FMA, Haswell and Zen 1 or later). Set
+  x86-64-v3 (AVX2 and FMA, Haswell and Zen 1 or later) on x86-64. Set
   =-Dsimd_baseline=x86-64-v2=, =native= or another value for older
-  hardware.
+  hardware. The level does not change results while Eigen stays
+  unvectorized, which is the default. =-Dscalar_eigen=false= opts into
+  vectorized Eigen and can change results.
 - Use one provider for each linked library, and check the result with
   =ldd= (=eb-local check= on an EESSI build prints the run paths and
   reports problems). EESSI's installations are read-only: a test that

@@ -82,11 +82,14 @@ and open a new shell. The commands below assume that =pixi --version= works.
 
 Platform notes:
 
-- The default =simd_baseline= is =x86-64-v3= (AVX2 and FMA, Haswell and Zen 1
-  and later, per the option text). On an older x86-64 CPU pass
-  =-Dsimd_baseline=x86-64-v2= or an empty value (=-Dsimd_baseline==) to keep the
-  compiler default. On a CPU family whose compiler rejects the flag, Meson
-  warns and builds at the default instruction set.
+- The default =simd_baseline=auto= is =x86-64-v3= (AVX2 and FMA, Haswell and
+  Zen 1 and later, per the option text) on x86-64 and the compiler default on
+  other CPU families. On an older x86-64 CPU pass =-Dsimd_baseline=x86-64-v2=
+  or an empty value (=-Dsimd_baseline==) to keep the compiler default. A level
+  the compiler rejects stops =meson setup= with an error. The level changes
+  speed only: every level gives the same results while Eigen stays
+  unvectorized, which is the default (=scalar_eigen=true=).
+  =-Dscalar_eigen=false= opts into vectorized Eigen and can change results.
 - The pixi manifest solves for Linux x86-64 only. There is no pixi route on
   macOS or aarch64.
 - CI builds macOS wheels. It builds no drivers and no pixi environment on macOS.

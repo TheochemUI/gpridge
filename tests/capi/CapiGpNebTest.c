@@ -7,16 +7,25 @@
  * between them. gpr_neb_search_gp, gpr_neb_search_gp_potential and
  * gpr_ocineb_search each converge on the bridge saddle with fewer oracle
  * evaluations than a plain climbing-image NEB of the same band, the frozen
- * atoms stay where they are, and the report says a GP ran.
+ * atoms stay where they are, and the report says a GP ran. Under the
+ * reproducible linalg mode each band takes the oracle calls that
+ * tests/meson.build pins for the backend, at every thread and rank count.
  */
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "gpr/capi/gpr_optim_c.h"
 
 static int failures = 0;
+
+/* Oracle calls of the GP-OIE and OCINEB bands, pinned for each linalg
+ * backend by gp_neb_pins in tests/meson.build. */
+#if !defined(GPR_TEST_GP_OIE_CALLS) || !defined(GPR_TEST_OCINEB_CALLS)
+#error "GPR_TEST_GP_OIE_CALLS and GPR_TEST_OCINEB_CALLS come from the build"
+#endif
 
 #define CHECK(cond)                                                       \
     do {                                                                  \
@@ -45,7 +54,26 @@ typedef struct {
     double layer[3 * N_FROZEN];
     int calls;
     int nonfinite; /* evaluations that returned a non-finite energy */
+    unsigned long long trace; /* digest of every GP oracle call */
 } adatom_state_t;
+
+/* FNV-1a, 64 bit. The trajectory digest covers every point the GP oracle saw
+ * and every energy and gradient it returned, so two runs that print one
+ * digest took the same steps bit for bit. The path digest covers the band a
+ * search returned. scripts/check_gp_neb_invariance.py compares both across
+ * builds. */
+#define DIGEST_SEED 14695981039346656037ULL
+
+static void digest_doubles(unsigned long long* digest, const double* values,
+                           long count)
+{
+    const unsigned char* bytes = (const unsigned char*)values;
+    size_t i;
+    for (i = 0; i < (size_t)count * sizeof(double); ++i) {
+        *digest ^= bytes[i];
+        *digest *= 1099511628211ULL;
+    }
+}
 
 static void layer_positions(double* x)
 {
@@ -71,10 +99,12 @@ static void full_oracle(int n_coords, const double* x, double* e, double* g,
                         void* user_data)
 {
     adatom_state_t* state = (adatom_state_t*)user_data;
-    (void)n_coords;
     ++state->calls;
     system_energy(x, e, g);
     if (!isfinite(*e)) ++state->nonfinite;
+    digest_doubles(&state->trace, x, n_coords);
+    digest_doubles(&state->trace, e, 1);
+    digest_doubles(&state->trace, g, n_coords);
 }
 
 /* Force callback over every atom, for gpr_neb_search_gp_potential. */
@@ -91,6 +121,9 @@ static void full_force(long n_atoms, const double* x, const int* atomic_nrs,
     if (!isfinite(*e)) ++state->nonfinite;
     for (k = 0; k < 3 * n_atoms; ++k) f[k] = -f[k];
     if (variance) *variance = 0.0;
+    digest_doubles(&state->trace, x, 3 * n_atoms);
+    digest_doubles(&state->trace, e, 1);
+    digest_doubles(&state->trace, f, 3 * n_atoms);
 }
 
 /* Oracle over the adatom alone, for the plain NEB: the layer is fixed. */
@@ -176,6 +209,43 @@ static void report_of(gpr_neb_t result, gpr_neb_report_t* report)
     CHECK(gpr_neb_result_report(result, report) == GPR_SUCCESS);
 }
 
+/* Oracle evaluations of a band over every MPI rank, the band and the dimer
+ * bursts together. The callbacks of one rank are that rank's share. */
+static long band_calls(const gpr_neb_report_t* report)
+{
+    return report->oracle_calls + report->dimer_oracle_calls;
+}
+
+/* At one rank the callbacks are every evaluation of the band. */
+static void check_callbacks(const adatom_state_t* state,
+                            const gpr_neb_report_t* report)
+{
+    CHECK(report->callback_calls == state->calls);
+    if (gpr_mpi_world_size() == 1) CHECK(state->calls == band_calls(report));
+}
+
+/* The trajectory digest of a finished search, then the digest of the
+ * positions and energy of every image of the band it returned. Under MPI
+ * the oracle calls of a rank are its own share, so only the band digest
+ * is printed: every rank holds the whole band. */
+static void print_digests(const char* label, gpr_neb_t result,
+                          unsigned long long trace)
+{
+    unsigned long long path = DIGEST_SEED;
+    double x[N_COORDS], e;
+    int i;
+    for (i = 0; i < gpr_neb_result_n_images(result); ++i) {
+        CHECK(gpr_neb_result_image_positions(result, i, x, N_COORDS) ==
+              GPR_SUCCESS);
+        CHECK(gpr_neb_result_image_energy(result, i, &e) == GPR_SUCCESS);
+        digest_doubles(&path, x, N_COORDS);
+        digest_doubles(&path, &e, 1);
+    }
+    if (gpr_mpi_world_size() == 1)
+        printf("%s trajectory %016llx\n", label, trace);
+    printf("%s path %016llx\n", label, path);
+}
+
 int main(void)
 {
     adatom_state_t state;
@@ -187,9 +257,24 @@ int main(void)
     gpr_neb_config_t gp_config = band_config(GPR_NEB_GP_OIE);
     gpr_neb_report_t report;
     gpr_neb_t plain, gp;
-    int plain_calls, gp_oie_calls, imax;
+    int plain_calls, imax;
+    long calls;
+    const char* omp_threads = getenv("OMP_NUM_THREADS");
 
     CHECK(GPR_ABI_CHECK() == GPR_SUCCESS);
+
+    /* Under mpiexec the ranks write to one pipe. Whole lines keep a rank's
+     * report out of another's. */
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
+    /* The pins hold for the reproducible mode. Select it instead of relying
+     * on the default. Selecting a mode reapplies the configured thread
+     * count, so the count of OMP_NUM_THREADS is configured after it. */
+    CHECK(gpr_set_linalg_mode("reproducible") == GPR_SUCCESS);
+    CHECK(strcmp(gpr_linalg_mode(), "reproducible") == 0);
+    CHECK(gpr_set_linalg_threads(omp_threads && atoi(omp_threads) > 0
+                                     ? atoi(omp_threads)
+                                     : 1) == GPR_SUCCESS);
 
     layer_positions(state.layer);
     g_layer_energy = 0.0;
@@ -241,29 +326,30 @@ int main(void)
     /* GP-OIE NEB over every atom with the layer frozen. */
     state.calls = 0;
     state.nonfinite = 0;
+    state.trace = DIGEST_SEED;
     gp = gpr_neb_search_gp(full_oracle, &state, atoms, NULL, initial,
                            final_state, N_COORDS, N_IMAGES, &gp_config);
     CHECK(gp != NULL);
     if (gp) {
         report_of(gp, &report);
-        printf("GP-OIE NEB: barrier %.4f after %d oracle calls (%ld band, "
-               "%ld refits, %ld outer)\n",
-               report.barrier, state.calls, report.oracle_calls,
-               report.hyperparameter_refits, report.outer_iterations);
+        calls = band_calls(&report);
+        printf(
+            "GP-OIE NEB: barrier %.4f after %ld oracle calls (%d on this "
+            "rank, %ld refits, %ld outer)\n",
+            report.barrier, calls, state.calls, report.hyperparameter_refits,
+            report.outer_iterations);
+        print_digests("GP-OIE NEB", gp, state.trace);
         CHECK(report.converged == 1);
         CHECK(report.convergence_status != GPR_NEB_NOT_CONVERGED);
         CHECK(report.gp_used == 1);
         CHECK(report.hyperparameter_refits > 0);
-        CHECK(report.callback_calls == state.calls);
+        check_callbacks(&state, &report);
         CHECK(state.nonfinite == 0);
-        CHECK(state.calls < plain_calls);
-        CHECK(state.calls == 32);
-        gp_oie_calls = state.calls;
+        CHECK(calls < plain_calls);
+        CHECK(calls == GPR_TEST_GP_OIE_CALLS);
         CHECK(fabs(report.barrier - plain_barrier) < 0.02);
         check_saddle(gp, initial, plain_saddle[2]);
         gpr_neb_result_destroy(gp);
-    } else {
-        gp_oie_calls = 0;
     }
 
     /* The same band through a potential handle. */
@@ -271,20 +357,23 @@ int main(void)
         gpr_potential_t pot = gpr_potential_from_force(full_force, &state);
         CHECK(pot != NULL);
         state.calls = 0;
+        state.trace = DIGEST_SEED;
         gp = gpr_neb_search_gp_potential(pot, atoms, NULL, NULL, initial,
                                          final_state, N_COORDS, N_IMAGES,
                                          &gp_config);
         CHECK(gp != NULL);
         if (gp) {
             report_of(gp, &report);
-            printf("GP-OIE NEB (potential): barrier %.4f after %d calls\n",
-                   report.barrier, state.calls);
+            calls = band_calls(&report);
+            printf("GP-OIE NEB (potential): barrier %.4f after %ld calls\n",
+                   report.barrier, calls);
+            print_digests("GP-OIE NEB (potential)", gp, state.trace);
             CHECK(report.converged == 1);
             CHECK(report.gp_used == 1);
-            CHECK(report.callback_calls == state.calls);
+            check_callbacks(&state, &report);
             CHECK(state.nonfinite == 0);
-            CHECK(state.calls < plain_calls);
-            CHECK(state.calls == 32);
+            CHECK(calls < plain_calls);
+            CHECK(calls == GPR_TEST_GP_OIE_CALLS);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);
@@ -298,34 +387,30 @@ int main(void)
         CHECK(oci.use_mmf == 1);
         CHECK(oci.dimer_max_rot_iter == 10);
         state.calls = 0;
+        state.trace = DIGEST_SEED;
         gp = gpr_ocineb_search(full_oracle, &state, atoms, NULL, initial,
                                final_state, N_COORDS, N_IMAGES, &gp_config,
                                &oci);
         CHECK(gp != NULL);
         if (gp) {
             report_of(gp, &report);
-            printf("OCINEB: barrier %.4f after %d calls (%ld bursts, %ld "
-                   "dimer calls)\n",
-                   report.barrier, state.calls, report.mmf_bursts,
-                   report.dimer_oracle_calls);
+            calls = band_calls(&report);
+            printf(
+                "OCINEB: barrier %.4f after %ld calls (%ld bursts, %ld "
+                "dimer calls)\n",
+                report.barrier, calls, report.mmf_bursts,
+                report.dimer_oracle_calls);
+            print_digests("OCINEB", gp, state.trace);
             CHECK(report.converged == 1);
             CHECK(report.gp_used == 1);
-            CHECK(report.callback_calls == state.calls);
+            CHECK(report.dimer_oracle_calls > 0);
+            check_callbacks(&state, &report);
             CHECK(state.nonfinite == 0);
             CHECK(report.callback_calls >= report.oracle_calls);
+            CHECK(calls < plain_calls);
             CHECK(state.calls < plain_calls);
-            /* clang 18 and GCC 13.3.0 both take 53 calls on this band
-             * and 32 on the GP-OIE band above. The compilers agree, so
-             * the floor is the measured count. Three calls is the slack. */
-            {
-                const int kMeasuredOciCalls = 53;
-                const int kCallSlack = 3;
-                /* A third BLAS converges this band in fewer calls; fewer
-                 * is not a defect, so the measured count bounds the cost
-                 * from above only. */
-                CHECK(state.calls <= kMeasuredOciCalls + kCallSlack);
-                CHECK(gp_oie_calls == 32);
-            }
+            /* A pin, not a floor: the count is exact for the backend. */
+            CHECK(calls == GPR_TEST_OCINEB_CALLS);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);

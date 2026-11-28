@@ -242,7 +242,8 @@ std::array<double, 9> cellMatrixFromLengthsAndAngles(
     // An angle that compares equal to 90 is an exact zero cosine, so
     // the 25 A Baker box stays the diagonal cellIsVacuumBox recognises.
     mi_cell box{};
-    if (minimage_cell_from_con_box_exact(cell.data(), angles.data(), &box) != 0) {
+    if (minimage_cell_from_con_box_exact(cell.data(), angles.data(), &box) !=
+        0) {
         const char* msg = minimage_last_error();
         throw std::invalid_argument(msg ? std::string(msg)
                                         : "minimage: con box failed");
@@ -306,17 +307,14 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
     atoms_config.atomic_masses.resize(n_atoms);
     atoms_config.type.resize(1, n_atoms);
 
-    std::map<uint64_t, gpr::Index_t> z_to_type;
+    std::vector<std::uint64_t> atomic_nrs(static_cast<std::size_t>(n_atoms));
+    for (int i = 0; i < n_atoms; ++i)
+        atomic_nrs[static_cast<std::size_t>(i)] = frame.atoms[i].atomic_number;
+    const auto element_types =
+        elementAtomTypes<gpr::Index_t>(atomic_nrs.data(), atomic_nrs.size());
     std::unordered_map<std::string, gpr::Index_t> atomtypes;
-    for (int i = 0; i < n_atoms; ++i) {
-        const auto Z = frame.atoms[i].atomic_number;
-        if (z_to_type.find(Z) == z_to_type.end()) {
-            const gpr::Index_t idx =
-                static_cast<gpr::Index_t>(z_to_type.size());
-            z_to_type[Z] = idx;
-            atomtypes["Z" + std::to_string(Z)] = idx;
-        }
-    }
+    for (std::size_t i = 0; i < atomic_nrs.size(); ++i)
+        atomtypes["Z" + std::to_string(atomic_nrs[i])] = element_types[i];
 
     int n_partially_fixed = 0;
     for (int i = 0; i < n_atoms; ++i) {
@@ -338,7 +336,7 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
         atoms_config.atomicNrs(0, i) = checkedNarrow<gpr::Index_t>(
             frame.atoms[i].atomic_number, "atomic_number");
         atoms_config.atomic_masses(i) = frame.atoms[i].mass;
-        atoms_config.type(0, i) = z_to_type.at(frame.atoms[i].atomic_number);
+        atoms_config.type(0, i) = element_types[static_cast<std::size_t>(i)];
     }
     if (n_partially_fixed > 0)
         std::cerr << "ReadConLoader: " << n_partially_fixed

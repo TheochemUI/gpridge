@@ -199,7 +199,8 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     const Eigen::Index n = activeFactorOrder(expected_rows);
     if (n <= 0) return false;
 #ifdef GPR_LINALG_KOKKOS
-    if (hasDevicePosterior() && resident_training_factor_->order() == n)
+    if (hasDevicePosterior() && resident_training_factor_ &&
+        resident_training_factor_->order() == n)
         return true;
 #endif
     if (L.rows() == n && L.cols() == n) return true;
@@ -213,9 +214,27 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     return false;
 }
 
+void GaussianProcessRegression::releaseTrainingKokkosFactor()
+{
+#ifdef GPR_LINALG_KOKKOS
+    resident_training_factor_.reset();
+    device_posterior_.reset();
+#endif
+}
+
 void GaussianProcessRegression::retainTrainingCholeskyFactor()
 {
 #ifdef GPR_LINALG_KOKKOS
+    // Host execution memory already holds the factor in L. Copying it into
+    // a KokkosFactor makes every later solve, whiten and log determinant
+    // skip BackendContext's in-place Eigen kernels. One check here covers
+    // every caller. Device memory keeps the copy. Either way a previous
+    // device posterior is released, so a query never sees a posterior
+    // whose resident factor is null.
+    if (linalg::kokkosHostExecutionMemory()) {
+        releaseTrainingKokkosFactor();
+        return;
+    }
     device_posterior_.reset();
     resident_training_factor_ = std::make_shared<linalg::KokkosFactor>(L);
 #endif
@@ -1199,7 +1218,8 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
     ++num_of_potential_calls;
 }
 
-bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
+GaussianProcessRegression::MeanHessianProductStatus
+GaussianProcessRegression::meanHessianProductHssvd(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
 {
@@ -1216,7 +1236,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     if (!map_mean || active_posterior_ || feature_mean || !sexpat_cov_func ||
         sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel())
-        return false;
+        return MeanHessianProductStatus::Unavailable;
     ++hssvd_hessian_vector_calls_for_testing_;
     const auto add_physical_prior = [&]() {
         if (ffPriorMeanActive())
@@ -1240,7 +1260,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || hssvd_p_.size() == 0 ||
         hssvd_mean_feat_.size() == 0 || R.rows() != 1 ||
         direction.size() != R.cols())
-        return false;
+        return MeanHessianProductStatus::Unavailable;
 
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     Coord xr = R.row(0);
@@ -1279,7 +1299,16 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     hessian_vector = Jtil.transpose() * Hdesc_direction.row(0).transpose() +
                      HJtil.transpose() * Gdesc.row(0).transpose();
     hessian_vector *= y_scale_;
-    return add_physical_prior();
+    return add_physical_prior() ? MeanHessianProductStatus::Computed
+                                : MeanHessianProductStatus::Unavailable;
+}
+
+bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector) const
+{
+    return meanHessianProductHssvd(R, direction, hessian_vector) ==
+           MeanHessianProductStatus::Computed;
 }
 
 std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
@@ -1577,6 +1606,20 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     prepared.force_kernel_weights = std::move(force_kernel_weights);
     prepared.force_residual_dots = std::move(force_residual_dots);
     prepared.length_scales = hssvd_l_feat_;
+    const Eigen::VectorXd scaled_desc_grad =
+        prepared.desc_grad.transpose().cwiseQuotient(hssvd_l_feat_);
+    // A non-finite descriptor gradient is the inverse-distance pole. Pair
+    // blocks are undefined there. The preparation stays in place so the
+    // caller does not substitute another Hessian, and it is invalid so
+    // apply refuses instead of publishing the remaining finite terms.
+    if (!scaled_desc_grad.allFinite()) {
+        prepared.descriptor_hessian_pairs.clear();
+        prepared.valid = false;
+        return true;
+    }
+    InverseDistanceDescriptor::computeWeightedHessianPairs(
+        R.row(0), sexpat_cov_func->getConfInfo(), scaled_desc_grad,
+        prepared.descriptor_hessian_pairs, sexpat_cov_func->farFieldRadius());
     prepared.energy_kernel_weight_sum = energy_kernel_weight_sum;
     prepared.force_kernel_residual_dot_sum = force_kernel_residual_dot_sum;
     prepared.y_scale = y_scale_;
@@ -1776,6 +1819,10 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         prepared.energy_kernel_weights, prepared.force_kernel_weights,
         prepared.force_residual_dots, prepared.energy_kernel_weight_sum,
         prepared.force_kernel_residual_dot_sum, directions);
+    // The stored pairs are the same curvature, kept so a non-finite
+    // descriptor gradient can refuse the block. The search pins were
+    // measured with this directional contraction: folding the pairs
+    // changes the sum and the builtin-SCG escape counts.
     for (Eigen::Index column = 0; column < directions.cols(); ++column) {
         EigenMatrix HJ_direction;
         const Eigen::VectorXd direction = directions.col(column);
@@ -1804,23 +1851,28 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
     return hessian_block.allFinite();
 }
 
-bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
+GaussianProcessRegression::MeanHessianProductStatus
+GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
 {
     if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
         !direction.allFinite())
-        return false;
+        return MeanHessianProductStatus::Unavailable;
 
     PreparedHssvdHessianVector prepared;
-    if (!prepareMeanHessianVectorHssvd(R, prepared)) return false;
+    // Not prepared: another source may answer. Prepared and unable to apply:
+    // this block owns the product, including a non-finite descriptor gradient.
+    if (!prepareMeanHessianVectorHssvd(R, prepared))
+        return MeanHessianProductStatus::Unavailable;
     Eigen::MatrixXd directions(direction.size(), 1);
     directions.col(0) = direction;
     Eigen::MatrixXd hessian_block;
     if (!applyMeanHessianBlockHssvdImpl(prepared, directions, hessian_block))
-        return false;
+        return MeanHessianProductStatus::Refused;
     hessian_vector = hessian_block.col(0);
-    return hessian_vector.allFinite();
+    return hessian_vector.allFinite() ? MeanHessianProductStatus::Computed
+                                      : MeanHessianProductStatus::Refused;
 }
 
 bool GaussianProcessRegression::canUseHssvdVariance() const noexcept
@@ -2531,10 +2583,16 @@ void GaussianProcessRegression::maybeDiagnoseHssvd()
     }
     // Only the dual-kernel path reaches this line, and that basis keeps no
     // Mercer modes, so numBasis() would print a 0 that reads as the rank.
-    std::fprintf(
-        stderr, "[hssvd] dual-kernel rank=%d of nobs=%lld cond(Psi)=%.6f\n",
-        hssvd_basis_.rank(), static_cast<long long>(hssvd_basis_.numObs()),
-        hssvd_basis_.conditionNumber());
+    const Eigen::VectorXd& sr = hssvd_basis_.singularValues();
+    const double eig_kept_min =
+        sr.size() > 0 ? sr(sr.size() - 1) * sr(sr.size() - 1) : 0.0;
+    std::fprintf(stderr,
+                 "[hssvd] dual-kernel rank=%d of nobs=%lld cond(Psi)=%.6f"
+                 " eig_kept_min=%.6e eig_dropped_max=%.6e\n",
+                 hssvd_basis_.rank(),
+                 static_cast<long long>(hssvd_basis_.numObs()),
+                 hssvd_basis_.conditionNumber(), eig_kept_min,
+                 hssvd_basis_.droppedEigenvalueMax());
 }
 
 void GaussianProcessRegression::extendTrainingInverseDiagonal(
@@ -3239,10 +3297,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
         const bool accepted = linalg::linop::DenseCholeskySolver::factorize(
             backend(), matrix, factor_constant, L);
-#ifdef GPR_LINALG_KOKKOS
-        resident_training_factor_.reset();
-#endif
-        if (accepted) retainTrainingCholeskyFactor();
+        if (accepted)
+            retainTrainingCholeskyFactor();
+        else
+            releaseTrainingKokkosFactor();
         return accepted;
     };
 #ifdef GPR_LINALG_SCALAPACK

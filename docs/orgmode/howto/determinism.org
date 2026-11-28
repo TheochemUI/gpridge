@@ -15,9 +15,22 @@ paper panel.
 
 * What repeats
 
-Repeatability here means the same build, the same inputs, the same
-flags and the same number of threads and MPI ranks. It does not mean
-two builds, two machines or two rank counts agree.
+Repeatability here means the same inputs, the same flags and the same
+number of threads and MPI ranks. Builds that differ only in
+=simd_baseline= or =use_highway= repeat each other bit for bit: Eigen
+runs unvectorized, which is the default (=scalar_eigen=true=).
+=-Dscalar_eigen=false= opts into vectorized Eigen and is outside this
+contract. Nothing contracts into a fused multiply-add, and the
+Highway kernels round as the scalar loops do. The one vectorized Eigen
+kernel, the double matrix-product kernel of =gpr/linalg/ScalarGebpKernel.h=,
+holds only independent entries in one vector and adds each in the order
+of the scalar kernel, so it returns the scalar bits. Other differences between
+builds, two machines or two rank counts can still change the result.
+=test_capi_gp_neb= prints a digest of every oracle evaluation of its GP
+bands, and the correctness workflow builds it at =x86-64-v2=,
+=x86-64-v3= and =native=, and with Highway, then compares those digests
+with a build at the compiler default
+(=scripts/check_gp_neb_invariance.py=).
 
 | Output                                 | Repeats | Compare with                                  |
 |----------------------------------------+---------+-----------------------------------------------|
@@ -45,21 +58,20 @@ record: PATH= names the file. =gprd= has no =--irc-certificate= flag.
 |------------------------------------+---------------+-----------------------------------------------------------------------------------------|
 | =--linalg-threads N=               | 1             | Sets the dense linear-algebra thread count. TOML key =[linalg] threads=.                |
 | =--kernel-threads N=               | 1             | Independent kernel-block threads per MPI rank. Command line only. Needs =--linalg-threads 1=. |
-| =--linalg-mode MODE=               | =reproducible= | =reproducible= uses tile-ordered kernels. =library= calls ScaLAPACK or SLATE with threaded BLAS. TOML key =[linalg] mode=. |
+| =--linalg-mode MODE=               | =reproducible= | =reproducible= uses tile-ordered kernels and Eigen's self-adjoint eigensolver, so no BLAS or LAPACK build enters the result. =library= calls ScaLAPACK or SLATE with threaded BLAS. The host eigensolve is that same solver. cuSOLVER is used at one rank when a GPU is present, and ScaLAPACK =pdsyev= runs from order 1 across ranks when unconstrained reductions are enabled. TOML key =[linalg] mode=. |
 | =--seed N= (=gprn= only)           | 42            | Seeds the random number generators of the driver and the samplers. TOML key =[run] seed=. |
 | =--max-wall-seconds S= | 0           | A positive value is one absolute deadline for search, oracle calls and certificates. On expiry =gprn= and =gprd= return the best measured state with stop reason =wall-clock limit=. The result then depends on machine speed. 0 disables the deadline. |
 | =--use-psis-deterministic BOOL=    | true          | Uses a fixed axial grid instead of random samples in the PSIS uncertainty arm (only when =--use-psis-laplace true=). |
 | =--gp-observation-archive MODE=    | =auto=        | Does not change the search. It moves the IRC record (see above).                         |
 | =-Ddeterministic_reductions=       | true          | Meson option. Combines MPI reductions in rank order.                                    |
-| =-Dsimd_baseline=                  | =x86-64-v3=   | Meson option. Packet width and FMA use can change floating-point reductions.            |
+| =-Dsimd_baseline=                  | =auto=        | Meson option. Does not change results: Eigen runs unvectorized by default and nothing contracts into FMA. =-Dscalar_eigen=false= opts into vectorized Eigen and can change results. |
 
 =gprn= and =gprd= set =OPENBLAS_NUM_THREADS=, =MKL_NUM_THREADS=,
 =OMP_NUM_THREADS= and =RAYON_NUM_THREADS= to 1 at start-up when the
 environment does not already define them (=main_neb.cpp=, =runGprn=).
-The source comment gives the reason: the BLAS thread count changes the
-order of the summation tree, so it is an input of the result, and one
-thread is the serial reference. Setting those variables yourself
-overrides this.
+The drivers then apply =--linalg-threads= through the runtime APIs. An
+exported =OMP_NUM_THREADS= therefore does not override the numerical or
+engine team selected by the caller.
 
 The SLATE and distributed GP backends enforce fixed-tile reduction order
 across thread counts, MPI rank counts and 2D BLACS process grids by
@@ -90,13 +102,14 @@ default (unconstrained fast reductions remain opt-in via
   reduce fixed tiles via =ExactSum=.
 - *Thread-count and oracle isolation*:
   =gpr/potentials/EnginePotential.cpp:178-201= scopes plugin =force= and
-  =forceBatch= calls to =omp_set_num_threads(1)= (overridable via
-  =RGPOT_OMP_NUM_THREADS=) so =--linalg-threads= never leaks into AOTI/OpenMP
-  potentials; local OpenMP, =stdpar=, and =Kokkos= reductions
+  =forceBatch= calls to the thread count passed by the driver when the engine
+  is opened. It does not read =OMP_NUM_THREADS= or another environment
+  override, so the oracle team is fully caller-controlled; local OpenMP,
+  =stdpar=, and =Kokkos= reductions
   (=gpr/ml/GaussianProcessRegression.inl:2232=,
   =gpr/covariance_functions/ManifoldEnergyForceKernel.cpp:370=,
   =gpr/ml/ARDGridSearch.cpp:71=, =gpr/linalg/StdParBackend.h:132=,
-  =gpr/linalg/KokkosJointKernel.h:604=, =gpr/linalg/KokkosDensePosterior.h:308=)
+  =gpr/linalg/KokkosJointKernel.h:736=, =gpr/linalg/KokkosDensePosterior.h:308=)
   use static fixed-tile schedules folded in canonical index order.
 
 The oracle has to repeat as well. A Python-defined potential with

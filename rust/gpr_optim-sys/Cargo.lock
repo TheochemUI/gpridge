@@ -80,6 +80,7 @@ name = "gpr_optim-sys"
 version = "0.7.0"
 dependencies = [
  "bindgen",
+ "libloading",
  "pkg-config",
 ]
 

@@ -308,3 +308,30 @@ TEST(KokkosMolecularPosterior,
     model.predict(extended.rows, extended.channels, &mean, nullptr);
     EXPECT_EQ((mean - saved).norm(), 0.);
 }
+
+// setTargets stores the new observations in s.targets. A later
+// hyperparameter condition rebuilds the factor and must still read those
+// targets. MALLOC_PERTURB_ fills a recycled allocation, so a dangling
+// alias cannot match the host objective.
+TEST(KokkosMolecularPosterior, RefreshedTargetsSurviveTheNextCondition)
+{
+    KokkosMolecularPosterior model(configuration());
+    const auto data = observations();
+    const Eigen::VectorXd y = Eigen::VectorXd::LinSpaced(14, -.2, .3);
+    const Eigen::VectorXd shifted = y.array() + 0.2;
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(14, .02, .04);
+    const double m = 1.7, c = .3, l = .9, eta = 1e-7, jitter = 1e-8;
+    const Eigen::VectorXd lengths = Eigen::VectorXd::Constant(1, l);
+    ASSERT_TRUE(std::isfinite(model.condition(
+        data.rows, data.channels, y, noise, lengths, m, c, eta, jitter)));
+    model.setTargets(shifted);
+    const double refreshed =
+        model.condition(data.rows, data.channels, shifted, noise, lengths,
+                        m * 1.1, c, eta, jitter);
+    ASSERT_TRUE(std::isfinite(refreshed));
+    auto covariance = kernel(data, data, m * 1.1, c, l);
+    covariance.diagonal().array() *= 1 + eta;
+    covariance.diagonal() += noise;
+    covariance.diagonal().array() += jitter;
+    EXPECT_NEAR(refreshed, nll(covariance, shifted), 1e-10);
+}

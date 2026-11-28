@@ -30,6 +30,13 @@ def _find_gprn() -> Path | None:
             return cand
         raise AssertionError(f"GPRN_BIN is not executable: {cand}")
 
+    build_dir = os.environ.get("GPRIDGE_BUILD_DIR")
+    if build_dir:
+        cand = Path(build_dir) / "gprn"
+        if cand.exists() and os.access(cand, os.X_OK):
+            return cand
+        raise AssertionError(f"GPRIDGE_BUILD_DIR has no executable gprn: {cand}")
+
     candidates = [
         repo / "bld-gprn" / "gprn",
         repo / "bld-neb-tests" / "gprn",
@@ -38,8 +45,6 @@ def _find_gprn() -> Path | None:
         repo / "build" / "gprn",
         repo / "build-debug" / "gprn",
     ]
-    candidates.extend(sorted(repo.glob("bld*/gprn")))
-    candidates.extend(sorted(repo.glob("build*/gprn")))
     for cand in candidates:
         if cand.exists() and os.access(cand, os.X_OK):
             return cand
@@ -212,6 +217,42 @@ def test_gprn_lj_chain_smoke_standard(tmp_path: Path) -> None:
     """
     proc, out_h5 = _run_gprn(tmp_path, ["--nebmode", "standard"])
     _assert_clean_exit(proc, out_h5)
+
+
+# A real librgsaddle with the path seeds (C ABI minor 71 or later).
+RGSADDLE_SEED_LIBRARY = os.environ.get("GPR_TEST_RGSADDLE_SEED_LIBRARY")
+SEED_FLAGS = [
+    ["--idpp", "true", "--sidpp", "false"],
+    ["--idpp", "true", "--sidpp", "true"],
+    ["--idpp", "true", "--sidpp", "true", "--sidpp-geodesic", "true"],
+]
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+@pytest.mark.parametrize("seed", SEED_FLAGS)
+def test_gprn_seed_engine_is_internal_without_a_runtime(
+    tmp_path: Path, seed: list[str]
+) -> None:
+    proc, out_h5 = _run_gprn(tmp_path, ["--nebmode", "standard", *seed])
+    _assert_clean_exit(proc, out_h5)
+    assert "[startup] path_seed engine=internal" in proc.stdout
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+@pytest.mark.skipif(
+    not RGSADDLE_SEED_LIBRARY,
+    reason="GPR_TEST_RGSADDLE_SEED_LIBRARY names no librgsaddle",
+)
+@pytest.mark.parametrize("seed", SEED_FLAGS)
+def test_gprn_takes_the_seed_from_a_loaded_rgsaddle(
+    tmp_path: Path, seed: list[str]
+) -> None:
+    proc, out_h5 = _run_gprn(
+        tmp_path,
+        ["--nebmode", "standard", "--rgsaddle-library", RGSADDLE_SEED_LIBRARY, *seed],
+    )
+    _assert_clean_exit(proc, out_h5)
+    assert "[startup] path_seed engine=rgsaddle" in proc.stdout
 
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
@@ -419,6 +460,80 @@ def test_gprn_nonzero_max_iterations_unconverged_exits_two(
         "setup only (max-iterations 0): band built, not relaxed"
         not in proc.stdout
     ), proc.stdout
+    # The IRC certificate walks from a converged saddle. An unconverged
+    # search has none, so the walk and its measured Hessian must not start.
+    assert (
+        "IRC certificate skipped: the search did not converge" in proc.stdout
+    ), proc.stdout
+    assert "\nIRC time: 0s\n" in proc.stdout, proc.stdout
+    assert not list(tmp_path.rglob("irc_certificate.txt"))
+
+
+def _seeded_band(tmp_path: Path, name: str, flags: list[str]) -> str:
+    """Coordinates of the band built by --max-iterations 0 with ``flags``."""
+    run_dir = tmp_path / name
+    run_dir.mkdir()
+    con = run_dir / "band.con"
+    proc, _ = _run_gprn(
+        run_dir,
+        ["--irc-certificate", "false", "--write-con", str(con), *flags],
+        max_iterations="0",
+    )
+    assert proc.returncode == 0, (
+        f"{name}: expected exit 0 for a setup-only run:\n"
+        f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+    )
+    # Coordinate rows only: five numeric columns. Header lines carry
+    # energies and run metadata that differ between runs.
+    rows = [
+        line
+        for line in con.read_text().splitlines()
+        if len(line.split()) == 5 and line.lstrip()[0] in "-0123456789"
+    ]
+    assert rows, con.read_text()
+    return "\n".join(rows)
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_each_seeding_flag_selects_its_initializer(tmp_path: Path) -> None:
+    """--sidpp and --sidpp-geodesic seed the band without --idpp true.
+
+    The band builder gates every IDPP variant on one flag. --sidpp true
+    alone, and --sidpp-geodesic true alone, used to leave the band at the
+    linear interpolation, so a large rotation started with atoms driven
+    through each other.
+    """
+    linear = _seeded_band(tmp_path, "linear", [])
+    explicit_linear = _seeded_band(
+        tmp_path, "explicit-linear", ["--idpp", "false", "--sidpp", "false"]
+    )
+    sidpp = _seeded_band(tmp_path, "sidpp", ["--sidpp", "true"])
+    sidpp_gated = _seeded_band(
+        tmp_path, "sidpp-gated", ["--idpp", "true", "--sidpp", "true"]
+    )
+    default_variant = _seeded_band(tmp_path, "idpp-default", ["--idpp", "true"])
+    classic = _seeded_band(
+        tmp_path, "classic", ["--idpp", "true", "--sidpp", "false"]
+    )
+    geodesic = _seeded_band(tmp_path, "geodesic", ["--sidpp-geodesic", "true"])
+    geodesic_gated = _seeded_band(
+        tmp_path,
+        "geodesic-gated",
+        ["--idpp", "true", "--sidpp", "true", "--sidpp-geodesic", "true"],
+    )
+
+    assert explicit_linear == linear
+    # Each flag alone is the same request as the fully spelled one.
+    assert sidpp == sidpp_gated
+    assert geodesic == geodesic_gated
+    # --idpp true with no --sidpp keeps the sequential variant.
+    assert default_variant == sidpp_gated
+    # And the selected initializer is not the linear interpolation.
+    assert sidpp != linear
+    assert geodesic != linear
+    # Classic IDPP leaves this collinear three-atom chain on the linear
+    # path, so it is told apart from the sequential variant instead.
+    assert classic != sidpp
 
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")

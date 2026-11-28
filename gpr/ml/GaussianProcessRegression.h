@@ -54,6 +54,7 @@
 #include "gp/PairLocalKernel.h"
 #include "gp/RigidNullDeflation.h"
 #include "gpr/Enums.h"
+#include "gpr/PublicLayout.h"
 #include "gpr/linalg/BackendContext.h"
 #include "gpr/linalg/linop/CovarianceSolver.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -78,8 +79,9 @@ template <class Inner>
 struct TiedLengthScaleObjective;
 }
 namespace linalg {
+class KokkosFactor;
 class KokkosMolecularPosterior;
-}
+}  // namespace linalg
 class AtomicInducingPosterior;
 class KernelOperator;
 class LaplaceINLA;  // out-param of fitLaplaceFromScratch (impl in cpp)
@@ -1205,6 +1207,7 @@ public:
         Eigen::VectorXd force_kernel_weights;
         Eigen::VectorXd force_residual_dots;
         Eigen::VectorXd length_scales;
+        std::vector<priors::PriorHessianPair> descriptor_hessian_pairs;
         std::vector<priors::PriorHessianPair> prior_hessian_pairs;
         /// Hessian of the secant quadratic mean installed when this was
         /// prepared. Empty when that mean is off.
@@ -1215,14 +1218,21 @@ public:
         bool valid = false;
     };
 
+    /// Outcome of one mean-Hessian source. Unavailable means another source
+    /// may answer. Refused means this source owns the product and declines
+    /// it. Computed means the product was written.
+    enum class MeanHessianProductStatus { Unavailable, Refused, Computed };
+
     [[nodiscard]] bool calculateMeanHessianVectorHssvd(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
     /// Differentiate the physical posterior mean. The HS-SVD product is
     /// tried before the exact MAP preparation, which runs only when that
-    /// product is unavailable. An exact MAP preparation that is empty or
-    /// returns false is then a refusal and is not replaced by the
-    /// fourth-order Cartesian stencil. A mean with no analytic contraction
+    /// product is unavailable. A prepared HS-SVD block that does not apply
+    /// is a refusal, the same as the dense matrix, and is not replaced by
+    /// the exact MAP kernel or the fourth-order Cartesian stencil. An exact
+    /// MAP preparation that is empty or returns false is then a refusal and
+    /// is not replaced by the stencil. A mean with no analytic contraction
     /// still uses the stencil.
     [[nodiscard]] bool calculateMeanHessianVectorDispatched(
         const Coord& R, const Eigen::VectorXd& direction,
@@ -1247,7 +1257,8 @@ public:
     /// false, has refused. In a mean with one exact term and one generic
     /// term, refusal of the exact term is final. Outside an active
     /// posterior, a prepared HS-SVD product is the action before the exact
-    /// MAP kernel is consulted.
+    /// MAP kernel is consulted. A prepared block that does not apply has
+    /// refused; the exact kernel and the stencil are not substitutes.
     [[nodiscard]] MeanHessianAction prepareMeanHessian(const Coord& R);
     /// @brief Dense Hessian of the physical posterior mean at one geometry.
     ///
@@ -2224,6 +2235,8 @@ public:
     /// default cannot silently undo a run's configured mode.
     void setHyperparameterOptimizationMode(
         HyperparameterOptimizationMode mode) noexcept;
+    friend PublicLayoutBytes libraryPublicLayout();
+    friend PublicLayoutBytes consumerPublicLayout();
 #ifdef USE_RGMIN
     /// Solver for HyperparameterOptimizationMode::RGMIN_OPT. Applies to
     /// the next mode selection as well as the live optimizer, so order
@@ -2519,10 +2532,10 @@ public:
         wall_clock_limit_ = std::move(limit);
         scg_opt_settings.common.stop_requested =
             wall_clock_limit_
-                ? std::function<bool()>(
-                      [limit = wall_clock_limit_, execution = backend_context_] {
-                          return optimizationDeadlineReached(limit, execution);
-                      })
+                ? std::function<bool()>([limit = wall_clock_limit_,
+                                         execution = backend_context_] {
+                      return optimizationDeadlineReached(limit, execution);
+                  })
                 : std::function<bool()>{};
     }
     /// Collective on the model's process group for distributed fitters.
@@ -2702,6 +2715,17 @@ public:
     {
 #ifdef GPR_LINALG_KOKKOS
         return hasDevicePosterior();
+#else
+        return false;
+#endif
+    }
+    /// True while a Kokkos copy of the training factor is retained beside L.
+    /// Host execution memory keeps the single Eigen factor and leaves this
+    /// false. Device memory retains the copy.
+    [[nodiscard]] bool residentTrainingFactorRetainedForTesting() const noexcept
+    {
+#ifdef GPR_LINALG_KOKKOS
+        return static_cast<bool>(resident_training_factor_);
 #else
         return false;
 #endif
@@ -4950,7 +4974,13 @@ private:
     /// Conditional variance in the units used by integrated posterior arms.
     void calculateMapVarianceInTrainingUnits(Observation& image);
     bool refreshFullDataPosteriorHssvd();
-    bool calculateMeanHessianVectorHssvdDual(
+    [[nodiscard]] MeanHessianProductStatus meanHessianProductHssvd(
+        const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector) const;
+    /// Prepared dual block: Unavailable when it is not prepared, Refused
+    /// when it is prepared and does not apply, Computed when the product
+    /// was written.
+    [[nodiscard]] MeanHessianProductStatus calculateMeanHessianVectorHssvdDual(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
     struct HssvdDualLocalModel {
@@ -5221,10 +5251,10 @@ private:
     std::shared_ptr<linalg::BackendContext> backend_context_;
     void selectHyperparameterOptimizer(
         HyperparameterOptimizationMode mode) noexcept;
-#ifdef USE_RGMIN
-    rgmin_method_t rgmin_method_ = RGMIN_LBFGS;
+    // RGMIN_LBFGS is 3 (rgmin.h). Stored as int so this header does not
+    // include rgmin.h and the member exists in builds that do not link rgmin.
+    int rgmin_method_ = 3;
     bool rgmin_method_set_ = false;
-#endif
     int variance_subset_configurations_ = 0;
     std::uint64_t variance_subset_epoch_ = 0;
     std::vector<int> variance_subset_ids_;
@@ -5260,13 +5290,10 @@ protected:
     /// backend, on the current factor L.
     [[nodiscard]] linalg::linop::DenseCholeskySolver trainingSolver() const
     {
-#ifdef GPR_LINALG_KOKKOS
         return {backend(), L, &dense_results_, resident_training_factor_};
-#else
-        return {backend(), L, &dense_results_};
-#endif
     }
     void retainTrainingCholeskyFactor();
+    void releaseTrainingKokkosFactor();
     void clearTrainingCholeskyFactor();
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
@@ -5389,7 +5416,8 @@ private:
 protected:
     bool use_precision_ = false;
     mutable linalg::linop::DenseResultCache dense_results_;
-#ifdef GPR_LINALG_KOKKOS
+    // Always present. A non-Kokkos build leaves both pointers empty; the
+    // method definitions live in DevicePosterior.cpp under GPR_LINALG_KOKKOS.
     std::shared_ptr<const linalg::KokkosFactor> resident_training_factor_;
     std::shared_ptr<linalg::KokkosMolecularPosterior> device_posterior_;
     bool device_targets_placeholder_ = false;
@@ -5403,7 +5431,6 @@ protected:
     void refreshDeviceVarianceCalibration();
     void materializeDeviceFactor() const;
     void materializeDeviceAlpha() const;
-#endif
     std::size_t gradient_replicated_inverse_entries_for_testing_ = 0;
     struct KrylovObjectiveState {
         ObjectivePlan plan;
@@ -5433,7 +5460,7 @@ protected:
     /// Kernel, constant and likelihood parameters the objective was
     /// evaluated at, to tie a gradient call to it.
     [[nodiscard]] Eigen::VectorXd objectiveParameterStamp() const;
-    EigenMatrix C;      // Auxiliary matrix
+    EigenMatrix C;  // Auxiliary matrix
     mutable EigenMatrix
         L;              // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;  // Auxiliary vector

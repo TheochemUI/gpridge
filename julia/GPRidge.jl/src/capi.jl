@@ -1,7 +1,7 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 23
-@doc "C API constant `GPR_C_ABI_MINOR`, value 23." GPR_C_ABI_MINOR
+const GPR_C_ABI_MINOR = 24
+@doc "C API constant `GPR_C_ABI_MINOR`, value 24." GPR_C_ABI_MINOR
 
 # Status codes
 """C API constant `GPR_SUCCESS`, value 0."""
@@ -1476,13 +1476,20 @@ function model_noise_floor_report(model::Model)
 end
 
 """Dense Hessian of the posterior mean at a query point."""
-function model_predict_hessian(model::Model, query::AbstractVector{<:Real})
+function model_predict_hessian(model::Model, query::AbstractVector{<:Real};
+                               checked::Bool=true)
     point = Vector{Float64}(query)
     n = length(point)
     h = Vector{Float64}(undef, n * n)
-    status = ccall((:gpr_model_predict_hessian, lib[]), Cint,
-                   (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
-                   handle(model), point, h, Cint(n))
+    status = if checked
+        ccall((:gpr_model_predict_hessian_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint),
+              handle(model), point, Csize_t(n), h, Csize_t(length(h)), Cint(n))
+    else
+        ccall((:gpr_model_predict_hessian, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
+              handle(model), point, h, Cint(n))
+    end
     check(status)
     return permutedims(reshape(h, n, n))
 end
@@ -2100,7 +2107,8 @@ function _consume_neb(path::Ptr{Cvoid}, n_coords::Int)
             converged=filled.converged != 0 && res_conv,
             convergence_status=res_status,
             gp_used=filled.gp_used != 0,
-            max_energy_image=res_max_img,
+            # C reports a 0-based image. energies and positions are 1-based.
+            max_energy_image=res_max_img < 0 ? res_max_img : res_max_img + 1,
             n_images=n_images,
             energies=energies,
             positions=positions,

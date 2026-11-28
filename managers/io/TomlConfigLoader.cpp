@@ -372,6 +372,18 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
                          [&](const auto& value) { neb.setSidppAlpha(value); });
     setIfPresent<bool>(*band, "sidpp_geodesic",
                        [&](const auto& value) { neb.setSidppGeodesic(value); });
+    // Each seeding key selects its initializer on its own: sidpp = true
+    // and sidpp_geodesic = true turn on the IDPP gate the band builder
+    // reads, and the geodesic key also selects the sequential variant.
+    setIfPresent<bool>(*band, "sidpp", [&](const auto& value) {
+        if (value) neb.setIdpp(true);
+    });
+    setIfPresent<bool>(*band, "sidpp_geodesic", [&](const auto& value) {
+        if (value) {
+            neb.setSidpp(true);
+            neb.setIdpp(true);
+        }
+    });
     setIfPresent<bool>(*band, "geodesic_image_prior", [&](const auto& value) {
         neb.setGeodesicImagePrior(value);
     });
@@ -778,36 +790,63 @@ void populatePotentialStruct(const toml::table& table,
 
 // Cap'n Proto 1.4.0 compares a double with the maximum of a 64-bit integer
 // field after rounding that maximum to binary64, so 2^63 or 2^64 reaches an
-// undefined conversion. A floating-point value for an integer field therefore
-// goes through checkedValue first.
+// undefined conversion. A number for an integer field therefore goes through
+// checkedValue first. A TOML integer is an int64; giving that to
+// DynamicStruct::set lets a float field drop bits past its mantissa, which
+// node::value<double>() rejects.
 capnp::DynamicValue::Reader potentialScalar(const toml::node& node,
                                             capnp::Type type,
                                             std::string_view key)
 {
     if (const auto* value = node.as_boolean()) return value->get();
-    if (const auto* value = node.as_integer()) return value->get();
-    if (const auto* value = node.as_floating_point()) {
-        switch (type.which()) {
-            case capnp::schema::Type::INT8:
-                return *checkedValue<int8_t>(node, key);
-            case capnp::schema::Type::INT16:
-                return *checkedValue<int16_t>(node, key);
-            case capnp::schema::Type::INT32:
-                return *checkedValue<int32_t>(node, key);
-            case capnp::schema::Type::INT64:
-                return *checkedValue<int64_t>(node, key);
-            case capnp::schema::Type::UINT8:
-                return *checkedValue<uint8_t>(node, key);
-            case capnp::schema::Type::UINT16:
-                return *checkedValue<uint16_t>(node, key);
-            case capnp::schema::Type::UINT32:
-                return *checkedValue<uint32_t>(node, key);
-            case capnp::schema::Type::UINT64:
-                return *checkedValue<uint64_t>(node, key);
-            default:
-                return value->get();
+    const auto held = [&](auto value) -> capnp::DynamicValue::Reader {
+        if (!value) {
+            throw std::invalid_argument(
+                "Invalid type or range for configuration key: " +
+                std::string(key));
         }
+        return *value;
+    };
+    switch (type.which()) {
+        case capnp::schema::Type::INT8:
+            return held(checkedValue<int8_t>(node, key));
+        case capnp::schema::Type::INT16:
+            return held(checkedValue<int16_t>(node, key));
+        case capnp::schema::Type::INT32:
+            return held(checkedValue<int32_t>(node, key));
+        case capnp::schema::Type::INT64:
+            return held(checkedValue<int64_t>(node, key));
+        case capnp::schema::Type::UINT8:
+            return held(checkedValue<uint8_t>(node, key));
+        case capnp::schema::Type::UINT16:
+            return held(checkedValue<uint16_t>(node, key));
+        case capnp::schema::Type::UINT32:
+            return held(checkedValue<uint32_t>(node, key));
+        case capnp::schema::Type::UINT64:
+            return held(checkedValue<uint64_t>(node, key));
+        case capnp::schema::Type::FLOAT32:
+        case capnp::schema::Type::FLOAT64:
+            if (const auto* integer = node.as_integer()) {
+                const auto number = integer->get();
+                const int digits = type.which() == capnp::schema::Type::FLOAT32
+                                       ? std::numeric_limits<float>::digits
+                                       : std::numeric_limits<double>::digits;
+                const auto limit = std::int64_t{1} << digits;
+                if (number < -limit || number > limit) {
+                    throw std::invalid_argument(
+                        "Invalid type or range for configuration key: " +
+                        std::string(key));
+                }
+                return static_cast<double>(number);
+            }
+            if (const auto* floating = node.as_floating_point())
+                return floating->get();
+            break;
+        default:
+            break;
     }
+    if (const auto* value = node.as_integer()) return value->get();
+    if (const auto* value = node.as_floating_point()) return value->get();
     if (const auto* value = node.as_string())
         return capnp::Text::Reader(value->get());
     throw std::invalid_argument(

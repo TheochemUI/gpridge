@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <stdexcept>
 #include <utility>
 
 #if defined(_OPENMP)
@@ -29,14 +30,8 @@ struct ScopedOracleThreads {
 #if defined(_OPENMP)
     int saved_omp = 1;
     bool changed = false;
-    ScopedOracleThreads() : saved_omp(omp_get_max_threads())
+    explicit ScopedOracleThreads(int target) : saved_omp(omp_get_max_threads())
     {
-        int target = 1;
-        if (const char* env = std::getenv("RGPOT_OMP_NUM_THREADS");
-            env != nullptr && env[0] != '\0') {
-            const int parsed = std::atoi(env);
-            if (parsed > 0) target = parsed;
-        }
         if (saved_omp != target) {
             omp_set_num_threads(target);
             changed = true;
@@ -48,6 +43,8 @@ struct ScopedOracleThreads {
     }
     ScopedOracleThreads(const ScopedOracleThreads&) = delete;
     ScopedOracleThreads& operator=(const ScopedOracleThreads&) = delete;
+#else
+    explicit ScopedOracleThreads(int) { }
 #endif
 };
 
@@ -60,9 +57,26 @@ using force_fn = int (*)(RgpotEnginePot*, long, const double*, const int*,
 using batch_fn = int (*)(RgpotEnginePot*, long, long, const double*, const int*,
                          double*, double*, double*, const double*,
                          rgpot_engine_coord_transform, void*);
+using set_callbacks_fn = int (*)(RgpotEnginePot*, const RgpotEngineCallbacks*);
+using hessian_checked_fn = int (*)(RgpotEnginePot*, long, const double*,
+                                   std::size_t, const int*, double*,
+                                   std::size_t, const double*);
+using hessian_action_checked_fn = int (*)(RgpotEnginePot*, long, const double*,
+                                          std::size_t, const int*,
+                                          const double*, std::size_t, double*,
+                                          std::size_t, const double*,
+                                          unsigned long long*, double*);
+using prediction_supported_checked_fn = int (*)(RgpotEnginePot*, long,
+                                                const double*, std::size_t,
+                                                const int*, const double*,
+                                                int*);
+using gpr_stats_fn = int (*)(const RgpotEnginePot*, RgpotEngineGprStats*);
+using last_error_fn = std::size_t (*)(const RgpotEnginePot*, char*,
+                                      std::size_t);
 using state_fn = unsigned long long (*)(const RgpotEnginePot*);
 using hint_fn = int (*)(RgpotEnginePot*, const void*, std::size_t, char*,
                         std::size_t);
+using set_num_threads_fn = int (*)(RgpotEnginePot*, int, int);
 using caps_fn = int (*)(const RgpotEnginePot*, RgpotEngineCaps*);
 using hvp_fn = int (*)(RgpotEnginePot*, long, const double*, const int*,
                        const double*, double*, const double*);
@@ -73,8 +87,6 @@ using set_cache_fn = int (*)(RgpotEnginePot*, const char*);
 using cache_counts_fn = int (*)(RgpotEnginePot*, std::uint64_t*,
                                 std::uint64_t*);
 using unload_fn = int (*)();
-using last_error_fn = std::size_t (*)(const RgpotEnginePot*, char*,
-                                      std::size_t);
 using stamp_fn = RgpotEngineAbiStamp (*)();
 using available_fn = int (*)();
 
@@ -167,8 +179,12 @@ EngineError::EngineError(std::string library, int status,
 
 std::unique_ptr<EnginePotential> EnginePotential::open(
     const std::string& library, const std::vector<unsigned char>& config,
-    std::string& err, bool torch_cuda)
+    std::string& err, bool torch_cuda, int oracle_threads)
 {
+    if (oracle_threads < 1) {
+        err = "engine oracle thread count must be at least 1";
+        return nullptr;
+    }
     if (library.empty()) {
         err = "no engine library for this oracle";
         return nullptr;
@@ -299,10 +315,18 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
     self->pot_ = pot;
     self->force_ = reinterpret_cast<void*>(force);
     self->batch_ = dlsym(handle, "rgpot_engine_force_batch");
+    self->set_callbacks_ = dlsym(handle, "rgpot_engine_set_callbacks");
+    self->hessian_checked_ = dlsym(handle, "rgpot_engine_hessian_checked");
+    self->hessian_action_checked_ =
+        dlsym(handle, "rgpot_engine_hessian_action_checked");
+    self->prediction_supported_checked_ =
+        dlsym(handle, "rgpot_engine_prediction_supported_checked");
+    self->gpr_stats_ = dlsym(handle, "rgpot_engine_gpr_stats");
     self->torch_cuda_ = cuda_runtime;
     self->destroy_ = reinterpret_cast<void*>(destroy);
     self->model_state_ = dlsym(handle, "rgpot_engine_model_state");
     self->hint_ = dlsym(handle, "rgpot_engine_hint");
+    self->set_num_threads_ = dlsym(handle, "rgpot_engine_set_num_threads");
     self->caps_ = dlsym(handle, "rgpot_engine_caps");
     self->hvp_ = dlsym(handle, "rgpot_engine_hvp");
     self->taylor_jet_ = dlsym(handle, "rgpot_engine_taylor_jet");
@@ -312,6 +336,7 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
     self->last_error_ = dlsym(handle, "rgpot_engine_last_error");
     self->stamp_ = {stamp.abi_major, stamp.abi_minor, stamp.layout_revision};
     self->abi_version_ = version;
+    self->oracle_threads_ = oracle_threads;
     self->library_ = library;
     self->resolved_path_ = library;
     struct link_map* map = nullptr;
@@ -319,7 +344,30 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
         map->l_name != nullptr && map->l_name[0] != '\0') {
         self->resolved_path_ = map->l_name;
     }
+    try {
+        self->setThreadCount(oracle_threads);
+    } catch (const std::exception& exception) {
+        err = library + ": " + exception.what();
+        return nullptr;
+    }
     return self;
+}
+
+void EnginePotential::setThreadCount(int threads)
+{
+    if (threads < 1)
+        throw std::invalid_argument(
+            "engine oracle thread count must be at least 1");
+    if (set_num_threads_ != nullptr) {
+        const int status = reinterpret_cast<set_num_threads_fn>(
+            set_num_threads_)(static_cast<RgpotEnginePot*>(pot_), threads, 1);
+        // Status 3 is the documented "no tensor runtime" response. The
+        // OpenMP scope still controls a classical engine.
+        if (status != 0 && status != 3)
+            throw std::runtime_error(
+                "engine rejected its explicit thread count");
+    }
+    oracle_threads_ = threads;
 }
 
 EnginePotential::~EnginePotential()
@@ -340,7 +388,7 @@ int EnginePotential::force(long n_atoms, const double* positions,
                            double* forces, double* energy, double* variance)
 {
     if (dead_) return -1;
-    ScopedOracleThreads oracle_threads;
+    ScopedOracleThreads oracle_threads(oracle_threads_);
     const int status = reinterpret_cast<force_fn>(force_)(
         static_cast<RgpotEnginePot*>(pot_), n_atoms, positions, atomic_nrs,
         forces, energy, variance, box, nullptr, nullptr);
@@ -355,12 +403,73 @@ int EnginePotential::forceBatch(long n_systems, long n_atoms,
 {
     if (batch_ == nullptr) return -1;
     if (dead_) return -1;
-    ScopedOracleThreads oracle_threads;
+    ScopedOracleThreads oracle_threads(oracle_threads_);
     const int status = reinterpret_cast<batch_fn>(batch_)(
         static_cast<RgpotEnginePot*>(pot_), n_systems, n_atoms, positions,
         atomic_nrs, forces, energies, variances, boxes, nullptr, nullptr);
     if (status < 0) dead_ = true;
     return status;
+}
+
+int EnginePotential::setCallbacks(const RgpotEngineCallbacks& callbacks)
+{
+    if (set_callbacks_ == nullptr || dead_) return -1;
+    return reinterpret_cast<set_callbacks_fn>(set_callbacks_)(
+        static_cast<RgpotEnginePot*>(pot_), &callbacks);
+}
+
+int EnginePotential::hessianChecked(long n_atoms, const double* positions,
+                                    std::size_t positions_len,
+                                    const int* atomic_nrs, double* hessian_out,
+                                    std::size_t hessian_len, const double* box)
+{
+    if (hessian_checked_ == nullptr) return RGPOT_ENGINE_ERR_UNSUPPORTED;
+    if (dead_) return -1;
+    const int status = reinterpret_cast<hessian_checked_fn>(hessian_checked_)(
+        static_cast<RgpotEnginePot*>(pot_), n_atoms, positions, positions_len,
+        atomic_nrs, hessian_out, hessian_len, box);
+    if (status < 0) dead_ = true;
+    return status;
+}
+
+int EnginePotential::hessianActionChecked(
+    long n_atoms, const double* positions, std::size_t positions_len,
+    const int* atomic_nrs, const double* direction, std::size_t direction_len,
+    double* hv_out, std::size_t hv_len, const double* box,
+    unsigned long long* ops_out, double* scale_out)
+{
+    if (hessian_action_checked_ == nullptr) return RGPOT_ENGINE_ERR_UNSUPPORTED;
+    if (dead_) return -1;
+    const int status =
+        reinterpret_cast<hessian_action_checked_fn>(hessian_action_checked_)(
+            static_cast<RgpotEnginePot*>(pot_), n_atoms, positions,
+            positions_len, atomic_nrs, direction, direction_len, hv_out, hv_len,
+            box, ops_out, scale_out);
+    if (status < 0) dead_ = true;
+    return status;
+}
+
+int EnginePotential::predictionSupportedChecked(
+    long n_atoms, const double* positions, std::size_t positions_len,
+    const int* atomic_nrs, const double* box, int* supported_out)
+{
+    if (prediction_supported_checked_ == nullptr)
+        return RGPOT_ENGINE_ERR_UNSUPPORTED;
+    if (dead_) return -1;
+    const int status = reinterpret_cast<prediction_supported_checked_fn>(
+        prediction_supported_checked_)(static_cast<RgpotEnginePot*>(pot_),
+                                       n_atoms, positions, positions_len,
+                                       atomic_nrs, box, supported_out);
+    if (status < 0) dead_ = true;
+    return status;
+}
+
+int EnginePotential::gprStats(RgpotEngineGprStats& stats_out) const
+{
+    if (gpr_stats_ == nullptr) return RGPOT_ENGINE_ERR_UNSUPPORTED;
+    stats_out.struct_size = sizeof(RgpotEngineGprStats);
+    return reinterpret_cast<gpr_stats_fn>(gpr_stats_)(
+        static_cast<const RgpotEnginePot*>(pot_), &stats_out);
 }
 
 unsigned long long EnginePotential::modelState() const
@@ -379,8 +488,9 @@ int EnginePotential::hint(const std::vector<unsigned char>& message,
     }
     char errbuf[1024]{};
     const int status = reinterpret_cast<hint_fn>(hint_)(
-        static_cast<RgpotEnginePot*>(pot_), message.data(), message.size(),
-        errbuf, sizeof errbuf);
+        static_cast<RgpotEnginePot*>(pot_),
+        message.empty() ? nullptr : message.data(), message.size(), errbuf,
+        sizeof errbuf);
     if (status != 0) err = library_ + ": hint rejected: " + errbuf;
     return status;
 }
@@ -683,8 +793,9 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
                 throw EngineError(engine->library(), status,
                                   describeStatus(engine->library(), status));
             }
-            // The engine reports one variance scalar; the host's channel for
-            // an oracle's own uncertainty is the force noise.
+            // The engine reports one variance scalar. An exact oracle writes
+            // 0. A surrogate writes its posterior energy variance, and that
+            // is the host's force-noise channel.
             if (energy_noise_rms) *energy_noise_rms = 0.0;
             if (force_noise_rms) *force_noise_rms = variance;
         });
