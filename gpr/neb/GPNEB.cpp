@@ -982,7 +982,23 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
 
 double forwardBarrierEnergy(const NEBPath& path, int saddle_image)
 {
+    // highestEnergyImageIndex is -1 when the band has no finite interior
+    // energy. Indexing that image is out of range; the barrier is unknown.
+    if (path.numImages() < 1 || saddle_image < 0 ||
+        saddle_image >= path.numImages()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
     return path.image(saddle_image).energy - path.image(0).energy;
+}
+
+static double reverseBarrierEnergy(const NEBPath& path, int saddle_image)
+{
+    if (path.numImages() < 2 || saddle_image < 0 ||
+        saddle_image >= path.numImages()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return path.image(saddle_image).energy -
+           path.image(path.numImages() - 1).energy;
 }
 
 void throwIfOracleSessionRestartRequested(
@@ -1407,13 +1423,27 @@ double measuredVarianceCalibration(double force_error,
     return std::max(1.0, force_error * force_error / reported);
 }
 
+double posteriorSquaredErrorBound(Eigen::Index dof)
+{
+    // Upper 95% point of a chi-square variable over its degrees of freedom,
+    // by the Wilson-Hilferty cube: with a calibrated posterior the squared
+    // error over the variance trace has mean one and a spread of
+    // sqrt(2 / dof), so the bound falls toward one as the molecule grows.
+    constexpr double kNormalUpper95 = 1.6448536269514722;
+    const double nu = static_cast<double>(std::max<Eigen::Index>(dof, 1));
+    const double spread = 2.0 / (9.0 * nu);
+    const double root = 1.0 - spread + kNormalUpper95 * std::sqrt(spread);
+    return root * root * root;
+}
+
 bool driftAdvanceOutsidePosterior(double force_error,
                                   double reported_force_variance,
                                   Eigen::Index dof, double noise_variance)
 {
     if (!std::isfinite(force_error) || !(force_error > 0.0)) return false;
     if (measuredVarianceCalibration(force_error, reported_force_variance, dof,
-                                    noise_variance) > 1.0) {
+                                    noise_variance) >
+        posteriorSquaredErrorBound(dof)) {
         return true;
     }
     if (!std::isfinite(reported_force_variance)) return false;
@@ -8615,7 +8645,8 @@ void applyConfigToGP(const GPNEBConfig& config,
     const bool objective_requires_hssvd = config.hyperparameter_objective ==
                                           gpr::HyperparameterObjectiveMode::LOO;
 #ifdef USE_RGMIN
-    if (config.rgmin_method_set) gp.setRgminMethod(config.rgmin_method);
+    if (config.rgmin_method_set)
+        gp.setRgminMethod(static_cast<rgmin_method_t>(config.rgmin_method));
 #endif
     gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
     gp.setHyperparameterObjectiveMode(config.hyperparameter_objective);
@@ -16122,9 +16153,8 @@ GPNEBResult runGpOieNeb(
                     have_best_climb_positions, best_climb_ci_idx,
                     best_climb_barrier, best_climb_oracle_force, cur_bar_now,
                     current_evidence,
-                    climb_measured
-                        ? std::numeric_limits<double>::quiet_NaN()
-                        : band_spread),
+                    climb_measured ? std::numeric_limits<double>::quiet_NaN()
+                                   : band_spread),
                 continuationMerit());
             if (lower_barrier_action ==
                     detail::OieLowerBarrierAction::RestoreCertifiedBest &&
@@ -18403,8 +18433,8 @@ GPNEBResult runGpOieNeb(
     // under PET-MAD-s, validated via scripts/validate_saddle.py).
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
-    result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
-                                    path.image(path.numImages() - 1).energy;
+    result.reverse_barrier_energy =
+        detail::reverseBarrierEnergy(path, result.max_energy_image);
     (void)wallClockReached();
     if (config.channel_survey && result.converged &&
         !channel_survey_initial_band.empty()) {
@@ -20027,8 +20057,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     }
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
-    result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
-                                    path.image(n_images - 1).energy;
+    result.reverse_barrier_energy =
+        detail::reverseBarrierEnergy(path, result.max_energy_image);
     result.path = std::move(path_ptr);
     if (result.stop_reason == GPNEBStopReason::Unspecified)
         result.stop_reason = result.converged ? GPNEBStopReason::Converged
@@ -20125,6 +20155,22 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                  config.frozen_positions.size() == 0);
     path.alignMolecularFrames();
     if (!config.has_initial_path) path.interpolateFromEndpoints();
+    // One implementation of the seeds: a loaded rgsaddle runtime that has
+    // them builds the initial band, the routines of IDPP.h otherwise.
+    RgsaddleClient seed_runtime;
+    if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0 &&
+        !config.rgsaddle_library.empty() &&
+        seed_runtime.load(config.rgsaddle_library) &&
+        seed_runtime.hasPathSeeds()) {
+        path.setSeedRuntime(&seed_runtime);
+    }
+    std::cout << "[startup] path_seed engine="
+              << (seed_runtime.hasPathSeeds() ? "rgsaddle" : "internal")
+              << "\n";
+    struct SeedRuntimeReset {
+        NEBPath& path;
+        ~SeedRuntimeReset() { path.setSeedRuntime(nullptr); }
+    } seed_runtime_reset{path};
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
         if (config.use_sidpp) {
             if (config.sidpp_geodesic) {
@@ -21242,8 +21288,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     }
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
-    result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
-                                    path.image(path.numImages() - 1).energy;
+    result.reverse_barrier_energy =
+        detail::reverseBarrierEnergy(path, result.max_energy_image);
     result.path = std::move(path_ptr);
     if (result.stop_reason == GPNEBStopReason::Unspecified)
         result.stop_reason = result.converged ? GPNEBStopReason::Converged

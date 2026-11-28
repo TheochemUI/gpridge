@@ -228,11 +228,11 @@ endif
 gpr_optim_args += ['-ffp-contract=off']
 
 # simd_baseline is the -march of every library translation unit. It sets
-# the instructions the compiler may use, not the results: Eigen runs on
-# scalars (see eigen_policy_args), nothing contracts, and the compiler
-# vectorizes only loops whose lanes round as the scalar loop does. A level
-# the compiler rejects stops the configure step instead of building at
-# another one.
+# the instructions the compiler may use. The default scalar_eigen build
+# keeps Eigen unvectorized, so the level does not change results.
+# -Dscalar_eigen=false lets Eigen's packet width follow the level.
+# -ffp-contract=off is always on. A level the compiler rejects stops the
+# configure step instead of building at another one.
 simd_baseline = get_option('simd_baseline')
 if simd_baseline == 'auto'
     simd_baseline = host_machine.cpu_family() == 'x86_64' ? 'x86-64-v3' : ''
@@ -297,14 +297,15 @@ gpr_optim_deps += eigen_dep
 # packet product. Sums, dot products, matrix-vector and matrix products,
 # the Cholesky factor, the triangular solves and the symmetric eigensolver
 # then add and round in an order that follows simd_baseline.
-# EIGEN_DONT_VECTORIZE runs every Eigen kernel on scalars, in an order set
-# by the matrix sizes alone. It would also drop Eigen's heap and fixed-size
-# alignment to 0 and change the layout of every class with a fixed-size
-# Eigen member, so both stay at what a vectorized build at this baseline
-# uses. Every target of this project that includes Eigen takes these
-# arguments, through gpr_optim_args, canonical_tile_args or
-# gpr_optim_cuda_args. The rgpot subproject compiles its potentials with
-# its own arguments, which do not include simd_baseline.
+# The default build passes EIGEN_DONT_VECTORIZE and forces
+# gpr/linalg/ScalarGebpKernel.h, as develop does, so every Eigen kernel
+# runs on scalars in an order set by the matrix sizes alone. That policy
+# would also drop Eigen's heap and fixed-size alignment to 0 and change
+# the layout of every class with a fixed-size Eigen member, so it keeps
+# both at what a vectorized build at this baseline uses.
+# -Dscalar_eigen=false is the opt-in that leaves Eigen vectorized. The
+# rgpot subproject compiles its potentials with its own arguments, which
+# do not include simd_baseline.
 _eigen_probe = '#include <Eigen/Core>'
 _eigen_heap_align = cpp_compiler.get_define(
     'EIGEN_MAX_ALIGN_BYTES',
@@ -366,19 +367,19 @@ foreach _eigen_type : [
         )
     endif
 endforeach
-gpr_optim_args += eigen_policy_args
-
-# gpr/linalg/ScalarGebpKernel.h runs the double kernel of scalar Eigen's
-# products and blocked solves four columns to a vector, with the bits of
-# Eigen's kernel. It specializes an Eigen template, which must precede every
-# instantiation, so it is forced ahead of each translation unit.
-# scalar_eigen_args leave it out for the reference build of its test.
-scalar_eigen_args = gpr_optim_args
+# scalar_eigen_args is the library flags plus the scalar policy, without the
+# gebp header. test_scalar_gebp_kernel builds one binary from them and one
+# that also forces the header. The library applies that policy and the
+# header by default, matching develop. -Dscalar_eigen=false leaves both off.
+scalar_eigen_args = gpr_optim_args + eigen_policy_args
 scalar_gebp_args = [
     '-include',
     meson.project_source_root() / 'gpr' / 'linalg' / 'ScalarGebpKernel.h',
 ]
-gpr_optim_args += scalar_gebp_args
+if get_option('scalar_eigen')
+    gpr_optim_args += eigen_policy_args + ['-DGPR_SCALAR_EIGEN']
+    gpr_optim_args += scalar_gebp_args
+endif
 
 featomic_dep = dependency(
     'featomic',
@@ -693,7 +694,12 @@ elif linalg_backend == 'kokkos'
                     '--expt-relaxed-constexpr',
                     '-arch=sm_' + kokkos_cuda_arch,
                     '-Xcompiler=-ffp-contract=off',
-                ] + eigen_policy_args
+                ]
+                if get_option('scalar_eigen')
+                    gpr_optim_cuda_args += eigen_policy_args + [
+                        '-DGPR_SCALAR_EIGEN',
+                    ]
+                endif
                 if simd_baseline != ''
                     gpr_optim_cuda_args += ['-Xcompiler=' + simd_arg]
                 endif
@@ -1004,6 +1010,7 @@ gpr_optim_sources = files(
     'gpr/ml/ARDGridSearch.cpp',
     'gpr/ml/FactorizedLikelihood.cpp',
     'gpr/ml/GaussianProcessRegression.cpp',
+    'gpr/PublicLayout.cpp',
     'gpr/ml/ObservationAcquisition.cpp',
     'gpr/ml/RgminObjective.cpp',
     'gpr/ml/gp/BMA.cpp',
@@ -3597,6 +3604,7 @@ if get_option('do_install')
             'AtomicDimer.h',
             'AtomicDimer.inl',
             'Enums.h',
+            'PublicLayout.h',
         ],
         'gpr/derivatives': [
             'DerivativeProvider.h',
@@ -3680,6 +3688,7 @@ if get_option('do_install')
             'KernelInverse.h',
             'KokkosBackend.h',
             'KokkosFactor.h',
+            'KokkosWorkspace.h',
             'LinalgThreads.h',
             'LocalExecutor.h',
             'Lp64Limits.h',

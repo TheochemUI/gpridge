@@ -10,6 +10,7 @@
 
 #include "../../backend/Macros.h"
 #include "BackendInterface.h"
+#include "KokkosWorkspace.h"
 
 #if !defined(GPR_KOKKOS_EXECUTION_KIND) || !defined(GPR_KOKKOS_MEMORY_KIND)
 #error \
@@ -69,51 +70,32 @@ inline int kokkosSolverExtent(std::size_t extent)
 }
 }  // namespace detail
 
-/// Copies between host matrices and one workspace's execution memory space.
-/// Byte counts include explicit copies for CPU execution spaces.
-struct KokkosTransferStats {
-    std::size_t factor_uploads = 0, factor_upload_bytes = 0,
-                rhs_upload_bytes = 0, result_download_bytes = 0;
+struct KokkosTransferDirectionStats {
+    std::size_t calls = 0;
+    std::size_t bytes = 0;
 };
 
-/// Device copy of one physical host factor plus reusable device buffers.
-/// Every call takes the factor explicitly. The resident copy is reused only
-/// when the supplied factor has the same shape and identical stored entries as
-/// the host witness of the last upload; any other factor, including the same
-/// storage after in-place mutation, is uploaded again. Inputs and results
-/// remain host matrices. Calls on one workspace are serialized. Device storage
-/// is released at the start of Kokkos::finalize, after which device
-/// operations throw std::logic_error.
-class KokkosWorkspace {
-public:
-    KokkosWorkspace();
-    ~KokkosWorkspace();
-    KokkosWorkspace(const KokkosWorkspace&) = delete;
-    KokkosWorkspace& operator=(const KokkosWorkspace&) = delete;
-
-    /// L X = B.
-    EigenMatrix forward(const EigenMatrix& factor, const EigenMatrix& rhs);
-    /// L^T X = B.
-    EigenMatrix backward(const EigenMatrix& factor, const EigenMatrix& rhs);
-    /// L L^T X = B with one right-hand-side upload and one result download.
-    EigenMatrix solve(const EigenMatrix& factor, const EigenMatrix& rhs);
-    /// Squared column norms of L^{-1} B; only the norms are downloaded.
-    Eigen::VectorXd squaredNorms(const EigenMatrix& factor,
-                                 const EigenMatrix& rhs);
-    /// (L L^T)^{-1}, formed on the device from the resident factor.
-    EigenMatrix inverse(const EigenMatrix& factor);
-
-    KokkosTransferStats transferStats() const;
-    /// Zeroes the counters; the resident factor is kept.
-    void resetTransferStats();
-    /// Releases the resident factor and all device buffers; counters are kept.
-    void clear();
-
-private:
-    friend class KokkosFactor;
-    struct Impl;
-    std::shared_ptr<Impl> impl_;
+/// Every wrapped deep_copy and create_mirror. `boundary_to_execution` and
+/// `boundary_to_host` are the logical host/execution crossings. On a
+/// host-memory backend those crossings are also recorded as mirror copies,
+/// with the same call and byte totals the device backend records as H2D/D2H.
+struct KokkosTransferAuditStats {
+    KokkosTransferDirectionStats host_to_device;
+    KokkosTransferDirectionStats device_to_host;
+    KokkosTransferDirectionStats device_to_device;
+    KokkosTransferDirectionStats host_to_host;
+    KokkosTransferDirectionStats boundary_to_execution;
+    KokkosTransferDirectionStats boundary_to_host;
+    std::size_t mirror_create_calls = 0;
+    std::size_t mirror_create_bytes = 0;
+    /// Largest single logical crossing. A resident operation's largest
+    /// crossing is a packed input or a requested output, never a factor.
+    std::size_t max_boundary_to_execution = 0;
+    std::size_t max_boundary_to_host = 0;
 };
+
+void resetKokkosTransferAuditStats() noexcept;
+[[nodiscard]] KokkosTransferAuditStats kokkosTransferAuditStats() noexcept;
 
 /// Immutable physical factor, copied once into owned execution-space storage.
 /// The source matrix may change or be destroyed without changing this factor.
