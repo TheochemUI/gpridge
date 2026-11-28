@@ -7,9 +7,10 @@ wrapper=$1
 source=$2
 target=$3
 output=$4
+artifact=$5
 "$wrapper" build \
     --manifest-path "$source/Cargo.toml" \
     --release \
     --features capi \
     --target-dir "$target"
-cp -f "$target/release/librgsaddle.so" "$output"
+cp -f "$target/release/$artifact" "$output"
