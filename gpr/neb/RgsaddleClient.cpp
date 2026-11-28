@@ -5,10 +5,16 @@
 #include "RgsaddleClient.h"
 
 #include <dlfcn.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <mutex>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "../potentials/ActiveGP.h"
@@ -454,13 +460,89 @@ std::string& bofillLibraryOverride()
     return path;
 }
 
+#ifndef GPR_RGSADDLE_LIBNAME
+#define GPR_RGSADDLE_LIBNAME "librgsaddle.so"
+#endif
+
+// One dlopen per path for the life of the process. A later Bofill update
+// reuses the handle and the symbol. A missing file or a missing symbol
+// stays a miss: the caller still reports that no runtime is loaded.
 bool exportsHessianBofill(const std::string& path)
 {
-    void* lib = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (lib == nullptr) return false;
-    const bool found = dlsym(lib, "rgsaddle_hessian_bofill") != nullptr;
-    dlclose(lib);
-    return found;
+    if (path.empty()) return false;
+    struct Opened {
+        void* handle = nullptr;
+        void* symbol = nullptr;
+    };
+    static std::mutex mu;
+    static std::unordered_map<std::string, Opened> cache;
+    std::lock_guard<std::mutex> lock(mu);
+    if (const auto found = cache.find(path); found != cache.end())
+        return found->second.symbol != nullptr;
+    Opened opened;
+    opened.handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (opened.handle != nullptr)
+        opened.symbol = dlsym(opened.handle, "rgsaddle_hessian_bofill");
+    const bool exports = opened.symbol != nullptr;
+    cache.emplace(path, opened);
+    return exports;
+}
+
+// Directory of the loaded image that contains this function. That is
+// $ORIGIN of libgpr_optim, or of the executable when this code is linked
+// into it. On macOS the same directory is @loader_path.
+std::string loadedImageDirectory()
+{
+    Dl_info info{};
+    if (dladdr(reinterpret_cast<void*>(&loadedImageDirectory), &info) == 0 ||
+        info.dli_fname == nullptr)
+        return {};
+    return std::filesystem::path(info.dli_fname).parent_path().string();
+}
+
+std::string executableDirectory()
+{
+#if defined(__linux__)
+    std::error_code error;
+    const std::filesystem::path exe =
+        std::filesystem::read_symlink("/proc/self/exe", error);
+    if (error) return {};
+    return exe.parent_path().string();
+#elif defined(__APPLE__)
+    char small[4096];
+    uint32_t size = sizeof(small);
+    if (_NSGetExecutablePath(small, &size) == 0)
+        return std::filesystem::path(small).parent_path().string();
+    std::string buffer(size, '\0');
+    if (_NSGetExecutablePath(buffer.data(), &size) != 0) return {};
+    return std::filesystem::path(buffer.c_str()).parent_path().string();
+#else
+    return {};
+#endif
+}
+
+void addNamed(std::vector<std::string>& out, const std::string& directory)
+{
+    if (directory.empty()) return;
+    out.push_back(
+        (std::filesystem::path(directory) / GPR_RGSADDLE_LIBNAME).string());
+}
+
+// $ORIGIN / @loader_path first, then the executable's ../lib (a prefix
+// whose binaries live in bin/ and libraries in lib/). The build-tree
+// path is not in this list.
+std::vector<std::string> originCandidates()
+{
+    std::vector<std::string> out;
+    addNamed(out, loadedImageDirectory());
+    const std::string executable = executableDirectory();
+    addNamed(out, executable);
+    if (!executable.empty()) {
+        addNamed(out, (std::filesystem::path(executable) / ".." / "lib")
+                          .lexically_normal()
+                          .string());
+    }
+    return out;
 }
 
 std::string resolveBofillLibrary()
@@ -472,6 +554,12 @@ std::string resolveBofillLibrary()
     if (const char* harness = std::getenv("GPR_TEST_RGSADDLE_LIBRARY");
         harness != nullptr && *harness != '\0' && exportsHessianBofill(harness))
         return harness;
+    // Installed copy next to this image, before the build-tree path. A
+    // later link of librgsaddle uses the same order on the link line:
+    // $ORIGIN, then $ORIGIN/../lib, then the build directory.
+    for (const std::string& candidate: originCandidates()) {
+        if (exportsHessianBofill(candidate)) return candidate;
+    }
 #ifdef GPR_RGSADDLE_CAPI
     if (GPR_RGSADDLE_CAPI[0] != '\0' && exportsHessianBofill(GPR_RGSADDLE_CAPI))
         return GPR_RGSADDLE_CAPI;
@@ -496,8 +584,10 @@ int optim::bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian,
     static std::once_flag once;
     static neb::RgsaddleClient client;
     static bool loaded = false;
-    const std::string path = resolveBofillLibrary();
-    std::call_once(once, [&] { loaded = !path.empty() && client.load(path); });
+    std::call_once(once, [] {
+        const std::string path = resolveBofillLibrary();
+        loaded = !path.empty() && client.load(path);
+    });
     if (!loaded || !client.hasHessianBofill()) return -1;
     const int status = client.hessianBofill(n, step, gradient_change, hessian);
     return status == RGSADDLE_OK ? 1 : 0;

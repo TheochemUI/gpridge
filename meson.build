@@ -216,9 +216,22 @@ gpr_optim_deps += dependency(
 # cargo itself decides when the cdylib is stale.
 rgsaddle_checkout = meson.current_source_dir() / 'subprojects' / 'rgsaddle-headers'
 if fs.is_file(rgsaddle_checkout / 'Cargo.toml')
+    # Same host suffix a linked cargo cdylib uses: dylib on macOS, so
+    # elsewhere. The dlopen name is this string, not a Linux-only one.
+    rgsaddle_libname = host_machine.system() == 'darwin' ? 'librgsaddle.dylib' : 'librgsaddle.so'
+    # Install next to libgpr_optim. A wheel (with_python, do_install
+    # false) installs into the package directory instead, the same place
+    # as libgpr_engine. The client looks beside the loaded image first
+    # ($ORIGIN / @loader_path) and only then at the build-tree path.
+    rgsaddle_install = get_option('do_install')
+    rgsaddle_install_dir = get_option('libdir')
+    if get_option('with_python') and not get_option('do_install')
+        rgsaddle_install = true
+        rgsaddle_install_dir = import('python').find_installation(pure: false).get_install_dir() / 'gpr_optim'
+    endif
     rgsaddle_capi = custom_target(
         'rgsaddle-capi',
-        output: 'librgsaddle.so',
+        output: rgsaddle_libname,
         command: [
             find_program('sh'),
             meson.current_source_dir() / 'scripts' / 'build_rgsaddle_capi.sh',
@@ -226,13 +239,17 @@ if fs.is_file(rgsaddle_checkout / 'Cargo.toml')
             rgsaddle_checkout,
             meson.current_build_dir() / 'rgsaddle-capi-target',
             '@OUTPUT@',
+            rgsaddle_libname,
         ],
         build_by_default: true,
         build_always_stale: true,
         console: true,
+        install: rgsaddle_install,
+        install_dir: rgsaddle_install_dir,
     )
     gpr_optim_args += [
         '-DGPR_RGSADDLE_CAPI="' + rgsaddle_capi.full_path() + '"',
+        '-DGPR_RGSADDLE_LIBNAME="' + rgsaddle_libname + '"',
     ]
     gpr_optim_deps += declare_dependency(sources: rgsaddle_capi)
 endif
