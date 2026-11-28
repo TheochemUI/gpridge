@@ -55,17 +55,14 @@
 #include "gpr/auxiliary/MinImage.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/PairCutoff.h"
+#include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
-#ifdef USE_RGMIN
-#include "gpr/ml/RgminOpt.h"
-#endif
-#include "gpr/linalg/CompensatedSum.h"
-#include "gpr/linalg/TrainingProduct.h"
 #include "gpr/linalg/TeamFactor.h"
+#include "gpr/linalg/TrainingProduct.h"
 #include "gpr/ml/PhaseTimers.h"
+#include "gpr/ml/RgminOpt.h"
 #include "gpr/neb/GPNEB.h"
-#include "gpr/optimization/EndpointConnectivity.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/MetatomicSO3Policy.h"
 #include "gpr/neb/NEBPath.h"
@@ -79,6 +76,7 @@
 #include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/Session.h"
 #include "gpr/neb/VibrationalIndexGate.h"
+#include "gpr/optimization/EndpointConnectivity.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
@@ -302,11 +300,7 @@ struct CliArgs {
     bool gp_local_initial_sweep = true;       // --gp-local-initial-sweep
     double gp_local_inner_tol = 0.5;          // --gp-local-inner-tol
     double gp_local_far_refresh = 0.05;       // --gp-local-far-refresh
-#ifdef USE_RGMIN
-    std::string band_engine = "rg-lbfgs";  // --neb-band-engine
-#else
-    std::string band_engine = "internal-lbfgs";  // --neb-band-engine
-#endif
+    std::string band_engine = "rg-lbfgs";     // --neb-band-engine
     double lbfgs_inverse_curvature = 0.01;  // --neb-lbfgs-inverse-curvature
     double lbfgs_finite_difference = 1e-6;  // --neb-lbfgs-finite-difference
     bool lbfgs_auto_scale = true;           // --neb-lbfgs-auto-scale
@@ -1354,12 +1348,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 3."},
     {"GP model", "--neb-per-image-knn N",
      "Neighbor count for per-image local GP conditioning. Default 10."},
-#ifdef USE_RGMIN
     {"GP model", "--gp-map-warm-start <bool>",
      "Transplant the previous MAP fit's curvature record into the next fit "
      "(taken when it describes the new objective); false opens each fit "
      "afresh at the previous optimum. Default false."},
-#endif
     {"GP model", "--gp-anneal-stage <bool>",
      "Anneal box-ensemble stage before the local hyperparameter fit"},
     {"GP model", "--gp-anneal-budget N",
@@ -2442,9 +2434,7 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--neb-per-image-min-train", a.per_image_min_train);
     intOpt("--neb-per-image-knn", a.per_image_knn);
     intOpt("--gp-fps-history", a.gp_fps_history);
-#ifdef USE_RGMIN
     boolOpt("--gp-map-warm-start", a.gp_map_warm_start);
-#endif
     boolOpt("--gp-anneal-stage", a.gp_anneal_stage);
     intOpt("--gp-anneal-budget", a.gp_anneal_budget);
     intOpt("--gp-anneal-replicas", a.gp_anneal_replicas);
@@ -3180,7 +3170,6 @@ gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
     if (std::strcmp(s, "scg") == 0) {
         return gpr::HyperparameterOptimizationMode::SCG;
     }
-#ifdef USE_RGMIN
     if (std::strcmp(s, "rgmin_scg") == 0) {
         return gpr::HyperparameterOptimizationMode::RGMIN_SCG;
     }
@@ -3189,7 +3178,6 @@ gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
     if (std::strncmp(s, "rgmin:", 6) == 0) {
         return gpr::HyperparameterOptimizationMode::RGMIN_OPT;
     }
-#endif
     if (std::strcmp(s, "inla") == 0) {
         return gpr::HyperparameterOptimizationMode::INLA;
     }
@@ -4187,7 +4175,6 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     // flag omitted, uses rgmin L-BFGS. INLA's exact Hessian does not return
     // inside the campaign wall on the larger cells.
     bool hyperparameter_mode_chosen = false;
-#ifdef USE_RGMIN
     if (cli.hyperparameter_mode == nullptr &&
         !gpr::usesClassicJointEnergyForcePrior(config.model_profile)) {
         config.hyperparameter_mode =
@@ -4196,7 +4183,6 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         config.rgmin_method_set = true;
         hyperparameter_mode_chosen = true;
     }
-#endif
     if (!hyperparameter_mode_chosen) {
         // No named solver, and no rgmin on this build (or a classic profile,
         // which keeps SCG). parseHyperparameterMode(nullptr) is INLA, and
@@ -4209,7 +4195,6 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
                 parseHyperparameterMode(cli.hyperparameter_mode);
         }
     }
-#ifdef USE_RGMIN
     if (cli.hyperparameter_mode != nullptr &&
         std::strncmp(cli.hyperparameter_mode, "rgmin:", 6) == 0) {
         rgmin_method_t m{};
@@ -4222,7 +4207,6 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         config.rgmin_method = m;
         config.rgmin_method_set = true;
     }
-#endif
     config.hyperparameter_objective =
         parseHyperparameterObjectiveMode(cli.hyperparameter_objective);
     config.hyperparameter_objective_explicit =

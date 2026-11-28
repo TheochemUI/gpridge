@@ -5,8 +5,6 @@
 #ifndef GPR_ML_RGMIN_OBJECTIVE_H_
 #define GPR_ML_RGMIN_OBJECTIVE_H_
 
-#ifdef USE_RGMIN
-
 #include <rgmin.h>
 
 #include <Eigen/Core>
@@ -452,5 +450,4 @@ rgmin_status_t rgminNlmlHessianVectorCurv(void* user,
 
 }  // namespace funcmin
 
-#endif  // USE_RGMIN
 #endif  // GPR_ML_RGMIN_OBJECTIVE_H_

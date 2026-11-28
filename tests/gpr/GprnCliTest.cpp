@@ -1254,15 +1254,10 @@ TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
     LoadedFrame frame;
     gpr::neb::GPNEBConfig config;
     applyCliToNebConfig(cli, frame, frame, config);
-#ifdef USE_RGMIN
     EXPECT_EQ(config.hyperparameter_mode,
               gpr::HyperparameterOptimizationMode::RGMIN_OPT);
     EXPECT_TRUE(config.rgmin_method_set);
     EXPECT_EQ(config.rgmin_method, RGMIN_LBFGS);
-#else
-    EXPECT_EQ(config.hyperparameter_mode,
-              gpr::HyperparameterOptimizationMode::SCG);
-#endif
 }
 
 // An exception that escapes the driver (here the refusal of parallel kernel
@@ -1445,13 +1440,11 @@ TEST(GprnCliTest, CanonicalArgvIsThePublicationBand)
     LoadedFrame frame;
     gpr::neb::GPNEBConfig config;
     applyCliToNebConfig(baker, frame, frame, config);
-#ifdef USE_RGMIN
     EXPECT_EQ(config.hyperparameter_mode,
               gpr::HyperparameterOptimizationMode::RGMIN_OPT);
     EXPECT_EQ(config.rgmin_method, RGMIN_LBFGS);
     EXPECT_EQ(config.band_engine,
               gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
-#endif
     EXPECT_FALSE(config.use_hssvd_solver);
     EXPECT_EQ(config.adaptive_prune_max_observations, 128);
 }

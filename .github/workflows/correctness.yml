@@ -30,6 +30,16 @@ jobs:
           CC: clang
           CXX: clang++
         run: |
+          if [ -z "${LIBCLANG_PATH:-}" ]; then
+            if ! find /usr/lib /usr/lib64 -name 'libclang.so' -o -name 'libclang.so.1' 2>/dev/null | grep -q .; then
+              sudo apt-get update
+              sudo apt-get install -y libclang-dev
+            fi
+            libclang=$(find /usr/lib /usr/lib64 -name 'libclang.so' -o -name 'libclang.so.1' 2>/dev/null | head -n 1)
+            if [ -n "${libclang}" ]; then
+              export LIBCLANG_PATH=$(dirname "${libclang}")
+            fi
+          fi
           meson setup build-sanitize \
             --buildtype=debugoptimized \
             -Db_lundef=false \
@@ -43,7 +53,6 @@ jobs:
             -Duse_highway=disabled \
             -Duse_lammps=disabled \
             -Duse_readcon=false \
-            -Duse_rgmin=disabled \
             -Duse_stdpar=disabled \
             -Dwith_fuzzers=true \
             -Dwith_ira=false \

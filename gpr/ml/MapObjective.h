@@ -119,12 +119,12 @@ inline double mapHalfCauchyASq(double signal_variance) noexcept
 inline double mapMaxLogMagnSigma2(double signal_variance) noexcept
 {
     // Pure data-scale ceiling: proportional to the target's own variance
-    // (c=100, see the SCG.inl call site for the Rasmussen-Williams sec.
-    // 5.4.1 rationale), no absolute unit-carrying floor. Callers gate
-    // whether the ceiling barrier is active at all on whether
-    // signal_variance is itself data-derived (see MapObjectiveConfig::
-    // use_magn_ceiling / the have_signal_variance guards in SCG.inl and
-    // MapLBFGS.inl); a non-positive signal_variance here is never read by
+    // (c=100; Rasmussen-Williams sec. 5.4.1), no absolute unit-carrying
+    // floor. Callers gate whether the ceiling barrier is active at all
+    // on whether signal_variance is itself data-derived (see
+    // MapObjectiveConfig::use_magn_ceiling / the have_signal_variance
+    // guards in the MAP objective). A non-positive signal_variance here
+    // is never read by
     // applyMapPenalty because use_magn_ceiling is false in that case.
     return std::log(100.0 * signal_variance);
 }
@@ -337,7 +337,7 @@ inline bool mapLengthscalePriorActive(const MapObjectiveConfig& cfg) noexcept
            cfg.lengthscale_prior.getS2() > 0.0;
 }
 
-/// Fill MapObjectiveConfig prior fields and weight mode from SCG/MapLBFGS
+/// Fill MapObjectiveConfig prior fields and weight mode from the rgmin
 /// optimizer settings (populated by Optimize.cpp / unit tests).
 inline void mapConfigFromSettings(const gpr::ScgOptimizationSettings& settings,
                                   MapObjectiveConfig& cfg)
@@ -363,7 +363,6 @@ inline void mapConfigFromSettings(const gpr::ScgOptimizationSettings& settings,
 }
 
 /// Build the objective once from the observations and initial parameters.
-/// The raw MapLBFGS entry point supports its joint-target variance convention;
 /// GP fits use the robust energy and force anchor with every minimizer.
 inline MapObjectiveConfig makeMapObjectiveConfig(
     const gpr::EigenMatrix& x, const Eigen::VectorXd& y,
@@ -547,7 +546,7 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
     }
 }
 
-/// Gradient-only MAP prior + barrier contributions (MapLBFGS path that reuses
+/// Gradient-only MAP prior + barrier contributions (the path that reuses
 /// an accepted energy probe). Returns false and zeros gradient on barrier
 /// failure or non-finite result.
 inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,

@@ -26,7 +26,7 @@
 #include "../../gpr/auxiliary/Distance.h"
 #include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../gpr/ml/LaplaceINLA.h"
-#include "../../gpr/ml/MapLBFGS.h"
+#include "../../gpr/ml/RgminOpt.h"
 #include "../../structures/Structures.h"
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -1687,7 +1687,9 @@ TEST_F(ScalapackScalingTest,
     settings.tail_lower_barrier = -std::numeric_limits<double>::infinity();
 
     LocalMapLbfgsObjective local_objective{local_model};
-    funcmin::MapLBFGS local_optimizer;
+    funcmin::RgminOpt local_optimizer;
+    local_optimizer.setMethod(RGMIN_LBFGS);
+    local_optimizer.setInitialLogMove(0.0);
     local_optimizer.setAlgorithmSettings(settings);
     const double current_barrier_strength =
         1e-4 + 1e-3 * gpr::coord::numPoints(obs_.R);

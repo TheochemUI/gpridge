@@ -22,10 +22,9 @@
 #include "../laplace/ScopedKernelState.h"
 #include "Helpers.h"
 
-#ifdef USE_RGMIN
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires rgmin include/rgmin.h"
+#error "gpridge requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>
@@ -34,13 +33,11 @@
 
 #include "../RgminAbi.h"
 #include "../RgminObjective.h"
-#endif
 
 namespace gpr {
 
 using detail::inlaClipToLogBox;
 
-#ifdef USE_RGMIN
 namespace {
 
 inline double* destTensorData(DLManagedTensorVersioned* t)
@@ -141,7 +138,6 @@ rgmin_status_t inlaHess(void* user, const DLManagedTensorVersioned* x,
 }
 
 }  // namespace
-#endif
 
 double GaussianProcessRegression::inlaMinimumLengthScale(double range_x) const
 {
@@ -266,21 +262,11 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         return inlaClipToLogBox(theta, lower, upper);
     };
 
-    // Warm-start from the last successful mode. Dest Newton/RFO rebuilds
-    // H each step; the inverse-Hessian cache is only required by the
-    // !USE_RGMIN BFGS arm.
-#ifdef USE_RGMIN
+    // Warm-start from the last successful mode. Newton/RFO rebuilds H
+    // each step.
     const bool can_warm_start = inla_warm_valid_ &&
                                 inla_warm_theta_.size() == p &&
                                 inla_warm_theta_.allFinite();
-#else
-    const bool can_warm_start = inla_warm_valid_ &&
-                                inla_warm_theta_.size() == p &&
-                                inla_warm_theta_.allFinite() &&
-                                inla_warm_inverse_hessian_.rows() == p &&
-                                inla_warm_inverse_hessian_.cols() == p &&
-                                inla_warm_inverse_hessian_.allFinite();
-#endif
     Eigen::VectorXd theta =
         clip_to_bounds(can_warm_start ? inla_warm_theta_ : theta_seed);
     if (theta.size() != p || !theta.allFinite()) return false;
@@ -290,7 +276,6 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         ++inla_warm_start_misses_for_testing_;
     }
 
-#ifdef USE_RGMIN
     constexpr int kMaxIterations = 10;
     constexpr double kGradientTolerance = 1.0e-4;
     constexpr double kTrustRadius = 3.0;
@@ -377,148 +362,6 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
             return false;
         }
     }
-#else
-    Eigen::VectorXd best_theta = theta;
-    double best_phi = std::numeric_limits<double>::infinity();
-    Eigen::MatrixXd inverse_hessian = can_warm_start
-                                          ? inla_warm_inverse_hessian_
-                                          : Eigen::MatrixXd::Identity(p, p);
-    Eigen::VectorXd pending_step;
-    Eigen::VectorXd pending_gradient;
-    bool has_pending_bfgs_update = false;
-    double trust_radius = 3.0;
-    constexpr int kMaxIterations = 10;
-    constexpr int kMaxLineSearch = 12;
-    constexpr double kArmijo = 1.0e-4;
-    constexpr double kGradientTolerance = 1.0e-4;
-    constexpr double kStepTolerance = 1.0e-6;
-    constexpr double kMinTrustRadius = 1.0e-4;
-    constexpr double kMaxTrustRadius = 6.0;
-
-    auto bounded_line_search =
-        [&](const Eigen::VectorXd& theta_current, const double phi_current,
-            const Eigen::VectorXd& gradient,
-            const Eigen::VectorXd& proposed_step,
-            Eigen::VectorXd& accepted_theta, double& accepted_phi) -> bool {
-        if (proposed_step.size() != p || !proposed_step.allFinite()) {
-            return false;
-        }
-        double alpha = 1.0;
-        for (int ls = 0; ls < kMaxLineSearch; ++ls) {
-            if (wallClockLimitReached()) return false;
-            const Eigen::VectorXd candidate =
-                clip_to_bounds(theta_current + alpha * proposed_step);
-            const Eigen::VectorXd actual_step = candidate - theta_current;
-            if (actual_step.norm() <=
-                kStepTolerance * (1.0 + theta_current.norm())) {
-                break;
-            }
-            const double directional_derivative = gradient.dot(actual_step);
-            if (std::isfinite(directional_derivative) &&
-                directional_derivative < 0.0) {
-                const double phi_candidate =
-                    evaluateEnergyLocalOnly(candidate, x, x_ind, y);
-                if (std::isfinite(phi_candidate) &&
-                    phi_candidate <=
-                        phi_current + kArmijo * directional_derivative) {
-                    accepted_theta = candidate;
-                    accepted_phi = phi_candidate;
-                    return true;
-                }
-            }
-            alpha *= 0.5;
-        }
-        return false;
-    };
-
-    for (int iter = 0; iter < kMaxIterations; ++iter) {
-        if (wallClockLimitReached()) return false;
-        last_inla_iterations_ = static_cast<std::size_t>(iter + 1);
-        double phi_iter = 0.0;
-        Eigen::VectorXd gradient_iter(p);
-        EnergyAndGradient eg(phi_iter, gradient_iter);
-        if (training_geom != nullptr) {
-            evaluateEnergyAndGradientFromGeometry(theta, *training_geom, x,
-                                                  x_ind, y, eg);
-        } else {
-            evaluateEnergyAndGradient(theta, x, x_ind, y, eg);
-        }
-        if (!std::isfinite(phi_iter) || !is_decomposed_succesfully ||
-            eg.gradient.size() != p || !eg.gradient.allFinite()) {
-            return false;
-        }
-        gradient_iter = eg.gradient;
-        if (phi_iter < best_phi) {
-            best_phi = phi_iter;
-            best_theta = theta;
-        }
-
-        if (gradient_iter.norm() <=
-            kGradientTolerance * (1.0 + std::abs(phi_iter))) {
-            break;
-        }
-
-        if (has_pending_bfgs_update) {
-            const Eigen::VectorXd y_update = gradient_iter - pending_gradient;
-            const double sy = pending_step.dot(y_update);
-            const double scale = pending_step.norm() * y_update.norm();
-            if (std::isfinite(sy) && std::isfinite(scale) &&
-                sy > 1.0e-10 * std::max(1.0, scale)) {
-                const double rho = 1.0 / sy;
-                const Eigen::MatrixXd identity =
-                    Eigen::MatrixXd::Identity(p, p);
-                const Eigen::MatrixXd V =
-                    identity - rho * pending_step * y_update.transpose();
-                inverse_hessian = V * inverse_hessian * V.transpose() +
-                                  rho * pending_step * pending_step.transpose();
-                inverse_hessian =
-                    0.5 * (inverse_hessian + inverse_hessian.transpose());
-                if (!inverse_hessian.allFinite()) {
-                    inverse_hessian = Eigen::MatrixXd::Identity(p, p);
-                }
-            } else {
-                inverse_hessian = Eigen::MatrixXd::Identity(p, p);
-            }
-            has_pending_bfgs_update = false;
-        }
-
-        Eigen::VectorXd step = -inverse_hessian * gradient_iter;
-        if (step.size() != p || !step.allFinite() ||
-            !(gradient_iter.dot(step) < 0.0)) {
-            step = -gradient_iter;
-            inverse_hessian = Eigen::MatrixXd::Identity(p, p);
-        }
-        const double step_norm = step.norm();
-        if (!(step_norm > 0.0) || !std::isfinite(step_norm)) break;
-        if (step_norm > trust_radius) {
-            step *= trust_radius / step_norm;
-        }
-
-        Eigen::VectorXd accepted_theta = theta;
-        double accepted_phi = phi_iter;
-        const bool accepted = bounded_line_search(
-            theta, phi_iter, gradient_iter, step, accepted_theta, accepted_phi);
-        if (!accepted) break;
-
-        const double actual_step_norm = (accepted_theta - theta).norm();
-        pending_step = accepted_theta - theta;
-        pending_gradient = gradient_iter;
-        has_pending_bfgs_update = true;
-        theta = accepted_theta;
-        if (accepted_phi < best_phi) {
-            best_phi = accepted_phi;
-            best_theta = theta;
-        }
-        if (actual_step_norm <= kStepTolerance * (1.0 + theta.norm())) {
-            break;
-        }
-        if (accepted_phi <= phi_iter - 1.0e-3 * (1.0 + std::abs(phi_iter))) {
-            trust_radius = std::min(kMaxTrustRadius, 1.5 * trust_radius);
-        } else {
-            trust_radius = std::max(kMinTrustRadius, 0.5 * trust_radius);
-        }
-    }
-#endif
 
     if (!std::isfinite(best_phi) || best_theta.size() != p ||
         !best_theta.allFinite()) {
@@ -594,7 +437,7 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
     // performHyperparameterOptimization in Optimize.cpp) so the inner
     // NLML evals hit the dist_calculator_ cache. Only the
     // hyperparameters change between inner iters; positions are
-    // constant. SCG.inl stays the SCG waist.
+    // constant. RgminScg is the SCG waist.
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->cacheDistances(optimization_observation.R,
                                         optimization_observation.R);

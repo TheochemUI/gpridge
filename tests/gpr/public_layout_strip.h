@@ -5,9 +5,7 @@
 // change the layout this consumer measures. The library is compiled with
 // the real flags; the two must still agree.
 
-#ifdef USE_RGMIN
 #undef USE_RGMIN
-#endif
 #ifdef GPR_LINALG_KOKKOS
 #undef GPR_LINALG_KOKKOS
 #endif

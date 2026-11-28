@@ -4,8 +4,6 @@
 
 #include "RgminObjective.h"
 
-#ifdef USE_RGMIN
-
 #include <cstdio>
 
 void funcmin::RgminTensorDeleter::operator()(
@@ -58,5 +56,3 @@ Eigen::Map<Eigen::VectorXd> funcmin::tensorToVec(
                                   static_cast<std::size_t>(view.byte_offset));
     return Eigen::Map<Eigen::VectorXd>(data, view.shape[0]);
 }
-
-#endif  // USE_RGMIN

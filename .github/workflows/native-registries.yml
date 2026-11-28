@@ -35,6 +35,12 @@ jobs:
           export PATH="${HOME}/.local/bin:${PATH}"
           export CC=gcc CXX=g++ FC=gfortran
           export CMAKE_PREFIX_PATH=/usr/share/eigen3${CMAKE_PREFIX_PATH:+:${CMAKE_PREFIX_PATH}}
+          if [ -z "${LIBCLANG_PATH:-}" ]; then
+            libclang=$(find /usr/lib /usr/lib64 -name 'libclang.so' -o -name 'libclang.so.1' 2>/dev/null | head -n 1)
+            if [ -n "${libclang}" ]; then
+              export LIBCLANG_PATH=$(dirname "${libclang}")
+            fi
+          fi
           meson setup builddir \
             --prefix=/usr/local \
             --buildtype=release \
@@ -51,7 +57,6 @@ jobs:
             -Duse_mpi=false \
             -Duse_readcon=false \
             -Duse_readcon_db=disabled \
-            -Duse_rgmin=disabled \
             -Duse_anneal=disabled \
             -Duse_highway=disabled \
             -Duse_featomic=disabled \

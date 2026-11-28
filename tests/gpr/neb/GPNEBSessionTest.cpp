@@ -6069,11 +6069,7 @@ TEST(AbiReportTest, EveryCheckedLibraryHasALineAndTheUnverifiedAreNamed)
               std::string::npos);
     EXPECT_NE(libraries[3].header.find("no rgpot.h"), std::string::npos);
 #endif
-#ifdef USE_RGMIN
     EXPECT_TRUE(libraries[0].verified) << gpr::abi::format(libraries[0]);
-#else
-    EXPECT_FALSE(libraries[0].verified);
-#endif
 }
 
 // Three-image band whose only interior image sits on the bundled

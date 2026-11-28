@@ -692,11 +692,7 @@ struct CliArgs {
         -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
     bool dimer_pre_oracle_emd_near_skip =
         false;  // --dimer-pre-oracle-emd-near-skip [true|false]
-#ifdef USE_RGMIN
     bool dimer_rgmin_translation = true;  // --dimer-rgmin-translation
-#else
-    bool dimer_rgmin_translation = false;
-#endif
     int dimer_hssvd_analytic_curvature =
         -1;  // --dimer-hssvd-analytic-curvature [true|false]
     // FPS-EMD is a hyperparameter subset (Goswami & Jonsson,
@@ -1351,7 +1347,6 @@ CliArgs parseCli(int argc, char** argv)
                                "--scalapack-nprow requires a non-negative "
                                "integer");
                    }));
-#ifdef USE_RGMIN
     parser.add(Option("--gp-map-warm-start")
                    .argName("[BOOL]")
                    .help("transplant the previous MAP fit's curvature record "
@@ -1362,7 +1357,6 @@ CliArgs parseCli(int argc, char** argv)
                        args.gp_map_warm_start =
                            !v || parseCliBool("--gp-map-warm-start", *v);
                    }));
-#endif
     parser.add(Option("--gp-anneal-stage")
                    .argName("[BOOL]")
                    .help("anneal box-ensemble stage before the local "
@@ -1901,7 +1895,6 @@ CliArgs parseCli(int argc, char** argv)
     return args;
 }
 
-#ifdef USE_RGMIN
 // Argv only. The library type is xts::optimize::Method.
 static bool rgminMethodFromArg(std::string_view name, rgmin_method_t& out)
 {
@@ -1979,7 +1972,6 @@ static bool rgminMethodFromArg(std::string_view name, rgmin_method_t& out)
     }
     return false;
 }
-#endif
 
 void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
@@ -1994,7 +1986,6 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
     } else if (cli.hyperparameter_mode == "inla") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::INLA);
-#ifdef USE_RGMIN
     } else if (cli.hyperparameter_mode == "rgmin_scg") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::RGMIN_SCG);
@@ -2008,7 +1999,6 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.getGPRModel()->setRgminMethod(m);
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::RGMIN_OPT);
-#endif
     } else {
         throw std::invalid_argument("unknown --hyperparameter-mode value: " +
                                     cli.hyperparameter_mode);
@@ -2173,9 +2163,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setRgminInitialLogMove(cli.gp_initial_log_move);
     gp->setRgminInitialLogMoveWholeSession(
         cli.gp_initial_log_move_whole_session);
-#ifdef USE_RGMIN
     gp->setRgminWarmStart(cli.gp_map_warm_start);
-#endif
     if (cli.scalapack_block_size > 0)
         gp->setScalapackBlockSize(cli.scalapack_block_size);
     if (cli.scalapack_nprow > 0) gp->setScalapackNprow(cli.scalapack_nprow);

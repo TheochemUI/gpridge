@@ -25,9 +25,7 @@
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
-#ifdef USE_RGMIN
 #include "../../../gpr/neb/RgLbfgsEngine.h"
-#endif
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
 #include "BandObjectiveHelpers.h"
@@ -2223,12 +2221,10 @@ TEST(GPNEBTest, NarrowClimbingForceReachesTheFinalTolerance)
     const double host_force = narrowClimbResidual(host);
     EXPECT_LT(host_force, kFinalTolerance) << host_force;
 
-#ifdef USE_RGMIN
     gpr::neb::detail::GlobalLBFGSOptions options;
     gpr::neb::detail::RgLbfgsEngine rgmin_engine(options);
     const double rgmin_force = narrowClimbResidual(rgmin_engine);
     EXPECT_LT(rgmin_force, kFinalTolerance) << rgmin_force;
-#endif
 }
 
 // InternalLbfgs is the band engine when rgmin is off. The narrow climb
@@ -2310,11 +2306,9 @@ TEST(GPNEBTest, CurvatureCapNewtonAgreementFollowsTheBandConfig)
     const double host_force = narrowClimbResidual(host);
     EXPECT_GT(host_force, kFinalTolerance) << host_force;
 
-#ifdef USE_RGMIN
     gpr::neb::detail::RgLbfgsEngine rgmin_engine(options);
     const double rgmin_force = narrowClimbResidual(rgmin_engine);
     EXPECT_GT(rgmin_force, kFinalTolerance) << rgmin_force;
-#endif
 }
 
 TEST(GPNEBTest, MeasuredForceErrorLeavesRoomForOracleConvergence)

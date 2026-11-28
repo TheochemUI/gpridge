@@ -142,19 +142,11 @@ program capi_parity_test
   call gpr_train_phase_read_leaves(condition_s=cond_s)
   if (cond_s < 0.0d0) error stop 'negative condition_s'
 
-  ! The stop reason names the optimizer configuration. rgmin ("library"): 18
-  ! SCG plus L-BFGS fallback steps. Builtin SCG ("tolerances",
-  ! -Duse_rgmin=disabled): 14 SCG steps.
+  ! rgmin SCG reports "library": 18 SCG plus L-BFGS fallback steps.
   iters = model%fit_iterations()
   reason = model%fit_stop_reason()
-  select case (trim(reason))
-  case ('library')
-    expected_iters = 18
-  case ('tolerances')
-    expected_iters = 14
-  case default
-    error stop 'unpinned fit_stop_reason'
-  end select
+  if (trim(reason) /= 'library') error stop 'unpinned fit_stop_reason'
+  expected_iters = 18
   if (iters /= expected_iters) error stop 'fit_iterations differs from its pin'
 
   query = [0.0d0, 0.0d0, 0.0d0, 1.2d0, 0.02d0, 0.0d0]

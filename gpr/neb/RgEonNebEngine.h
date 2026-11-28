@@ -20,7 +20,7 @@ namespace detail {
 /// band buffers and the surface. rgmin trial interiors go through
 /// GlobalLBFGSObjective::stepPositions so geodesic / inactive-image
 /// / min-distance retraction stay on the host. Production gpNEB is
-/// RgLbfgsEngine when USE_RGMIN; this engine is opt-in.
+/// RgLbfgsEngine; this engine is opt-in.
 class RgEonNebEngine final : public BandRelaxationEngine {
 public:
     RgEonNebEngine() = default;

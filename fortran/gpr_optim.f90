@@ -3242,7 +3242,7 @@ contains
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
-  !> Why the last train stopped ("tolerances", "gradient", "budget", ...).
+  !> Why the last train stopped ("library", "budget", ...).
   function gpmodel_fit_stop_reason(self) result(reason)
     class(GPModel), intent(in) :: self
     character(len=:), allocatable :: reason

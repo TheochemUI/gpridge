@@ -6,11 +6,8 @@
 
 #include <vector>
 
-#ifdef USE_RGMIN
 #include "../../../gpr/optimization/RgminStep.h"
-#endif
 
-#ifdef USE_RGMIN
 TEST(RgminStepTest, OneEvalOutersReachTheQuadraticBowl)
 {
     gpr::optim::RgminStep stepper;
@@ -146,5 +143,3 @@ TEST(RgminStepTest, UnnamedObjectiveKeepsOneHistory)
     EXPECT_EQ(trace.records.size(), 3u);
     EXPECT_EQ(stepper.pairCount(), 3u);
 }
-
-#endif

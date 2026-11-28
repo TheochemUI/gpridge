@@ -143,7 +143,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--variance-accept-tau-relative <TAU>` | float | `-1.0` | Relative variance-acceptance threshold; negative keeps the OCINEBConfig default. |
 | `--theta-shift-skip-tol <TOL>` | float | `0.0` | Skip a hyperparameter refit when the shift is below this tolerance. |
 | `--theta-shift-skip-auto [<BOOL>]` | bool | `false` | Derive the skip tolerance automatically instead of using `--theta-shift-skip-tol`. |
-| `--gp-map-warm-start [<BOOL>]` | bool | `false` | Transplant the previous MAP fit's curvature record into the next fit (taken when it describes the new objective); false opens each fit afresh at the previous optimum. Present only when built with `use_rgmin` enabled. |
+| `--gp-map-warm-start [<BOOL>]` | bool | `false` | Transplant the previous MAP fit's curvature record into the next fit (taken when it describes the new objective); false opens each fit afresh at the previous optimum. |
 | `--gp-anneal-stage [<BOOL>]` | bool | `false` | Anneal box-ensemble stage before the local hyperparameter fit. |
 | `--gp-anneal-budget <N>` | int | `0` | Work units of the anneal stage (0 = what the last local fit spent). |
 | `--gp-anneal-replicas <N>` | int | `4` | Chains of the anneal stage (4). |

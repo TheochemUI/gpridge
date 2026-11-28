@@ -5,11 +5,9 @@
 #ifndef GPR_NEB_RG_LBFGS_ENGINE_H_
 #define GPR_NEB_RG_LBFGS_ENGINE_H_
 
-#ifdef USE_RGMIN
-
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires rgmin include/rgmin.h"
+#error "gpridge requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>
@@ -107,7 +105,7 @@ private:
 /// The next outer pushes s = x+ - x and y = g+ - g at that
 /// host-retracted geometry; dest never records a rg-trial s
 /// against a retracted y. Production gpNEB constructs this
-/// engine when USE_RGMIN and passes GlobalLBFGSOptions so
+/// engine and passes GlobalLBFGSOptions so
 /// lbfgs_angle_reset and lbfgs_distance_reset clear dest
 /// history the same way InternalLbfgsEngine does. A
 /// non-positive host s.y forgets dest pairs and takes the
@@ -687,5 +685,4 @@ private:
 }  // namespace neb
 }  // namespace gpr
 
-#endif /* USE_RGMIN */
 #endif /* GPR_NEB_RG_LBFGS_ENGINE_H_ */

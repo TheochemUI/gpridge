@@ -51,9 +51,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     last_certificate_positions_.resize(0, 0);
     last_certificate_force_target_ = std::numeric_limits<double>::infinity();
     curvature_requires_full_refit_ = false;
-#ifdef USE_RGMIN
     if (rgmin_trans_) rgmin_trans_->forget();
-#endif
     preserve_seed_kernel_ = false;
 
     if (parameters.method_rot.value == "LBFGS_alg") method_rot = LBFGS_alg;

@@ -5,8 +5,6 @@
 #ifndef GPR_DIMER_SPHERE_ROTATION_H_
 #define GPR_DIMER_SPHERE_ROTATION_H_
 
-#ifdef USE_RGMIN
-
 #include <rgmin.h>
 
 #include <Eigen/Dense>
@@ -224,5 +222,4 @@ private:
 };
 
 }  // namespace dimer
-#endif
 #endif

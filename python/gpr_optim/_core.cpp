@@ -1790,7 +1790,9 @@ NB_MODULE(_core, m) {
 
   nb::enum_<gpr::HyperparameterOptimizationMode>(
       m, "HyperparameterOptimizationMode", nb::is_arithmetic(),
-      "Hyperparameter optimiser the GP runs to fit theta.")
+      "Hyperparameter optimiser the GP runs to fit theta. "
+      "SCG selects rgmin's scaled conjugate gradient. "
+      "MAP_LBFGS selects rgmin's L-BFGS. Values are not renumbered.")
       .value("SCG", gpr::HyperparameterOptimizationMode::SCG)
       .value("INLA", gpr::HyperparameterOptimizationMode::INLA)
       .value("MAP_LBFGS", gpr::HyperparameterOptimizationMode::MAP_LBFGS);

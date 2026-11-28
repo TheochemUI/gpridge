@@ -11,8 +11,6 @@ class RgminStep;
 }
 }  // namespace gpr
 
-#ifdef USE_RGMIN
-
 #include <rgmin.h>
 
 #include <Eigen/Dense>
@@ -211,7 +209,5 @@ private:
 
 }  // namespace optim
 }  // namespace gpr
-
-#endif /* USE_RGMIN */
 
 #endif  // GPR_OPTIMIZATION_RGMIN_STEP_H_

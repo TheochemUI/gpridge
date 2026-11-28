@@ -31,6 +31,8 @@ requirements:
     - pkg-config
     - git
     - rust
+    - clang
+    - libclang
   host:
     # Classifiers stop at 3.13. A newer host Python installs the extension
     # against headers this nanobind wrap does not know.

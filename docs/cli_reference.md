@@ -281,7 +281,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-hssvd-local-posterior-active-set-size <N>` | int | `0` | Local posterior active-set size; 0 uses the default. |
 | `--neb-per-image-min-train <N>` | int | `3` | Minimum training points before a per-image local GP activates. |
 | `--neb-per-image-knn <N>` | int | `10` | Neighbor count for per-image local GP conditioning. |
-| `--gp-map-warm-start <bool>` | bool | `false` | Transplant the previous MAP fit's curvature record into the next fit (taken when it describes the new objective); false opens each fit afresh at the previous optimum. Present only when built with `use_rgmin` enabled. |
+| `--gp-map-warm-start <bool>` | bool | `false` | Transplant the previous MAP fit's curvature record into the next fit (taken when it describes the new objective); false opens each fit afresh at the previous optimum. |
 | `--gp-anneal-stage <bool>` | bool | `false` | Anneal box-ensemble stage before the local hyperparameter fit. |
 | `--gp-anneal-budget <N>` | int | `0` | Work units of the stage (0 = what the last local fit spent). |
 | `--gp-anneal-replicas <N>` | int | `4` | Chains of the anneal stage (4). |

@@ -45,7 +45,7 @@ Maintainer: `HaoZeke`. License: `MIT`.
 | `drivers` | on | `with_drivers` (`gprd` and `gprn`) |
 | `python` | off | `with_python` (`python@3.11:`, `py-nanobind@2.10:`, `py-numpy@2:`, `extends("python")`) |
 | `fortran` | on | Compiles and installs `libgpridge_fortran.a` and `gpr_optim.mod` |
-| `rgmin` | on | `use_rgmin` (`rust@1.88:`, `llvm+clang` for bindgen) |
+| `rgmin` | required (`~rgmin` conflicts) | `use_rgmin=enabled` (`rust@1.88:`, `llvm+clang` for bindgen) |
 | `anneal` | on when `+rgmin` | `use_anneal` (`cbindgen@0.29:` from Spack) |
 | `readcon` | on | `use_readcon` |
 | `readcon_db` | on when `+readcon` | `use_readcon_db` |
