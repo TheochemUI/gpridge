@@ -38,11 +38,12 @@ Element types remain the fallback that always stays small: a file whose third co
 | `knn`, `soap` | one of the two feature blocks alone | featomic for `soap` |
 | `topology` | seams-core rooted bond-graph keys, two bonds deep | pydseams |
 | `bonds` | element and bonded neighbourhood, `--hops` bonds deep | none |
+| `decaf` | DECAF class in each endpoint, from anneal | the anneal Python package |
 
-The descriptor of the geometric rules sees the conformation as well as the bonding.
+The descriptor of the default sees the conformation as well as the bonding.
 Within a 4 A cutoff, the three hydrogens of a methyl rotor have different neighbours at different distances, so the default does not give them one type; it splits all five methyls of the BODIPY motor.
-A coarser grouping of the same vectors does not repair this.
-A fixed complete-linkage radius (`--threshold`), a leader clustering of the SOAP vectors, and a metric MDS embedding with mean-shift clustering (the two forms of the DECAF classification of local environments) were measured on BODIPY at radii from 0.05 to 0.3 of the normalized descriptor distance.
+A coarser grouping of the same normalized vectors (featomic SOAP, 6 radial and 5 angular channels) does not repair this.
+A fixed complete-linkage radius (`--threshold`), a leader clustering, and a metric MDS embedding with mean-shift clustering of these vectors were measured on BODIPY at radii from 0.05 to 0.3 of the normalized descriptor distance.
 They give 13 to 54 environments.
 Every one that gives more than 13 splits all five methyls; at 13, two methyls are joined and 58 of the 78 atoms change group when the reactant and the product are classified separately.
 
@@ -55,24 +56,34 @@ python scripts/gp_environment_types.py reactant.con product.con \
   --descriptor bonds --hops 2 --types-output types.dat
 ```
 
+`decaf` uses the DECAF classification of local environments in anneal (`anneal.decaf_atom_classes`).
+Its descriptor is coarser than the default's: the species-resolved SOAP power spectrum and four-body scalars at 3 radial and 3 angular channels within 3.5 A, unnormalized.
+An anneal built with its `featomic` feature takes the spherical expansion from featomic (a Dirac density and anneal's radial functions as a tabulated basis) and contracts it to these rows; other builds compute the same expansion themselves.
+The rows of the two agree to about 1e-11, and the counts below are the same with either; the report names the one used under `decaf.expansion`.
+anneal pools these rows over both endpoints and leader-clusters them, with a radius of half the median distance between distinct rows; `--decaf-radius` sets the radius instead.
+An atom's type is its element, its reaction role, and its class in each endpoint.
+At that radius the hydrogens of each methyl share a class and the classes follow the bonding: on BODIPY they are the partition of `bonds` at one hop, as they are on 41 of the 44 benchmark systems.
+The rows see no periodic image, so the descriptor refuses a frame in which an atom has an image within the cutoff.
+The script imports anneal only for this descriptor; without it the descriptor stops with a message and the others are unaffected.
+
 ## Measured counts
 
 Environments / pair length scales from the endpoints, for each descriptor.
 
-| System | Atoms | Element | `knn+soap` | `bonds`, 1 hop | `bonds`, 2 hops | `bonds`, 3 hops |
-| --- | --- | --- | --- | --- | --- | --- |
-| BODIPY rotary motor | 78 | 5 / 14 | 59 / 1724 | 10 / 52 | 24 / 291 | 32 / 515 |
-| Grignard (Birkholz) | 37 | 5 / 12 | 25 / 305 | 8 / 31 | 10 / 50 | 14 / 100 |
-| Oxirane (Birkholz) | 27 | 3 / 6 | 21 / 214 | 10 / 48 | 14 / 96 | 18 / 159 |
-| DACP (Birkholz) | 22 | 2 / 3 | 18 / 156 | 4 / 10 | 10 / 50 | 16 / 125 |
-| Largest of 44 benchmark systems (per column) | | 5 / 12 | 25 / 305 | 10 / 49 | 14 / 96 | 18 / 159 |
-| Sum over 44 benchmark systems | | | 306 / 1499 | 213 / 548 | 271 / 967 | 294 / 1245 |
+| System | Atoms | Element | `knn+soap` | `decaf` | `bonds`, 1 hop | `bonds`, 2 hops | `bonds`, 3 hops |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| BODIPY rotary motor | 78 | 5 / 14 | 59 / 1724 | 10 / 52 | 10 / 52 | 24 / 291 | 32 / 515 |
+| Grignard (Birkholz) | 37 | 5 / 12 | 25 / 305 | 8 / 31 | 8 / 31 | 10 / 50 | 14 / 100 |
+| Oxirane (Birkholz) | 27 | 3 / 6 | 21 / 214 | 9 / 39 | 10 / 48 | 14 / 96 | 18 / 159 |
+| DACP (Birkholz) | 22 | 2 / 3 | 18 / 156 | 4 / 10 | 4 / 10 | 10 / 50 | 16 / 125 |
+| Largest of 44 benchmark systems (per column) | | 5 / 12 | 25 / 305 | 12 / 68 | 10 / 49 | 14 / 96 | 18 / 159 |
+| Sum over 44 benchmark systems | | | 306 / 1499 | 213 / 554 | 213 / 548 | 271 / 967 | 294 / 1245 |
 
-On BODIPY every geometric rule splits all five methyls; `bonds` keeps each methyl in one type at every depth, and both rules keep the two fluorines on boron together.
+On BODIPY the default splits all five methyls; `decaf`, and `bonds` at every depth, keep each methyl in one type, and every descriptor keeps the two fluorines on boron together.
 On the benchmark sets `bonds` gives the spectator hydrogens of every methyl one type; a methyl hydrogen that reacts takes its reactive type.
 
 The default is unchanged, because the published campaigns used it.
-`bonds` with one hop would change the type count of 30 of the 44 benchmark systems (23 fewer, 7 more), and with two hops 33 of them (19 fewer, 14 more).
+`decaf` would change the type count of 31 of the 44 benchmark systems (24 fewer, 7 more), `bonds` with one hop 30 of them (23 fewer, 7 more), and with two hops 33 of them (19 fewer, 14 more).
 
 A type count alone does not show that the length scales are identifiable from the observations.
 Compare searches with each type file on the same system before choosing one.
