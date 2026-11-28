@@ -149,7 +149,6 @@ def environment(gprn: Path, prefix: Path) -> dict[str, str]:
     env["RGPOT_ENGINE_PATH"] = str(
         gprn.parent / "subprojects/rgpot/CppCore/rgpot/UmaPot"
     )
-    env["HDF5_DISABLE_VERSION_CHECK"] = "1"
     for key in THREAD_VARS:
         env[key] = "1"
     return env
