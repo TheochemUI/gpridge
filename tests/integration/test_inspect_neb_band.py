@@ -68,3 +68,22 @@ def test_band_summary_reports_cartesian_turn_angles(tmp_path):
     assert summary["turn_angle_deg"] == [90.0]
     assert summary["max_turn_angle"]["image"] == 1
     assert summary["max_turn_angle"]["angle_deg"] == 90.0
+
+
+def test_load_reads_the_full_band_layout(tmp_path):
+    import pytest
+
+    h5py = pytest.importorskip("h5py")
+    inspector = _load_inspector()
+    path = tmp_path / "band.h5"
+    images = np.arange(18, dtype=float).reshape(3, 6)
+    with h5py.File(path, "w") as handle:
+        handle.attrs["schema"] = "neb-band/1"
+        handle["path/images"] = images
+        handle["path/gradients"] = -images
+        handle["path/energies"] = np.array([0.0, 1.0, 0.5])
+    band = inspector.load_neb_band(path, "converged")
+    assert band.image_ids == [0, 1, 2]
+    assert band.positions.shape == (3, 2, 3)
+    np.testing.assert_array_equal(band.gradients, -band.positions)
+    np.testing.assert_array_equal(band.energies, [0.0, 1.0, 0.5])
