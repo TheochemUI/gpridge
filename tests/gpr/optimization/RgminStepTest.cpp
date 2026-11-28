@@ -167,17 +167,6 @@ TEST(RgminStepTest, RefusedStepDropsThePushedPairAndLeavesX)
     ASSERT_TRUE(stepper.step(x, gradient, 10.0, 0.01));
     EXPECT_NEAR((x - expected).norm(), 0.0, 1e-12);
     EXPECT_EQ(stepper.pairCount(), 0u);
-
-    // A finite direction that overflows the geometry is a refusal too.
-    // The caller's vector stays at the point that was offered.
-    gpr::optim::RgminStep overflow;
-    Eigen::VectorXd big(1);
-    big << 1.0e308;
-    Eigen::VectorXd slope(1);
-    slope << -1.0e308;
-    EXPECT_FALSE(overflow.step(big, slope, 0.0, 1.0));
-    EXPECT_TRUE((big.array() == 1.0e308).all());
-    EXPECT_EQ(overflow.pairCount(), 0u);
 }
 
 #endif

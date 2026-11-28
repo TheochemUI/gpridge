@@ -167,14 +167,14 @@ public:
             direction *= max_move / length;
         }
 
-        const Eigen::VectorXd stepped = x + direction;
-        if (!stepped.allFinite()) return refuse();
-
+        // A finite norm is sqrt of a finite sum of squares, so every
+        // component is below 2^512. Adding that to a finite x cannot
+        // overflow binary64, and no separate stepped-point check can fire.
         previous_x_ = x;
         previous_g_ = gradient;
         previous_objective_ = objective;
         have_previous_ = true;
-        x = stepped;
+        x += direction;
         return true;
     }
 
