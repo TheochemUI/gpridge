@@ -2301,9 +2301,9 @@ openblas_uma_link_depends += rgsaddle_cargo
 # inherit from the executable to a dependency, so the directory is on the
 # link line of each target, not only on libgpr_optim.
 add_project_link_arguments(
-    '-Wl,-rpath,' + meson.current_build_dir(),
     '-Wl,-rpath,$ORIGIN',
     '-Wl,-rpath,$ORIGIN/../lib',
+    '-Wl,-rpath,' + meson.current_build_dir(),
     language: ['c', 'cpp'],
 )
 
