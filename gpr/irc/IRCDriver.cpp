@@ -5,13 +5,16 @@
 #include "IRCDriver.h"
 
 #include <Eigen/Eigenvalues>
+#include <Eigen/SVD>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "../neb/RgsaddleClient.h"
+#include "../optimization/StencilIndex.h"
 
 namespace gpr {
 namespace irc {
@@ -130,6 +133,99 @@ rgsaddle_irc_config_t ircConfig(const gpr::neb::RgsaddleClient& client,
     cfg.krylov_dim = 0;
     cfg.eigen_kind = 0;
     return cfg;
+}
+
+uint64_t splitmix64(uint64_t& state)
+{
+    state += 0x9E3779B97F4A7C15ULL;
+    uint64_t z = state;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+// The develop driver's Nystrom sketch: one Box-Muller normal per draw.
+// sketch_seed 0 is 1, so an unset seed stays reproducible.
+Eigen::VectorXd gaussianSketch(uint64_t sketch_seed, Eigen::Index ndof)
+{
+    uint64_t state = sketch_seed != 0 ? sketch_seed : 1ULL;
+    const double pi = std::acos(-1.0);
+    Eigen::VectorXd draw(ndof);
+    for (Eigen::Index i = 0; i < ndof; ++i) {
+        const uint64_t z1 = splitmix64(state);
+        const double u1 =
+            static_cast<double>(z1 & 0xFFFFFFFFULL) / 4294967296.0 + 1e-12;
+        const uint64_t z2 = splitmix64(state);
+        const double u2 = static_cast<double>(z2 >> 32) / 4294967296.0;
+        draw(i) = std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * pi * u2);
+    }
+    return draw;
+}
+
+void projectOut(Eigen::VectorXd& vector, const Eigen::MatrixXd& directions)
+{
+    if (directions.cols() == 0 || vector.size() != directions.rows()) return;
+    const Eigen::JacobiSVD<Eigen::MatrixXd> svd(directions,
+                                                Eigen::ComputeThinU);
+    const auto& values = svd.singularValues();
+    const double scale =
+        values.size() > 0 ? values(0) : std::numeric_limits<double>::min();
+    const double cut =
+        1e-10 * std::max(scale, std::numeric_limits<double>::min());
+    Eigen::Index rank = 0;
+    for (Eigen::Index k = 0; k < values.size(); ++k)
+        if (values(k) > cut) ++rank;
+    if (rank == 0) return;
+    const Eigen::MatrixXd span = svd.matrixU().leftCols(rank);
+    vector -= span * (span.transpose() * vector);
+}
+
+// Cartesian seed whose mass-weighted image is the projected Gaussian.
+// rgsaddle multiplies the Cartesian seed by M^{1/2} before Lanczos, which
+// is the same weighting as the surface Hessian. This driver has no cell,
+// so rotations are rigid once three atoms can define them.
+Eigen::VectorXd surfaceLaunchSeed(uint64_t sketch_seed,
+                                  const Eigen::VectorXd& positions,
+                                  const Eigen::VectorXd& masses,
+                                  const Eigen::VectorXd& sqrt_masses)
+{
+    Eigen::VectorXd weighted = gaussianSketch(sketch_seed, sqrt_masses.size())
+                                   .cwiseProduct(sqrt_masses);
+    Eigen::MatrixXd rigid =
+        gpr::optim::massWeightedRigidMotions(positions, masses);
+    if (masses.size() < 3) rigid.conservativeResize(rigid.rows(), 3);
+    projectOut(weighted, rigid);
+    const double floor = 64.0 * std::numeric_limits<double>::epsilon() *
+                         std::max(1.0, static_cast<double>(weighted.size()));
+    if (!(weighted.norm() > floor)) {
+        const Eigen::MatrixXd vibrational =
+            gpr::optim::vibrationalComplement(positions, masses);
+        if (vibrational.cols() > 0) weighted = vibrational.col(0);
+    }
+    return weighted.cwiseQuotient(sqrt_masses);
+}
+
+// Rayleigh quotient of M^{-1/2} H M^{-1/2} along a Cartesian kick. The
+// kick is parallel to the mode rgsaddle returned.
+double massWeightedCurvature(const Eigen::VectorXd& saddle,
+                             const Eigen::VectorXd& kick,
+                             const Eigen::VectorXd& sqrt_masses, double eps,
+                             const GradientFn& gradient)
+{
+    const double scale = kick.norm();
+    if (!(scale > 0.0) || !kick.allFinite()) return 0.0;
+    const Eigen::VectorXd dir = kick / scale;
+    const auto plus = gradient(saddle + eps * dir);
+    const auto minus = gradient(saddle - eps * dir);
+    if (plus.second.size() != dir.size() || minus.second.size() != dir.size()) {
+        throw std::invalid_argument(
+            "IRCDriver::run: gradient length differs from the positions");
+    }
+    const double directional =
+        dir.dot(plus.second - minus.second) / (2.0 * eps);
+    const double mass_norm = dir.cwiseProduct(sqrt_masses).squaredNorm();
+    if (!(mass_norm > 0.0)) return 0.0;
+    return directional / mass_norm;
 }
 
 void requireRgsaddle(gpr::neb::RgsaddleClient& client)
@@ -285,7 +381,8 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
         ircConfig(client, options_, first_direction);
     gpr::neb::RgsaddleClient::Irc raw = nullptr;
     if (options_.hessian_sketch_rank > 0) {
-        Eigen::VectorXd seed = Eigen::VectorXd::Ones(ndof);
+        const Eigen::VectorXd seed = surfaceLaunchSeed(
+            options_.sketch_seed, saddle_positions, masses_, sqrt_masses_);
         raw = client.ircCreateFromSurface(
             &cfg, static_cast<int64_t>(masses_.size()), saddle_positions.data(),
             masses_.data(), seed.data(), ircSurface, &surface);
@@ -296,7 +393,10 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
     }
     if (raw == nullptr) {
         throw std::runtime_error(
-            "IRCDriver::run: rgsaddle_irc_create returned null");
+            options_.hessian_sketch_rank > 0
+                ? "IRCDriver::run: rgsaddle_irc_create_from_surface returned "
+                  "null"
+                : "IRCDriver::run: rgsaddle_irc_create returned null");
     }
     IrcSessionGuard session(client, raw);
     const int lengths = client.ircSetLengths(
@@ -307,6 +407,46 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
         throw std::runtime_error(
             "IRCDriver::run: rgsaddle_irc_set_lengths failed with status " +
             std::to_string(lengths));
+    }
+    if (options_.hessian_sketch_rank > 0) {
+        // The kick displacement is parallel to the mode Lanczos returned.
+        // Put the session back on the saddle before the branch is traced.
+        surface.capture = true;
+        surface.captured = false;
+        surface.saw_last = false;
+        rgsaddle_report_t launch{};
+        const int stepped =
+            client.ircStep(session.get(), ircSurface, &surface, &launch);
+        if (stepped != RGSADDLE_OK) {
+            throw std::runtime_error(
+                "IRCDriver::run: rgsaddle_irc_step failed with status " +
+                std::to_string(stepped));
+        }
+        if (!surface.captured) {
+            throw std::runtime_error(
+                "IRCDriver::run: rgsaddle_irc_step did not evaluate "
+                "the surface");
+        }
+        const Eigen::VectorXd kick = surface.position - saddle_positions;
+        const int restored =
+            client.ircSetDirection(session.get(), first_direction);
+        if (restored != RGSADDLE_OK) {
+            throw std::runtime_error(
+                "IRCDriver::run: rgsaddle_irc_set_direction failed "
+                "with status " +
+                std::to_string(restored));
+        }
+        const double eps =
+            options_.hv_eps > 0.0 && std::isfinite(options_.hv_eps)
+                ? options_.hv_eps
+                : 1e-3;
+        const double curvature = massWeightedCurvature(
+            saddle_positions, kick, sqrt_masses_, eps, gradient_fn_);
+        if (curvature >= 0.0) {
+            throw std::runtime_error(
+                "IRCDriver::run: requested mode is not imaginary "
+                "(eigenvalue >= 0); not a saddle along this coordinate");
+        }
     }
 
     auto trace = [&]() {
@@ -362,7 +502,14 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
             previous = surface.position;
             const bool small_gradient = sample.g_norm <= options_.conv_tol;
             branch.path.push_back(std::move(sample));
-            if (small_gradient) {
+            // The kick keeps at_minimum false, so a small force on that
+            // first sample is the saddle neighborhood. A later step that
+            // is already inside tolerance returns at_minimum without
+            // moving; that sample is the stop. The block below does not
+            // append a point the session did not leave.
+            const bool library_done =
+                report.status == RGSADDLE_STATUS_CONVERGED;
+            if (small_gradient && library_done) {
                 branch.converged = true;
                 break;
             }
