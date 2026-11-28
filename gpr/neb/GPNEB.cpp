@@ -18,6 +18,7 @@
 #include "RgsaddleClient.h"
 #include "SubstrateFactor.h"
 #include "VibrationalIndexGate.h"
+#include "gpr/optimization/SecantHessian.h"
 #include "gpr/potentials/OracleBatch.h"
 #include "oie/AcquisitionPolicy.h"
 
@@ -10264,6 +10265,8 @@ GPNEBResult runGpOieNeb(
     // rgmin. Construct it on every build so a no-rgmin request loads
     // the plugin instead of falling into the rg-lbfgs/rg-fire
     // refusal.
+    if (!config.rgsaddle_library.empty())
+        optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
     RgsaddleClient rgsaddle_client;
     detail::RgsaddleBandEngine rgsaddle_engine;
     GprRgsaddleUser rgsaddle_user;
@@ -20191,6 +20194,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     if (!config.has_initial_path) path.interpolateFromEndpoints();
     // One implementation of the seeds: a loaded rgsaddle runtime that has
     // them builds the initial band, the routines of IDPP.h otherwise.
+    if (!config.rgsaddle_library.empty())
+        optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
     RgsaddleClient seed_runtime;
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0 &&
         !config.rgsaddle_library.empty() &&

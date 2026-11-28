@@ -13,6 +13,7 @@ dnf install -y \
     cmake \
     ninja-build \
     pkgconf-pkg-config \
+    libzstd-devel \
     clang-devel \
     curl \
     ca-certificates \

@@ -4,16 +4,20 @@ Build, test and compatibility commands for `TheochemUI/gpridge` (`libgpr_optim` 
 
 ## Build and test commands
 
-Run commands from the repository root. Prerequisites on `linux-64`: `pixi >= 0.81.0`, host `gcc`/`g++`/`gfortran`, Rust `>= 1.88` (`cargo` on `PATH`), and `libclang` (set `LIBCLANG_PATH` when `libclang.so` is not on the default library path).
+Run commands from the repository root. Prerequisites on `linux-64`: `pixi >= 0.81.0`, host `gcc`/`g++`/`gfortran`, Rust `>= 1.88` (`cargo` on `PATH`), the libzstd development package (`libzstd.pc`, not only `libzstd.so.1`), and `libclang` (set `LIBCLANG_PATH` when `libclang.so` is not on the default library path).
 
 ### C++ library, drivers, and Meson test suites
 
 ```bash :eval no :why configures and compiles the whole tree under pixi, which the suite has already done
 pixi run bash scripts/install_cbindgen_pixi.sh
+# libzstd.pc must be on the pkg-config path. readcon-db and anneal link it
+# once when the development package is present; two vendored copies error.
 CC=gcc CXX=g++ FC=gfortran pixi run meson setup builddir -Dwith_tests=true -Duse_openblas=true -Duse_anneal=enabled -Duse_hdf5=true -Duse_capnp=true -Duse_readcon=true -Drgpot:with_rpc=true --buildtype=release
 pixi run meson compile -C builddir
-CC=gcc HDF5_DISABLE_VERSION_CHECK=1 pixi run meson test -C builddir --no-suite gpr_optim:docs --print-errorlogs
+CC=gcc pixi run meson test -C builddir --no-suite gpr_optim:docs --print-errorlogs
 ```
+
+Leave `HDF5_DISABLE_VERSION_CHECK` unset. It hides a mismatch between the HDF5 headers and the library, and a build whose pkg-config HDF5 is one release does not need it.
 
 `meson test` exports `GPRIDGE_REQUIRE_MPMATH=1` on the shared test environment. The three spectrum comparisons that need the mpmath module then fail if that module is missing. Running one of those binaries without the variable skips the comparisons and exits 77, which Meson records as a skip rather than a pass. Configure sets `GPR_TEST_PYTHON` and `GPR_MPMATH_PYTHON` to the full path of the python3 that provides the mpmath module. `test_stable_basis_nd` is separate: it is registered either way and fails when `GPR_MPMATH_PYTHON` was not configured.
 
@@ -21,7 +25,7 @@ List or filter Meson tests:
 
 ```bash :eval no :why drives the meson suite that contains this check
 pixi run meson test -C builddir --list
-CC=gcc HDF5_DISABLE_VERSION_CHECK=1 pixi run meson test -C builddir test_capi_abi_symbols --print-errorlogs
+CC=gcc pixi run meson test -C builddir test_capi_abi_symbols --print-errorlogs
 ```
 
 ### Sanitizer + fuzzing matrix

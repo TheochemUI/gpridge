@@ -141,12 +141,14 @@ repair-wheel-command = "auditwheel repair -w {dest_dir} {wheel}"
 environment = { LIBCLANG_PATH = "/usr/lib64", CARGO_NET_OFFLINE = "true" }
 
 [tool.cibuildwheel.macos]
-# Homebrew's openblas and libomp are keg-only: point pkg-config and the
-# compiler at them. delocate vendors both into the wheel. llvm is keg-only
-# too; bindgen needs its libclang. rustc builds the vendored crates offline.
+# Homebrew's openblas, libomp, and zstd are keg-only: point pkg-config and
+# the linker at the development files. libzstd.pc and the library next to
+# the headers are required; the runtime libzstd.1.dylib is not enough.
+# delocate vendors the libraries into the wheel. llvm is keg-only too;
+# bindgen needs its libclang. rustc builds the vendored crates offline.
 before-all = "bash {project}/scripts/cibuildwheel_macos.sh"
 repair-wheel-command = "delocate-wheel --require-archs {delocate_archs} -w {dest_dir} -v {wheel}"
-environment = { PATH = "$HOME/.local/bin:$HOME/.cargo/bin:$PATH", PKG_CONFIG_PATH = "$(brew --prefix openblas)/lib/pkgconfig", CPPFLAGS = "-I$(brew --prefix libomp)/include", LDFLAGS = "-L$(brew --prefix libomp)/lib", LIBCLANG_PATH = "$(brew --prefix llvm)/lib", MACOSX_DEPLOYMENT_TARGET = "14.0", CARGO_NET_OFFLINE = "true" }
+environment = { PATH = "$HOME/.local/bin:$HOME/.cargo/bin:$PATH", PKG_CONFIG_PATH = "$(brew --prefix openblas)/lib/pkgconfig:$(brew --prefix zstd)/lib/pkgconfig", CPPFLAGS = "-I$(brew --prefix libomp)/include -I$(brew --prefix zstd)/include", LDFLAGS = "-L$(brew --prefix libomp)/lib -L$(brew --prefix zstd)/lib", LIBCLANG_PATH = "$(brew --prefix llvm)/lib", MACOSX_DEPLOYMENT_TARGET = "14.0", CARGO_NET_OFFLINE = "true" }
 
 [dependency-groups]
 # Kept in the environment by `uv sync` so the meson-python editable loader

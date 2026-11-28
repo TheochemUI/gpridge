@@ -1,0 +1,3 @@
+21f2e9b57a40d0bfe4d73d497030e299835e796d c08071e82a365f6102f1a364143f279547b86e38 Rohit Goswami <rgoswami@ieee.org> 1795234263 +0000	cherry-pick: fix: preserve failed campaign runs during continuation
+c08071e82a365f6102f1a364143f279547b86e38 2f3348e22e47db3d4c3abcb436319541db0f66ef Rohit Goswami <rgoswami@ieee.org> 1795234463 +0000	commit: bench: add full-panel secant campaign protocol
+2f3348e22e47db3d4c3abcb436319541db0f66ef ec34c14dd000cbfddbf4d26c6d7e8ae85ad2b35f Rohit Goswami <rgoswami@ieee.org> 1795294085 +0000	commit: bench: preserve superseded session r1

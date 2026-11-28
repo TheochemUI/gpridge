@@ -24,9 +24,13 @@ gprn --dump-cli-args | grep '^\[startup\] abi '
 
 GPRidge accepts rgmin C ABI major 1, minor 43 or later. The in-tree rgmin
 wrap currently pins a revision that declares ABI 1.52 with layout revision
-5. A build with that wrap, readcon-core and readcon-db and without the
-Rust core of rgpot prints the stamps below. rgmin is required, so every
-build lists it; a missing rgmin is a configure error.
+5. That minor's changelog does not include =rgmin_bfgs_hessian_update=.
+The build accepts the symbol when the header declares it. Once Saddle tags
+the minor that adds the export, the minor floor has to require it. A
+skipped BFGS update returns =RGMIN_HESSIAN_UPDATE_SKIPPED=. Callers
+compare that name. A build with that wrap, readcon-core and readcon-db
+and without the Rust core of rgpot prints the stamps below. rgmin is
+required, so every build lists it; a missing rgmin is a configure error.
 
 #+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.52/5"
 gprn --dump-cli-args | grep '^\[startup\] abi '

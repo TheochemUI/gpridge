@@ -1,0 +1,12 @@
+{
+  "status": "superseded",
+  "journaled_sessions": 250,
+  "crashed_attempt": "00251-01_hcn-s1-mean-sr1-B2",
+  "cell": "01_hcn",
+  "seed": 1,
+  "arm": "mean",
+  "method": "sr1",
+  "stdout_log_sha256": "657dc2761de8a557280cb6d3f3a60d4edb21118924fd37be177e41d3a6d216eb",
+  "stderr_log_sha256": "0e2da946628d73ea704b3e1f599f0f1e04a582148d5b725b0669a8db9872a55a",
+  "band_con_sha256": "a5de7fd2237e2d97c3792b31bbe731ea56c5506315dc4ea060faf8238255bc11"
+}

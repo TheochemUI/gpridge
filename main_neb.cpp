@@ -77,6 +77,7 @@
 #include "gpr/neb/Session.h"
 #include "gpr/neb/VibrationalIndexGate.h"
 #include "gpr/optimization/EndpointConnectivity.h"
+#include "gpr/optimization/SecantHessian.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
@@ -4429,6 +4430,10 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         // engines and the index test read it without the flag.
         config.rgsaddle_library = env;
     }
+    // Bofill reads this before its first call. An empty string falls
+    // through to RGSADDLE_LIBRARY, then a harness that exports
+    // rgsaddle_hessian_bofill, then the capi library this build produced.
+    gpr::optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
     config.rgsaddle_refine = cli.rgsaddle_refine;
     config.principled_nugget = cli.principled_nugget;
     config.subset_failure_escalation = cli.subset_failure_escalation;

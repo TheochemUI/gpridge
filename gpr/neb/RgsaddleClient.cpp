@@ -6,11 +6,14 @@
 
 #include <dlfcn.h>
 
+#include <cstdint>
 #include <cstdlib>
+#include <mutex>
 #include <vector>
 
 #include "../potentials/ActiveGP.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/optimization/SecantHessian.h"
 
 namespace gpr {
 namespace neb {
@@ -52,6 +55,10 @@ void RgsaddleClient::unload() noexcept
     mmode_free_ = nullptr;
     mmode_force_gate_ = nullptr;
     kappa_force_ = nullptr;
+    idpp_fixed_path_ = nullptr;
+    sidpp_alternating_path_ = nullptr;
+    sidpp_alternating_inverse_path_ = nullptr;
+    bofill_ = nullptr;
     major_ = 0;
     minor_ = 0;
 }
@@ -142,6 +149,8 @@ bool RgsaddleClient::load(const std::string& path)
     sidpp_alternating_inverse_path_ =
         reinterpret_cast<sidpp_alternating_path_fn>(
             dlsym(lib_, "rgsaddle_sidpp_alternating_inverse_distance_path"));
+    bofill_ =
+        reinterpret_cast<bofill_fn>(dlsym(lib_, "rgsaddle_hessian_bofill"));
     if (band_create_ == nullptr || band_step_ == nullptr ||
         band_pos_ == nullptr || band_set_ == nullptr ||
         band_reset_ == nullptr || band_free_ == nullptr ||
@@ -182,6 +191,13 @@ int RgsaddleClient::sidppAlternatingPath(
     return fn(n_images, n_atoms, reactant, product, cell, mask, alpha,
               short_iterations, final_iterations, force_tol, max_move, spring,
               out);
+}
+
+int RgsaddleClient::hessianBofill(int64_t n, const double* step,
+                                  const double* dgradient, double* hessian)
+{
+    if (bofill_ == nullptr) return -1;
+    return bofill_(n, step, dgradient, hessian);
 }
 
 int RgsaddleClient::kappaDimerForce(const rgsaddle_kappa_config_t* config,
@@ -429,4 +445,62 @@ rgsaddle_status_t gprRgsaddleSurface(void* user,
 }
 
 }  // namespace neb
+
+namespace {
+
+std::string& bofillLibraryOverride()
+{
+    static std::string path;
+    return path;
+}
+
+bool exportsHessianBofill(const std::string& path)
+{
+    void* lib = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (lib == nullptr) return false;
+    const bool found = dlsym(lib, "rgsaddle_hessian_bofill") != nullptr;
+    dlclose(lib);
+    return found;
+}
+
+std::string resolveBofillLibrary()
+{
+    if (!bofillLibraryOverride().empty()) return bofillLibraryOverride();
+    if (const char* env = std::getenv("RGSADDLE_LIBRARY");
+        env != nullptr && *env != '\0')
+        return env;
+    if (const char* harness = std::getenv("GPR_TEST_RGSADDLE_LIBRARY");
+        harness != nullptr && *harness != '\0' && exportsHessianBofill(harness))
+        return harness;
+#ifdef GPR_RGSADDLE_CAPI
+    if (GPR_RGSADDLE_CAPI[0] != '\0' && exportsHessianBofill(GPR_RGSADDLE_CAPI))
+        return GPR_RGSADDLE_CAPI;
+#endif
+    return {};
+}
+
+}  // namespace
+
+void optim::setBofillRgsaddleLibrary(const char* path)
+{
+    bofillLibraryOverride() = path == nullptr ? std::string() : path;
+}
+
+int optim::bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian,
+                                       const double* step,
+                                       const double* gradient_change)
+{
+    if (n < 1 || hessian == nullptr || step == nullptr ||
+        gradient_change == nullptr)
+        return 0;
+    static std::once_flag once;
+    static neb::RgsaddleClient client;
+    static bool loaded = false;
+    const std::string path = resolveBofillLibrary();
+    std::call_once(once, [&] { loaded = !path.empty() && client.load(path); });
+    if (!loaded || !client.hasHessianBofill()) return -1;
+    const int status = client.hessianBofill(n, step, gradient_change, hessian);
+    return status == RGSADDLE_OK ? 1 : 0;
+}
+
 }  // namespace gpr
