@@ -65,6 +65,13 @@ void RgsaddleClient::unload() noexcept
     sidpp_alternating_path_ = nullptr;
     sidpp_alternating_inverse_path_ = nullptr;
     bofill_ = nullptr;
+    irc_create_ = nullptr;
+    irc_create_from_surface_ = nullptr;
+    irc_step_ = nullptr;
+    irc_pos_ = nullptr;
+    irc_set_direction_ = nullptr;
+    irc_reset_ = nullptr;
+    irc_free_ = nullptr;
     major_ = 0;
     minor_ = 0;
 }
@@ -157,6 +164,18 @@ bool RgsaddleClient::load(const std::string& path)
             dlsym(lib_, "rgsaddle_sidpp_alternating_inverse_distance_path"));
     bofill_ =
         reinterpret_cast<bofill_fn>(dlsym(lib_, "rgsaddle_hessian_bofill"));
+    irc_create_ =
+        reinterpret_cast<irc_create_fn>(dlsym(lib_, "rgsaddle_irc_create"));
+    irc_create_from_surface_ = reinterpret_cast<irc_create_from_surface_fn>(
+        dlsym(lib_, "rgsaddle_irc_create_from_surface"));
+    irc_step_ = reinterpret_cast<irc_step_fn>(dlsym(lib_, "rgsaddle_irc_step"));
+    irc_pos_ =
+        reinterpret_cast<irc_pos_fn>(dlsym(lib_, "rgsaddle_irc_position"));
+    irc_set_direction_ = reinterpret_cast<irc_set_direction_fn>(
+        dlsym(lib_, "rgsaddle_irc_set_direction"));
+    irc_reset_ =
+        reinterpret_cast<irc_reset_fn>(dlsym(lib_, "rgsaddle_irc_reset"));
+    irc_free_ = reinterpret_cast<irc_free_fn>(dlsym(lib_, "rgsaddle_irc_free"));
     if (band_create_ == nullptr || band_step_ == nullptr ||
         band_pos_ == nullptr || band_set_ == nullptr ||
         band_reset_ == nullptr || band_free_ == nullptr ||
@@ -386,6 +405,58 @@ int RgsaddleClient::minModeSetForceGate(MinMode sess,
 void RgsaddleClient::minModeFree(MinMode sess)
 {
     if (hasMinMode() && sess != nullptr) mmode_free_(sess);
+}
+
+RgsaddleClient::Irc RgsaddleClient::ircCreate(const rgsaddle_irc_config_t* cfg,
+                                              int64_t n_atoms,
+                                              const double* saddle,
+                                              const double* masses,
+                                              const double* mode)
+{
+    if (!hasIrc() || cfg == nullptr) return nullptr;
+    return irc_create_(cfg, n_atoms, saddle, masses, mode);
+}
+
+RgsaddleClient::Irc RgsaddleClient::ircCreateFromSurface(
+    const rgsaddle_irc_config_t* cfg, int64_t n_atoms, const double* saddle,
+    const double* masses, const double* seed, rgsaddle_surface_fn surface,
+    void* user)
+{
+    if (!hasIrcFromSurface() || cfg == nullptr) return nullptr;
+    return irc_create_from_surface_(cfg, n_atoms, saddle, masses, seed, surface,
+                                    user);
+}
+
+int RgsaddleClient::ircStep(Irc session, rgsaddle_surface_fn surface,
+                            void* user, rgsaddle_report_t* out)
+{
+    if (!hasIrc() || session == nullptr) return RGSADDLE_NULL_SESSION;
+    return irc_step_(session, surface, user, out);
+}
+
+int RgsaddleClient::ircPosition(const Irc session, double* out)
+{
+    if (!hasIrc() || irc_pos_ == nullptr || session == nullptr)
+        return RGSADDLE_NULL_SESSION;
+    return irc_pos_(session, out);
+}
+
+int RgsaddleClient::ircSetDirection(Irc session, int32_t direction)
+{
+    if (!hasIrc() || session == nullptr) return RGSADDLE_NULL_SESSION;
+    return irc_set_direction_(session, direction);
+}
+
+int RgsaddleClient::ircReset(Irc session)
+{
+    if (!hasIrc() || irc_reset_ == nullptr || session == nullptr)
+        return RGSADDLE_NULL_SESSION;
+    return irc_reset_(session);
+}
+
+void RgsaddleClient::ircFree(Irc session)
+{
+    if (irc_free_ != nullptr && session != nullptr) irc_free_(session);
 }
 
 rgsaddle_status_t activeGpRgsaddleSurface(void* user,
