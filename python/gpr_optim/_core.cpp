@@ -1986,7 +1986,8 @@ NB_MODULE(_core, m) {
 
   nb::enum_<gpr_hyperparameter_optimizer_t>(
       m, "HyperparameterOptimizer", nb::is_arithmetic(),
-      "Optimizer choices shared with the direct-model C API.")
+      "Values 0..3 match the direct-model C API. Values 4..30 are "
+      "Python-only. The C API accepts only 0..3 and rejects anything else.")
       .value("SCG", GPR_HYPEROPT_SCG)
       .value("MAP_LBFGS", GPR_HYPEROPT_MAP_LBFGS)
       .value("RGMIN_LBFGS", GPR_HYPEROPT_RGMIN_LBFGS)

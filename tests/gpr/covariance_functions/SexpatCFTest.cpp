@@ -43,6 +43,87 @@ void expectMatrixNear(const gpr::FieldMatrixd& actual,
     EXPECT_LE((actual - expected).norm() / denom, rel_tol) << label;
 }
 
+struct KernelSnapshot {
+    gpr::GPModelProfile profile = gpr::GPModelProfile::EXTENDED;
+    double magnitude = 0.0;
+    gpr::FieldMatrixd lengths;
+    gpr::SexpatCF::PriorState prior;
+};
+
+KernelSnapshot snapshotKernel(const gpr::SexpatCF& cov)
+{
+    return {cov.getModelProfile(), cov.getMagnSigma2(), cov.getLengthScaleRef(),
+            cov.priorState()};
+}
+
+void expectVectorXd(const Eigen::VectorXd& actual,
+                    const Eigen::VectorXd& expected)
+{
+    ASSERT_EQ(actual.size(), expected.size());
+    for (Eigen::Index i = 0; i < actual.size(); ++i)
+        EXPECT_EQ(actual(i), expected(i));
+}
+
+void expectPriorBase(const gpr::PriorBase& actual,
+                     const gpr::PriorBase& expected)
+{
+    EXPECT_EQ(actual.getMu(), expected.getMu());
+    EXPECT_EQ(actual.getS2(), expected.getS2());
+    EXPECT_EQ(actual.getNu(), expected.getNu());
+}
+
+void expectKernelUnchanged(const gpr::SexpatCF& cov,
+                           const KernelSnapshot& before)
+{
+    EXPECT_EQ(cov.getModelProfile(), before.profile);
+    EXPECT_EQ(cov.getMagnSigma2(), before.magnitude);
+    const auto& lengths = cov.getLengthScaleRef();
+    ASSERT_EQ(lengths.rows(), before.lengths.rows());
+    ASSERT_EQ(lengths.cols(), before.lengths.cols());
+    for (Eigen::Index i = 0; i < lengths.size(); ++i)
+        EXPECT_EQ(*(lengths.data() + i), *(before.lengths.data() + i));
+    const auto after = cov.priorState();
+    expectPriorBase(after.gaussian, before.prior.gaussian);
+    expectPriorBase(after.sqrtt, before.prior.sqrtt);
+    expectPriorBase(after.lognormal, before.prior.lognormal);
+    EXPECT_EQ(after.use_lognormal_magn, before.prior.use_lognormal_magn);
+    EXPECT_EQ(after.use_hierarchical, before.prior.use_hierarchical);
+    expectVectorXd(after.length_prior_weight, before.prior.length_prior_weight);
+    expectVectorXd(after.hierarchical_mu_log, before.prior.hierarchical_mu_log);
+    EXPECT_EQ(after.hierarchical_s2_log, before.prior.hierarchical_s2_log);
+    expectVectorXd(after.hierarchical_s2_log_per,
+                   before.prior.hierarchical_s2_log_per);
+    ASSERT_EQ(after.hierarchical_anchor.size(),
+              before.prior.hierarchical_anchor.size());
+    for (std::size_t i = 0; i < after.hierarchical_anchor.size(); ++i)
+        EXPECT_EQ(after.hierarchical_anchor[i],
+                  before.prior.hierarchical_anchor[i]);
+    EXPECT_EQ(after.use_pc_lengthscale, before.prior.use_pc_lengthscale);
+    expectVectorXd(after.pc_lambda, before.prior.pc_lambda);
+}
+
+void expectPriorOraclesFinite(gpr::SexpatCF& cov,
+                              const Eigen::VectorXd& direction)
+{
+    EXPECT_TRUE(std::isfinite(cov.calculateLogPrior()));
+    EXPECT_TRUE(cov.calculateLogPriorGradient().allFinite());
+    EXPECT_TRUE(
+        std::isfinite(cov.calculateDirectionalLogPriorCurvature(direction)));
+    EXPECT_TRUE(std::isfinite(
+        cov.calculateDirectionalLogPriorCurvature(Eigen::VectorXd())));
+}
+
+void expectPriorOraclesThrowDomain(gpr::SexpatCF& cov,
+                                   const Eigen::VectorXd& direction)
+{
+    EXPECT_THROW(cov.calculateLogPrior(), std::domain_error);
+    EXPECT_THROW(cov.calculateLogPriorGradient(), std::domain_error);
+    EXPECT_THROW(cov.calculateDirectionalLogPriorCurvature(direction),
+                 std::domain_error);
+    EXPECT_THROW(cov.calculateDirectionalLogPriorCurvature(Eigen::VectorXd()),
+                 std::domain_error);
+}
+
 }  // namespace
 
 SexpAtTest::SexpAtTest()
@@ -1619,6 +1700,230 @@ TEST_F(SexpAtTest, evaluateCrossBlockGeometryKeepsSubEpsilonKernel)
     EXPECT_GT(out(0, 0), 0.0);
     EXPECT_LE(std::abs(out(0, 0)), DBL_EPSILON);
     EXPECT_NE(out(0, 0), 0.0);
+}
+
+TEST_F(SexpAtTest, refusedSettersLeaveKernelUnchanged)
+{
+    const double illegal_lengths[] = {-1.0, 0.0,
+                                      std::numeric_limits<double>::quiet_NaN(),
+                                      std::numeric_limits<double>::infinity(),
+                                      -std::numeric_limits<double>::infinity()};
+
+    for (const auto profile:
+         {gpr::GPModelProfile::CHEMGP, gpr::GPModelProfile::GPRD_ZBL}) {
+        SCOPED_TRACE(static_cast<int>(profile));
+        gpr::SexpatCF cov;
+        cov.setModelProfile(profile);
+        cov.setMagnSigma2(1.5);
+        gpr::PriorBase prior;
+        prior.setMu(0.0);
+        prior.setS2(1.0);
+        prior.setNu(20.0);
+        cov.setPriorParametersGaussian(prior);
+        cov.setPriorParametersSqrtt(prior);
+        ASSERT_EQ(cov.getLengthScaleRef().size(), 0);
+        const auto before = snapshotKernel(cov);
+        for (const double illegal: illegal_lengths) {
+            SCOPED_TRACE(illegal);
+            {
+                gpr::FieldMatrixd recycled(1, 1);
+                recycled(0, 0) = 1.25;
+            }
+            EXPECT_THROW(cov.setLengthScale(illegal), std::domain_error);
+            EXPECT_EQ(cov.getLengthScaleRef().size(), 0);
+            expectKernelUnchanged(cov, before);
+            expectPriorOraclesThrowDomain(cov, Eigen::Vector2d(0.5, 0.6));
+        }
+        EXPECT_NO_THROW(cov.setLengthScale(0.8));
+        ASSERT_EQ(cov.getLengthScaleRef().size(), 1);
+        EXPECT_DOUBLE_EQ(cov.getLengthScaleRef()(0, 0), 0.8);
+        expectPriorOraclesFinite(cov, Eigen::Vector2d(0.5, 0.6));
+
+        gpr::SexpatCF sized;
+        sized.setModelProfile(profile);
+        sized.setMagnSigma2(1.5);
+        sized.setPriorParametersGaussian(prior);
+        sized.setPriorParametersSqrtt(prior);
+        sized.getLengthScaleRef().resize(1, 1);
+        sized.setLengthScale(0.8);
+        const auto sized_before = snapshotKernel(sized);
+        for (const double illegal: illegal_lengths) {
+            SCOPED_TRACE(illegal);
+            EXPECT_THROW(sized.setLengthScale(illegal), std::domain_error);
+            EXPECT_EQ(sized.getLengthScaleRef().size(), 1);
+            EXPECT_DOUBLE_EQ(sized.getLengthScaleRef()(0, 0), 0.8);
+            expectKernelUnchanged(sized, sized_before);
+            expectPriorOraclesFinite(sized, Eigen::Vector2d(0.5, 0.6));
+        }
+        EXPECT_NO_THROW(sized.setLengthScale(0.8));
+        expectPriorOraclesFinite(sized, Eigen::Vector2d(0.5, 0.6));
+    }
+
+    {
+        gpr::SexpatCF cov;
+        cov.setModelProfile(gpr::GPModelProfile::EXTENDED);
+        cov.setMagnSigma2(1.5);
+        Eigen::VectorXd mu(1);
+        mu << 0.1;
+        cov.setHierarchicalPrior(mu, 0.5);
+        ASSERT_EQ(cov.getLengthScaleRef().size(), 0);
+        ASSERT_EQ(cov.priorState().hierarchical_mu_log.size(), 1);
+        const auto before = snapshotKernel(cov);
+        EXPECT_THROW(cov.setLengthScale(-1.0), std::domain_error);
+        EXPECT_EQ(cov.getLengthScaleRef().size(), 0);
+        expectKernelUnchanged(cov, before);
+        expectPriorOraclesFinite(cov, Eigen::VectorXd());
+        EXPECT_NO_THROW(cov.setLengthScale(0.8));
+        ASSERT_EQ(cov.getLengthScaleRef().size(), 1);
+        EXPECT_DOUBLE_EQ(cov.getLengthScaleRef()(0, 0), 0.8);
+        EXPECT_EQ(cov.priorState().hierarchical_mu_log.size(), 2);
+        expectPriorOraclesFinite(cov, Eigen::Vector2d(0.0, 1.0));
+    }
+
+    {
+        gpr::SexpatCF cov;
+        cov.setModelProfile(gpr::GPModelProfile::EXTENDED);
+        cov.getLengthScaleRef().resize(1, 1);
+        cov.setLengthScale(0.8);
+        cov.setMagnSigma2(1.5);
+        const auto before = snapshotKernel(cov);
+        Eigen::VectorXd mu(2);
+        mu << std::numeric_limits<double>::quiet_NaN(), 0.2;
+        EXPECT_THROW(cov.setHierarchicalPrior(mu, 0.5), std::invalid_argument);
+        expectKernelUnchanged(cov, before);
+        EXPECT_FALSE(cov.hasHierarchicalPrior());
+        EXPECT_THROW(cov.setPcLengthScalePrior(Eigen::VectorXd::Zero(1)),
+                     std::invalid_argument);
+        expectKernelUnchanged(cov, before);
+        EXPECT_FALSE(cov.hasPcLengthScalePrior());
+    }
+}
+
+TEST_F(SexpAtTest, emptyDirectionCurvatureRejectsIllegalActiveParameters)
+{
+    const double illegal_lengths[] = {-1.0, 0.0,
+                                      std::numeric_limits<double>::quiet_NaN(),
+                                      std::numeric_limits<double>::infinity(),
+                                      -std::numeric_limits<double>::infinity()};
+    const Eigen::VectorXd empty;
+
+    for (const auto profile:
+         {gpr::GPModelProfile::CHEMGP, gpr::GPModelProfile::GPRD_ZBL}) {
+        gpr::SexpatCF cov;
+        cov.setModelProfile(profile);
+        cov.getLengthScaleRef().resize(1, 1);
+        cov.setLengthScale(1.0);
+        cov.setMagnSigma2(1.5);
+        gpr::PriorBase prior;
+        prior.setMu(0.0);
+        prior.setS2(1.0);
+        prior.setNu(20.0);
+        cov.setPriorParametersGaussian(prior);
+        cov.setPriorParametersSqrtt(prior);
+        EXPECT_FALSE(cov.hasPcLengthScalePrior());
+        for (const double illegal: illegal_lengths) {
+            SCOPED_TRACE(illegal);
+            *(cov.getLengthScaleRef().data()) = illegal;
+            EXPECT_THROW(cov.calculateDirectionalLogPriorCurvature(empty),
+                         std::domain_error);
+        }
+        cov.setLengthScale(1.0);
+        cov.setMagnSigma2(0.0);
+        EXPECT_THROW(cov.calculateDirectionalLogPriorCurvature(empty),
+                     std::domain_error);
+    }
+
+    {
+        gpr::SexpatCF cov;
+        cov.setModelProfile(gpr::GPModelProfile::CHEMGP);
+        cov.getLengthScaleRef().resize(1, 1);
+        cov.setLengthScale(1.0);
+        cov.setMagnSigma2(1.5);
+        gpr::PriorBase off;
+        off.setMu(0.0);
+        off.setS2(0.0);
+        off.setNu(20.0);
+        cov.setPriorParametersGaussian(off);
+        cov.setPriorParametersSqrtt(off);
+        Eigen::VectorXd mu(2);
+        mu << 0.1, 0.2;
+        cov.setHierarchicalPrior(mu, 0.5);
+        cov.setHierarchicalAnchorMask(std::vector<char>{1});
+        EXPECT_FALSE(cov.hasPcLengthScalePrior());
+        for (const double illegal: illegal_lengths) {
+            *(cov.getLengthScaleRef().data()) = illegal;
+            EXPECT_THROW(cov.calculateDirectionalLogPriorCurvature(empty),
+                         std::domain_error);
+        }
+    }
+
+    {
+        gpr::SexpatCF cov;
+        cov.setModelProfile(gpr::GPModelProfile::EXTENDED);
+        cov.getLengthScaleRef().resize(1, 1);
+        cov.setLengthScale(1.0);
+        cov.setMagnSigma2(1.5);
+        Eigen::VectorXd mu(2);
+        mu << 0.1, 0.2;
+        cov.setHierarchicalPrior(mu, 0.5);
+        EXPECT_FALSE(cov.hasPcLengthScalePrior());
+        for (const double illegal: illegal_lengths) {
+            *(cov.getLengthScaleRef().data()) = illegal;
+            EXPECT_THROW(cov.calculateDirectionalLogPriorCurvature(empty),
+                         std::domain_error);
+        }
+        cov.setLengthScale(0.8);
+        const double illegal_magnitudes[] = {
+            0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+            std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity()};
+        for (const double magnitude: illegal_magnitudes) {
+            cov.setMagnSigma2(magnitude);
+            EXPECT_THROW(cov.calculateDirectionalLogPriorCurvature(empty),
+                         std::domain_error);
+        }
+    }
+}
+
+TEST_F(SexpAtTest, restorePriorStateRejectsNonFiniteHierarchicalMu)
+{
+    gpr::SexpatCF cov;
+    cov.setModelProfile(gpr::GPModelProfile::EXTENDED);
+    cov.getLengthScaleRef().resize(1, 1);
+    cov.setLengthScale(0.8);
+    cov.setMagnSigma2(1.5);
+    Eigen::VectorXd mu(2);
+    mu << 0.1, 0.2;
+    cov.setHierarchicalPrior(mu, 0.5);
+    const auto before = snapshotKernel(cov);
+    expectPriorOraclesFinite(cov, Eigen::Vector2d(0.0, 1.0));
+
+    const double bad[] = {std::numeric_limits<double>::quiet_NaN(),
+                          std::numeric_limits<double>::infinity(),
+                          -std::numeric_limits<double>::infinity()};
+    for (const double entry: bad) {
+        for (Eigen::Index slot = 0; slot < 2; ++slot) {
+            SCOPED_TRACE(entry);
+            SCOPED_TRACE(slot);
+            auto state = cov.priorState();
+            state.hierarchical_mu_log(slot) = entry;
+            EXPECT_THROW(cov.restorePriorState(std::move(state)),
+                         std::invalid_argument);
+            expectKernelUnchanged(cov, before);
+            expectPriorOraclesFinite(cov, Eigen::Vector2d(0.0, 1.0));
+        }
+    }
+
+    auto mismatched = cov.priorState();
+    mismatched.hierarchical_mu_log = Eigen::VectorXd::Constant(1, 0.1);
+    EXPECT_THROW(cov.restorePriorState(std::move(mismatched)),
+                 std::invalid_argument);
+    expectKernelUnchanged(cov, before);
+
+    auto round_trip = cov.priorState();
+    EXPECT_NO_THROW(cov.restorePriorState(std::move(round_trip)));
+    expectKernelUnchanged(cov, before);
+    expectPriorOraclesFinite(cov, Eigen::Vector2d(0.0, 1.0));
 }
 
 } /* namespace tests */

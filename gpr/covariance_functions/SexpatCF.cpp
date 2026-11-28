@@ -341,6 +341,42 @@ SexpatCF::~SexpatCF()
     clear();
 }
 
+void SexpatCF::rejectActivePriorDomains() const
+{
+    const auto& active_lengths = getLengthScaleRef();
+    if (usesClassicJointEnergyForcePrior(model_profile_)) {
+        rejectInvalidClassicMagnitudePrior(use_lognormal_magn_prior_,
+                                           prior_parameters_lognormal,
+                                           prior_parameters_sqrtt, magnSigma2);
+        const bool gaussian_lengths = prior_parameters_gaussian.getS2() > 0.0;
+        const bool anchors_ready =
+            use_hierarchical_prior_ &&
+            hierarchical_mu_log_.size() == 1 + active_lengths.size();
+        // A classic Gaussian length prior with no length is the same
+        // illegal point as a non-positive length: the value, gradient and
+        // curvature all refuse it.
+        if (gaussian_lengths && active_lengths.size() == 0)
+            rejectNonPositiveActiveLength(
+                std::numeric_limits<double>::quiet_NaN());
+        for (Eigen::Index i = 0; i < active_lengths.size(); ++i) {
+            const double s2 = hierarchicalPriorVariance(i + 1);
+            const bool active_anchor =
+                anchors_ready && hierarchicalAnchored(i) && s2 > 0.0;
+            if (active_anchor || gaussian_lengths)
+                rejectNonPositiveActiveLength(*(active_lengths.data() + i));
+        }
+        return;
+    }
+    if (!use_hierarchical_prior_) return;
+    const double s2_m = hierarchicalPriorVariance(0);
+    if (s2_m > 0.0) rejectNonPositiveHierarchicalMagnitude(magnSigma2);
+    for (Eigen::Index i = 0; i < active_lengths.size(); ++i) {
+        const double s2 = hierarchicalPriorVariance(i + 1);
+        if (!(s2 > 0.0)) continue;
+        rejectNonPositiveActiveLength(*(active_lengths.data() + i));
+    }
+}
+
 double SexpatCF::calculateLogPrior()
 {
     const auto& active_lengths = getLengthScaleRef();
@@ -349,6 +385,7 @@ double SexpatCF::calculateLogPrior()
                                    active_lengths.size());
     rejectConfiguredPcLengths(use_pc_lengthscale_prior_, pc_lambda_,
                               active_lengths);
+    rejectActivePriorDomains();
     const auto pc_log_prior = [&]() {
         if (!use_pc_lengthscale_prior_) return 0.0;
         if (pc_lambda_.size() != active_lengths.size())
@@ -481,6 +518,7 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
                                    num_length_scales);
     rejectConfiguredPcLengths(use_pc_lengthscale_prior_, pc_lambda_,
                               active_lengths);
+    rejectActivePriorDomains();
     const auto add_pc_gradient = [&](FieldMatrixd& gradient) {
         if (!use_pc_lengthscale_prior_) return;
         if (pc_lambda_.size() != num_length_scales)
@@ -2660,6 +2698,9 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
                                    active_lengths.size());
     rejectConfiguredPcLengths(use_pc_lengthscale_prior_, pc_lambda_,
                               active_lengths);
+    // Classic and hierarchical domain checks run before the empty-direction
+    // return, so a bad length or magnitude throws on that path too.
+    rejectActivePriorDomains();
     if (direction.size() == 0) return 0.0;
 
     const auto dirs = unpack_direction(*this, direction);

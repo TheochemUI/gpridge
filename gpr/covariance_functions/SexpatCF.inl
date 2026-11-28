@@ -24,7 +24,10 @@ inline void SexpatCF::setMagnSigma2(double value)
 inline void SexpatCF::setLengthScale(double value)
 {
     auto& lengths = getLengthScaleRef();
-    if (lengths.size() == 0) lengths.resize(1, 1);
+    // An empty matrix is one scalar length. The prior checks use that
+    // count, and nothing is resized until every check has passed.
+    const bool grow = lengths.size() == 0;
+    const Eigen::Index prospective = grow ? Eigen::Index{1} : lengths.size();
     // A configured length prior is only defined for a finite positive
     // length. Storing any other value makes the value, the gradient and
     // the curvature disagree, so the setter refuses it.
@@ -34,7 +37,7 @@ inline void SexpatCF::setLengthScale(double value)
             prior_parameters_gaussian.getS2() > 0.0)
             required = true;
         if (!required && use_hierarchical_prior_) {
-            for (Eigen::Index i = 0; i < lengths.size() && !required; ++i) {
+            for (Eigen::Index i = 0; i < prospective && !required; ++i) {
                 if (!(hierarchicalPriorVariance(i + 1) > 0.0)) continue;
                 required = usesClassicJointEnergyForcePrior(model_profile_)
                                ? hierarchicalAnchored(i)
@@ -46,6 +49,31 @@ inline void SexpatCF::setLengthScale(double value)
                 "length-scale prior requires a finite, positive length "
                 "scale");
     }
+    // Growing 0 -> 1 while a hierarchical prior is sized for zero lengths
+    // would make the packed mu one entry short. Extend it only for a
+    // positive finite length; any other value is refused first.
+    const bool extend_hierarchical_mu =
+        grow && use_hierarchical_prior_ && hierarchical_mu_log_.size() == 1;
+    if (grow && use_hierarchical_prior_) {
+        if (extend_hierarchical_mu) {
+            if (!(value > 0.0) || !std::isfinite(value))
+                throw std::domain_error(
+                    "length-scale prior requires a finite, positive length "
+                    "scale");
+        } else if (hierarchical_mu_log_.size() != 1 + prospective) {
+            throw std::invalid_argument(
+                "hierarchical prior mu length must be 1 + the active length "
+                "scale count");
+        }
+    }
+    Eigen::VectorXd grown_mu;
+    if (extend_hierarchical_mu) {
+        grown_mu = hierarchical_mu_log_;
+        grown_mu.conservativeResize(1 + prospective);
+        grown_mu(prospective) = numerics::log(value);
+    }
+    if (grow) lengths.resize(1, 1);
+    if (extend_hierarchical_mu) hierarchical_mu_log_ = std::move(grown_mu);
     lengths.setConstant(value);
     clearDistanceCache();
 }

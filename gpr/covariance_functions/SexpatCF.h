@@ -863,6 +863,17 @@ public:
     }
     void restorePriorState(PriorState state)
     {
+        // Same rejection as setHierarchicalPrior, before any member changes.
+        if (state.hierarchical_mu_log.size() > 0 &&
+            state.hierarchical_mu_log.size() != 1 + getLengthScaleRef().size())
+            throw std::invalid_argument(
+                "hierarchical prior mu length must be 1 + the active length "
+                "scale count");
+        for (Eigen::Index i = 0; i < state.hierarchical_mu_log.size(); ++i) {
+            if (!std::isfinite(state.hierarchical_mu_log(i)))
+                throw std::invalid_argument(
+                    "hierarchical prior mu must be finite");
+        }
         prior_parameters_gaussian.setParameters(state.gaussian);
         prior_parameters_sqrtt.setParameters(state.sqrtt);
         prior_parameters_lognormal.setParameters(state.lognormal);
@@ -925,6 +936,7 @@ private:
                                 FieldMatrixd& second) const;
     void noteManifoldGeometryRows(Eigen::Index left_rows,
                                   Eigen::Index right_rows) const noexcept;
+    void rejectActivePriorDomains() const;
     [[nodiscard]] FieldMatrixd inverseDistanceCovarianceBlock(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
