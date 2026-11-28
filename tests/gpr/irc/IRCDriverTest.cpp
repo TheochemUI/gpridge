@@ -6,6 +6,9 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <cstdlib>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "../../../gpr/irc/IRCDriver.h"
@@ -13,25 +16,26 @@
 namespace {
 
 // One-atom saddle E = -0.5 x^2 + 0.5 y^2 + 0.5 z^2. The IRC leaves
-// the origin along +/- x. The linear predictor underestimates the
-// energy drop (concave-down along the reaction coordinate), so the
-// trust ratio is > 1 and Extended must grow h.
+// the origin along +/- x.
 std::pair<double, Eigen::VectorXd> saddleEnergyGradient(
     const Eigen::VectorXd& positions)
 {
-    Eigen::VectorXd g(3);
-    g << -positions(0), positions(1), positions(2);
-    const double energy = -0.5 * positions(0) * positions(0) +
-                          0.5 * positions(1) * positions(1) +
-                          0.5 * positions(2) * positions(2);
+    Eigen::VectorXd g(positions.size());
+    g.setZero();
+    g(0) = -positions(0);
+    for (Eigen::Index i = 1; i < positions.size(); ++i)
+        g(i) = positions(i);
+    double energy = -0.5 * positions(0) * positions(0);
+    for (Eigen::Index i = 1; i < positions.size(); ++i)
+        energy += 0.5 * positions(i) * positions(i);
     return {energy, g};
 }
 
-gpr::irc::IRCResult runSaddleIrc(gpr::irc::IRCMethod method)
+gpr::irc::IRCResult runQuadratic(const Eigen::VectorXd& masses)
 {
     gpr::irc::IRCOptions options;
-    options.method = method;
-    options.direction = gpr::irc::IRCDirection::Forward;
+    options.method = gpr::irc::IRCMethod::Morokuma;
+    options.direction = gpr::irc::IRCDirection::Both;
     options.step_size = 0.1;
     options.max_step = 0.3;
     options.min_step = 0.01;
@@ -40,23 +44,39 @@ gpr::irc::IRCResult runSaddleIrc(gpr::irc::IRCMethod method)
     options.initial_displacement = 0.1;
     options.record_energy = true;
 
-    Eigen::VectorXd masses(1);
-    masses << 1.0;
     gpr::irc::IRCDriver driver(saddleEnergyGradient, masses, options);
-
-    Eigen::VectorXd saddle = Eigen::VectorXd::Zero(3);
-    Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(3, 3);
+    const Eigen::Index ndof = 3 * masses.size();
+    Eigen::VectorXd saddle = Eigen::VectorXd::Zero(ndof);
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Identity(ndof, ndof);
     hessian(0, 0) = -1.0;
-    hessian(1, 1) = 1.0;
-    hessian(2, 2) = 1.0;
     return driver.run(saddle, hessian);
 }
 
-double lastAbsX(const gpr::irc::IRCResult& result)
+void expectBranch(const gpr::irc::IRCBranch& branch, double cart_step,
+                  double sign)
 {
-    EXPECT_FALSE(result.forward.path.empty());
-    return std::abs(result.forward.path.back().positions(0));
+    ASSERT_EQ(branch.path.size(), 7u);
+    EXPECT_FALSE(branch.converged);
+    for (std::size_t i = 0; i < branch.path.size(); ++i) {
+        const double x = sign * cart_step * static_cast<double>(i);
+        EXPECT_NEAR(branch.path[i].positions(0), x, 1.0e-8);
+        EXPECT_NEAR(branch.path[i].energy, -0.5 * x * x, 1.0e-8);
+        EXPECT_NEAR(branch.path[i].cumulative_arc, 0.1 * static_cast<double>(i),
+                    1.0e-8);
+        for (Eigen::Index c = 1; c < branch.path[i].positions.size(); ++c)
+            EXPECT_NEAR(branch.path[i].positions(c), 0.0, 1.0e-8);
+    }
+    EXPECT_NEAR(branch.final_energy, branch.path.back().energy, 0.0);
 }
+
+struct RestoreLibrary {
+    std::string value;
+    bool had = false;
+    ~RestoreLibrary()
+    {
+        if (had) setenv("RGSADDLE_LIBRARY", value.c_str(), 1);
+    }
+};
 
 }  // namespace
 
@@ -77,16 +97,57 @@ TEST(IRCDriverTest, LinearModelPredictedReductionIsPositiveDownhill)
     EXPECT_GT(actual_reduction / pred_reduction, 0.75);
 }
 
-TEST(IRCDriverTest, MorokumaExtendedGrowsStepOnConcaveReactionCoordinate)
+TEST(IRCDriverTest, MissingRgsaddleThrows)
 {
-    const auto fixed = runSaddleIrc(gpr::irc::IRCMethod::Morokuma);
-    const auto extended = runSaddleIrc(gpr::irc::IRCMethod::MorokumaExtended);
+    const char* saved = std::getenv("RGSADDLE_LIBRARY");
+    RestoreLibrary restore;
+    restore.had = saved != nullptr;
+    if (saved != nullptr) restore.value = saved;
+    unsetenv("RGSADDLE_LIBRARY");
 
-    ASSERT_GE(fixed.forward.path.size(), 3u);
-    ASSERT_GE(extended.forward.path.size(), 3u);
-    EXPECT_GT(lastAbsX(extended), lastAbsX(fixed))
-        << "Extended must grow h on this surface; a pred_reduction < 0 "
-           "guard leaves it identical to fixed-h Morokuma.";
-    EXPECT_GT(extended.forward.path.back().cumulative_arc,
-              fixed.forward.path.back().cumulative_arc);
+    Eigen::VectorXd masses(1);
+    masses << 1.0;
+    gpr::irc::IRCDriver driver(saddleEnergyGradient, masses);
+    Eigen::VectorXd saddle = Eigen::VectorXd::Zero(3);
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Identity(3, 3);
+    hessian(0, 0) = -1.0;
+    try {
+        const gpr::irc::IRCResult result = driver.run(saddle, hessian);
+        FAIL() << "run returned a path of "
+               << result.forward.path.size() + result.reverse.path.size()
+               << " samples without rgsaddle";
+    } catch (const std::runtime_error& ex) {
+        const std::string message = ex.what();
+        EXPECT_NE(message.find("rgsaddle"), std::string::npos) << message;
+        EXPECT_NE(message.find("RGSADDLE_LIBRARY"), std::string::npos)
+            << message;
+        EXPECT_NE(message.find("does not fall back"), std::string::npos)
+            << message;
+    }
+}
+
+TEST(IRCDriverTest, UnitMassBothDirectionsFollowTheFixedMorokumaStep)
+{
+    Eigen::VectorXd masses(1);
+    masses << 1.0;
+    const gpr::irc::IRCResult result = runQuadratic(masses);
+    expectBranch(result.forward, 0.1, 1.0);
+    expectBranch(result.reverse, 0.1, -1.0);
+    EXPECT_NEAR(result.forward.path.back().energy,
+                result.reverse.path.back().energy, 1.0e-8);
+    EXPECT_GT(result.forward.gradient_evals, 0);
+    EXPECT_GT(result.reverse.gradient_evals, 0);
+}
+
+TEST(IRCDriverTest, HeavyMassBothDirectionsFollowTheMassWeightedStep)
+{
+    Eigen::VectorXd masses(2);
+    masses << 4.0, 1.0;
+    const gpr::irc::IRCResult result = runQuadratic(masses);
+    // sqrt(4) = 2, so a mass-weighted length of 0.1 is 0.05 A on atom 0.
+    expectBranch(result.forward, 0.05, 1.0);
+    expectBranch(result.reverse, 0.05, -1.0);
+    EXPECT_NEAR(result.forward.path[1].g_norm, 0.025, 1.0e-8);
+    EXPECT_NEAR(result.forward.path.back().energy,
+                result.reverse.path.back().energy, 1.0e-8);
 }

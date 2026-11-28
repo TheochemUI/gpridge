@@ -1,0 +1,1 @@
+The IRC driver steps with rgsaddle (`rgsaddle_irc_create`, `rgsaddle_irc_step`, `rgsaddle_irc_set_direction`) and throws if that runtime is not available. Morokuma and MorokumaExtended both use the library's fixed Morokuma step.
