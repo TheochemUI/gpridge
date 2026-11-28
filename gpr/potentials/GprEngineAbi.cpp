@@ -272,6 +272,9 @@ struct ResidualSession {
     bool stale = false;
     std::size_t training_window = 0;
     bool fixed_refits = false;
+    // The factor holds stored rows [fitted_first, fitted_rows). An append
+    // can only extend a factor that already starts at row 0.
+    std::size_t fitted_first = 0;
     std::size_t fitted_rows = 0;
     unsigned long long epoch = 0;
     void (*model_update)(void*, unsigned long long) = nullptr;
@@ -412,6 +415,30 @@ struct ResidualSession {
         atoms = new_atoms;
         model = new_model;
         embed_scale = scale;
+        return true;
+    }
+
+    // A full train on a different row span must not warm-start from the
+    // factor it is replacing. model_cfg already carries the Cholesky
+    // switch fixed refits asked for.
+    bool reset_cartesian_model(std::string& error_out)
+    {
+        if (atoms == nullptr) {
+            error_out = "gpr engine: Cartesian model has no atoms";
+            return false;
+        }
+        gpr_model_t new_model = gpr_model_create(GPR_MODEL_GP);
+        if (new_model == nullptr) {
+            error_out = gpr_last_error();
+            return false;
+        }
+        if (gpr_model_init(new_model, &model_cfg, atoms) != GPR_SUCCESS) {
+            error_out = gpr_last_error();
+            gpr_model_destroy(new_model);
+            return false;
+        }
+        if (model != nullptr) gpr_model_destroy(model);
+        model = new_model;
         return true;
     }
 
@@ -568,10 +595,16 @@ struct ResidualSession {
         if (!stale) return RGPOT_ENGINE_OK;
         const std::size_t total = rows_e.size();
         const std::size_t md = model_dof;
+        const std::size_t first = training_window > 0 && total > training_window
+                                      ? total - training_window
+                                      : 0;
         // An embedded session re-derives its coordinate map at every full
         // fit, so only a Cartesian posterior can be extended in place.
+        // Append only extends a factor that already holds [0, fitted_rows).
+        // A windowed factor starts later; opening the window trains the
+        // omitted prefix in full.
         if (fixed_refits && training_window == 0 && !embed_coords &&
-            fitted_rows > 0 && fitted_rows < total) {
+            fitted_first == 0 && fitted_rows > 0 && fitted_rows < total) {
             const std::size_t from = fitted_rows;
             const std::size_t n_new = total - from;
             int n_new_i = 0;
@@ -601,9 +634,10 @@ struct ResidualSession {
                 return RGPOT_ENGINE_ERR_EVAL;
             }
         }
-        const std::size_t first = training_window > 0 && total > training_window
-                                      ? total - training_window
-                                      : 0;
+        if (fixed_refits && !embed_coords && fitted_rows > 0 &&
+            fitted_first != first && !reset_cartesian_model(error_out)) {
+            return RGPOT_ENGINE_ERR_EVAL;
+        }
         const std::size_t n = total - first;
         if (embed_coords && total > 0) {
             double scale = 0.0;
@@ -636,6 +670,7 @@ struct ResidualSession {
         }
         ++stats.fits;
         ++epoch;
+        fitted_first = first;
         fitted_rows = total;
         stale = false;
         publish_model_update();

@@ -1975,6 +1975,222 @@ TEST(GprEngineResidualPrior,
     EXPECT_NE(windowed, all);
 }
 
+namespace {
+
+struct FixedWindowPosterior {
+    double energy = 0.0;
+    double variance = 0.0;
+    std::vector<double> force;
+    unsigned long long fits = 0;
+    unsigned long long fixed_appends = 0;
+    bool ok = false;
+};
+
+std::vector<unsigned char> dimerLearnHint(int from, int to)
+{
+    constexpr std::size_t d = 6;
+    RgpotEngineGprHint hint{};
+    hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    hint.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+    hint.n_points = to - from;
+    hint.n_coords = static_cast<long>(d);
+    std::vector<double> xs;
+    std::vector<double> es;
+    std::vector<double> gs;
+    for (int i = from; i < to; ++i) {
+        const std::vector<double> x = {0.0,           0.0,      0.0,
+                                       1.0 + 0.1 * i, 0.04 * i, 0.0};
+        double e = 0.0;
+        std::vector<double> g;
+        ljEnergyGradient(x.data(), e, g);
+        xs.insert(xs.end(), x.begin(), x.end());
+        es.push_back(e);
+        gs.insert(gs.end(), g.begin(), g.end());
+    }
+    std::vector<unsigned char> m(
+        sizeof(hint) + (xs.size() + es.size() + gs.size()) * sizeof(double));
+    std::memcpy(m.data(), &hint, sizeof(hint));
+    double* p = reinterpret_cast<double*>(m.data() + sizeof(hint));
+    std::copy(xs.begin(), xs.end(), p);
+    std::copy(es.begin(), es.end(), p + xs.size());
+    std::copy(gs.begin(), gs.end(), p + xs.size() + es.size());
+    return m;
+}
+
+std::vector<unsigned char> trainingHint(long window, int fixed)
+{
+    RgpotEngineGprHint hint{};
+    hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    hint.kind = RGPOT_ENGINE_GPR_HINT_SET_TRAINING;
+    hint.n_points = window;
+    hint.phase = fixed;
+    std::vector<unsigned char> m(sizeof(hint));
+    std::memcpy(m.data(), &hint, sizeof(hint));
+    return m;
+}
+
+std::vector<unsigned char> incorporateHint()
+{
+    RgpotEngineGprHint hint{};
+    hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    hint.kind = RGPOT_ENGINE_GPR_HINT_INCORPORATE;
+    std::vector<unsigned char> m(sizeof(hint));
+    std::memcpy(m.data(), &hint, sizeof(hint));
+    return m;
+}
+
+std::vector<unsigned char> dimerResidualConfig()
+{
+    constexpr std::size_t d = 6;
+    const std::vector<double> x_ts = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    std::vector<double> h_ts(d * d, 0.0);
+    for (std::size_t i = 0; i < d; ++i) {
+        h_ts[i * d + i] = static_cast<double>(i + 1);
+    }
+    return buildResidualConfig(2, x_ts, 0.0, h_ts, RGPOT_GPR_HILL_GP);
+}
+
+FixedWindowPosterior posteriorAfterFixedSteps(
+    const std::string& path, const std::vector<unsigned char>& cfg,
+    const std::vector<std::vector<unsigned char>>& steps)
+{
+    FixedWindowPosterior out;
+    constexpr std::size_t d = 6;
+    const double query[6] = {0.0, 0.0, 0.0, 1.7, 0.25, 0.0};
+    const int z[2] = {1, 1};
+    std::string err;
+    auto eng = pot::EnginePotential::open(path, cfg, err);
+    if (!eng) {
+        ADD_FAILURE() << err;
+        return out;
+    }
+    for (const auto& step: steps) {
+        if (eng->hint(step, err) != RGPOT_ENGINE_OK) {
+            ADD_FAILURE() << err;
+            return out;
+        }
+    }
+    RgpotEngineGprStats st{};
+    if (eng->gprStats(st) != RGPOT_ENGINE_OK) {
+        ADD_FAILURE() << "gpr stats";
+        return out;
+    }
+    out.fits = st.fits;
+    out.fixed_appends = st.fixed_appends;
+    if (eng->hint(phaseHint(RGPOT_GPR_PHASE_SURROGATE), err) !=
+        RGPOT_ENGINE_OK) {
+        ADD_FAILURE() << err;
+        return out;
+    }
+    out.force.assign(d, 0.0);
+    if (eng->force(2, query, z, nullptr, out.force.data(), &out.energy,
+                   &out.variance) != RGPOT_ENGINE_OK) {
+        ADD_FAILURE() << eng->lastError();
+        return out;
+    }
+    out.ok = true;
+    return out;
+}
+
+void expectPosteriorMatches(const FixedWindowPosterior& got,
+                            const FixedWindowPosterior& fresh)
+{
+    ASSERT_TRUE(got.ok);
+    ASSERT_TRUE(fresh.ok);
+    const auto near = [](double got_value, double fresh_value) {
+        const double tol = 16.0 * std::numeric_limits<double>::epsilon() *
+                           (1.0 + std::abs(fresh_value));
+        EXPECT_NEAR(got_value, fresh_value, tol);
+    };
+    near(got.energy, fresh.energy);
+    near(got.variance, fresh.variance);
+    ASSERT_EQ(got.force.size(), fresh.force.size());
+    for (std::size_t i = 0; i < got.force.size(); ++i) {
+        near(got.force[i], fresh.force[i]);
+    }
+}
+
+}  // namespace
+
+// SET_TRAINING window 2 phase 1, learn 4, fit, learn 2, then window 0 phase 1
+// and fit. The first factor holds only the last two of those four rows.
+// Opening the window with new rows pending must train every stored row, the
+// same posterior as one fresh fit on all six.
+TEST(GprEngineResidualPrior, OpeningAWindowedFixedFactorRetrainsEveryRow)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    const auto cfg = dimerResidualConfig();
+    const auto walked = posteriorAfterFixedSteps(
+        path, cfg,
+        {trainingHint(2, 1), dimerLearnHint(0, 4), incorporateHint(),
+         dimerLearnHint(4, 6), trainingHint(0, 1), incorporateHint()});
+    const auto fresh = posteriorAfterFixedSteps(
+        path, cfg,
+        {trainingHint(0, 1), dimerLearnHint(0, 6), incorporateHint()});
+    ASSERT_TRUE(walked.ok);
+    ASSERT_TRUE(fresh.ok);
+    EXPECT_EQ(walked.fits, 2u);
+    EXPECT_EQ(walked.fixed_appends, 0u);
+    EXPECT_EQ(fresh.fits, 1u);
+    EXPECT_EQ(fresh.fixed_appends, 0u);
+    expectPosteriorMatches(walked, fresh);
+}
+
+// A shrink (or any other non-zero window) full-retrains that suffix. Returning
+// to a zero window with new rows pending used to append those rows onto the
+// suffix and leave the omitted prefix out of the factor.
+TEST(GprEngineResidualPrior, ShrinkingThenOpeningRetrainsTheOmittedPrefix)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    const auto cfg = dimerResidualConfig();
+    const auto walked = posteriorAfterFixedSteps(
+        path, cfg,
+        {trainingHint(4, 1), dimerLearnHint(0, 6), incorporateHint(),
+         trainingHint(2, 1), incorporateHint(), dimerLearnHint(6, 8),
+         trainingHint(0, 1), incorporateHint()});
+    const auto fresh = posteriorAfterFixedSteps(
+        path, cfg,
+        {trainingHint(0, 1), dimerLearnHint(0, 8), incorporateHint()});
+    ASSERT_TRUE(walked.ok);
+    ASSERT_TRUE(fresh.ok);
+    EXPECT_EQ(walked.fits, 3u);
+    EXPECT_EQ(walked.fixed_appends, 0u);
+    expectPosteriorMatches(walked, fresh);
+}
+
+// Changing one positive window for another already refits that window. The
+// posterior is the fresh fit on the new suffix, with no fixed append.
+TEST(GprEngineResidualPrior, ChangingANonzeroWindowRefitsThatWindow)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    const auto cfg = dimerResidualConfig();
+    const auto walked = posteriorAfterFixedSteps(
+        path, cfg,
+        {trainingHint(4, 1), dimerLearnHint(0, 8), incorporateHint(),
+         trainingHint(3, 1), incorporateHint()});
+    const auto fresh = posteriorAfterFixedSteps(
+        path, cfg,
+        {trainingHint(3, 1), dimerLearnHint(0, 8), incorporateHint()});
+    ASSERT_TRUE(walked.ok);
+    ASSERT_TRUE(fresh.ok);
+    EXPECT_EQ(walked.fits, 2u);
+    EXPECT_EQ(walked.fixed_appends, 0u);
+    EXPECT_EQ(fresh.fixed_appends, 0u);
+    expectPosteriorMatches(walked, fresh);
+}
+
 // 6 * 3074457345618258603 = 2^64 + 2, so the product wraps to 2 on 64-bit
 // size_t. The buffers below are long enough for that wrapped product and the
 // energy length claims the original count, which is how the unchecked
