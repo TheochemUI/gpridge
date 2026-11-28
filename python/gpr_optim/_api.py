@@ -5,6 +5,7 @@
 """Core convenience functions for running GPR dimer searches."""
 
 import os
+import sys
 
 import numpy as np
 
@@ -356,15 +357,13 @@ def install_dimer_kernel(dimer, gp, init_data=None):
     A path loads that file. A fitted GaussianProcess is written and then
     loaded, so its hyperparameters move with its rows. An unfitted model
     with no path leaves the dimer's own kernel in place and does not ask
-    the dimer for a model. A file whose kernel does not match the dimer
-    raises.
+    the dimer for a model. A file whose kernel describes a different
+    search leaves that kernel in place too: the seed rows were already
+    given to the dimer, which is how the command-line search treats the
+    same file.
     """
     path = _file_path(gp)
-    fitted = (
-        gp is not None
-        and getattr(gp, "_is_fit", False)
-        and hasattr(gp, "save")
-    )
+    fitted = gp is not None and getattr(gp, "_is_fit", False) and hasattr(gp, "save")
     temporary = None
     if path is None and fitted:
         import tempfile
@@ -385,9 +384,21 @@ def install_dimer_kernel(dimer, gp, init_data=None):
         if model is None:
             return
         from gpr_optim._core import apply_saved_gp_state
+        from gpr_optim.errors import InternalError
 
-        apply_saved_gp_state(model, path)
-        dimer.preserve_seed_kernel()
+        try:
+            apply_saved_gp_state(model, path)
+        except InternalError as error:
+            # The same words the gpr binary prints. The rows are already
+            # on the dimer; only a matching kernel is preserved.
+            if (
+                str(error) != "saved GP kernel does not match this search; seed "
+                "observations were loaded"
+            ):
+                raise
+            print(str(error), file=sys.stderr)
+        else:
+            dimer.preserve_seed_kernel()
     finally:
         if temporary is not None:
             try:
