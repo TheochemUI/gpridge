@@ -18,11 +18,10 @@
 #include <sched.h>
 #endif
 
-// Packet width and fused multiply-adds would make every Eigen reduction
-// round by instruction set. meson.build passes EIGEN_DONT_VECTORIZE to each
-// library translation unit (eigen_policy_args).
-#ifdef EIGEN_VECTORIZE
-#error "the library builds Eigen with EIGEN_DONT_VECTORIZE"
+// The default build passes EIGEN_DONT_VECTORIZE and GPR_SCALAR_EIGEN,
+// matching develop. -Dscalar_eigen=false leaves Eigen vectorized.
+#if defined(GPR_SCALAR_EIGEN) && defined(EIGEN_VECTORIZE)
+#error "scalar_eigen builds Eigen with EIGEN_DONT_VECTORIZE"
 #endif
 
 #ifdef GPR_HAVE_OPENBLAS

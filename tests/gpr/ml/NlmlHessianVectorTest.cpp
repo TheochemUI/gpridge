@@ -1016,3 +1016,104 @@ TEST(NlmlHessianVector, ChartStationarityCheckTakesTheProductWithLearnedNoise)
     EXPECT_EQ(product.model.lastStationarityModel(), 6);
     EXPECT_TRUE(std::isfinite(shift));
 }
+
+TEST(NlmlHessianVector, LearnedLikelihoodNoiseIsNotALengthScale)
+{
+    // log(sigma2) is packed after the covariance parameters. With those
+    // held, a full-weight MAP fit stays at the noise that minimizes the
+    // marginal likelihood. The length-scale prior is centered at 1 and
+    // does not apply to the noise.
+    ChartFixture fixed;
+    buildChartFixture(fixed, true);
+    for (Eigen::Index row = 0; row < fixed.observation.R.rows(); ++row) {
+        const double bond = fixed.observation.R(row, 3) - 1.0;
+        const double wobble = 1.0e-3 * ((row % 2 == 0) ? 1.0 : -1.0);
+        fixed.observation.E(row, 0) =
+            2.0 * bond * bond + 3.0 * bond * bond * bond + wobble;
+        const double slope = 4.0 * bond + 9.0 * bond * bond;
+        fixed.observation.G.row(row).setZero();
+        fixed.observation.G(row, 0) = -slope;
+        fixed.observation.G(row, 3) = slope;
+    }
+    aux::AuxiliaryFunctionality aux;
+    aux.assembleMatrixOfRepetitiveCoordinates(fixed.observation.R, fixed.x,
+                                              fixed.x_ind);
+    aux.assembleVectorFromEnergyAndGradient(fixed.observation, fixed.y);
+    const double rms =
+        std::sqrt(fixed.y.squaredNorm() / static_cast<double>(fixed.y.size()));
+    ASSERT_GT(rms, 0.0);
+    fixed.y /= rms;
+    fixed.observation.E /= rms;
+    fixed.observation.G /= rms;
+
+    gpr::GPRSetup setup;
+    setup.sigma2 = 0.05;
+    setup.jitter_sigma2 = 0.0;
+    setup.map_prior_weight_mode = gpr::MapPriorWeightMode::Full;
+    setup.optimization_alg = SCG_opt;
+    fixed.model.setParameters(setup);
+    fixed.model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    fixed.model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    fixed.model.getLikGaussian().setOptimizeSigma2(true);
+    fixed.model.setSubsetFailureEscalation(false);
+    fixed.model.setOptimizationSubsetHistory(8);
+
+    const Eigen::VectorXd kernel =
+        fixed.model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(kernel.size(), 2);
+    const auto marginal = [&](double log_noise) {
+        Eigen::VectorXd theta(kernel.size() + 1);
+        theta.head(kernel.size()) = kernel;
+        theta(kernel.size()) = log_noise;
+        return chartEnergyAt(fixed, theta);
+    };
+    double best_log_noise = std::log(1.0e-2);
+    double best_energy = std::numeric_limits<double>::infinity();
+    const auto consider = [&](double log_noise) {
+        const double energy = marginal(log_noise);
+        if (std::isfinite(energy) && energy < best_energy) {
+            best_energy = energy;
+            best_log_noise = log_noise;
+        }
+    };
+    for (int i = 0; i <= 64; ++i) {
+        consider(std::log(1.0e-6) + (std::log(1.0e1) - std::log(1.0e-6)) *
+                                        static_cast<double>(i) / 64.0);
+    }
+    for (int i = -16; i <= 16; ++i)
+        consider(best_log_noise + 0.015 * i);
+    ASSERT_TRUE(std::isfinite(best_energy));
+
+    Eigen::VectorXd start(kernel.size() + 1);
+    start.head(kernel.size()) = kernel;
+    start(kernel.size()) = best_log_noise;
+    fixed.model.setParameters(start);
+    std::vector<bool> mask(static_cast<std::size_t>(start.size()), false);
+    mask.back() = true;
+    fixed.model.setHyperparameterActiveMaskForTesting(mask);
+    fixed.model.setScgMaxIterationsForTesting(80);
+    fixed.model.optimize(fixed.observation);
+
+    const Eigen::VectorXd fitted_kernel =
+        fixed.model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(fitted_kernel.size(), kernel.size());
+    EXPECT_LT((fitted_kernel - kernel).cwiseAbs().maxCoeff(), 1.0e-8);
+    ASSERT_FALSE(fixed.model.failedOptim()) << fixed.model.lastFitStopReason();
+    const double fitted_noise = fixed.model.getLikGaussian().getSigma2();
+    ASSERT_GT(fitted_noise, 0.0);
+    const double log_fitted = std::log(fitted_noise);
+    const auto marginal_at = [&](double log_noise) {
+        Eigen::VectorXd theta(fitted_kernel.size() + 1);
+        theta.head(fitted_kernel.size()) = fitted_kernel;
+        theta(fitted_kernel.size()) = log_noise;
+        return chartEnergyAt(fixed, theta);
+    };
+    const double h = 1.0e-4;
+    const double noise_gradient =
+        (marginal_at(log_fitted + h) - marginal_at(log_fitted - h)) / (2.0 * h);
+    // The fit reports a stationary MAP point. With no length-scale prior on
+    // log(sigma2), that stationarity is the marginal likelihood's.
+    EXPECT_LT(std::abs(noise_gradient), 0.05)
+        << "log_noise " << log_fitted << " gradient " << noise_gradient
+        << " marginal " << best_log_noise;
+}

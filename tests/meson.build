@@ -1,6 +1,28 @@
 test_args = gpr_optim_args
 test_deps = gpr_optim_deps
 
+# Same include paths and architecture flags as the library, and none of its
+# -D configuration macros. Eigen alignment follows -march; the public class
+# layout must not follow GPR_LINALG_KOKKOS / USE_RGMIN / the other macros.
+public_layout_args = [
+    '-include',
+    meson.current_source_dir() / 'gpr/public_layout_strip.h',
+]
+foreach _layout_arg : gpr_optim_args
+    if _layout_arg.startswith('-march=') or _layout_arg.startswith('-m')
+        public_layout_args += _layout_arg
+    endif
+endforeach
+public_layout_consumer = executable(
+    'test_public_layout_consumer',
+    'gpr/PublicLayoutConsumerTest.cpp',
+    include_directories: gpr_optim_incdirs,
+    cpp_args: public_layout_args,
+    link_with: libgpr_optim,
+    dependencies: gpr_optim_deps,
+    link_language: 'cpp',
+)
+
 # Set up test environment so transitive shared library deps (e.g. HDF5 from
 # conda/pixi) are found at runtime. RUNPATH on the test executable does not
 # propagate to libraries it loads, so we need LD_LIBRARY_PATH.
@@ -127,6 +149,13 @@ endif
 # dominated by its products and eigensolves take minutes there, not seconds.
 unoptimized_build = get_option('optimization') in ['0', 'plain']
 
+test(
+    'test_public_layout_consumer',
+    public_layout_consumer,
+    suite: 'gp',
+    env: test_env,
+    timeout: 60,
+)
 pair_directional_test = executable(
     'test_pair_local_directional',
     'gpr/covariance_functions/PairLocalDirectionalTest.cpp',
@@ -565,12 +594,16 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 # The signal-variance floor replaces a sub-noise robust spread, including
 # the few-ulp split of symmetry-equivalent endpoints, with the plain
 # variance. On this adatom hop that search is GP-OIE 22 and OCINEB 31.
-# ScaLAPACK's tile order rounds the same factor differently, so its
-# band parts and takes 23 and 26. Scalar Eigen's summation order replaces
-# packet order inside the band; test_gp_neb_invariance checks the count
-# at every simd_baseline.
+# ScaLAPACK's tile order rounds the same factor differently, so its band
+# parts and takes 23 and 26. Kokkos counts are measured on the Serial and
+# OpenMP host spaces, where the factor and solves run the Eigen kernels in
+# place and give the Eigen bits, so Kokkos shares the Eigen count. Scalar
+# Eigen's summation order replaces packet order inside the band;
+# test_gp_neb_invariance checks the count at every simd_baseline.
+# -Dscalar_eigen=false is the vectorized opt-in and is not this contract.
 gp_neb_pins = {
     'eigen': {'gp_oie': 22, 'ocineb': 31},
+    'kokkos': {'gp_oie': 22, 'ocineb': 31},
     'scalapack': {'gp_oie': 23, 'ocineb': 26},
 }
 gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])
@@ -998,6 +1031,29 @@ test(
         meson.project_source_root() / 'abi' / 'gpr_optim_c.symbols',
         libgpr_optim,
         find_program('nm').full_path(),
+    ],
+)
+
+# Every Kokkos copy in the library goes through audited_deep_copy, so the
+# transfer pins cannot read zero for a copy that bypassed the audit. The
+# second test feeds the checker raw copies and requires it to refuse them.
+test(
+    'test_kokkos_deep_copy_audited',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_kokkos_deep_copy.py',
+        meson.project_source_root(),
+    ],
+)
+test(
+    'test_kokkos_deep_copy_bypass_caught',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_kokkos_deep_copy.py',
+        meson.project_source_root(),
+        '--expect',
+        '3',
+        'tests/data/kokkos_deep_copy_bypass/bypass.cpp',
     ],
 )
 
@@ -1574,6 +1630,10 @@ if linalg_backend == 'kokkos'
             'test_environment_kokkos_assembly',
             files('gpr/covariance_functions/EnvironmentKokkosAssemblyTest.cpp'),
         ],
+        [
+            'test_kokkos_host_factor',
+            files('gpr/ml/gp/KokkosHostFactorTest.cpp'),
+        ],
     ]
     kokkos_lifetime_source = files('gpr/linalg/KokkosLifetimeProbe.cpp')
     kokkos_lifetime_deps = [gpr_optim_dep]
@@ -1649,11 +1709,41 @@ if linalg_backend == 'kokkos'
         cuda_args: gpr_optim_cuda_args,
         link_language: 'cpp',
     )
+    test('test_kokkos_posterior', kokkos_posterior_test, env: test_env, timeout: 120)
+    # glibc fills recycled allocations with this byte, so a refreshed
+    # target view that was freed cannot reproduce the host objective.
+    malloc_perturb_env = environment(test_thread_env)
+    malloc_perturb_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+    malloc_perturb_env.set('MALLOC_PERTURB_', '165')
+    if conda_prefix != ''
+        malloc_perturb_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+    endif
+    if compiler_runtime_dir != ''
+        malloc_perturb_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+    endif
     test(
-        'test_kokkos_posterior',
+        'test_kokkos_posterior_malloc_perturb',
         kokkos_posterior_test,
+        args: [
+            '--gtest_filter=KokkosMolecularPosterior.RefreshedTargetsSurviveTheNextCondition',
+        ],
+        env: malloc_perturb_env,
+        timeout: 60,
+    )
+    kokkos_resident_operation = executable(
+        'test_kokkos_resident_operation',
+        files('gpr/linalg/KokkosResidentOperationTest.cpp'),
+        dependencies: kokkos_lifetime_deps + [tile_gtest],
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        link_language: 'cpp',
+    )
+    test(
+        'test_kokkos_resident_operation',
+        kokkos_resident_operation,
         env: test_env,
-        timeout: 120,
+        timeout: 300,
     )
 endif
 

@@ -171,7 +171,20 @@ int main()
         const double cancellation_bound =
             kCancellationUlps * std::numeric_limits<double>::epsilon() *
             local_scale;
-        cancel_ok = ran && cancellation_bound > 0.0 && posterior(0, 0) < 0.0 &&
+        const double ulp =
+            std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
+        Eigen::MatrixXd legacy = prior;
+        legacy(0, 0) -= projected_term;
+        if (complement_weight > 0.0) legacy(0, 0) -= complement_term;
+        const bool bitwise_legacy =
+            ran &&
+            std::memcmp(posterior.data(), legacy.data(), sizeof(double)) == 0;
+        // Exact cancellation is a valid in-range result. A negative residue
+        // stays, matches the legacy subtraction, and remains inside both the
+        // column-norm ulps and the local subtraction bound.
+        cancel_ok = ran && bitwise_legacy && cancellation_bound > 0.0 &&
+                    posterior(0, 0) <= 0.0 &&
+                    posterior(0, 0) >= -static_cast<double>(psi.rows()) * ulp &&
                     posterior(0, 0) >= -cancellation_bound;
         const double ratio =
             cancellation_bound > 0.0

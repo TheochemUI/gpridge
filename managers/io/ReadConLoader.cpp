@@ -242,7 +242,8 @@ std::array<double, 9> cellMatrixFromLengthsAndAngles(
     // An angle that compares equal to 90 is an exact zero cosine, so
     // the 25 A Baker box stays the diagonal cellIsVacuumBox recognises.
     mi_cell box{};
-    if (minimage_cell_from_con_box_exact(cell.data(), angles.data(), &box) != 0) {
+    if (minimage_cell_from_con_box_exact(cell.data(), angles.data(), &box) !=
+        0) {
         const char* msg = minimage_last_error();
         throw std::invalid_argument(msg ? std::string(msg)
                                         : "minimage: con box failed");
