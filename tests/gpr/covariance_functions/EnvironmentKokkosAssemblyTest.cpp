@@ -6,17 +6,17 @@
 // items run one after another on the host. Each work item has one writer per
 // entry and a fixed summation order, so on one device the scheduling and the
 // chunking cannot change a bit; a GPU against the host agrees to rounding,
-// since its compiler contracts multiply-add pairs. The functors are shared by the host
-// and the device, so that comparison cannot see an error in them; the blocks
-// are also compared with a reference that restates the kernel from its
+// since its compiler contracts multiply-add pairs. The functors are shared by
+// the host and the device, so that comparison cannot see an error in them; the
+// blocks are also compared with a reference that restates the kernel from its
 // definition, with plain loops and none of the functors.
 
-#include <limits>
 #include <gtest/gtest.h>
 
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "../../../gpr/covariance_functions/EnvironmentKokkosAssembly.h"

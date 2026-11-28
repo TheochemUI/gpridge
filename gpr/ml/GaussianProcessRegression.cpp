@@ -213,6 +213,9 @@ GaussianProcessRegression::GaussianProcessRegression(
 }
 
 #ifdef USE_RGMIN
+static_assert(RGMIN_LBFGS == 3,
+              "rgmin_method_ stores RGMIN_LBFGS as the integer 3");
+
 namespace {
 
 // Newton or RFO selects the dense NLML Hessian only while RGMIN_OPT is
@@ -259,7 +262,7 @@ void GaussianProcessRegression::setRgminExactNewton(bool enabled) noexcept
     } else if (rgmin_method_ == RGMIN_NEWTON || rgmin_method_ == RGMIN_RFO) {
         rgmin_method_ = RGMIN_LBFGS;
     }
-    publishOwnedExactNewton(rgmin_method_);
+    publishOwnedExactNewton(static_cast<rgmin_method_t>(rgmin_method_));
 }
 #endif
 
@@ -293,12 +296,12 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
         const rgmin_method_t method =
             mode == HyperparameterOptimizationMode::RGMIN_OPT &&
                     rgmin_method_set_
-                ? rgmin_method_
+                ? static_cast<rgmin_method_t>(rgmin_method_)
                 : RGMIN_LBFGS;
         publishOwnedExactNewton(method);
     } else {
         optimizer_state_->optimizer.emplace<funcmin::RgminScg>();
-        publishOwnedExactNewton(rgmin_method_);
+        publishOwnedExactNewton(static_cast<rgmin_method_t>(rgmin_method_));
     }
 #else
     if (mode == HyperparameterOptimizationMode::MAP_LBFGS) {

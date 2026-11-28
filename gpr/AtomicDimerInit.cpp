@@ -62,7 +62,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     last_certificate_force_target_ = std::numeric_limits<double>::infinity();
     curvature_requires_full_refit_ = false;
 #ifdef USE_RGMIN
-    rgmin_trans_.forget();
+    if (rgmin_trans_) rgmin_trans_->forget();
 #endif
     preserve_seed_kernel_ = false;
 

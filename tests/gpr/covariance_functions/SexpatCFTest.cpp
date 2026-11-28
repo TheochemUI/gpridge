@@ -1217,6 +1217,33 @@ TEST_F(SexpAtTest, SharedKernelEntriesDoNotDependOnTheBlockShape)
     }
 }
 
+TEST_F(SexpAtTest, SharedKernelExpIsIndependentOfOffsetAndLength)
+{
+    // At -march=x86-64-v3, Eigen's packet exp and the scalar tail differ by
+    // 1 ulp on this input (0x1.e978807f10232p-1 versus ...233p-1). The same
+    // distance must therefore round the same way at every offset and length.
+    sexpat.setConfInfo(conf_info);
+    sexpat.getLengthScaleRef().resize(1, 1);
+    sexpat.getLengthScaleRef()(0, 0) = 1.0;
+    const auto theta = logTheta(1.0, {1.0});
+    const double distance = 0x1.70a3d70a3d70ap-4;
+    const auto at = [&](Eigen::Index n, Eigen::Index index) {
+        std::vector<gpr::FieldMatrixd> distances(1);
+        distances[0] = gpr::FieldMatrixd::Zero(n, 1);
+        distances[0](index, 0) = distance;
+        gpr::FieldMatrixd kernel;
+        EXPECT_TRUE(sexpat.buildSharedKernel(distances, theta, kernel));
+        return kernel(index, 0);
+    };
+    const double reference = at(8, 0);
+    EXPECT_EQ(at(1, 0), reference);
+    EXPECT_EQ(at(5, 0), reference);
+    EXPECT_EQ(at(5, 4), reference);
+    EXPECT_EQ(at(8, 7), reference);
+    EXPECT_EQ(at(9, 8), reference);
+    EXPECT_EQ(at(3, 2), reference);
+}
+
 TEST_F(SexpAtTest, SelectedGeometryGradientsRetainTheFullKernel)
 {
     sexpat.setConfInfo(conf_info);

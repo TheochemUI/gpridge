@@ -121,7 +121,9 @@ jobs:
       - name: Configure the reference and the candidate build
         run: |
           # The features of the c-cpp build, whose GP-NEB counts the tests
-          # pin: rgmin and anneal fit the GP hyperparameters.
+          # pin: rgmin and anneal fit the GP hyperparameters. scalar_eigen
+          # stays at its default (true), so both builds keep Eigen
+          # unvectorized and the digests below are comparable bit for bit.
           common="--buildtype=release -Ddo_install=false -Dwith_tests=true \
             -Duse_anneal=enabled -Duse_hdf5=false"
           meson setup build-reference $common \

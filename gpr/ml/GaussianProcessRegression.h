@@ -54,6 +54,7 @@
 #include "gp/PairLocalKernel.h"
 #include "gp/RigidNullDeflation.h"
 #include "gpr/Enums.h"
+#include "gpr/PublicLayout.h"
 #include "gpr/linalg/BackendContext.h"
 #include "gpr/linalg/linop/CovarianceSolver.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -78,8 +79,9 @@ template <class Inner>
 struct TiedLengthScaleObjective;
 }
 namespace linalg {
+class KokkosFactor;
 class KokkosMolecularPosterior;
-}
+}  // namespace linalg
 class AtomicInducingPosterior;
 class KernelOperator;
 class LaplaceINLA;  // out-param of fitLaplaceFromScratch (impl in cpp)
@@ -2238,6 +2240,8 @@ public:
     {
         return hyperparameter_optimization_mode_;
     }
+    friend PublicLayoutBytes libraryPublicLayout();
+    friend PublicLayoutBytes consumerPublicLayout();
 #ifdef USE_RGMIN
     /// Solver for HyperparameterOptimizationMode::RGMIN_OPT. Applies to
     /// the next mode selection as well as the live optimizer, so order
@@ -2247,7 +2251,7 @@ public:
     void setRgminMethod(rgmin_method_t m) noexcept;
     [[nodiscard]] rgmin_method_t rgminMethod() const noexcept
     {
-        return rgmin_method_;
+        return static_cast<rgmin_method_t>(rgmin_method_);
     }
     /// Compatibility switch for exact-Newton RFO. Disabling it also returns
     /// a Newton or RFO method selection to L-BFGS.
@@ -2555,10 +2559,10 @@ public:
         wall_clock_limit_ = std::move(limit);
         scg_opt_settings.common.stop_requested =
             wall_clock_limit_
-                ? std::function<bool()>(
-                      [limit = wall_clock_limit_, execution = backend_context_] {
-                          return optimizationDeadlineReached(limit, execution);
-                      })
+                ? std::function<bool()>([limit = wall_clock_limit_,
+                                         execution = backend_context_] {
+                      return optimizationDeadlineReached(limit, execution);
+                  })
                 : std::function<bool()>{};
     }
     /// Collective on the model's process group for distributed fitters.
@@ -2738,6 +2742,17 @@ public:
     {
 #ifdef GPR_LINALG_KOKKOS
         return hasDevicePosterior();
+#else
+        return false;
+#endif
+    }
+    /// True while a Kokkos copy of the training factor is retained beside L.
+    /// Host execution memory keeps the single Eigen factor and leaves this
+    /// false. Device memory retains the copy.
+    [[nodiscard]] bool residentTrainingFactorRetainedForTesting() const noexcept
+    {
+#ifdef GPR_LINALG_KOKKOS
+        return static_cast<bool>(resident_training_factor_);
 #else
         return false;
 #endif
@@ -5265,10 +5280,14 @@ private:
         HyperparameterOptimizationMode mode) noexcept;
 #ifdef USE_RGMIN
     void publishOwnedExactNewton(rgmin_method_t method) noexcept;
-    rgmin_method_t rgmin_method_ = RGMIN_LBFGS;
+#endif
+    // RGMIN_LBFGS is 3 (rgmin.h). Stored as int so this header does not
+    // include rgmin.h and the member exists in builds that do not link rgmin.
+    // rgmin_exact_newton_ is the mode-owned exact-Newton flag. It is stored
+    // in every build so the class layout does not depend on USE_RGMIN.
+    int rgmin_method_ = 3;
     bool rgmin_method_set_ = false;
     bool rgmin_exact_newton_ = false;
-#endif
     int variance_subset_configurations_ = 0;
     std::uint64_t variance_subset_epoch_ = 0;
     std::vector<int> variance_subset_ids_;
@@ -5304,13 +5323,10 @@ protected:
     /// backend, on the current factor L.
     [[nodiscard]] linalg::linop::DenseCholeskySolver trainingSolver() const
     {
-#ifdef GPR_LINALG_KOKKOS
         return {backend(), L, &dense_results_, resident_training_factor_};
-#else
-        return {backend(), L, &dense_results_};
-#endif
     }
     void retainTrainingCholeskyFactor();
+    void releaseTrainingKokkosFactor();
     void clearTrainingCholeskyFactor();
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
@@ -5433,7 +5449,8 @@ private:
 protected:
     bool use_precision_ = false;
     mutable linalg::linop::DenseResultCache dense_results_;
-#ifdef GPR_LINALG_KOKKOS
+    // Always present. A non-Kokkos build leaves both pointers empty; the
+    // method definitions live in DevicePosterior.cpp under GPR_LINALG_KOKKOS.
     std::shared_ptr<const linalg::KokkosFactor> resident_training_factor_;
     std::shared_ptr<linalg::KokkosMolecularPosterior> device_posterior_;
     bool device_targets_placeholder_ = false;
@@ -5447,7 +5464,6 @@ protected:
     void refreshDeviceVarianceCalibration();
     void materializeDeviceFactor() const;
     void materializeDeviceAlpha() const;
-#endif
     std::size_t gradient_replicated_inverse_entries_for_testing_ = 0;
     struct KrylovObjectiveState {
         ObjectivePlan plan;
@@ -5477,7 +5493,7 @@ protected:
     /// Kernel, constant and likelihood parameters the objective was
     /// evaluated at, to tie a gradient call to it.
     [[nodiscard]] Eigen::VectorXd objectiveParameterStamp() const;
-    EigenMatrix C;      // Auxiliary matrix
+    EigenMatrix C;  // Auxiliary matrix
     mutable EigenMatrix
         L;              // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;  // Auxiliary vector

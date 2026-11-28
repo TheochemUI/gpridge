@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "KokkosAuditedCopy.h"
 #include "KokkosPow2Scale.h"
 
 namespace gpr::linalg::detail {
@@ -315,7 +316,7 @@ public:
                 Kokkos::View<scalar_type*, Kokkos::HostSpace,
                              Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
             host_unmanaged host_view(host_stats, 2);
-            Kokkos::deep_copy(exec_, host_view, stats);
+            audited_deep_copy(exec_, host_view, stats, CopyRole::ToHost);
             if (counters_)
                 counters_->scalar_device_to_host_bytes +=
                     2 * sizeof(scalar_type);
@@ -360,7 +361,7 @@ public:
         }
         const std::size_t n = covariance.extent(0);
         vector_type variance("resident_gp_constant_noise", n);
-        Kokkos::deep_copy(exec_, variance, noise_variance);
+        audited_deep_copy(exec_, variance, noise_variance);
         return condition(covariance, targets, const_vector_type(variance),
                          constant_vector, jitter);
     }
@@ -377,7 +378,7 @@ public:
         Kokkos::View<scalar_type*, Kokkos::HostSpace,
                      Kokkos::MemoryTraits<Kokkos::Unmanaged>>
             host(result.data(), 2);
-        Kokkos::deep_copy(exec_, host, stats);
+        audited_deep_copy(exec_, host, stats, CopyRole::ToHost);
         exec_.fence("gpr resident objective report");
         if (counters_)
             counters_->scalar_device_to_host_bytes += 2 * sizeof(scalar_type);
@@ -406,11 +407,14 @@ public:
         exec_.fence("gpr prepare resident border");
         matrix_type projected("resident_gp_projected_border", old, extra);
         matrix_type schur("resident_gp_schur", extra, extra);
-        Kokkos::deep_copy(exec_, projected, cross);
-        Kokkos::deep_copy(exec_, schur, diagonal);
+        audited_deep_copy(exec_, projected, cross, CopyRole::Internal);
+        audited_deep_copy(exec_, schur, diagonal, CopyRole::Internal);
         solve_lower_(exec_, state_->factor, projected, false);
-        KokkosBlas::gemm(exec_, "T", "N", scalar_type(-1), projected, projected,
-                         scalar_type(1), schur);
+        {
+            const KokkosCopyScope kernels(KokkosCopyContext::ThirdParty);
+            KokkosBlas::gemm(exec_, "T", "N", scalar_type(-1), projected,
+                             projected, scalar_type(1), schur);
+        }
         KokkosDensePosterior border(exec_, factorize_, solve_lower_, counters_);
         vector_type zero("resident_gp_border_zero", extra);
         const scalar_type accepted =
@@ -525,7 +529,7 @@ public:
         state_->variance = vector_type("resident_gp_predict_variance", q);
 
         const auto rhs = state_->rhs;
-        Kokkos::deep_copy(exec_, rhs, cross_covariance);
+        audited_deep_copy(exec_, rhs, cross_covariance, CopyRole::Internal);
         solve_lower_(exec_, state_->factor, rhs, false);
 
         const auto alpha = state_->alpha;
@@ -658,7 +662,7 @@ public:
         const Kokkos::View<scalar_type*, device_type>& stats)
     {
         if (n == 0) {
-            Kokkos::deep_copy(exec_, stats, scalar_type(0));
+            audited_deep_copy(exec_, stats, scalar_type(0));
             return;
         }
         constexpr std::size_t kTile = 256;
@@ -755,8 +759,6 @@ private:
             Kokkos::View<int, device_type>("resident_gp_status_workspace");
     }
 
-
-
     template <class DeviceScalarView, class HostScalar>
     void copy_scalar_to_host(const DeviceScalarView& source,
                              HostScalar& destination)
@@ -765,7 +767,7 @@ private:
             Kokkos::View<HostScalar, Kokkos::HostSpace,
                          Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
         host_scalar_view host_view(&destination);
-        Kokkos::deep_copy(exec_, host_view, source);
+        audited_deep_copy(exec_, host_view, source, CopyRole::ToHost);
         if (counters_)
             counters_->scalar_device_to_host_bytes += sizeof(HostScalar);
         exec_.fence("resident_gp_scalar_validation");

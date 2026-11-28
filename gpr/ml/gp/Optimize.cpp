@@ -2367,12 +2367,19 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         return old_parameters_cf;
     }
 
+    // Learned log(sigma2) is appended after the covariance parameters.
+    // The signal anchor and the length-scale prior must not treat it as
+    // another length scale.
+    const Eigen::VectorXd kernel_parameters =
+        parameters_cf.head(covariance_parameter_count);
     funcmin::MapObjectiveConfig map_objective_config =
         funcmin::makeMapObjectiveConfig(
-            opt_R_matrix, opt_energy_and_gradient, parameters_cf,
+            opt_R_matrix, opt_energy_and_gradient, kernel_parameters,
             current_barrier_strength, lengthscale_rho0, scg_opt_settings,
             hyperparameter_optimization_mode_ !=
                 HyperparameterOptimizationMode::MAP_LBFGS);
+    map_objective_config.lengthscale_count =
+        std::max<Eigen::Index>(covariance_parameter_count - 1, 0);
     if (unregularized_marginal_likelihood_) {
         map_objective_config.barrier_strength = 0.0;
         map_objective_config.weight_mode = MapPriorWeightMode::Annealed;
