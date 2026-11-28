@@ -5,11 +5,13 @@
 /*
  * IRCDriver.h -- mass-weighted Intrinsic Reaction Coordinate driver.
  *
- * The step is rgsaddle's IRC session: rgsaddle_irc_create, rgsaddle_irc_step
- * and rgsaddle_irc_set_direction, through gpr::neb::RgsaddleClient. Both
- * IRCMethod values select RGSADDLE_IRC_MOROKUMA. The pinned library has one
- * Morokuma length, so MorokumaExtended does not adapt the step and does not
- * update a Hessian. A missing runtime throws. There is no local stepper.
+ * The step is rgsaddle's IRC session: rgsaddle_irc_create, rgsaddle_irc_step,
+ * rgsaddle_irc_set_direction and rgsaddle_irc_set_lengths, through
+ * gpr::neb::RgsaddleClient. Both IRCMethod values select
+ * RGSADDLE_IRC_MOROKUMA. MorokumaExtended sets RGSADDLE_IRC_ADAPTIVE so the
+ * library grows or halves the corrector length. The kick length is
+ * initial_displacement and is not the corrector length. A library without
+ * rgsaddle_irc_set_lengths throws. There is no local stepper.
  *
  * The saddle Hessian is read only to choose the imaginary mode passed as
  * rgsaddle's launch direction. hessian_sketch_rank > 0 ignores that matrix
@@ -38,8 +40,8 @@ namespace gpr {
 namespace irc {
 
 enum class IRCMethod {
-    Morokuma,          // rgsaddle Morokuma, length step_size
-    MorokumaExtended,  // same step; the library has no adaptive length
+    Morokuma,          // rgsaddle Morokuma, fixed corrector length step_size
+    MorokumaExtended,  // same step; rgsaddle adapts the length
 };
 
 enum class IRCDirection {
@@ -51,26 +53,24 @@ enum class IRCDirection {
 struct IRCOptions {
     IRCMethod method = IRCMethod::MorokumaExtended;
     IRCDirection direction = IRCDirection::Both;
-    // Mass-weighted Morokuma length and launch length (sqrt(amu) * A).
-    // rgsaddle uses this one number for both. initial_displacement is not
-    // a second length.
+    // Mass-weighted Morokuma corrector length (sqrt(amu) * A).
     double step_size = 0.1;
-    // Retained for callers. The pinned rgsaddle IRC does not read them.
+    // Bounds for MorokumaExtended. The library clamps the next length here.
     double max_step = 0.3;
     double min_step = 0.01;
-    // Stop when the mass-weighted gradient norm falls to this value.
-    // rgsaddle's own gate is the Cartesian L2 norm, with the same number.
+    // Stop when ||M^{-1/2} g||_2 falls to this value. The same number is
+    // rgsaddle's RGSADDLE_FORCE_MW_L2 tolerance.
     double conv_tol = 0.01;
     // Hard cap on IRC steps per direction.
     int max_steps = 200;
-    // Retained for callers. The launch length is step_size.
+    // Mass-weighted kick length. Independent of step_size.
     double initial_displacement = 0.1;
     // 1-indexed imaginary mode of the supplied Hessian. The Lanczos launch
     // (hessian_sketch_rank > 0) has only the lowest mode.
     int mode_to_follow = 1;
     // Above 0, launch from rgsaddle_irc_create_from_surface instead of the
-    // supplied Hessian. The rank, hv_eps and sketch_seed are not a Nystrom
-    // sketch; the library's Lanczos defaults apply.
+    // supplied Hessian. hv_eps is the library's Lanczos finite-difference
+    // step. The rank is not a mode index and sketch_seed is not read.
     int hessian_sketch_rank = 0;
     double hv_eps = 1e-3;
     uint64_t sketch_seed = 1;

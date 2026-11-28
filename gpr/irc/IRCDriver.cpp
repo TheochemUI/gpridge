@@ -104,10 +104,19 @@ rgsaddle_irc_config_t ircConfig(const gpr::neb::RgsaddleClient& client,
     cfg.version.minor = client.abiMinor();
     cfg.dx = options.step_size;
     cfg.force_tol = options.conv_tol;
-    cfg.force_gate = RGSADDLE_FORCE_L2;
+    cfg.force_gate = RGSADDLE_FORCE_MW_L2;
     cfg.max_inner = 2;
     cfg.kind = RGSADDLE_IRC_MOROKUMA;
     cfg.direction = direction;
+    cfg.flags = options.method == IRCMethod::MorokumaExtended
+                    ? RGSADDLE_IRC_ADAPTIVE
+                    : 0;
+    cfg.kick = options.initial_displacement;
+    cfg.max_step = options.max_step;
+    cfg.min_step = options.min_step;
+    cfg.dr = options.hv_eps;
+    cfg.krylov_dim = 0;
+    cfg.eigen_kind = 0;
     return cfg;
 }
 
@@ -125,6 +134,14 @@ void requireRgsaddle(gpr::neb::RgsaddleClient& client)
             "IRCDriver: the loaded librgsaddle has no IRC entry points "
             "(rgsaddle_irc_create, rgsaddle_irc_step, "
             "rgsaddle_irc_set_direction). IRC does not fall back to a "
+            "local stepper.");
+    }
+    if (!client.hasIrcControls()) {
+        throw std::runtime_error(
+            "IRCDriver: the loaded librgsaddle has no "
+            "rgsaddle_irc_set_lengths. IRC needs the carried rgsaddle "
+            "controls (adaptive Morokuma length, a kick length, and the "
+            "mass-weighted force gate). IRC does not fall back to a "
             "local stepper.");
     }
 }
@@ -270,6 +287,15 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
             "IRCDriver::run: rgsaddle_irc_create returned null");
     }
     IrcSessionGuard session(client, raw);
+    const int lengths = client.ircSetLengths(
+        session.get(), options_.initial_displacement, options_.max_step,
+        options_.min_step,
+        options_.method == IRCMethod::MorokumaExtended ? 1 : 0);
+    if (lengths != RGSADDLE_OK) {
+        throw std::runtime_error(
+            "IRCDriver::run: rgsaddle_irc_set_lengths failed with status " +
+            std::to_string(lengths));
+    }
 
     auto trace = [&]() {
         IRCBranch branch;

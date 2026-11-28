@@ -116,6 +116,14 @@ public:
     {
         return hasIrc() && irc_create_from_surface_ != nullptr;
     }
+    /// rgsaddle_irc_set_lengths. Adaptive Morokuma, the separate kick
+    /// length and the mass-weighted force gate arrived with this symbol.
+    [[nodiscard]] bool hasIrcControls() const noexcept
+    {
+        return hasIrc() && irc_set_lengths_ != nullptr;
+    }
+    int ircSetLengths(Irc session, double kick, double max_step,
+                      double min_step, int adaptive);
     Irc ircCreate(const rgsaddle_irc_config_t* cfg, int64_t n_atoms,
                   const double* saddle, const double* masses,
                   const double* mode);
@@ -231,6 +239,7 @@ private:
     using irc_set_direction_fn = decltype(&rgsaddle_irc_set_direction);
     using irc_reset_fn = decltype(&rgsaddle_irc_reset);
     using irc_free_fn = decltype(&rgsaddle_irc_free);
+    using irc_set_lengths_fn = decltype(&rgsaddle_irc_set_lengths);
 
     band_create_fn band_create_ = nullptr;
     band_step_fn band_step_ = nullptr;
@@ -269,6 +278,7 @@ private:
     irc_set_direction_fn irc_set_direction_ = nullptr;
     irc_reset_fn irc_reset_ = nullptr;
     irc_free_fn irc_free_ = nullptr;
+    irc_set_lengths_fn irc_set_lengths_ = nullptr;
 };
 
 /// ActiveGP as dest PointSurface. user is ActiveGpRgsaddleUser*.

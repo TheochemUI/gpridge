@@ -72,6 +72,7 @@ void RgsaddleClient::unload() noexcept
     irc_set_direction_ = nullptr;
     irc_reset_ = nullptr;
     irc_free_ = nullptr;
+    irc_set_lengths_ = nullptr;
     major_ = 0;
     minor_ = 0;
 }
@@ -176,6 +177,8 @@ bool RgsaddleClient::load(const std::string& path)
     irc_reset_ =
         reinterpret_cast<irc_reset_fn>(dlsym(lib_, "rgsaddle_irc_reset"));
     irc_free_ = reinterpret_cast<irc_free_fn>(dlsym(lib_, "rgsaddle_irc_free"));
+    irc_set_lengths_ = reinterpret_cast<irc_set_lengths_fn>(
+        dlsym(lib_, "rgsaddle_irc_set_lengths"));
     if (band_create_ == nullptr || band_step_ == nullptr ||
         band_pos_ == nullptr || band_set_ == nullptr ||
         band_reset_ == nullptr || band_free_ == nullptr ||
@@ -457,6 +460,13 @@ int RgsaddleClient::ircReset(Irc session)
 void RgsaddleClient::ircFree(Irc session)
 {
     if (irc_free_ != nullptr && session != nullptr) irc_free_(session);
+}
+
+int RgsaddleClient::ircSetLengths(Irc session, double kick, double max_step,
+                                  double min_step, int adaptive)
+{
+    if (!hasIrcControls() || session == nullptr) return RGSADDLE_NULL_SESSION;
+    return irc_set_lengths_(session, kick, max_step, min_step, adaptive);
 }
 
 rgsaddle_status_t activeGpRgsaddleSurface(void* user,
