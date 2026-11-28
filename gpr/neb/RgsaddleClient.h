@@ -19,8 +19,9 @@ namespace gpr {
 class GaussianProcessRegression;
 namespace neb {
 
-/// dlopen client for dest librgsaddle. Path from the argument or
-/// RGSADDLE_LIBRARY. Requires the main ABI layouts from version 1.15.
+/// dlopen client for dest librgsaddle. Path from the argument,
+/// RGSADDLE_LIBRARY, or GPR_TEST_RGSADDLE_LIBRARY when that file exports
+/// rgsaddle_irc_create. Requires the main ABI layouts from version 1.15.
 class RgsaddleClient {
 public:
     static constexpr uint32_t kMinimumAbiMinor = 15;

@@ -2416,6 +2416,27 @@ foreach abi_minor : [13, 14]
         abi_fixture.full_path(),
     )
 endforeach
+# IRC tests dlopen librgsaddle. The headers wrap does not build it, and
+# GPR_TEST_RGSADDLE_LIBRARY is the escape fixture, which has no IRC
+# session. This target is the patched pin; the IRC test points
+# RGSADDLE_LIBRARY at it.
+cargo_bin = find_program('cargo', '/usr/local/cargo/bin/cargo', required: true)
+rgsaddle_capi = custom_target(
+    'rgsaddle-capi-cdylib',
+    output: 'librgsaddle-capi.so',
+    command: [
+        find_program('sh'),
+        '-c',
+        '"$1" build --release --features capi --manifest-path "$2" --target-dir "$3" && cp "$3/release/librgsaddle.so" "$4"',
+        'sh',
+        cargo_bin.full_path(),
+        meson.project_source_root() / 'subprojects' / 'rgsaddle-headers' / 'Cargo.toml',
+        meson.project_build_root() / 'rgsaddle-cargo',
+        '@OUTPUT@',
+    ],
+    build_always_stale: true,
+    console: true,
+)
 foreach test : test_array
     runtime_dependencies = []
     if test.get(0) in [
@@ -2495,13 +2516,30 @@ foreach test : test_array
         )
     endif
     gtest_args = []
+    test_case_env = test_env
+    test_case_depends = runtime_dependencies
+    if test.get(0) == 'test_irc_driver'
+        # environment() returns an existing environment object unchanged, so
+        # this is a new one. RGSADDLE_LIBRARY stays off the shared test_env.
+        test_case_env = environment(test_thread_env)
+        test_case_env.set('GPR_TEST_RGSADDLE_LIBRARY',
+                          escape_runtime_fixture.full_path())
+        test_case_env.set('RGSADDLE_LIBRARY', rgsaddle_capi.full_path())
+        if conda_prefix != ''
+            test_case_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        if compiler_runtime_dir != ''
+            test_case_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+        endif
+        test_case_depends += rgsaddle_capi
+    endif
     test(
         test.get(0),
         test_executable,
         args: gtest_args,
         workdir: meson.project_source_root(),
-        env: test_env,
-        depends: runtime_dependencies,
+        env: test_case_env,
+        depends: test_case_depends,
         timeout: test.get(0) in [
             'test_gpneb',
             'test_capi_hssvd_neb',

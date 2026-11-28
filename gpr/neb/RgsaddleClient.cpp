@@ -83,7 +83,20 @@ bool RgsaddleClient::load(const std::string& path)
     std::string resolved = path;
     if (resolved.empty()) {
         const char* env = std::getenv("RGSADDLE_LIBRARY");
-        if (env != nullptr) resolved = env;
+        if (env != nullptr && env[0] != '\0') resolved = env;
+    }
+    if (resolved.empty()) {
+        const char* env = std::getenv("GPR_TEST_RGSADDLE_LIBRARY");
+        if (env != nullptr && env[0] != '\0') {
+            // The meson suite points this at the escape fixture, which has
+            // no IRC session. Use it only when it is a real IRC library.
+            void* probe = dlopen(env, RTLD_NOW | RTLD_LOCAL);
+            if (probe != nullptr) {
+                const bool irc = dlsym(probe, "rgsaddle_irc_create") != nullptr;
+                dlclose(probe);
+                if (irc) resolved = env;
+            }
+        }
     }
     if (resolved.empty()) {
         message_ = "no library path: pass one or set RGSADDLE_LIBRARY";
