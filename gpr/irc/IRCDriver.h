@@ -16,9 +16,11 @@
  * The saddle Hessian is read only to choose the imaginary mode passed as
  * rgsaddle's launch direction. hessian_sketch_rank > 0 ignores that matrix
  * and launches with rgsaddle_irc_create_from_surface (Lanczos on the
- * gradient). The path sample stored for each step is the geometry of that
- * step's first surface evaluation, which is the kicked or corrected point
- * the host loop used to record.
+ * gradient). The path sample stored for each step is that step's first
+ * surface evaluation. When the library then accepts a later geometry
+ * whose mass-weighted force is inside conv_tol, that geometry is stored
+ * too and the branch stops. A converged library status does not by
+ * itself end the branch.
  *
  * Coordinates: the library mass-weights Cartesian positions. Returned
  * geometries are plain Cartesians.

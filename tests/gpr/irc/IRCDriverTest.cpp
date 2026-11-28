@@ -128,6 +128,76 @@ TEST(IRCDriverTest, LinearModelPredictedReductionIsPositiveDownhill)
     EXPECT_GT(actual_reduction / pred_reduction, 0.75);
 }
 
+// E = -0.5 x^2 + 0.5 x^4. Minima at ±1/sqrt(2). conv_tol 0.05 is large
+// enough that a step actually reaches it; 1e-12 on the quadratic does not.
+std::pair<double, Eigen::VectorXd> doubleWellEnergyGradient(
+    const Eigen::VectorXd& positions)
+{
+    Eigen::VectorXd g(positions.size());
+    g.setZero();
+    const double x = positions(0);
+    g(0) = -x + 2.0 * x * x * x;
+    for (Eigen::Index i = 1; i < positions.size(); ++i)
+        g(i) = positions(i);
+    double energy = -0.5 * x * x + 0.5 * x * x * x * x;
+    for (Eigen::Index i = 1; i < positions.size(); ++i)
+        energy += 0.5 * positions(i) * positions(i);
+    return {energy, g};
+}
+
+gpr::irc::IRCResult runDoubleWell(gpr::irc::IRCMethod method)
+{
+    gpr::irc::IRCOptions options;
+    options.method = method;
+    options.direction = gpr::irc::IRCDirection::Both;
+    options.step_size = 0.1;
+    options.max_step = 0.2;
+    options.min_step = 0.01;
+    options.conv_tol = 0.05;
+    options.max_steps = 40;
+    options.initial_displacement = 0.1;
+    options.record_energy = true;
+
+    Eigen::VectorXd masses(1);
+    masses << 1.0;
+    gpr::irc::IRCDriver driver(doubleWellEnergyGradient, masses, options);
+    Eigen::VectorXd saddle = Eigen::VectorXd::Zero(3);
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Identity(3, 3);
+    hessian(0, 0) = -1.0;
+    return driver.run(saddle, hessian);
+}
+
+void expectMinimum(const gpr::irc::IRCBranch& branch, double endpoint)
+{
+    ASSERT_FALSE(branch.path.empty());
+    EXPECT_TRUE(branch.converged);
+    EXPECT_NEAR(branch.path.back().positions(0), endpoint, 1.0e-8);
+    EXPECT_LE(branch.path.back().g_norm, 0.05);
+    EXPECT_NEAR(branch.final_energy, branch.path.back().energy, 0.0);
+    for (const auto& step: branch.path) {
+        for (Eigen::Index c = 1; c < step.positions.size(); ++c)
+            EXPECT_NEAR(step.positions(c), 0.0, 1.0e-8);
+    }
+}
+
+TEST(IRCDriverTest, DoubleWellReachesTheMinimumAtARealisticTolerance)
+{
+    const auto fixed = runDoubleWell(gpr::irc::IRCMethod::Morokuma);
+    expectMinimum(fixed.forward, 0.7);
+    expectMinimum(fixed.reverse, -0.7);
+    EXPECT_NEAR(fixed.forward.path.back().g_norm, 0.014, 1.0e-8);
+    EXPECT_NEAR(fixed.forward.path.back().energy, -0.12495, 1.0e-8);
+    EXPECT_NEAR(fixed.forward.path.back().cumulative_arc, 0.7, 1.0e-8);
+
+    const auto extended = runDoubleWell(gpr::irc::IRCMethod::MorokumaExtended);
+    expectMinimum(extended.forward, 0.7192);
+    expectMinimum(extended.reverse, -0.7192);
+    EXPECT_NEAR(extended.forward.path.back().g_norm, 0.024810443776, 1.0e-8);
+    EXPECT_NEAR(extended.forward.path.back().energy, -0.12485124220907518,
+                1.0e-8);
+    EXPECT_NEAR(extended.forward.path.back().cumulative_arc, 1.5032, 1.0e-8);
+}
+
 TEST(IRCDriverTest, MorokumaExtendedGrowsStepOnConcaveReactionCoordinate)
 {
     const auto fixed = runSaddleIrc(gpr::irc::IRCMethod::Morokuma);

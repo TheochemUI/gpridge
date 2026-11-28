@@ -27,6 +27,10 @@ struct IrcSurface {
     Eigen::VectorXd position;
     Eigen::VectorXd gradient_value;
     double energy = 0.0;
+    bool saw_last = false;
+    Eigen::VectorXd last_position;
+    Eigen::VectorXd last_gradient;
+    double last_energy = 0.0;
 };
 
 extern "C" rgsaddle_status_t ircSurface(void* user,
@@ -49,11 +53,19 @@ extern "C" rgsaddle_status_t ircSurface(void* user,
         for (Eigen::Index i = 0; i < surface->ndof; ++i)
             req->gradients[i] = evaluated.second(i);
         if (surface->evals != nullptr) ++(*surface->evals);
-        if (surface->capture && !surface->captured) {
-            surface->position = std::move(position);
-            surface->gradient_value = evaluated.second;
-            surface->energy = evaluated.first;
-            surface->captured = true;
+        if (surface->capture) {
+            // The first evaluation is the point the step started from.
+            // A later evaluation can be the geometry the library accepts.
+            if (!surface->captured) {
+                surface->position = position;
+                surface->gradient_value = evaluated.second;
+                surface->energy = evaluated.first;
+                surface->captured = true;
+            }
+            surface->last_position = std::move(position);
+            surface->last_gradient = evaluated.second;
+            surface->last_energy = evaluated.first;
+            surface->saw_last = true;
         }
     } catch (...) {
         return RGSADDLE_SURFACE_FAILED;
@@ -324,6 +336,7 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
         for (int step = 0; step < options_.max_steps; ++step) {
             surface.capture = true;
             surface.captured = false;
+            surface.saw_last = false;
             rgsaddle_report_t report{};
             const int rc =
                 client.ircStep(session.get(), ircSurface, &surface, &report);
@@ -347,12 +360,56 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
                 (surface.position - previous).cwiseProduct(sqrt_masses_).norm();
             sample.cumulative_arc = arc;
             previous = surface.position;
-            const bool at_minimum = report.status == RGSADDLE_STATUS_CONVERGED;
             const bool small_gradient = sample.g_norm <= options_.conv_tol;
             branch.path.push_back(std::move(sample));
-            if (small_gradient || at_minimum) {
+            if (small_gradient) {
                 branch.converged = true;
                 break;
+            }
+            // status 1 describes the session position after the step, which
+            // can be a later evaluation than the sample just stored. Stop
+            // only when that accepted geometry is inside conv_tol.
+            if (report.status == RGSADDLE_STATUS_CONVERGED) {
+                Eigen::VectorXd accepted(ndof);
+                if (client.ircPosition(session.get(), accepted.data()) !=
+                    RGSADDLE_OK) {
+                    throw std::runtime_error(
+                        "IRCDriver::run: rgsaddle_irc_position failed");
+                }
+                if ((accepted - branch.path.back().positions).norm() > 1e-12) {
+                    IRCStep arrived;
+                    const bool last_is_accepted =
+                        surface.saw_last &&
+                        (surface.last_position - accepted).norm() <= 1e-12;
+                    if (last_is_accepted) {
+                        arrived.positions = surface.last_position;
+                        arrived.gradient = surface.last_gradient;
+                        arrived.energy = surface.last_energy;
+                    } else {
+                        const auto evaluated = gradient_fn_(accepted);
+                        ++evals;
+                        if (evaluated.second.size() != ndof) {
+                            throw std::invalid_argument(
+                                "IRCDriver::run: gradient length differs "
+                                "from the positions");
+                        }
+                        arrived.positions = accepted;
+                        arrived.energy = evaluated.first;
+                        arrived.gradient = evaluated.second;
+                    }
+                    arrived.g_norm =
+                        arrived.gradient.cwiseQuotient(sqrt_masses_).norm();
+                    if (arrived.g_norm <= options_.conv_tol) {
+                        arc += (arrived.positions - previous)
+                                   .cwiseProduct(sqrt_masses_)
+                                   .norm();
+                        arrived.cumulative_arc = arc;
+                        previous = arrived.positions;
+                        branch.path.push_back(std::move(arrived));
+                        branch.converged = true;
+                        break;
+                    }
+                }
             }
         }
         branch.gradient_evals = evals - evals_before;
