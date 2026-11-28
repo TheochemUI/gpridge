@@ -2227,9 +2227,8 @@ TEST(GPNEBTest, NarrowClimbingForceReachesTheFinalTolerance)
     EXPECT_LT(rgmin_force, kFinalTolerance) << rgmin_force;
 }
 
-// InternalLbfgs is the band engine when rgmin is off. The narrow climb
-// stays above the final tolerance if curvature_cap_ does not shorten a
-// saturated step.
+// InternalLbfgs is the parity harness. The narrow climb stays above the
+// final tolerance if curvature_cap_ does not shorten a saturated step.
 TEST(GPNEBTest, InternalLbfgsCurvatureCapReachesTheNarrowClimb)
 {
     gpr::neb::detail::InternalLbfgsEngine engine;

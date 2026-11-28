@@ -26,11 +26,11 @@ namespace optim {
 
 /// One bounded quasi-Newton step from a persistent rgmin session.
 ///
-/// The in-tree LBFGS returns a direction from its own two-loop and the
-/// caller applies it as the step, rescaling afterwards only when the
-/// result is longer than max_step_length. Nothing bounds a step that is
-/// shorter than that but wrong, and a non-finite direction reaches the
-/// geometry before anything checks it.
+/// The removed in-tree LBFGS returned a direction from its own two-loop
+/// and the caller applied it as the step, rescaling afterwards only when
+/// the result was longer than max_step_length. Nothing bounded a step
+/// that was shorter than that but wrong, and a non-finite direction
+/// reached the geometry before anything checked it.
 ///
 /// The caller owns the curvature pairs. A dimer supplies one gradient
 /// per outer iteration, and a stepping entry that evaluates a trial

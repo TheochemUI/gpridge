@@ -13,11 +13,9 @@ class Rgmin(MesonPackage):
     """Local optimization used by the gpridge GP fit and dimer step.
 
     This is the rgmin revision pinned by the gpridge Meson wrap
-    (OmniPotentRPC/rgmin 4ee5151f437380ae0f47ea18d289e9e9d0117157, crate
-    0.6.0). The patch is the wrap's scale-cap comparison, which avoids an
-    LLVM 21 crash in the per-atom displacement bound. gpridge builds that
-    wrap during configure and does not depend on this package: a
-    pkg-config hit would skip the patch and the pinned revision.
+    (OmniPotentRPC/rgmin 2e77a578a9967d1ca28b9951c6c957229863d5ab, crate
+    0.6.0). gpridge builds that wrap during configure and does not depend
+    on this package, because an installed copy would skip the wrap pin.
     """
 
     homepage = "https://github.com/OmniPotentRPC/rgmin"
@@ -28,14 +26,12 @@ class Rgmin(MesonPackage):
 
     version(
         "0.6.0",
-        sha256="080bf134bd4fd5f7577081f0a8e99552aaaea915cc695fccae6226b96c0e4c09",
+        sha256="0d6198d176b4ebbf8de5404d6e56cafb5dfa9600699d0ada04221178d070b5b9",
         url=(
             "https://github.com/OmniPotentRPC/rgmin/archive/"
-            "4ee5151f437380ae0f47ea18d289e9e9d0117157.tar.gz"
+            "2e77a578a9967d1ca28b9951c6c957229863d5ab.tar.gz"
         ),
     )
-
-    patch("scale-cap-comparison.patch")
 
     variant(
         "highs",

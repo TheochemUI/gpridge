@@ -48,7 +48,7 @@ or virtual table, so a program built against earlier headers has to be
 rebuilt with the library. The exact NLML Hessian-vector product did this:
 =gpr::GaussianProcessRegression= gained the virtual
 =exactNlmlHessianVectorAvailable()= and five data members,
-=funcmin::SCG= and =funcmin::RgminScg= each gained =hessianVectorFallback=,
+=funcmin::RgminScg= gained =hessianVectorFallback=,
 =gpr::StudentTProcessRegression= overrides the new virtual, and
 =gpr::ScgCurvatureMode= gained =NLML_HESSIAN_VECTOR=. The C ABI is
 unchanged.

@@ -568,7 +568,7 @@ verify = ["main_neb.cpp::params.tolerance_sol.value = gp_opt_tol;", "main_neb.cp
 [config.key."gp.hyperparameter_mode"]
 default = "unset"
 meaning = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. `rgmin_scg` and `rgmin:<method>` are command-line only. Without the key the mode follows the model profile, as for the flag: `scg` for the classic profiles (`chemgp`, `gprd_zbl`), otherwise `rgmin:lbfgs`."
-reason = "The schema default inla is not copied to the driver unless the key is written (the explicit flag), so an absent key leaves the flag unset."
+reason = "The schema default is unset. It is not copied to the driver unless the key is written (the explicit flag), so an absent key leaves the flag unset."
 verify = [
   "managers/io/TomlConfigLoader.cpp::optimizer.setWorkflowModeExplicit(!!(*table)[\"hyperparameter_mode\"]);",
   "main_neb.cpp::if (optimizer.getWorkflowModeExplicit() ||",
