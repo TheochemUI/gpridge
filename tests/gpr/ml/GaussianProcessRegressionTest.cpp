@@ -9357,6 +9357,14 @@ gpr::Observation pairLocalObservation(const gpr::AtomsConfiguration& cfg,
                                       Eigen::Index n_conf,
                                       Eigen::Index drawn = 4)
 {
+    // y has 10 * drawn entries: the energy block and nine gradient blocks.
+    // The last read is drawn + 8 * drawn + n_conf - 1. That is past the end
+    // when n_conf exceeds drawn, which the default draw of 4 does for any
+    // larger n_conf. An (n, n) draw lands on the last entry, index
+    // 10 * n - 1 of a length-10 * n vector, which is in range.
+    if (drawn < n_conf) {
+        drawn = n_conf;
+    }
     const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, drawn, 29);
     gpr::Observation observation;
     observation.R.resize(n_conf, 9);
@@ -9372,6 +9380,44 @@ gpr::Observation pairLocalObservation(const gpr::AtomsConfiguration& cfg,
 }
 
 }  // namespace
+
+TEST_F(GaussianProcessRegressionTest, PairLocalObservationStaysInsideItsDraw)
+{
+    // A longer observation is a prefix of the shorter one's draw, and every
+    // n_conf this file uses stays inside y. The default draw is 4, so an
+    // n_conf above that used to read past the end; an (8, 8) draw reads the
+    // last entry, index 79 of a length-80 vector.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation three = pairLocalObservation(cfg, 3);
+    const gpr::Observation four = pairLocalObservation(cfg, 4);
+    ASSERT_EQ(three.R.rows(), 3);
+    ASSERT_EQ(four.R.rows(), 4);
+    EXPECT_TRUE(three.R.isApprox(four.R.topRows(3), 0.0));
+    EXPECT_TRUE(three.E.isApprox(four.E.leftCols(3), 0.0));
+    EXPECT_TRUE(three.G.isApprox(four.G.topRows(3), 0.0));
+
+    for (const Eigen::Index n_conf: {5, 8}) {
+        const gpr::Observation observation = pairLocalObservation(cfg, n_conf);
+        ASSERT_EQ(observation.R.rows(), n_conf);
+        ASSERT_EQ(observation.G.cols(), 9);
+        EXPECT_TRUE(observation.E.allFinite());
+        EXPECT_TRUE(observation.G.allFinite());
+        EXPECT_TRUE(observation.R.allFinite());
+    }
+
+    const PairLocalTrainingSet drawn = makePairLocalTrainingSet(cfg, 8, 29);
+    const gpr::Observation tight = pairLocalObservation(cfg, 8, 8);
+    ASSERT_EQ(drawn.y.size(), 80);
+    ASSERT_EQ(tight.G.rows(), 8);
+    for (Eigen::Index i = 0; i < 8; ++i) {
+        EXPECT_DOUBLE_EQ(tight.E(0, i), drawn.y(i));
+        for (Eigen::Index dim = 0; dim < 9; ++dim) {
+            const Eigen::Index index = 8 + dim * 8 + i;
+            ASSERT_LT(index, drawn.y.size());
+            EXPECT_DOUBLE_EQ(tight.G(i, dim), drawn.y(index));
+        }
+    }
+}
 
 namespace {
 

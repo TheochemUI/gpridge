@@ -12,7 +12,10 @@ revision = 4a5a73212d650c73733c6b6751bc6d3d84675120
 # librgpot's soversion is 9. use_openmp=false builds rgpot serially with
 # no OpenMP edge on its consumers. fastnlist-local-runtime keeps the Rust
 # runtime inside the static pair-list object local, so it links beside rgmin.
-# classical-engine-link-rgpot keeps the pot archives inside librgpot. A
-# second link of those archives duplicates a pot typeinfo and ASan aborts
-# on the ODR violation.
-diff_files = rgpot/fastnlist-local-runtime.patch, rgpot/classical-engine-link-rgpot.patch
+# classical-engine-link-rgpot keeps the pot archives inside librgpot.
+# composite_engine and skala_engine link that umbrella the same way as
+# classical, mopac, nwchem and cpmd. A second link of those archives
+# duplicates a pot typeinfo and ASan aborts on the ODR violation.
+# clang-capnp-word-copy copies capnp::word with memcpy. Clang deletes
+# word's copy constructor, so a vector range constructor does not compile.
+diff_files = rgpot/fastnlist-local-runtime.patch, rgpot/classical-engine-link-rgpot.patch, rgpot/clang-capnp-word-copy.patch

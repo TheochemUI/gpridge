@@ -1,0 +1,48 @@
+diff --git a/CppCore/rgpot/PotentialFactory.cc b/CppCore/rgpot/PotentialFactory.cc
+index c719df4d..67fcc6b0 100644
+--- a/CppCore/rgpot/PotentialFactory.cc
++++ b/CppCore/rgpot/PotentialFactory.cc
+@@ -75,7 +75,13 @@ template <typename Reader> std::vector<capnp::word> flatMessage(Reader root) {
+   capnp::MallocMessageBuilder message;
+   message.setRoot(root);
+   const auto words = capnp::messageToFlatArray(message);
+-  return std::vector<capnp::word>(words.begin(), words.end());
++  // capnp::word deletes its copy constructor under clang, so the range
++  // constructor does not compile. Copy with memcpy, as CapnpParamsHelper does.
++  std::vector<capnp::word> out(words.size());
++  if (!out.empty()) {
++    std::memcpy(out.data(), words.begin(), words.size() * sizeof(capnp::word));
++  }
++  return out;
+ }
+ 
+ std::unique_ptr<PotentialBase>
+@@ -276,9 +282,8 @@ std::unique_ptr<PotentialBase> makePotential(const ::PotentialConfig::Reader &cf
+     auto builtin = message.initRoot<::BuiltinParams>();
+     builtin.setName("xtb");
+     builtin.initConfig().setXtb(cfg.getXtb());
+-    const auto words = capnp::messageToFlatArray(message);
+     return enginePot(engineCandidates("xtb_engine", "", {"RGPOT_XTB_ENGINE", "XTB_ENGINE"}),
+-                     std::vector<capnp::word>(words.begin(), words.end()), "xtb");
++                     flatMessage(builtin.asReader()), "xtb");
+ #endif
+   }
+   case ::PotentialConfig::TBLITE: {
+diff --git a/CppCore/tests/PotentialFactoryTest.cc b/CppCore/tests/PotentialFactoryTest.cc
+index 0a181737..077823dd 100644
+--- a/CppCore/tests/PotentialFactoryTest.cc
++++ b/CppCore/tests/PotentialFactoryTest.cc
+@@ -44,7 +44,12 @@ const std::array<std::array<double, 3>, 3> kBox{
+ 
+ std::vector<capnp::word> flat(capnp::MessageBuilder &message) {
+   const auto words = capnp::messageToFlatArray(message);
+-  return {words.begin(), words.end()};
++  // capnp::word deletes its copy constructor under clang.
++  std::vector<capnp::word> out(words.size());
++  if (!out.empty()) {
++    std::memcpy(out.data(), words.begin(), words.size() * sizeof(capnp::word));
++  }
++  return out;
+ }
+ 
+ void requireSame(rgpot::PotentialBase &got, rgpot::PotentialBase &want) {

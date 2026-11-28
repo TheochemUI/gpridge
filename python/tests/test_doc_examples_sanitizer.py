@@ -2,13 +2,13 @@
 # Copyright (c) gpridge developers
 # See LICENSE for details.
 
-"""The documentation examples that are not built sanitized still get the runtimes.
+"""Preload covers programs whose link line this runner does not own.
 
-The Rust and compiled examples load the sanitized libgpr_optim without being
-built with sanitizer flags, so scripts/run_doc_examples.py preloads the
-sanitizer runtimes of the build tree's compiler. These tests exercise that
-decision without a sanitized build: a build tree is described by the
-meson-info files the runner reads.
+C, C++ and Rust examples are compiled and linked with the build's sanitizer
+flags. The preload still covers a program this runner does not link that
+way, such as a Fortran example. These tests exercise that decision without a
+sanitized build: a build tree is described by the meson-info files the
+runner reads.
 """
 
 import importlib.util
@@ -125,6 +125,8 @@ def test_sanitizer_link_flags_follow_b_sanitize(tmp_path):
     assert runner.sanitizer_shared_link_flags(build) == [
         "-fsanitize=address,undefined",
         "-shared-libsan",
+        "-fsanitize-link-c++-runtime",
+        "-lstdc++",
     ]
     plain = tmp_path / "plain"
     plain.mkdir()
@@ -136,6 +138,34 @@ def test_sanitizer_link_flags_follow_b_sanitize(tmp_path):
     assert runner.sanitizer_link_flags(_build_tree(empty, [])) == []
     assert runner.sanitizer_link_flags(None) == []
     assert runner.sanitizer_shared_link_flags(None) == []
+
+
+def test_gcc_does_not_get_clang_sanitizer_link_flags(tmp_path):
+    # g++ 13 rejects -shared-libasan and -fsanitize-link-c++-runtime.
+    # GCC links libasan shared unless -static-libasan is set, and libubsan
+    # already defines __ubsan_vptr_type_cache.
+    address = _build_tree(
+        tmp_path,
+        ["address", "undefined"],
+        compiler_id="gcc",
+        exelist=["g++"],
+    )
+    assert runner.sanitizer_shared_link_flags(address) == [
+        "-fsanitize=address,undefined"
+    ]
+    assert runner.clang_cxx_runtime_link_flags(["g++"]) == []
+    assert runner.clang_cxx_runtime_link_flags(["clang"]) == [
+        "-fsanitize-link-c++-runtime",
+        "-lstdc++",
+    ]
+    undefined = tmp_path / "ubsan"
+    undefined.mkdir()
+    undefined_build = _build_tree(
+        undefined, ["undefined"], compiler_id="gcc", exelist=["/usr/bin/gcc"]
+    )
+    assert runner.sanitizer_shared_link_flags(undefined_build) == [
+        "-fsanitize=undefined"
+    ]
 
 
 def test_a_compiler_without_the_runtime_is_an_error(tmp_path):

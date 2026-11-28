@@ -5,12 +5,11 @@
 #
 # Usage: smoke.sh MESON BUILDDIR SOURCEDIR
 # CC, CXX and FC name the compilers (each may start with a launcher).
+# smoke.sh --print-clang-sanitize-rust-flags LIBS CXX... prints the extra
+# rustc arguments for a sanitized library and does not build anything.
+# smoke.sh --print-gcc-rust-sanitizer-preload LIBS CXX... prints the
+# LD_PRELOAD a GCC-sanitized Rust consumer needs, or a blank line.
 set -eu
-meson=$1
-build=$(CDPATH= cd -- "$2" && pwd)
-src=$(CDPATH= cd -- "$3" && pwd)
-cxx=${CXX:-c++}
-fc=${FC:-gfortran}
 
 # Sets launcher, compiler and flags from a compiler command such as
 # 'ccache gcc -m64'. Meson hands CC over that way. The shell compiles below
@@ -39,6 +38,103 @@ split_compiler() {
         exit 1
     fi
 }
+
+# Extra rustc -C arguments that close clang's C++ UBSan vptr symbols.
+# $1 is the pkg-config Libs line. The remaining arguments are the CXX
+# command, which may start with a launcher. Prints nothing when Libs is
+# not sanitized or the driver is not clang: gcc rejects
+# -fsanitize-link-c++-runtime, and libubsan already defines the symbol.
+# The linker is the compiler word, so a multi-word CXX is not passed to
+# rustc as a single -C linker= value.
+clang_sanitize_rust_flags() {
+    _libs=$1
+    shift
+    case "$_libs" in
+        *sanitize*) ;;
+        *) return 0 ;;
+    esac
+    _saved_launcher=${launcher-}
+    _saved_compiler=${compiler-}
+    _saved_flags=${flags-}
+    split_compiler "$*"
+    case ${compiler##*/} in
+        clang*)
+            printf '%s\n' "-C linker=$compiler"
+            # shellcheck disable=SC2086
+            for word in $flags; do
+                printf '%s\n' "-C link-arg=$word"
+            done
+            printf '%s\n' "-C link-arg=-fsanitize-link-c++-runtime"
+            printf '%s\n' "-C link-arg=-lstdc++"
+            ;;
+    esac
+    launcher=$_saved_launcher
+    compiler=$_saved_compiler
+    flags=$_saved_flags
+}
+
+# LD_PRELOAD for a GCC-sanitized library. rustc treats -fsanitize= as a
+# request to statically link compiler-rt, and that second runtime aborts
+# beside the libasan.so the library already NEEDs. Preloading GCC's shared
+# runtime makes it the first library, which ASan requires. Clang's shared
+# libraries leave the sanitizer symbols undefined, so rustc's own runtime
+# closes them and this prints nothing.
+gcc_rust_sanitizer_preload() {
+    _libs=$1
+    shift
+    case $_libs in
+        *sanitize*) ;;
+        *) return 0 ;;
+    esac
+    _saved_launcher=${launcher-}
+    _saved_compiler=${compiler-}
+    _saved_flags=${flags-}
+    split_compiler "$*"
+    case ${compiler##*/} in
+        clang*) ;;
+        *)
+            _asan=$(${compiler} -print-file-name=libasan.so 2>/dev/null || true)
+            case $_asan in
+                /*) printf '%s' "$_asan" ;;
+            esac
+            case $_libs in
+                *undefined*)
+                    _ubsan=$(${compiler} -print-file-name=libubsan.so 2>/dev/null || true)
+                    case $_ubsan in
+                        /*) printf ':%s' "$_ubsan" ;;
+                    esac
+                    ;;
+            esac
+            ;;
+    esac
+    launcher=$_saved_launcher
+    compiler=$_saved_compiler
+    flags=$_saved_flags
+}
+
+if [ "${1:-}" = "--print-clang-sanitize-rust-flags" ]; then
+    _libs=${2:-}
+    shift 2
+    launcher=
+    compiler=
+    flags=
+    clang_sanitize_rust_flags "$_libs" "$@"
+    exit 0
+fi
+
+if [ "${1:-}" = "--print-gcc-rust-sanitizer-preload" ]; then
+    _libs=${2:-}
+    shift 2
+    gcc_rust_sanitizer_preload "$_libs" "$@"
+    printf '\n'
+    exit 0
+fi
+
+meson=$1
+build=$(CDPATH= cd -- "$2" && pwd)
+src=$(CDPATH= cd -- "$3" && pwd)
+cxx=${CXX:-c++}
+fc=${FC:-gfortran}
 
 # g++ -print-file-name=libstdc++.so.6, when the configure step recorded
 # one. On EESSI that path is the compat prefix, and the directory also
@@ -529,20 +625,44 @@ fn main() {
 }
 EOF
 if command -v rustc >/dev/null 2>&1; then
+    # Know which driver CXX names before deciding which sanitizer flags
+    # rustc may see. The CMake block below splits CC on its own.
+    split_compiler "$cxx"
     rust_link=
     for flag in $libs -Wl,-rpath,"$libdir" $rpath_link; do
-        rust_link="$rust_link -C link-arg=$flag"
+        case $flag in
+            -fsanitize=*)
+                # GCC's sanitized library already NEEDs libasan.so. Giving
+                # rustc -fsanitize= makes it statically link compiler-rt,
+                # and the two runtimes abort. Clang leaves those symbols
+                # undefined, so the flag belongs on the rustc link.
+                case ${compiler##*/} in
+                    clang*) rust_link="$rust_link -C link-arg=$flag" ;;
+                esac
+                ;;
+            *)
+                rust_link="$rust_link -C link-arg=$flag"
+                ;;
+        esac
     done
     # A sanitized C++ library references the C++ UBSan vptr symbols.
-    # rustc's default linker does not pull that runtime in.
-    case "$libs" in
-        *sanitize*)
-            rust_link="$rust_link -C linker=$cxx -C link-arg=-fsanitize-link-c++-runtime -C link-arg=-lstdc++"
-            ;;
-    esac
+    # rustc's default linker does not pull that runtime in. The extra
+    # arguments are clang-only and use the compiler word of CXX.
+    # shellcheck disable=SC2086
+    extra=$(clang_sanitize_rust_flags "$libs" $cxx)
+    for flag in $extra; do
+        rust_link="$rust_link $flag"
+    done
     # shellcheck disable=SC2086
     rustc --edition 2021 $rust_link -o "$out/rust_consumer" "$out/consumer.rs"
-    if [ "$(run_built "$out/rust_consumer")" != "$version" ]; then
+    # shellcheck disable=SC2086
+    preload=$(gcc_rust_sanitizer_preload "$libs" $cxx)
+    if [ -n "$preload" ]; then
+        got=$(LD_PRELOAD=$preload run_built "$out/rust_consumer")
+    else
+        got=$(run_built "$out/rust_consumer")
+    fi
+    if [ "$got" != "$version" ]; then
         echo "Rust consumer: expected gpr_optim $version" >&2
         exit 1
     fi
@@ -617,12 +737,9 @@ fi
 if [ -n "$flags" ]; then
     set -- "$@" -DCMAKE_C_FLAGS="$flags"
 fi
-case "$libs" in
-    *sanitize*)
-        # The C driver does not link the C++ UBSan vptr runtime.
-        set -- "$@" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize-link-c++-runtime -lstdc++"
-        ;;
-esac
+# Clang's C++ UBSan runtime flag is on the imported target. gpr_optimConfig
+# carries -fsanitize-link-c++-runtime when this build's C++ compiler is
+# clang, so a CMake consumer does not add it by hand. GCC rejects the flag.
 cmake "$@"
 if [ -n "$launcher" ] &&
     ! grep -qx "CMAKE_C_COMPILER_LAUNCHER:[A-Z]*=$launcher" \

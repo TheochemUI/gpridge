@@ -334,11 +334,31 @@ def sanitizer_link_flags(build: Path | None) -> list[str]:
     return [f"-fsanitize={','.join(kinds)}"]
 
 
+def clang_cxx_runtime_link_flags(compiler: list[str] | None) -> list[str]:
+    """Close ``__ubsan_vptr_type_cache`` from a clang C or Rust link.
+
+    The flag is a clang driver option. GCC rejects it, and ``libubsan.so``
+    already defines the symbol. The C++ runtime is what pulls the handler in
+    when the link driver is not ``clang++``.
+    """
+    if not compiler:
+        return []
+    if Path(compiler[0]).name.startswith("clang"):
+        return ["-fsanitize-link-c++-runtime", "-lstdc++"]
+    return []
+
+
 def sanitizer_shared_link_flags(build: Path | None) -> list[str]:
     """``-fsanitize=`` plus the shared runtime, for programs this runner preloads.
 
     Clang links the static runtime by default. Preloading the shared runtime
-    on top of that static copy aborts as incompatible ASan runtimes.
+    on top of that static copy aborts as incompatible ASan runtimes. GCC
+    links the shared ASan runtime unless ``-static-libasan`` is set, and it
+    rejects ``-shared-libasan``.
+
+    Cargo and compiled C examples link with the C driver. On clang that driver
+    does not define ``__ubsan_vptr_type_cache``, so the same C++ runtime flags
+    the shell drivers add are included here. GCC does not get them.
     """
     flags = sanitizer_link_flags(build)
     if not flags:
@@ -346,9 +366,7 @@ def sanitizer_shared_link_flags(build: Path | None) -> list[str]:
     compiler = host_compiler(build, "c") or host_compiler(build, "cpp") or []
     name = Path(compiler[0]).name if compiler else ""
     if name.startswith("clang"):
-        return [*flags, "-shared-libsan"]
-    if "address" in flags[0]:
-        return [*flags, "-shared-libasan"]
+        return [*flags, "-shared-libsan", *clang_cxx_runtime_link_flags(compiler)]
     return flags
 
 
@@ -710,9 +728,8 @@ class Session:
             # The C driver does not link the C++ UBSan vptr handlers that a
             # clang-sanitized libgpr_optim references. Shell blocks are not
             # preloaded, so the link has to close those symbols itself.
-            shell_flags = list(flags)
-            if Path(compiler_cmd[0]).name.startswith("clang"):
-                shell_flags += ["-fsanitize-link-c++-runtime", "-lstdc++"]
+            # GCC rejects the clang flag; its libubsan already defines them.
+            shell_flags = [*flags, *clang_cxx_runtime_link_flags(compiler_cmd)]
             script = self.bindir / program
             self._write_driver(
                 script, compiler_cmd, shell_flags, skip_build_scripts=False
@@ -959,9 +976,11 @@ class Session:
             return False, "compile failed:\n" + " ".join(
                 cmd
             ) + "\n" + r.stdout + r.stderr
-        # Sanitized shared libraries may depend on runtime symbols when the doc
-        # program itself is not built with sanitizer flags. Shell blocks that
-        # run sanitized gprn/gprd keep their own launcher environment.
+        # C and C++ examples are linked with the sanitizer flags above, and
+        # Rust examples go through the cargo linker wrapper, which carries
+        # the same flags. The preload covers a program whose link line this
+        # runner does not own, such as Fortran. Shell blocks that run
+        # sanitized gprn/gprd keep their own launcher environment.
         run_env = self.with_sanitizer_preload(self.env)
         missing = runtimes_missing_from(exe, run_env, self.workdir)
         if missing:

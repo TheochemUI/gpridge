@@ -348,7 +348,11 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "rgpot",
                 "scripts/build_fastnlist.py",
                 "def localize_rust_runtime(",
-                also=("CppCore/meson.build",),
+                also=(
+                    "CppCore/meson.build",
+                    "CppCore/rgpot/PotentialFactory.cc",
+                    "CppCore/tests/PotentialFactoryTest.cc",
+                ),
             )
 
     def _archive_and_apply(self, checkout, wrap_name, package_name, marker_file, marker):

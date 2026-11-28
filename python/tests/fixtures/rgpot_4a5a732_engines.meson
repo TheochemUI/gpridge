@@ -1,0 +1,422 @@
+# Lines 480-898 of CppCore/meson.build from OmniPotentRPC/rgpot
+# revision 4a5a73212d650c73733c6b6751bc6d3d84675120.
+# The first line after this header is upstream line 480.
+    # Implemented rgpotentials
+    subdir('rgpot/LennardJones')  # 'lennard_jones': LJPot + LJClusterPot
+    rgpotentials = [lennard_jones, rgpot_halfshell]
+
+    subdir('rgpot/Morse')  # 'morse'
+    rgpotentials += [morse]
+
+    subdir('rgpot/Models')
+    rgpotentials += [model_pots]
+
+    if has_cbe
+        subdir('rgpot/CBEPot')
+        rgpotentials += [cbe_pot]
+    endif
+
+    subdir('rgpot/Gupta')  # 'gupta'
+    rgpotentials += [gupta]
+
+    subdir('rgpot/StillingerWeber')  # 'sw_si': 1985 Stillinger-Weber silicon
+    rgpotentials += [sw_si]
+
+    subdir('rgpot/Tersoff')  # 'tersoff_sic': 1989 Tersoff Si-C
+    rgpotentials += [tersoff_sic]
+
+    subdir('rgpot/MEAM')  # 'meam': Baskes MEAM and Lee-Baskes 2NN MEAM
+    rgpotentials += [meam]
+
+    if has_orca
+        subdir('rgpot/ORCAPot')  # 'orca_pot': child-process ORCA frontend
+        rgpotentials += [orca_pot]
+    endif
+
+    subdir('rgpot/EMT')  # 'asap_emt'
+    rgpotentials += [asap_emt]
+
+    subdir('rgpot/EAM')  # 'eam_cell'
+    rgpotentials += [eam_cell]
+
+    if has_eam_table
+        subdir('rgpot/EAMTable')  # 'eam_table'
+        rgpotentials += [eam_table]
+    endif
+
+    if has_water
+        subdir('rgpot/Water')  # 'water_pots'
+        rgpotentials += [water_pots]
+    endif
+
+    subdir('rgpot/ZBL')  # 'zbl'
+    rgpotentials += [zbl]
+
+    if has_ipi
+        subdir('rgpot/IPIPot')  # 'ipi'
+        rgpotentials += [ipi]
+    endif
+
+    # Sutton-Chen. Own directory so a Stillinger-Weber or Tersoff
+    # series can land beside it.
+    subdir('rgpot/SuttonChen')  # 'sutton_chen'
+    rgpotentials += [sutton_chen]
+
+    # Unshifted cluster pairs. Separate from LJCluster, which is shifted.
+    subdir('rgpot/ReducedPair')  # 'reduced_pair'
+    rgpotentials += [reduced_pair]
+
+    # Pure dlopen consumer of split mopacc (no Cap'n Proto, no OpenMOPAC embed).
+    subdir('rgpot/MOPACPot')  # 'mopacpot'
+    rgpotentials += [mopacpot]
+
+    # Pure dlopen consumer of the split orcac shim (liborcac).
+    subdir('rgpot/ORCACPot')  # 'orcacpot'
+    rgpotentials += [orcacpot]
+
+    subdir('rgpot/ExternalPot')  # lammps / gromacs / openmm constructors
+    rgpotentials += [external_pot]
+
+    subdir('rgpot/CuH2')  # 'cuh2': slab-geometry helpers
+    rgpotentials += [cuh2]
+
+    if has_fortran
+        subdir('rgpot/fortran')  # Fortran 2018 pot kernels + C entry points
+        rgpotentials += [fortran_pots, fortran_kernels]
+        # The kernel archive's symbols (module symbols and the bind(c)
+        # entries) stay local to librgpot: only the C++ faces above are
+        # part of the library's interface.
+        # vesin's Fortran interface is an implementation detail of the
+        # kernels and is hidden with them.
+        _fortran_hide_args = cppc.get_supported_link_arguments(
+            [
+                '-Wl,--exclude-libs,librgpot_fortran_kernels.a',
+                '-Wl,--exclude-libs,librgpot_sw_lib.a',
+                '-Wl,--exclude-libs,librgpot_sw_capi_lib.a',
+                '-Wl,--exclude-libs,libvesin_fortran.a',
+            ],
+        )
+    endif
+
+    # XTBDlopen frontend always (no libxtb). Linked pot + engine when has_xtb.
+    subdir('rgpot/XTBPot')
+    _linkto += [xtb_dlopen]
+    if has_xtb
+        rgpotentials += [xtbpot]
+    endif
+
+    if has_xckernel
+        subdir('rgpot/XcKernel')  # in-process XcKernel, not a Potential
+        rgpotentials += [xckernel]
+    endif
+
+    if has_tblite
+        subdir('rgpot/TBLitePot')  # 'tblitepot'
+        rgpotentials += [tblitepot]
+    endif
+
+    if has_dftd3
+        subdir('rgpot/D3Pot')  # 'd3pot'
+        rgpotentials += [d3pot]
+    endif
+
+    if has_dftd4
+        subdir('rgpot/D4Pot')  # 'd4pot'
+        rgpotentials += [d4pot]
+    endif
+
+    if has_long_range
+        subdir('rgpot/LongRange')  # 'lr_phys'
+        rgpotentials += [lr_phys]
+    endif
+
+    if has_expr
+        subdir('rgpot/ExprPot')  # 'exprpot'
+        rgpotentials += [exprpot]
+    endif
+
+    # MetatomicDlopen frontend always (no torch). Engine/fat pot when has_metatomic.
+    subdir('rgpot/MetatomicPot')
+    if has_metatomic
+        _metatomic_build_rpath = _engine_build_rpath
+    endif
+    _linkto += [metatomic_dlopen]
+    # Fat MetatomicPot NEEDs torch. Folding it into the umbrella makes
+    # `import rgpot` (LJ / dlopen) require libtorch — the pip contract is
+    # numpy-only until `rgpot[metatomic]`. The wheel still *builds* the
+    # engine plugin (has_metatomic); it is dlopen'd, not linked.
+    if has_metatomic and not get_option('with_python')
+        rgpotentials += [metatomicpot]
+    endif
+    if has_uma and not get_option('with_python')
+        subdir('rgpot/UmaPot')
+        rgpotentials += [uma]
+    endif
+
+    if _rpc_stack
+        rgpotentials += [nwchempot]
+        rgpotentials += [cpmdpot]
+        if has_cp2k
+            rgpotentials += [cp2kpot]
+        endif
+        if has_skala
+            subdir('rgpot/SkalaPot')
+            rgpotentials += [skala]
+        endif
+    endif
+
+    # makePotential: one entry point from a PotentialConfig to a potential.
+    # It reads the generated schema, so it ships with the RPC stack, and
+    # builds the engine-library arms through EnginePot.
+    if _rpc_stack
+        potential_factory = static_library(
+            'potential_factory',
+            files('rgpot/EnginePot/EnginePot.cc', 'rgpot/PotentialFactory.cc'),
+            dependencies: _deps + [ptlrpc_hdr_dep, external_pot_dl],
+            cpp_args: _args,
+            include_directories: _incdirs,
+            pic: true,
+            install: false,
+        )
+        rgpotentials += [potential_factory]
+    endif
+
+    _linkto += rgpotentials
+
+    # Create the umbrella library: every pot and the core ship inside one
+    # versioned SONAME. link_whole keeps all symbols even where nothing in
+    # librgpot itself references them (consumers do).
+    # vesin objects and the Fortran runtime enter here, once, rather than
+    # through the convenience archives (see the vesin_hdr_dep note).
+    rgpot_deps = _deps_sans_core + [vesin_dep, fastnlist_dep] + fortran_rt_deps
+    _rpc_whole = []
+    if _rpc_stack
+        # link_whole, not link_with: the RPC entry points are called by
+        # consumers rather than by librgpot itself.
+        rgpot_deps += [ptlrpc_hdr_dep]
+        _rpc_whole += [ptlrpc]
+    endif
+    _rgpot_link_args = fastnlist_export_args
+    if has_fortran
+        _rgpot_link_args += _fortran_hide_args
+    endif
+    if has_fast_nlist and not _fast_as_object and host_system != 'windows'
+        if host_system == 'darwin'
+            _rgpot_link_args += [
+                '-Wl,-force_load,' + _fastnlist_tgt[0].full_path(),
+            ]
+        else
+            _rgpot_link_args += [
+                '-Wl,--whole-archive',
+                _fastnlist_tgt[0].full_path(),
+                '-Wl,--no-whole-archive',
+            ]
+        endif
+    endif
+    _rgpot_srcs = []
+    _rgpot_cpp_args = _args
+    if host_system == 'windows'
+        # MSVC omits the import library when a DLL exports no symbols.
+        _rgpot_srcs += files('rgpot/win_export.cc')
+        _rgpot_cpp_args += [
+            '-DMESON_PROJECT_VERSION="@0@"'.format(meson.project_version()),
+        ]
+    endif
+    rgpot = library(
+        'rgpot',
+        _rgpot_srcs,
+        dependencies: rgpot_deps,
+        cpp_args: _rgpot_cpp_args,
+        link_args: _rgpot_link_args,
+        build_rpath: _metatomic_build_rpath,
+        include_directories: _incdirs,
+        link_whole: [rgpot_core] + _linkto + _rpc_whole,
+        version: meson.project_version(),
+        soversion: rgpot_cxx_soversion,
+        install: not meson.is_subproject(),
+        kwargs: fastnlist_umbrella_kwargs,
+    )
+
+    # 73 rgpot_* exports when the rust archive is linked normally, 127 when
+    # the bundle is whole-archived. The extra 54 are the public C ABI.
+    # Two of the umbrella exports are the Muller-Brown entry points and 21 are
+    # the MD session entry points.
+    if get_option('with_rust_core') and host_machine.system() == 'linux'
+        _so_export_whole = false
+        if has_fast_nlist
+            _so_export_whole = not _fast_as_object
+        endif
+        if _so_export_whole or not has_fast_nlist
+            if _so_export_whole
+                _so_export_archive = _fastnlist_tgt[0].full_path()
+            else
+                _so_export_archive = rgpot_rust_target[0].full_path()
+            endif
+            # scripts/ lives at the repository root. This file is in
+            # CppCore, so a bare scripts/ path would miss both files.
+            _so_export_args = [
+                meson.project_source_root() / 'scripts' / 'check_rgpot_exports.py',
+                rgpot.full_path(),
+                _so_export_archive,
+                meson.project_source_root() / 'scripts' / 'abi_core_baseline.txt',
+            ]
+            if _so_export_whole
+                # The flag ends the positional baseline list, so the fast
+                # baseline has to come before it.
+                _so_export_args += [
+                    meson.project_source_root() / 'scripts' / 'abi_baseline_fast.txt',
+                ]
+                _so_export_args += ['--whole-archive']
+            endif
+            rgpot_registers_so_exports = true
+            test(
+                'rgpot_so_exports',
+                find_program('python3'),
+                args: _so_export_args,
+                depends: [rgpot, rgpot_rust_target],
+                timeout: 30,
+            )
+        endif
+    endif
+
+    if has_fortran
+        # Plugin anneal dlopens this as RGPOT_CUH2_LIBRARY. Link the shared
+        # umbrella instead of embedding the neighbour implementation again,
+        # so every process uses one Neighbours generation counter.
+        rgpot_cuh2 = library(
+            'rgpot_cuh2',
+            rgpot_cuh2_sources,
+            link_with: rgpot,
+            # C++ is the link language so Meson does not add the Fortran
+            # runtime. fortran_rt_deps is the same search the umbrella uses
+            # for _gfortran_* and the flang equivalents.
+            link_language: 'cpp',
+            dependencies: _fortran_nlist_omp_link + fortran_rt_deps,
+            fortran_args: _cuh2_plugin_args,
+            install: not meson.is_subproject(),
+            gnu_symbol_visibility: 'default',
+        )
+    endif
+
+    # Generic rgpot_engine_* plugins (engine_c_abi.h) for the backends that
+    # have no tensor runtime: one shared table over PotentialBase
+    # (rgpot/engine/EngineTable.cc) and a small backend file each. The UMA,
+    # Metatomic and XTB engines add the same table to their own libraries.
+    if _rpc_stack and host_system != 'windows'
+        _engine_common = [
+            engine_abi_stamp_source,
+            files('rgpot/engine/EngineTable.cc'),
+        ]
+        _engine_args = _args + [
+            '-DRGPOT_ENGINE_BUILD',
+            '-DRGPOT_ENGINE_PROJECT_VERSION="@0@"'.format(
+                meson.project_version(),
+            ),
+        ]
+        # Fortran water-H calls rgpot_fast_wrap when the fast list is on.
+        # The umbrella links that archive; this plugin has to as well.
+        _engine_deps = _deps_sans_core + [
+            vesin_dep,
+            fastnlist_dep,
+            capnp_rpc_dep,
+            ptlrpc_dep,
+        ] + fortran_rt_deps
+        _classical_whole = [lennard_jones, morse, zbl, model_pots]
+        if has_cbe
+            _classical_whole += [cbe_pot]
+        endif
+        if has_water
+            _classical_whole += [water_pots]
+        endif
+        if has_fortran
+            _classical_whole += [cuh2, fortran_pots, fortran_kernels]
+        endif
+        classical_engine = shared_library(
+            'classical_engine',
+            [_engine_common, files('rgpot/engine/ClassicalEngine.cc')],
+            dependencies: _engine_deps,
+            link_with: [rgpot],
+            link_whole: _classical_whole,
+            cpp_args: _engine_args,
+            include_directories: _incdirs,
+            gnu_symbol_visibility: 'default',
+            install: not meson.is_subproject(),
+        )
+        _composite_whole = [lennard_jones, morse, zbl, cpmdpot]
+        if has_dftd4
+            _composite_whole += [d4pot]
+        endif
+        composite_engine = shared_library(
+            'composite_engine',
+            [_engine_common, files('rgpot/engine/CompositeEngine.cc')],
+            dependencies: _engine_deps + [cpmd_dl_dep],
+            link_with: [rgpot],
+            link_whole: _composite_whole,
+            cpp_args: _engine_args,
+            include_directories: _incdirs,
+            gnu_symbol_visibility: 'default',
+            install: not meson.is_subproject(),
+        )
+        mopac_engine = shared_library(
+            'mopac_engine',
+            [_engine_common, files('rgpot/engine/MopacEngine.cc')],
+            dependencies: _engine_deps + [mopac_dl_dep],
+            link_with: [rgpot],
+            link_whole: [mopacpot],
+            cpp_args: _engine_args,
+            include_directories: _incdirs,
+            gnu_symbol_visibility: 'default',
+            install: not meson.is_subproject(),
+        )
+        nwchem_engine = shared_library(
+            'nwchem_engine',
+            [_engine_common, files('rgpot/engine/NWChemEngine.cc')],
+            dependencies: _engine_deps + [nwchem_dl_dep],
+            link_with: [rgpot],
+            link_whole: [nwchempot],
+            cpp_args: _engine_args,
+            include_directories: _incdirs,
+            gnu_symbol_visibility: 'default',
+            install: not meson.is_subproject(),
+            # NWChem keeps MPI and Fortran runtime state; a dlclose of the engine
+            # must not unmap it.
+            link_args: meson.get_compiler('cpp').get_supported_link_arguments(
+                ['-Wl,-z,nodelete'],
+            ),
+        )
+        _cpmd_dl = dependency('dl', required: false)
+        if not _cpmd_dl.found()
+            _cpmd_dl = meson.get_compiler('cpp').find_library(
+                'dl',
+                required: false,
+            )
+        endif
+        cpmd_engine = shared_library(
+            'cpmd_engine',
+            [_engine_common, files('rgpot/engine/CpmdEngine.cc')],
+            dependencies: _engine_deps + [_cpmd_dl],
+            link_with: [rgpot_core],
+            link_whole: [cpmdpot],
+            cpp_args: _engine_args,
+            include_directories: _incdirs,
+            gnu_symbol_visibility: 'default',
+            install: not meson.is_subproject(),
+        )
+        if has_skala
+            skala_engine = shared_library(
+                'skala_engine',
+                [_engine_common, files('rgpot/engine/SkalaEngine.cc')],
+                dependencies: _engine_deps + [nwchem_dl_dep],
+                link_with: [rgpot],
+                link_whole: [nwchempot, skala],
+                cpp_args: _engine_args,
+                include_directories: _incdirs,
+                gnu_symbol_visibility: 'default',
+                install: not meson.is_subproject(),
+                # NWChem keeps MPI and Fortran runtime state; a dlclose of the
+                # engine must not unmap it.
+                link_args: meson.get_compiler('cpp').get_supported_link_arguments(
+                    ['-Wl,-z,nodelete'],
+                ),
+            )
+        endif

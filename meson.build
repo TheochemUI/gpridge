@@ -2962,6 +2962,8 @@ if get_option('do_install')
             c_abi_minor,
             '--sanitize',
             get_option('b_sanitize'),
+            '--cxx-id',
+            cpp_compiler.get_id(),
             '--cxx-runtime',
             host_machine.system() == 'darwin' ? 'c++' : 'stdc++',
             '--eigen-include=' + eigen_consumer_include,

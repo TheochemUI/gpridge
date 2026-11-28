@@ -1,7 +1,7 @@
 diff --git a/CppCore/meson.build b/CppCore/meson.build
 --- a/CppCore/meson.build
 +++ b/CppCore/meson.build
-@@ -797,22 +797,13 @@
+@@ -797,37 +797,25 @@
              capnp_rpc_dep,
              ptlrpc_dep,
          ] + fortran_rt_deps
@@ -26,7 +26,24 @@ diff --git a/CppCore/meson.build b/CppCore/meson.build
              cpp_args: _engine_args,
              include_directories: _incdirs,
              gnu_symbol_visibility: 'default',
-@@ -838,7 +829,6 @@
+             install: not meson.is_subproject(),
+         )
+-        _composite_whole = [lennard_jones, morse, zbl, cpmdpot]
+-        if has_dftd4
+-            _composite_whole += [d4pot]
+-        endif
++        # These pot archives are already inside librgpot. Linking them
++        # again emits a second typeinfo and ASan aborts on ODR.
+         composite_engine = shared_library(
+             'composite_engine',
+             [_engine_common, files('rgpot/engine/CompositeEngine.cc')],
+             dependencies: _engine_deps + [cpmd_dl_dep],
+             link_with: [rgpot],
+-            link_whole: _composite_whole,
+             cpp_args: _engine_args,
+             include_directories: _incdirs,
+             gnu_symbol_visibility: 'default',
+@@ -838,7 +826,6 @@
              [_engine_common, files('rgpot/engine/MopacEngine.cc')],
              dependencies: _engine_deps + [mopac_dl_dep],
              link_with: [rgpot],
@@ -34,7 +51,7 @@ diff --git a/CppCore/meson.build b/CppCore/meson.build
              cpp_args: _engine_args,
              include_directories: _incdirs,
              gnu_symbol_visibility: 'default',
-@@ -849,7 +839,6 @@
+@@ -849,7 +836,6 @@
              [_engine_common, files('rgpot/engine/NWChemEngine.cc')],
              dependencies: _engine_deps + [nwchem_dl_dep],
              link_with: [rgpot],
@@ -42,7 +59,7 @@ diff --git a/CppCore/meson.build b/CppCore/meson.build
              cpp_args: _engine_args,
              include_directories: _incdirs,
              gnu_symbol_visibility: 'default',
-@@ -871,8 +860,7 @@
+@@ -871,8 +857,7 @@
              'cpmd_engine',
              [_engine_common, files('rgpot/engine/CpmdEngine.cc')],
              dependencies: _engine_deps + [_cpmd_dl],
@@ -52,3 +69,11 @@ diff --git a/CppCore/meson.build b/CppCore/meson.build
              cpp_args: _engine_args,
              include_directories: _incdirs,
              gnu_symbol_visibility: 'default',
+@@ -884,7 +869,6 @@
+                 [_engine_common, files('rgpot/engine/SkalaEngine.cc')],
+                 dependencies: _engine_deps + [nwchem_dl_dep],
+                 link_with: [rgpot],
+-                link_whole: [nwchempot, skala],
+                 cpp_args: _engine_args,
+                 include_directories: _incdirs,
+                 gnu_symbol_visibility: 'default',
