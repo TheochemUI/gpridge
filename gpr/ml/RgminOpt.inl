@@ -512,8 +512,8 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
             if (ctx.failure.failed())
                 ctx.failure.report();
             else
-                std::fprintf(stderr, "rgmin MAP optimizer (%s) failed: %s\n",
-                             methodName(method), error.what());
+                std::fprintf(stderr, "rgmin MAP optimizer (%d) failed: %s\n",
+                             static_cast<int>(method), error.what());
         }
         session.reset();
         newton_route = exact_newton ? NewtonRoute::SolverFailure : newton_route;
@@ -600,10 +600,10 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
     }
     if (failedOptim && settings.common.report_level >= 1) {
         std::fprintf(stderr,
-                     "rgmin MAP optimizer (%s) did not converge: value=%.17g "
+                     "rgmin MAP optimizer (%d) did not converge: value=%.17g "
                      "gradient_norm=%.17g box_projected_norm=%.17g "
                      "tolerance=%.17g steps=%zu\n",
-                     methodName(method), report.value, report.grad_norm,
+                     static_cast<int>(method), report.value, report.grad_norm,
                      projected_norm, ctrl.gtol, report.steps);
     }
 }

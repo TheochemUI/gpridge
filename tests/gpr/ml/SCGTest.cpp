@@ -2730,7 +2730,7 @@ TEST_F(SCGTest, RgminExactNewtonRunsTheRealGpObjective)
 
 TEST_F(SCGTest, ModelOptimizeDispatchesExactNewtonWithAndWithoutGeometryCache)
 {
-    for (const char* spelling: {"RGMIN_RFO", "rfo", "newton"}) {
+    for (const char* spelling: {"RGMIN_RFO", "rfo"}) {
         for (const bool cache_geometry: {false, true}) {
             SCOPED_TRACE(::testing::Message()
                          << spelling << " cache=" << cache_geometry);

@@ -642,23 +642,25 @@ TEST(RgminOptTest, MethodAndExactNewtonStateCannotBecomeStale)
     EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Lbfgs);
 
     optimizer.setMethod(RGMIN_RFO);
+    EXPECT_FALSE(optimizer.usesExactNewton());
+    EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Rfo);
+
+    optimizer.setExactNewton(true);
     EXPECT_TRUE(optimizer.usesExactNewton());
+    EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Rfo);
     optimizer.setExactNewton(false);
     EXPECT_FALSE(optimizer.usesExactNewton());
     EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Lbfgs);
 
     optimizer.setMethod(RGMIN_NEWTON);
-    EXPECT_TRUE(optimizer.usesExactNewton());
-    EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Newton);
-    optimizer.setExactNewton(false);
     EXPECT_FALSE(optimizer.usesExactNewton());
-    EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Lbfgs);
+    EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Newton);
 
-    for (const char* name: {"newton", "rfo"}) {
-        rgmin_method_t method = RGMIN_LBFGS;
-        EXPECT_TRUE(funcmin::RgminOpt::methodFromName(name, method));
-        EXPECT_EQ(method, RGMIN_RFO);
-    }
+    rgmin_method_t method = RGMIN_RFO;
+    EXPECT_TRUE(funcmin::RgminOpt::methodFromName("newton", method));
+    EXPECT_EQ(method, RGMIN_NEWTON);
+    EXPECT_TRUE(funcmin::RgminOpt::methodFromName("rfo", method));
+    EXPECT_EQ(method, RGMIN_RFO);
 }
 
 TEST(RgminOptTest, ExactNewtonRejectsObjectivesWithoutExactHessians)
@@ -960,6 +962,125 @@ TEST(RgminOptTest, H2coRotationRefitStopsOnTheUnlimitedPlateau)
     EXPECT_FALSE(optimizer.failedOptim);
     EXPECT_LE(objective.calls, 40);
     EXPECT_GT(objective.calls, 0);
+}
+
+TEST(RgminOptTest, GradientOnlyNewtonAndRfoRunLbfgs)
+{
+    for (const rgmin_method_t stored: {RGMIN_NEWTON, RGMIN_RFO}) {
+        SCOPED_TRACE(static_cast<int>(stored));
+        ObjectiveInputs inputs;
+        FirstOrderOnlyObjective objective;
+        funcmin::RgminOpt optimizer;
+        optimizer.setMethod(stored);
+        EXPECT_FALSE(optimizer.usesExactNewton());
+        EXPECT_EQ(optimizer.getMethod(), static_cast<rgmin::Method>(stored));
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 40;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 1e-10;
+        settings.common.tolerance_sol = 1e-10;
+        optimizer.setAlgorithmSettings(settings);
+        Eigen::VectorXd theta = Eigen::Vector2d(1.0, -0.5);
+        optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                           &FirstOrderOnlyObjective::evaluate, objective, 0.0,
+                           inputs.empty, &inputs.config);
+        EXPECT_FALSE(optimizer.failedOptim);
+        EXPECT_EQ(optimizer.newtonRoute(),
+                  funcmin::RgminOpt::NewtonRoute::NotSelected);
+        EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Lbfgs);
+        EXPECT_GT(objective.calls, 0);
+        EXPECT_LT(theta.norm(), 1e-6);
+    }
+}
+
+TEST(RgminOptTest, MethodNamesMatchRgminThenTheHyperparameterPolicy)
+{
+    struct Spell {
+        const char* name;
+        bool allowed;
+    };
+    // allowed is gpridge's hyperparameter set. An accepted id is rgmin's
+    // id: newton is shifted Newton, and aliases such as cg and sd follow
+    // rgmin_method_from_name. Methods outside the set stay rejected.
+    const Spell spells[] = {
+        {"lbfgs", true},
+        {"bfgs", true},
+        {"sr1", true},
+        {"sr2", true},
+        {"steepest", true},
+        {"steepest_descent", true},
+        {"sd", true},
+        {"adam", true},
+        {"bb", true},
+        {"barzilai-borwein", true},
+        {"fire", true},
+        {"fire2", true},
+        {"dogleg", true},
+        {"pso", true},
+        {"cg", true},
+        {"pr", true},
+        {"polak-ribiere", true},
+        {"polak_ribiere", true},
+        {"fletcher-reeves", true},
+        {"fr", true},
+        {"hestenes-stiefel", true},
+        {"hs", true},
+        {"dai-yuan", true},
+        {"dy", true},
+        {"conjugate-descent", true},
+        {"cd", true},
+        {"hager-zhang", true},
+        {"hz", true},
+        {"liu-storey", true},
+        {"ls", true},
+        {"fr-pr", true},
+        {"newton", true},
+        {"rfo", true},
+        {"Newton", true},
+        {"RFO", true},
+        {"LBFGS", true},
+        {"CG", true},
+        {"pr-plus", false},
+        {"prp", false},
+        {"polak-ribiere-plus", false},
+        {"eon-cg", false},
+        {"quickmin", false},
+        {"quick-min", false},
+        {"gromacs-steep", false},
+        {"gmx_steep", false},
+        {"diis", false},
+        {"gdiis", false},
+        {"ode12r", false},
+        {"newton-cg", false},
+        {"newton_cg", false},
+        {"newton-pcg", false},
+        {"not-a-solver", false},
+    };
+    for (const auto& spell: spells) {
+        SCOPED_TRACE(spell.name);
+        rgmin_method_t from_rgmin{};
+        const bool rgmin_ok =
+            rgmin_method_from_name(spell.name, &from_rgmin) == RGMIN_SUCCESS;
+        rgmin_method_t from_gpr = RGMIN_LBFGS;
+        const bool gpr_ok =
+            funcmin::RgminOpt::methodFromName(spell.name, from_gpr);
+        if (!rgmin_ok) {
+            EXPECT_FALSE(gpr_ok);
+            continue;
+        }
+        if (!spell.allowed) {
+            EXPECT_FALSE(gpr_ok);
+            continue;
+        }
+        EXPECT_TRUE(gpr_ok);
+        EXPECT_EQ(from_gpr, from_rgmin);
+    }
+    rgmin_method_t newton = RGMIN_RFO;
+    ASSERT_TRUE(funcmin::RgminOpt::methodFromName("newton", newton));
+    EXPECT_EQ(newton, RGMIN_NEWTON);
+    rgmin_method_t unchanged = RGMIN_LBFGS;
+    EXPECT_FALSE(funcmin::RgminOpt::methodFromName(nullptr, unchanged));
+    EXPECT_EQ(unchanged, RGMIN_LBFGS);
 }
 
 }  // namespace

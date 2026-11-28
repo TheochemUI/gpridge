@@ -1437,10 +1437,17 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
 #endif
     optimizer.setAlgorithmSettings(settings);
     const Eigen::VectorXd initial_reduced = reduced;
+    // A solver that returns before evaluating the objective refused the
+    // step. That point is not a selected fit. A budget that stops after
+    // real evaluations still conditions the point it reached.
+    const auto evaluations_before_solver = objective.evaluations;
     if (!stationary_warm_start)
         optimizer.optimize(rows, indices, targets, reduced,
                            &ActiveFitObjective::evaluate, objective, strength,
                            rho0, &config);
+    const bool solver_refused =
+        !stationary_warm_start && optimizer.failedOptim &&
+        objective.evaluations == evaluations_before_solver;
     bool pair_optimized = stationary_warm_start || !optimizer.failedOptim;
     double value = initial_value;
     // The posterior is conditioned at the last evaluated point: the warm
@@ -1472,8 +1479,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         {state->kernel_name, state->posterior.negativeLogLikelihood(),
          state->posterior.negativeLogLeaveOneGeometryOut(
              state->observations.R.rows()),
-         pair_optimized, true, default_initial_value, initial_value, value,
-         warm_start_used, objective.evaluations});
+         pair_optimized, !solver_refused, default_initial_value, initial_value,
+         value, warm_start_used, objective.evaluations});
     {
         ScopedPhaseTimer residual_timer(PhaseTimers::residual_seconds);
         if (select_components && environment_residuals_)
@@ -1487,8 +1494,10 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     }
     if (std::none_of(active_kernel_evidence_.begin(),
                      active_kernel_evidence_.end(),
-                     [](const auto& evidence) { return evidence.selected; }))
+                     [](const auto& evidence) { return evidence.selected; })) {
+        failedOptimizer = true;
         return false;
+    }
     if (state->conditioning.subsetActive()) {
         // Energy covariance gives a cheap initial support set for the
         // selected kernel, including all its components. Derivative means
@@ -1780,16 +1789,20 @@ void GaussianProcessRegression::selectCartesianResidual(
             warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
                                 settings.common.tolerance_sol);
         bool optimized = std::isfinite(initial) && gradient.allFinite();
+        bool solver_refused = false;
         if (optimized && !stationary_warm_start) {
             funcmin::RgminOpt optimizer;
             optimizer.setAlgorithmSettings(settings);
             optimizer.setMethod(rgmin_method_set_
                                     ? static_cast<rgmin_method_t>(rgmin_method_)
                                     : RGMIN_LBFGS);
+            const auto evaluations_before_solver = objective.evaluations;
             optimizer.optimize(rows, indices, targets, theta,
                                &ChartFitObjective::evaluate, objective,
                                strength, rho0, &config);
             optimized = !optimizer.failedOptim;
+            solver_refused = optimizer.failedOptim &&
+                             objective.evaluations == evaluations_before_solver;
         }
         double value = initial;
         if (!stationary_warm_start) {
@@ -1808,10 +1821,11 @@ void GaussianProcessRegression::selectCartesianResidual(
         const double loo = feasible
                                ? posterior.negativeLogLeaveOneGeometryOut(count)
                                : std::numeric_limits<double>::infinity();
-        // Model evidence compares feasible candidates. Optimizer stationarity
-        // is reported separately from the value of the fitted posterior.
-        const bool selected =
-            feasible && nlml < best_nlml && loo < baseline_loo;
+        // Model evidence compares feasible candidates. A solver that
+        // refused the step before evaluating the objective is not one.
+        // Stationarity is the optimized flag.
+        const bool selected = !solver_refused && feasible && nlml < best_nlml &&
+                              loo < baseline_loo;
         if (selected) {
             for (auto& evidence: active_kernel_evidence_)
                 evidence.selected = false;
@@ -2025,16 +2039,20 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
                                 settings.common.tolerance_sol);
         bool optimized = std::isfinite(initial) && gradient.allFinite();
+        bool solver_refused = false;
         if (optimized && !stationary_warm_start) {
             funcmin::RgminOpt optimizer;
             optimizer.setAlgorithmSettings(settings);
             optimizer.setMethod(rgmin_method_set_
                                     ? static_cast<rgmin_method_t>(rgmin_method_)
                                     : RGMIN_LBFGS);
+            const auto evaluations_before_solver = objective.evaluations;
             optimizer.optimize(rows, indices, targets, theta,
                                &EnvironmentFitObjective::evaluate, objective,
                                strength, rho0, &config);
             optimized = !optimizer.failedOptim;
+            solver_refused = optimizer.failedOptim &&
+                             objective.evaluations == evaluations_before_solver;
         }
         double value = initial;
         if (!stationary_warm_start) {
@@ -2093,10 +2111,11 @@ void GaussianProcessRegression::selectEnvironmentResidual(
         const double loo = feasible
                                ? posterior.negativeLogLeaveOneGeometryOut(count)
                                : std::numeric_limits<double>::infinity();
-        // Model evidence compares feasible candidates. Optimizer stationarity
-        // is reported separately from the value of the fitted posterior.
-        const bool selected =
-            feasible && nlml < best_nlml && loo < baseline_loo;
+        // Model evidence compares feasible candidates. A solver that
+        // refused the step before evaluating the objective is not one.
+        // Stationarity is the optimized flag.
+        const bool selected = !solver_refused && feasible && nlml < best_nlml &&
+                              loo < baseline_loo;
         if (selected) {
             for (auto& evidence: active_kernel_evidence_)
                 evidence.selected = false;
@@ -2316,16 +2335,20 @@ void GaussianProcessRegression::selectAdditivePairResidual(
             warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
                                 settings.common.tolerance_sol);
         bool optimized = std::isfinite(initial) && gradient.allFinite();
+        bool solver_refused = false;
         if (optimized && !stationary_warm_start) {
             funcmin::RgminOpt optimizer;
             optimizer.setAlgorithmSettings(settings);
             optimizer.setMethod(rgmin_method_set_
                                     ? static_cast<rgmin_method_t>(rgmin_method_)
                                     : RGMIN_LBFGS);
+            const auto evaluations_before_solver = objective.evaluations;
             optimizer.optimize(rows, indices, targets, theta,
                                &AdditivePairFitObjective::evaluate, objective,
                                strength, rho0, &config);
             optimized = !optimizer.failedOptim;
+            solver_refused = optimizer.failedOptim &&
+                             objective.evaluations == evaluations_before_solver;
         }
         double value = initial;
         if (!stationary_warm_start) {
@@ -2344,8 +2367,8 @@ void GaussianProcessRegression::selectAdditivePairResidual(
         const double loo = feasible
                                ? posterior.negativeLogLeaveOneGeometryOut(count)
                                : std::numeric_limits<double>::infinity();
-        const bool selected =
-            feasible && nlml < best_nlml && loo < baseline_loo;
+        const bool selected = !solver_refused && feasible && nlml < best_nlml &&
+                              loo < baseline_loo;
         const std::string name =
             include_pairs ? retained_name + "+additive" : "additive";
         if (selected) {

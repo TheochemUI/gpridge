@@ -17396,6 +17396,117 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 #ifdef USE_RGMIN
+namespace {
+
+gpr::AtomsConfiguration activeNewtonConfiguration()
+{
+    AtomsConfiguration result;
+    result.atoms_mov.type.resize(1, 2);
+    result.atoms_mov.type.setZero();
+    result.atoms_froz_active.type.resize(1, 0);
+    result.atoms_froz_active.positions.resize(1, 0);
+    result.pairtype.resize(1, 1);
+    result.pairtype.setZero();
+    result.n_pt = 1;
+    for (int i = 0; i < 9; ++i)
+        result.cell[i] = i % 4 == 0 ? 100. : 0.;
+    return result;
+}
+
+Observation activeNewtonObservations()
+{
+    Observation result;
+    result.R = Coord::Zero(6, 6);
+    result.G = Coord::Zero(6, 6);
+    result.E.resize(6, 1);
+    for (Eigen::Index row = 0; row < 6; ++row) {
+        const double distance = 0.75 + 0.22 * row;
+        const double displacement = distance - 1.15;
+        const double derivative =
+            4 * std::pow(displacement, 3) + 0.4 * displacement;
+        result.R(row, 3) = distance;
+        result.E(row, 0) =
+            std::pow(displacement, 4) + 0.2 * displacement * displacement;
+        result.G(row, 0) = -derivative;
+        result.G(row, 3) = derivative;
+    }
+    return result;
+}
+
+void prepareActiveNewtonBackground(GaussianProcessRegression& model,
+                                   const Observation& full)
+{
+    const auto atoms = activeNewtonConfiguration();
+    Observation background;
+    background.R = full.R.topRows(3);
+    background.G = full.G.topRows(3);
+    background.E = full.E.topRows(3);
+    InputParameters parameters;
+    parameters.optimization_alg.value = "SCG_opt";
+    parameters.max_iter.value = 80;
+    parameters.report_level.value = 0;
+    parameters.tolerance_func.value = 1e-7;
+    parameters.tolerance_sol.value = 1e-7;
+    parameters.fps_history.value = 6;
+    parameters.sigma2.value = 1e-5;
+    parameters.jitter_sigma2.value = 1e-10;
+    parameters.magnSigma2.value = 1.;
+    model.initialize(parameters, atoms);
+    model.setHssvdBackend(false);
+    model.setEnvironmentResiduals(false);
+    model.setAdditivePairResiduals(false);
+    model.setHyperparameters(background, atoms);
+    model.optimize(background);
+}
+
+}  // namespace
+
+TEST(ActivePosteriorTest, StoredNewtonAndRfoMoveTheGradientCorrection)
+{
+    for (const rgmin_method_t stored: {RGMIN_NEWTON, RGMIN_RFO}) {
+        SCOPED_TRACE(static_cast<int>(stored));
+        const Observation full = activeNewtonObservations();
+        GaussianProcessRegression model;
+        prepareActiveNewtonBackground(model, full);
+        ASSERT_TRUE(model.isDecomposedSuccessfully());
+        model.setHyperparameterOptimizationMode(
+            HyperparameterOptimizationMode::RGMIN_OPT);
+        model.setRgminMethod(stored);
+        const bool fitted =
+            model.fitActivePosterior(full, std::vector<bool>(1, true), false);
+        const auto& evidence = model.activeKernelEvidence();
+        for (const auto& score: evidence)
+            EXPECT_FALSE(score.selected && !score.optimized) << score.kernel;
+        ASSERT_TRUE(fitted);
+        EXPECT_FALSE(model.failedOptim());
+        ASSERT_EQ(evidence.size(), 1u);
+        EXPECT_TRUE(evidence.front().selected);
+        EXPECT_TRUE(evidence.front().optimized);
+        EXPECT_LT(evidence.front().final_map, evidence.front().initial_map);
+        EXPECT_GT(evidence.front().objective_evaluations, 0u);
+    }
+}
+
+TEST(ActivePosteriorTest, RefusedSolverIsNotASelectedFit)
+{
+    const Observation full = activeNewtonObservations();
+    GaussianProcessRegression model;
+    prepareActiveNewtonBackground(model, full);
+    ASSERT_TRUE(model.isDecomposedSuccessfully());
+    model.setHyperparameterOptimizationMode(
+        HyperparameterOptimizationMode::RGMIN_OPT);
+    model.setRgminMethod(RGMIN_DOGLEG);
+    const bool fitted =
+        model.fitActivePosterior(full, std::vector<bool>(1, true), false);
+    EXPECT_FALSE(fitted);
+    EXPECT_TRUE(model.failedOptim());
+    const auto& evidence = model.activeKernelEvidence();
+    for (const auto& score: evidence) {
+        EXPECT_FALSE(score.selected) << score.kernel;
+        EXPECT_FALSE(score.selected && !score.optimized);
+    }
+}
+
 TEST(ActivePosteriorTest, SingleLengthModeRetainsTheConditionalFit)
 {
     GaussianProcessRegression model;

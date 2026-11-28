@@ -261,8 +261,12 @@ typedef enum {
 
 /** @brief Hyperparameter optimizer selected for direct model fits. */
 typedef enum {
-    GPR_HYPEROPT_SCG = 0,         /**< Native scaled conjugate gradient */
-    GPR_HYPEROPT_MAP_LBFGS = 1,   /**< Native MAP L-BFGS */
+    GPR_HYPEROPT_SCG = 0,         /**< Scaled conjugate gradient. A build that
+                                       links rgmin runs rgmin SCG; otherwise
+                                       the built-in SCG solver. */
+    GPR_HYPEROPT_MAP_LBFGS = 1,   /**< MAP L-BFGS. A build that links rgmin
+                                       runs rgmin L-BFGS; otherwise the
+                                       built-in L-BFGS solver. */
     GPR_HYPEROPT_RGMIN_LBFGS = 2, /**< rgmin L-BFGS */
     GPR_HYPEROPT_RGMIN_RFO = 3    /**< rgmin RFO with the exact Hessian */
 } gpr_hyperparameter_optimizer_t;

@@ -19,7 +19,6 @@
 #include <limits>
 #include <memory>
 #include <rgmin/optimize.hpp>
-#include <string_view>
 #include <vector>
 
 #include "../../structures/Structures.h"
@@ -60,9 +59,12 @@ public:
 
     void setMethod(rgmin::Method m) noexcept
     {
+        // The token is not an exact-Newton decision. Newton and RFO on a
+        // gradient-only objective are rewritten to L-BFGS before the
+        // session runs. setExactNewton and applyOwnedExactNewton are the
+        // only writers of the exact-Newton flag.
         method = m;
-        exact_newton =
-            method == rgmin::Method::Newton || method == rgmin::Method::Rfo;
+        exact_newton = false;
     }
     void setMethod(rgmin_method_t m) noexcept
     {
@@ -83,11 +85,12 @@ public:
             method = rgmin::Method::Lbfgs;
     }
     /// Install a method and exact-Newton decision the caller already made.
-    /// setMethod infers the flag from the method, and setExactNewton
-    /// rewrites the method. The flag is stored as given. Newton and RFO
-    /// reject a gradient-only step, so a false decision installs L-BFGS,
-    /// the first-order method a mode that does not own exact Newton runs.
-    /// getMethod() is the method the session will run.
+    /// setMethod stores the method and clears the flag. setExactNewton
+    /// rewrites Newton and RFO to L-BFGS when the flag is turned off.
+    /// The flag is stored as given. Newton and RFO reject a gradient-only
+    /// step, so a false decision installs L-BFGS, the first-order method
+    /// a mode that does not own exact Newton runs. getMethod() is the
+    /// method the session will run.
     void applyOwnedExactNewton(rgmin_method_t owned_method, bool exact) noexcept
     {
         exact_newton = exact;
@@ -98,70 +101,6 @@ public:
         }
         method = static_cast<rgmin::Method>(owned_method);
     }
-    [[nodiscard]] static const char* methodName(rgmin::Method method) noexcept
-    {
-        switch (method) {
-            case rgmin::Method::PolakRibiere:
-                return "polak-ribiere";
-            case rgmin::Method::FletcherReeves:
-                return "fletcher-reeves";
-            case rgmin::Method::Bfgs:
-                return "bfgs";
-            case rgmin::Method::Lbfgs:
-                return "lbfgs";
-            case rgmin::Method::Sr1:
-                return "sr1";
-            case rgmin::Method::Adam:
-                return "adam";
-            case rgmin::Method::Steepest:
-                return "steepest";
-            case rgmin::Method::Sr2:
-                return "sr2";
-            case rgmin::Method::Pso:
-                return "pso";
-            case rgmin::Method::HestenesStiefel:
-                return "hestenes-stiefel";
-            case rgmin::Method::DaiYuan:
-                return "dai-yuan";
-            case rgmin::Method::ConjugateDescent:
-                return "conjugate-descent";
-            case rgmin::Method::HagerZhang:
-                return "hager-zhang";
-            case rgmin::Method::LiuStorey:
-                return "liu-storey";
-            case rgmin::Method::FrPr:
-                return "fr-pr";
-            case rgmin::Method::Newton:
-                return "newton";
-            case rgmin::Method::Rfo:
-                return "rfo";
-            case rgmin::Method::Fire:
-                return "fire";
-            case rgmin::Method::Bb:
-                return "bb";
-            case rgmin::Method::Dogleg:
-                return "dogleg";
-            case rgmin::Method::Fire2:
-                return "fire2";
-            case rgmin::Method::QuickMin:
-                return "quickmin";
-            case rgmin::Method::Diis:
-                return "diis";
-            case rgmin::Method::Ode12r:
-                return "ode12r";
-            case rgmin::Method::NewtonCg:
-                return "newton-cg";
-            case rgmin::Method::NewtonPcg:
-                return "newton-pcg";
-            case rgmin::Method::PolakRibierePlus:
-                return "polak-ribiere-plus";
-            case rgmin::Method::EonCg:
-                return "eon-cg";
-            case rgmin::Method::GromacsSteep:
-                return "gromacs-steep";
-        }
-        return "unknown";
-    }
     [[nodiscard]] bool usesExactNewton() const noexcept
     {
         return exact_newton;
@@ -171,49 +110,52 @@ public:
         return newton_route;
     }
 
-    /// Map a `rgmin:<method>` spelling onto the solver enum.
+    /// Map a `rgmin:<method>` token with rgmin's own parser, then keep
+    /// the methods this CLI offers.
     ///
-    /// Newton and RFO both select the analytic-Hessian RFO integration.
+    /// Spellings, case, and hyphen/underscore aliases are
+    /// rgmin_method_from_name. gpridge does not keep a second spelling
+    /// table and does not substitute one method for another, so "newton"
+    /// is shifted Newton and "rfo" is RFO. The hyperparameter allow-list
+    /// is the method set the CLI already documented: the first-order and
+    /// quasi-Newton methods, PSO, shifted Newton, RFO, and the NLCG
+    /// rules that set was written with. A token rgmin rejects, or a
+    /// method outside that set, is rejected. The id of an accepted token
+    /// is the id rgmin returned.
     [[nodiscard]] static bool methodFromName(const char* name,
                                              rgmin_method_t& out) noexcept
     {
         if (name == nullptr) return false;
-        const std::string_view n{name};
-        struct Entry {
-            std::string_view name;
-            rgmin_method_t method;
-        };
-        static constexpr Entry table[] = {
-            {"lbfgs", RGMIN_LBFGS},
-            {"bfgs", RGMIN_BFGS},
-            {"sr1", RGMIN_SR1},
-            {"sr2", RGMIN_SR2},
-            {"steepest", RGMIN_STEEPEST},
-            {"adam", RGMIN_ADAM},
-            {"bb", RGMIN_BB},
-            {"fire", RGMIN_FIRE},
-            {"fire2", RGMIN_FIRE2},
-            {"newton", RGMIN_RFO},
-            {"rfo", RGMIN_RFO},
-            {"dogleg", RGMIN_DOGLEG},
-            {"pso", RGMIN_PSO},
-            // Nonlinear conjugate gradient rules.
-            {"polak-ribiere", RGMIN_POLAK_RIBIERE},
-            {"fletcher-reeves", RGMIN_FLETCHER_REEVES},
-            {"hestenes-stiefel", RGMIN_HESTENES_STIEFEL},
-            {"dai-yuan", RGMIN_DAI_YUAN},
-            {"conjugate-descent", RGMIN_CONJUGATE_DESCENT},
-            {"hager-zhang", RGMIN_HAGER_ZHANG},
-            {"liu-storey", RGMIN_LIU_STOREY},
-            {"fr-pr", RGMIN_FR_PR},
-        };
-        for (const auto& e: table) {
-            if (e.name == n) {
-                out = e.method;
+        rgmin_method_t parsed{};
+        if (rgmin_method_from_name(name, &parsed) != RGMIN_SUCCESS)
+            return false;
+        switch (parsed) {
+            case RGMIN_LBFGS:
+            case RGMIN_BFGS:
+            case RGMIN_SR1:
+            case RGMIN_SR2:
+            case RGMIN_STEEPEST:
+            case RGMIN_ADAM:
+            case RGMIN_BB:
+            case RGMIN_FIRE:
+            case RGMIN_FIRE2:
+            case RGMIN_DOGLEG:
+            case RGMIN_PSO:
+            case RGMIN_POLAK_RIBIERE:
+            case RGMIN_FLETCHER_REEVES:
+            case RGMIN_HESTENES_STIEFEL:
+            case RGMIN_DAI_YUAN:
+            case RGMIN_CONJUGATE_DESCENT:
+            case RGMIN_HAGER_ZHANG:
+            case RGMIN_LIU_STOREY:
+            case RGMIN_FR_PR:
+            case RGMIN_NEWTON:
+            case RGMIN_RFO:
+                out = parsed;
                 return true;
-            }
+            default:
+                return false;
         }
-        return false;
     }
 
     /// L-BFGS pairs kept by the solver and by the warm-start record.

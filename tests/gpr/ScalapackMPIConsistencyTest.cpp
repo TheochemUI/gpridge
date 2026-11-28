@@ -1078,7 +1078,7 @@ TEST_F(DistributedObjectiveTest, ExactRfoAcceptedPathIsBitIdentical)
 TEST_F(DistributedObjectiveTest,
        ConcreteModelOptimizeDispatchesExactRfoThroughProductionWrapper)
 {
-    for (const char* spelling: {"RGMIN_RFO", "rfo", "newton"}) {
+    for (const char* spelling: {"RGMIN_RFO", "rfo"}) {
         SCOPED_TRACE(spelling);
         gpr::GaussianProcessRegression concrete;
         gpr::GPRSetup parameters;

@@ -3066,8 +3066,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 #ifdef USE_RGMIN
         if (const auto* rgmin_opt =
                 std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer))
-            log_man << " method="
-                    << funcmin::RgminOpt::methodName(rgmin_opt->getMethod());
+            log_man << " method=" << static_cast<int>(rgmin_opt->getMethod());
 #endif
         if (ties_active)
             log_man << " tied length scales="

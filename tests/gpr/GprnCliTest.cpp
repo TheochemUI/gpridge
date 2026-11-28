@@ -1268,7 +1268,15 @@ TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
 #ifdef USE_RGMIN
 TEST(GprnCliTest, ExactRgminModesReachTheNebConfiguration)
 {
-    for (const char* mode: {"rgmin:rfo", "rgmin:newton"}) {
+    struct Case {
+        const char* mode;
+        rgmin_method_t method;
+    };
+    const Case cases[] = {
+        {"rgmin:rfo", RGMIN_RFO},
+        {"rgmin:newton", RGMIN_NEWTON},
+    };
+    for (const auto& item: cases) {
         std::array<char*, 7> argv = {
             const_cast<char*>("gprn"),
             const_cast<char*>("--reactant"),
@@ -1276,7 +1284,7 @@ TEST(GprnCliTest, ExactRgminModesReachTheNebConfiguration)
             const_cast<char*>("--product"),
             const_cast<char*>("p.con"),
             const_cast<char*>("--hyperparameter-mode"),
-            const_cast<char*>(mode),
+            const_cast<char*>(item.mode),
         };
         const auto cli = parseCli(argv.size(), argv.data());
         LoadedFrame frame;
@@ -1285,7 +1293,7 @@ TEST(GprnCliTest, ExactRgminModesReachTheNebConfiguration)
         EXPECT_EQ(config.hyperparameter_mode,
                   gpr::HyperparameterOptimizationMode::RGMIN_OPT);
         EXPECT_TRUE(config.rgmin_method_set);
-        EXPECT_EQ(config.rgmin_method, RGMIN_RFO);
+        EXPECT_EQ(config.rgmin_method, item.method);
     }
 }
 

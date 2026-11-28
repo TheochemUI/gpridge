@@ -760,16 +760,24 @@ TEST(GprdCliTest, ClassicProfilesRetainAnExplicitRgminOptimizer)
 
 TEST(GprdCliTest, ExactRgminAliasesSelectRfo)
 {
-    for (const char* mode: {"rgmin:rfo", "rgmin:newton"}) {
+    struct Case {
+        const char* mode;
+        rgmin_method_t method;
+    };
+    const Case cases[] = {
+        {"rgmin:rfo", RGMIN_RFO},
+        {"rgmin:newton", RGMIN_NEWTON},
+    };
+    for (const auto& item: cases) {
         atmd::AtomicDimer dimer;
         auto* gp = dimer.getGPRModel();
         ASSERT_NE(gp, nullptr);
         CliArgs cli;
-        cli.hyperparameter_mode = mode;
+        cli.hyperparameter_mode = item.mode;
         applyHyperparameterMode(cli, dimer);
         EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
                   gpr::HyperparameterOptimizationMode::RGMIN_OPT);
-        EXPECT_EQ(gp->rgminMethod(), RGMIN_RFO);
+        EXPECT_EQ(gp->rgminMethod(), item.method);
     }
 }
 #endif
