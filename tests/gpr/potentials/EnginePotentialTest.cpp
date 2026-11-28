@@ -165,23 +165,32 @@ TEST(EnginePotential, WrapperRejectsInvalidForceVariance)
         auto wrapper = pot::EnginePotential::wrap(engine);
         constexpr double kForce = -17.0;
         constexpr double kEnergy = 41.0;
+        constexpr double kNoise = -3.0;
         double f[3];
         double e = kEnergy;
-        double force_noise = -3.0;
+        double force_noise = kNoise;
+        double energy_noise = kNoise;
         std::fill_n(f, 3, kForce);
-        EXPECT_THROW(wrapper.forceWithUncertainty(1, x, kZ, f, &e, nullptr,
-                                                  &force_noise, kBox.data()),
-                     std::domain_error);
+        EXPECT_THROW(
+            wrapper.forceWithUncertainty(1, x, kZ, f, &e, &energy_noise,
+                                         &force_noise, kBox.data()),
+            std::domain_error);
         EXPECT_DOUBLE_EQ(e, kEnergy);
+        EXPECT_DOUBLE_EQ(force_noise, kNoise);
+        EXPECT_DOUBLE_EQ(energy_noise, kNoise);
         for (const double value: f)
             EXPECT_DOUBLE_EQ(value, kForce);
         std::fill_n(f, 3, kForce);
         e = kEnergy;
+        force_noise = kNoise;
+        energy_noise = kNoise;
         EXPECT_THROW(
-            wrapper.forceBatchWithUncertainty(1, 1, x, kZ, f, &e, nullptr,
+            wrapper.forceBatchWithUncertainty(1, 1, x, kZ, f, &e, &energy_noise,
                                               &force_noise, kBox.data()),
             std::domain_error);
         EXPECT_DOUBLE_EQ(e, kEnergy);
+        EXPECT_DOUBLE_EQ(force_noise, kNoise);
+        EXPECT_DOUBLE_EQ(energy_noise, kNoise);
         for (const double value: f)
             EXPECT_DOUBLE_EQ(value, kForce);
     }
