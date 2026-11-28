@@ -147,7 +147,10 @@ public:
 
         if (rgmin_solver_pair_count(solver_) == 0) direction *= empty_scale;
 
-        const double length = direction.norm();
+        // norm() squares each entry, so a finite component near 1e308
+        // has an infinite length. The length itself is finite; the sum
+        // with x is what can overflow.
+        const double length = direction.stableNorm();
         if (!std::isfinite(length) || !(length > 0.0)) return false;
         if (max_move > 0.0 && length > max_move) {
             direction *= max_move / length;
