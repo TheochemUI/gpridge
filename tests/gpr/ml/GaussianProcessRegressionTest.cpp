@@ -19500,6 +19500,259 @@ TEST(ActivePosteriorTest, ExactMapHessianCarriesTheSecantQuadraticMean)
     }
 }
 
+namespace {
+
+// A mean with no curvature formula. Installing it as the MAP Hessian kernel
+// makes the dispatched product miss every analytic contraction and take the
+// four-point stencil of the predicted gradient.
+class GradientOnlyMean final : public KernelOperator {
+public:
+    Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                    const Eigen::MatrixXd& right, Eigen::Index,
+                                    Eigen::Index) const override
+    {
+        return Eigen::MatrixXd::Zero(left.rows(), right.rows());
+    }
+};
+
+struct LayeredSecant {
+    Eigen::VectorXd reference;
+    Eigen::VectorXd slope;
+    Eigen::MatrixXd hessian;
+    double energy = 0.0;
+};
+
+LayeredSecant bondSecant()
+{
+    LayeredSecant secant;
+    secant.reference = h2ZblPositions(0.85).transpose();
+    secant.slope = Eigen::VectorXd::Zero(6);
+    secant.slope(0) = 0.2;
+    secant.slope(3) = -0.2;
+    secant.hessian = Eigen::MatrixXd::Zero(6, 6);
+    secant.hessian.diagonal() << 40.0, 25.0, 30.0, 40.0, 25.0, 30.0;
+    secant.hessian(0, 3) = secant.hessian(3, 0) = -18.0;
+    secant.hessian(1, 4) = secant.hessian(4, 1) = 8.0;
+    secant.hessian(2, 5) = secant.hessian(5, 2) = -6.0;
+    secant.energy = 0.35;
+    return secant;
+}
+
+double quadraticEnergy(const LayeredSecant& secant, const Eigen::VectorXd& at)
+{
+    const Eigen::VectorXd displacement = at - secant.reference;
+    return secant.energy + secant.slope.dot(displacement) +
+           0.5 * displacement.dot(secant.hessian * displacement);
+}
+
+Eigen::VectorXd quadraticForce(const LayeredSecant& secant,
+                               const Eigen::VectorXd& at)
+{
+    return secant.slope + secant.hessian * (at - secant.reference);
+}
+
+void expectOneQuadraticLayer(double energy_off,
+                             const Eigen::VectorXd& force_off, double energy_on,
+                             const Eigen::VectorXd& force_on,
+                             const LayeredSecant& secant,
+                             const Eigen::VectorXd& at)
+{
+    const double energy = quadraticEnergy(secant, at);
+    const Eigen::VectorXd force = quadraticForce(secant, at);
+    ASSERT_GT(std::abs(energy), 1.0e-3);
+    ASSERT_GT(force.norm(), 1.0);
+    EXPECT_NEAR(energy_on - energy_off, energy, 1.0e-10);
+    EXPECT_LT((force_on - force_off - force).norm(), 1.0e-10);
+    const double doubled_energy = energy_on - energy_off - 2.0 * energy;
+    EXPECT_GT(std::abs(doubled_energy), 0.5 * std::abs(energy));
+}
+
+}  // namespace
+
+// The analytic contraction adds the secant Hessian once. The stencil
+// differentiates a potential that already contains that quadratic, so it
+// must not add the matrix again. A doubled quadratic misses both checks:
+// the two actions disagree by one copy, and each copy's on/off difference
+// is two Hessians rather than one.
+TEST_F(GaussianProcessRegressionTest,
+       StencilFallbackCountsTheSecantQuadraticOnce)
+{
+    const LayeredSecant secant = bondSecant();
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.positions = h2ZblPositions(0.96);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    cfg.type = cfg.atoms_mov.type;
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    gpr::Observation training =
+        makeZblPriorObservation(prior, {0.70, 0.90, 1.10});
+    for (Eigen::Index i = 0; i < training.R.rows(); ++i) {
+        const double delta = training.R(i, 3) - 0.90;
+        training.E(i, 0) += 0.15 * delta * delta + 0.04 * delta * delta * delta;
+        const double slope = 0.30 * delta + 0.12 * delta * delta;
+        training.G(i, 0) -= slope;
+        training.G(i, 3) += slope;
+    }
+    const gpr::Coord position = h2ZblPositions(0.96);
+    const Eigen::VectorXd at = position.row(0).transpose();
+    Eigen::VectorXd direction(6);
+    direction << 0.15, -0.25, 0.35, 0.45, -0.20, 0.10;
+    direction.normalize();
+    const Eigen::VectorXd secant_action = secant.hessian * direction;
+    ASSERT_GT(secant_action.norm(), 10.0);
+
+    for (const bool spectral: {false, true}) {
+        SCOPED_TRACE(spectral);
+        clearSecantQuadraticPrior();
+        setMapMeanKernelForTesting(nullptr);
+        setMapMeanKernelOverridesHssvdForTesting(false);
+        gpr::InputParameters params;
+        params.sigma2.value = 1e-8;
+        params.jitter_sigma2.value = 0.0;
+        initialize(params, cfg);
+        setUseZBLPriorMean(true);
+        setHssvdBackend(spectral);
+        setDisableOutputNormalization(true);
+        setHyperparameters(training, cfg);
+        getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1,
+                                                                      0.45);
+        getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        updateModelWithFullData(training);
+        ASSERT_FALSE(secantQuadraticPriorActive());
+
+        gpr::Observation bare;
+        bare.R = position;
+        calculatePotentialDispatched(bare);
+        ASSERT_EQ(bare.E.cols(), 1);
+        ASSERT_EQ(bare.G.rows(), 1);
+        const double energy_off = bare.E(0, 0);
+        const Eigen::VectorXd force_off = bare.G.row(0).transpose();
+        const auto analytic_off = prepareMeanHessian(position);
+        ASSERT_TRUE(analytic_off);
+        Eigen::VectorXd hessian_off;
+        ASSERT_TRUE(analytic_off(direction, hessian_off));
+
+        setSecantQuadraticPrior(secant.reference, secant.slope, secant.hessian,
+                                secant.energy);
+        gpr::Observation layered;
+        layered.R = position;
+        calculatePotentialDispatched(layered);
+        const double energy_on = layered.E(0, 0);
+        const Eigen::VectorXd force_on = layered.G.row(0).transpose();
+        expectOneQuadraticLayer(energy_off, force_off, energy_on, force_on,
+                                secant, at);
+
+        const int uses_before_analytic = secantQuadraticPriorUses();
+        const auto analytic_on = prepareMeanHessian(position);
+        ASSERT_TRUE(analytic_on);
+        Eigen::VectorXd hessian_on;
+        ASSERT_TRUE(analytic_on(direction, hessian_on));
+        EXPECT_EQ(secantQuadraticPriorUses(), uses_before_analytic);
+        EXPECT_LT((hessian_on - hessian_off - secant_action).norm(), 1.0e-8);
+        EXPECT_GT((hessian_on - hessian_off - 2.0 * secant_action).norm(),
+                  0.5 * secant_action.norm());
+
+        setMapMeanKernelForTesting(std::make_shared<GradientOnlyMean>());
+        setMapMeanKernelOverridesHssvdForTesting(true);
+        const int uses_before_stencil = secantQuadraticPriorUses();
+        Eigen::VectorXd stencil;
+        ASSERT_TRUE(
+            calculateMeanHessianVectorDispatched(position, direction, stencil));
+        EXPECT_EQ(secantQuadraticPriorUses(), uses_before_stencil + 1);
+        const double agreement = (stencil - hessian_on).norm();
+        const double doubled = (stencil - (hessian_on + secant_action)).norm();
+        EXPECT_LT(agreement, 1.0e-4 * std::max(1.0, hessian_on.norm()))
+            << "stencil/analytic gap " << agreement;
+        EXPECT_GT(doubled, 0.5 * secant_action.norm())
+            << "a second copy of the quadratic would land on the analytic "
+               "action";
+
+        constexpr double force_step = 1.0e-5;
+        gpr::Observation plus, minus;
+        plus.R = position + force_step * direction.transpose();
+        minus.R = position - force_step * direction.transpose();
+        calculatePotentialDispatched(plus);
+        calculatePotentialDispatched(minus);
+        const Eigen::VectorXd from_forces =
+            (plus.G - minus.G).transpose() / (2.0 * force_step);
+        EXPECT_LT((stencil - from_forces).norm(),
+                  1.0e-4 * std::max(1.0, from_forces.norm()));
+        EXPECT_LT((hessian_on - from_forces).norm(),
+                  1.0e-4 * std::max(1.0, from_forces.norm()));
+    }
+    setMapMeanKernelForTesting(nullptr);
+    setMapMeanKernelOverridesHssvdForTesting(false);
+}
+
+// The active-posterior fallback reaches the same stencil when the residual
+// kernel has no curvature formula. The predicted energy and force already
+// include one quadratic, and the differentiated force must include that
+// same copy.
+TEST(ActivePosteriorTest, StencilFallbackCountsTheSecantQuadraticOnce)
+{
+    const LayeredSecant secant = bondSecant();
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setDescriptorPredictor(false);
+    const auto full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<RelativeCoordinateCorrection>()));
+
+    const Coord position = h2ZblPositions(1.05);
+    const Eigen::VectorXd at = position.row(0).transpose();
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.5, 0.25, 0.15;
+    direction.normalize();
+    const Eigen::VectorXd secant_action = secant.hessian * direction;
+    ASSERT_GT(secant_action.norm(), 10.0);
+
+    Observation bare;
+    bare.R = position;
+    model.calculatePotentialDispatched(bare);
+    const double energy_off = bare.E(0, 0);
+    const Eigen::VectorXd force_off = bare.G.row(0).transpose();
+    Eigen::VectorXd hessian_off;
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                           hessian_off));
+    EXPECT_EQ(model.secantQuadraticPriorUses(), 0);
+
+    model.setSecantQuadraticPrior(secant.reference, secant.slope,
+                                  secant.hessian, secant.energy);
+    Observation layered;
+    layered.R = position;
+    model.calculatePotentialDispatched(layered);
+    expectOneQuadraticLayer(energy_off, force_off, layered.E(0, 0),
+                            layered.G.row(0).transpose(), secant, at);
+
+    const int uses_before_stencil = model.secantQuadraticPriorUses();
+    Eigen::VectorXd stencil;
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                           stencil));
+    EXPECT_EQ(model.secantQuadraticPriorUses(), uses_before_stencil + 1);
+    EXPECT_LT((stencil - hessian_off - secant_action).norm(), 1.0e-6);
+    EXPECT_GT((stencil - hessian_off - 2.0 * secant_action).norm(),
+              0.5 * secant_action.norm());
+
+    constexpr double force_step = 1.0e-5;
+    Observation plus, minus;
+    plus.R = position + force_step * direction.transpose();
+    minus.R = position - force_step * direction.transpose();
+    model.calculatePotentialDispatched(plus);
+    model.calculatePotentialDispatched(minus);
+    const Eigen::VectorXd from_forces =
+        (plus.G - minus.G).transpose() / (2.0 * force_step);
+    EXPECT_LT((stencil - from_forces).norm(),
+              1.0e-4 * std::max(1.0, from_forces.norm()));
+}
+
 TEST(ActivePosteriorTest, ComposedHessianIsContinuousNearPlanarGeometry)
 {
     for (const bool spectral: {false, true}) {
