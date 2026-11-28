@@ -343,18 +343,36 @@ TEST(PotentialWrapperTest, TinyNegativeEnergyVarianceClampsToZero)
     const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
     double forces[3]{}, energy = 0.0, energy_noise = -1.0;
 
-    // 1e-12 eV^2 is cancellation against 1 eV^2. 1e-4 eV^2 is not.
-    InvalidVarianceRgPot tiny(-1.0e-12);
+    // The cutoff is kEnergyVarianceNegativeRtol. That value is still
+    // cancellation. The next more-negative value is an error and must
+    // leave the caller buffers untouched.
+    EXPECT_DOUBLE_EQ(pot::kEnergyVarianceNegativeRtol, 1.0e-8);
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    constexpr double kNoise = -3.0;
+    std::fill_n(forces, 3, kForce);
+    energy = kEnergy;
+    energy_noise = kNoise;
+    const double at_cutoff = -pot::kEnergyVarianceNegativeRtol;
+    InvalidVarianceRgPot tiny(at_cutoff);
     auto wrapped = pot::PotentialWrapper::from_rgpot(tiny);
     wrapped.force(1, positions, types, forces, &energy, &energy_noise, box);
     EXPECT_DOUBLE_EQ(energy, 1.0);
     EXPECT_DOUBLE_EQ(energy_noise, 0.0);
 
-    InvalidVarianceRgPot genuine(-1.0e-4);
+    std::fill_n(forces, 3, kForce);
+    energy = kEnergy;
+    energy_noise = kNoise;
+    const double below = std::nextafter(at_cutoff, -1.0);
+    InvalidVarianceRgPot genuine(below);
     auto rejected = pot::PotentialWrapper::from_rgpot(genuine);
     EXPECT_THROW(rejected.force(1, positions, types, forces, &energy,
                                 &energy_noise, box),
                  std::domain_error);
+    EXPECT_DOUBLE_EQ(energy, kEnergy);
+    EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+    for (const double value: forces)
+        EXPECT_DOUBLE_EQ(value, kForce);
 }
 
 TEST(PotentialWrapperTest, RgpotRejectsInvalidEnergyVariance)
