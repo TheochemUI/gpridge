@@ -183,10 +183,11 @@ classic_rff8  exit=0 calls=17   barrier=0.623237 eV converged=yes
 extended_rff8 exit=2 calls=49   barrier=1.72107 eV converged=no
 #+end_example
 
-The default row prints 41 oracle calls and a barrier of 0.623256 eV.
-Classic and published both print a barrier of 0.623237 eV. The block
-below pins that default call count and barrier, checks that classic and
-published agree to 1e-10, and checks the two RFF results discussed below.
+classic and published agree on the barrier to 2e-6 eV. The default
+profile is seeded by the linked S-IDPP path and converges to 0.623256 eV,
+1.9e-5 eV from those two, in 41 oracle calls. Neither the gprd_zbl
+profile nor the prior changes the converged band. Assert that, and the
+two RFF results discussed below.
 
 #+begin_src bash
 read_barrier() { sed -n 's/^Barrier energy (eV): \([-0-9.e+]*\).*/\1/p' "$1/gprn.log"; }

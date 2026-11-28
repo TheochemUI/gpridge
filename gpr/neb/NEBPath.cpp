@@ -12,7 +12,6 @@
 #include <string>
 #include <utility>
 
-#include "IDPP.h"
 #include "RgsaddleClient.h"
 #include "gpr/auxiliary/ForceNorm.h"
 #include "gpr/auxiliary/IRAAlign.h"
@@ -633,8 +632,10 @@ bool NEBPath::seedFromRuntime(RuntimeSeed kind, int n_atoms,
                               const std::vector<char>& moving_atoms,
                               double alpha)
 {
-    if (seed_runtime_ == nullptr || !seed_runtime_->hasPathSeeds()) {
-        return false;
+    RgsaddleClient runtime;
+    if (!runtime.load() || !runtime.hasPathSeeds()) {
+        throw std::runtime_error("rgsaddle path seed: " +
+                                 runtime.lastMessage());
     }
     const int n_int = numIntermediate();
     const int64_t n_images = n_int + 2;
@@ -663,11 +664,21 @@ bool NEBPath::seedFromRuntime(RuntimeSeed kind, int n_atoms,
     const double* product = images_.back().positions.data();
     int status = -1;
     if (kind == RuntimeSeed::Idpp) {
-        status = seed_runtime_->idppFixedPath(n_images, n_atoms, reactant,
-                                              product, cell, mask_ptr, 200,
-                                              0.01, 0.1, out.data());
+        // Per-image L-BFGS. The former steepest-descent seed used the
+        // same iteration cap, force tolerance and step.
+        status =
+            runtime.idppFixedPath(n_images, n_atoms, reactant, product, cell,
+                                  mask_ptr, 200, 0.01, 0.1, out.data());
+    } else if (kind == RuntimeSeed::Collective) {
+        // No collective C entry. Alternating S-IDPP with the insertion
+        // stage skipped (short_iterations 0) relaxes the whole chain.
+        status = runtime.sidppAlternatingPath(
+            false, n_images, n_atoms, reactant, product, cell, mask_ptr, 0.33,
+            0, 500, 0.01, 0.05, spring_constant_, out.data());
     } else {
-        status = seed_runtime_->sidppAlternatingPath(
+        // Unit IDPP spring, not the physical NEB spring. Inverse-distance
+        // is the --sidpp-geodesic blend, not rgsaddle_geodesic_path.
+        status = runtime.sidppAlternatingPath(
             kind == RuntimeSeed::SidppInverseDistance, n_images, n_atoms,
             reactant, product, cell, mask_ptr, alpha, 100, 500, 0.01, 0.05, 1.0,
             out.data());
@@ -694,26 +705,8 @@ void NEBPath::initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
     int n_int = numIntermediate();
     if (n_int <= 0 || n_atoms <= 0) return;
 
-    if (!collective &&
-        seedFromRuntime(RuntimeSeed::Idpp, n_atoms, moving_atoms, 0.0)) {
-        return;
-    }
-    const std::array<double, 9>* cell = periodic_ ? &cell_ : nullptr;
-    if (collective) {
-        auto new_positions = collectiveIdppInterpolation(
-            images_[0].positions, images_.back().positions, n_int, n_atoms,
-            moving_atoms, spring_constant_, 500, 0.01, 0.05, cell);
-        for (int i = 0; i < n_int; ++i) {
-            images_[i + 1].positions = new_positions[i];
-        }
-    } else {
-        auto new_positions = idppInterpolation(
-            images_[0].positions, images_.back().positions, n_int, n_atoms,
-            moving_atoms, 200, 0.01, 0.1, cell);
-        for (int i = 0; i < n_int; ++i) {
-            images_[i + 1].positions = new_positions[i];
-        }
-    }
+    seedFromRuntime(collective ? RuntimeSeed::Collective : RuntimeSeed::Idpp,
+                    n_atoms, moving_atoms, 0.0);
 }
 
 void NEBPath::initializeSIDPP(int n_atoms, double alpha)
@@ -733,17 +726,7 @@ void NEBPath::initializeSIDPP(int n_atoms,
     // weighted, up to ~9.72) over-stiffens the IDPP relaxation and produces a
     // distorted initial path that drops the band into a higher-saddle basin.
     // Use the standard unit IDPP spring, decoupled from the NEB spring.
-    constexpr double kIdppSpring = 1.0;
-    if (seedFromRuntime(RuntimeSeed::Sidpp, n_atoms, moving_atoms, alpha)) {
-        return;
-    }
-    auto new_positions =
-        sidppInterpolation(images_[0].positions, images_.back().positions,
-                           n_int, n_atoms, moving_atoms, kIdppSpring, alpha,
-                           100, 500, 0.01, 0.05, periodic_ ? &cell_ : nullptr);
-    for (int i = 0; i < n_int; ++i) {
-        images_[i + 1].positions = new_positions[i];
-    }
+    seedFromRuntime(RuntimeSeed::Sidpp, n_atoms, moving_atoms, alpha);
 }
 
 void NEBPath::initializeSIDPPGeodesic(int n_atoms, double alpha)
@@ -761,18 +744,8 @@ void NEBPath::initializeSIDPPGeodesic(int n_atoms,
     // inverse-distance relaxation runs on the normalized pair-distance
     // surface, so feeding the physical NEB k_max (up to ~9.72) over-stiffens
     // it and distorts the path into a higher-saddle basin.
-    constexpr double kIdppSpring = 1.0;
-    if (seedFromRuntime(RuntimeSeed::SidppInverseDistance, n_atoms,
-                        moving_atoms, alpha)) {
-        return;
-    }
-    auto new_positions = geodesicSidppInterpolation(
-        images_[0].positions, images_.back().positions, n_int, n_atoms,
-        moving_atoms, kIdppSpring, alpha, 100, 500, 0.01, 0.05,
-        periodic_ ? &cell_ : nullptr);
-    for (int i = 0; i < n_int; ++i) {
-        images_[i + 1].positions = new_positions[i];
-    }
+    seedFromRuntime(RuntimeSeed::SidppInverseDistance, n_atoms, moving_atoms,
+                    alpha);
 }
 
 bool NEBPath::rawTangent(int i, Eigen::VectorXd& tau, Eigen::VectorXd& tau_plus,

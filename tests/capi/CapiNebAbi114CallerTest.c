@@ -30,8 +30,8 @@ static const double product[N_COORDS] = {-0.5612310241546865,
                                          0.75,
                                          -0.95,
                                          0.35};
-static const double sidpp_image1_atom2[3] = {-0.464952547752, 0.797255807189,
-                                             0.439981072727};
+static const double sidpp_image1_atom2[3] = {-0.467124053524, 0.798253853382,
+                                             0.443868271495};
 
 _Static_assert(sizeof(gpr_neb_config_t) == 280,
                "the frozen 1.14 config must remain 280 bytes");

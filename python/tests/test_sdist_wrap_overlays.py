@@ -34,7 +34,6 @@ REQUIRED = (
     "subprojects/packagefiles/readcon-core/local-dynamic-staticlib.patch",
     "subprojects/packagefiles/readcon-db/local-dynamic-staticlib.patch",
     "subprojects/packagefiles/rgpot/fastnlist-local-runtime.patch",
-    "subprojects/packagefiles/rgsaddle-headers/meson.build",
 )
 
 

@@ -1,1 +1,1 @@
-Bofill no longer opens a working-directory-relative `librgsaddle` when the process was started as `bin/gprd` or when `dladdr` reports a relative image name. Those directories are made absolute, and a path that is still relative is not passed to `dlopen`. An override or `RGSADDLE_LIBRARY` is unchanged.
+Bofill no longer dlopens `librgsaddle`. The library is linked, so a working-directory-relative candidate is never opened, including when the process was started as `bin/gprd` or when `dladdr` reports a relative image name.

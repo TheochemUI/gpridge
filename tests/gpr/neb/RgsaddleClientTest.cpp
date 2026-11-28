@@ -4,15 +4,12 @@
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <string>
-#include <system_error>
 #include <type_traits>
 #include <vector>
 
@@ -133,71 +130,6 @@ const double kBox[9] = {25.0, 0.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0, 25.0};
 
 }  // namespace
 
-TEST(RgsaddleClientTest, LoadRefusesWithoutPath)
-{
-    gpr::neb::RgsaddleClient client;
-    EXPECT_FALSE(client.load("/nonexistent/librgsaddle.so"));
-    EXPECT_FALSE(client.lastMessage().empty());
-    EXPECT_FALSE(client.loaded());
-}
-
-TEST(RgsaddleClientTest, LoadRefusesANonPlugin)
-{
-    gpr::neb::RgsaddleClient client;
-    const char* libc = "/lib64/libc.so.6";
-    if (!std::ifstream(libc).good()) libc = "/lib/x86_64-linux-gnu/libc.so.6";
-    if (!std::ifstream(libc).good()) GTEST_SKIP() << "no libc.so to open";
-    EXPECT_FALSE(client.load(libc));
-    EXPECT_FALSE(client.lastMessage().empty());
-    EXPECT_FALSE(client.loaded());
-}
-
-TEST(RgsaddleClientTest, RejectsIncompatibleConfigLayoutsBeforeSymbols)
-{
-    for (const char* variable:
-         {"GPR_TEST_RGSADDLE_ABI_13", "GPR_TEST_RGSADDLE_ABI_14"}) {
-        const char* library = std::getenv(variable);
-        ASSERT_NE(library, nullptr) << variable;
-        gpr::neb::RgsaddleClient client;
-        EXPECT_FALSE(client.load(library));
-        EXPECT_FALSE(client.loaded());
-        EXPECT_FALSE(client.hasIndex1());
-        EXPECT_FALSE(client.hasMinMode());
-        EXPECT_FALSE(client.hasSellaSaddle());
-        EXPECT_FALSE(client.hasKappaDimer());
-        EXPECT_EQ(client.abiMajor(), 0u);
-        EXPECT_EQ(client.abiMinor(), 0u);
-        EXPECT_EQ(client.lastMessage(),
-                  "rgsaddle requires ABI major 1 and minor 15 or later");
-    }
-}
-
-TEST(RgsaddleClientTest, BandBindRefusesUnloadedClient)
-{
-    gpr::neb::RgsaddleClient client;
-    gpr::neb::detail::RgsaddleBandEngine engine;
-    const double pos[18] = {};
-    EXPECT_FALSE(engine.bind(client, 3, 2, pos));
-}
-
-TEST(RgsaddleClientTest, SellaMinBindRefusesUnloadedClient)
-{
-    gpr::neb::RgsaddleClient client;
-    gpr::neb::RgSellaMin sess;
-    const double pos[6] = {};
-    const double masses[2] = {1.0, 1.0};
-    EXPECT_FALSE(sess.bind(client, 2, pos, masses, 1e-3));
-}
-
-TEST(RgsaddleClientTest, SellaSaddleBindRefusesUnloadedClient)
-{
-    gpr::neb::RgsaddleClient client;
-    gpr::neb::RgSellaSaddle sess;
-    const double pos[6] = {};
-    const double masses[2] = {1.0, 1.0};
-    EXPECT_FALSE(sess.bind(client, 2, pos, masses, 1e-3));
-}
-
 TEST(RgMinMode, OciBurstKindIsDimerNotLanczos)
 {
     using Kind = gpr::neb::RgMinMode::Kind;
@@ -240,15 +172,6 @@ TEST(RgMinMode, IndexTestUnresolvedUsesSelectedBudget)
     EXPECT_EQ(src.find("report.rotations >= kIndexTestRotations"),
               std::string::npos)
         << "unresolved check must not hard-code the Lanczos 400 budget";
-}
-
-TEST(RgsaddleClientTest, MinModeBindRefusesUnloadedClient)
-{
-    gpr::neb::RgsaddleClient client;
-    gpr::neb::RgMinMode sess;
-    const double pos[6] = {};
-    const double mode[6] = {1.0, 0.0, 0.0, -1.0, 0.0, 0.0};
-    EXPECT_FALSE(sess.bind(client, 2, pos, mode, 1e-3));
 }
 
 TEST(RgsaddleClientTest, SurfaceRefusesNullUser)
@@ -303,10 +226,8 @@ TEST(RgsaddleClientTest, ActiveGpSurfaceServesMorseForce)
 
 TEST(RgsaddleClientTest, LoadsWhenLibrarySet)
 {
-    const char* dest = std::getenv("RGSADDLE_LIBRARY");
-    if (dest == nullptr) GTEST_SKIP() << "RGSADDLE_LIBRARY not set";
     gpr::neb::RgsaddleClient client;
-    ASSERT_TRUE(client.load(dest)) << client.lastMessage();
+    ASSERT_TRUE(client.load()) << client.lastMessage();
     EXPECT_TRUE(client.loaded());
     EXPECT_EQ(client.abiMajor(), RGSADDLE_ABI_MAJOR);
     EXPECT_GE(client.abiMinor(), gpr::neb::RgsaddleClient::kMinimumAbiMinor);
@@ -463,8 +384,7 @@ TEST(RgsaddleClientTest, BandEngineKindDocstringNamesRgRgsaddle)
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("BandEngineKind"), std::string::npos);
     EXPECT_NE(src.find(".def_rw(\"band_engine\""), std::string::npos);
-    EXPECT_NE(src.find("Rgsaddle is rgsaddle when rgsaddle_library "
-                       "loads."),
+    EXPECT_NE(src.find("Rgsaddle is the linked rgsaddle library."),
               std::string::npos);
     EXPECT_EQ(src.find("RgFire is rgmin FIRE2.\")"), std::string::npos)
         << "band_engine field help must name Rgsaddle";
@@ -536,10 +456,8 @@ TEST(RgsaddleClientTest, HostRetractsRgTrial)
         Eigen::VectorXd start_;
     };
 
-    const char* dest = std::getenv("RGSADDLE_LIBRARY");
-    if (dest == nullptr) GTEST_SKIP() << "RGSADDLE_LIBRARY not set";
     gpr::neb::RgsaddleClient client;
-    if (!client.load(dest)) GTEST_SKIP() << client.lastMessage();
+    ASSERT_TRUE(client.load()) << client.lastMessage();
     const int64_t n_images = 3;
     const int64_t n_atoms = 1;
     double pos[9] = {0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.6, 0.0, 0.0};
@@ -576,107 +494,4 @@ TEST(RgsaddleClientTest, HostRetractsRgTrial)
     EXPECT_FALSE(interiors.wrote_raw_dest_trial)
         << "rgsaddle planted unretracted rgmin trial x";
     EXPECT_GE(interiors.step_calls, 1);
-}
-
-TEST(RgsaddleClientTest, RelativeInvocationDoesNotTryARelativeLibrary)
-{
-    namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "gpridge-bofill-origin";
-    std::error_code error;
-    fs::remove_all(root, error);
-    error.clear();
-    fs::create_directories(root / "prefix" / "bin", error);
-    ASSERT_FALSE(error) << error.message();
-    error.clear();
-    fs::create_directories(root / "prefix" / "lib", error);
-    ASSERT_FALSE(error) << error.message();
-    {
-        std::ofstream exe(root / "prefix" / "bin" / "gprd");
-        ASSERT_TRUE(exe.good());
-    }
-    fs::create_directory_symlink(root / "prefix" / "bin", root / "relbin",
-                                 error);
-    ASSERT_FALSE(error) << error.message();
-
-    const fs::path previous = fs::current_path();
-    struct RestoreCwd {
-        fs::path previous;
-        fs::path root;
-        ~RestoreCwd()
-        {
-            std::error_code ec;
-            fs::current_path(previous, ec);
-            fs::remove_all(root, ec);
-        }
-    } restore{previous, root};
-    const fs::path cwd = fs::weakly_canonical(root);
-    fs::current_path(cwd);
-
-    const std::vector<std::string> plain =
-        gpr::neb::bofillOriginCandidates("./libgpr_optim.so", "bin/gprd");
-    ASSERT_EQ(plain.size(), 3u);
-    const fs::path leaf = fs::path(plain[0]).filename();
-    EXPECT_TRUE(leaf == "librgsaddle.so" || leaf == "librgsaddle.dylib");
-    for (const std::string& path: plain)
-        EXPECT_TRUE(fs::path(path).is_absolute()) << path;
-    EXPECT_EQ(fs::path(plain[0]).lexically_normal(),
-              (cwd / leaf).lexically_normal());
-    EXPECT_EQ(fs::path(plain[1]).lexically_normal(),
-              (cwd / "bin" / leaf).lexically_normal());
-    EXPECT_EQ(fs::path(plain[2]).lexically_normal(),
-              (cwd / "lib" / leaf).lexically_normal());
-
-    const std::vector<std::string> linked =
-        gpr::neb::bofillOriginCandidates("./libgpr_optim.so", "relbin/gprd");
-    ASSERT_EQ(linked.size(), 3u);
-    for (const std::string& path: linked)
-        EXPECT_TRUE(fs::path(path).is_absolute()) << path;
-    const fs::path real_bin = fs::weakly_canonical(cwd / "prefix" / "bin");
-    const fs::path real_lib = fs::weakly_canonical(cwd / "prefix" / "lib");
-    EXPECT_EQ(fs::path(linked[0]).lexically_normal(),
-              (cwd / leaf).lexically_normal());
-    EXPECT_EQ(fs::path(linked[1]).lexically_normal(),
-              (real_bin / leaf).lexically_normal());
-    EXPECT_EQ(fs::path(linked[2]).lexically_normal(),
-              (real_lib / leaf).lexically_normal());
-
-    auto reject_relative = [](const std::vector<std::string>& tried,
-                              const std::string& loaded_image,
-                              const std::string& executable) {
-        const std::string image_dir =
-            fs::path(loaded_image).parent_path().string();
-        const std::string exe_dir = fs::path(executable).parent_path().string();
-        const std::string lib_dir =
-            (fs::path(exe_dir) / ".." / "lib").lexically_normal().string();
-        for (const char* name: {"librgsaddle.so", "librgsaddle.dylib"}) {
-            for (const std::string& directory:
-                 {image_dir, exe_dir, lib_dir, std::string("."),
-                  std::string("lib"), std::string("bin"),
-                  std::string("relbin")}) {
-                if (directory.empty()) continue;
-                const std::string relative =
-                    (fs::path(directory) / name).string();
-                if (fs::path(relative).is_absolute()) continue;
-                EXPECT_EQ(std::find(tried.begin(), tried.end(), relative),
-                          tried.end())
-                    << relative << " must not be tried";
-            }
-        }
-    };
-    reject_relative(plain, "./libgpr_optim.so", "bin/gprd");
-    reject_relative(linked, "./libgpr_optim.so", "relbin/gprd");
-
-    EXPECT_TRUE(gpr::neb::bofillOriginCandidates("", "").empty());
-    const std::vector<std::string> image_only =
-        gpr::neb::bofillOriginCandidates("./libgpr_optim.so", "");
-    ASSERT_EQ(image_only.size(), 1u);
-    EXPECT_TRUE(fs::path(image_only[0]).is_absolute());
-    EXPECT_EQ(fs::path(image_only[0]).lexically_normal(),
-              (cwd / leaf).lexically_normal());
-    EXPECT_EQ(
-        std::find(image_only.begin(), image_only.end(), "./librgsaddle.so"),
-        image_only.end());
-    EXPECT_EQ(
-        std::find(image_only.begin(), image_only.end(), "./librgsaddle.dylib"),
-        image_only.end());
 }
