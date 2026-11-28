@@ -355,12 +355,10 @@ def install_dimer_kernel(dimer, gp, init_data=None):
 
     A path loads that file. A fitted GaussianProcess is written and then
     loaded, so its hyperparameters move with its rows. An unfitted model
-    with no path leaves the dimer's own kernel in place. A file whose
-    kernel does not match the dimer raises.
+    with no path leaves the dimer's own kernel in place and does not ask
+    the dimer for a model. A file whose kernel does not match the dimer
+    raises.
     """
-    model = dimer.get_gpr_model()
-    if model is None:
-        return
     path = _file_path(gp)
     fitted = (
         gp is not None
@@ -383,6 +381,9 @@ def install_dimer_kernel(dimer, gp, init_data=None):
     if path is None:
         return
     try:
+        model = dimer.get_gpr_model()
+        if model is None:
+            return
         from gpr_optim._core import apply_saved_gp_state
 
         apply_saved_gp_state(model, path)
