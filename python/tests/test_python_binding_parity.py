@@ -72,6 +72,19 @@ def test_direct_model_hyperparameter_optimizer_round_trip():
     )
 
 
+def test_get_hyperparameter_optimizer_reports_live_rgmin_method():
+    model = gpr_optim.GaussianProcessRegression()
+    for optimizer in (
+        HyperparameterOptimizer.RGMIN_NEWTON,
+        HyperparameterOptimizer.RGMIN_DOGLEG,
+        HyperparameterOptimizer.RGMIN_BFGS,
+        HyperparameterOptimizer.RGMIN_LBFGS,
+        HyperparameterOptimizer.RGMIN_RFO,
+    ):
+        model.set_hyperparameter_optimizer(optimizer)
+        assert model.get_hyperparameter_optimizer() == optimizer
+
+
 def test_gp_model_profile_enum():
     assert hasattr(GPModelProfile, "CHEMGP")
     assert hasattr(GPModelProfile, "GPRD_ZBL")

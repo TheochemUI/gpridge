@@ -2909,6 +2909,29 @@ if get_option('with_python')
         env: test_env,
         timeout: 180,
     )
+    test(
+        'test_python_hyperopt_rgmin_method',
+        py,
+        args: [
+            py_meson_runner,
+            '--build-dir',
+            meson.project_build_root(),
+            '--source-dir',
+            meson.project_source_root(),
+            '--require-extension',
+            '--',
+            '@PYTHON@',
+            '-m',
+            'pytest',
+            meson.project_source_root() / 'python/tests/test_python_binding_parity.py::test_get_hyperparameter_optimizer_reports_live_rgmin_method',
+            '-q',
+            '--tb=short',
+        ],
+        depends: [libgpr_optim, gpr_py_core],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 180,
+    )
 else
     py3_prog = find_program('python3', required: false)
     if py3_prog.found()

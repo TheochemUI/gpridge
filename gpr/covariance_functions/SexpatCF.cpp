@@ -294,6 +294,32 @@ inline void rejectNonPositivePcLength(double rho)
             "length scales");
 }
 
+// An active length or magnitude term is defined only for a finite positive
+// parameter. Value, gradient and curvature share the rejection: -inf, a
+// zero derivative, or a finite curvature would disagree with the others.
+inline void rejectNonPositiveActiveLength(double length)
+{
+    if (!(length > 0.0) || !std::isfinite(length))
+        throw std::domain_error(
+            "length-scale prior requires finite, positive active "
+            "length scales");
+}
+
+inline void rejectNonPositiveHierarchicalMagnitude(double magnitude)
+{
+    if (!(magnitude > 0.0) || !std::isfinite(magnitude))
+        throw std::domain_error(
+            "hierarchical magnitude prior requires a finite, positive "
+            "magnitude");
+}
+
+inline void rejectIllegalPcRate(double lambda)
+{
+    if (!(lambda > 0.0) || !std::isfinite(lambda))
+        throw std::logic_error(
+            "PC length-scale prior requires finite, positive rates");
+}
+
 inline void rejectConfiguredPcLengths(bool enabled,
                                       const Eigen::VectorXd& lambda,
                                       const FieldMatrixd& lengths)
@@ -332,9 +358,9 @@ double SexpatCF::calculateLogPrior()
         double lp = 0.0;
         for (Eigen::Index n = 0; n < active_lengths.size(); ++n) {
             const double lam = pc_lambda_(n);
-            if (!(lam > 0.0)) continue;
             const double rho = *(active_lengths.data() + n);
             rejectNonPositivePcLength(rho);
+            rejectIllegalPcRate(lam);
             lp += lengthPriorWeight(n) *
                   (numerics::log(lam) - numerics::log(rho) - lam / rho);
         }
@@ -374,8 +400,7 @@ double SexpatCF::calculateLogPrior()
             const double length = *(active_lengths.data() + n);
             const double s2 = hierarchicalPriorVariance(n + 1);
             if (anchors_ready && hierarchicalAnchored(n) && s2 > 0.0) {
-                if (!(length > 0.0) || !std::isfinite(length))
-                    return -std::numeric_limits<double>::infinity();
+                rejectNonPositiveActiveLength(length);
                 // The population's log-Gaussian on this pair type.
                 const double d =
                     numerics::log(length) - hierarchical_mu_log_(n + 1);
@@ -385,8 +410,7 @@ double SexpatCF::calculateLogPrior()
                 continue;
             }
             if (prior_parameters_gaussian.getS2() > 0.0) {
-                if (!(length > 0.0) || !std::isfinite(length))
-                    return -std::numeric_limits<double>::infinity();
+                rejectNonPositiveActiveLength(length);
                 one(0, 0) = length;
                 lp += lengthPriorWeight(n) *
                       (prior_gaussian.calculateLogPrior(one) +
@@ -415,8 +439,7 @@ double SexpatCF::calculateLogPrior()
         double lp = 0.0;
         const double s2_m = hierarchicalPriorVariance(0);
         if (s2_m > 0.0) {
-            if (!(magnSigma2 > 0.0) || !std::isfinite(magnSigma2))
-                return -std::numeric_limits<double>::infinity();
+            rejectNonPositiveHierarchicalMagnitude(magnSigma2);
             const double dm =
                 numerics::log(magnSigma2) - hierarchical_mu_log_(0);
             lp -= 0.5 * (log_2_pi + numerics::log(s2_m)) + 0.5 * dm * dm / s2_m;
@@ -425,8 +448,7 @@ double SexpatCF::calculateLogPrior()
             const double s2 = hierarchicalPriorVariance(n + 1);
             if (!(s2 > 0.0)) continue;
             const double length = *(active_lengths.data() + n);
-            if (!(length > 0.0) || !std::isfinite(length))
-                return -std::numeric_limits<double>::infinity();
+            rejectNonPositiveActiveLength(length);
             const double log_ls = numerics::log(length);
             const double dl = log_ls - hierarchical_mu_log_(n + 1);
             const double weight = lengthPriorWeight(n);
@@ -467,9 +489,9 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
                 "active length scales");
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
             const double lam = pc_lambda_(n);
-            if (!(lam > 0.0)) continue;
             const double rho = *(active_lengths.data() + n);
             rejectNonPositivePcLength(rho);
+            rejectIllegalPcRate(lam);
             gradient(0, 1 + n) += lengthPriorWeight(n) * (-1.0 + lam / rho);
         }
     };
@@ -513,17 +535,15 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
             const double length = *(active_lengths.data() + n);
             const double s2 = hierarchicalPriorVariance(n + 1);
             if (anchors_ready && hierarchicalAnchored(n) && s2 > 0.0) {
-                if (length > 0.0 && std::isfinite(length))
-                    lpg(0, 1 + n) =
-                        -lengthPriorWeight(n) *
-                        (numerics::log(length) - hierarchical_mu_log_(n + 1)) /
-                        s2;
-                else
-                    lpg(0, 1 + n) = 0.0;
+                rejectNonPositiveActiveLength(length);
+                lpg(0, 1 + n) =
+                    -lengthPriorWeight(n) *
+                    (numerics::log(length) - hierarchical_mu_log_(n + 1)) / s2;
                 continue;
             }
+            if (gaussian_lengths) rejectNonPositiveActiveLength(length);
             lpg(0, 1 + n) =
-                gaussian_lengths && length > 0.0 && std::isfinite(length)
+                gaussian_lengths
                     ? lengthPriorWeight(n) *
                           (*(length_gradient.data() + n) * length + 1.0)
                     : 0.0;
@@ -542,14 +562,16 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         lpg.resize(1, 1 + num_length_scales);
         lpg.setZero();
         const double s2_m = hierarchicalPriorVariance(0);
-        if (s2_m > 0.0 && magnSigma2 > 0.0 && std::isfinite(magnSigma2))
+        if (s2_m > 0.0) {
+            rejectNonPositiveHierarchicalMagnitude(magnSigma2);
             lpg(0, 0) =
                 -(numerics::log(magnSigma2) - hierarchical_mu_log_(0)) / s2_m;
+        }
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
             const double s2 = hierarchicalPriorVariance(n + 1);
             if (!(s2 > 0.0)) continue;
             const double length = *(active_lengths.data() + n);
-            if (!(length > 0.0) || !std::isfinite(length)) continue;
+            rejectNonPositiveActiveLength(length);
             const double log_ls = numerics::log(length);
             lpg(0, 1 + n) = -lengthPriorWeight(n) *
                             (log_ls - hierarchical_mu_log_(n + 1)) / s2;
@@ -2653,10 +2675,7 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
             const double lambda = pc_lambda_(i);
             const double d = expanded_length_direction(dirs.length_dir, i);
             rejectNonPositivePcLength(rho);
-            if (!(lambda > 0.0) || !std::isfinite(lambda))
-                throw std::logic_error(
-                    "PC length-scale prior curvature requires finite, "
-                    "positive rates");
+            rejectIllegalPcRate(lambda);
             curvature -= lengthPriorWeight(i) * lambda * d * d / rho;
         }
         return curvature;
@@ -2666,10 +2685,14 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
         if (use_hierarchical_prior_) {
             double curvature = 0.0;
             const double s2_m = hierarchicalPriorVariance(0);
-            if (s2_m > 0.0) curvature -= dirs.sigma_dir * dirs.sigma_dir / s2_m;
+            if (s2_m > 0.0) {
+                rejectNonPositiveHierarchicalMagnitude(magnSigma2);
+                curvature -= dirs.sigma_dir * dirs.sigma_dir / s2_m;
+            }
             for (Eigen::Index i = 0; i < active_lengths.size(); ++i) {
                 const double s2 = hierarchicalPriorVariance(i + 1);
                 if (!(s2 > 0.0)) continue;
+                rejectNonPositiveActiveLength(*(active_lengths.data() + i));
                 const double d = expanded_length_direction(dirs.length_dir, i);
                 curvature -= lengthPriorWeight(i) * d * d / s2;
             }
@@ -2725,12 +2748,8 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
             const double s2_anchor = hierarchicalPriorVariance(i + 1);
             const bool active_anchor =
                 anchors_ready && hierarchicalAnchored(i) && s2_anchor > 0.0;
-            if ((active_anchor || gauss_s2 > 0.0) &&
-                (!(value > 0.0) || !std::isfinite(value))) {
-                throw std::domain_error(
-                    "classic length-scale-prior curvature requires finite, "
-                    "positive active length scales");
-            }
+            if (active_anchor || gauss_s2 > 0.0)
+                rejectNonPositiveActiveLength(value);
             if (active_anchor) {
                 // Log-Gaussian in log space: the curvature along the
                 // direction is -d^2 / s2.

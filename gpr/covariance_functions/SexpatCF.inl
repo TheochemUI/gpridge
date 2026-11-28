@@ -25,6 +25,27 @@ inline void SexpatCF::setLengthScale(double value)
 {
     auto& lengths = getLengthScaleRef();
     if (lengths.size() == 0) lengths.resize(1, 1);
+    // A configured length prior is only defined for a finite positive
+    // length. Storing any other value makes the value, the gradient and
+    // the curvature disagree, so the setter refuses it.
+    if (!(value > 0.0) || !std::isfinite(value)) {
+        bool required = use_pc_lengthscale_prior_;
+        if (!required && usesClassicJointEnergyForcePrior(model_profile_) &&
+            prior_parameters_gaussian.getS2() > 0.0)
+            required = true;
+        if (!required && use_hierarchical_prior_) {
+            for (Eigen::Index i = 0; i < lengths.size() && !required; ++i) {
+                if (!(hierarchicalPriorVariance(i + 1) > 0.0)) continue;
+                required = usesClassicJointEnergyForcePrior(model_profile_)
+                               ? hierarchicalAnchored(i)
+                               : true;
+            }
+        }
+        if (required)
+            throw std::domain_error(
+                "length-scale prior requires a finite, positive length "
+                "scale");
+    }
     lengths.setConstant(value);
     clearDistanceCache();
 }
@@ -138,6 +159,11 @@ inline void SexpatCF::setHierarchicalPrior(const Eigen::VectorXd& mu_log,
         throw std::invalid_argument(
             "hierarchical prior mu length must be 1 + the active length "
             "scale count");
+    for (Eigen::Index i = 0; i < mu_log.size(); ++i) {
+        if (!std::isfinite(mu_log(i)))
+            throw std::invalid_argument(
+                "hierarchical prior mu must be finite");
+    }
     hierarchical_mu_log_ = mu_log;
     hierarchical_s2_log_ = s2_log;
     hierarchical_s2_log_per_.resize(0);

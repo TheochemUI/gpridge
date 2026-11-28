@@ -251,7 +251,8 @@ model_create <- function(type = c("gp", "tp")) {
 #'   CHOLESKY, or `NULL` for the library default. Any other number is
 #'   refused with `GPR_ERR_INVALID_ARG`.
 #' @param hyperparameter_optimizer One of `"scg"`, `"map_lbfgs"`,
-#'   `"rgmin_lbfgs"`, or `"rgmin_rfo"`; `NULL` keeps the library default.
+#'   `"rgmin_lbfgs"`, or `"rgmin_rfo"`. `NULL` reapplies the optimizer
+#'   stored on the handle. A fresh handle stores SCG.
 #' @return `model`, invisibly.
 #' @export
 model_init <- function(model, atoms, max_iter = NULL, report_level = NULL,

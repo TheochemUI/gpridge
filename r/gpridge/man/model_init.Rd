@@ -28,7 +28,8 @@ CHOLESKY, or `NULL` for the library default. Any other number is
 refused with `GPR_ERR_INVALID_ARG`.}
 
 \item{hyperparameter_optimizer}{One of `"scg"`, `"map_lbfgs"`,
-`"rgmin_lbfgs"`, or `"rgmin_rfo"`; `NULL` keeps the library default.}
+`"rgmin_lbfgs"`, or `"rgmin_rfo"`. `NULL` reapplies the optimizer stored
+on the handle. A fresh handle stores SCG.}
 }
 \value{
 `model`, invisibly.

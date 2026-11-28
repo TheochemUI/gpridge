@@ -1262,8 +1262,9 @@ int gpr_model_get_hyperparameter_optimizer(
 /**
  * @brief Initialize model with configuration and atom setup.
  * Must be called before train(). Can be called again to reconfigure: the
- * model is rebuilt, so it is untrained and later fits start from the library
- * defaults exactly as on a fresh handle.
+ * model is rebuilt and left untrained. A re-init reapplies the optimizer
+ * stored on the handle. A fresh handle stores SCG; a later init keeps the
+ * optimizer set by gpr_model_set_hyperparameter_optimizer.
  */
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);

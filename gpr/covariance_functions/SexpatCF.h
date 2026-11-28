@@ -759,11 +759,6 @@ public:
     /// MAP and a shared ~s2_log = tau^2~ regulariser that pulls per-image
     /// ~theta_i~ back toward the global MAP when the per-image data set is
     /// small.
-    /// A non-empty mu_log must have length 1 + the active length-scale
-    /// count. Any other length throws std::invalid_argument and is not
-    /// stored. An empty vector leaves the prior disabled. If the active
-    /// length-scale count later diverges, the value, gradient and
-    /// curvature throw std::logic_error.
     /// Per-length-scale weights of the prior terms; empty restores one
     /// prior per length scale.
     void setLengthScalePriorWeights(const Eigen::VectorXd& weights)
@@ -775,6 +770,12 @@ public:
     {
         return length_prior_weight_;
     }
+    /// A non-empty mu_log must have length 1 + the active length-scale
+    /// count. Any other length throws std::invalid_argument and is not
+    /// stored. A non-finite entry throws std::invalid_argument and is not
+    /// stored. An empty vector leaves the prior disabled. If the active
+    /// length-scale count later diverges, the value, gradient and
+    /// curvature throw std::logic_error.
     inline void setHierarchicalPrior(const Eigen::VectorXd& mu_log,
                                      double s2_log);
     /// The same prior with a variance per packed parameter (the shared

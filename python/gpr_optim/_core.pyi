@@ -66,6 +66,34 @@ class HyperparameterOptimizer(IntEnum):
     MAP_LBFGS = 1
     RGMIN_LBFGS = 2
     RGMIN_RFO = 3
+    RGMIN_POLAK_RIBIERE = 4
+    RGMIN_FLETCHER_REEVES = 5
+    RGMIN_BFGS = 6
+    RGMIN_SR1 = 7
+    RGMIN_ADAM = 8
+    RGMIN_STEEPEST = 9
+    RGMIN_SR2 = 10
+    RGMIN_PSO = 11
+    RGMIN_HESTENES_STIEFEL = 12
+    RGMIN_DAI_YUAN = 13
+    RGMIN_CONJUGATE_DESCENT = 14
+    RGMIN_HAGER_ZHANG = 15
+    RGMIN_LIU_STOREY = 16
+    RGMIN_FR_PR = 17
+    RGMIN_NEWTON = 18
+    RGMIN_FIRE = 19
+    RGMIN_BB = 20
+    RGMIN_DOGLEG = 21
+    RGMIN_FIRE2 = 22
+    RGMIN_QUICKMIN = 23
+    RGMIN_DIIS = 24
+    RGMIN_ODE12R = 25
+    RGMIN_NEWTON_CG = 26
+    RGMIN_NEWTON_PCG = 27
+    RGMIN_POLAK_RIBIERE_PLUS = 28
+    RGMIN_EON_CG = 29
+    RGMIN_GROMACS_STEEP = 30
+
 
 class HyperparameterObjectiveMode(IntEnum):
     """Hyperparameter objective used to score theta."""

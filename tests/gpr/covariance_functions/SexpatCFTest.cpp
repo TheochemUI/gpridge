@@ -206,10 +206,16 @@ TEST_F(SexpAtTest, pcLengthScalePriorComposesWithClassicPriorWithoutNaNs)
         EXPECT_NEAR(gradient(0, 1), finite_difference,
                     1.0e-8 * std::max(1.0, std::abs(finite_difference)));
 
-        // A non-positive length is one error on the value, the gradient and
-        // the curvature. The value used to be -inf and the gradient finite.
-        for (const double illegal_length: {-1.0, 0.0}) {
-            candidate.setLengthScale(illegal_length);
+        // A non-positive or non-finite length is one error on the setter,
+        // the value, the gradient and the curvature.
+        const double illegal_lengths[] = {
+            -1.0, 0.0, std::numeric_limits<double>::quiet_NaN(),
+            std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity()};
+        for (const double illegal_length: illegal_lengths) {
+            EXPECT_THROW(candidate.setLengthScale(illegal_length),
+                         std::domain_error);
+            *(candidate.getLengthScaleRef().data()) = illegal_length;
             EXPECT_THROW(candidate.calculateLogPrior(), std::domain_error);
             EXPECT_THROW(candidate.calculateLogPriorGradient(),
                          std::domain_error);
@@ -242,7 +248,8 @@ TEST_F(SexpAtTest, pcPriorCurvatureRejectsInvalidLengthScale)
     sexpat.setModelProfile(gpr::GPModelProfile::EXTENDED);
     sexpat.getLengthScaleRef().resize(1, 1);
     sexpat.setPcLengthScalePrior(Eigen::VectorXd::Constant(1, 1.7));
-    sexpat.setLengthScale(0.0);
+    EXPECT_THROW(sexpat.setLengthScale(0.0), std::domain_error);
+    *(sexpat.getLengthScaleRef().data()) = 0.0;
     EXPECT_THROW(
         sexpat.calculateDirectionalLogPriorCurvature(Eigen::Vector2d(0.0, 1.0)),
         std::domain_error);
@@ -260,6 +267,10 @@ TEST_F(SexpAtTest, hierarchicalPriorRejectsMuLengthMismatch)
         sexpat.setHierarchicalPrior(Eigen::VectorXd::Constant(1, 0.2), 0.5),
         std::invalid_argument);
     sexpat.setHierarchicalPrior(Eigen::VectorXd::Constant(2, 0.2), 0.5);
+    // The PC rate count stays aligned with the lengths that were configured.
+    // Clearing it means the throws below come from the hierarchical mu, not
+    // from a PC rate-count mismatch.
+    sexpat.clearPcLengthScalePrior();
     sexpat.getLengthScaleRef().resize(1, 2);
     sexpat.getLengthScaleRef().setConstant(0.8);
     const Eigen::Vector2d direction(0.0, 0.6);
@@ -267,6 +278,166 @@ TEST_F(SexpAtTest, hierarchicalPriorRejectsMuLengthMismatch)
     EXPECT_THROW(sexpat.calculateLogPriorGradient(), std::logic_error);
     EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(direction),
                  std::logic_error);
+}
+
+TEST_F(SexpAtTest, activePriorsRejectIllegalLengthAndMagnitude)
+{
+    const double illegal_lengths[] = {-1.0, 0.0,
+                                      std::numeric_limits<double>::quiet_NaN(),
+                                      std::numeric_limits<double>::infinity(),
+                                      -std::numeric_limits<double>::infinity()};
+    const auto expect_domain = [](gpr::SexpatCF& cov,
+                                  const Eigen::Vector2d& direction) {
+        EXPECT_THROW(cov.calculateLogPrior(), std::domain_error);
+        EXPECT_THROW(cov.calculateLogPriorGradient(), std::domain_error);
+        EXPECT_THROW(cov.calculateDirectionalLogPriorCurvature(direction),
+                     std::domain_error);
+    };
+
+    // Classic Gaussian length prior, PC length prior off.
+    // CHEMGP / GPRD_ZBL, Gaussian and sqrt-t s2=1, nu=20, magnSigma2=1.5,
+    // length=-1: the unfixed value is -inf and the gradient is finite while
+    // the curvature throws.
+    for (const auto profile:
+         {gpr::GPModelProfile::CHEMGP, gpr::GPModelProfile::GPRD_ZBL}) {
+        gpr::SexpatCF cov;
+        cov.setModelProfile(profile);
+        cov.getLengthScaleRef().resize(1, 1);
+        cov.setLengthScale(1.0);
+        cov.setMagnSigma2(1.5);
+        gpr::PriorBase prior;
+        prior.setMu(0.0);
+        prior.setS2(1.0);
+        prior.setNu(20.0);
+        cov.setPriorParametersGaussian(prior);
+        cov.setPriorParametersSqrtt(prior);
+        EXPECT_FALSE(cov.hasPcLengthScalePrior());
+        const Eigen::Vector2d direction(0.5, 0.6);
+        for (const double illegal: illegal_lengths) {
+            SCOPED_TRACE(illegal);
+            EXPECT_THROW(cov.setLengthScale(illegal), std::domain_error);
+            *(cov.getLengthScaleRef().data()) = illegal;
+            expect_domain(cov, direction);
+        }
+    }
+
+    // Hierarchical anchor on CHEMGP. The Gaussian length prior is off, and
+    // the PC length prior is off, so only the anchor term is active.
+    {
+        gpr::SexpatCF cov;
+        cov.setModelProfile(gpr::GPModelProfile::CHEMGP);
+        cov.getLengthScaleRef().resize(1, 1);
+        cov.setLengthScale(1.0);
+        cov.setMagnSigma2(1.5);
+        gpr::PriorBase off;
+        off.setMu(0.0);
+        off.setS2(0.0);
+        off.setNu(20.0);
+        cov.setPriorParametersGaussian(off);
+        cov.setPriorParametersSqrtt(off);
+        Eigen::VectorXd mu(2);
+        mu << 0.1, 0.2;
+        cov.setHierarchicalPrior(mu, 0.5);
+        cov.setHierarchicalAnchorMask(std::vector<char>{1});
+        EXPECT_FALSE(cov.hasPcLengthScalePrior());
+        const Eigen::Vector2d direction(0.0, std::sqrt(0.4));
+        for (const double illegal: illegal_lengths) {
+            SCOPED_TRACE(illegal);
+            EXPECT_THROW(cov.setLengthScale(illegal), std::domain_error);
+            *(cov.getLengthScaleRef().data()) = illegal;
+            expect_domain(cov, direction);
+        }
+    }
+
+    // EXTENDED hierarchical prior, PC off. mu = (0.1, 0.2), s2 = 0.5.
+    // length=-1 with direction (0, sqrt(0.4)) has curvature -0.8 when the
+    // length is not rejected. magnSigma2=0, length=0.8, direction (0.4, 0)
+    // has curvature -0.32 when the magnitude is not rejected.
+    {
+        gpr::SexpatCF cov;
+        cov.setModelProfile(gpr::GPModelProfile::EXTENDED);
+        cov.getLengthScaleRef().resize(1, 1);
+        cov.setLengthScale(1.0);
+        cov.setMagnSigma2(1.5);
+        Eigen::VectorXd mu(2);
+        mu << 0.1, 0.2;
+        cov.setHierarchicalPrior(mu, 0.5);
+        EXPECT_FALSE(cov.hasPcLengthScalePrior());
+        const Eigen::Vector2d length_direction(0.0, std::sqrt(0.4));
+        for (const double illegal: illegal_lengths) {
+            SCOPED_TRACE(illegal);
+            EXPECT_THROW(cov.setLengthScale(illegal), std::domain_error);
+            *(cov.getLengthScaleRef().data()) = illegal;
+            expect_domain(cov, length_direction);
+        }
+        cov.setLengthScale(0.8);
+        const Eigen::Vector2d magnitude_direction(0.4, 0.0);
+        const double illegal_magnitudes[] = {
+            0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+            std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity()};
+        for (const double magnitude: illegal_magnitudes) {
+            SCOPED_TRACE(magnitude);
+            cov.setMagnSigma2(magnitude);
+            expect_domain(cov, magnitude_direction);
+        }
+    }
+
+    // No length prior is active, so a non-positive length is stored.
+    {
+        gpr::SexpatCF cov;
+        cov.setModelProfile(gpr::GPModelProfile::EXTENDED);
+        cov.getLengthScaleRef().resize(1, 1);
+        cov.setLengthScale(-1.0);
+        EXPECT_DOUBLE_EQ(*(cov.getLengthScaleRef().data()), -1.0);
+    }
+}
+
+TEST_F(SexpAtTest, hierarchicalPriorRejectsNonFiniteMu)
+{
+    sexpat.setModelProfile(gpr::GPModelProfile::EXTENDED);
+    sexpat.getLengthScaleRef().resize(1, 1);
+    sexpat.setLengthScale(0.8);
+    sexpat.setMagnSigma2(1.5);
+    const double bad[] = {std::numeric_limits<double>::quiet_NaN(),
+                          std::numeric_limits<double>::infinity(),
+                          -std::numeric_limits<double>::infinity()};
+    for (const double entry: bad) {
+        SCOPED_TRACE(entry);
+        Eigen::VectorXd mu(2);
+        mu << entry, 0.2;
+        EXPECT_THROW(sexpat.setHierarchicalPrior(mu, 0.5),
+                     std::invalid_argument);
+        mu << 0.1, entry;
+        EXPECT_THROW(sexpat.setHierarchicalPrior(mu, 0.5),
+                     std::invalid_argument);
+        Eigen::VectorXd per = Eigen::VectorXd::Constant(2, 0.5);
+        EXPECT_THROW(sexpat.setHierarchicalPrior(mu, 0.5, per),
+                     std::invalid_argument);
+    }
+    EXPECT_FALSE(sexpat.hasHierarchicalPrior());
+}
+
+TEST_F(SexpAtTest, pcPriorRejectsNonPositiveRateOnEveryPath)
+{
+    sexpat.setModelProfile(gpr::GPModelProfile::EXTENDED);
+    sexpat.getLengthScaleRef().resize(1, 1);
+    sexpat.setLengthScale(0.8);
+    const double bad_rates[] = {-1.0, 0.0,
+                                std::numeric_limits<double>::quiet_NaN(),
+                                std::numeric_limits<double>::infinity()};
+    const Eigen::Vector2d direction(0.0, 1.0);
+    for (const double rate: bad_rates) {
+        SCOPED_TRACE(rate);
+        auto state = sexpat.priorState();
+        state.use_pc_lengthscale = true;
+        state.pc_lambda = Eigen::VectorXd::Constant(1, rate);
+        sexpat.restorePriorState(std::move(state));
+        EXPECT_THROW(sexpat.calculateLogPrior(), std::logic_error);
+        EXPECT_THROW(sexpat.calculateLogPriorGradient(), std::logic_error);
+        EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(direction),
+                     std::logic_error);
+    }
 }
 
 TEST_F(SexpAtTest, classicSqrtTRejectsNonPositiveNu)
@@ -314,7 +485,8 @@ TEST_F(SexpAtTest, classicPriorCurvatureRejectsInvalidActiveParameters)
     sexpat.setPriorParametersSqrtt(prior);
     const Eigen::Vector2d direction(0.5, 0.6);
 
-    sexpat.setLengthScale(-1.0);
+    EXPECT_THROW(sexpat.setLengthScale(-1.0), std::domain_error);
+    *(sexpat.getLengthScaleRef().data()) = -1.0;
     EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(direction),
                  std::domain_error);
     sexpat.setLengthScale(1.0);

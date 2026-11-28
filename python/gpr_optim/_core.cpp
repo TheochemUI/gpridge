@@ -1858,6 +1858,68 @@ gpr::io::TrainedGpState pythonGpSeed(nb::object gp, nb::object init_data,
 
 } // namespace
 
+#ifdef USE_RGMIN
+struct RgminHyperoptEntry {
+  int optimizer;
+  rgmin_method_t method;
+};
+
+// Values 0..3 are the C API enumerators. Every other live rgmin method has
+// its own value so the getter does not report it as L-BFGS.
+const RgminHyperoptEntry kRgminHyperopt[] = {
+    {GPR_HYPEROPT_RGMIN_LBFGS, RGMIN_LBFGS},
+    {GPR_HYPEROPT_RGMIN_RFO, RGMIN_RFO},
+    {4, RGMIN_POLAK_RIBIERE},
+    {5, RGMIN_FLETCHER_REEVES},
+    {6, RGMIN_BFGS},
+    {7, RGMIN_SR1},
+    {8, RGMIN_ADAM},
+    {9, RGMIN_STEEPEST},
+    {10, RGMIN_SR2},
+    {11, RGMIN_PSO},
+    {12, RGMIN_HESTENES_STIEFEL},
+    {13, RGMIN_DAI_YUAN},
+    {14, RGMIN_CONJUGATE_DESCENT},
+    {15, RGMIN_HAGER_ZHANG},
+    {16, RGMIN_LIU_STOREY},
+    {17, RGMIN_FR_PR},
+    {18, RGMIN_NEWTON},
+    {19, RGMIN_FIRE},
+    {20, RGMIN_BB},
+    {21, RGMIN_DOGLEG},
+    {22, RGMIN_FIRE2},
+    {23, RGMIN_QUICKMIN},
+    {24, RGMIN_DIIS},
+    {25, RGMIN_ODE12R},
+    {26, RGMIN_NEWTON_CG},
+    {27, RGMIN_NEWTON_PCG},
+    {28, RGMIN_POLAK_RIBIERE_PLUS},
+    {29, RGMIN_EON_CG},
+    {30, RGMIN_GROMACS_STEEP},
+};
+
+[[nodiscard]] gpr_hyperparameter_optimizer_t
+hyperopt_for_rgmin(rgmin_method_t method) {
+  for (const RgminHyperoptEntry &entry : kRgminHyperopt) {
+    if (entry.method == method)
+      return static_cast<gpr_hyperparameter_optimizer_t>(entry.optimizer);
+  }
+  raise_gpridge("InternalError", "unrecognised rgmin method");
+}
+
+[[nodiscard]] bool rgmin_for_hyperopt(gpr_hyperparameter_optimizer_t optimizer,
+                                      rgmin_method_t &method) {
+  const int code = static_cast<int>(optimizer);
+  for (const RgminHyperoptEntry &entry : kRgminHyperopt) {
+    if (entry.optimizer == code) {
+      method = entry.method;
+      return true;
+    }
+  }
+  return false;
+}
+#endif
+
 NB_MODULE(_core, m) {
   nb::register_exception_translator(translate_gpridge_exception);
   m.doc() = "Python bindings for gpr_optim atomic dimer saddle point searches";
@@ -1928,7 +1990,43 @@ NB_MODULE(_core, m) {
       .value("SCG", GPR_HYPEROPT_SCG)
       .value("MAP_LBFGS", GPR_HYPEROPT_MAP_LBFGS)
       .value("RGMIN_LBFGS", GPR_HYPEROPT_RGMIN_LBFGS)
-      .value("RGMIN_RFO", GPR_HYPEROPT_RGMIN_RFO);
+      .value("RGMIN_RFO", GPR_HYPEROPT_RGMIN_RFO)
+      .value("RGMIN_POLAK_RIBIERE",
+             static_cast<gpr_hyperparameter_optimizer_t>(4))
+      .value("RGMIN_FLETCHER_REEVES",
+             static_cast<gpr_hyperparameter_optimizer_t>(5))
+      .value("RGMIN_BFGS", static_cast<gpr_hyperparameter_optimizer_t>(6))
+      .value("RGMIN_SR1", static_cast<gpr_hyperparameter_optimizer_t>(7))
+      .value("RGMIN_ADAM", static_cast<gpr_hyperparameter_optimizer_t>(8))
+      .value("RGMIN_STEEPEST", static_cast<gpr_hyperparameter_optimizer_t>(9))
+      .value("RGMIN_SR2", static_cast<gpr_hyperparameter_optimizer_t>(10))
+      .value("RGMIN_PSO", static_cast<gpr_hyperparameter_optimizer_t>(11))
+      .value("RGMIN_HESTENES_STIEFEL",
+             static_cast<gpr_hyperparameter_optimizer_t>(12))
+      .value("RGMIN_DAI_YUAN", static_cast<gpr_hyperparameter_optimizer_t>(13))
+      .value("RGMIN_CONJUGATE_DESCENT",
+             static_cast<gpr_hyperparameter_optimizer_t>(14))
+      .value("RGMIN_HAGER_ZHANG",
+             static_cast<gpr_hyperparameter_optimizer_t>(15))
+      .value("RGMIN_LIU_STOREY",
+             static_cast<gpr_hyperparameter_optimizer_t>(16))
+      .value("RGMIN_FR_PR", static_cast<gpr_hyperparameter_optimizer_t>(17))
+      .value("RGMIN_NEWTON", static_cast<gpr_hyperparameter_optimizer_t>(18))
+      .value("RGMIN_FIRE", static_cast<gpr_hyperparameter_optimizer_t>(19))
+      .value("RGMIN_BB", static_cast<gpr_hyperparameter_optimizer_t>(20))
+      .value("RGMIN_DOGLEG", static_cast<gpr_hyperparameter_optimizer_t>(21))
+      .value("RGMIN_FIRE2", static_cast<gpr_hyperparameter_optimizer_t>(22))
+      .value("RGMIN_QUICKMIN", static_cast<gpr_hyperparameter_optimizer_t>(23))
+      .value("RGMIN_DIIS", static_cast<gpr_hyperparameter_optimizer_t>(24))
+      .value("RGMIN_ODE12R", static_cast<gpr_hyperparameter_optimizer_t>(25))
+      .value("RGMIN_NEWTON_CG", static_cast<gpr_hyperparameter_optimizer_t>(26))
+      .value("RGMIN_NEWTON_PCG",
+             static_cast<gpr_hyperparameter_optimizer_t>(27))
+      .value("RGMIN_POLAK_RIBIERE_PLUS",
+             static_cast<gpr_hyperparameter_optimizer_t>(28))
+      .value("RGMIN_EON_CG", static_cast<gpr_hyperparameter_optimizer_t>(29))
+      .value("RGMIN_GROMACS_STEEP",
+             static_cast<gpr_hyperparameter_optimizer_t>(30));
 
   nb::enum_<gpr::HyperparameterObjectiveMode>(
       m, "HyperparameterObjectiveMode", nb::is_arithmetic(),
@@ -3694,23 +3792,27 @@ NB_MODULE(_core, m) {
               gp.setHyperparameterOptimizationMode(
                   gpr::HyperparameterOptimizationMode::MAP_LBFGS);
               return;
+            default:
+              break;
+            }
 #ifdef USE_RGMIN
-            case GPR_HYPEROPT_RGMIN_LBFGS:
-            case GPR_HYPEROPT_RGMIN_RFO:
-              gp.setRgminMethod(optimizer == GPR_HYPEROPT_RGMIN_RFO
-                                    ? RGMIN_RFO
-                                    : RGMIN_LBFGS);
+            rgmin_method_t method{};
+            if (rgmin_for_hyperopt(optimizer, method)) {
+              gp.setRgminMethod(method);
               gp.setHyperparameterOptimizationMode(
                   gpr::HyperparameterOptimizationMode::RGMIN_OPT);
               return;
+            }
 #else
-              case GPR_HYPEROPT_RGMIN_LBFGS:
-              case GPR_HYPEROPT_RGMIN_RFO:
+            {
+              const int code = static_cast<int>(optimizer);
+              if (code == GPR_HYPEROPT_RGMIN_LBFGS ||
+                  code == GPR_HYPEROPT_RGMIN_RFO || (code >= 4 && code <= 30)) {
                 raise_gpridge("UnsupportedError",
                               "this library was built without rgmin support");
-                return;
-#endif
+              }
             }
+#endif
             raise_gpridge("InvalidArgumentError",
                           "unknown hyperparameter optimizer");
           },
@@ -3724,8 +3826,7 @@ NB_MODULE(_core, m) {
                return GPR_HYPEROPT_MAP_LBFGS;
 #ifdef USE_RGMIN
              case gpr::HyperparameterOptimizationMode::RGMIN_OPT:
-               return gp.rgminMethod() == RGMIN_RFO ? GPR_HYPEROPT_RGMIN_RFO
-                                                    : GPR_HYPEROPT_RGMIN_LBFGS;
+               return hyperopt_for_rgmin(gp.rgminMethod());
              case gpr::HyperparameterOptimizationMode::RGMIN_SCG:
                return GPR_HYPEROPT_SCG;
 #endif
