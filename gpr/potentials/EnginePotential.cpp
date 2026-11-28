@@ -754,10 +754,15 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
                     "EnginePotential::wrap: n_atoms must be positive");
             }
             // The host's batch surface shares one box; the engine takes one
-            // per system.
-            std::vector<double> boxes(9 * systems);
-            for (std::size_t s = 0; s < systems; ++s) {
-                std::copy(box, box + 9, boxes.begin() + 9 * s);
+            // per system. A null box is no cell: the single call forwards
+            // it, and the engine ABI copies a box only when it is present.
+            std::vector<double> boxes;
+            const double* engine_boxes = nullptr;
+            if (box != nullptr) {
+                boxes.resize(9 * systems);
+                for (std::size_t s = 0; s < systems; ++s)
+                    std::copy(box, box + 9, boxes.begin() + 9 * s);
+                engine_boxes = boxes.data();
             }
             // Publish nothing until every system validates. The engine
             // writes forces and energies as it goes, and a later invalid
@@ -768,7 +773,7 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
             std::vector<double> variances(systems);
             const int status = engine->forceBatch(
                 static_cast<long>(systems), n, positions, atomic_nrs,
-                boxes.data(), scratch_forces.data(), scratch_energies.data(),
+                engine_boxes, scratch_forces.data(), scratch_energies.data(),
                 variances.data());
             if (status != 0) {
                 throw EngineError(engine->library(), status,
