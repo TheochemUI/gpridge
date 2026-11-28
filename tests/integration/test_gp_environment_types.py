@@ -144,6 +144,65 @@ class EnvironmentTypesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "atom order"):
             env.environment_types([frame, frame[::-1]])
 
+    def test_bond_types_join_conformers_and_split_neighbourhoods(self):
+        # Ethanol with a staggered methyl: the three methyl hydrogens differ
+        # in conformation, not in their bonds, and share a type; the
+        # methylene and hydroxyl hydrogens have other bonded neighbourhoods.
+        ethanol = Atoms(
+            "CCOHHHHHH",
+            positions=[
+                [-1.168, -0.214, 0.000],
+                [0.208, 0.399, 0.000],
+                [1.164, -0.656, 0.000],
+                [-1.931, 0.567, 0.000],
+                [-1.302, -0.842, 0.884],
+                [-1.302, -0.842, -0.884],
+                [0.329, 1.031, 0.885],
+                [0.329, 1.031, -0.885],
+                [2.040, -0.257, 0.000],
+            ],
+        )
+        types, report = env.environment_types([ethanol], descriptor="bonds")
+        self.assertEqual(report["bond_hops"], 1)
+        self.assertEqual(len({types[3], types[4], types[5]}), 1)
+        self.assertEqual(types[6], types[7])
+        # One hop: every C-bonded hydrogen reads H(C); the hydroxyl reads H(O).
+        self.assertEqual(types[3], types[6])
+        self.assertNotEqual(types[3], types[8])
+        self.assertNotEqual(types[0], types[1])
+        deeper, _ = env.environment_types([ethanol], descriptor="bonds", hops=2)
+        self.assertEqual(len({deeper[3], deeper[4], deeper[5]}), 1)
+        self.assertNotEqual(deeper[3], deeper[6])
+
+    def test_bond_types_retain_reaction_roles_and_images(self):
+        reactant = Atoms(
+            "H6",
+            positions=[
+                [0, 0, 0],
+                [0.74, 0, 0],
+                [8, 0, 0],
+                [8.74, 0, 0],
+                [16, 0, 0],
+                [16.74, 0, 0],
+            ],
+        )
+        product = reactant.copy()
+        product.positions[[0, 2]] = product.positions[[2, 0]]
+        types, report = env.environment_types([reactant, product], descriptor="bonds")
+        self.assertEqual(report["reactive_atoms"], [0, 1, 2, 3])
+        self.assertEqual(types[4], types[5])
+        self.assertNotEqual(types[0], types[4])
+        surface = Atoms(
+            "Cu4H",
+            positions=[[0, 0, 0], [2, 0, 0], [0, 2, 0], [2, 2, 0], [0, 0, 1.5]],
+            cell=[4, 4, 15],
+            pbc=[True, True, False],
+        )
+        wrapped = surface.copy()
+        wrapped.positions[0, 0] += 4
+        features = env.describe_environments([surface, wrapped], descriptor="bonds")
+        np.testing.assert_array_equal(features[0], features[1])
+
     def test_radial_features_preserve_bond_length_information(self):
         frame = Atoms("H4", positions=[[0, 0, 0], [0.74, 0, 0], [8, 0, 0], [9.4, 0, 0]])
         for descriptor in ("knn", "knn+soap"):
