@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <vector>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
@@ -245,6 +246,60 @@ TEST(EonRelaxClientTest, LaterImageFailureLeavesOutputsUntouched)
     // Image 0 matches the fitted periodic axes. Image 1 does not.
     boxes[9] += 1.0;
 
+    constexpr double kEnergy = 41.0;
+    constexpr double kForce = -17.0;
+    constexpr double kVariance = -3.0;
+    std::vector<double> energies(static_cast<std::size_t>(n_images), kEnergy);
+    std::vector<double> forces(static_cast<std::size_t>(dof * n_images),
+                               kForce);
+    std::vector<double> variances(static_cast<std::size_t>(n_images),
+                                  kVariance);
+    std::uint64_t epoch = 99;
+
+    eon_relax_surface_request_t req{};
+    req.version.major = EON_RELAX_ABI_MAJOR;
+    req.version.minor = EON_RELAX_ABI_MINOR;
+    req.n_images = n_images;
+    req.n_atoms = n_atoms;
+    req.positions = positions.data();
+    req.atomic_nrs = atomic_nrs;
+    req.boxes = boxes.data();
+    req.energies = energies.data();
+    req.forces = forces.data();
+    req.variances = variances.data();
+    req.epoch_out = &epoch;
+
+    int rc = 0;
+    EXPECT_NO_THROW(rc = gpr::neb::gprMeanSurfaceCallback(&surface, &req));
+    EXPECT_EQ(rc, -1);
+    EXPECT_EQ(epoch, 99u);
+    for (double energy: energies)
+        EXPECT_DOUBLE_EQ(energy, kEnergy);
+    for (double force: forces)
+        EXPECT_DOUBLE_EQ(force, kForce);
+    for (double variance: variances)
+        EXPECT_DOUBLE_EQ(variance, kVariance);
+}
+
+TEST(EonRelaxClientTest, InvalidEnergyVarianceLeavesEonOutputsUntouched)
+{
+    gpr::GaussianProcessRegression model;
+    const gpr::Observation train = twoPoint();
+    fitCholesky(model, train);
+    model.setHssvdVarianceCalibrationFactorForTesting(
+        std::numeric_limits<double>::quiet_NaN());
+    pot::GprMeanPotential surface(model);
+
+    const long n_images = 2;
+    const long n_atoms = 2;
+    const long dof = 3 * n_atoms;
+    std::vector<double> positions(static_cast<std::size_t>(dof * n_images));
+    for (long c = 0; c < dof; ++c) {
+        positions[static_cast<std::size_t>(c)] = train.R(0, c);
+        positions[static_cast<std::size_t>(dof + c)] = train.R(1, c);
+    }
+    const std::int32_t atomic_nrs[2] = {1, 1};
+    std::vector<double> boxes(static_cast<std::size_t>(9 * n_images), 0.0);
     constexpr double kEnergy = 41.0;
     constexpr double kForce = -17.0;
     constexpr double kVariance = -3.0;

@@ -230,6 +230,47 @@ TEST(EnginePotential, LaterSystemInvalidVarianceLeavesBatchOutputsUntouched)
         EXPECT_DOUBLE_EQ(value, kNoise);
 }
 
+TEST(EnginePotential, SingleCallRejectsNonPositiveAtomCount)
+{
+    auto engine = openFake(1.0);
+    ASSERT_NE(engine, nullptr);
+    auto wrapper = pot::EnginePotential::wrap(engine);
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    constexpr double kNoise = -3.0;
+    const double x[3] = {3, 0, 0};
+    for (const long n: {0L, -1L}) {
+        double forces[3];
+        double energy = kEnergy;
+        double force_noise = kNoise;
+        double energy_noise = kNoise;
+        std::fill_n(forces, 3, kForce);
+        const auto state = engine->modelState();
+        EXPECT_THROW(wrapper.forceWithUncertainty(n, x, kZ, forces, &energy,
+                                                  &energy_noise, &force_noise,
+                                                  kBox.data()),
+                     std::invalid_argument);
+        EXPECT_EQ(engine->modelState(), state);
+        EXPECT_DOUBLE_EQ(energy, kEnergy);
+        EXPECT_DOUBLE_EQ(force_noise, kNoise);
+        EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+        for (const double value: forces)
+            EXPECT_DOUBLE_EQ(value, kForce);
+    }
+    double energy = kEnergy;
+    double force_noise = kNoise;
+    double energy_noise = kNoise;
+    const auto state = engine->modelState();
+    EXPECT_THROW(
+        wrapper.forceWithUncertainty(0, x, kZ, nullptr, &energy, &energy_noise,
+                                     &force_noise, kBox.data()),
+        std::invalid_argument);
+    EXPECT_EQ(engine->modelState(), state);
+    EXPECT_DOUBLE_EQ(energy, kEnergy);
+    EXPECT_DOUBLE_EQ(force_noise, kNoise);
+    EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+}
+
 TEST(EnginePotential, BatchRejectsNonPositiveAtomCount)
 {
     auto engine = openFake(1.0);

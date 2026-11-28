@@ -712,17 +712,21 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
         [engine](long n, const double* positions, const int* atomic_nrs,
                  double* forces, double* energy, double* energy_noise_rms,
                  double* force_noise_rms, const double* box) {
+            if (n <= 0) {
+                throw std::invalid_argument(
+                    "EnginePotential::wrap: n_atoms must be positive");
+            }
             // The engine writes forces and energy as it evaluates. Hold
-            // those in scratch until the variance validates.
-            const std::size_t n_coord = (n > 0 && forces != nullptr)
-                                            ? static_cast<std::size_t>(n) * 3
-                                            : 0;
+            // those in scratch until the variance validates. A null force
+            // pointer is not a caller buffer; never pass one through.
+            const std::size_t n_coord =
+                forces != nullptr ? static_cast<std::size_t>(n) * 3 : 0;
             std::vector<double> scratch_forces(n_coord);
             double scratch_energy = 0.0;
             double variance = 0.0;
             const int status = engine->force(
                 n, positions, atomic_nrs, box,
-                n_coord > 0 ? scratch_forces.data() : forces,
+                n_coord > 0 ? scratch_forces.data() : nullptr,
                 energy != nullptr ? &scratch_energy : nullptr, &variance);
             if (status != 0) {
                 throw EngineError(engine->library(), status,
