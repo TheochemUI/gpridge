@@ -104,6 +104,32 @@ public:
                mmode_force_gate_ != nullptr;
     }
 
+    using Irc = RgsaddleIrc*;
+    /// rgsaddle_irc_create, rgsaddle_irc_step and rgsaddle_irc_set_direction.
+    [[nodiscard]] bool hasIrc() const noexcept
+    {
+        return loaded() && irc_create_ != nullptr && irc_step_ != nullptr &&
+               irc_set_direction_ != nullptr && irc_free_ != nullptr;
+    }
+    /// rgsaddle_irc_create_from_surface. The Lanczos kick needs it.
+    [[nodiscard]] bool hasIrcFromSurface() const noexcept
+    {
+        return hasIrc() && irc_create_from_surface_ != nullptr;
+    }
+    Irc ircCreate(const rgsaddle_irc_config_t* cfg, int64_t n_atoms,
+                  const double* saddle, const double* masses,
+                  const double* mode);
+    Irc ircCreateFromSurface(const rgsaddle_irc_config_t* cfg, int64_t n_atoms,
+                             const double* saddle, const double* masses,
+                             const double* seed, rgsaddle_surface_fn surface,
+                             void* user);
+    int ircStep(Irc session, rgsaddle_surface_fn surface, void* user,
+                rgsaddle_report_t* out);
+    int ircPosition(const Irc session, double* out);
+    int ircSetDirection(Irc session, int32_t direction);
+    int ircReset(Irc session);
+    void ircFree(Irc session);
+
     [[nodiscard]] const std::string& lastMessage() const noexcept
     {
         return message_;
@@ -197,6 +223,14 @@ private:
     using sidpp_alternating_path_fn =
         decltype(&rgsaddle_sidpp_alternating_path);
     using bofill_fn = decltype(&rgsaddle_hessian_bofill);
+    using irc_create_fn = decltype(&rgsaddle_irc_create);
+    using irc_create_from_surface_fn =
+        decltype(&rgsaddle_irc_create_from_surface);
+    using irc_step_fn = decltype(&rgsaddle_irc_step);
+    using irc_pos_fn = decltype(&rgsaddle_irc_position);
+    using irc_set_direction_fn = decltype(&rgsaddle_irc_set_direction);
+    using irc_reset_fn = decltype(&rgsaddle_irc_reset);
+    using irc_free_fn = decltype(&rgsaddle_irc_free);
 
     band_create_fn band_create_ = nullptr;
     band_step_fn band_step_ = nullptr;
@@ -228,6 +262,13 @@ private:
     sidpp_alternating_path_fn sidpp_alternating_path_ = nullptr;
     sidpp_alternating_path_fn sidpp_alternating_inverse_path_ = nullptr;
     bofill_fn bofill_ = nullptr;
+    irc_create_fn irc_create_ = nullptr;
+    irc_create_from_surface_fn irc_create_from_surface_ = nullptr;
+    irc_step_fn irc_step_ = nullptr;
+    irc_pos_fn irc_pos_ = nullptr;
+    irc_set_direction_fn irc_set_direction_ = nullptr;
+    irc_reset_fn irc_reset_ = nullptr;
+    irc_free_fn irc_free_ = nullptr;
 };
 
 /// ActiveGP as dest PointSurface. user is ActiveGpRgsaddleUser*.

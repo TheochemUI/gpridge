@@ -56,6 +56,7 @@ static_assert(
     std::is_same_v<gpr::neb::RgsaddleClient::Index1, RgsaddleIndex1*>);
 static_assert(
     std::is_same_v<gpr::neb::RgsaddleClient::MinMode, RgsaddleMinMode*>);
+static_assert(std::is_same_v<gpr::neb::RgsaddleClient::Irc, RgsaddleIrc*>);
 static_assert(std::is_same_v<decltype(&gpr::neb::activeGpRgsaddleSurface),
                              rgsaddle_surface_fn>);
 static_assert(std::is_same_v<decltype(&gpr::neb::gprRgsaddleSurface),
