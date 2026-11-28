@@ -922,9 +922,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: rg-lbfgs (production default), rg-fire "
      "(rgmin FIRE2), rg-saddle "
-     "(rgsaddle BandSession, needs --rgsaddle-library), rg-saddle-rtr "
-     "(rgsaddle Riemannian trust region RTR-tCG on the band, same "
-     "library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on "
+     "(rgsaddle BandSession on the linked library, ABI minor 71), "
+     "rg-saddle-rtr (rgsaddle Riemannian trust region RTR-tCG on the "
+     "band, same linked library), rg-saddle-ode12r (rgsaddle ODE12r "
+     "adaptive Euler on "
      "the band force, one band evaluation per trial), "
      "rg-saddle-ode12r-exp (ODE12r with the per-image exponential "
      "metric), or internal-lbfgs (parity harness)."},
@@ -1057,9 +1058,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "an NLCG rule. When the flag is omitted, classic profiles default "
      "to scg and every other profile defaults to rgmin:lbfgs."},
     {"GP model", "--rgsaddle-library <FILE>",
-     "Path to librgsaddle.so. When set, the converged saddle is tested "
-     "for index 1 by a lowest-mode session on the true surface and the "
-     "curvature is reported. Unset leaves the test off."},
+     "Selects the index test. librgsaddle is linked (ABI minor 71); "
+     "the value is not a path the process opens. When set, the "
+     "converged saddle is tested for index 1 by a lowest-mode session "
+     "on the true surface and the curvature is reported. Unset leaves "
+     "the test off."},
     {"GP model", "--index-test <kind>",
      "Lowest-mode kind for the rgsaddle index test: lanczos or dimer. "
      "dimer is RgMinMode Jónsson/Heyden plane rotation. Default "
@@ -1067,11 +1070,12 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--rgsaddle-refine <bool>",
      "After the band converges, refine its maximum with a partitioned "
      "rational function optimisation on the true surface (rgsaddle "
-     "SellaSaddle, order 1). Needs --rgsaddle-library. Its oracle cost "
+     "SellaSaddle, order 1). Runs when the index test is selected. "
+     "Its oracle cost "
      "is reported apart from the search. Default false."},
     {"GP model", "--sella-min <bool>",
      "After the index test, settle with rgsaddle SellaMin on the true "
-     "surface. Needs --rgsaddle-library. Default false."},
+     "surface. Runs when the index test is selected. Default false."},
     {"GP model", "--hyperparameter-objective <mode>",
      "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. "
      "Default nlml when unset."},

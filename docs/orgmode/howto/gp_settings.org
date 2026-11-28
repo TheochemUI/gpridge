@@ -184,10 +184,11 @@ extended_rff8 exit=2 calls=49   barrier=1.72107 eV converged=no
 #+end_example
 
 classic and published agree on the barrier to 2e-6 eV. The default
-profile is seeded by the linked S-IDPP path and converges to 0.623256 eV,
-1.9e-5 eV from those two, in 41 oracle calls. Neither the gprd_zbl
-profile nor the prior changes the converged band. Assert that, and the
-two RFF results discussed below.
+profile converges to 0.623256 eV, 1.9e-5 eV from those two, in 41 oracle
+calls. This page's commands pass no seeding flag, so that count is the
+default profile on the linear band, not an S-IDPP seed. Neither the
+gprd_zbl profile nor the prior changes the converged band. Assert that,
+and the two RFF results discussed below.
 
 #+begin_src bash
 read_barrier() { sed -n 's/^Barrier energy (eV): \([-0-9.e+]*\).*/\1/p' "$1/gprn.log"; }
