@@ -1167,11 +1167,12 @@ private:
 /// of the prior diagonal from zero, the rounding of the basis column norms.
 /// For a self-covariance (&Kstar == &Kright and not a contracted mean), a
 /// negative diagonal cancellation residue is bounded by 2 * eps * local_scale.
-/// local_scale is |prior_ii| + |projected_ii| + |complement_ii|: the absolute
-/// prior diagonal and the absolute values of the two subtracted terms. A
-/// column of n entries has a squared norm that rounds by about n*eps/2, so
-/// the raw diagonal can reach about n*eps*|prior|. When that raw value lies
-/// within 3 times the bound, the subtraction returns the bound and keeps the
+/// local_scale is abs(prior_ii) + abs(projected_ii) +
+/// abs(complement_ii): the absolute prior diagonal and the absolute
+/// values of the two subtracted terms. A column of n entries has a
+/// squared norm that rounds by about n*eps/2, so the raw diagonal can
+/// reach about n*eps*abs(prior). When that raw value lies within 3
+/// times the bound, the subtraction returns the bound and keeps the
 /// sign. Cross-covariances and contracted means are left unclamped.
 bool subtractStableBasisProjectedCrossCovariance(
     const StableBasisND& basis, const Eigen::MatrixXd& Kstar,
