@@ -156,7 +156,7 @@ done <<'EOF'
 --spring-constant|Default 5.0
 --spring-constant-min|Default -1.
 --climbing-image-converged-only|Default true.
---sidpp|Default true.
+--sidpp|(eOn default)
 --band-certificate-force-scale|Default 0.
 --device|Default cpu.
 EOF

@@ -144,13 +144,21 @@ with status 2 unless the option is =off= (help text of the option). The
 dimer's trajectory corpus (=gprd --gp-dimer-trace=) is also a readcon-db
 corpus.
 
-=gprn --output= writes one-dimensional binary64 datasets under
-=/converged/<image>/{positions,gradient,energy}=, =/summary/= (barrier,
-oracle-call counts, convergence flag) and =/training/=, the training set the
-run bought, so that the fitted GP can be rebuilt from the file alone.
-=test_h5_dump= writes nested datasets, reads them back through
-the HDF5 C API bit for bit, and checks that a rewrite replaces one dataset
-and keeps the others.
+The band itself is readcon output: =gprn --write-con= frames with energies
+and forces, the run summary on the first frame under =neb_summary=, the same
+frames in the =.corpus= beside it, and the training set in the observation
+archive. =gprn --output= holds the GP trace by default (root attribute
+=schema= = =gprn-gp-trace/1=, =/trace/= per outer iteration when
+=--trace-band-history= is on). =--full-h5 true= writes the whole band in the
+shared NEB band layout instead (=schema= = =neb-band/1=): =/path/{images,
+gradients}= as =(n_images, 3N)=, =/path/{energies,f_para,rxn_coord}=,
+=/metadata/{atomic_numbers,cell,converged,oracle_calls,max_energy_image}=,
+2-D =/training/=, =/summary/= and =/trace/=, every row a whole structure.
+Files of older runs carry =/converged/<image>/= instead; only readers read
+that layout.
+=test_h5_dump= writes nested 1-D and 2-D datasets, an integer dataset and
+the schema attribute, reads them back through the HDF5 C API bit for bit,
+and checks that a rewrite replaces one dataset and keeps the others.
 
 ** The command line as an interface
 

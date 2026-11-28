@@ -546,6 +546,11 @@ public:
     {
         optimization_row_pool_.clear();
     }
+    /// @brief Hold, for the next fit, the length scales a pooled subset does
+    /// not resolve: its inverse-distance features of that pair type span
+    /// less than one length scale. Returns the held mask slots.
+    std::vector<std::size_t> holdLengthScalesUnresolvedBySubset(
+        const Observation& subset);
     /// Keep these measured configurations in the hyperparameter subset.
     /// Matching rows take precedence over the history pool and FPS choices.
     /// A subset grows only when its required rows exceed the history size.

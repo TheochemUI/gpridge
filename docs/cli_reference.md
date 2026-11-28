@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 299 flags.
+The page lists 300 flags.
 
 ## Build and invoke
 
@@ -371,9 +371,10 @@ When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. |
+| `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. By default the file holds the GP trace only (/trace, recorded with `--trace-band-history`) and a schema attribute; the band itself is in `--write-con` and its corpus. `--full-h5` adds the whole band. |
+| `--full-h5 <bool>` | bool | `false` | Write the whole band to `--output` in the shared NEB band layout: /path, /metadata (atomic numbers, cell), 2-D /training, /summary and /trace, with schema attribute neb-band/1. |
 | `--con-output <neb.con>` | path | unset | Same file as `--write-con`. |
-| `--write-con <neb.con>` | path | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. |
+| `--write-con <neb.con>` | path | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. The first frame also carries the run summary under neb_summary (barriers, oracle calls, convergence). |
 | `--oracle-stencil <measurements.json>` | path | unset | Measure a full Cartesian validation stencil on MPI ranks at the final saddle and retain energies and gradients. |
 | `--oracle-stencil-step <Angstrom>` | float | `0.01` | Central-difference displacement for the validation stencil. |
 | `--trace-band-history <bool>` | bool | `false` | Record a per-outer-iteration band trace into the HDF5 /trace group and, when `--write-con` is also given, into the spec-v3 trace file. |
