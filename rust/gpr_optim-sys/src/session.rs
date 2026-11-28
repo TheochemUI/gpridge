@@ -45,9 +45,6 @@ pub struct GpStats {
     pub true_hessian_calls: u64,
     /// Dense posterior Hessian matrices.
     pub gp_hessians: u64,
-    /// Successful products by phase (saddle, orbit, Hill, surrogate) and source
-    /// (bare saddle, saddle plus posterior, physical surface).
-    pub directional_products: [[u64; 3]; 4],
     /// Energies and gradients answered by the surrogate in `GprPhase::Surrogate`.
     pub gp_predictions: u64,
     pub fits: u64,
@@ -1075,7 +1072,6 @@ impl GprCurvatureEngineSession {
             true_gradient_calls: raw_stats.true_gradient_calls,
             true_hessian_calls: raw_stats.true_hessian_calls,
             gp_hessians: raw_stats.gp_hessians,
-            directional_products: [[0; 3]; 4],
             gp_predictions: raw_stats.gp_predictions,
             fits: raw_stats.fits,
             observations: raw_stats.observations,
