@@ -437,7 +437,8 @@ class FreeEnergySurrogate:
         """Overdamped Kramers-Langer rate from reactant_index to product_index.
 
         The saddle is the index-one stationary point of the posterior mean of
-        F within one length-scale-scaled unit of the path polyline. Uncertainty comes from joint posterior draws of F and
+        F within one length-scale-scaled unit of the path polyline.
+        Uncertainty comes from joint posterior draws of F and
         its Hessian at the reactant and the saddle. ``diffusion`` is the
         positive diagonal of the diffusion tensor.
         """
