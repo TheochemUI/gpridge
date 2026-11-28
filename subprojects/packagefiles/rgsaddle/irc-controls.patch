@@ -27,7 +27,7 @@ index 632b8ef4..e150599b 100644
  From minor 35, create returns NULL on a kind other than 0, 1 and 2.
  The C++ helper ~irc_config~ selects ~RGSADDLE_IRC_SELLA_SPHERE~.
  
-+From ABI minor 72, ~rgsaddle_irc_config_t~ grows after ~direction~. A caller that stamps an older minor keeps the prefix and the library does not read the new fields. ~kick~ is the launch length (~<= 0~ means ~dx~). ~RGSADDLE_IRC_ADAPTIVE~ grows the next Morokuma length by 1.2 when the predicted energy drop is a good model and halves it otherwise, between ~min_step~ and ~max_step~. ~rgsaddle_irc_set_lengths~ sets the same controls on a live session and rebuilds the kick while the session is still on its first step. ~RGSADDLE_FORCE_MW_L2~ is ~||M^{-1/2} g||_2~ for an IRC session. ~dr~, ~krylov_dim~ and ~eigen_kind~ are the Lanczos controls of ~rgsaddle_irc_create_from_surface~ (~dr <= 0~ keeps 1e-3, ~krylov_dim <= 0~ keeps 12, ~eigen_kind~ 0 is Lanczos). An unknown ~eigen_kind~ makes create return NULL. The launch mode is still the lowest mode.
++From ABI minor 72, ~rgsaddle_irc_config_t~ grows after ~direction~. A caller that stamps an older minor keeps the prefix and the library does not read the new fields. ~kick~ is the launch length (~<= 0~ means ~dx~). ~RGSADDLE_IRC_ADAPTIVE~ grows the next Morokuma length by 1.2 only when the model ratio is above 0.75 and halves it only when the ratio is below 0.25. A ratio from 0.25 through 0.75 leaves the length unchanged, and the updated length stays between ~min_step~ and ~max_step~. ~rgsaddle_irc_set_lengths~ sets the same controls on a live session and rebuilds the kick while the session is still on its first step. ~RGSADDLE_FORCE_MW_L2~ is ~||M^{-1/2} g||_2~ for an IRC session. ~dr~, ~krylov_dim~ and ~eigen_kind~ are the Lanczos controls of ~rgsaddle_irc_create_from_surface~ (~dr <= 0~ keeps 1e-3, ~krylov_dim <= 0~ keeps 12, ~eigen_kind~ 0 is Lanczos). An unknown ~eigen_kind~ makes create return NULL. The launch mode is still the lowest mode.
 +
  ~include/rgsaddle/session.hpp~ provides the C++ owning wrappers. ~Band~, ~MinMode~ and ~Irc~ release their opaque handles automatically and translate failing statuses into exceptions. ~tests/c/main_abi_contract.h~ checks the retained main layouts and signatures; the C and C++ smoke executables exercise the official header and library together.
  
@@ -60,7 +60,7 @@ index bbfc1b97..fae80e46 100644
    RGSADDLE_IRC_REVERSE = 1
  } rgsaddle_irc_dir_t;
  
-+/** IRC flags bit 0, ABI minor 72. Morokuma grows or halves dx after the corrector. */
++/** IRC flags bit 0, ABI minor 72. Morokuma grows dx by 1.2 only above ratio 0.75 and halves it only below 0.25. */
 +#define RGSADDLE_IRC_ADAPTIVE (1ull << 0)
 +
  typedef struct RgsaddleIrc RgsaddleIrc;
@@ -132,7 +132,7 @@ diff --git a/src/capi.rs b/src/capi.rs
 index 1cbae1a3..e88b8a02 100644
 --- a/src/capi.rs
 +++ b/src/capi.rs
-@@ -36,12 +36,17 @@ use crate::tangent::TangentKind;
+@@ -36,12 +36,18 @@ use crate::tangent::TangentKind;
  /// The RGSADDLE ABI MAJOR.
  pub const RGSADDLE_ABI_MAJOR: u32 = 1;
  /// The RGSADDLE ABI MINOR.
@@ -144,8 +144,9 @@ index 1cbae1a3..e88b8a02 100644
  pub(crate) const SADDLE_INDEX_MINOR: u32 = 40;
  
 +/// IRC config bit 0, ABI minor 72. After a Morokuma corrector the next
-+/// length grows by 1.2 when the predicted energy drop is a good model
-+/// and halves when it is not. The kick length is a separate field.
++/// length grows by 1.2 only when the model ratio is above 0.75 and halves
++/// only when the ratio is below 0.25. A ratio in between leaves the length
++/// unchanged. The kick length is a separate field.
 +pub const RGSADDLE_IRC_ADAPTIVE: u64 = 1;
 +
  /// Band config bit 0. The C step calls the surface once per image
