@@ -1591,8 +1591,8 @@ public:
         return order;
     }
 
-    /// Optimizer iterations of the last train: the SCG steps plus the L-BFGS
-    /// fallback steps that finish a stalled SCG fit.
+    /// Optimizer iterations of the last train: rgmin's SCG steps plus the
+    /// L-BFGS fallback steps that finish a stalled rgmin SCG fit.
     [[nodiscard]] int fit_iterations() const
     {
         return gpr_model_fit_iterations(handle_);

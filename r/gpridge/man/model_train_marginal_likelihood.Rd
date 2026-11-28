@@ -18,8 +18,8 @@ columns.}
 }
 \value{
 A list with the fit report and fitted lengthscales. The report's
-  `optimizer_iterations` counts the SCG steps plus the L-BFGS fallback
-  steps that finish a stalled SCG fit.
+  `optimizer_iterations` counts rgmin's SCG steps plus the L-BFGS fallback
+  steps that finish a stalled rgmin SCG fit.
 }
 \description{
 Train by marginal likelihood (ABI 1.13)

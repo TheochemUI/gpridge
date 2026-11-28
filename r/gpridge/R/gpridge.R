@@ -284,8 +284,8 @@ model_train <- function(model, positions, energies, gradients, checked = TRUE) {
 #' @param energies Numeric vector, one energy per row.
 #' @param gradients Numeric matrix with the same shape as `positions`.
 #' @return A list with the fit report and fitted lengthscales. The report's
-#'   `optimizer_iterations` counts the SCG steps plus the L-BFGS fallback
-#'   steps that finish a stalled SCG fit.
+#'   `optimizer_iterations` counts rgmin's SCG steps plus the L-BFGS fallback
+#'   steps that finish a stalled rgmin SCG fit.
 #' @export
 model_train_marginal_likelihood <- function(model, positions, energies, gradients) {
   .Call(
@@ -1309,9 +1309,9 @@ model_prediction_factors <- function(model, query, capacity = 1024L) {
 #' Iterations of the last fit
 #'
 #' @param model A `gpr_model` handle.
-#' @return The SCG steps plus the L-BFGS fallback steps that finish a stalled
-#'   SCG fit. After a restarted marginal-likelihood fit the count covers both
-#'   passes.
+#' @return rgmin's SCG steps plus the L-BFGS fallback steps that finish a
+#'   stalled rgmin SCG fit. After a restarted marginal-likelihood fit the
+#'   count covers both passes.
 #' @export
 model_fit_iterations <- function(model) .Call("gpridge_model_fit_iterations", model, PACKAGE = "gpridge")
 
@@ -1325,8 +1325,9 @@ model_fit_restarts <- function(model) .Call("gpridge_model_fit_restarts", model,
 #' Why the last fit stopped
 #'
 #' @param model A `gpr_model` handle.
-#' @return `"tolerances"`, `"gradient"`, `"budget"`, `"numerical"`,
-#'   `"library"`, `"unset"`, or `"missing"`.
+#' @return `"budget"`, `"library"`, `"restored scg point"`,
+#'   `"wall-clock limit"`, `"non-finite marginal likelihood"`, `"unset"`,
+#'   or `"missing"`.
 #' @export
 model_fit_stop_reason <- function(model) .Call("gpridge_model_fit_stop_reason", model, PACKAGE = "gpridge")
 

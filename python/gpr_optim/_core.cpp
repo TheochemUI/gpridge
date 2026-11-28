@@ -3507,8 +3507,8 @@ NB_MODULE(_core, m) {
           },
           "Number of kernel lengthscale parameters.")
       .def("fit_iterations", &gpr::GaussianProcessRegression::lastFitIterations,
-           "Optimizer iterations the last fit ran: the SCG steps plus the "
-           "L-BFGS fallback steps that finish a stalled SCG fit. After a "
+           "Optimizer iterations the last fit ran: rgmin's SCG steps plus the "
+           "L-BFGS fallback steps that finish a stalled rgmin SCG fit. After a "
            "restarted marginal-likelihood fit the count covers both passes.")
       .def("fit_restarts", &gpr::GaussianProcessRegression::lastFitRestarts,
            "Restarts the last fit needed: 1 after a restarted "
@@ -3519,8 +3519,8 @@ NB_MODULE(_core, m) {
             const char *reason = gp.lastFitStopReason();
             return reason ? std::string(reason) : std::string("unset");
           },
-          "Why the last fit stopped (tolerances, gradient, budget, numerical, "
-          "library, or unset).")
+          "Why the last fit stopped: budget, library, restored scg point, "
+          "wall-clock limit, non-finite marginal likelihood, or unset.")
       .def(
           "predict_hessian",
           [](gpr::GaussianProcessRegression &gp,

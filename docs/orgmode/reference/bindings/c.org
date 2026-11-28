@@ -401,11 +401,15 @@ The library prints a diagnostic line starting with =[hssvd]= on standard
 error during a train; it does not affect the result.
 
 =gpr_model_fit_iterations= returns the optimizer iterations of the last
-train. The count is the SCG steps plus the L-BFGS fallback steps that
-finish a stalled SCG fit. After a restarted marginal-likelihood fit the
+train. The count is rgmin's SCG steps plus the L-BFGS fallback steps that
+finish a stalled rgmin SCG fit. After a restarted marginal-likelihood fit the
 count covers both passes. =gpr_model_fit_stop_reason= names why the fit
-stopped: "budget" or "library" after an rgmin fit, "unset" before any
-train, and "missing" for a NULL handle.
+stopped: "budget" when an rgmin fit exhausts its iteration budget,
+"library" when it does not, "restored scg point" when a rejected L-BFGS
+fallback restores the SCG point, "wall-clock limit" when the wall is
+already spent, "non-finite marginal likelihood" when a failed fit keeps
+a non-finite input marginal likelihood, "unset" before any train, and
+"missing" for a NULL handle.
 
 * Marginal likelihood, residual calibration and fixed-parameter appends
 
@@ -417,8 +421,8 @@ barrier terms; positivity remains the parameter domain, not a tuned prior.
 The report returns the selected objective and its log-determinant and
 quadratic components in physical output coordinates, together with physical
 signal and noise variances, optimizer iteration count and number of length
-scales. The iteration count is the SCG steps plus the L-BFGS fallback steps
-that finish a stalled SCG fit. The caller supplies
+scales. The iteration count is rgmin's SCG steps plus the L-BFGS fallback
+steps that finish a stalled rgmin SCG fit. The caller supplies
 the length-scale output buffer and its extent.
 
 =gpr_model_calibrate_forces_checked= takes positions and true held-out energy
@@ -1044,10 +1048,13 @@ Rules that the functions share:
 - =gpr_model_get_alpha= needs a buffer of at least
   \(n_{\mathrm{obs}} (1 + n_{\mathrm{coords}})\) doubles and writes nothing
   to a smaller one.
-- =gpr_model_fit_stop_reason= returns a static string: =tolerances=,
-  =gradient=, =budget= or =numerical= after the SCG optimiser, =budget= or
-  =library= after another, =unset= before any train and =missing= for a
-  =NULL= handle. The example above stops with =library=.
+- =gpr_model_fit_stop_reason= returns a static string: =budget= when an
+  rgmin fit exhausts its iteration budget, =library= when it does not,
+  =restored scg point= when a rejected L-BFGS fallback restores the SCG
+  point, =wall-clock limit= when the wall is already spent,
+  =non-finite marginal likelihood= when a failed fit keeps a non-finite
+  input marginal likelihood, =unset= before any train and =missing= for
+  a =NULL= handle. The example above stops with =library=.
 - =gpr_train_phase_reset= zeroes the train-phase wall times. The next
   train or predict accumulates into a fresh sample, and
   =gpr_train_phase_read= and =gpr_train_phase_read_leaves= read it; any
