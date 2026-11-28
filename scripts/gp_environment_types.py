@@ -108,6 +108,50 @@ def _topology_features(frames):
     return values
 
 
+def _bond_graph_features(frames, hops):
+    """Encode each atom by its element and bonded neighbourhood, hops bonds deep.
+
+    Colour refinement on the covalent bond graph: an atom's colour starts as
+    its atomic number and each round replaces it by the colour together with
+    the multiset of its bonded neighbours' colours, so after hops rounds two
+    atoms share a colour when their bonded neighbourhoods agree to that depth.
+    Bonds use the covalent-radius rule of reactive_atoms, periodic images
+    included. Colours are relabelled jointly over every endpoint, so a type
+    means the same bonded neighbourhood in each. The rule reads no bond
+    length or angle, so atoms a conformation alone distinguishes (the three
+    hydrogens of one methyl) share a type.
+    """
+    graphs = []
+    for frame in frames:
+        center, other = neighbor_list("ij", frame, 1.25 * covalent_radii[frame.numbers])
+        adjacent = [[] for _ in frame]
+        for i, j in zip(center, other):
+            adjacent[int(i)].append(int(j))
+        graphs.append(adjacent)
+    colours = [frame.numbers.tolist() for frame in frames]
+    for _ in range(hops):
+        signatures = [
+            [
+                (colour[i], tuple(sorted(colour[j] for j in adjacent[i])))
+                for i in range(len(colour))
+            ]
+            for colour, adjacent in zip(colours, graphs)
+        ]
+        vocabulary = {
+            key: i
+            for i, key in enumerate(sorted({k for row in signatures for k in row}))
+        }
+        colours = [[vocabulary[key] for key in row] for row in signatures]
+    vocabulary = {
+        key: i for i, key in enumerate(sorted({k for row in colours for k in row}))
+    }
+    values = np.zeros((len(frames), len(frames[0]), len(vocabulary)))
+    for frame, row in enumerate(colours):
+        for atom, key in enumerate(row):
+            values[frame, atom, vocabulary[key]] = 1.0
+    return values
+
+
 def _soap_system(frame):
     from featomic import SystemBase
 
@@ -184,16 +228,25 @@ def _soap_features(frames, cutoff):
     return result
 
 
-def describe_environments(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4):
+DESCRIPTORS = ("knn", "soap", "knn+soap", "topology", "bonds")
+# Descriptors whose features are exact keys: atoms share a type only on a match.
+EXACT_DESCRIPTORS = ("topology", "bonds")
+
+
+def describe_environments(
+    frames, descriptor="knn+soap", cutoff=4.0, neighbors=4, hops=1
+):
     """Return frame/atom/features arrays, respecting each frame's cell and PBC."""
     frames = _without_empty_axes(frames)
     _validate_frames(frames)
-    if not np.isfinite(cutoff) or cutoff <= 0 or neighbors < 1:
-        raise ValueError("cutoff and neighbor count must be positive")
-    if descriptor not in ("knn", "soap", "knn+soap", "topology"):
-        raise ValueError("descriptor must be knn, soap, knn+soap, or topology")
+    if not np.isfinite(cutoff) or cutoff <= 0 or neighbors < 1 or hops < 1:
+        raise ValueError("cutoff, neighbor count and hops must be positive")
+    if descriptor not in DESCRIPTORS:
+        raise ValueError("descriptor must be one of " + ", ".join(DESCRIPTORS))
     if descriptor == "topology":
         return _topology_features(frames)
+    if descriptor == "bonds":
+        return _bond_graph_features(frames, hops)
     blocks = []
     if descriptor in ("knn", "knn+soap"):
         radial = _knn_features(frames, cutoff, neighbors)
@@ -289,7 +342,7 @@ def largest_gap_threshold(distances):
 
 
 def environment_types(
-    frames, descriptor="knn+soap", cutoff=4.0, neighbors=4, threshold=None
+    frames, descriptor="knn+soap", cutoff=4.0, neighbors=4, threshold=None, hops=1
 ):
     """Group matching elements and reaction roles using endpoint descriptor distance.
 
@@ -300,7 +353,7 @@ def environment_types(
     its associated length scales are identifiable from the observations.
     """
     frames = _without_empty_axes(frames)
-    values = describe_environments(frames, descriptor, cutoff, neighbors)
+    values = describe_environments(frames, descriptor, cutoff, neighbors, hops)
     features = values.transpose(1, 0, 2).reshape(len(frames[0]), -1) / np.sqrt(
         len(frames)
     )
@@ -316,7 +369,9 @@ def environment_types(
         distances = np.linalg.norm(x[:, None] - x[None, :], axis=-1)
         if threshold is None:
             radius = (
-                0.0 if descriptor == "topology" else largest_gap_threshold(distances)
+                0.0
+                if descriptor in EXACT_DESCRIPTORS
+                else largest_gap_threshold(distances)
             )
         else:
             radius = threshold
@@ -350,6 +405,7 @@ def environment_types(
         "descriptor": descriptor,
         "cutoff_angstrom": cutoff,
         "neighbors_per_species": neighbors,
+        "bond_hops": hops if descriptor == "bonds" else None,
         "threshold": threshold,
         "atomic_numbers": numbers.tolist(),
         "types": labels.tolist(),
@@ -415,11 +471,20 @@ def main():
     )
     parser.add_argument(
         "--descriptor",
-        choices=("knn", "soap", "knn+soap", "topology"),
+        choices=DESCRIPTORS,
         default="knn+soap",
+        help="bonds types atoms by element and bonded neighbourhood only; "
+        "it keeps the pair length-scale count small on large molecules",
     )
     parser.add_argument("--cutoff", type=float, default=4.0)
     parser.add_argument("--neighbors", type=int, default=4)
+    parser.add_argument(
+        "--hops",
+        type=int,
+        default=1,
+        help="bond depth of the bonds descriptor (1: element and bonded "
+        "neighbour elements)",
+    )
     parser.add_argument(
         "--threshold",
         type=float,
@@ -435,7 +500,7 @@ def main():
     args = parser.parse_args()
     frames = [_con_io().read_structure(path) for path in args.structures]
     labels, report = environment_types(
-        frames, args.descriptor, args.cutoff, args.neighbors, args.threshold
+        frames, args.descriptor, args.cutoff, args.neighbors, args.threshold, args.hops
     )
     if args.types_output:
         write_types_file(args.types_output, report)
