@@ -40,7 +40,6 @@ test_thread_env = {
     'MKL_NUM_THREADS': '1',
 }
 test_env = environment(test_thread_env)
-test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
 # The certificate envelope tests evaluate kernel spectra with mpmath.
 # GPRIDGE_REQUIRE_MPMATH makes a missing module a failure of those tests.
 # Without the variable they skip and the process exits 77.
@@ -91,7 +90,6 @@ if rgmin_abi_floor_pytest_probe.returncode() == 0
     )
 endif
 stable_basis_nd_env = environment(test_thread_env)
-stable_basis_nd_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
 if mpmath_python.found()
     stable_basis_nd_env.set('GPR_TEST_PYTHON', mpmath_python.full_path())
     stable_basis_nd_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
@@ -761,7 +759,6 @@ test(
 # installs nothing has no consumer to build.
 if get_option('do_install')
     cinstall_env = environment(test_thread_env)
-    cinstall_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
     if conda_prefix != ''
         cinstall_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
         # The test environment does not inherit the configure-time prefix.
@@ -971,7 +968,6 @@ test(
         'sh ' + meson.project_source_root() / 'scripts' / 'abidiff_capi.sh' + '; test $? -eq 2',
     ],
 )
-
 
 # The header, the recorded symbol list and the built library agree.
 test(
@@ -1674,7 +1670,6 @@ if linalg_backend == 'kokkos'
     # glibc fills recycled allocations with this byte, so a refreshed
     # target view that was freed cannot reproduce the host objective.
     malloc_perturb_env = environment(test_thread_env)
-    malloc_perturb_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
     malloc_perturb_env.set('MALLOC_PERTURB_', '165')
     if conda_prefix != ''
         malloc_perturb_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
@@ -1902,7 +1897,6 @@ if linalg_backend in ['scalapack', 'slate']
     foreach engine, spec : exact_engines
         foreach ranks : ['1', '2', '4']
             exact_env = environment(test_thread_env)
-            exact_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
             if conda_prefix != ''
                 exact_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
             endif
@@ -2457,7 +2451,6 @@ foreach test : test_array
         or get_option('onednn_library') != ''
     )
         provider_env = environment(test_thread_env)
-        provider_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
         if conda_prefix != ''
             provider_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
         endif
@@ -2485,7 +2478,6 @@ foreach test : test_array
     # the CUDA provider next to the CPU engines it must match bit for bit.
     if test.get(0) == 'test_scheme_ii' and get_option('scheme2_cuda')
         cuda_env = environment(test_thread_env)
-        cuda_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
         if conda_prefix != ''
             cuda_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
         endif
@@ -2556,7 +2548,6 @@ foreach test : test_array
         endif
         foreach suffix, selection : scheme2_product_runs
             scheme2_env = environment(test_thread_env)
-            scheme2_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
             if conda_prefix != ''
                 scheme2_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
             endif
@@ -2995,7 +2986,6 @@ foreach slow_test : [
         ci_two_threads = environment(test_thread_env)
         ci_two_threads.set('OPENBLAS_NUM_THREADS', '2')
         ci_two_threads.set('OMP_NUM_THREADS', '2')
-        ci_two_threads.set('HDF5_DISABLE_VERSION_CHECK', '1')
         if conda_prefix != ''
             ci_two_threads.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
         endif

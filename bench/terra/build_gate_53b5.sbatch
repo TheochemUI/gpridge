@@ -24,6 +24,8 @@ export CC=cc CXX=c++ FC=gfortran
 export PKG_CONFIG_PATH="$SC/lib/pkgconfig:$SC/share/pkgconfig"
 export CMAKE_PREFIX_PATH="$SC"
 export LD_LIBRARY_PATH="$SC/lib:$SC/lib/python3.12/site-packages/torch/lib"
+# Required for this pixi prefix. Its HDF5 headers and the library that
+# gets loaded can disagree, and H5check_version then aborts.
 export HDF5_DISABLE_VERSION_CHECK=2
 export MPICC=$SC/bin/mpicc MPICXX=$SC/bin/mpicxx
 export LDFLAGS="-L$SC/lib -lgfortran -Wl,--enable-new-dtags"
