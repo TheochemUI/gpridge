@@ -59,10 +59,9 @@ when it collapses them.
 
 `rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls. The pin is
 `subprojects/rgmin.wrap` revision `2e77a578` (ABI 1.52, layout revision 5),
-rgmin develop. It carries the HiGHS callback wrapper, the caller-rho pair
-push and the SCG plateau stop from the earlier side branch
-`fix/highs-capi-callback-060` `4ee5151`, and it computes the FIRE fill step
-cap with iterators. It still carries the roundoff window under every
+rgmin develop. That revision carries the HiGHS callback wrapper, the
+caller-rho pair push and the SCG plateau stop, and it computes the FIRE
+fill step cap with iterators. It still carries the roundoff window under every
 acceptance and the L-BFGS plateau stop. A one-shot `maxiter` of 0 is zero iterations. The L-BFGS
 plateau runs only in a `Solver::step` loop whose session budget is 0,
 after `max(n, 2)` accepted steps inside the roundoff window and the
@@ -105,7 +104,7 @@ pin then uses 93 calls against 74. Both certify, at 0.718336 eV and
 0.71775 eV. Birkholz `11_grignard` also matches through outer 0. The
 next band relaxation converges in 118 steps on image 14 and in 114
 steps on image 15. The certified barriers are 1.61453 eV in 45 calls
-and 1.55653 eV in 49 calls. On that earlier side branch, `src/lbfgs` is unchanged from `4d516643`
+and 1.55653 eV in 49 calls. On `fix/highs-capi-callback-060`, `src/lbfgs` is unchanged from `4d516643`
 to `4ee5151`, so the split measured there is the 0.6 two-loop against `aa9495dc`,
 not the SCG plateau stop. `push_rho` should keep
 a caller-supplied finite positive `rho` whenever `s·y` is finite and

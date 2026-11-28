@@ -1567,8 +1567,8 @@ model_type(model::Model) =
 """
     model_fit_iterations(model)
 
-Optimizer iterations of the last train: the SCG steps plus the L-BFGS
-fallback steps that finish a stalled SCG fit.
+Optimizer iterations of the last train: rgmin's SCG steps plus the L-BFGS
+fallback steps that finish a stalled rgmin SCG fit.
 """
 model_fit_iterations(model::Model) =
     Int(ccall((:gpr_model_fit_iterations, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
@@ -1585,9 +1585,12 @@ function model_fit_restarts(model::Model)
 end
 
 """
-Why the last train stopped, as a static string. "tolerances", "gradient",
-"budget" or "numerical" after SCG; "budget" or "library" after another
-optimiser; "unset" before any train has run; "missing" for a NULL handle.
+Why the last train stopped, as a static string. "budget" when an rgmin fit
+exhausts its iteration budget, "library" when it does not, "restored scg
+point" when a rejected L-BFGS fallback restores the SCG point, "wall-clock
+limit" when the wall is already spent, "non-finite marginal likelihood" when
+a failed fit keeps a non-finite input marginal likelihood, "unset" before any
+train has run, "missing" for a NULL handle.
 """
 model_fit_stop_reason(model::Model) =
     unsafe_string(ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))

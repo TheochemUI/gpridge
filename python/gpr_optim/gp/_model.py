@@ -771,8 +771,8 @@ class GaussianProcess(_CALC_BASE):
     def fit_iterations(self) -> int:
         """Optimizer iterations of the last fit, or -1 if unfitted.
 
-        The count is the SCG steps plus the L-BFGS fallback steps that
-        finish a stalled SCG fit.
+        The count is rgmin's SCG steps plus the L-BFGS fallback steps that
+        finish a stalled rgmin SCG fit.
         """
         if not self._is_fit:
             return -1
@@ -790,7 +790,11 @@ class GaussianProcess(_CALC_BASE):
 
     @property
     def fit_stop_reason(self) -> str:
-        """Stop reason of the last fit, or ``'unset'`` if unfitted."""
+        """Stop reason of the last fit, or ``'unset'`` if unfitted.
+
+        A fitted model reports ``budget``, ``library``, ``restored scg point``,
+        ``wall-clock limit``, ``non-finite marginal likelihood``, or ``unset``.
+        """
         if not self._is_fit:
             return "unset"
         return str(self._gp.fit_stop_reason())

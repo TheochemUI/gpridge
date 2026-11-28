@@ -1313,8 +1313,8 @@ class GaussianProcessRegression:
         """Number of kernel lengthscale parameters."""
         ...
     def fit_iterations(self) -> int:
-        """Optimizer iterations the last fit ran: the SCG steps plus the
-        L-BFGS fallback steps that finish a stalled SCG fit. After a
+        """Optimizer iterations the last fit ran: rgmin's SCG steps plus the
+        L-BFGS fallback steps that finish a stalled rgmin SCG fit. After a
         restarted marginal-likelihood fit the count covers both passes.
         """
         ...
@@ -1324,8 +1324,8 @@ class GaussianProcessRegression:
         """
         ...
     def fit_stop_reason(self) -> str:
-        """Why the last fit stopped (tolerances, gradient, budget, numerical,
-        library, or unset).
+        """Why the last fit stopped: budget, library, restored scg point,
+        wall-clock limit, non-finite marginal likelihood, or unset.
         """
         ...
     def predict_hessian(

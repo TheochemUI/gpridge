@@ -3222,7 +3222,8 @@ contains
   end subroutine
 
   !> Optimizer iterations the last train ran, or -1 if missing. The count is
-  !> the SCG steps plus the L-BFGS fallback steps that finish a stalled SCG fit.
+  !> rgmin's SCG steps plus the L-BFGS fallback steps that finish a stalled
+  !> rgmin SCG fit.
   function gpmodel_fit_iterations(self) result(iters)
     class(GPModel), intent(in) :: self
     integer :: iters

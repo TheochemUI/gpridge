@@ -2014,8 +2014,8 @@ impl Model {
         Ok((energy, scale, mean, kstar, weights))
     }
 
-    /// Optimizer iterations of the last train: the SCG steps plus the L-BFGS
-    /// fallback steps that finish a stalled SCG fit.
+    /// Optimizer iterations of the last train: rgmin's SCG steps plus the
+    /// L-BFGS fallback steps that finish a stalled rgmin SCG fit.
     pub fn fit_iterations(&self) -> i32 {
         unsafe { raw::gpr_model_fit_iterations(self.ptr) }
     }

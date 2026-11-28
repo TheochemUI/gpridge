@@ -550,9 +550,9 @@ typedef struct {
     double signal_variance;
     double noise_variance;
     int n_lengthscales;
-    /** Optimizer iterations of the fit: the SCG steps plus the L-BFGS
-     * fallback steps that finish a stalled SCG fit. After a restarted
-     * marginal-likelihood fit the count covers both passes.
+    /** Optimizer iterations of the fit: rgmin's SCG steps plus the
+     * L-BFGS fallback steps that finish a stalled rgmin SCG fit. After
+     * a restarted marginal-likelihood fit the count covers both passes.
      */
     int optimizer_iterations;
 } gpr_marginal_likelihood_report_t;
@@ -1272,9 +1272,9 @@ void gpr_train_phase_reset(void);
 /**
  * @brief Iterations the last train ran, or -1 when the model is missing.
  *
- * The count is the SCG steps plus the L-BFGS fallback steps that finish a
- * stalled SCG fit. After a restarted marginal-likelihood fit this sums both
- * passes.
+ * The count is rgmin's SCG steps plus the L-BFGS fallback steps that
+ * finish a stalled rgmin SCG fit. After a restarted marginal-likelihood
+ * fit this sums both passes.
  */
 int gpr_model_fit_iterations(gpr_model_t model);
 /**
@@ -1291,9 +1291,12 @@ int gpr_model_fit_restarts(gpr_model_t model, int* out);
 /**
  * @brief Why the last train stopped, as a static string.
  *
- * "budget" or "library" after an rgmin fit (SCG and L-BFGS); "unset"
- * before any train has run; "missing" for a NULL handle. Never NULL.
- * Do not free.
+ * "budget" when an rgmin fit exhausts its iteration budget, "library" when
+ * it does not. "restored scg point" when a rejected L-BFGS fallback
+ * restores the SCG point. "wall-clock limit" when the wall is already
+ * spent. "non-finite marginal likelihood" when a failed fit keeps a
+ * non-finite input marginal likelihood. "unset" before any train.
+ * "missing" for a NULL handle. Never NULL. Do not free.
  */
 const char* gpr_model_fit_stop_reason(gpr_model_t model);
 
