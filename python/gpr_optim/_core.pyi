@@ -790,8 +790,8 @@ class RgpotGPSurface:
         """Evaluate the rgpot surface and return energy, forces and variance."""
         ...
     def surface_epoch(self) -> int:
-        """surfaceEpoch() is the model's factor epoch so a host cache key cannot
-        reuse a stale PES.
+        """surface_epoch is epoch_base_ plus the factor delta (factorEpoch() -
+        base_factor_epoch_), so a host cache key cannot reuse a stale PES.
         """
         ...
 
