@@ -101,6 +101,13 @@ void writeLe32(std::vector<unsigned char>& bytes, std::size_t at,
             static_cast<unsigned char>((value >> shift) & 0xffu);
 }
 
+void writeLe16(std::vector<unsigned char>& bytes, std::size_t at,
+               std::uint16_t value)
+{
+    bytes[at] = static_cast<unsigned char>(value & 0xffu);
+    bytes[at + 1] = static_cast<unsigned char>((value >> 8) & 0xffu);
+}
+
 std::uint32_t readLe32(const std::vector<unsigned char>& bytes, std::size_t at)
 {
     return static_cast<std::uint32_t>(bytes[at]) |
@@ -156,6 +163,100 @@ bool patchEnergyShape(std::vector<unsigned char>& bytes)
         at += 46 + static_cast<std::size_t>(name_len) + extra + comment;
     }
     return true;
+}
+
+// Replace `from` with `to` inside one stored npy member. `to` may be longer
+// only by consuming the header's space padding, so the zip length stays put.
+// fold_payload then moves that member's payload into the header, leaving a
+// header-only array whose payload length is zero.
+bool patchMemberShape(std::vector<unsigned char>& bytes,
+                      const std::string& member, const std::string& from,
+                      const std::string& to, bool fold_payload)
+{
+    if (to.size() < from.size()) return false;
+    const auto extra_chars = to.size() - from.size();
+    bool patched = false;
+    std::uint32_t crc = 0;
+    std::size_t at = 0;
+    while (at + 30 <= bytes.size() && readLe32(bytes, at) == 0x04034b50u) {
+        const auto name_len = readLe16(bytes, at + 26);
+        const auto extra = readLe16(bytes, at + 28);
+        const auto size = readLe32(bytes, at + 18);
+        const std::size_t data =
+            at + 30 + static_cast<std::size_t>(name_len) + extra;
+        if (data + size > bytes.size()) return false;
+        const std::string name(
+            reinterpret_cast<const char*>(bytes.data() + at + 30), name_len);
+        if (name == member) {
+            auto start = bytes.begin() + static_cast<std::ptrdiff_t>(data);
+            auto end = start + static_cast<std::ptrdiff_t>(size);
+            auto found = std::search(start, end, from.begin(), from.end());
+            if (found == end) return false;
+            auto spaces = found + static_cast<std::ptrdiff_t>(from.size());
+            std::size_t nspace = 0;
+            while (spaces + static_cast<std::ptrdiff_t>(nspace) < end &&
+                   *(spaces + static_cast<std::ptrdiff_t>(nspace)) == ' ')
+                ++nspace;
+            if (nspace < extra_chars) return false;
+            std::copy(to.begin(), to.end(), found);
+            if (fold_payload) {
+                if (size < 10) return false;
+                const auto header_len =
+                    static_cast<std::size_t>(readLe16(bytes, data + 8));
+                const auto header_end = 10u + header_len;
+                if (header_end > size) return false;
+                const auto payload =
+                    static_cast<std::size_t>(size) - header_end;
+                const auto grown = header_len + payload;
+                if (grown > 65535u || header_end == 0) return false;
+                std::fill(bytes.begin() + static_cast<std::ptrdiff_t>(
+                                              data + header_end - 1),
+                          end, static_cast<unsigned char>(' '));
+                bytes[data + static_cast<std::size_t>(size) - 1] = '\n';
+                writeLe16(bytes, data + 8, static_cast<std::uint16_t>(grown));
+            }
+            crc = zipCrc(bytes.data() + data, size);
+            writeLe32(bytes, at + 14, crc);
+            patched = true;
+        }
+        at = data + size;
+    }
+    if (!patched) return false;
+    while (at + 46 <= bytes.size() && readLe32(bytes, at) == 0x02014b50u) {
+        const auto name_len = readLe16(bytes, at + 28);
+        const auto extra = readLe16(bytes, at + 30);
+        const auto comment = readLe16(bytes, at + 32);
+        const std::string name(
+            reinterpret_cast<const char*>(bytes.data() + at + 46), name_len);
+        if (name == member) writeLe32(bytes, at + 16, crc);
+        at += 46 + static_cast<std::size_t>(name_len) + extra + comment;
+    }
+    return true;
+}
+
+std::filesystem::path saveTwoRowState(const std::string& directory_name)
+{
+    auto atoms = atomsWithCutoff(4.0, 0.2);
+    gpr::GaussianProcessRegression gp;
+    initialize(gp, atoms);
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / directory_name;
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "gp-state.npz";
+    gpr::io::saveTrainedGpState(path.string(), gp, twoRows(), atoms);
+    return path;
+}
+
+bool loadRefusedForShapeOverflow(const std::filesystem::path& path)
+{
+    try {
+        (void)gpr::io::loadTrainedGpState(path.string());
+    } catch (const std::runtime_error& error) {
+        return std::string(error.what()).find("shape overflows") !=
+               std::string::npos;
+    }
+    return false;
 }
 
 }  // namespace
@@ -467,4 +568,61 @@ TEST(GpState, ShapeProductOverflowIsRefused)
     }
     EXPECT_TRUE(refused)
         << "an npy shape whose product overflows was accepted";
+}
+
+TEST(GpState, Float64ByteCountWrapsToZeroIsRefused)
+{
+    const auto path = saveTwoRowState("gp-state-nbytes-zero");
+    auto bytes = fileBytes(path);
+    // (2^61, 2) float64. The element count fits in size_t, then count * 8
+    // wraps to 0. A header-only member therefore passes the payload-length
+    // check and would be stored.
+    ASSERT_TRUE(patchMemberShape(bytes, "R.npy", "(2, 6), }",
+                                 "(2305843009213693952, 2), }", true));
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(out);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    }
+    EXPECT_TRUE(loadRefusedForShapeOverflow(path))
+        << "a float64 shape whose byte count wraps to zero was stored";
+}
+
+TEST(GpState, Float64ByteCountWrapsToEightIsRefused)
+{
+    const auto path = saveTwoRowState("gp-state-nbytes-eight");
+    auto bytes = fileBytes(path);
+    // (2^61 + 1,) float64 with the scalar's 8-byte payload. count * 8 wraps
+    // to 8, which is what a one-float64 member must look like, so it would
+    // be stored.
+    ASSERT_TRUE(patchMemberShape(bytes, "magn_sigma2.npy", "(1,), }",
+                                 "(2305843009213693953,), }", false));
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(out);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    }
+    EXPECT_TRUE(loadRefusedForShapeOverflow(path))
+        << "a float64 shape whose byte count wraps to eight was stored";
+}
+
+TEST(GpState, DimensionAboveEigenIndexIsRefused)
+{
+    const auto path = saveTwoRowState("gp-state-eigen-index");
+    auto bytes = fileBytes(path);
+    const auto above = static_cast<unsigned long long>(
+                           std::numeric_limits<Eigen::Index>::max()) +
+                       1ull;
+    const std::string shape = "(" + std::to_string(above) + ", 6), }";
+    ASSERT_TRUE(patchMemberShape(bytes, "R.npy", "(2, 6), }", shape, false));
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(out);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    }
+    EXPECT_TRUE(loadRefusedForShapeOverflow(path))
+        << "a dimension above the Eigen index maximum was stored";
 }
