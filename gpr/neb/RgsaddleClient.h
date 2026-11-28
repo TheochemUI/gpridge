@@ -188,11 +188,18 @@ public:
     {
         return minor_;
     }
+    /// 1 when the last created order-one session is Sella, 2 when it is
+    /// the index-1 Newton session. 0 before either create succeeds.
+    [[nodiscard]] int orderOneSessionKind() const noexcept
+    {
+        return order_one_kind_;
+    }
 
 private:
     std::string message_;
     uint32_t major_ = 0;
     uint32_t minor_ = 0;
+    int order_one_kind_ = 0;
 };
 
 /// ActiveGP as dest PointSurface. user is ActiveGpRgsaddleUser*.

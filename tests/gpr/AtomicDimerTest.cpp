@@ -14408,5 +14408,265 @@ TEST_F(AtomicDimerTest, FailedRetractionRejectsCartesianTrial)
     verifyFailedRetractionRejectsCartesianTrial();
 }
 
+namespace {
+
+Eigen::MatrixXd pairSpringCartesianHessian(const PairSpringSurface& surface,
+                                           const gpr::Coord& reference)
+{
+    Eigen::MatrixXd hessian =
+        Eigen::MatrixXd::Zero(reference.cols(), reference.cols());
+    for (std::size_t pair = 0; pair < surface.pairs.size(); ++pair) {
+        const auto [left, right] = surface.pairs[pair];
+        Eigen::VectorXd bond = Eigen::VectorXd::Zero(reference.cols());
+        bond.segment<3>(3 * left) = (reference.row(0).segment<3>(3 * left) -
+                                     reference.row(0).segment<3>(3 * right))
+                                        .transpose() /
+                                    surface.lengths[pair];
+        bond.segment<3>(3 * right) = -bond.segment<3>(3 * left);
+        hessian.noalias() +=
+            2.0 * surface.stiffness[pair] * bond * bond.transpose();
+    }
+    return hessian;
+}
+
+}  // namespace
+
+void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
+    bool use_index1)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(false);
+    model->setDisableOutputNormalization(true);
+    model->setActivePosteriorRefits(true);
+    const gpr::Observation training = surface.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    model->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.profile_phase_timing_ = true;
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    // The start sits off the pair-spring critical point, so the linked
+    // session takes a step. The trust admits that step.
+    dimer.early_params._threshold = 1.0;
+    dimer.early_params._use_adaptive_threshold = false;
+    dimer.stop_citeria_dimer.force = 1e-8;
+    dimer.transition_param.max_step_length = 0.05;
+    gpr::Coord start = reference;
+    start(0, 0) += 0.02;
+    if (use_index1)
+        dimer.escape_hessian_ = pairSpringCartesianHessian(surface, reference);
+
+    std::size_t oracle_calls = 0;
+    pot::PotentialWrapper oracle = surface.oracle(oracle_calls);
+    gpr::Observation midpoint;
+    midpoint.R = start;
+    const auto fits = dimer.gp_optimize_calls_;
+    const auto measured_calls = dimer.getTotalForceCalls();
+    const auto rows = dimer.all_obs.R.rows();
+    gpr::Observation recovery;
+    ASSERT_TRUE(
+        dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
+    ASSERT_NE(dimer.kappa_dimer_client_, nullptr);
+    EXPECT_EQ(dimer.kappa_dimer_client_->orderOneSessionKind(),
+              use_index1 ? 2 : 1);
+    EXPECT_GT((recovery.R - start).norm(), 1e-8);
+    EXPECT_EQ(totalRecoveryCalls(oracle_calls), 1u);
+    EXPECT_EQ(dimer.getTotalForceCalls(), measured_calls + 1);
+    EXPECT_EQ(dimer.all_obs.R.rows(), rows + 1);
+    EXPECT_EQ(dimer.gp_optimize_calls_, fits + 1);
+    EXPECT_FALSE(dimer.hasOptimizedCurrentObservedData());
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
+                  recovery, dimer.convergence_force_norm),
+              Verdict::Consistent);
+
+    const Eigen::VectorXd fitted_theta =
+        model->getSexpAtCovarianceFunction().combineParameters();
+    const auto refreshes = dimer.fixed_theta_refresh_calls_;
+    dimer.refitGPRModel(false, recovery, gpr::Coord::Zero(1, reference.cols()));
+    EXPECT_EQ(dimer.gp_optimize_calls_, fits + 1)
+        << "A successful escape consumes its curvature prefit; the "
+           "consistent measured endpoint must condition that model "
+           "without another fit";
+    EXPECT_EQ(dimer.fixed_theta_refresh_calls_, refreshes + 1);
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
+    EXPECT_EQ(model->getSexpAtCovarianceFunction().combineParameters(),
+              fitted_theta);
+}
+
+TEST_F(AtomicDimerTest, SuccessfulSurrogateEscapeConditionsEndpoint)
+{
+    verifySuccessfulSurrogateEscapeConditionsEndpoint(false);
+}
+
+TEST_F(AtomicDimerTest, SuccessfulIndexOneEscapeConditionsEndpoint)
+{
+    verifySuccessfulSurrogateEscapeConditionsEndpoint(true);
+}
+
+void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
+    bool restart, bool external, bool unequal_masses)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    if (unequal_masses)
+        dimer.atoms_config.atomic_masses =
+            (Eigen::Vector3d() << 1.0, 12.0, 16.0).finished();
+    const PairSpringSurface surface(reference, {-0.05, -0.03, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(false);
+    model->setDisableOutputNormalization(true);
+    model->setActivePosteriorRefits(true);
+    const gpr::Observation training = surface.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    ASSERT_EQ(
+        model->setLikelihoodNoiseVariance(1e-4, training),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+    model->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.profile_phase_timing_ = true;
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    dimer.transition_param.max_step_length = 1e-3;
+    // The linked session's first step leaves this trust, so the accepted
+    // geometry stays put and the measured descent is what moves.
+    dimer.early_params._threshold = 1e-8;
+    dimer.early_params._use_adaptive_threshold = false;
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.setExternalTerminalCertificate(external);
+    ASSERT_EQ(dimer.measuredIndexRecoveryEnabled(), !external);
+
+    const Eigen::MatrixXd hessian =
+        pairSpringCartesianHessian(surface, reference);
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+        physical.transpose() * hessian * physical);
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    ASSERT_LT(spectrum.eigenvalues()(1), 0.0);
+    const Eigen::VectorXd kick = physical * spectrum.eigenvectors().col(1);
+    const gpr::Coord orientation =
+        (physical * spectrum.eigenvectors().col(0)).transpose();
+
+    constexpr double quartic = 1e4;
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd x =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
+        const Eigen::VectorXd delta = x - reference.row(0).transpose();
+        const double squared_distance = delta.squaredNorm();
+        const auto [pair_energy, pair_gradient] = surface(x);
+        *energy =
+            pair_energy + 0.25 * quartic * squared_distance * squared_distance;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -pair_gradient - quartic * squared_distance * delta;
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    const auto fits = dimer.gp_optimize_calls_;
+    gpr::Observation recovery;
+    if (restart) {
+        dimer.middle_point_final = midpoint;
+        ASSERT_TRUE(dimer.restartFromHigherOrderPoint(
+            hessian, kick, gpr::Observation(), oracle));
+        EXPECT_TRUE(dimer.measuredIndexRecoveryEnabled());
+        ASSERT_EQ(dimer.index_search_directions_.cols(), 2);
+        const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> measured_pair(
+            dimer.index_search_directions_.transpose() * hessian *
+            dimer.index_search_directions_);
+        ASSERT_EQ(measured_pair.info(), Eigen::Success);
+        EXPECT_LT(measured_pair.eigenvalues()(1), 0.0);
+        recovery = dimer.middle_point_init;
+        const Eigen::MatrixXd recovered_physical =
+            gpr::optim::physicalCurvatureBasis(recovery.R, dimer.atoms_config);
+        EXPECT_LT((dimer.index_search_directions_ -
+                   recovered_physical * recovered_physical.transpose() *
+                       dimer.index_search_directions_)
+                      .norm(),
+                  1e-12);
+        if (unequal_masses) {
+            gpr::AtomsConfiguration unit_masses = dimer.atoms_config;
+            unit_masses.atomic_masses = Eigen::Vector3d::Ones();
+            const Eigen::MatrixXd unit_basis =
+                gpr::optim::physicalCurvatureBasis(recovery.R, unit_masses);
+            EXPECT_GT((dimer.index_search_directions_ -
+                       unit_basis * unit_basis.transpose() *
+                           dimer.index_search_directions_)
+                          .norm(),
+                      1e-4)
+                << "the retained mode must use the mass metric, not the "
+                   "unit-mass vibrational space";
+        }
+    } else {
+        dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
+        dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
+        ASSERT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                         oracle, recovery));
+    }
+    ASSERT_NE(dimer.kappa_dimer_client_, nullptr);
+    EXPECT_EQ(dimer.kappa_dimer_client_->orderOneSessionKind(),
+              restart ? 2 : 1);
+    ASSERT_GT((recovery.R - reference).norm(), 0.0);
+    ASSERT_LT(recovery.E(0), midpoint.E(0));
+    const auto prefit_count = restart ? 2 : 1;
+    EXPECT_EQ(dimer.gp_optimize_calls_, fits + prefit_count);
+    if (restart) EXPECT_GE(totalRecoveryCalls(calls), 2u);
+    const auto measured = totalRecoveryCalls(calls);
+    EXPECT_EQ(dimer.getTotalForceCalls(), measured);
+    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + measured -
+                                          dimer.last_certificate_probe_calls_);
+    ASSERT_GT(dimer.refit_oracle_batch_.R.rows(), 0);
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
+                  dimer.refit_oracle_batch_, dimer.convergence_force_norm),
+              Verdict::Consistent);
+    ASSERT_FALSE(dimer.hasOptimizedCurrentObservedData());
+    const Eigen::VectorXd fitted_theta =
+        model->getSexpAtCovarianceFunction().combineParameters();
+    const auto refreshes = dimer.fixed_theta_refresh_calls_;
+    dimer.refitGPRModel(false, recovery, orientation);
+    EXPECT_EQ(dimer.gp_optimize_calls_, fits + prefit_count)
+        << "A completed prefit consumes curvature even when the surrogate "
+           "stays at its midpoint";
+    EXPECT_EQ(dimer.fixed_theta_refresh_calls_, refreshes + 1);
+    EXPECT_EQ(model->getSexpAtCovarianceFunction().combineParameters(),
+              fitted_theta);
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
+    EXPECT_EQ(dimer.refit_oracle_batch_.R.rows(), 0);
+    EXPECT_TRUE(model->isDecomposedSuccessfully());
+}
+
+TEST_F(AtomicDimerTest, MeasuredFallbackConditionsCompletedSurrogatePrefit)
+{
+    verifyMeasuredFallbackConsumesFittedCurvature(false);
+}
+
+TEST_F(AtomicDimerTest, HigherOrderFallbackConditionsCompletedSurrogatePrefit)
+{
+    verifyMeasuredFallbackConsumesFittedCurvature(true);
+}
+
+TEST_F(AtomicDimerTest, FullStencilRejectionEnablesMeasuredIndexRecovery)
+{
+    verifyMeasuredFallbackConsumesFittedCurvature(true, true);
+}
+
+TEST_F(AtomicDimerTest, HigherOrderRestartUsesThePhysicalMassMetric)
+{
+    verifyMeasuredFallbackConsumesFittedCurvature(true, true, true);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

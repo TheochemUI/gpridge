@@ -169,7 +169,10 @@ RgsaddleClient::SellaSaddle RgsaddleClient::sellaSaddleCreate(
     const double* position, const double* masses)
 {
     if (cfg == nullptr) return nullptr;
-    return rgsaddle_sella_saddle_create(cfg, n_atoms, position, masses);
+    auto* session =
+        rgsaddle_sella_saddle_create(cfg, n_atoms, position, masses);
+    if (session != nullptr) order_one_kind_ = 1;
+    return session;
 }
 
 int RgsaddleClient::sellaSaddleStep(SellaSaddle sess,
@@ -196,7 +199,10 @@ RgsaddleClient::Index1 RgsaddleClient::index1Create(
     const double* position, const double* hessian, const double* masses)
 {
     if (cfg == nullptr) return nullptr;
-    return rgsaddle_index1_create(cfg, n_atoms, position, hessian, masses);
+    auto* session =
+        rgsaddle_index1_create(cfg, n_atoms, position, hessian, masses);
+    if (session != nullptr) order_one_kind_ = 2;
+    return session;
 }
 
 int RgsaddleClient::index1Step(Index1 sess, rgsaddle_surface_fn surface,
