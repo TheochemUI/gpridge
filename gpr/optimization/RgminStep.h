@@ -168,9 +168,9 @@ public:
             direction *= max_move / length;
         }
 
-        // A finite norm is sqrt of a finite sum of squares, so every
-        // component is below 2^512. Adding that to a finite x cannot
-        // overflow binary64, and no separate stepped-point check can fire.
+        // norm() is the square root of the sum of squares, so a finite
+        // norm means each component's square is finite. Adding any such
+        // component to a finite x cannot overflow binary64.
         previous_x_ = x;
         previous_g_ = gradient;
         previous_objective_ = objective;
