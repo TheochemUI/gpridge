@@ -593,17 +593,17 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 # GP-NEB tests fail until its own count is measured and added here.
 # The signal-variance floor replaces a sub-noise robust spread, including
 # the few-ulp split of symmetry-equivalent endpoints, with the plain
-# variance. On this adatom hop that search is GP-OIE 22 and OCINEB 31.
-# ScaLAPACK's tile order rounds the same factor differently, so its band
-# parts and takes 23 and 26. Kokkos counts are measured on the Serial and
-# OpenMP host spaces, where the factor and solves run the Eigen kernels in
-# place and give the Eigen bits, so Kokkos shares the Eigen count. Scalar
-# Eigen's summation order replaces packet order inside the band;
-# test_gp_neb_invariance checks the count at every simd_baseline.
-# -Dscalar_eigen=false is the vectorized opt-in and is not this contract.
+# variance. Merged with develop, this eigen build measures GP-OIE 19 and
+# OCINEB 27. Kokkos shares that count: the Serial and OpenMP host spaces
+# run the Eigen kernels in place. ScaLAPACK's tile order rounds the same
+# factor differently; its last measurement, on the noise-floor branch
+# before this merge, is 23 and 26. Scalar Eigen's summation order replaces
+# packet order inside the band; test_gp_neb_invariance checks the count at
+# every simd_baseline. -Dscalar_eigen=false is the vectorized opt-in and
+# is not this contract.
 gp_neb_pins = {
-    'eigen': {'gp_oie': 22, 'ocineb': 31},
-    'kokkos': {'gp_oie': 22, 'ocineb': 31},
+    'eigen': {'gp_oie': 19, 'ocineb': 27},
+    'kokkos': {'gp_oie': 19, 'ocineb': 27},
     'scalapack': {'gp_oie': 23, 'ocineb': 26},
 }
 gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])
