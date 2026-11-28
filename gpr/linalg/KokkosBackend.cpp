@@ -685,6 +685,19 @@ double KokkosFactor::halfLogDeterminant() const
     std::lock_guard<std::mutex> lock(state.mutex);
     state.rejectFinalized();
     if (order_ <= 0) return 0.0;
+    if (kokkosHostExecutionMemory()) {
+        // Same reduction as log_det_cholesky. The tiled device sum is a
+        // different association and does not have the Eigen factor's bits.
+        const auto factor = state.factor;
+        const Eigen::Index n = order_;
+        const Eigen::Index leading =
+            static_cast<Eigen::Index>(factor.stride(1));
+        Eigen::Map<const EigenMatrix, Eigen::Unaligned,
+                   Eigen::OuterStride<Eigen::Dynamic>>
+            host(factor.data(), n, n,
+                 Eigen::OuterStride<Eigen::Dynamic>(leading));
+        return host.diagonal().array().log().sum();
+    }
     const auto factor = state.factor;
     const int n = order_;
     constexpr int kTile = 256;

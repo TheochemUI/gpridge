@@ -13,7 +13,11 @@ both GP dimer and GP-NEB calculations in that build.
 
 The dense GP operations accept and return host Eigen matrices. On a CPU
 installation the host factor already lives in execution memory, so a GP
-model keeps no second copy. On a device installation each GP model retains
+model keeps no second copy. Solves, whitening and the log determinant use
+that Eigen factor. The log determinant is the sum of the logarithms of the
+factor diagonal. A failed factorization releases a device posterior together
+with any resident factor, so a later query does not follow a null factor.
+On a device installation each GP model retains
 an immutable physical Cholesky factor on the device across solves and
 variance queries. Factorization or an incremental factor update
 creates a new owner; clearing the training factor releases it. Queries do

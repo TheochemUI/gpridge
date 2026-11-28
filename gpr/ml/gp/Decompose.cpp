@@ -199,7 +199,8 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     const Eigen::Index n = activeFactorOrder(expected_rows);
     if (n <= 0) return false;
 #ifdef GPR_LINALG_KOKKOS
-    if (hasDevicePosterior() && resident_training_factor_->order() == n)
+    if (hasDevicePosterior() && resident_training_factor_ &&
+        resident_training_factor_->order() == n)
         return true;
 #endif
     if (L.rows() == n && L.cols() == n) return true;
@@ -213,9 +214,27 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     return false;
 }
 
+void GaussianProcessRegression::releaseTrainingKokkosFactor()
+{
+#ifdef GPR_LINALG_KOKKOS
+    resident_training_factor_.reset();
+    device_posterior_.reset();
+#endif
+}
+
 void GaussianProcessRegression::retainTrainingCholeskyFactor()
 {
 #ifdef GPR_LINALG_KOKKOS
+    // Host execution memory already holds the factor in L. Copying it into
+    // a KokkosFactor makes every later solve, whiten and log determinant
+    // skip BackendContext's in-place Eigen kernels. One check here covers
+    // every caller. Device memory keeps the copy. Either way a previous
+    // device posterior is released, so a query never sees a posterior
+    // whose resident factor is null.
+    if (linalg::kokkosHostExecutionMemory()) {
+        releaseTrainingKokkosFactor();
+        return;
+    }
     device_posterior_.reset();
     resident_training_factor_ = std::make_shared<linalg::KokkosFactor>(L);
 #endif
@@ -3272,10 +3291,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
         const bool accepted = linalg::linop::DenseCholeskySolver::factorize(
             backend(), matrix, factor_constant, L);
-#ifdef GPR_LINALG_KOKKOS
-        resident_training_factor_.reset();
-#endif
-        if (accepted) retainTrainingCholeskyFactor();
+        if (accepted)
+            retainTrainingCholeskyFactor();
+        else
+            releaseTrainingKokkosFactor();
         return accepted;
     };
 #ifdef GPR_LINALG_SCALAPACK

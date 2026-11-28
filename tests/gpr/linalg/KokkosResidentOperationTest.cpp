@@ -267,10 +267,9 @@ TEST(KokkosResidentOperation, FitPredictVarianceGradientLooAndSolve)
     Eigen::VectorXd mean;
     fit.model.predict(fit.data.rows, fit.data.channels, &mean, nullptr);
     // Up: the coordinates and the query's channel and geometry maps. Down:
-    // the mean and the descriptor status. The cross matrix is copied into
-    // the solve workspace inside execution memory, which is not a crossing.
-    expectCrossing("predict mean", 3, 208, 2, 14 * sizeof(double) + 4, 1,
-                   14 * 14 * sizeof(double));
+    // the mean and the descriptor status. A mean without a variance does
+    // not copy the cross matrix into a solve workspace.
+    expectCrossing("predict mean", 3, 208, 2, 14 * sizeof(double) + 4);
     const EigenMatrix cross =
         kernel(fit.data, fit.data, fit.magnitude, fit.constant, fit.lengths(0));
     EXPECT_LE((mean - cross.transpose() * alpha).norm(), solve_tol);
@@ -284,7 +283,10 @@ TEST(KokkosResidentOperation, FitPredictVarianceGradientLooAndSolve)
     resetKokkosTransferAuditStats();
     Eigen::VectorXd variance;
     fit.model.predict(fit.data.rows, fit.data.channels, nullptr, &variance);
-    expectCrossing("variance", 0, 0, 1, 14 * sizeof(double));
+    // Variance copies the cross matrix into the solve workspace. That copy
+    // stays in execution memory.
+    expectCrossing("variance", 0, 0, 1, 14 * sizeof(double), 1,
+                   14 * 14 * sizeof(double));
     const Eigen::VectorXd expected_variance =
         cross.diagonal() - (cross.array() * solveFactor(lower, cross).array())
                                .colwise()
@@ -295,7 +297,10 @@ TEST(KokkosResidentOperation, FitPredictVarianceGradientLooAndSolve)
 
     resetKokkosTransferAuditStats();
     const Eigen::VectorXd gradient = fit.model.gradient();
-    expectCrossing("nlml gradient", 0, 0, 1, 24);
+    // Down: the three contraction entries. The row-index table is filled
+    // inside execution memory: 2 geometries by 7 channels of int64.
+    expectCrossing("nlml gradient", 0, 0, 1, 24, 1,
+                   2 * 7 * sizeof(std::int64_t));
     EXPECT_EQ(gradient.size(), 2);
     EXPECT_TRUE(gradient.allFinite());
 

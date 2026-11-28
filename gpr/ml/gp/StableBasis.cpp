@@ -605,7 +605,6 @@ bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
     return valid;
 }
 
-
 }  // namespace
 
 namespace linalg {
