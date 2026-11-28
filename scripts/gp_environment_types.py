@@ -23,14 +23,8 @@ def _without_empty_axes(frames):
     reader returns as periodic; a zero lattice vector repeats nothing, and
     treating it as periodic changes the neighbour lists and the types.
     """
-    result = []
-    for frame in frames:
-        lengths = np.linalg.norm(np.asarray(frame.cell), axis=1)
-        if np.any(frame.pbc & (lengths == 0)):
-            frame = frame.copy()
-            frame.pbc = frame.pbc & (lengths > 0)
-        result.append(frame)
-    return result
+    drop = _con_io().without_empty_periodic_axes
+    return [drop(frame.copy()) for frame in frames]
 
 
 def _validate_frames(frames):

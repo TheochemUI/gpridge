@@ -198,7 +198,7 @@ def mint(args: argparse.Namespace) -> None:
             )
 
         found = {
-            path.name: frame.to_ase()
+            path.name: io.atoms_from_frame(frame)
             for path, frame in io.select_endpoint_frames(endpoints / label)
         }
         reactant = with_box(found["reactant.con"])
