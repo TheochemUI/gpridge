@@ -1214,3 +1214,85 @@ TEST(ParameterSearchConstraint, LearnsFromLabelsAndFailedRuns)
     EXPECT_THROW(gpr::bo::ParameterSearch(unitSquare(), invalid),
                  std::invalid_argument);
 }
+
+namespace {
+
+/// Eleven grid points with five replicates each, whose residuals average
+/// to zero, and one run at 0.2 that came out 0.4 below the truth: four
+/// standard deviations of its noise.
+void observeNoisyParabola(gpr::bo::ParameterSearch& search)
+{
+    const double residuals[] = {-0.1, -0.05, 0.0, 0.05, 0.1};
+    for (int cell = 0; cell <= 10; ++cell) {
+        const double x = 0.1 * cell;
+        for (double residual: residuals) {
+            search.observe(Eigen::VectorXd::Constant(1, x),
+                           (x - 0.7) * (x - 0.7) + residual, 0.01);
+        }
+    }
+    search.observe(Eigen::VectorXd::Constant(1, 0.2), 0.25 - 0.4, 0.01);
+}
+
+}  // namespace
+
+TEST(ParameterSearchNoise, ALuckyRunDoesNotCaptureTheSearch)
+{
+    gpr::bo::ParameterSearchConfig config;
+    config.length_scale = 0.3;
+    config.candidate_count = 128;
+    gpr::bo::ParameterSearch naive({{0.0, 1.0, false}}, config);
+    observeNoisyParabola(naive);
+    // The smallest observed loss is the lucky run.
+    const gpr::bo::ParameterSearchResult captured = naive.best();
+    EXPECT_NEAR(captured.parameters[0], 0.2, 1e-12);
+    EXPECT_DOUBLE_EQ(captured.loss, 0.25 - 0.4);
+
+    config.noisy_objective = true;
+    gpr::bo::ParameterSearch search({{0.0, 1.0, false}}, config);
+    observeNoisyParabola(search);
+    const gpr::bo::ParameterSearchResult best = search.best();
+    EXPECT_NEAR(best.parameters[0], 0.7, 0.1 + 1e-9);
+    EXPECT_GT(best.loss, -0.05);
+    EXPECT_LT(best.loss, 0.05);
+    EXPECT_EQ(best.evaluations, 56);
+
+    // Five honest replicates outweigh the lucky one in the posterior mean.
+    Eigen::MatrixXd probe(1, 1);
+    probe << 0.2;
+    Eigen::VectorXd mean;
+    Eigen::VectorXd deviation;
+    search.predict(probe, mean, deviation);
+    EXPECT_GT(mean[0], 0.1);
+
+    // The next runs go to the neighbourhood of the true minimum.
+    const std::vector<Eigen::VectorXd> batch = search.propose(3);
+    ASSERT_EQ(batch.size(), 3U);
+    EXPECT_GT(batch[0][0], 0.5);
+    EXPECT_LT(batch[0][0], 0.9);
+    for (const Eigen::VectorXd& point: batch) {
+        EXPECT_GT(std::abs(point[0] - 0.2), 0.1);
+    }
+}
+
+TEST(ParameterSearchNoise, MayProposeAReplicateOfAnEvaluatedLatticePoint)
+{
+    gpr::bo::ParameterBound axis{1.0, 3.0, false, true};
+    gpr::bo::ParameterSearchConfig config;
+    config.noisy_objective = true;
+    gpr::bo::ParameterSearch search({axis}, config);
+    for (double value: {1.0, 2.0, 3.0}) {
+        search.observe(Eigen::VectorXd::Constant(1, value),
+                       (value - 2.0) * (value - 2.0), 0.25);
+    }
+    // Every lattice point is evaluated; a noisy search still proposes.
+    const std::vector<Eigen::VectorXd> batch = search.propose(2);
+    ASSERT_EQ(batch.size(), 2U);
+    EXPECT_NE(batch[0][0], batch[1][0]);
+    config.noisy_objective = false;
+    gpr::bo::ParameterSearch exact({axis}, config);
+    for (double value: {1.0, 2.0, 3.0}) {
+        exact.observe(Eigen::VectorXd::Constant(1, value),
+                      (value - 2.0) * (value - 2.0), 0.25);
+    }
+    EXPECT_TRUE(exact.propose(2).empty());
+}

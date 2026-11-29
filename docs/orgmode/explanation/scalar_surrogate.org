@@ -223,3 +223,31 @@ expectation-propagation approximation, Rasmussen and Williams (2006),
 chapter 3), which this version does not implement. During a batch the
 feasibility model is not conditioned on the pending points. The lower
 confidence bound acquisition does not accept constraints.
+
+* The incumbent of a noisy oracle
+
+Expected improvement measures improvement over \(f_{\min}\). For an exact
+oracle that is the smallest observed loss. For a noisy one the smallest
+observation is biased low: among many runs the smallest is the one whose
+noise happened to be most negative. One lucky run would then set a bar
+that no honest candidate can beat, and the search would stall or circle
+the lucky point.
+
+With =noisy_objective= the incumbent is the plug-in value
+
+\[ f_{\min} = \min_i \mu(x_i), \]
+
+the smallest posterior mean of the latent loss over the evaluated (and
+feasible) points \(x_i\). Picheny, Wagner and Ginsbourger (2013) review
+this form with the other criteria for noisy observations. EI is evaluated
+with the latent \(\sigma_f\), so it stays positive at an evaluated point
+whose mean is uncertain, and such a point may be proposed again as a
+replicate. =best()= returns the point with the smallest posterior mean
+and that mean. The constant liar uses the same value as its lie.
+
+The plug-in form ignores the uncertainty of \(f_{\min}\) itself. It is the
+cheapest of the reviewed criteria and needs no integration over the
+incumbent. The test =ParameterSearchNoise.ALuckyRunDoesNotCaptureTheSearch=
+puts one run four noise standard deviations below the truth, away from the
+minimum, and checks that the incumbent and the next batch stay at the
+true minimum.

@@ -96,6 +96,11 @@ struct ParameterSearchConfig {
     /// ParameterSearch only: noise variance of the feasibility model, in
     /// units of the root mean square of the observed constraint values.
     double constraint_noise_variance = 1e-4;
+    /// ParameterSearch only: the loss is a noisy estimate. The incumbent
+    /// is then the smallest posterior mean at the evaluated points, not
+    /// the smallest observed loss, and an evaluated point may be proposed
+    /// again as a replicate.
+    bool noisy_objective = false;
 };
 
 /// @brief One evaluated parameter vector, as ParameterSearch::observe()
@@ -749,6 +754,12 @@ ParameterSearchResult minimize(Objective&& objective,
  * labels -1 (feasible) and +1 (infeasible) when only the outcome is
  * known. It is not a classification likelihood: with labels the
  * probability is a heuristic score and is not calibrated.
+ *
+ * With ParameterSearchConfig::noisy_objective the incumbent is the
+ * smallest posterior mean at the evaluated points instead of the smallest
+ * observed loss: the plug-in form of expected improvement for a noisy
+ * oracle, reviewed by Picheny, Wagner and Ginsbourger (2013). One lucky
+ * noisy run then does not set the bar every later candidate has to beat.
  */
 class ParameterSearch {
 public:
@@ -928,6 +939,8 @@ public:
      *
      * The incumbent is the feasible evaluated parameter vector with the
      * smallest loss.
+     * With noisy_objective it is the one with the smallest posterior
+     * mean, and loss is that mean.
      * @throws std::logic_error without a feasible observation.
      */
     [[nodiscard]] ParameterSearchResult best()
@@ -1238,6 +1251,24 @@ private:
         }
         if (rows.empty() || !model.has_objective) return incumbent;
         incumbent.exists = true;
+        if (config_.noisy_objective) {
+            // Plug-in incumbent: the smallest posterior mean of the
+            // latent loss at the feasible evaluated points.
+            Eigen::MatrixXd queries(static_cast<Eigen::Index>(rows.size()),
+                                    dimension());
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                queries.row(static_cast<Eigen::Index>(i)) =
+                    units_[rows[i]].transpose();
+            }
+            Eigen::VectorXd mean;
+            Eigen::VectorXd deviation;
+            model.surrogate.predict(queries, mean, deviation);
+            Eigen::Index smallest = 0;
+            incumbent.standardized = mean.minCoeff(&smallest);
+            incumbent.unit = units_[rows[static_cast<std::size_t>(smallest)]];
+            incumbent.loss = incumbent.standardized * model.scale + model.mean;
+            return incumbent;
+        }
         std::size_t best = rows.front();
         for (std::size_t row: rows) {
             if (losses_[row] < losses_[best]) best = row;
@@ -1261,7 +1292,10 @@ private:
             Eigen::VectorXd& point =
                 (*candidates)[static_cast<std::size_t>(index)];
             point = detail::snapToLattice(point, bounds_);
+            // A noisy loss can be worth a replicate at an evaluated
+            // point, so only pending points are excluded there.
             const bool evaluated =
+                !config_.noisy_objective &&
                 detail::nearObserved(point, units_, kDuplicateTolerance);
             if (evaluated ||
                 detail::nearObserved(point, pending, kDuplicateTolerance) ||
