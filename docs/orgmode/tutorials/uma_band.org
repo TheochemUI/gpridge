@@ -249,9 +249,11 @@ A run writes four things:
   the oracle did not evaluate carries the surrogate's prediction instead
   of an oracle energy. [[file:gprn_lj_pentamer.org][The pentamer tutorial]] checks
   this on a Lennard-Jones band.
-- =band.h5= is written only with =--trace-band-history true= (the GP
-  trace, schema =gprn-gp-trace/1=) or =--full-h5 true= (also the band, the
-  run summary and the training set, schema =neb-band/1=).
+- =band.h5=, the per-outer GP trace (schema =gprn-gp-trace/2=).
+  =--trace-band-history true= adds a global posterior snapshot per outer
+  iteration, =--full-h5 true= writes the band, the run summary and the
+  training set instead (schema =neb-band/1=), and =--gp-trace false= leaves
+  the file out.
 - =obs-archive/=, every energy and gradient the oracle returned, the
   training set of the surrogate. With the IRC certificate on, which is
   the default, it also holds =irc_certificate.txt=. The log line

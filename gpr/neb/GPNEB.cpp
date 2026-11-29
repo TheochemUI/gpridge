@@ -15911,7 +15911,9 @@ GPNEBResult runGpOieNeb(
             auto capture = [&](gpr::GaussianProcessRegression& model) {
                 result.band_trace.push_back(
                     captureOieBandTrace(path, model, outer, per_image_var,
-                                        config.record_band_trace_geometry));
+                                        config.record_band_trace_geometry,
+                                        config.record_band_trace_snapshot,
+                                        liveOracleCalls(result)));
             };
             if (session) {
                 auto model = session->acquireGlobalModel();

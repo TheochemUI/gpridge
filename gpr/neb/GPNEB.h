@@ -508,6 +508,12 @@ struct GPNEBConfig {
     // variance, hyperparameters) into GPNEBResult::band_trace. Off by default;
     // the driver enables it from the unified config Trace.bandHistory field.
     bool record_band_trace = false;
+    // With record_band_trace, also query the fitted global GP at every image
+    // after each outer iteration (mean, gradient and joint variance): the one
+    // part of the trace the loop does not already hold. On by default so a
+    // config that asks for the band trace keeps the full record; gprn turns
+    // it on only with --trace-band-history.
+    bool record_band_trace_snapshot = true;
     // Additionally retain per-(outer,image) geometries in each trace record so
     // the driver can emit con-v2 trace frames. Off by default to bound the
     // result size; enabled together with the con-v2 trace request.

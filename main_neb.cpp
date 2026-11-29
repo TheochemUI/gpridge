@@ -402,6 +402,7 @@ struct CliArgs {
     // default (Trace.bandHistory = false in the unified schema).
     bool trace_band_history = false;         // --trace-band-history
     bool full_h5 = false;                    // --full-h5
+    bool gp_trace = true;                    // --gp-trace
     const char* trace_con_output = nullptr;  // --trace-con neb_trace.con
     // --oracle-path engine|direct: reach the potential through its rgpot
     // engine plugin, or through the backend compiled into this binary.
@@ -1684,10 +1685,15 @@ constexpr FlagDoc kFlagDocs[] = {
      "is mult, not scf-type uhf; mult>1 adds odft to the dft block."},
     // -- Output / report --------------------------------------------
     {"Output / report", "--output <path.h5>",
-     "HDF5 output path. Default gpr_neb_out.h5. Written only with "
-     "--trace-band-history true (the GP trace, schema gprn-gp-trace/1) or "
-     "--full-h5 true (the whole band); the band itself is in --write-con and "
-     "its corpus."},
+     "HDF5 output path. Default gpr_neb_out.h5. Holds the per-outer GP "
+     "trace (schema gprn-gp-trace/2) unless --gp-trace false, or the whole "
+     "band with --full-h5 true; with neither no file is written. The band "
+     "itself is in --write-con and its corpus."},
+    {"Output / report", "--gp-trace <bool>",
+     "Record the per-outer GP trace of what the loop already holds (band "
+     "energies, measured mask, NEB force norms, acquisition variance, "
+     "hyperparameters, oracle calls) into --output. Costs no posterior "
+     "evaluation. Default true."},
     {"Output / report", "--full-h5 <bool>",
      "Write the whole band to --output in the shared NEB band layout: "
      "/path, /metadata (atomic numbers, cell), 2-D /training, /summary and "
@@ -1704,9 +1710,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "Central-difference displacement for the validation stencil. Default "
      "0.01."},
     {"Output / report", "--trace-band-history <bool>",
-     "Record a per-outer-iteration band trace into the HDF5 /trace "
-     "group and, when --write-con is also given, into the spec-v3 trace "
-     "file. Default false."},
+     "Add to the GP trace a global posterior snapshot per outer iteration "
+     "(mean, gradient and joint variance of the global GP at every image, "
+     "/trace/<outer>/global_gp), and with --trace-con the spec-v3 trace "
+     "file. Costs one posterior evaluation of the band per outer "
+     "iteration. Default false."},
     {"Output / report", "--no-trace-band-history",
      "Force --trace-band-history off without taking a value."},
     {"Output / report", "--trace-con <neb_trace.con>",
@@ -2642,6 +2650,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--oracle-stencil-step", a.oracle_stencil_step);
     boolOpt("--trace-band-history", a.trace_band_history);
     flagFalse("--no-trace-band-history", a.trace_band_history);
+    boolOpt("--gp-trace", a.gp_trace);
     boolOpt("--full-h5", a.full_h5);
     cstrOpt("--trace-con", a.trace_con_output);
     intOpt("--gp-report-level", a.gp_report_level);
@@ -2846,6 +2855,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("trace_band_history", bstr(a.trace_band_history));
     add("trace_con_output", cstr(a.trace_con_output));
     add("full_h5", bstr(a.full_h5));
+    add("gp_trace", bstr(a.gp_trace));
     add("oracle_path", a.oracle_path);
     add("potential_library", a.potential_library);
     add("potential_params", a.potential_params);
@@ -3490,6 +3500,10 @@ void dumpBandTrace(gpr::io::H5Dumper& dump, const gpr::neb::GPNEBResult& result)
             const std::string base = "/trace/" + std::to_string(rec.outer);
             const double outer_d = static_cast<double>(rec.outer);
             dump.dump(base + "/outer", &outer_d, 1);
+            if (rec.oracle_calls >= 0) {
+                const double calls = static_cast<double>(rec.oracle_calls);
+                dump.dump(base + "/oracle_calls", &calls, 1);
+            }
             if (!rec.energies.empty())
                 dump.dump(base + "/energies", rec.energies.data(),
                           rec.energies.size());
@@ -3608,14 +3622,16 @@ void bandPathCoordinates(const Eigen::MatrixXd& images,
     }
 }
 
-// band.h5 with --trace-band-history: the GP state that is not a set of
+// band.h5 unless --gp-trace false: the GP state that is not a set of
 // frames. The band, its summary and the observations are in the readcon
 // files.
 void writeGpTraceH5(const std::string& path,
                     const gpr::neb::GPNEBResult& result)
 {
     gpr::io::H5Dumper dump(path, gpr::io::H5Dumper::Mode::Overwrite);
-    dump.rootAttribute("schema", "gprn-gp-trace/1");
+    // /2: the global_gp group of each record is optional (present with
+    // --trace-band-history), and each record carries oracle_calls.
+    dump.rootAttribute("schema", "gprn-gp-trace/2");
     dumpBandTrace(dump, result);
 }
 
@@ -4238,7 +4254,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         cli.secant_consistency_tolerance;
     config.secant_hessian.finite_difference_step = cli.secant_fd_step;
     config.evals_per_iter = cli.evals_per_iter;
-    config.record_band_trace = cli.trace_band_history;
+    config.record_band_trace = cli.gp_trace || cli.trace_band_history;
+    config.record_band_trace_snapshot = cli.trace_band_history;
     config.record_band_trace_geometry =
         cli.trace_band_history && cli.trace_con_output != nullptr;
     config.seed = cli.seed;
@@ -6726,8 +6743,8 @@ static int runGprn(int argc, char** argv)
                       << result.band_trace.size() << " outer records)\n";
         } else {
             // Nothing to write: the band is in the readcon output.
-            std::cout << "No HDF5 output: --trace-band-history true writes the "
-                         "GP trace to "
+            std::cout << "No HDF5 output: --gp-trace true writes the GP trace "
+                         "to "
                       << cli.output << ", --full-h5 true the whole band\n";
         }
     }
