@@ -1,0 +1,1 @@
+The records behind the JCIM figures are no longer in git. `paper/jcim/fetch_records.py` downloads them from the public Hugging Face dataset `TheochemUI/gpridge-paper` at a pinned revision and checks each file against `paper/jcim/records/MANIFEST.sha256`; the figure scripts and the documentation runner call it first. The periodic inputs that the tests read stay in the tree.
