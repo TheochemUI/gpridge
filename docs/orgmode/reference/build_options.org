@@ -78,7 +78,7 @@ selected at run time with =--training-product-library=.
 |--------------------+---------+-----------+-----------------------------------------------------------------------------------------------------------------------------------------|
 | =use_hdf5=         | boolean | =true=    | HDF5 for logs.                                                                                                                          |
 | =use_capnp=        | boolean | =false=   | Cap'n Proto for parameters. =use_rgpot_nwchem=, =use_rgpot_skala= and =with_fuzzers= require it. The LAMMPS and CP2K engines are built only when it is true. |
-| =use_chemfiles=    | boolean | =false=   | Removed. =true= is a configure error; readcon-core reads the non-CON formats when built with =-Dreadcon-core:cargo_features=chemfiles=. |
+| =use_chemfiles=    | boolean | =false=   | Removed. =true= is a configure error; readcon-core reads the non-CON formats; gpridge builds it with its =chemfiles= cargo feature by default. |
 | =use_readcon=      | boolean | =true=    | readcon-core structure I/O is required; =false= is a configure error.                                                                   |
 | =use_readcon_db=   | feature | =auto=    | readcon-db observation archive. Each oracle evaluation is stored as a CON frame in an LMDB-backed corpus next to the run. |
 | =with_ira=         | boolean | =true=    | Build the vendored IRA Fortran library that =gprn= uses to match product to reactant. Needs cmake, a Fortran compiler and LAPACK. Only consulted when =gprn= is built. |

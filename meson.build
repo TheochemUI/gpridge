@@ -1431,7 +1431,7 @@ endif
 
 # readcon-core is the structure reader and writer. It reads the non-CON
 # formats through rkr_read_chemfiles_first when it is built with its
-# chemfiles cargo feature (-Dreadcon-core:cargo_features=chemfiles).
+# chemfiles cargo feature, which the subproject call below turns on.
 if get_option('use_chemfiles')
     error(
         'use_chemfiles was removed: readcon-core reads the non-CON formats; build it with -Dreadcon-core:cargo_features=chemfiles',
@@ -1448,6 +1448,8 @@ readcon_proj = subproject(
     default_options: [
         'with_tests=false',
         'with_examples=false',
+        # The chemfiles feature reads the non-CON formats (XYZ, PDB, ...).
+        'cargo_features=chemfiles',
     ],
 )
 readcon_dep = readcon_proj.get_variable('readcon_dep')
