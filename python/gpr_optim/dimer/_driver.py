@@ -156,6 +156,7 @@ class GPDimer(ObservableDriver):
         logfile: Any = None,
         trajectory: Any = None,
         convergence_force_norm: Any = None,
+        init_data=None,
         vibrational_stencil: str = "full",
     ):
         self.atoms = atoms.copy()
@@ -170,6 +171,7 @@ class GPDimer(ObservableDriver):
         self.verbose = bool(verbose)
         self.model_profile = model_profile
         self.convergence_force_norm = _resolve_force_norm(convergence_force_norm)
+        self.init_data = init_data
         self.vibrational_stencil = str(vibrational_stencil).lower()
         if self.vibrational_stencil not in ("full", "vibrational"):
             raise ValueError("vibrational_stencil must be full or vibrational")
@@ -300,7 +302,6 @@ class GPDimer(ObservableDriver):
         moving = self._moving
         frozen = np.setdiff1d(np.arange(n_atoms), moving).astype(int)
         n_moving = len(moving)
-        cols = (3 * moving[:, None] + np.arange(3)).reshape(-1)
         cfg = make_atoms_configuration(
             self.atoms,
             gp_params={"actdist_fro": params.get("actdist_fro", -1.0)},
@@ -309,14 +310,37 @@ class GPDimer(ObservableDriver):
         positions_flat = (
             self.atoms.get_positions()[moving].reshape(1, -1).astype(np.float64)
         )
-        if self.gp.n_observations > 0:
-            full = self.gp.to_observation()
-            init_obs = Observation()
-            init_obs.R = np.ascontiguousarray(np.asarray(full.R)[:, cols])
-            init_obs.E = np.asarray(full.E)
-            init_obs.G = np.ascontiguousarray(np.asarray(full.G)[:, cols])
+        from gpr_optim._api import _seed_observations
+
+        full = _seed_observations(
+            self.gp.to_observation() if self.gp.n_observations > 0 else None,
+            None,
+            self.init_data,
+        )
+        init_obs = Observation()
+        if full is not None and np.asarray(full.R).shape[0] > 0:
+            full_R = np.asarray(full.R)
+            full_G = np.asarray(full.G)
+            width = int(full_R.shape[1])
+            # gprd stores one column per moving coordinate. A full-system
+            # table still lines up when every atom is present. Any other
+            # width is handed to AtomicDimer.initialize, which refuses it
+            # with the same error as every other seed entry.
+            if width == 3 * n_moving:
+                cols = np.arange(width)
+            elif width == 3 * n_atoms:
+                cols = (3 * moving[:, None] + np.arange(3)).reshape(-1)
+            else:
+                cols = None
+            if cols is None:
+                init_obs.R = np.ascontiguousarray(full_R)
+                init_obs.E = np.asarray(full.E).reshape(-1, 1)
+                init_obs.G = np.ascontiguousarray(full_G)
+            else:
+                init_obs.R = np.ascontiguousarray(full_R[:, cols])
+                init_obs.E = np.asarray(full.E).reshape(-1, 1)
+                init_obs.G = np.ascontiguousarray(full_G[:, cols])
         else:
-            init_obs = Observation()
             init_obs.R = np.zeros((0, 3 * n_moving), dtype=np.float64)
             init_obs.E = np.zeros((0, 1), dtype=np.float64)
             init_obs.G = np.zeros((0, 3 * n_moving), dtype=np.float64)
@@ -337,6 +361,9 @@ class GPDimer(ObservableDriver):
             profile = resolve_model_profile(self.model_profile)
             if profile is not None:
                 dimer_gp.set_model_profile(profile)
+            from gpr_optim._api import install_dimer_kernel
+
+            install_dimer_kernel(dimer, self.gp, self.init_data)
 
         if max_oracle_calls is not None:
             dimer.set_max_oracle_calls(int(max_oracle_calls))

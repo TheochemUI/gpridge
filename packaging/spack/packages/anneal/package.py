@@ -13,9 +13,9 @@ class Anneal(MesonPackage):
     """Simulated annealing over the gpridge hyperparameter box.
 
     This is the anneal revision pinned by the gpridge Meson wrap
-    (HaoZeke/anneal 071a501b62988256b8960722010c15ae96886f08). The crate
-    version is 0.12.0. The Meson project() version at that commit is
-    0.5.0. gpridge builds the wrap (with_tests, with_examples and with_cpp
+    (HaoZeke/anneal ace7218b814953965e311371d32afe4011691aa9). The crate
+    version and the Meson project() version at that commit are both
+    0.12.0. gpridge builds the wrap (with_tests, with_examples and with_cpp
     off) and does not depend on this package.
     """
 
@@ -27,10 +27,10 @@ class Anneal(MesonPackage):
 
     version(
         "0.12.0",
-        sha256="08d3daa6c7e60a5ceed9b0be209d0ecd11e471fbb6e9ff656111df19348c0d9b",
+        sha256="e0709b4a6214cb25018633cf0cb00c102085ee63b0ddaa281744c66df9d643b7",
         url=(
             "https://github.com/HaoZeke/anneal/archive/"
-            "071a501b62988256b8960722010c15ae96886f08.tar.gz"
+            "ace7218b814953965e311371d32afe4011691aa9.tar.gz"
         ),
     )
 

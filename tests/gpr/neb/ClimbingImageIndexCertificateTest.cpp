@@ -1294,15 +1294,8 @@ TEST(ClimbingImageIndexCertificateTest,
     // phases, both inside the window below. The two-thread run is
     // registered beside this one.
     EXPECT_EQ(calls, esc.oracle_calls);
-#ifdef USE_RGMIN
     EXPECT_LE(esc.oracle_calls, 64);
     EXPECT_LE(esc.phases, 30);
-#else
-    // Builtin SCG. One and two BLAS threads both measured 76 calls
-    // over 33 phases (194 s and 208 s).
-    EXPECT_EQ(esc.oracle_calls, 76);
-    EXPECT_EQ(esc.phases, 33);
-#endif
     // The saddle now certifies.
     const auto [e_s, g_s] = oracle(esc.positions);
     const auto cert2 = gpr::neb::certifyClimbingImageIndex(

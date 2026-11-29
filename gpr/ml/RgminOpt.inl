@@ -5,7 +5,6 @@
 #ifndef GPR_ML_RGMIN_OPT_INL_
 #define GPR_ML_RGMIN_OPT_INL_
 
-#ifdef USE_RGMIN
 
 #include <algorithm>
 #include <cmath>
@@ -544,6 +543,5 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
 
 }  // namespace funcmin
 
-#endif /* USE_RGMIN */
 
 #endif  // GPR_ML_RGMIN_OPT_INL_

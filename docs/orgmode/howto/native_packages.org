@@ -18,9 +18,11 @@ marked as not run. The "Checked" notes say what was run and where.
 * Build a library-only installation
 
 The consumers need the library, its header, the pkg-config file and the CMake
-package. They do not need the drivers, HDF5, Cap'n Proto, rgmin or anneal. The
-=c-cpp= job of =.github/workflows/native-registries.yml= configures a build that
-way and installs it into a staging root with =tests/cinstall/smoke.sh=:
+package. They do not need the drivers, HDF5, Cap'n Proto or anneal. The library
+links rgmin, so the build needs Rust 1.88 or newer and libclang
+(=LIBCLANG_PATH=). The =c-cpp= job of =.github/workflows/native-registries.yml=
+configures a build that way and installs it into a staging root with
+=tests/cinstall/smoke.sh=:
 
 #+begin_src bash :eval no :why long-build-and-install-outside-the-checkout
 meson setup builddir --prefix="$HOME/.local" --buildtype=release \
@@ -28,7 +30,7 @@ meson setup builddir --prefix="$HOME/.local" --buildtype=release \
     -Duse_hdf5=false -Duse_capnp=false -Duse_chemfiles=false \
     -Duse_highs=false -Duse_ceres=false -Duse_openblas=false \
     -Duse_openmp=false -Duse_mpi=false -Duse_readcon=false \
-    -Duse_readcon_db=disabled -Duse_rgmin=disabled -Duse_anneal=disabled \
+    -Duse_readcon_db=disabled -Duse_anneal=disabled \
     -Duse_highway=disabled -Duse_featomic=disabled -Duse_stdpar=disabled
 meson compile -C builddir
 meson install -C builddir
@@ -37,7 +39,7 @@ meson install -C builddir
 The CI job also passes =-Dsimd_baseline== (empty) so that the library keeps the
 compiler's default instruction set; the block above leaves it out, which keeps
 the =x86-64-v3= default described in [[file:../reference/build_options.org][Build options]]. The build still needs Rust
-(minimage and linkcell call =cargo=), a C++20 compiler, Meson 1.8 or newer and
+(minimage, linkcell and rgmin call =cargo=) and libclang for rgmin's bindgen, plus a C++20 compiler, Meson 1.8 or newer and
 LAPACK. The full list is in [[file:../getting-started/installation.org][Install GPRidge]], and
 a build with the drivers installs the same files plus =gprn= and =gprd=.
 

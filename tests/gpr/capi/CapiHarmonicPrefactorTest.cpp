@@ -1073,10 +1073,7 @@ Minimized minimize(Counted& oracle, gpr_atoms_t atoms,
 }
 
 // MinimizerComputesItsHalfByDefault pins rgmin L-BFGS convergence and the
-// refined call counts of that minimum. It is not built when USE_RGMIN is
-// off. The builtin steepest descent still stores a surrogate half, or a
-// stated reason it could not.
-#ifdef USE_RGMIN
+// refined call counts of that minimum.
 TEST(CapiHarmonicPrefactor, MinimizerComputesItsHalfByDefault)
 {
     Counted oracle;
@@ -1147,38 +1144,6 @@ TEST(CapiHarmonicPrefactor, MinimizerComputesItsHalfByDefault)
     EXPECT_EQ(refined.oracle_calls, 30);
     gpr_atoms_destroy(atoms);
 }
-#else
-TEST(CapiHarmonicPrefactor, MinimizerReportsSurrogateHalfWithoutRgmin)
-{
-    Counted oracle;
-    oracle.lj_atoms = 7;
-    oracle.epsilon = kLjEpsilon;
-    oracle.sigma = kLjSigma;
-    gpr_atoms_t atoms = gpr_atoms_create_simple(7);
-    ASSERT_NE(atoms, nullptr);
-    ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
-
-    const Minimized plain = minimize(oracle, atoms, pentagonalBipyramid());
-    EXPECT_EQ(plain.callback_calls, plain.n_oracle_calls);
-    gpr_htst_half_t surrogate = freshHalf();
-    ASSERT_EQ(gpr_search_prefactor(GPR_HTST_REACTANT, &surrogate, nullptr,
-                                   nullptr, 0),
-              GPR_SUCCESS)
-        << gpr_last_error();
-    EXPECT_EQ(surrogate.kind, GPR_HTST_MINIMUM);
-    EXPECT_EQ(surrogate.source, GPR_HTST_SOURCE_SURROGATE);
-    EXPECT_EQ(surrogate.oracle_calls, 0);
-    EXPECT_EQ(surrogate.n_coords, 21);
-    if (surrogate.status == GPR_HTST_UNAVAILABLE) {
-        EXPECT_FALSE(std::string(gpr_last_error()).empty());
-    } else {
-        EXPECT_TRUE(surrogate.status == GPR_HTST_OK ||
-                    surrogate.status == GPR_HTST_NOT_CONVERGED ||
-                    surrogate.status == GPR_HTST_WRONG_INDEX);
-    }
-    gpr_atoms_destroy(atoms);
-}
-#endif
 
 /// Descent of the oracle to a gradient norm of 1e-9 at a local minimum.
 ///
@@ -1447,22 +1412,13 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
                           reactant.data(), product.data(), 9, 5, &config);
     ASSERT_NE(neb, nullptr) << gpr_last_error();
     EXPECT_EQ(oracle.calls, gpr_neb_result_oracle_calls(neb));
-#ifdef USE_RGMIN
     // RgLbfgs. Eighteen: oracle call 15 is the rgmin L-BFGS force at which
     // CurvatureStepCap sees a saturated 0.1 Å step that did not lower
     // the residual (kappa about 18.32 eV/A^2, force motion about 1.19).
     // The next cap is 1/kappa, about 0.0546 Å, and that shorter step
     // needs one more true-force evaluation. With the cap disabled this
-    // search stops at 17. InternalLbfgs takes a different number of
-    // potential evaluations, so this count is not built when USE_RGMIN
-    // is off.
+    // search stops at 17.
     EXPECT_EQ(oracle.calls, 18);
-#else
-    // InternalLbfgs (-Duse_rgmin=disabled). The count of 18 belongs to
-    // the rgmin stepper and is not built here. The result still records
-    // every callback, and the three halves are read below.
-    EXPECT_GT(gpr_neb_result_oracle_calls(neb), 0);
-#endif
     std::printf("[htst] neb calls %d\n", oracle.calls);
     gpr_htst_half_t halves[3];
     for (int point = 0; point < 3; ++point) {

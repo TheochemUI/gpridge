@@ -6,12 +6,15 @@
 // engine: loading, the three-valued status, the batch surface, the model
 // state counter, hints, and the adaptation to the host's potential wrapper.
 
+#include <dlfcn.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,24 +34,49 @@ std::string fakeLibrary()
     return path != nullptr ? path : "";
 }
 
-std::vector<unsigned char> springConfig(double k)
+std::vector<unsigned char> springConfig(double k, double variance = 0.25)
 {
-    std::vector<unsigned char> bytes(sizeof k);
+    std::vector<unsigned char> bytes(2 * sizeof k);
     std::memcpy(bytes.data(), &k, sizeof k);
+    std::memcpy(bytes.data() + sizeof k, &variance, sizeof variance);
     return bytes;
 }
 
-std::shared_ptr<pot::EnginePotential> openFake(double k, int threads = 1)
+std::shared_ptr<pot::EnginePotential> openFake(double k, double variance = 0.25,
+                                               int threads = 1)
 {
     std::string err;
-    auto engine = pot::EnginePotential::open(fakeLibrary(), springConfig(k),
-                                             err, false, threads);
+    auto engine = pot::EnginePotential::open(
+        fakeLibrary(), springConfig(k, variance), err, false, threads);
     EXPECT_NE(engine, nullptr) << err;
     return engine;
 }
 
 const std::array<double, 9> kBox{10, 0, 0, 0, 10, 0, 0, 0, 10};
 const int kZ[2] = {1, 1};
+
+struct FakeBatchPointers {
+    double* forces = nullptr;
+    double* energies = nullptr;
+    const double* boxes = nullptr;
+    bool recorded = false;
+};
+
+FakeBatchPointers lastFakeBatchPointers()
+{
+    FakeBatchPointers seen;
+    void* handle = dlopen(fakeLibrary().c_str(), RTLD_NOW | RTLD_NOLOAD);
+    if (handle == nullptr) return seen;
+    using Fn = void (*)(double**, double**, const double**);
+    auto fn =
+        reinterpret_cast<Fn>(dlsym(handle, "rgpot_fake_last_batch_pointers"));
+    if (fn != nullptr) {
+        fn(&seen.forces, &seen.energies, &seen.boxes);
+        seen.recorded = true;
+    }
+    dlclose(handle);
+    return seen;
+}
 
 }  // namespace
 
@@ -126,7 +154,7 @@ TEST(EnginePotential, ThreeValuedStatusMarksOnlyFatalHandlesDead)
     EXPECT_LT(engine->force(1, fine, kZ, kBox.data(), f, &e, nullptr), 0);
 }
 
-TEST(EnginePotential, WrapperThrowsTheStatusAndFeedsTheVarianceChannel)
+TEST(EnginePotential, WrapperPublishesValidatedEngineVariance)
 {
     auto engine = openFake(1.0);
     ASSERT_NE(engine, nullptr);
@@ -137,6 +165,7 @@ TEST(EnginePotential, WrapperThrowsTheStatusAndFeedsTheVarianceChannel)
                                  kBox.data());
     EXPECT_DOUBLE_EQ(e, 4.5);
     EXPECT_DOUBLE_EQ(energy_noise, 0.0);
+    // The engine variance is the host force-noise channel.
     EXPECT_DOUBLE_EQ(force_noise, 0.25);
 
     const double bad[3] = {2.0e6, 0, 0};
@@ -150,6 +179,240 @@ TEST(EnginePotential, WrapperThrowsTheStatusAndFeedsTheVarianceChannel)
     }
 }
 
+TEST(EnginePotential, WrapperRejectsInvalidForceVariance)
+{
+    const double x[3] = {3, 0, 0};
+    for (const double variance:
+         {-0.25, std::numeric_limits<double>::quiet_NaN(),
+          std::numeric_limits<double>::infinity()}) {
+        auto engine = openFake(1.0, variance);
+        ASSERT_NE(engine, nullptr);
+        auto wrapper = pot::EnginePotential::wrap(engine);
+        constexpr double kForce = -17.0;
+        constexpr double kEnergy = 41.0;
+        constexpr double kNoise = -3.0;
+        double f[3];
+        double e = kEnergy;
+        double force_noise = kNoise;
+        double energy_noise = kNoise;
+        std::fill_n(f, 3, kForce);
+        EXPECT_THROW(
+            wrapper.forceWithUncertainty(1, x, kZ, f, &e, &energy_noise,
+                                         &force_noise, kBox.data()),
+            std::domain_error);
+        EXPECT_DOUBLE_EQ(e, kEnergy);
+        EXPECT_DOUBLE_EQ(force_noise, kNoise);
+        EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+        for (const double value: f)
+            EXPECT_DOUBLE_EQ(value, kForce);
+        std::fill_n(f, 3, kForce);
+        e = kEnergy;
+        force_noise = kNoise;
+        energy_noise = kNoise;
+        EXPECT_THROW(
+            wrapper.forceBatchWithUncertainty(1, 1, x, kZ, f, &e, &energy_noise,
+                                              &force_noise, kBox.data()),
+            std::domain_error);
+        EXPECT_DOUBLE_EQ(e, kEnergy);
+        EXPECT_DOUBLE_EQ(force_noise, kNoise);
+        EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+        for (const double value: f)
+            EXPECT_DOUBLE_EQ(value, kForce);
+    }
+}
+
+TEST(EnginePotential, LaterSystemInvalidVarianceLeavesBatchOutputsUntouched)
+{
+    auto engine = openFake(1.0);
+    ASSERT_NE(engine, nullptr);
+    auto wrapper = pot::EnginePotential::wrap(engine);
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    // System 0 is an ordinary spring. System 1 evaluates and reports a
+    // negative force variance (first coordinate exactly 5.0e5).
+    const double x[6] = {3.0, 0.0, 0.0, 5.0e5, 0.0, 0.0};
+    constexpr double kEnergy = 41.0;
+    constexpr double kForce = -17.0;
+    constexpr double kNoise = -3.0;
+    double forces[6];
+    double energies[2];
+    double force_noise[2];
+    double energy_noise[2];
+    std::fill_n(forces, 6, kForce);
+    std::fill_n(energies, 2, kEnergy);
+    std::fill_n(force_noise, 2, kNoise);
+    std::fill_n(energy_noise, 2, kNoise);
+    EXPECT_THROW(wrapper.forceBatchWithUncertainty(1, 2, x, kZ, forces,
+                                                   energies, energy_noise,
+                                                   force_noise, kBox.data()),
+                 std::domain_error);
+    for (const double value: forces)
+        EXPECT_DOUBLE_EQ(value, kForce);
+    for (const double value: energies)
+        EXPECT_DOUBLE_EQ(value, kEnergy);
+    for (const double value: force_noise)
+        EXPECT_DOUBLE_EQ(value, kNoise);
+    for (const double value: energy_noise)
+        EXPECT_DOUBLE_EQ(value, kNoise);
+}
+
+TEST(EnginePotential, SingleCallRejectsNonPositiveAtomCount)
+{
+    auto engine = openFake(1.0);
+    ASSERT_NE(engine, nullptr);
+    auto wrapper = pot::EnginePotential::wrap(engine);
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    constexpr double kNoise = -3.0;
+    const double x[3] = {3, 0, 0};
+    for (const long n: {0L, -1L}) {
+        double forces[3];
+        double energy = kEnergy;
+        double force_noise = kNoise;
+        double energy_noise = kNoise;
+        std::fill_n(forces, 3, kForce);
+        const auto state = engine->modelState();
+        EXPECT_THROW(wrapper.forceWithUncertainty(n, x, kZ, forces, &energy,
+                                                  &energy_noise, &force_noise,
+                                                  kBox.data()),
+                     std::invalid_argument);
+        EXPECT_EQ(engine->modelState(), state);
+        EXPECT_DOUBLE_EQ(energy, kEnergy);
+        EXPECT_DOUBLE_EQ(force_noise, kNoise);
+        EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+        for (const double value: forces)
+            EXPECT_DOUBLE_EQ(value, kForce);
+    }
+    double energy = kEnergy;
+    double force_noise = kNoise;
+    double energy_noise = kNoise;
+    const auto state = engine->modelState();
+    EXPECT_THROW(
+        wrapper.forceWithUncertainty(0, x, kZ, nullptr, &energy, &energy_noise,
+                                     &force_noise, kBox.data()),
+        std::invalid_argument);
+    EXPECT_EQ(engine->modelState(), state);
+    EXPECT_DOUBLE_EQ(energy, kEnergy);
+    EXPECT_DOUBLE_EQ(force_noise, kNoise);
+    EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+}
+
+TEST(EnginePotential, BatchRejectsNonPositiveAtomCount)
+{
+    auto engine = openFake(1.0);
+    ASSERT_NE(engine, nullptr);
+    auto wrapper = pot::EnginePotential::wrap(engine);
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    constexpr double kNoise = -3.0;
+    const double x[3] = {3, 0, 0};
+    for (const long n: {0L, -1L}) {
+        double forces[3];
+        double energy = kEnergy;
+        double force_noise = kNoise;
+        double energy_noise = kNoise;
+        std::fill_n(forces, 3, kForce);
+        EXPECT_THROW(wrapper.forceBatchWithUncertainty(
+                         n, 1, x, kZ, forces, &energy, &energy_noise,
+                         &force_noise, kBox.data()),
+                     std::invalid_argument);
+        EXPECT_EQ(engine->modelState(), 0u);
+        EXPECT_DOUBLE_EQ(energy, kEnergy);
+        EXPECT_DOUBLE_EQ(force_noise, kNoise);
+        EXPECT_DOUBLE_EQ(energy_noise, kNoise);
+        for (const double value: forces)
+            EXPECT_DOUBLE_EQ(value, kForce);
+    }
+}
+
+TEST(EnginePotential, BatchNullBoxIsForwardedAsNoCell)
+{
+    auto engine = openFake(1.5);
+    ASSERT_NE(engine, nullptr);
+    auto wrapper = pot::EnginePotential::wrap(engine);
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    const double x[6] = {1, 0, 0, 0, 2, 0};
+    double ref_f[6] = {};
+    double ref_e = 0.0;
+    double ref_var = 0.0;
+    ASSERT_EQ(engine->force(2, x, kZ, nullptr, ref_f, &ref_e, &ref_var), 0);
+    const auto state = engine->modelState();
+    constexpr double kForce = -17.0;
+    constexpr double kEnergy = 41.0;
+    constexpr double kNoise = -3.0;
+    double forces[6];
+    double energy = kEnergy;
+    double force_noise = kNoise;
+    double energy_noise = kNoise;
+    std::fill_n(forces, 6, kForce);
+    wrapper.forceBatchWithUncertainty(2, 1, x, kZ, forces, &energy,
+                                      &energy_noise, &force_noise, kBox.data());
+    const auto with_box = lastFakeBatchPointers();
+    ASSERT_TRUE(with_box.recorded);
+    EXPECT_NE(with_box.boxes, nullptr);
+    EXPECT_NE(with_box.boxes, kBox.data());
+    std::fill_n(forces, 6, kForce);
+    energy = kEnergy;
+    force_noise = kNoise;
+    energy_noise = kNoise;
+    EXPECT_NO_THROW(wrapper.forceBatchWithUncertainty(
+        2, 1, x, kZ, forces, &energy, &energy_noise, &force_noise, nullptr));
+    const auto no_box = lastFakeBatchPointers();
+    ASSERT_TRUE(no_box.recorded);
+    EXPECT_EQ(no_box.boxes, nullptr);
+    EXPECT_EQ(engine->modelState(), state + 2);
+    EXPECT_DOUBLE_EQ(ref_var, 0.25);
+    EXPECT_DOUBLE_EQ(energy, ref_e);
+    EXPECT_DOUBLE_EQ(force_noise, ref_var);
+    EXPECT_DOUBLE_EQ(energy_noise, 0.0);
+    for (int i = 0; i < 6; ++i)
+        EXPECT_DOUBLE_EQ(forces[i], ref_f[i]);
+}
+
+TEST(EnginePotential, BatchNullCallerPointersAreForwarded)
+{
+    auto engine = openFake(1.5);
+    ASSERT_NE(engine, nullptr);
+    auto wrapper = pot::EnginePotential::wrap(engine);
+    ASSERT_TRUE(wrapper.hasForceBatch());
+    const double x[6] = {1, 0, 0, 0, 2, 0};
+    double forces[6];
+    double energy = 41.0;
+    std::fill_n(forces, 6, -17.0);
+
+    wrapper.forceBatch(2, 1, x, kZ, forces, &energy, kBox.data());
+    const auto both = lastFakeBatchPointers();
+    ASSERT_TRUE(both.recorded);
+    EXPECT_NE(both.forces, nullptr);
+    EXPECT_NE(both.forces, forces);
+    EXPECT_NE(both.energies, nullptr);
+    EXPECT_NE(both.energies, &energy);
+    EXPECT_NE(both.boxes, nullptr);
+    EXPECT_NE(both.boxes, kBox.data());
+
+    const double kept = energy;
+    wrapper.forceBatch(2, 1, x, kZ, nullptr, &energy, nullptr);
+    const auto no_forces = lastFakeBatchPointers();
+    ASSERT_TRUE(no_forces.recorded);
+    EXPECT_EQ(no_forces.forces, nullptr);
+    EXPECT_NE(no_forces.energies, nullptr);
+    EXPECT_NE(no_forces.energies, &energy);
+    EXPECT_EQ(no_forces.boxes, nullptr);
+    EXPECT_DOUBLE_EQ(energy, kept);
+
+    std::fill_n(forces, 6, -17.0);
+    wrapper.forceBatch(2, 1, x, kZ, forces, nullptr, kBox.data());
+    const auto no_energy = lastFakeBatchPointers();
+    ASSERT_TRUE(no_energy.recorded);
+    EXPECT_EQ(no_energy.energies, nullptr);
+    EXPECT_NE(no_energy.forces, nullptr);
+    EXPECT_NE(no_energy.forces, forces);
+    EXPECT_NE(no_energy.boxes, nullptr);
+    EXPECT_NE(no_energy.boxes, kBox.data());
+    for (int i = 0; i < 6; ++i)
+        EXPECT_DOUBLE_EQ(forces[i], -1.5 * x[i]);
+}
+
 TEST(EnginePotential, BatchSurfaceMatchesSingleCallsAndSharesTheBox)
 {
     auto engine = openFake(1.5);
@@ -158,8 +421,11 @@ TEST(EnginePotential, BatchSurfaceMatchesSingleCallsAndSharesTheBox)
     auto wrapper = pot::EnginePotential::wrap(engine);
     ASSERT_TRUE(wrapper.hasForceBatch());
     const double x[12] = {1, 0, 0, 0, 1, 0, 2, 0, 0, 0, 2, 0};
-    double fb[12] = {}, eb[2] = {};
-    wrapper.forceBatch(2, 2, x, kZ, fb, eb, nullptr, kBox.data());
+    double fb[12] = {}, eb[2] = {}, force_noise[2] = {};
+    wrapper.forceBatchWithUncertainty(2, 2, x, kZ, fb, eb, nullptr, force_noise,
+                                      kBox.data());
+    EXPECT_DOUBLE_EQ(force_noise[0], 0.25);
+    EXPECT_DOUBLE_EQ(force_noise[1], 0.25);
     for (int s = 0; s < 2; ++s) {
         double f[6] = {}, e = 0.0;
         ASSERT_EQ(engine->force(2, x + 6 * s, kZ, kBox.data(), f, &e, nullptr),
@@ -190,7 +456,7 @@ TEST(EnginePotential, ModelStateCountsEvaluationsAndHintsAreAccepted)
 TEST(EnginePotential, ForceAndBatchIsolateOracleOpenMpTeamFromLinalgThreads)
 {
     ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
-    auto engine = openFake(999.0, 3);
+    auto engine = openFake(999.0, /*variance=*/0.25, /*threads=*/3);
     ASSERT_NE(engine, nullptr);
     EXPECT_EQ(engine->threadCount(), 3);
     const int saved_linalg = gpr::linalg::configuredLinalgThreads();

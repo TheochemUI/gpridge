@@ -36,16 +36,16 @@ revision.
 | `main.cpp` and `main_neb.cpp:loadCon` | readcon-core `rkr_read_first_frame` | Replaced. There is no second CON parser. |
 | `main_neb.cpp` CON writers | readcon-core `rkr_writer_extend` | Replaced. |
 | `managers/io/ChemfilesManager.cpp` | readcon-core | Kept. chemfiles reads and writes the non-CON formats. readcon-core is the CON path. |
-| `gpr/ml/GaussianProcessRegression.cpp:selectHyperparameterOptimizer` | rgmin `RgminScg`, `RgminOpt` | Replaced when `USE_RGMIN` is on, which is the default. |
+| `gpr/ml/GaussianProcessRegression.cpp:selectHyperparameterOptimizer` | rgmin `RgminScg`, `RgminOpt` | Replaced. SCG selects rgmin SCG. MAP_LBFGS selects rgmin L-BFGS. |
 | `gpr/ml/gp/INLA.cpp` mode search | rgmin | Replaced. |
 | `gpr/ml/gp/Optimize.cpp:annealMapStage` | anneal | Replaced when the anneal stage is enabled. anneal is not reimplemented here. |
 | `gpr/optimization/RgminStep.h:RgminStep` | rgmin `rgmin_solver_search_direction` | Replaced. The dimer translation uses it. |
 | `gpr/dimer/SphereRotation.h` | rgmin on `RGMIN_MANIFOLD_SPHERE` | Replaced. |
 | `gpr/neb/RgLbfgsEngine.h` | rgmin | Replaced for `--neb-band-engine rg-lbfgs`. |
 | `gpr/neb/GPNEB.cpp` rgsaddle band session | rgsaddle | Replaced when the band engine is one of the rgsaddle kinds. |
-| `gpr/optimization/LBFGS.cpp:twoLoopRecursion` | rgmin `rgmin_lbfgs_direction` | Replaced when `USE_RGMIN` is on. The direction is the same two-loop: `q` starts at `-g` and `H0` is the caller's. Pairs go in through `rgmin_lbfgs_pairs_push_rho`. A pair that call declines is omitted. A failed call throws `rgmin_last_error()` and does not run another two-loop. |
+| `gpr/optimization/LBFGS.cpp:twoLoopRecursion` | rgmin `rgmin_lbfgs_direction` | Replaced. The direction is the same two-loop: `q` starts at `-g` and `H0` is the caller's. Pairs go in through `rgmin_lbfgs_pairs_push_rho`. A pair that call declines is omitted. A failed call throws `rgmin_last_error()` and does not run another two-loop. |
 | `gpr/neb/GPNEB.cpp:GlobalLBFGSOptimizer::getStep` and the two inner band L-BFGS loops | rgmin | Replaced. They call `twoLoopRecursion`. |
-| `gpr/ml/SCG.h`, `gpr/ml/MapLBFGS.h` | rgmin | Kept for a build with `use_rgmin` disabled. The enabled build does not select them. |
+| `gpr/ml/SCG.h`, `gpr/ml/MapLBFGS.h` | rgmin `RgminScg`, `RgminOpt` | Replaced. The in-tree files are deleted. SCG mode selects rgmin SCG and MAP_LBFGS selects rgmin L-BFGS. |
 | `gpr/potentials/RgpotFactory.cpp` | rgpot | Replaced. LJ, Morse, ZBL, UMA, and the other registered potentials are `rgpot` types. |
 | `gpr/potentials/AnalyticalPotentials.h:lj_energy_gradient`, `muller_brown_energy_gradient`, LEPS | rgpot | Kept. These are the uncutoff cluster LJ and the two analytic surfaces used by the C API and the tests. `rgpot::LJPot` is a cutoff pair potential, and rgpot has no Muller-Brown or LEPS surface. |
 
@@ -58,7 +58,7 @@ in `PairBoxPeriodicity.TriclinicTiltedAndSmallCellsMatchEnumeration`.
 `ReadConLoaderTest.TriclinicLengthsMatchMinimageAndTheOldExpansion`
 requires the CON matrix to match `minimage_cell_from_con_box_exact` bit for bit
 and the previous expansion within 1e-14, for the 4×5×6 Å, 90/100/110
-degree box. The pinned minimage is `78246fa3` (`subprojects/minimage.wrap`).
+degree box. The pinned minimage is `af5ae544` (`subprojects/minimage.wrap`).
 
 Published gprn counts are the runs whose argv is
 `results/gpridge-0.5.0-*/<set>/<cell>/<stage>/gprn.argv.json` in the

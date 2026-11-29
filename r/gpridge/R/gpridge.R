@@ -1,7 +1,7 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpr_optim` C library. The solvers stay in that
-#' library. The exported wrappers cover C ABI 1.24. A failed library call
+#' library. The exported wrappers cover C ABI 1.25. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
@@ -284,8 +284,8 @@ model_train <- function(model, positions, energies, gradients, checked = TRUE) {
 #' @param energies Numeric vector, one energy per row.
 #' @param gradients Numeric matrix with the same shape as `positions`.
 #' @return A list with the fit report and fitted lengthscales. The report's
-#'   `optimizer_iterations` counts the SCG steps plus the L-BFGS fallback
-#'   steps with rgmin, and the SCG steps only with the builtin SCG.
+#'   `optimizer_iterations` counts rgmin's SCG steps plus the L-BFGS fallback
+#'   steps that finish a stalled rgmin SCG fit.
 #' @export
 model_train_marginal_likelihood <- function(model, positions, energies, gradients) {
   .Call(
@@ -392,7 +392,9 @@ lennard_jones <- function(x, n_atoms, epsilon = 1, sigma = 1) {
 #' @return A list with `converged`, `convergence_status`, `n_images`,
 #'   `energies`, `positions`, `barrier`, `oracle_calls`,
 #'   `oracle_calls_to_convergence`, `n_certificate_calls`, `index`,
-#'   `certified`, and `outer_iterations`.
+#'   `certified`, `prior_observations`, and `outer_iterations`.
+#'   `prior_observations` counts rows loaded from a seed and is not part
+#'   of `oracle_calls`.
 #' @export
 neb_search <- function(oracle, reactant, product, n_images, mode = NULL,
                        max_outer_iter = NULL, conv_tol = NULL, verbose = NULL) {
@@ -805,7 +807,7 @@ fes_rate_path <- function(fes, path, reactant, product, diffusion,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 24L,
+    GPR_C_ABI_MINOR = 25L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -1307,9 +1309,9 @@ model_prediction_factors <- function(model, query, capacity = 1024L) {
 #' Iterations of the last fit
 #'
 #' @param model A `gpr_model` handle.
-#' @return The SCG steps plus the L-BFGS fallback steps with rgmin, and the
-#'   SCG steps only with the builtin SCG. After a restarted
-#'   marginal-likelihood fit the count covers both passes.
+#' @return rgmin's SCG steps plus the L-BFGS fallback steps that finish a
+#'   stalled rgmin SCG fit. After a restarted marginal-likelihood fit the
+#'   count covers both passes.
 #' @export
 model_fit_iterations <- function(model) .Call("gpridge_model_fit_iterations", model, PACKAGE = "gpridge")
 
@@ -1323,8 +1325,9 @@ model_fit_restarts <- function(model) .Call("gpridge_model_fit_restarts", model,
 #' Why the last fit stopped
 #'
 #' @param model A `gpr_model` handle.
-#' @return `"tolerances"`, `"gradient"`, `"budget"`, `"numerical"`,
-#'   `"library"`, `"unset"`, or `"missing"`.
+#' @return `"budget"`, `"library"`, `"restored scg point"`,
+#'   `"wall-clock limit"`, `"non-finite marginal likelihood"`, `"unset"`,
+#'   or `"missing"`.
 #' @export
 model_fit_stop_reason <- function(model) .Call("gpridge_model_fit_stop_reason", model, PACKAGE = "gpridge")
 

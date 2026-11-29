@@ -152,8 +152,8 @@ verify = ["main_neb.cpp::--gp-adaptive-prune-max <n>", "bench/baselines/h2h_clas
 
 [gprn.flag."--hyperparameter-mode"]
 default = "unset"
-description = "One of map_lbfgs (or lbfgs, bb), scg, inla. A build that links rgmin also accepts rgmin_scg and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. When the flag is omitted the mode follows the model profile: scg for the classic profiles (chemgp, gprd_zbl); for every other profile rgmin:lbfgs in a build that links rgmin and inla in one that does not."
-reason = "The CliArgs member is a null pointer; the effective mode is derived from the model profile and the build, which the help text covers only for builds that link rgmin."
+description = "One of map_lbfgs (or lbfgs, bb), scg, inla. Also accepts rgmin_scg and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. When the flag is omitted the mode follows the model profile: scg for the classic profiles (chemgp, gprd_zbl); every other profile uses rgmin:lbfgs."
+reason = "The CliArgs member is a null pointer; the effective mode follows the model profile, which the help text states."
 verify = [
   "main_neb.cpp::const char* hyperparameter_mode = nullptr;",
   "main_neb.cpp::if (s == nullptr) return gpr::HyperparameterOptimizationMode::INLA;",
@@ -302,6 +302,8 @@ name = "Seeding and fit-only mode"
 flags = [
   "--gp-seed-con-forces",
   "--gp-seed-archive",
+  "--gp-init",
+  "--restart",
   "--gp-seed-noise",
   "--gp-fit-only",
   "--gp-fit-warm-start",
@@ -481,7 +483,7 @@ reason = "The selection is process-global state of gpr::linalg, not a CliArgs me
 verify = ["main.cpp::unknown --predict-sum", "main.cpp::std::exit(2);"]
 
 [gprd.flag."--hyperparameter-mode"]
-description = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. A build that links rgmin also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure."
+description = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. Also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure."
 reason = "The help text restates the flag name; applyHyperparameterMode performs the validation."
 verify = ["main.cpp::if (cli.hyperparameter_mode.empty() || !dimer.getGPRModel()) return;", "main.cpp::throw std::invalid_argument(\"unknown --hyperparameter-mode value: \" +"]
 
@@ -565,8 +567,8 @@ verify = ["main_neb.cpp::params.tolerance_sol.value = gp_opt_tol;", "main_neb.cp
 
 [config.key."gp.hyperparameter_mode"]
 default = "unset"
-meaning = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. `rgmin_scg` and `rgmin:<method>` are command-line only. Without the key the mode follows the model profile, as for the flag: `scg` for the classic profiles (`chemgp`, `gprd_zbl`), otherwise `rgmin:lbfgs` in a build that links rgmin and `inla` in one that does not."
-reason = "The schema default inla is not copied to the driver unless the key is written (the explicit flag), so an absent key leaves the flag unset."
+meaning = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. `rgmin_scg` and `rgmin:<method>` are command-line only. Without the key the mode follows the model profile, as for the flag: `scg` for the classic profiles (`chemgp`, `gprd_zbl`), otherwise `rgmin:lbfgs`."
+reason = "The schema default is unset. It is not copied to the driver unless the key is written (the explicit flag), so an absent key leaves the flag unset."
 verify = [
   "managers/io/TomlConfigLoader.cpp::optimizer.setWorkflowModeExplicit(!!(*table)[\"hyperparameter_mode\"]);",
   "main_neb.cpp::if (optimizer.getWorkflowModeExplicit() ||",

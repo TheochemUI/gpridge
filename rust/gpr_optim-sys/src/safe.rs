@@ -2014,8 +2014,8 @@ impl Model {
         Ok((energy, scale, mean, kstar, weights))
     }
 
-    /// Optimizer iterations of the last train: with rgmin the SCG steps plus
-    /// the L-BFGS fallback steps, with the builtin SCG the SCG steps only.
+    /// Optimizer iterations of the last train: rgmin's SCG steps plus the
+    /// L-BFGS fallback steps that finish a stalled rgmin SCG fit.
     pub fn fit_iterations(&self) -> i32 {
         unsafe { raw::gpr_model_fit_iterations(self.ptr) }
     }
@@ -2026,6 +2026,12 @@ impl Model {
         Ok(out)
     }
 
+    /// Why the last train stopped: "budget" when an rgmin fit exhausts its
+    /// iteration budget, "library" when it does not, "restored scg point"
+    /// when a rejected L-BFGS fallback restores the SCG point, "wall-clock
+    /// limit" when the wall is already spent, "non-finite marginal
+    /// likelihood" when a failed fit keeps a non-finite input marginal
+    /// likelihood, "unset" before any train, and "missing" for a NULL handle.
     pub fn fit_stop_reason(&self) -> String {
         unsafe { cstr_to_string(raw::gpr_model_fit_stop_reason(self.ptr)) }
     }

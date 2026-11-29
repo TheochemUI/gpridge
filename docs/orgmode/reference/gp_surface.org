@@ -55,9 +55,11 @@ copies.
 | =effective_variance= | Likelihood variance plus jitter |
 
 =FitDiagnostics= contains =iterations=, =stop_reason=, and
-=optimizer_failed=. With rgmin =iterations= is the SCG steps plus the L-BFGS
-fallback steps; with the builtin SCG it is the SCG steps only. An unfitted model reports =iterations=-1=,
-=stop_reason="unset"=, and =optimizer_failed=False=.
+=optimizer_failed=. =iterations= is rgmin's SCG steps plus the L-BFGS
+fallback steps that finish a stalled rgmin SCG fit. An unfitted model reports =iterations=-1=,
+=stop_reason="unset"=, and =optimizer_failed=False=. A fitted model reports
+=budget=, =library=, =restored scg point=, =wall-clock limit=,
+=non-finite marginal likelihood=, or =unset=.
 
 The core does not provide model serialization. There are no =save= or =load=
 methods.

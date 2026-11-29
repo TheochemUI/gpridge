@@ -60,14 +60,12 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
 #endif
-#include "laplace/PsisLaplace.h"       // for PsisLaplaceOptions (POD)
-#include "laplace/SliceSampler.h"      // for SliceSamplerOptions (POD)
-#include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
-#ifdef USE_RGMIN
 #include <rgmin.h>
 
 #include "RgminAbi.h"
-#endif
+#include "laplace/PsisLaplace.h"       // for PsisLaplaceOptions (POD)
+#include "laplace/SliceSampler.h"      // for SliceSamplerOptions (POD)
+#include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
 
 namespace funcmin {
 struct MapObjectiveConfig;
@@ -548,6 +546,11 @@ public:
     {
         optimization_row_pool_.clear();
     }
+    /// @brief Hold, for the next fit, the length scales a pooled subset does
+    /// not resolve: its inverse-distance features of that pair type span
+    /// less than one length scale. Returns the held mask slots.
+    std::vector<std::size_t> holdLengthScalesUnresolvedBySubset(
+        const Observation& subset);
     /// Keep these measured configurations in the hyperparameter subset.
     /// Matching rows take precedence over the history pool and FPS choices.
     /// A subset grows only when its required rows exceed the history size.
@@ -2237,12 +2240,10 @@ public:
         HyperparameterOptimizationMode mode) noexcept;
     friend PublicLayoutBytes libraryPublicLayout();
     friend PublicLayoutBytes consumerPublicLayout();
-#ifdef USE_RGMIN
     /// Solver for HyperparameterOptimizationMode::RGMIN_OPT. Applies to
     /// the next mode selection as well as the live optimizer, so order
     /// of configuration does not matter.
     void setRgminMethod(rgmin_method_t m) noexcept;
-#endif
     /// Posterior covariance conditioned on the training configurations
     /// nearest the query only (all channels of the `m` nearest in the
     /// pair-distance metric): the exact posterior of a GP that has seen a
@@ -2352,7 +2353,6 @@ public:
     {
         return last_fit_evaluations_;
     }
-#ifdef USE_RGMIN
     /// Fits the rgmin sessions opened with the previous fit's record.
     [[nodiscard]] std::size_t rgminWarmStartsForTesting() const noexcept;
     /// Curvature pairs the last rgmin fit transplanted from that record.
@@ -2371,7 +2371,6 @@ public:
     /// Drop the rgmin sessions' memory: the next fit starts cold. Called
     /// when the parameters move to another basin (an anneal stage).
     void forgetRgminSessions() noexcept;
-#endif
     [[nodiscard]] HyperparameterOptimizationMode
     getHyperparameterOptimizationMode() const noexcept
     {
@@ -3018,12 +3017,10 @@ public:
                 return "inla";
             case HyperparameterOptimizationMode::MAP_LBFGS:
                 return "map_lbfgs";
-#ifdef USE_RGMIN
             case HyperparameterOptimizationMode::RGMIN_SCG:
                 return "rgmin_scg";
             case HyperparameterOptimizationMode::RGMIN_OPT:
                 return "rgmin";
-#endif
             case HyperparameterOptimizationMode::SCG:
                 return "scg";
         }
@@ -4445,12 +4442,12 @@ private:
                                      Observation& mean_out,
                                      Observation* variance_out);
     UncertaintyMode uncertainty_mode_ = UncertaintyMode::MAP;
-    // INLA is the default hyperparameter optimiser. With USE_RGMIN the
-    // posterior mode is dest Newton/RFO (step_hess_fg) under set_box on
-    // the existing log-box; the box is not squashed. Without dest the
-    // in-tree BFGS-Newton finder remains. SCG remains available via
+    // INLA is the default hyperparameter optimiser. The posterior mode
+    // is rgmin Newton/RFO (step_hess_fg) under set_box on the existing
+    // log-box; the box is not squashed. SCG selects rgmin SCG via
     // setHyperparameterOptimizationMode / --hyperparameter-mode scg.
-    // computeInlaPosteriorMode failure falls back to the seed.
+    // MAP_LBFGS selects rgmin L-BFGS. computeInlaPosteriorMode failure
+    // falls back to the seed.
     HyperparameterOptimizationMode hyperparameter_optimization_mode_ =
         HyperparameterOptimizationMode::INLA;
     HyperparameterObjectiveMode hyperparameter_objective_mode_ =

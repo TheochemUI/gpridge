@@ -144,8 +144,8 @@ never a =MarginalLikelihoodReport=, which is smaller.
 =MarginalLikelihoodReport= and =CalibrationReport= are interoperable
 copies of the C reports. The former returns the prior-free Gaussian negative
 log marginal likelihood and its components in physical output coordinates,
-physical signal and noise variances, optimizer iterations (rgmin: SCG steps
-plus L-BFGS fallback steps; builtin SCG: SCG steps only), and length-scale
+physical signal and noise variances, optimizer iterations (rgmin's SCG
+steps plus the L-BFGS fallback steps that finish a stalled rgmin SCG fit), and length-scale
 count. The latter is shared by held-out force and LOO calibration and returns
 standardized-residual moments, physical mean log predictive density, and
 central-normal coverage before and after the RMS calibration scale is applied.

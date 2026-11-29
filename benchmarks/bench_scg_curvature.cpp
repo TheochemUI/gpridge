@@ -7,7 +7,7 @@
 #include <Eigen/Dense>
 
 #include "../gpr/ml/GaussianProcessRegression.h"
-#include "../gpr/ml/SCG.h"
+#include "../gpr/ml/RgminScg.h"
 #include "../managers/io/FileManager.h"
 #include "../structures/Structures.h"
 
@@ -171,7 +171,7 @@ void BM_SCGOptimization(benchmark::State& state)
     for (auto _: state) {
         state.PauseTiming();
         SCGFixture fix;
-        funcmin::SCG scg;
+        funcmin::RgminScg scg;
         gpr::ScgOptimizationSettings settings;
         settings.common.max_iter = max_iter;
         settings.common.report_level = 0;

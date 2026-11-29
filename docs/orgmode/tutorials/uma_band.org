@@ -105,9 +105,11 @@ runs; its how-to is
 =subprojects/rgpot/docs/orgmode/howto/uma-export.org=. It needs the UMA
 checkpoint, which you obtain from the model's publisher. Check an
 exported package with =bench/determinism/check_package.py PACKAGE.pt2
-GEOMETRY.con=: a package exported with several OpenMP threads by an
-exporter without =subprojects/packagefiles/rgpot/aoti-deterministic-export.patch=
-gives a different result on every call.
+GEOMETRY.con=. The pinned rgpot is =4a5a7321=
+(=subprojects/rgpot.wrap=) and contains =ef558571=, which makes the
+AOTI export deterministic. A package exported with several OpenMP
+threads by an exporter without that commit gives a different result on
+every call.
 
 ** The UMA license
 
@@ -240,11 +242,17 @@ A run writes four things:
 - =gprn.log=, the run log. The summary lines at its end are the ones the
   grep above prints.
 - =band.con=, the final band as 20 frames. Each frame header carries the
-  image's energy in eV, its =neb_bead= index and its =role=. An image
+  image's energy in eV, its =neb_bead= index and its =role=, and the forces
+  section holds the forces. The first frame also carries the run summary
+  under =neb_summary= (barriers, oracle calls, convergence), and
+  =band.con.corpus= holds the same frames as a readcon-db corpus. An image
   the oracle did not evaluate carries the surrogate's prediction instead
   of an oracle energy. [[file:gprn_lj_pentamer.org][The pentamer tutorial]] checks
   this on a Lennard-Jones band.
-- =band.h5=, the same band and the run metadata in HDF5.
+- =band.h5=, the GP trace in HDF5 (schema =gprn-gp-trace/1=; the per-outer
+  posterior with =--trace-band-history true=). With =--full-h5 true= it
+  also holds the band, the run summary and the training set (schema
+  =neb-band/1=).
 - =obs-archive/=, every energy and gradient the oracle returned, the
   training set of the surrogate. With the IRC certificate on, which is
   the default, it also holds =irc_certificate.txt=. The log line

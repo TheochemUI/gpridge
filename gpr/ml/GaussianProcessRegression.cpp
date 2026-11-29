@@ -212,7 +212,6 @@ GaussianProcessRegression::GaussianProcessRegression(
     hssvd_basis_ = StableBasisND(backend_context_);
 }
 
-#ifdef USE_RGMIN
 static_assert(RGMIN_LBFGS == 3,
               "rgmin_method_ stores RGMIN_LBFGS as the integer 3");
 
@@ -224,17 +223,14 @@ void GaussianProcessRegression::setRgminMethod(rgmin_method_t method) noexcept
             std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer))
         optimizer->setMethod(method);
 }
-#endif
 
 const char* GaussianProcessRegression::getHyperparameterOptimizerBackend()
     const noexcept
 {
     const auto& optimizer = optimizer_state_->optimizer;
-#ifdef USE_RGMIN
     if (std::holds_alternative<funcmin::RgminScg>(optimizer) ||
         std::holds_alternative<funcmin::RgminOpt>(optimizer))
         return "rgmin";
-#endif
 #ifdef USE_CERES
     if (std::holds_alternative<funcmin::Ceres>(optimizer)) return "ceres";
 #endif
@@ -249,7 +245,6 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
     scg_stall_scope_ = {};
     optimization_alg =
         mode == HyperparameterOptimizationMode::INLA ? INLA_opt : SCG_opt;
-#ifdef USE_RGMIN
     if (mode == HyperparameterOptimizationMode::MAP_LBFGS ||
         mode == HyperparameterOptimizationMode::RGMIN_OPT) {
         optimizer_state_->optimizer.emplace<funcmin::RgminOpt>();
@@ -261,13 +256,6 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
     } else {
         optimizer_state_->optimizer.emplace<funcmin::RgminScg>();
     }
-#else
-    if (mode == HyperparameterOptimizationMode::MAP_LBFGS) {
-        optimizer_state_->optimizer.emplace<funcmin::MapLBFGS>();
-    } else {
-        optimizer_state_->optimizer.emplace<funcmin::SCG>();
-    }
-#endif
 }
 
 void GaussianProcessRegression::setHyperparameterOptimizationMode(
@@ -690,10 +678,8 @@ void GaussianProcessRegression::restoreLengthScaleFitState(
     refreshLengthScaleLeaders();
     ++laplace_model_revision_;
     laplace_posterior_.reset();
-#ifdef USE_RGMIN
     // Curvature pairs are expressed in the parameter groups of their fit.
     forgetRgminSessions();
-#endif
 }
 
 void GaussianProcessRegression::setLengthScaleTies(bool enabled)
@@ -1295,9 +1281,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     ceres_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
     ceres_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
 
-#ifdef USE_RGMIN
     forgetRgminSessions();
-#endif
     scg_stalled_ = false;
     scg_stall_scope_ = {};
     initialized_ = true;

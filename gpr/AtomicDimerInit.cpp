@@ -18,6 +18,7 @@
 #include "AtomicDimer.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/MinImage.h"
+#include "managers/io/GpState.h"
 
 namespace atmd {
 
@@ -27,6 +28,15 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
                              const gpr::Coord& init_orientation,
                              const gpr::AtomsConfiguration& init_atoms_config)
 {
+    // Every seed entry uses the same refusal, including a row that never
+    // came from a file. A bad width or a non-finite value stops here.
+    Eigen::Index seed_cols = -1;
+    if (init_middle_point.R.cols() > 0)
+        seed_cols = init_middle_point.R.cols();
+    else if (init_orientation.cols() > 0)
+        seed_cols = init_orientation.cols();
+    gpr::io::refuseNonFiniteSeedRows(init_observations, seed_cols);
+
     // A non-positive separation is not a dimer stencil. Initialization
     // refuses it instead of installing a machine-epsilon dedup width.
     if (!(std::isfinite(parameters.dimer_sep.value) &&
@@ -51,9 +61,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     last_certificate_positions_.resize(0, 0);
     last_certificate_force_target_ = std::numeric_limits<double>::infinity();
     curvature_requires_full_refit_ = false;
-#ifdef USE_RGMIN
     if (rgmin_trans_) rgmin_trans_->forget();
-#endif
     preserve_seed_kernel_ = false;
 
     if (parameters.method_rot.value == "LBFGS_alg") method_rot = LBFGS_alg;

@@ -18,15 +18,25 @@ API of =libgpr_optim= itself is on the [[file:c.org][C API page]].
 starts. =gprn --dump-cli-args= prints the same lines without running a
 search:
 
-#+begin_src bash :expect "abi library=gpr_optim header=1/[0-9]+/[0-9]+ loaded=1/[0-9]+/[0-9]+ status=verified"
+#+begin_src bash :expect "abi library=gpr_optim header=[0-9]+/[0-9]+/[0-9]+ loaded=[0-9]+/[0-9]+/[0-9]+ status=verified"
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
 GPRidge accepts rgmin C ABI major 1, minor 43 or later. The in-tree rgmin
 wrap currently pins a revision that declares ABI 1.52 with layout revision
-5. A build with that wrap, readcon-core and readcon-db and without the
-Rust core of rgpot prints the stamps below. A build without rgmin lists
-that library as not built, which the command above still prints.
+5. That minor's changelog does not include =rgmin_bfgs_hessian_update= or
+=rgmin_sr1_hessian_update=. The build accepts each symbol when the header
+declares it. Once Saddle tags the minor that adds the export, the minor
+floor has to require it. A skipped update returns
+=RGMIN_HESSIAN_UPDATE_SKIPPED=. Callers compare that name. Upstream
+reserves 7 for =RGMIN_NOT_CONVERGED=, so the carried name is 8. BFGS skips
+when =y·s= or =|sᵀ B s|= is at most 1e-12. SR1 skips when an entry of =s=
+or =y= is non-finite, when =δ·s= is non-finite, when =|δᵀs|= is at most
+1e-12, or when =|δᵀs|= is below =1e-8 ‖δ‖ ‖s‖=. =δ·s= is the ndarray dot.
+A build with that wrap, readcon-core
+and readcon-db and without the Rust core of rgpot prints the stamps below.
+rgmin is required, so every build lists it; a missing rgmin is a configure
+error.
 
 #+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.52/5"
 gprn --dump-cli-args | grep '^\[startup\] abi '
@@ -38,7 +48,7 @@ gprn --dump-cli-args | grep '^\[startup\] abi '
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
-[startup] abi library=gpr_optim header=1/912/1056 loaded=1/912/1056 status=verified
+[startup] abi library=gpr_optim header=2/920/1064 loaded=2/920/1064 status=verified
 #+end_example
 
 The stamps depend on the revisions pinned in =subprojects/*.wrap= and on the
@@ -144,13 +154,21 @@ with status 2 unless the option is =off= (help text of the option). The
 dimer's trajectory corpus (=gprd --gp-dimer-trace=) is also a readcon-db
 corpus.
 
-=gprn --output= writes one-dimensional binary64 datasets under
-=/converged/<image>/{positions,gradient,energy}=, =/summary/= (barrier,
-oracle-call counts, convergence flag) and =/training/=, the training set the
-run bought, so that the fitted GP can be rebuilt from the file alone.
-=test_h5_dump= writes nested datasets, reads them back through
-the HDF5 C API bit for bit, and checks that a rewrite replaces one dataset
-and keeps the others.
+The band itself is readcon output: =gprn --write-con= frames with energies
+and forces, the run summary on the first frame under =neb_summary=, the same
+frames in the =.corpus= beside it, and the training set in the observation
+archive. =gprn --output= holds the GP trace by default (root attribute
+=schema= = =gprn-gp-trace/1=, =/trace/= per outer iteration when
+=--trace-band-history= is on). =--full-h5 true= writes the whole band in the
+shared NEB band layout instead (=schema= = =neb-band/1=): =/path/{images,
+gradients}= as =(n_images, 3N)=, =/path/{energies,f_para,rxn_coord}=,
+=/metadata/{atomic_numbers,cell,converged,oracle_calls,max_energy_image}=,
+2-D =/training/=, =/summary/= and =/trace/=, every row a whole structure.
+Files of older runs carry =/converged/<image>/= instead; only readers read
+that layout.
+=test_h5_dump= writes nested 1-D and 2-D datasets, an integer dataset and
+the schema attribute, reads them back through the HDF5 C API bit for bit,
+and checks that a rewrite replaces one dataset and keeps the others.
 
 ** The command line as an interface
 

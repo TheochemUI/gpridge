@@ -301,7 +301,7 @@ TEST(RgpotFactory, ErasedOwnershipKeepsBatchDispatchAndBothNoiseChannels)
             EXPECT_DOUBLE_EQ(forces[i], -positions[i]);
         for (int i = 0; i < 2; ++i) {
             EXPECT_DOUBLE_EQ(energy[i], 7);
-            EXPECT_DOUBLE_EQ(enoise[i], 0.25);
+            EXPECT_DOUBLE_EQ(enoise[i], 0.5);
             EXPECT_DOUBLE_EQ(fnoise[i], 0);
         }
     }

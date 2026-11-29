@@ -114,7 +114,7 @@ size_t gpr_layout_last_offset(int which)
         case LAYOUT_DIMER_REPORT:
             return offsetof(gpr_dimer_report_t, certified);
         case LAYOUT_NEB_REPORT:
-            return offsetof(gpr_neb_report_t, n_certificate_calls);
+            return offsetof(gpr_neb_report_t, prior_observations);
         case LAYOUT_OCINEB_CONFIG:
             return offsetof(gpr_ocineb_config_t, max_burst_displacement);
         case LAYOUT_LOCAL_BAND:

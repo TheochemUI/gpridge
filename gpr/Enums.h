@@ -49,8 +49,10 @@ enum class ConvergenceNormType { L2_NORM, LINF_NORM, MAX_FORCE_ON_ATOM };
 
 namespace gpr {
 
-// RGMIN_SCG carries the same MAP penalty as the in-tree SCG with the
-// loop in rgmin, and is only selectable in a build that links it.
+// SCG selects rgmin's scaled conjugate gradient. MAP_LBFGS selects
+// rgmin's L-BFGS. RGMIN_SCG is the same rgmin SCG loop; RGMIN_OPT
+// selects the rgmin method set with setRgminMethod. Values are not
+// renumbered.
 enum class HyperparameterOptimizationMode {
     SCG,
     INLA,

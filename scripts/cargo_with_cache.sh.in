@@ -16,4 +16,12 @@ source_root='@SOURCE_ROOT@'
 if [ -d "$source_root/subprojects/cargo-home" ]; then
     export CARGO_HOME="$source_root/subprojects/cargo-home"
 fi
+# Meson sets this on every OS when pkg-config finds libzstd. zstd-sys
+# then links that system library instead of compiling a private copy
+# into the static archive. When the token is empty, libzstd.pc was
+# absent and zstd-sys vendors its objects. Two vendored archives cannot
+# be linked together; meson rejects that configuration.
+if [ -n '@ZSTD_PKGCONFIG@' ]; then
+    export ZSTD_SYS_USE_PKG_CONFIG=1
+fi
 exec "$cargo" "$@"

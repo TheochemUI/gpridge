@@ -177,6 +177,7 @@ class GPNEB(ObservableDriver):
         theta_shift_skip_auto: bool = False,
         logfile: Any = None,
         trajectory: Any = None,
+        init_data=None,
     ):
         from gpr_optim.session import GPNEBSession
 
@@ -206,6 +207,7 @@ class GPNEB(ObservableDriver):
             theta_shift_skip_auto=theta_shift_skip_auto,
             logfile=logfile,
             trajectory=trajectory,
+            init_data=init_data,
         )
         # Public mirrors for back-compat attribute access
         self.images = self._session.images

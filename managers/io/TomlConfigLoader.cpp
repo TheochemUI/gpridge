@@ -972,11 +972,12 @@ void populateRun(const toml::table& root,
 {
     const auto* table = tableAt(root, "run");
     if (!table) return;
-    rejectUnknownKeys(*table,
-                      {"reactant", "product", "output", "con_output", "seed",
-                       "max_iterations", "converged_force",
-                       "trace_band_history", "trace_con_output", "use_prune"},
-                      "run");
+    rejectUnknownKeys(
+        *table,
+        {"reactant", "product", "output", "con_output", "seed",
+         "max_iterations", "converged_force", "trace_band_history",
+         "trace_con_output", "use_prune", "gp_init"},
+        "run");
     setIfPresent<std::string>(*table, "reactant", [&](const auto& value) {
         params.setReactant(value.c_str());
     });
@@ -985,6 +986,9 @@ void populateRun(const toml::table& root,
     });
     setIfPresent<std::string>(*table, "output", [&](const auto& value) {
         params.setOutput(value.c_str());
+    });
+    setIfPresent<std::string>(*table, "gp_init", [&](const auto& value) {
+        params.setGpInit(value.c_str());
     });
     setIfPresent<std::string>(*table, "con_output", [&](const auto& value) {
         params.setConOutput(value.c_str());

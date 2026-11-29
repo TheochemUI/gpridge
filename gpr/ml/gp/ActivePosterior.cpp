@@ -28,7 +28,6 @@
 #include "../JointObservation.h"
 #include "../PhaseTimers.h"
 #include "../RgminOpt.h"
-#include "../SCG.h"
 #include "LaplacePosteriorTypes.h"
 #include "OptimizerState.h"
 
@@ -313,7 +312,6 @@ struct ResidualFitConditioning {
     }
 };
 
-#ifdef USE_RGMIN
 template <typename Evaluate>
 bool improveMapStart(Eigen::VectorXd warm,
                      const funcmin::MapObjectiveConfig& config,
@@ -483,8 +481,6 @@ struct ChartFitObjective {
     }
 };
 
-#endif
-
 struct ActiveFitObjective {
     GaussianProcessRegression& model;
     ConditionalPosterior& posterior;
@@ -512,16 +508,6 @@ struct ActiveFitObjective {
                    ? &cached_parameters
                    : nullptr;
     }
-
-#ifndef USE_RGMIN
-    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
-                                      const EigenMatrix&,
-                                      const Eigen::VectorXd&,
-                                      const Eigen::VectorXd&, double&)
-    {
-        return false;
-    }
-#endif
 
     void selectParameters()
     {
@@ -629,7 +615,6 @@ struct ActiveFitObjective {
     }
 };
 
-#ifdef USE_RGMIN
 /// Conditional MAP objective of the additive two-body correction: theta is
 /// the log amplitude relative to the output variance followed by the log
 /// length of every pair type that has pairs.
@@ -695,9 +680,8 @@ struct AdditivePairFitObjective {
                       weight, communication, execution);
     }
 };
-#endif
 
-#if defined(GPR_USE_FEATOMIC) && defined(USE_RGMIN)
+#if defined(GPR_USE_FEATOMIC)
 struct EnvironmentFitObjective {
     ConditionalPosterior& posterior;
     const ResidualFitConditioning& conditioning;
@@ -957,7 +941,7 @@ bool GaussianProcessRegression::restoreActivePosterior(
 
 void GaussianProcessRegression::setEnvironmentResiduals(bool enabled)
 {
-#if !defined(GPR_USE_FEATOMIC) || !defined(USE_RGMIN)
+#if !defined(GPR_USE_FEATOMIC)
     if (enabled)
         throw std::invalid_argument(
             "environment residual fitting requires featomic and rgmin");
@@ -1412,7 +1396,6 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     // tolerance, its stopping rule would end the fit after that step, so
     // the fit is skipped and the warm start is conditioned as it stands
     // (scripts/derive_bb_stationarity.py).
-#ifdef USE_RGMIN
     double secant_step = std::numeric_limits<double>::infinity();
     const bool stationary_warm_start =
         warm_start_used &&
@@ -1422,19 +1405,12 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     if (report_level >= 1 && stationary_warm_start)
         log_man << "Active correction: warm start stationary (secant step "
                 << secant_step << "); conditioning without a fit.\n";
-#else
-    const bool stationary_warm_start = false;
-#endif
 
-#ifdef USE_RGMIN
     funcmin::RgminOpt optimizer;
     optimizer.setBox(lower, upper);
     optimizer.setMethod(rgmin_method_set_
                             ? static_cast<rgmin_method_t>(rgmin_method_)
                             : RGMIN_LBFGS);
-#else
-    funcmin::SCG optimizer;
-#endif
     optimizer.setAlgorithmSettings(settings);
     const Eigen::VectorXd initial_reduced = reduced;
     if (!stationary_warm_start)
@@ -1611,7 +1587,6 @@ void GaussianProcessRegression::selectCartesianResidual(
     const std::shared_ptr<const KernelOperator>& pair_kernel,
     bool selected_component_only)
 {
-#ifdef USE_RGMIN
     const Eigen::Index count = state.observations.R.rows();
     const Eigen::Index dimension = state.observations.R.cols();
     if (dimension % 3 != 0 || dimension <= 0) return;
@@ -1866,17 +1841,12 @@ void GaussianProcessRegression::selectCartesianResidual(
                     << " final_MAP " << evidence.final_map << " warm_start "
                     << evidence.warm_start_used << " evaluations "
                     << evidence.objective_evaluations << "\n";
-#else
-    (void)state;
-    (void)pair_kernel;
-    (void)selected_component_only;
-#endif
 }
 
 void GaussianProcessRegression::selectEnvironmentResidual(
     ActivePosteriorState& state)
 {
-#if defined(GPR_USE_FEATOMIC) && defined(USE_RGMIN)
+#if defined(GPR_USE_FEATOMIC)
     const auto pair_kernel = state.kernel;
     const Eigen::Index count = state.observations.R.rows();
     const double baseline_nlml = state.posterior.negativeLogLikelihood();
@@ -2142,7 +2112,6 @@ void GaussianProcessRegression::selectEnvironmentResidual(
 void GaussianProcessRegression::selectAdditivePairResidual(
     ActivePosteriorState& state)
 {
-#ifdef USE_RGMIN
     AtomsConfiguration additive_configuration = atoms_config;
     if (length_scale_ties_.valid) {
         // The independent pair process shares chemical parents; environment
@@ -2386,9 +2355,6 @@ void GaussianProcessRegression::selectAdditivePairResidual(
                     << " final_MAP " << evidence.final_map << " warm_start "
                     << evidence.warm_start_used << " evaluations "
                     << evidence.objective_evaluations << "\n";
-#else
-    (void)state;
-#endif
 }
 
 bool GaussianProcessRegression::refreshActivePosterior(

@@ -21,9 +21,7 @@
 #include <mpi.h>
 #endif
 
-#ifdef USE_RGMIN
 #include "ml/RgminAbi.h"
-#endif
 #ifdef USE_READCON
 #include "managers/io/ReadconAbi.h"
 #endif
@@ -66,13 +64,9 @@ struct LibraryStatus {
 [[nodiscard]] inline std::vector<LibraryStatus> libraries()
 {
     std::vector<LibraryStatus> out;
-#ifdef USE_RGMIN
     out.push_back({"rgmin", rgmin_abi::describe(rgmin_abi::headerStamp()),
                    rgmin_abi::describe(rgmin_abi::libraryStamp()),
                    rgmin_abi::linkedLibraryMismatch().empty()});
-#else
-    out.push_back({"rgmin", "not built", "not loaded", false});
-#endif
 #ifdef USE_READCON
     out.push_back({"readcon-core",
                    readcon_abi::describe(readcon_abi::headerStamp()),
@@ -123,9 +117,7 @@ inline void requireAll()
 {
     optim_abi::requireResultLayout();
     optim::requireMinimizationLayout();
-#ifdef USE_RGMIN
     rgmin_abi::requireCompatibleLibrary();
-#endif
 #ifdef USE_READCON
     readcon_abi::requireCompatibleLibrary();
 #endif

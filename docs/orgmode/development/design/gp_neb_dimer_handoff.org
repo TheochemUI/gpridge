@@ -171,6 +171,16 @@ retains the source physical likelihood variance; the default =destination=
 policy keeps the destination's configured variance. Archive noise requires
 a compatible seed with a positive recorded likelihood variance.
 
+A seeded dimer refits its hyperparameters only on a measured contradiction,
+and draws the fit subset from its own footprint: the rows it measured and
+the seed rows no farther from the last measured center, in the pair-distance
+metric, than the farthest of them. Those rows can lie a few thousandths of
+an angstrom apart. A pair type's length scale moves in that fit only when
+the subset's inverse-distance features of that type span at least one
+length scale, where the kernel has fallen by 1/e; otherwise it keeps its
+seeded value and the signal and likelihood variances fit alone. The
+posterior is conditioned on every row either way.
+
 Both drivers use =gpr::io::writeSeedKernel= and =gpr::io::readSeedKernel=.
 Their implementation belongs to the library, with declarations available
 through =gpr_optim/SeedKernel.h=. =readSeedKernelAtomTypes= restores a reactive

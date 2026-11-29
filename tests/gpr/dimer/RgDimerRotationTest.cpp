@@ -92,12 +92,8 @@ void runQuadraticRotate(dimer::Dimer& dimer, bool dest, gpr::Coord& orient_new,
     gpr::Coord R, orient, G01;
     quadraticFixture(R, orient, G01);
     dimer.rotateForce(G01, orient, f_rot);
-#ifdef USE_RGMIN
     dimer.setUseRgminRotation(dest);
     ASSERT_EQ(dimer.usesRgminRotation(), dest);
-#else
-    (void)dest;
-#endif
     gpr::LBFGSInfo rot = emptyRotInfo();
     gpr::Observation image1;
     auto eval = [](gpr::Observation& cand) {
@@ -165,10 +161,8 @@ TEST(RgDimerRotationTest, InTreeGoldenRotateForceMatlab)
 TEST(RgDimerRotationTest, InTreeGoldenQuadraticOneStep)
 {
     dimer::Dimer dimer(kSep, true);
-#ifdef USE_RGMIN
     dimer.setUseRgminRotation(false);
     ASSERT_FALSE(dimer.usesRgminRotation());
-#endif
     gpr::Coord R, orient, G01, f_rot, orient_new;
     quadraticFixture(R, orient, G01);
     dimer.rotateForce(G01, orient, f_rot);
@@ -193,8 +187,6 @@ TEST(RgDimerRotationTest, InTreeGoldenQuadraticOneStep)
     EXPECT_NEAR(orient_new(0, 1), kInTreeOrientY, kInTreeTol);
     EXPECT_NEAR(curv, kInTreeCurv, kInTreeTol);
 }
-
-#ifdef USE_RGMIN
 
 TEST(RgDimerRotationTest, RgGoldenQuadraticEigenpair)
 {
@@ -520,12 +512,3 @@ TEST(RgDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
         EXPECT_LT(residual, 1e-6);
     }
 }
-
-#else
-
-TEST(RgDimerRotationTest, RgRequiresRgmin)
-{
-    GTEST_SKIP();
-}
-
-#endif

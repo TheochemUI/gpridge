@@ -1,7 +1,7 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 24
-@doc "C API constant `GPR_C_ABI_MINOR`, value 24." GPR_C_ABI_MINOR
+const GPR_C_ABI_MINOR = 25
+@doc "C API constant `GPR_C_ABI_MINOR`, value 25." GPR_C_ABI_MINOR
 
 # Status codes
 """C API constant `GPR_SUCCESS`, value 0."""
@@ -1567,8 +1567,8 @@ model_type(model::Model) =
 """
     model_fit_iterations(model)
 
-Optimizer iterations of the last train: with rgmin the SCG steps plus the
-L-BFGS fallback steps, with the builtin SCG the SCG steps only.
+Optimizer iterations of the last train: rgmin's SCG steps plus the L-BFGS
+fallback steps that finish a stalled rgmin SCG fit.
 """
 model_fit_iterations(model::Model) =
     Int(ccall((:gpr_model_fit_iterations, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
@@ -1585,9 +1585,12 @@ function model_fit_restarts(model::Model)
 end
 
 """
-Why the last train stopped, as a static string. "tolerances", "gradient",
-"budget" or "numerical" after SCG; "budget" or "library" after another
-optimiser; "unset" before any train has run; "missing" for a NULL handle.
+Why the last train stopped, as a static string. "budget" when an rgmin fit
+exhausts its iteration budget, "library" when it does not, "restored scg
+point" when a rejected L-BFGS fallback restores the SCG point, "wall-clock
+limit" when the wall is already spent, "non-finite marginal likelihood" when
+a failed fit keeps a non-finite input marginal likelihood, "unset" before any
+train has run, "missing" for a NULL handle.
 """
 model_fit_stop_reason(model::Model) =
     unsafe_string(ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))
@@ -2124,6 +2127,7 @@ function _consume_neb(path::Ptr{Cvoid}, n_coords::Int)
             dimer_oracle_calls=Int(filled.dimer_oracle_calls),
             mmf_bursts=Int(filled.mmf_bursts),
             n_certificate_calls=Int(filled.n_certificate_calls),
+            prior_observations=Int(filled.prior_observations),
             index=Int(filled.index),
             certified=filled.certified != 0,
             outer_iterations=res_iters,

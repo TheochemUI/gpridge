@@ -396,6 +396,7 @@ integer(c_long) :: mmf_bursts = 0
 integer(c_int) :: certified = 0
 integer(c_int) :: index = 0
 integer(c_long) :: n_certificate_calls = 0
+integer(c_int) :: prior_observations = 0
 #+end_src
 
 ** ~DerivativeOptions~
@@ -937,7 +938,7 @@ subroutine gpmodel_prediction_factors(self, R_query, n_coords, energy, scale, me
 
 *** ~%fit_iterations~
 
-Optimizer iterations the last train ran, or -1 if missing. With rgmin the count is the SCG steps plus the L-BFGS fallback steps; with the builtin SCG it is the SCG steps only.
+Optimizer iterations the last train ran, or -1 if missing. The count is rgmin's SCG steps plus the L-BFGS fallback steps that finish a stalled rgmin SCG fit.
 
 #+begin_src fortran :eval no :why declaration-listing
 function gpmodel_fit_iterations(self) result(iters)
@@ -958,7 +959,7 @@ subroutine gpmodel_fit_restarts(self, restarts, ierr)
 
 *** ~%fit_stop_reason~
 
-Why the last train stopped ("tolerances", "gradient", "budget", ...).
+Why the last train stopped: "budget" when an rgmin fit exhausts its iteration budget, "library" when it does not, "restored scg point" when a rejected L-BFGS fallback restores the SCG point, "wall-clock limit" when the wall is already spent, "non-finite marginal likelihood" when a failed fit keeps a non-finite input marginal likelihood, "unset" before any train, and "missing" for a NULL handle.
 
 #+begin_src fortran :eval no :why declaration-listing
 function gpmodel_fit_stop_reason(self) result(reason)
@@ -2942,7 +2943,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 24 |
+| ~GPR_C_ABI_MINOR~ | 25 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

@@ -16,6 +16,7 @@ For a first run, follow the :doc:`gprn tutorial </tutorials/gprn_lj_pentamer>` o
    cli_reference_gprn
    cli_reference_gprd
    atomic_environments
+   environment_types
    training_products
    configuration
 #+end_export

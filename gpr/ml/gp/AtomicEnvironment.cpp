@@ -465,7 +465,6 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
 #endif
                 {
                     optimizer.setAlgorithmSettings(settings);
-#ifdef USE_RGMIN
                     if constexpr (std::is_same_v<Optimizer,
                                                  funcmin::RgminOpt>) {
                         optimizer.setBox({}, {});
@@ -474,7 +473,6 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
                         optimizer.setInitialLogMoveWholeSession(
                             rgmin_initial_log_move_whole_session_);
                     }
-#endif
                     optimizer.optimize(
                         observations.R, indices, unused_targets,
                         atomic_environment_parameters_,

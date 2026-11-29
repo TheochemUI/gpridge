@@ -15,7 +15,7 @@ where the claims end.
 
 *Status:* implemented in =gprn=. =gprd= has the force-stop and index
 certificates (=--force-stop-certificate=) and no IRC walk. The endpoint
-walk needs a build with rgmin (=-Duse_rgmin=enabled=, the default).
+walk is part of every build, because rgmin is required.
 
 * Three claims, three checks
 
@@ -196,7 +196,7 @@ Labels, as the log prints them:
 | =ambiguous= | A walk end still has a negative mode. |
 | =unresolved= | The walk's wall clock (=--max-wall-seconds=) ran out before it finished. |
 | =not applicable= | Neither the graph test nor the ball test separates the endpoints. |
-| =unavailable= | No walk was produced: the build has no rgmin, an endpoint did not relax, the saddle has no resolved negative curvature, or an oracle call failed. |
+| =unavailable= | No walk was produced: an endpoint did not relax, the saddle has no resolved negative curvature, or an oracle call failed. |
 | =skipped= | =--irc-certificate false=. |
 
 * How the verdict is assembled

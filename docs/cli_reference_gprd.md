@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp`.
 It reads one CON geometry with `--pos`.
-The page lists 145 options.
+The page lists 147 options.
 
 ## Build and invoke
 
@@ -53,6 +53,8 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | --- | --- | --- | --- |
 | `--gp-seed-con-forces <BOOL>` | bool | `false` | Seed training from a finite energy and a complete force section already stored in the input CON. Default false: the oracle evaluates that geometry, which is what a geometry-only CON does. |
 | `--gp-seed-archive <DIR>` | path | unset | Readcon-db archive whose rows (raw energies, as a band writes them) seed the dimer's training set. |
+| `--gp-init <FILE>` | path | unset | Load a trained GP from this gp-state.npz before the search; its rows are prior data, not oracle calls. |
+| `--restart <DIR>` | path | unset | Load gp-state.npz from a previous run directory, or the gp-state.npz beside a previous output file. |
 | `--gp-seed-noise <POLICY>` | string | `destination` | destination\|archive: likelihood noise for the seeded GP. |
 | `--gp-fit-only <REPORT>` | path | unset | Fit seeded observations without oracle calls and write a JSON report. |
 | `--gp-fit-warm-start` | flag | off | fit-only: start from the checked archived kernel. |
@@ -78,7 +80,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--dimer-imspe-soft-threshold <TH>` | float | `0.0` | Soft IMSPE threshold of the variance gate. When positive and the gate would call the oracle, the dimer scores the query by the force-specific IMSPE over its ring buffer of recent queries and uses the GP mean instead of an oracle call when the score is below this value. 0 leaves the soft gate disabled. |
 | `--dimer-imspe-history-size <SZ>` | int | `-1` | Size of the ring buffer of recent EMD-filtered queries over which the IMSPE soft-skip score is computed. A negative value keeps the dimer default of 16. A smaller buffer scores faster and less stably; a larger one covers more of the search neighbourhood at a higher cost. |
 | `--dimer-pre-oracle-emd-near-skip [<BOOL>]` | bool | `false` | Use the GP mean for midpoint candidates inside the EMD admission reject band instead of an accurate oracle call whose row cannot enter the observation set. The final convergence certificate still calls the accurate potential when the GP midpoint satisfies the force threshold. |
-| `--dimer-rgmin-translation <BOOL>` | bool | `true` | Take the dimer translation step from a bounded rgmin session (default true when rgmin is linked). |
+| `--dimer-rgmin-translation <BOOL>` | bool | `true` | Take the dimer translation step from a bounded rgmin session. |
 | `--dimer-hssvd-analytic-curvature [<BOOL>]` | bool | unset | Use analytic GP curvature in the dimer independently of the covariance solver. Unset follows `--gp-hssvd`. |
 | `--eval-image1-each-phase <BOOL>` | bool | unset | Evaluate image 1 of the dimer on the oracle in every phase, which gives a companion force observation that constrains the learned curvature. Unset: true when `--gp-hssvd` is true, otherwise the dimer's own default of false. |
 | `--convergence-force-norm <NORM>` | string | `auto` | Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. |
@@ -137,13 +139,13 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--uncertainty-mode <MODE>` | string | `map` | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
-| `--hyperparameter-mode <MODE>` | string | unset | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. A build that links rgmin also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure. |
+| `--hyperparameter-mode <MODE>` | string | unset | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. Also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure. |
 | `--hyperparameter-objective <OBJ>` | string | `nlml` | One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset. |
 | `--variance-accept-tau <TAU>` | float | `0.0` | Absolute variance-acceptance threshold. |
 | `--variance-accept-tau-relative <TAU>` | float | `-1.0` | Relative variance-acceptance threshold; negative keeps the OCINEBConfig default. |
 | `--theta-shift-skip-tol <TOL>` | float | `0.0` | Skip a hyperparameter refit when the shift is below this tolerance. |
 | `--theta-shift-skip-auto [<BOOL>]` | bool | `false` | Derive the skip tolerance automatically instead of using `--theta-shift-skip-tol`. |
-| `--gp-map-warm-start [<BOOL>]` | bool | `false` | Transplant the previous MAP fit's curvature record into the next fit (taken when it describes the new objective); false opens each fit afresh at the previous optimum. Present only when built with `use_rgmin` enabled. |
+| `--gp-map-warm-start [<BOOL>]` | bool | `false` | Transplant the previous MAP fit's curvature record into the next fit (taken when it describes the new objective); false opens each fit afresh at the previous optimum. |
 | `--gp-anneal-stage [<BOOL>]` | bool | `false` | Anneal box-ensemble stage before the local hyperparameter fit. |
 | `--gp-anneal-budget <N>` | int | `0` | Work units of the anneal stage (0 = what the last local fit spent). |
 | `--gp-anneal-replicas <N>` | int | `4` | Chains of the anneal stage (4). |

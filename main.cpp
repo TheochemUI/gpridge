@@ -28,6 +28,7 @@
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/auxiliary/ReactiveAtomTypes.h"
+#include "gpr/auxiliary/Sha256.h"
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
@@ -44,6 +45,7 @@
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
 #include "managers/io/FileManager.h"
+#include "managers/io/GpState.h"
 #include "managers/io/ReadConLoader.h"
 #include "managers/io/SeedKernel.h"
 // rgpot's Fortran 2018 kernel carries the CuH2Pot name under
@@ -237,6 +239,17 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer,
 // Generic .con path (via readcon-core)
 // ---------------------------------------------------------------------------
 
+struct DimerSeedReport {
+    bool seeded = false;
+    std::string file;
+    std::string hash;
+    int prior = 0;
+    std::string state_dir;
+};
+
+DimerSeedReport dimer_seed;
+bool gp_state_write_failed = false;
+
 #ifdef USE_READCON
 void setUpProblemFromCon(
     const char* con_file, const char* config_file, const char* orient_file,
@@ -245,7 +258,8 @@ void setUpProblemFromCon(
     const char* seed_archive_dir = nullptr,
     const char* environment_types_path = nullptr, bool check_gradient = false,
     bool gp_nonperiodic = false, const char* curvature_mode = nullptr,
-    int report_level_override = -1, bool seed_con_forces = false)
+    int report_level_override = -1, bool seed_con_forces = false,
+    const char* gp_state_path = nullptr)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -492,6 +506,17 @@ void setUpProblemFromCon(
         }
     }
 
+    if (gp_state_path && *gp_state_path) {
+        const auto state = gpr::io::loadTrainedGpState(gp_state_path);
+        gpr::io::refuseNonFiniteSeedRows(state.observations, R_init.cols());
+        const Eigen::Index first = init_observations.R.rows();
+        init_observations.append(state.observations);
+        dimer_seed.prior = static_cast<int>(init_observations.R.rows() - first);
+        dimer_seed.seeded = true;
+        dimer_seed.file = gp_state_path;
+        dimer_seed.hash = gpr::sha256File(gp_state_path);
+    }
+
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
                             orient, atoms_config);
 }
@@ -525,6 +550,8 @@ struct CliArgs {
     // corpus directory from the --pos file's directory.
     std::string gp_observation_archive = "auto";
     std::string gp_seed_archive;                // --gp-seed-archive <dir>
+    std::string gp_init;                        // --gp-init <gp-state.npz>
+    std::string restart;                        // --restart <dir>
     std::string gp_population_prior;            // --gp-population-prior <file>
     std::string gp_seed_noise = "destination";  // --gp-seed-noise
     std::string gp_fit_only;
@@ -692,11 +719,7 @@ struct CliArgs {
         -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
     bool dimer_pre_oracle_emd_near_skip =
         false;  // --dimer-pre-oracle-emd-near-skip [true|false]
-#ifdef USE_RGMIN
     bool dimer_rgmin_translation = true;  // --dimer-rgmin-translation
-#else
-    bool dimer_rgmin_translation = false;
-#endif
     int dimer_hssvd_analytic_curvature =
         -1;  // --dimer-hssvd-analytic-curvature [true|false]
     // FPS-EMD is a hyperparameter subset (Goswami & Jonsson,
@@ -1040,6 +1063,21 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.gp_seed_archive = std::string(value);
                    }));
+    parser.add(Option("--gp-init")
+                   .argName("FILE")
+                   .help("load a trained GP from this gp-state.npz before "
+                         "the search; its rows are prior data, not oracle "
+                         "calls")
+                   .handler([&](std::string_view value) {
+                       args.gp_init = std::string(value);
+                   }));
+    parser.add(Option("--restart")
+                   .argName("DIR")
+                   .help("load gp-state.npz from a previous run directory, "
+                         "or the gp-state.npz beside a previous output file")
+                   .handler([&](std::string_view value) {
+                       args.restart = std::string(value);
+                   }));
     parser.add(
         Option("--gp-seed-noise")
             .argName("POLICY")
@@ -1290,9 +1328,9 @@ CliArgs parseCli(int argc, char** argv)
         Option("--hyperparameter-mode")
             .argName("MODE")
             .help("hyperparameter-mode "
-                  "scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> (rgmin needs a "
-                  "build that links it; methods: lbfgs bfgs sr1 sr2 steepest "
-                  "adam bb fire fire2 dogleg and the NLCG family)")
+                  "scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> (methods: "
+                  "lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg "
+                  "and the NLCG family)")
             .handler([&](std::string_view value) {
                 args.hyperparameter_mode = value;
             }));
@@ -1351,7 +1389,6 @@ CliArgs parseCli(int argc, char** argv)
                                "--scalapack-nprow requires a non-negative "
                                "integer");
                    }));
-#ifdef USE_RGMIN
     parser.add(Option("--gp-map-warm-start")
                    .argName("[BOOL]")
                    .help("transplant the previous MAP fit's curvature record "
@@ -1362,7 +1399,6 @@ CliArgs parseCli(int argc, char** argv)
                        args.gp_map_warm_start =
                            !v || parseCliBool("--gp-map-warm-start", *v);
                    }));
-#endif
     parser.add(Option("--gp-anneal-stage")
                    .argName("[BOOL]")
                    .help("anneal box-ensemble stage before the local "
@@ -1431,7 +1467,7 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--dimer-rgmin-translation")
                    .argName("BOOL")
                    .help("take the dimer translation step from a bounded rgmin "
-                         "session (default true when rgmin is linked)")
+                         "session (default true)")
                    .handler([&](std::string_view value) {
                        args.dimer_rgmin_translation =
                            parseCliBool("--dimer-rgmin-translation", value);
@@ -1860,6 +1896,12 @@ CliArgs parseCli(int argc, char** argv)
                         ? "vibrational"
                         : "full";
             }
+            // [run].gp_init is the same seed gprn copies. A --gp-init flag
+            // was already stored and wins over the file.
+            if (args.gp_init.empty()) {
+                const auto stored = message.reader().getGpInit();
+                if (stored.size() > 0) args.gp_init = stored.cStr();
+            }
         } catch (const std::exception& error) {
             std::cerr << "--config " << args.config_file << ": " << error.what()
                       << "\n";
@@ -1901,7 +1943,6 @@ CliArgs parseCli(int argc, char** argv)
     return args;
 }
 
-#ifdef USE_RGMIN
 // Argv only. The library type is xts::optimize::Method.
 static bool rgminMethodFromArg(std::string_view name, rgmin_method_t& out)
 {
@@ -1979,7 +2020,6 @@ static bool rgminMethodFromArg(std::string_view name, rgmin_method_t& out)
     }
     return false;
 }
-#endif
 
 void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
@@ -1994,7 +2034,6 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
     } else if (cli.hyperparameter_mode == "inla") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::INLA);
-#ifdef USE_RGMIN
     } else if (cli.hyperparameter_mode == "rgmin_scg") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::RGMIN_SCG);
@@ -2008,7 +2047,6 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.getGPRModel()->setRgminMethod(m);
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::RGMIN_OPT);
-#endif
     } else {
         throw std::invalid_argument("unknown --hyperparameter-mode value: " +
                                     cli.hyperparameter_mode);
@@ -2173,9 +2211,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setRgminInitialLogMove(cli.gp_initial_log_move);
     gp->setRgminInitialLogMoveWholeSession(
         cli.gp_initial_log_move_whole_session);
-#ifdef USE_RGMIN
     gp->setRgminWarmStart(cli.gp_map_warm_start);
-#endif
     if (cli.scalapack_block_size > 0)
         gp->setScalapackBlockSize(cli.scalapack_block_size);
     if (cli.scalapack_nprow > 0) gp->setScalapackNprow(cli.scalapack_nprow);
@@ -2639,8 +2675,7 @@ long certificateCalls(const Eigen::VectorXd& reported_midpoint)
                : 0;
 }
 
-void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
-                       bool index_certified)
+void reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified)
 {
     // Final saddle estimate in a parseable block so single-ended campaigns
     // can align it against a reference geometry (IRA) without re-deriving
@@ -2660,6 +2695,49 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
             std::cout, atomic_dimer.getFinalEnergy() + zero,
             atomic_dimer.getConverged() && index_certified, zero);
         std::cout << "Oracle calls (dimer total): " << oracle_calls << "\n";
+        std::cout << "Seeded: " << (dimer_seed.seeded ? "yes" : "no") << "\n";
+        if (dimer_seed.seeded) {
+            std::cout << "Seed file: " << dimer_seed.file << "\n";
+            std::cout << "Seed sha256: " << dimer_seed.hash << "\n";
+        }
+        std::cout << "Prior observations: " << dimer_seed.prior << "\n";
+        if (!dimer_seed.state_dir.empty())
+            if (auto* model = atomic_dimer.getGPRModel()) {
+                try {
+                    gpr::Observation trained;
+                    trained.R =
+                        atomic_dimer
+                            .getMidPointCoordForAllObservationPointsRef();
+                    trained.E =
+                        atomic_dimer.getEnergyForAllObservationPointsRef();
+                    // The search stores energies relative to its first oracle
+                    // call. The file keeps the absolute oracle energies, the
+                    // same shift the band harvester adds back.
+                    if (zero != 0.0) trained.E.array() += zero;
+                    trained.G =
+                        atomic_dimer.getGradientForAllObservationPointsRef();
+                    const auto path = dimer_seed.state_dir + "/gp-state.npz";
+                    gpr::io::saveTrainedGpState(path, *model, trained,
+                                                model->getAtomsConfig());
+                    std::ofstream provenance(dimer_seed.state_dir +
+                                             "/seed-provenance.txt");
+                    provenance
+                        << "seeded: " << (dimer_seed.seeded ? "yes" : "no")
+                        << "\n";
+                    if (dimer_seed.seeded) {
+                        provenance << "seed_file: " << dimer_seed.file << "\n";
+                        provenance << "seed_sha256: " << dimer_seed.hash
+                                   << "\n";
+                    }
+                    provenance << "prior_observations: " << dimer_seed.prior
+                               << "\n";
+                } catch (const std::exception& error) {
+                    gp_state_write_failed = true;
+                    std::cerr
+                        << "could not write gp-state.npz: " << error.what()
+                        << '\n';
+                }
+            }
         gpr::optim::writeSecantCurvatureCounts(std::cout,
                                                atomic_dimer.secantCounts());
         if (atomic_dimer.getRelaxationTerminationReason() ==
@@ -3653,6 +3731,7 @@ static int runGprd(int argc, char** argv)
 
     gpr::MpiLifetime mpi_lifetime(argc, argv);
     pot::resetOracleEvaluations();
+    gp_state_write_failed = false;
 
     auto cli = parseCli(argc, argv);
     gpr::linalg::configureStablePosteriorVariance(
@@ -3747,6 +3826,32 @@ static int runGprd(int argc, char** argv)
 #endif
         std::vector<int> archive_z;
         std::array<double, 9> archive_box{};
+        std::string gp_state_path;
+        dimer_seed.state_dir = gpr::io::outputDirectory(cli.pos_file);
+        try {
+            if (!cli.gp_init.empty() || !cli.restart.empty()) {
+                std::string from_init;
+                std::string from_restart;
+                if (!cli.gp_init.empty())
+                    from_init = gpr::io::resolveGpStatePath(cli.gp_init, false);
+                if (!cli.restart.empty())
+                    from_restart =
+                        gpr::io::resolveGpStatePath(cli.restart, true);
+                if (!from_init.empty() && !from_restart.empty() &&
+                    std::filesystem::canonical(from_init) !=
+                        std::filesystem::canonical(from_restart)) {
+                    std::cerr << "--gp-init and --restart name different GP "
+                                 "files\n";
+                    mpi_lifetime.finalize();
+                    return 2;
+                }
+                gp_state_path = !from_init.empty() ? from_init : from_restart;
+            }
+        } catch (const std::exception& error) {
+            std::cerr << error.what() << '\n';
+            mpi_lifetime.finalize();
+            return 2;
+        }
         setUpProblemFromCon(
             cli.pos_file.c_str(), nullableCStr(cli.config_file),
             nullableCStr(cli.orient_file), atomic_dimer, parameters, &archive_z,
@@ -3754,7 +3859,8 @@ static int runGprd(int argc, char** argv)
             nullableCStr(cli.gp_environment_types), cli.gp_fit_check_gradient,
             cli.gp_nonperiodic, nullableCStr(cli.curvature_mode),
             cli.report_level_provided ? cli.report_level : -1,
-            cli.gp_seed_con_forces);
+            cli.gp_seed_con_forces,
+            gp_state_path.empty() ? nullptr : gp_state_path.c_str());
         std::copy_n(parameters.cell_dimensions.value, validation_cell.size(),
                     validation_cell.begin());
         applyGpCliOptions(cli, atomic_dimer);
@@ -3762,6 +3868,24 @@ static int runGprd(int argc, char** argv)
         const bool has_seed_kernel = applySeedKernel(
             nullableCStr(cli.gp_seed_archive), atomic_dimer,
             !cli.gp_environment_types.empty(), cli.gp_seed_noise == "archive");
+        if (dimer_seed.seeded) {
+            if (auto* model = atomic_dimer.getGPRModel()) {
+                try {
+                    if (gpr::io::applyTrainedGpState(
+                            *model,
+                            gpr::io::loadTrainedGpState(dimer_seed.file),
+                            model->getAtomsConfig(), true))
+                        atomic_dimer.preserveSeedKernel();
+                    else
+                        std::cerr << "saved GP kernel does not match this "
+                                     "search; seed observations were loaded\n";
+                } catch (const std::exception& error) {
+                    std::cerr << error.what() << '\n';
+                    mpi_lifetime.finalize();
+                    return 2;
+                }
+            }
+        }
         if (cli.gp_seed_noise == "archive" && !has_seed_kernel) {
             std::cerr << "Error: archive noise requires a compatible seed "
                          "kernel with a positive recorded variance.\n";
@@ -4027,6 +4151,8 @@ static int runGprd(int argc, char** argv)
 #endif
     }
     mpi_lifetime.finalize();
+    if (gp_state_write_failed && exit_code == EXIT_SUCCESS)
+        return EXIT_FAILURE;
     return exit_code;
 }
 

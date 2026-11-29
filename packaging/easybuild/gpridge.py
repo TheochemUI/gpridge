@@ -124,6 +124,9 @@ class EB_gpridge(MesonNinja):
             "OPENBLAS_NUM_THREADS",
         ]:
             env.setvar(variable, "1")
+        # Required here. An EasyBuild HDF5 module and the headers
+        # recorded at build time can disagree, and H5check_version
+        # then aborts the suite.
         env.setvar("HDF5_DISABLE_VERSION_CHECK", "1")
 
         self._precompile_cargo_tests()

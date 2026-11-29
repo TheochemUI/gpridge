@@ -7,15 +7,12 @@
 #include <cstdlib>
 #include <stdexcept>
 
-#ifdef USE_RGMIN
 #include "../../../gpr/ml/RgminAbi.h"
 #include "../../../gpr/ml/RgminLbfgs.h"
-#endif
 
 namespace gpr {
 namespace tests {
 
-#ifdef USE_RGMIN
 namespace {
 void rejectThrowingObjective(bool nonstandard, bool throw_after_trial)
 {
@@ -169,12 +166,6 @@ TEST(RgminAbiTest, MismatchedStampsAreRefusedWithBothNamed)
     EXPECT_NE(rejected.find("rejects the header's stamp"), std::string::npos)
         << rejected;
 }
-#else
-TEST(RgminLbfgsTest, RequiresRgAbi)
-{
-    SUCCEED();
-}
-#endif
 
 }  // namespace tests
 }  // namespace gpr

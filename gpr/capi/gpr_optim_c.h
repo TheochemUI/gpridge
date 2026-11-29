@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 24
+#define GPR_C_ABI_MINOR 25
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -254,7 +254,7 @@ int gpr_last_status(void);
 
 /** @brief Hyperparameter optimization algorithm. */
 typedef enum {
-    GPR_OPT_SCG = 0,       /**< Scaled conjugate gradient (default) */
+    GPR_OPT_SCG = 0,       /**< Scaled conjugate gradient, run by rgmin */
     GPR_OPT_FACTORIZED = 2 /**< Not implemented; gpr_model_init rejects it
                                 with GPR_ERR_INVALID_ARG. */
 } gpr_optim_alg_t;
@@ -550,9 +550,9 @@ typedef struct {
     double signal_variance;
     double noise_variance;
     int n_lengthscales;
-    /** Optimizer iterations of the fit. With rgmin this is the SCG steps plus
-     * the L-BFGS fallback steps; with the builtin SCG it is the SCG steps.
-     * After a restarted marginal-likelihood fit the count covers both passes.
+    /** Optimizer iterations of the fit: rgmin's SCG steps plus the
+     * L-BFGS fallback steps that finish a stalled rgmin SCG fit. After
+     * a restarted marginal-likelihood fit the count covers both passes.
      */
     int optimizer_iterations;
 } gpr_marginal_likelihood_report_t;
@@ -878,7 +878,8 @@ typedef enum {
     GPR_UQ_LAPLACE_SLICE = 5 /* PSIS-Laplace + INLA-Delta variance arm */
 } gpr_uncertainty_mode_t;
 
-/* Hyperparameter optimiser. Use with gpr_neb_config_t.hyperparameter_mode. */
+/* Hyperparameter optimiser. Use with gpr_neb_config_t.hyperparameter_mode.
+ * GPR_HOPT_SCG selects rgmin's scaled conjugate gradient. */
 typedef enum { GPR_HOPT_SCG = 0, GPR_HOPT_INLA = 1 } gpr_hyperparameter_mode_t;
 
 /* Hyperparameter objective. Use with gpr_neb_config_t.hyperparameter_objective.
@@ -1271,10 +1272,9 @@ void gpr_train_phase_reset(void);
 /**
  * @brief Iterations the last train ran, or -1 when the model is missing.
  *
- * With rgmin the count is the SCG steps plus the L-BFGS fallback steps that
- * finish a stalled SCG fit. With the builtin SCG it is the SCG steps only:
- * that build has no fallback. After a restarted marginal-likelihood fit this
- * sums both passes.
+ * The count is rgmin's SCG steps plus the L-BFGS fallback steps that
+ * finish a stalled rgmin SCG fit. After a restarted marginal-likelihood
+ * fit this sums both passes.
  */
 int gpr_model_fit_iterations(gpr_model_t model);
 /**
@@ -1291,8 +1291,11 @@ int gpr_model_fit_restarts(gpr_model_t model, int* out);
 /**
  * @brief Why the last train stopped, as a static string.
  *
- * "tolerances", "gradient", "budget" or "numerical" after SCG; "budget" or
- * "library" after another optimiser; "unset" before any train has run;
+ * "budget" when an rgmin fit exhausts its iteration budget, "library" when
+ * it does not. "restored scg point" when a rejected L-BFGS fallback
+ * restores the SCG point. "wall-clock limit" when the wall is already
+ * spent. "non-finite marginal likelihood" when a failed fit keeps a
+ * non-finite input marginal likelihood. "unset" before any train.
  * "missing" for a NULL handle. Never NULL. Do not free.
  */
 const char* gpr_model_fit_stop_reason(gpr_model_t model);
@@ -2832,8 +2835,8 @@ typedef struct {
     /** Probability inside the equal-tailed intervals; in (0, 1). Default
      *  0.95. */
     double credible_mass;
-    /** The saddle search stops when abs(l .* grad F) <= saddle_tolerance *
-     *  sqrt(signal variance), with grad F the gradient of the posterior mean
+    /** The saddle search stops when ||l .* grad F|| / sqrt(signal variance)
+     *  <= saddle_tolerance, with grad F the gradient of the posterior mean
      *  and l the length scales; positive. Default 1e-6. */
     double saddle_tolerance;
 } gpr_fes_rate_config_t;
@@ -2853,7 +2856,7 @@ typedef struct {
     double rate_upper;
     int samples_requested;
     int samples_accepted;
-    /** abs(l .* grad F) / sqrt(signal variance) of the posterior mean at the
+    /** ||l .* grad F|| / sqrt(signal variance) of the posterior mean at the
      *  saddle; at most saddle_tolerance. */
     double saddle_gradient_norm;
 } gpr_fes_rate_report_t;
@@ -3449,6 +3452,8 @@ typedef struct {
     long n_certificate_calls;         /**< (ABI 1.6) True oracle evaluations the
                                            certificate spent. Not part of
                                            oracle_calls_to_convergence */
+    /** (ABI 1.25) Rows loaded from a seed. Not part of oracle_calls. */
+    int prior_observations;
 } gpr_neb_report_t;
 
 /**

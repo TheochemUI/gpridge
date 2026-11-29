@@ -110,6 +110,12 @@ def main() -> int:
         # develop with the UMA-only build option, retains
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "cc16c45c7a9468d3a63ddd690628e58d092451be",
+        # cc16c45c plus the Metatomic variance fix. UmaPot still carries
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "fcc3cd4fdeb601e48b5ebe33fdaf5d3d089c9894",
+        # Merged rgpot#430 carries the Metatomic variance fix and retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "fdf862ace9d504f438132c8745a30d214d00e8bf",
         # develop with the rgconf schema and ORCACPot, retains
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "4a5a73212d650c73733c6b6751bc6d3d84675120",

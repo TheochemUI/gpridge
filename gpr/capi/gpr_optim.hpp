@@ -4,7 +4,7 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.24).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.25).
  */
 
 #ifndef GPR_OPTIM_HPP
@@ -1591,8 +1591,8 @@ public:
         return order;
     }
 
-    /// Optimizer iterations of the last train: with rgmin the SCG steps plus
-    /// the L-BFGS fallback steps, with the builtin SCG the SCG steps only.
+    /// Optimizer iterations of the last train: rgmin's SCG steps plus the
+    /// L-BFGS fallback steps that finish a stalled rgmin SCG fit.
     [[nodiscard]] int fit_iterations() const
     {
         return gpr_model_fit_iterations(handle_);
@@ -1605,6 +1605,12 @@ public:
         return out;
     }
 
+    /// Why the last train stopped: "budget" when an rgmin fit exhausts its
+    /// iteration budget, "library" when it does not, "restored scg point"
+    /// when a rejected L-BFGS fallback restores the SCG point, "wall-clock
+    /// limit" when the wall is already spent, "non-finite marginal
+    /// likelihood" when a failed fit keeps a non-finite input marginal
+    /// likelihood, "unset" before any train, and "missing" for a NULL handle.
     [[nodiscard]] std::string fit_stop_reason() const
     {
         return gpr_model_fit_stop_reason(handle_);

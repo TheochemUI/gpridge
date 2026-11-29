@@ -1,10 +1,7 @@
 # Optimizer iterations of the five-row Lennard-Jones fit at max_iter = 25: the
 # MAP fit, and the marginal-likelihood fit of a model that has taken it or of a
-# fresh one. Rgmin counts the SCG steps plus the L-BFGS fallback; the builtin
-# SCG has no fallback. The binding has no build query, but each optimizer ends
-# this fit with its own stop reason: rgmin with "library", the builtin SCG with
-# "tolerances". Any other reason fails, so neither pair is accepted for the
-# other optimizer.
+# fresh one. The count is the SCG steps plus the L-BFGS fallback. This fit
+# stops with "library".
 fit_pins <- function(stop_reason) {
   switch(
     stop_reason,
@@ -310,9 +307,9 @@ test_that("a dimer search converges to the bond maximum", {
   expect_gt(result$n_force_calls, 0)
 })
 
-test_that("ABI 1.24 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
+test_that("ABI 1.25 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 24L)
+  expect_identical(consts$GPR_C_ABI_MINOR, 25L)
   expect_identical(minimize_config_defaults()$n_initial_perturb, 4L)
   expect_null(minimize_request_max_inner_steps(5L))
   expect_error(minimize_request_max_inner_steps(0L), "max_inner_steps")
@@ -347,7 +344,7 @@ test_that("ABI 1.24 constants, HVP, support, RFF, uncertainty, certificate and m
   train_phase_reset()
   model_train(model, positions, energies, gradients)
   set_library_serial(FALSE)
-  # MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
+  # MAP pin for stop reason "library": 18.
   pins <- fit_pins(model_fit_stop_reason(model))
   expect_identical(model_fit_iterations(model), pins$map)
   expect_true(nzchar(model_fit_stop_reason(model)))
@@ -396,7 +393,7 @@ test_that("ABI 1.24 constants, HVP, support, RFF, uncertainty, certificate and m
   ml_after_train <- model_train_marginal_likelihood(
     model, positions, energies, gradients
   )
-  # Marginal-likelihood pin: rgmin "library" 28, builtin SCG "tolerances" 18.
+  # Marginal-likelihood pin for stop reason "library": 28.
   expect_identical(ml_after_train$optimizer_iterations, pins$marginal_likelihood)
   expect_identical(model_fit_iterations(model), pins$marginal_likelihood)
   expect_identical(model_fit_restarts(model), 0L)
@@ -464,8 +461,7 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
     model, positions, energies, gradients
   )
   expect_gt(report$n_lengthscales, 0L)
-  # A never-fitted model: the same marginal-likelihood pin, rgmin "library" 28,
-  # builtin SCG "tolerances" 18.
+  # A never-fitted model: the marginal-likelihood pin for "library" is 28.
   pins <- fit_pins(model_fit_stop_reason(model))
   expect_identical(report$optimizer_iterations, pins$marginal_likelihood)
   expect_identical(model_fit_iterations(model), report$optimizer_iterations)

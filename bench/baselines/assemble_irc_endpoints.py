@@ -93,7 +93,7 @@ def assemble_one(
     # the reference reactant is the reactant, so a forward barrier stays
     # the forward barrier of the same reaction.
     reference = {
-        path.name: frame.to_ase()
+        path.name: io.atoms_from_frame(frame)
         for path, frame in io.select_endpoint_frames(ref_dir / label)
     }
     if "reactant.con" not in reference:

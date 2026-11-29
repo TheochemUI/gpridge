@@ -354,11 +354,13 @@ class FESRateConfig:
 class FESRateReport:
     """Summary of the accepted posterior rate draws (`gpr_fes_rate_report_t`).
 
-    Means, sample standard deviations and equal-tailed intervals cover the
-    barrier, the prefactor and the rate. `samples_accepted` counts draws with
-    a positive barrier, a positive-definite reactant Hessian and a saddle
-    Hessian of index one. `saddle_gradient_norm` is the scaled gradient of
-    the posterior mean at the saddle.
+    Means and sample standard deviations cover the barrier, the prefactor
+    and the rate; equal-tailed intervals cover the barrier and the rate
+    only. `samples_accepted` counts draws with a positive barrier, a
+    positive-definite reactant Hessian and a saddle Hessian of index one.
+    `saddle_gradient_norm` is ||l .* grad F|| / sqrt(signal variance) of the
+    posterior mean at the saddle, the ratio the search compares against
+    `saddle_tolerance`.
     """
     struct_size: int
     barrier_mean: float
@@ -435,7 +437,8 @@ class FreeEnergySurrogate:
         """Overdamped Kramers-Langer rate from reactant_index to product_index.
 
         The saddle is the index-one stationary point of the posterior mean of
-        F on the path. Uncertainty comes from joint posterior draws of F and
+        F within one length-scale-scaled unit of the path polyline.
+        Uncertainty comes from joint posterior draws of F and
         its Hessian at the reactant and the saddle. ``diffusion`` is the
         positive diagonal of the diffusion tensor.
         """
@@ -444,9 +447,9 @@ class FreeEnergySurrogate:
 class BandEngineKind(IntEnum):
     """Inner-band stepper.
 
-    Production default is RgLbfgs when rgmin is linked, else
-    InternalLbfgs. RgFire is rgmin FIRE2. Rgsaddle is dest
-    rgsaddle when rgsaddle_library loads.
+    Production default is RgLbfgs. InternalLbfgs is the parity
+    harness. RgFire is rgmin FIRE2. Rgsaddle is rgsaddle when
+    rgsaddle_library loads.
     """
 
     InternalLbfgs = 0
@@ -719,7 +722,8 @@ ForceFn = Callable[
 returns the total energy."""
 
 # rgpot-style callable: (positions [N,3], atomic_numbers [N], cell [3,3])
-# -> (energy, forces) or 3-tuple or 4-tuple with noise RMS channels.
+# -> (energy, forces) or (energy, forces, energy_variance) or
+# (energy, forces, energy_variance, force_noise_rms).
 RgPotFn = Callable[
     [NDArray[np.float64], NDArray[np.int32], NDArray[np.float64]],
     tuple[float, NDArray[np.float64]]
@@ -727,7 +731,7 @@ RgPotFn = Callable[
     | tuple[float, NDArray[np.float64], float, float],
 ]
 """rgpot-style callable returning (energy, forces), optionally followed by
-one or two noise RMS channels."""
+energy_variance and force_noise_rms."""
 
 class PotentialWrapper:
     """Plug-in oracle wrapper.
@@ -770,7 +774,7 @@ class NoiseFloorReport:
     certified: bool
 
 class RgpotGPSurface:
-    """Trained GPRidge posterior mean implementing rgpot::PotentialBase."""
+    """Trained GPRidge posterior mean; prefer ``GaussianProcess.as_rgpot``."""
 
     def __init__(self, model: GaussianProcessRegression) -> None: ...
     def _reset_model(self, model: GaussianProcessRegression) -> None: ...
@@ -789,8 +793,8 @@ class RgpotGPSurface:
         """Evaluate the rgpot surface and return energy, forces and variance."""
         ...
     def surface_epoch(self) -> int:
-        """surfaceEpoch() is the model's factor epoch so a host cache key cannot
-        reuse a stale PES.
+        """surface_epoch is epoch_base_ plus the factor delta (factorEpoch() -
+        base_factor_epoch_), so a host cache key cannot reuse a stale PES.
         """
         ...
 
@@ -1312,8 +1316,8 @@ class GaussianProcessRegression:
         """Number of kernel lengthscale parameters."""
         ...
     def fit_iterations(self) -> int:
-        """Optimizer iterations the last fit ran: with rgmin the SCG steps plus
-        the L-BFGS fallback steps, with the builtin SCG the SCG steps. After a
+        """Optimizer iterations the last fit ran: rgmin's SCG steps plus the
+        L-BFGS fallback steps that finish a stalled rgmin SCG fit. After a
         restarted marginal-likelihood fit the count covers both passes.
         """
         ...
@@ -1323,8 +1327,8 @@ class GaussianProcessRegression:
         """
         ...
     def fit_stop_reason(self) -> str:
-        """Why the last fit stopped (tolerances, gradient, budget, numerical,
-        library, or unset).
+        """Why the last fit stopped: budget, library, restored scg point,
+        wall-clock limit, non-finite marginal likelihood, or unset.
         """
         ...
     def predict_hessian(
@@ -1715,6 +1719,10 @@ class GPNEBResult:
         """All oracle evaluations. They cover the endpoints, the initial design, the
         outer iterations and the validation, which includes the index
         certificate."""
+        ...
+    @property
+    def prior_observations(self) -> int:
+        """Rows loaded from a seed. They are not included in ``oracle_calls``."""
         ...
     @property
     def oracle_calls_endpoints(self) -> int:
@@ -2121,9 +2129,11 @@ def neb_search_local(
     box: NDArray[np.float64] | None = None,
     config: GPNEBConfig | None = None,
     local_config: LocalBandConfig | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> GPNEBResult:
     """Run gpr_neb_search_local with optional atoms_config, box, config, and
-    LocalBandConfig.
+    LocalBandConfig. ``gp`` and ``init_data`` seed the search.
     """
     ...
 def neb_search_local_potential(
@@ -2148,9 +2158,12 @@ def neb_search_periodic(
     box: NDArray[np.float64] | None = None,
     periodic_config: PeriodicBandConfig | None = None,
     local_config: LocalBandConfig | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> GPNEBResult:
     """Run gpr_neb_search_periodic with optional atoms_config, box,
-    PeriodicBandConfig, and LocalBandConfig.
+    PeriodicBandConfig, and LocalBandConfig. ``gp`` and ``init_data`` seed
+    the search.
     """
     ...
 def neb_search_periodic_potential(
@@ -2175,10 +2188,13 @@ def gp_neb(
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
     policy: object | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> GPNEBResult:
     """Run the gpr::neb::gpNEB driver. Config uses GPNEBConfig field
     initializers, not the gprn CLI defaults. ``policy`` is a training
-    policy, or None for the engine's own decisions."""
+    policy, or None for the engine's own decisions. ``gp`` and
+    ``init_data`` seed the search."""
     ...
 
 def run_ocineb(
@@ -2191,6 +2207,8 @@ def run_ocineb(
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
     policy: object | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> OCINEBResult:
     """Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF dimer burst.
     ``policy`` is a training policy, or None for the engine's own decisions."""
@@ -2514,6 +2532,10 @@ class MinimizationResult:
         """The `oracle_calls` member of `MinimizationResult`."""
         ...
     @property
+    def prior_observations(self) -> int:
+        """Rows supplied by the caller. They are not included in oracle_calls."""
+        ...
+    @property
     def total_iterations(self) -> int:
         """Inner surrogate steps taken across outer cycles."""
         ...
@@ -2602,9 +2624,29 @@ def gp_minimize(
     atoms_config: AtomsConfiguration,
     config: MinimizationConfig = ...,
     policy: object | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> MinimizationResult:
     """Run GP-accelerated geometry minimization. ``policy`` is a training
-    policy, or None for the engine's own decisions."""
+    policy, or None for the engine's own decisions. ``gp`` and ``init_data``
+    are prior observations and are not counted as oracle calls."""
+    ...
+
+def save_gp_state(
+    path: str,
+    gp: GaussianProcessRegression,
+    observations: Observation,
+    atoms: AtomsConfiguration,
+) -> None:
+    """Write a trained GP to ``gp-state.npz``."""
+    ...
+
+def load_gp_observations(path: str) -> Observation:
+    """Read the observation rows of a ``gp-state.npz`` file."""
+    ...
+
+def apply_saved_gp_state(gp: GaussianProcessRegression, path: str) -> None:
+    """Install the fitted kernel of a ``gp-state.npz`` onto an initialized model."""
     ...
 
 def train_phase_reset() -> None:

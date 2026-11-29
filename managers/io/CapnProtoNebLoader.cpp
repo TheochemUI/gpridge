@@ -648,6 +648,8 @@ void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
         neb.getIrcSaddleHessian() == gpr::schema::IrcSaddleHessian::MODEL
             ? "model"
             : "measured";
+    if (params.getGpInit().size() > 0)
+        driver.gp_init = params.getGpInit().cStr();
     driver.vibrational_stencil =
         neb.getVibrationalStencil() ==
                 gpr::schema::VibrationalStencil::VIBRATIONAL

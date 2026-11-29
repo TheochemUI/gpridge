@@ -5,8 +5,10 @@
 
 The docstring is the string argument of ``.def`` / ``.def_prop_*``. Dict-key
 literals inside the callback are not part of it. ``--check`` fails when a
-stub docstring still contains that concatenation, or still says a kernel mean
-is taken at the training points after the binding started requiring ``x``.
+stub docstring still contains that concatenation, still says a kernel mean
+is taken at the training points after the binding started requiring ``x``,
+or keeps the stale-PES cache-key sentence with any wording other than the
+binding's.
 """
 
 from __future__ import annotations
@@ -253,7 +255,13 @@ def _stale(cpp_doc: str, pyi_doc: str, keys: list[str]) -> bool:
     if joined and joined in compact:
         return True
     training = "at the training points or at explicit points"
-    return training in pyi_doc and training not in cpp_doc
+    if training in pyi_doc and training not in cpp_doc:
+        return True
+    # The binding and the stub share this sentence only when the stub is
+    # meant to be that binding text. A paraphrase (the old factor-epoch
+    # claim) must fail --check.
+    cache_key = "cannot reuse a stale PES"
+    return cache_key in cpp_doc or cache_key in pyi_doc
 
 
 def sync(write: bool) -> list[str]:

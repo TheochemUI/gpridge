@@ -1,0 +1,13 @@
+{
+  "journaled_sessions": 1440,
+  "abba_blocks": 360,
+  "unjournaled_attempt": "00046",
+  "unjournaled_attempt_in_statistics": false,
+  "null_band_energy_count": 1,
+  "null_band_energy_by_arm": {
+    "mean/sr1": 1
+  },
+  "null_band_energy_by_cell": {
+    "01_hcn": 1
+  }
+}

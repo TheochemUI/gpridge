@@ -7,6 +7,7 @@
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <new>
@@ -20,7 +21,7 @@
 #include "gpr/bo/StationaryKernel.h"
 #include "gpr/linalg/Backend.h"
 #include "gpr/ml/LaplaceINLA.h"
-#include "gpr/ml/MapLBFGS.h"
+#include "gpr/ml/RgminOpt.h"
 #include "gpr/ml/laplace/PsisLaplace.h"
 
 namespace gpr::bo {
@@ -1218,6 +1219,7 @@ public:
         int trial_count = 0;
         int failed_trials = 0;
         std::string first_failure;
+        std::exception_ptr escaped_trial;
         NumericalFuncminObjective objective([&](const Eigen::VectorXd& trial) {
             const int trial_index = trial_count++;
             try {
@@ -1243,6 +1245,12 @@ public:
                     first_failure = error.what();
                 }
                 return std::numeric_limits<double>::infinity();
+            } catch (...) {
+                // rgmin records a callback exception as a failed fit. The
+                // caller still needs the original exception: bad_alloc,
+                // length_error and runtime_error keep their C status.
+                escaped_trial = std::current_exception();
+                throw;
             }
         });
         gpr::ScgOptimizationSettings settings;
@@ -1255,11 +1263,16 @@ public:
         objective_config.prior_weight = Eigen::VectorXd::Zero(parameter_count);
         objective_config.parameter_lower = parameter_lower;
         objective_config.parameter_upper = parameter_upper;
-        funcmin::MapLBFGS optimizer;
+        funcmin::RgminOpt optimizer;
+        optimizer.setMethod(RGMIN_LBFGS);
+        // Zero leaves the first step to the solver. The previous
+        // in-tree L-BFGS had no opening-step cap.
+        optimizer.setInitialLogMove(0.0);
         optimizer.setAlgorithmSettings(settings);
         optimizer.optimize(points, Eigen::VectorXd{}, values, parameters,
                            &NumericalFuncminObjective::evaluate, objective, 0.0,
                            Eigen::VectorXd{}, &objective_config);
+        if (escaped_trial) std::rethrow_exception(escaped_trial);
         last_failed_trials_ = failed_trials;
         if (trial_count > 0 && failed_trials == trial_count) {
             throw BayesianQuadratureInferenceError(

@@ -23,7 +23,7 @@ namespace detail {
 /// activeGpRgsaddleSurface). rgmin trial interiors go through
 /// GlobalLBFGSObjective::stepPositions so geodesic / inactive-image
 /// / min-distance retraction stay on the host. Production gpNEB is
-/// RgLbfgsEngine when USE_RGMIN; this engine is opt-in and does
+/// RgLbfgsEngine; this engine is opt-in and does
 /// not need rgmin.
 class RgsaddleBandEngine final : public BandRelaxationEngine {
 public:

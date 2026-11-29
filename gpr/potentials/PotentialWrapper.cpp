@@ -112,10 +112,11 @@ struct OwnedRgpot {
                 for (std::size_t r = 0; r < 3; ++r)
                     for (std::size_t c = 0; c < 3; ++c)
                         cell[r][c] = in.box[3 * r + c];
-            auto [energy, forces, noise] = (*potential)(positions, types, cell);
+            auto [energy, forces, variance] =
+                (*potential)(positions, types, cell);
             auto& out = batch.out[b];
             out.energy = energy;
-            out.variance = noise;
+            out.variance = variance;
             if (out.F)
                 for (std::size_t a = 0; a < in.nAtoms; ++a)
                     for (std::size_t d = 0; d < 3; ++d)

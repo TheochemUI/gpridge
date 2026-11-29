@@ -1821,8 +1821,8 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         prepared.force_kernel_residual_dot_sum, directions);
     // The stored pairs are the same curvature, kept so a non-finite
     // descriptor gradient can refuse the block. The search pins were
-    // measured with this directional contraction: folding the pairs
-    // changes the sum and the builtin-SCG escape counts.
+    // measured with this directional contraction, so folding the pairs
+    // changes the sum those pins recorded.
     for (Eigen::Index column = 0; column < directions.cols(); ++column) {
         EigenMatrix HJ_direction;
         const Eigen::VectorXd direction = directions.col(column);

@@ -6,21 +6,23 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <functional>
+#include <iostream>
 #include <limits>
 #include <random>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/optimization/GPMinimizer.h"
-#ifdef USE_RGMIN
 #include "../../../gpr/optimization/RgminStep.h"
-#endif
 #include "../../../gpr/optimization/SecantCurvature.h"
 #include "../../../gpr/optimization/SecantHessian.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
+#include "../../../managers/io/GpState.h"
 
 namespace {
 
@@ -37,6 +39,79 @@ auto harmonic_oracle =
     }
     return {E, G};
 };
+
+TEST(GPMinimizerTest, SeededStartIsNotAnOracleCall)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 2);
+    atoms_config.atoms_mov.type.setConstant(0);
+    atoms_config.pairtype.resize(1, 1);
+    atoms_config.pairtype(0, 0) = 0;
+    atoms_config.n_pt = 1;
+
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 0;
+    config.n_initial_perturb = 0;
+    config.verbose = false;
+    const auto cold =
+        gpr::optim::gp_minimize(harmonic_oracle, x_init, atoms_config, config);
+    EXPECT_EQ(cold.oracle_calls, 1);
+    EXPECT_EQ(cold.prior_observations, 0);
+
+    gpr::Observation seed;
+    seed.R.resize(1, 6);
+    seed.R.row(0) = x_init.transpose();
+    seed.E.resize(1, 1);
+    seed.E(0, 0) = cold.e_final;
+    seed.G.resize(1, 6);
+    seed.G.row(0) = cold.g_final.transpose();
+    const auto warm = gpr::optim::gp_minimize(
+        harmonic_oracle, x_init, atoms_config, config, nullptr, &seed);
+    EXPECT_EQ(warm.oracle_calls, 0);
+    EXPECT_EQ(warm.prior_observations, 1);
+    EXPECT_EQ(warm.e_final, cold.e_final);
+    EXPECT_EQ(warm.g_final, cold.g_final);
+}
+
+TEST(GPMinimizerTest, MismatchedKernelWarnsAndKeepsSeedRows)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.2, 0.0, 0.0, 1.4, 0.0, 0.0;
+    const auto atoms = pairConfiguration();
+    gpr::io::TrainedGpState state;
+    state.observations.R.resize(1, 6);
+    state.observations.R.row(0) = x_init.transpose();
+    state.observations.E.resize(1, 1);
+    state.observations.E(0, 0) = 1.0;
+    state.observations.G.resize(1, 6);
+    state.observations.G.setConstant(0.2);
+    state.has_pair_kernel = true;
+    state.kernel_text = "not-a-kernel\n";
+
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 1;
+    config.n_initial_perturb = 0;
+    config.verbose = false;
+    config.max_oracle_calls = 3;
+
+    std::stringstream captured;
+    std::streambuf* previous = std::cerr.rdbuf(captured.rdbuf());
+    gpr::optim::MinimizationResult result;
+    try {
+        result = gpr::optim::gp_minimize(harmonic_oracle, x_init, atoms, config,
+                                         nullptr, nullptr, &state);
+    } catch (...) {
+        std::cerr.rdbuf(previous);
+        throw;
+    }
+    std::cerr.rdbuf(previous);
+    EXPECT_NE(captured.str().find("saved GP kernel does not match"),
+              std::string::npos)
+        << captured.str();
+    EXPECT_EQ(result.prior_observations, 1);
+}
 
 TEST(GPMinimizerTest, ConstructConfig)
 {
@@ -368,9 +443,13 @@ TEST(SecantCurvatureTest, SeedFollowsTheCurrentSignOnly)
     EXPECT_NEAR(against.direction(1), -1.0, 1.0e-12);
 }
 
-TEST(SecantCurvatureTest, NegativeModeResolutionHasNoUnits)
+// SR1's 1e-12 floor is absolute. Above it, this saddle's negative mode
+// still resolves when the Hessian and the gradient share a scale. At the
+// floor, |δ·s| does not clear 1e-12, the pair is not stored, and there is
+// no seed. 807abdcc accepted that pair: its check was sqrt(eps), not 1e-12.
+TEST(SecantCurvatureTest, NegativeModeResolutionClearsTheAbsoluteFloor)
 {
-    for (const double unit: {1.0e-12, 1.0e-6, 1.0, 1.0e6, 1.0e12}) {
+    for (const double unit: {1.0e-6, 1.0, 1.0e6, 1.0e12}) {
         SCOPED_TRACE(unit);
         const Eigen::Matrix2d exact = unit * kSkewSaddle;
         const gpr::optim::SecantHessian secant =
@@ -380,6 +459,17 @@ TEST(SecantCurvatureTest, NegativeModeResolutionHasNoUnits)
             gpr::optim::secantSeedDirection(secant, Eigen::Vector2d(0.3, 0.9));
         EXPECT_EQ(seed.status, gpr::optim::SecantSeedStatus::Seeded);
     }
+
+    gpr::optim::SecantHessian skipped(gpr::optim::SecantHessianMethod::SR1);
+    const Eigen::Matrix2d at_floor = 1.0e-12 * kSkewSaddle;
+    Eigen::Vector2d position = Eigen::Vector2d::Zero();
+    EXPECT_FALSE(skipped.observe(position, at_floor * position));
+    position += Eigen::Vector2d(1.0, 0.0);
+    EXPECT_FALSE(skipped.observe(position, at_floor * position));
+    EXPECT_EQ(skipped.pairs(), 0u);
+    const auto refused =
+        gpr::optim::secantSeedDirection(skipped, Eigen::Vector2d(0.3, 0.9));
+    EXPECT_EQ(refused.status, gpr::optim::SecantSeedStatus::NoAcceptedPair);
 }
 
 TEST(SecantCurvatureTest, WithoutNegativeCurvatureTheDirectionIsKept)
@@ -732,8 +822,9 @@ TEST(SecantHessianTest, BfgsStillRefusesCurvatureBelowRoundoff)
 
 // Positions and gradients of a pair sequence with every kind of decision in
 // it: two resolved pairs, a pair whose gradient change is nearly orthogonal to
-// its step (refused by BFGS), a pair on a repeated relation, and a pair
-// along a falling gradient.
+// its step (accepted by BFGS at unit scale, because y·s clears 1e-12, and
+// refused when a smaller length drops that product to the floor), a pair on
+// a repeated relation, and a pair along a falling gradient.
 struct SecantTrace {
     std::vector<Eigen::VectorXd> positions;
     std::vector<Eigen::VectorXd> gradients;
@@ -766,20 +857,164 @@ std::vector<bool> decisionsOn(gpr::optim::SecantHessian& secant,
     return decisions;
 }
 
+// `rgmin_bfgs_hessian_update` refuses a pair unless both y·s and
+// |sᵀ B s| exceed 1e-12. That floor is absolute, so a BFGS accept/refuse
+// decision changes when length and gradient units change. SR1 uses
+// `rgmin_sr1_hessian_update`, whose 1e-12 floor is absolute too, so it is
+// not in DecisionsAndEstimateDoNotDependOnTheUnits. Bofill keeps a
+// relative resolution and stays in that test.
+TEST(SecantHessianTest, BfgsFollowsRgminAbsoluteCurvature)
+{
+    const SecantTrace trace = skewTrace();
+    gpr::optim::SecantHessian reference(gpr::optim::SecantHessianMethod::BFGS);
+    const std::vector<bool> unit = decisionsOn(reference, trace, 1.0, 1.0);
+    EXPECT_EQ(unit, (std::vector<bool>{false, true, true, true, true, false}));
+    EXPECT_EQ(reference.pairs(), 4u);
+
+    gpr::optim::SecantHessian tiny(gpr::optim::SecantHessianMethod::BFGS);
+    EXPECT_EQ(decisionsOn(tiny, trace, 1.0e-8, 1.0e-8),
+              (std::vector<bool>{false, false, false, false, false, false}));
+    EXPECT_EQ(tiny.pairs(), 0u);
+
+    // The third step is the near-orthogonal pair. At unit scale its y·s
+    // clears 1e-12; shrinking the length by 1e-8 drops it under the floor
+    // while the other positive pairs stay above it.
+    gpr::optim::SecantHessian scaled(gpr::optim::SecantHessianMethod::BFGS);
+    EXPECT_EQ(decisionsOn(scaled, trace, 1.0e-8, 1.0),
+              (std::vector<bool>{false, true, true, false, true, false}));
+    EXPECT_EQ(scaled.pairs(), 3u);
+}
+
+#if defined(USE_RGMIN) && defined(GPR_RGMIN_BFGS_HESSIAN)
+#include <rgmin.h>
+
+// Length-16 identity. ndarray's dot of this pair is just above 1e-12 and
+// vecops::dot, the dot bfgs_hessian_update uses, is just below it.
+// |sᵀ B s| on the identity is far above the floor. A wrapper that trusts
+// the other dot returns success and leaves every entry in place.
+void bfgsStraddle(Eigen::VectorXd& step, Eigen::VectorXd& gradient_change)
+{
+    const double steps[16] = {
+        1.2666071617557888,    -1.2273154119774317,  -0.25422040745140828,
+        0.16198389993436857,   0.080073837284246441, -0.91689509147767145,
+        -1.5809343524244004,   1.1766259498660667,   1.5101401275288513,
+        -1.6811348739361129,   0.53866885792586849,  -0.58613578866463945,
+        -0.099179476815597134, -0.35257634722775855, -0.86236742680583056,
+        -1.4561600068711686};
+    const double gradients[16] = {
+        -3.8125764727680329e-11, -1.2702971140291139e-11,
+        1.8225484715049342e-11,  1.3450498669497001e-11,
+        -3.7868516438524823e-11, -2.0425911112519662e-11,
+        3.8401148207888616e-11,  -3.3813772384736367e-12,
+        -3.2436727243091721e-12, -2.3830360710920585e-11,
+        -2.2943361250250972e-11, -2.0000044139832496e-11,
+        4.6607778477876221e-12,  -2.9726530498577153e-11,
+        -3.0209982174976217e-11, -9.9908460848721265e-12};
+    step.resize(16);
+    gradient_change.resize(16);
+    for (int i = 0; i < 16; ++i) {
+        step[i] = steps[i];
+        gradient_change[i] = gradients[i];
+    }
+}
+
+TEST(SecantHessianTest, BfgsStraddleReturnsSkippedAndDoesNotWrite)
+{
+    Eigen::VectorXd step, gradient_change;
+    bfgsStraddle(step, gradient_change);
+    std::vector<double> hessian(256, 0.0);
+    for (int i = 0; i < 16; ++i)
+        hessian[static_cast<std::size_t>(i * 16 + i)] = 1.0;
+    const std::vector<double> before = hessian;
+    EXPECT_EQ(rgmin_bfgs_hessian_update(16, hessian.data(), step.data(),
+                                        gradient_change.data()),
+              RGMIN_HESSIAN_UPDATE_SKIPPED);
+    EXPECT_EQ(hessian, before);
+
+    Eigen::MatrixXd matrix = Eigen::MatrixXd::Identity(16, 16);
+    EXPECT_FALSE(gpr::optim::SecantHessian::update(
+        matrix, gpr::optim::SecantHessianMethod::BFGS, step, gradient_change));
+    EXPECT_TRUE(matrix.isIdentity(0.0));
+}
+
+TEST(SecantHessianTest, BfgsSkippedPairDoesNotAdvanceTheReference)
+{
+    Eigen::VectorXd step, gradient_change;
+    bfgsStraddle(step, gradient_change);
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::BFGS);
+    const Eigen::VectorXd origin = Eigen::VectorXd::Zero(16);
+    ASSERT_FALSE(secant.observe(origin, origin));
+    // The library skips this pair. The reference stays on the first
+    // geometry and the pair is not counted.
+    EXPECT_FALSE(secant.observe(step, gradient_change));
+    EXPECT_EQ(secant.pairs(), 0u);
+    EXPECT_TRUE(secant.referencePosition().isApprox(origin, 0.0));
+}
+#endif
+
+// The local SR1 check on 807abdcc accepts a parallel pair whose |δᵀs| is
+// 5e-13, because that product clears sqrt(eps) ‖δ‖ ‖s‖. rgmin skips it:
+// |δᵀs| <= 1e-12. The same library writes a pair whose cosine sits between
+// 1e-8 and sqrt(eps); the local check refuses that pair.
+TEST(SecantHessianTest, Sr1FollowsRgminSkip)
+{
+    Eigen::MatrixXd matrix = Eigen::MatrixXd::Identity(2, 2);
+    const Eigen::Vector2d step(1.0, 0.0);
+    const Eigen::Vector2d below_floor(1.0 + 5.0e-13, 0.0);
+    const Eigen::MatrixXd before = matrix;
+    EXPECT_FALSE(gpr::optim::SecantHessian::update(
+        matrix, gpr::optim::SecantHessianMethod::SR1, step, below_floor));
+    EXPECT_TRUE(matrix.isApprox(before, 0.0));
+
+    // The first stored SR1 matrix is zero, so the absolute floor is on
+    // y·s itself. 1e-13 is under 1e-12 and above the old sqrt(eps) check.
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::SR1);
+    const Eigen::Vector2d origin = Eigen::Vector2d::Zero();
+    ASSERT_FALSE(secant.observe(origin, origin));
+    EXPECT_FALSE(secant.observe(step, Eigen::Vector2d(1.0e-13, 0.0)));
+    EXPECT_EQ(secant.pairs(), 0u);
+    EXPECT_TRUE(secant.referencePosition().isApprox(origin, 0.0));
+
+    Eigen::MatrixXd written = Eigen::MatrixXd::Zero(2, 2);
+    const Eigen::Vector2d wide_step(1.0, 0.0);
+    const Eigen::Vector2d between(1.2e-8, 1.0);
+    EXPECT_TRUE(gpr::optim::SecantHessian::update(
+        written, gpr::optim::SecantHessianMethod::SR1, wide_step, between));
+    EXPECT_FALSE(written.isZero(0.0));
+
+    Eigen::MatrixXd orthogonal = Eigen::MatrixXd::Zero(2, 2);
+    const Eigen::Vector2d nearly(1.0e-9, 1.0);
+    EXPECT_FALSE(gpr::optim::SecantHessian::update(
+        orthogonal, gpr::optim::SecantHessianMethod::SR1, wide_step, nearly));
+    EXPECT_TRUE(orthogonal.isZero(0.0));
+}
+
+#if defined(USE_RGMIN) && defined(GPR_RGMIN_SR1_HESSIAN)
+#include <rgmin.h>
+
+TEST(SecantHessianTest, Sr1AbsoluteFloorReturnsSkippedAndDoesNotWrite)
+{
+    std::vector<double> hessian(4, 0.0);
+    hessian[0] = 1.0;
+    hessian[3] = 1.0;
+    const double step[2] = {1.0, 0.0};
+    const double gradient[2] = {1.0 + 5.0e-13, 0.0};
+    const std::vector<double> before = hessian;
+    EXPECT_EQ(rgmin_sr1_hessian_update(2, hessian.data(), step, gradient),
+              RGMIN_HESSIAN_UPDATE_SKIPPED);
+    EXPECT_EQ(hessian, before);
+}
+#endif
+
 TEST(SecantHessianTest, DecisionsAndEstimateDoNotDependOnTheUnits)
 {
     const SecantTrace trace = skewTrace();
-    for (const auto method: {gpr::optim::SecantHessianMethod::BFGS,
-                             gpr::optim::SecantHessianMethod::SR1,
-                             gpr::optim::SecantHessianMethod::Bofill}) {
+    for (const auto method: {gpr::optim::SecantHessianMethod::Bofill}) {
         SCOPED_TRACE(static_cast<int>(method));
         gpr::optim::SecantHessian reference(method);
         const std::vector<bool> expected =
             decisionsOn(reference, trace, 1.0, 1.0);
         ASSERT_GT(reference.pairs(), 0u);
-        if (method == gpr::optim::SecantHessianMethod::BFGS)
-            ASSERT_LT(reference.pairs(), trace.positions.size() - 1)
-                << "the trace must hold a refused pair";
         for (const double length: {1.0e-8, 1.0, 1.0e8}) {
             for (const double gradient: {1.0e-8, 1.0, 1.0e8}) {
                 SCOPED_TRACE(::testing::Message() << "length " << length
@@ -2801,7 +3036,6 @@ TEST(GPMinimizerTest, SurrogateToExactGradientSwitchResetsStepper)
     EXPECT_EQ(policy.check_iters[1], 20);
 }
 
-#ifdef USE_RGMIN
 TEST(GPMinimizerTest, CurvatureHistoryNeverPairsAcrossObjectives)
 {
     // The trap oracle makes the inner trajectory land on a held exact
@@ -2863,7 +3097,6 @@ TEST(GPMinimizerTest, CurvatureHistoryNeverPairsAcrossObjectives)
         EXPECT_EQ(pair.from, pair.to);
     }
 }
-#endif
 
 TEST(GPMinimizerTest, TrustExitRollbackResetClearsStepperOnDeclinedAdmission)
 {
@@ -2981,6 +3214,138 @@ TEST(GPMinimizerTest, MaxInnerStepsRejectsNonPositive)
         }
     }
     EXPECT_EQ(calls, 0);
+}
+
+TEST(GPMinimizerTest, SeedWiderThanTheSearchIsRefused)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    gpr::Observation seed;
+    seed.R.resize(1, 3);
+    seed.R << 0.0, 0.0, 0.0;
+    seed.E.resize(1, 1);
+    seed.E << 1.0;
+    seed.G.resize(1, 3);
+    seed.G.setZero();
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 2);
+    atoms_config.atoms_mov.type.setConstant(0);
+    atoms_config.pairtype.resize(1, 1);
+    atoms_config.pairtype(0, 0) = 0;
+    atoms_config.n_pt = 1;
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 0;
+    config.n_initial_perturb = 0;
+    config.verbose = false;
+    EXPECT_THROW(gpr::optim::gp_minimize(harmonic_oracle, x_init, atoms_config,
+                                         config, nullptr, &seed),
+                 std::runtime_error);
+}
+
+TEST(GPMinimizerTest, ImportedKernelIsNotReseededOnTheNextObservation)
+{
+    auto atoms = pairConfiguration();
+    atoms.positions.resize(1, 6);
+    atoms.positions << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+    atoms.atomicNrs = gpr::FieldMatrixi::Ones(1, 2);
+    atoms.type = gpr::FieldMatrixIdx::Zero(1, 2);
+    atoms.is_frozen = gpr::FieldMatrixU8::Zero(1, 2);
+    atoms.atoms_mov.positions = atoms.positions;
+    atoms.atoms_mov.type = atoms.type;
+
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 8.0;
+    parameters.constSigma2.value = 0.3;
+    parameters.sigma2.value = 0.1;
+    parameters.gp_sigma2.value = 0.1;
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, atoms);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(8.0);
+    model.getLikGaussian().setSigma2(0.1);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.4);
+    model.markHyperparametersFitted();
+
+    gpr::Observation rows;
+    rows.R.resize(4, 6);
+    rows.E.resize(4, 1);
+    rows.G.resize(4, 6);
+    for (Eigen::Index row = 0; row < rows.R.rows(); ++row) {
+        Eigen::VectorXd x(6);
+        x << 0.0, 0.0, 0.0, 1.2 + 0.1 * row, 0.0, 0.0;
+        const auto [energy, gradient] = ljPair(x);
+        rows.R.row(row) = x.transpose();
+        rows.E(row, 0) = energy;
+        rows.G.row(row) = gradient.transpose();
+    }
+    const auto directory = std::filesystem::path(::testing::TempDir()) /
+                           "gp-minimize-imported-kernel";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "gp-state.npz";
+    gpr::io::saveTrainedGpState(path.string(), model, rows, atoms);
+    const auto state = gpr::io::loadTrainedGpState(path.string());
+    ASSERT_TRUE(state.has_pair_kernel);
+    ASSERT_DOUBLE_EQ(state.magn_sigma2, 8.0);
+
+    struct RecordSignal : gpr::policy::DefaultTrainingPolicy {
+        mutable double signal = -1.0;
+        bool should_call_oracle(
+            const gpr::policy::SearchState& search) const override
+        {
+            if (search.hyperparameter_refits >= 1 && signal < 0.0 &&
+                search.gp != nullptr) {
+                signal =
+                    search.gp->getSexpAtCovarianceFunction().getMagnSigma2();
+            }
+            return true;
+        }
+    } policy;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 0;
+    config.gp_train_iter = 1;
+    config.max_iter = 2;
+    config.max_oracle_calls = 8;
+    config.conv_tol = 1e-12;
+    config.trust_radius = 0.05;
+    config.max_move = 0.05;
+    const Eigen::VectorXd x_init = rows.R.row(0).transpose();
+    (void)gpr::optim::gp_minimize(ljPair, x_init, atoms, config, &policy,
+                                  nullptr, &state);
+    EXPECT_GT(policy.signal, 3.0) << policy.signal;
+}
+
+TEST(GPMinimizerTest, NonFiniteSeedRowIsRefused)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    gpr::Observation seed;
+    seed.R.resize(1, 6);
+    seed.R.row(0) = x_init.transpose();
+    seed.E.resize(1, 1);
+    seed.E(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    seed.G.resize(1, 6);
+    seed.G.setZero();
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 2);
+    atoms_config.atoms_mov.type.setConstant(0);
+    atoms_config.pairtype.resize(1, 1);
+    atoms_config.pairtype(0, 0) = 0;
+    atoms_config.n_pt = 1;
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 0;
+    config.n_initial_perturb = 0;
+    config.verbose = false;
+    bool refused = false;
+    try {
+        (void)gpr::optim::gp_minimize(harmonic_oracle, x_init, atoms_config,
+                                      config, nullptr, &seed);
+    } catch (const std::runtime_error& error) {
+        refused =
+            std::string(error.what()).find("non-finite") != std::string::npos;
+    }
+    EXPECT_TRUE(refused) << "a non-finite seed row was not refused";
 }
 
 }  // namespace

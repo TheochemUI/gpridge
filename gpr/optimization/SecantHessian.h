@@ -7,10 +7,25 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 
 namespace gpr::optim {
+
+/// Bofill through a loaded rgsaddle. `hessian_row_major` is n by n.
+/// Returns 1 when the runtime wrote an update, 0 when it refused and left
+/// the buffer unchanged, and -1 when no runtime is loaded.
+int bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian_row_major,
+                                const double* step,
+                                const double* gradient_change);
+
+/// Library the Bofill update dlopens. A non-empty path is the CLI or
+/// config choice and is used ahead of `RGSADDLE_LIBRARY`, a harness
+/// library that exports `rgsaddle_hessian_bofill`, and the capi library
+/// this build produced. Set it before the first Bofill call. Null or
+/// empty clears the choice.
+void setBofillRgsaddleLibrary(const char* path);
 
 enum class SecantHessianMethod { BFGS, SR1, Bofill };
 
@@ -297,69 +312,27 @@ private:
         measured_steps_.col(column) = direction / outside;
     }
 
+    /// Nocedal–Wright 6.19 through `rgmin_bfgs_hessian_update`. There is
+    /// no local copy. The library translation unit does not compile
+    /// without that export.
     static bool updateBfgs(Eigen::MatrixXd& matrix, const Eigen::VectorXd& step,
-                           const Eigen::VectorXd& gradient_change)
-    {
-        const double ys = gradient_change.dot(step);
-        const Eigen::VectorXd action = matrix * step;
-        const double sBs = step.dot(action);
-        if (!(ys > 0.0) || !(sBs > 0.0) || !std::isfinite(ys) ||
-            !std::isfinite(sBs))
-            return false;
-        if (!bfgsCurvatureResolved(gradient_change, step, ys)) return false;
-        const Eigen::MatrixXd candidate =
-            matrix + gradient_change * gradient_change.transpose() / ys -
-            action * action.transpose() / sBs;
-        if (!candidate.allFinite()) return false;
-        matrix = candidate;
-        return true;
-    }
+                           const Eigen::VectorXd& gradient_change);
 
+    /// Nocedal–Wright 6.24 through `rgmin_sr1_hessian_update`. There is
+    /// no local copy. The library skips when `|δᵀs|` is at most 1e-12 or
+    /// below `1e-8 ‖δ‖ ‖s‖`. This is not Powell symmetric Broyden
+    /// (`rgsaddle_hessian_powell`).
     static bool updateSr1(Eigen::MatrixXd& matrix, const Eigen::VectorXd& step,
-                          const Eigen::VectorXd& gradient_change)
-    {
-        const Eigen::VectorXd residual = gradient_change - matrix * step;
-        const double denominator = residual.dot(step);
-        const double resolution =
-            std::sqrt(std::numeric_limits<double>::epsilon()) *
-            residual.norm() * step.norm();
-        if (!(std::abs(denominator) > resolution) ||
-            !std::isfinite(denominator))
-            return false;
-        const Eigen::MatrixXd candidate =
-            matrix + residual * residual.transpose() / denominator;
-        if (!candidate.allFinite()) return false;
-        matrix = candidate;
-        return true;
-    }
+                          const Eigen::VectorXd& gradient_change);
 
-    // Murtagh-Sargent/Powell symmetric Broyden interpolation used by the
-    // measured P-RFO walk in AtomicDimer.
+    /// Murtagh-Sargent/Powell symmetric Broyden mix through
+    /// `rgsaddle_hessian_bofill`. There is no local copy. The library
+    /// translation unit does not compile without `<rgsaddle.h>`. A
+    /// process that has not loaded the runtime fails instead of
+    /// inventing the update.
     static bool updateBofill(Eigen::MatrixXd& matrix,
                              const Eigen::VectorXd& step,
-                             const Eigen::VectorXd& gradient_change)
-    {
-        const Eigen::VectorXd residual = gradient_change - matrix * step;
-        const double rs = residual.dot(step);
-        const double ss = step.squaredNorm();
-        const double rr = residual.squaredNorm();
-        if (!(ss > 0.0) || !(rr > 0.0) || !std::isfinite(rs) ||
-            !std::isfinite(ss) || !std::isfinite(rr))
-            return false;
-        const double phi = rs * rs / (rr * ss);
-        Eigen::MatrixXd update =
-            (1.0 - phi) *
-            ((residual * step.transpose() + step * residual.transpose()) / ss -
-             rs / (ss * ss) * step * step.transpose());
-        if (std::abs(rs) > 0.0)
-            update += phi * residual * residual.transpose() / rs;
-        if (!update.allFinite()) return false;
-        const Eigen::MatrixXd candidate =
-            matrix + 0.5 * (update + update.transpose());
-        if (!candidate.allFinite()) return false;
-        matrix = candidate;
-        return true;
-    }
+                             const Eigen::VectorXd& gradient_change);
 
     void requireMeanPoint(const Eigen::VectorXd& position, double energy) const
     {

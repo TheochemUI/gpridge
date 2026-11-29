@@ -8,11 +8,9 @@
 #include <cmath>
 #include <limits>
 
-#ifdef USE_RGMIN
-#include "../ml/RgminLbfgs.h"
-#endif
 #include "../linalg/ExactSchur.h"
 #include "../ml/PhaseTimers.h"
+#include "../ml/RgminLbfgs.h"
 
 namespace gpr {
 namespace neb {
@@ -300,7 +298,6 @@ double LocalCartesianGP::fit(
     Eigen::VectorXd w(2);
     w << std::log(sf2_), std::log(ell_);
     const double start = negativeLogMarginalLikelihood();
-#ifdef USE_RGMIN
     if (max_iterations > 0) {
         funcmin::RgminLbfgs solver;
         solver.maxiter = static_cast<std::size_t>(max_iterations);
@@ -309,27 +306,6 @@ double LocalCartesianGP::fit(
         solver.minimize(w, penalised);
         require_budget();
     }
-#else
-    double value;
-    Eigen::VectorXd grad;
-    penalised(w, value, grad);
-    double step = 0.5;
-    for (int it = 0; it < max_iterations; ++it) {
-        Eigen::VectorXd trial = w - step * grad;
-        double tv;
-        Eigen::VectorXd tg;
-        penalised(trial, tv, tg);
-        if (tv < value) {
-            w = trial;
-            value = tv;
-            grad = tg;
-            step *= 1.2;
-        } else {
-            step *= 0.5;
-            if (step < 1e-6) break;
-        }
-    }
-#endif
     require_budget();
     const double sf2 = std::exp(std::clamp(w(0), sf_lo, sf_hi));
     const double ell = std::exp(std::clamp(w(1), lo, hi));

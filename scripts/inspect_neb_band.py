@@ -43,6 +43,23 @@ def load_neb_band(path: Path, group_name: str) -> NebBand:
     import h5py
 
     with h5py.File(path, "r") as handle:
+        if group_name not in handle and "path" in handle:
+            # gprn --full-h5 (schema neb-band/1): 2-D rows under /path.
+            images = np.asarray(handle["path/images"], dtype=float)
+            n_images = images.shape[0]
+            positions_2d = images.reshape(n_images, -1, 3)
+            if "gradients" in handle["path"]:
+                grads_2d = np.asarray(handle["path/gradients"], dtype=float).reshape(
+                    positions_2d.shape
+                )
+            else:
+                grads_2d = np.zeros_like(positions_2d)
+            return NebBand(
+                image_ids=list(range(n_images)),
+                positions=positions_2d,
+                gradients=grads_2d,
+                energies=np.asarray(handle["path/energies"], dtype=float),
+            )
         group = handle[group_name]
         image_ids = _numeric_image_ids(group)
         positions: list[np.ndarray] = []

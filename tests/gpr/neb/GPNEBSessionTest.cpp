@@ -27,6 +27,7 @@
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
+#include "../../../managers/io/GpState.h"
 #include "../../../managers/io/ReadConLoader.h"
 #ifdef USE_READCON_DB
 #include "../../../managers/io/ReadconDbAbi.h"
@@ -6069,11 +6070,7 @@ TEST(AbiReportTest, EveryCheckedLibraryHasALineAndTheUnverifiedAreNamed)
               std::string::npos);
     EXPECT_NE(libraries[3].header.find("no rgpot.h"), std::string::npos);
 #endif
-#ifdef USE_RGMIN
     EXPECT_TRUE(libraries[0].verified) << gpr::abi::format(libraries[0]);
-#else
-    EXPECT_FALSE(libraries[0].verified);
-#endif
 }
 
 // Three-image band whose only interior image sits on the bundled
@@ -6166,4 +6163,72 @@ TEST(GPNEBTest, BandStopsWhenTheCandidateTrueForceIsUnderTolerance)
     EXPECT_TRUE(result.path->image(image).positions.isApprox(calls[under],
                                                              1e-8));
     EXPECT_LT(result.path->saddleForce(image), tolerance);
+}
+
+TEST(GPNEBTest, FailedSeedHookRefitsAResumedBand)
+{
+    // The session is already optimized. The seed hook runs and refuses, so
+    // the outer reseed must rebuild the kernel. Reverting
+    // preserve_imported_kernel to gp.hasBeenOptimized() keeps the fitted
+    // magnitude and the expectation below fails.
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    auto bond_oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = delta.norm();
+        const double displacement = distance - 3.5;
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = displacement * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * displacement * displacement, gradient};
+    };
+    for (int i = 0; i < 9; ++i) {
+        Eigen::VectorXd x = makeTwoAtomGPConfig().positions.row(0);
+        x(5) = 3.1 + 0.1 * i;
+        auto [energy, gradient] = bond_oracle(x);
+        session.appendObservation(x, energy, gradient);
+    }
+    // A finished fit is stationary, so a warm refit holds it. The search
+    // then gets one iteration: a failed seed resets the magnitude to 1 and
+    // that single step cannot climb back, while a preserved kernel stays.
+    session.initialise();
+    session.gp.setHyperparameters(session.training_obs, session.atoms_config,
+                                  true, true, true);
+    session.gp.optimize(session.training_obs);
+    const double fitted =
+        session.gp.getSexpAtCovarianceFunction().getMagnSigma2();
+    ASSERT_GT(fitted, 20.0);
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+    session.gp.setScgMaxIterationsForTesting(1);
+
+    gpr::io::TrainedGpState state;
+    state.has_pair_kernel = true;
+    state.kernel_text = "nope\n";
+    gpr::io::seedSession(session, state, false);
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.use_idpp = false;
+    config.sidpp_geodesic = false;
+    config.max_outer_iter = 1;
+    config.num_bigiter_initparam = 1;
+    config.max_inner_iter_gp = 2;
+    config.conv_tol = 1e-8;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.gp_setup = session.gp_setup;
+    const Eigen::VectorXd initial = session.training_obs.R.row(0).transpose();
+    const Eigen::VectorXd final_state =
+        session.training_obs.R.bottomRows(1).transpose();
+    (void)gpr::neb::gpNEB(bond_oracle, initial, final_state,
+                          /*n_images=*/3, config, &session);
+
+    EXPECT_LT(session.gp.getSexpAtCovarianceFunction().getMagnSigma2(),
+              fitted * 0.5);
 }

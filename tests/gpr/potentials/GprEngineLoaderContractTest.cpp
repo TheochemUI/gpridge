@@ -1803,6 +1803,90 @@ TEST(GprEngineResidualPrior, WrapCarriesSurrogateVarianceAndExactOracleZeros)
 
 }  // namespace
 
+TEST(GprEngineResidualPrior, BatchNullForcesDoesNotLearnOrCountGradients)
+{
+    const std::string path = enginePath();
+    ASSERT_FALSE(path.empty())
+        << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    const std::size_t d = 6;
+    const std::vector<double> x_ts = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    std::vector<double> h_ts(d * d, 0.0);
+    for (std::size_t i = 0; i < d; ++i) {
+        h_ts[i * d + i] = static_cast<double>(i + 1);
+    }
+    const int z[2] = {1, 1};
+    const double queries[12] = {0.0, 0.0, 0.0, 1.10, 0.02, 0.0,
+                                0.0, 0.0, 0.0, 1.40, 0.06, 0.0};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    const auto open = [&](std::string& err) {
+        return pot::EnginePotential::open(
+            path, buildResidualConfig(2, x_ts, 0.0, h_ts, RGPOT_GPR_HILL_GP),
+            err);
+    };
+
+    std::string err;
+    std::shared_ptr<pot::EnginePotential> eng = open(err);
+    ASSERT_NE(eng, nullptr) << err;
+    int calls = 0;
+    RgpotEngineCallbacks cb{};
+    cb.ctx = &calls;
+    cb.oracle = ljOracle;
+    ASSERT_EQ(eng->setCallbacks(cb), RGPOT_ENGINE_OK);
+    auto wrapper = pot::EnginePotential::wrap(eng);
+    ASSERT_TRUE(wrapper.hasForceBatch());
+
+    double energies[2] = {-99.0, -99.0};
+    double force_noise[2] = {-3.0, -3.0};
+    EXPECT_NO_THROW(wrapper.forceBatch(2, 2, queries, z, nullptr, energies,
+                                       force_noise, nullptr));
+    EXPECT_EQ(calls, 2);
+    double e0 = 0.0;
+    double e1 = 0.0;
+    std::vector<double> gradient;
+    ljEnergyGradient(queries, e0, gradient);
+    ljEnergyGradient(queries + 6, e1, gradient);
+    EXPECT_DOUBLE_EQ(energies[0], e0);
+    EXPECT_DOUBLE_EQ(energies[1], e1);
+    EXPECT_DOUBLE_EQ(force_noise[0], 0.0);
+    EXPECT_DOUBLE_EQ(force_noise[1], 0.0);
+    RgpotEngineGprStats stats{};
+    ASSERT_EQ(eng->gprStats(stats), RGPOT_ENGINE_OK);
+    EXPECT_EQ(stats.observations, 0u);
+    EXPECT_EQ(stats.true_gradient_calls, 0u);
+    EXPECT_EQ(stats.true_energy_calls, 2u);
+
+    double forces[12] = {};
+    double learned[2] = {};
+    wrapper.forceBatch(2, 2, queries, z, forces, learned, nullptr, nullptr);
+    ASSERT_EQ(eng->gprStats(stats), RGPOT_ENGINE_OK);
+    EXPECT_EQ(stats.observations, 2u);
+    EXPECT_EQ(stats.true_gradient_calls, 2u);
+    EXPECT_EQ(stats.true_energy_calls, 4u);
+
+    err.clear();
+    eng = open(err);
+    ASSERT_NE(eng, nullptr) << err;
+    calls = 0;
+    cb.ctx = &calls;
+    ASSERT_EQ(eng->setCallbacks(cb), RGPOT_ENGINE_OK);
+    wrapper = pot::EnginePotential::wrap(eng);
+    for (double& value: forces)
+        value = -17.0;
+    try {
+        wrapper.forceBatch(2, 2, queries, z, forces, nullptr, nullptr, box);
+        FAIL() << "null batch energies must be an error";
+    } catch (const pot::EngineError& error) {
+        EXPECT_EQ(error.status(), -1);
+    }
+    EXPECT_EQ(calls, 0);
+    for (const double value: forces)
+        EXPECT_DOUBLE_EQ(value, -17.0);
+    ASSERT_EQ(eng->gprStats(stats), RGPOT_ENGINE_OK);
+    EXPECT_EQ(stats.observations, 0u);
+    EXPECT_EQ(stats.true_gradient_calls, 0u);
+    EXPECT_EQ(stats.true_energy_calls, 0u);
+}
+
 TEST(GprEngineResidualPrior, HillPhaseFollowsTheHillPolicy)
 {
     const std::string path = enginePath();

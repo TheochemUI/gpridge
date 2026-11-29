@@ -5,7 +5,6 @@
 #ifndef GPR_ML_RGMIN_SCG_INL_
 #define GPR_ML_RGMIN_SCG_INL_
 
-#ifdef USE_RGMIN
 
 #include <algorithm>
 #include <cmath>
@@ -72,8 +71,8 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // rgmin_minimize_scg still reads 0 as unlimited and stops its own
     // plateau inside that one-shot. A positive budget is the caller's.
     ctrl.maxiter = static_cast<size_t>(settings.common.max_iter);
-    // Rust run_scg also stops on ||g||_2 < gtol; SCG.inl does not.
-    // Leave gtol inert so only ScgParams.tol_sol / tol_func apply.
+    // Rust run_scg also stops on ||g||_2 < gtol. Leave gtol inert so
+    // only ScgParams.tol_sol / tol_func apply.
     ctrl.gtol = 0.0;
     ctrl.istep = 1.0;
     ctrl.memory = 0;
@@ -134,5 +133,4 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
 }  // namespace funcmin
 
-#endif /* USE_RGMIN */
 #endif /* GPR_ML_RGMIN_SCG_INL_ */

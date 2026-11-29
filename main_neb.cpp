@@ -55,17 +55,14 @@
 #include "gpr/auxiliary/MinImage.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/PairCutoff.h"
+#include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
-#ifdef USE_RGMIN
-#include "gpr/ml/RgminOpt.h"
-#endif
-#include "gpr/linalg/CompensatedSum.h"
-#include "gpr/linalg/TrainingProduct.h"
 #include "gpr/linalg/TeamFactor.h"
+#include "gpr/linalg/TrainingProduct.h"
 #include "gpr/ml/PhaseTimers.h"
+#include "gpr/ml/RgminOpt.h"
 #include "gpr/neb/GPNEB.h"
-#include "gpr/optimization/EndpointConnectivity.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/MetatomicSO3Policy.h"
 #include "gpr/neb/NEBPath.h"
@@ -79,6 +76,8 @@
 #include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/Session.h"
 #include "gpr/neb/VibrationalIndexGate.h"
+#include "gpr/optimization/EndpointConnectivity.h"
+#include "gpr/optimization/SecantHessian.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
@@ -95,6 +94,8 @@
 #ifdef USE_READCON_DB
 #include "readcon-db.h"
 #endif
+#include "gpr/auxiliary/Sha256.h"
+#include "managers/io/GpState.h"
 #include "managers/io/SeedKernel.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -302,11 +303,7 @@ struct CliArgs {
     bool gp_local_initial_sweep = true;       // --gp-local-initial-sweep
     double gp_local_inner_tol = 0.5;          // --gp-local-inner-tol
     double gp_local_far_refresh = 0.05;       // --gp-local-far-refresh
-#ifdef USE_RGMIN
-    std::string band_engine = "rg-lbfgs";  // --neb-band-engine
-#else
-    std::string band_engine = "internal-lbfgs";  // --neb-band-engine
-#endif
+    std::string band_engine = "rg-lbfgs";     // --neb-band-engine
     double lbfgs_inverse_curvature = 0.01;  // --neb-lbfgs-inverse-curvature
     double lbfgs_finite_difference = 1e-6;  // --neb-lbfgs-finite-difference
     bool lbfgs_auto_scale = true;           // --neb-lbfgs-auto-scale
@@ -404,6 +401,7 @@ struct CliArgs {
     // when --write-con is also given, into the spec-v3 trace file. Off by
     // default (Trace.bandHistory = false in the unified schema).
     bool trace_band_history = false;         // --trace-band-history
+    bool full_h5 = false;                    // --full-h5
     const char* trace_con_output = nullptr;  // --trace-con neb_trace.con
     // --oracle-path engine|direct: reach the potential through its rgpot
     // engine plugin, or through the backend compiled into this binary.
@@ -557,6 +555,8 @@ struct CliArgs {
     // --gp-observation-archive off|auto|<dir>. auto derives a
     // readcon-db corpus directory beside --output.
     std::string gp_observation_archive = "auto";
+    std::string gp_init;
+    std::string restart;
     int gp_adaptive_prune_growth = 5;        // --gp-adaptive-prune-growth
     int gp_adaptive_prune_max = 0;           // --gp-adaptive-prune-max
     bool gp_resolution_dedup = true;         // --gp-resolution-dedup
@@ -920,8 +920,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "keeps it only when the true force says it is downhill, and labels "
      "the index as not measured. TOML: [band] irc_saddle_hessian."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
-     "Inner-band stepper: rg-lbfgs (production default when rgmin "
-     "is linked), rg-fire (rgmin FIRE2), rg-saddle "
+     "Inner-band stepper: rg-lbfgs (production default), rg-fire "
+     "(rgmin FIRE2), rg-saddle "
      "(rgsaddle BandSession, needs --rgsaddle-library), rg-saddle-rtr "
      "(rgsaddle Riemannian trust region RTR-tCG on the band, same "
      "library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on "
@@ -1051,11 +1051,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "bma. Default map when unset. Unknown non-null values exit with an "
      "error."},
     {"GP model", "--hyperparameter-mode <mode>",
-     "One of map_lbfgs (or lbfgs, bb), scg, inla. A build that links "
-     "rgmin also accepts rgmin_scg and rgmin:<method>, where method is "
+     "One of map_lbfgs (or lbfgs, bb), scg, inla. Also accepts "
+     "rgmin_scg and rgmin:<method>, where method is "
      "one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or "
-     "an NLCG rule. Default scg for classic profiles, rgmin:lbfgs "
-     "otherwise when rgmin is linked, and inla otherwise."},
+     "an NLCG rule. When the flag is omitted, classic profiles default "
+     "to scg and every other profile defaults to rgmin:lbfgs."},
     {"GP model", "--rgsaddle-library <FILE>",
      "Path to librgsaddle.so. When set, the converged saddle is tested "
      "for index 1 by a lowest-mode session on the true surface and the "
@@ -1083,8 +1083,17 @@ constexpr FlagDoc kFlagDocs[] = {
      "only the endpoints. Default false."},
     {"GP model", "--secant-hessian-method <bfgs|sr1|bofill>",
      "True-gradient secant update for the band relaxation, the climbing "
-     "image and a climbing-image dimer. Default bofill. The summary always "
-     "prints the secant counters."},
+     "image and a climbing-image dimer. Default bofill. BFGS is "
+     "rgmin_bfgs_hessian_update. The library skips a pair when y.s or "
+     "|s^T B s| is at most the absolute 1e-12 floor, and that skip does "
+     "not move the reference. A repeated relation can still be accepted "
+     "when a pair is already stored, the residual is inside the relative "
+     "resolution, and y.s is positive, without calling the library. SR1 "
+     "is rgmin_sr1_hessian_update and skips when |d.s| is at most 1e-12 "
+     "or below 1e-8 |d| |s|. Bofill is Powell symmetric Broyden plus the "
+     "symmetric rank-one term through rgsaddle_hessian_bofill and needs "
+     "a loaded rgsaddle library. The summary always prints the secant "
+     "counters."},
     {"GP model", "--secant-hessian-consistency <bool>",
      "Compare the band GP's Hessian action with the true-force secant and "
      "buy one force probe on mismatch. Default false."},
@@ -1160,6 +1169,13 @@ constexpr FlagDoc kFlagDocs[] = {
      "Persist every oracle evaluation in a readcon-db corpus. auto "
      "derives a directory beside --output. Default auto. Requires a "
      "readcon-db build; without it gprn exits 2 unless this is off."},
+    {"GP model", "--gp-init <file>",
+     "Load a trained GP from this gp-state.npz before the search. Its "
+     "observations are prior data and are not counted as oracle calls."},
+    {"GP model", "--restart <dir>",
+     "Load gp-state.npz from a previous gprn directory, or the "
+     "gp-state.npz beside a previous output file, and continue from "
+     "that GP."},
     {"GP model", "--gp-adaptive-prune-growth <n>",
      "Training-set growth between adaptive-prune passes. Default 5."},
     {"GP model", "--gp-variance-spread-factor <x>",
@@ -1354,12 +1370,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 3."},
     {"GP model", "--neb-per-image-knn N",
      "Neighbor count for per-image local GP conditioning. Default 10."},
-#ifdef USE_RGMIN
     {"GP model", "--gp-map-warm-start <bool>",
      "Transplant the previous MAP fit's curvature record into the next fit "
      "(taken when it describes the new objective); false opens each fit "
      "afresh at the previous optimum. Default false."},
-#endif
     {"GP model", "--gp-anneal-stage <bool>",
      "Anneal box-ensemble stage before the local hyperparameter fit"},
     {"GP model", "--gp-anneal-budget N",
@@ -1666,11 +1680,19 @@ constexpr FlagDoc kFlagDocs[] = {
      "is mult, not scf-type uhf; mult>1 adds odft to the dft block."},
     // -- Output / report --------------------------------------------
     {"Output / report", "--output <path.h5>",
-     "HDF5 output path. Default gpr_neb_out.h5."},
+     "HDF5 output path. Default gpr_neb_out.h5. By default the file holds "
+     "the GP trace only (/trace, recorded with --trace-band-history) and a "
+     "schema attribute; the band itself is in --write-con and its corpus. "
+     "--full-h5 adds the whole band."},
+    {"Output / report", "--full-h5 <bool>",
+     "Write the whole band to --output in the shared NEB band layout: "
+     "/path, /metadata (atomic numbers, cell), 2-D /training, /summary and "
+     "/trace, with schema attribute neb-band/1. Default false."},
     {"Output / report", "--con-output <neb.con>", "Same file as --write-con."},
     {"Output / report", "--write-con <neb.con>",
      "Write a multi-frame readcon spec-v3 file with per-image energy "
-     "and neb_band/neb_bead metadata."},
+     "and neb_band/neb_bead metadata. The first frame also carries the run "
+     "summary under neb_summary (barriers, oracle calls, convergence)."},
     {"Output / report", "--oracle-stencil <measurements.json>",
      "Measure a full Cartesian validation stencil on MPI ranks at the final "
      "saddle and retain energies and gradients."},
@@ -1858,6 +1880,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.metatomic_so3_policy = meta_cfg.so3_policy;
     a.metatomic_uncertainty = meta_cfg.uncertainty_threshold;
     a.irc_saddle_hessian = driver_cfg.irc_saddle_hessian;
+    if (!driver_cfg.gp_init.empty()) a.gp_init = driver_cfg.gp_init;
     a.vibrational_stencil = driver_cfg.vibrational_stencil;
 
     // ---- NEB driver knobs (GPNEBConfig) ----------------------------------
@@ -2423,6 +2446,8 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-chem-hyper", a.gp_chem_hyper);
     boolOpt("--gp-adaptive-prune", a.gp_adaptive_prune);
     strOpt("--gp-observation-archive", a.gp_observation_archive);
+    strOpt("--gp-init", a.gp_init);
+    strOpt("--restart", a.restart);
     intOpt("--gp-adaptive-prune-growth", a.gp_adaptive_prune_growth);
     intOpt("--gp-adaptive-prune-max", a.gp_adaptive_prune_max);
     boolOpt("--gp-resolution-dedup", a.gp_resolution_dedup);
@@ -2442,9 +2467,7 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--neb-per-image-min-train", a.per_image_min_train);
     intOpt("--neb-per-image-knn", a.per_image_knn);
     intOpt("--gp-fps-history", a.gp_fps_history);
-#ifdef USE_RGMIN
     boolOpt("--gp-map-warm-start", a.gp_map_warm_start);
-#endif
     boolOpt("--gp-anneal-stage", a.gp_anneal_stage);
     intOpt("--gp-anneal-budget", a.gp_anneal_budget);
     intOpt("--gp-anneal-replicas", a.gp_anneal_replicas);
@@ -2615,6 +2638,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--oracle-stencil-step", a.oracle_stencil_step);
     boolOpt("--trace-band-history", a.trace_band_history);
     flagFalse("--no-trace-band-history", a.trace_band_history);
+    boolOpt("--full-h5", a.full_h5);
     cstrOpt("--trace-con", a.trace_con_output);
     intOpt("--gp-report-level", a.gp_report_level);
     boolOpt("--profile-predict-mean", a.profile_predict_mean);
@@ -2817,6 +2841,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("oracle_stencil_step", dstr(a.oracle_stencil_step));
     add("trace_band_history", bstr(a.trace_band_history));
     add("trace_con_output", cstr(a.trace_con_output));
+    add("full_h5", bstr(a.full_h5));
     add("oracle_path", a.oracle_path);
     add("potential_library", a.potential_library);
     add("potential_params", a.potential_params);
@@ -3180,7 +3205,6 @@ gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
     if (std::strcmp(s, "scg") == 0) {
         return gpr::HyperparameterOptimizationMode::SCG;
     }
-#ifdef USE_RGMIN
     if (std::strcmp(s, "rgmin_scg") == 0) {
         return gpr::HyperparameterOptimizationMode::RGMIN_SCG;
     }
@@ -3189,7 +3213,6 @@ gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
     if (std::strncmp(s, "rgmin:", 6) == 0) {
         return gpr::HyperparameterOptimizationMode::RGMIN_OPT;
     }
-#endif
     if (std::strcmp(s, "inla") == 0) {
         return gpr::HyperparameterOptimizationMode::INLA;
     }
@@ -3375,95 +3398,85 @@ makeGpSetup(
 }
 #endif
 
-// ---- HDF5 writer for the converged path -----------------------------
+// ---- Run summary and HDF5 writers ---------------------------------------
+
+// The scalars of a finished run, in the order and under the names the
+// /summary group and the neb_summary frame metadata use.
+std::vector<std::pair<std::string, double>> bandSummaryScalars(
+    const gpr::neb::GPNEBResult& result,
+    const gpr::neb::OCINEBOracleCallSummary& oracle_summary)
+{
+    return {
+        {"barrier_eV", result.barrier_energy},
+        {"barrier_reverse_eV", result.reverse_barrier_energy},
+        {"n_outer_iter", static_cast<double>(oracle_summary.outer_iterations)},
+        {"oracle_calls", static_cast<double>(oracle_summary.total)},
+        {"oracle_calls_to_convergence",
+         static_cast<double>(oracle_summary.to_convergence)},
+        {"oracle_calls_endpoints",
+         static_cast<double>(oracle_summary.endpoints)},
+        {"oracle_calls_initial", static_cast<double>(oracle_summary.initial)},
+        {"oracle_calls_outer", static_cast<double>(oracle_summary.outer)},
+        {"oracle_calls_validation",
+         static_cast<double>(oracle_summary.validation)},
+        {"gp_hyperparameter_refits",
+         static_cast<double>(oracle_summary.hyperparameter_refits)},
+        {"gp_fixed_theta_refreshes",
+         static_cast<double>(oracle_summary.fixed_theta_refreshes)},
+        {"converged", result.converged ? 1.0 : 0.0},
+        {"convergence_status",
+         static_cast<double>(static_cast<int>(result.convergence_status))},
+        {"max_energy_image", static_cast<double>(result.max_energy_image)},
+    };
+}
+
+const char* convergenceStatusName(gpr::neb::GPNEBConvergenceStatus status)
+{
+    switch (status) {
+        case gpr::neb::GPNEBConvergenceStatus::ForceTolerance:
+            return "force_tolerance";
+        case gpr::neb::GPNEBConvergenceStatus::ModelNoiseFloor:
+            return "model_noise_floor";
+        case gpr::neb::GPNEBConvergenceStatus::NotConverged:
+            break;
+    }
+    return "not_converged";
+}
+
+// The run summary as one JSON object, written into the first band frame's
+// metadata (key neb_summary) so readcon readers of the .con and its corpus
+// see it. Integer counts are written as integers; a non-finite barrier is
+// null.
+std::string bandSummaryJson(
+    const gpr::neb::GPNEBResult& result,
+    const gpr::neb::OCINEBOracleCallSummary& oracle_summary)
+{
+    std::ostringstream json;
+    json << "{\"schema\": \"gprn-neb-summary/1\"";
+    for (const auto& [name, value]:
+         bandSummaryScalars(result, oracle_summary)) {
+        json << ", \"" << name << "\": ";
+        if (name == "converged") {
+            json << (value != 0.0 ? "true" : "false");
+        } else if (!std::isfinite(value)) {
+            json << "null";
+        } else if (name.rfind("barrier", 0) == 0) {
+            char number[32];
+            std::snprintf(number, sizeof number, "%.17g", value);
+            json << number;
+        } else {
+            json << static_cast<long long>(value);
+        }
+    }
+    json << ", \"convergence_status_name\": \""
+         << convergenceStatusName(result.convergence_status)
+         << "\", \"units\": {\"energy\": \"eV\"}}";
+    return json.str();
+}
 
 #ifdef WITH_HDF5
-void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result,
-                 const gpr::neb::OCINEBOracleCallSummary& oracle_summary,
-                 const gpr::Observation* training = nullptr)
+void dumpBandTrace(gpr::io::H5Dumper& dump, const gpr::neb::GPNEBResult& result)
 {
-    gpr::io::H5Dumper dump(path, gpr::io::H5Dumper::Mode::Overwrite);
-    // The whole training set the run bought (row-major R and G, one energy
-    // per row) so the fitted GP can be rebuilt offline from the band file
-    // alone, without the readcon-db archive.
-    if (training && training->R.rows() > 0 && training->R.cols() > 0 &&
-        training->G.rows() == training->R.rows() &&
-        training->G.cols() == training->R.cols()) {
-        const Eigen::Index rows = training->R.rows();
-        const Eigen::Index dof = training->R.cols();
-        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
-            R = training->R;
-        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
-            G = training->G;
-        Eigen::VectorXd E(rows);
-        for (Eigen::Index i = 0; i < rows; ++i) {
-            E(i) = (training->E.rows() == 1 && training->E.cols() > i)
-                       ? training->E(0, i)
-                       : (training->E.rows() > i && training->E.cols() > 0
-                              ? training->E(i, 0)
-                              : std::numeric_limits<double>::quiet_NaN());
-        }
-        const double n_rows = static_cast<double>(rows);
-        const double n_dof = static_cast<double>(dof);
-        dump.dump("/training/n_rows", &n_rows, 1);
-        dump.dump("/training/dof", &n_dof, 1);
-        dump.dump("/training/positions", R.data(),
-                  static_cast<std::size_t>(rows * dof));
-        dump.dump("/training/gradients", G.data(),
-                  static_cast<std::size_t>(rows * dof));
-        dump.dump("/training/energies", E.data(),
-                  static_cast<std::size_t>(rows));
-    }
-    if (!result.path) return;
-    const int n = result.path->numImages();
-    for (int i = 0; i < n; ++i) {
-        const auto& im = result.path->image(i);
-        const std::string base = "/converged/" + std::to_string(i);
-        dump.dump(base + "/positions", im.positions.data(),
-                  static_cast<std::size_t>(im.positions.size()));
-        if (im.gradient.size() > 0) {
-            dump.dump(base + "/gradient", im.gradient.data(),
-                      static_cast<std::size_t>(im.gradient.size()));
-        }
-        const double e = im.energy;
-        dump.dump(base + "/energy", &e, 1);
-    }
-    const double barrier = result.barrier_energy;
-    const double barrier_reverse = result.reverse_barrier_energy;
-    const double n_outer = static_cast<double>(oracle_summary.outer_iterations);
-    const double n_oracle = static_cast<double>(oracle_summary.total);
-    const double n_oracle_endpts =
-        static_cast<double>(oracle_summary.endpoints);
-    const double n_oracle_init = static_cast<double>(oracle_summary.initial);
-    const double n_oracle_outer = static_cast<double>(oracle_summary.outer);
-    const double n_oracle_val = static_cast<double>(oracle_summary.validation);
-    const double n_oracle_to_conv =
-        static_cast<double>(oracle_summary.to_convergence);
-    const double n_gp_refits =
-        static_cast<double>(oracle_summary.hyperparameter_refits);
-    const double n_fixed_theta =
-        static_cast<double>(oracle_summary.fixed_theta_refreshes);
-    const double conv = result.converged ? 1.0 : 0.0;
-    const double conv_status =
-        static_cast<double>(static_cast<int>(result.convergence_status));
-    const double max_idx = static_cast<double>(result.max_energy_image);
-    dump.dump("/summary/barrier_eV", &barrier, 1);
-    dump.dump("/summary/barrier_reverse_eV", &barrier_reverse, 1);
-    dump.dump("/summary/n_outer_iter", &n_outer, 1);
-    dump.dump("/summary/oracle_calls", &n_oracle, 1);
-    dump.dump("/summary/oracle_calls_to_convergence", &n_oracle_to_conv, 1);
-    dump.dump("/summary/oracle_calls_endpoints", &n_oracle_endpts, 1);
-    dump.dump("/summary/oracle_calls_initial", &n_oracle_init, 1);
-    dump.dump("/summary/oracle_calls_outer", &n_oracle_outer, 1);
-    dump.dump("/summary/oracle_calls_validation", &n_oracle_val, 1);
-    dump.dump("/summary/gp_hyperparameter_refits", &n_gp_refits, 1);
-    dump.dump("/summary/gp_fixed_theta_refreshes", &n_fixed_theta, 1);
-    // Compatibility alias for trace readers.
-    dump.dump("/summary/imspe_fixed_theta_refreshes", &n_fixed_theta, 1);
-    dump.dump("/summary/converged", &conv, 1);
-    dump.dump("/summary/convergence_status", &conv_status, 1);
-    dump.dump("/summary/max_energy_image", &max_idx, 1);
-
     // The band state mixes measured and surrogate rows. A separate global
     // posterior snapshot carries its own exact geometries, means and variances.
     if (!result.band_trace.empty()) {
@@ -3526,6 +3539,171 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result,
         }
     }
 }
+
+// Every atom of the reactant CON, so band and training rows that carry only
+// the moving atoms can be written as whole structures.
+struct FullAtomLayout {
+    std::vector<int> atomic_numbers;  // every atom, file order
+    Eigen::VectorXd positions;        // reactant coordinates, every atom
+    std::vector<int> moving_index;    // file index of each band atom; empty
+                                      // when every atom is a band atom
+    std::array<double, 9> box{};      // row-major lattice vectors
+    bool has_cell = false;            // the CON declared a periodic cell
+};
+
+// Place band coordinates (moving atoms only, or every atom) into a
+// whole-structure vector. Fixed atoms take \p fill (reactant coordinates
+// for positions, zeros for gradients).
+Eigen::VectorXd expandToAllAtoms(const FullAtomLayout& layout,
+                                 const Eigen::VectorXd& band,
+                                 const Eigen::VectorXd& fill)
+{
+    const auto n_all = static_cast<Eigen::Index>(layout.atomic_numbers.size());
+    if (band.size() == 3 * n_all || layout.moving_index.empty()) return band;
+    Eigen::VectorXd out = fill;
+    for (std::size_t k = 0; k < layout.moving_index.size(); ++k)
+        out.segment<3>(3 * layout.moving_index[k]) =
+            band.segment<3>(3 * static_cast<Eigen::Index>(k));
+    return out;
+}
+
+// Cumulative image distance and the force on the improved tangent
+// (Henkelman and Jonsson 2000), zero at the endpoints, for /path.
+void bandPathCoordinates(const Eigen::MatrixXd& images,
+                         const Eigen::MatrixXd& forces,
+                         const Eigen::VectorXd& energies,
+                         Eigen::VectorXd& rxn_coord, Eigen::VectorXd& f_para)
+{
+    const Eigen::Index n = images.rows();
+    rxn_coord = Eigen::VectorXd::Zero(n);
+    f_para = Eigen::VectorXd::Zero(n);
+    for (Eigen::Index i = 1; i < n; ++i)
+        rxn_coord(i) =
+            rxn_coord(i - 1) + (images.row(i) - images.row(i - 1)).norm();
+    if (forces.rows() != n) return;
+    for (Eigen::Index i = 1; i + 1 < n; ++i) {
+        const Eigen::VectorXd plus =
+            (images.row(i + 1) - images.row(i)).transpose();
+        const Eigen::VectorXd minus =
+            (images.row(i) - images.row(i - 1)).transpose();
+        const double e_prev = energies(i - 1), e = energies(i),
+                     e_next = energies(i + 1);
+        Eigen::VectorXd tau;
+        if (e_next > e && e > e_prev) {
+            tau = plus;
+        } else if (e_next < e && e < e_prev) {
+            tau = minus;
+        } else {
+            const double up = std::abs(e_next - e), down = std::abs(e - e_prev);
+            const double hi = std::max(up, down), lo = std::min(up, down);
+            tau = e_next > e_prev ? Eigen::VectorXd(plus * hi + minus * lo)
+                                  : Eigen::VectorXd(plus * lo + minus * hi);
+        }
+        const double norm = tau.norm();
+        if (norm > 0.0) f_para(i) = forces.row(i).transpose().dot(tau) / norm;
+    }
+}
+
+// Default band.h5: the GP state that is not a set of frames. The band, its
+// summary and the observations are in the readcon files.
+void writeGpTraceH5(const std::string& path,
+                    const gpr::neb::GPNEBResult& result)
+{
+    gpr::io::H5Dumper dump(path, gpr::io::H5Dumper::Mode::Overwrite);
+    dump.rootAttribute("schema", "gprn-gp-trace/1");
+    if (result.band_trace.empty()) {
+        const double none = 0.0;
+        dump.dump("/trace/n_records", &none, 1);
+        return;
+    }
+    dumpBandTrace(dump, result);
+}
+
+// --full-h5: the whole band in the shared NEB band layout (schema
+// neb-band/1): /path as ChemGP wrote it, /metadata with atomic numbers and
+// cell, 2-D /training, /summary and /trace. Rows are whole structures.
+void writeFullBandH5(const std::string& path,
+                     const gpr::neb::GPNEBResult& result,
+                     const gpr::neb::OCINEBOracleCallSummary& oracle_summary,
+                     const gpr::Observation* training,
+                     const FullAtomLayout& layout)
+{
+    gpr::io::H5Dumper dump(path, gpr::io::H5Dumper::Mode::Overwrite);
+    dump.rootAttribute("schema", "neb-band/1");
+    const auto n_all = static_cast<Eigen::Index>(layout.atomic_numbers.size());
+    const Eigen::VectorXd zeros = Eigen::VectorXd::Zero(3 * n_all);
+    using RowMatrix =
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+
+    if (result.path) {
+        const int n = result.path->numImages();
+        RowMatrix images(n, 3 * n_all), gradients(n, 3 * n_all);
+        Eigen::VectorXd energies(n);
+        bool all_gradients = true;
+        for (int i = 0; i < n; ++i) {
+            const auto& im = result.path->image(i);
+            images.row(i) =
+                expandToAllAtoms(layout, im.positions, layout.positions)
+                    .transpose();
+            energies(i) = im.energy;
+            if (im.gradient.size() == im.positions.size())
+                gradients.row(i) =
+                    expandToAllAtoms(layout, im.gradient, zeros).transpose();
+            else
+                all_gradients = false;
+        }
+        Eigen::VectorXd rxn_coord, f_para;
+        const Eigen::MatrixXd forces =
+            all_gradients ? Eigen::MatrixXd(-gradients) : Eigen::MatrixXd();
+        bandPathCoordinates(images, forces, energies, rxn_coord, f_para);
+        dump.dump2d("/path/images", images.data(), n, 3 * n_all);
+        dump.dump("/path/energies", energies.data(), n);
+        if (all_gradients)
+            dump.dump2d("/path/gradients", gradients.data(), n, 3 * n_all);
+        dump.dump("/path/f_para", f_para.data(), n);
+        dump.dump("/path/rxn_coord", rxn_coord.data(), n);
+    }
+
+    std::vector<std::int32_t> numbers(layout.atomic_numbers.begin(),
+                                      layout.atomic_numbers.end());
+    dump.dumpInt32("/metadata/atomic_numbers", numbers.data(), numbers.size());
+    if (layout.has_cell)
+        dump.dump("/metadata/cell", layout.box.data(), layout.box.size());
+    const std::int32_t converged = result.converged ? 1 : 0;
+    const std::int32_t oracle_calls = oracle_summary.total;
+    const std::int32_t max_image = result.max_energy_image;
+    dump.dumpInt32("/metadata/converged", &converged, 1);
+    dump.dumpInt32("/metadata/oracle_calls", &oracle_calls, 1);
+    dump.dumpInt32("/metadata/max_energy_image", &max_image, 1);
+
+    if (training && training->R.rows() > 0 && training->R.cols() > 0 &&
+        training->G.rows() == training->R.rows() &&
+        training->G.cols() == training->R.cols()) {
+        const Eigen::Index rows = training->R.rows();
+        RowMatrix R(rows, 3 * n_all), G(rows, 3 * n_all);
+        Eigen::VectorXd E(rows);
+        for (Eigen::Index i = 0; i < rows; ++i) {
+            R.row(i) = expandToAllAtoms(layout, training->R.row(i).transpose(),
+                                        layout.positions)
+                           .transpose();
+            G.row(i) =
+                expandToAllAtoms(layout, training->G.row(i).transpose(), zeros)
+                    .transpose();
+            E(i) = (training->E.rows() == 1 && training->E.cols() > i)
+                       ? training->E(0, i)
+                       : (training->E.rows() > i && training->E.cols() > 0
+                              ? training->E(i, 0)
+                              : std::numeric_limits<double>::quiet_NaN());
+        }
+        dump.dump2d("/training/positions", R.data(), rows, 3 * n_all);
+        dump.dump2d("/training/gradients", G.data(), rows, 3 * n_all);
+        dump.dump("/training/energies", E.data(), rows);
+    }
+
+    for (const auto& [name, value]: bandSummaryScalars(result, oracle_summary))
+        dump.dump("/summary/" + name, &value, 1);
+    dumpBandTrace(dump, result);
+}
 #endif
 
 #ifdef USE_READCON
@@ -3541,8 +3719,10 @@ constexpr const char* kElementSymbols[] = {
     "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu", "Am",
     "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"};
 
-// Flat gradient onto the template atom count. A moving-only gradient is
-// written on the mobile atoms and the fixed atoms get a zero force.
+// Forces (minus the flat gradient) onto the template atom count. A
+// moving-only gradient is written on the mobile atoms and the fixed atoms
+// get a zero force. The CON forces section holds forces, as the observation
+// archive does.
 bool placeImageForces(const Eigen::VectorXd& gradient, const readcon::CFrame& tmpl,
                       std::vector<double>& out)
 {
@@ -3553,7 +3733,7 @@ bool placeImageForces(const Eigen::VectorXd& gradient, const readcon::CFrame& tm
     out.assign(3 * n_atoms, 0.0);
     if (gradient.size() == static_cast<Eigen::Index>(3 * n_atoms)) {
         for (Eigen::Index k = 0; k < gradient.size(); ++k)
-            out[static_cast<std::size_t>(k)] = gradient[k];
+            out[static_cast<std::size_t>(k)] = -gradient[k];
         return gradient.allFinite();
     }
     if (n_moving > 0 &&
@@ -3561,9 +3741,9 @@ bool placeImageForces(const Eigen::VectorXd& gradient, const readcon::CFrame& tm
         int moving = 0;
         for (std::size_t a = 0; a < n_atoms; ++a) {
             if (tmpl.atoms[a].is_fixed) continue;
-            out[3 * a] = gradient[3 * moving];
-            out[3 * a + 1] = gradient[3 * moving + 1];
-            out[3 * a + 2] = gradient[3 * moving + 2];
+            out[3 * a] = -gradient[3 * moving];
+            out[3 * a + 1] = -gradient[3 * moving + 1];
+            out[3 * a + 2] = -gradient[3 * moving + 2];
             ++moving;
         }
         return gradient.allFinite();
@@ -3627,7 +3807,8 @@ void appendTraceFrame(readcon_db::Corpus* corpus, std::uint64_t traj,
 // band profile without touching the HDF5.
 void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
                   const char* reactant_path,
-                  const std::vector<std::vector<uint64_t>>& image_ids)
+                  const std::vector<std::vector<uint64_t>>& image_ids,
+                  const std::string& summary_json = {})
 {
     if (!result.path || path == nullptr) return;
 
@@ -3710,11 +3891,20 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
             role = "product";
         else if (im.is_climbing)
             role = "climbing";
-        char meta[256];
-        std::snprintf(meta, sizeof meta,
+        char head[256];
+        std::snprintf(head, sizeof head,
                       "{\"energy\": %.17g, \"neb_band\": 0, \"neb_bead\": %d, "
-                      "\"role\": \"%s\"}",
+                      "\"role\": \"%s\"",
                       im.energy, i, role);
+        // The run summary rides on the first frame, so readers of the .con
+        // and of its corpus see it without the HDF5 file.
+        const std::string meta_text =
+            std::string(head) +
+            (i == 0 && !summary_json.empty()
+                 ? ", \"neb_summary\": " + summary_json
+                 : std::string()) +
+            "}";
+        const char* meta = meta_text.c_str();
         readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
             cell, angles, "Generated by gprn", meta, "", "");
         if (!builder) {
@@ -4187,7 +4377,6 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     // flag omitted, uses rgmin L-BFGS. INLA's exact Hessian does not return
     // inside the campaign wall on the larger cells.
     bool hyperparameter_mode_chosen = false;
-#ifdef USE_RGMIN
     if (cli.hyperparameter_mode == nullptr &&
         !gpr::usesClassicJointEnergyForcePrior(config.model_profile)) {
         config.hyperparameter_mode =
@@ -4196,11 +4385,10 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         config.rgmin_method_set = true;
         hyperparameter_mode_chosen = true;
     }
-#endif
     if (!hyperparameter_mode_chosen) {
-        // No named solver, and no rgmin on this build (or a classic profile,
-        // which keeps SCG). parseHyperparameterMode(nullptr) is INLA, and
-        // that Hessian does not return on the larger cells.
+        // Classic profiles keep SCG when the flag is omitted. A named
+        // mode is parsed from the flag. parseHyperparameterMode(nullptr)
+        // still returns INLA, and this branch does not call it.
         if (cli.hyperparameter_mode == nullptr) {
             config.hyperparameter_mode =
                 gpr::HyperparameterOptimizationMode::SCG;
@@ -4209,7 +4397,6 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
                 parseHyperparameterMode(cli.hyperparameter_mode);
         }
     }
-#ifdef USE_RGMIN
     if (cli.hyperparameter_mode != nullptr &&
         std::strncmp(cli.hyperparameter_mode, "rgmin:", 6) == 0) {
         rgmin_method_t m{};
@@ -4222,7 +4409,6 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         config.rgmin_method = m;
         config.rgmin_method_set = true;
     }
-#endif
     config.hyperparameter_objective =
         parseHyperparameterObjectiveMode(cli.hyperparameter_objective);
     config.hyperparameter_objective_explicit =
@@ -4253,6 +4439,10 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         // engines and the index test read it without the flag.
         config.rgsaddle_library = env;
     }
+    // Bofill reads this before its first call. An empty string falls
+    // through to RGSADDLE_LIBRARY, then a harness that exports
+    // rgsaddle_hessian_bofill, then the capi library this build produced.
+    gpr::optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
     config.rgsaddle_refine = cli.rgsaddle_refine;
     config.principled_nugget = cli.principled_nugget;
     config.subset_failure_escalation = cli.subset_failure_escalation;
@@ -5314,6 +5504,36 @@ static int runGprn(int argc, char** argv)
     if (cli.max_wall_seconds > 0.0) {
         config.attempt_wall_seconds = cli.max_wall_seconds;
     }
+    std::string seed_file;
+    std::string seed_hash;
+    int prior_observations = 0;
+    bool seeded = false;
+    try {
+        std::string from_init;
+        std::string from_restart;
+        if (!cli.gp_init.empty())
+            from_init = gpr::io::resolveGpStatePath(cli.gp_init, false);
+        if (!cli.restart.empty())
+            from_restart = gpr::io::resolveGpStatePath(cli.restart, true);
+        if (!from_init.empty() && !from_restart.empty() &&
+            std::filesystem::canonical(from_init) !=
+                std::filesystem::canonical(from_restart)) {
+            std::cerr << "--gp-init and --restart name different GP files\n";
+            return 2;
+        }
+        seed_file = !from_init.empty() ? from_init : from_restart;
+        if (!seed_file.empty()) {
+            const auto state = gpr::io::loadTrainedGpState(seed_file);
+            prior_observations = gpr::io::seedSession(
+                *session_owner, state, true, reactant.positions.size());
+            seed_hash = gpr::sha256File(seed_file);
+            seeded = true;
+        }
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 2;
+    }
+
     auto seed_con_endpoint = [&](const LoadedFrame& frame) {
         if (!cli.gp_seed_con_forces) return;
         if (!frame.has_energy_forces || !frame.forces_follow_positions) return;
@@ -5849,6 +6069,12 @@ static int runGprn(int argc, char** argv)
                   << ", dimer=" << oracle_summary.dimer
                   << ", certificate=" << oracle_summary.certificate
                   << ", transition=" << oracle_summary.transition << ")\n";
+        std::cout << "Seeded: " << (seeded ? "yes" : "no") << "\n";
+        if (seeded) {
+            std::cout << "Seed file: " << seed_file << "\n";
+            std::cout << "Seed sha256: " << seed_hash << "\n";
+        }
+        std::cout << "Prior observations: " << prior_observations << "\n";
         gpr::optim::writeSecantCurvatureCounts(
             std::cout, session_owner ? session_owner->secantCounts()
                                      : gpr::optim::SecantCurvatureCounts{});
@@ -6419,6 +6645,28 @@ static int runGprn(int argc, char** argv)
         std::cout << "\n";
     }
 
+    bool gp_state_write_failed = false;
+    if (writer_rank == 0 && session_owner && session_owner->initialised) {
+        try {
+            const std::string dir =
+                gpr::io::outputDirectory(cli.output ? cli.output : "");
+            gpr::io::saveTrainedGpState(
+                dir + "/gp-state.npz", session_owner->gp,
+                session_owner->training_obs, session_owner->atoms_config);
+            std::ofstream provenance(dir + "/seed-provenance.txt");
+            provenance << "seeded: " << (seeded ? "yes" : "no") << "\n";
+            if (seeded) {
+                provenance << "seed_file: " << seed_file << "\n";
+                provenance << "seed_sha256: " << seed_hash << "\n";
+            }
+            provenance << "prior_observations: " << prior_observations << "\n";
+        } catch (const std::exception& error) {
+            gp_state_write_failed = true;
+            std::cerr << "could not write gp-state.npz: " << error.what()
+                      << '\n';
+        }
+    }
+
     // Hand-off for a single-ended search seeded from this band: the final
     // training set (the rows the influence prune kept) as a sub-archive,
     // and the fitted kernel, so the dimer starts from the band's model
@@ -6461,9 +6709,23 @@ static int runGprn(int argc, char** argv)
     // Other MPI ranks wait below before finalizing MPI.
 #ifdef WITH_HDF5
     if (writer_rank == 0) {
-        writePathH5(cli.output, result, oracle_summary,
-                    session_owner ? &session_owner->training_obs : nullptr);
-        std::cout << "Path written to: " << cli.output << "\n";
+        if (cli.full_h5) {
+            FullAtomLayout layout;
+            layout.atomic_numbers = full_atomic_numbers;
+            layout.positions = full_reactant_positions;
+            layout.moving_index = moving_file_index;
+            layout.box = reactant.box;
+            layout.has_cell = reactant.has_cell;
+            writeFullBandH5(
+                cli.output, result, oracle_summary,
+                session_owner ? &session_owner->training_obs : nullptr, layout);
+            std::cout << "Band written to: " << cli.output
+                      << " (full, neb-band/1)\n";
+        } else {
+            writeGpTraceH5(cli.output, result);
+            std::cout << "GP trace written to: " << cli.output << " ("
+                      << result.band_trace.size() << " outer records)\n";
+        }
     }
 #else
     (void)cli.output;
@@ -6471,7 +6733,8 @@ static int runGprn(int argc, char** argv)
 #endif
     if (writer_rank == 0 && cli.con_output != nullptr) {
         if (result.path) ensure_image_ids(result.path->numImages());
-        writePathCon(cli.con_output, result, cli.reactant_file, *image_ids);
+        writePathCon(cli.con_output, result, cli.reactant_file, *image_ids,
+                     bandSummaryJson(result, oracle_summary));
         std::cout << "Con path written to: " << cli.con_output << "\n";
     }
     if (writer_rank == 0 && cli.trace_con_output != nullptr) {
@@ -6494,7 +6757,10 @@ static int runGprn(int argc, char** argv)
     // The search and its communicators leave scope before MpiLifetime
     // finalizes the owned world. Normal process shutdown also releases
     // oracle resources and flushes profiler buffers registered at exit.
-    return (overall_converged || setup_only) && oracle_stencil_ok ? 0 : 2;
+    const int status =
+        (overall_converged || setup_only) && oracle_stencil_ok ? 0 : 2;
+    if (gp_state_write_failed && status == 0) return 1;
+    return status;
 #endif  // USE_READCON
 }
 

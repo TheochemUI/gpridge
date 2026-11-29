@@ -401,12 +401,15 @@ The library prints a diagnostic line starting with =[hssvd]= on standard
 error during a train; it does not affect the result.
 
 =gpr_model_fit_iterations= returns the optimizer iterations of the last
-train. With rgmin that is the SCG steps plus the L-BFGS fallback steps that
-finish a stalled SCG fit; with the builtin SCG it is the SCG steps only,
-because that build has no fallback. After a restarted marginal-likelihood
-fit the count covers both passes. =gpr_model_fit_stop_reason= names the
-optimizer that ended the fit: "library" or "budget" when the rgmin fallback
-ended it, and "tolerances", "gradient", "budget" or "numerical" when SCG did.
+train. The count is rgmin's SCG steps plus the L-BFGS fallback steps that
+finish a stalled rgmin SCG fit. After a restarted marginal-likelihood fit the
+count covers both passes. =gpr_model_fit_stop_reason= names why the fit
+stopped: "budget" when an rgmin fit exhausts its iteration budget,
+"library" when it does not, "restored scg point" when a rejected L-BFGS
+fallback restores the SCG point, "wall-clock limit" when the wall is
+already spent, "non-finite marginal likelihood" when a failed fit keeps
+a non-finite input marginal likelihood, "unset" before any train, and
+"missing" for a NULL handle.
 
 * Marginal likelihood, residual calibration and fixed-parameter appends
 
@@ -418,8 +421,8 @@ barrier terms; positivity remains the parameter domain, not a tuned prior.
 The report returns the selected objective and its log-determinant and
 quadratic components in physical output coordinates, together with physical
 signal and noise variances, optimizer iteration count and number of length
-scales. The iteration count is the SCG steps plus the L-BFGS fallback steps
-with rgmin, and the SCG steps only with the builtin SCG. The caller supplies
+scales. The iteration count is rgmin's SCG steps plus the L-BFGS fallback
+steps that finish a stalled rgmin SCG fit. The caller supplies
 the length-scale output buffer and its extent.
 
 =gpr_model_calibrate_forces_checked= takes positions and true held-out energy
@@ -909,6 +912,9 @@ convergence, whether a GP ran (=gp_used=), the band's oracle calls with and
 without the validation pass, every callback evaluation (=callback_calls=),
 hyperparameter refits, both barriers, the OCINEB dimer accounting and, from
 ABI 1.6, the index certificate (=certified=, =index=, =n_certificate_calls=).
+ABI 1.25 appends =prior_observations=, the rows loaded from a seed. They are
+not part of =oracle_calls=. A caller that sets =struct_size= from an older
+header still receives the fields that fit.
 
 ** GP-accelerated NEB and OCINEB
 
@@ -1042,10 +1048,13 @@ Rules that the functions share:
 - =gpr_model_get_alpha= needs a buffer of at least
   \(n_{\mathrm{obs}} (1 + n_{\mathrm{coords}})\) doubles and writes nothing
   to a smaller one.
-- =gpr_model_fit_stop_reason= returns a static string: =tolerances=,
-  =gradient=, =budget= or =numerical= after the SCG optimiser, =budget= or
-  =library= after another, =unset= before any train and =missing= for a
-  =NULL= handle. The example above stops with =library=.
+- =gpr_model_fit_stop_reason= returns a static string: =budget= when an
+  rgmin fit exhausts its iteration budget, =library= when it does not,
+  =restored scg point= when a rejected L-BFGS fallback restores the SCG
+  point, =wall-clock limit= when the wall is already spent,
+  =non-finite marginal likelihood= when a failed fit keeps a non-finite
+  input marginal likelihood, =unset= before any train and =missing= for
+  a =NULL= handle. The example above stops with =library=.
 - =gpr_train_phase_reset= zeroes the train-phase wall times. The next
   train or predict accumulates into a fresh sample, and
   =gpr_train_phase_read= and =gpr_train_phase_read_leaves= read it; any
@@ -1240,10 +1249,11 @@ repository:
 | 1.22  | =gpr_model_set_rigid_null_deflation= and =gpr_model_get_rigid_null_deflation= expose opt-in rigid-motion nullspace deflation on initialized GP handles (toggling invalidates cached posterior factors). =gpr_model_config_t= and all existing struct layouts are unchanged. |
 | 1.23  | Free-energy surrogate on collective variables: =gpr_fes_t= with =gpr_fes_create=, =gpr_fes_destroy=, =gpr_fes_dimension=, =gpr_fes_n_observations=, =gpr_fes_train_checked= (values with optional gradient observations), =gpr_fes_predict_batch_checked= (mean, gradient and latent variance), =gpr_fes_noise_from_weights_checked=, and the posterior-sampled Kramers rate =gpr_fes_rate_path_checked=, with the size-prefixed =gpr_fes_config_t=, =gpr_fes_rate_config_t= and =gpr_fes_rate_report_t= and their init functions. No existing declaration or struct layout changed. |
 | 1.24  | =gpr_model_predict_hessian_checked= is the extent-checked dense mean Hessian, with the Fortran =GPModel%predict_hessian= checked binding. =libgpr_engine= adds the GPR curvature session of the generic engine ABI. No existing declaration or struct layout changed. |
+| 1.25  | =gpr_neb_report_t= appends =prior_observations=, the rows a search loaded from a seed. They are not part of =oracle_calls=. The field is at the end of the size-prefixed struct, so a caller built against an older header keeps the fields it knows. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 24. The R package and the Rust crate check the
+The Julia package pins minor 25. The R package and the Rust crate check the
 library against the header version they were built with.
 
 Contract fix in ABI 1.17 (without a minor bump): every =*_destroy= function
