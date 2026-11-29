@@ -1,0 +1,38 @@
+#+TITLE: The scalar surrogate for a noisy oracle
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+The headers under =gpr/bo/= hold a Gaussian process (GP) on a parameter
+vector with one scalar output. It is not the joint energy-force model of the
+saddle searches. Its oracle returns a value and an error bar. A client that
+tunes or designs stochastic runs, such as Monte Carlo averages, uses it as
+the surrogate of that oracle. This page states the formulas each part
+implements and the reference they come from.
+
+* Observations with one noise variance per row
+
+Row \(i\) of the design is a parameter vector \(x_i\) with the value
+\(y_i = f(x_i) + \epsilon_i\). The error \(\epsilon_i\) is normal with zero
+mean and variance \(s_i^2\). The variances need not agree: a Monte Carlo average
+of \(N_i\) samples has \(s_i^2\) proportional to \(1/N_i\). The covariance of
+the observations is
+
+\[ K_y = K + \mathrm{diag}(s_1^2, \ldots, s_n^2), \qquad K_{ij} = k(x_i, x_j). \]
+
+=ScalarGaussianProcess::fit(x, y, noise_variances)= adds \(s_i^2\) to entry
+\((i, i)\) and factors \(K_y\). =fit(x, y, noise_variance)= uses one variance
+for every row. With a zero prior mean, the prediction at \(x_*\) is
+
+\[ \mu(x_*) = k_*^\top K_y^{-1} y, \qquad
+   \sigma_f^2(x_*) = k(x_*, x_*) - k_*^\top K_y^{-1} k_*, \]
+
+with \(k_* = (k(x_1, x_*), \ldots, k(x_n, x_*))\). See Rasmussen and Williams
+(2006), section 2.2. \(\sigma_f\) is the standard deviation of the latent
+function \(f\), without the noise of a new run. =predict= returns it. An
+acquisition function that ranks parameter vectors needs this one: the noise
+of a replicate says nothing about where \(f\) is small. =predictObservation=
+returns \(\sqrt{\sigma_f^2(x_*) + s_*^2}\) for a caller-supplied \(s_*^2\),
+the spread of a new run at \(x_*\).
+
+When the factorization needs it, =fit= adds the smallest nugget that brings
+the condition number of \(K_y\) under its limit. =effectiveNugget()= reports
+that value, which is zero for a well-conditioned design.

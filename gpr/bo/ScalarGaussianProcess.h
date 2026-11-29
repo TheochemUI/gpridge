@@ -96,6 +96,19 @@ public:
         return fitted_;
     }
 
+    /// @brief Shared noise variance. Zero while per-row variances are set.
+    [[nodiscard]] double noiseVariance() const noexcept
+    {
+        return noise_variance_;
+    }
+
+    /// @brief Per-row noise variances. Empty while one variance is shared.
+    [[nodiscard]] const Eigen::VectorXd& observationNoiseVariances()
+        const noexcept
+    {
+        return observation_noise_variances_;
+    }
+
     [[nodiscard]] Eigen::Index observationCount() const
     {
         return x_.rows();
@@ -155,6 +168,34 @@ public:
         return true;
     }
 
+    /**
+     * @brief Store the rows with one noise variance each, then factor.
+     *
+     * Row i of x is observed with variance noise_variances[i], which is
+     * added to entry (i, i) of the covariance. The rows may differ, as
+     * they do for Monte Carlo averages of different lengths.
+     */
+    bool fit(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
+             const Eigen::VectorXd& noise_variances)
+    {
+        if (noise_variances.size() != y.size()) {
+            throw std::invalid_argument(
+                "observation noise count differs from observations");
+        }
+        setObservations(x, y);
+        setObservationNoiseVariances(noise_variances);
+        return fit();
+    }
+
+    /// @brief Store the rows with one shared noise variance, then factor.
+    bool fit(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
+             double noise_variance)
+    {
+        setObservations(x, y);
+        setNoiseVariance(noise_variance);
+        return fit();
+    }
+
     [[nodiscard]] double priorMean() const noexcept
     {
         return prior_mean_;
@@ -170,6 +211,7 @@ public:
         return effective_nugget_;
     }
 
+    /// @brief Latent mean and standard deviation at one parameter vector.
     void predict(const Eigen::VectorXd& query, double& mean,
                  double& standard_deviation) const
     {
@@ -182,7 +224,48 @@ public:
         standard_deviation = deviations[0];
     }
 
-    /// Each row of queries is one parameter vector.
+    /**
+     * @brief Predict a new noisy observation at each query row.
+     *
+     * The mean is the latent mean. The variance is the latent variance
+     * plus query_noise_variances, one entry per row or a single entry for
+     * every row. Pass noiseVariance() to predict a replicate of a run
+     * observed with the shared variance.
+     */
+    void predictObservation(const Eigen::Ref<const Eigen::MatrixXd>& queries,
+                            const Eigen::VectorXd& query_noise_variances,
+                            Eigen::VectorXd& mean,
+                            Eigen::VectorXd& standard_deviation) const
+    {
+        const Eigen::Index m = queries.rows();
+        if (query_noise_variances.size() != 1 &&
+            query_noise_variances.size() != m) {
+            throw std::invalid_argument("query noise count differs");
+        }
+        for (Eigen::Index j = 0; j < query_noise_variances.size(); ++j) {
+            if (!(query_noise_variances[j] >= 0.0) ||
+                !std::isfinite(query_noise_variances[j])) {
+                throw std::invalid_argument(
+                    "query noise variance must be non-negative");
+            }
+        }
+        predict(queries, mean, standard_deviation);
+        for (Eigen::Index j = 0; j < m; ++j) {
+            const double noise = query_noise_variances.size() == 1
+                                     ? query_noise_variances[0]
+                                     : query_noise_variances[j];
+            standard_deviation[j] = std::sqrt(
+                standard_deviation[j] * standard_deviation[j] + noise);
+        }
+    }
+
+    /**
+     * @brief Predict the latent function at each query row.
+     *
+     * standard_deviation is that of the noise-free function: no
+     * observation noise is added, so it tends to zero at a row observed
+     * without noise. predictObservation() adds the noise of a new run.
+     */
     void predict(const Eigen::Ref<const Eigen::MatrixXd>& queries,
                  Eigen::VectorXd& mean,
                  Eigen::VectorXd& standard_deviation) const
